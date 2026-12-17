@@ -27,6 +27,7 @@ use tokio::sync::mpsc::{self, error::TrySendError};
 use super::holders::HoldWriter;
 use super::reads::Source;
 use super::recovery::{Restarts, Resumes};
+use super::rewind::Rewinds;
 use super::vendors::one_process_per_agent;
 use crate::agents::AgentKey;
 use crate::drive::{acp, Action, ChildExit, Driver, Launch, Login, ServerLogin};
@@ -167,6 +168,15 @@ pub struct Held {
     /// it's let go until it ended.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leaving: Option<super::move_self::Leaving>,
+    /// Set when the agent left to move and went on here after all, since
+    /// nothing was heard of the move. A late word that it moved is refused
+    /// then, until it leaves again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub went_on: bool,
+    /// The conversations the agent left when you took it back to a message,
+    /// and what that left to do.
+    #[serde(default, skip_serializing_if = "Rewinds::is_empty")]
+    pub rewinds: Rewinds,
     /// The move that started the agent here, when the device that ran it
     /// may ask for it again, so it starts no second one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -259,6 +269,8 @@ impl Held {
             unstarted: false,
             awaits: Vec::new(),
             leaving: None,
+            went_on: false,
+            rewinds: Rewinds::default(),
             arrived: None,
         }
     }
@@ -272,6 +284,24 @@ impl Held {
     /// do. Codex agents share their account's app-server.
     pub fn own_process(&self) -> bool {
         one_process_per_agent(self.vendor())
+    }
+
+    /// Forgets how the agent's last session went, as it goes on in another
+    /// one. It keeps the title it shows, which the new session would take
+    /// from its first message.
+    pub fn start_anew(&mut self) {
+        if self.title.is_none() {
+            self.title = Some(self.agent.title.clone());
+        }
+        self.resumes = Resumes::default();
+        self.fault = None;
+        self.owed = None;
+        self.resuming = false;
+        self.resume_after = None;
+        self.down_since = None;
+        self.agent.context = None;
+        self.agent.vendor_session_id = None;
+        self.agent.activity = Activity::Idle;
     }
 
     /// What an ACP agent's next process loads: its session, model and
@@ -684,6 +714,10 @@ pub struct Open {
     pub ours: bool,
     /// When it stops taking answers.
     pub expires_at: Option<Timestamp>,
+    /// Set for one of the manager's cards that holds a call of the agent's
+    /// until you answer, so the agent needs you while it's open, as it does
+    /// for its CLI's own prompt.
+    pub holds: bool,
 }
 
 /// One client connection.
@@ -694,6 +728,9 @@ pub struct Viewer {
     pub person: bool,
     /// The phone it comes from, if one.
     pub phone: Option<PhoneId>,
+    /// What the app's computer is called, as its hello said. A phone's
+    /// name comes from its pairing instead.
+    pub name: Option<String>,
     /// Its messages. The line holds only so many, so a client that stops
     /// reading falls behind.
     pub tx: mpsc::Sender<ServerMessage>,
@@ -728,6 +765,7 @@ impl Viewer {
             by,
             person,
             phone,
+            name: None,
             tx,
             open: HashMap::new(),
             watching: None,

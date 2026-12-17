@@ -26,6 +26,13 @@
 //! applied on top of what the device last reported, until the device has
 //! taken it and reports the agent itself. Its link lists the agent until
 //! then, so the sidebar can say what waits.
+//!
+//! The device that runs the MaxHQ app may ask you something about an agent
+//! on another device, as when that agent asks to move. Only that device's
+//! word counts for such a question, and only with an agent the device it
+//! names reports, so no other device puts a card on an agent that isn't its
+//! own. The agent shows as waiting on you while the question is open, since
+//! its own device doesn't know of it.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,7 +41,7 @@ use maxhq_client::{LinkEvent, LinkSpec};
 use maxhq_core::git::normalize_remote;
 use maxhq_core::store::Store;
 use maxhq_core::{inbox, names};
-use maxhq_protocol::ids::{AgentId, DeviceId, LinkId};
+use maxhq_protocol::ids::{AgentId, AttentionId, DeviceId, LinkId};
 use maxhq_protocol::link::{DeviceLink, LinkState, Network, Route};
 use maxhq_protocol::model::{Activity, InboxChange, Project};
 use maxhq_protocol::state::{Change, Delta, Entity, EntityKey};
@@ -65,6 +72,9 @@ pub struct Merge {
     /// The device each agent last ran on while another device held a copy, so
     /// a session copied to another device stays there once it goes idle.
     ran_on: BTreeMap<AgentId, DeviceId>,
+    /// The Macs a phone paired with, which run the MaxHQ app. On a desktop
+    /// this machine does, and this stays empty.
+    homes: BTreeSet<DeviceId>,
 }
 
 /// One link's view of its device.
@@ -101,6 +111,13 @@ enum Claim {
     /// holds them. Nobody holds them while a report is still on its way, and
     /// once a workspace has gone and its agents stay as history.
     Through(EntityKey, Option<EntityKey>),
+    /// The device `home`, when it runs the MaxHQ app, for this agent, when
+    /// `device` speaks for it.
+    About {
+        home: DeviceId,
+        agent: EntityKey,
+        device: DeviceId,
+    },
     /// Every device, as with a project several devices have checked out.
     Anyone,
     /// No device. The client works these out for itself.
@@ -122,7 +139,17 @@ impl Merge {
             clock: 0,
             waiting: Waiting::new(),
             ran_on: BTreeMap::new(),
+            homes: BTreeSet::new(),
         }
+    }
+
+    /// Says which devices run the MaxHQ app, as a phone knows it from the
+    /// Macs it paired with.
+    pub fn set_homes(&mut self, homes: BTreeSet<DeviceId>) -> Option<Delta> {
+        self.homes = homes;
+        let keys = self.all_keys().collect();
+        let changes = self.resolve_all(&keys);
+        self.store.apply(changes)
     }
 
     /// The merged state.
@@ -213,7 +240,7 @@ impl Merge {
         let keys = if slot.link.route == Route::Local {
             self.all_keys().chain(slot.held.into_keys()).collect()
         } else {
-            self.with_children(slot.held.into_keys().collect())
+            self.with_related(slot.held.into_keys().collect())
         };
         let mut changes = vec![Change::Remove {
             key: EntityKey::DeviceLink(id),
@@ -249,7 +276,7 @@ impl Merge {
                     self.warn_refused(&keys);
                     changes.extend(self.resolve_all(&keys));
                 } else if slot.live != was_live {
-                    changes.extend(self.resolve_all(&own));
+                    changes.extend(self.resolve_all(&self.with_related(own)));
                 }
                 self.store.apply(changes)
             }
@@ -334,8 +361,9 @@ impl Merge {
 
     /// The change that brings each key in line with what the links hold.
     fn resolve_all(&self, keys: &BTreeSet<EntityKey>) -> Vec<Change> {
+        let asked = self.asked_about();
         keys.iter()
-            .map(|key| match self.resolve(key) {
+            .map(|key| match self.resolve(key, &asked) {
                 Some(value) => Change::Upsert { value },
                 None => Change::Remove { key: *key },
             })
@@ -344,14 +372,21 @@ impl Merge {
 
     /// What the view shows for `key`: the winning report, with agents on a
     /// link that's down marked not accessible. An agent also gets the changes
-    /// waiting for it, and a project only what fits its ID.
-    fn resolve(&self, key: &EntityKey) -> Option<Entity> {
+    /// waiting for it, and waits on you for the question in `asked` about it.
+    /// A project shows only what fits its ID.
+    fn resolve(&self, key: &EntityKey, asked: &BTreeMap<AgentId, AttentionId>) -> Option<Entity> {
         let (slot, held) = self.winner(key, CHAIN_DEPTH)?;
         let mut entity = held.entity.clone();
         match &mut entity {
             Entity::Agent(agent) => {
                 if !slot.live {
                     agent.activity = Activity::NotAccessible;
+                } else if let Some(attention) = asked.get(&agent.id)
+                    && !matches!(agent.activity, Activity::NeedsInput { .. })
+                {
+                    agent.activity = Activity::NeedsInput {
+                        attention: *attention,
+                    };
                 }
                 for (_, change, at) in self.waiting.get(&agent.id).into_iter().flatten() {
                     agent.inbox = inbox::apply(&agent.inbox, change, *at);
@@ -366,7 +401,7 @@ impl Merge {
     /// What a link's new report changes in the view.
     fn reported(&mut self, keys: BTreeSet<EntityKey>) -> Vec<Change> {
         self.note_running(&keys);
-        let keys = self.with_children(keys);
+        let keys = self.with_related(keys);
         self.warn_refused(&keys);
         self.resolve_all(&keys)
     }
@@ -433,9 +468,68 @@ impl Merge {
                     |key: &EntityKey| self.owner(key, depth).is_none_or(|owner| owner == device);
                 fits(&first) && second.as_ref().is_none_or(fits)
             }
+            Claim::About {
+                home,
+                agent,
+                device: on,
+            } => home == device && self.is_home(home) && self.owner(&agent, depth) == Some(on),
             Claim::Anyone => true,
             Claim::Nobody => false,
         }
+    }
+
+    /// Whether `device` runs the MaxHQ app: this machine, or a Mac this
+    /// phone paired with.
+    fn is_home(&self, device: DeviceId) -> bool {
+        let here = |slot: &Slot| slot.link.route == Route::Local && slot.device == Some(device);
+        self.homes.contains(&device) || self.links.values().any(here)
+    }
+
+    /// The agents the device that runs the MaxHQ app asks about while they
+    /// run elsewhere, each with its oldest open question.
+    fn asked_about(&self) -> BTreeMap<AgentId, AttentionId> {
+        let mut asked: BTreeMap<AgentId, (Timestamp, AttentionId)> = BTreeMap::new();
+        for slot in self.links.values() {
+            // One on a link that's down may be answered by now.
+            if !slot.live || !slot.device.is_some_and(|device| self.is_home(device)) {
+                continue;
+            }
+            for held in slot.held.values() {
+                let Entity::Attention(event) = &held.entity else {
+                    continue;
+                };
+                if event.away.is_none() || !self.allowed(slot, &held.entity, CHAIN_DEPTH) {
+                    continue;
+                }
+                let one = (event.created_at, event.id);
+                let kept = asked.entry(event.agent).or_insert(one);
+                *kept = one.min(*kept);
+            }
+        }
+        let asked = asked.into_iter();
+        asked.map(|(agent, (_, event))| (agent, event)).collect()
+    }
+
+    /// The keys, with every key that hangs from them and each agent a
+    /// question among them is or was about, which shows that it waits.
+    fn with_related(&self, keys: BTreeSet<EntityKey>) -> BTreeSet<EntityKey> {
+        let keys = self.with_children(keys);
+        let about = |entity: &Entity| match entity {
+            Entity::Attention(event) => event.away.is_some().then_some(event.agent),
+            _ => None,
+        };
+        // The view still has what a link took back just now.
+        let shown = keys.iter().filter_map(|key| self.store.get(key));
+        let held = keys.iter().flat_map(|key| {
+            let slots = self.links.values();
+            slots.filter_map(|slot| slot.held.get(key).map(|held| &held.entity))
+        });
+        let agents: Vec<EntityKey> = shown
+            .chain(held)
+            .filter_map(about)
+            .map(EntityKey::Agent)
+            .collect();
+        keys.into_iter().chain(agents).collect()
     }
 
     /// Whether `device` is this machine, reached over its own link while this
@@ -499,11 +593,15 @@ impl Merge {
         // reports and this runs on every report.
         let mut children: BTreeMap<EntityKey, Vec<EntityKey>> = BTreeMap::new();
         for (key, held) in self.links.values().flat_map(|slot| &slot.held) {
-            if let Claim::Through(first, second) = claim(&held.entity) {
-                children.entry(first).or_default().push(*key);
-                if let Some(second) = second {
-                    children.entry(second).or_default().push(*key);
+            match claim(&held.entity) {
+                Claim::Through(first, second) => {
+                    children.entry(first).or_default().push(*key);
+                    if let Some(second) = second {
+                        children.entry(second).or_default().push(*key);
+                    }
                 }
+                Claim::About { agent, .. } => children.entry(agent).or_default().push(*key),
+                Claim::Device(_) | Claim::Anyone | Claim::Nobody => {}
             }
         }
         let mut walk: Vec<EntityKey> = keys.iter().copied().collect();
@@ -616,7 +714,14 @@ fn claim(entity: &Entity) -> Claim {
             EntityKey::Workspace(port.workspace),
             port.agent.map(EntityKey::Agent),
         ),
-        Entity::Attention(event) => Claim::Through(EntityKey::Agent(event.agent), None),
+        Entity::Attention(event) => match event.away.as_deref() {
+            Some(away) => Claim::About {
+                home: away.home,
+                agent: EntityKey::Agent(event.agent),
+                device: away.device,
+            },
+            None => Claim::Through(EntityKey::Agent(event.agent), None),
+        },
         // A terminal runs in its agent's folder, on the device that runs it.
         Entity::Terminal(terminal) => Claim::Through(EntityKey::Agent(terminal.agent), None),
         // An agent's commands come from its CLI, on the device that runs it.
@@ -675,7 +780,7 @@ fn kind(key: &EntityKey) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use maxhq_protocol::attention::{AttentionEvent, AttentionKind};
+    use maxhq_protocol::attention::{AttentionEvent, AttentionKind, AwayAsk};
     use maxhq_protocol::hosts::{HostReport, HostSource, Move, MoveState, MoveStep};
     use maxhq_protocol::ids::{
         AccountId, AgentId, AttentionId, BootId, ClientId, DeviceId, ForwardId, MoveId, NetworkId,
@@ -792,6 +897,7 @@ pub(crate) mod tests {
             usage: None,
             update: None,
             worktree: None,
+            ended_with: None,
         })
     }
 
@@ -1006,6 +1112,7 @@ pub(crate) mod tests {
                     LinkState::Connecting {
                         step: maxhq_protocol::link::ConnectStep::Dialing,
                         attempt: 1,
+                        last_failure: None,
                     },
                 ),
             )
@@ -1344,6 +1451,7 @@ pub(crate) mod tests {
             created_at: Timestamp(1),
             expires_at: None,
             action: None,
+            away: None,
         })
     }
 
@@ -1819,6 +1927,138 @@ pub(crate) mod tests {
             merge.holders(&EntityKey::Agent(agent_id("here")))[0].id,
             local.id
         );
+    }
+
+    /// A question `home` asks about `agent` on `device`.
+    fn asked_by(home: &str, agent: &str, device: &str) -> Entity {
+        let Entity::Attention(event) = attention_on("may it move", agent_id(agent)) else {
+            unreachable!()
+        };
+        Entity::Attention(AttentionEvent {
+            away: Some(Box::new(AwayAsk {
+                home: DeviceId::derive(home),
+                device: DeviceId::derive(device),
+                question: maxhq_protocol::timeline::Question {
+                    id: "agent-move".into(),
+                    header: None,
+                    text: "Move it?".into(),
+                    options: Vec::new(),
+                    multi: false,
+                    other: false,
+                    secret: false,
+                    consent: None,
+                },
+            })),
+            ..event
+        })
+    }
+
+    #[test]
+    fn what_this_machine_asks_about_an_agent_elsewhere_shows_with_that_agent() {
+        let (mut merge, local) = fleet(&["devbox"]);
+        let devbox = spec("devbox").id;
+        let folder = workspace_on("devbox", "/src/app", "app");
+        let agent = agent_in("lead", &folder, Activity::Busy);
+        let question = asked_by("mac", "lead", "devbox");
+        let key = question.key();
+        // The question may come before the agent does.
+        merge.link_event(local.id, upsert([question.clone()]));
+        assert!(shown(&merge, key).is_none());
+        merge.link_event(devbox, upsert([folder.clone(), agent.clone()]));
+        assert_shows(&merge, std::slice::from_ref(&question));
+        assert_eq!(merge.holders(&key)[0].id, local.id, "the answer goes there");
+        let EntityKey::Attention(attention) = key else {
+            unreachable!()
+        };
+        assert_eq!(
+            activity(&merge, "lead"),
+            Some(Activity::NeedsInput { attention })
+        );
+        // A prompt of its own comes first, and a link that's down says so.
+        let own = AttentionId::derive("its own");
+        let asks = Activity::NeedsInput { attention: own };
+        merge.link_event(devbox, upsert([agent_in("lead", &folder, asks.clone())]));
+        assert_eq!(activity(&merge, "lead"), Some(asks));
+        merge.link_event(devbox, upsert([agent]));
+        assert_eq!(
+            activity(&merge, "lead"),
+            Some(Activity::NeedsInput { attention })
+        );
+        // While the Mac can't be reached, nobody can answer it there.
+        let mac = hello(&local, "mac", unreachable());
+        merge.link_event(local.id, mac);
+        assert_eq!(activity(&merge, "lead"), Some(Activity::Busy));
+        merge.link_event(local.id, hello(&local, "mac", connected()));
+        assert_eq!(
+            activity(&merge, "lead"),
+            Some(Activity::NeedsInput { attention })
+        );
+        // Once answered, it's as its device says.
+        merge.link_event(local.id, LinkEvent::Changed(vec![Change::Remove { key }]));
+        assert_eq!(activity(&merge, "lead"), Some(Activity::Busy));
+    }
+
+    #[test]
+    fn only_the_device_that_runs_the_app_asks_about_an_agent_it_doesnt_run() {
+        let (mut merge, local) = fleet(&["devbox", "hostile"]);
+        let (devbox, hostile) = (spec("devbox").id, spec("hostile").id);
+        let folder = workspace_on("devbox", "/src/app", "app");
+        let mine = workspace_on("mac", "/src/app", "app");
+        merge.link_event(
+            devbox,
+            upsert([folder.clone(), agent_in("lead", &folder, Activity::Busy)]),
+        );
+        merge.link_event(
+            local.id,
+            upsert([mine.clone(), agent_in("here", &mine, Activity::Busy)]),
+        );
+        // A device that isn't home asks, in its own name or the Mac's.
+        for (home, agent, device) in [
+            ("hostile", "lead", "devbox"),
+            ("hostile", "here", "mac"),
+            ("mac", "lead", "devbox"),
+        ] {
+            let forged = asked_by(home, agent, device);
+            merge.link_event(hostile, upsert([forged.clone()]));
+            assert!(shown(&merge, forged.key()).is_none(), "{home} {agent}");
+            assert_eq!(
+                activity(&merge, agent),
+                Some(Activity::Busy),
+                "{home} {agent}"
+            );
+        }
+        // The Mac passes on an ask of a device for an agent it doesn't run:
+        // that agent is left alone.
+        let lied = asked_by("mac", "lead", "hostile");
+        merge.link_event(local.id, upsert([lied.clone()]));
+        assert!(shown(&merge, lied.key()).is_none());
+        assert_eq!(activity(&merge, "lead"), Some(Activity::Busy));
+    }
+
+    #[test]
+    fn a_phone_takes_such_a_question_only_from_a_mac_it_paired_with() {
+        let mut merge = Merge::new();
+        for name in ["devbox", "studio"] {
+            let link = spec(name);
+            merge.add_link(&link);
+            merge.link_event(link.id, hello(&link, name, connected()));
+        }
+        let folder = workspace_on("devbox", "/src/app", "app");
+        let agent = agent_in("lead", &folder, Activity::Busy);
+        merge.link_event(spec("devbox").id, upsert([folder, agent]));
+        let question = asked_by("studio", "lead", "devbox");
+        merge.link_event(spec("studio").id, upsert([question.clone()]));
+        assert!(shown(&merge, question.key()).is_none());
+        merge.set_homes(BTreeSet::from([DeviceId::derive("studio")]));
+        assert_shows(&merge, std::slice::from_ref(&question));
+        assert!(matches!(
+            activity(&merge, "lead"),
+            Some(Activity::NeedsInput { .. })
+        ));
+        // Forgetting that Mac takes it away again.
+        merge.set_homes(BTreeSet::new());
+        assert!(shown(&merge, question.key()).is_none());
+        assert_eq!(activity(&merge, "lead"), Some(Activity::Busy));
     }
 
     #[test]

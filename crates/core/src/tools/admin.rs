@@ -331,7 +331,8 @@ fn setting(change: &DeviceSettingChange) -> Risk {
         | S::Actions { .. }
         | S::Gitlab { .. }
         | S::WorkflowQuietMinutes { .. }
-        | S::AgentGuidance { .. } => Risk::Direct,
+        | S::AgentGuidance { .. }
+        | S::RepeatAlertMinutes { .. } => Risk::Direct,
         S::DefaultPermission { .. }
         | S::WorkspaceNetwork { .. }
         | S::WorkspacePool { .. }
@@ -354,10 +355,16 @@ fn setting(change: &DeviceSettingChange) -> Risk {
         | S::LocalModels { .. }
         // Which device watches, and the mutes, decide whether you hear of
         // a run that waits for your review.
-        | S::RunGates { .. } => Risk::Confirm,
+        | S::RunGates { .. }
+        // Fewer remembered addresses can leave a phone away from home no
+        // way back to the device.
+        | S::RememberedAddresses { .. } => Risk::Confirm,
         S::CursorUsage { .. }
         | S::Network { .. }
         | S::ClaudeSetupToken { .. }
+        // It decides how long containers' GitLab tokens last and what they
+        // may do.
+        | S::GitlabContainers { .. }
         | S::DispatcherActs { .. } => Risk::Never,
     }
 }

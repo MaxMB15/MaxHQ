@@ -23,6 +23,12 @@ import {
 } from "../bindings";
 import type { DeviceSettings } from "../fleet/wire";
 import {
+	containerTokensOf,
+	filledContainerTokens,
+	makesContainerTokens,
+	sameContainerTokens,
+} from "../forge/container-tokens";
+import {
 	filledGitlabSettings,
 	gitlabSettingsOf,
 	readsGitlab,
@@ -56,11 +62,13 @@ import { checksMoves, moveLimitsOf, sameMoveLimits } from "./move-limits";
 import { filledPictures, keepsPictureSettings, samePictures } from "./pictures";
 import { deviceDefault } from "./permission";
 import { knowsReadRights } from "./read-rights";
+import { filledRemembered, keepsRemembered, sameRemembered } from "./remembered-addresses";
 import { DEFAULT_RESET_NOTICE_HOURS, sendsResetNotices } from "./reset-notice";
 import { knowsSetupTokens } from "./setup-tokens";
 import { knowsShellIntegration } from "./shell-integration";
 import { DEFAULT_UNMARKED_WORK, knowsUnmarkedWork } from "./unmarked-work";
 import { DEFAULT_QUIET_MINUTES, knowsWorkflowQuiet } from "./workflow-quiet";
+import { DEFAULT_REPEAT_MINUTES, knowsRepeatAlerts } from "./repeat-alerts";
 
 /** Every setting a save sends. */
 export type DeviceFields = Required<Omit<DeviceSettings, "device">>;
@@ -117,7 +125,10 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		workflow_quiet_minutes: kept?.workflow_quiet_minutes ?? DEFAULT_QUIET_MINUTES,
 		worktrees: filledWorktreeSettings(kept?.worktrees),
 		agent_guidance: kept?.agent_guidance ?? true,
+		remembered_addresses: filledRemembered(kept?.remembered_addresses),
 		move_limits: moveLimitsOf(view, device),
+		repeat_alert_minutes: kept?.repeat_alert_minutes ?? DEFAULT_REPEAT_MINUTES,
+		gitlab_containers: containerTokensOf(view, device),
 	};
 };
 
@@ -158,10 +169,19 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	a.worktrees.folder === b.worktrees.folder &&
 	a.worktrees.remove_settled === b.worktrees.remove_settled &&
 	a.agent_guidance === b.agent_guidance &&
+	sameRemembered(
+		filledRemembered(a.remembered_addresses),
+		filledRemembered(b.remembered_addresses)
+	) &&
 	sameMoveLimits(a.move_limits, b.move_limits) &&
+	a.repeat_alert_minutes === b.repeat_alert_minutes &&
 	sameActionSettings(filledActionSettings(a.actions), filledActionSettings(b.actions)) &&
 	sameRunGateSettings(filledRunGateSettings(a.run_gates), filledRunGateSettings(b.run_gates)) &&
 	sameGitlabSettings(filledGitlabSettings(a.gitlab), filledGitlabSettings(b.gitlab)) &&
+	sameContainerTokens(
+		filledContainerTokens(a.gitlab_containers),
+		filledContainerTokens(b.gitlab_containers)
+	) &&
 	sameLocalSettings(a.local_models, b.local_models) &&
 	a.skill_library === b.skill_library &&
 	a.network.on === b.network.on &&
@@ -331,8 +351,14 @@ export type SettingsWhy = {
 	readonly worktrees: string | null;
 	/** Whether new agents get the guidance on replies, which needs a `maxd` that has it. */
 	readonly guidance: string | null;
+	/** How long and how many old addresses the phones keep, which needs a `maxd` that keeps it. */
+	readonly remembered: string | null;
 	/** The room an agent that moves there needs, which an older `maxd` never checks. */
 	readonly moves: string | null;
+	/** How long a repeated alert stays quiet, which needs a `maxd` that keeps it. */
+	readonly repeatAlerts: string | null;
+	/** How GitLab projects' containers get tokens, which needs a `maxd` that makes them. */
+	readonly containerTokens: string | null;
 };
 
 /** Why each part of `device`'s settings can't change, given whether it answers. */
@@ -382,6 +408,9 @@ export const settingsWhy = (
 		workflowQuiet: tooOld(knowsWorkflowQuiet(view, device), false),
 		worktrees: tooOld(makesWorktrees(view, device), true),
 		guidance: tooOld(knowsGuidance(view, device), false),
+		remembered: tooOld(keepsRemembered(view, device), true),
 		moves: tooOld(checksMoves(view, device), true),
+		repeatAlerts: tooOld(knowsRepeatAlerts(view, device), false),
+		containerTokens: tooOld(makesContainerTokens(view, device), true),
 	};
 };

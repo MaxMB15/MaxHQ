@@ -42,10 +42,12 @@ mod limits;
 mod loading;
 mod lookups;
 mod move_agent;
+mod move_away;
 mod move_rights;
 mod move_room;
 mod move_self;
 mod move_tool;
+mod move_via_home;
 mod move_work;
 mod moved;
 mod note_tools;
@@ -64,6 +66,7 @@ mod renew;
 mod requests;
 mod restart;
 mod revive;
+mod rewind;
 mod running;
 mod runs;
 mod scheduled;
@@ -72,6 +75,7 @@ mod switch;
 mod take_over;
 mod timeline;
 mod tools;
+mod unprompted;
 mod user_sessions;
 pub mod vendors;
 mod workflow_env;
@@ -90,6 +94,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures::StreamExt;
+use maxhq_core::notify::gist;
 use maxhq_protocol::context::InlineRef;
 use maxhq_protocol::ids::{
     AccountId, AgentId, AttachmentId, AttentionId, ClientId, DeviceId, IdempotencyKey, PhoneId,
@@ -231,6 +236,7 @@ pub fn start(config: Config) -> Sessions {
     // client syncs.
     manager.publish_tasks();
     manager.load_move_rights();
+    manager.restore_away_moves();
     manager.publish_controls();
     manager.load_hidden();
     manager.load_command_rules();
@@ -312,24 +318,37 @@ pub struct Sessions {
 
 impl Sessions {
     /// A new client of the manager, for a connection whose client said
-    /// hello as `by`.
+    /// hello as `by` and named no computer, as tests stand in for the app.
+    #[cfg(test)]
     pub fn client(&self, by: ClientId) -> Client {
-        self.join(by, true, None)
+        self.join(by, true, None, None)
+    }
+
+    /// A new client for the app's connection, which runs on the computer
+    /// called `name`, so an answer it sends can be named on other screens.
+    pub fn app_client(&self, by: ClientId, name: Option<String>) -> Client {
+        self.join(by, true, None, name)
     }
 
     /// A new client for a connection that only carries an agent's tool
     /// calls, so no person is behind what it sends.
     pub fn tool_client(&self, by: ClientId) -> Client {
-        self.join(by, false, None)
+        self.join(by, false, None, None)
     }
 
     /// A new client for a phone's connection. Its switch decides what the
     /// manager does for it.
     pub fn phone_client(&self, by: ClientId, phone: PhoneId) -> Client {
-        self.join(by, true, Some(phone))
+        self.join(by, true, Some(phone), None)
     }
 
-    fn join(&self, by: ClientId, person: bool, phone: Option<PhoneId>) -> Client {
+    fn join(
+        &self,
+        by: ClientId,
+        person: bool,
+        phone: Option<PhoneId>,
+        name: Option<String>,
+    ) -> Client {
         let conn = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::channel(CLIENT_BACKLOG);
         let _ = self.tx.send(Input::Join {
@@ -337,6 +356,7 @@ impl Sessions {
             by,
             person,
             phone,
+            name,
             tx,
         });
         Client {
@@ -483,8 +503,8 @@ impl Sessions {
         let _ = self.tx.send(Input::WatchPulls(source));
     }
 
-    /// Shows, with each GitHub events task, why its repository can't be
-    /// polled, as `problems` says.
+    /// Shows, with each GitHub or GitLab events task, why its repository
+    /// or project can't be polled, as `problems` says.
     pub fn follow_problems(
         &self,
         problems: tokio::sync::watch::Receiver<crate::github_events::pollers::Problems>,
@@ -492,8 +512,8 @@ impl Sessions {
         scheduled::forward(self.tx.clone(), problems, scheduled::Later::Problems);
     }
 
-    /// Shows, with each GitHub events task, how its repository's webhook
-    /// stands, as `webhooks` says.
+    /// Shows, with each GitHub or GitLab events task, how its repository's
+    /// or project's webhook stands, as `webhooks` says.
     pub fn follow_webhooks(
         &self,
         webhooks: tokio::sync::watch::Receiver<crate::github_events::HookStates>,
@@ -595,6 +615,8 @@ enum Input {
         by: ClientId,
         person: bool,
         phone: Option<PhoneId>,
+        /// What the app's computer is called, as its hello said.
+        name: Option<String>,
         tx: mpsc::Sender<ServerMessage>,
     },
     /// A connection sent a message.
@@ -721,6 +743,8 @@ enum Input {
         key: IdempotencyKey,
         result: Result<Box<fork::Ready>, String>,
     },
+    /// Something came back for taking an agent back to a message.
+    Rewind(Box<rewind::Later>),
     /// Something came back for the agent tools.
     Agents(Box<agent_tools::Later>),
     /// Something came back for the actions agents asked you to do.
@@ -963,12 +987,18 @@ struct Manager {
     attention: HashMap<AttentionId, Open>,
     /// Answers already given.
     answers: HashMap<AttentionId, AnswerRow>,
+    /// What each client that connected since this run started runs on, so
+    /// an answer that lost can say where the first came from.
+    client_names: HashMap<ClientId, String>,
 
     /// Actions whose agent the manager creates once they finish.
     pending: HashMap<IdempotencyKey, Pending>,
     /// What each Codex agent being forked starts with, until its thread
     /// is copied.
     forks: HashMap<IdempotencyKey, fork::Forking>,
+    /// Each Codex agent going back to a message, until its thread is
+    /// copied.
+    rewinding: HashMap<IdempotencyKey, rewind::Going>,
     /// Actions the manager sent on its own.
     internal: HashMap<IdempotencyKey, Internal>,
     /// Actions that run once another finishes.
@@ -1110,8 +1140,10 @@ impl Manager {
             searches: conversations::Searches::new(config.search),
             attention: HashMap::new(),
             answers: HashMap::new(),
+            client_names: HashMap::new(),
             pending: HashMap::new(),
             forks: HashMap::new(),
+            rewinding: HashMap::new(),
             internal: HashMap::new(),
             followups: HashMap::new(),
             answering: HashMap::new(),
@@ -1192,6 +1224,7 @@ impl Manager {
             let queued = self.work.len();
             self.restart_for_trust();
             self.own_moves_due();
+            self.away_moves_due();
             self.sync();
             // A Codex thread let go to load its files goes before any wait.
             if self.work.len() > queued {
@@ -1245,6 +1278,7 @@ impl Manager {
             .chain(self.reading_deadline())
             .chain(self.moves.deadline())
             .chain(self.carry_deadline())
+            .chain(self.poll_deadline())
             .chain(self.task_deadline())
             .chain(self.idle.deadline())
             .chain(self.pace.deadline())
@@ -1322,10 +1356,15 @@ impl Manager {
                 by,
                 person,
                 phone,
+                name,
                 tx,
             } => {
-                self.clients
-                    .insert(conn, Viewer::new(by, person, phone, tx));
+                let mut viewer = Viewer::new(by, person, phone, tx);
+                viewer.name = name
+                    .map(|name| name.trim().to_owned())
+                    .filter(|name| !name.is_empty());
+                self.clients.insert(conn, viewer);
+                self.client_name(conn);
             }
             Input::Message { conn, message } => self.message(conn, *message),
             Input::TerminalOpen {
@@ -1380,6 +1419,7 @@ impl Manager {
                 }
             }
             Input::Forked { key, result } => self.forked(key, result),
+            Input::Rewind(later) => self.rewind_later(*later),
             Input::Staged { key, result } => {
                 let outcome = match result {
                     Ok(attachment) => {
@@ -1587,7 +1627,7 @@ impl Manager {
         let mut owed: Vec<ServerMessage> = behind.results.into();
         for agent in behind.stale {
             // A read still filling the timeline resets it once it's done.
-            let filling = self.loading.waits(agent)
+            let filling = self.loading.unread(agent)
                 || self
                     .reads
                     .get(&agent)
@@ -1692,7 +1732,13 @@ impl Manager {
         };
         agent.asleep = held.released;
         agent.usage = self.memory.shown(lead).cloned().map(Box::new);
+        // The jobs come from the port poll, and the CLI's own words for
+        // what it left running from its driver.
+        let tasks = (agent.running.take()).map_or_else(Vec::new, |running| running.tasks);
         agent.running = self.running(session);
+        if !tasks.is_empty() {
+            agent.running.get_or_insert_with(Default::default).tasks = tasks;
+        }
         agent.permission = Some(AgentPermission {
             requested: held.mode,
             effective: agent.permission.as_ref().and_then(|p| p.effective),
@@ -1732,6 +1778,13 @@ impl Manager {
             agent.activity = Activity::NotAccessible;
         } else {
             self.wait_on_children(lead, &mut agent);
+            // A card of MaxHQ's own that holds one of its calls waits on you
+            // as its CLI's own prompt does, which goes first while it's open.
+            if !matches!(agent.activity, Activity::NeedsInput { .. })
+                && let Some(attention) = self.held_card(lead)
+            {
+                agent.activity = Activity::NeedsInput { attention };
+            }
             // An idle agent that waits on an action you do shows as needing
             // you, never as finished.
             let idle = matches!(
@@ -1742,12 +1795,35 @@ impl Manager {
                 agent.activity = Activity::NeedsInput { attention };
             }
         }
+        // What the turn ended with, for the notification that says it
+        // finished, once no turn runs.
+        if matches!(
+            agent.activity,
+            Activity::Idle | Activity::IdleCacheWarm { .. } | Activity::DoneUnread
+        ) {
+            agent.ended_with = self.ended_with(lead);
+        }
         if held.login == LoginKind::ModelServer {
             let used = agent.context.as_ref().map(|context| context.used_tokens);
             agent.local = crate::local_models::run_of(held.account, agent.model.as_deref(), used)
                 .map(Box::new);
         }
         Some(agent)
+    }
+
+    /// The first sentence or heading of `lead`'s reply in its last turn,
+    /// from the timeline this device keeps: its newest reply since the last
+    /// message that went to it, if it replied.
+    fn ended_with(&self, lead: AgentId) -> Option<String> {
+        let timeline = self.timelines.get(&lead)?;
+        let reply = (timeline.items().rev())
+            .filter(|item| item.parent.is_none() && !is_queued(item))
+            .find_map(|item| match &item.body {
+                ItemBody::AssistantMessage { text, .. } => Some(Some(text.clone())),
+                ItemBody::UserMessage { .. } => Some(None),
+                _ => None,
+            })??;
+        gist::reply_line(&reply, gist::LINE_CHARS)
     }
 
     /// Shows the agents on `account` what their model server does now.
@@ -1903,6 +1979,7 @@ impl Manager {
             usage: None,
             update: None,
             worktree: None,
+            ended_with: None,
         }
     }
 
@@ -2057,12 +2134,50 @@ impl Manager {
         self.answers.insert(event, row);
     }
 
+    /// What the client on connection `conn` runs on, as you named it: the
+    /// phone's name, or the computer the app said hello from. It's kept by
+    /// the client's ID, so an answer that loses to this one later can name
+    /// it even once it has gone.
+    fn client_name(&mut self, conn: u64) -> Option<String> {
+        let viewer = self.clients.get(&conn)?;
+        let by = viewer.by;
+        let name = match viewer.phone {
+            Some(phone) => match self.hub.get(&EntityKey::Phone {
+                phone,
+                device: self.device,
+            }) {
+                Some(Entity::Phone(found)) => Some(found.name.trim().to_owned()),
+                _ => None,
+            },
+            None => viewer.name.clone(),
+        }
+        .filter(|name| !name.is_empty());
+        if let Some(name) = &name {
+            self.client_names.insert(by, name.clone());
+        }
+        name.or_else(|| self.client_names.get(&by).cloned())
+    }
+
+    /// Why an answer lost: the one that got there first, as `row` keeps
+    /// it, named by where it came from when this run knows.
+    fn answered_first(&self, row: &AnswerRow) -> maxhq_protocol::attention::AnswerOutcome {
+        maxhq_protocol::attention::AnswerOutcome::AlreadyAnswered {
+            answered_at: row.at,
+            answered_by: row.by,
+            answered_on: self.client_names.get(&row.by).cloned(),
+        }
+    }
+
     /// Closes an attention event if it's open.
     fn close_attention(&mut self, event: AttentionId) {
-        if self.attention.remove(&event).is_some() {
+        if let Some(open) = self.attention.remove(&event) {
             self.hub.apply_held([Change::Remove {
                 key: EntityKey::Attention(event),
             }]);
+            // Its agent no longer needs you for it.
+            if open.holds {
+                self.publish(open.agent);
+            }
         }
     }
 

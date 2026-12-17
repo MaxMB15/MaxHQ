@@ -23,6 +23,7 @@ use crate::drive::PlaceHost;
 use crate::recipe;
 use crate::session::holders::{Checkout, Container};
 use crate::session::restart::{Flag, FlagKind};
+use crate::session::unprompted::ClaudeSession;
 
 /// A setup-token for tests. It isn't a real one.
 const TOKEN: &str = "test-not-a-real-token";
@@ -2446,4 +2447,77 @@ async fn a_queued_picture_in_a_container_goes_again_after_a_restart() {
     .await;
     assert_eq!(paths_sent(&guest, s2), [picture]);
     assert_eq!(sent_to(&guest, s2), ["forged"]);
+}
+
+#[tokio::test]
+async fn an_agent_nobody_sent_a_message_starts_fresh_after_its_machine_restarted() {
+    let mut h = Harness::new();
+    let (agent, session) = h.start_claude(None).await;
+    let (uuid, _) = h.vendors.launches()[0];
+    h.vendors
+        .claude_files(&uuid.to_string(), ClaudeSession::Unstarted);
+
+    h.shut_down_host("boot-2").await;
+    h.moved(agent, session).await;
+    assert_eq!(
+        h.vendors.launches().last().copied(),
+        Some((uuid, false)),
+        "--resume of a session with no file would exit at once"
+    );
+    tokio::time::sleep(QUIET).await;
+    assert!(!matches!(h.agent(agent).activity, Activity::Error { .. }));
+    assert_eq!(h.holders.sessions().len(), 2, "it starts once and stays up");
+}
+
+#[tokio::test]
+async fn a_restart_logs_one_notice_for_the_bell_and_names_the_device_for_its_push() {
+    let mut h = Harness::new();
+    let (busy, session) = h.start_claude(Some("Run the tests")).await;
+    let say = Say {
+        agents: vec![h.reported(busy, Activity::Busy)],
+        ..Say::default()
+    };
+    h.say(session, &say).await;
+
+    h.shut_down_host("boot-2").await;
+    h.moved(busy, session).await;
+    h.clock.advance(Duration::from_secs(10));
+    let me = h.host.id;
+    let list = |h: &Harness| {
+        let db = h.db.clone();
+        async move {
+            match crate::notices::answer(
+                db,
+                me,
+                me,
+                maxhq_protocol::notices::NoticeCall::List { limit: 20 },
+                maxhq_protocol::PROTOCOL_VERSION,
+            )
+            .await
+            {
+                ActionOutcome::Notices { page } => page.notices,
+                other => panic!("expected a page, got {other:?}"),
+            }
+        }
+    };
+    let mut notices = Vec::new();
+    for _ in 0..200 {
+        notices = list(&h).await;
+        if !notices.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let [notice] = notices.as_slice() else {
+        panic!("expected one notice, got {notices:?}");
+    };
+    assert_eq!(notice.kind, maxhq_protocol::notices::NoticeKind::Restart);
+    assert_eq!(notice.agent, None);
+    assert_eq!(notice.title, h.host.name);
+    let restart = notice.restart.as_ref().expect("it lists the agents");
+    assert_eq!(restart.resumed, [busy]);
+    assert_eq!(
+        notice.summary.as_deref(),
+        Some("Restarted while an agent was busy. It carries on.")
+    );
 }

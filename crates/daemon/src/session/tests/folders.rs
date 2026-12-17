@@ -109,7 +109,7 @@ fn hook_scan() -> FolderScan {
 }
 
 impl Harness {
-    fn restricted(&self, session: SessionId) -> bool {
+    pub(super) fn restricted(&self, session: SessionId) -> bool {
         has_flags(&self.holders, session)
     }
 
@@ -122,7 +122,7 @@ impl Harness {
     }
 
     /// The folder trust cards open now.
-    fn cards(&self) -> Vec<AttentionEvent> {
+    pub(super) fn cards(&self) -> Vec<AttentionEvent> {
         self.hub
             .snapshot()
             .entities
@@ -137,7 +137,7 @@ impl Harness {
     }
 
     /// Waits for the one card there should be.
-    async fn card(&self) -> AttentionEvent {
+    pub(super) async fn card(&self) -> AttentionEvent {
         eventually("a card", || !self.cards().is_empty()).await;
         let cards = self.cards();
         assert_eq!(cards.len(), 1, "{cards:#?}");
@@ -149,7 +149,7 @@ impl Harness {
         assert_eq!(self.cards(), Vec::new());
     }
 
-    async fn answer_card(&mut self, event: AttentionId, label: &str) -> AnswerOutcome {
+    pub(super) async fn answer_card(&mut self, event: AttentionId, label: &str) -> AnswerOutcome {
         let key = IdempotencyKey::generate();
         self.phone.send(pick(key, event, label));
         self.phone.answered(key).await

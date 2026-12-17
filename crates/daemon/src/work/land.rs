@@ -4,7 +4,8 @@
 //! Landing an agent's work on the device it goes to, in a worktree made for
 //! it. The checkout there, its branch and what's changed in it stay as they
 //! are: only a branch with no commits of its own moves, and never one that's
-//! checked out.
+//! checked out. Work that's only another device's word gets a branch of its
+//! own, and no branch goes by a name git already reads as something else.
 //!
 //! The pack comes from a repository an agent could have prepared. Git first
 //! takes it apart beside the repository, where it checks each object, every
@@ -41,7 +42,7 @@ use crate::changes::inside;
 use crate::changes::snapshot::{read_still, Difference, Name, State};
 use crate::db::Db;
 use crate::guest::worktree::check_name;
-use crate::worktrees::{self, LandedBranch, Record, Tree};
+use crate::worktrees::{self, Came, LandedBranch, Record, Tree};
 
 /// How long a look at where work would land may take.
 const LOOK_WITHIN: Duration = Duration::from_secs(30);
@@ -66,6 +67,9 @@ pub(crate) struct Where {
     pub(crate) kept: ProjectWorktrees,
     /// The most work that lands here, in MB.
     pub(crate) limit_mb: u32,
+    /// Whether the device it comes from asked for the move, so it may hold
+    /// what anyone who broke in there wants.
+    pub(crate) unproven: bool,
     /// The time now.
     pub(crate) now: Timestamp,
 }
@@ -99,6 +103,9 @@ fn find(look: &WorkLook, at: &Where) -> Result<WorkLanding, WorkStays> {
     if let Some(why) = cant_hold(git, &look.twins, &look.odd_name).map_err(failed)? {
         return Err(why);
     }
+    if !is_object(&look.head) {
+        return Err(failed("the commit it's on can't be read".into()));
+    }
     // The worktree has every file of the checkout, which is about as big
     // here as it is there.
     let files = files_in(git, None, "HEAD").map_err(failed)?;
@@ -109,9 +116,13 @@ fn find(look: &WorkLook, at: &Where) -> Result<WorkLanding, WorkStays> {
             .fold(look.work.bytes, |sum, file| sum.saturating_add(file.bytes)),
     )?;
     let history: HashSet<&String> = look.history.iter().collect();
-    let chosen = choose(git, look.branch.as_deref(), &look.head, |tip| {
-        Ok(history.contains(&tip.to_owned()))
-    })
+    let chosen = choose(
+        git,
+        look.branch.as_deref(),
+        &look.head,
+        at.unproven,
+        |tip| Ok(history.contains(&tip.to_owned())),
+    )
     .map_err(failed)?;
     let holder = holder.to_string_lossy();
     let path = worktrees::next_folder(&holder, &at.project, &chosen.name)
@@ -221,11 +232,13 @@ struct Chosen {
 /// Picks the branch that work on commit `head` lands on: the `wanted` one
 /// when it's free, or when nothing has it checked out and `ours` says that
 /// its last commit is one the work builds on. Any other gets a number
-/// behind its name.
+/// behind its name, and so does one that's here already when the work is
+/// `unproven`.
 fn choose(
     git: &Git<'_>,
     wanted: Option<&str>,
     head: &str,
+    unproven: bool,
     ours: impl Fn(&str) -> Result<bool, String>,
 ) -> Result<Chosen, String> {
     let folds = folds_case(git)?;
@@ -262,6 +275,23 @@ fn choose(
                 && !name.starts_with(&format!("{other}/"))
         })
     };
+    // A branch `origin/main` here would stand for the remote's own in every
+    // command you type, and one named as a tag would hide behind it.
+    let remotes = git.lines(["remote"])?;
+    let remotes = |name: &str| {
+        let name = same(name);
+        remotes.iter().any(|remote| {
+            let remote = same(remote);
+            name == remote || name.starts_with(&format!("{remote}/"))
+        })
+    };
+    let fits = |name: &str| -> Result<bool, String> {
+        if !free(name) || remotes(name) {
+            return Ok(false);
+        }
+        let reads = git.command(["rev-parse", "--verify", "--quiet", name]);
+        Ok(!git.says_yes(reads)?)
+    };
     let chosen = |name: &str, was: Option<&str>, renamed| Chosen {
         name: name.to_owned(),
         was: was.map(str::to_owned),
@@ -278,8 +308,9 @@ fn choose(
         Some(wanted) => {
             let there = here.iter().find(|(name, _)| *name == wanted);
             let renamed = match there {
-                _ if free(wanted) => return Ok(chosen(wanted, None, None)),
+                _ if fits(wanted)? => return Ok(chosen(wanted, None, None)),
                 _ if out.contains(&wanted) => BranchRenamed::CheckedOut,
+                _ if unproven => BranchRenamed::Name,
                 Some((_, tip)) if ours(tip)? => return Ok(chosen(wanted, Some(tip), None)),
                 Some(_) => BranchRenamed::OwnCommits,
                 None => BranchRenamed::Name,
@@ -288,20 +319,21 @@ fn choose(
         }
     };
     let flat = base.replace('/', "-");
-    [base, flat]
-        .into_iter()
-        .flat_map(|base| {
-            (1..=MAX_TRIES).map(move |n| {
-                if n == 1 {
-                    base.clone()
-                } else {
-                    format!("{base}-{n}")
-                }
-            })
+    let names = [base, flat].into_iter().flat_map(|base| {
+        (1..=MAX_TRIES).map(move |n| {
+            if n == 1 {
+                base.clone()
+            } else {
+                format!("{base}-{n}")
+            }
         })
-        .find(|name| free(name))
-        .map(|name| chosen(&name, None, Some(renamed)))
-        .ok_or_else(|| "every name for its branch is taken".to_owned())
+    });
+    for name in names {
+        if fits(&name)? {
+            return Ok(chosen(&name, None, Some(renamed)));
+        }
+    }
+    Err("every name for its branch is taken".to_owned())
 }
 
 /// A branch's name with what MaxHQ's own may not have in it taken out.
@@ -348,9 +380,9 @@ pub(super) async fn land(
 ) -> Result<(Tree, WorkState, WorkPlace), String> {
     let (from, wanted) = (staged.to_owned(), pack.clone());
     let (asked, agreed) = (branch.to_owned(), trusted.map(str::to_owned));
-    let folder = at.folder.clone();
+    let to = at.clone();
     let unpacked =
-        worktrees::blocking(move || unpack(&folder, &from, &wanted, &asked, agreed.as_deref()))
+        worktrees::blocking(move || unpack(&to, &from, &wanted, &asked, agreed.as_deref()))
             .await??;
     let name = unpacked.chosen.name.clone();
     let holder = worktrees::holder(&at.holder, &unpacked.root)?;
@@ -366,6 +398,9 @@ pub(super) async fn land(
         landed: Some(LandedBranch {
             was: unpacked.chosen.was.clone(),
             now: pack.state.head.clone(),
+        }),
+        came: Some(Came {
+            unproven: at.unproven,
         }),
     };
     // The record goes in first, so a `maxd` that stops now knows what to
@@ -406,16 +441,16 @@ pub(super) async fn land(
     Ok((tree, state, place))
 }
 
-/// Takes the pack apart beside the repository around `folder`, checks all of
+/// Takes the pack apart beside the repository where it lands, checks all of
 /// it, then puts it in. No branch leads to it yet.
 fn unpack(
-    folder: &Path,
+    at: &Where,
     staged: &Path,
     pack: &WorkPack,
     branch: &str,
     trusted: Option<&str>,
 ) -> Result<Unpacked, String> {
-    let checkout = Checkout::open(folder, true, LAND_WITHIN).map_err(|why| reason(&why))?;
+    let checkout = Checkout::open(&at.folder, true, LAND_WITHIN).map_err(|why| reason(&why))?;
     checkout.agreed(trusted)?;
     let Checkout { git, tree, .. } = &checkout;
     let WorkState {
@@ -471,7 +506,7 @@ fn unpack(
             .fold(0, |sum, file| sum.saturating_add(file.bytes));
         check_names(git, &found)?;
     }
-    let chosen = choose(git, Some(branch), head, |tip| {
+    let chosen = choose(git, Some(branch), head, at.unproven, |tip| {
         let mut command = git.command(["merge-base", "--is-ancestor", tip, head]);
         beside.hand_to(&mut command);
         git.says_yes(command)
@@ -674,6 +709,11 @@ fn put_large(from: &Path, storage: &Path, oid: &str) -> io::Result<()> {
     let to = large::place(storage, oid);
     if to.is_file() {
         return Ok(());
+    }
+    // Everything in that folder goes by what it holds, and stays when the
+    // landing fails.
+    if digest(from)?.0 != oid {
+        return Err(io::Error::other("it isn't what its name says"));
     }
     let folder = to.parent().ok_or(io::ErrorKind::InvalidInput)?;
     std::fs::create_dir_all(folder)?;

@@ -29,6 +29,13 @@ export const workGoes = (work: MoveWork | null | undefined): boolean =>
 /** A size of work, such as "1.4 MB" or "2 GB". */
 const size = (bytes: number): string => (bytes >= 1e9 ? formatFileSize(bytes) : formatBytes(bytes));
 
+/** The most work a device takes when it doesn't say, in MB, as one transfer does. */
+const MOST_MB = 2000;
+
+/** The most the device it goes to takes of it, such as "1 GB". */
+export const workLimit = (work: MoveWork | null | undefined): string =>
+	size((work?.limit_mb ?? MOST_MB) * 1e6);
+
 const names = (all: readonly string[]): string => {
 	const first = all.slice(0, NAMED).join(", ");
 	return all.length <= NAMED

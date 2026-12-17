@@ -9,6 +9,7 @@
 import { t } from "@maxhq/shared/i18n";
 
 import { accessOf, accessTitle } from "@maxhq/shared/agent-access/access-card";
+import { awayItem } from "@maxhq/shared/agent-access/away-ask";
 import { moveOf, moveTitle } from "@maxhq/shared/agent-access/move-card";
 import { reachOf, reachTitle } from "@maxhq/shared/agent-access/reach-card";
 import { decidedLine } from "@maxhq/shared/agent-view/answer";
@@ -83,6 +84,16 @@ export const promptOfEvent = (event: AttentionEvent): Prompt => {
 		permission,
 		decided: null,
 	};
+};
+
+/**
+ * The prompt for the agent's own screen while its feed has no card for it.
+ * One the device that runs MaxHQ asks about an agent elsewhere never gets a
+ * card there, and holds its question itself.
+ */
+export const promptWithoutCard = (event: AttentionEvent): Prompt => {
+	const item = awayItem(event);
+	return item ? promptOfItem(item, event) : promptOfEvent(event);
 };
 
 /** The prompt as the feed has it, with the event while it's still open. */

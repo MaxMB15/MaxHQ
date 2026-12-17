@@ -252,7 +252,7 @@ impl Manager {
             },
             None => None,
         };
-        let setup = self.project_worktrees(info.workspace).setup;
+        let setup = self.setup_for(&tree.record, info.workspace);
         let Tree {
             path,
             cwd,
@@ -325,6 +325,15 @@ impl Manager {
             Some(command) => self.run_setup(lead, command),
             None => self.worktree_ready(lead),
         }
+    }
+
+    /// The setup command that a worktree of a project in `workspace` gets.
+    /// It runs as you, outside any sandbox, and would run what's in the
+    /// files, as `pnpm install` does. So one with files from another device
+    /// gets none, and the agent hears that it can run it.
+    fn setup_for(&self, record: &Record, workspace: WorkspaceId) -> Option<String> {
+        let setup = self.project_worktrees(workspace).setup;
+        setup.filter(|_| record.came.is_none())
     }
 
     /// Runs a worktree's setup command at its top, in a fresh shell.
@@ -546,10 +555,11 @@ impl Manager {
         match made {
             Ok((record, missed)) => {
                 info!(agent = %lead, path = %path.display(), "made the agent's worktree again");
+                let workspace = self.held.get(&lead).map(|held| held.agent.workspace);
+                let setup = workspace.and_then(|workspace| self.setup_for(&record, workspace));
                 if let Some(held) = self.held.get_mut(&lead) {
                     held.branch = Some(record.branch);
                 }
-                let setup = self.worktrees_kept(lead).setup;
                 self.tree_there(lead, &missed, setup);
             }
             Err(reason) => {

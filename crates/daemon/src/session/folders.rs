@@ -8,7 +8,7 @@
 //! [`crate::folder_trust`].
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use maxhq_protocol::attention::{AnswerOutcome, AttentionAnswer};
@@ -44,6 +44,11 @@ pub struct FolderCheck {
     locked: Vec<String>,
     /// The workspace whose guest reads the folder, when it isn't here.
     guest: Option<WorkspaceId>,
+    /// The worktree it's in, when that holds work that's only another
+    /// device's word. What you trusted of the project doesn't count there,
+    /// since a trusted hook can run a file that came along, and what you
+    /// trust there counts only there.
+    apart: Option<PathBuf>,
 }
 
 /// An agent kept from its folder's files, or told of them. Stored, since
@@ -165,11 +170,14 @@ async fn check_folder(check: FolderCheck, db: Db, places: Arc<dyn HolderPlaces>)
 /// when the guest hasn't.
 fn judge(check: FolderCheck, from_guest: Option<FolderScan>, db: &Db) -> Judged {
     let here = from_guest.is_none();
-    let all = from_guest.unwrap_or_else(|| folder_trust::scan_here(&check.cwd, &check.locked));
+    let mut all = from_guest.unwrap_or_else(|| folder_trust::scan_here(&check.cwd, &check.locked));
     let paths = match check.vendor {
         Vendor::Codex => folder_trust::codex_paths(&check.cwd, &all.key, here),
         _ => Vec::new(),
     };
+    if let Some(tree) = &check.apart {
+        all.key = format!("{} in {}", all.key, tree.display());
+    }
     let scan = folder_trust::only(&all, check.vendor);
     let fingerprint = folder_trust::fingerprint(&scan.files);
     let fine = !scan.failed
@@ -270,7 +278,19 @@ impl Manager {
                 PlaceHost::Local => None,
                 PlaceHost::Guest { workspace } => Some(workspace),
             },
+            apart: matches!(place.host, PlaceHost::Local)
+                .then(|| self.unproven_tree(&place.cwd))
+                .flatten(),
         }
+    }
+
+    /// The worktree around `cwd`, when a device that asked for the move of
+    /// its own agent sent what's in it.
+    fn unproven_tree(&self, cwd: &Path) -> Option<PathBuf> {
+        let mut around = cwd.ancestors();
+        let (path, record) = around.find_map(|path| Some((path, self.db.worktree(path)?)))?;
+        let unproven = record.came.is_some_and(|came| came.unproven);
+        unproven.then(|| path.to_path_buf())
     }
 
     /// Codex reads a folder's files when it loads a thread, so a start or
@@ -314,7 +334,7 @@ impl Manager {
         let (place, agent) = match &mut action {
             Action::Start { place, agent, .. } => (place, *agent),
             Action::Adopt { place, agent, .. } => (place, Some(*agent)),
-            Action::Fork { place, .. } => (place, None),
+            Action::Fork { place, fork, .. } => (place, fork.agent),
             _ => return,
         };
         let trust = match &judged {
@@ -395,6 +415,7 @@ impl Manager {
                 agent,
                 ours: true,
                 expires_at: event.expires_at,
+                holds: false,
             },
         );
         self.hub.apply_held([Change::Upsert {

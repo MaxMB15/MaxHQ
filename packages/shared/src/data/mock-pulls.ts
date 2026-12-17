@@ -52,10 +52,14 @@ export type PullCalls = Pick<
 	| "checkForgeSignIn"
 	| "setForgeToken"
 	| "forgetForgeSignIn"
+	| "setForgeProjectToken"
 >;
 
 /** A GitLab sign-in, as a device publishes it. */
 export type GitlabUser = Extract<CredentialKind, { type: "gitlab_user" }>;
+
+/** A token for a GitLab project's containers, as a device publishes it. */
+export type GitlabProject = Extract<CredentialKind, { type: "gitlab_project" }>;
 
 const DONE: ActionResult = { status: "ok", data: { status: "done" } };
 
@@ -93,6 +97,7 @@ export const noPulls: PullCalls = {
 	checkForgeSignIn: async () => DONE,
 	setForgeToken: async () => refused("This device can't sign in to GitLab."),
 	forgetForgeSignIn: async () => DONE,
+	setForgeProjectToken: async () => refused("This device makes no containers."),
 };
 
 /** The login a sample GitLab sign-in gives. */
@@ -560,6 +565,8 @@ export const mockPulls = ({
 	gitlab?: {
 		readonly signedIn: (device: DeviceId, kind: GitlabUser) => void;
 		readonly signedOut: (device: DeviceId, host: string) => boolean;
+		/** Holds a token you gave for a project's containers. */
+		readonly gave?: (device: DeviceId, kind: GitlabProject) => void;
 	};
 }): MockPulls => {
 	const pulls = new Map(samplePulls(now()).map((p) => [p.number, p]));
@@ -831,6 +838,21 @@ export const mockPulls = ({
 			gitlab?.signedOut(device, host)
 				? DONE
 				: refused(`This device isn't signed in to ${host}.`),
+		setForgeProjectToken: async (device, forge, host, path, token) => {
+			const why = forgeRefusal(forge);
+			if (why) return refused(why);
+			if (token.trim() === "") return refused("That doesn't look like a token.");
+			if (!path.includes("/"))
+				return refused("That isn't a project's path, such as group/app.");
+			gitlab?.gave?.(device, {
+				type: "gitlab_project",
+				host,
+				path,
+				scopes: ["read_repository", "write_repository"],
+				expires_at: now() + TOKEN_LIFETIME_MS,
+			});
+			return DONE;
+		},
 	};
 
 	const linksOf = (agent: AgentId): PullLink[] | undefined =>

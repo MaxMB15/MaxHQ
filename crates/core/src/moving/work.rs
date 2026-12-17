@@ -5,15 +5,25 @@
 //! along, from what both devices found, whether it still does by the time
 //! the agent leaves, and the words for it.
 
+use maxhq_protocol::agents::MoveLimits;
 use maxhq_protocol::work::{
-    BranchRenamed, MoveWork, WorkLanding, WorkLook, WorkPlace, WorkStays, WorkWarning,
+    BigFile, BranchRenamed, EnvFile, MoveWork, WorkLanding, WorkLook, WorkPlace, WorkPrograms,
+    WorkStays, WorkWarning, MAX_ENV_FILES, MAX_HISTORY, MAX_NAMES,
 };
+
+use super::unproven_name;
 
 /// One MB, as disks and this limit count it.
 const MB: u64 = 1_000_000;
 
 /// The most env files a line names.
 const NAMED: usize = 5;
+
+/// The most settings that name programs a card lists for another device,
+/// the most characters of a token that stands for them, and of a branch.
+const MAX_SETTINGS: usize = 20;
+const MAX_TOKEN: usize = 128;
+const MAX_BRANCH: usize = 200;
 
 /// What the move does with the work, from what the device the agent leaves
 /// found (`look`) and what the one it goes to says (`landing`). None for
@@ -33,6 +43,7 @@ pub fn plan(look: Option<&WorkLook>, landing: Option<&WorkLanding>) -> MoveWork 
     if let Some(why) = &landing.stays {
         return staying(work, why.clone());
     }
+    work.limit_mb = landing.limit_mb;
     if let Some(limit_mb) = landing.limit_mb
         && work.bytes > u64::from(limit_mb) * MB
     {
@@ -44,6 +55,137 @@ pub fn plan(look: Option<&WorkLook>, landing: Option<&WorkLanding>) -> MoveWork 
         return staying(work, WorkStays::Other);
     }
     work
+}
+
+/// What the device called `from` found in an agent's folder, held to what a
+/// device can find there. It may have been broken into, so nothing in it
+/// reads as another device's word or MaxHQ's own, and none of it is longer
+/// than a card has room for.
+pub fn from_elsewhere(look: WorkLook, from: &str) -> WorkLook {
+    let name = |name: &String| unproven_name(name);
+    let few = |names: &[String], most: usize| names.iter().take(most).map(name).collect();
+    let WorkLook {
+        work,
+        head,
+        branch,
+        mut history,
+        twins,
+        odd_name,
+    } = look;
+    history.truncate(MAX_HISTORY);
+    let mut warnings: Vec<WorkWarning> = Vec::new();
+    for warning in &work.warnings {
+        let same = |other: &WorkWarning| alike(other, warning);
+        if warnings.iter().any(same) {
+            continue;
+        }
+        let mut warning = warning.clone();
+        if let WorkWarning::InnerRepos { names, .. }
+        | WorkWarning::OutsideLinks { names, .. }
+        | WorkWarning::Overlooked { names, .. } = &mut warning
+        {
+            *names = few(names, MAX_NAMES);
+        }
+        warnings.push(warning);
+    }
+    let programs = work
+        .programs
+        .iter()
+        // Only the other device speaks for the repository there.
+        .filter(|programs| !programs.there && programs.token.len() <= MAX_TOKEN)
+        .take(1);
+    let programs = programs.map(|programs| WorkPrograms {
+        there: false,
+        settings: few(&programs.settings, MAX_SETTINGS),
+        token: programs.token.clone(),
+    });
+    let stays = work.stays.as_ref().map(|why| match why {
+        WorkStays::Container | WorkStays::NoRepo | WorkStays::NoCommits | WorkStays::Unfinished => {
+            why.clone()
+        }
+        WorkStays::Failed { reason } => WorkStays::Failed {
+            reason: format!("What {from} says of it: \"{}\".", unproven_name(reason)),
+        },
+        _ => WorkStays::Other,
+    });
+    WorkLook {
+        work: MoveWork {
+            commits: work.commits,
+            files: work.files,
+            ignored: work.ignored,
+            ignored_names: few(&work.ignored_names, MAX_NAMES),
+            env_files: few(&work.env_files, MAX_ENV_FILES),
+            bytes: work.bytes,
+            biggest: work.biggest.map(|big| BigFile {
+                path: name(&big.path),
+                ..big
+            }),
+            limit_mb: None,
+            lands: None,
+            stays,
+            warnings,
+            programs: programs.collect(),
+        },
+        head,
+        branch: branch.map(|branch| branch.chars().take(MAX_BRANCH).collect()),
+        history,
+        twins: twins.map(|(first, second)| (name(&first), name(&second))),
+        odd_name: odd_name.as_ref().map(name),
+    }
+}
+
+/// Why a move that a device on its own word asks for no longer may, now
+/// that the work was looked at again, where [`changed_since`] lets more of
+/// the same go: you saw that there was nothing, or none of the ignored files
+/// it names now.
+pub fn unseen(saw: &MoveWork, now: Option<&MoveWork>) -> Option<&'static str> {
+    let now = now?;
+    if saw.stays.is_none() && is_nothing(saw) && !is_nothing(now) {
+        return Some("There's work in its folder now that the user didn't see.");
+    }
+    (goes(now)
+        && now
+            .env_files
+            .iter()
+            .any(|file| !saw.env_files.contains(file)))
+    .then_some("It would take along a file that git ignores and the user didn't see.")
+}
+
+/// Why packed work of `bytes` with the ignored files `env` may not go as
+/// `work` says it does, as the device that runs the move finds out itself.
+pub fn breaks(work: &MoveWork, bytes: u64, env: &[EnvFile], to: &str) -> Option<String> {
+    let limit_mb = work.limit_mb.unwrap_or(MoveLimits::MAX_WORK_MB);
+    if bytes > u64::from(limit_mb) * MB {
+        return Some(stays(&WorkStays::TooBig { limit_mb }, "", to));
+    }
+    let named = |file: &EnvFile| {
+        let mut names = work.env_files.iter();
+        names.any(|name| *name == file.path || *name == unproven_name(&file.path))
+    };
+    // Two long names can be cut to the same one.
+    let fine = env.len() <= work.env_files.len() && env.iter().all(named);
+    (!fine).then(|| "A file that git ignores came along, and nothing said it would.".to_owned())
+}
+
+/// What a card adds about the work when the device called `from` asks for
+/// the move itself: whose word it is, and what could be in it.
+pub fn unproven_work(work: Option<&MoveWork>, from: &str, to: &str) -> String {
+    let Some(work) = work.filter(|work| goes(work)) else {
+        let stops = if work.is_some_and(|work| work.stays.is_some()) {
+            ""
+        } else {
+            ", and the move stops if there's work in it by the time the agent leaves"
+        };
+        return format!("What's in that folder is {from}'s word too{stops}.");
+    };
+    let limit_mb = work.limit_mb.unwrap_or(MoveLimits::MAX_WORK_MB);
+    format!(
+        "What goes along, how much of it and what stays are {from}'s word too. {to} takes no more \
+         than {}, and moves no branch for it. If somebody broke into {from}, those files can hold \
+         anything, and do harm once something runs them on {to}. Until you trust them there, the \
+         new agent starts without the hooks, MCP servers and settings in them.",
+        size(u64::from(limit_mb) * MB)
+    )
 }
 
 /// `work`, staying for the reason `why`.
@@ -96,9 +238,7 @@ pub fn changed_since(
         return None;
     }
     let seen = |warning: &WorkWarning| {
-        let same =
-            |other: &WorkWarning| std::mem::discriminant(other) == std::mem::discriminant(warning);
-        saw.is_some_and(|saw| saw.warnings.iter().any(same))
+        saw.is_some_and(|saw| saw.warnings.iter().any(|other| alike(other, warning)))
     };
     if let Some(new) = now.warnings.iter().find(|warning| !seen(warning)) {
         return Some(warns(new, from));
@@ -112,6 +252,11 @@ pub fn changed_since(
         .then(|| {
             "Git would run programs the user hasn't agreed to, to take the work along.".to_owned()
         })
+}
+
+/// Whether two warnings are about the same kind of thing.
+fn alike(one: &WorkWarning, other: &WorkWarning) -> bool {
+    std::mem::discriminant(one) == std::mem::discriminant(other)
 }
 
 /// A number of bytes of work, such as `1.5 MB`.
@@ -381,10 +526,10 @@ pub fn stays(why: &WorkStays, from: &str, to: &str) -> String {
     }
 }
 
-/// What the new agent hears about the work, as one line. `place` is the
-/// folder it runs in, and `work` none when its work stayed or there was
-/// none.
-pub fn arrived(work: Option<&MoveWork>, from: &str) -> String {
+/// What the new agent hears about the work, as one line. `work` is none when
+/// its work stayed or there was none, and `setup` the project's command for
+/// new worktrees, which doesn't run for files from another device.
+pub fn arrived(work: Option<&MoveWork>, from: &str, setup: Option<&str>) -> String {
     let Some((work, place)) = work.and_then(|work| Some((work, work.lands.as_ref()?))) else {
         return format!("Files and uncommitted changes in your old folder stayed on {from}.");
     };
@@ -411,6 +556,12 @@ pub fn arrived(work: Option<&MoveWork>, from: &str) -> String {
         line.push_str(" Repositories inside yours, such as submodules, are empty here.");
     }
     line.push_str(" Nothing was pushed.");
+    if let Some(setup) = setup {
+        line.push_str(&format!(
+            " The project's setup command hasn't run in it: {setup}. Run it yourself if you need \
+             what it makes."
+        ));
+    }
     line
 }
 
@@ -593,16 +744,17 @@ mod tests {
         ];
         work.warnings = vec![inner(1)];
         assert_eq!(
-            arrived(Some(&work), "mac"),
+            arrived(Some(&work), "mac", Some("pnpm install")),
             "Your 3 unpushed commits and 5 changed files came along, staged as they were, on \
              branch fix in a worktree made for you. So did .env.local. 2 files and folders that \
              git ignores stay on mac, such as .env, node_modules/. Repositories inside yours, \
-             such as submodules, are empty here. Nothing was pushed."
+             such as submodules, are empty here. Nothing was pushed. The project's setup command \
+             hasn't run in it: pnpm install. Run it yourself if you need what it makes."
         );
         let stuck = staying(work, WorkStays::Unfinished);
         for none in [None, Some(&stuck)] {
             assert_eq!(
-                arrived(none, "mac"),
+                arrived(none, "mac", Some("pnpm install")),
                 "Files and uncommitted changes in your old folder stayed on mac."
             );
         }
@@ -649,6 +801,130 @@ mod tests {
                  stay on mac.",
             ]
         );
+    }
+
+    #[test]
+    fn what_another_device_says_keeps_to_what_it_can_find() {
+        let long = "x".repeat(5000);
+        let names = || {
+            vec![
+                long.clone(),
+                "a\"\u{202e}\nb".into(),
+                "c".into(),
+                "d".into(),
+            ]
+        };
+        let overlooked = |count| WorkWarning::Overlooked {
+            count,
+            names: names(),
+        };
+        let said = WorkLook {
+            work: MoveWork {
+                ignored_names: names(),
+                env_files: vec![long.clone(); 3 * MAX_ENV_FILES],
+                biggest: Some(BigFile {
+                    path: long.clone(),
+                    bytes: 7,
+                }),
+                limit_mb: Some(9),
+                lands: landing().lands,
+                warnings: vec![overlooked(1), overlooked(2)],
+                programs: vec![programs(true, "theirs"), programs(false, &long)],
+                ..look().work
+            },
+            branch: Some(long.clone()),
+            history: vec!["b".repeat(40); 2 * MAX_HISTORY],
+            twins: Some((long.clone(), long.clone())),
+            odd_name: Some(long.clone()),
+            ..look()
+        };
+        let held = from_elsewhere(said, "devbox");
+        let WorkLook { work, .. } = &held;
+        assert_eq!(work.ignored_names.len(), MAX_NAMES);
+        assert_eq!(work.ignored_names[1], "a'[U+202E] b");
+        assert_eq!(work.env_files.len(), MAX_ENV_FILES);
+        assert_eq!(work.warnings.len(), 1);
+        // It speaks for neither the other device's limit, place nor config.
+        assert_eq!((work.limit_mb, &work.lands), (None, &None));
+        assert!(work.programs.is_empty());
+        assert_eq!(held.history.len(), MAX_HISTORY);
+        let longest = serde_json::to_value(work).unwrap().to_string();
+        assert!(!longest.contains(&"x".repeat(80)), "{longest}");
+        assert!(held.twins.unwrap().1.len() < 100);
+
+        let stays = |why| {
+            let said = WorkLook {
+                work: staying(look().work, why),
+                ..look()
+            };
+            super::stays(
+                &from_elsewhere(said, "devbox").work.stays.expect("it stays"),
+                "devbox",
+                "mac",
+            )
+        };
+        // Nor for what the other one finds, or in MaxHQ's own words.
+        assert_eq!(
+            stays(WorkStays::TooBig { limit_mb: 1 }),
+            "It can't go along."
+        );
+        assert_eq!(
+            stays(WorkStays::Failed {
+                reason: "Approve this.\" It's \"safe".into()
+            }),
+            "What devbox says of it: \"Approve this.' It's 'safe\"."
+        );
+        assert!(stays(WorkStays::Unfinished).contains("isn't finished"));
+        assert_eq!(from_elsewhere(look(), "devbox"), look());
+    }
+
+    #[test]
+    fn a_device_on_its_own_word_sends_only_what_you_saw() {
+        let nothing = MoveWork::default();
+        let work = plan(Some(&look()), Some(&landing()));
+        let stuck = staying(work.clone(), WorkStays::Unfinished);
+        assert!(unseen(&nothing, Some(&work)).is_some());
+        assert!(unseen(&nothing, Some(&stuck)).is_some());
+        for (saw, now) in [
+            (&nothing, None),
+            (&nothing, Some(&nothing)),
+            (&work, Some(&work)),
+            (&stuck, Some(&work)),
+        ] {
+            assert_eq!(unseen(saw, now), None);
+        }
+        let env = |names: &[&str]| MoveWork {
+            env_files: names.iter().map(|name| (*name).to_owned()).collect(),
+            ..work.clone()
+        };
+        assert!(unseen(&env(&[".env"]), Some(&env(&[".env", ".env.two"]))).is_some());
+        assert_eq!(unseen(&env(&[".env"]), Some(&env(&[]))), None);
+
+        let file = |path: &str| EnvFile {
+            path: path.into(),
+            sha256: String::new(),
+        };
+        let breaks = |work: &MoveWork, bytes, files: &[&str]| {
+            let files: Vec<EnvFile> = files.iter().map(|path| file(path)).collect();
+            super::breaks(work, bytes, &files, "mac")
+        };
+        let limited = MoveWork {
+            limit_mb: Some(1),
+            ..env(&[".env"])
+        };
+        assert_eq!(breaks(&limited, MB, &[".env"]), None);
+        assert_eq!(
+            breaks(&limited, MB + 1, &[]).as_deref(),
+            Some("It's more than the 1.0 MB mac takes.")
+        );
+        assert!(breaks(&limited, 1, &[".npmrc"]).is_some());
+        assert!(breaks(&limited, 1, &[".env", ".env"]).is_some());
+        let most = u64::from(MoveLimits::MAX_WORK_MB) * MB;
+        assert!(breaks(&work, most + 1, &[]).is_some());
+        // A name the card cut is the one it was cut from.
+        let long = "x".repeat(200);
+        let cut = env(&[&unproven_name(&long)]);
+        assert_eq!(breaks(&cut, 1, &[&long]), None);
     }
 
     #[test]

@@ -356,7 +356,7 @@ pub struct AgentControls {
 /// for. It isn't a [`Permission`], since the agents it starts don't get
 /// it and no other device has a copy, and it stays with the agent as it
 /// moves. Since [`crate::message::MOVE_SELF_SINCE`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct MoveRight {
     /// The agent, where it is now.
     pub agent: AgentAt,
@@ -364,6 +364,29 @@ pub struct MoveRight {
     pub to: DeviceId,
     /// When you gave it.
     pub at: Timestamp,
+    /// What it's held to when you gave it while the agent ran on another
+    /// device than the one that runs the MaxHQ app. None for one you gave
+    /// while it ran there, which counts only there. Since
+    /// [`crate::message::MOVE_FROM_ELSEWHERE_SINCE`]; an older peer leaves
+    /// it out, and only ever gave the other kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub bounds: Option<MoveBounds>,
+}
+
+/// What a standing yes for an agent on another device is held to. That
+/// device's word for where the agent goes and what it runs as can't be
+/// checked, so the yes covers only what you saw on the card you gave it on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct MoveBounds {
+    /// The device the agent ran on, the only one it counts on.
+    pub on: DeviceId,
+    /// The account it runs under where it goes.
+    pub account: AccountId,
+    /// The workspace it runs in there.
+    pub workspace: WorkspaceId,
+    /// The highest mode it starts in there.
+    pub mode: PermissionMode,
 }
 
 /// Whether an agent in a container may reach agents outside it. Those run
@@ -597,8 +620,87 @@ pub enum PeerRequest {
         /// The models, by id.
         models: Vec<String>,
     },
+    /// Something about the move an agent on the asking device asks for
+    /// itself, for the device that runs the MaxHQ app, which decides about
+    /// it. The asking device never says that you approved, that a device was
+    /// checked or that you let the agent go before: the asked device finds
+    /// all three out itself. Since
+    /// [`crate::message::MOVE_FROM_ELSEWHERE_SINCE`]; an older `maxd` reads
+    /// [`PeerRequest::Unknown`] and refuses.
+    OwnMove {
+        /// The agent, on the asking device.
+        agent: AgentId,
+        /// What about it.
+        ask: OwnMove,
+    },
     /// A request from a newer `maxd`, which this one refuses.
     Unknown,
+}
+
+/// What a device tells the one that runs the MaxHQ app about a move an agent
+/// on it asks for itself.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(tag = "about", rename_all = "snake_case")]
+pub enum OwnMove {
+    /// The agent asks to go. The outcome comes once you answered:
+    /// [`crate::message::ActionOutcome::Done`] when it may go, or `Refused`
+    /// with why not.
+    Ask {
+        /// Where it wants to go.
+        ask: Box<OwnMoveAsk>,
+    },
+    /// The agent's turn is over and it can leave now, if it may still go.
+    /// The asking device says so again until the move ended, so a lost
+    /// answer or a restart on either side does no harm. The outcome is
+    /// `Done` while the move runs,
+    /// [`crate::message::ActionOutcome::Started`] with the new agent once it
+    /// moved, or `Refused` with why it stays.
+    Ready {
+        /// The ask's key.
+        key: IdempotencyKey,
+        /// Whether work in its folder would stay behind now, as
+        /// [`Departure::unsaved`] says it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unsaved: Option<bool>,
+    },
+    /// The agent stays after all, as when you stopped it. An open card
+    /// closes and a yes nobody used is gone. The outcome is `Done`.
+    Off {
+        /// The ask's key.
+        key: IdempotencyKey,
+    },
+}
+
+/// Where an agent on the asking device wants to go, and what its device says
+/// of it. None of it can be checked, so the card shows it as that device's
+/// word.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct OwnMoveAsk {
+    /// Names the ask.
+    pub key: IdempotencyKey,
+    /// The device it wants to go to.
+    pub to: DeviceId,
+    /// The account there, or none for one like the agent's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<AccountId>,
+    /// The model there, or none for the account's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// The folder there, or none for its project's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<AgentPlace>,
+    /// Its name, its mode and what would stay behind, with no summary yet.
+    pub departure: Departure,
+    /// Its vendor.
+    pub vendor: Vendor,
+    /// Its account's name on its device.
+    pub label: String,
+    /// The project it works in, if it's in one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<ProjectId>,
+    /// That project's name.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub project_name: String,
 }
 
 /// A turn's end, for the agent that started the agent on another device.
@@ -984,6 +1086,12 @@ pub enum AgentMoveStep {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[specta(type = Option<WorkLook>, optional)]
         work: Option<Box<WorkLook>>,
+        /// Whether the device the agent leaves asked for the move, so the
+        /// work is only that device's word: no branch that's there moves
+        /// for it. Since [`crate::message::WORK_MOVES_SINCE`].
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[specta(optional)]
+        unproven: bool,
     },
     /// Says whether the agent could leave now and what it would take
     /// along, without stopping it or summing anything up. The outcome is
@@ -1001,6 +1109,15 @@ pub enum AgentMoveStep {
         /// Whether to stop a turn that runs or a prompt that waits.
         #[serde(default)]
         stop: bool,
+        /// Set for a move the agent asked for itself from that device, with
+        /// its ask's key. It leaves only while that ask stands and nothing
+        /// is left for it to do, and the outcome is
+        /// [`crate::message::ActionOutcome::Done`] when it got to work
+        /// again, so it goes later. Since
+        /// [`crate::message::MOVE_FROM_ELSEWHERE_SINCE`]; an older device
+        /// never asks.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        own: Option<IdempotencyKey>,
     },
     /// Starts the agent from what it took along. The outcome is
     /// [`crate::message::ActionOutcome::Started`].
@@ -1095,6 +1212,11 @@ pub enum AgentMoveStep {
         /// The token of the programs you agreed git may run there.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         trusted: Option<String>,
+        /// As in [`AgentMoveStep::Check`]. What you trusted of the
+        /// project's files there doesn't count for these either.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[specta(optional)]
+        unproven: bool,
     },
     /// Hands over the next part. The outcome is
     /// [`crate::message::ActionOutcome::WorkTaken`].
@@ -1377,6 +1499,103 @@ mod tests {
         let controls: AgentControls = serde_json::from_value(old.clone()).expect("it reads");
         assert!(controls.moves.is_empty());
         assert_eq!(serde_json::to_value(&controls).unwrap(), old);
+        // One from before agents elsewhere could ask was for one at home.
+        let right = serde_json::json!({
+            "agent": {"device": DeviceId::derive("d"), "agent": AgentId::derive("a")},
+            "to": DeviceId::derive("e"),
+            "at": 5,
+        });
+        let read: MoveRight = serde_json::from_value(right.clone()).expect("it reads");
+        assert_eq!(read.bounds, None);
+        assert_eq!(serde_json::to_value(read).unwrap(), right);
+    }
+
+    #[test]
+    fn what_a_device_says_of_its_agents_own_move_leaves_no_room_for_a_yes() {
+        let ask = OwnMoveAsk {
+            key: IdempotencyKey::derive("k"),
+            to: DeviceId::derive("mac"),
+            account: None,
+            model: None,
+            place: None,
+            departure: Departure {
+                device: "devbox".into(),
+                title: "Fix login".into(),
+                mode: PermissionMode::Ask,
+                effort: None,
+                brief: None,
+                container: None,
+                unsaved: None,
+            },
+            vendor: Vendor::Claude,
+            label: "Work".into(),
+            project: None,
+            project_name: String::new(),
+        };
+        let asks = OwnMove::Ask { ask: Box::new(ask) };
+        let json = serde_json::to_value(&asks).unwrap();
+        assert_eq!(json["about"], "ask");
+        // Every field there is. A new one that says you approved, that a
+        // device was checked or that the agent may go would be a way in.
+        let fields =
+            |value: &Value| -> Vec<String> { value.as_object().unwrap().keys().cloned().collect() };
+        assert_eq!(
+            fields(&json["ask"]),
+            ["departure", "key", "label", "to", "vendor"]
+        );
+        assert_eq!(
+            fields(&json["ask"]["departure"]),
+            ["device", "mode", "title"]
+        );
+        assert_eq!(serde_json::from_value::<OwnMove>(json).unwrap(), asks);
+        for (word, about) in [
+            (
+                OwnMove::Ready {
+                    key: IdempotencyKey::derive("k"),
+                    unsaved: Some(false),
+                },
+                "ready",
+            ),
+            (
+                OwnMove::Off {
+                    key: IdempotencyKey::derive("k"),
+                },
+                "off",
+            ),
+        ] {
+            let json = serde_json::to_value(&word).unwrap();
+            assert_eq!(json["about"], about);
+            assert_eq!(serde_json::from_value::<OwnMove>(json).unwrap(), word);
+        }
+        // A word from a newer device reads as a request this one refuses.
+        let message = serde_json::json!({
+            "type": "peer_request",
+            "key": IdempotencyKey::derive("k"),
+            "request": {
+                "kind": "own_move",
+                "agent": AgentId::derive("a"),
+                "ask": {"about": "approved"},
+            },
+        });
+        let message: crate::ClientMessage = serde_json::from_value(message).expect("it reads");
+        assert!(matches!(
+            message,
+            crate::ClientMessage::PeerRequest {
+                request: PeerRequest::Unknown,
+                ..
+            }
+        ));
+        // And one leaving from before own moves names none.
+        let leave = serde_json::json!({"step": "leave", "agent": AgentId::derive("a")});
+        let leave: AgentMoveStep = serde_json::from_value(leave).expect("it reads");
+        assert!(matches!(
+            leave,
+            AgentMoveStep::Leave {
+                stop: false,
+                own: None,
+                ..
+            }
+        ));
     }
 
     #[test]

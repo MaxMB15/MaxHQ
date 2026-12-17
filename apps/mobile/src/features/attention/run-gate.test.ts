@@ -58,7 +58,7 @@ describe("a run gate's card", () => {
 	it("lays out the run, its commit, the environment, the jobs and the wait in order", () => {
 		const card = runGateCard(viewOf(), gate(), NOW);
 		expect(gateFacts(card)).toEqual([
-			{ label: "Workflow", value: "Release · release.yml, Run #58" },
+			{ label: "Workflow", value: "Release · release.yml · Run #58" },
 			{ label: "Tag or branch", value: "v0.1.12" },
 			{ label: "Commit", value: "4f1c2a9 chore(release): v0.1.12" },
 			{ label: "Environment", value: "macos-signing" },
@@ -87,9 +87,28 @@ describe("a run gate's card", () => {
 		const labels = gateFacts(card).map((fact) => fact.label);
 		expect(labels).not.toContain("Tag or branch");
 		expect(labels).not.toContain("Reviewers");
-		expect(gateFacts(card)[0]?.value).toBe("Release, Run #58");
+		expect(gateFacts(card)[0]?.value).toBe("Release · Run #58");
 		expect(jobsLine(card)).toBe("sign");
 		expect(gateWhere(card)).toBe("MaxHQ · octo/app");
+	});
+
+	it("lays out a GitLab manual job in GitLab's words", () => {
+		const manual = gate({
+			forge: "gitlab",
+			host: "gitlab.com",
+			repo: "group/app",
+			kind: "manual_job",
+			environment: "deploy-staging",
+			run: { ...gate().run, workflow: "", path: null, number: 12 },
+			jobs: ["deploy-staging"],
+			job_count: 1,
+			reviewers: [],
+		});
+		const card = runGateCard(viewOf(), manual, NOW);
+		expect(card.title).toBe("app v0.1.12 waits for you to run deploy-staging");
+		expect(card.forgeLink).toBe("Open on GitLab");
+		expect(gateFacts(card).slice(0, 1)).toEqual([{ label: "Pipeline", value: "Pipeline #12" }]);
+		expect(gateFacts(card).map((fact) => fact.label)).toContain("Job");
 	});
 
 	it("counts the jobs when it names none", () => {

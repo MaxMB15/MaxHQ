@@ -25,6 +25,7 @@ import type {
 	Timestamp,
 } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
+import { useComputerOnline } from "@/lib/online";
 import { cn } from "@/lib/utils";
 import { Picker } from "@/new-agent/picker";
 import { ConfirmButton, PRIMARY, Row, SECONDARY, Section, StatusNote } from "@/settings/controls";
@@ -147,14 +148,16 @@ const CheckRow = ({ check, first }: { check: Check; first: boolean }) => {
 	useI18n();
 
 	const failed = check.state === "failed";
-	const [main, sub] = failed ? splitDetail(check.detail) : [check.detail, undefined];
+	const [main, split] = failed ? splitDetail(check.detail) : [check.detail, undefined];
+	// What to check while a try runs after one that failed.
+	const sub = split ?? check.hint;
 	return (
 		<div
 			role="listitem"
 			className={cn(
 				"grid grid-cols-[38px_180px_minmax(0,1fr)] items-center px-4",
 				!first && "border-t border-row-divider",
-				failed ? "min-h-[52px] bg-status-error/6" : "h-10"
+				failed ? "min-h-[52px] bg-status-error/6" : sub ? "min-h-[52px]" : "h-10"
 			)}
 		>
 			<span className="flex items-center">
@@ -172,7 +175,7 @@ const CheckRow = ({ check, first }: { check: Check; first: boolean }) => {
 			>
 				{check.title}
 			</span>
-			<span className={cn("min-w-0 text-xs", failed ? "py-2" : "truncate")}>
+			<span className={cn("min-w-0 text-xs", failed || sub ? "py-2" : "truncate")}>
 				<span
 					className={cn(
 						"selectable",
@@ -566,8 +569,11 @@ export const DeviceDetail = ({ node, view }: { node: DeviceNode; view: ViewState
 
 	const now = useNow(1000);
 	const { link } = node;
-	const connection = deviceConnection(node.ctx, now);
-	const checks = linkChecks(node.ctx, now);
+	// The chain starts at this computer's network, which only the page and hovers read.
+	const online = useComputerOnline();
+	const ctx = { ...node.ctx, computerOnline: online };
+	const connection = deviceConnection(ctx, now);
+	const checks = linkChecks(ctx, now);
 	const live = connection.look === "live";
 	const service = node.ctx.device?.mac_service ?? null;
 	const until = node.ctx.device?.winding_down_until ?? null;

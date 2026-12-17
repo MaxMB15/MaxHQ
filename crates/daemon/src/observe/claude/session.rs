@@ -150,6 +150,7 @@ impl Session {
             created_at: self.status_changed_at(),
             expires_at: None,
             action: None,
+            away: None,
         })
     }
 }

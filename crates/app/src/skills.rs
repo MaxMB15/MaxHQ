@@ -453,7 +453,10 @@ mod tests {
             workflow_quiet_minutes: 60,
             worktrees: Default::default(),
             agent_guidance: true,
+            remembered_addresses: Default::default(),
             move_limits: Default::default(),
+            repeat_alert_minutes: 10,
+            gitlab_containers: Default::default(),
         }
     }
 

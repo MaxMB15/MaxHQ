@@ -522,6 +522,16 @@ impl Timeline {
         self.from_history.clear();
     }
 
+    /// Makes `items`, oldest first, the whole timeline, kept ahead of any
+    /// history as [`Timeline::freeze`] keeps them. Everything else goes.
+    /// The ordinals all change, so every client needs a reset afterward.
+    pub fn recast(&mut self, items: Vec<TimelineItem>) {
+        self.items.clear();
+        let stay: HashSet<&ItemId> = items.iter().map(|item| &item.id).collect();
+        self.anchors.retain(|id, _| stay.contains(id));
+        self.thaw(items);
+    }
+
     /// Places the item's live agent pills on this timeline's device.
     fn place(&self, item: &mut TimelineItem) {
         if let Some(device) = self.here {
@@ -1146,6 +1156,34 @@ pub(crate) mod tests {
             texts(&timeline.newest(10).0),
             ["hi", "forked here", "go on"]
         );
+    }
+
+    #[test]
+    fn a_recast_timeline_has_only_what_it_was_given() {
+        let dir = crate::testing::TempDir::new();
+        let mut timeline = spilling(&dir);
+        timeline.replace_history(numbered(1000));
+        timeline.apply(upsert(message("live", "live", ItemStatus::Running)));
+        let (first, at) = run("run-a", 5);
+        timeline.anchor(first.id.clone(), None, at);
+        timeline.apply(upsert(first));
+        let before = (timeline.seq(), timeline.items().last().unwrap().ordinal);
+
+        let mut items = numbered(600);
+        items.push(message("marker", "back here", ItemStatus::Completed));
+        timeline.recast(items);
+        assert_eq!(timeline.items().count(), 601);
+        assert_eq!(timeline.last_id(), Some(ItemId("marker".into())));
+        assert!(!timeline.contains(&ItemId("live".into())));
+        assert!(timeline.since(before.0).is_none(), "clients need a reset");
+        assert!(timeline.items().next().unwrap().ordinal > before.1);
+        assert!(timeline.anchors.is_empty());
+
+        // A history read brings only what's new after it.
+        timeline.apply(upsert(message("new", "new", ItemStatus::Completed)));
+        timeline.replace_history(numbered(600));
+        let last: Vec<TimelineItem> = timeline.newest(2).0;
+        assert_eq!(texts(&last), ["back here", "new"]);
     }
 
     #[test]

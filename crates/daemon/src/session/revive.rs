@@ -1320,6 +1320,13 @@ impl Manager {
             return;
         }
         self.give_agent_key(lead);
+        // A session nobody sent a message has nothing to resume, and
+        // `--resume` of it would exit at once, so it starts fresh.
+        let unprompted = self
+            .held
+            .get(&lead)
+            .is_some_and(|held| held.vendor() == Vendor::Claude)
+            && self.ready_unprompted(lead);
         let Some(held) = self.held.get(&lead) else {
             return;
         };
@@ -1336,7 +1343,8 @@ impl Manager {
                     .as_ref()
                     .is_some_and(|handoff| handoff.since.is_none())
                     || self.trust_fresh.contains(&lead)
-                    || held.unstarted;
+                    || held.unstarted
+                    || unprompted;
                 Cli::Claude {
                     uuid,
                     resume: !fresh,
@@ -1535,6 +1543,7 @@ impl Manager {
             created_at: self.clock.wall(),
             expires_at: None,
             action: None,
+            away: None,
         };
         self.attention.insert(
             id,
@@ -1542,6 +1551,7 @@ impl Manager {
                 agent: lead,
                 ours: true,
                 expires_at: None,
+                holds: false,
             },
         );
         self.hub.apply_held([Change::Upsert {
@@ -1866,6 +1876,17 @@ impl Manager {
             let driver = match record.vendor {
                 vendor if one_process_per_agent(vendor) => {
                     let Some(held) = record.agent.and_then(|agent| self.held.get(&agent)) else {
+                        if record.agent.is_none() && record.workspace.is_none() {
+                            // Its agent went on in another session, and the
+                            // run before stopped ahead of it. It mustn't run
+                            // beside one that takes its session up again.
+                            let ended = self.holders.end(session, None);
+                            tokio::spawn(async move {
+                                if let Ended::Unconfirmed { reason, .. } = ended.await {
+                                    warn!(%session, "couldn't end a holder no agent has: {reason}");
+                                }
+                            });
+                        }
                         let _ = self.db.remove_holder(session);
                         continue;
                     };

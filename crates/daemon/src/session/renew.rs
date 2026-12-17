@@ -175,6 +175,7 @@ impl Manager {
     /// that no handoff reaches past.
     fn renew(&mut self, lead: AgentId) {
         let now = self.clock.wall();
+        self.past_undo(lead);
         // A new run asks again before it uses notes from a container.
         self.agent_tools.notes.remove(&lead);
         for sub in self.subs_of(lead) {
@@ -195,33 +196,16 @@ impl Manager {
             // An ACP CLI names the session it makes.
             _ => held.epoch += 1,
         }
-        if held.title.is_none() {
-            held.title = Some(held.agent.title.clone());
-        }
+        held.start_anew();
         held.natives.clear();
-        held.resumes = Default::default();
-        held.fault = None;
-        held.owed = None;
-        held.resuming = false;
-        held.resume_after = None;
-        held.down_since = None;
         held.released = false;
         held.cut_at_limit = false;
         held.limit_resets_at = None;
-        held.agent.context = None;
-        held.agent.vendor_session_id = None;
-        held.agent.activity = Activity::Idle;
+        // The run starts clean, so it hears nothing of a rewind either.
+        held.rewinds.note = None;
         let claude = held.vendor() == Vendor::Claude;
-        if held.own_process()
-            && let Some(session) = session
-            && let Some(hold) = self.holds.get_mut(&session)
-        {
-            // The holder no longer runs the agent, so nothing it says from
-            // here on reaches it.
-            hold.record.agent = None;
-            let record = hold.record.clone();
-            self.store_holder(session, &record);
-            self.stop_hold(session);
+        if let Some(session) = session {
+            self.leave_holder(session);
         }
         if claude {
             // Its session has no transcript to resume yet.

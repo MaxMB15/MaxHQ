@@ -119,6 +119,7 @@ impl Rig {
                 runtime: temp.path().to_owned(),
                 codex: brokers.clone(),
                 github: brokers.clone(),
+                gitlab: brokers.clone(),
                 upgrader: Arc::new(Upgrades::default()),
                 guest_binary: Some(PathBuf::from("/opt/maxd-guest")),
                 keepalive: QUIET,
@@ -163,7 +164,9 @@ impl Rig {
         let name = instance(NAME);
         let guest = FakeGuest::bind(&socket_path(self.temp.path(), &name));
         let repo = "https://github.com/example-user/maxhq.git";
-        self.linked.guests.open(self.container, &name, Some(repo));
+        self.linked
+            .guests
+            .open(self.container, &name, Some(repo.to_owned().into()));
         let wait = self
             .linked
             .guests
@@ -257,6 +260,7 @@ impl Client {
                 },
                 client_id,
                 role: ClientRole::App,
+                device_name: None,
             }))
             .await;
         let ServerMessage::Hello(hello) = client.message().await else {

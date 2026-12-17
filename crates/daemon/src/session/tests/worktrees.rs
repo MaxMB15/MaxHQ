@@ -47,7 +47,7 @@ impl Harness {
     }
 
     /// Gives the folder's project a setup command.
-    fn set_up_with(&mut self, command: &str) {
+    pub(super) fn set_up_with(&mut self, command: &str) {
         let workspace = self.hub.locate_folder(&self.folder);
         self.keep(Entity::ProjectSettings(ProjectSettings {
             project: self.project_in(workspace),

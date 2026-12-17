@@ -17,8 +17,16 @@
 //! the device the agent goes to never holds, sees or changes it, it names
 //! the same devices as before, and each use is checked afresh, so it never
 //! raises a mode or crosses a container's wall.
+//!
+//! One counts only on the device the agent ran on when you gave it. One you
+//! gave while it ran here says nothing once it's on another device, whose
+//! word for what the agent asks can't be checked. One you gave for an agent
+//! elsewhere also covers only the account, the folder and the mode you saw,
+//! so a device that was broken into gets one start out of it, of what you
+//! said yes to. None is given for a move to this device, which always asks.
 
-use maxhq_protocol::agents::{AgentAt, MoveRight};
+use maxhq_core::moving;
+use maxhq_protocol::agents::{AgentAt, MoveBounds, MoveRight};
 use maxhq_protocol::ids::{AgentId, DeviceId};
 use maxhq_protocol::message::ActionOutcome;
 use tracing::warn;
@@ -41,21 +49,38 @@ impl Manager {
     /// move may use it is [`maxhq_core::moving::Standing::covered`]'s to say.
     pub(super) fn may_move_freely(&self, agent: AgentId, to: DeviceId) -> bool {
         let here = self.at_home(agent);
-        self.moves
-            .rights
-            .iter()
-            .any(|right| right.agent == here && right.to == to)
+        let given = |right: &MoveRight| right.bounds.is_none();
+        self.rights_to(here, to).any(given)
     }
 
-    /// Lets `agent` here move to `to` without asking from now on.
-    pub(super) fn allow_moves(&mut self, agent: AgentId, to: DeviceId) {
+    /// Whether you let `agent` on another device move to `to` without
+    /// asking, as `goes` says it goes. Never to this device.
+    pub(super) fn may_move_from(&self, agent: AgentAt, to: DeviceId, goes: &MoveBounds) -> bool {
+        let given = |right: &MoveRight| {
+            right
+                .bounds
+                .is_some_and(|bounds| moving::within(&bounds, goes))
+        };
+        to != self.device && self.rights_to(agent, to).any(given)
+    }
+
+    /// The standing yeses that `agent` may move to `to`.
+    fn rights_to(&self, agent: AgentAt, to: DeviceId) -> impl Iterator<Item = &MoveRight> {
+        let rights = self.moves.rights.iter();
+        rights.filter(move |right| (right.agent, right.to) == (agent, to))
+    }
+
+    /// Lets `agent` move to `to` without asking from now on, held to
+    /// `bounds` when it runs on another device.
+    pub(super) fn allow_moves(&mut self, agent: AgentAt, to: DeviceId, bounds: Option<MoveBounds>) {
         let right = MoveRight {
-            agent: self.at_home(agent),
+            agent,
             to,
             at: self.clock.wall(),
+            bounds,
         };
         if let Err(err) = self.db.put_move_right(&right) {
-            warn!(%err, %agent, "couldn't keep where the agent may move");
+            warn!(%err, agent = %agent.agent, "couldn't keep where the agent may move");
             return;
         }
         let same = |kept: &MoveRight| (kept.agent, kept.to) == (right.agent, right.to);

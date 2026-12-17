@@ -280,11 +280,11 @@ Sometimes an agent needs you to do something outside the chat: plug a phone into
 
 With the card focused, Enter is Done. An action on another machine names it, such as "On build-box", and one a sub-agent asked says which. After a reminder the card says when it reminded you and when the next one comes.
 
-In **Needs you**, actions come after the questions, one row per agent with its age, such as "To do · 12m", or "2 to do" when it asked for two. A new action's row pulses for its first 30 minutes, then stays still. An optional action's row shows the time left. The agent's own row gets a **To do** chip, even while it works on.
+In **Needs you**, actions come after the questions, one row per agent with its age, such as "To do · 12m", or "2 to do" when it asked for two. A new action's row pulses for its first 30 minutes, then stays still. An optional action's row shows the time left. The agent's own row gets a **To do** chip, on your computer and your phone, even while it works on, and the badge counts it until you put the action off.
 
 While an agent waits on an action, a strip above its composer says so, with **Go to the action**. A message you send goes in at once as a new turn, and the action stays open, so the composer offers no Send now.
 
-Once an action ends, its card folds to one line, such as "Done: Plug your iPhone into this Mac · MaxHQ saw an iPhone 16 Pro on USB". If your answer arrives after one from another device, the card says so, such as "Done on another device, 2 min ago".
+Once an action ends, its card folds to one line, such as "Done: Plug your iPhone into this Mac · MaxHQ saw an iPhone 16 Pro on USB". If your answer arrives after one from another device, the card says where that one came from, such as "Done on iPhone, 2 min ago". A question or an approval you answered too late says the same, such as "Answered on studio-mac, 2 min ago". In the bell, an action's row names it, such as "To do: Plug your iPhone into this Mac".
 
 Most actions are required: the agent ends its turn and waits, which costs nothing, and MaxHQ wakes it when you act. If you type a value within a minute of the ask, it lands in the same turn. A required action reminds you after 30 minutes and after 4 hours. If nobody does it within 3 days, it closes quietly, and the agent hears with your next message.
 
@@ -351,6 +351,7 @@ MaxHQ looks at the folder on both devices before you can click **Move**, and say
 
 - The commits that aren't pushed and the changes that aren't committed go along: staged and unstaged changes, new, deleted and renamed files. They go straight from one of your devices to the other over MaxHQ's own link. Nothing is pushed to GitHub or anywhere else.
 - They land in a new worktree on the other device, on the agent's branch. When that branch is checked out there or has other commits there, the new one gets a number behind its name, such as `fix-login-2`. The checkout there doesn't change.
+- The project's setup command doesn't run in that worktree, since it would run what came from the other device outside any sandbox. The new agent hears that, and can run it itself.
 - The old folder stays exactly as it was, and you remove it when you like.
 - Files git ignores stay, such as `.env` and `node_modules`. A project's settings can take env files along, see [Set up a project's new worktrees](projects.md#set-up-a-projects-new-worktrees).
 - The new agent starts only once the other device has read everything back and it's the same. When something goes wrong, what landed there goes again and the agent stays where it was.
@@ -369,7 +370,7 @@ You can still move the agent then. Push first if it should go on with that work.
 
 Git compares the files as it stores them, so line endings may differ between Windows and the others. Files that Git LFS keeps come along when the old device has them.
 
-You can also just ask the agent: "move over to devbox". It asks you on a card in its conversation, goes once its turn ends, and carries on there by itself. Stop it before then to call the move off. See [Let an agent move itself](permissions.md#let-an-agent-move-itself).
+You can also just ask the agent, on any device: "move over to devbox". It asks you on a card in its conversation, goes once its turn ends, and carries on there by itself. Stop it before then to call the move off. See [Let an agent move itself](permissions.md#let-an-agent-move-itself).
 
 ## Take over a terminal session
 
@@ -467,6 +468,27 @@ Where the copy ends, a line reads **Forked from** and the first agent's title. C
 You can fork agents on Claude Code and Codex, local models included. A sub-agent, the dispatcher, and an agent on Cursor or another CLI can't be forked. After an agent moved to another vendor, or started a new session for a scheduled task, only the turns since then can be. When a fork doesn't work, the reason shows under the reply.
 
 On the phone, it's behind **More** under the reply. See [Phones](phones.md).
+
+## Edit from one of your messages
+<!-- id: agents-composer/rewind -->
+
+Take an agent back to just before one of your messages, change the message and send it again. What came after it leaves the conversation, and the agent no longer knows about it.
+
+1. Point at your message and click **Edit from here** under it. For your last message, you can also press ⌘K and pick **Edit from your last message**.
+2. Read what the dialog says. It counts the replies and later messages that go, and lists what already happened and stays, such as commits, pushes, pull requests and commands. Click one, such as **14 commands**, to see each.
+3. Click **Edit from here**. The message is back in the composer, with its pills and files, and nothing is sent. What you were typing stays, under the message.
+4. Change it and send it.
+
+Where it went back, a line says when, and how many replies and messages left the conversation. Click **Undo** there to bring it all back. That takes the message out of the composer again too, unless you changed the text. Once you send a message, the line has **Open what was here before** instead, which opens the old conversation as a new agent.
+
+- The files stay as they are, and so do commits and anything a command did elsewhere. The agent is told so with your next message.
+- The dialog names what still runs. On Claude Code and Cursor, going back stops what the agent left running, and on Codex it goes on.
+- What you allowed for the agent's session only is asked again.
+- Cursor, and other CLIs you add, can't go back. A new session gets the parts of the conversation that fit, and there's no **Open what was here before**.
+
+The button is on the messages that started a turn, not on one you steered in or one that waits in the queue. It's grayed out while the agent works, waits for you, or runs on a device whose maxd needs an update, and says which. A sub-agent, the dispatcher and an agent you only watch in a terminal have none. When an agent can't go back to a message, the dialog says why.
+
+**Edit from here or Fork from here?** Edit from here when the agent took a wrong turn and you don't need what came after: the same agent carries on. Fork from a reply when you want to keep both: a new agent starts with a copy, and this one stays as it is.
 
 ## Download a remote agent's files
 <!-- id: agents-composer/download -->

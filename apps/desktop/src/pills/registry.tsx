@@ -183,8 +183,11 @@ export type PillRecord =
 	| {
 			readonly kind: "quote";
 			readonly ref: QuoteRef;
-			/** Whether the quoted agent is gone, such as in a message sent before it was removed. */
-			readonly gone?: boolean;
+			/**
+			 * What's gone: the quoted agent, such as in a message sent before it
+			 * was removed, or the row, since you took the agent back.
+			 */
+			readonly gone?: "agent" | "row" | null;
 			/** Goes to the passage. Set, the preview offers Jump to. */
 			readonly onJump?: () => void;
 	  }
@@ -386,7 +389,7 @@ const QuoteDetails = ({
 	onJump,
 }: {
 	quote: QuoteRef;
-	gone: boolean;
+	gone: "agent" | "row" | null;
 	onJump?: () => void;
 }) => {
 	const { t } = useI18n();
@@ -401,7 +404,13 @@ const QuoteDetails = ({
 					: QUOTE_SOURCES[quote.source]}
 				, {quote.agent_title}
 			</div>
-			{gone && <div className="text-muted-foreground">{t("This agent is gone")}</div>}
+			{gone && (
+				<div className="text-muted-foreground">
+					{gone === "agent"
+						? t("This agent is gone")
+						: t("This isn't in the conversation anymore")}
+				</div>
+			)}
 			{onJump && !gone && (
 				<button
 					type="button"
@@ -617,7 +626,7 @@ export const pillRegistry = createPillRegistry<PillRecord, PillContext, PillPres
 			render: (record) => {
 				const {
 					ref,
-					gone = false,
+					gone = null,
 					onJump,
 				} = record as Extract<PillRecord, { kind: "quote" }>;
 				const label = quoteLabel(ref.text);

@@ -16,7 +16,7 @@ import { t } from "../i18n";
 
 import { createStore, type StoreApi } from "zustand/vanilla";
 
-import type { FindAt, FindMatch, TimelineFind } from "../bindings";
+import type { FindAt, FindMatch, ItemId, TimelineFind } from "../bindings";
 import { findQueryOf, nearItemAt, stepFindIndex } from "./search";
 
 /** How long typing waits before it asks, in milliseconds. */
@@ -88,8 +88,13 @@ export type Find = {
 	readonly type: (typed: string) => void;
 	/** Moves `delta` matches on, wrapping round. */
 	readonly step: (delta: number) => void;
-	/** Says the timeline changed, so the counts may have. */
-	readonly changed: () => void;
+	/**
+	 * Says the timeline changed, so the counts may have. `has` tells whether
+	 * it still has an item. When the active match's went, as it does when
+	 * you take the agent back, the nearest one that's left is active next,
+	 * and the view stays where it is.
+	 */
+	readonly changed: (has?: (item: ItemId) => boolean) => void;
 	/** Asks again after a failure. */
 	readonly retry: () => void;
 	/** Says where the view is, once the list mounts. Returns the undo. */
@@ -113,6 +118,8 @@ export const createFind = (ask: FindAsk): Find => {
 	let last: FindAt | null = null;
 	// Set when the timeline changed since the last ask.
 	let dirty = false;
+	// Set while the match that comes next stands in for one that went.
+	let standsIn = false;
 	let typing: ReturnType<typeof setTimeout> | null = null;
 	let refreshing: ReturnType<typeof setTimeout> | null = null;
 
@@ -136,7 +143,10 @@ export const createFind = (ask: FindAsk): Find => {
 				const state = store.getState();
 				// A changed timeline that leaves the match where it was doesn't move the view.
 				const turn =
-					moves || !sameMatch(found.found, state.match) ? state.turn + 1 : state.turn;
+					moves || (!standsIn && !sameMatch(found.found, state.match))
+						? state.turn + 1
+						: state.turn;
+				standsIn = false;
 				store.setState({
 					query,
 					result: found,
@@ -230,10 +240,19 @@ export const createFind = (ask: FindAsk): Find => {
 			}
 			if (match) send(query, { type: "from", from: match, offset: delta }, true);
 		},
-		changed: () => {
+		changed: (has) => {
 			const state = store.getState();
 			if (!state.open || !findQueryOf(state.typed)) return;
 			dirty = true;
+			if (has && state.match && !has(state.match.item)) {
+				// Its place, which maxd caps at the last match. An answer still to
+				// come is about the timeline as it was.
+				last = { type: "index", index: state.index };
+				asked++;
+				pending = null;
+				standsIn = true;
+				store.setState({ match: null });
+			}
 			if (refreshing !== null) return;
 			refreshing = setTimeout(() => {
 				refreshing = null;

@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
 use maxhq_core::clone_progress::{self, Lines};
+use maxhq_core::forge::{Forge, RepoRef};
 use maxhq_core::names;
 use maxhq_protocol::ids::WorkspaceId;
 use maxhq_protocol::message::ActionOutcome;
@@ -17,6 +18,7 @@ use maxhq_protocol::model::{
 };
 use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
+use maxhq_protocol::Secret;
 use tracing::{info, warn};
 
 use super::egress::{self, Bridge};
@@ -25,6 +27,7 @@ use super::keys::{Keys, Record};
 use super::manager::{refused, Manager, Op};
 use super::probe::Report;
 use super::repo::Repo;
+use crate::guestlink::Checkout;
 use crate::incus::{InstanceName, InstanceSpec, StateAction, PREFIX};
 use crate::recipe::{self, Exec, ExecError, ExecUser, StepError, MAXD};
 
@@ -217,12 +220,12 @@ impl Manager {
         if taken || exists {
             return Err(refused(format!("{name} already exists on this device.")));
         }
-        self.config()
-            .github
-            .mint(&repo.path())
+        // Before any token, since a GitLab one is made on GitLab and stays
+        // until the workspace goes.
+        let binary = self.guest_binary().map_err(refused)?;
+        self.mint(workspace, &repo, name.as_str())
             .await
             .map_err(refused)?;
-        let binary = self.guest_binary().map_err(refused)?;
         let keys = Keys {
             project: spec.project,
             device,
@@ -234,6 +237,7 @@ impl Manager {
             agents: Vec::new(),
             created: Timestamp::now(),
             path: None,
+            gitlab: repo.gitlab().map(str::to_owned),
         };
         let mut config = keys.encode();
         config.extend(caps.create_keys(name.as_str(), self.memory_soft(spec.project)));
@@ -303,22 +307,56 @@ impl Manager {
         }
     }
 
-    /// The project's GitHub repo: its remote, or one the GitHub App reaches
-    /// whose project it is.
+    /// The project's repo: its remote on GitHub or on a GitLab this device
+    /// knows, or a repo the GitHub App reaches whose project it is.
     fn repo_for(&self, spec: &WorkspaceSpec) -> Result<Repo, String> {
         if let Some(Entity::Project(project)) =
             self.config().hub.get(&EntityKey::Project(spec.project))
         {
-            return match project.repo.as_deref().and_then(Repo::parse) {
-                Some(repo) => Ok(repo),
+            let remote = project.repo.as_deref().and_then(RepoRef::parse);
+            return match remote {
+                Some(repo) if repo.forge() == Forge::Github => Repo::parse(&repo.clone_url())
+                    .ok_or_else(|| format!("{} has no GitHub remote.", project.name)),
+                Some(repo) => {
+                    let host = repo.host();
+                    let base = self.config().gitlab.url(host).ok_or_else(|| {
+                        format!(
+                            "This device doesn't know where the GitLab at {host} is. Sign in to it in Settings, or give it a token made for {} there.",
+                            repo.path()
+                        )
+                    })?;
+                    Repo::on_gitlab(&base, repo.path()).ok_or_else(|| {
+                        format!("{base} isn't an https address, so a container can't clone from it.")
+                    })
+                }
                 None => Err(format!(
-                    "{} has no GitHub remote, so it can't have a container.",
+                    "{} has no GitHub remote or GitLab remote this device knows, so it can't have a container.",
                     project.name
                 )),
             };
         }
         self.app_repo(spec.project)
             .ok_or_else(|| "maxd doesn't know that project's repository on this device.".to_owned())
+    }
+
+    /// A token for `workspace`'s container to clone and push `repo` with:
+    /// the GitHub App's for a GitHub repo, or one for its GitLab project
+    /// alone, named after `label` when it's made.
+    async fn mint(
+        &self,
+        workspace: WorkspaceId,
+        repo: &Repo,
+        label: &str,
+    ) -> Result<Secret, String> {
+        match repo.gitlab() {
+            None => self.config().github.mint(&repo.path()).await,
+            Some(_) => {
+                self.config()
+                    .gitlab
+                    .mint(workspace, repo.reference(), label)
+                    .await
+            }
+        }
     }
 
     /// Runs the steps after the answer, and marks the workspace Failed at
@@ -401,7 +439,7 @@ impl Manager {
         self.set_guest(workspace, guest);
 
         progress.step(format!("Cloning {}", plan.repo.path()));
-        let token = self.config().github.mint(&plan.repo.path()).await?;
+        let token = self.mint(workspace, &plan.repo, name.as_str()).await?;
         let dir = plan.repo.dir();
         let git_dir = format!("{dir}/.git");
         let cloned = exec
@@ -441,9 +479,13 @@ impl Manager {
                 .map_err(|e| e.to_string())?;
             if !output.success() {
                 let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+                let who = match plan.repo.forge() {
+                    Forge::Github => "the GitHub App",
+                    _ => "its GitLab token",
+                };
                 return Err(format!(
-                    "git push --dry-run didn't work, so agents couldn't push. Check that the \
-                     GitHub App may write to {}. Git said: {stderr}",
+                    "git push --dry-run didn't work, so agents couldn't push. Check that \
+                     {who} may write to {}. Git said: {stderr}",
                     plan.repo.path()
                 ));
             }
@@ -495,7 +537,12 @@ impl Manager {
         exec: &IncusExec,
         network: &str,
     ) -> EgressCheck {
-        let (check, note) = self.egress(exec, network).await;
+        // A GitLab project's container must reach its GitLab too.
+        let reached = self.record(workspace).and_then(|record| {
+            Repo::of(&record.keys.repo, record.keys.gitlab.as_deref())
+                .and_then(|repo| repo.reached())
+        });
+        let (check, note) = self.egress(exec, network, reached).await;
         if let EgressCheck::Failed { reached, .. } = &check {
             warn!(%workspace, ?reached, ?note, "the egress check failed");
         }
@@ -512,9 +559,10 @@ impl Manager {
         &self,
         exec: &IncusExec,
         network: &str,
+        reached: Option<(String, u16)>,
     ) -> (EgressCheck, Option<String>) {
         let now = Timestamp::now();
-        match self.probe(exec, network).await {
+        match self.probe(exec, network, reached).await {
             Ok(verdict) => verdict.check(now),
             Err(error) => (
                 EgressCheck::Failed {
@@ -526,11 +574,17 @@ impl Manager {
         }
     }
 
-    async fn probe(&self, exec: &IncusExec, network: &str) -> Result<egress::Verdict, String> {
+    async fn probe(
+        &self,
+        exec: &IncusExec,
+        network: &str,
+        reached: Option<(String, u16)>,
+    ) -> Result<egress::Verdict, String> {
         let networks = self.incus().networks().await.map_err(|e| e.to_string())?;
         let bridges: Vec<Bridge> = networks.iter().filter_map(Bridge::from_network).collect();
         let facts = (self.config().host_facts)();
-        let targets = egress::targets(&facts, &bridges, network);
+        let mut targets = egress::targets(&facts, &bridges, network);
+        egress::require(&mut targets, reached);
         let json = serde_json::to_vec(&targets).map_err(|e| e.to_string())?;
         exec.write(PROBE_FILE, &json, 0o600, ExecUser::Root)
             .await
@@ -556,8 +610,11 @@ impl Manager {
         name: &InstanceName,
     ) -> Result<GuestState, String> {
         let links = &self.config().links;
-        let repo = self.record(workspace).map(|record| record.keys.repo);
-        links.open(workspace, name, repo.as_deref());
+        let repo = self.record(workspace).map(|record| Checkout {
+            url: record.keys.repo,
+            gitlab: record.keys.gitlab,
+        });
+        links.open(workspace, name, repo);
         match links
             .wait_up(workspace, self.config().timing.guest_wait)
             .await?

@@ -302,6 +302,11 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 	readChanges: async (agent, read) =>
 		orThrow(await ask({ kind: "read_changes", agent, ask: read })),
 	forkAgent: async (agent, turn) => orThrow(await ask({ kind: "fork_agent", agent, turn })),
+	readRewind: async (agent, turn) => orThrow(await ask({ kind: "read_rewind", agent, turn })),
+	rewindAgent: async (agent, turn) => orThrow(await ask({ kind: "rewind_agent", agent, turn })),
+	undoRewind: async (agent) => orThrow(await ask({ kind: "undo_rewind", agent })),
+	openRewound: async (agent, marker) =>
+		orThrow(await ask({ kind: "open_rewound", agent, marker })),
 	findGitItems: async (agent, query, repo, host) => {
 		const search = orThrow(
 			await ask({
@@ -321,8 +326,14 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 		orThrow(await ask({ kind: "find_in_timeline", agent, query, at })),
 	searchConversations: async (device, query) =>
 		orThrow(await ask({ kind: "search_conversations", device, query })),
-	answer: (event, answer, refs = []) =>
-		ask({ kind: "answer", event, answer, ...(refs.length > 0 ? { refs: [...refs] } : {}) }),
+	answer: (event, answer, refs = [], agent) =>
+		ask({
+			kind: "answer",
+			event,
+			answer,
+			...(refs.length > 0 ? { refs: [...refs] } : {}),
+			...(agent ? { agent } : {}),
+		}),
 	actionLater: (event, change) => ask({ kind: "action_later", event, change }),
 	stageAttachments: async (device, paths, agent) =>
 		orThrow(await ask({ kind: "stage_offered", device, paths, ...(agent ? { agent } : {}) })),
@@ -574,6 +585,9 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 		ask({ kind: "set_forge_token", device, forge, host, token, setup }),
 	forgetForgeSignIn: (device, forge, host) =>
 		ask({ kind: "forget_forge_sign_in", device, forge, host }),
+	// The token goes straight to the backend, and nothing here keeps it.
+	setForgeProjectToken: (device, forge, host, path, token, setup) =>
+		ask({ kind: "set_forge_project_token", device, forge, host, path, token, setup }),
 	beginCliLogin: (device, account, deviceCode) =>
 		ask({ kind: "begin_cli_login", device, account, device_code: deviceCode }),
 	// The code goes straight to the backend, and nothing here keeps it.

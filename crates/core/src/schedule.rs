@@ -23,8 +23,9 @@ use maxhq_protocol::time::Timestamp;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::forge::{Forge, RepoRef};
+use crate::forge::{Forge, KnownHost, RepoRef};
 use crate::github_events::REPO_PEOPLE;
+use crate::gitlab_events;
 use crate::hooks::dedupe;
 
 /// The shortest interval, in milliseconds.
@@ -249,12 +250,44 @@ pub fn validate(trigger: &Trigger) -> Result<(), String> {
             }
             check_rules(rules)?;
         }
+        Trigger::GitlabEvents {
+            host,
+            project,
+            events,
+            rules,
+        } => {
+            if !is_gitlab_project(host, project) {
+                return Err("Name a GitLab project by its host and its path there, such as gitlab.com and group/project.".into());
+            }
+            if events.is_empty()
+                || gitlab_events::watched(events.iter().map(String::as_str)).len() != events.len()
+            {
+                return Err(format!(
+                    "Name at least one event kind, from {}.",
+                    gitlab_events::KINDS.map(|kind| kind.kind).join(", ")
+                ));
+            }
+            check_rules(rules)?;
+        }
     }
     Ok(())
 }
 
-/// When a trigger fires next after `after`, or none for a webhook,
-/// GitHub events or a time zone that's gone. An interval counts elapsed
+/// Whether `project` is a project's path on the GitLab at `host`, which
+/// need not be one this device knows yet.
+fn is_gitlab_project(host: &str, project: &str) -> bool {
+    let lower = host.to_ascii_lowercase();
+    let plain =
+        !project.is_empty() && project.trim() == project && project == project.trim_matches('/');
+    plain
+        && host == lower
+        && KnownHost::gitlab(&format!("https://{host}"))
+            .and_then(|known| RepoRef::parse_on(&format!("https://{host}/{project}"), known))
+            .is_some_and(|repo| repo.path() == project)
+}
+
+/// When a trigger fires next after `after`, or none for a webhook, a
+/// forge's events or a time zone that's gone. An interval counts elapsed
 /// time, so it doesn't move with daylight saving. A fixed time in a gap
 /// runs at the first minute after it, and one in a fold runs the first
 /// time.
@@ -277,7 +310,7 @@ pub fn next_run(trigger: &Trigger, after: Timestamp) -> Option<Timestamp> {
                 (at > after).then_some(at)
             })
         }
-        Trigger::Hook(_) | Trigger::GithubEvents { .. } => None,
+        Trigger::Hook(_) | Trigger::GithubEvents { .. } | Trigger::GitlabEvents { .. } => None,
     }
 }
 
@@ -569,6 +602,51 @@ mod tests {
             let err = parse(&schedule, &zone()).expect_err("it's refused");
             assert!(err.contains(says), "{schedule}: {err}");
         }
+    }
+
+    #[test]
+    fn a_gitlab_events_trigger_names_a_project_and_kinds_gitlab_sends() {
+        let trigger = |host: &str, project: &str, events: &[&str]| Trigger::GitlabEvents {
+            host: host.into(),
+            project: project.into(),
+            events: events.iter().map(|event| (*event).to_owned()).collect(),
+            rules: HookRules::default(),
+        };
+        assert_eq!(
+            validate(&trigger("gitlab.com", "group/sub/app", &["push", "note"])),
+            Ok(())
+        );
+        assert_eq!(
+            validate(&trigger(
+                "code.example.test",
+                "group/app",
+                &["merge_request"]
+            )),
+            Ok(())
+        );
+        for (bad, says) in [
+            (trigger("gitlab.com", "app", &["push"]), "host and its path"),
+            (
+                trigger("GitLab.com", "group/app", &["push"]),
+                "host and its path",
+            ),
+            (
+                trigger("gitlab.com", "/group/app", &["push"]),
+                "host and its path",
+            ),
+            (trigger("gitlab.com", "group/app", &[]), "event kind"),
+            (
+                trigger("gitlab.com", "group/app", &["issues"]),
+                "event kind",
+            ),
+        ] {
+            let err = validate(&bad).expect_err("it's refused");
+            assert!(err.contains(says), "{bad:?}: {err}");
+        }
+        assert_eq!(
+            next_run(&trigger("gitlab.com", "group/app", &["push"]), Timestamp(0)),
+            None
+        );
     }
 
     #[test]

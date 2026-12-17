@@ -279,8 +279,8 @@ pub fn codex(command: &[&str]) -> ExitCode {
 }
 
 /// `maxd guest git-credential <action>`: git's credential helper protocol,
-/// for github.com only. `get` asks the host for a token, and `store` and
-/// `erase` do nothing.
+/// for github.com and the workspace's own GitLab. `get` asks the host for a
+/// token, and `store` and `erase` do nothing.
 pub fn git_credential(action: &str) -> ExitCode {
     helper::git_credential(Path::new(AGENT_SOCKET), action)
 }
@@ -289,6 +289,18 @@ pub fn git_credential(action: &str) -> ExitCode {
 /// the `gh` wrapper.
 pub fn github_token() -> ExitCode {
     helper::github_token(Path::new(AGENT_SOCKET))
+}
+
+/// `maxd guest gitlab-token`: prints the token for the workspace's GitLab
+/// project.
+pub fn gitlab_token() -> ExitCode {
+    helper::gitlab_token(Path::new(AGENT_SOCKET))
+}
+
+/// `maxd guest glab <program> [args...]`: runs `glab` with the token for
+/// the workspace's GitLab project, for the `glab` wrapper.
+pub fn glab(command: &[&str]) -> ExitCode {
+    helper::glab(Path::new(AGENT_SOCKET), command)
 }
 
 /// `maxd guest` and its helpers, from the words after `guest`. None when
@@ -303,6 +315,8 @@ pub fn main(args: &[&str]) -> Option<ExitCode> {
         ["codex", command @ ..] if !command.is_empty() => codex(command),
         ["git-credential", action] => git_credential(action),
         ["github-token"] => github_token(),
+        ["gitlab-token"] => gitlab_token(),
+        ["glab", command @ ..] if !command.is_empty() => glab(command),
         _ => return None,
     })
 }

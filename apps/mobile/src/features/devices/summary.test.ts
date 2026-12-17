@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { DeviceReach } from "@maxhq/shared/status/reach";
-import { agent, entities, link, workspace } from "@maxhq/shared/test/build";
+import { agent, attention, entities, link, MIN, NOW, workspace } from "@maxhq/shared/test/build";
 import { applySnapshot } from "@maxhq/shared/view/replica";
 
 import { agentSummary, reachSummary } from "./summary";
@@ -62,5 +62,39 @@ describe("agentSummary", () => {
 
 	it("says nothing for a device with no agents", () => {
 		expect(agentSummary(view, "empty")).toBeNull();
+	});
+
+	it("counts an agent that works on while an action it asked of you waits", () => {
+		const busy = applySnapshot({
+			seq: 1,
+			entities: entities({
+				links: [link({ id: "box", device: "dev-box" })],
+				workspaces: [workspace({ id: "w1", device: "dev-box" })],
+				agents: [agent({ id: "a", workspace: "w1", activity: { state: "busy" } })],
+				attention: [
+					attention({
+						id: "act",
+						agent: "a",
+						kind: "action",
+						summary: "Plug your iPhone into this Mac",
+						options: [],
+						created_at: NOW - MIN,
+						action: {
+							ask: {
+								title: "Plug your iPhone into this Mac",
+								why: "To test",
+								need: "optional",
+								fallback: "use the emulator",
+								device: "dev-box",
+								device_name: "box",
+							},
+							clock: { alerted_at: NOW - MIN, later_until: null },
+							item: "maxhq-action-act",
+						},
+					}),
+				],
+			}),
+		});
+		expect(agentSummary(busy, "box", NOW)).toBe("1 agent, 1 needs you");
 	});
 });

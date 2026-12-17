@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import type { AttachmentRef, ItemBody, TimelineItem } from "../bindings";
 import { OBJECT_MARK } from "../pills/draft";
-import { timelineItem } from "./build";
+import { timelineItem, wentBack } from "./build";
 import { conversationMarkdown, exportFileName } from "./export";
 
 let next = 0;
@@ -135,6 +135,16 @@ describe("conversationMarkdown", () => {
 			{ vendor: "claude" }
 		);
 		expect(text).toBe("## Claude\n\nFixed.\n\n*Forked from Fix the login*\n\n## You\n\nGo\n");
+	});
+
+	it("says where the agent went back", () => {
+		const text = conversationMarkdown(
+			[reply("Fixed."), item(wentBack("copy")), you("Another way")],
+			{ vendor: "claude" }
+		);
+		expect(text).toBe(
+			"## Claude\n\nFixed.\n\n*Took the conversation back to here*\n\n## You\n\nAnother way\n"
+		);
 	});
 
 	it("says Local for a move to or from a local model, which runs as Claude", () => {

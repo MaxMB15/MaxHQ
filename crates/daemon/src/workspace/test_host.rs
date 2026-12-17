@@ -82,7 +82,7 @@ impl Manager {
         super::install::install(incus, name, &binary)
             .await
             .map_err(|e| e.to_string())?;
-        let (check, note) = self.egress(&exec, &network).await;
+        let (check, note) = self.egress(&exec, &network, None).await;
         if let Some(problem) = egress_problem(note.as_deref(), &check) {
             return Err(problem);
         }

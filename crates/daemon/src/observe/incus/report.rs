@@ -184,6 +184,7 @@ pub fn report(
         usage: None,
         update: None,
         worktree: None,
+        ended_with: None,
     };
     Some(Report {
         project,
@@ -412,6 +413,7 @@ fn attention(
         created_at: at,
         expires_at: None,
         action: None,
+        away: None,
     }
 }
 

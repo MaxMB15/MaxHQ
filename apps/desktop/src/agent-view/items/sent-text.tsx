@@ -119,7 +119,10 @@ const FilePill = ({
 
 const QuotePill = ({ quote, index, now }: { quote: QuoteRef; index: number; now: Timestamp }) => {
 	const gone = useView((state) => !state.view.tables.agent.has(quote.agent));
-	const presentation = presentPill({ kind: "quote", ref: quote, gone }, { now });
+	const presentation = presentPill(
+		{ kind: "quote", ref: quote, gone: gone ? "agent" : null },
+		{ now }
+	);
 	return (
 		<ShownPill
 			presentation={presentation}

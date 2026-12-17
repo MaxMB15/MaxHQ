@@ -10,7 +10,7 @@ import { type RowContext, RowProvider } from "@maxhq/shared/agent-view/context";
 import type { DataSource } from "@maxhq/shared/data/source";
 import type { TimelineItem, TimelineUpdate } from "@maxhq/shared/bindings";
 import { NOW } from "@maxhq/shared/test/build";
-import { timelineItem } from "@maxhq/shared/timeline/build";
+import { timelineItem, wentBack } from "@maxhq/shared/timeline/build";
 import { openTimeline, type Timeline } from "@maxhq/shared/timeline/store";
 
 import { askForRequest, clearRequests } from "./request";
@@ -321,6 +321,37 @@ describe("timeline list", () => {
 
 		expect(scroller.scrollTop).toBe(place);
 		expect(rowsInView(scroller)).not.toHaveLength(0);
+		expect(screen.getByRole("button", { name: "Jump to latest" })).toBeInTheDocument();
+	});
+
+	it("keeps your place above where the agent is taken back, and calls nothing there new", async () => {
+		const { scroller, push } = await showList(true);
+		push({
+			type: "older",
+			items: Array.from({ length: 200 }, (_, n) => say(800 + n)),
+			has_older: true,
+		});
+		await settle();
+		scrollUp(scroller, 25_000);
+		await settle();
+		const place = scroller.scrollTop;
+		const shown = () =>
+			rowsInView(scroller).map((row) => [row.textContent, row.style.transform]);
+		const before = shown();
+		expect(before[0]?.[0]).toMatch(/^Message 9/);
+
+		// It goes back to message 1150, so maxd sends the 200 before it anew.
+		const kept = Array.from({ length: 199 }, (_, n) => ({
+			...say(951 + n),
+			ordinal: 5000 + n,
+		}));
+		const line = timelineItem(wentBack("copy"), { id: "line", ordinal: 5199 });
+		push({ type: "reset", seq: 2, items: [...kept, line], has_older: true });
+		await settle();
+
+		expect(scroller.scrollTop).toBe(place);
+		expect(shown()).toEqual(before);
+		// What you saw last is gone, so the pill counts none of the rows left.
 		expect(screen.getByRole("button", { name: "Jump to latest" })).toBeInTheDocument();
 	});
 

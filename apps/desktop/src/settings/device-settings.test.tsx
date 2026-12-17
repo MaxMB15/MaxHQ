@@ -20,6 +20,7 @@ import {
 } from "@maxhq/shared/bindings";
 import { DEFAULT_MOVE_LIMITS } from "@maxhq/shared/settings/move-limits";
 import { DEFAULT_ACTION_SETTINGS } from "@maxhq/shared/actions/settings";
+import { DEFAULT_CONTAINER_TOKENS } from "@maxhq/shared/forge/container-tokens";
 import { DEFAULT_GITLAB_SETTINGS } from "@maxhq/shared/forge/gitlab-settings";
 import { MOCK_TEST_HOST_SETTINGS } from "@maxhq/shared/data/mock-test-hosts";
 import { NO_LIMIT_WARNING } from "@maxhq/shared/settings/memory";
@@ -182,12 +183,23 @@ describe("device settings", () => {
 			reset_notice_hours: 24,
 			unmarked_work: "left_running",
 			actions: DEFAULT_ACTION_SETTINGS,
-			run_gates: { every_seconds: 60, muted: [], phones_approve: true, finished_minutes: 60 },
+			run_gates: {
+				every_seconds: 60,
+				muted: [],
+				phones_approve: true,
+				finished_minutes: 60,
+				manual_jobs: "blocking",
+				pipeline_days: 7,
+				start_approved: true,
+			},
 			gitlab: DEFAULT_GITLAB_SETTINGS,
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
+			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
+			repeat_alert_minutes: 10,
+			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -230,12 +242,23 @@ describe("device settings", () => {
 			reset_notice_hours: 24,
 			unmarked_work: "left_running",
 			actions: DEFAULT_ACTION_SETTINGS,
-			run_gates: { every_seconds: 60, muted: [], phones_approve: true, finished_minutes: 60 },
+			run_gates: {
+				every_seconds: 60,
+				muted: [],
+				phones_approve: true,
+				finished_minutes: 60,
+				manual_jobs: "blocking",
+				pipeline_days: 7,
+				start_approved: true,
+			},
 			gitlab: DEFAULT_GITLAB_SETTINGS,
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
+			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
+			repeat_alert_minutes: 10,
+			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -302,12 +325,23 @@ describe("device settings", () => {
 			reset_notice_hours: 24,
 			unmarked_work: "left_running",
 			actions: DEFAULT_ACTION_SETTINGS,
-			run_gates: { every_seconds: 60, muted: [], phones_approve: true, finished_minutes: 60 },
+			run_gates: {
+				every_seconds: 60,
+				muted: [],
+				phones_approve: true,
+				finished_minutes: 60,
+				manual_jobs: "blocking",
+				pipeline_days: 7,
+				start_approved: true,
+			},
 			gitlab: DEFAULT_GITLAB_SETTINGS,
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
+			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
+			repeat_alert_minutes: 10,
+			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -437,12 +471,23 @@ describe("device settings", () => {
 			reset_notice_hours: 24,
 			unmarked_work: "left_running",
 			actions: DEFAULT_ACTION_SETTINGS,
-			run_gates: { every_seconds: 60, muted: [], phones_approve: true, finished_minutes: 60 },
+			run_gates: {
+				every_seconds: 60,
+				muted: [],
+				phones_approve: true,
+				finished_minutes: 60,
+				manual_jobs: "blocking",
+				pipeline_days: 7,
+				start_approved: true,
+			},
 			gitlab: DEFAULT_GITLAB_SETTINGS,
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
+			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
+			repeat_alert_minutes: 10,
+			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -490,12 +535,23 @@ describe("device settings", () => {
 			reset_notice_hours: 24,
 			unmarked_work: "left_running",
 			actions: DEFAULT_ACTION_SETTINGS,
-			run_gates: { every_seconds: 60, muted: [], phones_approve: true, finished_minutes: 60 },
+			run_gates: {
+				every_seconds: 60,
+				muted: [],
+				phones_approve: true,
+				finished_minutes: 60,
+				manual_jobs: "blocking",
+				pipeline_days: 7,
+				start_approved: true,
+			},
 			gitlab: DEFAULT_GITLAB_SETTINGS,
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
+			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
+			repeat_alert_minutes: 10,
+			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -557,12 +613,23 @@ describe("device settings", () => {
 			reset_notice_hours: 24,
 			unmarked_work: "left_running",
 			actions: DEFAULT_ACTION_SETTINGS,
-			run_gates: { every_seconds: 60, muted: [], phones_approve: true, finished_minutes: 60 },
+			run_gates: {
+				every_seconds: 60,
+				muted: [],
+				phones_approve: true,
+				finished_minutes: 60,
+				manual_jobs: "blocking",
+				pipeline_days: 7,
+				start_approved: true,
+			},
 			gitlab: DEFAULT_GITLAB_SETTINGS,
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
+			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
+			repeat_alert_minutes: 10,
+			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -602,7 +669,9 @@ describe("device settings", () => {
 	it("saves when a workflow run goes quiet, a typed period too, and resets it", async () => {
 		const { source } = await renderDevice("link-mac");
 		const save = vi.spyOn(source, "setDeviceSettings");
-		const section = await inbox("Mac");
+		const section = within(await inbox("Mac")).getByRole("region", {
+			name: "Workflow runs on Mac",
+		});
 		const reset = within(section).getByRole("button", { name: "Reset to default" });
 		expect(reset).toBeDisabled();
 		const quiet = () =>
@@ -653,6 +722,46 @@ describe("device settings", () => {
 			)
 		);
 	});
+	it("saves how long a repeated alert stays quiet, a typed period too, and resets it", async () => {
+		const { source } = await renderDevice("link-mac");
+		const save = vi.spyOn(source, "setDeviceSettings");
+		const section = within(await inbox("Mac")).getByRole("region", {
+			name: "Repeated alerts on Mac",
+		});
+		expect(within(section).getByText("10 minutes by default")).toBeInTheDocument();
+		const reset = within(section).getByRole("button", { name: "Reset to default" });
+		expect(reset).toBeDisabled();
+		const repeat = () =>
+			within(section).getByRole("combobox", {
+				name: /^Skip an alert that repeats within,/,
+			});
+		await choose(repeat(), "Off");
+		await waitFor(() =>
+			expect(save).toHaveBeenCalledWith(expect.objectContaining({ repeat_alert_minutes: 0 }))
+		);
+
+		await choose(repeat(), "Custom…");
+		const typed = within(section).getByRole("textbox", {
+			name: "Skip an alert that repeats within",
+		});
+		fireEvent.change(typed, { target: { value: "20" } });
+		fireEvent.keyDown(typed, { key: "Enter" });
+		await waitFor(() =>
+			expect(save).toHaveBeenLastCalledWith(
+				expect.objectContaining({ repeat_alert_minutes: 20 })
+			)
+		);
+
+		await waitFor(() =>
+			expect(within(section).getByRole("button", { name: "Reset to default" })).toBeEnabled()
+		);
+		fireEvent.click(within(section).getByRole("button", { name: "Reset to default" }));
+		await waitFor(() =>
+			expect(save).toHaveBeenLastCalledWith(
+				expect.objectContaining({ repeat_alert_minutes: 10 })
+			)
+		);
+	});
 
 	it("saves snoozing at the limit", async () => {
 		const { source } = await renderDevice("link-mac");
@@ -690,12 +799,23 @@ describe("device settings", () => {
 			reset_notice_hours: 24,
 			unmarked_work: "left_running",
 			actions: DEFAULT_ACTION_SETTINGS,
-			run_gates: { every_seconds: 60, muted: [], phones_approve: true, finished_minutes: 60 },
+			run_gates: {
+				every_seconds: 60,
+				muted: [],
+				phones_approve: true,
+				finished_minutes: 60,
+				manual_jobs: "blocking",
+				pipeline_days: 7,
+				start_approved: true,
+			},
 			gitlab: DEFAULT_GITLAB_SETTINGS,
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
+			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
+			repeat_alert_minutes: 10,
+			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -726,9 +846,9 @@ describe("device settings", () => {
 		const section = await inbox("devbox");
 		expect(within(section).getByRole("textbox", { name: "Auto-settle after" })).toBeDisabled();
 		expect(within(section).getByRole("button", { name: "Waiting" })).toBeDisabled();
-		// Auto-settle, Snooze, the background commands and the quiet runs
-		// each say so.
-		expect(within(section).getAllByText("Connect to devbox to change it.")).toHaveLength(4);
+		// Auto-settle, Snooze, the background commands, repeated alerts and
+		// the quiet runs each say so.
+		expect(within(section).getAllByText("Connect to devbox to change it.")).toHaveLength(5);
 	});
 
 	it("turns Cursor usage on from the Mac", async () => {
@@ -2004,6 +2124,85 @@ describe("network access", () => {
 		const section = await region("Mac");
 		expect(within(section).getByText("192.168.1.20")).toBeInTheDocument();
 		expect(within(section).queryByText(/Tailscale/)).toBeNull();
+	});
+
+	it("saves how long and how many old addresses phones keep, typed too, and resets them", async () => {
+		const { source } = await renderDevice("link-devbox");
+		const save = vi.spyOn(source, "setDeviceSettings");
+		const section = await region("devbox");
+		const part = within(section).getByRole("region", {
+			name: "Remembered addresses for devbox",
+		});
+		expect(within(part).getByText("30 days, up to 8, by default")).toBeInTheDocument();
+		const keepFor = () =>
+			within(part).getByRole("combobox", { name: /^Keep old addresses for,/ });
+		const keepAtMost = () => within(part).getByRole("combobox", { name: /^Keep at most,/ });
+		expect(within(part).getByRole("button", { name: "Reset to default" })).toBeDisabled();
+
+		await choose(keepFor(), "90 days");
+		await waitFor(() =>
+			expect(save).toHaveBeenLastCalledWith(
+				expect.objectContaining({ remembered_addresses: { days: 90, count: 8 } })
+			)
+		);
+		await choose(keepFor(), "Custom…");
+		const typed = within(part).getByRole("textbox", { name: "Keep old addresses for" });
+		fireEvent.change(typed, { target: { value: "45" } });
+		fireEvent.keyDown(typed, { key: "Enter" });
+		await waitFor(() =>
+			expect(save).toHaveBeenLastCalledWith(
+				expect.objectContaining({ remembered_addresses: { days: 45, count: 8 } })
+			)
+		);
+		await choose(keepAtMost(), "4 addresses");
+		await waitFor(() =>
+			expect(save).toHaveBeenLastCalledWith(
+				expect.objectContaining({ remembered_addresses: { days: 45, count: 4 } })
+			)
+		);
+
+		// Off keeps only the addresses listed now, so the count has nothing to do.
+		await choose(keepFor(), "Off");
+		await waitFor(() =>
+			expect(save).toHaveBeenLastCalledWith(
+				expect.objectContaining({ remembered_addresses: { days: 0, count: 4 } })
+			)
+		);
+		await waitFor(() => expect(keepAtMost()).toBeDisabled());
+
+		fireEvent.click(within(part).getByRole("button", { name: "Reset to default" }));
+		await waitFor(() =>
+			expect(save).toHaveBeenLastCalledWith(
+				expect.objectContaining({ remembered_addresses: { days: 30, count: 8 } })
+			)
+		);
+	});
+
+	it("asks to update a maxd from before remembered addresses", async () => {
+		const old = (source: DataSource): DataSource => ({
+			...source,
+			snapshot: async () => {
+				const snapshot = await source.snapshot();
+				const entities = snapshot.entities.map((e): Entity => {
+					if (e.entity !== "device_settings" || e.device !== DEVBOX) return e;
+					const rest = { ...e };
+					delete rest.remembered_addresses;
+					return rest;
+				});
+				return { ...snapshot, entities };
+			},
+		});
+		await renderDevice("link-devbox", "connected", old);
+		const section = await region("devbox");
+		const part = within(section).getByRole("region", {
+			name: "Remembered addresses for devbox",
+		});
+		expect(
+			within(part).getAllByText("devbox's maxd is too old for these. Update it first.")
+		).toHaveLength(2);
+		expect(
+			within(part).getByRole("combobox", { name: /^Keep old addresses for,/ })
+		).toBeDisabled();
 	});
 });
 

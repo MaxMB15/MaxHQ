@@ -123,7 +123,7 @@ Worktrees on {device}, on the General tab of a project's settings, says what eac
 - Setup command: runs once at the top of each new worktree before its agent starts, such as `pnpm install`. It runs as you, outside the agent's sandbox.
 - Reset to default puts them all back. Click Save to keep a change.
 
-While the setup command runs, the line above the composer names it, and messages you send wait. Show output goes to its output in the conversation. Start now lets the agent go ahead, and the command keeps running. When the command fails, the agent starts anyway and the line says so until you dismiss it.
+While the setup command runs, the line above the composer names it, and messages you send wait. Show output goes to its output in the conversation. Start now lets the agent go ahead, and the command keeps running. When the command fails, the agent starts anyway and the line says so until you dismiss it. It doesn't run for an agent whose work came along from another device. That agent hears so, and can run it itself.
 
 Where a device keeps its worktrees, and whether settling an agent removes its own, is in the device's settings. See [Devices and links](devices.md).
 
@@ -147,6 +147,8 @@ Hooks, CI and task files, below it, lists the kinds of file, such as Git hooks, 
 <!-- id: projects/new-workspace -->
 
 A workspace is an Incus container on a Linux device that holds a clone of the project. Agents you start in it run inside the container. Each one asks you once before it uses the project's notes, since the notes are shared outside the container. See [Permissions](permissions.md).
+
+The project's remote can be on GitHub, which the device's GitHub App reaches, or on a GitLab the device is signed in to or has a token for. A GitLab project's container gets a token for that project alone, never your own sign-in. See the GitLab containers card in [Settings](settings.md).
 
 1. Open the project's settings and click New workspace under Workspaces. A device's page has the same button under "Workspaces on {device}".
 2. Pick the Project and the Device. Only devices with Incus can host one.

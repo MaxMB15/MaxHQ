@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Max Boksem
 
 // Whether phones reach a device over the network, on which port and at
-// which addresses, and the phones signed in to it there, each with Revoke.
-// Then what only the Mac changes: its app keys and its device links.
+// which addresses, the phones signed in to it there, each with Revoke, and
+// how long and how many of its old addresses the phones keep. Then what
+// only the Mac changes: its app keys and its device links.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -17,13 +18,27 @@ import {
 	signedIn,
 	type SignedIn,
 } from "@maxhq/shared/settings/network-access";
+import {
+	countInRange,
+	DEFAULT_REMEMBERED,
+	daysInRange,
+	filledRemembered,
+	MAX_REMEMBER_DAYS,
+	MAX_REMEMBERED,
+	type Remembered,
+	REMEMBERED_WORDS,
+	rememberDaysOptions,
+	rememberedCountOptions,
+	rememberedIsDefault,
+} from "@maxhq/shared/settings/remembered-addresses";
 
 import { useServices } from "../../services";
 import { color, size } from "../../theme";
 import { Button } from "../../ui/Button";
 import { Card, CardRow } from "../../ui/Card";
 import { confirm } from "../../ui/choose";
-import { CardBody, NoteLine, useAction } from "../devices/section";
+import { Buttons, CardBody, NoteLine, useAction } from "../devices/section";
+import { PresetRow } from "./custom-value";
 import { type CardProps, isOff, NumberRow, PartNote, SwitchRow } from "./device-parts";
 import { onTheComputer } from "../macs/wording";
 
@@ -103,6 +118,55 @@ export const NetworkCard = ({ view, device, name, lets, why, saver }: CardProps)
 			{signedIn(view, device).map((signed) => (
 				<PhoneSessionRow key={signed.session.id} signed={signed} />
 			))}
+		</Card>
+	);
+};
+
+/**
+ * How long and how many of the device's old addresses the phones keep,
+ * with Reset to default once it's changed. Keep at most stays off while
+ * they keep none.
+ */
+export const RememberedCard = ({ view, device, name, lets, why, saver }: CardProps) => {
+	const { t } = useI18n();
+	const { shown, save, noteFor } = saver;
+	if (!view.tables.network_access.get(device)) return null;
+	const off = isOff(why.remembered, lets);
+	const remembered = filledRemembered(shown.remembered_addresses);
+	const remember = (change: Partial<Remembered>) =>
+		void save("remembered", { remembered_addresses: { ...remembered, ...change } });
+	return (
+		<Card title={REMEMBERED_WORDS.group} note={REMEMBERED_WORDS.hint}>
+			<PresetRow
+				label={REMEMBERED_WORDS.keepFor}
+				sub={why.remembered ?? REMEMBERED_WORDS.keepForHint(name)}
+				value={remembered.days}
+				options={rememberDaysOptions(remembered.days)}
+				range={{ unit: "days", low: 1, high: MAX_REMEMBER_DAYS }}
+				off={off}
+				note={noteFor("remembered")}
+				onSave={(days) => remember({ days: daysInRange(days) })}
+			/>
+			<PresetRow
+				label={REMEMBERED_WORDS.keepAtMost}
+				sub={why.remembered ?? REMEMBERED_WORDS.keepAtMostHint(name)}
+				value={remembered.count}
+				options={rememberedCountOptions(remembered.count)}
+				range={{ unit: "count", low: 1, high: MAX_REMEMBERED }}
+				off={off || remembered.days === 0}
+				onSave={(count) => remember({ count: countInRange(count) })}
+			/>
+			{rememberedIsDefault(remembered) || off ? null : (
+				<CardBody>
+					<Buttons>
+						<Button
+							label={t("Reset to default")}
+							small
+							onPress={() => remember(DEFAULT_REMEMBERED)}
+						/>
+					</Buttons>
+				</CardBody>
+			)}
 		</Card>
 	);
 };

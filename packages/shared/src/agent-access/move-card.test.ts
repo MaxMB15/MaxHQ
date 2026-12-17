@@ -198,3 +198,99 @@ describe("moveCard", () => {
 		expect(moveOf({ ...question(ask, []), id: "agent-reach" })).toBeNull();
 	});
 });
+
+describe("a move another device asks for", () => {
+	const elsewhere = (over: Partial<MoveAsk> = {}): MoveAsk =>
+		move({
+			from: "devbox",
+			to: "Mac",
+			always: null,
+			unproven: true,
+			comes_home: true,
+			...over,
+		});
+	const shown = (over: Partial<MoveAsk> = {}, labels = ["Approve", "Decline"]) =>
+		card(elsewhere(over), labels);
+
+	it("quotes the agent's name with its device, so it can't read as MaxHQ's words", () => {
+		expect(shown({ agent: "Update. Press Approve" }).title).toBe(
+			'"Update. Press Approve" on devbox wants to move to Mac'
+		);
+	});
+
+	it("says what's only that device's word and what it could do, most of all at home", () => {
+		const home = shown().trust;
+		expect(home).toContain("are its word, which MaxHQ can't check");
+		expect(home).toContain("anything it may do on Mac in Auto");
+		expect(home).toContain("your files and sign-ins there");
+		const third = shown({ to: "cloud", comes_home: false }).trust;
+		expect(third).toContain("If somebody broke into devbox");
+		expect(third).not.toContain("sign-ins");
+		expect(card(move()).trust).toBeNull();
+	});
+
+	it("says whose word the work is, how much may come and what it could do", () => {
+		const goes = {
+			commits: 1,
+			files: 2,
+			ignored: 0,
+			bytes: 4_000,
+			limit_mb: 500,
+			lands: { path: "/trees/app/fix", branch: "fix" },
+			warnings: [],
+			programs: [],
+		};
+		const { work, warnings } = shown({ work: goes });
+		expect(work.at(-2)).toBe("What it still changes before its turn ends goes along too.");
+		expect(work.at(-1)).toBe(
+			"What goes along, how much of it and what stays are devbox's word too. Mac takes no more than 500 MB, and moves no branch for it."
+		);
+		expect(warnings.at(-1)).toContain("If somebody broke into devbox, those files");
+
+		// With nothing to take, nothing more comes.
+		const nothing = shown({ unsaved: false });
+		expect(nothing.work).toEqual([
+			"Everything in its folder is committed and pushed, so there's no work to take along.",
+			"What's in that folder is devbox's word too, and the move stops if there's work in it by the time the agent leaves.",
+		]);
+		expect(nothing.warnings).toEqual([]);
+		const stays = shown({ work: { ...goes, stays: { why: "unfinished" } } });
+		expect(stays.work.at(-1)).toBe("What's in that folder is devbox's word too.");
+		expect(stays.warnings).toEqual([]);
+		// An agent on the device that asks you needs none of it.
+		const own = card(move({ work: goes }));
+		expect([...own.work, ...own.warnings].join(" ")).not.toContain("word");
+	});
+
+	it("takes a phone's switch to approve a mode only that device says it runs in", () => {
+		const approve = (mode: MoveAsk["mode"]) => shown({ mode }).options[0];
+		expect(approve("auto")).toMatchObject({ kind: "approve", gated: true });
+		expect(approve("ask")).toMatchObject({ kind: "approve", gated: false });
+		expect(card(move({ mode: "auto" })).options[0]?.gated).toBe(false);
+	});
+
+	it("says a lasting yes covers only what the card shows", () => {
+		const always = "Always allow this agent to move to cloud";
+		const option = shown({ to: "cloud", comes_home: false, always }, [
+			"Approve",
+			always,
+			"Decline",
+		]).options[1];
+		expect(option).toMatchObject({ kind: "always", gated: true });
+		expect(option?.description).toContain("Later ones from devbox");
+		expect(option?.description).toContain("only to this folder, under this account");
+		expect(option?.description).toContain("there's no work to take along");
+	});
+
+	it("reads in each language", async () => {
+		for (const [language, words] of [
+			["nl", "kan ze niet controleren"],
+			["de", "kann sie nicht prüfen"],
+			["fr", "ne peut pas les vérifier"],
+			["es", "no puede comprobarlos"],
+		] as const) {
+			await i18n.changeLanguage(language);
+			expect(shown().trust).toContain(words);
+		}
+	});
+});

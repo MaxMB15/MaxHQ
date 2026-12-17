@@ -169,6 +169,7 @@ impl Kept {
                 item: self.item.clone(),
                 checking: self.checking.clone(),
             })),
+            away: None,
         }
     }
 
@@ -686,12 +687,13 @@ impl Manager {
         Ok(words::withdrawn_text(&id.to_string()))
     }
 
-    /// An end of `state` now, by `by`.
+    /// An end of `state` now, by `by`, named by what it runs on.
     fn end_of(&self, state: ActionState, by: Option<ClientId>) -> ActionEnd {
         ActionEnd {
             state,
             at: self.clock.wall(),
             by,
+            on: by.and_then(|by| self.client_names.get(&by).cloned()),
             note: None,
             value: None,
             secret: false,
@@ -897,10 +899,7 @@ impl Manager {
             return if row.key == key {
                 AnswerOutcome::Accepted
             } else {
-                AnswerOutcome::AlreadyAnswered {
-                    answered_at: row.at,
-                    answered_by: row.by,
-                }
+                self.answered_first(row)
             };
         }
         let reply = match answer {

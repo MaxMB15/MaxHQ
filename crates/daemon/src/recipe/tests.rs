@@ -14,8 +14,8 @@ use super::fake::{
     Call, Dir, FakeExec, User, CLAUDE_SCRIPT_URL, CLAUDE_VERSION, CODEX_VERSION, SKEL_BASHRC,
 };
 use super::files::{
-    self, BASHRC_PATH, GH_WRAPPER_PATH, GITCONFIG_PATH, GUEST_UNIT_NAME, GUEST_UNIT_PATH,
-    TEST_HOST_PATH,
+    self, BASHRC_PATH, GH_WRAPPER_PATH, GITCONFIG_PATH, GLAB_WRAPPER_PATH, GUEST_UNIT_NAME,
+    GUEST_UNIT_PATH, TEST_HOST_PATH,
 };
 use super::steps::{
     codex_version, Version, AGENT_PATH, CODEX_BUILDS, CODEX_MIN, CODEX_RELEASE, CURSOR_MIN,
@@ -110,6 +110,7 @@ fn steps_have_unique_ids_and_known_versions() {
             "cursor",
             "gitconfig",
             "gh-wrapper",
+            "glab-wrapper",
             "guest-unit"
         ]
     );
@@ -607,7 +608,7 @@ async fn gitconfig_sets_the_credential_helper() {
         config.text(),
         "\
 # Written by the MaxHQ recipe, which replaces any change made here.
-[credential \"https://github.com\"]
+[credential]
 \thelper = !/usr/local/bin/maxd guest git-credential
 \tuseHttpPath = true
 "
@@ -615,7 +616,7 @@ async fn gitconfig_sets_the_credential_helper() {
     let lines: Vec<&str> = files::GITCONFIG.lines().map(str::trim).collect();
     let section = lines
         .iter()
-        .position(|line| *line == "[credential \"https://github.com\"]")
+        .position(|line| *line == "[credential]")
         .unwrap();
     assert_eq!(
         lines[section + 1..],
@@ -645,6 +646,25 @@ exec /usr/bin/gh \"$@\"
     );
     // The real gh is still where the wrapper looks.
     assert!(exec.file("/usr/bin/gh").is_some());
+}
+
+#[tokio::test]
+async fn the_glab_wrapper_runs_glab_through_maxd_with_the_projects_token() {
+    let exec = done().await;
+    let wrapper = exec.file(GLAB_WRAPPER_PATH).unwrap();
+    assert_eq!((wrapper.mode, wrapper.uid, wrapper.gid), (0o755, 0, 0));
+    assert_eq!(
+        wrapper.text(),
+        "\
+#!/bin/sh
+# Written by the MaxHQ recipe. Runs the glab installed in this container
+# with a token for this workspace's GitLab project alone.
+exec /usr/local/bin/maxd guest glab /usr/bin/glab \"$@\"
+"
+    );
+    // A container made before it gets the wrapper and the wider helper.
+    let steps: Vec<&str> = steps_after(4).iter().map(|step| step.id).collect();
+    assert_eq!(steps, ["gitconfig", "glab-wrapper"]);
 }
 
 #[tokio::test]

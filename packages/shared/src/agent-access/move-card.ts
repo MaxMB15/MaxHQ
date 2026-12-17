@@ -7,6 +7,8 @@
 // answers with the English labels maxd sent, which it matches on. The card
 // names what the device the agent goes to found out about itself, warns for
 // each thing it's short of, and says Not checked for what nobody looked at.
+// When another device asks for an agent it runs, the card says first what is
+// only that device's word and what could go wrong with it.
 // It also says what becomes of the work in the agent's folder.
 
 import { formatGb } from "../agent-limits/usage";
@@ -19,7 +21,7 @@ import { VENDOR_NAME } from "../status/usage";
 
 import type { AttentionAnswer, MoveAsk, MoveRoom, MoveShort, Question } from "../bindings";
 
-import { workGoes, workLines } from "./move-work";
+import { workGoes, workLimit, workLines } from "./move-work";
 
 /** The question ID of a move's card. */
 export const MOVE_QUESTION = "agent-move";
@@ -50,6 +52,11 @@ export type MoveCard = {
 	readonly title: string;
 	/** What the move does. */
 	readonly what: string;
+	/**
+	 * What's only the word of the device that asks, and what that could do, or
+	 * null when the agent runs on the device that asks you.
+	 */
+	readonly trust: string | null;
 	/** What becomes of the work in its folder, one line each. */
 	readonly work: readonly string[];
 	/** The risk of crossing a container's wall, or null when it crosses none. */
@@ -68,11 +75,21 @@ export type MoveCard = {
 export const moveOf = (question: Question): MoveAsk | null =>
 	question.id === MOVE_QUESTION ? (question.consent?.moving ?? null) : null;
 
-/** The card's title, such as "Site search wants to move to devbox". */
+/**
+ * The card's title, such as "Site search wants to move to devbox". A name
+ * another device gives its agent is quoted, with the device, so it can't
+ * read as MaxHQ's own words.
+ */
 export const moveTitle = (ask: MoveAsk): string =>
-	ask.itself
-		? t("{{agent}} wants to move to {{device}}", { agent: ask.agent, device: ask.to })
-		: t("Move {{agent}} to {{device}}?", { agent: ask.agent, device: ask.to });
+	ask.unproven
+		? t('"{{agent}}" on {{from}} wants to move to {{device}}', {
+				agent: ask.agent,
+				from: ask.from,
+				device: ask.to,
+			})
+		: ask.itself
+			? t("{{agent}} wants to move to {{device}}", { agent: ask.agent, device: ask.to })
+			: t("Move {{agent}} to {{device}}?", { agent: ask.agent, device: ask.to });
 
 const what = (ask: MoveAsk): string =>
 	ask.itself
@@ -84,6 +101,21 @@ const what = (ask: MoveAsk): string =>
 				"{{agent}} stops on {{from}}, and a new agent starts on {{to}} under the same name, from a summary of the conversation.",
 				{ agent: ask.agent, from: ask.from, to: ask.to }
 			);
+
+const trust = (ask: MoveAsk): string | null => {
+	if (!ask.unproven) return null;
+	const names = { from: ask.from, to: ask.to, mode: MODE_LABEL[ask.mode] };
+	const risk = t(
+		"{{from}} asks for this. The agent's name, its mode and the summary the new agent starts from are its word, which MaxHQ can't check. If somebody broke into {{from}}, that summary can tell the new agent to do anything it may do on {{to}} in {{mode}}, and it starts by itself.",
+		names
+	);
+	return ask.comes_home
+		? `${risk} ${t(
+				"{{to}} runs MaxHQ for all your devices, so that reaches your files and sign-ins there.",
+				names
+			)}`
+		: risk;
+};
 
 const MISLED = (): string =>
 	t(
@@ -140,16 +172,35 @@ const shortLine = (short: MoveShort, room: MoveRoom, device: string): string => 
 /** Whether the card came from a maxd that leaves work behind without a word of it. */
 const leavesWork = (ask: MoveAsk): boolean => !ask.work && ask.unsaved !== false;
 
+/** Whose word what's in the folder is, when the agent's own device asks. */
+const workWord = (ask: MoveAsk): string => {
+	const { from, to } = ask;
+	if (workGoes(ask.work)) {
+		return t(
+			"What goes along, how much of it and what stays are {{from}}'s word too. {{to}} takes no more than {{limit}}, and moves no branch for it.",
+			{ from, to, limit: workLimit(ask.work) }
+		);
+	}
+	return ask.work?.stays || leavesWork(ask)
+		? t("What's in that folder is {{from}}'s word too.", { from })
+		: t(
+				"What's in that folder is {{from}}'s word too, and the move stops if there's work in it by the time the agent leaves.",
+				{ from }
+			);
+};
+
 /** What becomes of the work in the agent's folder. */
 const work = (ask: MoveAsk): string[] => {
-	if (leavesWork(ask)) {
-		return [t("Files and uncommitted changes stay on {{device}}.", { device: ask.from })];
+	const lines = leavesWork(ask)
+		? [t("Files and uncommitted changes stay on {{device}}.", { device: ask.from })]
+		: [...workLines(ask.work, ask.from, ask.to).lines];
+	// The turn still runs, so there may be more by the time it goes. On the
+	// word of another device only more of what you saw does.
+	const more = ask.unproven ? workGoes(ask.work) : !leavesWork(ask) && !ask.work?.stays;
+	if (ask.itself && more) {
+		lines.push(t("What it still changes before its turn ends goes along too."));
 	}
-	const { lines } = workLines(ask.work, ask.from, ask.to);
-	// The turn still runs, so there may be more by the time it goes.
-	return ask.itself && !ask.work?.stays
-		? [...lines, t("What it still changes before its turn ends goes along too.")]
-		: [...lines];
+	return ask.unproven ? [...lines, workWord(ask)] : lines;
 };
 
 const warnings = (ask: MoveAsk): string[] => [
@@ -162,6 +213,14 @@ const warnings = (ask: MoveAsk): string[] => [
 			]
 		: []),
 	...(ask.work ? workLines(ask.work, ask.from, ask.to).warnings : []),
+	...(ask.unproven && workGoes(ask.work)
+		? [
+				t(
+					"If somebody broke into {{from}}, those files can hold anything, and do harm once something runs them on {{to}}. Until you trust them there, the new agent starts without the hooks, MCP servers and settings in them.",
+					{ from: ask.from, to: ask.to }
+				),
+			]
+		: []),
 	...(ask.room?.short ?? []).map((short) => shortLine(short, ask.room!, ask.to)),
 ];
 
@@ -261,7 +320,8 @@ const option = (ask: MoveAsk, sent: string): MoveOption => {
 						mode: MODE_LABEL[ask.mode],
 					})
 				: t("It starts there in {{mode}}.", { mode: MODE_LABEL[ask.mode] }),
-			gated: false,
+			// Only the other device says it runs in this mode already.
+			gated: Boolean(ask.unproven) && needsSwitch(ask.mode),
 			answer,
 		};
 	}
@@ -278,9 +338,14 @@ const option = (ask: MoveAsk, sent: string): MoveOption => {
 		return {
 			kind: "always",
 			label: t("Always allow this agent to move to {{device}}", { device: ask.to }),
-			description: t(
-				"Approves this move too. Later ones go without a card when the check finds nothing wrong and no work stays behind. It never raises its mode, crosses a container's wall or makes something. Take it back in its Agent access."
-			),
+			description: ask.unproven
+				? t(
+						"Approves this move too. Later ones from {{from}} go without a card when the check finds nothing wrong and there's no work to take along: only to this folder, under this account and in no higher mode. Take it back in its Agent access.",
+						{ from: ask.from }
+					)
+				: t(
+						"Approves this move too. Later ones go without a card when the check finds nothing wrong and no work stays behind. It never raises its mode, crosses a container's wall or makes something. Take it back in its Agent access."
+					),
 			gated: true,
 			answer,
 		};
@@ -295,10 +360,18 @@ const option = (ask: MoveAsk, sent: string): MoveOption => {
 	};
 };
 
+/**
+ * How long the card shows before it takes an answer, in milliseconds.
+ * Another device can call its ask off and make a new one at any moment, so
+ * a card that takes another's place mustn't catch the click meant for it.
+ */
+export const movePause = (ask: MoveAsk): number => (ask.unproven ? 1_000 : 0);
+
 /** The card for `ask`, with the answers `question` offers. */
 export const moveCard = (ask: MoveAsk, question: Question): MoveCard => ({
 	title: moveTitle(ask),
 	what: what(ask),
+	trust: trust(ask),
 	work: work(ask),
 	wall: wall(ask),
 	warnings: warnings(ask),

@@ -59,6 +59,9 @@ pub(crate) use tests::install_slow_stop;
 #[cfg(test)]
 pub(crate) use unsaved::in_folder as unsaved_in;
 
+use maxhq_core::forge::RepoRef;
+
+use crate::guestlink::Checkout;
 use crate::incus::InstanceName;
 use crate::server::not_yet;
 
@@ -75,6 +78,14 @@ pub fn install(manager: Manager) {
 #[allow(dead_code)]
 pub fn manager() -> Option<&'static Manager> {
     MANAGER.get()
+}
+
+/// The container a workspace on this device is, by its name.
+pub fn instance_of(workspace: WorkspaceId) -> Option<String> {
+    MANAGER
+        .get()?
+        .record(workspace)
+        .map(|record| record.instance)
 }
 
 /// Keeps the SSH host key a workspace's guest reported.
@@ -253,6 +264,55 @@ where
     request(manager.clone()).await
 }
 
+/// Tokens for GitLab projects in containers: one made for each workspace
+/// with your sign-in, or one you gave for the project. Never your own
+/// sign-in's.
+pub trait Gitlab: Send + Sync + 'static {
+    /// Where the GitLab at `host` is, as this device knows it.
+    fn url(&self, host: &str) -> Option<String>;
+
+    /// A token for `workspace`'s container to clone and push `repo` with,
+    /// named after `label` when it's made, or why there's none in words a
+    /// person can act on.
+    fn mint<'a>(
+        &'a self,
+        workspace: WorkspaceId,
+        repo: &'a RepoRef,
+        label: &'a str,
+    ) -> BoxFuture<'a, Result<Secret, String>>;
+
+    /// Revokes the token made for `workspace`, which has gone.
+    fn revoke(&self, workspace: WorkspaceId) -> BoxFuture<'_, ()>;
+}
+
+/// The device's GitLab tokens, through [`crate::secrets`].
+pub struct GitlabBroker;
+
+impl Gitlab for GitlabBroker {
+    fn url(&self, host: &str) -> Option<String> {
+        crate::secrets::gitlab_url(host)
+    }
+
+    fn mint<'a>(
+        &'a self,
+        workspace: WorkspaceId,
+        repo: &'a RepoRef,
+        label: &'a str,
+    ) -> BoxFuture<'a, Result<Secret, String>> {
+        async move {
+            crate::secrets::container_token(workspace, repo, label)
+                .await
+                .map(|token| token.value)
+                .map_err(|error| error.to_string())
+        }
+        .boxed()
+    }
+
+    fn revoke(&self, workspace: WorkspaceId) -> BoxFuture<'_, ()> {
+        crate::secrets::revoke_container_token(workspace).boxed()
+    }
+}
+
 /// Mints GitHub tokens for a repo, as "owner/name".
 pub trait Github: Send + Sync + 'static {
     /// A token for `repo`, or why there's none in words a person can act on.
@@ -278,8 +338,8 @@ impl Github for Broker {
 pub trait GuestLinks: Send + Sync + 'static {
     /// Starts linking to the guest in `instance` through its proxy socket,
     /// at [`socket_path`](crate::guestlink::socket_path) in the runtime
-    /// folder both share. `repo` is the URL the workspace checks out.
-    fn open(&self, workspace: WorkspaceId, instance: &InstanceName, repo: Option<&str>);
+    /// folder both share. `repo` is what the workspace checks out.
+    fn open(&self, workspace: WorkspaceId, instance: &InstanceName, repo: Option<Checkout>);
 
     /// Drops the link, as when the container stops.
     fn close(&self, workspace: WorkspaceId);
@@ -302,7 +362,7 @@ pub trait GuestLinks: Send + Sync + 'static {
 pub struct NoLinks;
 
 impl GuestLinks for NoLinks {
-    fn open(&self, _workspace: WorkspaceId, _instance: &InstanceName, _repo: Option<&str>) {}
+    fn open(&self, _workspace: WorkspaceId, _instance: &InstanceName, _repo: Option<Checkout>) {}
 
     fn close(&self, _workspace: WorkspaceId) {}
 

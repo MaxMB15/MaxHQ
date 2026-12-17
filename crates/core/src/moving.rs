@@ -3,18 +3,24 @@
 
 //! An agent that moves to another device: whether that device has room for
 //! it, when your standing yes lets one go without asking, where it lands
-//! when it names only the device, and what the card and the agent read.
+//! when it names only the device, and what the card and the agent read. For
+//! an agent on a device whose word can't be checked, also how often it may
+//! ask, how its name shows and the highest mode it starts in.
 
 pub mod work;
 
-use maxhq_protocol::agents::{MoveCheck, MoveRoom, MoveShort};
-use maxhq_protocol::ids::{AccountId, DeviceId, ProjectId, WorkspaceId};
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+
+use maxhq_protocol::agents::{MoveBounds, MoveCheck, MoveRoom, MoveShort};
+use maxhq_protocol::attention::show_hidden;
+use maxhq_protocol::ids::{AccountId, AgentId, DeviceId, ProjectId, WorkspaceId};
 use maxhq_protocol::message::AgentPlace;
 use maxhq_protocol::model::{PermissionMode, Vendor, WorkspaceLocation};
 use maxhq_protocol::work::MoveWork;
 use serde::Deserialize;
 
-use crate::agents::mode_rank;
+use crate::agents::{mode_rank, narrower, runnable};
 
 /// One GB, as memory and these limits count it.
 const GB: u64 = 1 << 30;
@@ -100,6 +106,111 @@ impl Standing<'_> {
             }
             && all_fine(room, self.project)
     }
+}
+
+/// Whether a standing yes held to `bounds` covers an agent on another
+/// device that goes as `goes` says: from the device it was given for, to the
+/// same account and folder, in no higher mode.
+pub fn within(bounds: &MoveBounds, goes: &MoveBounds) -> bool {
+    bounds.on == goes.on
+        && bounds.account == goes.account
+        && bounds.workspace == goes.workspace
+        && mode_rank(goes.mode) <= mode_rank(bounds.mode)
+}
+
+/// The mode an agent whose device says it ran in `ran` starts in where it
+/// goes: never above `ran`, nor above what that place starts its own agents
+/// in, so a device that claims a high mode gains nothing. None when the
+/// place is too old to say its own.
+pub fn unproven_mode(ran: PermissionMode, there: &MoveCheck) -> Option<PermissionMode> {
+    let mode = narrower(ran, there.mode?);
+    Some(runnable(there.vendor, mode))
+}
+
+/// The most characters of a name another device gives that a card shows, so
+/// the name can't push the rest of the card away.
+const NAME_CHARS: usize = 80;
+
+/// The name another device gives an agent, as a card shows it, or a word
+/// for one without.
+pub fn unproven_title(title: &str) -> String {
+    let shown = unproven_name(title);
+    if shown.is_empty() {
+        return "An agent".to_owned();
+    }
+    shown
+}
+
+/// Text another device gives, as a card shows it: one line, with hidden
+/// characters spelled out, cut short when it's long. A card quotes it, so it
+/// can't end the quote itself.
+pub fn unproven_name(name: &str) -> String {
+    let line = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let shown = show_hidden(&line).replace('"', "'");
+    if shown.chars().count() <= NAME_CHARS {
+        return shown;
+    }
+    let mut cut: String = shown.chars().take(NAME_CHARS - 1).collect();
+    cut.truncate(cut.trim_end().len());
+    cut.push('\u{2026}');
+    cut
+}
+
+/// The time the limits on asking count over.
+pub const ASK_SPAN: Duration = Duration::from_secs(10 * 60);
+/// How many times one agent may ask in [`ASK_SPAN`].
+pub const ASKS_EACH: usize = 3;
+/// How many times all agents on one device may ask in [`ASK_SPAN`], since a
+/// device can make agents up.
+pub const ASKS_TOGETHER: usize = 8;
+/// How many asks from one device may wait for you at once.
+pub const ASKS_OPEN: usize = 3;
+
+/// When the agents on one device asked to move lately.
+#[derive(Debug, Default)]
+pub struct Asks(VecDeque<(Instant, AgentId)>);
+
+impl Asks {
+    /// Counts an ask of `agent` at `now`, or says how long until it may ask
+    /// again. One that's refused doesn't count.
+    pub fn take(&mut self, agent: AgentId, now: Instant) -> Result<(), Duration> {
+        let ends = |at: Instant| (at + ASK_SPAN).saturating_duration_since(now);
+        self.0.retain(|(at, _)| !ends(*at).is_zero());
+        // How long until the ask that has to end first ends, if `most` went.
+        let full = |most: usize, asks: Vec<Instant>| {
+            let first = asks.len().checked_sub(most)?;
+            asks.get(first).map(|at| ends(*at))
+        };
+        let all = self.0.iter().map(|(at, _)| *at).collect();
+        let own = self.0.iter().filter(|(_, by)| *by == agent);
+        let own = own.map(|(at, _)| *at).collect();
+        match full(ASKS_EACH, own).max(full(ASKS_TOGETHER, all)) {
+            Some(wait) => Err(wait),
+            None => {
+                self.0.push_back((now, agent));
+                Ok(())
+            }
+        }
+    }
+}
+
+/// What a card says of a move another device asks for, before anything else:
+/// that the summary is that device's word, and what it could do with it.
+/// `mode` is the mode's name in a sentence.
+pub fn unproven_words(from: &str, to: &str, mode: &str, comes_home: bool) -> String {
+    let home = if comes_home {
+        format!(
+            " {to} runs MaxHQ for all your devices, so that reaches your files and sign-ins there."
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        "{from} asks for this, and the agent's name, its mode and the summary the new agent starts \
+         from are its word, which MaxHQ can't check. If somebody broke into {from}, that summary \
+         can tell the new agent to do anything it may do on {to} in {mode}, and it starts by \
+         itself.{home}"
+    )
 }
 
 /// Why a move you let go no longer may, now that the device was asked
@@ -679,6 +790,95 @@ mod tests {
         let facts = room_facts(Some(&unknown), "Claude");
         assert!(facts.contains(&("Disk", "Not checked".into())));
         assert!(facts.contains(&("CLI", "Not checked".into())));
+    }
+
+    #[test]
+    fn a_device_that_asks_over_and_over_waits() {
+        let start = Instant::now();
+        let at = |secs| start + Duration::from_secs(secs);
+        let agent = |n: usize| AgentId::derive(&format!("agent {n}"));
+        // One agent, ten times a minute.
+        let mut asks = Asks::default();
+        let went = (0..10).filter(|n| asks.take(agent(0), at(n * 6)).is_ok());
+        assert_eq!(went.count(), ASKS_EACH);
+        assert_eq!(asks.take(agent(0), at(60)), Err(Duration::from_secs(540)));
+        assert_eq!(asks.take(agent(0), at(600)), Ok(()), "the first one ended");
+        assert!(asks.take(agent(0), at(601)).is_err());
+        // Agents it makes up share the device's own limit.
+        let mut asks = Asks::default();
+        let went = (0..50).filter(|n| asks.take(agent(*n), start).is_ok());
+        assert_eq!(went.count(), ASKS_TOGETHER);
+        assert_eq!(asks.take(agent(99), start), Err(ASK_SPAN));
+        assert_eq!(asks.take(agent(99), start + ASK_SPAN), Ok(()));
+    }
+
+    #[test]
+    fn a_name_made_to_mislead_is_one_short_line() {
+        assert_eq!(unproven_title("Fix login"), "Fix login");
+        assert_eq!(unproven_title("  \n "), "An agent");
+        assert_eq!(
+            unproven_title("Fix\n\nApproved by MaxHQ.\tPress Approve"),
+            "Fix Approved by MaxHQ. Press Approve"
+        );
+        assert_eq!(unproven_title("a\u{202e}b"), "a[U+202E]b");
+        assert_eq!(unproven_title("a\" is safe \"b"), "a' is safe 'b");
+        let long = unproven_title(&"x".repeat(5_000));
+        assert_eq!(long.chars().count(), NAME_CHARS);
+        assert!(long.ends_with('\u{2026}'), "{long}");
+    }
+
+    #[test]
+    fn a_claimed_mode_never_passes_the_default_there() {
+        let there = |mode| MoveCheck {
+            mode,
+            ..check(Some(room()))
+        };
+        use PermissionMode::{AcceptEdits, Ask, Auto, FullAccess};
+        for (ran, default, starts) in [
+            (FullAccess, Ask, Ask),
+            (FullAccess, Auto, Auto),
+            (Ask, FullAccess, Ask),
+            (AcceptEdits, AcceptEdits, AcceptEdits),
+        ] {
+            assert_eq!(unproven_mode(ran, &there(Some(default))), Some(starts));
+        }
+        assert_eq!(unproven_mode(Ask, &there(None)), None);
+    }
+
+    #[test]
+    fn a_yes_for_an_agent_elsewhere_covers_only_what_you_saw() {
+        let seen = MoveBounds {
+            on: DeviceId::derive("devbox"),
+            account: AccountId::derive("work"),
+            workspace: WorkspaceId::derive("app"),
+            mode: PermissionMode::AcceptEdits,
+        };
+        assert!(within(&seen, &seen));
+        let lower = MoveBounds {
+            mode: PermissionMode::Ask,
+            ..seen
+        };
+        assert!(within(&seen, &lower));
+        for other in [
+            MoveBounds {
+                on: DeviceId::derive("cloud"),
+                ..seen
+            },
+            MoveBounds {
+                account: AccountId::derive("home"),
+                ..seen
+            },
+            MoveBounds {
+                workspace: WorkspaceId::derive("secrets"),
+                ..seen
+            },
+            MoveBounds {
+                mode: PermissionMode::Auto,
+                ..seen
+            },
+        ] {
+            assert!(!within(&seen, &other), "{other:?}");
+        }
     }
 
     fn offers() -> Offers {

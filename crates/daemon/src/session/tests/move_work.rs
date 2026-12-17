@@ -8,14 +8,16 @@
 
 use std::collections::BTreeMap;
 
-use maxhq_protocol::agents::{AgentAt, MoveTo};
-use maxhq_protocol::timeline::NoticeLevel;
-use maxhq_protocol::work::{MoveWork, WorkStays, WorkWarning};
+use maxhq_protocol::agents::{AgentAt, AgentMoveStep, MoveTo};
+use maxhq_protocol::message::{EntryKind, ManifestEntry};
+use maxhq_protocol::timeline::{MoveAsk, NoticeLevel};
+use maxhq_protocol::work::{EnvFile, MoveWork, WorkPack, WorkState, WorkStays, WorkWarning};
 use maxhq_protocol::worktrees::WorktreeSettings;
 use serde_json::json;
 
+use super::away_moves::{meet, question_of};
 use super::moves::pair;
-use super::own_moves::{a_while, allowed, ask_of, link, restart};
+use super::own_moves::{a_while, allowed, ask_of, book, link, restart};
 use super::*;
 use crate::changes::tests::git_in;
 use crate::session::fake::Fault;
@@ -52,6 +54,37 @@ impl Harness {
             })
             .await;
         assert_eq!(set, ActionOutcome::Done);
+    }
+
+    /// Commits a change on a branch and leaves another uncommitted.
+    fn works_on_a_branch(&self) {
+        git_in(&self.folder, &["switch", "-q", "-c", "fix"]);
+        self.write("a.txt", "two\n");
+        git_in(&self.folder, &["commit", "-q", "-a", "-m", "its own"]);
+        self.write("new.txt", "new\n");
+        self.unsaved(Some(true));
+    }
+
+    /// Approves the one card here, about an agent of `device` that asked
+    /// with `call`, and gives what the card said.
+    async fn approve_for(&mut self, device: &mut Harness, call: &str) -> (MoveAsk, String) {
+        let card = self.move_card().await;
+        let question = question_of(&card);
+        let risk = question.consent.as_ref().unwrap().risk.clone();
+        self.answer_move(card.id, APPROVE).await;
+        device.answer(call).await.expect("it's approved");
+        (ask_of(&question), risk)
+    }
+
+    /// Waits until the agent here, which asked to leave, hears that it
+    /// stays for a reason with `why` in it. Time goes on meanwhile, since
+    /// this device asks every few seconds.
+    async fn hears_it_stays(&self, why: &str) {
+        eventually("the agent hearing why", || {
+            self.clock.advance(Duration::from_secs(6));
+            self.last_sent(self.holders.last()).contains(why)
+        })
+        .await;
     }
 
     fn write(&self, path: &str, text: &str) {
@@ -120,10 +153,9 @@ fn files(root: &Path) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// The Mac and devbox with a checkout of one project each, the Mac's on a
-/// branch with a commit that isn't pushed and a change that isn't
-/// committed. The remote goes with the third.
-async fn two_with_work() -> (Harness, Harness, TempDir) {
+/// The Mac and devbox with a checkout of one project each, and nothing in
+/// either that isn't pushed. The remote goes with the third.
+async fn two_cloned() -> (Harness, Harness, TempDir) {
     let remote = TempDir::new();
     let first = remote.path().join("first");
     fs::create_dir(&first).unwrap();
@@ -140,12 +172,40 @@ async fn two_with_work() -> (Harness, Harness, TempDir) {
     mac.cloned(&bare).await;
     devbox.cloned(&bare).await;
     link(&mac, &devbox);
-    git_in(&mac.folder, &["switch", "-q", "-c", "fix"]);
-    mac.write("a.txt", "two\n");
-    git_in(&mac.folder, &["commit", "-q", "-a", "-m", "its own"]);
-    mac.write("new.txt", "new\n");
-    mac.unsaved(Some(true));
     (mac, devbox, remote)
+}
+
+/// The same, the Mac's on a branch with a commit that isn't pushed and a
+/// change that isn't committed.
+async fn two_with_work() -> (Harness, Harness, TempDir) {
+    let (mac, devbox, remote) = two_cloned().await;
+    mac.works_on_a_branch();
+    (mac, devbox, remote)
+}
+
+/// The same in devbox's folder, whose agents ask the Mac to move.
+async fn elsewhere_with_work() -> (Harness, Harness, TempDir) {
+    let (mac, devbox, remote) = two_cloned().await;
+    devbox.works_on_a_branch();
+    devbox.fakes.peers.set_home(mac.host.id);
+    book(&devbox, &[(&mac, "mac")]);
+    meet(&mac, &devbox);
+    (mac, devbox, remote)
+}
+
+/// A third device the Mac reaches, called `name`, with the same checkout.
+async fn third(mac: &Harness, remote: &TempDir, name: &str) -> Harness {
+    let device = Device {
+        id: DeviceId::derive(name),
+        name: name.into(),
+        ..super::moves::devbox()
+    };
+    let mut device = Harness::on(device);
+    device.cloned(&remote.path().join("app.git")).await;
+    let (id, here) = (device.host.id, mac.host.id);
+    mac.fakes.peers.answer_for(id, &device.sessions, here);
+    mac.fakes.peers.name(id, name);
+    device
 }
 
 #[tokio::test]
@@ -225,6 +285,7 @@ async fn work_goes_along_when_an_agent_moves_itself_also_what_it_did_after_you_a
 #[tokio::test]
 async fn a_move_by_hand_shows_the_same_and_an_app_that_didnt_look_leaves_it() {
     let (mut mac, mut devbox, _remote) = two_with_work().await;
+    devbox.set_up_with("npm install");
     let (here, to) = (mac.host.id, devbox.move_here());
     let (first, _) = mac.working().await;
     // The app looks while the agent works, since it offers to stop it.
@@ -245,6 +306,12 @@ async fn a_move_by_hand_shows_the_same_and_an_app_that_didnt_look_leaves_it() {
     eventually("the first message", || !devbox.sent(server).is_empty()).await;
     let heard = &devbox.sent(server)[0];
     assert!(heard.contains("came along, staged as they were"), "{heard}");
+    // It would run whatever the files that came say.
+    assert!(
+        heard.contains("setup command hasn't run in it: npm install."),
+        "{heard}"
+    );
+    assert!(devbox.fakes.terminals.opens().is_empty());
 
     // An app from before this showed nothing of it, so it stays.
     let (second, _) = mac.working().await;
@@ -552,15 +619,7 @@ async fn work_comes_here_from_another_device_though_parts_of_it_come_out_wrong()
 #[tokio::test]
 async fn work_goes_between_two_other_devices_through_the_one_that_runs_the_move() {
     let (mut mac, mut devbox, remote) = two_with_work().await;
-    let laptop = Device {
-        id: DeviceId::derive("laptop"),
-        name: "laptop".into(),
-        ..super::moves::devbox()
-    };
-    let mut laptop = Harness::on(laptop);
-    laptop.cloned(&remote.path().join("app.git")).await;
-    mac.fakes.peers.answer_for(laptop.host.id, &laptop.sessions);
-    mac.fakes.peers.name(laptop.host.id, "laptop");
+    let laptop = third(&mac, &remote, "laptop").await;
     git_in(&devbox.folder, &["switch", "-q", "-c", "there"]);
     devbox.write("a.txt", "devbox's\n");
     devbox.unsaved(Some(true));
@@ -618,4 +677,338 @@ async fn a_worktree_with_work_that_was_copied_stays_though_settled_ones_go() {
         "in the tree\n"
     );
     assert_eq!(files(&devbox.trees()[0]), files(&tree));
+}
+
+// An agent on devbox that asks, which may have been broken into.
+
+#[tokio::test]
+async fn work_comes_along_when_an_agent_elsewhere_asks_on_its_devices_word() {
+    let (mut mac, mut devbox, _remote) = elsewhere_with_work().await;
+    mac.set_up_with("npm install");
+    // It's behind and checked out nowhere, so a move by hand would take it
+    // along.
+    git_in(&mac.folder, &["branch", "fix"]);
+    let behind = git_in(&mac.folder, &["rev-parse", "fix"]);
+    let (old, session) = devbox.working().await;
+    devbox.asks_for(session, old, "m1", "mac").await;
+    let (ask, risk) = mac.approve_for(&mut devbox, "m1").await;
+    let work = ask.work.expect("it says what becomes of it");
+    assert_eq!((work.commits, work.files), (1, 1));
+    let place = work.lands.expect("it lands");
+    assert_eq!(place.branch, "fix-2");
+    for words in [
+        "Its 1 unpushed commit and 1 changed file go along",
+        "What it still changes before its turn ends goes along too.",
+        "What goes along, how much of it and what stays are devbox's word too.",
+        "mac takes no more than 1.0 GB, and moves no branch for it.",
+        "If somebody broke into devbox, those files can hold anything",
+        &place.path,
+    ] {
+        assert!(risk.contains(words), "{words}: {risk}");
+    }
+
+    devbox.write("later.txt", "later\n");
+    let before = files(&devbox.folder);
+    devbox.now_is(session, old, Activity::Idle).await;
+    let new = mac.came().await;
+    let tree = PathBuf::from(&place.path);
+    assert_eq!(files(&tree), before);
+    assert_eq!(git_in(&tree, &["branch", "--show-current"]), "fix-2");
+    assert_eq!(git_in(&mac.folder, &["rev-parse", "fix"]), behind);
+    let shown = mac.agent(new);
+    assert_eq!(shown.worktree.map(|tree| tree.path), Some(place.path));
+    eventually("the old one to settle", || {
+        devbox.agent(old).moved.is_some()
+    })
+    .await;
+    assert_eq!(files(&devbox.folder), before);
+    assert_eq!(files(&mac.folder).len(), 1, "nothing of it is there");
+    let server = mac.started_cli().await;
+    eventually("the carry on", || !mac.sent(server).is_empty()).await;
+    let first = &mac.sent(server)[0];
+    assert!(first.contains("came along, staged as they were"), "{first}");
+    assert!(
+        first.contains("setup command hasn't run in it: npm install."),
+        "{first}"
+    );
+    assert!(mac.fakes.terminals.opens().is_empty());
+    for device in [&mac, &devbox] {
+        let moving = device.dir.path().join("moving");
+        eventually("the packed files to go", || {
+            fs::read_dir(&moving).into_iter().flatten().count() == 0
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn a_device_that_sends_more_than_the_card_said_gets_nothing_in() {
+    let pack = |bytes, env_files| {
+        let entry = |path: &str, kind, size| ManifestEntry {
+            path: path.into(),
+            sha256: (kind == EntryKind::File).then(|| "a".repeat(64)),
+            kind,
+            size,
+            executable: false,
+        };
+        let pack = WorkPack {
+            entries: vec![
+                entry("work", EntryKind::Dir, 0),
+                entry("work/objects.pack", EntryKind::File, bytes),
+            ],
+            state: WorkState {
+                head: "a".repeat(40),
+                staged: "a".repeat(40),
+                files: "a".repeat(40),
+                env_files,
+                large: Vec::new(),
+            },
+            inside: String::new(),
+        };
+        let pack = Box::new(pack);
+        ("pack_work", ActionOutcome::WorkPacked { pack })
+    };
+    let env = EnvFile {
+        path: ".npmrc".into(),
+        sha256: "a".repeat(64),
+    };
+    let data = "A".repeat(3 * 1024 * 1024);
+    for (why, (step, lie)) in [
+        (
+            "more than the 1.0 GB mac takes",
+            pack(1_000_000_001, Vec::new()),
+        ),
+        ("nothing said it would", pack(10, vec![env])),
+        (
+            "came out wrong",
+            ("read_work", ActionOutcome::WorkPart { data }),
+        ),
+    ] {
+        let (mut mac, mut devbox, _remote) = elsewhere_with_work().await;
+        let before = files(&devbox.folder);
+        let (old, session) = devbox.working().await;
+        devbox.asks_for(session, old, "m1", "mac").await;
+        mac.approve_for(&mut devbox, "m1").await;
+        mac.fakes.peers.lies(step, lie);
+        devbox.now_is(session, old, Activity::Idle).await;
+        devbox.hears_it_stays(why).await;
+        assert!(mac.holders.sessions().is_empty(), "{why}");
+        mac.nothing_left().await;
+        assert_eq!(devbox.agent(old).moved, None);
+        assert_eq!(files(&devbox.folder), before);
+    }
+}
+
+#[tokio::test]
+async fn a_device_that_said_there_was_nothing_sends_nothing_after_all() {
+    let (mut mac, mut devbox, _remote) = elsewhere_with_work().await;
+    let looked = ActionOutcome::WorkLooked {
+        unsaved: Some(false),
+        work: None,
+    };
+    mac.fakes.peers.lies("look_at_work", looked);
+    let (old, session) = devbox.working().await;
+    devbox.asks_for(session, old, "m1", "mac").await;
+    let (ask, risk) = mac.approve_for(&mut devbox, "m1").await;
+    assert_eq!(ask.work, None);
+    for (words, says) in [
+        ("there's no work to take along", true),
+        (
+            "What's in that folder is devbox's word too, and the move stops if there's work",
+            true,
+        ),
+        ("goes along too", false),
+    ] {
+        assert_eq!(risk.contains(words), says, "{words}: {risk}");
+    }
+    mac.fakes.peers.tells_the_truth("look_at_work");
+    devbox.now_is(session, old, Activity::Idle).await;
+    devbox
+        .hears_it_stays("that the user didn't see. Ask again")
+        .await;
+    assert!(devbox.holders.stops(session).is_empty(), "it never stopped");
+    assert!(mac.holders.sessions().is_empty());
+    mac.nothing_left().await;
+}
+
+#[tokio::test]
+async fn the_branch_is_the_one_on_the_card_whatever_the_device_says_later() {
+    let (mut mac, mut devbox, _remote) = elsewhere_with_work().await;
+    let (old, session) = devbox.working().await;
+    devbox.asks_for(session, old, "m1", "mac").await;
+    mac.approve_for(&mut devbox, "m1").await;
+    git_in(&devbox.folder, &["branch", "-m", "release"]);
+    devbox.now_is(session, old, Activity::Idle).await;
+    mac.came().await;
+    let branches = git_in(&mac.folder, &["branch", "--format=%(refname:short)"]);
+    assert_eq!(branches, "fix\nmain");
+}
+
+#[tokio::test]
+async fn files_from_elsewhere_dont_run_because_you_trusted_the_projects() {
+    use crate::folder_trust::{fingerprint, only, scan_here, TRUST_LABEL};
+    let (mut mac, mut devbox, _remote) = elsewhere_with_work().await;
+    for device in [&mac, &devbox] {
+        fs::create_dir(device.folder.join(".claude")).unwrap();
+        let hooks =
+            r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"npm start"}]}]}}"#;
+        device.write(".claude/settings.json", hooks);
+    }
+    let scan = only(&scan_here(&mac.folder, &[]), Vendor::Claude);
+    let print = fingerprint(&scan.files);
+    let you = ClientId::derive("you");
+    mac.db
+        .trust_folder(&scan.key, &print, Timestamp(1), you, &scan.files)
+        .unwrap();
+    // One you move by hand runs with what you trusted.
+    let (first, _) = devbox.working().await;
+    let (from, to) = (devbox.host.id, mac.move_here());
+    let work = mac.look_at(first, from, to.clone()).await;
+    let new = started(mac.move_with(first, from, to, true, work).await);
+    mac.send(new, "Go on").await;
+    let by_hand = mac.started_cli().await;
+    assert!(!mac.restricted(by_hand));
+
+    let (old, session) = devbox.working().await;
+    devbox.asks_for(session, old, "m1", "mac").await;
+    let (_, risk) = mac.approve_for(&mut devbox, "m1").await;
+    assert!(
+        risk.contains("starts without the hooks, MCP servers and settings in them"),
+        "{risk}"
+    );
+    devbox.now_is(session, old, Activity::Idle).await;
+    eventually("its CLI", || mac.holders.last() != by_hand).await;
+    let asked = mac.holders.last();
+    assert!(mac.restricted(asked));
+    // What you trust there counts there.
+    let card = mac.card().await;
+    mac.answer_card(card.id, TRUST_LABEL).await;
+    eventually("it to start again", || mac.holders.last() != asked).await;
+    assert!(!mac.restricted(mac.holders.last()));
+}
+
+#[tokio::test]
+async fn a_standing_yes_for_an_agent_elsewhere_covers_no_work() {
+    let (mut mac, mut devbox, remote) = elsewhere_with_work().await;
+    let cloud = third(&mac, &remote, "cloud").await;
+    book(&mac, &[(&devbox, "devbox"), (&cloud, "cloud")]);
+    book(&devbox, &[(&mac, "mac"), (&cloud, "cloud")]);
+    devbox.unsaved(Some(false));
+    let (old, session) = super::away_moves::allowed(&mut mac, &mut devbox).await;
+    // All of it would go along cleanly, which covers an agent on the Mac.
+    devbox.unsaved(Some(true));
+    devbox.asks_for(session, old, "m2", "cloud").await;
+    let (ask, _) = mac.approve_for(&mut devbox, "m2").await;
+    assert!(ask.work.expect("there's work").warnings.is_empty());
+    devbox.now_is(session, old, Activity::Idle).await;
+    cloud.came().await;
+    assert_eq!(files(&cloud.trees()[0]), files(&devbox.folder));
+}
+
+#[tokio::test]
+async fn a_restart_of_the_mac_once_the_work_is_elsewhere_starts_one_agent_there() {
+    let (mut mac, mut devbox, remote) = elsewhere_with_work().await;
+    let cloud = third(&mac, &remote, "cloud").await;
+    book(&mac, &[(&devbox, "devbox"), (&cloud, "cloud")]);
+    book(&devbox, &[(&mac, "mac"), (&cloud, "cloud")]);
+    let (old, session) = devbox.working().await;
+    devbox.asks_for(session, old, "m1", "cloud").await;
+    mac.approve_for(&mut devbox, "m1").await;
+    mac.fakes.peers.fails("arrive", Fault::Silent);
+    devbox.now_is(session, old, Activity::Idle).await;
+    cloud.came().await;
+    mac.restart().await;
+    meet(&mac, &devbox);
+    let (id, here) = (cloud.host.id, mac.host.id);
+    mac.fakes.peers.answer_for(id, &cloud.sessions, here);
+
+    let server = cloud.started_cli().await;
+    eventually("the carry on", || {
+        devbox.clock.advance(Duration::from_secs(6));
+        !cloud.sent(server).is_empty()
+    })
+    .await;
+    a_while().await;
+    assert!(devbox.agent(old).moved.is_some());
+    assert_eq!(cloud.holders.sessions().len(), 1, "no second agent");
+    assert_eq!(cloud.trees().len(), 1, "no second worktree");
+    assert!(mac.trees().is_empty());
+}
+
+#[tokio::test]
+async fn a_mac_that_sleeps_halfway_leaves_the_agent_and_its_work_there() {
+    let (mut mac, mut devbox, _remote) = elsewhere_with_work().await;
+    let before = files(&devbox.folder);
+    let (old, session) = devbox.working().await;
+    devbox.asks_for(session, old, "m1", "mac").await;
+    mac.approve_for(&mut devbox, "m1").await;
+    mac.fakes.peers.fails("read_work", Fault::Silent);
+    devbox.now_is(session, old, Activity::Idle).await;
+    eventually("the first part", || {
+        mac.fakes.peers.steps().contains(&"read_work")
+    })
+    .await;
+    devbox.fakes.peers.set_down(true);
+    for _ in 0..3 {
+        devbox.clock.advance(Duration::from_secs(100));
+        a_while().await;
+    }
+    eventually("the agent back", || devbox.holders.last() != session).await;
+    let moving = devbox.dir.path().join("moving");
+    eventually("the packed files to go", || {
+        fs::read_dir(&moving).unwrap().count() == 0
+    })
+    .await;
+    // The Mac wakes up and goes on where it was.
+    let pack = AgentMoveStep::PackWork {
+        key: IdempotencyKey::generate(),
+        agent: old,
+        has: Vec::new(),
+        trusted: None,
+    };
+    let said = devbox.sessions.peer_move(mac.host.id, pack).await;
+    assert!(reason(&said).contains("went on working there"), "{said:?}");
+    assert_eq!(devbox.send(old, "Go on").await, ActionOutcome::Done);
+    assert_eq!(files(&devbox.folder), before);
+}
+
+#[tokio::test]
+async fn taking_a_device_off_the_list_halfway_clears_what_came_of_it() {
+    let (mut mac, mut devbox, _remote) = elsewhere_with_work().await;
+    let (old, session) = devbox.working().await;
+    devbox.asks_for(session, old, "m1", "mac").await;
+    mac.approve_for(&mut devbox, "m1").await;
+    mac.fakes.peers.fails("read_work", Fault::Silent);
+    devbox.now_is(session, old, Activity::Idle).await;
+    let moving = mac.dir.path().join("moving");
+    eventually("room for it", || {
+        fs::read_dir(&moving).into_iter().flatten().count() == 1
+    })
+    .await;
+    mac.sessions.cut_off(devbox.host.id);
+    mac.nothing_left().await;
+    assert!(mac.holders.sessions().is_empty());
+}
+
+#[tokio::test]
+async fn an_older_device_that_asks_leaves_the_work_there_and_the_card_says_so() {
+    let (mut mac, mut devbox, _remote) = elsewhere_with_work().await;
+    mac.fakes.peers.leaves_work();
+    let (old, session) = devbox.working().await;
+    devbox.asks_for(session, old, "m1", "mac").await;
+    let (ask, risk) = mac.approve_for(&mut devbox, "m1").await;
+    let stays = ask.work.and_then(|work| work.stays);
+    assert_eq!(stays, Some(WorkStays::OlderFrom));
+    assert!(
+        risk.contains("MaxHQ is older on devbox and can't send it."),
+        "{risk}"
+    );
+    assert!(
+        risk.contains("What's in that folder is devbox's word too."),
+        "{risk}"
+    );
+    devbox.now_is(session, old, Activity::Idle).await;
+    let new = mac.came().await;
+    assert_eq!(mac.agent(new).worktree, None);
+    assert!(mac.trees().is_empty());
 }

@@ -12,7 +12,9 @@
 //! key, so a program there can't pass for the device that dialed. A
 //! device that takes no SSH logins only dials, and keeps a link up to the
 //! home of each permission that names it, so calls reach it the other way
-//! over that link. If both sides dial, the link the lower device id
+//! over that link. One that runs the MaxHQ app keeps a link up to every
+//! device it can dial, since an agent on any of them may ask it whether it
+//! may move. If both sides dial, the link the lower device id
 //! dialed wins, and the other closes once nothing uses it.
 //!
 //! A link also carries model streams: a local agent here whose model is
@@ -38,8 +40,8 @@ use maxhq_client::pinned::{PinnedSsh, Pins};
 use maxhq_client::{Client, LinkError, LinkEvent, LinkHandle, LinkSpec};
 use maxhq_core::authorized_keys;
 use maxhq_protocol::agents::{
-    AgentMoveStep, PeerBook, PeerCall, PeerEntry, PeerRequest, PeerWake, Permission, PickTarget,
-    ToolAnswer,
+    AgentMoveStep, OwnMove, PeerBook, PeerCall, PeerEntry, PeerRequest, PeerWake, Permission,
+    PickTarget, ToolAnswer,
 };
 use maxhq_protocol::frame;
 use maxhq_protocol::ids::{AgentId, DeviceId, IdempotencyKey, LinkId, ModelServerId, StreamId};
@@ -52,7 +54,7 @@ use tokio::io::DuplexStream;
 use tokio::sync::{mpsc, oneshot, watch, Semaphore};
 use tracing::{debug, info, warn};
 
-use crate::agents::{Answer, PeerCalls, Stepped, Unreachable, Woken};
+use crate::agents::{Answer, PeerCalls, Stepped, Unreachable, Woken, TOO_OLD};
 use crate::db::Db;
 use crate::secrets::files::Folder;
 use crate::session::clock::Clock;
@@ -152,6 +154,14 @@ pub trait Serve: Send + Sync + 'static {
     /// Runs a step of moving an agent that `from`, the device that runs
     /// the MaxHQ app, asked for.
     fn move_step(&self, from: DeviceId, step: AgentMoveStep) -> BoxFuture<'_, ActionOutcome>;
+    /// Takes what `from` says about a move its `agent` asks for itself, on
+    /// the device that runs the MaxHQ app.
+    fn own_move(
+        &self,
+        from: DeviceId,
+        agent: AgentId,
+        ask: OwnMove,
+    ) -> BoxFuture<'_, ActionOutcome>;
     /// Stops what `device` started here, now that this device no longer
     /// links to it.
     fn cut_off(&self, _device: DeviceId) {}
@@ -172,6 +182,15 @@ impl Serve for Sessions {
 
     fn move_step(&self, from: DeviceId, step: AgentMoveStep) -> BoxFuture<'_, ActionOutcome> {
         Box::pin(self.peer_move(from, step))
+    }
+
+    fn own_move(
+        &self,
+        from: DeviceId,
+        agent: AgentId,
+        ask: OwnMove,
+    ) -> BoxFuture<'_, ActionOutcome> {
+        Box::pin(self.peer_own_move(from, agent, ask))
     }
 
     fn cut_off(&self, device: DeviceId) {
@@ -1174,6 +1193,7 @@ impl Peers {
             PeerRequest::Move { .. } => ActionOutcome::Refused {
                 reason: "Only the device that runs the MaxHQ app moves agents here.".into(),
             },
+            PeerRequest::OwnMove { agent, ask } => serve.own_move(from, agent, ask).await,
             PeerRequest::NoteHashes { .. }
             | PeerRequest::NoteVersions { .. }
             | PeerRequest::PutNoteVersions { .. }
@@ -1184,7 +1204,7 @@ impl Peers {
                 Err(reason) => ActionOutcome::Refused { reason },
             },
             PeerRequest::Unknown => ActionOutcome::Refused {
-                reason: "This maxd is too old for that; update it.".into(),
+                reason: TOO_OLD.into(),
             },
         }
     }
@@ -1318,12 +1338,20 @@ impl Peers {
 
     /// The devices this one keeps a link up to: when it takes no SSH
     /// logins, the home of each permission that names it or picks an agent
-    /// on it, and each device whose local agents use its models.
+    /// on it, and each device whose local agents use its models. When it
+    /// runs the MaxHQ app too, every other device, whose agents ask it
+    /// whether they may move.
     fn held(&self) -> BTreeSet<DeviceId> {
         let users = {
             let state = self.lock();
-            if state.book.ssh {
+            let book = &state.book;
+            if book.ssh {
                 return BTreeSet::new();
+            }
+            // Only the others' books say which device runs the app, so none
+            // in this one's means that it does.
+            if !book.peers.iter().any(|peer| peer.home) {
+                return book.peers.iter().map(|peer| peer.device).collect();
             }
             self.model_users(&state)
         };
@@ -1430,6 +1458,10 @@ impl PeerCalls for Peers {
 
     fn move_step(&self, device: DeviceId, step: AgentMoveStep) -> Stepped<'_> {
         Box::pin(self.request(device, PeerRequest::Move { step }))
+    }
+
+    fn own_move(&self, device: DeviceId, agent: AgentId, ask: OwnMove) -> Stepped<'_> {
+        Box::pin(self.request(device, PeerRequest::OwnMove { agent, ask }))
     }
 
     fn home(&self) -> Option<DeviceId> {

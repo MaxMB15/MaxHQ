@@ -567,7 +567,10 @@ impl LinkControl for LinkHandle {
 /// Starts the Mac's client on `runtime`, as [`start_client`] does.
 #[cfg(feature = "desktop")]
 pub fn client(runtime: &Handle, downloads: Option<PathBuf>, media: Option<PathBuf>) -> Client {
-    start_client(runtime, Client::new, downloads, None, media)
+    // Each hello names this computer, so an answer from here shows on
+    // other screens as done on it.
+    let make = || Client::new().named(maxhq_os::computer::name());
+    start_client(runtime, make, downloads, None, media)
 }
 
 /// Starts the client `make` gives on `runtime`, since it starts tasks.
@@ -747,6 +750,7 @@ impl<C: Connector> Devices<C> {
         }));
         if let Ok(books) = registry.phone_books() {
             connector.trust_books(&books);
+            view.update(|merge| merge.set_homes(crate::phone::homes(&books)));
         }
         let connector = Arc::new(connector);
         let dialer = Arc::clone(&connector);
@@ -1063,18 +1067,30 @@ impl<C: Connector> Devices<C> {
 
     /// Answers an approval or a question on the device of the agent that
     /// asked, with the pills in what you typed. An answer that came too
-    /// late comes back refused, with why.
+    /// late comes back as answered elsewhere, or refused with why. One to
+    /// a request that's no longer open, as Done anyway on an action that
+    /// went with its fallback, goes through `agent`, the one whose card it
+    /// is, when it's given.
     pub async fn answer(
         &self,
         event: AttentionId,
         answer: AttentionAnswer,
         refs: Vec<InlineRef>,
+        agent: Option<AgentId>,
     ) -> Result<ActionOutcome, CommandError> {
         let targets =
             self.core.view.read(
                 |merge| match merge.store().get(&EntityKey::Attention(event)) {
-                    Some(Entity::Attention(found)) => agent_targets(merge, found.agent),
-                    _ => Err(gone("This request")),
+                    // The device that runs the app takes the answer to what
+                    // it asks about an agent elsewhere.
+                    Some(Entity::Attention(found)) => match &found.away {
+                        Some(away) => device_targets(merge, away.home),
+                        None => agent_targets(merge, found.agent),
+                    },
+                    _ => match agent {
+                        Some(agent) => agent_targets(merge, agent),
+                        None => Err(gone("This request")),
+                    },
                 },
             )?;
         let key = IdempotencyKey::generate();
@@ -1730,6 +1746,8 @@ impl<L: LinkControl> Core<L> {
             (before, registry.list()?, books, left)
         };
         (self.trust)(&books);
+        self.view
+            .update(|merge| merge.set_homes(crate::phone::homes(&books)));
         let gone: Vec<LinkId> = before
             .iter()
             .filter(|old| {
@@ -2424,6 +2442,8 @@ async fn forward<L: LinkControl>(id: LinkId, mut events: Receiver<LinkEvent>, co
                         | EntityKey::PhoneBook(_)
                         | EntityKey::NetworkAccess(_)
                         | EntityKey::PhoneSession(_)
+                        // How long the books keep a device's old addresses.
+                        | EntityKey::DeviceSettings(_)
                 )
             });
         match event {
@@ -2706,6 +2726,10 @@ fn action_targets(merge: &Merge, action: &ClientMessage) -> Result<Vec<Target>, 
         | ClientMessage::CheckFiles { agent, .. }
         | ClientMessage::ReadChanges { agent, .. }
         | ClientMessage::ForkAgent { agent, .. }
+        | ClientMessage::ReadRewind { agent, .. }
+        | ClientMessage::RewindAgent { agent, .. }
+        | ClientMessage::UndoRewind { agent, .. }
+        | ClientMessage::OpenRewound { agent, .. }
         | ClientMessage::ListProcesses { agent, .. }
         | ClientMessage::SignalProcess { agent, .. }
         | ClientMessage::StopProcess { agent, .. }
@@ -3002,13 +3026,24 @@ fn link_name(merge: &Merge, id: LinkId) -> String {
     }
 }
 
-/// An answer's result as an action's. An answer that lost comes back
-/// refused, with why in words a window shows.
+/// An answer's result as an action's. An answer that lost to another
+/// comes back saying where and when that one came from, and any other
+/// that didn't go through comes back refused, with why in words a window
+/// shows.
 fn answered(outcome: AnswerOutcome) -> ActionOutcome {
     let reason = match outcome {
         AnswerOutcome::Accepted => return ActionOutcome::Done,
         AnswerOutcome::Unknown => return ActionOutcome::Unknown,
-        AnswerOutcome::AlreadyAnswered { .. } => "Someone else answered first",
+        AnswerOutcome::AlreadyAnswered {
+            answered_at,
+            answered_on,
+            ..
+        } => {
+            return ActionOutcome::AnsweredElsewhere {
+                at: answered_at,
+                on: answered_on,
+            }
+        }
         AnswerOutcome::Expired => "This request expired before your answer arrived",
         AnswerOutcome::UnknownEvent => "The device no longer has this request",
         AnswerOutcome::Refused { reason } => return ActionOutcome::Refused { reason },
@@ -3093,6 +3128,7 @@ pub(crate) mod tests {
         Account, Activity, DeviceSettings, Inbox, LoginKind, PermissionMode, ProjectSettings,
         Settler, Vendor, WorkspaceSpec,
     };
+    use maxhq_protocol::rewind::{RewindPlan, RewindSession, RewindStays};
     use maxhq_protocol::state::{Delta, Seq};
     use maxhq_protocol::time::Timestamp;
     use maxhq_protocol::timeline::{
@@ -3369,7 +3405,25 @@ pub(crate) mod tests {
                     }),
                     false,
                 ),
-                ClientMessage::ForkAgent { .. } => (
+                ClientMessage::ReadRewind { .. } => (
+                    Some(ActionOutcome::Rewind {
+                        plan: Box::new(RewindPlan {
+                            text: "Fix it".into(),
+                            refs: Vec::new(),
+                            attachments: Vec::new(),
+                            replies: 1,
+                            messages: 0,
+                            session: RewindSession::Copy,
+                            asks_again: false,
+                            stays: RewindStays::default(),
+                        }),
+                    }),
+                    false,
+                ),
+                ClientMessage::RewindAgent { .. } | ClientMessage::UndoRewind { .. } => {
+                    (Some(ActionOutcome::Done), false)
+                }
+                ClientMessage::ForkAgent { .. } | ClientMessage::OpenRewound { .. } => (
                     Some(ActionOutcome::Started {
                         agent: AgentId::derive("fork"),
                     }),
@@ -4496,6 +4550,7 @@ pub(crate) mod tests {
             created_at: Timestamp(1),
             expires_at: None,
             action: None,
+            away: None,
         })
     }
 
@@ -4604,7 +4659,10 @@ pub(crate) mod tests {
             workflow_quiet_minutes: 60,
             worktrees: Default::default(),
             agent_guidance: true,
+            remembered_addresses: Default::default(),
             move_limits: Default::default(),
+            repeat_alert_minutes: 10,
+            gitlab_containers: Default::default(),
         }
     }
 
@@ -4757,7 +4815,10 @@ pub(crate) mod tests {
                 workflow_quiet_minutes: 60,
                 worktrees: Default::default(),
                 agent_guidance: true,
+                remembered_addresses: Default::default(),
                 move_limits: Default::default(),
+                repeat_alert_minutes: 10,
+                gitlab_containers: Default::default(),
             }),
         };
         act(settings("nl")).unwrap();
@@ -5090,7 +5151,7 @@ pub(crate) mod tests {
             text: "Like \u{FFFC}".into(),
         };
         assert_eq!(
-            block_on(h.devices.answer(q, like.clone(), vec![pill.clone()])),
+            block_on(h.devices.answer(q, like.clone(), vec![pill.clone()], None)),
             Ok(ActionOutcome::Done)
         );
         let calls = h.fake.calls();
@@ -5102,7 +5163,7 @@ pub(crate) mod tests {
                 if *answer == like && *refs == [pill.clone()]
         ));
         assert_eq!(
-            block_on(h.devices.answer(q, yes.clone(), Vec::new())),
+            block_on(h.devices.answer(q, yes.clone(), Vec::new(), None)),
             Ok(ActionOutcome::Done)
         );
         assert_eq!(went_through(&h), [nl.id]);
@@ -5110,20 +5171,85 @@ pub(crate) mod tests {
         h.fake.record().answer = Some(AnswerOutcome::AlreadyAnswered {
             answered_at: Timestamp(5),
             answered_by: ClientId::derive("phone"),
+            answered_on: Some("iPhone".into()),
         });
         assert_eq!(
-            block_on(h.devices.answer(q, yes.clone(), Vec::new())),
-            Ok(ActionOutcome::Refused {
-                reason: "Someone else answered first".into()
+            block_on(h.devices.answer(q, yes.clone(), Vec::new(), None)),
+            Ok(ActionOutcome::AnsweredElsewhere {
+                at: Timestamp(5),
+                on: Some("iPhone".into())
             })
         );
         assert_eq!(
             block_on(
                 h.devices
-                    .answer(AttentionId::derive("other"), yes, Vec::new())
+                    .answer(AttentionId::derive("other"), yes.clone(), Vec::new(), None)
             ),
             Err(gone("This request"))
         );
+    }
+
+    #[test]
+    fn an_answer_to_a_request_that_closed_goes_through_its_agent() {
+        let (h, _, nl) = two_devices();
+        let went = AttentionId::derive("fell-back");
+        let done = AttentionAnswer::Text {
+            text: "done".into(),
+        };
+        // Done anyway on an action that went with its fallback: its event
+        // is gone, but its card names the agent, on nl.
+        assert_eq!(
+            block_on(
+                h.devices
+                    .answer(went, done.clone(), Vec::new(), Some(AgentId::derive("b")))
+            ),
+            Ok(ActionOutcome::Done)
+        );
+        assert_eq!(went_through(&h), [nl.id]);
+        assert_eq!(
+            block_on(
+                h.devices
+                    .answer(went, done, Vec::new(), Some(AgentId::derive("gone")))
+            ),
+            Err(gone("This agent"))
+        );
+    }
+
+    #[test]
+    fn an_answer_about_an_agent_elsewhere_goes_to_the_device_that_asks() {
+        let (h, local, _) = two_devices();
+        let Entity::Attention(event) = question("may it move", "b") else {
+            unreachable!()
+        };
+        let away = maxhq_protocol::attention::AwayAsk {
+            home: DeviceId::derive("mac"),
+            device: DeviceId::derive("nl"),
+            question: maxhq_protocol::timeline::Question {
+                id: "agent-move".into(),
+                header: None,
+                text: "Move it?".into(),
+                options: Vec::new(),
+                multi: false,
+                other: false,
+                secret: false,
+                consent: None,
+            },
+        };
+        let asked = event.id;
+        let event = Entity::Attention(AttentionEvent {
+            away: Some(Box::new(away)),
+            ..event
+        });
+        h.report(
+            local.id,
+            LinkEvent::Changed(vec![Change::Upsert { value: event }]),
+        );
+        let yes = AttentionAnswer::Text { text: "yes".into() };
+        assert_eq!(
+            block_on(h.devices.answer(asked, yes, Vec::new(), None)),
+            Ok(ActionOutcome::Done)
+        );
+        assert_eq!(went_through(&h), [local.id], "never to the agent's own");
     }
 
     #[test]

@@ -171,13 +171,16 @@ pub(super) enum Later {
     },
 }
 
-/// The key of the repository an enabled GitHub events task watches.
-fn github_repo(task: &Task) -> Option<String> {
-    let Trigger::GithubEvents { repo, .. } = &task.trigger else {
-        return None;
-    };
-    task.enabled
-        .then(|| RepoRef::parse(repo).map(|repo| repo.key()))?
+/// The key of the repository or project an enabled GitHub or GitLab
+/// events task watches, which its problems and webhook go by.
+fn watched_key(task: &Task) -> Option<String> {
+    match &task.trigger {
+        Trigger::GithubEvents { repo, .. } => task
+            .enabled
+            .then(|| RepoRef::parse(repo).map(|repo| repo.key()))?,
+        Trigger::GitlabEvents { .. } => crate::gitlab_events::watched_by(task).map(|(key, ..)| key),
+        _ => None,
+    }
 }
 
 /// Hands the loop each change `changes` sees, as `later` makes it, until
@@ -508,6 +511,12 @@ impl Manager {
             Fire::Github(event) => (
                 format!("github:{}", event.delivery),
                 RunCause::Github,
+                Some(event.delivery),
+                event.prompt,
+            ),
+            Fire::Gitlab(event) => (
+                format!("gitlab:{}", event.delivery),
+                RunCause::Gitlab,
                 Some(event.delivery),
                 event.prompt,
             ),
@@ -863,7 +872,7 @@ impl Manager {
             let prompt = match (run.agent, run.cause) {
                 (Some(_), _) => None,
                 (None, RunCause::Timer | RunCause::Now) => Some(prompt),
-                (None, RunCause::Hook | RunCause::Github) => {
+                (None, RunCause::Hook | RunCause::Github | RunCause::Gitlab) => {
                     run.ended = Some(self.clock.wall());
                     run.outcome = RunOutcome::Failed;
                     run.error = Some(LOST.to_owned());
@@ -966,10 +975,10 @@ impl Manager {
         self.hub.apply([Change::Upsert { value: entity }]);
     }
 
-    /// Why an enabled GitHub events task can't run now, if the poller
-    /// said, or else why its repository's webhook can't be set up.
+    /// Why an enabled GitHub or GitLab events task can't run now, if the
+    /// poller said, or else why its webhook can't be set up.
     fn problem(&self, task: &Task) -> Option<TaskProblem> {
-        let key = github_repo(task)?;
+        let key = watched_key(task)?;
         let (reason, link) = match self.tasks.problems.get(&key) {
             Some(reason) => (reason.clone(), None),
             None => {
@@ -984,10 +993,10 @@ impl Manager {
         })
     }
 
-    /// How an enabled GitHub events task's webhook stands, when its
-    /// repository has one.
+    /// How an enabled GitHub or GitLab events task's webhook stands, when
+    /// its repository or project has one.
     fn webhook(&self, task: &Task) -> Option<TaskWebhook> {
-        let state = self.tasks.webhooks.get(&github_repo(task)?)?;
+        let state = self.tasks.webhooks.get(&watched_key(task)?)?;
         Some(TaskWebhook {
             task: task.id,
             instant: state.instant,

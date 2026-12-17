@@ -38,7 +38,7 @@ use tokio::net::{TcpListener, UnixListener};
 use tokio::task::JoinHandle;
 
 use super::accounts::Folders;
-use super::agent::{self, session_of, AgentWant};
+use super::agent::{self, session_of, AgentReply, AgentWant};
 use super::files::{Config, Files};
 use super::helper;
 use super::lease;
@@ -46,6 +46,7 @@ use super::link::{self, Guest, HolderPids, Opener};
 use super::ports::Ports;
 use crate::guestlink::tests::{eventually, instance, within, Host, Peer, QUIET, TOKEN};
 use crate::guestlink::wire::{Abort, Read};
+use crate::guestlink::Checkout;
 use crate::ports::guest::PortWatch;
 use crate::ports::{interval, Procfs, FAST};
 use crate::session::clock::BoxFuture;
@@ -195,6 +196,11 @@ struct Rig {
 
 impl Rig {
     async fn new(opener: Opener, repo: Option<&str>) -> Self {
+        Self::with(opener, repo.map(|repo| repo.to_owned().into())).await
+    }
+
+    /// A rig whose workspace checks out `checkout`.
+    async fn with(opener: Opener, checkout: Option<Checkout>) -> Self {
         let mut host = Host::new(QUIET);
         let fake = FakeHolders::new();
         let pids = Arc::new(Pids::default());
@@ -202,7 +208,7 @@ impl Rig {
         let name = instance("mhq-test");
         let end = GuestEnd::listen(guest.clone(), &host.socket(&name));
         let workspace = WorkspaceId::generate();
-        host.guests.add(workspace, name, repo.map(str::to_owned));
+        host.guests.add(workspace, name, checkout);
         let up = host.up(workspace).await;
         Self {
             host,
@@ -646,6 +652,102 @@ async fn helpers_get_tokens_for_their_own_session_only() {
     assert!(rig.host.guests.guest(rig.workspace).is_some());
 }
 
+#[tokio::test]
+async fn helpers_get_the_gitlab_projects_token_for_its_own_gitlab_only() {
+    let repo = "https://gitlab.example.com:8443/group/app.git";
+    let gitlab = "https://gitlab.example.com:8443";
+    let checkout = Checkout {
+        url: repo.to_owned(),
+        gitlab: Some(gitlab.to_owned()),
+    };
+    let rig = Rig::with(no_history(), Some(checkout)).await;
+    let socket = rig.host.temp.path().join("a.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let proc_root = rig.host.temp.path().join("proc");
+    let _agent = Abort(tokio::spawn(agent::accept(
+        rig.guest.clone(),
+        listener,
+        proc_root,
+    )));
+    let ask = |want: AgentWant| {
+        let socket = socket.clone();
+        async move {
+            let asked = tokio::task::spawn_blocking(move || helper::ask_reply(&socket, &want));
+            within(asked).await.unwrap().unwrap()
+        }
+    };
+    let gitlab_at = |url: Option<&str>| AgentWant::Gitlab {
+        url: url.map(str::to_owned),
+    };
+    let session = SessionId::generate();
+    rig.host.owners.set(session, rig.workspace, Vendor::Claude);
+    rig.pids.set(std::process::id(), session);
+
+    // The workspace's own project, as git names it, or with no URL for the
+    // glab wrapper, gets the token and where its GitLab is.
+    for want in [
+        gitlab_at(Some("https://gitlab.example.com:8443/group/app.git")),
+        gitlab_at(None),
+    ] {
+        match ask(want).await {
+            AgentReply::Token {
+                value, gitlab: at, ..
+            } => {
+                assert_eq!(value.expose(), TOKEN);
+                assert_eq!(at.as_deref(), Some(gitlab));
+            }
+            other => panic!("expected a token, got {other:?}"),
+        }
+    }
+    // Another host gets nothing, so git asks its other helpers.
+    assert_eq!(
+        ask(gitlab_at(Some("https://other.example/group/app.git"))).await,
+        AgentReply::Elsewhere
+    );
+    // Another project on the same GitLab is refused.
+    match ask(gitlab_at(Some(
+        "https://gitlab.example.com:8443/group/other.git",
+    )))
+    .await
+    {
+        AgentReply::Refused { reason } => {
+            assert!(
+                reason.contains("only the workspace's own project"),
+                "{reason}"
+            );
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    // A GitLab workspace has no GitHub repository.
+    match ask(AgentWant::Github { repo: None }).await {
+        AgentReply::Refused { reason } => {
+            assert!(reason.contains("no GitHub repository"), "{reason}");
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    assert_eq!(
+        rig.host.brokers.asked(),
+        vec![format!("gitlab {repo}"), format!("gitlab {repo}")]
+    );
+
+    // A GitHub workspace says nothing about other hosts.
+    let rig = Rig::new(no_history(), Some(REPO)).await;
+    let socket = rig.host.temp.path().join("b.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let proc_root = rig.host.temp.path().join("proc");
+    let _agent = Abort(tokio::spawn(agent::accept(
+        rig.guest.clone(),
+        listener,
+        proc_root,
+    )));
+    let session = SessionId::generate();
+    rig.host.owners.set(session, rig.workspace, Vendor::Claude);
+    rig.pids.set(std::process::id(), session);
+    let want = gitlab_at(Some("https://gitlab.com/group/app.git"));
+    let asked = tokio::task::spawn_blocking(move || helper::ask_reply(&socket, &want));
+    assert_eq!(within(asked).await.unwrap().unwrap(), AgentReply::Elsewhere);
+}
+
 #[test]
 fn the_parent_walk_finds_the_holder() {
     let temp = TempDir::new();
@@ -683,6 +785,7 @@ async fn hello(peer: &mut Peer, version: &str) -> GuestToHost {
         device: DeviceId::generate(),
         workspace: WorkspaceId::generate(),
         repo: None,
+        gitlab: None,
     })
     .await;
     peer.recv().await

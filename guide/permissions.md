@@ -187,7 +187,7 @@ When an agent needs access it doesn't have, in Settings › Permissions, sets th
 
 <!-- id: permissions/move-itself -->
 
-Ask an agent to move by the name you gave the device, such as "move over to devbox". It looks at that device first, then asks you on a card in its conversation, such as "Site search wants to move to devbox". It needs no Agent access for this. Agents on the computer that runs the MaxHQ app can ask. One on another device says so, and you move it with Move to… in its ⋯ menu.
+Ask an agent to move by the name you gave the device, such as "move over to devbox". It looks at that device first, then asks you on a card in its conversation, such as "Site search wants to move to devbox". It needs no Agent access for this. An agent on any device can ask, also to come to the computer that runs the MaxHQ app. That computer always decides, as [the next section](#when-the-agent-runs-on-another-device) says.
 
 The card names the Folder, the account and the Permission mode it would get there, and what the device found out about itself: Memory, CPU, Disk, System, whether the vendor's CLI is there and signed in, and whether the project is in that folder. A device whose maxd is older says Not checked.
 
@@ -201,6 +201,22 @@ The card names the Folder, the account and the Permission mode it would get ther
 Stop the agent before its turn ends to call the move off. When a move fails, say because the device went offline, the agent stays where it is, hears why, and carries on.
 
 To take an Always back, open the agent's ⋯ menu, then Agent access, and click Take back under Moves without asking. The Grants card in Settings › Permissions lists every agent's. On the phone, it's under More, Agent access. A phone without Let this phone do everything can approve a move and take an Always back, but not give one.
+
+### When the agent runs on another device
+
+An agent on a server asks the computer that runs the MaxHQ app. That computer looks at the device the agent goes to, opens the card and keeps your answer. The server never gets to say that you agreed. The card shows with the agent, in the app and on your phone.
+
+MaxHQ can't check what the server says about its agent, so the card says first what is only its word: the agent's name, its mode and the summary the new agent starts from. If somebody broke into that server, the summary could tell the new agent to do anything it may do where it goes, and the new agent starts by itself. You can approve all the same.
+
+- What's in the agent's folder is that server's word too. The work goes along when the card says so, never more than the device it goes to takes, see [Agents that move here](devices.md#agents-that-move-here-the-room-they-need). It lands on a new branch, and no branch that's there moves. When the card says there's no work to take along and there is by the time the turn ends, the move stops and the agent asks again.
+- Files from a server that somebody broke into can hold anything. What you trusted of the project on the device it goes to doesn't count for them, so the new agent starts without the hooks, MCP servers and settings in them until you trust that worktree. Look at what came before you run it there yourself.
+- The new agent never runs in a higher mode than the device it goes to starts its own agents in. A phone without Let this phone do everything can't approve one that would run in Auto or Full access.
+- A move to the computer that runs the app always asks, so that card has no Always.
+- An Always for another device covers only moves from that server with no work to take along, to the folder and account on the card, in no higher mode. One you gave while the agent ran on your computer doesn't count while it runs on a server.
+- Agents on one device can ask 8 times in 10 minutes, each agent 3 times, and 3 cards can wait at once. To stop them asking at all, set When an agent needs access it doesn't have to Refuse for the computer that runs the app.
+- Your yes is for one move and ends after a day if the agent's turn hasn't ended by then.
+
+When that computer is asleep, MaxHQ's maxd there isn't running or it loses its connection, the agent stays on the server, hears why and carries on. maxd on both devices has to be new enough. An older one says so, and you can still use Move to… in the agent's ⋯ menu.
 
 ## Set the default limits for agents that run agents
 <!-- id: permissions/defaults -->

@@ -11,9 +11,9 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::actions::{ActionMark, ActionResponse};
-use crate::ids::{AgentId, AttentionId, ClientId};
+use crate::ids::{AgentId, AttentionId, ClientId, DeviceId};
 use crate::time::Timestamp;
-use crate::timeline::QuestionAnswer;
+use crate::timeline::{Question, QuestionAnswer};
 
 /// `text` with what it would hide spelled out, as in `[U+202E]`: control characters
 /// other than a line break or a tab, soft hyphens, zero-width and direction marks, and
@@ -103,6 +103,28 @@ pub struct AttentionEvent {
     /// [`crate::message::ACTIONS_SINCE`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<Box<ActionMark>>,
+    /// Set when the device that runs the MaxHQ app asks this about an agent
+    /// on another device, whose timeline it can't put a card in. A client
+    /// shows the question with that agent and answers the device that asks.
+    /// None for every other event. An older client takes the event for one
+    /// about an agent this device doesn't run, and leaves it out. Since
+    /// [`crate::message::MOVE_FROM_ELSEWHERE_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub away: Option<Box<AwayAsk>>,
+}
+
+/// A question the device that runs the MaxHQ app asks about an agent on
+/// another device.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct AwayAsk {
+    /// The device that asks, which runs the MaxHQ app and takes the answer.
+    pub home: DeviceId,
+    /// The device the agent runs on.
+    pub device: DeviceId,
+    /// The question, as a [`crate::timeline::ItemBody::Question`] in the
+    /// agent's timeline would ask it.
+    pub question: Question,
 }
 
 impl AttentionEvent {
@@ -176,6 +198,14 @@ pub enum AnswerOutcome {
         answered_at: Timestamp,
         /// The client that sent it.
         answered_by: ClientId,
+        /// What that client runs on, as you named it: a phone's name, or
+        /// the computer the app runs on, so a card can say "Done on
+        /// iPhone". None for an answer from the agent's own terminal, or
+        /// from a client `maxd` couldn't name, and from a `maxd` before
+        /// [`crate::message::ANSWERED_ON_SINCE`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        answered_on: Option<String>,
     },
     /// The event expired before the answer arrived.
     Expired,

@@ -26,6 +26,8 @@ struct Ends {
     env: Option<ProjectWorktrees>,
     others: u32,
     limit_mb: u32,
+    /// Whether the device it leaves asked for the move.
+    unproven: bool,
 }
 
 /// A clone of the bare repository at `remote`, as `git clone` with `args`
@@ -84,6 +86,7 @@ impl Ends {
             env: None,
             others: 0,
             limit_mb: 1000,
+            unproven: false,
         }
     }
 
@@ -94,6 +97,7 @@ impl Ends {
             project: "app".into(),
             kept: ProjectWorktrees::default(),
             limit_mb: self.limit_mb,
+            unproven: self.unproven,
             now: Timestamp(1),
         }
     }
@@ -520,6 +524,61 @@ async fn a_branch_thats_checked_out_there_or_cant_be_there_gets_another_name() {
 }
 
 #[tokio::test]
+async fn a_branch_never_takes_a_name_git_reads_as_something_else() {
+    for (wanted, lands) in [
+        // Every `origin/main` you type would be this one from then on.
+        ("origin/main", "origin-main"),
+        ("origin/soon", "origin-soon"),
+        ("origin", "origin-2"),
+        ("v1", "v1-2"),
+    ] {
+        let ends = Ends::new();
+        ends.to.git(&["tag", "v1"]);
+        ends.from.git(&["switch", "-q", "-c", wanted]);
+        ends.from.write("a.txt", "changed\n");
+        ends.from.commit("its own");
+        let place = ends.carry().await.unwrap();
+        assert_eq!(place.branch, lands);
+        assert_eq!(place.renamed, Some(BranchRenamed::Name));
+        assert_eq!(ends.to.git(&["branch", "--list", wanted]), "");
+    }
+}
+
+#[tokio::test]
+async fn work_thats_only_a_devices_word_moves_no_branch_there() {
+    let mut ends = Ends::new();
+    ends.unproven = true;
+    // It's behind and checked out nowhere, so it would move otherwise.
+    ends.to.git(&["branch", "release"]);
+    let before = ends.branches();
+    ends.from.git(&["switch", "-q", "-c", "release"]);
+    ends.from.write("a.txt", "changed\n");
+    ends.from.commit("its own");
+    let place = ends.carry().await.unwrap();
+    assert_eq!(place.branch, "release-2");
+    assert_eq!(place.renamed, Some(BranchRenamed::Name));
+    assert!(ends.branches().starts_with(&before), "{before}");
+
+    // Nor when the move names that branch after all.
+    let key = IdempotencyKey::derive("move");
+    let tree = ends.lands.claim(key).await.unwrap();
+    let came = tree.record.came.expect("it came from elsewhere");
+    assert!(came.unproven);
+    let (_, landing) = ends.card();
+    let pack = ends.pack(None, &landing.has).await.unwrap();
+    let expected = Expected {
+        pack,
+        branch: "release".into(),
+        trusted: None,
+        at: ends.at(),
+    };
+    ends.send(expected).await.unwrap();
+    let (_, place) = ends.land().await.unwrap();
+    assert_eq!(place.branch, "release-3");
+    assert!(ends.branches().starts_with(&before));
+}
+
+#[tokio::test]
 async fn a_merge_or_rebase_in_progress_stays_until_its_done() {
     let ends = Ends::new();
     let from = &ends.from;
@@ -720,6 +779,36 @@ async fn what_git_lfs_keeps_for_unpushed_commits_goes_along() {
 }
 
 #[tokio::test]
+async fn what_isnt_what_its_name_says_never_gets_in_git_lfs_store() {
+    let ends = Ends::new();
+    let (oid, text) = pointer(b"a film");
+    let kept = large::place(&ends.from.root.join(".git/lfs"), &oid);
+    fs::create_dir_all(kept.parent().unwrap()).unwrap();
+    fs::write(&kept, b"a film").unwrap();
+    ends.from.write("film.bin", &text);
+    let (_, landing) = ends.card();
+    let mut pack = ends.pack(None, &landing.has).await.unwrap();
+    assert_eq!(pack.state.large, [oid.as_str()]);
+    let (other, _) = pointer(b"another film");
+    for entry in &mut pack.entries {
+        entry.path = entry.path.replace(&oid, &other);
+    }
+    pack.state.large = vec![other.clone()];
+    let expected = Expected {
+        pack,
+        branch: "fix".into(),
+        trusted: None,
+        at: ends.at(),
+    };
+    ends.send(expected).await.unwrap();
+    let refused = ends.land().await.unwrap_err();
+    assert!(refused.contains("isn't what its name says"), "{refused}");
+    let there = ends.to.root.join(".git/lfs");
+    assert!(!large::place(&there, &other).exists());
+    ends.nothing_left();
+}
+
+#[tokio::test]
 async fn a_changed_file_git_lfs_keeps_lands_whole_and_the_old_store_is_untouched() {
     let has_lfs = std::process::Command::new("git")
         .args(["lfs", "version"])
@@ -903,6 +992,31 @@ async fn work_goes_on_where_a_dropped_line_left_it_and_never_twice() {
     }
     let at = taken(ends.lands.write(key, 0, data).await).unwrap();
     assert_eq!(at.0, u64::from(length));
+}
+
+#[tokio::test]
+async fn work_thats_dropped_while_its_made_ready_leaves_nothing() {
+    let ends = Ends::new();
+    ends.from.write("a.txt", "changed\n");
+    let (_, landing) = ends.card();
+    let key = IdempotencyKey::derive("move");
+    let left = |repo: &Repo| {
+        let moving = repo.root.with_file_name("moving");
+        fs::read_dir(moving).into_iter().flatten().count()
+    };
+    let (pack, _) = tokio::join!(ends.pack(None, &landing.has), ends.leaves.drop_work(key));
+    assert_eq!(left(&ends.from), 0);
+    let expected = Expected {
+        pack: pack.unwrap(),
+        branch: "fix".into(),
+        trusted: None,
+        at: ends.at(),
+    };
+    tokio::join!(ends.lands.expect(key, expected), ends.lands.drop_work(key));
+    assert_eq!(left(&ends.to), 0);
+    let gone = ends.leaves.read(key, 0, 10).await;
+    assert!(matches!(gone, ActionOutcome::Refused { .. }), "{gone:?}");
+    assert!(ends.land().await.is_err());
 }
 
 #[tokio::test]

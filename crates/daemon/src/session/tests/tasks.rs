@@ -625,6 +625,70 @@ async fn a_github_task_shows_why_its_repository_cannot_be_polled() {
 }
 
 #[tokio::test]
+async fn a_gitlab_task_shows_its_projects_problem_and_webhook_and_runs_as_gitlab() {
+    let mut h = Harness::new();
+    let (agent, _session, target) = h.idle_target().await;
+    let events = Trigger::GitlabEvents {
+        host: "gitlab.com".into(),
+        project: "Group/App".into(),
+        events: vec!["merge_request".into()],
+        rules: HookRules::default(),
+    };
+    let watched = h.save(task("Merge requests", events, target)).await;
+    // A GitHub repository's key never meets a GitLab project's.
+    let github = Trigger::GithubEvents {
+        repo: "group/app".into(),
+        events: vec!["issues".into()],
+        rules: HookRules::default(),
+    };
+    h.save(task("Issues", github, h.new_target())).await;
+
+    let (problems, seen) = tokio::sync::watch::channel(Default::default());
+    h.sessions.follow_problems(seen);
+    let reason = "Sign in to gitlab.com.";
+    problems.send_replace([("gitlab.com/group/app".to_owned(), reason.to_owned())].into());
+    eventually("the problem", || !h.published().problems.is_empty()).await;
+    assert_eq!(
+        h.published().problems,
+        vec![TaskProblem {
+            task: watched.id,
+            reason: reason.into(),
+            link: None,
+        }]
+    );
+
+    let (webhooks, seen) = tokio::sync::watch::channel(Default::default());
+    h.sessions.follow_webhooks(seen);
+    let at = maxhq_protocol::time::Timestamp(1_800_000_000_000);
+    let state = crate::github_events::HookState {
+        delivered: Some(at),
+        instant: true,
+        problem: None,
+    };
+    webhooks.send_replace([("gitlab.com/group/app".to_owned(), state)].into());
+    eventually("the webhook", || !h.published().webhooks.is_empty()).await;
+    assert_eq!(
+        h.published().webhooks,
+        vec![maxhq_protocol::tasks::TaskWebhook {
+            task: watched.id,
+            instant: true,
+            last_delivery: Some(at),
+        }]
+    );
+
+    let fire = Fire::Gitlab(Delivered {
+        delivery: "event-1".into(),
+        prompt: "Review !12".into(),
+    });
+    assert_eq!(h.sessions.fire(watched.id, fire).await, Ok(()));
+    let run = h
+        .run_where(watched.id, "the run", |run| run.agent == Some(agent))
+        .await;
+    assert_eq!(run.cause, RunCause::Gitlab);
+    assert_eq!(run.delivery.as_deref(), Some("event-1"));
+}
+
+#[tokio::test]
 async fn a_task_with_a_bad_schedule_or_no_prompt_is_refused() {
     let mut h = Harness::new();
     let target = h.new_target();

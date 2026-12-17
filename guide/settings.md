@@ -142,7 +142,7 @@ The Devices and phones group has a tab for each linked device and one for Phones
 
 - Connection, at the top of a device's tab: how this computer reaches it (Reached by), the maxd it runs, its System and its Device ID, plus its protocol and build when the device says them. Select a value to copy part of it, or hover it for a copy button.
 - Address for the phone: where a phone dials the device, such as `devbox.example.net:22`. Left empty, the phone uses the one this computer uses.
-- Below Connection come the device's cards: New agents, Worktrees, Inbox, Resources, Pictures, Terminals, Claude setup-tokens, and on a device that has them, New workspaces, Skill library, Network access, GitLab and Test machines. See [Devices and links](devices.md).
+- Below Connection come the device's cards: New agents, Worktrees, Inbox, Resources, Pictures, Terminals, Claude setup-tokens, and on a device that has them, New workspaces, Skill library, Network access, GitLab, GitLab containers and Test machines. See [Devices and links](devices.md).
 - A device's page has Settings, which opens its tab here. A link to one of its cards opens the tab at that card.
 - The Phones tab has Phones, Phone pushes and Android pushes.
 
@@ -158,10 +158,10 @@ The Projects group lists your projects, each with its checkout's folder and the 
 <!-- id: settings/scheduled-tasks -->
 <!-- covers: settings/scheduled-tasks -->
 
-Scheduled tasks opens as a view of its own, from the left column. It lists a device's tasks: prompts a device sends to an agent on a timer, on a webhook or on GitHub events. New task makes one.
+Scheduled tasks opens as a view of its own, from the left column. It lists a device's tasks: prompts a device sends to an agent on a timer, on a webhook or on GitHub or GitLab events. New task makes one.
 
 - With more than one device, the row at the top picks the device whose tasks show.
-- New task opens the form: a Name, the Prompt, When it runs (Every some minutes, At a time on chosen days, Webhook or GitHub events), and Where it goes (Sends to and Lives on).
+- New task opens the form: a Name, the Prompt, When it runs (Every some minutes, At a time on chosen days, Webhook, GitHub events or GitLab events), and Where it goes (Sends to and Lives on).
 - A webhook task has a Webhook part: Take requests turns it on or off, and Requests it takes says which requests start a run. The URL shows once, after you save.
 - Each task shows when it runs next and how it last went, with History, Run now, Edit and a switch to turn it on or off.
 - Rotate URL gives a webhook task a new URL. The current URL stops working.
@@ -385,14 +385,32 @@ The view's Steps card has these steps, with links and copy buttons. You do them 
 <!-- id: settings/gitlab-reads -->
 <!-- covers: settings/device/gitlab-reads -->
 
-The GitLab card, on the tab of a device signed in to a GitLab, sets how often its maxd reads merge requests. gitlab.com counts every request against one limit for you, your browser, glab and git over HTTPS, so these read more slowly than GitHub's.
+The GitLab card, on the tab of a device signed in to a GitLab, sets how often its maxd reads merge requests and checks for GitLab events. gitlab.com counts every request against one limit for you, your browser, glab and git over HTTPS, so these read more slowly than GitHub's.
 
 - Read open merge requests every: for each project an agent there works in. 2 minutes by default.
 - Read an active merge request every: one whose agent worked in the last half hour. 2 minutes by default.
 - Read a quiet merge request every: 10 minutes by default.
 - Leave for you each hour: requests the device never spends, 1,000 by default. Leave for you each minute: 20 by default. gitlab.com allows 5,000 an hour and 100 a minute for each person.
+- Check for events every: how often a GitLab events task's project is checked while it has no webhook of this device's. 2 minutes by default.
+- Check behind a webhook every: how often it's checked while its webhook delivers, in case one is missed. 15 minutes by default.
 - Each picks from presets or Custom…, which takes a number you type.
-- Reset to default puts all five back.
+- Reset to default puts them all back.
+
+## GitLab containers: tokens for a GitLab project's workspaces
+
+<!-- id: settings/gitlab-containers -->
+<!-- covers: settings/device/gitlab-containers -->
+
+The GitLab containers card, on the tab of a device that makes workspaces, sets the tokens its containers of GitLab projects clone and push with. Your own sign-in reaches every project you can, so it never goes into a container. Each workspace gets a token for its project alone instead: one the device makes with your sign-in to that GitLab, or one you give it.
+
+- A token the device makes is a project access token named after the workspace, such as MaxHQ workspace mhq-app, with the Developer role. Making one needs your sign-in to that host on the device, not Read only, the Maintainer role on the project, and Premium or Ultimate on gitlab.com. Where it can't, the workspace says why, and a token you give works instead.
+- Each token lasts: 1 day by default, up to 30. GitLab ends tokens at midnight UTC, so one lasts up to a day more.
+- Make the next one: 6 hours before the last one ends, by default, for a container an agent uses. The old one is revoked. A container no agent used lets its token run out, and its next clone or push makes another.
+- Let agents use GitLab's API: on by default. It gives the token the `api` scope beside `read_repository` and `write_repository`, which glab and opening a merge request through the API need. Off, agents clone and push, and open a merge request with `git push -o merge_request.create`.
+- Each picks from presets or Custom…, which takes a number you type. Reset to default puts all three back.
+- Container tokens lists the tokens the device holds, each with its project, what it may do and when it ends. Revoke ends one the device made, and the workspace's next clone or push makes another. Forget drops one you gave from the device; it stays on GitLab until you revoke it there.
+- Give a token for a project takes a project access token, or a fine-grained token made for that project alone, with `write_repository`. Type the Host and the Project's full path, such as group/app, paste the Token and click Send. The device checks the token reaches that project alone and may push before it keeps it, and turns down your own personal access token. It's pasted on the computer, not the phone.
+- Deleting a workspace revokes the token made for it. Inside the container, git's credential helper and a `glab` wrapper answer for that project on that GitLab only, and a container of a GitLab project has to reach that host's HTTPS port, so a GitLab on a private address can't serve one.
 
 ## Phone pushes: the APNs key
 

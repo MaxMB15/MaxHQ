@@ -4,8 +4,11 @@
 // The Approvals page, as the Mac's Approvals card has it: which device
 // watches GitHub for runs that wait for your review, how often it checks,
 // which repositories it leaves out, whether phones may approve there, and
-// how long a run you answered stays on its card after it ends. Asking
-// before answering is the Mac's alone: the phone always asks, in a sheet.
+// how long a run you answered stays on its card after it ends, then the
+// GitLabs the devices watch and GitLab's own three: which manual jobs
+// count, how old a pipeline may be, and whether an approved deployment
+// starts. Asking before answering is the Mac's alone: the phone always
+// asks, in a sheet.
 // The device's maxd acts on these,
 // so each change saves that device's settings with this part changed;
 // picking a device turns its watch on and every other's off. The Mac lets
@@ -18,19 +21,31 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { useState } from "react";
 import { StyleSheet, Text } from "react-native";
 
-import type { DeviceId } from "@maxhq/shared/bindings";
+import type { DeviceId, ManualJobs } from "@maxhq/shared/bindings";
 import { failureOf } from "@maxhq/shared/data/failure";
 import {
 	everyInRange,
 	everyOptions,
 	finishedInRange,
 	finishedOptions,
+	gitlabTargets,
+	hostsTwiceText,
+	hostsWatchedTwice,
+	hostWatches,
+	hostWatchText,
+	manualJobOptions,
 	missingAccessText,
+	pipelineDayOptions,
+	pipelineDaysInRange,
 	RUN_GATE_SETTING_WORDS,
 	type RunGateFields,
 	runGateSettingsOf,
+	sameRunGateSettings,
+	takesForgeGates,
 	watchChanges,
 	watchDevices,
+	watchedRepoRows,
+	watchedRepoText,
 	watchingDevices,
 	watchPick,
 	withMuted,
@@ -50,6 +65,7 @@ import {
 	EVERY_RANGE,
 	FINISHED_RANGE,
 	pickOptions,
+	PIPELINE_DAYS_RANGE,
 	resetChanges,
 	savedSettings,
 	targetDevice,
@@ -108,6 +124,23 @@ export const ApprovalsSection = () => {
 	const targetOff = target === null || !lets(target);
 	const several = watchingDevices(view).length > 1;
 	const missing = missingAccessText(watch);
+	const repos = watchedRepoRows(view);
+	const hosts = hostWatches(view);
+	const twice = hostsWatchedTwice(view);
+	const gitlabCapable = watchDevices(view).some((device) => takesForgeGates(view, device));
+	// GitLab's settings go to each device that watches a GitLab, else to
+	// the device the rest of the page sets.
+	const gitlab = gitlabTargets(view, target);
+	const gitlabFields = gitlab[0] === undefined ? null : runGateSettingsOf(view, gitlab[0]);
+	const gitlabOff = gitlab.length === 0 || gitlab.some((device) => !lets(device));
+	const saveGitlab = (change: (fields: RunGateFields) => RunGateFields) =>
+		void saveAll(
+			gitlab.flatMap((device) => {
+				const kept = runGateSettingsOf(view, device);
+				const next = change(kept);
+				return sameRunGateSettings(next, kept) ? [] : [{ device, fields: next }];
+			})
+		);
 
 	if (target === null || fields === null) {
 		return (
@@ -207,23 +240,31 @@ export const ApprovalsSection = () => {
 					device: deviceName(view, target),
 				})}
 			>
-				{watch && watch.repos.length > 0 ? (
-					watch.repos.map((repo) => (
+				{repos.length > 0 ? (
+					repos.map(({ device, repo }) => (
 						<CardRow
 							key={`${repo.host}/${repo.repo}`}
-							label={repo.repo}
-							note={
-								repo.muted
-									? RUN_GATE_SETTING_WORDS.muted
-									: repo.environments.join(", ")
+							label={
+								repo.forge === "gitlab" ? `${repo.repo} · ${repo.host}` : repo.repo
 							}
+							note={repo.muted ? RUN_GATE_SETTING_WORDS.muted : watchedRepoText(repo)}
 						>
 							<GatedToggle
 								label={t("Mute {{repo}}", { repo: repo.repo })}
 								value={repo.muted}
-								disabled={targetOff}
+								disabled={!lets(device)}
 								onChange={(muted) =>
-									save(withMuted(fields, repo.host, repo.repo, muted))
+									void saveAll([
+										{
+											device,
+											fields: withMuted(
+												runGateSettingsOf(view, device),
+												repo.host,
+												repo.repo,
+												muted
+											),
+										},
+									])
 								}
 							/>
 						</CardRow>
@@ -234,11 +275,81 @@ export const ApprovalsSection = () => {
 					</CardBody>
 				)}
 			</Card>
+			{gitlabCapable ? (
+				<Card
+					title={RUN_GATE_SETTING_WORDS.gitlab}
+					note={RUN_GATE_SETTING_WORDS.gitlabHint}
+				>
+					{hosts.length > 0 ? (
+						hosts.map((row) => (
+							<CardBody key={`${row.device}/${row.host.host}`}>
+								<Text style={styles.label}>{row.host.host}</Text>
+								<Text style={styles.hint}>{hostWatchText(view, row)}</Text>
+							</CardBody>
+						))
+					) : (
+						<CardBody>
+							<Text style={styles.hint}>{RUN_GATE_SETTING_WORDS.noHosts}</Text>
+						</CardBody>
+					)}
+					{twice.length > 0 ? (
+						<CardBody>
+							<Text style={styles.warn}>{hostsTwiceText(twice)}</Text>
+						</CardBody>
+					) : null}
+					{gitlabFields ? (
+						<>
+							<PickRow
+								label={RUN_GATE_SETTING_WORDS.manualJobs}
+								sub={RUN_GATE_SETTING_WORDS.manualJobsHint}
+								warn={null}
+								value={gitlabFields.manual_jobs}
+								options={manualJobOptions()}
+								off={gitlabOff}
+								onPick={(picked) =>
+									saveGitlab((kept) => ({
+										...kept,
+										manual_jobs: picked as ManualJobs,
+									}))
+								}
+							/>
+							<PresetRow
+								label={RUN_GATE_SETTING_WORDS.pipelineDays}
+								sub={RUN_GATE_SETTING_WORDS.pipelineDaysHint}
+								value={gitlabFields.pipeline_days}
+								options={pipelineDayOptions(gitlabFields.pipeline_days)}
+								range={PIPELINE_DAYS_RANGE}
+								off={gitlabOff}
+								onSave={(days) =>
+									saveGitlab((kept) => ({
+										...kept,
+										pipeline_days: pipelineDaysInRange(days),
+									}))
+								}
+							/>
+							<CardRow
+								label={RUN_GATE_SETTING_WORDS.startApproved}
+								note={RUN_GATE_SETTING_WORDS.startApprovedHint}
+							>
+								<GatedToggle
+									label={RUN_GATE_SETTING_WORDS.startApproved}
+									value={gitlabFields.start_approved}
+									disabled={gitlabOff}
+									onChange={(on) =>
+										saveGitlab((kept) => ({ ...kept, start_approved: on }))
+									}
+								/>
+							</CardRow>
+						</>
+					) : null}
+				</Card>
+			) : null}
 		</>
 	);
 };
 
 const styles = StyleSheet.create({
+	label: { color: color.foreground, fontSize: size.body },
 	hint: { color: color.mutedForeground, fontSize: size.meta },
 	warn: { color: color.connectingText, fontSize: size.meta },
 });

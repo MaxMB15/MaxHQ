@@ -82,15 +82,22 @@ struct Inner {
     coming: Mutex<HashMap<IdempotencyKey, Arc<Coming>>>,
 }
 
-/// Work that's packed, for the other device to read.
+/// Work that leaves. It's listed while it's still being packed, so one
+/// that's dropped meanwhile goes as soon as that's done.
 struct Leaving {
-    source: Mutex<Source>,
     used: Mutex<Instant>,
+    packed: tokio::sync::Mutex<Option<Packed>>,
+}
+
+/// Packed work, for the other device to read.
+struct Packed {
+    source: Source,
     /// Goes with it.
     _files: Files,
 }
 
-/// Work that comes in. A step waits for the one before it.
+/// Work that comes in. A step waits for the one before it, and it's listed
+/// before there's room for it, for the same reason.
 struct Coming {
     used: Mutex<Instant>,
     stage: tokio::sync::Mutex<Stage>,
@@ -100,7 +107,7 @@ struct Coming {
 enum Stage {
     Arriving(Box<Arriving>),
     Landed(Box<Landed>),
-    /// It failed to land, or an agent has it.
+    /// Nothing came yet, it failed to land, or an agent has it.
     Over,
 }
 
@@ -175,6 +182,13 @@ impl Works {
         trusted: Option<String>,
     ) -> ActionOutcome {
         self.sweep();
+        let leaving = {
+            let mut all = lock(&self.0.leaving);
+            all.entry(key).or_default().clone()
+        };
+        *lock(&leaving.used) = Instant::now();
+        let mut room = leaving.packed.lock().await;
+        *room = None;
         let packed = async {
             let files = self.folder()?;
             let packed = worktrees::blocking(move || {
@@ -190,12 +204,11 @@ impl Works {
         };
         match packed.await {
             Ok(((pack, walk), files)) => {
-                let leaving = Leaving {
-                    source: Mutex::new(Source::new(&walk)),
-                    used: Mutex::new(Instant::now()),
+                *room = Some(Packed {
+                    source: Source::new(&walk),
                     _files: files,
-                };
-                lock(&self.0.leaving).insert(key, Arc::new(leaving));
+                });
+                *lock(&leaving.used) = Instant::now();
                 ActionOutcome::WorkPacked {
                     pack: Box::new(pack),
                 }
@@ -213,12 +226,17 @@ impl Works {
         let len = usize::try_from(len)
             .unwrap_or(MAX_WORK_PART)
             .min(MAX_WORK_PART);
-        let read = worktrees::blocking(move || lock(&leaving.source).read(offset, len)).await;
-        match read {
-            Ok(Ok(bytes)) => ActionOutcome::WorkPart {
+        let read = worktrees::blocking(move || {
+            let mut packed = leaving.packed.blocking_lock();
+            let packed = packed.as_mut()?;
+            Some(packed.source.read(offset, len))
+        });
+        match read.await {
+            Ok(Some(Ok(bytes))) => ActionOutcome::WorkPart {
                 data: STANDARD.encode(bytes),
             },
-            Ok(Err(err)) => refused(&format!("couldn't read the packed work: {err}")),
+            Ok(Some(Err(err))) => refused(&format!("couldn't read the packed work: {err}")),
+            Ok(None) => refused(GONE),
             Err(reason) => refused(&reason),
         }
     }
@@ -227,23 +245,25 @@ impl Works {
     /// The same work asked for again goes on where it was.
     pub(crate) async fn expect(&self, key: IdempotencyKey, expected: Expected) -> ActionOutcome {
         self.sweep();
-        let there = lock(&self.0.coming).get(&key).cloned();
-        if let Some(coming) = there {
-            let mut stage = coming.stage.lock().await;
-            match &mut *stage {
-                Stage::Arriving(arriving) if arriving.pack == expected.pack => {
-                    return next(&mut arriving.receiver);
-                }
-                // It landed, so nothing of it has to come again.
-                Stage::Landed(landed) if landed.state == expected.pack.state => {
-                    let total = total(&expected.pack);
-                    return ActionOutcome::WorkTaken {
-                        next: total,
-                        window_end: total,
-                    };
-                }
-                stage => self.end(std::mem::replace(stage, Stage::Over)).await,
+        let coming = {
+            let mut all = lock(&self.0.coming);
+            all.entry(key).or_default().clone()
+        };
+        *lock(&coming.used) = Instant::now();
+        let mut stage = coming.stage.lock().await;
+        match &mut *stage {
+            Stage::Arriving(arriving) if arriving.pack == expected.pack => {
+                return next(&mut arriving.receiver);
             }
+            // It landed, so nothing of it has to come again.
+            Stage::Landed(landed) if landed.state == expected.pack.state => {
+                let total = total(&expected.pack);
+                return ActionOutcome::WorkTaken {
+                    next: total,
+                    window_end: total,
+                };
+            }
+            stage => self.end(std::mem::replace(stage, Stage::Over)).await,
         }
         let limit = u64::from(expected.at.limit_mb).saturating_mul(1_000_000);
         if limit > 0 && total(&expected.pack) > limit {
@@ -279,11 +299,7 @@ impl Works {
             wrong: 0,
             files,
         };
-        let coming = Coming {
-            used: Mutex::new(Instant::now()),
-            stage: tokio::sync::Mutex::new(Stage::Arriving(Box::new(arriving))),
-        };
-        lock(&self.0.coming).insert(key, Arc::new(coming));
+        *stage = Stage::Arriving(Box::new(arriving));
         answer
     }
 
@@ -441,6 +457,24 @@ impl Landed {
         ActionOutcome::WorkLanded {
             state: self.state.clone(),
             place: self.place.clone(),
+        }
+    }
+}
+
+impl Default for Leaving {
+    fn default() -> Self {
+        Self {
+            used: Mutex::new(Instant::now()),
+            packed: tokio::sync::Mutex::new(None),
+        }
+    }
+}
+
+impl Default for Coming {
+    fn default() -> Self {
+        Self {
+            used: Mutex::new(Instant::now()),
+            stage: tokio::sync::Mutex::new(Stage::Over),
         }
     }
 }

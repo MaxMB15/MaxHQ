@@ -213,6 +213,7 @@ impl CodexServer {
                 created_at,
                 expires_at,
                 action: None,
+                away: None,
             };
             (event, replies)
         } else {
@@ -270,6 +271,7 @@ impl CodexServer {
                 created_at,
                 expires_at: None,
                 action: None,
+                away: None,
             };
             (event, replies)
         };

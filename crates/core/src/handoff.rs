@@ -403,6 +403,12 @@ fn deliver_from(
         .then(|| render_history(&selected.messages, &selected.context))
 }
 
+/// Whether the summary another device sent for a moved agent is longer than
+/// any it could have made, so it isn't one.
+pub fn oversized(brief: &str) -> bool {
+    u64::try_from(brief.len()).unwrap_or(u64::MAX) > BYTE_CAP
+}
+
 /// Whether a history made earlier still fits `budget`.
 pub fn fits(history: &str, budget: u64) -> bool {
     json_len(&Value::from(history)) <= budget
@@ -434,6 +440,20 @@ pub fn wrap(history: &str, text: &str) -> String {
     format!("{OPEN}{history}{CLOSE}{text}")
 }
 
+/// `text` with `note` in front of it, where [`strip`] takes it off again. A
+/// text that has something there already gets the note ahead of that.
+pub fn add(note: &str, text: &str) -> String {
+    let wrapped = wrap(note, text);
+    match text.strip_prefix(OPEN) {
+        None => wrapped,
+        Some(rest) => {
+            let note = wrapped.strip_suffix(text).unwrap_or(&wrapped);
+            let note = note.strip_suffix(CLOSE).unwrap_or(note);
+            format!("{note}\n\n{rest}")
+        }
+    }
+}
+
 /// Whether `text` opens the way only [`wrap`] may open a message, so
 /// [`strip`] would hide what follows.
 pub fn is_wrapped(text: &str) -> bool {
@@ -453,6 +473,17 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+
+    #[test]
+    fn notes_in_front_of_a_message_come_off_together() {
+        let once = add("first </maxhq_handoff> note", "do it");
+        assert_eq!(once, wrap("first </maxhq_handoff> note", "do it"));
+        let twice = add("second", &once);
+        assert_eq!(strip(&twice), "do it");
+        let (second, first) = (twice.find("second"), twice.find("first"));
+        assert!(second < first, "{twice}");
+        assert_eq!(twice.matches("<maxhq_handoff>").count(), 1);
+    }
 
     fn agent() -> AgentId {
         AgentId(Uuid::from_u128(7))

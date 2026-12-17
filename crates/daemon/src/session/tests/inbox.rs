@@ -752,7 +752,10 @@ async fn an_agent_waiting_for_its_limit_snoozes_until_the_reset_when_the_device_
         workflow_quiet_minutes: 60,
         worktrees: Default::default(),
         agent_guidance: true,
+        remembered_addresses: Default::default(),
         move_limits: Default::default(),
+        repeat_alert_minutes: 10,
+        gitlab_containers: Default::default(),
     };
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {

@@ -14,8 +14,8 @@
 //! queued messages, prompts, grants and tasks all belong to the agent they
 //! were made for.
 
-use maxhq_core::names;
-use maxhq_protocol::guest::SessionFork;
+use maxhq_core::{names, rewind};
+use maxhq_protocol::guest::{ForkEnd, SessionFork};
 use maxhq_protocol::ids::{AgentId, IdempotencyKey};
 use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::model::{Activity, Vendor};
@@ -29,10 +29,12 @@ use super::idem::Outcome;
 use super::places::source;
 use super::reads::{read_history, Source};
 use super::requests::clip_title;
+use super::rewind::load_held;
 use super::timeline::Stored;
 use super::vendors::Vendors;
 use super::worktrees::HeldWorktree;
 use super::{refused, Input, Manager};
+use crate::db::Db;
 use crate::drive::{Action, Forked, FORK_RUNNING};
 
 /// The refusal for a sub-agent.
@@ -77,12 +79,19 @@ pub(super) struct Ready {
     forking: Forking,
 }
 
-/// Where the items of the agent to fork come from.
-enum Items {
+/// Where the items of an agent come from.
+pub(super) enum Items {
     /// The timeline of an agent MaxHQ holds.
     Held(Vec<Stored<'static>>),
     /// The history of a session in a terminal.
     Outside(Source),
+    /// What a held agent left when you took it back: its timeline now, and
+    /// the lines to go back through to get there, newest first.
+    Left {
+        now: Vec<Stored<'static>>,
+        markers: Vec<ItemId>,
+        db: Db,
+    },
 }
 
 impl Manager {
@@ -94,17 +103,38 @@ impl Manager {
         agent: AgentId,
         turn: TurnId,
     ) -> Option<ActionOutcome> {
-        // A resend after a restart finds the agent it made.
-        let made = self.held.values().find(|held| held.fork == Some(key));
-        if let Some(made) = made {
-            return Some(ActionOutcome::Started {
-                agent: made.agent.id,
-            });
+        if let Some(made) = self.forked_by(key) {
+            return Some(made);
         }
         let (from, items) = match self.to_fork(agent) {
             Ok(found) => found,
             Err(outcome) => return Some(*outcome),
         };
+        self.fork_from(key, agent, from, items, Some(turn))
+    }
+
+    /// The agent an earlier request under `key` made, for a resend after a
+    /// restart.
+    pub(super) fn forked_by(&self, key: IdempotencyKey) -> Option<ActionOutcome> {
+        let made = self.held.values().find(|held| held.fork == Some(key))?;
+        Some(ActionOutcome::Started {
+            agent: made.agent.id,
+        })
+    }
+
+    /// Makes a new agent from `from`, which holds a conversation of `agent`
+    /// whose items are `items`: up to the end of `turn`, or all of it.
+    pub(super) fn fork_from(
+        &mut self,
+        key: IdempotencyKey,
+        agent: AgentId,
+        from: Held,
+        items: Items,
+        turn: Option<TurnId>,
+    ) -> Option<ActionOutcome> {
+        if let Err(reason) = self.check_fork(agent, &from) {
+            return Some(refused(reason));
+        }
         let title = from.title.clone().unwrap_or(from.agent.title.clone());
         let model = from.model.clone().or_else(|| from.agent.model.clone());
         let effort = from
@@ -136,9 +166,16 @@ impl Manager {
             config_dir: from.config_dir.to_string_lossy().into_owned(),
             cwd: from.cwd.to_string_lossy().into_owned(),
             session: from.vendor_session.clone(),
-            turn: turn.0.strip_prefix("claude:").unwrap_or(&turn.0).to_owned(),
+            turn: turn.as_ref().map_or_else(String::new, |turn| {
+                turn.0.strip_prefix("claude:").unwrap_or(&turn.0).to_owned()
+            }),
             copy: copy.to_string(),
             busy,
+            end: match turn {
+                Some(_) => ForkEnd::After,
+                None => ForkEnd::Whole,
+            },
+            look: false,
         });
         let mut ready = Ready {
             key,
@@ -146,7 +183,7 @@ impl Manager {
             info,
             copy,
             thread: from.vendor_session,
-            turn,
+            turn: turn.clone().unwrap_or_else(|| TurnId(String::new())),
             forking: Forking {
                 from: agent,
                 title,
@@ -159,11 +196,16 @@ impl Manager {
         let tx = self.tx.clone();
         tokio::spawn(async move {
             let result = async {
-                let reading = (vendors.clone(), places.clone(), ready.turn.clone());
-                ready.forking.items = blocking(move || {
-                    let (vendors, places, turn) = reading;
+                let reading = (vendors.clone(), places.clone());
+                (ready.forking.items, ready.turn) = blocking(move || {
+                    let (vendors, places) = reading;
                     let items = load(items, &*vendors, &*places, agent, bytes)?;
-                    up_to(items, &turn, busy).map_err(str::to_owned)
+                    let Some(turn) = turn else {
+                        let last = items.iter().rev().find_map(|item| item.turn.clone());
+                        let items = items.into_iter().filter_map(ended).collect();
+                        return Ok((items, last.ok_or(NO_TURN)?));
+                    };
+                    Ok((up_to(items, &turn, busy)?, turn))
                 })
                 .await?;
                 if let Some(session) = session {
@@ -188,54 +230,49 @@ impl Manager {
         if self.lead_of(agent) != agent {
             return Err(refused(SUB_AGENT.to_owned()));
         }
-        let (from, items) = match self.held.get(&agent) {
-            Some(held) => {
-                let items = (self.timelines.get(&agent).into_iter())
-                    .flat_map(|timeline| timeline.stored())
-                    .map(Stored::into_owned)
-                    .collect();
-                (held.clone(), Items::Held(items))
-            }
-            None => {
-                let Some(Entity::Agent(found)) = self.hub.get(&EntityKey::Agent(agent)) else {
-                    return Err(Box::new(ActionOutcome::UnknownAgent));
-                };
-                if found.parent.is_some() {
-                    return Err(refused(SUB_AGENT.to_owned()));
-                }
-                let held = self.outside_start(found).map_err(refused)?;
-                let source = source(&held);
-                (held, Items::Outside(source))
-            }
+        if let Some(held) = self.held.get(&agent) {
+            return Ok((held.clone(), Items::Held(self.stored_items(agent))));
+        }
+        let Some(Entity::Agent(found)) = self.hub.get(&EntityKey::Agent(agent)) else {
+            return Err(Box::new(ActionOutcome::UnknownAgent));
         };
+        if found.parent.is_some() {
+            return Err(refused(SUB_AGENT.to_owned()));
+        }
+        let held = self.outside_start(found).map_err(refused)?;
+        let source = source(&held);
+        Ok((held, Items::Outside(source)))
+    }
+
+    /// Why the conversation `from` holds, one of `agent`'s, can't be copied
+    /// now, if it can't.
+    fn check_fork(&self, agent: AgentId, from: &Held) -> Result<(), String> {
         if !matches!(from.vendor(), Vendor::Claude | Vendor::Codex) {
             let name = match from.vendor() {
                 Vendor::Acp => self.acp_agent(from.account).map(|agent| agent.name),
                 _ => None,
             };
             let name = name.unwrap_or_else(|| from.vendor().name().to_owned());
-            return Err(refused(format!(
+            return Err(format!(
                 "{name} can't copy a conversation, so its agents can't be forked yet."
-            )));
+            ));
         }
         if self.is_dispatcher(agent) {
-            return Err(refused(DISPATCHER.to_owned()));
+            return Err(DISPATCHER.to_owned());
         }
         if from.vendor() == Vendor::Codex && from.vendor_session.is_empty() {
-            return Err(refused(NO_THREAD.to_owned()));
+            return Err(NO_THREAD.to_owned());
         }
         if let Some(guest) = from.guest {
-            self.check_container(guest).map_err(refused)?;
+            self.check_container(guest)?;
         }
         // The vendor copies the conversation from that folder.
         if self.awaits_worktree(agent) || self.worktree_went(agent) {
-            return Err(refused(NO_TREE.to_owned()));
+            return Err(NO_TREE.to_owned());
         }
         // One whose sign-in is gone couldn't answer you.
-        self.login_of(&from)
+        self.login_of(from)
             .and_then(|login| self.check_sign_in(&login, from.guest.is_some()))
-            .map_err(refused)?;
-        Ok((from, items))
     }
 
     /// Goes on with a fork once its items are read. A Claude agent exists
@@ -311,6 +348,7 @@ impl Manager {
                 model: info.model.clone(),
                 effort: info.effort.clone(),
                 title: info.title.clone(),
+                agent: None,
             }),
         };
         self.forks.insert(key, forking);
@@ -353,7 +391,7 @@ impl Manager {
 }
 
 /// Runs `work` off the async threads.
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     tokio::task::spawn_blocking(work)
@@ -361,20 +399,24 @@ async fn blocking<T: Send + 'static>(
         .unwrap_or_else(|err| Err(format!("the copy stopped: {err}")))
 }
 
-/// Every item of the agent to fork, oldest first.
-fn load(
+/// Every item of an agent, oldest first.
+pub(super) fn load(
     items: Items,
     vendors: &dyn Vendors,
     places: &dyn HolderPlaces,
     agent: AgentId,
     bytes: Option<u64>,
 ) -> Result<Vec<TimelineItem>, String> {
-    let read = match items {
-        Items::Held(stored) => stored.into_iter().map(Stored::load).collect(),
+    match items {
+        Items::Held(stored) => load_held(stored),
         Items::Outside(source) => read_history(vendors, places, &source, agent, bytes)
-            .ok_or("MaxHQ can't find this agent's conversation")?,
-    };
-    read.map_err(|err| format!("couldn't read this agent's conversation: {err}"))
+            .ok_or("MaxHQ can't find this agent's conversation")?
+            .map_err(|err| format!("couldn't read this agent's conversation: {err}")),
+        Items::Left { now, markers, db } => (markers.iter())
+            .try_fold(load_held(now)?, |now, marker| {
+                super::rewind::joined(&db, agent, now, marker)
+            }),
+    }
 }
 
 /// `items` up to the end of `turn`, as a fork shows them, or why there's no
@@ -420,10 +462,7 @@ fn starts_turn(item: &TimelineItem) -> bool {
 /// `item` as a fork shows it: nothing in it runs or waits, since what does
 /// belongs to the other agent. None for what the fork leaves out.
 fn ended(mut item: TimelineItem) -> Option<TimelineItem> {
-    let open = matches!(
-        item.status,
-        ItemStatus::Pending | ItemStatus::Running | ItemStatus::Waiting
-    );
+    let open = rewind::is_open(&item);
     match &mut item.body {
         ItemBody::UserMessage { delivery, .. } if open || *delivery == Delivery::Queued => {
             return None
@@ -431,14 +470,12 @@ fn ended(mut item: TimelineItem) -> Option<TimelineItem> {
         // Your own terminals stay with the other agent.
         ItemBody::UserRun { .. } | ItemBody::UserSession { .. } if open => return None,
         ItemBody::Subagent { subagent, .. } => *subagent = None,
-        ItemBody::LimitWait { auto_resume, .. } => *auto_resume = false,
-        ItemBody::AssistantMessage { streaming, .. }
-        | ItemBody::Reasoning { streaming, .. }
-        | ItemBody::Plan { streaming, .. } => *streaming = false,
+        // What an agent left when you took it back stays its own.
+        ItemBody::Rewind { undo, open, .. } => {
+            *undo = false;
+            *open = false;
+        }
         _ => {}
     }
-    if open {
-        item.status = ItemStatus::Interrupted;
-    }
-    Some(item)
+    Some(rewind::closed(item))
 }

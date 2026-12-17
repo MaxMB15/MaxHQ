@@ -10,7 +10,8 @@
 // agent waits on that. Later opens a sheet of times, as the phone's other
 // choices do. In the inbox the agent's title leads the card, the steps fold
 // away and Done takes no note. Once it ends it shrinks to a line or two
-// that say how.
+// that say how, with where the answer came from when yours lost to it, and
+// Done anyway for a day after an optional one went with its fallback.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -31,8 +32,14 @@ import {
 	toDoText,
 	WAIT_FOR_ME,
 } from "@maxhq/shared/actions/actions";
+import {
+	ACTION_CARD_WORDS,
+	answeredElsewhereText,
+	doneAnywayUntil,
+} from "@maxhq/shared/actions/card";
 import { actionSettingsOf, DEFAULT_ACTION_SETTINGS } from "@maxhq/shared/actions/settings";
-import { ALREADY_ANSWERED, SECRET_ASKED, useSend } from "@maxhq/shared/agent-view/answer";
+import { keep, keptValue } from "@maxhq/shared/agent-view/kept";
+import { lateText, SECRET_ASKED, type SendState, useSend } from "@maxhq/shared/agent-view/answer";
 import type {
 	ActionChange,
 	AgentId,
@@ -154,7 +161,7 @@ export const ActionCard = ({
 }) => {
 	const tones = usePromptTones();
 	return data.end ? (
-		<EndedAction data={data} tone={tones.action} />
+		<EndedAction data={data} agent={agent} readOnly={readOnly} tone={tones.action} />
 	) : (
 		<OpenAction
 			data={data}
@@ -226,9 +233,11 @@ const OpenAction = ({
 			: DEFAULT_ACTION_SETTINGS.secret_hours;
 	});
 
+	// The agent goes along, so an answer finds its device even once the
+	// request closed.
 	const answer = useCallback(
-		(reply: AttentionAnswer) => source.answer(attention, reply),
-		[source, attention]
+		(reply: AttentionAnswer) => source.answer(attention, reply, [], agent),
+		[source, attention, agent]
 	);
 	// The phone's core always puts actions off; a source without the call says so.
 	const change = useCallback(
@@ -242,6 +251,12 @@ const OpenAction = ({
 	);
 	const [state, submit] = useSend(answer);
 	const [changed, submitChange] = useSend<ActionChange>(change);
+	// Your answer lost to another device's: the card folds once its end
+	// arrives, and says there where the first one came from.
+	const lost = state.state === "late";
+	useEffect(() => {
+		if (lost) keep(lostKey(attention), true);
+	}, [lost, attention]);
 	// You feel whether an answer went, without looking.
 	useEffect(() => {
 		const { Success, Warning } = Haptics.NotificationFeedbackType;
@@ -525,7 +540,7 @@ const OpenAction = ({
 					)}
 				</View>
 			) : null}
-			<Outcome state={state.state} />
+			<Outcome state={state} now={now} />
 			{state.state === "failed" ? <Text style={styles.wrong}>{state.message}</Text> : null}
 			{changed.state === "failed" ? (
 				<Text style={styles.wrong}>{changed.message}</Text>
@@ -534,14 +549,15 @@ const OpenAction = ({
 	);
 };
 
-const Outcome = ({ state }: { state: string }) => {
+const Outcome = ({ state, now }: { state: SendState; now: number }) => {
 	const { t } = useI18n();
+	// An answer that lost says where and when the first came from.
 	const line =
-		state === "late"
-			? `${t(ALREADY_ANSWERED)}.`
-			: state === "sent"
+		state.state === "late"
+			? lateText(state, now)
+			: state.state === "sent"
 				? t("Sent")
-				: state === "sending"
+				: state.state === "sending"
 					? t("Sending")
 					: null;
 	if (!line) return null;
@@ -569,10 +585,41 @@ const EndMark = ({ state, tone }: { state: string; tone: PromptTone }) => {
 	}
 };
 
-/** An action that ended, in a line or two: how, what it was, and what came with it. */
-const EndedAction = ({ data, tone }: { data: ActionCardData; tone: PromptTone }) => {
+/** Where a card notes that your answer lost to another device's. */
+const lostKey = (attention: string): string => `action-lost:${attention}`;
+
+/**
+ * An action that ended, in a line or two: how, what it was, and what came
+ * with it. When your answer lost to another device's it says where that
+ * one came from, and for a day after an optional one went with its
+ * fallback it offers Done anyway, which goes to the agent as a note.
+ */
+const EndedAction = ({
+	data,
+	agent,
+	readOnly,
+	tone,
+}: {
+	data: ActionCardData;
+	agent: AgentId;
+	readOnly: boolean;
+	tone: PromptTone;
+}) => {
+	const { t } = useI18n();
+	const { source } = useServices();
+	const now = useNow(60_000);
 	const look = useMemo(() => (data.end ? endedLook(data.ask, data.end) : null), [data]);
-	if (!look) return null;
+	const { attention } = data;
+	// The request is closed, so the agent says where it goes.
+	const answer = useCallback(
+		(reply: AttentionAnswer) => source.answer(attention, reply, [], agent),
+		[source, attention, agent]
+	);
+	const [state, submit] = useSend(answer);
+	if (!look || !data.end) return null;
+	const lost = keptValue(lostKey(attention), false);
+	const until = doneAnywayUntil(data.end);
+	const anyway = !readOnly && until !== null && until > now && state.state !== "sent";
 	return (
 		<View style={styles.ended} accessibilityLabel={`${look.head}: ${data.ask.title}`}>
 			<View style={styles.endMark}>
@@ -589,6 +636,28 @@ const EndedAction = ({ data, tone }: { data: ActionCardData; tone: PromptTone })
 					</Text>
 				))}
 				{look.quote ? <Text style={styles.quote}>{look.quote}</Text> : null}
+				{lost ? (
+					<Text style={styles.small} accessibilityLiveRegion="polite">
+						{answeredElsewhereText(data.end, now)}
+					</Text>
+				) : null}
+				{anyway ? (
+					<View style={styles.anyway}>
+						<Button
+							label={ACTION_CARD_WORDS.doneAnyway}
+							small
+							disabled={state.state === "sending"}
+							hint={t(
+								"Tells the agent you did it after all. It decides whether to switch."
+							)}
+							onPress={() => submit(doneAnswer())}
+						/>
+					</View>
+				) : null}
+				{state.state === "sent" ? <Text style={styles.small}>{t("Sent")}</Text> : null}
+				{state.state === "failed" ? (
+					<Text style={styles.wrong}>{state.message}</Text>
+				) : null}
 			</View>
 			<Text style={styles.endAt}>{formatClock(look.at)}</Text>
 		</View>
@@ -596,6 +665,7 @@ const EndedAction = ({ data, tone }: { data: ActionCardData; tone: PromptTone })
 };
 
 const styles = StyleSheet.create({
+	anyway: { flexDirection: "row", marginTop: 6 },
 	card: { borderWidth: StyleSheet.hairlineWidth, gap: 10 },
 	inboxCard: { borderRadius: radius.md, backgroundColor: color.card, padding: 10 },
 	feedCard: { borderRadius: 10, padding: 12 },

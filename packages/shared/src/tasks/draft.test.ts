@@ -11,10 +11,13 @@ import { applySnapshot } from "../view/replica";
 import {
 	allowField,
 	DEFAULT_GITHUB_PROMPT,
+	DEFAULT_GITLAB_PROMPT,
 	DEFAULT_HOOK_PROMPT,
 	emptyDraft,
 	emptyFilter,
+	eventsOf,
 	filterDrafts,
+	GITLAB_PROJECT_PEOPLE,
 	isFreeText,
 	isKeyTemplate,
 	NO_PERMISSION,
@@ -224,6 +227,38 @@ describe("why a draft can't be saved", () => {
 		expect(reason({ kind: "at", time: "25:00" })).toBe("Pick a time of day.");
 		expect(reason({ kind: "github_events" })).toBe("Pick a repository.");
 		expect(reason({ kind: "github_events", repo: "o/r" })).toBe("Pick at least one event.");
+		expect(reason({ kind: "gitlab_events" })).toBe("Pick a project.");
+		expect(reason({ kind: "gitlab_events", project: "gitlab.com/app" })).toBe(
+			"Pick a project."
+		);
+		// A GitHub event left over from another trigger isn't one GitLab sends.
+		const leftOver = { kind: "gitlab_events", project: "gitlab.com/group/app" } as const;
+		expect(reason({ ...leftOver, events: new Set(["issues"]) })).toBe(
+			"Pick at least one event."
+		);
+	});
+
+	it("makes a GitLab task on a project's host and path, kept to its people, and reads it back", () => {
+		const gitlab = {
+			kind: "gitlab_events",
+			project: "code.example.test/group/sub/app",
+			events: new Set(["note", "merge_request", "issues"]),
+		} as const;
+		const task = built(gitlab);
+		expect(task.trigger).toEqual({
+			type: "gitlab_events",
+			host: "code.example.test",
+			project: "group/sub/app",
+			events: ["merge_request", "note"],
+			rules: expect.objectContaining({ authors: GITLAB_PROJECT_PEOPLE, fields: [] }),
+		});
+		const back = taskToDraft(view, task);
+		expect(back.kind).toBe("gitlab_events");
+		expect(back.project).toBe("code.example.test/group/sub/app");
+		expect([...back.events]).toEqual(["merge_request", "note"]);
+		expect(back.repoPeople).toBe(true);
+		const open = built({ ...gitlab, repoPeople: false });
+		expect(open.trigger).not.toHaveProperty("rules.authors");
 	});
 
 	it("keeps a new GitHub task to the repo's people until you turn that off", () => {
@@ -412,7 +447,7 @@ describe("the fields a prompt fills in", () => {
 			"PR {{ body.pull_request.number }} by {{body.sender.login}}: {{body.pull_request.title}}\n" +
 			"{{body.pull_request.html_url}} {{body.commits[].id}} {{headers.x-github-event}} " +
 			"{{body}} {{request}} {{body.pull_request.title}} {{}}";
-		expect(promptFields(prompt, true)).toEqual([
+		expect(promptFields(prompt, "github")).toEqual([
 			{ expression: "body.pull_request.number", free: false },
 			{ expression: "body.sender.login", free: false },
 			{ expression: "body.pull_request.title", free: true },
@@ -423,14 +458,35 @@ describe("the fields a prompt fills in", () => {
 			{ expression: "request", free: true },
 		]);
 		// Any other webhook's request is all free text, headers and query too.
-		expect(isFreeText("body.pull_request.number", false)).toBe(true);
-		expect(isFreeText("body", false)).toBe(true);
-		expect(isFreeText("query.page", false)).toBe(true);
-		expect(isFreeText("headers.x-github-event", false)).toBe(true);
-		expect(isFreeText("query.page", true)).toBe(false);
-		expect(isFreeText("headers", true)).toBe(true);
-		expect(isFreeText("body.items.0", true)).toBe(true);
-		expect(isFreeText("body.items.0.created_at", true)).toBe(false);
+		expect(isFreeText("body.pull_request.number", null)).toBe(true);
+		expect(isFreeText("body", null)).toBe(true);
+		expect(isFreeText("query.page", null)).toBe(true);
+		expect(isFreeText("headers.x-github-event", null)).toBe(true);
+		expect(isFreeText("query.page", "github")).toBe(false);
+		expect(isFreeText("headers", "github")).toBe(true);
+		expect(isFreeText("body.items.0", "github")).toBe(true);
+		expect(isFreeText("body.items.0.created_at", "github")).toBe(false);
+	});
+
+	it("knows a GitLab event's structural keys", () => {
+		const prompt =
+			"MR !{{body.object_attributes.iid}} by {{body.user.username}} " +
+			"({{body.object_attributes.author_association}}): {{body.object_attributes.title}} " +
+			"{{body.object_attributes.url}} {{body.object_attributes.source_branch}} " +
+			"{{body.project.path_with_namespace}}";
+		expect(promptFields(prompt, "gitlab")).toEqual([
+			{ expression: "body.object_attributes.iid", free: false },
+			{ expression: "body.user.username", free: false },
+			{ expression: "body.object_attributes.author_association", free: false },
+			{ expression: "body.object_attributes.title", free: true },
+			{ expression: "body.object_attributes.url", free: false },
+			{ expression: "body.object_attributes.source_branch", free: true },
+			{ expression: "body.project.path_with_namespace", free: false },
+		]);
+		// GitHub's keys aren't GitLab's.
+		expect(isFreeText("body.sender.login", "gitlab")).toBe(true);
+		expect(eventsOf("gitlab_events")).toBe("gitlab");
+		expect(eventsOf("hook")).toBe(null);
 	});
 
 	it("starts a new task with no free text, and saves only what the prompt uses", () => {
@@ -463,6 +519,7 @@ describe("the prompt a trigger starts with", () => {
 	it("fills a template default and keeps what you wrote", () => {
 		expect(promptFor("hook", "")).toBe(DEFAULT_HOOK_PROMPT);
 		expect(promptFor("github_events", DEFAULT_HOOK_PROMPT)).toBe(DEFAULT_GITHUB_PROMPT);
+		expect(promptFor("gitlab_events", DEFAULT_GITHUB_PROMPT)).toBe(DEFAULT_GITLAB_PROMPT);
 		expect(promptFor("every", DEFAULT_HOOK_PROMPT)).toBe("");
 		expect(promptFor("hook", "Mine")).toBe("Mine");
 	});
@@ -472,6 +529,7 @@ describe("editing the form", () => {
 	it("says which triggers take requests", () => {
 		expect(takesRequests("hook")).toBe(true);
 		expect(takesRequests("github_events")).toBe(true);
+		expect(takesRequests("gitlab_events")).toBe(true);
 		expect(takesRequests("every")).toBe(false);
 		expect(takesRequests("at")).toBe(false);
 	});

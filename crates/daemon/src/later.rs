@@ -61,7 +61,12 @@ impl<T: transfer::Guests> transfer::Guests for Later<Weak<T>> {
 /// No guest links until set, or once they're gone, for the macOS test VM,
 /// which `maxd` builds before its links.
 impl<T: GuestLinks> GuestLinks for Later<Weak<T>> {
-    fn open(&self, workspace: WorkspaceId, instance: &InstanceName, repo: Option<&str>) {
+    fn open(
+        &self,
+        workspace: WorkspaceId,
+        instance: &InstanceName,
+        repo: Option<crate::guestlink::Checkout>,
+    ) {
         if let Some(links) = self.get().and_then(Weak::upgrade) {
             links.open(workspace, instance, repo);
         }

@@ -91,7 +91,7 @@ export const RunReviewCard = ({
 			) : null}
 			<View style={styles.buttons}>
 				<Button
-					label={t("Open on GitHub")}
+					label={card.forgeLink}
 					small
 					icon={<ExternalLink size={14} strokeWidth={2} color={color.foreground} />}
 					onPress={() => {

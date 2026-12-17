@@ -9,11 +9,14 @@ import { link } from "../test/build";
 
 import {
 	addressKind,
+	failureHint,
 	linkRoutes,
+	localNetworkTarget,
 	networkAddress,
 	networkRouteLabel,
 	noAnswerHint,
 	saysNoAnswer,
+	saysRefused,
 } from "./routes";
 
 const wss = (host: string): Route => ({ type: "ssh", host: `wss://${host}:7466` });
@@ -151,6 +154,83 @@ describe("noAnswerHint", () => {
 		expect(noAnswerHint("Home Mac", [LAN])).toBe(
 			"Keine Antwort unter der lokalen Netzwerkadresse von Home Mac. Dieses Telefon muss im selben Netzwerk sein wie Home Mac."
 		);
+	});
+});
+
+describe("a phone iOS keeps off the local network", () => {
+	afterEach(() => setLanguageChoice("en"));
+
+	it("hears how to let MaxHQ on, and of Tailscale only for a tailnet address too", () => {
+		expect(noAnswerHint("Home Mac", [LAN], "wifi", "denied")).toBe(
+			"MaxHQ isn't allowed on this phone's local network, so it can't reach Home Mac's local network address. Turn on Local Network for MaxHQ in Settings."
+		);
+		expect(noAnswerHint("Home Mac", [LAN, TAILNET], "wifi", "denied")).toBe(
+			"MaxHQ isn't allowed on this phone's local network, so it can't reach Home Mac's local network address. Turn on Local Network for MaxHQ in Settings, or check that Tailscale is connected on Home Mac and on this phone."
+		);
+	});
+
+	it("hears nothing of it on cellular, or without a local address", () => {
+		expect(noAnswerHint("Home Mac", [LAN], "cellular", "denied")).toBe(
+			noAnswerHint("Home Mac", [LAN], "cellular")
+		);
+		expect(noAnswerHint("Home Mac", [TAILNET], "wifi", "denied")).toBe(
+			noAnswerHint("Home Mac", [TAILNET])
+		);
+		expect(noAnswerHint("Home Mac", [LAN], "wifi", "unknown")).toBe(
+			noAnswerHint("Home Mac", [LAN], "wifi")
+		);
+	});
+
+	it("gives it in other languages", () => {
+		setLanguageChoice("fr");
+		expect(noAnswerHint("Home Mac", [LAN], "wifi", "denied")).toBe(
+			"MaxHQ n'a pas accès au réseau local de ce téléphone et ne peut donc pas joindre l'adresse réseau local de Home Mac. Active Réseau local pour MaxHQ dans Réglages."
+		);
+	});
+});
+
+describe("failureHint", () => {
+	it("points at Network access when the address answers but nothing listens", () => {
+		expect(saysRefused("connection refused")).toBe(true);
+		expect(saysRefused("the connection timed out")).toBe(false);
+		expect(failureHint("Home Mac", [LAN], "connection refused")).toBe(
+			"Home Mac answered, but nothing listens for phones there. Check that Network access is on in Home Mac's settings, and that maxd runs on it."
+		);
+	});
+
+	it("names the network when nothing answers, and says nothing otherwise", () => {
+		expect(failureHint("Home Mac", [TAILNET], "the connection timed out")).toBe(
+			noAnswerHint("Home Mac", [TAILNET])
+		);
+		expect(
+			failureHint("Home Mac", [LAN], "the device showed a different certificate")
+		).toBeNull();
+		// An SSH route's refusal is SSH's, not network access's.
+		const ssh: Route = { type: "ssh", host: "dev@devbox" };
+		expect(failureHint("devbox", [ssh], "connection refused")).toBeNull();
+	});
+});
+
+describe("localNetworkTarget", () => {
+	const mac = (...routes: Route[]) =>
+		link({
+			id: "mac",
+			route: routes[0]!,
+			routes: routes.map((route) => ({ route, last_good_here: false })),
+		});
+
+	it("finds the first local address a link dials, with its port", () => {
+		expect(localNetworkTarget(mac(TAILNET, LAN))).toEqual({ host: "192.168.1.20", port: 7466 });
+		expect(localNetworkTarget(mac({ type: "ssh", host: "wss://[fd00::5]:7500" }))).toEqual({
+			host: "fd00::5",
+			port: 7500,
+		});
+	});
+
+	it("finds none on a link with only tailnet or SSH routes", () => {
+		expect(localNetworkTarget(mac(TAILNET))).toBeNull();
+		expect(localNetworkTarget(mac({ type: "ssh", host: "dev@devbox" }))).toBeNull();
+		expect(localNetworkTarget(mac({ type: "ssh", host: "wss://192.168.1.20" }))).toBeNull();
 	});
 });
 

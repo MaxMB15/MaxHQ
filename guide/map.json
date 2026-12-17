@@ -201,6 +201,11 @@
         "Confirm before answering",
         "Phones may approve",
         "Keep a finished run's card",
+        "GitLab",
+        "Hosts",
+        "Manual jobs",
+        "Leave out pipelines older than",
+        "Start a deployment once approved",
         "Custom…",
         "Reset to default"
       ],
@@ -676,6 +681,8 @@
         "Snooze at the limit",
         "Agent status",
         "Background commands it didn't mark",
+        "Repeated alerts",
+        "Skip an alert that repeats within",
         "Workflow runs",
         "Show a run as quiet after"
       ],
@@ -751,7 +758,10 @@
       "link": "maxhq://device/{device}/network",
       "terms": [
         "Port",
-        "Addresses for phones"
+        "Addresses for phones",
+        "Remembered addresses",
+        "Keep old addresses for",
+        "Keep at most"
       ],
       "title": "Network access"
     },
@@ -764,9 +774,24 @@
         "Read a quiet merge request every",
         "Leave for you each hour",
         "Leave for you each minute",
+        "Check for events every",
+        "Check behind a webhook every",
         "Reset to default"
       ],
       "title": "GitLab"
+    },
+    {
+      "id": "settings/device/gitlab-containers",
+      "link": "maxhq://device/{device}/gitlab-containers",
+      "terms": [
+        "Each token lasts",
+        "Make the next one",
+        "Let agents use GitLab's API",
+        "Reset to default",
+        "Container tokens",
+        "Give a token for a project"
+      ],
+      "title": "GitLab containers"
     },
     {
       "id": "settings/device/test-machines",

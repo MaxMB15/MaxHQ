@@ -16,7 +16,7 @@ use maxhq_protocol::changes::{ChangesAsk, ChangesOf, ChangesPart, ChangesRead};
 use maxhq_protocol::find::{PathKind, PathMatch};
 use maxhq_protocol::frame::{encode_message, MAX_FRAME_LEN};
 use maxhq_protocol::guest::{
-    ChildState, GuestPort, GuestToHost, HolderEvent, HolderHello, HolderLine, HostToGuest,
+    ChildState, ForkEnd, GuestPort, GuestToHost, HolderEvent, HolderHello, HolderLine, HostToGuest,
     SessionFork, TokenReply, TokenWant, TunnelTarget, WatchedHolder, GUEST_PROTOCOL_VERSION,
     MAX_HISTORIES, MAX_HOLDER_CONNECTIONS, MAX_MESSAGE_LEN, MAX_PORTS,
     MAX_TOKEN_REQUESTS_PER_MINUTE, MAX_TUNNELS,
@@ -39,8 +39,8 @@ use tokio::net::{UnixListener, UnixStream};
 use super::link::{UNREAD_KIB, VERSION};
 use super::wire::{Read, ReadError, Reader, SendError};
 use super::{
-    github_repo, socket_path, CodexTokens, Config, GithubTokens, GuestFiles, GuestSender,
-    GuestTunnels, Guests, Upgrader,
+    github_repo, same_url, socket_path, Checkout, CodexTokens, Config, GithubTokens, GitlabTokens,
+    GuestFiles, GuestSender, GuestTunnels, Guests, Upgrader,
 };
 use crate::incus::InstanceName;
 use crate::session::clock::BoxFuture;
@@ -120,7 +120,7 @@ impl SessionOwners for Owners {
 pub(crate) struct Brokers(Mutex<Vec<String>>);
 
 impl Brokers {
-    /// Each ask, as "codex <account>" or "github <repo>".
+    /// Each ask, as "codex <account>", "github <repo>" or "gitlab <url>".
     pub(crate) fn asked(&self) -> Vec<String> {
         self.0.lock().unwrap().clone()
     }
@@ -136,6 +136,16 @@ impl CodexTokens for Brokers {
 impl GithubTokens for Brokers {
     fn token(&self, _workspace: WorkspaceId, repo: String) -> BoxFuture<TokenReply> {
         self.0.lock().unwrap().push(format!("github {repo}"));
+        Box::pin(async { token() })
+    }
+}
+
+impl GitlabTokens for Brokers {
+    fn token(&self, _workspace: WorkspaceId, checkout: Checkout) -> BoxFuture<TokenReply> {
+        self.0
+            .lock()
+            .unwrap()
+            .push(format!("gitlab {}", checkout.url));
         Box::pin(async { token() })
     }
 }
@@ -215,6 +225,7 @@ impl Host {
             owners: owners.clone(),
             codex: brokers.clone(),
             github: brokers.clone(),
+            gitlab: brokers.clone(),
             upgrader: upgrades.clone(),
             guest_binary: Some(guest_binary),
             files: Arc::new(Unrouted),
@@ -571,7 +582,8 @@ async fn token_requests_get_answers_only_for_their_own_sessions() {
     let name = instance("mhq-tokens");
     let guest = FakeGuest::bind(&host.socket(&name));
     let repo = "https://github.com/Example-User/MaxHQ.git";
-    host.guests.add(workspace, name, Some(repo.to_owned()));
+    host.guests
+        .add(workspace, name, Some(repo.to_owned().into()));
     let (mut peer, hello) = guest.accept(VERSION, Vec::new()).await;
     match hello {
         HostToGuest::Hello {
@@ -682,6 +694,121 @@ async fn token_requests_get_answers_only_for_their_own_sessions() {
     peer.closed().await;
     let reason = host.down(workspace).await;
     assert!(reason.contains("tokens in a minute"), "{reason}");
+}
+
+#[tokio::test]
+async fn a_gitlab_workspace_gets_its_projects_token_and_nothing_else() {
+    let mut host = Host::new(QUIET);
+    let workspace = WorkspaceId::generate();
+    let name = instance("mhq-gitlab");
+    let guest = FakeGuest::bind(&host.socket(&name));
+    let repo = "https://gitlab.example.com:8443/group/app.git";
+    let gitlab = "https://gitlab.example.com:8443";
+    host.guests.add(
+        workspace,
+        name,
+        Some(Checkout {
+            url: repo.to_owned(),
+            gitlab: Some(gitlab.to_owned()),
+        }),
+    );
+    let (mut peer, hello) = guest.accept(VERSION, Vec::new()).await;
+    match hello {
+        HostToGuest::Hello {
+            repo: Some(sent),
+            gitlab: Some(at),
+            ..
+        } => assert_eq!((sent.as_str(), at.as_str()), (repo, gitlab)),
+        other => panic!("expected a hello with the GitLab, got {other:?}"),
+    }
+    host.up(workspace).await;
+
+    let session = SessionId::generate();
+    host.owners.set(session, workspace, Vendor::Claude);
+    let cases = [
+        (
+            TokenWant::Gitlab {
+                repo: "https://GitLab.example.com:8443/group/app".to_owned(),
+            },
+            None,
+        ),
+        (
+            TokenWant::Gitlab {
+                repo: "https://gitlab.example.com:8443/group/other.git".to_owned(),
+            },
+            Some("only the workspace's own repository gets a token"),
+        ),
+        // Its GitHub broker never hears of a GitLab workspace.
+        (
+            TokenWant::Github {
+                repo: "example-user/maxhq".to_owned(),
+            },
+            Some("this workspace has no GitHub repository"),
+        ),
+    ];
+    for (req, (want, refusal)) in (1..).zip(cases) {
+        peer.send(&GuestToHost::TokenRequest { req, session, want })
+            .await;
+        let HostToGuest::TokenReply { reply, .. } = peer.recv().await else {
+            panic!("expected a token reply");
+        };
+        match refusal {
+            None => assert_eq!(reply, token(), "request {req}"),
+            Some(why) => assert_eq!(
+                reply,
+                TokenReply::Refused {
+                    reason: why.to_owned()
+                },
+                "request {req}"
+            ),
+        }
+    }
+    assert_eq!(host.brokers.asked(), vec![format!("gitlab {repo}")]);
+}
+
+#[tokio::test]
+async fn a_github_workspace_gets_no_gitlab_token() {
+    let mut host = Host::new(QUIET);
+    let workspace = WorkspaceId::generate();
+    let name = instance("mhq-github");
+    let guest = FakeGuest::bind(&host.socket(&name));
+    let repo = "https://github.com/Example-User/MaxHQ.git";
+    host.guests
+        .add(workspace, name, Some(repo.to_owned().into()));
+    let (mut peer, _) = guest.accept(VERSION, Vec::new()).await;
+    host.up(workspace).await;
+    let session = SessionId::generate();
+    host.owners.set(session, workspace, Vendor::Claude);
+    peer.send(&GuestToHost::TokenRequest {
+        req: 1,
+        session,
+        want: TokenWant::Gitlab {
+            repo: repo.to_owned(),
+        },
+    })
+    .await;
+    let HostToGuest::TokenReply { reply, .. } = peer.recv().await else {
+        panic!("expected a token reply");
+    };
+    assert_eq!(
+        reply,
+        TokenReply::Refused {
+            reason: "this workspace has no GitLab repository".to_owned()
+        }
+    );
+    assert!(host.brokers.asked().is_empty());
+}
+
+#[test]
+fn clone_urls_match_whatever_their_case_and_ending() {
+    assert!(same_url(
+        "https://gitlab.example.com/Group/App.git",
+        "https://gitlab.example.com/group/app/"
+    ));
+    assert!(!same_url(
+        "https://gitlab.example.com/group/app.git",
+        "https://gitlab.example.com/group/app2.git"
+    ));
 }
 
 #[tokio::test]
@@ -1412,6 +1539,8 @@ async fn a_claude_session_is_copied_in_its_guest() {
         turn: "turn".into(),
         copy: "copy".into(),
         busy: false,
+        end: ForkEnd::Before,
+        look: true,
     };
     let failed = Err("that turn hasn't ended".to_owned());
     for result in [Ok(()), failed] {

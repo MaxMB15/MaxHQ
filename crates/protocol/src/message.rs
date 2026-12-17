@@ -46,13 +46,14 @@ use crate::pulls::{
     ChecksState, NewPull, PullAction, PullCheck, PullComment, PullDetail, PullFile, PullKey,
     PullListState, PullSummary,
 };
+use crate::rewind::RewindPlan;
 use crate::secret::Secret;
 use crate::skills::{
     EffectiveSkill, GlobalsPlan, LockedSkill, ProposalAction, ProposalDiff, ProposalSeen,
     SkillLock, SkillProposal, SkillSource, SourceKind, SourceTrust, TreeHash,
 };
 use crate::state::{Delta, Seq, Snapshot, ToolKind, ToolPlace};
-use crate::tasks::{HookAddress, Run, Task, TaskDelivery, TaskTarget};
+use crate::tasks::{HookAddress, Run, Task, TaskDelivery, TaskTarget, Trigger};
 use crate::terminal::TerminalKind;
 use crate::time::Timestamp;
 use crate::timeline::{AttachmentRef, FindAt, ItemId, TimelineFind, TimelineUpdate, TurnId};
@@ -132,6 +133,14 @@ pub struct ClientHello {
     /// What kind of client connects. Left out, it's the app.
     #[serde(default)]
     pub role: ClientRole,
+    /// What the computer the client runs on is called, as its system names
+    /// it, such as "studio-mac", so a card on another screen can say an
+    /// answer came from there. A phone leaves it out, since the device
+    /// knows its name from its pairing, and so does a client from before
+    /// [`ANSWERED_ON_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub device_name: Option<String>,
 }
 
 /// The first message `maxd` sends.
@@ -414,6 +423,58 @@ pub enum ClientMessage {
         /// The last turn the copy keeps. It has to have ended, and a
         /// message has to have started it.
         turn: TurnId,
+    },
+    /// Reads what taking an agent back to just before one of your messages
+    /// would do, and changes nothing. The outcome is
+    /// [`ActionOutcome::Rewind`], or a refusal that says why the agent
+    /// can't go back there. A resend hears the same. Since [`REWIND_SINCE`].
+    ReadRewind {
+        /// Matches the result.
+        key: IdempotencyKey,
+        /// The agent to take back.
+        agent: AgentId,
+        /// The turn the message started.
+        turn: TurnId,
+    },
+    /// Takes an agent back to just before one of your messages. It stays
+    /// the same agent, and carries on from what came before. What came
+    /// after leaves its timeline, which marks the place with
+    /// [`crate::timeline::ItemBody::Rewind`], and what the agent did to
+    /// files, commits and other services stays. Nothing runs until you
+    /// write to it. The outcome is [`ActionOutcome::Done`], and a refusal
+    /// changed nothing. Since [`REWIND_SINCE`].
+    RewindAgent {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The agent to take back.
+        agent: AgentId,
+        /// The turn the message started.
+        turn: TurnId,
+    },
+    /// Undoes the last [`ClientMessage::RewindAgent`]: the agent has its old
+    /// session and timeline again, as they were. It works while no message
+    /// went to the agent since, which the marker's
+    /// [`crate::timeline::ItemBody::Rewind::undo`] says. The outcome is
+    /// [`ActionOutcome::Done`], and a refusal changed nothing. Since
+    /// [`REWIND_SINCE`].
+    UndoRewind {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The agent you took back.
+        agent: AgentId,
+    },
+    /// Opens the conversation an agent left when you took it back, as a new
+    /// agent, the way [`ClientMessage::ForkAgent`] makes one. The agent
+    /// itself stays as it is, and so does the conversation, so this works
+    /// for as long as the agent exists. The outcome is
+    /// [`ActionOutcome::Started`]. Since [`REWIND_SINCE`].
+    OpenRewound {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The agent you took back.
+        agent: AgentId,
+        /// The line in its timeline where it went back.
+        marker: ItemId,
     },
     /// Sends a message to an agent.
     SendInput {
@@ -1683,6 +1744,30 @@ pub enum ClientMessage {
         /// The host.
         host: String,
     },
+    /// Gives this device a token you made for one project on a forge's
+    /// host, such as a GitLab project access token or a fine-grained
+    /// token, for its container workspaces of that project to clone and
+    /// push with instead of one it makes with your sign-in. The device
+    /// checks the token reaches that project alone and may push before it
+    /// keeps it, and it goes only into those workspaces. The outcome is
+    /// [`ActionOutcome::Done`] once it's kept, and the device publishes a
+    /// [`crate::model::CredentialKind::GitlabProject`]. Since
+    /// [`CONTAINER_TOKENS_SINCE`].
+    SetForgeProjectToken {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The forge the host is.
+        forge: Forge,
+        /// The host, such as "gitlab.com".
+        host: String,
+        /// The project's full path, such as "group/app".
+        path: String,
+        /// The token.
+        token: Secret,
+        /// Where its API is and a CA certificate, for a host this device
+        /// hasn't signed in to. A sign-in's own are used otherwise.
+        setup: ForgeHostSetup,
+    },
 
     // Signing in again.
     /// Runs the CLI's own login for a Claude, Codex or Cursor account that
@@ -2862,10 +2947,16 @@ impl ClientMessage {
             }
             Self::SendInput { input, .. } => input.since(),
             Self::StartAgent { spec, .. } => spec.since(),
-            Self::SaveTask { task, .. } => match &task.target {
-                TaskTarget::New { spec, .. } => spec.since(),
-                TaskTarget::Agent { .. } => OLDEST_PROTOCOL_VERSION,
-            },
+            Self::SaveTask { task, .. } => {
+                let target = match &task.target {
+                    TaskTarget::New { spec, .. } => spec.since(),
+                    TaskTarget::Agent { .. } => OLDEST_PROTOCOL_VERSION,
+                };
+                match task.trigger {
+                    Trigger::GitlabEvents { .. } => target.max(GITLAB_EVENTS_SINCE),
+                    _ => target,
+                }
+            }
             Self::DeleteAgent { worktree: true, .. } | Self::SetProjectWorktrees { .. } => {
                 WORKTREES_SINCE
             }
@@ -2909,6 +3000,7 @@ impl ClientMessage {
             | Self::CheckForgeSignIn { .. }
             | Self::SetForgeToken { .. }
             | Self::ForgetForgeSignIn { .. } => GITLAB_SINCE,
+            Self::SetForgeProjectToken { .. } => CONTAINER_TOKENS_SINCE,
             Self::GetPull { host: Some(_), .. }
             | Self::PullFiles { host: Some(_), .. }
             | Self::PullComments { host: Some(_), .. }
@@ -2922,6 +3014,10 @@ impl ClientMessage {
             Self::CheckFiles { .. } => CHECK_FILES_SINCE,
             Self::OpenPull { .. } => OPEN_PULL_SINCE,
             Self::ForkAgent { .. } => FORK_SINCE,
+            Self::ReadRewind { .. }
+            | Self::RewindAgent { .. }
+            | Self::UndoRewind { .. }
+            | Self::OpenRewound { .. } => REWIND_SINCE,
             Self::SearchConversations { .. } => CONVERSATION_SEARCH_SINCE,
             Self::SetFcmKey { .. } => FCM_SINCE,
             Self::SetPushToken { push, .. } if push.service == PushService::Fcm => FCM_SINCE,
@@ -2952,6 +3048,10 @@ impl ClientMessage {
         match self {
             Self::StartAgent { key, .. }
             | Self::ForkAgent { key, .. }
+            | Self::ReadRewind { key, .. }
+            | Self::RewindAgent { key, .. }
+            | Self::UndoRewind { key, .. }
+            | Self::OpenRewound { key, .. }
             | Self::SendInput { key, .. }
             | Self::CancelQueued { key, .. }
             | Self::Interrupt { key, .. }
@@ -3055,6 +3155,7 @@ impl ClientMessage {
             | Self::CheckForgeSignIn { key, .. }
             | Self::SetForgeToken { key, .. }
             | Self::ForgetForgeSignIn { key, .. }
+            | Self::SetForgeProjectToken { key, .. }
             | Self::BeginCliLogin { key, .. }
             | Self::FinishCliLogin { key, .. }
             | Self::CheckCliLogin { key, .. }
@@ -3979,6 +4080,92 @@ pub const CONVERSATION_SEARCH_SINCE: u32 = 101;
 /// not checked, and an agent that moves there waits for a message.
 pub const MOVE_SELF_SINCE: u32 = 103;
 
+/// The protocol version whose `maxd` names where an answer that got there
+/// first came from, in [`crate::attention::AnswerOutcome::AlreadyAnswered`]
+/// and [`crate::actions::ActionEnd::on`], from the phone it knows or the
+/// [`ClientHello::device_name`] the app gives. An older `maxd` leaves both
+/// out, and a card says only that another device answered. Since protocol
+/// 104.
+pub const ANSWERED_ON_SINCE: u32 = 104;
+
+/// The protocol version whose `maxd` logs the one notice a restart of its
+/// device makes for the agents it cut off, as
+/// [`crate::notices::NoticeKind::Restart`] with its
+/// [`crate::notices::Notice::restart`], and names the device in that push's
+/// target, so a tap opens the list of them. An older client gets no such
+/// notice from the log. Since protocol 104.
+pub const RESTART_NOTICES_SINCE: u32 = 104;
+
+/// The protocol version whose `maxd` watches GitLab for runs that wait on
+/// you too: a deployment held for approval and a manual job a pipeline
+/// waits on, each a [`crate::run_gates::RunGate`] with its forge set to
+/// GitLab, answered through [`ClientMessage::AnswerRunGate`]. It publishes
+/// [`crate::run_gates::RunGateWatch::hosts`],
+/// [`crate::run_gates::WatchedRepo::manual_jobs`] and
+/// [`crate::run_gates::RunGate::held_back`], answers with
+/// [`crate::run_gates::GateOutcome::NotOnPlan`] and
+/// [`crate::run_gates::GateOutcome::Left`], and keeps
+/// [`crate::run_gates::RunGateSettings::manual_jobs`],
+/// [`crate::run_gates::RunGateSettings::pipeline_days`] and
+/// [`crate::run_gates::RunGateSettings::start_approved`]. An older client
+/// shows a GitLab gate in GitHub's words, reads the new outcomes as
+/// unknown, and drops the settings it doesn't know when it saves. Since
+/// protocol 105.
+pub const FORGE_GATES_SINCE: u32 = 105;
+
+/// The protocol version whose `maxd` keeps
+/// [`crate::model::DeviceSettings::remembered_addresses`], how long and how
+/// many of a device's old addresses the phones' books keep. The app sends
+/// the setting to no older `maxd`, and writes books for its devices with
+/// the defaults. Since protocol 106, which also brings
+/// [`crate::link::LinkState::Connecting`]'s `last_failure`, a field only
+/// clients set.
+pub const REMEMBERED_ADDRESSES_SINCE: u32 = 106;
+
+/// The first protocol whose `maxd` says what an agent's last turn ended
+/// with, as [`crate::model::Agent::ended_with`], names the background
+/// commands its CLI left running, as
+/// [`crate::processes::AgentRunning::tasks`], and keeps
+/// [`crate::model::DeviceSettings::repeat_alert_minutes`]. An older one's
+/// Finished alerts say only that it finished, and the app sends the
+/// setting to no older `maxd`. Since protocol 107.
+pub const TURN_ENDS_SINCE: u32 = 107;
+
+/// The first protocol whose `maxd` runs a task on events in a GitLab
+/// project, as [`crate::tasks::Trigger::GitlabEvents`], whose runs say
+/// [`crate::tasks::RunCause::Gitlab`], and keeps
+/// [`crate::gitlab::GitlabSettings::events_minutes`] and
+/// [`crate::gitlab::GitlabSettings::backstop_minutes`]. It reads
+/// [`crate::tasks::DeviceTasks::tasks`] one task at a time. An older client
+/// gets no GitLab events task, and the app saves none to an older `maxd`.
+/// Since protocol 108.
+pub const GITLAB_EVENTS_SINCE: u32 = 108;
+
+/// The first protocol whose `maxd` lets an agent on another device than the
+/// one that runs the MaxHQ app ask to move itself. Its device passes the ask
+/// on with [`crate::agents::PeerRequest::OwnMove`], and the device that runs
+/// the app checks, asks you with an
+/// [`crate::attention::AttentionEvent::away`] and runs the move. It also
+/// adds [`crate::agents::MoveRight::bounds`] and the key in
+/// [`crate::agents::AgentMoveStep::Leave`]. An older `maxd` on the device
+/// that runs the app refuses the ask, and the agent reads that you can move
+/// it yourself.
+pub const MOVE_FROM_ELSEWHERE_SINCE: u32 = 109;
+
+/// The first protocol whose `maxd` makes container workspaces for GitLab
+/// projects: it takes [`ClientMessage::SetForgeProjectToken`], publishes
+/// [`crate::model::CredentialKind::GitlabProject`] and keeps
+/// [`crate::model::DeviceSettings::gitlab_containers`]. An older client
+/// drops those credentials, and the app sends the message and the setting
+/// to no older `maxd`. Since protocol 110.
+pub const CONTAINER_TOKENS_SINCE: u32 = 110;
+
+/// The first protocol whose `maxd` takes an agent back to one of your
+/// messages with [`ClientMessage::RewindAgent`], and says what that would
+/// do with [`ClientMessage::ReadRewind`]. The app asks an older one nothing
+/// and says the device needs an update.
+pub const REWIND_SINCE: u32 = 111;
+
 /// The first protocol whose `maxd` takes the work in an agent's folder along
 /// when the agent moves: the commits no remote has and the changes that
 /// aren't committed, as [`crate::work`] says. It answers
@@ -3987,7 +4174,7 @@ pub const MOVE_SELF_SINCE: u32 = 103;
 /// land it, [`crate::agents::MoveLimits::work_mb`] and
 /// [`crate::worktrees::ProjectWorktrees::move_along`]. With an older one on
 /// either end the work stays where it is, and the card says so.
-pub const WORK_MOVES_SINCE: u32 = 104;
+pub const WORK_MOVES_SINCE: u32 = 112;
 
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -4064,6 +4251,18 @@ pub enum ActionOutcome {
     Refused {
         /// Why, for a person to read.
         reason: String,
+    },
+    /// Another answer to the same request got there first. The app tells
+    /// its views this for [`crate::attention::AnswerOutcome::AlreadyAnswered`],
+    /// so a card can say where and when; `maxd` never sends it. Since
+    /// [`ANSWERED_ON_SINCE`].
+    AnsweredElsewhere {
+        /// When the first answer arrived.
+        at: Timestamp,
+        /// What it came from, such as "iPhone", when `maxd` could name it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        on: Option<String>,
     },
     /// `maxd` has no agent with that ID.
     UnknownAgent,
@@ -4185,6 +4384,11 @@ pub enum ActionOutcome {
     Conversations {
         /// The messages that match, and what the search couldn't look at.
         search: ConversationSearch,
+    },
+    /// What a [`ClientMessage::ReadRewind`] read. Since [`REWIND_SINCE`].
+    Rewind {
+        /// What going back there would do.
+        plan: Box<RewindPlan>,
     },
     /// What a [`ClientMessage::ListIgnoredFiles`] found.
     IgnoredFiles {
@@ -5325,6 +5529,44 @@ mod tests {
     }
 
     #[test]
+    fn a_gitlab_events_task_is_saved_only_to_a_maxd_that_runs_it() {
+        use crate::ids::{PermissionId, TaskId};
+        use crate::tasks::{HookRules, Maker};
+        let save = |trigger| ClientMessage::SaveTask {
+            key: key(),
+            task: Box::new(Task {
+                id: TaskId::derive("t"),
+                name: "On MRs".into(),
+                prompt: "{{body}}".into(),
+                trigger,
+                target: TaskTarget::Agent {
+                    device: DeviceId::derive("d"),
+                    agent: agent(),
+                    fresh: false,
+                },
+                enabled: true,
+                permission: PermissionId::derive("p"),
+                made_by: Maker::User,
+                next_run: None,
+                last_run: None,
+                approval_asked: None,
+                by_dispatcher: false,
+            }),
+        };
+        let gitlab = save(Trigger::GitlabEvents {
+            host: "gitlab.com".into(),
+            project: "group/app".into(),
+            events: vec!["merge_request".into()],
+            rules: HookRules::default(),
+        });
+        assert_eq!(gitlab.since(), GITLAB_EVENTS_SINCE);
+        assert!(!gitlab.reaches(Some(GITLAB_EVENTS_SINCE - 1)));
+        let timer = save(Trigger::Every { minutes: 5 });
+        assert_eq!(timer.since(), OLDEST_PROTOCOL_VERSION);
+        const { assert!(GITLAB_EVENTS_SINCE <= crate::PROTOCOL_VERSION) };
+    }
+
+    #[test]
     fn show_anyway_goes_only_to_a_maxd_that_reads_it() {
         let fetch = |anyway| ClientMessage::FetchBegin {
             key: key(),
@@ -5744,7 +5986,10 @@ mod tests {
                         workflow_quiet_minutes: 60,
                         worktrees: Default::default(),
                         agent_guidance: true,
+                        remembered_addresses: Default::default(),
                         move_limits: Default::default(),
+                        repeat_alert_minutes: 10,
+                        gitlab_containers: Default::default(),
                     }),
                 },
             ),
@@ -5955,6 +6200,60 @@ mod tests {
         assert_eq!(sent["status"], "files_checked");
         assert_eq!(sent["there"], json!(["src/main.rs"]));
         const { assert!(CHECK_FILES_SINCE <= crate::PROTOCOL_VERSION) };
+    }
+
+    #[test]
+    fn reading_a_rewind_survives_a_round_trip_and_needs_its_protocol() {
+        use crate::rewind::{RewindPlan, RewindSession, RewindStays};
+
+        let read = ClientMessage::ReadRewind {
+            key: key(),
+            agent: agent(),
+            turn: TurnId("claude:0199a7c2".into()),
+        };
+        assert_eq!(read.since(), REWIND_SINCE);
+        assert_eq!(read.action_key(), Some(key()));
+        assert_eq!(round_trip(&read)["turn"], "claude:0199a7c2");
+        let go = ClientMessage::RewindAgent {
+            key: key(),
+            agent: agent(),
+            turn: TurnId("claude:0199a7c2".into()),
+        };
+        assert_eq!((go.since(), go.action_key()), (REWIND_SINCE, Some(key())));
+        assert_eq!(round_trip(&go)["type"], "rewind_agent");
+        let undo = ClientMessage::UndoRewind {
+            key: key(),
+            agent: agent(),
+        };
+        assert_eq!(round_trip(&undo)["type"], "undo_rewind");
+        let open = ClientMessage::OpenRewound {
+            key: key(),
+            agent: agent(),
+            marker: ItemId("maxhq-rewind-1".into()),
+        };
+        assert_eq!(round_trip(&open)["marker"], "maxhq-rewind-1");
+        for message in [undo, open] {
+            assert_eq!(message.since(), REWIND_SINCE);
+            assert_eq!(message.action_key(), Some(key()));
+        }
+
+        let mut stays = RewindStays::default();
+        (stays.commits).add(&ItemId("claude:toolu_1".into()), "1a2b3c4 Fix it".into());
+        let found = round_trip(&ActionOutcome::Rewind {
+            plan: Box::new(RewindPlan {
+                text: "Fix it".into(),
+                refs: Vec::new(),
+                attachments: Vec::new(),
+                replies: 3,
+                messages: 2,
+                session: RewindSession::Copy,
+                asks_again: true,
+                stays,
+            }),
+        });
+        assert_eq!(found["status"], "rewind");
+        assert_eq!(found["plan"]["session"], "copy");
+        assert_eq!(found["plan"]["stays"]["commits"]["count"], 1);
     }
 
     #[test]
@@ -7373,7 +7672,10 @@ mod tests {
             workflow_quiet_minutes: 60,
             worktrees: Default::default(),
             agent_guidance: true,
+            remembered_addresses: Default::default(),
             move_limits: Default::default(),
+            repeat_alert_minutes: 10,
+            gitlab_containers: Default::default(),
         };
         assert_eq!(old.changes_from(Some(&old)), []);
         let new = DeviceSettings {
@@ -8156,6 +8458,20 @@ mod tests {
         };
         assert_eq!(token.since(), GITLAB_SINCE);
         assert_eq!(round_trip(&token)["type"], json!("set_forge_token"));
+        let project = ClientMessage::SetForgeProjectToken {
+            key,
+            forge: Forge::Gitlab,
+            host: "gitlab.com".into(),
+            path: "group/app".into(),
+            token: Secret::from("test-not-a-real-token".to_owned()),
+            setup: ForgeHostSetup::default(),
+        };
+        assert_eq!(project.since(), CONTAINER_TOKENS_SINCE);
+        assert!(!project.reaches(Some(CONTAINER_TOKENS_SINCE - 1)));
+        assert_eq!(project.action_key(), Some(key));
+        let value = round_trip(&project);
+        assert_eq!(value["type"], json!("set_forge_project_token"));
+        assert_eq!(value["path"], json!("group/app"));
     }
 
     #[test]
@@ -8476,6 +8792,7 @@ mod tests {
             outcome: AnswerOutcome::AlreadyAnswered {
                 answered_at: crate::time::Timestamp(1_761_350_400_000),
                 answered_by: "0199a7c2-0000-7000-8000-00000000000b".parse().unwrap(),
+                answered_on: None,
             },
         };
         assert_eq!(
@@ -8490,5 +8807,64 @@ mod tests {
                 },
             })
         );
+    }
+
+    #[test]
+    fn a_losing_answer_names_where_the_first_came_from_and_an_older_one_reads() {
+        let named = AnswerOutcome::AlreadyAnswered {
+            answered_at: crate::time::Timestamp(5),
+            answered_by: "0199a7c2-0000-7000-8000-00000000000b".parse().unwrap(),
+            answered_on: Some("iPhone".into()),
+        };
+        let wire = json!({
+            "status": "already_answered",
+            "answered_at": 5,
+            "answered_by": "0199a7c2-0000-7000-8000-00000000000b",
+            "answered_on": "iPhone",
+        });
+        assert_eq!(serde_json::to_value(&named).unwrap(), wire);
+        assert_eq!(
+            serde_json::from_value::<AnswerOutcome>(wire).unwrap(),
+            named
+        );
+        // An older `maxd` leaves the name out.
+        let older: AnswerOutcome = serde_json::from_value(json!({
+            "status": "already_answered",
+            "answered_at": 5,
+            "answered_by": "0199a7c2-0000-7000-8000-00000000000b",
+        }))
+        .unwrap();
+        assert!(matches!(
+            older,
+            AnswerOutcome::AlreadyAnswered {
+                answered_on: None,
+                ..
+            }
+        ));
+        let late = ActionOutcome::AnsweredElsewhere {
+            at: crate::time::Timestamp(5),
+            on: Some("iPhone".into()),
+        };
+        let wire = json!({"status": "answered_elsewhere", "at": 5, "on": "iPhone"});
+        assert_eq!(serde_json::to_value(&late).unwrap(), wire);
+        assert_eq!(serde_json::from_value::<ActionOutcome>(wire).unwrap(), late);
+    }
+
+    #[test]
+    fn a_hello_names_the_computer_and_an_older_one_reads_without() {
+        let older: ClientHello = serde_json::from_value(json!({
+            "protocol": {"current": 94, "oldest": 20},
+            "client": {"name": "maxhq-desktop", "version": "0.1.12"},
+            "client_id": "0199a7c2-0000-7000-8000-00000000000b",
+        }))
+        .unwrap();
+        assert_eq!(older.device_name, None);
+        let named = ClientHello {
+            device_name: Some("studio-mac".into()),
+            ..older
+        };
+        let wire = serde_json::to_value(&named).unwrap();
+        assert_eq!(wire["device_name"], json!("studio-mac"));
+        assert_eq!(serde_json::from_value::<ClientHello>(wire).unwrap(), named);
     }
 }

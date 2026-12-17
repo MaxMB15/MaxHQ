@@ -42,7 +42,7 @@ import {
 	workspace,
 } from "@maxhq/shared/test/build";
 import { applyUpdate } from "@maxhq/shared/timeline/apply";
-import { ITEM_KINDS, timelineItem } from "@maxhq/shared/timeline/build";
+import { ITEM_KINDS, timelineItem, wentBack } from "@maxhq/shared/timeline/build";
 import { createTimelineStore } from "@maxhq/shared/timeline/store";
 
 import { type RowContext, RowProvider } from "@maxhq/shared/agent-view/context";
@@ -282,6 +282,7 @@ const SAMPLES: Record<ItemBody["kind"], [ItemBody, string | RegExp, ItemStatus?]
 		{ kind: "fork", from: "agent-gone", title: "Fix the login" },
 		"Forked from Fix the login",
 	],
+	rewind: [wentBack("copy"), /^Took the conversation back to here at/],
 	agent_attachments: [
 		{
 			kind: "agent_attachments",

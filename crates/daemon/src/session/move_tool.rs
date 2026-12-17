@@ -17,7 +17,9 @@
 //! itself, with a warning for each thing it's short of, which you may
 //! pass. An agent that asks to move itself gets the same card, which can
 //! also offer to let it move there without asking from then on; `move_self`
-//! says what follows.
+//! says what follows. The card for an agent on another device that asks for
+//! itself has no feed here to go in, so it goes to the apps as an event that
+//! holds its question, and they show it with that agent.
 
 use std::time::{Duration, Instant};
 
@@ -29,10 +31,14 @@ use maxhq_core::tools::agents::{Move, WAIT};
 use maxhq_protocol::agents::{
     AccessLevel, AgentAt, AgentMoveStep, Departure, MoveCheck, MoveTo, Permission,
 };
-use maxhq_protocol::attention::{AnswerOutcome, AttentionAnswer};
+use maxhq_protocol::attention::{
+    AnswerOutcome, AttentionAnswer, AttentionEvent, AttentionKind, AwayAsk,
+};
 use maxhq_protocol::ids::{AgentId, AttentionId, ClientId, DeviceId, IdempotencyKey, PermissionId};
 use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::model::PermissionMode;
+use maxhq_protocol::state::{Change, Entity};
+use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{
     Consent, ConsentFact, MoveAsk, Question, QuestionOption, TimelineItem,
 };
@@ -42,8 +48,10 @@ use super::access::ALWAYS_ID;
 use super::agent_tools::{failure, request_key, Calling, Reply, Then, NO_CONN};
 use super::consent::{goes_inside, runs_outside};
 use super::folders::picked;
+use super::held::Open;
 use super::idem::Outcome;
-use super::move_agent::{Later, Moves, ALREADY_THERE, NOT_HOME};
+use super::move_agent::{Done, Later, Moves, ALREADY_THERE, NOT_HOME};
+use super::move_away::AwayAsked;
 use super::move_self::Plan;
 use super::move_work;
 use super::{refused, Input, Manager};
@@ -81,21 +89,44 @@ pub(super) const NO_AGENT: &str = "Give an `agent`.";
 /// A move waiting for your answer.
 pub(super) struct Asking {
     event: AttentionId,
-    /// The card in the feed that shows it.
-    item: TimelineItem,
-    /// The call's key, which hears how the move went.
-    key: IdempotencyKey,
-    agent: AgentId,
-    from: DeviceId,
+    /// The agent that moves, where it is.
+    agent: AgentAt,
     to: MoveTo,
     modes: Modes,
     /// What the card says the move does with the work in its folder.
     work: MoveWork,
-    /// Set when the agent asks to move itself: what the card showed, and
-    /// the label of the answer that also lets it move there without asking,
-    /// when the card offers it.
-    own: Option<(Box<MoveCheck>, Option<String>)>,
+    /// Who asks.
+    by: By,
     pub(super) until: Instant,
+}
+
+/// Who asks for a move on a card, and so what hears how you answered.
+enum By {
+    /// A call to move another agent, by its key, with the card in its
+    /// caller's feed.
+    Call(IdempotencyKey, Box<TimelineItem>),
+    /// An agent here that asks to move itself.
+    Own(IdempotencyKey, Box<TimelineItem>, Own),
+    /// An agent on another device that does, for its device to hear.
+    Away(Done, AwayAsked, Own),
+}
+
+/// What the card of an agent that asks to move itself showed.
+struct Own {
+    seen: Box<MoveCheck>,
+    /// The label of the answer that also lets it move there without asking,
+    /// when the card offers it.
+    always: Option<String>,
+}
+
+impl By {
+    /// What the card of an agent that asks to move itself showed.
+    fn own(&self) -> Option<&Own> {
+        match self {
+            Self::Call(..) => None,
+            Self::Own(_, _, own) | Self::Away(_, _, own) => Some(own),
+        }
+    }
 }
 
 /// The modes a move's card offers: Approve's, and the higher one a second
@@ -121,17 +152,31 @@ struct Shown {
     enters: Option<String>,
     /// Whether the agent asks to move itself.
     itself: bool,
+    /// Whether it does so from another device.
+    unproven: bool,
+    /// Whether it goes to this device, from another one.
+    comes_home: bool,
 }
 
 /// What becomes of the work in an agent's folder, for a card.
 fn about_work(ask: &MoveAsk) -> String {
     let work = ask.work.as_deref();
     let mut lines = work::says(work, &ask.from, &ask.to);
-    if ask.itself && work.is_none_or(|work| work.stays.is_none()) {
+    // Nothing follows on the word of another device once you saw that there
+    // was nothing.
+    let more = if ask.unproven {
+        work.is_some_and(work::goes)
+    } else {
+        work.is_none_or(|work| work.stays.is_none())
+    };
+    if ask.itself && more {
         lines.push("What it still changes before its turn ends goes along too.".to_owned());
     }
     if let Some(work) = work {
         lines.extend(work::warnings(work, &ask.from, &ask.to));
+    }
+    if ask.unproven {
+        lines.push(work::unproven_work(work, &ask.from, &ask.to));
     }
     lines.join(" ")
 }
@@ -206,7 +251,7 @@ impl Manager {
             };
             let (look, check) = tokio::join!(
                 mover.step(from, AgentMoveStep::Look { agent }),
-                mover.look(at, &to, project),
+                mover.look(at, &to, project, false),
             );
             let looked = Looked {
                 key,
@@ -313,34 +358,41 @@ impl Manager {
                 .or_else(|| departure.container.as_deref().map(visible)),
             enters: check.container.as_deref().map(visible),
             itself: false,
+            unproven: false,
+            comes_home: false,
         };
         let ask = move_ask(&departure, *check, work, shown);
         let work = ask.work.as_deref().cloned().unwrap_or_default();
-        self.open_move_card(feed, &ask, |event, item, until| Asking {
+        let (event, item, until) = self.open_move_card(feed, &ask);
+        self.moves.asking.push(Asking {
             event,
-            item,
-            key,
-            agent,
-            from,
+            agent: AgentAt {
+                device: from,
+                agent,
+            },
             to,
             modes,
             work,
-            own: None,
+            by: By::Call(key, Box::new(item)),
             until,
         });
     }
 
-    /// Opens the card of a move, and keeps what `asking` makes of it.
+    /// Opens the card of a move in `feed`. Gives its event, its item and when
+    /// it runs out.
     fn open_move_card(
         &mut self,
         feed: AgentId,
         ask: &MoveAsk,
-        asking: impl FnOnce(AttentionId, TimelineItem, Instant) -> Asking,
-    ) {
+    ) -> (AttentionId, TimelineItem, Instant) {
         let (summary, question) = move_question(ask);
         let (event, item) = self.open_timed_card(feed, QUESTION, summary, question);
-        let until = self.clock.now() + Duration::from_secs(WAIT);
-        self.moves.asking.push(asking(event, item, until));
+        (event, item, self.card_ends())
+    }
+
+    /// When a card opened now runs out.
+    fn card_ends(&self) -> Instant {
+        self.clock.now() + Duration::from_secs(WAIT)
     }
 
     /// Asks you whether an agent may move itself, on a card in its own
@@ -365,36 +417,159 @@ impl Manager {
             leaves: departure.container.as_deref().map(visible),
             enters: check.container.as_deref().map(visible),
             itself: true,
+            unproven: false,
+            comes_home: false,
         };
         let ask = move_ask(&departure, check.clone(), work, shown);
         let work = ask.work.as_deref().cloned().unwrap_or_default();
-        let own = Some((Box::new(check), ask.always.clone()));
-        let from = self.device;
-        self.open_move_card(lead, &ask, |event, item, until| Asking {
+        let own = Own {
+            seen: Box::new(check),
+            always: ask.always.clone(),
+        };
+        let (event, item, until) = self.open_move_card(lead, &ask);
+        self.moves.asking.push(Asking {
             event,
-            item,
-            key,
-            agent: lead,
-            from,
+            agent: self.at_home(lead),
             to,
             modes,
             work,
-            own,
+            by: By::Own(key, Box::new(item), own),
             until,
         });
+    }
+
+    /// Asks you whether an agent on another device may move itself, as its
+    /// device says it asks. Its feed isn't here, so the event holds the
+    /// question. It has no mode to pick: what that device claims the agent
+    /// ran in is no reason to offer a higher one.
+    pub(super) fn ask_about_away(
+        &mut self,
+        at: AgentAt,
+        to: MoveTo,
+        (check, work): (MoveCheck, Option<MoveWork>),
+        departure: Departure,
+        asked: AwayAsked,
+        done: Done,
+    ) {
+        let modes = Modes {
+            approve: asked.goes.mode,
+            higher: None,
+        };
+        let from = self.booked_name(at.device);
+        let shown = Shown {
+            from: from.clone(),
+            to: self.booked_name(to.device),
+            follow: self.following(at.device, at.agent).len(),
+            modes,
+            asked_from: None,
+            leaves: departure.container.clone(),
+            enters: check.container.as_deref().map(visible),
+            itself: true,
+            unproven: true,
+            comes_home: to.device == self.device,
+        };
+        let ask = move_ask(&departure, check.clone(), work, shown);
+        let work = ask.work.as_deref().cloned().unwrap_or_default();
+        let own = Own {
+            seen: Box::new(check),
+            always: ask.always.clone(),
+        };
+        let (summary, question) = move_question(&ask);
+        let now = self.clock.wall();
+        let expires_at = Some(Timestamp(now.0.saturating_add(WAIT * 1000)));
+        let event = AttentionEvent {
+            id: AttentionId::generate(),
+            agent: at.agent,
+            kind: AttentionKind::Question,
+            summary,
+            options: Vec::new(),
+            accepts_text: false,
+            created_at: now,
+            expires_at,
+            action: None,
+            away: Some(Box::new(AwayAsk {
+                home: self.device,
+                device: at.device,
+                question,
+            })),
+        };
+        let open = Open {
+            agent: at.agent,
+            ours: true,
+            expires_at,
+            // The agent isn't here, so nothing here waits on you for it.
+            holds: false,
+        };
+        self.attention.insert(event.id, open);
+        self.tell_of_away(&event, &ask.agent, &from);
+        self.moves.asking.push(Asking {
+            event: event.id,
+            agent: at,
+            to,
+            modes,
+            work,
+            by: By::Away(done, asked, own),
+            until: self.card_ends(),
+        });
+        self.hub.apply_held([Change::Upsert {
+            value: Entity::Attention(event),
+        }]);
     }
 
     /// Closes the card on which `lead` asks to move itself, if one is open,
     /// and answers its call with `reason`.
     pub(super) fn close_own_card(&mut self, lead: AgentId, reason: &str) {
+        let here = self.at_home(lead);
+        self.close_cards(
+            |asking| matches!(asking.by, By::Own(..)) && asking.agent == here,
+            reason,
+        );
+    }
+
+    /// The same for the cards of agents on other devices that `gone` picks.
+    pub(super) fn close_away_cards(
+        &mut self,
+        gone: impl Fn(AgentAt, &AwayAsked) -> bool,
+        reason: &str,
+    ) {
+        self.close_cards(
+            |asking| matches!(&asking.by, By::Away(_, asked, _) if gone(asking.agent, asked)),
+            reason,
+        );
+    }
+
+    /// Closes the cards `gone` picks unanswered, and has who asked hear
+    /// `reason`.
+    fn close_cards(&mut self, gone: impl Fn(&Asking) -> bool, reason: &str) {
         let closed: Vec<Asking> = self
             .moves
             .asking
-            .extract_if(.., |asking| asking.own.is_some() && asking.agent == lead)
+            .extract_if(.., |asking| gone(asking))
             .collect();
         for asking in closed {
-            self.close_timed_card(asking.event, asking.item, QUESTION, None);
-            self.finish(asking.key, Outcome::Action(refused(reason)));
+            self.close_move_card(asking.event, &asking.by, None);
+            self.tell_asker(asking.by, refused(reason));
+        }
+    }
+
+    /// Takes a move's card away, showing `picked` on it where it's in a
+    /// feed, or that it closed unanswered.
+    fn close_move_card(&mut self, event: AttentionId, by: &By, picked: Option<Vec<String>>) {
+        match by {
+            By::Call(_, item) | By::Own(_, item, _) => {
+                self.close_timed_card(event, (**item).clone(), QUESTION, picked);
+            }
+            By::Away(..) => self.close_attention(event),
+        }
+    }
+
+    /// Has who asked for a move hear what came of it.
+    fn tell_asker(&mut self, by: By, outcome: ActionOutcome) {
+        match by {
+            By::Call(key, _) | By::Own(key, ..) => self.finish(key, Outcome::Action(outcome)),
+            By::Away(done, ..) => {
+                let _ = done.send(outcome);
+            }
         }
     }
 
@@ -486,12 +661,15 @@ impl Manager {
         else {
             return AnswerOutcome::UnknownEvent;
         };
-        let modes = self.moves.asking[index].modes;
+        let asking = &self.moves.asking[index];
+        let modes = asking.modes;
+        let held_back = self.held_back(conn);
+        let away = matches!(asking.by, By::Away(..));
         let higher = modes
             .higher
-            .filter(|mode| !(rules::needs_switch(*mode) && self.held_back(conn)));
-        let always = match &self.moves.asking[index].own {
-            Some((_, always)) if self.person_app(conn) && !self.held_back(conn) => always.clone(),
+            .filter(|mode| !(rules::needs_switch(*mode) && held_back));
+        let always = match asking.by.own() {
+            Some(own) if self.person_app(conn) && !held_back => own.always.clone(),
             _ => None,
         };
         let picked = match answer {
@@ -499,6 +677,11 @@ impl Manager {
             answer => picked(answer, QUESTION),
         };
         let (pick, mode) = match picked {
+            // Only the other device says the agent runs in this mode already,
+            // so for a phone it's one that takes the switch.
+            Some(APPROVE) if away && held_back && rules::needs_switch(modes.approve) => {
+                return AnswerOutcome::UnknownEvent;
+            }
             Some(pick @ APPROVE) => (pick, Some(modes.approve)),
             Some(pick @ DECLINE) => (pick, None),
             Some(pick) if higher.is_some_and(|mode| pick == approve_in(mode)) => (pick, higher),
@@ -509,66 +692,85 @@ impl Manager {
         let values = vec![pick.to_owned()];
         let asking = self.moves.asking.swap_remove(index);
         self.record_answer(event, key, by);
-        self.close_timed_card(asking.event, asking.item, QUESTION, Some(values));
-        if stands {
-            self.allow_moves(asking.agent, asking.to.device);
-        }
-        let outcome = match mode {
-            // It's told it moves once its turn ends, and goes then.
-            Some(mode) if asking.own.is_some() => {
-                let seen = asking.own.map(|(check, _)| *check);
-                if let Some(seen) = seen {
-                    let plan = Plan {
-                        key: IdempotencyKey::generate(),
-                        to: MoveTo {
-                            mode: Some(mode),
-                            ..asking.to
-                        },
-                        seen,
-                        work: asking.work,
-                        standing: false,
-                    };
-                    self.let_go(asking.agent, plan);
-                }
-                Some(ActionOutcome::Done)
-            }
-            Some(mode) => {
-                let to = MoveTo {
-                    mode: Some(mode),
-                    ..asking.to
-                };
-                let saw = Some(asking.work);
-                self.move_agent(asking.key, asking.agent, asking.from, to, false, saw)
-            }
-            None => Some(refused(DECLINED)),
+        self.close_move_card(event, &asking.by, Some(values));
+        let Some(mode) = mode else {
+            self.tell_asker(asking.by, refused(DECLINED));
+            return AnswerOutcome::Accepted;
         };
-        if let Some(outcome) = outcome {
-            self.finish(asking.key, Outcome::Action(outcome));
+        let at = asking.agent;
+        let to = MoveTo {
+            mode: Some(mode),
+            ..asking.to
+        };
+        // An agent that asked for itself is told it moves once its turn
+        // ends, and goes then.
+        match asking.by {
+            By::Call(call, _) => {
+                let saw = Some(asking.work);
+                if let Some(outcome) = self.move_agent(call, at.agent, at.device, to, false, saw) {
+                    self.finish(call, Outcome::Action(outcome));
+                }
+            }
+            By::Own(call, _, own) => {
+                if stands {
+                    self.allow_moves(at, to.device, None);
+                }
+                let plan = Plan {
+                    key: IdempotencyKey::generate(),
+                    to,
+                    seen: *own.seen,
+                    work: asking.work,
+                    standing: false,
+                };
+                self.let_go(at.agent, plan);
+                self.finish(call, Outcome::Action(ActionOutcome::Done));
+            }
+            By::Away(done, asked, own) => {
+                if stands {
+                    self.allow_moves(at, to.device, Some(asked.goes));
+                }
+                let saw = (*own.seen, asking.work);
+                self.let_go_away(at, asked, to, saw, false);
+                let _ = done.send(ActionOutcome::Done);
+            }
         }
         AnswerOutcome::Accepted
+    }
+
+    /// Takes back the move cards in `lead`'s feed, as
+    /// [`Manager::withdraw_cards`] does. The card of an agent on another
+    /// device is in no feed here, and that device takes it back itself.
+    pub(super) fn withdraw_move_cards(&mut self, lead: AgentId) {
+        self.close_cards(
+            |asking| match &asking.by {
+                By::Call(_, item) | By::Own(_, item, _) => item.agent == lead,
+                By::Away(..) => false,
+            },
+            super::consent::STOPPED,
+        );
     }
 
     /// Refuses the moves whose cards nobody answered in time.
     pub(super) fn expire_move_cards(&mut self) {
         let now = self.clock.now();
-        let ended: Vec<Asking> = self
-            .moves
-            .asking
-            .extract_if(.., |asking| asking.until <= now)
-            .collect();
-        for asking in ended {
-            self.close_timed_card(asking.event, asking.item, QUESTION, None);
-            self.finish(asking.key, Outcome::Action(refused(UNANSWERED)));
-        }
+        self.close_cards(|asking| asking.until <= now, UNANSWERED);
     }
 }
 
 impl Moves {
-    /// Whether a card on which `lead` asks to move itself is open.
-    pub(super) fn asks_for(&self, lead: AgentId) -> bool {
+    /// Whether a card on which `agent` asks to move itself is open.
+    pub(super) fn asks_for(&self, agent: AgentAt) -> bool {
         self.asking
             .iter()
-            .any(|asking| asking.own.is_some() && asking.agent == lead)
+            .any(|asking| asking.by.own().is_some() && asking.agent == agent)
+    }
+
+    /// How many cards wait on which agents on `device` ask to move
+    /// themselves.
+    pub(super) fn cards_from(&self, device: DeviceId) -> usize {
+        let away =
+            |asking: &&Asking| matches!(asking.by, By::Away(..)) && asking.agent.device == device;
+        self.asking.iter().filter(away).count()
     }
 }
 
@@ -593,7 +795,10 @@ fn move_ask(
     shown: Shown,
 ) -> MoveAsk {
     let walls = shown.leaves.is_some() || shown.enters.is_some();
-    let always = (shown.itself && !walls && check.room.is_some()).then(|| always_to(&shown.to));
+    // A yes for good would never count across a wall, where the check can't
+    // look, or for a move from another device to this one.
+    let always = (shown.itself && !walls && check.room.is_some() && !shown.comes_home)
+        .then(|| always_to(&shown.to));
     MoveAsk {
         agent: visible(&departure.title),
         itself: shown.itself,
@@ -613,6 +818,8 @@ fn move_ask(
         enters: shown.enters,
         room: check.room,
         always,
+        unproven: shown.unproven,
+        comes_home: shown.comes_home,
     }
 }
 
@@ -625,7 +832,15 @@ fn move_question(ask: &MoveAsk) -> (String, Question) {
         to,
         ..
     } = ask;
-    let mut risk = crossing(ask);
+    let mut risk = if ask.unproven {
+        let mode = mode_name(ask.mode);
+        let mut words = moving::unproven_words(from, to, mode, ask.comes_home);
+        words.push(' ');
+        words
+    } else {
+        String::new()
+    };
+    risk.push_str(&crossing(ask));
     if ask.itself {
         risk.push_str(&format!(
             "{title} asks to move itself. Once its turn ends it stops on {from} and settles, and \
@@ -724,7 +939,13 @@ fn move_question(ask: &MoveAsk) -> (String, Question) {
         access: None,
         moving: Some(Box::new(ask.clone())),
     };
-    let summary: String = format!("Move {title} to {to}?").chars().take(80).collect();
+    // The name another device gives its agent is quoted, so it can't read as
+    // MaxHQ's own words.
+    let summary = if ask.unproven {
+        format!("Move \"{title}\" from {from} to {to}?")
+    } else {
+        format!("Move {title} to {to}?").chars().take(80).collect()
+    };
     let question = Question {
         id: QUESTION.to_owned(),
         header: Some(asks_for.to_owned()),
@@ -762,12 +983,23 @@ fn move_options(ask: &MoveAsk) -> Vec<QuestionOption> {
     if let Some(always) = &ask.always {
         options.push(choice(
             always.clone(),
-            format!(
-                "Approves this move, and lets it go to {} without asking when the check there \
-                 finds nothing wrong and all the work in its folder goes along. It never raises \
-                 its mode or crosses a container's wall. Take it back in its Agent access.",
-                ask.to
-            ),
+            if ask.unproven {
+                format!(
+                    "Approves this move, and lets it go from {} to {} without asking when there's \
+                     no work to take along and the check there finds nothing wrong: in this \
+                     folder, under this account, in no higher mode than now. Take it back in its \
+                     Agent access.",
+                    ask.from, ask.to
+                )
+            } else {
+                format!(
+                    "Approves this move, and lets it go to {} without asking when the check there \
+                     finds nothing wrong and all the work in its folder goes along. It never \
+                     raises its mode or crosses a container's wall. Take it back in its Agent \
+                     access.",
+                    ask.to
+                )
+            },
         ));
     }
     options.push(choice(

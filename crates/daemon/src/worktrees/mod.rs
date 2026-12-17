@@ -93,6 +93,18 @@ pub struct Record {
     /// agent has the worktree. One that goes first puts the branch back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub landed: Option<LandedBranch>,
+    /// Set for one that the work of an agent on another device landed in.
+    /// Nothing in it runs by itself here, so the setup command doesn't.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub came: Option<Came>,
+}
+
+/// How an agent's work came from another device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Came {
+    /// Whether that device asked for the move, so what you trusted of the
+    /// project's files here doesn't count for these.
+    pub unproven: bool,
 }
 
 /// A branch that an agent's work landed on.
@@ -184,6 +196,7 @@ pub async fn make(db: &Db, ask: Ask) -> Result<Made, String> {
         copied: Vec::new(),
         making: true,
         landed: None,
+        came: None,
     };
     // The record goes in first, so a `maxd` that stops now knows the folder
     // is its own to clear.

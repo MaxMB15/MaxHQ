@@ -83,7 +83,7 @@ import {
 	valueKindText,
 } from "@maxhq/shared/actions/card";
 import { filledActionSettings } from "@maxhq/shared/actions/settings";
-import { useSend } from "@maxhq/shared/agent-view/answer";
+import { lateText, useSend } from "@maxhq/shared/agent-view/answer";
 import { keep, keptValue } from "@maxhq/shared/agent-view/kept";
 import { rowName, useRow } from "@maxhq/shared/agent-view/context";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
@@ -614,7 +614,7 @@ const LiveAction = ({ item }: { item: ActionItem }) => {
 				</p>
 			) : state.state === "late" ? (
 				<p role="status" className="text-[11.5px] text-muted-foreground">
-					{`${translate("Already answered")}.`}
+					{lateText(state, now)}
 				</p>
 			) : null}
 		</WaitingCard>

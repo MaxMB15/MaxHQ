@@ -22,28 +22,37 @@ const TONE = {
 export const Pill = ({
 	label,
 	tone = "plain",
+	accent,
 	mono,
 	note,
 }: {
 	label: string;
 	tone?: keyof typeof TONE;
+	/**
+	 * A color of your own in place of the tone's, with the tone its words
+	 * take on a tint of it, as for a prompt's color from Settings.
+	 */
+	accent?: { readonly accent: string; readonly text: string };
 	/** For a route or a path. */
 	mono?: boolean;
 	/** A word after it in the body font, such as "in use". */
 	note?: string;
-}) => (
-	<View
-		style={[styles.pill, { backgroundColor: TONE[tone].box, borderColor: TONE[tone].border }]}
-	>
-		<Text
-			numberOfLines={1}
-			style={[styles.label, { color: TONE[tone].text }, mono ? styles.mono : styles.strong]}
-		>
-			{label}
-		</Text>
-		{note ? <Text style={styles.note}>{note}</Text> : null}
-	</View>
-);
+}) => {
+	const look = accent
+		? { box: tint(accent.accent, 0.16), border: "transparent", text: accent.text }
+		: TONE[tone];
+	return (
+		<View style={[styles.pill, { backgroundColor: look.box, borderColor: look.border }]}>
+			<Text
+				numberOfLines={1}
+				style={[styles.label, { color: look.text }, mono ? styles.mono : styles.strong]}
+			>
+				{label}
+			</Text>
+			{note ? <Text style={styles.note}>{note}</Text> : null}
+		</View>
+	);
+};
 
 const styles = StyleSheet.create({
 	pill: {

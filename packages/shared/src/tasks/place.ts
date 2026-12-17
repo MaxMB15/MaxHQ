@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // Where tasks live: which devices run them, the device a new task's home
-// defaults to, the repos a GitHub events task can watch, the agents a task
+// defaults to, the repos a GitHub events task can watch and the projects a
+// GitLab events task can, what a GitLab task's home can do there, the agents a task
 // can send its prompt to, whether its runs can start one on a fresh
 // session, and the tasks that reach one agent, which keep it from
 // auto-settling while one is enabled. A device whose `maxd` predates
@@ -15,12 +16,20 @@ import {
 	type DeviceId,
 	type DeviceTasks,
 	FRESH_SESSIONS_SINCE,
+	GITLAB_EVENTS_SINCE,
 	type Task,
 } from "../bindings";
+import { gitlabSignIns, projectRepoRef } from "../forge/sign-ins";
 import type { Option } from "../new-agent/spec";
 import { all, type ViewState } from "../view/replica";
 import { deviceName, dispatcherHomes, linkForDevice } from "../view/select";
-import { type TaskDraft, targetFrom, type TriggerKind } from "./draft";
+import {
+	gitlabProjectOf,
+	gitlabProjectValue,
+	type TaskDraft,
+	targetFrom,
+	type TriggerKind,
+} from "./draft";
 
 /** Whether a device's `maxd` runs scheduled tasks. */
 export const runsTasks = (view: ViewState, device: DeviceId): boolean =>
@@ -86,10 +95,45 @@ export const githubRepos = (view: ViewState): { repo: string; device: DeviceId }
 		)
 		.sort((a, b) => a.repo.localeCompare(b.repo) || byName(view)(a.device, b.device));
 
+/** A GitLab project a task can watch. */
+export type GitlabProjectChoice = {
+	/** Its host and path, as the draft keeps it. */
+	readonly value: string;
+	readonly host: string;
+	readonly path: string;
+};
+
+/**
+ * The GitLab projects MaxHQ knows on hosts some device that runs tasks is
+ * signed in to, or reads through glab, by host and path.
+ */
+export const gitlabProjects = (view: ViewState): GitlabProjectChoice[] => {
+	const hosts = new Set(
+		gitlabSignIns(view)
+			.filter((signIn) => runsTasks(view, signIn.device))
+			.map((signIn) => signIn.host)
+	);
+	const found = new Map<string, GitlabProjectChoice>();
+	for (const project of all(view, "project")) {
+		const repo = projectRepoRef(view, project);
+		if (repo?.forge !== "gitlab" || !hosts.has(repo.host)) continue;
+		const value = gitlabProjectValue(repo.host, repo.path);
+		if (!found.has(value.toLowerCase()))
+			found.set(value.toLowerCase(), { value, host: repo.host, path: repo.path });
+	}
+	return [...found.values()].sort((a, b) => a.value.localeCompare(b.value));
+};
+
+/** The device of `devices` to pick: the one that stays on, else the first. */
+const preferOn = (devices: readonly DeviceId[], on: DeviceId | null): DeviceId | null =>
+	on && devices.includes(on) ? on : (devices[0] ?? null);
+
 /**
  * Where a new task lives: the target's device for a timer, the device that
- * stays on for a webhook, and for GitHub events a device whose App
- * reaches the repo, the one that stays on first.
+ * stays on for a webhook, for GitHub events a device whose App reaches the
+ * repo, and for GitLab events a device signed in to the project's host,
+ * one that may make a webhook first, each time the one that stays on
+ * first. `repo` is the repo or the project.
  */
 export const defaultHome = (
 	view: ViewState,
@@ -107,7 +151,61 @@ export const defaultHome = (
 			.map((r) => r.device);
 		if (reach.length > 0) return on && reach.includes(on) ? on : reach[0]!;
 	}
+	if (kind === "gitlab_events") {
+		const host = gitlabProjectOf(repo)?.host;
+		const signedIn = gitlabSignIns(view).filter(
+			(signIn) => signIn.host === host && devices.includes(signIn.device)
+		);
+		const home =
+			preferOn(
+				signedIn.filter((signIn) => !signIn.readOnly).map((signIn) => signIn.device),
+				on
+			) ??
+			preferOn(
+				signedIn.map((signIn) => signIn.device),
+				on
+			);
+		if (home) return home;
+	}
 	return on ?? own ?? devices[0] ?? null;
+};
+
+/**
+ * Why a GitLab events task on `home` can't do all it could on the project
+ * `project` names, or null when it can: a device not signed in to the
+ * host can't read the project, and a sign-in that only reads, or glab's
+ * login, can't make the webhook, so the task checks every `minutes`, and
+ * an older maxd runs none.
+ */
+export const gitlabHomeNote = (
+	view: ViewState,
+	home: DeviceId | null,
+	project: string,
+	minutes: number
+): string | null => {
+	const host = gitlabProjectOf(project)?.host;
+	if (!home || !host) return null;
+	const signIn = gitlabSignIns(view).find(
+		(signIn) => signIn.device === home && signIn.host === host
+	);
+	const device = deviceName(view, home);
+	const protocol = linkForDevice(view, home)?.protocol ?? null;
+	if (protocol !== null && protocol < GITLAB_EVENTS_SINCE)
+		return t(
+			"{{device}} runs an older maxd that can't run GitLab events tasks. Update it to make one there.",
+			{ device }
+		);
+	if (!signIn)
+		return t(
+			"{{device}} isn't signed in to {{host}}, so it can't read this project. Sign in to it in Settings, or pick another device.",
+			{ device, host }
+		);
+	if (signIn.readOnly)
+		return t(
+			"{{device}} only reads {{host}}, so it can't make a webhook there and checks GitLab every {{count}} minutes instead. Sign in there again without Read only for events at once.",
+			{ device, host, count: minutes }
+		);
+	return null;
 };
 
 /** Where the draft's task lives until you pick: the default home for its trigger and target. */
@@ -117,7 +215,7 @@ export const draftHome = (view: ViewState, draft: TaskDraft): DeviceId | null =>
 		view,
 		draft.kind,
 		typeof target === "string" ? null : target.device,
-		draft.repo
+		draft.kind === "gitlab_events" ? draft.project : draft.repo
 	);
 };
 

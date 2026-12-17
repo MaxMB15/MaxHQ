@@ -73,7 +73,11 @@ impl Doorbell for GithubDoorbell {
         door && !token.is_empty() && same_hash(&hash(token), &self.token)
     }
 
-    fn admit(&self, headers: &BTreeMap<String, String>) -> Result<(), (StatusCode, &'static str)> {
+    fn admit(
+        &self,
+        _: &str,
+        headers: &BTreeMap<String, String>,
+    ) -> Result<(), (StatusCode, &'static str)> {
         let signed = headers
             .get(SIGNATURE)
             .is_some_and(|signature| !signature.trim().is_empty());
@@ -89,11 +93,12 @@ impl Doorbell for GithubDoorbell {
         }
     }
 
-    fn ring(
-        &self,
+    fn ring<'a>(
+        &'a self,
+        _: &'a str,
         headers: BTreeMap<String, String>,
         body: Vec<u8>,
-    ) -> BoxFuture<'_, (StatusCode, &'static str)> {
+    ) -> BoxFuture<'a, (StatusCode, &'static str)> {
         Box::pin(async move { self.answer(&headers, body) })
     }
 }

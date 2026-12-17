@@ -722,6 +722,27 @@ export const ACTIONS: Case[] = [
 		{ kind: "forget_forge_sign_in", device: "device-1", forge: "gitlab", host: "gitlab.com" },
 	],
 	[
+		"setForgeProjectToken",
+		(s) =>
+			s.setForgeProjectToken(
+				"device-1",
+				"gitlab",
+				"gitlab.example.com",
+				"group/app",
+				"test-not-a-real-token",
+				{ read_only: false }
+			),
+		{
+			kind: "set_forge_project_token",
+			device: "device-1",
+			forge: "gitlab",
+			host: "gitlab.example.com",
+			path: "group/app",
+			token: "test-not-a-real-token",
+			setup: { read_only: false },
+		},
+	],
+	[
 		"beginCliLogin",
 		(s) => s.beginCliLogin("device-1", "account-1", true),
 		{ kind: "begin_cli_login", device: "device-1", account: "account-1", device_code: true },

@@ -152,6 +152,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             "STRUCTURAL_SUFFIXES",
             maxhq_protocol::tasks::STRUCTURAL_SUFFIXES,
         )
+        .constant(
+            "GITLAB_STRUCTURAL_KEYS",
+            maxhq_protocol::tasks::GITLAB_STRUCTURAL_KEYS,
+        )
         .constant("MAX_NOTE_TITLE", maxhq_protocol::notes::MAX_NOTE_TITLE)
         .constant("MAX_NOTE_BODY", maxhq_protocol::notes::MAX_NOTE_BODY)
         .constant(
@@ -274,6 +278,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             maxhq_protocol::run_gates::RUN_GATE_EVERY.1,
         )
         .constant("WORKTREES_SINCE", maxhq_protocol::message::WORKTREES_SINCE)
+        .constant("REWIND_SINCE", maxhq_protocol::message::REWIND_SINCE)
         .constant(
             "DEFAULT_WORKTREES_FOLDER",
             maxhq_protocol::worktrees::DEFAULT_WORKTREES_FOLDER,
@@ -296,6 +301,35 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             "WORKFLOW_QUIET_MAX_MINUTES",
             maxhq_protocol::model::WORKFLOW_QUIET_MAX_MINUTES,
         )
+        .constant("TURN_ENDS_SINCE", maxhq_protocol::message::TURN_ENDS_SINCE)
+        .constant(
+            "DEFAULT_REPEAT_ALERT_MINUTES",
+            maxhq_protocol::model::DEFAULT_REPEAT_ALERT_MINUTES,
+        )
+        .constant(
+            "REPEAT_ALERT_MAX_MINUTES",
+            maxhq_protocol::model::REPEAT_ALERT_MAX_MINUTES,
+        )
+        .constant(
+            "REMEMBERED_ADDRESSES_SINCE",
+            maxhq_protocol::message::REMEMBERED_ADDRESSES_SINCE,
+        )
+        .constant(
+            "DEFAULT_REMEMBER_DAYS",
+            maxhq_protocol::netaccess::DEFAULT_REMEMBER_DAYS,
+        )
+        .constant(
+            "REMEMBER_DAYS_MAX",
+            maxhq_protocol::netaccess::REMEMBER_DAYS_MAX,
+        )
+        .constant(
+            "DEFAULT_REMEMBERED_ADDRESSES",
+            maxhq_protocol::netaccess::DEFAULT_REMEMBERED_ADDRESSES,
+        )
+        .constant(
+            "REMEMBERED_ADDRESSES_MAX",
+            maxhq_protocol::netaccess::REMEMBERED_ADDRESSES_MAX,
+        )
         .constant(
             "MAX_GATE_COMMENT",
             maxhq_protocol::run_gates::MAX_GATE_COMMENT,
@@ -308,7 +342,23 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             "FINISHED_MINUTES_MAX",
             maxhq_protocol::run_gates::MAX_FINISHED_MINUTES,
         )
+        .constant(
+            "FORGE_GATES_SINCE",
+            maxhq_protocol::message::FORGE_GATES_SINCE,
+        )
+        .constant(
+            "PIPELINE_DAYS_DEFAULT",
+            maxhq_protocol::run_gates::DEFAULT_PIPELINE_DAYS,
+        )
+        .constant(
+            "PIPELINE_DAYS_MAX",
+            maxhq_protocol::run_gates::MAX_PIPELINE_DAYS,
+        )
         .constant("GITLAB_SINCE", maxhq_protocol::message::GITLAB_SINCE)
+        .constant(
+            "GITLAB_EVENTS_SINCE",
+            maxhq_protocol::message::GITLAB_EVENTS_SINCE,
+        )
         .constant(
             "MAC_START_COMMANDS",
             [MacStart::Login, MacStart::Boot].map(maxhq_core::service::start_at_command),
@@ -320,6 +370,22 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .constant(
             "GITLAB_DEFAULTS",
             maxhq_protocol::gitlab::GitlabSettings::default(),
+        )
+        .constant(
+            "CONTAINER_TOKENS_SINCE",
+            maxhq_protocol::message::CONTAINER_TOKENS_SINCE,
+        )
+        .constant(
+            "CONTAINER_TOKEN_DEFAULTS",
+            maxhq_protocol::gitlab::ContainerTokenSettings::default(),
+        )
+        .constant(
+            "MAX_CONTAINER_TOKEN_DAYS",
+            maxhq_protocol::gitlab::MAX_TOKEN_DAYS,
+        )
+        .constant(
+            "MAX_CONTAINER_ROTATE_HOURS",
+            maxhq_protocol::gitlab::MAX_ROTATE_HOURS,
         )
 }
 
@@ -382,6 +448,13 @@ pub fn run() {
             app.manage(updater::Updates::new(UpdatePrefs::load(&registry)));
             app.manage(ScreenOn::start(&registry));
             let view = View::new(emit, sender);
+            // A restart's report the app showed before you opened it again
+            // doesn't show twice.
+            if let Ok(dir) = app.path().app_local_data_dir() {
+                view.remember_restarts(Box::new(maxhq_app::notify::RestartsFile::at(
+                    dir.join("restarts-shown.json"),
+                )));
+            }
             let downloads = app.path().download_dir().ok();
             let media = media_folder(app.handle());
             let mut client = devices::client(

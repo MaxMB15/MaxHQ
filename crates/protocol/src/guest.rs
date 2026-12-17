@@ -48,7 +48,7 @@ use crate::timeline::TimelineItem;
 use crate::workflow::{NodeDetail, RunSnapshot};
 
 /// The guest link version. Host and guest must match it exactly.
-pub const GUEST_PROTOCOL_VERSION: u32 = 16;
+pub const GUEST_PROTOCOL_VERSION: u32 = 18;
 
 /// The most bytes a message body from the guest may take, 4 MiB.
 pub const MAX_MESSAGE_LEN: usize = 4 * 1024 * 1024;
@@ -121,6 +121,12 @@ pub enum HostToGuest {
         /// The repository the workspace checks out, the only one its
         /// credential helper serves.
         repo: Option<String>,
+        /// Where the GitLab the repository is on answers, such as
+        /// `https://gitlab.example.com`, with a port or the path of one
+        /// installed under it, when it's on a GitLab. None on GitHub. Its
+        /// credential helper and `glab` wrapper serve that GitLab only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        gitlab: Option<String>,
     },
     /// Starts a holder for a CLI.
     Spawn {
@@ -993,7 +999,7 @@ pub struct GuestUnsaved {
 /// left out.
 pub const MAX_PROPOSAL_BYTES: u64 = 2 * 1024 * 1024;
 
-/// A copy of a Claude session to make, up to the end of one of its turns.
+/// A copy of a Claude session to make, up to one of its turns.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionFork {
     /// The account's `CLAUDE_CONFIG_DIR`.
@@ -1002,13 +1008,41 @@ pub struct SessionFork {
     pub cwd: String,
     /// The session to copy.
     pub session: String,
-    /// The UUID of the prompt that started the last turn to keep.
+    /// The UUID of the prompt that started the turn `end` goes by.
     pub turn: String,
     /// The copy's session UUID.
     pub copy: String,
     /// Whether the agent is in the middle of a turn, which is then the
     /// session's newest.
     pub busy: bool,
+    /// Where the copy ends. New in guest protocol 18, [`FORK_END_SINCE`].
+    #[serde(default, skip_serializing_if = "ForkEnd::is_after")]
+    pub end: ForkEnd,
+    /// Only look whether the session can be copied there, and make no copy.
+    /// New in guest protocol 18.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub look: bool,
+}
+
+/// Where a copy of a Claude session ends.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ForkEnd {
+    /// At the end of the turn, for a fork.
+    #[default]
+    After,
+    /// Just before the turn's prompt, for an agent you take back to it.
+    Before,
+    /// At the session's own end, whatever the turn.
+    Whole,
+}
+
+impl ForkEnd {
+    /// Whether it's the end of the turn, as a guest from before
+    /// [`FORK_END_SINCE`] takes it.
+    fn is_after(&self) -> bool {
+        *self == Self::After
+    }
 }
 
 /// One proposal folder in a container's checkout.
@@ -1042,6 +1076,7 @@ impl HostToGuest {
             Self::LeaseKeys { .. } | Self::LeaseRotate { .. } => LEASE_KEYS_SINCE,
             Self::LeasePair { .. } => LEASE_PAIR_SINCE,
             Self::ReadChanges { .. } => CHANGES_SINCE,
+            Self::ForkSession { fork, .. } if fork.look || !fork.end.is_after() => FORK_END_SINCE,
             Self::ForkSession { .. } => FORK_SESSION_SINCE,
             Self::CheckFiles { .. } => CHECK_FILES_SINCE,
             _ => 0,
@@ -1064,6 +1099,10 @@ pub const FORK_SESSION_SINCE: u32 = 15;
 
 /// The first guest protocol that says which files are there.
 pub const CHECK_FILES_SINCE: u32 = 16;
+
+/// The first guest protocol that copies a Claude session up to just before
+/// a turn or whole, and that only looks whether it can.
+pub const FORK_END_SINCE: u32 = 18;
 
 impl GuestToHost {
     /// The most bytes this message's JSON may take: [`MAX_LINE_MESSAGE_LEN`]
@@ -1339,6 +1378,13 @@ pub enum TokenWant {
     /// A GitHub installation token for one repository, per W-6.
     Github {
         /// The repository, as "owner/name".
+        repo: String,
+    },
+    /// The token for the workspace's own GitLab project: one MaxHQ made
+    /// for this workspace alone, or one you made for the project. Never
+    /// your own sign-in.
+    Gitlab {
+        /// The project's clone URL, which must be the workspace's own.
         repo: String,
     },
 }
@@ -1663,6 +1709,8 @@ mod tests {
             turn: "0199a7c2-0000-7000-8000-000000000001".into(),
             copy: "0199a7c2-0000-7000-8000-000000000002".into(),
             busy: true,
+            end: ForkEnd::After,
+            look: false,
         }
     }
 
@@ -1677,6 +1725,27 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_that_ends_before_a_turn_never_goes_to_a_guest_that_would_keep_it() {
+        let before = SessionFork {
+            end: ForkEnd::Before,
+            ..session_fork()
+        };
+        let look = SessionFork {
+            look: true,
+            ..session_fork()
+        };
+        for fork in [before, look] {
+            assert_eq!(HostToGuest::ForkSession { req: 1, fork }.since(), 18);
+        }
+        const { assert!(FORK_END_SINCE <= GUEST_PROTOCOL_VERSION) };
+        // A fork goes as it did before, so an older guest reads it.
+        let sent = serde_json::to_value(session_fork()).unwrap();
+        assert!(sent.get("end").is_none() && sent.get("look").is_none());
+        let read: SessionFork = serde_json::from_value(sent).unwrap();
+        assert_eq!(read, session_fork());
+    }
+
+    #[test]
     fn host_messages_survive_a_round_trip() {
         let messages = [
             (
@@ -1687,6 +1756,18 @@ mod tests {
                     device: "0199a7c2-0000-7000-8000-0000000000e5".parse().unwrap(),
                     workspace: "0199a7c2-0000-7000-8000-0000000000e6".parse().unwrap(),
                     repo: Some("https://github.com/example-user/maxhq.git".into()),
+                    gitlab: None,
+                },
+            ),
+            (
+                "hello",
+                HostToGuest::Hello {
+                    protocol: GUEST_PROTOCOL_VERSION,
+                    maxd_version: "0.1.0".into(),
+                    device: "0199a7c2-0000-7000-8000-0000000000e5".parse().unwrap(),
+                    workspace: "0199a7c2-0000-7000-8000-0000000000e6".parse().unwrap(),
+                    repo: Some("https://gitlab.example.com:8443/group/app.git".into()),
+                    gitlab: Some("https://gitlab.example.com:8443".into()),
                 },
             ),
             (
@@ -2364,6 +2445,16 @@ mod tests {
                     session: session(),
                     want: TokenWant::Github {
                         repo: "example-user/maxhq".into(),
+                    },
+                },
+            ),
+            (
+                "token_request",
+                GuestToHost::TokenRequest {
+                    req: 10,
+                    session: session(),
+                    want: TokenWant::Gitlab {
+                        repo: "https://gitlab.example.com/group/app.git".into(),
                     },
                 },
             ),

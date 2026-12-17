@@ -270,6 +270,10 @@ impl Manager {
             }
             ClientMessage::StartAgent { key, .. }
             | ClientMessage::ForkAgent { key, .. }
+            | ClientMessage::ReadRewind { key, .. }
+            | ClientMessage::RewindAgent { key, .. }
+            | ClientMessage::UndoRewind { key, .. }
+            | ClientMessage::OpenRewound { key, .. }
             | ClientMessage::SendInput { key, .. }
             | ClientMessage::CancelQueued { key, .. }
             | ClientMessage::Interrupt { key, .. }
@@ -362,6 +366,7 @@ impl Manager {
             | ClientMessage::CheckForgeSignIn { .. }
             | ClientMessage::SetForgeToken { .. }
             | ClientMessage::ForgetForgeSignIn { .. }
+            | ClientMessage::SetForgeProjectToken { .. }
             | ClientMessage::BeginCliLogin { .. }
             | ClientMessage::FinishCliLogin { .. }
             | ClientMessage::CheckCliLogin { .. }
@@ -505,6 +510,12 @@ impl Manager {
         match message {
             ClientMessage::StartAgent { spec, .. } => self.start_agent(key, spec),
             ClientMessage::ForkAgent { agent, turn, .. } => self.fork_agent(key, agent, turn),
+            ClientMessage::ReadRewind { agent, turn, .. } => self.read_rewind(key, agent, turn),
+            ClientMessage::RewindAgent { agent, turn, .. } => self.rewind_agent(key, agent, turn),
+            ClientMessage::UndoRewind { agent, .. } => self.undo_rewind(key, agent),
+            ClientMessage::OpenRewound { agent, marker, .. } => {
+                self.open_rewound(key, agent, &marker)
+            }
             ClientMessage::TerminalOpen {
                 agent,
                 kind,
@@ -672,16 +683,16 @@ impl Manager {
             .clients
             .get(&conn)
             .map_or_else(|| ClientId::derive("unknown"), |viewer| viewer.by);
+        // Named now, so an answer that loses to this one can say where it
+        // came from.
+        self.client_name(conn);
         let outcome = if self.is_action(event) {
             self.answer_action(conn, key, event, answer, by)
         } else if let Some(row) = self.answers.get(&event) {
             if row.key == key {
                 AnswerOutcome::Accepted
             } else {
-                AnswerOutcome::AlreadyAnswered {
-                    answered_at: row.at,
-                    answered_by: row.by,
-                }
+                self.answered_first(row)
             }
         } else if let Some(open) = self.attention.get(&event) {
             let agent = open.agent;
@@ -1400,6 +1411,7 @@ impl Manager {
                 self.drop_waits(lead);
                 self.interrupt_actions(lead);
                 self.call_off_move(lead);
+                self.withdraw_cards(lead);
                 Action::Interrupt { key, agent: lead }
             }
             Ask::Cancel(item) if parked => return Some(self.cancel_parked(lead, &item)),
@@ -1994,7 +2006,7 @@ impl Manager {
     /// Sends a client the items before an ordinal. A held agent's
     /// timeline still read after a restart is read next, and answers then.
     pub(super) fn load_older(&mut self, conn: u64, agent: AgentId, before: u64, limit: u32) {
-        if self.loading.waits(agent) {
+        if self.loading.unread(agent) {
             self.hurry(agent);
             self.wait_for(
                 agent,

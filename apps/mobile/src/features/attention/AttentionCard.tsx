@@ -19,12 +19,13 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import {
-	ALREADY_ANSWERED,
 	type Choice,
 	denyAnswer,
+	lateText,
 	NO_CHOICE,
 	questionsAnswer,
 	SECRET_ASKED,
+	type SendState,
 	toggled,
 	useSend,
 } from "@maxhq/shared/agent-view/answer";
@@ -314,7 +315,8 @@ export const AttentionCard = ({
 			) : null}
 			<Outcome
 				decided={prompt.decided}
-				state={state.state}
+				state={state}
+				now={now}
 				sent={skipping ? dismissSent(vendor) : null}
 			/>
 			{state.state === "failed" ? <Text style={styles.failed}>{state.message}</Text> : null}
@@ -359,23 +361,26 @@ const Why = ({ text }: { text: string }) => {
 const Outcome = ({
 	decided,
 	state,
+	now,
 	sent,
 }: {
 	decided: string | null;
-	state: string;
+	state: SendState;
+	now: number;
 	/** What to say once it went, when that isn't just "Sent". */
 	sent: string | null;
 }) => {
 	const { t } = useI18n();
 
+	// An answer that lost says where and when the first came from.
 	const line =
-		state === "late"
-			? `${t(ALREADY_ANSWERED)}.`
+		state.state === "late"
+			? lateText(state, now)
 			: decided
 				? decided
-				: state === "sent"
+				: state.state === "sent"
 					? (sent ?? t("Sent"))
-					: state === "sending"
+					: state.state === "sending"
 						? t("Sending")
 						: null;
 	if (!line) return null;

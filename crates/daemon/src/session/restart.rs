@@ -25,7 +25,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use maxhq_core::fs::{write_atomic, Atomic};
-use maxhq_core::notify::restart_notice;
+use maxhq_core::notify::{restart_notice, restart_target};
 use maxhq_protocol::ids::{AgentId, BootId, IdempotencyKey, WorkspaceId};
 use maxhq_protocol::message::{ActionOutcome, SendMode};
 use maxhq_protocol::model::{DeviceRestart, PauseReason, Vendor};
@@ -279,8 +279,17 @@ impl Manager {
             value: Entity::Device(device.clone()),
         }]);
         if let Some(notification) = restart_notice(&device, &restart) {
-            let about = notification.agent.to_string();
-            crate::push::announce(&notification, about, PushKind::Error);
+            // The log keeps it for the bell, with the agents it names, and
+            // the push names the device, so a tap opens the list of them.
+            let raised = crate::notices::Raised::restart(
+                &device.name,
+                notification.body.clone(),
+                restart.clone(),
+            );
+            if let Err(err) = crate::notices::record_restart(&self.db.lock(), &raised) {
+                warn!(%err, "couldn't keep the restart's notice in the log");
+            }
+            crate::push::announce(&notification, restart_target(device.id), PushKind::Error);
         }
     }
 

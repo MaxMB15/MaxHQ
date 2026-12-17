@@ -5,9 +5,11 @@
 // An agent's dot is its device's, except that a connected device with an
 // agent that doesn't run shows purple, and one whose idle CLI `maxd`
 // stopped shows asleep. The hover names where the chain from this Mac
-// stops, using the checks below. On a phone the chain starts at the
-// phone's own network, and a route to a device's network access has no
-// SSH leg.
+// stops, using the checks below. The chain starts at the network of the
+// device the client runs on, where the client reads it, and shows only
+// checks something runs. On a phone, a route to a device's network access
+// has no SSH leg. While a try runs after one that failed, the row it runs
+// in keeps saying why the last one failed and what to check.
 
 import { t } from "../i18n";
 
@@ -25,14 +27,8 @@ import { type ClaimNames, heldConnection, heldLook } from "../ui/link-claim";
 
 import type { Check, CheckId, CheckState, Fact, HoverCard } from "./card";
 import { formatAgo, formatWhen, plural, sentence, tryText } from "./format";
-import type { PhoneNetwork } from "./phone-network";
-import {
-	linkRoutes,
-	networkAddress,
-	networkRouteLabel,
-	noAnswerHint,
-	saysNoAnswer,
-} from "./routes";
+import type { LocalNetworkAccess, PhoneNetwork } from "./phone-network";
+import { failureHint, linkRoutes, networkAddress, networkRouteLabel } from "./routes";
 import { wslHere, wslLabel } from "./wsl";
 
 /** How the connection dot looks. */
@@ -110,9 +106,20 @@ export type LinkContext = {
 	readonly machine?: string;
 	/**
 	 * On a phone, the network it's on, or null while it can't tell. Left
-	 * out on a computer, whose own network nothing checks yet.
+	 * out on a computer.
 	 */
 	readonly phoneNetwork?: PhoneNetwork | null;
+	/**
+	 * On a computer, whether its system says it's online. Left out where
+	 * nothing reads it, which leaves the computer's network out of the
+	 * chain rather than showing a check nobody runs.
+	 */
+	readonly computerOnline?: boolean;
+	/**
+	 * On a phone, whether iOS lets MaxHQ on the local network, where the
+	 * page has asked. Left out reads as unknown.
+	 */
+	readonly localNetwork?: LocalNetworkAccess;
 };
 
 // A device is never asleep: only its agents are.
@@ -234,9 +241,6 @@ const IMPLIED: Record<CheckId, string> = {
 	get peer() {
 		return t("Reachable");
 	},
-	get ping() {
-		return t("Answers");
-	},
 	get ssh() {
 		return t("Connected");
 	},
@@ -249,13 +253,32 @@ const IMPLIED: Record<CheckId, string> = {
 };
 
 /**
- * The first check, on the network of the device the client runs on. A
- * phone reads its own, though it can say it's offline a moment before a
- * connected link drops, and a computer doesn't check its own yet.
+ * The first check, on the network of the device the client runs on, or
+ * null where nothing reads it. A phone reads its own and a computer what
+ * its system says, though either can say it's offline a moment before a
+ * connected link drops.
  */
-const ownNetwork = (phone: PhoneNetwork | null | undefined, connected: boolean): Check => {
-	if (phone === undefined)
-		return check("net", t("Net"), t("This Mac's network"), "unknown", t("Not checked yet"));
+const ownNetwork = (ctx: LinkContext, connected: boolean): Check | null => {
+	const phone = ctx.phoneNetwork;
+	if (phone === undefined) {
+		if (ctx.computerOnline === undefined) return null;
+		const offline = !ctx.computerOnline;
+		return offline && !connected
+			? check(
+					"net",
+					t("Net"),
+					t("This Mac's network"),
+					"failed",
+					t("Offline. Connect this Mac to a network")
+				)
+			: check(
+					"net",
+					t("Net"),
+					t("This Mac's network"),
+					offline ? "unknown" : "passed",
+					t("Online")
+				);
+	}
 	const reading = phone === null || (phone === "none" && connected) ? null : PHONE_NETWORK[phone];
 	return check(
 		"net",
@@ -267,8 +290,22 @@ const ownNetwork = (phone: PhoneNetwork | null | undefined, connected: boolean):
 };
 
 /**
- * Why a phone's route to the device's network access failed, and, when
- * nothing answered, what to check, for every address the link dials.
+ * What to check after a phone's route to the device's network access
+ * failed for `reason`, for every address the link dials, or null when
+ * there's nothing to check.
+ */
+const directHint = (ctx: LinkContext, reason: string): string | null =>
+	failureHint(
+		ctx.link.name,
+		linkRoutes(ctx.link).map((choice) => choice.route),
+		reason,
+		ctx.phoneNetwork,
+		ctx.localNetwork
+	);
+
+/**
+ * Why a phone's route to the device's network access failed, and what to
+ * check.
  */
 const directFailure = (
 	ctx: LinkContext,
@@ -276,14 +313,23 @@ const directFailure = (
 	lastSeen: Timestamp | null,
 	now: Timestamp
 ): string => {
-	const routes = linkRoutes(ctx.link).map((choice) => choice.route);
 	const more = [
-		saysNoAnswer(reason) ? noAnswerHint(ctx.link.name, routes, ctx.phoneNetwork) : null,
+		directHint(ctx, reason),
 		lastSeen === null
 			? null
 			: t("Last worked at {{when}}.", { when: formatWhen(lastSeen, now) }),
 	].filter((part) => part !== null);
 	return more.length > 0 ? `${sentence(reason)}. ${more.join(" ")}` : sentence(reason);
+};
+
+/**
+ * Why the try before this one failed, and on a route to network access
+ * what to check, for the row a try runs in.
+ */
+const lastTry = (ctx: LinkContext, reason: string, direct: boolean): string => {
+	const said = t("Last try: {{reason}}.", { reason: reason });
+	const hint = direct ? directHint(ctx, reason) : null;
+	return hint === null ? said : `${said} ${hint}`;
 };
 
 /**
@@ -309,12 +355,11 @@ export const linkChecks = (ctx: LinkContext, now: Timestamp): Check[] => {
 	// itself, with no SSH leg.
 	const direct = networkAddress(host) !== null;
 	const target = host.replace(/^wss:\/\//, "");
-	const phone = ctx.phoneNetwork !== undefined;
 	const state = link.state;
 	const checks: Check[] = [];
 
-	if (!local && !distroHere)
-		checks.push(ownNetwork(ctx.phoneNetwork, state.state === "connected"));
+	const own = local || distroHere ? null : ownNetwork(ctx, state.state === "connected");
+	if (own) checks.push(own);
 
 	if (!local && link.network !== null) {
 		const reading = network ? NETWORK_DETAIL[network.state] : NETWORK_DETAIL.unknown;
@@ -363,16 +408,13 @@ export const linkChecks = (ctx: LinkContext, now: Timestamp): Check[] => {
 		);
 	}
 
-	// A phone can't ping, and dialing the address is all a ping would tell.
-	if (!local && !distroHere && !phone && !direct)
-		checks.push(check("ping", t("Ping"), t("Ping"), "unknown", t("Not checked yet")));
-
 	const connectedText = () =>
 		direct
 			? t("Connected to {{address}}", { address: target })
 			: t("Connected as {{host}}", { host: host });
 	let sshState: CheckState = "unknown";
 	let sshDetail = t("Not checked yet");
+	let sshHint: string | undefined;
 	let maxdState: CheckState = "unknown";
 	let maxdDetail = t("Not checked yet");
 	switch (state.state) {
@@ -398,6 +440,7 @@ export const linkChecks = (ctx: LinkContext, now: Timestamp): Check[] => {
 							host: host,
 							attempt: tryText(state.attempt),
 						});
+				if (state.last_failure) sshHint = lastTry(ctx, state.last_failure, direct);
 				maxdState = "not_run";
 				maxdDetail = t("Not run");
 			} else if (state.step === "waiting_for_reboot") {
@@ -453,7 +496,8 @@ export const linkChecks = (ctx: LinkContext, now: Timestamp): Check[] => {
 			: distroHere
 				? ["WSL", "WSL"]
 				: ["SSH", "SSH"];
-		checks.push(check("ssh", short, title, sshState, sshDetail));
+		const row = check("ssh", short, title, sshState, sshDetail);
+		checks.push(sshHint === undefined ? row : { ...row, hint: sshHint });
 		checks.push(check("maxd", "maxd", "maxd", maxdState, maxdDetail));
 	}
 

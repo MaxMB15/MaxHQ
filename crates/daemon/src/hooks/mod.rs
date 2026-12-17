@@ -67,24 +67,32 @@ pub trait Funnel: Send + Sync {
     fn base(&self) -> BoxFuture<'_, Result<String, String>>;
 }
 
-/// What answers GitHub's repository webhooks on the listener: the GitHub
-/// events package's doorbell, at a path of its own beside the task hooks'.
+/// What answers a forge's webhooks on the listener: the GitHub and GitLab
+/// events packages' doorbells, each at a path of its own beside the task
+/// hooks'.
 pub trait Doorbell: Send + Sync {
-    /// Whether a request to `path` is for the doorbell: its path with its
+    /// Whether a request to `path` is for the doorbell: its path with a
     /// token after it, whole or without the prefix the Funnel may drop.
     fn rings(&self, path: &str) -> bool;
 
-    /// Checks a request's headers before its body is read, and answers
-    /// the refusal for one that can't be from this device's webhooks.
-    fn admit(&self, headers: &BTreeMap<String, String>) -> Result<(), (StatusCode, &'static str)>;
-
-    /// Answers one request with its status and what came of it, once the
-    /// listener checked its method and size and the doorbell admitted it.
-    fn ring(
+    /// Checks a request to `path` by its headers before its body is read,
+    /// and answers the refusal for one that can't be from this device's
+    /// webhooks.
+    fn admit(
         &self,
+        path: &str,
+        headers: &BTreeMap<String, String>,
+    ) -> Result<(), (StatusCode, &'static str)>;
+
+    /// Answers one request to `path` with its status and what came of it,
+    /// once the listener checked its method and size and the doorbell
+    /// admitted it.
+    fn ring<'a>(
+        &'a self,
+        path: &'a str,
         headers: BTreeMap<String, String>,
         body: Vec<u8>,
-    ) -> BoxFuture<'_, (StatusCode, &'static str)>;
+    ) -> BoxFuture<'a, (StatusCode, &'static str)>;
 }
 
 /// The webhook side of saving and deleting a task, which the webhooks

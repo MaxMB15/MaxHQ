@@ -35,7 +35,7 @@ import { OBJECT_MARK } from "../pills/draft";
 import { withText } from "../timeline/apply";
 
 import { BINARY_SAMPLE, OUTSIDE_SAMPLE } from "./mock-files";
-import { callerCalls } from "./mock-started";
+import { callerCalls, LAUNCH } from "./mock-started";
 import { MOCK_MEMORY_MESSAGE, MOCK_WAITING_AGENT } from "./mock-limits";
 import { CHECKLIST, NOTES_PROJECT } from "./mock-notes";
 import { SAMPLE_SESSION, SAMPLE_TOOK, sampleSessionCard } from "./mock-sessions";
@@ -1799,6 +1799,15 @@ export type MockTimelines = {
 	 * the line that says it's a fork. False when `from` has no such turn.
 	 */
 	readonly fork: (from: AgentId, turn: TurnId, to: AgentId, title: string) => boolean;
+	/** Makes `items` the agent's whole timeline, and sends it to every client that has it open. */
+	readonly recast: (agent: AgentId, items: readonly TimelineItem[]) => void;
+	/** Gives the new agent `to` these items, and the line that says it's a fork of `from`. */
+	readonly copy: (
+		from: AgentId,
+		items: readonly TimelineItem[],
+		to: AgentId,
+		title: string
+	) => void;
 	/** Changes an item already in an agent's timeline, if it's there. */
 	readonly amend: (
 		agent: AgentId,
@@ -1855,6 +1864,11 @@ const showPlan = (now: Timestamp): TimelineItem[] => {
 // waiting for memory before it starts again.
 const seekThumbnails = (now: Timestamp): TimelineItem[] => {
 	const s = story(MOCK_WAITING_AGENT);
+	s.add(you("Where does the player draw the seek bar?"));
+	s.add(search("SeekBar", "src", 4));
+	s.add(say("In `src/player/seek-bar.tsx`, on top of the controls."), { took: 2 * SEC });
+	s.add(summary(18 * SEC, 12_000));
+	s.turn();
 	s.add(you("Show a strip of thumbnails above the seek bar while I drag it."));
 	s.add(think("The server already makes a sprite sheet for previews. Draw from that."), {
 		took: 4 * SEC,
@@ -1879,8 +1893,130 @@ const seekThumbnails = (now: Timestamp): TimelineItem[] => {
 	return s.end(now - MIN);
 };
 
+// "Prepare the launch", which is idle after three turns that did things
+// nothing takes back: commits, a push, a pull request, files outside the
+// project and work it handed to others. Going back to a message lists them.
+const LAUNCH_CHECKED = "The download page still offers 0.2.0.";
+
+const prepareLaunch = (now: Timestamp): TimelineItem[] => {
+	const s = story(LAUNCH);
+	s.add(you("Get everything ready for the 0.3.0 launch. Start with what's missing."));
+	s.add(read("docs/release-plan.md"));
+	s.add(run("git status --short", "", 0, MAXHQ_FOLDER), { took: 90 });
+	const checked = s.add(
+		say(
+			`The notes and the post are done. ${LAUNCH_CHECKED} The screenshots are from before the new sidebar.`
+		),
+		{ took: 3 * SEC }
+	);
+	s.add(summary(48 * SEC, 41_000));
+	s.turn();
+	const shot = attachment("download-page.png", "image", 61_240, "image/png", POPOVER_PREVIEW);
+	s.add(
+		you(
+			`Fix that first: ${M} It looks like ${M} now. Then commit it and open a pull request.`,
+			[shot],
+			[
+				{
+					type: "quote",
+					agent: LAUNCH,
+					agent_title: "Prepare the launch",
+					item: checked,
+					text: LAUNCH_CHECKED,
+					position: "The notes and the post are done. ".length,
+					source: "reply",
+					from: null,
+				},
+				{ type: "attachment", id: shot.id },
+			]
+		)
+	);
+	s.add(
+		edit(
+			fileEdit("site/src/download.astro", "modify", [
+				{
+					at: 12,
+					lines: [
+						" <h1>Download</h1>",
+						"-<Version number='0.2.0' />",
+						"+<Version number='0.3.0' />",
+					],
+				},
+			]),
+			fileEdit("site/src/data/releases.json", "modify", [
+				{ at: 2, lines: ['-  "latest": "0.2.0",', '+  "latest": "0.3.0",'] },
+			])
+		)
+	);
+	s.add(run("pnpm --filter ./site build", "Built 14 pages in 3.1 s\n", 0, MAXHQ_FOLDER), {
+		took: 6 * SEC,
+	});
+	s.add(
+		run(
+			'git commit -am "site: the download page offers 0.3.0"',
+			"[launch 4f1c9d2] site: the download page offers 0.3.0\n 2 files changed\n",
+			0,
+			MAXHQ_FOLDER
+		)
+	);
+	s.add(run("git push -u origin launch", "branch 'launch' set up\n", 0, MAXHQ_FOLDER), {
+		took: 2 * SEC,
+	});
+	s.add(
+		run(
+			'gh pr create --title "Offer 0.3.0" --body "The download page and its data."',
+			"https://github.com/Example-User/MaxHQ/pull/431\n",
+			0,
+			MAXHQ_FOLDER
+		),
+		{ took: 3 * SEC }
+	);
+	s.add(say("The page offers 0.3.0 now, and #431 has the change."), { took: 2 * SEC });
+	s.add(summary(MIN + 12 * SEC, 63_000));
+	s.turn();
+	s.add(you("Good. Hand out the rest, and keep a list of who does what in my notes."));
+	for (const body of callerCalls()) s.add(body, { took: 2 * SEC });
+	s.add({
+		kind: "subagent",
+		subagent: "agent-launch-copy",
+		agent_type: "general-purpose",
+		description: "Check the post against the notes",
+		result: "Both name the same five changes.",
+	});
+	s.add(
+		edit(
+			fileEdit("/Users/me/Notes/launch.md", "add", [
+				{
+					at: 1,
+					lines: [
+						"+- Post: Write the launch post",
+						"+- Pictures: Update the screenshots",
+					],
+				},
+			])
+		)
+	);
+	s.add({
+		kind: "tool_call",
+		server: "calendar",
+		name: "create_event",
+		title: "Launch day",
+		input: '{ "title": "0.3.0 launch", "day": "Thursday" }',
+		output: "Added it to Thursday.",
+	});
+	s.add(run("pnpm --filter ./site test", "14 passed\n", 0, MAXHQ_FOLDER), { took: 4 * SEC });
+	s.add(
+		say("Everyone has a task, the list is in your notes and the launch is on your calendar."),
+		{ took: 3 * SEC }
+	);
+	s.add(summary(MIN + 40 * SEC, 88_000));
+	return s.end(now - 2 * MIN);
+};
+
 const build = (agent: AgentId, now: Timestamp): TimelineItem[] => {
 	switch (agent) {
+		case LAUNCH:
+			return prepareLaunch(now);
 		case OPENS_LIVE:
 			return showPlan(now);
 		case "agent-usage-popover":
@@ -2151,21 +2287,51 @@ export const createMockTimelines = (options: MockTimelineOptions): MockTimelines
 		emit(live, [{ type: "upsert", item }]);
 	};
 
+	const copy = (from: AgentId, items: readonly TimelineItem[], to: AgentId, title: string) => {
+		// Numbered anew, since what an agent left has the numbers it had then.
+		const mine = items.map((item, ordinal): TimelineItem =>
+			item.kind === "rewind"
+				? { ...item, agent: to, ordinal, undo: false, open: false }
+				: { ...item, agent: to, ordinal }
+		);
+		lives.set(to, {
+			agent: to,
+			items: mine,
+			index: new Map(mine.map((item, i) => [item.id, i])),
+			seq: 1,
+			next: mine.length,
+			listeners: new Set(),
+		});
+		post(to, { kind: "fork", from, title });
+	};
+
 	const fork = (from: AgentId, turn: TurnId, to: AgentId, title: string) => {
 		const { items } = liveOf(from);
 		const last = items.map((item) => item.turn).lastIndexOf(turn);
 		if (last < 0) return false;
-		const copy = items.slice(0, last + 1).map((item): TimelineItem => ({ ...item, agent: to }));
-		lives.set(to, {
-			agent: to,
-			items: copy,
-			index: new Map(copy.map((item, i) => [item.id, i])),
-			seq: 1,
-			next: copy.length,
-			listeners: new Set(),
-		});
-		post(to, { kind: "fork", from, title });
+		copy(from, items.slice(0, last + 1), to, title);
 		return true;
+	};
+
+	const recast = (agent: AgentId, items: readonly TimelineItem[]) => {
+		const live = liveOf(agent);
+		const next = items.map((item, i) => ({ ...item, agent, ordinal: live.next + i }));
+		live.items.splice(0, live.items.length, ...next);
+		live.index.clear();
+		next.forEach((item, i) => live.index.set(item.id, i));
+		live.next += next.length;
+		live.seq += 1;
+		for (const onUpdate of live.listeners) {
+			onUpdate(
+				{
+					type: "reset",
+					seq: live.seq,
+					items: live.items.slice(-PAGE),
+					has_older: live.items.length > PAGE,
+				},
+				false
+			);
+		}
 	};
 
 	const amend = (agent: AgentId, id: ItemId, change: (item: TimelineItem) => TimelineItem) => {
@@ -2282,6 +2448,8 @@ export const createMockTimelines = (options: MockTimelineOptions): MockTimelines
 		},
 		post,
 		fork,
+		copy,
+		recast,
 		amend,
 		find: (agent, query, at) => {
 			const needle = findQueryOf(query);

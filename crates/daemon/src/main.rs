@@ -63,6 +63,7 @@ mod folder_trust;
 mod folders;
 mod forge;
 mod github_events;
+mod gitlab_events;
 mod guarded;
 mod guest;
 mod guestlink;
@@ -189,8 +190,12 @@ const USAGE: &str = "usage:
   maxd guest codex <program> [args...]
                            fetch Codex's model catalog, then run Codex
   maxd guest git-credential get
-                           git's credential helper, for github.com
+                           git's credential helper, for github.com and
+                           the workspace's own GitLab
   maxd guest github-token  print a token for the workspace's repo, for gh
+  maxd guest gitlab-token  print the token for the workspace's GitLab project
+  maxd guest glab <program> [args...]
+                           run glab with that token and its GitLab
   maxd guest probe <targets.json>
                            try each target and print what answered
   maxd host check          compare this host with its maxhq-host.toml
@@ -647,7 +652,10 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
             run_gates::watch(
                 hub.clone(),
                 db.clone(),
-                Arc::new(secrets::GithubGates(secrets.clone())),
+                vec![
+                    Arc::new(secrets::GithubGates(secrets.clone())),
+                    Arc::new(secrets::GitlabGates::new(secrets.clone())),
+                ],
             ),
         );
     }
@@ -725,6 +733,7 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
             runtime: runtime.clone(),
             codex: Arc::new(guestlink::ChatGptSignIn),
             github: Arc::new(guestlink::GithubApp),
+            gitlab: Arc::new(guestlink::GitlabProjects),
             upgrader: Arc::new(workspace::GuestInstall(incus.clone())),
             guest_binary: guestlink::guest_binary(),
             keepalive: guestlink::Config::KEEPALIVE,
@@ -946,13 +955,23 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
         let sessions = sessions.clone();
         local_models::on_run(move |account| sessions.local_run(account));
     }
-    github_events::install(github_events::Wiring {
+    let (github_problems, github_hooks) = github_events::install(github_events::Wiring {
         sessions: &sessions,
-        webhooks,
-        github: Arc::new(secrets),
+        webhooks: webhooks.clone(),
+        github: Arc::new(secrets.clone()),
         db: db.clone(),
         device: hub.device().id,
     });
+    let (gitlab_problems, gitlab_hooks) = gitlab_events::install(gitlab_events::Wiring {
+        tasks: &sessions,
+        webhooks,
+        reads: Arc::new(secrets.clone()),
+        hooks: Arc::new(secrets),
+        db: db.clone(),
+        device: hub.device().id,
+    });
+    sessions.follow_problems(gitlab_events::merged(github_problems, gitlab_problems));
+    sessions.follow_webhooks(gitlab_events::merged(github_hooks, gitlab_hooks));
 
     if let Some(agent_clis) = &agent_clis {
         let sessions = sessions.clone();
@@ -1117,6 +1136,8 @@ struct GuestSetup {
     codex: Arc<dyn guestlink::CodexTokens>,
     /// The GitHub token broker.
     github: Arc<dyn guestlink::GithubTokens>,
+    /// The GitLab token broker.
+    gitlab: Arc<dyn guestlink::GitlabTokens>,
     /// What installs this build's guest in a container.
     upgrader: Arc<dyn guestlink::Upgrader>,
     /// The guest binary it installs.
@@ -1170,6 +1191,7 @@ fn link_guests(
             owners: Arc::new(owners.clone()),
             codex: with.codex,
             github: with.github,
+            gitlab: with.gitlab,
             upgrader: with.upgrader,
             guest_binary: with.guest_binary,
             files: Arc::new(transfers.clone()),
@@ -1709,6 +1731,7 @@ async fn wind_down(stream: &mut LocalStream, window: Duration) -> io::Result<Act
         },
         client_id: ClientId::generate(),
         role: ClientRole::App,
+        device_name: None,
     });
     let ask = ClientMessage::WindDown {
         key,

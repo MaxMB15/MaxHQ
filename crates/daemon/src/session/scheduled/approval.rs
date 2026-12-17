@@ -274,6 +274,7 @@ impl Manager {
             created_at: asked,
             expires_at: None,
             action: None,
+            away: None,
         };
         let item = TimelineItem {
             id: ItemId(format!("maxhq-task-approval-{event}")),
@@ -348,6 +349,9 @@ fn runs(trigger: &Trigger) -> String {
         ),
         Trigger::Hook(_) => "On each request to its webhook, once you turn that on".to_owned(),
         Trigger::GithubEvents { repo, .. } => format!("On events in {}", visible(repo)),
+        Trigger::GitlabEvents { host, project, .. } => {
+            format!("On events in {} on {}", visible(project), visible(host))
+        }
     }
 }
 

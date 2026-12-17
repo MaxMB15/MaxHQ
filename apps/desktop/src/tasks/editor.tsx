@@ -34,10 +34,13 @@ import {
 	type TriggerKind,
 	WEEKDAYS,
 } from "@maxhq/shared/tasks/draft";
+import { DEFAULT_GITLAB_SETTINGS, gitlabSettingsOf } from "@maxhq/shared/forge/gitlab-settings";
 import {
 	draftHome,
 	freshBlock,
 	githubRepos,
+	gitlabHomeNote,
+	gitlabProjects,
 	homeOptions,
 	sleepWarning,
 	targetOptions,
@@ -51,6 +54,7 @@ import { useTaskActions } from "./actions";
 import {
 	AddressNote,
 	GithubFields,
+	GitlabFields,
 	HoldField,
 	HookUrl,
 	Part,
@@ -97,6 +101,9 @@ const Form = ({
 	// Why the runs can't start the agent fresh, if they can't.
 	const blocked = draft.target === "agent" ? freshBlock(view, draft.agent, home) : null;
 	const repos = [...new Set(githubRepos(view).map((g) => g.repo))];
+	const projects = gitlabProjects(view);
+	const gitlabMinutes = (home ? gitlabSettingsOf(view, home) : DEFAULT_GITLAB_SETTINGS)
+		.events_minutes;
 	const hasSecret = savedHook?.signature?.has_secret === true;
 	// The agent the saved task reaches, which stays a choice even when it's
 	// one an agent picked and the list leaves out.
@@ -264,6 +271,15 @@ const Form = ({
 				) : null}
 				{draft.kind === "github_events" ? (
 					<GithubFields draft={draft} edit={edit} repos={repos} />
+				) : null}
+				{draft.kind === "gitlab_events" ? (
+					<GitlabFields
+						draft={draft}
+						edit={edit}
+						projects={projects}
+						note={gitlabHomeNote(view, home, draft.project, gitlabMinutes)}
+						minutes={gitlabMinutes}
+					/>
 				) : null}
 			</Part>
 

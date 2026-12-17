@@ -15,14 +15,17 @@ import { NOW } from "@maxhq/shared/test/build";
 import { NO_PERMISSION } from "@maxhq/shared/tasks/draft";
 import { createUiStore } from "@maxhq/shared/ui/store";
 
-/** The app on the sample data, with each entity of the first snapshot changed by `edit`. */
-const renderApp = (edit: (e: Entity) => Entity = (e) => e) => {
+/**
+ * The app on the sample data, with each entity of the first snapshot changed
+ * by `edit`, and `more` beside them.
+ */
+const renderApp = (edit: (e: Entity) => Entity = (e) => e, more: Entity[] = []) => {
 	const mock = mockSource({ now: () => NOW, tick: false });
 	const source: DataSource = {
 		...mock,
 		snapshot: async () => {
 			const snapshot = await mock.snapshot();
-			return { ...snapshot, entities: snapshot.entities.map(edit) };
+			return { ...snapshot, entities: [...snapshot.entities.map(edit), ...more] };
 		},
 	};
 	render(
@@ -403,6 +406,73 @@ describe("the task editor", () => {
 		expect(save.mock.calls[0]?.[1].trigger).toMatchObject({
 			type: "github_events",
 			rules: { authors: ["OWNER", "MEMBER", "COLLABORATOR"], daily_runs: null },
+		});
+	});
+
+	it("watches a GitLab project's events, and says when its device only reads", async () => {
+		const host = "code.example.test";
+		const signIn: Entity = {
+			entity: "credential",
+			id: "gitlab-devbox",
+			device: DEVBOX,
+			kind: {
+				type: "gitlab_user",
+				host,
+				url: `https://${host}`,
+				login: "octo",
+				method: "token",
+				read_only: true,
+				client_id: null,
+				custom_ca: false,
+				version: null,
+				expires_at: null,
+			},
+			stored_at: NOW,
+			problem: null,
+		};
+		const project: Entity = {
+			entity: "project",
+			id: "gitlab-app",
+			name: "App",
+			repo: `https://${host}/group/app.git`,
+			default_vendor: null,
+			default_account: null,
+			default_workspace: null,
+		};
+		const source = renderApp((e) => e, [signIn, project]);
+		const save = vi.spyOn(source, "saveTask");
+		await openTasks();
+		fireEvent.click(screen.getByRole("button", { name: "New task" }));
+		fireEvent.change(editor().getByRole("textbox", { name: "Name" }), {
+			target: { value: "Merge requests" },
+		});
+		await choose("New scheduled task", "Runs", "GitLab events");
+		expect(editor().getByRole("textbox", { name: "Prompt" })).toHaveValue(
+			"Handle this GitLab event:\n{{body}}"
+		);
+		await choose("New scheduled task", "GitLab project", `group/app on ${host}`);
+		expect(editor().getByRole("status")).toHaveTextContent(
+			`devbox only reads ${host}, so it can't make a webhook there`
+		);
+		expect(
+			editor().getByRole("checkbox", {
+				name: "Only for the project's Developers, Maintainers and Owners",
+			})
+		).toBeChecked();
+		expect(
+			editor().getByText(/Otherwise it checks GitLab every 2 minutes/)
+		).toBeInTheDocument();
+		fireEvent.click(editor().getByRole("checkbox", { name: "Merge requests" }));
+		await choose("New scheduled task", "Sends to", "Release checklist");
+		fireEvent.click(editor().getByRole("button", { name: "Make task" }));
+		await waitFor(() => expect(save).toHaveBeenCalled());
+		expect(save.mock.calls[0]?.[0]).toBe(DEVBOX);
+		expect(save.mock.calls[0]?.[1].trigger).toMatchObject({
+			type: "gitlab_events",
+			host,
+			project: "group/app",
+			events: ["merge_request"],
+			rules: { authors: ["OWNER", "MAINTAINER", "DEVELOPER"], fields: [] },
 		});
 	});
 

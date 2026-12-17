@@ -769,6 +769,7 @@ fn agent_named(id: AgentId) -> Agent {
         usage: None,
         update: None,
         worktree: None,
+        ended_with: None,
     }
 }
 

@@ -14,6 +14,7 @@ use maxhq_protocol::model::{PermissionMode, Vendor};
 use maxhq_protocol::timeline::TimelineItem;
 use uuid::Uuid;
 
+use super::unprompted::ClaudeSession;
 use crate::drive::acp::{self, Flavor};
 use crate::drive::{claude, codex, cursor, local, Driver, Launch, Login, Place};
 use crate::search::Stamp;
@@ -96,6 +97,9 @@ pub trait Vendors: Send + Sync + 'static {
     /// Whether no CLI is running the session elsewhere, so MaxHQ may take
     /// it over.
     fn can_continue(&self, vendor: Vendor, config_dir: &Path, session: &str) -> bool;
+    /// Whether a Claude session in `config_dir` holds a conversation to
+    /// resume, by the CLI's own file.
+    fn claude_file(&self, config_dir: &Path, session: &str) -> ClaudeSession;
     /// The name of the CLI that runs a vendor's sessions in a terminal,
     /// which MaxHQ checks before it stops one. Empty when MaxHQ can't take
     /// that vendor's sessions over.
@@ -202,6 +206,10 @@ impl Vendors for Wired {
             // be found, so none is taken over.
             Vendor::Cursor | Vendor::Acp => false,
         }
+    }
+
+    fn claude_file(&self, config_dir: &Path, session: &str) -> ClaudeSession {
+        super::unprompted::session_in(config_dir, session)
     }
 
     fn terminal_cli(&self, vendor: Vendor) -> &'static str {
@@ -416,6 +424,10 @@ mod unwired {
 
         fn can_continue(&self, _vendor: Vendor, _config_dir: &Path, _session: &str) -> bool {
             false
+        }
+
+        fn claude_file(&self, _config_dir: &Path, _session: &str) -> super::ClaudeSession {
+            super::ClaudeSession::Unknown
         }
 
         fn terminal_cli(&self, _vendor: Vendor) -> &'static str {

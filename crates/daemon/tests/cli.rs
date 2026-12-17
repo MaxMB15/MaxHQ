@@ -312,6 +312,7 @@ impl<R: Read, W: Write> Client<R, W> {
             },
             client_id,
             role: ClientRole::App,
+            device_name: None,
         }));
         let hello = match self.recv() {
             ServerMessage::Hello(hello) => hello,

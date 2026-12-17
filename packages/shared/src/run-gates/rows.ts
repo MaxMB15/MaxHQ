@@ -29,7 +29,10 @@ export const runGateRows = (view: ViewState, now: Timestamp): InboxRow[] =>
 			agent: null,
 			title: card.title,
 			place: card.project ?? card.repo,
-			what: t("Waits for your review · {{jobs}}", { jobs: card.jobsText }),
+			what:
+				gate.kind === "manual_job"
+					? t("Waits for you to run it")
+					: t("Waits for your review · {{jobs}}", { jobs: card.jobsText }),
 			at: gate.since,
 			unread: true,
 			dismissible: false,

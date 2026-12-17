@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use maxhq_core::tools::{self, status};
 use maxhq_protocol::model::Activity;
-use maxhq_protocol::processes::AgentWait;
+use maxhq_protocol::processes::{AgentRunning, AgentWait};
 
 use super::*;
 
@@ -92,9 +92,18 @@ fn wait_on(run: &mut Run, request: &str, arguments: Value) -> (String, bool) {
 #[test]
 fn a_command_it_didnt_mark_is_left_running_by_default() {
     let mut run = idle();
-    command(&mut run, "b1", "toolu_bg", "pnpm dev");
+    command(&mut run, "b1", "toolu_bg", "Dev server");
     assert!(done(&run), "{:?}", run.lead().activity);
-    // The port poll, not the driver, says what runs.
+    // The port poll says what runs and where it listens, and the driver
+    // adds the CLI's own words for it, which its Finished alert shows.
+    assert_eq!(
+        run.lead().running,
+        Some(AgentRunning {
+            tasks: vec!["Dev server".into()],
+            ..AgentRunning::default()
+        })
+    );
+    ended(&mut run, "b1");
     assert_eq!(run.lead().running, None);
 }
 

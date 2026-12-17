@@ -148,9 +148,11 @@ By default the phone reaches a device over SSH. Turn on Network access on a devi
 
 Each signed-in phone has Revoke on the card. The phone has to pair again to reach that device.
 
-Your computer keeps each address a device listed in the last 30 days, up to eight, and phones get them after the ones it lists now. A phone away from home can still dial a tailnet address that the device dropped while Tailscale was off. On this computer's own card, a warning says when Tailscale is installed but not connected, such as "Tailscale is off on this Mac", since phones can't reach it over the tailnet until it is.
+Your computer keeps each address a device listed in the last 30 days, up to eight, and phones get them after the ones it lists now. A phone away from home can still dial a tailnet address that the device dropped while Tailscale was off. Remembered addresses, on the device's Network access card, sets how long and how many. On this computer's own card, a warning says when Tailscale is installed but not connected, such as "Tailscale is off on this Mac", since phones can't reach it over the tailnet until it is.
 
-When the phone can't reach a device this way, the device's page on the phone names the route, such as Tailnet or Local network, and shows where the connection stops: the phone's own network, then Network access, maxd and Agents. When nothing answers at the device's address, it says what to check: Tailscale connected on both the device and the phone for a tailnet address, or the phone on the same network for a local one.
+When the phone can't reach a device this way, the device's page on the phone names the route, such as Tailnet or Local network, and shows where the connection stops: the phone's own network, then Network access, maxd and Agents. When nothing answers at the device's address, it says what to check: Tailscale connected on both the device and the phone for a tailnet address, or the phone on the same network for a local one. When the device answers but nothing listens there, it says to check that Network access is on for the device and that maxd runs there. It keeps saying so while the next try runs.
+
+On an iPhone, iOS asks once whether MaxHQ may use the local network. When Local Network is off for MaxHQ, the device's page says so above the checks, with Open Settings, since a local address can't answer until you turn it on there.
 
 ## Add a device by hand on the phone
 

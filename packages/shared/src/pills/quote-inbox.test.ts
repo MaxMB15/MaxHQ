@@ -41,6 +41,17 @@ describe("createQuoteInbox", () => {
 		]);
 	});
 
+	it("keeps the message you took an agent back to, and its way out", () => {
+		const inbox = createQuoteInbox();
+		const message = { text: "Fix it", attachments: [] };
+		inbox.sendRewound("a2", message);
+		inbox.sendRewound("a2", null);
+		expect(inbox.take("a2")).toEqual([
+			{ rewound: message, focus: true },
+			{ rewound: null, focus: true },
+		]);
+	});
+
 	it("keeps a focus for a composer that isn't there yet", () => {
 		const inbox = createQuoteInbox();
 		inbox.focus("a2");

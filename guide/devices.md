@@ -76,7 +76,7 @@ On Windows, each WSL 2 distribution can be a device of its own, with maxd runnin
 - The distro needs systemd. Without it, setup says it "has no systemd user session, which maxd's service needs", and tells you to add [boot] with systemd=true to /etc/wsl.conf, then run wsl.exe --shutdown in Windows.
 - WSL 1 can't run maxd. The dialog says to move the distro to WSL 2 with wsl --set-version.
 - When lingering is off, the command to run reads wsl.exe -d, the distro, -u root loginctl enable-linger and your user name.
-- The device takes the distro's name. Its page has Copy WSL command instead of Copy SSH command, and its connection checks skip Net and Ping.
+- The device takes the distro's name. Its page has Copy WSL command instead of Copy SSH command, and its connection checks skip Net.
 
 ## What a device's page shows
 
@@ -111,6 +111,8 @@ The connection checks on a device's page, under Where the connection stops, show
 2. Read the checks from the top. Each one reads Passed, Failed or Not run.
 3. Fix the first one that failed, then click Try now to run every check again from the top.
 4. To try the same connection in a terminal, click Copy SSH command.
+
+The first check, This Mac's network, says whether your computer is online. While a try runs after one that failed, its row says why the last try failed, such as "Last try: auth failed."
 
 A device you reach only through Tailscale needs Tailscale on your computer. The sidebar marks those devices. Add a route under Routes to reach one without it.
 
@@ -288,6 +290,7 @@ The Inbox card sets when idle agents on the device settle by themselves. They se
 - Auto-settle after: agents with no activity for this many days settle on their own, and any new activity brings them back. 0 never settles them.
 - Snooze at the limit: agents that stop at a usage limit snooze until the limit resets, then come back to your inbox.
 - Agent status: Background commands it didn't mark picks what a command the agent leaves running in the background counts as when it didn't say it waits on it. Left running, the default, shows the agent as Done · serving when its turn ends. Waiting gives it no Done until the commands end, so a dev server it forgot to mark keeps it Waiting. A device whose maxd is too old for this says so on the row. Update it first.
+- Repeated alerts: Skip an alert that repeats within sets how long an alert about one of the device's agents stays quiet when it says just what that agent's last alert said, on your Mac and on your phones. It's 10 minutes by default, with Off to show every one and Custom… for a time of your own, and Reset to default puts it back. A prompt that waits on you always alerts. A device whose maxd is too old for this says so on the row. Update it first.
 - Workflow runs: Show a run as quiet after sets how long a workflow run that may go on without its agents, such as one a script moves, can go without a change before it shows No updates since its last change instead of running. It's 1 hour by default, with Never and Custom… for a time of your own, and Reset to default puts it back. A run whose agents stopped shows as Stopped at once either way. A device whose maxd is too old for this says so on the row. Update it first.
 
 A project can set its own Auto-settle after for its agents on the device, in the project's settings. See [Projects and workspaces](projects.md).
@@ -484,7 +487,8 @@ The Network access card lets phones on the same network or tailnet reach the dev
 
 - Network access: the switch.
 - Port: the port phones reach the device on. It's 7466 by default.
-- Addresses for phones: the addresses the device gives phones to dial. Phones also keep the ones it listed in the last 30 days, up to eight, so a tailnet address still works after it drops off the list for a while.
+- Addresses for phones: the addresses the device gives phones to dial.
+- Remembered addresses: phones also keep an address the device stopped listing, after the ones it lists now, so a tailnet address still works after it drops off the list for a while. Keep old addresses for sets how long, 30 days by default, up to 365, or Off to keep only the addresses it lists now. Keep at most sets how many, eight by default, up to 32. Each has Custom… for a value of your own, and Reset to default puts both back. A device whose maxd is too old for them keeps the defaults.
 - Each signed-in phone has Revoke. The phone has to pair again to reach it.
 - On this computer's tab, while Network access is on and Tailscale is installed but not connected, the card warns, such as "Tailscale is off on this Mac", and says phones can't reach it over the tailnet until Tailscale is connected. Nothing shows when Tailscale isn't installed.
 

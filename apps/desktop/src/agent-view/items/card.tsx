@@ -13,7 +13,8 @@ import { formatDuration, showHidden } from "@maxhq/shared/status/format";
 
 import { Elapsed } from "../elapsed";
 import { Spinner } from "../icons";
-import { ALREADY_ANSWERED, type SendState } from "@maxhq/shared/agent-view/answer";
+import { lateText, type SendState } from "@maxhq/shared/agent-view/answer";
+import { useNow } from "@maxhq/shared/lib/clock";
 import { dismissSentBy } from "@maxhq/shared/agent-view/dismiss";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
@@ -255,6 +256,7 @@ export const SendNote = ({
 	dismissed?: boolean;
 }) => {
 	useI18n();
+	const now = useNow(60_000);
 	if (state.state === "failed") {
 		return (
 			<p role="alert" className="text-[11.5px] text-status-error-text">
@@ -263,9 +265,10 @@ export const SendNote = ({
 		);
 	}
 	if (state.state === "late") {
+		// Where and when the answer that got there first came from.
 		return (
 			<p role="status" className="text-[11.5px] text-muted-foreground">
-				{ALREADY_ANSWERED}.
+				{lateText(state, now)}
 			</p>
 		);
 	}

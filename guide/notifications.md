@@ -42,16 +42,16 @@ The test shows one notification whichever alert kinds are on. The top line says 
 
 The Alerts section of Settings › Notifications picks the kinds you get. They are the same kinds your phones get.
 
-- Needs input: an agent asks for a permission, an answer or a secret, or asks you to do something. It alerts at once, unless that agent's pane has focus.
+- Needs input: an agent asks for a permission, an answer or a secret, or asks you to do something. MaxHQ's own cards count too, such as one asking whether an agent may message, start or move another agent: the alert says what's asked, such as "Planner wants to message Release notes", and the agent shows under Needs you until you answer, the card times out or you stop its turn. It alerts at once, unless that agent's pane has focus.
 - Approvals: a run waits for your review on GitHub, such as a release at its signing step. It alerts once for each environment the run waits on, and goes when the run is reviewed. See [Runs that wait for your review](approvals.md).
 - Error: an agent stopped on an error.
-- Finished: a turn ended while you were away, with nothing left for the agent to wait for.
+- Finished: a turn ended while you were away, with nothing left for the agent to wait for. It says what the turn ended with, from the first sentence or heading of the agent's reply. Something the agent left running shows by the words it gave the command, such as "Still running: Dev server (localhost:5173)", or as a server by its port, never by its command line. An agent waiting on its own work, such as a command it marked with `wait_on`, shows Waiting and doesn't alert.
 - Updates: an agent asks you to look while it keeps working.
 - Limit: an agent waits for a usage limit to reset. The notice before a banked Codex reset expires comes under Limit too. Your phones also get a Limit push when an agent's process uses too much memory or CPU.
 
-Finished and Limit alert only when no pane shows that agent. Each alert shows once and goes away when the agent's state clears. Click one to open the agent's pane, at the card it waits on when it waits on you.
+Finished and Limit alert only when no pane shows that agent. Each alert shows once and goes away when the agent's state clears. An alert that says just what the same agent's last alert said stays quiet for 10 minutes, so an agent that ends turn after turn the same way alerts once. Change that for each device under Repeated alerts in its Inbox card. A prompt always alerts. Click one to open the agent's pane, at the card it waits on when it waits on you.
 
-When a device restarts, its agents come back without alerting again for what they showed before it went down. The ones that were busy, working or waiting on you, get one Error alert between them, such as "Restarted while 3 agents were busy. 1 waits for you." Click it to open one of them. Your phones get the same single push.
+When a device restarts, its agents come back without alerting again for what they showed before it went down. The ones that were busy, working or waiting on you, get one Error alert between them, such as "Restarted while 3 agents were busy. 1 waits for you." Click it to open the list of them, those that wait for you first, and click one to open it. The bell keeps the same notice under Earlier, and your phones get the same single push, whose tap opens the list. If you quit MaxHQ and open it again soon after, the alert doesn't show a second time.
 
 ## Choose alert sounds
 

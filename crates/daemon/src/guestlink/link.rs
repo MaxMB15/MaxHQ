@@ -27,7 +27,7 @@ use thiserror::Error;
 use tokio::sync::{mpsc, oneshot, watch, OwnedSemaphorePermit, Semaphore, SemaphorePermit};
 
 use super::wire::{self, Abort, Outbox, Read, ReadError, Reader, SendError, TokenRate};
-use super::{socket_path, Shared};
+use super::{same_url, socket_path, Checkout, Shared};
 use crate::incus::InstanceName;
 use crate::secrets::same_repo;
 use crate::session::clock::BoxFuture;
@@ -146,7 +146,7 @@ pub(crate) fn unexpected(_message: &GuestToHost) -> String {
 /// One live link to a workspace's guest.
 pub(crate) struct Link {
     workspace: WorkspaceId,
-    repo: Option<String>,
+    repo: Option<Checkout>,
     /// The guest protocol the guest's hello gave.
     protocol: u32,
     outbox: Outbox,
@@ -239,7 +239,7 @@ impl Drop for Pending<'_> {
 }
 
 impl Link {
-    fn new(workspace: WorkspaceId, repo: Option<String>, protocol: u32, outbox: Outbox) -> Self {
+    fn new(workspace: WorkspaceId, repo: Option<Checkout>, protocol: u32, outbox: Outbox) -> Self {
         Self {
             workspace,
             repo,
@@ -579,12 +579,23 @@ impl Link {
                     refuse("that session doesn't run Codex")
                 }
                 TokenWant::Codex => config.codex.token(owner.account),
-                TokenWant::Github { repo } => match self.repo.as_deref() {
-                    None => refuse("this workspace has no GitHub repository"),
-                    Some(own) if same_repo(&repo, own) => {
-                        config.github.token(self.workspace, own.to_owned())
+                TokenWant::Github { repo } => match &self.repo {
+                    Some(own) if own.gitlab.is_none() && same_repo(&repo, &own.url) => {
+                        config.github.token(self.workspace, own.url.clone())
                     }
-                    Some(_) => refuse("only the workspace's own repository gets a token"),
+                    Some(own) if own.gitlab.is_none() => {
+                        refuse("only the workspace's own repository gets a token")
+                    }
+                    _ => refuse("this workspace has no GitHub repository"),
+                },
+                TokenWant::Gitlab { repo } => match &self.repo {
+                    Some(own) if own.gitlab.is_some() && same_url(&repo, &own.url) => {
+                        config.gitlab.token(self.workspace, own.clone())
+                    }
+                    Some(own) if own.gitlab.is_some() => {
+                        refuse("only the workspace's own repository gets a token")
+                    }
+                    _ => refuse("this workspace has no GitLab repository"),
                 },
             },
         };
@@ -710,7 +721,7 @@ pub(crate) async fn keep(
     task_id: u64,
     workspace: WorkspaceId,
     instance: InstanceName,
-    repo: Option<String>,
+    repo: Option<Checkout>,
 ) {
     let mut backoff = RECONNECT_MIN;
     let mut upgraded: Option<LastUpgrade> = None;
@@ -747,7 +758,7 @@ async fn connect(
     task_id: u64,
     workspace: WorkspaceId,
     instance: &InstanceName,
-    repo: &Option<String>,
+    repo: &Option<Checkout>,
     upgraded: &mut Option<LastUpgrade>,
 ) -> Result<Attempt, String> {
     let config = &shared.config;
@@ -767,7 +778,8 @@ async fn connect(
             maxd_version: VERSION.to_owned(),
             device: config.device,
             workspace,
-            repo: repo.clone(),
+            repo: repo.as_ref().map(|repo| repo.url.clone()),
+            gitlab: repo.as_ref().and_then(|repo| repo.gitlab.clone()),
         })
         .await
         .map_err(|err| err.to_string())?;

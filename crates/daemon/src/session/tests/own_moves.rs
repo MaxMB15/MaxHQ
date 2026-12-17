@@ -60,7 +60,7 @@ impl Harness {
     }
 
     /// Lists Claude's CLI as installed at `version`, or as not installed.
-    fn cli(&mut self, version: Option<&str>) {
+    pub(super) fn cli(&mut self, version: Option<&str>) {
         let found = version.map(|version| ToolInfo {
             kind: ToolKind::Agent { tool: Tool::Claude },
             place: ToolPlace::Host,
@@ -170,7 +170,7 @@ impl Harness {
     }
 
     /// Where agents may move without asking, as the app sees it.
-    fn rights(&self) -> Vec<(AgentAt, DeviceId)> {
+    pub(super) fn rights(&self) -> Vec<(AgentAt, DeviceId)> {
         match self.hub.get(&EntityKey::AgentControls(self.host.id)) {
             Some(Entity::AgentControls(controls)) => controls
                 .moves
@@ -188,7 +188,7 @@ impl Harness {
 }
 
 /// The Mac and devbox, both ready to run the project's agents.
-fn ready_pair() -> (Harness, Harness) {
+pub(super) fn ready_pair() -> (Harness, Harness) {
     let (mut mac, mut devbox) = pair();
     mac.ready();
     devbox.ready();
@@ -198,20 +198,29 @@ fn ready_pair() -> (Harness, Harness) {
 
 /// Puts devbox in the Mac's link book under its name.
 pub(super) fn link(mac: &Harness, devbox: &Harness) {
+    book(mac, &[(devbox, "devbox")]);
+}
+
+/// Puts each of `others` in `device`'s link book under the name beside it.
+pub(super) fn book(device: &Harness, others: &[(&Harness, &str)]) {
+    let entry = |(other, name): &(&Harness, &str)| maxhq_protocol::agents::PeerEntry {
+        device: other.host.id,
+        name: (*name).into(),
+        routes: Vec::new(),
+        host_key: String::new(),
+        test_kinds: Vec::new(),
+        home: false,
+        model_server: None,
+        models_from: Vec::new(),
+    };
     let book = maxhq_protocol::agents::PeerBook {
         ssh: true,
-        peers: vec![maxhq_protocol::agents::PeerEntry {
-            device: devbox.host.id,
-            name: "devbox".into(),
-            routes: Vec::new(),
-            host_key: String::new(),
-            test_kinds: Vec::new(),
-            home: false,
-            model_server: None,
-            models_from: Vec::new(),
-        }],
+        peers: others.iter().map(entry).collect(),
     };
-    mac.db.set_peer_book(&book).expect("the book is kept");
+    device.db.set_peer_book(&book).expect("the book is kept");
+    for (other, name) in others {
+        device.fakes.peers.name(other.host.id, name);
+    }
 }
 
 /// Restarts the Mac's `maxd`, with its line to devbox and what the CLI of
@@ -1080,8 +1089,8 @@ async fn deleting_an_agent_forgets_its_standing_yes() {
 }
 
 #[tokio::test]
-async fn asking_is_off_where_you_turned_it_off_or_it_cant_be_run() {
-    let (mut mac, devbox) = ready_pair();
+async fn asking_is_off_where_you_turned_it_off() {
+    let (mut mac, _devbox) = ready_pair();
     let (old, session) = mac.working().await;
     // Refuse turns off the cards that ask for more.
     let refuse = DeviceSettings {
@@ -1098,15 +1107,6 @@ async fn asking_is_off_where_you_turned_it_off_or_it_cant_be_run() {
     mac.asks(session, old, "m1", json!({})).await;
     let refused = mac.answer("m1").await.expect_err("asking is off");
     assert!(refused.contains("refuse what you have no access for"));
-    // Only the device that runs the app moves agents, so one elsewhere
-    // hears how you can move it.
-    let mut devbox = devbox;
-    devbox.fakes.peers.set_home(mac.host.id);
-    let (there, session) = devbox.working().await;
-    let home = json!({"request_id": "m1", "to_device": mac.host.id});
-    let refused = devbox.call(session, there, "m1", "move_agent", home).await;
-    let refused = refused.expect_err("devbox doesn't run the app");
-    assert!(refused.contains("The user can move you"), "{refused}");
 }
 
 #[tokio::test]

@@ -20,7 +20,7 @@
 use std::time::Duration;
 
 use futures::future::BoxFuture;
-use maxhq_core::forge::RepoRef;
+use maxhq_core::forge::{Forge, RepoRef};
 use maxhq_core::pulls::cadence::Budget;
 use maxhq_protocol::run_gates::{
     GateAnswer, GateKind, GateRun, JobProgress, RunState, MAX_GATE_JOBS,
@@ -34,7 +34,7 @@ use super::api::Fetched;
 use super::{lock, GithubError, UserToken};
 use crate::forge::ForgeError;
 use crate::observe::claude::time::parse_iso8601;
-use crate::run_gates::source::{GateSource, Held, Reach, Refusal, RunStanding, Waiting};
+use crate::run_gates::source::{Found, GateSource, Held, Reach, Refusal, RunStanding, Waiting};
 use crate::secrets::Secrets;
 
 /// What GitHub says when the App lacks a permission a request needs, even
@@ -415,17 +415,24 @@ impl GithubGates {
 }
 
 impl GateSource for GithubGates {
-    fn reach(&self) -> BoxFuture<'_, Reach> {
+    fn forge(&self) -> Forge {
+        Forge::Github
+    }
+
+    fn reach(&self) -> BoxFuture<'_, Vec<Reach>> {
         Box::pin(async move {
             let login = self.0.github_user().await.ok().map(|user| user.login);
+            let host = Forge::Github.host().to_owned();
             let Some(app) = self.0.inner.github.current() else {
-                return Reach {
+                return vec![Reach {
+                    host,
                     login,
                     ..Reach::default()
-                };
+                }];
             };
             let found = lock(&app.found).clone();
             let mut reach = Reach {
+                host,
                 reader: true,
                 asks_runs: found.asks_actions,
                 login,
@@ -450,15 +457,15 @@ impl GateSource for GithubGates {
                     reach.not_granted.push(repo.owner().to_owned());
                 }
             }
-            reach
+            vec![reach]
         })
     }
 
-    fn environments<'a>(
+    fn sweep<'a>(
         &'a self,
         repo: &'a RepoRef,
         login: &'a str,
-    ) -> BoxFuture<'a, Result<Vec<String>, ForgeError>> {
+    ) -> BoxFuture<'a, Result<Option<Found>, ForgeError>> {
         Box::pin(async move {
             let path = format!(
                 "/repos/{}/{}/environments?per_page={PAGE}",
@@ -477,7 +484,12 @@ impl GateSource for GithubGates {
                 .map(|environment| environment.name)
                 .collect();
             names.sort();
-            Ok(names)
+            // A repository with no environment that names you holds nothing
+            // that waits on you.
+            Ok((!names.is_empty()).then_some(Found {
+                environments: names,
+                manual_jobs: false,
+            }))
         })
     }
 
@@ -547,6 +559,7 @@ impl GateSource for GithubGates {
                         job_count,
                         since,
                         url: run.url.clone(),
+                        held_back: None,
                     })
                 })
                 .collect())
@@ -574,10 +587,12 @@ impl GateSource for GithubGates {
         &'a self,
         repo: &'a RepoRef,
         run: &'a GateRun,
+        _kind: GateKind,
         environment: &'a str,
         answer: GateAnswer,
         comment: &'a str,
     ) -> BoxFuture<'a, Result<String, Refusal>> {
+        // GitHub holds a run only at an environment's reviewers.
         Box::pin(async move {
             let user = self
                 .0

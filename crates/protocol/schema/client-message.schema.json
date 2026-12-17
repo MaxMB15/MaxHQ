@@ -231,6 +231,113 @@
       ]
     },
     {
+      "description": "Reads what taking an agent back to just before one of your messages\nwould do, and changes nothing. The outcome is\n[`ActionOutcome::Rewind`], or a refusal that says why the agent\ncan't go back there. A resend hears the same. Since [`REWIND_SINCE`].",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent to take back.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "key": {
+          "description": "Matches the result.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "turn": {
+          "description": "The turn the message started.",
+          "$ref": "#/$defs/TurnId"
+        },
+        "type": {
+          "type": "string",
+          "const": "read_rewind"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "agent",
+        "turn"
+      ]
+    },
+    {
+      "description": "Takes an agent back to just before one of your messages. It stays\nthe same agent, and carries on from what came before. What came\nafter leaves its timeline, which marks the place with\n[`crate::timeline::ItemBody::Rewind`], and what the agent did to\nfiles, commits and other services stays. Nothing runs until you\nwrite to it. The outcome is [`ActionOutcome::Done`], and a refusal\nchanged nothing. Since [`REWIND_SINCE`].",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent to take back.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "turn": {
+          "description": "The turn the message started.",
+          "$ref": "#/$defs/TurnId"
+        },
+        "type": {
+          "type": "string",
+          "const": "rewind_agent"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "agent",
+        "turn"
+      ]
+    },
+    {
+      "description": "Undoes the last [`ClientMessage::RewindAgent`]: the agent has its old\nsession and timeline again, as they were. It works while no message\nwent to the agent since, which the marker's\n[`crate::timeline::ItemBody::Rewind::undo`] says. The outcome is\n[`ActionOutcome::Done`], and a refusal changed nothing. Since\n[`REWIND_SINCE`].",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent you took back.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "type": {
+          "type": "string",
+          "const": "undo_rewind"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "agent"
+      ]
+    },
+    {
+      "description": "Opens the conversation an agent left when you took it back, as a new\nagent, the way [`ClientMessage::ForkAgent`] makes one. The agent\nitself stays as it is, and so does the conversation, so this works\nfor as long as the agent exists. The outcome is\n[`ActionOutcome::Started`]. Since [`REWIND_SINCE`].",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent you took back.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "marker": {
+          "description": "The line in its timeline where it went back.",
+          "$ref": "#/$defs/ItemId"
+        },
+        "type": {
+          "type": "string",
+          "const": "open_rewound"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "agent",
+        "marker"
+      ]
+    },
+    {
       "description": "Sends a message to an agent.",
       "type": "object",
       "properties": {
@@ -3487,6 +3594,49 @@
       ]
     },
     {
+      "description": "Gives this device a token you made for one project on a forge's\nhost, such as a GitLab project access token or a fine-grained\ntoken, for its container workspaces of that project to clone and\npush with instead of one it makes with your sign-in. The device\nchecks the token reaches that project alone and may push before it\nkeeps it, and it goes only into those workspaces. The outcome is\n[`ActionOutcome::Done`] once it's kept, and the device publishes a\n[`crate::model::CredentialKind::GitlabProject`]. Since\n[`CONTAINER_TOKENS_SINCE`].",
+      "type": "object",
+      "properties": {
+        "forge": {
+          "description": "The forge the host is.",
+          "$ref": "#/$defs/Forge"
+        },
+        "host": {
+          "description": "The host, such as \"gitlab.com\".",
+          "type": "string"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "path": {
+          "description": "The project's full path, such as \"group/app\".",
+          "type": "string"
+        },
+        "setup": {
+          "description": "Where its API is and a CA certificate, for a host this device\nhasn't signed in to. A sign-in's own are used otherwise.",
+          "$ref": "#/$defs/ForgeHostSetup"
+        },
+        "token": {
+          "description": "The token.",
+          "$ref": "#/$defs/Secret"
+        },
+        "type": {
+          "type": "string",
+          "const": "set_forge_project_token"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "forge",
+        "host",
+        "path",
+        "token",
+        "setup"
+      ]
+    },
+    {
       "description": "Runs the CLI's own login for a Claude, Codex or Cursor account that\nkeeps its login in a config folder, on the device that holds it. A\n`maxd` before [`CURSOR_LOGIN_SINCE`] refuses a Cursor one. The CLI\nstores the login, and MaxHQ never sees it. A second one for the\nsame account stops the first. The outcome is\n[`ActionOutcome::CliLogin`].",
       "type": "object",
       "properties": {
@@ -6509,6 +6659,31 @@
           ]
         },
         {
+          "description": "Another answer to the same request got there first. The app tells\nits views this for [`crate::attention::AnswerOutcome::AlreadyAnswered`],\nso a card can say where and when; `maxd` never sends it. Since\n[`ANSWERED_ON_SINCE`].",
+          "type": "object",
+          "properties": {
+            "at": {
+              "description": "When the first answer arrived.",
+              "$ref": "#/$defs/Timestamp"
+            },
+            "on": {
+              "description": "What it came from, such as \"iPhone\", when `maxd` could name it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "const": "answered_elsewhere"
+            }
+          },
+          "required": [
+            "status",
+            "at"
+          ]
+        },
+        {
           "description": "`maxd` has no agent with that ID.",
           "type": "object",
           "properties": {
@@ -6909,6 +7084,24 @@
           "required": [
             "status",
             "search"
+          ]
+        },
+        {
+          "description": "What a [`ClientMessage::ReadRewind`] read. Since [`REWIND_SINCE`].",
+          "type": "object",
+          "properties": {
+            "plan": {
+              "description": "What going back there would do.",
+              "$ref": "#/$defs/RewindPlan"
+            },
+            "status": {
+              "type": "string",
+              "const": "rewind"
+            }
+          },
+          "required": [
+            "status",
+            "plan"
           ]
         },
         {
@@ -8519,6 +8712,10 @@
               "description": "Where the agent goes.",
               "$ref": "#/$defs/MoveTo"
             },
+            "unproven": {
+              "description": "Whether the device the agent leaves asked for the move, so the\nwork is only that device's word: no branch that's there moves\nfor it. Since [`crate::message::WORK_MOVES_SINCE`].",
+              "type": "boolean"
+            },
             "work": {
               "description": "The work in the agent's folder, so the device says where that\nwould land. Since [`crate::message::WORK_MOVES_SINCE`].",
               "anyOf": [
@@ -8561,6 +8758,17 @@
             "agent": {
               "description": "The agent.",
               "$ref": "#/$defs/AgentId"
+            },
+            "own": {
+              "description": "Set for a move the agent asked for itself from that device, with\nits ask's key. It leaves only while that ask stands and nothing\nis left for it to do, and the outcome is\n[`crate::message::ActionOutcome::Done`] when it got to work\nagain, so it goes later. Since\n[`crate::message::MOVE_FROM_ELSEWHERE_SINCE`]; an older device\nnever asks.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IdempotencyKey"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "step": {
               "type": "string",
@@ -8791,6 +8999,10 @@
                 "string",
                 "null"
               ]
+            },
+            "unproven": {
+              "description": "As in [`AgentMoveStep::Check`]. What you trusted of the\nproject's files there doesn't count for these either.",
+              "type": "boolean"
             }
           },
           "required": [
@@ -9033,6 +9245,57 @@
         "ports"
       ]
     },
+    "AgentRunning": {
+      "description": "What a lead agent started that still runs, and what it waits on, sent\non [`crate::model::Agent::running`] so a list shows it without asking.\nIts `maxd` sends it again only when it changes.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "description": "How many jobs the agent started still run: its background shells\nand what its commands left behind, not its CLI or the CLI's own\nservers.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "names": {
+          "description": "A short name for each of the oldest few, such as `pnpm dev`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ports": {
+          "description": "The TCP ports those jobs listen on, lowest first, such as a dev\nserver's 5173. A `maxd` from before\n[`crate::message::STATUSES_SINCE`] leaves them out.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0
+          }
+        },
+        "tasks": {
+          "description": "The CLI's own words for the background commands it left running,\nsuch as `Dev server`, where its call gave some. A notification\nnames these rather than a command line, which can be any program a\ncommand started. Empty when the CLI gave none, and from a `maxd`\nfrom before [`crate::message::TURN_ENDS_SINCE`].",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "waiting": {
+          "description": "Set while the agent waits on something that wakes it, so it acts\nagain by itself. From [`crate::message::STATUSES_SINCE`] `maxd`\nsays so in [`crate::model::Activity::Waiting`] instead, and sets\nthis only for an older client.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentWait"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "count",
+        "names"
+      ]
+    },
     "AgentSpec": {
       "description": "What a new agent should be.",
       "type": "object",
@@ -9126,6 +9389,67 @@
         "vendor",
         "account",
         "place"
+      ]
+    },
+    "AgentWait": {
+      "description": "What an agent waits on, which wakes it by itself.",
+      "oneOf": [
+        {
+          "description": "Its own sub-agents, or agents it started through MaxHQ that wake it\nwhen they reply, which still work. Only in\n[`crate::model::Activity::Waiting`], since\n[`crate::message::STATUSES_SINCE`].",
+          "type": "object",
+          "properties": {
+            "count": {
+              "description": "How many.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "agents"
+            }
+          },
+          "required": [
+            "kind",
+            "count"
+          ]
+        },
+        {
+          "description": "A background command or monitor the CLI watches. The agent goes on\nwhen it ends.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "task"
+            },
+            "name": {
+              "description": "What it runs, in a few words.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ]
+        },
+        {
+          "description": "A wakeup the agent set for itself.",
+          "type": "object",
+          "properties": {
+            "at": {
+              "description": "When it's due.",
+              "$ref": "#/$defs/Timestamp"
+            },
+            "kind": {
+              "type": "string",
+              "const": "wakeup"
+            }
+          },
+          "required": [
+            "kind",
+            "at"
+          ]
+        }
       ]
     },
     "AllowedWorkflowEnv": {
@@ -9501,6 +9825,10 @@
         "bytes"
       ]
     },
+    "BootId": {
+      "description": "The boot a device or container is on.\n\nLinux reads it from `/proc/sys/kernel/random/boot_id` and macOS from\n`kern.bootsessionuuid`. A new value means the machine restarted since it\nwas last seen. Incus containers get a fresh one each time they start. The\nvalue is opaque, so it's a string rather than a UUID.",
+      "type": "string"
+    },
     "BranchRenamed": {
       "description": "Why the work lands on a branch by another name.",
       "oneOf": [
@@ -9520,7 +9848,7 @@
           "const": "detached"
         },
         {
-          "description": "That device can't have a branch by that name beside its others.",
+          "description": "That device can't have a branch by that name beside its others, or\nhas one that isn't to move for work that's only a device's word.",
           "type": "string",
           "const": "name"
         },
@@ -10146,6 +10474,13 @@
           "description": "Stays the same across the client's reconnects, so answers it sent\nbefore a drop are still its own.",
           "$ref": "#/$defs/ClientId"
         },
+        "device_name": {
+          "description": "What the computer the client runs on is called, as its system names\nit, such as \"studio-mac\", so a card on another screen can say an\nanswer came from there. A phone leaves it out, since the device\nknows its name from its pairing, and so does a client from before\n[`ANSWERED_ON_SINCE`].",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "protocol": {
           "description": "The versions the client speaks.",
           "$ref": "#/$defs/ProtocolRange"
@@ -10222,6 +10557,33 @@
         "command",
         "exact"
       ]
+    },
+    "ContainerTokenSettings": {
+      "description": "How the tokens a device makes for GitLab projects in its container\nworkspaces live. GitLab has nothing like a GitHub App's one-hour token,\nso each workspace gets a project access token of its own, made with\nyour sign-in and ended when the workspace goes, or uses a token you\nmade for the project. Your own sign-in never goes into a container. A\n`maxd` from before [`crate::message::CONTAINER_TOKENS_SINCE`] leaves it\nout, which reads as the defaults.",
+      "type": "object",
+      "properties": {
+        "api": {
+          "description": "Whether the token may use GitLab's API, the `api` scope, which\n`glab` and opening a merge request through the API need. Without\nit the token only clones and pushes, with `read_repository` and\n`write_repository`, and an agent opens a merge request with the\npush options `merge_request.create`.",
+          "type": "boolean",
+          "default": true
+        },
+        "rotate_hours": {
+          "description": "Hours before a token ends that the device makes the next one, from\n1 to [`MAX_ROTATE_HOURS`].",
+          "type": "integer",
+          "format": "uint16",
+          "default": 6,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "token_days": {
+          "description": "Days each token MaxHQ makes lasts, from 1 to [`MAX_TOKEN_DAYS`].\nGitLab ends a token at midnight UTC, so one lasts at least this\nlong and less than a day more.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 1,
+          "maximum": 65535,
+          "minimum": 0
+        }
+      }
     },
     "ContainerUse": {
       "description": "What one container workspace has used in all, as Incus counts it.",
@@ -10606,6 +10968,40 @@
       "description": "A machine that runs `maxd`.",
       "type": "string",
       "format": "uuid"
+    },
+    "DeviceRestart": {
+      "description": "The agents a restart of the device cut off: the ones that were working,\nor waiting on you, when it went down. One notification names them all,\nso a restart doesn't alert once for each agent.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When it brought them back.",
+          "$ref": "#/$defs/Timestamp"
+        },
+        "boot_id": {
+          "description": "The boot `maxd` brought them back in.",
+          "$ref": "#/$defs/BootId"
+        },
+        "resumed": {
+          "description": "Those that carry on by themselves, at once or when their usage limit\nresets.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentId"
+          }
+        },
+        "stopped": {
+          "description": "Those that wait for you: paused, or unable to start again.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentId"
+          }
+        }
+      },
+      "required": [
+        "boot_id",
+        "at",
+        "resumed",
+        "stopped"
+      ]
     },
     "DeviceSettingChange": {
       "description": "One setting to change in a device's [`DeviceSettings`], which leaves the\nothers as the device has them.",
@@ -11369,6 +11765,24 @@
           ]
         },
         {
+          "description": "See [`DeviceSettings::remembered_addresses`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "remembered_addresses"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "$ref": "#/$defs/RememberedAddresses"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
+        },
+        {
           "description": "See [`DeviceSettings::move_limits`].",
           "type": "object",
           "properties": {
@@ -11379,6 +11793,45 @@
             "value": {
               "description": "What it becomes.",
               "$ref": "#/$defs/MoveLimits"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
+        },
+        {
+          "description": "See [`DeviceSettings::repeat_alert_minutes`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "repeat_alert_minutes"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "type": "integer",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
+        },
+        {
+          "description": "See [`DeviceSettings::gitlab_containers`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "gitlab_containers"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "$ref": "#/$defs/ContainerTokenSettings"
             }
           },
           "required": [
@@ -11491,6 +11944,10 @@
           "description": "How often `maxd` reads its GitLab hosts' merge requests and how\nmuch of each rate window it leaves for you. A `maxd` from before\n[`crate::message::GITLAB_SINCE`] leaves it out, which reads as the\ndefaults.",
           "$ref": "#/$defs/GitlabSettings"
         },
+        "gitlab_containers": {
+          "description": "How long the tokens this device makes for GitLab projects in its\ncontainer workspaces last, how long before one ends the next is\nmade, and whether they may use GitLab's API. A `maxd` from before\n[`crate::message::CONTAINER_TOKENS_SINCE`] leaves it out, which\nreads as the defaults.",
+          "$ref": "#/$defs/ContainerTokenSettings"
+        },
         "history_mib": {
           "description": "How much of each agent's history `maxd` keeps, in MiB from\n[`HISTORY_MIB`], or 0 for no limit. Past it the oldest items leave\nthe agent's timeline on this device, though the CLI's own history\nkeeps them. A `maxd` from before this leaves it out.",
           "type": "integer",
@@ -11561,6 +12018,22 @@
           "description": "Whether agents on this device may list and read other agents, here\nand on linked devices, without a permission. Starting, messaging,\nstopping and moving agents still need one. Off, an agent reads only\nagents you attached or quoted, unless its permission reaches them.\nA `maxd` from before [`crate::message::READ_RIGHTS_SINCE`] leaves\nit out and lets agents read only what they're allowed.",
           "type": "boolean",
           "default": true
+        },
+        "remembered_addresses": {
+          "description": "How long and how many of the addresses this device's network\naccess stopped listing the phones' books keep. The Mac that writes\nthe books reads it. A `maxd` from before\n[`crate::message::REMEMBERED_ADDRESSES_SINCE`] leaves it out, which\nreads as the defaults: 30 days and 8 addresses.",
+          "$ref": "#/$defs/RememberedAddresses",
+          "default": {
+            "count": 8,
+            "days": 30
+          }
+        },
+        "repeat_alert_minutes": {
+          "description": "Minutes within which an alert about one of this device's agents\nthat says just what the agent's last alert said doesn't show again,\non a Mac or a phone, from 1 to [`REPEAT_ALERT_MAX_MINUTES`], or 0 to\nshow every one. A prompt always shows. A `maxd` from before\n[`crate::message::TURN_ENDS_SINCE`] leaves it out, which reads as\n[`DEFAULT_REPEAT_ALERT_MINUTES`].",
+          "type": "integer",
+          "format": "uint16",
+          "default": 10,
+          "maximum": 65535,
+          "minimum": 0
         },
         "reset_notice_hours": {
           "description": "How many hours before a banked Codex reset expires this device's\n`maxd` sends a notice, or 0 for none. A `maxd` from before\n[`crate::message::RESET_NOTICE_SINCE`] leaves it out and sends none.",
@@ -12287,6 +12760,16 @@
           "const": "gone"
         },
         {
+          "description": "The project's plan has no deployment approvals, as on GitLab's Free\ntier. Since [`crate::message::FORGE_GATES_SINCE`].",
+          "type": "string",
+          "const": "not_on_plan"
+        },
+        {
+          "description": "A GitLab manual job you turned down: GitLab has no way to, so it\nstill waits there for anyone to run it, and MaxHQ no longer shows\nit. Since [`crate::message::FORGE_GATES_SINCE`].",
+          "type": "string",
+          "const": "left"
+        },
+        {
           "description": "An outcome from a newer `maxd`.",
           "type": "string",
           "const": "unknown"
@@ -12397,6 +12880,22 @@
       "properties": {
         "active_minutes": {
           "description": "Minutes between reads of a merge request whose agent worked in the\nlast half hour.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 2,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "backstop_minutes": {
+          "description": "Minutes between checks of such a project while its webhook\ndelivers, which only back the webhook up. Since\n[`crate::message::GITLAB_EVENTS_SINCE`]; left out, the default.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 15,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "events_minutes": {
+          "description": "Minutes between checks of a project a GitLab events task watches,\nwhile no webhook of this device's delivers there. Since\n[`crate::message::GITLAB_EVENTS_SINCE`]; left out, the default.",
           "type": "integer",
           "format": "uint16",
           "default": 2,
@@ -12670,7 +13169,7 @@
       "type": "object",
       "properties": {
         "authors": {
-          "description": "The author associations, such as `OWNER`, that a GitHub event's author\nmust have for it to run the task. Empty lets anyone's events run it, as a\ntask from before the list does. An event with no author, such as a\npush or a star, runs either way.",
+          "description": "The author associations, such as `OWNER`, that a GitHub event's author\nmust have for it to run the task, or for a GitLab event the roles in\nthe project, such as `DEVELOPER`. Empty lets anyone's events run it,\nas a task from before the list does. An event with no author, such\nas a push or a star, runs either way.",
           "type": "array",
           "default": [],
           "items": {
@@ -13945,6 +14444,26 @@
         "size"
       ]
     },
+    "ManualJobs": {
+      "description": "Which of a GitLab pipeline's manual jobs wait on you.",
+      "oneOf": [
+        {
+          "description": "Those the pipeline waits on, which GitLab calls blocking: a manual\njob that may not fail. A deployment waiting for approval counts\nwhatever this says.",
+          "type": "string",
+          "const": "blocking"
+        },
+        {
+          "description": "Every manual job, optional ones too, such as a deploy a pipeline\nthat passed leaves for you to start.",
+          "type": "string",
+          "const": "all"
+        },
+        {
+          "description": "None: only deployments waiting for approval.",
+          "type": "string",
+          "const": "off"
+        }
+      ]
+    },
     "McpCommand": {
       "description": "What an MCP client's config runs to reach the agent tools with an\naccess key. No shell reads it, so every path in it is absolute.",
       "type": "object",
@@ -14928,6 +15447,15 @@
             }
           ]
         },
+        "limit_mb": {
+          "description": "The most the device it goes to takes, in MB, once that said so.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
         "programs": {
           "description": "The programs git runs on either device to pack or unpack it, which\nwait for your yes. At most one for each device.",
           "type": "array",
@@ -15274,6 +15802,17 @@
             }
           ]
         },
+        "restart": {
+          "description": "The agents a restart cut off, for a [`NoticeKind::Restart`], so its\nrow opens the list of them. None for any other notice.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeviceRestart"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "summary": {
           "description": "What the prompt said, for a prompt that said something.",
           "type": [
@@ -15423,6 +15962,11 @@
           "description": "A forge's run waits on your review. It's about no agent: the title\nnames the repository and the summary the run and its environment.\nSince [`crate::message::RUN_GATES_SINCE`]; an older client gets none\nfrom the log.",
           "type": "string",
           "const": "run_gate"
+        },
+        {
+          "description": "A restart of the device cut agents off: the ones that were working,\nor waiting on you, when it went down. It's about no agent: the title\nnames the device, the summary says what became of them, and\n[`Notice::restart`] lists them. Since\n[`crate::message::RESTART_NOTICES_SINCE`]; an older client gets none\nfrom the log.",
+          "type": "string",
+          "const": "restart"
         }
       ]
     },
@@ -15454,6 +15998,149 @@
         "notices",
         "total",
         "unread"
+      ]
+    },
+    "OwnMove": {
+      "description": "What a device tells the one that runs the MaxHQ app about a move an agent\non it asks for itself.",
+      "oneOf": [
+        {
+          "description": "The agent asks to go. The outcome comes once you answered:\n[`crate::message::ActionOutcome::Done`] when it may go, or `Refused`\nwith why not.",
+          "type": "object",
+          "properties": {
+            "about": {
+              "type": "string",
+              "const": "ask"
+            },
+            "ask": {
+              "description": "Where it wants to go.",
+              "$ref": "#/$defs/OwnMoveAsk"
+            }
+          },
+          "required": [
+            "about",
+            "ask"
+          ]
+        },
+        {
+          "description": "The agent's turn is over and it can leave now, if it may still go.\nThe asking device says so again until the move ended, so a lost\nanswer or a restart on either side does no harm. The outcome is\n`Done` while the move runs,\n[`crate::message::ActionOutcome::Started`] with the new agent once it\nmoved, or `Refused` with why it stays.",
+          "type": "object",
+          "properties": {
+            "about": {
+              "type": "string",
+              "const": "ready"
+            },
+            "key": {
+              "description": "The ask's key.",
+              "$ref": "#/$defs/IdempotencyKey"
+            },
+            "unsaved": {
+              "description": "Whether work in its folder would stay behind now, as\n[`Departure::unsaved`] says it.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "about",
+            "key"
+          ]
+        },
+        {
+          "description": "The agent stays after all, as when you stopped it. An open card\ncloses and a yes nobody used is gone. The outcome is `Done`.",
+          "type": "object",
+          "properties": {
+            "about": {
+              "type": "string",
+              "const": "off"
+            },
+            "key": {
+              "description": "The ask's key.",
+              "$ref": "#/$defs/IdempotencyKey"
+            }
+          },
+          "required": [
+            "about",
+            "key"
+          ]
+        }
+      ]
+    },
+    "OwnMoveAsk": {
+      "description": "Where an agent on the asking device wants to go, and what its device says\nof it. None of it can be checked, so the card shows it as that device's\nword.",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "The account there, or none for one like the agent's.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AccountId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "departure": {
+          "description": "Its name, its mode and what would stay behind, with no summary yet.",
+          "$ref": "#/$defs/Departure"
+        },
+        "key": {
+          "description": "Names the ask.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "label": {
+          "description": "Its account's name on its device.",
+          "type": "string"
+        },
+        "model": {
+          "description": "The model there, or none for the account's default.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "place": {
+          "description": "The folder there, or none for its project's.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentPlace"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "project": {
+          "description": "The project it works in, if it's in one.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProjectId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "project_name": {
+          "description": "That project's name.",
+          "type": "string"
+        },
+        "to": {
+          "description": "The device it wants to go to.",
+          "$ref": "#/$defs/DeviceId"
+        },
+        "vendor": {
+          "description": "Its vendor.",
+          "$ref": "#/$defs/Vendor"
+        }
+      },
+      "required": [
+        "key",
+        "to",
+        "departure",
+        "vendor",
+        "label"
       ]
     },
     "PairId": {
@@ -15809,6 +16496,29 @@
             "kind",
             "server",
             "models"
+          ]
+        },
+        {
+          "description": "Something about the move an agent on the asking device asks for\nitself, for the device that runs the MaxHQ app, which decides about\nit. The asking device never says that you approved, that a device was\nchecked or that you let the agent go before: the asked device finds\nall three out itself. Since\n[`crate::message::MOVE_FROM_ELSEWHERE_SINCE`]; an older `maxd` reads\n[`PeerRequest::Unknown`] and refuses.",
+          "type": "object",
+          "properties": {
+            "agent": {
+              "description": "The agent, on the asking device.",
+              "$ref": "#/$defs/AgentId"
+            },
+            "ask": {
+              "description": "What about it.",
+              "$ref": "#/$defs/OwnMove"
+            },
+            "kind": {
+              "type": "string",
+              "const": "own_move"
+            }
+          },
+          "required": [
+            "kind",
+            "agent",
+            "ask"
           ]
         },
         {
@@ -17578,6 +18288,28 @@
         }
       ]
     },
+    "RememberedAddresses": {
+      "description": "How long the phones' books keep an address a device's network access\nstopped listing, and how many. A phone hears of a new book only over a\nconnection, so a book that dropped the tailnet address while Tailscale\nwas off could leave it no way back. The Mac that writes the books reads\nthese from the device's settings. They sit apart from\n[`NetworkAccessSettings`] so an app from before them, which sends that\nwhole, can't reset them.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "description": "The most such addresses a book keeps for the device, the latest\nfirst, from 1 to [`REMEMBERED_ADDRESSES_MAX`]. They come after every\naddress the device lists now, which a book always keeps.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 8,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "days": {
+          "description": "Days a book keeps an address after the device stopped listing it,\nup to [`REMEMBER_DAYS_MAX`], or 0 to keep none.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 30,
+          "maximum": 65535,
+          "minimum": 0
+        }
+      }
+    },
     "ResetCreditOutcome": {
       "description": "What Codex answered when asked to spend a banked reset, from\n[`ActionOutcome::ResetCredit`]. Since protocol 58.",
       "oneOf": [
@@ -17646,6 +18378,194 @@
           "type": "string",
           "const": "dismissed"
         }
+      ]
+    },
+    "RewindItem": {
+      "description": "One thing an agent did.",
+      "type": "object",
+      "properties": {
+        "item": {
+          "description": "The item that shows it.",
+          "$ref": "#/$defs/ItemId"
+        },
+        "text": {
+          "description": "One line that says what it was.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "item",
+        "text"
+      ]
+    },
+    "RewindList": {
+      "description": "One kind of thing an agent did: how many, and the first\n[`MAX_LISTED`], oldest first. What stayed the last time you took it back\ncounts too, but isn't named, since its items went then.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "description": "How many there are.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "items": {
+          "description": "Each, with the item that shows it.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RewindItem"
+          }
+        }
+      },
+      "required": [
+        "count",
+        "items"
+      ]
+    },
+    "RewindPlan": {
+      "description": "What taking an agent back to just before one of your messages does.",
+      "type": "object",
+      "properties": {
+        "asks_again": {
+          "description": "Whether the agent asks again for what you allowed for its session,\nsince a copy forgets those answers.",
+          "type": "boolean"
+        },
+        "attachments": {
+          "description": "The files sent with it. Each can go with the next message as it is.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AttachmentRef"
+          }
+        },
+        "messages": {
+          "description": "How many of your messages after this one go with them.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "refs": {
+          "description": "The refs in the text, in text order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InlineRef"
+          }
+        },
+        "replies": {
+          "description": "How many of the agent's replies go, the one to this message\nincluded.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "session": {
+          "description": "What the agent still has of the conversation before the message.",
+          "$ref": "#/$defs/RewindSession"
+        },
+        "stays": {
+          "description": "What already happened and stays as it is.",
+          "$ref": "#/$defs/RewindStays"
+        },
+        "text": {
+          "description": "The message's text, for the composer, with U+FFFC where each placed\nref sits.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "refs",
+        "attachments",
+        "replies",
+        "messages",
+        "session",
+        "asks_again",
+        "stays"
+      ]
+    },
+    "RewindSession": {
+      "description": "What an agent has of the conversation before the message it went back\nto.",
+      "oneOf": [
+        {
+          "description": "All of it: the CLI copies its session up to there.",
+          "type": "string",
+          "const": "copy"
+        },
+        {
+          "description": "Nothing, since the message was the first. A new session starts.",
+          "type": "string",
+          "const": "fresh"
+        },
+        {
+          "description": "The parts that fit in front of your next message, without its\nthinking, what tools gave back or attached files. The CLI can't\ncopy its session up to there, so a new one starts.",
+          "type": "string",
+          "const": "summary"
+        }
+      ]
+    },
+    "RewindStays": {
+      "description": "What an agent did after the message, which going back doesn't undo. It\ncomes from the timeline, so a commit or a push is found by the command\nthat made it, and what a command did to another service can't be known.",
+      "type": "object",
+      "properties": {
+        "commands": {
+          "description": "The commands it ran.",
+          "$ref": "#/$defs/RewindList"
+        },
+        "commits": {
+          "description": "The commits those made. The text is the short hash and the subject,\nor the command when git printed neither.",
+          "$ref": "#/$defs/RewindList"
+        },
+        "files": {
+          "description": "The files it edited in its folder, by path, each once.",
+          "$ref": "#/$defs/RewindList"
+        },
+        "messages": {
+          "description": "The agents it started or wrote to. The text is what it did.",
+          "$ref": "#/$defs/RewindList"
+        },
+        "outside": {
+          "description": "The files it edited outside its folder, by path, each once.",
+          "$ref": "#/$defs/RewindList"
+        },
+        "pulls": {
+          "description": "The pull and merge requests it opened. The text is the link.",
+          "$ref": "#/$defs/RewindList"
+        },
+        "pushes": {
+          "description": "The commands that pushed.",
+          "$ref": "#/$defs/RewindList"
+        },
+        "running": {
+          "description": "What it started that still runs, or none when nothing does.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentRunning"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "running_stops": {
+          "description": "Whether going back stops what still runs: the agent's own CLI stops\nand takes its background commands along. A Codex agent's go on.",
+          "type": "boolean"
+        },
+        "subagents": {
+          "description": "The sub-agents it ran, whose own work isn't in the other lists.",
+          "$ref": "#/$defs/RewindList"
+        },
+        "tools": {
+          "description": "Calls to tools of MCP servers other than MaxHQ's own, which may have\nchanged something elsewhere. The text is the server and the tool.",
+          "$ref": "#/$defs/RewindList"
+        }
+      },
+      "required": [
+        "commands",
+        "commits",
+        "pushes",
+        "pulls",
+        "messages",
+        "tools",
+        "subagents",
+        "files",
+        "outside",
+        "running_stops"
       ]
     },
     "Run": {
@@ -17734,6 +18654,11 @@
           "description": "A GitHub event.",
           "type": "string",
           "const": "github"
+        },
+        {
+          "description": "A GitLab event. Since [`crate::message::GITLAB_EVENTS_SINCE`].",
+          "type": "string",
+          "const": "gitlab"
         }
       ]
     },
@@ -17760,6 +18685,10 @@
           "format": "uint32",
           "minimum": 0
         },
+        "manual_jobs": {
+          "description": "Which of a GitLab pipeline's manual jobs wait on you. Since\n[`crate::message::FORGE_GATES_SINCE`]; left out, or one from a newer\n`maxd`, it reads as [`ManualJobs::Blocking`], the default.",
+          "$ref": "#/$defs/ManualJobs"
+        },
         "muted": {
           "description": "The repositories not watched, as [`muted_key`] names them.",
           "type": "array",
@@ -17769,6 +18698,17 @@
         },
         "phones_approve": {
           "description": "Whether a phone may approve a gate here. Even then only a phone the\nMac lets do everything on this device may; any paired phone may\nreject. Since [`crate::message::RUN_GATE_ANSWERS_SINCE`]; left out,\nit reads as true, the default.",
+          "type": "boolean"
+        },
+        "pipeline_days": {
+          "description": "Days a GitLab pipeline's gates count for, at most\n[`MAX_PIPELINE_DAYS`]; 0 counts them at any age. An older pipeline\nthat still waits is left out, as one a newer commit took the place\nof. Since [`crate::message::FORGE_GATES_SINCE`]; left out, it reads\nas [`DEFAULT_PIPELINE_DAYS`].",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "start_approved": {
+          "description": "Whether approving a GitLab deployment starts its job too, once\nGitLab has every approval it needs: GitLab itself leaves an approved\njob waiting for someone to run it. Since\n[`crate::message::FORGE_GATES_SINCE`]; left out, it reads as true, the\ndefault.",
           "type": "boolean"
         },
         "watch": {
@@ -18739,7 +19679,7 @@
           "type": "string"
         },
         "next_run": {
-          "description": "When the timer fires next, set by `maxd`. None for a webhook, GitHub\nevents or a paused task.",
+          "description": "When the timer fires next, set by `maxd`. None for a webhook, a\nforge's events or a paused task.",
           "anyOf": [
             {
               "$ref": "#/$defs/Timestamp"
@@ -18754,7 +19694,7 @@
           "$ref": "#/$defs/PermissionId"
         },
         "prompt": {
-          "description": "What the run sends the agent. For a webhook or GitHub events, a\ntemplate that takes values from the request.",
+          "description": "What the run sends the agent. For a webhook or a forge's events, a\ntemplate that takes values from the request.",
           "type": "string"
         },
         "target": {
@@ -18778,7 +19718,7 @@
       ]
     },
     "TaskDelivery": {
-      "description": "One request to a webhook, or one GitHub event, and what came of it.",
+      "description": "One request to a webhook, or one event from a forge, and what came of\nit.",
       "type": "object",
       "properties": {
         "body_bytes": {
@@ -18802,7 +19742,7 @@
           ]
         },
         "id": {
-          "description": "The request, or the GitHub event's ID.",
+          "description": "The request, or the forge event's ID.",
           "type": "string"
         },
         "method": {
@@ -19529,6 +20469,42 @@
           "required": [
             "type",
             "repo",
+            "events",
+            "rules"
+          ]
+        },
+        {
+          "description": "On events in a GitLab project, which `maxd` hears through a project\nwebhook it makes with your sign-in there, or else polls for. Since\n[`crate::message::GITLAB_EVENTS_SINCE`]; an older client never sees\none.",
+          "type": "object",
+          "properties": {
+            "events": {
+              "description": "The event kinds, as GitLab's webhooks name them in\n`object_kind`: `push`, `tag_push`, `merge_request`, `note`,\n`issue`, `pipeline` and `release`.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "host": {
+              "description": "The GitLab's host, in lower case, such as `gitlab.com`.",
+              "type": "string"
+            },
+            "project": {
+              "description": "The project's full path there, such as `group/sub/project`.",
+              "type": "string"
+            },
+            "rules": {
+              "description": "Which events run the task, the same way a webhook's do. Its\n`authors` are GitLab roles, such as `DEVELOPER`.",
+              "$ref": "#/$defs/HookRules"
+            },
+            "type": {
+              "type": "string",
+              "const": "gitlab_events"
+            }
+          },
+          "required": [
+            "type",
+            "host",
+            "project",
             "events",
             "rules"
           ]

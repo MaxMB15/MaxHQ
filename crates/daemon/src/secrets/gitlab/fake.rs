@@ -7,8 +7,12 @@
 //! application's device flow and hands out tokens such as
 //! `glpat-test-not-a-real-token-1`, takes a pasted token it knows, and
 //! answers the REST and GraphQL reads and writes a merge request's source
-//! makes, from what the test put in its state. It keeps every request it
-//! got, and can answer every one with 429.
+//! makes, and those of the runs that wait on you, its manual jobs and its
+//! deployments held for approval, and a project's webhooks, from what the
+//! test put in its state. It makes and revokes project access tokens for
+//! containers, whose bots reach that project alone. It keeps every request
+//! it got, and can answer
+//! every one with 429.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -82,6 +86,50 @@ pub struct State {
     pub rate: Option<(u32, u32, u64)>,
     /// Whether the user may merge and approve.
     pub may_write: bool,
+    /// What holds the project's pipelines, for the runs that wait on you.
+    pub gates: Gates,
+    /// Whether the user who signed in is a Maintainer of the project.
+    pub maintainer: bool,
+    /// Whether the project may have project access tokens, which gitlab.com
+    /// keeps to Premium and Ultimate.
+    pub project_tokens: bool,
+    /// The project access tokens made, as GitLab lists them, with the token
+    /// itself and whether it was revoked.
+    pub made: Vec<Value>,
+    /// The tokens whose user is a project's bot, which belongs to that
+    /// project alone.
+    pub bots: Vec<String>,
+    /// The project's webhooks, as made, with their secrets.
+    pub hooks: Vec<Value>,
+    /// Whether this GitLab is older than signed webhooks, so it takes no
+    /// signing secret.
+    pub unsigned_hooks: bool,
+}
+
+/// The project every token reaches: its ID and its path.
+pub const PROJECT_ID: u64 = 42;
+/// The project's path.
+pub const PROJECT_PATH: &str = "group/app";
+
+/// A project's pipelines, jobs and deployments, as REST gives them.
+#[derive(Default)]
+pub struct Gates {
+    /// Each pipeline by ID, as `GET .../pipelines/:id` gives it.
+    pub pipelines: HashMap<u64, Value>,
+    /// Every job, as the jobs lists give them, with its `pipeline`.
+    pub jobs: Vec<Value>,
+    /// Every deployment, with its `approval_summary` where the tier has
+    /// one, as `GET .../deployments/:id` gives it.
+    pub deployments: Vec<Value>,
+    /// The protected environments, or none to answer 403, as for a role
+    /// that can't list them.
+    pub protected: Option<Vec<Value>>,
+    /// What an approval is refused with, if anything.
+    pub refuse: Option<(u16, &'static str)>,
+    /// Each approval taken: the deployment, and the body.
+    pub approvals: Vec<(u64, Value)>,
+    /// Each job run, by ID.
+    pub played: Vec<u64>,
 }
 
 /// The server, and what it knows.
@@ -153,6 +201,24 @@ impl Fake {
         rest.split(':').next().unwrap_or_default().to_owned()
     }
 
+    /// A project access token you made for the project, with `scopes`,
+    /// whose bot belongs to the project alone.
+    pub fn bot_token(&self, scopes: &[&'static str]) -> String {
+        let token = self.token(scopes);
+        self.state().bots.push(token.clone());
+        token
+    }
+
+    /// The project access tokens made that weren't revoked.
+    pub fn live_made(&self) -> Vec<Value> {
+        self.state()
+            .made
+            .iter()
+            .filter(|made| made["revoked"] == false)
+            .cloned()
+            .collect()
+    }
+
     /// A personal access token that works, with `scopes`.
     pub fn token(&self, scopes: &[&'static str]) -> String {
         let mut state = self.state();
@@ -182,7 +248,26 @@ impl Default for State {
             limited: false,
             rate: None,
             may_write: true,
+            gates: Gates::default(),
+            maintainer: true,
+            project_tokens: true,
+            made: Vec::new(),
+            bots: Vec::new(),
+            hooks: Vec::new(),
+            unsigned_hooks: false,
         }
+    }
+}
+
+/// A scope by its name, as the fake keeps scopes.
+fn scope(name: &str) -> &'static str {
+    match name {
+        "api" => "api",
+        "read_api" => "read_api",
+        "read_repository" => "read_repository",
+        "write_repository" => "write_repository",
+        "read_user" => "read_user",
+        _ => "other",
     }
 }
 
@@ -382,6 +467,10 @@ impl State {
                 let Some(scopes) = token.and_then(|token| self.tokens.get(token)).cloned() else {
                     return (401, json!({ "message": "401 Unauthorized" }));
                 };
+                let token = token.unwrap_or_default();
+                if let Some(answer) = self.containers(method, target, token, body) {
+                    return answer;
+                }
                 self.api(method, target, &scopes, body)
             }
         }
@@ -401,6 +490,129 @@ impl State {
             "refresh_token": refresh,
             "created_at": 1_765_000_000,
         })
+    }
+
+    /// What the API answers about the project's own access tokens and who
+    /// a token reaches, or none for anything else.
+    fn containers(
+        &mut self,
+        method: &str,
+        target: &str,
+        token: &str,
+        body: &Value,
+    ) -> Option<(u16, Value)> {
+        let (path, query) = target.split_once('?').unwrap_or((target, ""));
+        let bot = self.bots.iter().any(|known| known == token);
+        let tokens_path = format!("/api/v4/projects/{PROJECT_ID}/access_tokens");
+        Some(match (method, path) {
+            ("GET", "/api/v4/projects") if query.contains("membership=true") => {
+                let mine = json!({ "id": PROJECT_ID, "path_with_namespace": PROJECT_PATH });
+                let other = json!({ "id": 7, "path_with_namespace": "someone/else" });
+                (
+                    200,
+                    if bot {
+                        json!([mine])
+                    } else {
+                        json!([mine, other])
+                    },
+                )
+            }
+            ("POST", path) if path == tokens_path => {
+                if !self.project_tokens {
+                    return Some((
+                        403,
+                        json!({ "message": "403 Forbidden - Project access tokens are not available on this plan" }),
+                    ));
+                }
+                if !self.maintainer || bot {
+                    return Some((403, json!({ "message": "403 Forbidden" })));
+                }
+                self.issued += 1;
+                let value = format!("{TOKEN_PREFIX}{}", self.issued);
+                let scopes: Vec<&'static str> = body["scopes"]
+                    .as_array()
+                    .map(|scopes| scopes.iter().filter_map(Value::as_str).map(scope).collect())
+                    .unwrap_or_default();
+                self.tokens.insert(value.clone(), scopes);
+                self.bots.push(value.clone());
+                let id = 100 + self.made.len() as u64;
+                let made = json!({
+                    "id": id,
+                    "name": body["name"],
+                    "description": body["description"],
+                    "scopes": body["scopes"],
+                    "expires_at": body["expires_at"],
+                    "access_level": body["access_level"],
+                    "active": true,
+                    "revoked": false,
+                    "token": value,
+                });
+                self.made.push(made.clone());
+                (201, made)
+            }
+            ("DELETE", path) if path.starts_with(&format!("{tokens_path}/")) => {
+                if !self.maintainer || bot {
+                    return Some((403, json!({ "message": "403 Forbidden" })));
+                }
+                let id = path
+                    .rsplit('/')
+                    .next()
+                    .and_then(|id| id.parse::<u64>().ok());
+                match self.made.iter().position(|made| made["id"].as_u64() == id) {
+                    Some(at) => {
+                        self.revoke(at);
+                        (204, Value::Null)
+                    }
+                    None => (404, json!({ "message": "404 Not Found" })),
+                }
+            }
+            ("DELETE", "/api/v4/personal_access_tokens/self") => {
+                match self.made.iter().position(|made| made["token"] == token) {
+                    Some(at) => self.revoke(at),
+                    None => {
+                        self.tokens.remove(token);
+                    }
+                }
+                (204, Value::Null)
+            }
+            ("GET", path)
+                if path
+                    .strip_prefix("/api/v4/projects/")
+                    .is_some_and(|rest| !rest.contains('/')) =>
+            {
+                let rest = path.strip_prefix("/api/v4/projects/").unwrap_or_default();
+                let asked = url::form_urlencoded::parse(rest.as_bytes())
+                    .next()
+                    .map(|(name, _)| name.into_owned())
+                    .unwrap_or_default();
+                if bot && !asked.eq_ignore_ascii_case(PROJECT_PATH) {
+                    return Some((404, json!({ "message": "404 Project Not Found" })));
+                }
+                let level = if bot || !self.maintainer { 30 } else { 40 };
+                let mut project = self.project.clone();
+                project["id"] = json!(PROJECT_ID);
+                project["path_with_namespace"] = json!(PROJECT_PATH);
+                // A role the test set stands, except for a bot's.
+                if bot || project.get("permissions").is_none() {
+                    project["permissions"] = json!({
+                        "project_access": { "access_level": level },
+                        "group_access": null,
+                    });
+                }
+                (200, project)
+            }
+            _ => return None,
+        })
+    }
+
+    /// Revokes the made token at `at`.
+    fn revoke(&mut self, at: usize) {
+        let made = &mut self.made[at];
+        made["revoked"] = json!(true);
+        made["active"] = json!(false);
+        if let Some(value) = made["token"].as_str() {
+            self.tokens.remove(value);
+        }
     }
 
     /// What the API answers a signed-in request.
@@ -425,6 +637,8 @@ impl State {
                 (404, json!({ "message": "404 Not Found" }))
             }
             ("POST", "/api/graphql") => (200, self.graphql(body)),
+            (_, path) if Gates::serves(path) => self.gates.answer(method, target, scopes, body),
+            (_, path) if path.contains("/hooks") => self.project_hooks(method, path, scopes, body),
             ("GET", path) if path.ends_with("/repository/branches") => {
                 (200, json!([{ "name": "main" }, { "name": "fix" }]))
             }
@@ -513,6 +727,70 @@ impl State {
         }
     }
 
+    /// What the API answers about the project's webhooks, each one as
+    /// GitLab shows it: with whether it has a secret token and a signing
+    /// secret, never the secrets.
+    fn project_hooks(
+        &mut self,
+        method: &str,
+        path: &str,
+        scopes: &[&str],
+        body: &Value,
+    ) -> (u16, Value) {
+        if !scopes.is_empty() && !scopes.contains(&"api") {
+            return (403, json!({ "message": "403 Forbidden" }));
+        }
+        let shown = |hook: &Value| {
+            let mut hook = hook.clone();
+            if let Some(fields) = hook.as_object_mut() {
+                fields.remove("token");
+                fields.remove("signing_token");
+            }
+            hook
+        };
+        let id = path
+            .rsplit('/')
+            .next()
+            .and_then(|id| id.parse::<u64>().ok());
+        let signed = !self.unsigned_hooks;
+        let take = |hook: &mut Value, body: &Value| {
+            if let (Some(hook), Some(body)) = (hook.as_object_mut(), body.as_object()) {
+                for (name, value) in body {
+                    hook.insert(name.clone(), value.clone());
+                }
+            }
+            hook["token_present"] = json!(hook["token"].is_string());
+            hook["signing_token_present"] = json!(signed && hook["signing_token"].is_string());
+        };
+        match (method, id) {
+            ("GET", None) => (200, Value::Array(self.hooks.iter().map(shown).collect())),
+            ("POST", None) => {
+                let id = 100 + self.hooks.len() as u64 + self.requests.len() as u64;
+                let mut hook = json!({ "id": id, "alert_status": "executable" });
+                take(&mut hook, body);
+                self.hooks.push(hook.clone());
+                (201, shown(&hook))
+            }
+            ("PUT", Some(id)) => match self.hooks.iter_mut().find(|hook| hook["id"] == json!(id)) {
+                Some(hook) => {
+                    take(hook, body);
+                    (200, shown(hook))
+                }
+                None => (404, json!({ "message": "404 Not found" })),
+            },
+            ("DELETE", Some(id)) => {
+                let before = self.hooks.len();
+                self.hooks.retain(|hook| hook["id"] != json!(id));
+                if self.hooks.len() < before {
+                    (204, Value::Null)
+                } else {
+                    (404, json!({ "message": "404 Not found" }))
+                }
+            }
+            _ => (404, json!({ "message": "404 Not found" })),
+        }
+    }
+
     /// The items of `all` whose title holds the `search` in `target`, or
     /// all of them without one.
     fn searched(&self, all: &[Value], target: &str) -> Vec<Value> {
@@ -543,6 +821,172 @@ impl State {
             .and_then(|iid| iid.parse().ok())
             .unwrap_or(0);
         json!({ "data": { "project": { "mergeRequest": self.mrs.get(&iid) } } })
+    }
+}
+
+impl Gates {
+    /// Whether `path` is one of a project's pipelines, jobs, deployments
+    /// or protected environments.
+    fn serves(path: &str) -> bool {
+        let Some(rest) = path.strip_prefix("/api/v4/projects/") else {
+            return false;
+        };
+        let rest = rest.split_once('/').map_or("", |(_, rest)| rest);
+        ["jobs", "pipelines", "deployments", "protected_environments"]
+            .iter()
+            .any(|part| rest == *part || rest.starts_with(&format!("{part}/")))
+    }
+
+    /// What the API answers about a project's runs.
+    fn answer(
+        &mut self,
+        method: &str,
+        target: &str,
+        scopes: &[&str],
+        body: &Value,
+    ) -> (u16, Value) {
+        let (path, query) = target.split_once('?').unwrap_or((target, ""));
+        let rest = path
+            .strip_prefix("/api/v4/projects/")
+            .and_then(|rest| rest.split_once('/'))
+            .map_or("", |(_, rest)| rest);
+        let parts: Vec<&str> = rest.split('/').collect();
+        let manual = query.contains("manual");
+        let not_found = || (404, json!({ "message": "404 Not found" }));
+        let id = |at: usize| parts.get(at).and_then(|part| part.parse::<u64>().ok());
+        if method == "POST" && !scopes.is_empty() && !scopes.contains(&"api") {
+            return (
+                403,
+                json!({ "error": "insufficient_scope", "error_description": "The request requires higher privileges than provided by the access token." }),
+            );
+        }
+        match (method, parts.as_slice()) {
+            ("GET", ["protected_environments"]) => match &self.protected {
+                Some(listed) => (200, Value::Array(listed.clone())),
+                None => (403, json!({ "message": "403 Forbidden" })),
+            },
+            ("GET", ["jobs"]) => (
+                200,
+                Value::Array(
+                    self.jobs
+                        .iter()
+                        .rev()
+                        .filter(|job| !manual || job["status"] == "manual")
+                        .cloned()
+                        .collect(),
+                ),
+            ),
+            ("GET", ["deployments"]) => (
+                200,
+                Value::Array(
+                    self.deployments
+                        .iter()
+                        .rev()
+                        .filter(|deployment| {
+                            !query.contains("status=blocked") || deployment["status"] == "blocked"
+                        })
+                        .cloned()
+                        .collect(),
+                ),
+            ),
+            ("GET", ["deployments", _]) => match self.deployment(id(1)) {
+                Some(found) => (200, found.clone()),
+                None => not_found(),
+            },
+            ("GET", ["pipelines", _]) => match id(1).and_then(|id| self.pipelines.get(&id)) {
+                Some(pipeline) => (200, pipeline.clone()),
+                None => not_found(),
+            },
+            ("GET", ["pipelines", _, "jobs"]) => {
+                let Some(pipeline) = id(1).filter(|id| self.pipelines.contains_key(id)) else {
+                    return not_found();
+                };
+                (
+                    200,
+                    Value::Array(
+                        self.jobs
+                            .iter()
+                            .rev()
+                            .filter(|job| job["pipeline"]["id"].as_u64() == Some(pipeline))
+                            .filter(|job| !manual || job["status"] == "manual")
+                            .cloned()
+                            .collect(),
+                    ),
+                )
+            }
+            ("POST", ["jobs", _, "play"]) => {
+                let Some(job) = id(1).and_then(|id| {
+                    self.jobs
+                        .iter_mut()
+                        .find(|job| job["id"].as_u64() == Some(id))
+                }) else {
+                    return not_found();
+                };
+                if job["status"] != "manual" {
+                    return (400, json!({ "message": "400 Unplayable Job" }));
+                }
+                job["status"] = json!("pending");
+                let played = job["id"].as_u64().unwrap_or(0);
+                self.played.push(played);
+                (200, job.clone())
+            }
+            ("POST", ["deployments", _, "approval"]) => {
+                if let Some((status, message)) = self.refuse {
+                    return (status, json!({ "message": message }));
+                }
+                let Some(found) = id(1) else {
+                    return not_found();
+                };
+                self.approvals.push((found, body.clone()));
+                let Some(deployment) = self.deployment_mut(found) else {
+                    return not_found();
+                };
+                if deployment["approval_summary"].is_null() {
+                    return not_found();
+                }
+                let approved = body["status"] == "approved";
+                let rule = &mut deployment["approval_summary"]["rules"][0];
+                let required = rule["required_approvals"].as_u64().unwrap_or(1);
+                if let Some(approvals) = rule["deployment_approvals"].as_array_mut() {
+                    approvals.push(json!({
+                        "user": { "id": 7, "username": LOGIN },
+                        "status": body["status"],
+                        "comment": body["comment"],
+                    }));
+                }
+                let given = rule["deployment_approvals"]
+                    .as_array()
+                    .map_or(0, |approvals| {
+                        approvals
+                            .iter()
+                            .filter(|approval| approval["status"] == "approved")
+                            .count() as u64
+                    });
+                if !approved {
+                    deployment["status"] = json!("canceled");
+                } else if given >= required {
+                    deployment["status"] = json!("created");
+                }
+                (
+                    201,
+                    json!({ "user": { "username": LOGIN }, "status": body["status"], "comment": body["comment"] }),
+                )
+            }
+            _ => not_found(),
+        }
+    }
+
+    fn deployment(&self, id: Option<u64>) -> Option<&Value> {
+        let id = id?;
+        self.deployments
+            .iter()
+            .find(|deployment| deployment["id"].as_u64() == Some(id))
+    }
+
+    fn deployment_mut(&mut self, id: u64) -> Option<&mut Value> {
+        self.deployments
+            .iter_mut()
+            .find(|deployment| deployment["id"].as_u64() == Some(id))
     }
 }
 

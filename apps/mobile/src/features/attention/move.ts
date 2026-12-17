@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // The buttons of the card of a move an agent asks for, in maxd's order.
-// maxd takes Always allow, and a mode that acts without asking, from a
-// phone only with "Let this phone do everything", so without it the card
+// maxd takes Always allow, a mode that acts without asking and, for an agent
+// another device asks for, Approve in such a mode, from a phone only with "Let this phone do everything", so without it the card
 // leaves them off and says why, as an access card does.
 
 import { type MoveCard, moveCard } from "@maxhq/shared/agent-access/move-card";

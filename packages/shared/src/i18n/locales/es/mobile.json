@@ -723,9 +723,12 @@
 	"Or agree to them in MaxHQ on the Mac, and see the changes there.": "O acéptalos en MaxHQ en el Mac y mira los cambios allí.",
 	"Or agree to them in MaxHQ on the Mac, and see the changes there._windows": "O acéptalos en MaxHQ en el PC y mira los cambios allí.",
 	"Or agree to them in MaxHQ on the Mac, and see the changes there._linux": "O acéptalos en MaxHQ en el equipo y mira los cambios allí.",
+	"Tells the agent you did it after all. It decides whether to switch.": "Le dice al agente que al final lo hiciste. Él decide si cambia de camino.",
 	"The command is asking something the phone can't answer yet. Answer it in this agent's conversation on the Mac, or stop it.": "El comando pregunta algo que el teléfono aún no puede responder. Respóndelo en la conversación de este agente en el Mac, o detenlo.",
 	"The command is asking something the phone can't answer yet. Answer it in this agent's conversation on the Mac, or stop it._windows": "El comando pregunta algo que el teléfono aún no puede responder. Respóndelo en la conversación de este agente en el PC, o detenlo.",
 	"The command is asking something the phone can't answer yet. Answer it in this agent's conversation on the Mac, or stop it._linux": "El comando pregunta algo que el teléfono aún no puede responder. Respóndelo en la conversación de este agente en el equipo, o detenlo.",
 	"Keep private": "Mantener en privado",
-	"Share with the agent": "Compartir con el agente"
+	"Share with the agent": "Compartir con el agente",
+	"MaxHQ can't use this phone's local network": "MaxHQ no puede usar la red local de este teléfono",
+	"iOS keeps MaxHQ off the local network, so this phone can't reach {{name}} at {{address}}. Open Settings and turn on Local Network.": "iOS mantiene a MaxHQ fuera de la red local, así que este teléfono no puede llegar a {{name}} en {{address}}. Abre Ajustes y activa Red local."
 }

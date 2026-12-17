@@ -16,6 +16,7 @@ import {
 	allMovesAllowed,
 	type MoveAllowed,
 	moveAllowedHint,
+	moveAllowedWhere,
 	movesAllowed,
 	takeBackMove,
 } from "@maxhq/shared/agent-access/moves";
@@ -61,7 +62,7 @@ export const MovesAllowed = ({ agent }: { agent: AgentId | null }) => {
 							detail={
 								agent === null
 									? t("May move to {{device}}", { device: row.device })
-									: t("It may move itself there")
+									: moveAllowedWhere(row)
 							}
 						>
 							<button

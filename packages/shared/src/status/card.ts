@@ -27,10 +27,15 @@ export type Check = {
 	readonly state: CheckState;
 	/** What it found, in a sentence. */
 	readonly detail: string;
+	/**
+	 * What to check, under the detail, such as why the try before this one
+	 * failed while the next one runs.
+	 */
+	readonly hint?: string;
 };
 
 /** The checks, in the order they run. */
-export type CheckId = "net" | "tailnet" | "peer" | "ping" | "ssh" | "maxd" | "agents";
+export type CheckId = "net" | "tailnet" | "peer" | "ssh" | "maxd" | "agents";
 
 /** The text of one hover card. */
 export type HoverCard = {

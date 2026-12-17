@@ -1200,7 +1200,10 @@ pub fn default_settings(device: &Device) -> DeviceSettings {
         workflow_quiet_minutes: maxhq_protocol::model::DEFAULT_WORKFLOW_QUIET_MINUTES,
         worktrees: Default::default(),
         agent_guidance: true,
+        remembered_addresses: Default::default(),
         move_limits: Default::default(),
+        repeat_alert_minutes: maxhq_protocol::model::DEFAULT_REPEAT_ALERT_MINUTES,
+        gitlab_containers: Default::default(),
     }
 }
 
@@ -1209,11 +1212,13 @@ fn is_cloning(entity: Option<&Entity>) -> bool {
     matches!(entity, Some(Entity::Workspace(workspace)) if workspace.clone.is_some())
 }
 
-/// Whether the entity is a held agent or one of its attention events.
+/// Whether the entity is a held agent or one of its attention events. An
+/// event about an agent on another device is the session manager's too, so no
+/// observer makes one up or takes one away.
 fn is_held(held: &HashSet<AgentId>, entity: &Entity) -> bool {
     match entity {
         Entity::Agent(agent) => held.contains(&agent.id),
-        Entity::Attention(event) => held.contains(&event.agent),
+        Entity::Attention(event) => event.away.is_some() || held.contains(&event.agent),
         _ => false,
     }
 }
@@ -1625,6 +1630,7 @@ mod tests {
             usage: None,
             update: None,
             worktree: None,
+            ended_with: None,
         })
     }
 
@@ -1772,6 +1778,7 @@ mod tests {
             created_at: Timestamp(5),
             expires_at: None,
             action: None,
+            away: None,
         };
         hub.replace(
             observed,
@@ -1876,6 +1883,7 @@ mod tests {
             created_at: Timestamp(5),
             expires_at: None,
             action: None,
+            away: None,
         };
         let reports = || {
             [

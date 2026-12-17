@@ -2,16 +2,20 @@
 // Copyright (c) 2026 Max Boksem
 
 // The GitLab card on a device's tab: how often its maxd reads the merge
-// requests of the GitLab hosts it's signed in to, and how much of each
-// hour and minute it leaves for you. gitlab.com counts every request, a
-// 304 too, against one limit for you, your browser, glab and git over
-// HTTPS, so these are slower than GitHub's and each is a setting. Each
-// picks from presets or a value you type, and Reset to default puts all
-// five back. The card shows on a device that holds a GitLab sign-in.
+// requests of the GitLab hosts it's signed in to, how much of each hour and
+// minute it leaves for you, and on a maxd that runs GitLab events tasks how
+// often it checks their projects, without a webhook and behind one.
+// gitlab.com counts every request, a 304 too, against one limit for you,
+// your browser, glab and git over HTTPS, so these are slower than GitHub's
+// and each is a setting. Each picks from presets or a value you type, and
+// Reset to default puts them all back. The card shows on a device that
+// holds a GitLab sign-in.
 
 import {
 	activeOptions,
+	backstopOptions,
 	DEFAULT_GITLAB_SETTINGS,
+	eventsOptions,
 	GITLAB_LIMITS,
 	GITLAB_SETTING_WORDS as WORDS,
 	type GitlabFields,
@@ -45,6 +49,8 @@ export const gitlabReadsTerms = (): string[] => [
 	WORDS.quiet,
 	WORDS.reserveHour,
 	WORDS.reserveMinute,
+	WORDS.events,
+	WORDS.backstop,
 	WORDS.reset,
 ];
 
@@ -54,10 +60,13 @@ export const GitlabReadsCard = ({
 	shown,
 	why,
 	note,
+	events,
 	onSave,
 }: {
 	/** The device's name, as the sidebar shows it. */
 	name: string;
+	/** Whether its maxd runs GitLab events tasks, whose checks it then sets. */
+	events: boolean;
 	/** The device's settings for GitLab, with the defaults filled in. */
 	shown: GitlabFields;
 	/** Why they can't change now, such as the device being offline. */
@@ -130,6 +139,30 @@ export const GitlabReadsCard = ({
 					disabled={off}
 				/>
 			</Row>
+			{events ? (
+				<>
+					<Row title={WORDS.events} sub={WORDS.eventsHint}>
+						<PresetPick
+							label={WORDS.events}
+							value={shown.events_minutes}
+							options={eventsOptions(shown.events_minutes)}
+							custom={wait}
+							onPick={(value) => save({ events_minutes: value })}
+							disabled={off}
+						/>
+					</Row>
+					<Row title={WORDS.backstop} sub={WORDS.backstopHint}>
+						<PresetPick
+							label={WORDS.backstop}
+							value={shown.backstop_minutes}
+							options={backstopOptions(shown.backstop_minutes)}
+							custom={wait}
+							onPick={(value) => save({ backstop_minutes: value })}
+							disabled={off}
+						/>
+					</Row>
+				</>
+			) : null}
 			<ResetRow
 				disabled={off || isDefaultGitlabSettings(shown)}
 				onReset={() => onSave(DEFAULT_GITLAB_SETTINGS)}

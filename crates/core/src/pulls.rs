@@ -15,7 +15,7 @@ pub mod created;
 pub mod settle;
 pub mod watch;
 
-pub use created::{changes_pulls, created_by};
+pub use created::{changes_pulls, created_by, git_runs, GitRuns};
 
 /// A PR's key on GitHub in the one spelling MaxHQ keeps: GitHub matches a
 /// repository's name in any case, so it's kept in lower case.

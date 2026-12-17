@@ -52,6 +52,16 @@ fn until(h: &Harness, link: LinkId, check: impl Fn(&DeviceLink) -> bool) {
     }
 }
 
+/// Has `spec` say hello as `device`, and waits until it's known to reach it.
+/// Each link's reports arrive on a task of their own, so without the wait a
+/// link that says hello next could be heard first.
+fn hello_first(h: &Harness, spec: &LinkSpec, device: &str) {
+    hello_as(h, spec, device, None);
+    until(h, spec.id, |line| {
+        line.device == Some(DeviceId::derive(device))
+    });
+}
+
 /// The links an action for `device` went through.
 fn went_through(h: &Harness, device: &str) -> Vec<LinkId> {
     let action = ClientMessage::WindDown {
@@ -103,7 +113,7 @@ fn account_on(device: &str) -> Entity {
 fn a_link_that_names_a_device_another_knows_gets_nothing_until_you_answer() {
     let (h, victim, hostile) = victim_and_hostile();
     let device = DeviceId::derive("victim");
-    hello_as(&h, &victim, "victim", None);
+    hello_first(&h, &victim, "victim");
     hello_as(&h, &hostile, "victim", None);
     until(&h, hostile.id, |line| line.claim.is_some());
 
@@ -161,7 +171,7 @@ fn a_link_that_names_a_device_another_knows_gets_nothing_until_you_answer() {
 fn a_second_route_you_say_is_the_same_device_reaches_it_too() {
     let (h, real, second) = victim_and_hostile();
     let device = DeviceId::derive("victim");
-    hello_as(&h, &real, "victim", None);
+    hello_first(&h, &real, "victim");
     hello_as(&h, &second, "victim", None);
     until(&h, second.id, |line| line.claim.is_some());
 
@@ -185,7 +195,7 @@ fn a_second_route_you_say_is_the_same_device_reaches_it_too() {
 #[test]
 fn a_link_you_say_is_a_different_device_stays_held_until_you_ask_again() {
     let (h, victim, hostile) = victim_and_hostile();
-    hello_as(&h, &victim, "victim", None);
+    hello_first(&h, &victim, "victim");
     hello_as(&h, &hostile, "victim", None);
     until(&h, hostile.id, |line| line.claim.is_some());
 
@@ -219,7 +229,7 @@ fn a_link_you_say_is_a_different_device_stays_held_until_you_ask_again() {
 fn forgetting_a_links_identity_asks_again_at_its_next_hello() {
     let (h, real, second) = victim_and_hostile();
     let device = DeviceId::derive("victim");
-    hello_as(&h, &real, "victim", None);
+    hello_first(&h, &real, "victim");
     hello_as(&h, &second, "victim", None);
     until(&h, second.id, |line| line.claim.is_some());
     h.devices.answer_claim(second.id, true).unwrap();

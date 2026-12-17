@@ -13,6 +13,7 @@ import {
 	type DeviceId,
 	type DeviceSettings,
 	FINISHED_MINUTES_MAX,
+	PIPELINE_DAYS_MAX,
 	RUN_GATE_EVERY_MAX,
 	RUN_GATE_EVERY_MIN,
 	type RunGateWatch,
@@ -47,6 +48,9 @@ export const EVERY_RANGE: Range = {
 
 /** The minutes a typed time a finished run's card stays may be, as maxd keeps them. */
 export const FINISHED_RANGE: Range = { unit: "minutes", low: 0, high: FINISHED_MINUTES_MAX };
+
+/** The days a typed age limit for a GitLab pipeline may be, as maxd keeps them; 0 is Never. */
+export const PIPELINE_DAYS_RANGE: Range = { unit: "count", low: 0, high: PIPELINE_DAYS_MAX };
 
 /** The picker's value for no device picked. */
 export const AUTO = "auto";
@@ -109,8 +113,10 @@ export const allDefault = (view: ViewState): boolean =>
 
 /**
  * What Reset to default saves: each device that can watch back at no pick,
- * a check every minute, nothing muted, phones that may approve and an
- * hour for a finished run's card. Only those that differ.
+ * a check every minute, nothing muted, phones that may approve, an hour
+ * for a finished run's card, and on GitLab the manual jobs a pipeline
+ * waits on, for a week, with an approved deployment started. Only those
+ * that differ.
  */
 export const resetChanges = (
 	view: ViewState

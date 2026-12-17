@@ -995,6 +995,7 @@ fn agent_on(account: AccountId, name: &str, activity: Activity, model: Option<&s
         usage: None,
         update: None,
         worktree: None,
+        ended_with: None,
     }
 }
 

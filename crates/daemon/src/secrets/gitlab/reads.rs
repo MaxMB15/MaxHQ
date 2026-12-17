@@ -163,7 +163,7 @@ impl Secrets {
     }
 
     /// The device's settings for reading GitLab.
-    fn gitlab_settings(&self) -> GitlabSettings {
+    pub(crate) fn gitlab_settings(&self) -> GitlabSettings {
         match self
             .inner
             .hub

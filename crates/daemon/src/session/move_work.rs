@@ -18,6 +18,16 @@
 //! wrong before that clears what's on the other device. The old folder
 //! stays as it was either way: work that's been copied isn't pushed, so a
 //! worktree kept for it stays kept.
+//!
+//! A device that asks for the move of its own agent, as `move_away` says,
+//! may have been broken into, and then everything above is only its word. So
+//! nothing it says is taken for another device's or longer than a card has
+//! room for. The device that runs the move holds the pack to the limit of
+//! the one the work goes to, and to the branch and the ignored files on the
+//! card. A card that showed no work lets none along, and neither does a
+//! standing yes. There it lands on a branch of its own, and none of its
+//! files run because you trusted the project's. No work from another device
+//! starts the project's setup command, which would run outside the sandbox.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -39,7 +49,7 @@ use tracing::info;
 use super::agent_tools::failure;
 use super::holders::Checkout;
 use super::idem::{Outcome, Seen};
-use super::move_agent::{Done, Later, Mover, ALREADY_THERE, NOT_HOME};
+use super::move_agent::{Done, Later, Mover, ALREADY_THERE, NOT_HOME, WENT_ON};
 use super::move_self::Leaving;
 use super::{refused, Input, Manager};
 use crate::agents::Unreachable;
@@ -90,10 +100,20 @@ pub(super) struct Taking {
     work: MoveWork,
     /// The commits the other device has.
     has: Vec<String>,
+    /// Whether the device it leaves asked for the move.
+    unproven: bool,
+}
+
+/// The work that would come with an agent, for the device it goes to to say
+/// where that lands.
+pub(super) struct Comes {
+    pub(super) work: Option<Box<WorkLook>>,
+    /// Whether the device it comes from asked for the move.
+    pub(super) unproven: bool,
 }
 
 /// An agent whose work is on its way to another device.
-pub(super) struct Away {
+pub(super) struct Underway {
     /// The move.
     key: IdempotencyKey,
     /// When it counts as called off, if nobody asks for more of the work.
@@ -144,7 +164,7 @@ impl Manager {
                 device: from,
                 agent,
             };
-            let outcome = match mover.look(at, &to, project).await {
+            let outcome = match mover.look(at, &to, project, false).await {
                 Ok(looked) => ActionOutcome::MoveLooked {
                     work: looked.work.map(|work| Box::new(shown(work))),
                 },
@@ -156,23 +176,29 @@ impl Manager {
 
     /// Whether an agent's work is on its way to another device.
     pub(super) fn work_is_away(&self, lead: AgentId) -> bool {
-        let away = self.moves.away.get(&lead);
-        away.is_some_and(|away| away.until > self.clock.now())
+        let underway = self.moves.underway.get(&lead);
+        underway.is_some_and(|underway| underway.until > self.clock.now())
     }
 
     /// Runs a step of taking work along, off the loop.
     pub(super) fn work_step(&mut self, step: AgentMoveStep, done: Done) {
         let until = self.clock.now() + AWAY;
-        let away = &mut self.moves.away;
+        let underway = &mut self.moves.underway;
         match &step {
             AgentMoveStep::PackWork { key, agent, .. } => {
-                away.insert(*agent, Away { key: *key, until });
+                // The device that runs the move was silent for so long that
+                // the agent works here again.
+                if self.held.get(agent).is_some_and(|held| held.went_on) {
+                    let _ = done.send(refused(WENT_ON));
+                    return;
+                }
+                underway.insert(*agent, Underway { key: *key, until });
             }
             AgentMoveStep::ReadWork { key, .. } => {
-                let sent = away.values_mut().filter(|away| away.key == *key);
-                sent.for_each(|away| away.until = until);
+                let sent = underway.values_mut().filter(|sent| sent.key == *key);
+                sent.for_each(|sent| sent.until = until);
             }
-            AgentMoveStep::DropWork { key } => away.retain(|_, away| away.key != *key),
+            AgentMoveStep::DropWork { key } => underway.retain(|_, sent| sent.key != *key),
             _ => {}
         }
         let answer = self.work_answer(step);
@@ -223,8 +249,9 @@ impl Manager {
                 pack,
                 branch,
                 trusted,
+                unproven,
             } => {
-                let at = match self.lands_at(&to) {
+                let at = match self.lands_at(&to, unproven) {
                     Ok(at) => at,
                     Err(reason) => return refuse(reason),
                 };
@@ -245,16 +272,31 @@ impl Manager {
         }
     }
 
+    /// Forgets the work of an agent that stays after all, so it's no longer
+    /// kept from starting and what's packed goes.
+    pub(super) fn keep_work(&mut self, lead: AgentId) {
+        if let Some(sent) = self.moves.underway.remove(&lead) {
+            let works = self.moves.works.clone();
+            tokio::spawn(async move { works.drop_work(sent.key).await });
+        }
+    }
+
     /// What an agent that's let go hears about the work in its folder.
     pub(super) fn work_leaves(&self, lead: AgentId) -> &'static str {
-        let stays = self.held.get(&lead).is_some_and(|held| {
-            matches!(&held.leaving, Some(Leaving::Waits { plan }) if plan.work.stays.is_some())
-        });
-        if stays {
-            "Files and uncommitted changes stay here."
-        } else {
-            "Your commits and changes in this folder go along, also what you still do now, and \
-             files git ignores stay here."
+        match self.held.get(&lead).and_then(|held| held.leaving.as_ref()) {
+            Some(Leaving::Waits { plan }) if plan.work.stays.is_some() => {
+                "Files and uncommitted changes stay here."
+            }
+            // Only the device that runs the app knows what you saw.
+            Some(Leaving::ViaHome { .. }) => {
+                "Commits you haven't pushed and changes in this folder go along only if the user \
+                 saw that they do, and new ones can stop the move, so leave the folder as it is \
+                 now. Files git ignores stay here."
+            }
+            _ => {
+                "Your commits and changes in this folder go along, also what you still do now, \
+                 and files git ignores stay here."
+            }
         }
     }
 
@@ -290,7 +332,7 @@ impl Manager {
 
     /// Where work for an agent that goes to `to` lands here, or why it
     /// can't.
-    fn lands_at(&self, to: &MoveTo) -> Result<work::Where, String> {
+    fn lands_at(&self, to: &MoveTo, unproven: bool) -> Result<work::Where, String> {
         let folder = match &to.place {
             AgentPlace::Folder { path } => Some(PathBuf::from(path)),
             AgentPlace::Workspace { .. } => None,
@@ -298,11 +340,11 @@ impl Manager {
         let (check, _, folder) = self.move_checked(to, folder)?;
         let folder = folder
             .ok_or_else(|| rules::stays(&WorkStays::Container, "that device", "this device"))?;
-        Ok(self.lands_in(folder, check.workspace))
+        Ok(self.lands_in(folder, check.workspace, unproven))
     }
 
     /// Where work for an agent in `folder` of `workspace` lands here.
-    fn lands_in(&self, folder: PathBuf, workspace: WorkspaceId) -> work::Where {
+    fn lands_in(&self, folder: PathBuf, workspace: WorkspaceId, unproven: bool) -> work::Where {
         let settings = self.device_settings();
         let limit_mb = match settings.move_limits.in_range().work_mb {
             0 => MoveLimits::MAX_WORK_MB,
@@ -314,21 +356,22 @@ impl Manager {
             project: self.project_name(workspace),
             kept: self.project_worktrees(workspace),
             limit_mb,
+            unproven,
             now: self.clock.wall(),
         }
     }
 
-    /// Says where `look`'s work would land, for a check of a move into
-    /// `folder`, or into a container with none.
+    /// Says where the work that `comes` would land, for a check of a move
+    /// into `folder`, or into a container with none.
     pub(super) fn landing_there(
         &self,
-        look: Option<Box<WorkLook>>,
+        comes: Comes,
         workspace: WorkspaceId,
         folder: Option<PathBuf>,
     ) -> impl Future<Output = Option<Box<WorkLanding>>> + Send + 'static {
-        let at = folder.map(|folder| self.lands_in(folder, workspace));
+        let at = folder.map(|folder| self.lands_in(folder, workspace, comes.unproven));
         async move {
-            let look = look?;
+            let look = comes.work?;
             let Some(at) = at else {
                 return Some(Box::new(WorkLanding {
                     stays: Some(WorkStays::Container),
@@ -373,6 +416,19 @@ impl Manager {
     }
 }
 
+impl Looked {
+    /// The same for a device that `said` earlier whether the folder has
+    /// work, in case it's too old to say more now.
+    pub(super) fn or_said(self, said: Option<bool>) -> Self {
+        let unsaved = self.unsaved.or(said);
+        Self {
+            unsaved,
+            work: self.work.filter(|_| unsaved != Some(false)),
+            ..self
+        }
+    }
+}
+
 impl Spot {
     /// Looks at the work, given the commits the other device `has`.
     async fn look(self, has: Vec<String>) -> WorkLook {
@@ -409,19 +465,22 @@ impl Spot {
 
 impl Mover {
     /// Asks both devices about a move of the agent `at` to `to`, and about
-    /// the work in its folder. `project` is the one the agent works in.
-    /// Nothing changes on either.
+    /// the work in its folder. `project` is the one the agent works in, and
+    /// `unproven` says whether the device it's on asks for the move. Nothing
+    /// changes on either.
     pub(super) async fn look(
         &self,
         at: AgentAt,
         to: &MoveTo,
         project: Option<ProjectId>,
+        unproven: bool,
     ) -> Result<Looked, String> {
         let (unsaved, first) = self.look_at_work(at, Vec::new()).await?;
         let check = AgentMoveStep::Check {
             to: to.clone(),
             project,
             work: first.clone(),
+            unproven,
         };
         let check = match self.step(to.device, check).await {
             ActionOutcome::Checked { check } => check,
@@ -453,8 +512,8 @@ impl Mover {
     }
 
     /// What the device an agent is on says about the work in its folder:
-    /// whether there is any, and what. An older `maxd` there says nothing
-    /// of it.
+    /// whether there is any, and what, held to what it can say when it's
+    /// another device. An older `maxd` there says nothing of it.
     async fn look_at_work(
         &self,
         at: AgentAt,
@@ -465,7 +524,15 @@ impl Mover {
             has,
         };
         match self.try_step(at.device, step).await {
-            Ok(ActionOutcome::WorkLooked { unsaved, work }) => Ok((unsaved, work)),
+            Ok(ActionOutcome::WorkLooked { unsaved, work }) => {
+                let held = |look| Box::new(rules::from_elsewhere(look, &self.name_of(at.device)));
+                let work = if at.device == self.here() {
+                    work
+                } else {
+                    work.map(|look| held(*look))
+                };
+                Ok((unsaved, work))
+            }
             Ok(outcome @ ActionOutcome::UnknownAgent) => Err(failure(&outcome)),
             Ok(_) => Ok((None, None)),
             Err(Unreachable(reason)) => Err(reason),
@@ -490,6 +557,30 @@ impl Mover {
         Ok(now.work.as_ref().filter(goes).map(|work| Taking {
             work: work.clone(),
             has: now.has.clone(),
+            unproven: false,
+        }))
+    }
+
+    /// The same for a move that the device the agent leaves asks for. It
+    /// takes along no more than you saw, to the branch you saw.
+    pub(super) fn takes_unproven(
+        &self,
+        saw: &MoveWork,
+        now: &Looked,
+        from: DeviceId,
+        to: DeviceId,
+    ) -> Result<Option<Taking>, String> {
+        if let Some(why) = rules::unseen(saw, now.work.as_ref()) {
+            return Err(format!("{why} Ask again, and the user decides."));
+        }
+        let taking = self.takes(saw, now, from, to)?;
+        Ok(taking.map(|taking| Taking {
+            work: MoveWork {
+                lands: saw.lands.clone(),
+                ..taking.work
+            },
+            unproven: true,
+            ..taking
         }))
     }
 
@@ -518,6 +609,7 @@ impl Mover {
                 Err(Broke::Over(reason)) => return Err(reason),
                 Err(Broke::Again(reason)) if starts == STARTS => return Err(reason),
                 Err(Broke::Again(reason)) => {
+                    let reason = visible(&reason);
                     info!(agent = %was.agent, reason, "sending the agent's work again");
                 }
             }
@@ -550,6 +642,12 @@ impl Mover {
         };
         let total = work::total(&pack);
         let state = pack.state.clone();
+        // Only that device says how much it is until now, and the limit is
+        // yours.
+        let name = self.name_of(to.device);
+        if let Some(why) = rules::breaks(&taking.work, total, &state.env_files, &name) {
+            return Err(Broke::Over(why));
+        }
         let branch = taking.work.lands.as_ref().map(|place| place.branch.clone());
         let expect = AgentMoveStep::ExpectWork {
             key,
@@ -557,6 +655,7 @@ impl Mover {
             pack,
             branch: branch.unwrap_or_default(),
             trusted: trusted(true),
+            unproven: taking.unproven,
         };
         let expect = self.patient(to.device, expect, PART_WITHIN).await?;
         let mut at = match expect {
@@ -564,6 +663,8 @@ impl Mover {
             other => return Err(Broke::Over(failure(&other))),
         };
         info!(agent = %was.agent, bytes = total, "sending an agent's work to another device");
+        // What a part of that size comes to in base64.
+        let most = MAX_WORK_PART.div_ceil(3) * 4;
         while at.0 < total {
             let (offset, window_end) = at;
             let room = window_end.saturating_sub(offset).min(MAX_WORK_PART as u64);
@@ -575,7 +676,10 @@ impl Mover {
             // A device that lost what it had says so, and then all of it
             // goes again.
             let data = match self.patient(was.device, read, PART_WITHIN).await? {
-                ActionOutcome::WorkPart { data } if !data.is_empty() => data,
+                ActionOutcome::WorkPart { data } if !data.is_empty() && data.len() <= most => data,
+                ActionOutcome::WorkPart { .. } => {
+                    return Err(Broke::Over("A part of the work came out wrong.".to_owned()))
+                }
                 other => return Err(Broke::Again(failure(&other))),
             };
             let write = AgentMoveStep::WriteWork { key, offset, data };

@@ -7,6 +7,7 @@
 import { t } from "@maxhq/shared/i18n";
 
 import type { DeviceReach } from "@maxhq/shared/status/reach";
+import { needsYouNow } from "@maxhq/shared/view/badge";
 import { all, type ViewState } from "@maxhq/shared/view/replica";
 
 /** Such as "3 live, 1 connecting, 2 not working". */
@@ -23,8 +24,16 @@ export const reachSummary = (devices: readonly DeviceReach[]): string => {
 		.join(", ");
 };
 
-/** Such as "4 agents, 1 needs you", or null when the device runs none. */
-export const agentSummary = (view: ViewState, link: string): string | null => {
+/**
+ * Such as "4 agents, 1 needs you", or null when the device runs none. An
+ * agent that works on while an action it asked of you waits needs you too,
+ * as the badge counts it.
+ */
+export const agentSummary = (
+	view: ViewState,
+	link: string,
+	now: number = Date.now()
+): string | null => {
 	const device = view.tables.device_link.get(link)?.device;
 	if (!device) return null;
 	const agents = all(view, "agent").filter(
@@ -32,7 +41,7 @@ export const agentSummary = (view: ViewState, link: string): string | null => {
 			agent.parent === null && view.tables.workspace.get(agent.workspace)?.device === device
 	);
 	if (agents.length === 0) return null;
-	const asking = agents.filter((agent) => agent.activity.state === "needs_input").length;
+	const asking = agents.filter((agent) => needsYouNow(view, agent, now)).length;
 	return asking > 0
 		? t("{{agents}}, {{count}} need you", {
 				agents: t("{{count}} agents", { count: agents.length }),

@@ -23,7 +23,9 @@
 //! account's banked resets expires, and the app shows that notice too.
 //!
 //! A device names the agents its restart cut off, the ones that were working
-//! or waiting on you, and they get one notification between them.
+//! or waiting on you, and they get one notification between them, whose
+//! click opens the list of them. It shows once, even when the app itself
+//! starts again soon after: the app remembers the reports it showed.
 //!
 //! An action an agent asked you to do alerts by its own clock, which its
 //! device keeps: once when it's asked and once for each reminder, while
@@ -40,6 +42,14 @@
 //! restart doesn't alert again. A gate that goes and comes back, as a run
 //! that asks again at a later job, alerts again.
 //!
+//! A finished turn says what it ended with, in the reply's own first
+//! sentence or heading, and names what it left running by the CLI's own
+//! words for it, never by a command line. An alert about an agent that
+//! says just what its last alert said, within its device's
+//! [`maxhq_protocol::model::DeviceSettings::repeat_alert_minutes`], doesn't
+//! show again, so an agent that ends turn after turn the same way alerts
+//! once. A prompt always shows, since it waits on you.
+//!
 //! The rules live in [`Notifier`], and a [`NotificationSender`] puts the
 //! result on screen or on its way to a phone, so tests check the rules
 //! with a fake sender.
@@ -49,7 +59,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use maxhq_protocol::actions::{ActionMark, ActionNeed};
 use maxhq_protocol::attention::{show_hidden, AttentionEvent, AttentionKind};
 use maxhq_protocol::ids::{AccountId, AgentId, AttentionId, DeviceId, RunGateId};
-use maxhq_protocol::model::{Account, Activity, Agent, Device, DeviceRestart, ResetNotice, Vendor};
+use maxhq_protocol::model::{
+    Account, Activity, Agent, Device, DeviceRestart, ResetNotice, Vendor,
+    DEFAULT_REPEAT_ALERT_MINUTES,
+};
 use maxhq_protocol::phones::PushKind;
 use maxhq_protocol::run_gates::RunGate;
 use maxhq_protocol::state::{Change, Delta, Entity, EntityKey};
@@ -57,6 +70,7 @@ use maxhq_protocol::time::Timestamp;
 
 use crate::store::Store;
 
+pub mod gist;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
@@ -206,6 +220,16 @@ impl Panes {
     }
 }
 
+/// Remembers which restart reports the app put on screen, across its own
+/// runs, so one it showed isn't shown again when the app starts again
+/// while the report is still fresh.
+pub trait RestartsShown: Send {
+    /// Whether the report whose notification has this ID showed before.
+    fn shown(&self, id: &str) -> bool;
+    /// Notes that it showed.
+    fn note(&self, id: &str);
+}
+
 /// Decides which notifications to show and clear as the view changes.
 pub struct Notifier {
     sender: Box<dyn NotificationSender>,
@@ -220,6 +244,9 @@ pub struct Notifier {
     resets: HashMap<AccountId, Option<ResetNotice>>,
     /// The last restart report each device the app could see had.
     restarts: HashMap<DeviceId, Option<DeviceRestart>>,
+    /// The restart reports earlier runs of the app showed, when it keeps
+    /// them.
+    restarts_shown: Option<Box<dyn RestartsShown>>,
     /// When each agent's newest update the app could see came, if it has
     /// one, and when the last one that alerted came.
     updates: HashMap<AgentId, (Option<Timestamp>, Option<Timestamp>)>,
@@ -237,6 +264,11 @@ pub struct Notifier {
     /// The devices the app has heard of gates from, so those in a device's
     /// first report count as known unless they're fresh.
     gate_devices: HashSet<DeviceId>,
+    /// What each agent's last alert said, and when it went out, so one
+    /// that says it again soon after stays quiet.
+    said: HashMap<AgentId, (String, Timestamp)>,
+    /// The time now, which tests set.
+    clock: Box<dyn Fn() -> Timestamp + Send>,
 }
 
 impl Notifier {
@@ -250,13 +282,30 @@ impl Notifier {
             shown: BTreeMap::new(),
             resets: HashMap::new(),
             restarts: HashMap::new(),
+            restarts_shown: None,
             updates: HashMap::new(),
             limited: HashSet::new(),
             actions: HashMap::new(),
             closed: HashSet::new(),
             gates: HashSet::new(),
             gate_devices: HashSet::new(),
+            said: HashMap::new(),
+            clock: Box::new(Timestamp::now),
         }
+    }
+
+    /// Keeps the restart reports it shows in `shown`, and shows none that
+    /// an earlier run showed, so starting the app again soon after a
+    /// device restarted doesn't show its report twice.
+    pub fn remember_restarts(&mut self, shown: Box<dyn RestartsShown>) {
+        self.restarts_shown = Some(shown);
+    }
+
+    /// Reads the time from `clock` rather than the system's, for tests.
+    #[must_use]
+    pub fn with_clock(mut self, clock: impl Fn() -> Timestamp + Send + 'static) -> Self {
+        self.clock = Box::new(clock);
+        self
     }
 
     /// Shows and clears notifications for a change to the view. `store` is
@@ -276,6 +325,7 @@ impl Notifier {
                     }
                     self.updates.remove(agent);
                     self.limited.remove(agent);
+                    self.said.remove(agent);
                     self.clear(|id, _| id == *agent);
                 }
                 Change::Remove {
@@ -490,6 +540,7 @@ impl Notifier {
             body: show_hidden(&action_body(agent, mark)),
             sound: true,
         };
+        self.says_new(alert, agent, store, &notification.body);
         self.sender
             .alert(&notification, alert, alert.kind(Some(event.kind)));
         self.shown.insert(notification.id, (agent.id, alert));
@@ -515,21 +566,33 @@ impl Notifier {
 
     /// Shows the one notification for the agents a device's restart cut
     /// off, when the device names them anew. A report the device already
-    /// had when the app first saw it shows only while it's fresh: the app
-    /// starts with the Mac, often just before the Mac's `maxd` makes one,
-    /// but one from long ago went while the app wasn't looking.
+    /// had when the app first saw it shows only while it's fresh, and only
+    /// if no earlier run of the app showed it: the app starts with the
+    /// Mac, often just before the Mac's `maxd` makes one, but one from long
+    /// ago went while the app wasn't looking, and one the app showed before
+    /// you quit and opened it again went already.
     fn device(&mut self, device: &Device) {
         let now = device.restart.clone();
         let was = self.restarts.insert(device.id, now.clone());
         let Some(restart) = now else {
             return;
         };
+        let Some(notification) = restart_notice(device, &restart) else {
+            return;
+        };
         let new = match was {
             Some(was) => was.as_ref() != Some(&restart),
-            None => Timestamp::now().0.saturating_sub(restart.at.0) <= RESTART_FRESH,
+            None => {
+                Timestamp::now().0.saturating_sub(restart.at.0) <= RESTART_FRESH
+                    && !(self.restarts_shown.as_ref())
+                        .is_some_and(|shown| shown.shown(&notification.id))
+            }
         };
-        if new && let Some(notification) = restart_notice(device, &restart) {
+        if new {
             self.sender.notice(&notification, PushKind::Error);
+            if let Some(shown) = &self.restarts_shown {
+                shown.note(&notification.id);
+            }
         }
     }
 
@@ -545,6 +608,9 @@ impl Notifier {
             body: show_hidden(&body(alert, agent, store)),
             sound: matches!(alert, Alert::NeedsInput(_)),
         };
+        if !self.says_new(alert, agent, store, &notification.body) {
+            return;
+        }
         let attention = match alert {
             Alert::NeedsInput(id) => match store.get(&EntityKey::Attention(id)) {
                 Some(Entity::Attention(event)) => Some(event.kind),
@@ -560,6 +626,25 @@ impl Notifier {
             self.sender.alert(&notification, alert, kind);
         }
         self.shown.insert(id, (agent.id, alert));
+    }
+
+    /// Whether an alert about `agent` that says `body` goes out, and notes
+    /// it when it does. One that says just what the agent's last alert
+    /// said, within its device's window, stays quiet. A prompt always goes,
+    /// since it waits on you, and counts as the last alert.
+    fn says_new(&mut self, alert: Alert, agent: &Agent, store: &Store, body: &str) -> bool {
+        let now = (self.clock)();
+        let prompt = matches!(alert, Alert::NeedsInput(_) | Alert::Action(_));
+        let repeat = self.said.get(&agent.id).is_some_and(|(said, at)| {
+            said == body
+                && repeat_window(agent, store)
+                    .is_some_and(|window| now.0.saturating_sub(at.0) < window)
+        });
+        if repeat && !prompt {
+            return false;
+        }
+        self.said.insert(agent.id, (body.to_owned(), now));
+        true
     }
 
     /// Shows a notification that isn't about an agent's state, so nothing
@@ -597,6 +682,20 @@ impl Notifier {
             self.shown.remove(id);
         }
         self.sender.remove(&ids);
+    }
+}
+
+/// How long an alert about `agent` that repeats its last one stays quiet,
+/// in milliseconds, from its device's settings, or none when every one
+/// shows. A device the view has no settings for keeps the default.
+fn repeat_window(agent: &Agent, store: &Store) -> Option<u64> {
+    let device = match store.get(&EntityKey::Workspace(agent.workspace)) {
+        Some(Entity::Workspace(workspace)) => Some(workspace.device),
+        _ => None,
+    };
+    match device.and_then(|device| store.get(&EntityKey::DeviceSettings(device))) {
+        Some(Entity::DeviceSettings(settings)) => settings.repeat_alert_ms(),
+        _ => Some(u64::from(DEFAULT_REPEAT_ALERT_MINUTES) * 60 * 1000),
     }
 }
 
@@ -731,6 +830,20 @@ pub fn gate_agent(gate: RunGateId) -> AgentId {
     AgentId(gate.0)
 }
 
+/// The notification that an agent on another device asks you something this
+/// device decides about: `title` is the agent's name, as the card shows it,
+/// and `from` the name of its device. A click opens the agent.
+pub fn away_notice(event: &AttentionEvent, title: &str, from: &str) -> Notification {
+    Notification {
+        id: Alert::NeedsInput(event.id).id(event.agent),
+        agent: event.agent,
+        title: show_hidden(title),
+        subtitle: Some(show_hidden(from)),
+        body: show_hidden(event.summary.trim()),
+        sound: true,
+    }
+}
+
 /// The ID of a gate's notification.
 fn gate_notice_id(gate: RunGateId) -> String {
     format!("run-gate:{gate}")
@@ -738,14 +851,18 @@ fn gate_notice_id(gate: RunGateId) -> String {
 
 /// The notification that a run waits on your review at `gate`'s
 /// environment, from `device`, the one that watches. Its click opens the
-/// gate's card, which [`gate_agent`] names.
+/// gate's card, which [`gate_agent`] names. A GitLab run is a pipeline,
+/// and a manual job waits for you to run it.
 pub fn run_gate_notice(gate: &RunGate, device: Option<&str>) -> Notification {
+    use maxhq_protocol::forge::Forge;
+    use maxhq_protocol::run_gates::GateKind;
     let name = gate.repo.rsplit('/').next().unwrap_or(&gate.repo);
     let what = match gate.run.ref_name.as_deref().map(str::trim) {
         Some(reference) if !reference.is_empty() => format!("{name} {reference}"),
         _ => name.to_owned(),
     };
     let jobs = match gate.job_count {
+        _ if gate.kind == GateKind::ManualJob => String::new(),
         0 => String::new(),
         1 => "1 job · ".to_owned(),
         count => format!("{count} jobs · "),
@@ -754,28 +871,48 @@ pub fn run_gate_notice(gate: &RunGate, device: Option<&str>) -> Notification {
         Some(actor) if !actor.trim().is_empty() => format!(" · started by {}", actor.trim()),
         _ => String::new(),
     };
+    let run = match gate.run.workflow.trim() {
+        "" if gate.forge == Forge::Gitlab => "Pipeline",
+        "" => "Run",
+        workflow => workflow,
+    };
+    let title = match gate.kind {
+        GateKind::ManualJob => format!("{what} waits for you to run {}", gate.environment),
+        _ => format!("{what} waits for {}", gate.environment),
+    };
     Notification {
         id: gate_notice_id(gate.id),
         agent: gate_agent(gate.id),
-        title: show_hidden(&format!("{what} waits for {}", gate.environment)),
+        title: show_hidden(&title),
         subtitle: device.map(show_hidden),
-        body: show_hidden(&format!(
-            "{jobs}{} #{}{by}",
-            gate.run.workflow.trim(),
-            gate.run.number
-        )),
+        body: show_hidden(&format!("{jobs}{run} #{}{by}", gate.run.number)),
         sound: true,
     }
 }
 
+/// What stands for a device's restart where a notification names an agent:
+/// an ID no agent has, the device's own, so a click can tell it's about the
+/// restart and open the list of the agents it cut off.
+pub fn restart_agent(device: DeviceId) -> AgentId {
+    AgentId(device.0)
+}
+
+/// What a push about a device's restart names where an agent's ID would
+/// be, so a tap on the phone opens the list of the agents it cut off.
+pub fn restart_target(device: DeviceId) -> String {
+    format!("restart:{device}")
+}
+
 /// The one notification for the agents `restart` names, which were
 /// working or waiting on you when `device` restarted, or none when it names
-/// none. A click opens one that waits for you, else one that carries on.
+/// none. A click opens the list of them, which [`restart_agent`] names.
 pub fn restart_notice(device: &Device, restart: &DeviceRestart) -> Option<Notification> {
-    let agent = *restart.stopped.first().or(restart.resumed.first())?;
+    if restart.stopped.is_empty() && restart.resumed.is_empty() {
+        return None;
+    }
     Some(Notification {
         id: format!("restart:{}:{}", device.id, restart.boot_id.0),
-        agent,
+        agent: restart_agent(device.id),
         title: show_hidden(&device.name),
         subtitle: None,
         body: restart_body(restart.resumed.len(), restart.stopped.len()),
@@ -835,7 +972,10 @@ fn body(alert: Alert, agent: &Agent, store: &Store) -> String {
         Alert::Limit => "Hit a usage limit, and carries on when it resets".to_owned(),
         Alert::Resume => "The usage limit reset, so it's working again".to_owned(),
         Alert::Update => match &agent.update {
-            Some(update) => format!("Update: {}", update.message.trim()),
+            Some(update) => format!(
+                "Update: {}",
+                gist::plain_line(&update.message, gist::LINE_CHARS)
+            ),
             None => "Posted an update".to_owned(),
         },
         Alert::Action(id) => match store.get(&EntityKey::Attention(id)) {
@@ -847,30 +987,54 @@ fn body(alert: Alert, agent: &Agent, store: &Store) -> String {
     }
 }
 
-/// What a finished turn says: what it left running for you, if anything,
-/// and where it listens when it does.
+/// What a finished turn says: what the turn ended with, in the reply's
+/// own words, and what it left running for you, by the CLI's own words for
+/// it, with where it listens. A command line isn't named, since it can be
+/// any program a command started, such as a stray `git` call, and says
+/// little anyway; a server with none of the CLI's words shows by its port.
 fn finished(agent: &Agent) -> String {
-    let Some(running) = agent.running.as_ref().filter(|running| running.count > 0) else {
-        return "Finished.".to_owned();
+    let line = agent
+        .ended_with
+        .as_deref()
+        .map(|line| gist::plain_line(line, gist::LINE_CHARS))
+        .filter(|line| !line.is_empty());
+    let mut body = match line {
+        Some(line) if line.ends_with(['.', '!', '?', '…', ':']) => format!("Finished: {line}"),
+        Some(line) => format!("Finished: {line}."),
+        None => "Finished.".to_owned(),
     };
-    let name = running
-        .names
-        .first()
-        .map(|name| name.trim())
-        .filter(|name| !name.is_empty());
-    let port = running.ports.first();
-    if running.count == 1 {
-        let name = name.unwrap_or("A process");
-        let at = port.map(|port| format!(" at localhost:{port}"));
-        return format!("Finished. {name} still runs{}.", at.unwrap_or_default());
+    if let Some(left) = left_running(agent) {
+        body.push(' ');
+        body.push_str(&left);
     }
-    let what = match name {
-        Some(name) => format!("{name} and {} more", running.count - 1),
-        None => format!("{} processes", running.count),
-    };
-    let at = port.map(|port| format!(", one at localhost:{port}"));
-    format!("Finished. {what} still run{}.", at.unwrap_or_default())
+    body
 }
+
+/// What a finished turn left running, in a sentence, or none when the CLI
+/// named nothing and nothing listens.
+fn left_running(agent: &Agent) -> Option<String> {
+    let running = agent.running.as_ref()?;
+    let port = running.ports.first();
+    let tasks: Vec<String> = (running.tasks.iter())
+        .map(|task| gist::plain_line(task, TASK_CHARS))
+        .filter(|task| !task.is_empty())
+        .collect();
+    let at = port
+        .map(|port| format!(" (localhost:{port})"))
+        .unwrap_or_default();
+    match tasks.as_slice() {
+        [] => port.map(|port| format!("A server it started listens on localhost:{port}.")),
+        [one] => Some(format!("Still running: {one}{at}.")),
+        [first, rest @ ..] => Some(format!(
+            "Still running: {first} and {} more{at}.",
+            rest.len()
+        )),
+    }
+}
+
+/// The most characters a background command's name takes in a
+/// notification.
+const TASK_CHARS: usize = 60;
 
 #[cfg(test)]
 mod tests {
@@ -880,22 +1044,29 @@ mod tests {
     use maxhq_protocol::attention::AttentionEvent;
     use maxhq_protocol::ids::{BootId, DeviceId, ProjectId, WorkspaceId};
     use maxhq_protocol::model::{
-        AgentLink, Control, Device, DeviceRestart, PauseReason, Project, UpdateMark, Workspace,
-        WorkspaceLocation,
+        AgentLink, Control, Device, DeviceRestart, DeviceSettings, PauseReason, Project,
+        UpdateMark, Workspace, WorkspaceLocation,
     };
     use maxhq_protocol::processes::{AgentRunning, AgentWait};
     use maxhq_protocol::time::Timestamp;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
 
     struct Harness {
         store: Store,
         notifier: Notifier,
         sender: FakeSender,
         panes: Panes,
+        /// The notifier's time, in milliseconds.
+        clock: Arc<AtomicU64>,
     }
 
     fn harness() -> Harness {
         let sender = FakeSender::default();
-        let notifier = Notifier::new(Box::new(sender.clone()));
+        let clock = Arc::new(AtomicU64::new(1_000_000));
+        let read = clock.clone();
+        let notifier = Notifier::new(Box::new(sender.clone()))
+            .with_clock(move || Timestamp(read.load(Ordering::SeqCst)));
         assert_eq!(sender.take(), [Sent::RemoveAll]);
         let mut store = Store::new(0);
         store.apply([
@@ -946,6 +1117,7 @@ mod tests {
             notifier,
             sender,
             panes: Panes::default(),
+            clock,
         }
     }
 
@@ -985,6 +1157,7 @@ mod tests {
             usage: None,
             update: None,
             worktree: None,
+            ended_with: None,
         }
     }
 
@@ -1004,6 +1177,7 @@ mod tests {
             created_at: Timestamp(3),
             expires_at: None,
             action: None,
+            away: None,
         };
         (
             id,
@@ -1059,6 +1233,20 @@ mod tests {
         fn focus(&mut self, agent: Option<AgentId>) {
             self.look(agent, agent.as_slice());
         }
+
+        /// Moves the notifier's time on by `minutes`.
+        fn pass(&self, minutes: u64) {
+            self.clock.fetch_add(minutes * 60 * 1000, Ordering::SeqCst);
+        }
+
+        /// Ends a turn that said `line`.
+        fn end_turn(&mut self, line: &str) {
+            self.to(Activity::Busy);
+            self.set(Agent {
+                ended_with: Some(line.into()),
+                ..agent(Activity::DoneUnread)
+            });
+        }
     }
 
     /// An action `name` asked at `asked`, alerting last at `alerted`.
@@ -1099,6 +1287,7 @@ mod tests {
                 item: ItemId(format!("maxhq-action-{name}")),
                 checking: None,
             })),
+            away: None,
         };
         (
             id,
@@ -1352,6 +1541,7 @@ mod tests {
             names: names.iter().map(|name| (*name).to_owned()).collect(),
             waiting: None,
             ports: port.into_iter().collect(),
+            tasks: Vec::new(),
         })
     }
 
@@ -1369,12 +1559,22 @@ mod tests {
         assert_eq!(h.sender.delivered(), [format!("done:{}", id())]);
     }
 
+    /// What the CLI said of the background commands it left running, and
+    /// one port if any.
+    fn described(tasks: &[&str], port: Option<u16>) -> Option<AgentRunning> {
+        Some(AgentRunning {
+            tasks: tasks.iter().map(|task| (*task).to_owned()).collect(),
+            ..left(&["sh -c npm run dev"], 1, port)?
+        })
+    }
+
     #[test]
-    fn a_finished_turn_names_what_it_left_running() {
-        let body = |running| {
+    fn a_finished_turn_says_what_it_ended_with_and_what_it_left_running() {
+        let body = |ended_with: Option<&str>, running| {
             let mut h = harness();
             h.to(Activity::Busy);
             h.set(Agent {
+                ended_with: ended_with.map(Into::into),
                 running,
                 ..agent(Activity::DoneUnread)
             });
@@ -1383,21 +1583,153 @@ mod tests {
                 sent => panic!("{sent:?}"),
             }
         };
-        assert_eq!(body(None), "Finished.");
-        assert_eq!(body(left(&[], 0, None)), "Finished.");
+        assert_eq!(body(None, None), "Finished.");
         assert_eq!(
-            body(left(&["npm run dev"], 1, Some(5173))),
-            "Finished. npm run dev still runs at localhost:5173."
+            body(Some("Fixed the login bug, and the tests pass."), None),
+            "Finished: Fixed the login bug, and the tests pass."
         );
         assert_eq!(
-            body(left(&["npm run dev"], 1, None)),
-            "Finished. npm run dev still runs."
+            body(Some("Release v0.1.12 is out"), None),
+            "Finished: Release v0.1.12 is out."
+        );
+        // A command line it left running says nothing of what it is, and
+        // can be anything a command started.
+        assert_eq!(
+            body(None, left(&["git -c protocol.ext.allow=never -c"], 1, None)),
+            "Finished."
+        );
+        assert_eq!(body(None, left(&[], 2, None)), "Finished.");
+        assert_eq!(
+            body(
+                Some("The site is up."),
+                left(&["npm run dev"], 1, Some(5173))
+            ),
+            "Finished: The site is up. A server it started listens on localhost:5173."
+        );
+        // The CLI's own words name it.
+        assert_eq!(
+            body(
+                Some("The site is up."),
+                described(&["Dev server"], Some(5173))
+            ),
+            "Finished: The site is up. Still running: Dev server (localhost:5173)."
         );
         assert_eq!(
-            body(left(&["pnpm dev", "tsc -w"], 3, Some(5173))),
-            "Finished. pnpm dev and 2 more still run, one at localhost:5173."
+            body(
+                None,
+                described(&["Build the app", " ", "Watch the tests"], None)
+            ),
+            "Finished. Still running: Build the app and 1 more."
         );
-        assert_eq!(body(left(&[], 2, None)), "Finished. 2 processes still run.");
+    }
+
+    #[test]
+    fn a_card_of_maxds_own_alerts_once_with_what_it_asks_until_its_answered() {
+        let mut h = harness();
+        let card = AttentionId::derive("reach");
+        let asks = "Fix the merge wants to message Release notes. Release notes runs in Auto, \
+                    so a message can make it change files. Hold to answer.";
+        h.to(Activity::Busy);
+        h.apply(vec![Change::Upsert {
+            value: Entity::Attention(AttentionEvent {
+                id: card,
+                agent: id(),
+                kind: AttentionKind::Permission,
+                summary: asks.into(),
+                options: Vec::new(),
+                accepts_text: false,
+                created_at: Timestamp(3),
+                expires_at: Some(Timestamp(600_003)),
+                action: None,
+                away: None,
+            }),
+        }]);
+        // maxd shows the agent needing you while the card holds its call.
+        h.to(needs(card));
+        h.to(needs(card));
+        assert_eq!(
+            h.sender.take(),
+            [Sent::Deliver(Notification {
+                id: format!("needs-input:{card}"),
+                agent: id(),
+                title: "Fix the merge".into(),
+                subtitle: Some("maxhq on devbox".into()),
+                body: asks.into(),
+                sound: true,
+            })]
+        );
+        // Answered, the card goes, and so does its alert.
+        h.apply(vec![Change::Remove {
+            key: EntityKey::Attention(card),
+        }]);
+        h.to(Activity::Busy);
+        assert_eq!(
+            h.sender.take(),
+            [Sent::Remove(vec![format!("needs-input:{card}")])]
+        );
+    }
+
+    #[test]
+    fn a_turn_that_waits_on_its_own_work_never_says_it_finished() {
+        let mut h = harness();
+        let task = Activity::Waiting {
+            on: AgentWait::Task {
+                name: "Wait for CI".into(),
+            },
+        };
+        for _ in 0..3 {
+            h.to(Activity::Busy);
+            h.to(task.clone());
+        }
+        assert!(h.sender.take().is_empty(), "a wait_on wait never alerts");
+        h.end_turn("CI passed.");
+        assert_eq!(h.sender.delivered(), [format!("done:{}", id())]);
+    }
+
+    #[test]
+    fn an_alert_that_repeats_the_last_one_stays_quiet_for_the_devices_window() {
+        let mut h = harness();
+        h.end_turn("Still waiting on CI.");
+        h.end_turn("Still waiting on CI.");
+        h.pass(9);
+        h.end_turn("Still waiting on CI.");
+        assert_eq!(
+            h.sender.delivered(),
+            [format!("done:{}", id())],
+            "the same words within 10 minutes stay quiet"
+        );
+        // The window counts from the last one that went out.
+        h.pass(2);
+        h.end_turn("Still waiting on CI.");
+        assert_eq!(h.sender.delivered(), [format!("done:{}", id())]);
+        // Other words go at once.
+        h.end_turn("CI passed.");
+        assert_eq!(h.sender.delivered(), [format!("done:{}", id())]);
+        // A prompt between them breaks the run, and always alerts itself.
+        let (first, event) = prompt("tests");
+        h.apply(vec![event]);
+        h.to(needs(first));
+        h.end_turn("CI passed.");
+        assert_eq!(
+            h.sender.delivered(),
+            [format!("needs-input:{first}"), format!("done:{}", id())]
+        );
+
+        // A device set to show every one does.
+        let mut every: DeviceSettings = serde_json::from_value(serde_json::json!({
+            "device": DeviceId::derive("nl"),
+            "default_permission": "ask",
+            "workspace_network": null,
+            "workspace_pool": null,
+        }))
+        .expect("settings");
+        assert_eq!(every.repeat_alert_minutes, 10);
+        every.repeat_alert_minutes = 0;
+        h.apply(vec![Change::Upsert {
+            value: Entity::DeviceSettings(every),
+        }]);
+        h.end_turn("CI passed.");
+        assert_eq!(h.sender.delivered(), [format!("done:{}", id())]);
     }
 
     #[test]
@@ -1669,7 +2001,9 @@ mod tests {
         h.set(other(limit()));
         assert!(h.sender.delivered().is_empty(), "nothing new happened");
 
-        // A turn after that is news, even when the pace hides its start.
+        // A turn after that is news, even when the pace hides its start,
+        // once the same words may alert again.
+        h.pass(11);
         h.set(active(agent(Activity::Starting), 5));
         h.set(active(agent(Activity::DoneUnread), 7));
         assert_eq!(h.sender.delivered(), [format!("done:{}", id())]);
@@ -1712,6 +2046,8 @@ mod tests {
         let mut h = harness();
         h.to(Activity::Busy);
         h.to(Activity::DoneUnread);
+        // Past the window in which the same words stay quiet.
+        h.pass(11);
         h.to(waiting());
         h.to(Activity::DoneUnread);
         let (attention, _) = prompt("tests");
@@ -1827,7 +2163,7 @@ mod tests {
             shown,
             [Sent::Deliver(Notification {
                 id: format!("restart:{}:b2", DeviceId::derive("nl")),
-                agent: AgentId::derive("a"),
+                agent: restart_agent(DeviceId::derive("nl")),
                 title: "devbox".into(),
                 subtitle: None,
                 body: "Restarted while 2 agents were busy. 1 waits for you.".into(),
@@ -1865,6 +2201,66 @@ mod tests {
         let mut h = harness();
         h.apply(vec![restarted(Some(report(&["a"], &[])))]);
         assert_eq!(h.sender.delivered().len(), 1);
+    }
+
+    /// A memory of shown restart reports that lasts across harnesses, as
+    /// the app's file lasts across its runs.
+    #[derive(Clone, Default)]
+    struct Shown(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+    impl RestartsShown for Shown {
+        fn shown(&self, id: &str) -> bool {
+            self.0.lock().unwrap().iter().any(|kept| kept == id)
+        }
+
+        fn note(&self, id: &str) {
+            self.0.lock().unwrap().push(id.to_owned());
+        }
+    }
+
+    #[test]
+    fn an_app_started_again_soon_after_a_restart_doesnt_show_its_report_twice() {
+        let shown = Shown::default();
+        let mut h = harness();
+        h.notifier.remember_restarts(Box::new(shown.clone()));
+        h.apply(vec![restarted(Some(report(&["a"], &["b"])))]);
+        assert_eq!(h.sender.delivered().len(), 1);
+        assert_eq!(
+            *shown.0.lock().unwrap(),
+            [format!("restart:{}:b2", DeviceId::derive("nl"))]
+        );
+
+        // You quit the app and open it again a minute later: the same
+        // fresh report shows nothing.
+        let mut h = harness();
+        h.notifier.remember_restarts(Box::new(shown.clone()));
+        h.apply(vec![restarted(Some(report(&["a"], &["b"])))]);
+        assert!(h.sender.delivered().is_empty());
+
+        // A later restart of the device is a new report, which shows.
+        let next = DeviceRestart {
+            boot_id: BootId("b3".into()),
+            ..report(&["a"], &[])
+        };
+        h.apply(vec![restarted(Some(next))]);
+        assert_eq!(
+            h.sender.delivered(),
+            [format!("restart:{}:b3", DeviceId::derive("nl"))]
+        );
+    }
+
+    #[test]
+    fn a_restart_notice_names_the_device_for_its_click_and_push() {
+        let Change::Upsert {
+            value: Entity::Device(device),
+        } = restarted(None)
+        else {
+            unreachable!("the device is an upsert");
+        };
+        let notice = restart_notice(&device, &report(&["a"], &[])).unwrap();
+        assert_eq!(notice.agent, restart_agent(device.id));
+        assert_eq!(notice.agent.0, device.id.0);
+        assert_eq!(restart_target(device.id), format!("restart:{}", device.id));
     }
 
     #[test]
@@ -2095,7 +2491,32 @@ mod tests {
             you_may_review: true,
             reviewers: vec!["octo".into()],
             url: "https://github.com/octo/app/actions/runs/42".into(),
+            held_back: None,
         }
+    }
+
+    #[test]
+    fn a_gitlab_pipeline_and_its_manual_job_are_named_in_gitlab_s_words() {
+        use maxhq_protocol::forge::Forge;
+        use maxhq_protocol::run_gates::GateKind;
+        let mut gate = run_gate("deploy-staging", Timestamp(1));
+        gate.forge = Forge::Gitlab;
+        gate.host = "gitlab.com".into();
+        gate.kind = GateKind::ManualJob;
+        gate.run.workflow = String::new();
+        gate.run.number = 12;
+        gate.job_count = 1;
+        let note = run_gate_notice(&gate, None);
+        assert_eq!(
+            note.title,
+            "app v0.1.12 waits for you to run deploy-staging"
+        );
+        assert_eq!(note.body, "Pipeline #12 · started by octo");
+        gate.kind = GateKind::EnvironmentReview;
+        gate.environment = "production".into();
+        let note = run_gate_notice(&gate, None);
+        assert_eq!(note.title, "app v0.1.12 waits for production");
+        assert_eq!(note.body, "1 job · Pipeline #12 · started by octo");
     }
 
     fn gate_change(gate: &RunGate) -> Change {

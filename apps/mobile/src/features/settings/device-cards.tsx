@@ -44,6 +44,13 @@ import { parseSettleDays } from "@maxhq/shared/settings/inbox";
 import { MISSING_ACCESS, missingAccessTitle } from "@maxhq/shared/settings/missing-access";
 import { moveLimitRows, moveLimitsHint } from "@maxhq/shared/settings/move-limits";
 import { resetNoticeOptions } from "@maxhq/shared/settings/reset-notice";
+import {
+	DEFAULT_REPEAT_MINUTES,
+	MAX_REPEAT_MINUTES,
+	REPEAT_ALERT_WORDS,
+	repeatAlertOptions,
+	repeatInRange,
+} from "@maxhq/shared/settings/repeat-alerts";
 import { UNMARKED_WORK_OPTIONS, unmarkedWorkHint } from "@maxhq/shared/settings/unmarked-work";
 import {
 	DEFAULT_QUIET_MINUTES,
@@ -219,6 +226,43 @@ export const AgentStatusCard = ({ lets, why, saver }: CardProps) => {
 				note={noteFor("unmarked")}
 				onPick={(value) => void save("unmarked", { unmarked_work: value as UnmarkedWork })}
 			/>
+		</Card>
+	);
+};
+
+/**
+ * How long an alert that repeats an agent's last one stays quiet, with
+ * Reset to default once it's changed.
+ */
+export const RepeatAlertsCard = ({ lets, why, saver }: CardProps) => {
+	const { t } = useI18n();
+	const { shown, save, noteFor } = saver;
+	const off = isOff(why.repeatAlerts, lets);
+	const pick = (minutes: number) =>
+		void save("repeatAlerts", { repeat_alert_minutes: repeatInRange(minutes) });
+	return (
+		<Card title={REPEAT_ALERT_WORDS.group} note={REPEAT_ALERT_WORDS.hint}>
+			<PresetRow
+				label={REPEAT_ALERT_WORDS.quiet}
+				sub={why.repeatAlerts ?? REPEAT_ALERT_WORDS.quietHint}
+				value={shown.repeat_alert_minutes}
+				options={repeatAlertOptions(shown.repeat_alert_minutes)}
+				range={{ unit: "minutes", low: 1, high: MAX_REPEAT_MINUTES }}
+				off={off}
+				note={noteFor("repeatAlerts")}
+				onSave={pick}
+			/>
+			{shown.repeat_alert_minutes === DEFAULT_REPEAT_MINUTES || off ? null : (
+				<CardBody>
+					<Buttons>
+						<Button
+							label={t("Reset to default")}
+							small
+							onPress={() => pick(DEFAULT_REPEAT_MINUTES)}
+						/>
+					</Buttons>
+				</CardBody>
+			)}
 		</Card>
 	);
 };

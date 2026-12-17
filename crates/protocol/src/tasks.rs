@@ -3,8 +3,9 @@
 
 //! Scheduled tasks. A task lives on one device, its home, whose `maxd`
 //! runs it: on a timer, on each request to its webhook, or on events in a
-//! GitHub repository. Each run starts an agent or sends one a message, as a
-//! caller of the agent tools under the task's [`Permission`].
+//! GitHub repository or a GitLab project. Each run starts an agent or sends
+//! one a message, as a caller of the agent tools under the task's
+//! [`Permission`].
 //!
 //! [`Permission`]: crate::agents::Permission
 
@@ -24,7 +25,7 @@ pub struct Task {
     pub id: TaskId,
     /// The name you gave it.
     pub name: String,
-    /// What the run sends the agent. For a webhook or GitHub events, a
+    /// What the run sends the agent. For a webhook or a forge's events, a
     /// template that takes values from the request.
     pub prompt: String,
     /// What makes it run.
@@ -37,8 +38,8 @@ pub struct Task {
     pub permission: PermissionId,
     /// Who made it.
     pub made_by: Maker,
-    /// When the timer fires next, set by `maxd`. None for a webhook, GitHub
-    /// events or a paused task.
+    /// When the timer fires next, set by `maxd`. None for a webhook, a
+    /// forge's events or a paused task.
     pub next_run: Option<Timestamp>,
     /// How the last run went, set by `maxd`.
     pub last_run: Option<RunSummary>,
@@ -84,6 +85,23 @@ pub enum Trigger {
         /// webhooks name them. `maxd` maps each polled event to these.
         events: Vec<String>,
         /// Which events run the task, the same way a webhook's do.
+        rules: HookRules,
+    },
+    /// On events in a GitLab project, which `maxd` hears through a project
+    /// webhook it makes with your sign-in there, or else polls for. Since
+    /// [`crate::message::GITLAB_EVENTS_SINCE`]; an older client never sees
+    /// one.
+    GitlabEvents {
+        /// The GitLab's host, in lower case, such as `gitlab.com`.
+        host: String,
+        /// The project's full path there, such as `group/sub/project`.
+        project: String,
+        /// The event kinds, as GitLab's webhooks name them in
+        /// `object_kind`: `push`, `tag_push`, `merge_request`, `note`,
+        /// `issue`, `pipeline` and `release`.
+        events: Vec<String>,
+        /// Which events run the task, the same way a webhook's do. Its
+        /// `authors` are GitLab roles, such as `DEVELOPER`.
         rules: HookRules,
     },
 }
@@ -248,9 +266,10 @@ pub struct HookRules {
     #[serde(default)]
     pub fields: Option<Vec<String>>,
     /// The author associations, such as `OWNER`, that a GitHub event's author
-    /// must have for it to run the task. Empty lets anyone's events run it, as a
-    /// task from before the list does. An event with no author, such as a
-    /// push or a star, runs either way.
+    /// must have for it to run the task, or for a GitLab event the roles in
+    /// the project, such as `DEVELOPER`. Empty lets anyone's events run it,
+    /// as a task from before the list does. An event with no author, such
+    /// as a push or a star, runs either way.
     #[serde(default)]
     pub authors: Vec<String>,
 }
@@ -300,8 +319,46 @@ pub const STRUCTURAL_KEYS: &[&str] = &[
 ];
 
 /// The endings that make any other GitHub event key structural, such as
-/// `html_url`, `merged_at`, `merge_commit_sha` and `node_id`.
+/// `html_url`, `merged_at`, `merge_commit_sha` and `node_id`. GitLab's
+/// events end their keys the same way, such as `web_url` and `author_id`.
 pub const STRUCTURAL_SUFFIXES: &[&str] = &["_url", "_at", "_sha", "_id"];
+
+/// The keys of a GitLab event whose values are structural, as
+/// [`STRUCTURAL_KEYS`] are a GitHub event's: kinds, actions, states,
+/// numbers, usernames, SHAs, URLs and the project's path. Any other key,
+/// such as a title, a description, a note, a branch or a tag's name,
+/// holds free text. `author_association` is the author's role in the
+/// project, which `maxd` adds.
+pub const GITLAB_STRUCTURAL_KEYS: &[&str] = &[
+    "action",
+    "after",
+    "author_association",
+    "before",
+    "checkout_sha",
+    "confidential",
+    "detailed_merge_status",
+    "detailed_status",
+    "draft",
+    "duration",
+    "event_name",
+    "event_type",
+    "id",
+    "iid",
+    "merge_status",
+    "noteable_type",
+    "object_kind",
+    "oldrev",
+    "path_with_namespace",
+    "sha",
+    "state",
+    "status",
+    "system",
+    "total_commits_count",
+    "url",
+    "user_username",
+    "username",
+    "work_in_progress",
+];
 
 /// One test on a request, such as `headers.x-github-event` equals `push`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -383,6 +440,8 @@ pub enum RunCause {
     Hook,
     /// A GitHub event.
     Github,
+    /// A GitLab event. Since [`crate::message::GITLAB_EVENTS_SINCE`].
+    Gitlab,
 }
 
 /// How a run went.
@@ -401,10 +460,11 @@ pub enum RunOutcome {
     Missed,
 }
 
-/// One request to a webhook, or one GitHub event, and what came of it.
+/// One request to a webhook, or one event from a forge, and what came of
+/// it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct TaskDelivery {
-    /// The request, or the GitHub event's ID.
+    /// The request, or the forge event's ID.
     pub id: String,
     /// The task.
     pub task: TaskId,
@@ -513,7 +573,10 @@ pub struct FunnelStep {
 pub struct DeviceTasks {
     /// The device.
     pub device: DeviceId,
-    /// Its tasks.
+    /// Its tasks. One this build can't read, such as one on a forge from a
+    /// newer `maxd`, is left out.
+    #[serde(deserialize_with = "crate::tolerant::list")]
+    #[specta(type = Vec<Task>)]
     pub tasks: Vec<Task>,
     /// How its webhooks are reached. A `maxd` from before the choice
     /// leaves this out, and reads as this device only.
@@ -528,10 +591,35 @@ pub struct DeviceTasks {
     /// Why some of its tasks can't run now, such as the GitHub App missing
     /// from a task's repository.
     pub problems: Vec<TaskProblem>,
-    /// How each enabled GitHub events task hears of events. A `maxd` from
-    /// before webhooks leaves this out.
+    /// How each enabled GitHub or GitLab events task hears of events. A
+    /// `maxd` from before webhooks leaves this out.
     #[serde(default)]
     pub webhooks: Vec<TaskWebhook>,
+}
+
+impl DeviceTasks {
+    /// Shapes the list for a client speaking `protocol`: one from before
+    /// [`crate::message::GITLAB_EVENTS_SINCE`] reads its whole list as one,
+    /// so it gets no GitLab events task, nor what's said of one.
+    pub fn for_protocol(&mut self, protocol: u32) {
+        if protocol >= crate::message::GITLAB_EVENTS_SINCE {
+            return;
+        }
+        let gitlab: Vec<TaskId> = self
+            .tasks
+            .iter()
+            .filter(|task| matches!(task.trigger, Trigger::GitlabEvents { .. }))
+            .map(|task| task.id)
+            .collect();
+        if gitlab.is_empty() {
+            return;
+        }
+        self.tasks.retain(|task| !gitlab.contains(&task.id));
+        self.problems
+            .retain(|problem| !gitlab.contains(&problem.task));
+        self.webhooks
+            .retain(|webhook| !gitlab.contains(&webhook.task));
+    }
 }
 
 /// Why a task can't run now.
@@ -546,8 +634,8 @@ pub struct TaskProblem {
     pub link: Option<String>,
 }
 
-/// How a GitHub events task hears of events: at once through a repository
-/// webhook `maxd` made, or by polling every minute.
+/// How a GitHub or GitLab events task hears of events: at once through a
+/// webhook `maxd` made on the repository or project, or by polling.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct TaskWebhook {
     /// The task.
@@ -603,6 +691,82 @@ mod tests {
         );
         let back: Task = serde_json::from_value(json).expect("it reads back");
         assert_eq!(back, task);
+    }
+
+    fn gitlab_task(id: &str) -> Task {
+        Task {
+            id: TaskId::derive(id),
+            name: "Review MRs".into(),
+            prompt: "Look at {{body.object_attributes.url}}".into(),
+            trigger: Trigger::GitlabEvents {
+                host: "gitlab.com".into(),
+                project: "group/sub/app".into(),
+                events: vec!["merge_request".into(), "note".into()],
+                rules: HookRules {
+                    authors: vec!["DEVELOPER".into()],
+                    ..HookRules::default()
+                },
+            },
+            target: TaskTarget::Agent {
+                device: DeviceId::derive("d"),
+                agent: AgentId::derive("a"),
+                fresh: false,
+            },
+            enabled: true,
+            permission: PermissionId::derive("p"),
+            made_by: Maker::User,
+            next_run: None,
+            last_run: None,
+            approval_asked: None,
+            by_dispatcher: false,
+        }
+    }
+
+    #[test]
+    fn a_gitlab_events_task_round_trips() {
+        let task = gitlab_task("t");
+        let json = serde_json::to_value(&task).expect("it serializes");
+        assert_eq!(json["trigger"]["type"], "gitlab_events");
+        assert_eq!(json["trigger"]["project"], "group/sub/app");
+        let back: Task = serde_json::from_value(json).expect("it reads back");
+        assert_eq!(back, task);
+    }
+
+    #[test]
+    fn an_older_client_gets_no_gitlab_task_and_a_newer_one_skips_what_it_cant_read() {
+        let gitlab = gitlab_task("gitlab");
+        let mut timer = gitlab_task("timer");
+        timer.trigger = Trigger::Every { minutes: 5 };
+        let tasks = DeviceTasks {
+            device: DeviceId::derive("d"),
+            tasks: vec![gitlab.clone(), timer.clone()],
+            address: HookAddress::Local,
+            port: None,
+            funnel: FunnelState::Off,
+            problems: vec![TaskProblem {
+                task: gitlab.id,
+                reason: "Sign in to GitLab.".into(),
+                link: None,
+            }],
+            webhooks: vec![TaskWebhook {
+                task: gitlab.id,
+                instant: false,
+                last_delivery: None,
+            }],
+        };
+        let mut older = tasks.clone();
+        older.for_protocol(crate::message::GITLAB_EVENTS_SINCE - 1);
+        assert_eq!(older.tasks, vec![timer.clone()]);
+        assert!(older.problems.is_empty() && older.webhooks.is_empty());
+        let mut newer = tasks.clone();
+        newer.for_protocol(crate::message::GITLAB_EVENTS_SINCE);
+        assert_eq!(newer, tasks);
+
+        // A trigger from a newer `maxd` leaves out its task alone.
+        let mut json = serde_json::to_value(&tasks).expect("it serializes");
+        json["tasks"][0]["trigger"]["type"] = "forge_events".into();
+        let read: DeviceTasks = serde_json::from_value(json).expect("the rest reads");
+        assert_eq!(read.tasks, vec![timer]);
     }
 
     #[test]

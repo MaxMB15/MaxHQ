@@ -101,6 +101,11 @@ const NOT_FOR_RUN_GATES: &str = "Only the MaxHQ app and phones that proved their
 const NOT_FOR_FORKS: &str = "Only the MaxHQ app and phones that proved their keys may fork an \
                              agent on this device.";
 
+/// The refusal for taking an agent back from anything but the app or a
+/// phone.
+const NOT_FOR_REWINDS: &str = "Only the MaxHQ app and phones that proved their keys may take an \
+                               agent on this device back to a message.";
+
 /// The refusal for opening a PR from anything but the app or a phone.
 const NOT_FOR_OPENING: &str = "Only the MaxHQ app and phones that proved their keys may open a \
                                pull request from this device.";
@@ -808,22 +813,25 @@ impl Connection {
         // removes a credential, signs in, changes how this device is set
         // up or installs anything. So a stolen phone's key can't either.
         // Nor can it read a file by its path on the device, list or make
-        // folders, start or move agents, let one control another, set one
-        // to Auto or Full access, start tasks, make, clone or remove
-        // workspaces, place files in them, open a shell, reach a guest's
-        // shell or ports, signal, stop or let run a process, start a turn
-        // ahead of the memory line, copy files out, download models, build
-        // or reset a test host, or change hosts, snapshots, moves, skills,
-        // the skill library or its sources, or Cursor's saved rules. Nor, as
-        // `terminals::access` says, run a `!` command, type into a terminal
-        // or watch a shell. The phone asks the dispatcher, answers and
-        // steers agents that already run. Unless the Mac turned the phone's
-        // switch on, which lets it do all of these.
+        // folders, start, fork, take back or move agents, let one control
+        // another, set one to Auto or Full access, start tasks, make, clone or
+        // remove workspaces, place files in them, open a shell, reach a
+        // guest's shell or ports, signal, stop or let run a process, start a
+        // turn ahead of the memory line, copy files out, download models,
+        // build or reset a test host, or change hosts, snapshots, moves,
+        // skills, the skill library or its sources, or Cursor's saved rules.
+        // Nor, as `terminals::access` says, run a `!` command, type into a
+        // terminal or watch a shell. The phone asks the dispatcher, answers
+        // and steers agents that already run. Unless the Mac turned the
+        // phone's switch on, which lets it do all of these.
         if self.phone.is_some()
             && matches!(
                 message,
                 ClientMessage::StartAgent { .. }
                     | ClientMessage::ForkAgent { .. }
+                    | ClientMessage::RewindAgent { .. }
+                    | ClientMessage::UndoRewind { .. }
+                    | ClientMessage::OpenRewound { .. }
                     | ClientMessage::MoveAgent { .. }
                     | ClientMessage::GrantControl { .. }
                     | ClientMessage::SetPermission {
@@ -879,6 +887,7 @@ impl Connection {
                     | ClientMessage::BeginForgeSignIn { .. }
                     | ClientMessage::SetForgeToken { .. }
                     | ClientMessage::ForgetForgeSignIn { .. }
+                    | ClientMessage::SetForgeProjectToken { .. }
                     | ClientMessage::SetAcpAgent { .. }
                     | ClientMessage::DeleteAcpAgent { .. }
                     | ClientMessage::ForgetCredential { .. }
@@ -1045,6 +1054,18 @@ impl Connection {
             ClientMessage::ForgetForgeSignIn { key, forge, host } => {
                 let forget = move || secrets::forget_forge_sign_in(forge, &host);
                 self.answer_when(key, tokio::task::spawn_blocking(forget));
+                Ok(())
+            }
+            ClientMessage::SetForgeProjectToken {
+                key,
+                forge,
+                host,
+                path,
+                token,
+                setup,
+            } => {
+                let set = secrets::set_forge_project_token(forge, host, path, token, setup);
+                self.answer_when(key, tokio::spawn(set));
                 Ok(())
             }
             // These read GitHub, or merge and approve as you, so they run
@@ -1582,12 +1603,27 @@ impl Connection {
                 self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_FORKS)
                     .await
             }
+            // Nor do they take an agent back to a message, or look what that
+            // would do.
+            message @ (ClientMessage::ReadRewind { .. }
+            | ClientMessage::RewindAgent { .. }
+            | ClientMessage::UndoRewind { .. }
+            | ClientMessage::OpenRewound { .. })
+                if self.terminal_caller().is_none() =>
+            {
+                self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_REWINDS)
+                    .await
+            }
             // Answers, actions, timelines and lookups belong to the session
             // manager. Its replies arrive through `run`.
             message @ (ClientMessage::Answer { .. }
             | ClientMessage::ActionLater { .. }
             | ClientMessage::StartAgent { .. }
             | ClientMessage::ForkAgent { .. }
+            | ClientMessage::ReadRewind { .. }
+            | ClientMessage::RewindAgent { .. }
+            | ClientMessage::UndoRewind { .. }
+            | ClientMessage::OpenRewound { .. }
             | ClientMessage::SendInput { .. }
             | ClientMessage::CancelQueued { .. }
             | ClientMessage::Interrupt { .. }
@@ -2062,7 +2098,9 @@ impl Connection {
         self.client = Some(match self.phone {
             _ if self.mcp => self.sessions.tool_client(hello.client_id),
             Some(phone) => self.sessions.phone_client(hello.client_id, phone),
-            None => self.sessions.client(hello.client_id),
+            None => self
+                .sessions
+                .app_client(hello.client_id, hello.device_name.clone()),
         });
         let to_client = tunnel::Queue::spawn(ToClient(self.wire.clone()));
         self.link = Some(self.tunnels.attach(hello.client_id, Arc::new(to_client)));
@@ -2366,6 +2404,7 @@ pub(crate) mod tests {
             usage: None,
             update: None,
             worktree: None,
+            ended_with: None,
         })
     }
 
@@ -2622,6 +2661,7 @@ pub(crate) mod tests {
             },
             client_id: ClientId::derive("test"),
             role: ClientRole::App,
+            device_name: None,
         })
     }
 
@@ -3715,13 +3755,37 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn only_the_app_and_proven_phones_may_fork_an_agent() {
+    async fn only_the_app_and_proven_phones_may_fork_an_agent_or_take_one_back() {
         let served = serve();
-        let fork = ClientMessage::ForkAgent {
-            key: IdempotencyKey::derive("fork"),
-            agent: AgentId::derive("nobody"),
-            turn: maxhq_protocol::timeline::TurnId("claude:turn".into()),
-        };
+        let key = IdempotencyKey::derive;
+        let agent = AgentId::derive("nobody");
+        let turn = maxhq_protocol::timeline::TurnId("claude:turn".into());
+        let asks = [
+            ClientMessage::ForkAgent {
+                key: key("fork"),
+                agent,
+                turn: turn.clone(),
+            },
+            ClientMessage::ReadRewind {
+                key: key("read"),
+                agent,
+                turn: turn.clone(),
+            },
+            ClientMessage::RewindAgent {
+                key: key("rewind"),
+                agent,
+                turn,
+            },
+            ClientMessage::UndoRewind {
+                key: key("undo"),
+                agent,
+            },
+            ClientMessage::OpenRewound {
+                key: key("open"),
+                agent,
+                marker: maxhq_protocol::timeline::ItemId("maxhq-rewind-1".into()),
+            },
+        ];
 
         let mut tools = TestClient::connect(&served.socket).await;
         let ClientMessage::Hello(mut hello) = hello(ProtocolRange::OURS) else {
@@ -3730,27 +3794,29 @@ pub(crate) mod tests {
         hello.role = ClientRole::Mcp;
         tools.send(&ClientMessage::Hello(hello)).await;
         assert!(matches!(tools.recv().await, ServerMessage::Hello(_)));
-        tools.send(&fork).await;
-        assert!(matches!(
-            tools.recv().await,
-            ServerMessage::Error {
-                code: ErrorCode::NotAllowed,
-                ..
-            }
-        ));
+        for ask in &asks {
+            tools.send(ask).await;
+            assert!(matches!(
+                tools.recv().await,
+                ServerMessage::Error {
+                    code: ErrorCode::NotAllowed,
+                    ..
+                }
+            ));
+        }
 
         let (mut unproven, _) = TestClient::unproven(&served.socket).await;
-        unproven.send(&fork).await;
-        let outcome = unproven.outcome(fork.action_key().unwrap()).await;
-        assert!(matches!(outcome, ActionOutcome::Refused { .. }));
-
         let (mut app, _) = TestClient::greeted(&served.socket).await;
-        app.send(&fork).await;
-        let outcome = app.outcome(fork.action_key().unwrap()).await;
-        assert!(
-            !matches!(&outcome, ActionOutcome::Refused { reason } if reason == NOT_FOR_FORKS),
-            "{outcome:?}"
-        );
+        for ask in &asks {
+            let key = ask.action_key().unwrap();
+            unproven.send(ask).await;
+            let outcome = unproven.outcome(key).await;
+            assert!(matches!(outcome, ActionOutcome::Refused { .. }));
+
+            app.send(ask).await;
+            let outcome = app.outcome(key).await;
+            assert_eq!(outcome, ActionOutcome::UnknownAgent);
+        }
     }
 
     /// Opens a PR in a repository that isn't anyone's.
@@ -3980,6 +4046,20 @@ pub(crate) mod tests {
                 key: key("fork"),
                 agent: AgentId::derive("a"),
                 turn: maxhq_protocol::timeline::TurnId("claude:turn".into()),
+            },
+            ClientMessage::RewindAgent {
+                key: key("rewind"),
+                agent: AgentId::derive("a"),
+                turn: maxhq_protocol::timeline::TurnId("claude:turn".into()),
+            },
+            ClientMessage::UndoRewind {
+                key: key("undo"),
+                agent: AgentId::derive("a"),
+            },
+            ClientMessage::OpenRewound {
+                key: key("open"),
+                agent: AgentId::derive("a"),
+                marker: maxhq_protocol::timeline::ItemId("maxhq-rewind-1".into()),
             },
             ClientMessage::GrantControl {
                 key: key("control"),

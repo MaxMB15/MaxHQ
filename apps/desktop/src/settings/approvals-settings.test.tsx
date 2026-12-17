@@ -23,8 +23,11 @@ afterEach(() => {
 	setApprovalPrefs(DEFAULT_APPROVAL_PREFS);
 });
 
-/** What the settings about answers are at their defaults. */
-const ANSWERS = { phones_approve: true, finished_minutes: 60 };
+/** What GitLab's settings are at their defaults. */
+const GITLAB = { manual_jobs: "blocking", pipeline_days: 7, start_approved: true };
+
+/** What the settings about answers are at their defaults, GitLab's with them. */
+const ANSWERS = { phones_approve: true, finished_minutes: 60, ...GITLAB };
 
 /** The card over the mock devices, with these watches; saves change the view. */
 const show = (watches: RunGateWatch[] = []) => {
@@ -174,7 +177,13 @@ describe("the Approvals card", () => {
 		await waitFor(() =>
 			expect(sent(setDeviceSettings).at(-1)).toEqual([
 				DEVBOX,
-				{ every_seconds: 60, muted: [], phones_approve: false, finished_minutes: 60 },
+				{
+					every_seconds: 60,
+					muted: [],
+					phones_approve: false,
+					finished_minutes: 60,
+					...GITLAB,
+				},
 			])
 		);
 
@@ -185,7 +194,13 @@ describe("the Approvals card", () => {
 		await waitFor(() =>
 			expect(sent(setDeviceSettings).at(-1)).toEqual([
 				DEVBOX,
-				{ every_seconds: 60, muted: [], phones_approve: false, finished_minutes: 1440 },
+				{
+					every_seconds: 60,
+					muted: [],
+					phones_approve: false,
+					finished_minutes: 1440,
+					...GITLAB,
+				},
 			])
 		);
 
@@ -201,6 +216,69 @@ describe("the Approvals card", () => {
 			])
 		);
 		await waitFor(() => expect(confirm).toBeChecked());
+	});
+
+	it("shows the GitLabs each device watches and sets GitLab's choices on those devices", async () => {
+		const gitlab = {
+			forge: "gitlab" as const,
+			host: "gitlab.com",
+			state: "watching" as const,
+			login: "octo",
+			read_only: false,
+			checked_at: NOW,
+			problem: null,
+		};
+		const { setDeviceSettings } = show([
+			watch({
+				device: DEVBOX,
+				state: "no_app",
+				hosts: [gitlab],
+				repos: [
+					{
+						forge: "gitlab",
+						host: "gitlab.com",
+						repo: "group/app",
+						environments: [],
+						muted: false,
+						manual_jobs: true,
+					},
+				],
+			}),
+			watch({ device: MAC, state: "watching", hosts: [gitlab] }),
+		]);
+		const part = await screen.findByRole("region", { name: "GitLab" });
+		expect(part).toHaveTextContent("Watched on devbox as octo");
+		expect(part).toHaveTextContent(/More than one device watches gitlab\.com/);
+		const repos = screen.getByRole("region", { name: "Repositories" });
+		expect(
+			within(repos).getByText("Deployments held for approval, and manual jobs")
+		).toBeInTheDocument();
+
+		await choose(
+			within(part).getByRole("combobox", { name: /^Manual jobs,/ }),
+			"Every manual job"
+		);
+		await waitFor(() => expect(setDeviceSettings).toHaveBeenCalledTimes(2));
+		expect(sent(setDeviceSettings).map(([device, run_gates]) => [device, run_gates])).toEqual([
+			[DEVBOX, { every_seconds: 60, muted: [], ...ANSWERS, manual_jobs: "all" }],
+			[MAC, { every_seconds: 60, muted: [], ...ANSWERS, manual_jobs: "all" }],
+		]);
+
+		fireEvent.click(
+			within(part).getByRole("switch", { name: "Start a deployment once approved" })
+		);
+		await waitFor(() =>
+			expect(sent(setDeviceSettings).at(-1)).toEqual([
+				MAC,
+				{
+					every_seconds: 60,
+					muted: [],
+					...ANSWERS,
+					manual_jobs: "all",
+					start_approved: false,
+				},
+			])
+		);
 	});
 
 	it("has nothing to set while no device watches", async () => {

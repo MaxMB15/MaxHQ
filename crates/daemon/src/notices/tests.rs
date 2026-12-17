@@ -58,6 +58,7 @@ fn raised(agent: AgentId, at: u64, kind: NoticeKind) -> Raised {
             title: TITLE.into(),
             project: None,
             summary: None,
+            restart: None,
         },
     }
 }
@@ -263,5 +264,68 @@ fn a_run_gate_notice_has_no_agent_and_an_older_client_never_sees_one() {
 
     let older = page(&conn, device(), 20, RUN_GATES_SINCE - 1).unwrap();
     assert_eq!((older.total, older.unread), (1, 1));
+    assert_eq!(older.notices[0].kind, NoticeKind::Finished);
+}
+
+#[test]
+fn a_restart_notice_lists_its_agents_replaces_an_earlier_one_and_an_older_client_never_sees_one() {
+    use maxhq_protocol::ids::BootId;
+
+    let db = Db::open_in_memory().unwrap();
+    let conn = db.lock();
+    record(&conn, &raised(agent_id(), 1, NoticeKind::Finished)).unwrap();
+    let report = |boot: &str, at: u64, stopped: Vec<AgentId>| DeviceRestart {
+        boot_id: BootId(boot.into()),
+        at: Timestamp(at),
+        resumed: vec![agent_id()],
+        stopped,
+    };
+    let first = report("b2", 2, Vec::new());
+    record_restart(
+        &conn,
+        &Raised::restart(
+            "studio-mac",
+            "Restarted while an agent was busy. It carries on.".into(),
+            first,
+        ),
+    )
+    .unwrap();
+    // Agents slow to come back make a later report for the same boot,
+    // which takes the first one's place.
+    let later = report("b2", 3, vec![AgentId::derive("slow")]);
+    record_restart(
+        &conn,
+        &Raised::restart(
+            "studio-mac",
+            "Restarted while 2 agents were busy. 1 waits for you.".into(),
+            later.clone(),
+        ),
+    )
+    .unwrap();
+
+    let now = page(&conn, device(), 20, NOW).unwrap();
+    assert_eq!(now.total, 2);
+    let notice = &now.notices[0];
+    assert_eq!(notice.kind, NoticeKind::Restart);
+    assert_eq!(notice.agent, None);
+    assert_eq!(notice.title, "studio-mac");
+    assert_eq!(notice.restart.as_ref(), Some(&later));
+    assert_eq!(notice.at, Timestamp(3));
+    assert_eq!(now.notices[1].restart, None);
+
+    // A restart on another boot is a notice of its own.
+    record_restart(
+        &conn,
+        &Raised::restart(
+            "studio-mac",
+            "Restarted while an agent was busy.".into(),
+            report("b3", 4, Vec::new()),
+        ),
+    )
+    .unwrap();
+    assert_eq!(page(&conn, device(), 20, NOW).unwrap().total, 3);
+
+    let older = page(&conn, device(), 20, RESTART_NOTICES_SINCE - 1).unwrap();
+    assert_eq!(older.total, 1);
     assert_eq!(older.notices[0].kind, NoticeKind::Finished);
 }

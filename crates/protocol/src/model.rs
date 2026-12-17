@@ -827,6 +827,31 @@ pub enum CredentialKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         expires_at: Option<Timestamp>,
     },
+    /// A token for one GitLab project that container workspaces on this
+    /// device clone and push with: a project access token the device made
+    /// with your sign-in for one workspace, which it ends when the
+    /// workspace goes, or a token you made for the project and gave it.
+    /// Never your own sign-in. A client from before
+    /// [`crate::message::CONTAINER_TOKENS_SINCE`] drops this credential.
+    GitlabProject {
+        /// The host, in lower case, such as "gitlab.com".
+        host: String,
+        /// The project's full path, such as "group/app".
+        path: String,
+        /// The workspace the device made it for, or none for a token you
+        /// gave it, which every workspace of the project here uses.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        workspace: Option<WorkspaceId>,
+        /// The token's name on GitLab.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        /// What GitLab lets it do, such as `write_repository`.
+        #[serde(default)]
+        scopes: Vec<String>,
+        /// When GitLab ends it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expires_at: Option<Timestamp>,
+    },
     /// The APNs key this device signs its pushes to phones with.
     Apns {
         /// Apple's ID for the key, from the `.p8` file's name.
@@ -968,6 +993,14 @@ pub struct Agent {
     /// `maxd` from before [`crate::message::WORKTREES_SINCE`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<Box<crate::worktrees::AgentWorktree>>,
+    /// What the agent's last turn ended with, in a line: the first sentence
+    /// or heading of its reply in that turn, as plain text, so its Finished
+    /// notification says something. Set while no turn runs and the turn
+    /// had a reply. Unset for sub-agents, for agents you started in a
+    /// terminal, and from a `maxd` from before
+    /// [`crate::message::TURN_ENDS_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_with: Option<String>,
 }
 
 /// An update an agent posted with `post_update`, which marks its row until
@@ -1624,12 +1657,37 @@ pub struct DeviceSettings {
     /// and gives only Claude Code and Cursor the part on visuals.
     #[serde(default = "yes")]
     pub agent_guidance: bool,
+    /// How long and how many of the addresses this device's network
+    /// access stopped listing the phones' books keep. The Mac that writes
+    /// the books reads it. A `maxd` from before
+    /// [`crate::message::REMEMBERED_ADDRESSES_SINCE`] leaves it out, which
+    /// reads as the defaults: 30 days and 8 addresses.
+    #[serde(default)]
+    pub remembered_addresses: crate::netaccess::RememberedAddresses,
     /// How much memory, disk and idle CPU this device wants left before an
     /// agent moves to it. Below one of them the move's card warns. A
     /// `maxd` from before [`crate::message::MOVE_SELF_SINCE`] leaves it
     /// out and checks none of it.
     #[serde(default, skip_serializing_if = "crate::agents::MoveLimits::is_default")]
     pub move_limits: crate::agents::MoveLimits,
+    /// Minutes within which an alert about one of this device's agents
+    /// that says just what the agent's last alert said doesn't show again,
+    /// on a Mac or a phone, from 1 to [`REPEAT_ALERT_MAX_MINUTES`], or 0 to
+    /// show every one. A prompt always shows. A `maxd` from before
+    /// [`crate::message::TURN_ENDS_SINCE`] leaves it out, which reads as
+    /// [`DEFAULT_REPEAT_ALERT_MINUTES`].
+    #[serde(default = "default_repeat_alert_minutes")]
+    pub repeat_alert_minutes: u16,
+    /// How long the tokens this device makes for GitLab projects in its
+    /// container workspaces last, how long before one ends the next is
+    /// made, and whether they may use GitLab's API. A `maxd` from before
+    /// [`crate::message::CONTAINER_TOKENS_SINCE`] leaves it out, which
+    /// reads as the defaults.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::gitlab::ContainerTokenSettings::is_default"
+    )]
+    pub gitlab_containers: crate::gitlab::ContainerTokenSettings,
 }
 
 impl DeviceSettings {
@@ -1681,7 +1739,10 @@ impl DeviceSettings {
             workflow_quiet_minutes,
             worktrees,
             agent_guidance,
+            remembered_addresses,
             move_limits,
+            repeat_alert_minutes,
+            gitlab_containers,
         } = self;
         let differs = |same: &dyn Fn(&Self) -> bool| old.is_none_or(|old| !same(old));
         let mut changes = Vec::new();
@@ -1879,9 +1940,24 @@ impl DeviceSettings {
                 value: *agent_guidance,
             });
         }
+        if differs(&|old| old.remembered_addresses == *remembered_addresses) {
+            changes.push(Change::RememberedAddresses {
+                value: *remembered_addresses,
+            });
+        }
         if differs(&|old| old.move_limits == *move_limits) {
             changes.push(Change::MoveLimits {
                 value: *move_limits,
+            });
+        }
+        if differs(&|old| old.repeat_alert_minutes == *repeat_alert_minutes) {
+            changes.push(Change::RepeatAlertMinutes {
+                value: *repeat_alert_minutes,
+            });
+        }
+        if differs(&|old| old.gitlab_containers == *gitlab_containers) {
+            changes.push(Change::GitlabContainers {
+                value: *gitlab_containers,
             });
         }
         changes
@@ -1936,7 +2012,14 @@ impl DeviceSettings {
             }
             DeviceSettingChange::Worktrees { value } => self.worktrees = value,
             DeviceSettingChange::AgentGuidance { value } => self.agent_guidance = value,
+            DeviceSettingChange::RememberedAddresses { value } => {
+                self.remembered_addresses = value;
+            }
             DeviceSettingChange::MoveLimits { value } => self.move_limits = value,
+            DeviceSettingChange::RepeatAlertMinutes { value } => {
+                self.repeat_alert_minutes = value;
+            }
+            DeviceSettingChange::GitlabContainers { value } => self.gitlab_containers = value,
         }
     }
 
@@ -1952,6 +2035,9 @@ impl DeviceSettings {
         self.worktrees = self.worktrees.in_range();
         self.move_limits = self.move_limits.in_range();
         self.workflow_quiet_minutes = self.workflow_quiet_minutes.min(WORKFLOW_QUIET_MAX_MINUTES);
+        self.remembered_addresses = self.remembered_addresses.in_range();
+        self.repeat_alert_minutes = self.repeat_alert_minutes.min(REPEAT_ALERT_MAX_MINUTES);
+        self.gitlab_containers = self.gitlab_containers.in_range();
         self
     }
 
@@ -2025,6 +2111,16 @@ impl DeviceSettings {
             minutes => Some(std::time::Duration::from_secs(u64::from(minutes) * 60)),
         }
     }
+
+    /// How long an alert that repeats an agent's last one word for word
+    /// stays quiet, in milliseconds, or none when every one shows.
+    #[must_use]
+    pub fn repeat_alert_ms(&self) -> Option<u64> {
+        match self.repeat_alert_minutes.min(REPEAT_ALERT_MAX_MINUTES) {
+            0 => None,
+            minutes => Some(u64::from(minutes) * 60 * 1000),
+        }
+    }
 }
 
 impl DeviceSettingChange {
@@ -2055,7 +2151,10 @@ impl DeviceSettingChange {
             Self::WorkflowQuietMinutes { .. } => crate::message::RUN_STALLS_SINCE,
             Self::Worktrees { .. } => crate::message::WORKTREES_SINCE,
             Self::AgentGuidance { .. } => crate::message::GUIDANCE_SINCE,
+            Self::RememberedAddresses { .. } => crate::message::REMEMBERED_ADDRESSES_SINCE,
             Self::MoveLimits { .. } => crate::message::MOVE_SELF_SINCE,
+            Self::RepeatAlertMinutes { .. } => crate::message::TURN_ENDS_SINCE,
+            Self::GitlabContainers { .. } => crate::message::CONTAINER_TOKENS_SINCE,
             _ => 26,
         }
     }
@@ -2279,10 +2378,25 @@ pub enum DeviceSettingChange {
         /// What it becomes.
         value: bool,
     },
+    /// See [`DeviceSettings::remembered_addresses`].
+    RememberedAddresses {
+        /// What it becomes.
+        value: crate::netaccess::RememberedAddresses,
+    },
     /// See [`DeviceSettings::move_limits`].
     MoveLimits {
         /// What it becomes.
         value: crate::agents::MoveLimits,
+    },
+    /// See [`DeviceSettings::repeat_alert_minutes`].
+    RepeatAlertMinutes {
+        /// What it becomes.
+        value: u16,
+    },
+    /// See [`DeviceSettings::gitlab_containers`].
+    GitlabContainers {
+        /// What it becomes.
+        value: crate::gitlab::ContainerTokenSettings,
     },
 }
 
@@ -2421,6 +2535,13 @@ pub const DEFAULT_WORKFLOW_QUIET_MINUTES: u16 = 60;
 /// keeps: a week.
 pub const WORKFLOW_QUIET_MAX_MINUTES: u16 = 7 * 24 * 60;
 
+/// An alert that repeats an agent's last one word for word stays quiet for
+/// 10 minutes unless you pick otherwise.
+pub const DEFAULT_REPEAT_ALERT_MINUTES: u16 = 10;
+
+/// The longest [`DeviceSettings::repeat_alert_minutes`] keeps: a day.
+pub const REPEAT_ALERT_MAX_MINUTES: u16 = 24 * 60;
+
 /// An agent keeps its newest 256 items in memory unless you pick otherwise.
 pub const DEFAULT_MEMORY_ITEMS: u16 = 256;
 
@@ -2469,6 +2590,10 @@ fn default_memory_items() -> u16 {
 
 fn default_workflow_quiet_minutes() -> u16 {
     DEFAULT_WORKFLOW_QUIET_MINUTES
+}
+
+fn default_repeat_alert_minutes() -> u16 {
+    DEFAULT_REPEAT_ALERT_MINUTES
 }
 
 fn default_compact_at() -> u32 {
@@ -3038,6 +3163,71 @@ mod tests {
         changed.change(off.clone());
         assert!(!changed.agent_guidance);
         assert_eq!(changed.changes_from(Some(&settings)), [off]);
+    }
+
+    #[test]
+    fn a_repeated_alert_stays_quiet_ten_minutes_until_you_pick_otherwise() {
+        let old = json!({
+            "device": DeviceId::derive("d"),
+            "default_permission": "auto",
+            "workspace_network": null,
+            "workspace_pool": null,
+        });
+        let settings: DeviceSettings = serde_json::from_value(old).unwrap();
+        assert_eq!(settings.repeat_alert_minutes, 10);
+        assert_eq!(settings.repeat_alert_ms(), Some(10 * 60 * 1000));
+        let off = DeviceSettingChange::RepeatAlertMinutes { value: 0 };
+        assert_eq!(
+            serde_json::to_value(&off).unwrap(),
+            json!({ "field": "repeat_alert_minutes", "value": 0 })
+        );
+        assert_eq!(off.since(), crate::message::TURN_ENDS_SINCE);
+        let mut changed = settings.clone();
+        changed.change(off.clone());
+        assert_eq!(changed.repeat_alert_ms(), None);
+        assert_eq!(changed.changes_from(Some(&settings)), [off]);
+        changed.repeat_alert_minutes = u16::MAX;
+        assert_eq!(
+            changed.clamped().repeat_alert_minutes,
+            REPEAT_ALERT_MAX_MINUTES
+        );
+    }
+
+    #[test]
+    fn container_tokens_last_a_day_until_you_pick_otherwise() {
+        let old = json!({
+            "device": DeviceId::derive("d"),
+            "default_permission": "auto",
+            "workspace_network": null,
+            "workspace_pool": null,
+        });
+        let settings: DeviceSettings = serde_json::from_value(old).unwrap();
+        assert!(settings.gitlab_containers.is_default());
+        assert!(serde_json::to_value(&settings)
+            .unwrap()
+            .get("gitlab_containers")
+            .is_none());
+        let longer = DeviceSettingChange::GitlabContainers {
+            value: crate::gitlab::ContainerTokenSettings {
+                token_days: 7,
+                rotate_hours: 12,
+                api: false,
+            },
+        };
+        assert_eq!(
+            serde_json::to_value(&longer).unwrap(),
+            json!({
+                "field": "gitlab_containers",
+                "value": { "token_days": 7, "rotate_hours": 12, "api": false },
+            })
+        );
+        assert_eq!(longer.since(), crate::message::CONTAINER_TOKENS_SINCE);
+        let mut changed = settings.clone();
+        changed.change(longer.clone());
+        assert_eq!(changed.gitlab_containers.token_days, 7);
+        assert_eq!(changed.changes_from(Some(&settings)), [longer]);
+        changed.gitlab_containers.token_days = 0;
+        assert_eq!(changed.clamped().gitlab_containers.token_days, 1);
     }
 
     #[test]

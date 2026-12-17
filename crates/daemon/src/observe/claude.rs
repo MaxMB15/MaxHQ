@@ -314,6 +314,7 @@ impl Observer {
             usage: None,
             update: None,
             worktree: None,
+            ended_with: None,
         }));
         if let Some(event) = attention {
             out.push(Entity::Attention(event));
@@ -397,6 +398,7 @@ impl Observer {
             usage: None,
             update: None,
             worktree: None,
+            ended_with: None,
         }
     }
 }
@@ -947,6 +949,7 @@ pub(crate) mod tests {
             usage: None,
             update: None,
             worktree: None,
+            ended_with: None,
         };
         hub.apply([Change::Upsert {
             value: Entity::Agent(elsewhere),

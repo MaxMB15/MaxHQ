@@ -688,6 +688,7 @@ fn an_older_client_sees_an_action_as_a_question_it_can_answer() {
         created_at: Timestamp(1),
         expires_at: None,
         action: None,
+        away: None,
     };
     event.for_protocol(88);
     assert_eq!(event.kind, AttentionKind::Question);
@@ -763,4 +764,57 @@ async fn settling_an_agent_that_waits_on_an_action_withdraws_it() {
         .await;
     assert_eq!(outcome, ActionOutcome::Done);
     eventually("the action withdrawn", || open_actions(&h).is_empty()).await;
+}
+
+#[tokio::test]
+async fn an_action_done_on_a_named_computer_says_where_on_its_card_and_to_a_late_answer() {
+    let mut h = Harness::new();
+    let (lead, session) = h.start_claude(None).await;
+    h.call(
+        session,
+        lead,
+        "a1",
+        "request_action",
+        json!({"title": "Plug your iPhone into this Mac", "why": "To install the build"}),
+    )
+    .await
+    .unwrap();
+    let event = the_action(&h).await;
+    let mut studio = Inbox {
+        client: h
+            .sessions
+            .app_client(ClientId::derive("studio"), Some("studio-mac".into())),
+        kept: Vec::new(),
+    };
+    let key = IdempotencyKey::generate();
+    studio.send(ClientMessage::Answer {
+        idempotency_key: key,
+        event: event.id,
+        answer: AttentionAnswer::Action {
+            reply: ActionResponse::Done {
+                note: None,
+                value: None,
+            },
+        },
+        refs: Vec::new(),
+    });
+    assert_eq!(studio.answered(key).await, AnswerOutcome::Accepted);
+    eventually("the action closed", || open_actions(&h).is_empty()).await;
+    let card = h.action_card(lead, event.id).await;
+    match &card.body {
+        ItemBody::Action { end: Some(end), .. } => {
+            assert_eq!(end.state, ActionState::Done);
+            assert_eq!(end.by, Some(ClientId::derive("studio")));
+            assert_eq!(end.on.as_deref(), Some("studio-mac"));
+        }
+        other => panic!("expected an ended card, got {other:?}"),
+    }
+
+    // The phone's answer comes too late and hears where the first came from.
+    match h.did_action(event.id, None, None).await {
+        AnswerOutcome::AlreadyAnswered { answered_on, .. } => {
+            assert_eq!(answered_on.as_deref(), Some("studio-mac"));
+        }
+        outcome => panic!("expected the Mac's answer to win, got {outcome:?}"),
+    }
 }

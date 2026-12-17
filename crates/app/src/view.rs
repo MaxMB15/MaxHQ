@@ -85,6 +85,12 @@ impl View {
         }
     }
 
+    /// Keeps the restart reports the notifier shows in `shown`, so one an
+    /// earlier run of the app showed doesn't show again.
+    pub fn remember_restarts(&self, shown: Box<dyn maxhq_core::notify::RestartsShown>) {
+        self.lock().notifier.remember_restarts(shown);
+    }
+
     /// The whole view now.
     pub fn snapshot(&self) -> Snapshot {
         self.lock().merge.store().snapshot()

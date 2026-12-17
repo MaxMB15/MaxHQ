@@ -546,3 +546,62 @@ describe("the device's maxd version", () => {
 		expect(screen.queryByText(/than this app/)).toBeNull();
 	});
 });
+
+describe("the connection checks", () => {
+	type State = Extract<Entity, { entity: "device_link" }>["state"];
+
+	// The page for devbox with its link in `state`.
+	const renderChecks = (state: State) => {
+		const mock = mockSource({ now: () => NOW, tick: false });
+		const source: DataSource = {
+			...mock,
+			snapshot: async () => {
+				const snapshot = await mock.snapshot();
+				const entities = snapshot.entities.map((e): Entity =>
+					e.entity === "device_link" && e.id === "link-devbox" ? { ...e, state } : e
+				);
+				return { ...snapshot, entities };
+			},
+		};
+		const ui = createUiStore();
+		ui.getState().setMode("devices");
+		ui.getState().selectLink("link-devbox");
+		render(
+			<FixedNow value={NOW}>
+				<App source={source} ui={ui} />
+			</FixedNow>
+		);
+		return screen.findByRole("region", { name: "Connection checks" });
+	};
+
+	it("says why the last try failed while the next one runs, and nothing pings", async () => {
+		const checks = await renderChecks({
+			state: "connecting",
+			step: "dialing",
+			attempt: 3,
+			last_failure: "auth failed",
+		});
+		expect(await within(checks).findByText("Last try: auth failed.")).toBeInTheDocument();
+		expect(within(checks).getByText("This Mac's network")).toBeInTheDocument();
+		expect(within(checks).queryByText("Ping")).toBeNull();
+		expect(within(checks).queryByText("Not checked yet")).toBeNull();
+	});
+
+	it("stops at this Mac's network while it's offline", async () => {
+		const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+		try {
+			const checks = await renderChecks({
+				state: "unreachable",
+				reason: "can't reach the host",
+				last_seen: NOW - 5 * MIN,
+			});
+			// A failed row splits what failed from what to do.
+			expect(
+				await within(checks).findByText("Connect this Mac to a network")
+			).toBeInTheDocument();
+			expect(within(checks).getAllByText("Not run").length).toBeGreaterThan(0);
+		} finally {
+			online.mockRestore();
+		}
+	});
+});

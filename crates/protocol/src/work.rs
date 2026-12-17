@@ -56,6 +56,10 @@ pub struct MoveWork {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub biggest: Option<BigFile>,
+    /// The most the device it goes to takes, in MB, once that said so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub limit_mb: Option<u32>,
     /// Where it lands. None when it stays, or when there's nothing to take
     /// along.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -120,7 +124,8 @@ pub enum BranchRenamed {
     OwnCommits,
     /// The agent is on no branch.
     Detached,
-    /// That device can't have a branch by that name beside its others.
+    /// That device can't have a branch by that name beside its others, or
+    /// has one that isn't to move for work that's only a device's word.
     Name,
     /// Another reason, or one this build can't read.
     #[default]

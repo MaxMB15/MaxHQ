@@ -3,7 +3,14 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { ActionOutcome, Entity, Request, RunGate, RunReview } from "../bindings";
+import {
+	type ActionOutcome,
+	type Entity,
+	FORGE_GATES_SINCE,
+	type Request,
+	type RunGate,
+	type RunReview,
+} from "../bindings";
 import type { Result } from "../data/request-source";
 import type { ActionResult } from "../data/source";
 import { pushTarget } from "../push/push";
@@ -12,8 +19,11 @@ import { applySnapshot } from "../view/replica";
 
 import {
 	answerable,
+	answerHeading,
 	answerResult,
 	answerRisk,
+	answerWords,
+	gateOutcomeText,
 	commentToSend,
 	COMMENT_MAX,
 	openRunReviews,
@@ -75,6 +85,108 @@ const viewOf = (extra: Entity[], protocol = 92) =>
 			...extra,
 		],
 	});
+
+/** A deploy of group/app on gitlab.com, held for approval at production. */
+const gitlabGate = (over: Partial<RunGate> = {}): RunGate =>
+	gate({
+		forge: "gitlab",
+		host: "gitlab.com",
+		repo: "group/app",
+		environment: "production",
+		run: { ...gate().run, workflow: "", path: null, number: 12 },
+		...over,
+	});
+
+/** A sign-in to gitlab.com on the server. */
+const gitlabSignIn = (readOnly: boolean, host = "gitlab.com"): Entity => ({
+	entity: "credential",
+	id: `c-${host}-${readOnly}`,
+	device: "dev-srv",
+	kind: {
+		type: "gitlab_user",
+		host,
+		url: `https://${host}`,
+		login: "octo",
+		method: "token",
+		read_only: readOnly,
+		client_id: null,
+		custom_ca: false,
+		version: null,
+		expires_at: null,
+	},
+	stored_at: NOW - 60 * MIN,
+	problem: null,
+});
+
+describe("answering a GitLab gate", () => {
+	it("needs a sign-in to its host that doesn't only read", () => {
+		const held = gitlabGate();
+		expect(answerable(viewOf([gitlabSignIn(false)], FORGE_GATES_SINCE), held)).toBe(true);
+		expect(answerable(viewOf([SIGNED_IN], FORGE_GATES_SINCE), held)).toBe(false);
+		expect(
+			answerable(
+				viewOf([gitlabSignIn(false, "gitlab.example.test")], FORGE_GATES_SINCE),
+				held
+			)
+		).toBe(false);
+		const readOnly = viewOf([gitlabSignIn(true)], FORGE_GATES_SINCE);
+		expect(answerable(readOnly, held)).toBe(false);
+		expect(unanswerableNote(readOnly, held)).toMatch(/only reads, so this opens on GitLab/);
+		// Held back, it says why on the card instead.
+		expect(
+			answerable(
+				viewOf([gitlabSignIn(false)], FORGE_GATES_SINCE),
+				gitlabGate({ held_back: "no_plan" })
+			)
+		).toBe(false);
+		expect(unanswerableNote(readOnly, gitlabGate({ held_back: "no_plan" }))).toBeNull();
+	});
+
+	it("words a deployment and a manual job in GitLab's terms", () => {
+		const view = viewOf([gitlabSignIn(false)], FORGE_GATES_SINCE);
+		const deploy = runGateCard(view, gitlabGate(), NOW);
+		const words = answerWords(deploy);
+		expect(words.comment).toBe("Comment for GitLab");
+		expect(words.approveAndStart).toBe("Approve and start");
+		expect(words.takesComment).toBe(true);
+		expect(answerRisk(deploy, "approve")).toMatch(
+			/MaxHQ starts it once GitLab has every approval/
+		);
+		expect(answerRisk(deploy, "reject")).toMatch(
+			/^Rejecting stops the deployment to production/
+		);
+
+		const manual = runGateCard(
+			view,
+			gitlabGate({ kind: "manual_job", environment: "deploy-staging", job_count: 1 }),
+			NOW
+		);
+		const manualWords = answerWords(manual);
+		expect([manualWords.approve, manualWords.reject]).toEqual(["Run", "Leave"]);
+		expect(manualWords.takesComment).toBe(false);
+		expect(answerHeading(manual, "reject")).toBe(
+			"Leave deploy-staging for app v0.1.12 waiting?"
+		);
+		expect(answerRisk(manual, "reject")).toMatch(/^GitLab can't turn down a manual job/);
+	});
+
+	it("says what came of it in GitLab's words", () => {
+		const deploy = gitlabGate();
+		const manual = gitlabGate({ kind: "manual_job" });
+		expect(gateOutcomeText("approved", deploy).text).toMatch(/^Approved. The deployment runs/);
+		expect(gateOutcomeText("approved", manual).text).toBe("Running. The job starts now.");
+		expect(gateOutcomeText("left", manual)).toEqual({
+			ok: true,
+			text: "Left waiting. MaxHQ won't show this job again, and you can still run it on GitLab.",
+		});
+		expect(gateOutcomeText("not_on_plan", deploy).ok).toBe(false);
+		expect(gateOutcomeText("not_granted", deploy).text).toMatch(/needs the api scope/);
+		// GitHub's words stay GitHub's.
+		expect(gateOutcomeText("approved", gate()).text).toBe(
+			"Approved. The jobs that waited start now."
+		);
+	});
+});
 
 const review = (over: Partial<RunReview> = {}): RunReview => ({
 	id: "g-1",

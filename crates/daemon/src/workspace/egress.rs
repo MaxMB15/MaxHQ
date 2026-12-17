@@ -400,6 +400,22 @@ pub fn targets(facts: &HostFacts, bridges: &[Bridge], own: &str) -> Targets {
     }
 }
 
+/// Adds `reached`, a host and port the workspace must reach besides the
+/// usual ones, such as its own GitLab, to the required targets.
+pub fn require(targets: &mut Targets, reached: Option<(String, u16)>) {
+    let Some((host, port)) = reached else {
+        return;
+    };
+    let target = Target::required(host, port);
+    if !targets
+        .targets
+        .iter()
+        .any(|known| known.required && known.label() == target.label())
+    {
+        targets.targets.push(target);
+    }
+}
+
 /// True when a socket bound to `bound` takes connections to `ip`. A
 /// socket on `::` takes IPv4 too unless it's IPv6 only, which `/proc`
 /// doesn't say, so the check assumes it does.
