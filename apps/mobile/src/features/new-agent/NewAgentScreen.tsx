@@ -3,7 +3,8 @@
 
 // The New agent sheet, as the desktop's form: where it runs, which login
 // and model, its effort and the mode it starts in, its branch in a
-// container, and an optional title and first message. It opens from the
+// container, a git worktree of its own for one in a folder, and an optional
+// title and first message. It opens from the
 // inbox's More menu, or from a project's Plus with that project picked.
 // Until you pick where it runs, it reads each candidate's load every 5
 // seconds and puts the agent on the freest. Starting needs the Mac's
@@ -13,7 +14,7 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text } from "react-native";
 
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -23,17 +24,19 @@ import {
 	type Choices,
 	inContainer,
 	pickBalanced,
-	pickChoices,
-	planStart,
 	resolve,
 } from "@maxhq/shared/new-agent/spec";
 import { modeNote, startNewAgent, useLoads } from "@maxhq/shared/new-agent/start";
+import { usePick, useWorktreeForm } from "@maxhq/shared/new-agent/use-worktree";
+import { worktreeTrustQuestion } from "@maxhq/shared/new-agent/worktree";
 import { agreeOnMode } from "@maxhq/shared/settings/auto-mode";
+import { deviceName } from "@maxhq/shared/view/select";
 
 import type { ScreenProps } from "../../navigation";
 import { useServices, useView } from "../../services";
 import { color, size } from "../../theme";
 import { Button } from "../../ui/Button";
+import { agrees } from "../../ui/choose";
 import { Header } from "../../ui/Header";
 import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { askAutoDefault, autoConsent } from "../agent/auto-consent";
@@ -43,6 +46,8 @@ import { Hint, Part, TextField } from "../tasks/fields";
 import { Picker } from "../tasks/Picker";
 import { BranchField } from "./BranchField";
 import { DEFAULT_EFFORT, effortOptions, effortToSend, initialChoices, withEffort } from "./form";
+import { worktreeTrustOf } from "./kept";
+import { WorktreeFields } from "./WorktreeFields";
 
 export const NewAgentScreen = ({ navigation, route }: ScreenProps<"NewAgent">) => {
 	const { t } = useI18n();
@@ -73,16 +78,26 @@ export const NewAgentScreen = ({ navigation, route }: ScreenProps<"NewAgent">) =
 		[view, candidates, loads, now]
 	);
 	const r = resolve(view, choices, balanced);
-	const plan = planStart(view, choices, balanced);
+	const { at, folder, tree, plan, makesTree } = useWorktreeForm(
+		source,
+		view,
+		choices,
+		r,
+		balanced
+	);
 	const efforts = effortOptions(view, r);
 	const level = effortToSend(efforts, effort);
 	const allowed = useLetsPhone(r.device);
 	const note = modeNote(view, choices, r);
 
-	const pick = (patch: Partial<Choices>) => {
-		setChoices((c) => pickChoices(view, c, patch, balanced));
-		setFailure(null);
-	};
+	const change = usePick(view, balanced, setChoices);
+	const pick = useCallback(
+		(patch: Partial<Choices>) => {
+			change(patch);
+			setFailure(null);
+		},
+		[change]
+	);
 
 	const start = async () => {
 		if (!plan.ok || busy || !allowed || !r.device) return;
@@ -99,6 +114,18 @@ export const NewAgentScreen = ({ navigation, route }: ScreenProps<"NewAgent">) =
 					agent: null,
 				}),
 			start: (spec) => source.startAgent(spec),
+			trust: {
+				kept: worktreeTrustOf(() => folder?.id),
+				ask: (settings) => {
+					const asks = worktreeTrustQuestion(deviceName(view, device));
+					return agrees({
+						title: asks.title,
+						detail: asks.detail,
+						action: asks.action,
+						lines: { label: asks.settings, items: settings, note: asks.again },
+					});
+				},
+			},
 		});
 		if ("agent" in outcome) {
 			navigation.replace("Agent", { agent: outcome.agent });
@@ -108,7 +135,13 @@ export const NewAgentScreen = ({ navigation, route }: ScreenProps<"NewAgent">) =
 		setBusy(false);
 	};
 
-	const status = failure ?? (plan.ok ? null : plan.reason);
+	const status =
+		failure ??
+		(plan.ok
+			? busy && makesTree
+				? t("Making the worktree. A big repository takes a while.")
+				: null
+			: plan.reason);
 	return (
 		<KeyboardScreen style={styles.screen}>
 			<Header
@@ -159,6 +192,16 @@ export const NewAgentScreen = ({ navigation, route }: ScreenProps<"NewAgent">) =
 						/>
 					) : null}
 				</Part>
+
+				{at && tree.kind !== "none" ? (
+					<WorktreeFields
+						at={at}
+						workspace={folder}
+						look={tree}
+						choices={choices}
+						onPick={pick}
+					/>
+				) : null}
 
 				<Part label={t("Message")}>
 					<TextField

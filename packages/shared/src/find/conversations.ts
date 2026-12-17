@@ -11,6 +11,7 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 
 import type { ConversationHit, ConversationSearch, DeviceId, Fit } from "../bindings";
 import type { DataSource } from "../data/source";
+import { t } from "../i18n";
 import { all, type ViewState } from "../view/replica";
 import { MAX_FIND_QUERY } from "./search";
 
@@ -98,6 +99,31 @@ export const searchDevices = (view: ViewState): SearchDevice[] => {
 		devices.set(link.device, { device: link.device, name: link.name, connected });
 	}
 	return [...devices.values()];
+};
+
+/** What a search still does and what it couldn't look at, a line for each. */
+export const conversationNotes = (state: ConversationsState): string[] => {
+	const without = (why: NoAnswer) =>
+		state.missing
+			.filter((one) => one.why === why)
+			.map((one) => one.name)
+			.join(", ");
+	const offline = without("offline");
+	const old = without("too_old");
+	const failed = without("failed");
+	return [
+		state.searching && t("Searching conversations…"),
+		state.unread > 0 &&
+			t("Still reading {{count, number}} conversations", { count: state.unread }),
+		offline && t("Not connected, so not searched: {{devices}}", { devices: offline }),
+		old && t("Needs an update to search conversations: {{devices}}", { devices: old }),
+		failed && t("Couldn't search conversations: {{devices}}", { devices: failed }),
+		state.leftOut > 0 &&
+			t("{{count, number}} conversations in containers not searched", {
+				count: state.leftOut,
+			}),
+		state.olderLeftOut && t("The oldest messages aren't searched"),
+	].filter((note): note is string => Boolean(note));
 };
 
 const FIT: Record<Fit, number> = { phrase: 2, words: 1, inside: 0 };

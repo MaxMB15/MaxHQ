@@ -8,20 +8,18 @@
 
 import { CircleAlert, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useStore } from "zustand";
-import { useShallow } from "zustand/react/shallow";
 
-import { useServices, useView } from "@/app/services";
+import { useServices } from "@/app/services";
 import { startNowFor } from "@maxhq/shared/agent-limits/actions";
-import { setupOf, setupText } from "@maxhq/shared/agent-view/worktree-setup";
+import { useSetupLook } from "@maxhq/shared/agent-view/use-setup";
+import { setupText } from "@maxhq/shared/agent-view/worktree-setup";
 import type { Agent, ItemId } from "@maxhq/shared/bindings";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 import type { TimelineStore } from "@maxhq/shared/timeline/store";
-import { worktreeKitOn } from "@maxhq/shared/workspaces/worktrees";
 
 import { Spinner } from "./icons";
 import { flashRow, type JumpTarget, seekItem } from "./jump";
-import { dismissSetup, useDismissedSetup } from "./setup-prefs";
+import { dismissedSetups } from "./setup-prefs";
 
 const BUTTON =
 	"h-[22px] shrink-0 rounded-[5px] border border-input bg-secondary px-2 text-[11.5px] text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
@@ -38,27 +36,15 @@ export const WorktreeSetupLine = ({
 	target: JumpTarget | null;
 }) => {
 	useI18n();
-	const { source } = useServices();
-	const kept = useView((s) => {
-		const workspace = s.view.tables.workspace.get(agent.workspace);
-		return workspace && agent.worktree
-			? worktreeKitOn(s.view, workspace.project, workspace.device).setup
-			: null;
-	});
-	const look = useStore(
-		timeline,
-		useShallow((s) => setupOf(agent, kept, s.items.values()))
-	);
-	const dismissed = useDismissedSetup(look?.state === "failed" ? look.card : null);
+	const { source, view } = useServices();
+	const look = useSetupLook(view, timeline, agent, dismissedSetups);
 	const [starting, setStarting] = useState(false);
 	const [failure, setFailure] = useState<string | null>(null);
 	const seeking = useRef<(() => void) | null>(null);
 	useEffect(() => () => seeking.current?.(), []);
-	if (look === null || dismissed) return null;
+	if (look === null) return null;
 	const { card } = look;
 	const running = look.state === "running";
-	// A failure from before the conversation's loaded part is in its notice there.
-	if (!running && card === null) return null;
 
 	const show = (target: JumpTarget, card: ItemId) => {
 		seeking.current?.();
@@ -129,7 +115,7 @@ export const WorktreeSetupLine = ({
 						<button
 							type="button"
 							aria-label={translate("Dismiss")}
-							onClick={() => dismissSetup(card)}
+							onClick={() => dismissedSetups.dismiss(card)}
 							className="grid size-[18px] shrink-0 cursor-pointer place-items-center rounded-[5px] text-muted-foreground hover:bg-border hover:text-foreground"
 						>
 							<X aria-hidden size={11} strokeWidth={2.4} />

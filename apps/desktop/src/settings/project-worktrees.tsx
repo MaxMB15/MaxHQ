@@ -7,31 +7,16 @@
 // apart from the project's other settings, and maxd says in words what it
 // won't keep.
 
-import { useState } from "react";
-
 import { useServices, useView } from "@/app/services";
 import { cn } from "@/lib/utils";
 import type { DeviceId, ProjectId } from "@maxhq/shared/bindings";
-import { useInCheckout } from "@maxhq/shared/folders/checkout";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 import { useNow } from "@maxhq/shared/lib/clock";
-import {
-	sameKit,
-	type WorktreeDraft,
-	worktreeDraftOf,
-	worktreeFolderOn,
-	worktreeKitOf,
-} from "@maxhq/shared/settings/worktrees";
+import { useProjectWorktrees } from "@maxhq/shared/settings/use-worktrees";
 import { deviceName } from "@maxhq/shared/view/select";
 import { isLive } from "@maxhq/shared/workspaces/state";
-import {
-	DEFAULT_WORKTREE_KIT,
-	makesWorktrees,
-	worktreeKitOn,
-} from "@maxhq/shared/workspaces/worktrees";
 
 import { FIELD, PRIMARY, SECONDARY, Section, StatusNote } from "./controls";
-import { failureOf, type Note } from "./result";
 
 /** The card's labels, for the settings search and the guide. */
 export const PROJECT_WORKTREE_TERMS: readonly string[] = [
@@ -52,45 +37,11 @@ export const ProjectWorktrees = ({ project, device }: { project: ProjectId; devi
 	const now = useNow(5000);
 	const name = deviceName(view, device);
 	const live = isLive(view, device, now);
-	const knows = makesWorktrees(view, device);
-	const off = !live || !knows;
 	const projectName = view.tables.project.get(project)?.name ?? project;
-	const remote = view.tables.project.get(project)?.repo != null;
-	const inside = useInCheckout(source, remote ? null : worktreeFolderOn(view, project, device));
-	const kept = worktreeKitOn(view, project, device);
-	const current = worktreeDraftOf(kept);
-	// What you typed, kept until the device reports something new.
-	const [edit, setEdit] = useState<{ draft: WorktreeDraft; from: string } | null>(null);
-	const [note, setNote] = useState<Note | null>(null);
-	const [busy, setBusy] = useState(false);
-	if (!remote && inside !== true) return null;
-	const from = JSON.stringify(kept);
-	const draft = edit && edit.from === from ? edit.draft : current;
-	const kit = worktreeKitOf(draft);
-	const set = (change: Partial<WorktreeDraft>) => {
-		setNote(null);
-		setEdit({ draft: { ...draft, ...change }, from });
-	};
-	const changed = !sameKit(kit, kept);
-
-	const save = async () => {
-		if (off || !changed || busy) return;
-		setBusy(true);
-		setNote({ text: translate("Saving"), error: false });
-		try {
-			const failure = failureOf(await source.setProjectWorktrees(device, project, kit));
-			setNote(
-				failure
-					? { text: failure, error: true }
-					: { text: translate("Saved"), error: false }
-			);
-		} catch (error) {
-			console.warn(translate("Couldn't save the worktree settings"), error);
-			setNote({ text: translate("Couldn't save it. Try again."), error: true });
-		} finally {
-			setBusy(false);
-		}
-	};
+	const form = useProjectWorktrees(source, view, project, device);
+	if (!form.shows) return null;
+	const { knows, draft, set } = form;
+	const off = !live || !knows;
 
 	return (
 		<Section
@@ -105,7 +56,7 @@ export const ProjectWorktrees = ({ project, device }: { project: ProjectId; devi
 			<form
 				onSubmit={(e) => {
 					e.preventDefault();
-					void save();
+					if (!off) void form.save();
 				}}
 			>
 				{knows ? null : (
@@ -163,16 +114,20 @@ export const ProjectWorktrees = ({ project, device }: { project: ProjectId; devi
 					/>
 				</label>
 				<div className="flex items-center justify-end gap-3 border-t border-sidebar-border px-4 py-2.5">
-					<StatusNote note={note} />
+					<StatusNote note={form.note} />
 					<button
 						type="button"
 						className={SECONDARY}
-						disabled={off || sameKit(kit, DEFAULT_WORKTREE_KIT)}
-						onClick={() => set(worktreeDraftOf(DEFAULT_WORKTREE_KIT))}
+						disabled={off || !form.resets}
+						onClick={form.reset}
 					>
 						{translate("Reset to default")}
 					</button>
-					<button type="submit" className={PRIMARY} disabled={off || !changed || busy}>
+					<button
+						type="submit"
+						className={PRIMARY}
+						disabled={off || !form.changed || form.busy}
+					>
 						{translate("Save")}
 					</button>
 				</div>

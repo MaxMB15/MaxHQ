@@ -30,6 +30,7 @@ The phone app shows the same agents as the desktop app, so you can follow and an
 
 The app opens on Agents, the inbox, with the agents that need you first, then each project. Its header has Usage, Devices, More and Settings. More holds New agent, Pull requests, Scheduled tasks and Select. Pull requests reads Merge requests when every project with a list is on a GitLab, and Pull and merge requests when they're mixed.
 
+- Search agents and conversations, above the agents, finds an agent by name and what was said in every conversation. See below.
 - Tap an agent to read its conversation, answer its prompts and send messages. From there, open Details, Changes, Sub-agents, Ports and processes, or Move to… for another device.
 - The composer takes the same pills as on your computer, `@`, `#` and `$`, and `/` at the start of a message lists the agent's commands. See [Agents and the composer](agents-composer.md).
 - Notes opens a project's notes, to read and write. See [Notes](notes.md).
@@ -42,6 +43,21 @@ The app opens on Agents, the inbox, with the agents that need you first, then ea
 - Settings, App, Memory, Unload hidden conversations after: how long a screen you left keeps its agent's conversation loaded in the phone's memory, from 2 minutes to 1 hour, or Never. It's 10 minutes by default. It loads again when you go back.
 
 The phone reaches each device through maxd, the same service the desktop app uses. Some of these need Let this phone do everything; see below.
+
+## Search every conversation on the phone
+
+<!-- id: phones/search -->
+
+Search agents and conversations is the field in Agents, above the pinned agents and the projects. What you type narrows the list to the agents with those words in their title, branch, project or device.
+
+With three letters or more, Conversations shows under the list a moment later, with the messages that hold your words, yours and the agents'. Each has its agent, project, device and branch, how long ago it was, and the passage with the words marked. It shows the first eight.
+
+- Type words in any order, or put a phrase in quotes.
+- Tap a message to open its agent there. The message is marked for a few seconds.
+- Agents you settled are searched too.
+- Every connected device searches its own agents. Lines under the messages name the devices that couldn't answer, and say when one still reads conversations or leaves some out.
+
+Searching doesn't need Let this phone do everything. The command palette does the same on your computer, see [Getting started](getting-started.md).
 
 ## See what an agent changed on the phone
 <!-- id: phones/changes -->
@@ -86,6 +102,26 @@ Push goes where it does on your computer and never forces. When the remote has c
 To open a pull or merge request, tap Open PR, pick the branch it goes into, check the title and the description, turn on Draft if it isn't ready, and tap Open PR. With commits still to push the button reads Push and open PR and does both. It opens under your name, and its chip then shows in the bar.
 
 Commit and Push run commands on the device, so they need Let this phone do everything for it. Without it they're grayed out, and you can still open a request for a branch that's pushed. An agent that runs in a terminal or in a container can't commit this way. Commit in that terminal, or ask the agent.
+
+## Give an agent a git worktree on the phone
+
+<!-- id: phones/worktrees -->
+
+An agent in a git worktree of its own works in another folder of the same repository, on its own branch, so two agents don't trip over each other's changes. See [Projects and workspaces](projects.md) for what a worktree gets and what happens to it.
+
+1. On Agents, tap More, then New agent, and pick a place in a git checkout.
+2. Turn on In its own worktree. It's grayed out while the device's maxd is too old.
+3. Type a Branch and what it Starts from, or leave them empty: MaxHQ then names a new branch and starts it from the branch the checkout left. Names that match show under each field. Tap one to fill it in.
+4. Tap Start agent.
+
+When the repository's own git settings name programs that git would run, the phone asks first with "Making the worktree can run programs" and lists those settings. Tap Start anyway only if you know them. That yes stays on this phone, apart from the one for showing changes.
+
+- While the project's setup command runs, a line above the composer names it and the agent waits. Start now lets it go ahead, and Show output goes to the command in the conversation. When the command failed, the agent started anyway, and Dismiss hides the line.
+- Details marks the folder of an agent in a worktree and names the checkout it was made from.
+- When you delete such an agent, tick Delete its worktree too to take the worktree along. It goes only when everything in it is committed and pushed and nothing else uses it. When it can't go, a note in Agents says why and has its folder to copy.
+- The Worktrees card in a device's settings has where worktrees go and whether settling an agent removes its own. A project's settings have Worktrees on and the device's name, with the ignored files that come along and the setup command.
+
+Starting an agent, Start now and those two cards need Let this phone do everything. Deleting an agent with its worktree doesn't.
 
 ## Fork an agent on the phone
 <!-- id: phones/fork -->
@@ -199,13 +235,13 @@ With it on, anyone holding the phone could start agents or set them to Auto or F
 
 With it off, the phone can still follow your agents and act on the ones that run:
 
-- Answer prompts, send messages, steer, interrupt, stop, rename and delete agents, and change an agent's model, effort and mode, other than to Auto or Full access.
+- Search every conversation, answer prompts, send messages, steer, interrupt, stop, rename and delete agents, and change an agent's model, effort and mode, other than to Auto or Full access.
 - Settle, snooze and pin in the inbox, read and write notes, and ask the dispatcher.
 - Open, merge, approve and link pull requests, run, turn on or off and delete scheduled tasks, and start or stop workspaces.
 - Change a project's settings, end test machine leases and accept licenses.
 - Watch a ! command in an agent's terminal and stop it with Ctrl-C.
 
-It can't start, fork or move agents, set one to Auto or Full access, save a scheduled task, change a device's settings, install anything, make, copy or delete workspaces, restore a snapshot, browse folders, agree to a repository's git settings, commit or push an agent's work, run a ! command, open or watch a shell, type into a terminal, download models, forward ports, stop processes, copy files out, build or reset test machines, change skills, or store sign-ins. Those show grayed out on the phone, and a device that's asked anyway answers "A phone can't do that. To let this phone, turn on Let this phone do everything for it in the Mac's Settings, under Phones." A Windows or Linux device says the computer's Settings there.
+It can't start, fork or move agents, set one to Auto or Full access, save a scheduled task, change a device's settings or what a project's new worktrees get, install anything, make, copy or delete workspaces, restore a snapshot, browse folders, agree to a repository's git settings, commit or push an agent's work, run a ! command, open or watch a shell, type into a terminal, download models, forward ports, stop processes, copy files out, build or reset test machines, change skills, or store sign-ins. Those show grayed out on the phone, and a device that's asked anyway answers "A phone can't do that. To let this phone, turn on Let this phone do everything for it in the Mac's Settings, under Phones." A Windows or Linux device says the computer's Settings there.
 
 ## See and limit what agents reach from the phone
 

@@ -16,6 +16,7 @@ import { plural, sentence } from "../status/format";
 import { type Failed, inboxFailureOf, inboxTargets, triedLines } from "../view/inbox-actions";
 import { all, type ViewState } from "../view/replica";
 import { byRank } from "../view/select";
+import type { ViewStore } from "../view/store";
 
 /**
  * The agents of these a delete takes: the leads MaxHQ holds. A sub-agent
@@ -132,6 +133,23 @@ export const deleteAgents = async (
 		else failed.push({ agent, reason });
 	}
 	return { deleted, kept, failures: triedLines("delete", failed) };
+};
+
+/**
+ * Hands `gone` the agents as the view loses them, which is before a
+ * worktree that goes along is done. Returns a call that stops.
+ */
+export const watchGone = (
+	view: ViewStore,
+	agents: readonly Agent[],
+	gone: (agents: ReadonlySet<AgentId>) => void
+): (() => void) => {
+	const left = new Set(agents.map((agent) => agent.id));
+	return view.subscribe(({ view }) => {
+		const lost = [...left].filter((id) => !view.tables.agent.has(id));
+		for (const id of lost) left.delete(id);
+		if (lost.length > 0) gone(new Set(lost));
+	});
 };
 
 /**

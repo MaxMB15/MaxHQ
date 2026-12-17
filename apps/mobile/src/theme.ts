@@ -46,6 +46,8 @@ export const color = {
 	errorText: "#f4a3aa",
 	actionText: "#f8bd94",
 	findActiveBg: "#eea52b",
+	findMatchBg: "#8c6c1f",
+	findMatchText: "#f5f5f5",
 } as const;
 
 /** Highlighted code's colors, the desktop's dark `--code-*` ones. */

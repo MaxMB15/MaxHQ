@@ -41,6 +41,7 @@ export { default as FilePlus } from "lucide-react-native/icons/file-plus";
 export { default as FileSymlink } from "lucide-react-native/icons/file-symlink";
 export { default as FileText } from "lucide-react-native/icons/file-text";
 export { default as Folder } from "lucide-react-native/icons/folder";
+export { default as FolderGit2 } from "lucide-react-native/icons/folder-git-2";
 export { default as Gauge } from "lucide-react-native/icons/gauge";
 export { default as GitBranch } from "lucide-react-native/icons/git-branch";
 export { default as GitFork } from "lucide-react-native/icons/git-fork";

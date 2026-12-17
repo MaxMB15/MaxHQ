@@ -21,6 +21,7 @@ import { needsYou } from "../view/select";
 import {
 	agentEntries,
 	deviceEntries,
+	groupAside,
 	messageGroup,
 	noteEntries,
 	projectEntries,
@@ -224,5 +225,18 @@ describe("the messages a search found", () => {
 
 	it("leave out an agent the app doesn't list", () => {
 		expect(messageGroup(view, [{ ...hit, agent: "gone" }], NOW)).toBeNull();
+	});
+});
+
+describe("what a heading says about the rest", () => {
+	const group = (shown: number, total: number) => ({
+		entries: projectEntries(view).slice(0, shown),
+		total,
+	});
+
+	it("counts the ones it leaves out, and says nothing when there are none", () => {
+		expect(groupAside(group(2, 2))).toBeNull();
+		expect(groupAside(group(2, 9))).toBe("First 2 of 9");
+		expect(groupAside(group(2, 2), true)).toBe("First 2, and more match");
 	});
 });

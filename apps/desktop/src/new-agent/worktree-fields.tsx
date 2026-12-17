@@ -7,47 +7,33 @@
 // what comes along. Empty fields leave both to `maxd`, and what it would
 // start from shows once an agent in the same folder has read its changes.
 
-import { type ReactNode, useEffect, useMemo } from "react";
-import { useStore } from "zustand";
+import type { ReactNode } from "react";
 
 import { useView } from "@/app/services";
 import { useAgentChanges } from "@/changes/state";
 import { Switch } from "@/components/ui/switch";
 import { useBranches, usePulls } from "@/pulls/queries";
 import type { AgentId, Workspace } from "@maxhq/shared/bindings";
+import { useBases } from "@maxhq/shared/changes/shared";
 import type { FolderAt } from "@maxhq/shared/folders/checkout";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
-import { baseProblem, branchProblem } from "@maxhq/shared/new-agent/branch";
 import type { Choices } from "@maxhq/shared/new-agent/spec";
-import {
-	changesAgent,
-	worktreeBranches,
-	worktreeNote,
-	type WorktreeSwitch,
-} from "@maxhq/shared/new-agent/worktree";
+import { useWorktreeFields } from "@maxhq/shared/new-agent/use-worktree";
+import { changesAgent, worktreeNote, type WorktreeSwitch } from "@maxhq/shared/new-agent/worktree";
 import { worktreeKitOn, worktreesFolder } from "@maxhq/shared/workspaces/worktrees";
 
 import { SuggestField } from "./suggest-field";
 
 const NO_BASES: readonly string[] = [];
 
-/** Reads what an agent in the folder can compare its changes with, the likeliest first. */
+/** Hands on what an agent in the folder can compare its changes with. */
 const WithBases = ({
 	agent,
 	children,
 }: {
 	agent: AgentId;
 	children: (bases: readonly string[]) => ReactNode;
-}) => {
-	const reader = useAgentChanges(agent);
-	const bases = useStore(reader.store, ({ shown }) =>
-		shown?.kind === "files" ? shown.changes.bases : NO_BASES
-	);
-	useEffect(() => {
-		if (reader.store.getState().shown === null) reader.refresh();
-	}, [reader]);
-	return children(bases);
-};
+}) => children(useBases(useAgentChanges(agent)));
 
 /** The branch and what it starts from, side by side while there's room. */
 const Branches = ({
@@ -68,21 +54,14 @@ const Branches = ({
 	const project = workspace?.project ?? null;
 	const pulls = usePulls(project ?? undefined, "open");
 	const repo = useBranches(project ?? undefined);
-	const known = useMemo(
-		() => worktreeBranches(view, project, at.device, pulls.data ?? [], repo.data, bases),
-		[view, project, at.device, pulls.data, repo.data, bases]
+	const { known, look } = useWorktreeFields(
+		view,
+		at,
+		workspace,
+		{ pulls: pulls.data, repo: repo.data, bases },
+		choices,
+		onPick
 	);
-	const branch = choices.branch.trim();
-	const base = choices.base.trim();
-	const there = branch !== "" && known.there(branch);
-	// A branch that's there starts nothing new, and sending a start for one
-	// that only the remote has would make another under its name. So does
-	// one the checkout never fetched, since maxd doesn't fetch, and the list
-	// comes from the forge, which can't tell.
-	const drops = there && base !== "";
-	useEffect(() => {
-		if (drops) onPick({ base: "" });
-	}, [drops, onPick]);
 	return (
 		<div className="flex flex-col gap-3 min-[560px]:flex-row">
 			<SuggestField
@@ -91,31 +70,17 @@ const Branches = ({
 				onChange={(next) => onPick({ branch: next })}
 				suggestions={known.branches}
 				placeholder={translate("A new maxhq/ branch")}
-				bad={branch !== "" && branchProblem(branch) !== null}
-				note={
-					known.taken(branch)
-						? translate(
-								"Another agent has this branch checked out, and git allows that in one folder at a time."
-							)
-						: there
-							? translate(
-									"If this checkout hasn't fetched it yet, a new branch starts under its name."
-								)
-							: null
-				}
+				bad={look.badBranch}
+				note={look.note}
 			/>
 			<SuggestField
 				label={translate("Starts from")}
-				value={there ? "" : choices.base}
+				value={look.there ? "" : choices.base}
 				onChange={(next) => onPick({ base: next })}
 				suggestions={known.bases}
-				placeholder={
-					there
-						? translate("That branch, as it is")
-						: (bases[0] ?? translate("The branch this checkout left"))
-				}
-				bad={base !== "" && baseProblem(base) !== null}
-				disabled={there}
+				placeholder={look.from}
+				bad={look.badBase}
+				disabled={look.there}
 			/>
 		</div>
 	);

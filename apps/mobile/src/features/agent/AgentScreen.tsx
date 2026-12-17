@@ -2,22 +2,24 @@
 // Copyright (c) 2026 Max Boksem
 
 // One agent: its feed, newest at the bottom, drawn as the desktop draws it,
-// with replies and your messages as Markdown, each tool step as one line that
-// opens to show more, and its approvals and questions as cards, then a box to
-// send it a message. Opened for a prompt, it scrolls to that prompt's card, or to the
-// end when the feed has none. Looking at a done agent marks it seen. Until
-// the devices answer, an agent the view doesn't have yet shows Loading.
-// Pulling the feed down tries the devices again and reloads its newest
-// page. New output keeps the feed at its end while you read there, and a
-// finger on the feed stops that until it comes to rest at the end again.
-// Scrolled up, a Latest button over the feed takes it back. Find, from
-// the header or More, searches the whole feed and goes to each match, and
-// Your prompts, from More, jumps to a prompt you sent. The header's second
-// line opens the agent's details. Ports the agent's processes listen on
-// stack at the top of the feed, and the ones this phone forwards show as
+// with replies and your messages as Markdown, each tool step as one line
+// that opens to show more, and its approvals and questions as cards, then a
+// box to send it a message. Opened for a prompt, it scrolls to that
+// prompt's card, or to the end when the feed has none, and opened for a
+// message a search found, to that message. Looking at a done agent marks it
+// seen. Until the devices answer, an agent the view doesn't have yet shows
+// Loading. Pulling the feed down tries the devices again and reloads its
+// newest page. New output keeps the feed at its end while you read there,
+// and a finger on the feed stops that until it comes to rest at the end
+// again. Scrolled up, a Latest button over the feed takes it back. Find,
+// from the header or More, searches the whole feed and goes to each match,
+// and Your prompts, from More, jumps to a prompt you sent. The header's
+// second line opens the agent's details. Ports the agent's processes listen
+// on stack at the top of the feed, and the ones this phone forwards show as
 // chips under the header. Over the composer sit the clone, moved and resume
-// banners, as on the desktop. Hidden under other screens for a while, it
-// lets its feed go and loads it again, at the end, when it shows.
+// banners and the setup command of the agent's worktree, as on the desktop.
+// Hidden under other screens for a while, it lets its feed go and loads it
+// again, at the end, when it shows.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -64,6 +66,7 @@ import { useAppActive, useServices, useView } from "../../services";
 import { color, size } from "../../theme";
 import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { Header } from "../../ui/Header";
+import { notifyError } from "../../ui/notice";
 import { usePullToRefresh } from "../../ui/Refresh";
 import { ActionEventCard } from "../attention/ActionCard";
 import { AttentionCard } from "../attention/AttentionCard";
@@ -82,6 +85,7 @@ import { Composer } from "./Composer";
 import { ExportBar, useConversationExport } from "./ExportConversation";
 import { FeedProvider, useFeedRows } from "./feed-context";
 import { FindBar, FindButton, useFeedFind } from "./FeedFind";
+import type { FoundMessage } from "./find";
 import { useFeedFollow } from "./FeedFollow";
 import { FeedItem } from "./FeedRow";
 import { FinishedAgent } from "./FinishedAgent";
@@ -89,7 +93,7 @@ import { PlaceLine, SkillsChip } from "./HeaderLine";
 import { Latest } from "./Latest";
 import { MovedBanner } from "./MovedBanner";
 import { Divider } from "./Notices";
-import { feedScroll, missingAgent, opensAtEnd } from "./opening";
+import { feedScroll, missingAgent, type OpenedFor, opensAtEnd } from "./opening";
 import { OutsideBanner, SessionMoved } from "./OutsideBanner";
 import { loadPermissions, permissions } from "./permissions";
 import { ForwardChips, PortOffers } from "./PortOffers";
@@ -97,6 +101,7 @@ import { PromptsSheet } from "./PromptsSheet";
 import { useShownTitle } from "./renames";
 import { ResumeBanner } from "./ResumeBanner";
 import { RunawayCard } from "./RunawayCard";
+import { WorktreeSetup } from "./WorktreeSetup";
 
 type Back = { label: string; onPress: () => void };
 
@@ -113,9 +118,9 @@ export const AgentScreen = ({ navigation, route }: ScreenProps<"Agent">) => {
 	const focused = useIsFocused();
 	const sending = useBoxSending(id);
 	const kept = useShownLately(focused || sending, useLingerMs());
-	// The prompt the feed last went to, so each push moves it once, kept
-	// here while the screen lets its feed go.
-	const [went, setWent] = useState<AttentionId | undefined>(undefined);
+	// The prompt or message the feed last went to, so each push or tap moves
+	// it once, kept here while the screen lets its feed go.
+	const [went, setWent] = useState<OpenedFor>(undefined);
 
 	if (!kept) {
 		return (
@@ -129,6 +134,7 @@ export const AgentScreen = ({ navigation, route }: ScreenProps<"Agent">) => {
 		<AgentBody
 			agent={agent}
 			attention={route.params.attention}
+			message={route.params.message}
 			went={went}
 			onWent={setWent}
 			back={back}
@@ -207,14 +213,17 @@ const useLookingAt = (agent: Agent) => {
 const AgentBody = ({
 	agent,
 	attention,
+	message,
 	went,
 	onWent,
 	back,
 }: {
 	agent: Agent;
 	attention?: AttentionId;
-	went?: AttentionId;
-	onWent: (attention: AttentionId | undefined) => void;
+	/** A message a search found, to go to and mark. */
+	message?: FoundMessage;
+	went: OpenedFor;
+	onWent: (target: OpenedFor) => void;
 	back: Back;
 }) => {
 	const { t } = useI18n();
@@ -252,8 +261,8 @@ const AgentBody = ({
 	const insets = useSafeAreaInsets();
 	const keyboard = useKeyboardShown();
 	const list = useRef<FlatList<FeedRow>>(null);
-	// Opened for a prompt, the feed waits at that card instead of the end.
-	const follow = useFeedFollow(list, rows, opensAtEnd(attention, went));
+	// Opened for a prompt or a message, the feed waits there instead of the end.
+	const follow = useFeedFollow(list, rows, opensAtEnd(message ?? attention, went));
 	const found = useFeedFind(agent.id, timeline, rows, list, follow.stop);
 	// Your prompts, open with the row at the top of the feed as it opened.
 	const [prompts, setPrompts] = useState<{ row: string | undefined } | null>(null);
@@ -278,6 +287,16 @@ const AgentBody = ({
 		stop();
 		list.current?.scrollToIndex({ index: scroll, viewPosition: 0.3, animated: false });
 	}, [scroll, attention, went, onWent, toEnd, stop]);
+
+	const { goTo } = found;
+	useEffect(() => {
+		if (message === undefined || went === message) return;
+		onWent(message);
+		goTo(message, () => {
+			toEnd(false);
+			notifyError(t("Couldn't go to that message in {{title}}.", { title }));
+		});
+	}, [message, went, onWent, goTo, toEnd, t, title]);
 
 	// The prompt the agent waits on, when the feed has no card for it yet.
 	const pending = asking && feedIndexOf(rows, asking.id) < 0 ? asking : undefined;
@@ -424,7 +443,7 @@ const AgentBody = ({
 									() =>
 										list.current?.scrollToIndex({
 											index: at,
-											viewPosition: 0.3,
+											viewPosition: found.placeOf(rows[at]?.id),
 										}),
 									100
 								);
@@ -446,6 +465,11 @@ const AgentBody = ({
 				<MovedBanner agent={agent} way="to" />
 				{observed ? null : <ResumeBanner agent={agent} />}
 				{observed ? null : <RunawayCard agent={agent} />}
+				<WorktreeSetup
+					agent={agent}
+					timeline={timeline.store}
+					onShow={(item) => goTo({ item, position: 0 }, () => {})}
+				/>
 				{hasComposer(agent) ? (
 					<Composer key={agent.id} agent={agent} device={device} queued={queued} />
 				) : (
