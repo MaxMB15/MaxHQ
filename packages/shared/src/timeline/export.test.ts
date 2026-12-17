@@ -125,6 +125,18 @@ describe("conversationMarkdown", () => {
 		);
 	});
 
+	it("says where a fork starts", () => {
+		const text = conversationMarkdown(
+			[
+				reply("Fixed."),
+				item({ kind: "fork", from: "a0", title: "Fix the\nlogin" }),
+				you("Go"),
+			],
+			{ vendor: "claude" }
+		);
+		expect(text).toBe("## Claude\n\nFixed.\n\n*Forked from Fix the login*\n\n## You\n\nGo\n");
+	});
+
 	it("says Local for a move to or from a local model, which runs as Claude", () => {
 		const move = (from_local: boolean, to_local: boolean) =>
 			item({

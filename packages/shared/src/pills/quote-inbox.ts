@@ -21,6 +21,8 @@ export type InboundQuote = (
 	| { readonly visual: VisualTransfer; readonly quote?: undefined; readonly text?: undefined }
 	/** Markdown that goes after the draft, as if you typed it there. */
 	| { readonly text: string; readonly quote?: undefined; readonly visual?: undefined }
+	/** Nothing to add, only the focus to take. */
+	| { readonly text?: undefined; readonly quote?: undefined; readonly visual?: undefined }
 ) & {
 	/** Whether the composer takes the focus as it adds the pill. */
 	readonly focus: boolean;
@@ -38,6 +40,8 @@ export type QuoteInbox = {
 	readonly sendVisual: (agent: AgentId, visual: VisualTransfer, focus: boolean) => void;
 	/** Queues Markdown for the end of an agent's draft, and tells its composer. */
 	readonly sendText: (agent: AgentId, text: string, focus: boolean) => void;
+	/** Has an agent's composer take the focus, such as one whose agent was just made. */
+	readonly focus: (agent: AgentId) => void;
 	/** Takes the quotes waiting for an agent, oldest first. */
 	readonly take: (agent: AgentId) => InboundQuote[];
 	/** Hears each quote sent to an agent. Returns the undo. */
@@ -59,6 +63,7 @@ export const createQuoteInbox = (): QuoteInbox => {
 		send: (agent, quote, focus) => queue(agent, { quote, focus }),
 		sendVisual: (agent, visual, focus) => queue(agent, { visual, focus }),
 		sendText: (agent, text, focus) => queue(agent, { text, focus }),
+		focus: (agent) => queue(agent, { focus: true }),
 		take: (agent) => {
 			const queue = waiting.get(agent) ?? [];
 			waiting.delete(agent);

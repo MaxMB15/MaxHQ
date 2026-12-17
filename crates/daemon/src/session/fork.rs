@@ -23,7 +23,7 @@ use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::timeline::{Delivery, ItemBody, ItemId, ItemStatus, TimelineItem, TurnId};
 use uuid::Uuid;
 
-use super::held::{Held, Pending, Server, StartInfo, Target};
+use super::held::{is_busy, Held, Pending, Server, StartInfo, Target};
 use super::holders::HolderPlaces;
 use super::idem::Outcome;
 use super::places::source;
@@ -127,11 +127,9 @@ impl Manager {
             asked_title: Some(new_title),
             origin: None,
         };
-        // Sub-agents can work on after the turn that started them ended.
-        let busy = matches!(
-            from.agent.activity,
-            Activity::Busy | Activity::NeedsInput { .. }
-        );
+        // One whose sub-agents work on after its turn ended isn't: it waits
+        // on them.
+        let busy = is_busy(&from.agent.activity);
         let vendor = from.vendor();
         let copy = (vendor == Vendor::Claude).then(Uuid::now_v7);
         let session = copy.map(|copy| SessionFork {

@@ -12,6 +12,7 @@ import type { AttentionId, FileEdit, TimelineItem } from "../bindings";
 import { artifactLine } from "../agent-view/artifact-line";
 import { artifactWords } from "../agent-view/tool-line";
 import {
+	forkLine,
 	gapAbove,
 	handoffLine,
 	newSessionLine,
@@ -109,6 +110,8 @@ const lineOf = (item: TimelineItem): Omit<OutputLine, "id"> | null => {
 			return { speaker: "note", text: handoffLine(item) };
 		case "new_session":
 			return { speaker: "note", text: newSessionLine() };
+		case "fork":
+			return { speaker: "note", text: forkLine(item.title) };
 		case "agent_opened_file":
 			return { speaker: "tool", text: openedLine(item) };
 		case "agent_visual":

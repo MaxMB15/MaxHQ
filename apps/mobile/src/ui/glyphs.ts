@@ -68,6 +68,7 @@ export { default as Shield } from "lucide-react-native/icons/shield";
 export { default as Shrink } from "lucide-react-native/icons/shrink";
 export { default as Smartphone } from "lucide-react-native/icons/smartphone";
 export { default as Sparkles } from "lucide-react-native/icons/sparkles";
+export { default as Split } from "lucide-react-native/icons/split";
 export { default as Terminal } from "lucide-react-native/icons/terminal";
 export { default as Trash } from "lucide-react-native/icons/trash";
 export { default as TriangleAlert } from "lucide-react-native/icons/triangle-alert";

@@ -152,6 +152,28 @@ describe("the command palette", () => {
 		expect(await screen.findByRole("tab", { name: /Changes, Seek bar/ })).toBeInTheDocument();
 	});
 
+	it("forks the agent you're looking at from its last reply, and leaves it out for Cursor", async () => {
+		const { ui } = await start();
+		act(() => ui.getState().selectAgent("agent-launch", false));
+		await open();
+		type("> fork from");
+		await waitFor(() => expect(active()).toHaveTextContent("Fork from here"));
+		press("Enter");
+		expect(await screen.findByRole("tab", { name: /^Fork of/ })).toBeInTheDocument();
+		// Ready to type in, in its own pane.
+		await waitFor(() =>
+			expect(document.activeElement?.closest("[data-agent-pane]")).toHaveAttribute(
+				"aria-label",
+				"Fork of Prepare the launch"
+			)
+		);
+
+		act(() => ui.getState().selectAgent("agent-cursor-seek", false));
+		await open();
+		type("> fork from");
+		expect(list().queryAllByRole("option")).toHaveLength(0);
+	});
+
 	it("offers nothing that stops or deletes", async () => {
 		const { ui } = await start();
 		act(() => ui.getState().selectAgent("agent-cursor-seek", false));
