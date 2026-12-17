@@ -2279,5 +2279,7 @@
 	"the edited files setting": "the edited files setting",
 	"Couldn't change who sees the command.": "Couldn't change who sees the command.",
 	"Couldn't change who sees the command. {{reason}}.": "Couldn't change who sees the command. {{reason}}.",
-	"The agent is waiting on this": "The agent is waiting on this"
+	"The agent is waiting on this": "The agent is waiting on this",
+	"Conversations": "Conversations",
+	"You:": "You:"
 }

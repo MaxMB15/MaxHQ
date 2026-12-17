@@ -2346,5 +2346,7 @@
 	"the edited files setting": "el ajuste de archivos editados",
 	"Couldn't change who sees the command.": "No se pudo cambiar quién ve el comando.",
 	"Couldn't change who sees the command. {{reason}}.": "No se pudo cambiar quién ve el comando. {{reason}}.",
-	"The agent is waiting on this": "El agente está esperando esto"
+	"The agent is waiting on this": "El agente está esperando esto",
+	"Conversations": "Conversaciones",
+	"You:": "Tú:"
 }

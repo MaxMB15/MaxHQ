@@ -98,6 +98,7 @@ type RemoteCalls = Pick<
 	| "findGitItems"
 	| "excerptAgent"
 	| "findInTimeline"
+	| "searchConversations"
 	| "readLoad"
 	| "readDiagnostics"
 	| "updateTools"
@@ -239,6 +240,7 @@ export const remoteCalls = (): RemoteCalls => ({
 	findGitItems: async () => ({ repo: null, items: [], unavailable: null }),
 	excerptAgent: async () => ({ name: "agent.md", text: "", messages: 0, omitted: 0 }),
 	findInTimeline: async () => ({ total: 0, active: 0, found: null, near: [] }),
+	searchConversations: async () => null,
 	readLoad: async () => [],
 	readDiagnostics: async () => ({
 		status: "ok",

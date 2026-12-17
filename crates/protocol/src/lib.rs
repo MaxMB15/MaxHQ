@@ -26,6 +26,7 @@ pub mod agents;
 pub mod attention;
 pub mod changes;
 pub mod context;
+pub mod conversations;
 pub mod cursor_rules;
 pub mod dispatch;
 pub mod find;
@@ -92,7 +93,7 @@ pub use secret::Secret;
 
 /// Protocol version this build speaks. Bump it for any change a peer on the
 /// previous version can't read.
-pub const PROTOCOL_VERSION: u32 = 100;
+pub const PROTOCOL_VERSION: u32 = 101;
 
 /// Oldest protocol version this build still speaks.
 pub const OLDEST_PROTOCOL_VERSION: u32 = 20;

@@ -2279,5 +2279,7 @@
 	"the edited files setting": "de instelling voor bewerkte bestanden",
 	"Couldn't change who sees the command.": "Kon niet wijzigen wie de opdracht ziet.",
 	"Couldn't change who sees the command. {{reason}}.": "Kon niet wijzigen wie de opdracht ziet. {{reason}}.",
-	"The agent is waiting on this": "De agent wacht hierop"
+	"The agent is waiting on this": "De agent wacht hierop",
+	"Conversations": "Gesprekken",
+	"You:": "Jij:"
 }

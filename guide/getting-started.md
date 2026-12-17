@@ -37,17 +37,26 @@ To make the sidebar wider or narrower, drag its edge, or give the edge focus and
 <!-- id: getting-started/command-palette -->
 <!-- covers: shortcut/open-the-command-palette -->
 
-Press ⌘K to open the command palette over the window. It finds your agents on every device, projects, notes, devices and settings, and runs commands.
+Press ⌘K to open the command palette over the window. It finds your agents on every device, what was said in their conversations, projects, notes, devices and settings, and runs commands.
 
 1. Type part of what you're after. An agent matches on its title, project, device and branch, and settled agents show up too.
 2. Move through the list with the Up and Down arrows.
-3. Press Enter to open the line. ⌘Enter opens an agent or a note in a split.
+3. Press Enter to open the line. ⌘Enter opens an agent, a message or a note in a split.
 
 Before you type, it lists **Needs you**, then **Opened last**, then the **Commands** used most. Type `>` first to see only commands, such as `> settle`.
 
 - Picking a project opens the New agent form for it. Picking a device opens its page, and a setting opens Settings at its card.
 - Commands such as **Settle**, **Pin**, **Snooze**, **Rename**, **Fork from here** and **Move to…** act on the agent you're looking at, and its name is next to them. A command that can't run now isn't in the list.
 - Nothing in the palette stops or deletes an agent. Those stay in the agent's own menus.
+
+**Conversations** comes last and shows up a moment after you type three letters or more. It lists the messages that hold your words, yours and the agents', with the words marked.
+
+- Words match in any order, without case or accents. Put a phrase in quotes to find it as it is, such as `"fix the login"`.
+- Press Enter to open the agent at that message. Settled agents count too, and sessions you started in a terminal.
+- What a tool printed and what an agent thought aren't searched. To look through all of one conversation, open it and press ⌘F.
+- Every connected device searches its own agents. A line under the list names the devices that couldn't answer, and says when a device is still reading conversations.
+
+Each device keeps the messages it searches in a file of its own, `search.db`, with the passwords and tokens it recognizes masked. A deleted agent's messages leave it.
 
 Esc, or ⌘K again, closes it and puts you back where you were.
 

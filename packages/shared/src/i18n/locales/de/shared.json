@@ -2279,5 +2279,7 @@
 	"the edited files setting": "die Einstellung für bearbeitete Dateien",
 	"Couldn't change who sees the command.": "Konnte nicht ändern, wer den Befehl sieht.",
 	"Couldn't change who sees the command. {{reason}}.": "Konnte nicht ändern, wer den Befehl sieht. {{reason}}.",
-	"The agent is waiting on this": "Der Agent wartet darauf"
+	"The agent is waiting on this": "Der Agent wartet darauf",
+	"Conversations": "Unterhaltungen",
+	"You:": "Du:"
 }

@@ -344,7 +344,9 @@ impl Manager {
                 title: fork.title,
             },
         });
+        let said = crate::search::lines(&items);
         self.timeline_mut(id).thaw(items);
+        self.index_history(id, said);
         self.keep_earlier(id);
         self.reset_viewers(id);
     }
