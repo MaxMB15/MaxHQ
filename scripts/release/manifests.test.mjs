@@ -17,7 +17,7 @@ import {
 	targetInfo,
 } from "./bundles.mjs";
 import { latestJson, readDesktopSigs, signatureKeyId } from "./latest-json.mjs";
-import { fleetManifest, sha256 } from "./maxd-release.mjs";
+import { checkManifest, fleetManifest, sha256 } from "./maxd-release.mjs";
 import {
 	androidLine,
 	mobileJson,
@@ -75,6 +75,27 @@ test("the fleet manifest takes the Windows maxd by its target, without .exe", ()
 	for (const { target, os } of DESKTOP_TARGETS)
 		if (os === "windows")
 			assert.doesNotThrow(() => fleetManifest("0.2.0", [[maxdAsset(target), a]]));
+});
+
+test("a manifest vouches only for its version and the sums it lists", () => {
+	const text = fleetManifest("0.2.0", [
+		["maxd-aarch64-apple-darwin", a],
+		["maxd-x86_64-unknown-linux-musl", b],
+	]);
+	assert.doesNotThrow(() => checkManifest(text, "0.2.0", [["maxd-aarch64-apple-darwin", a]]));
+	assert.throws(
+		() => checkManifest(text, "0.2.0", [["maxd-aarch64-apple-darwin", b]]),
+		/doesn't list maxd-aarch64-apple-darwin with its sha256/
+	);
+	assert.throws(
+		() => checkManifest(text, "0.2.0", [["maxd-x86_64-apple-darwin", a]]),
+		/doesn't list maxd-x86_64-apple-darwin/
+	);
+	assert.throws(
+		() => checkManifest(text, "0.3.0", [["maxd-aarch64-apple-darwin", a]]),
+		/0\.3\.0/
+	);
+	assert.throws(() => checkManifest(text, "0.2.0", []), /at least one/);
 });
 
 test("sha256 matches a known sum", () => {
@@ -211,6 +232,10 @@ test("the bundles script lists the assets for the shell", () => {
 	assert.deepEqual(run("maxd").stdout.trim().split("\n"), [
 		"maxd-x86_64-pc-windows-msvc",
 		"maxd-aarch64-pc-windows-msvc",
+	]);
+	assert.deepEqual(run("macs").stdout.trim().split("\n"), [
+		"aarch64-apple-darwin aarch64",
+		"x86_64-apple-darwin x64",
 	]);
 	assert.equal(run("other").status, 2);
 });

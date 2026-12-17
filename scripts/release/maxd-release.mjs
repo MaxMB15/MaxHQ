@@ -9,6 +9,9 @@
 //   node scripts/release/maxd-release.mjs --version 0.2.0 --out <file> \
 //     maxd-aarch64-apple-darwin=<path> maxd-x86_64-unknown-linux-musl=<path> …
 //
+// With --check it writes nothing, and fails unless <file> is such a manifest
+// for that version and lists each binary given with its sha256.
+//
 // Hash the Mac's maxd after codesign, since signing changes its bytes. The
 // Windows maxd's key has no .exe, as maxd looks it up by its target alone.
 
@@ -47,9 +50,25 @@ export const fleetManifest = (version, entries) => {
 	return `${JSON.stringify({ version, binaries: sorted }, null, 2)}\n`;
 };
 
+// Throws unless `text` is a manifest for `version` that lists every one of
+// `entries`, [name, sha256] pairs, with that sum. It may list others.
+export const checkManifest = (text, version, entries) => {
+	const manifest = JSON.parse(text);
+	if (manifest.version !== version)
+		throw new Error(`the manifest is for ${manifest.version}, not ${version}`);
+	if (entries.length === 0) throw new Error("--check needs at least one binary");
+	for (const [name, sum] of entries)
+		if (manifest.binaries?.[name] !== sum)
+			throw new Error(`the manifest doesn't list ${name} with its sha256, ${sum}`);
+};
+
 const main = () => {
 	const { values, positionals } = parseArgs({
-		options: { version: { type: "string" }, out: { type: "string" } },
+		options: {
+			version: { type: "string" },
+			out: { type: "string" },
+			check: { type: "boolean", default: false },
+		},
 		allowPositionals: true,
 	});
 	try {
@@ -59,7 +78,8 @@ const main = () => {
 			if (at < 1) throw new Error(`"${pair}" isn't name=path`);
 			return [pair.slice(0, at), sha256(readFileSync(pair.slice(at + 1)))];
 		});
-		writeFileSync(values.out, fleetManifest(values.version, entries));
+		if (values.check) checkManifest(readFileSync(values.out, "utf8"), values.version, entries);
+		else writeFileSync(values.out, fleetManifest(values.version, entries));
 		for (const [name, sum] of entries) console.log(`${sum}  ${name}`);
 	} catch (error) {
 		console.error(`maxd-release.mjs: ${error.message}`);

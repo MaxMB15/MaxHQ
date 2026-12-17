@@ -132,12 +132,28 @@ describe("prerender", () => {
 			"MaxHQ_x64.AppImage",
 			"MaxHQ_aarch64.rpm",
 			"MaxHQ.apk",
+			"maxd_aarch64.pkg",
 			"maxd-x86_64-unknown-linux-musl",
 			"maxd-aarch64-pc-windows-msvc",
 		]) {
 			expect(page.html).toContain(`releases/download/v1.2.3/${name}"`);
 		}
 		expect(page.html).not.toContain("Coming soon");
+		expect(page.html).toContain("macOS · Apple silicon");
+		expect(page.html).toContain("open the .pkg");
+	});
+
+	it("says nothing of a .pkg when the release has none", () => {
+		const without = {
+			...release,
+			assets: release.assets.filter((a) => !a.name.endsWith(".pkg")),
+		};
+		const { page } = render("download", "en", {
+			...INPUTS,
+			release: parseRelease(without, SITE.repo),
+		});
+		expect(page.html).toContain("maxd-x86_64-unknown-linux-musl");
+		expect(page.html).not.toContain("open the .pkg");
 	});
 
 	it("keeps the home page's download short and sends the rest to the download page", () => {

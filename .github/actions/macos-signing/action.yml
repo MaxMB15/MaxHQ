@@ -6,9 +6,11 @@ description: >-
   Import the Developer ID Application certificate into a temporary keychain and
   set APPLE_SIGNING_IDENTITY, which scripts/release/package-macos.sh signs
   with. Given an App Store Connect API key, also set the variables
-  scripts/release/notarize.sh reads. With no Apple secrets at all it does
-  nothing and the build is signed ad hoc. A partial API key, or an API key
-  without a certificate, fails.
+  scripts/release/notarize.sh reads, and given a Developer ID Installer
+  certificate, APPLE_INSTALLER_IDENTITY, which signs a .pkg. With no Apple
+  secrets at all it does nothing and the build is signed ad hoc. A partial
+  API key, or an API key or an installer certificate without the Application
+  one, fails.
 
 inputs:
   certificate:
@@ -16,6 +18,12 @@ inputs:
     default: ""
   certificate-password:
     description: Password the .p12 was exported with
+    default: ""
+  installer-certificate:
+    description: Base64-encoded Developer ID Installer certificate (.p12)
+    default: ""
+  installer-certificate-password:
+    description: Password that .p12 was exported with
     default: ""
   api-key-id:
     description: App Store Connect API key ID
@@ -34,6 +42,9 @@ outputs:
   notarizing:
     description: "'true' if the build is also notarized"
     value: ${{ steps.import.outputs.notarizing }}
+  installer:
+    description: "'true' if a .pkg can be signed too"
+    value: ${{ steps.import.outputs.installer }}
 
 runs:
   using: composite
@@ -44,6 +55,8 @@ runs:
       env:
         CERTIFICATE: ${{ inputs.certificate }}
         CERTIFICATE_PASSWORD: ${{ inputs.certificate-password }}
+        INSTALLER_CERTIFICATE: ${{ inputs.installer-certificate }}
+        INSTALLER_CERTIFICATE_PASSWORD: ${{ inputs.installer-certificate-password }}
         API_KEY_ID: ${{ inputs.api-key-id }}
         API_ISSUER: ${{ inputs.api-issuer }}
         API_PRIVATE_KEY: ${{ inputs.api-private-key }}
@@ -64,8 +77,12 @@ runs:
             echo "::error::The App Store Connect API key secrets are set but APPLE_CERTIFICATE isn't. Notarizing needs a signed build."
             exit 1
           fi
+          if [[ -n "$INSTALLER_CERTIFICATE" ]]; then
+            echo "::error::APPLE_INSTALLER_CERTIFICATE is set but APPLE_CERTIFICATE isn't. It signs only the .pkg, not what's in it."
+            exit 1
+          fi
           echo "::notice::APPLE_CERTIFICATE isn't set, so this build is signed ad hoc and not notarized."
-          { echo "signing=false"; echo "notarizing=false"; } >> "$GITHUB_OUTPUT"
+          { echo "signing=false"; echo "notarizing=false"; echo "installer=false"; } >> "$GITHUB_OUTPUT"
           exit 0
         fi
 
@@ -78,7 +95,13 @@ runs:
         printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
         security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
         rm "$RUNNER_TEMP/certificate.p12"
-        # Let codesign use the key without a password prompt.
+        if [[ -n "$INSTALLER_CERTIFICATE" ]]; then
+          printf '%s' "$INSTALLER_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$INSTALLER_CERTIFICATE_PASSWORD" \
+            -T /usr/bin/productbuild -T /usr/bin/pkgbuild
+          rm "$RUNNER_TEMP/certificate.p12"
+        fi
+        # Let codesign and productbuild use the keys without a password prompt.
         security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" > /dev/null
         # codesign only finds identities in the keychain search list.
         keychains=("$keychain")
@@ -100,6 +123,24 @@ runs:
         echo "Signing with $name ($hash)"
         echo "APPLE_SIGNING_IDENTITY=$hash" >> "$GITHUB_ENV"
         echo "signing=true" >> "$GITHUB_OUTPUT"
+
+        # A .pkg is signed with a certificate of its own kind, which
+        # productbuild takes by name. It's the only one in this keychain.
+        if [[ -n "$INSTALLER_CERTIFICATE" ]]; then
+          installer=$(security find-identity "$keychain" |
+            awk -F'"' '/"Developer ID Installer: / { print $2; exit }') || true
+          if [[ -z "$installer" ]]; then
+            echo "::error::APPLE_INSTALLER_CERTIFICATE has no Developer ID Installer certificate. The keychain contains:"
+            security find-identity "$keychain"
+            exit 1
+          fi
+          echo "Signing packages with $installer"
+          echo "APPLE_INSTALLER_IDENTITY=$installer" >> "$GITHUB_ENV"
+          echo "installer=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "::notice::APPLE_INSTALLER_CERTIFICATE isn't set, so no .pkg can be signed."
+          echo "installer=false" >> "$GITHUB_OUTPUT"
+        fi
 
         if [[ -z "$api_key_set" ]]; then
           echo "::notice::The App Store Connect API key secrets aren't set, so this build is signed but not notarized."

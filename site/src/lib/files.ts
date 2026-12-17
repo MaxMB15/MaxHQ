@@ -43,9 +43,13 @@ export const FILES = [
 
 /**
  * The daemon builds the app copies to the Linux machines and Windows PCs you
- * add, offered on their own for setting one up by hand.
+ * add, offered on their own for setting one up by hand. For a Mac that's the
+ * .pkg. The release has the bare program too, for the app to fetch, but a
+ * person who downloads that one still has to install it.
  */
 export const DAEMONS = [
+	{ name: "maxd_aarch64.pkg", arch: "arm64" },
+	{ name: "maxd_x64.pkg", arch: "x64" },
 	{ name: "maxd-x86_64-unknown-linux-musl", arch: "x64" },
 	{ name: "maxd-aarch64-unknown-linux-musl", arch: "arm64" },
 	{ name: "maxd-x86_64-pc-windows-msvc", arch: "x64" },

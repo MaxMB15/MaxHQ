@@ -1,0 +1,50 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Max Boksem
+
+# Puts maxd on this Mac for the person who opened the .pkg, where adding the
+# Mac over SSH puts it, and starts it. The package installs into that
+# person's home folder only, so macOS runs this as them, never as root, and
+# asks for no admin password. mac-maxd.sh puts beside it maxd, the install.sh
+# that setup over SSH runs too, and `release`, with the sha256 and the
+# version of that maxd. What it prints goes to /var/log/install.log.
+
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+
+stop() {
+	echo "maxd wasn't installed: $*" >&2
+	exit 1
+}
+
+uid=$(id -u)
+[ "$uid" != 0 ] || stop "it runs as you, so open the package as yourself and not as root"
+[ -n "${HOME:-}" ] && [ -w "$HOME" ] || stop "there's no home folder to put it in"
+
+# A Mac that runs the MaxHQ app has the app's maxd, which the app updates.
+# Setup over SSH links to that one as well, and adds no second.
+agent=$HOME/Library/LaunchAgents/com.maxagenthq.maxd.plist
+program=$(/usr/libexec/PlistBuddy -c "Print :ProgramArguments:0" "$agent" 2>/dev/null || true)
+if [ -L "$program" ]; then program=$(readlink "$program"); fi
+case "$program" in
+*/Contents/MacOS/maxd)
+	if [ -x "$program" ]; then
+		echo "The MaxHQ app on this Mac runs its own maxd, so nothing was added."
+		exit 0
+	fi
+	;;
+esac
+
+read -r sum version <"$here/release"
+maxd=$HOME/.local/bin/maxd
+# An older maxd may not read what a newer one wrote, so one that Update
+# everything brought here since stays.
+have=$("$maxd" --version 2>/dev/null | sed -n 's/^maxd \([0-9][0-9.]*\).*/\1/p' || true)
+newest=$(printf '%s\n%s\n' "$have" "$version" | sort -V | tail -n 1)
+if [ "$newest" = "$version" ]; then
+	build=$(printf %.16s "$sum")
+	sh "$here/install.sh" "$sum" "$build" maxd.maxhq-new <"$here/maxd"
+else
+	echo "maxd $have is here already and newer than $version, so it stays."
+fi
+"$maxd" service install

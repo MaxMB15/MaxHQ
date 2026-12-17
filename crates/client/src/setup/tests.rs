@@ -437,7 +437,7 @@ async fn a_known_host_installs_maxd_adds_the_key_and_hints_at_linger() {
     let remote = fake.remote();
     assert_eq!(remote.len(), 4, "{remote:?}");
     assert_eq!(remote[0], "sh -s");
-    assert!(remote[1].starts_with("sh -c 'set -eu"));
+    assert!(remote[1].starts_with("sh -c '") && remote[1].contains("\nset -eu\n"));
     assert!(remote[1].ends_with(&format!(
         " maxhq '{}' '{}' '{MAXD_LINK_TEMP}'",
         "ab".repeat(32),
