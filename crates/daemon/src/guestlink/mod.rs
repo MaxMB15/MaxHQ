@@ -558,6 +558,28 @@ impl HolderPlaces for Guests {
         })
     }
 
+    fn check_files(
+        &self,
+        workspace: WorkspaceId,
+        paths: Vec<String>,
+    ) -> BoxFuture<Result<Vec<String>, String>> {
+        let link = self.shared.link(workspace);
+        Box::pin(async move {
+            let link = link.ok_or_else(|| link::DOWN.to_owned())?;
+            let reply = link
+                .request(link::FIND_WAIT, |req| HostToGuest::CheckFiles {
+                    req,
+                    paths,
+                })
+                .await
+                .map_err(|err| err.to_string())?;
+            match reply {
+                GuestToHost::FilesChecked { there, .. } => Ok(there),
+                other => Err(link::unexpected(&other)),
+            }
+        })
+    }
+
     fn read_changes(
         &self,
         workspace: WorkspaceId,

@@ -501,6 +501,7 @@ impl Relay {
                 base,
             } => self.worktree(req, branch, base),
             HostToGuest::FindPaths { req, cwd, query } => self.find_paths(req, cwd, query),
+            HostToGuest::CheckFiles { req, paths } => self.check_files(req, paths),
             HostToGuest::ReadChanges { req, cwd, ask } => self.read_changes(req, cwd, ask),
             HostToGuest::ForkSession { req, fork } => self.fork_session(req, fork),
             HostToGuest::ListProcesses { req, holder } => self.processes(req, holder),
@@ -855,6 +856,17 @@ impl Relay {
                 .await
                 .unwrap_or_else(|err| Err(format!("the search stopped: {err}")));
             let _ = outbox.send(&GuestToHost::FoundPaths { req, result }).await;
+        });
+    }
+
+    /// Says which of `paths` are files in the guest's folders, off the
+    /// async threads.
+    fn check_files(&mut self, req: u64, paths: Vec<String>) {
+        let there = self.guest.files.there(paths);
+        let outbox = self.outbox.clone();
+        self.tasks.spawn(async move {
+            let there = there.await;
+            let _ = outbox.send(&GuestToHost::FilesChecked { req, there }).await;
         });
     }
 

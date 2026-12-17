@@ -8,7 +8,8 @@
 // is a callout. Raw HTML in a reply shows only what an allowlist keeps, such
 // as `<details>` and `<kbd>`. An image shows the picture or video it names on
 // the agent's device, through the media cache, and one on the web shows as a
-// link to open in the browser. A fence named `html visual` draws its page
+// link to open in the browser. Inline code that names a file that's there
+// opens it, see inline-code.tsx. A fence named `html visual` draws its page
 // as a visual once the fence has closed. A message you wrote also has its
 // line breaks, its raw HTML as text, and its pills in place. A selection in
 // any but yours copies as the Markdown it shows, see copy-markdown.ts, so
@@ -40,6 +41,9 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import type { PluggableList } from "unified";
 
+import { useServicesIfAny } from "@/app/services";
+import { useRowIfAny } from "@maxhq/shared/agent-view/context";
+import { useCodeFiles } from "@maxhq/shared/agent-view/file-checks";
 import { guardDollars, splitBlocks } from "@maxhq/shared/agent-view/markdown";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { cn } from "@/lib/utils";
@@ -51,7 +55,8 @@ import { AlertTitle, alertEdge } from "./alert";
 import { CodeBlock } from "./code-block";
 import { copiedMarkdown, copyableUrl } from "./copy-markdown";
 import { Diagram } from "./diagram";
-import { MarkdownLink } from "./markdown-link";
+import { FilesThere, InlineCode, InLink } from "./inline-code";
+import { LinkFolder, MarkdownLink } from "./markdown-link";
 import {
 	htmlSchema,
 	remarkAlerts,
@@ -130,16 +135,14 @@ const LOOK: Components = {
 		isMath(className) ? (
 			<MathView source={String(children)} />
 		) : (
-			<code className="rounded-[4px] border border-track bg-secondary px-[5px] py-px font-mono text-[11.5px] text-terminal">
-				{children}
-			</code>
+			<InlineCode>{children}</InlineCode>
 		),
 	// A web link opens in the browser, a file link in the viewer, a link to
 	// a view of the app opens it, and one within the message, as to a
 	// footnote, moves to it there.
 	a: ({ href, children, ...props }) => (
 		<MarkdownLink {...attributes(props)} data-href={copyableUrl(href)} href={href}>
-			{children}
+			<InLink value>{children}</InLink>
 		</MarkdownLink>
 	),
 	// Find leaves a picture out, and the text on either side runs on.
@@ -426,6 +429,17 @@ export const Markdown = ({
 		},
 		[text, blocks, plain]
 	);
+	// A path in inline code opens its file once the message is whole and the
+	// agent's device has said the file is there. Not in a message you wrote,
+	// nor in a Markdown file, where a name may mean one beside that file.
+	const services = useServicesIfAny();
+	const row = useRowIfAny();
+	const inFile = use(LinkFolder) !== "";
+	const files = useCodeFiles(
+		services?.source ?? null,
+		row?.agent ?? null,
+		streaming || written || inFile ? null : text
+	);
 	// Footnotes link by id, so each message's are its own.
 	const ids = `md-${useId().replace(/[^a-zA-Z0-9]/g, "")}-`;
 	return (
@@ -441,29 +455,31 @@ export const Markdown = ({
 			)}
 		>
 			<PictureSet>
-				<DrawPiece value={written?.draw ?? null}>
-					{blocks.map((source, i) => (
-						// A block's place is its identity: earlier blocks never change while text streams in.
-						<Fragment key={i}>
-							{/* Where the block starts, for a raw copy. Hidden, it takes no room. */}
-							<span hidden {...{ [BLOCK_MARK]: i }} />
-							<ErrorBoundary
-								part="Markdown block"
-								fallback={<p className="whitespace-pre-wrap">{source}</p>}
-								resetOn={source}
-							>
-								<Block
-									source={source}
-									look={written ? WRITTEN : LOOK}
-									live={!written && streaming && i === blocks.length - 1}
-									plugins={plugins}
-									ids={ids}
-									html={!written}
-								/>
-							</ErrorBoundary>
-						</Fragment>
-					))}
-				</DrawPiece>
+				<FilesThere value={files}>
+					<DrawPiece value={written?.draw ?? null}>
+						{blocks.map((source, i) => (
+							// A block's place is its identity: earlier blocks never change while text streams in.
+							<Fragment key={i}>
+								{/* Where the block starts, for a raw copy. Hidden, it takes no room. */}
+								<span hidden {...{ [BLOCK_MARK]: i }} />
+								<ErrorBoundary
+									part="Markdown block"
+									fallback={<p className="whitespace-pre-wrap">{source}</p>}
+									resetOn={source}
+								>
+									<Block
+										source={source}
+										look={written ? WRITTEN : LOOK}
+										live={!written && streaming && i === blocks.length - 1}
+										plugins={plugins}
+										ids={ids}
+										html={!written}
+									/>
+								</ErrorBoundary>
+							</Fragment>
+						))}
+					</DrawPiece>
+				</FilesThere>
 			</PictureSet>
 			{after}
 		</div>

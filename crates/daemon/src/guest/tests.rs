@@ -928,6 +928,32 @@ async fn an_upload_lands_with_its_modes() {
 }
 
 #[tokio::test]
+async fn a_file_check_names_only_files_in_the_guests_folders() {
+    let container = Container::new(quick);
+    let mut host = container.link().await;
+    let repo = container.work().join("maxhq");
+    fs::create_dir_all(repo.join("docs")).unwrap();
+    fs::write(repo.join("README.md"), "# Example").unwrap();
+    let at = |path: &str| repo.join(path).to_str().unwrap().to_owned();
+    host.send(&HostToGuest::CheckFiles {
+        req: 7,
+        paths: vec![
+            at("README.md"),
+            at("gone.md"),
+            at("docs"),
+            "/etc/hosts".into(),
+        ],
+    })
+    .await;
+    let there = until(&mut host, |message| match message {
+        GuestToHost::FilesChecked { req: 7, there } => Some(there),
+        _ => None,
+    })
+    .await;
+    assert_eq!(there, [at("README.md")]);
+}
+
+#[tokio::test]
 async fn a_fetch_serves_what_the_agent_wrote() {
     let container = Container::new(quick);
     let mut host = container.link().await;

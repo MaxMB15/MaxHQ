@@ -7,7 +7,8 @@
 // show under the block that names them. Fenced code shows in a card with
 // its colors and Copy, a `mermaid` fence as a diagram, and display math
 // drawn, which the native view can't do. A link to a file on the agent's
-// device opens it in the viewer. A sent message's pills show as chips its
+// device opens it in the viewer, and so does inline code that names one
+// that's there. A sent message's pills show as chips its
 // bubble opens, and a reply can offer Quote for what you select.
 
 import { useI18n } from "@maxhq/shared/i18n";
@@ -23,6 +24,8 @@ import {
 	type TextContextMenuItem,
 } from "react-native-enriched-markdown";
 
+import type { CodeFiles } from "@maxhq/shared/agent-view/code-files";
+import { useCodeFiles } from "@maxhq/shared/agent-view/file-checks";
 import { type CodeFence, codeFenceOf } from "@maxhq/shared/agent-view/markdown";
 import { localFileLink } from "@maxhq/shared/agent-view/viewer-files";
 import type { AgentId } from "@maxhq/shared/bindings";
@@ -34,6 +37,7 @@ import { MathBlock } from "../features/diagrams/MathBlock";
 import { fileRoute } from "../features/viewer/file";
 import { visualOfBlock } from "../features/visuals/visual";
 import { VisualOpenRow } from "../features/visuals/VisualOpenRow";
+import { useServices } from "../services";
 import { color, tint } from "../theme";
 import { CodeBlock } from "./CodeBlock";
 import { markdownPieces, markdownStyle, opensInBrowser, safeBlock } from "./markdown";
@@ -69,6 +73,7 @@ const Block = memo(
 		style,
 		mine,
 		agent,
+		files,
 		firstTask,
 		onTask,
 		onLink,
@@ -78,6 +83,8 @@ const Block = memo(
 		style: MarkdownStyle;
 		mine: boolean;
 		agent: AgentId | undefined;
+		/** The files the text names in inline code that are there. */
+		files: CodeFiles;
 		/** The number of the block's first task box in the whole text. */
 		firstTask: number;
 		onTask: TaskTicked | undefined;
@@ -87,7 +94,10 @@ const Block = memo(
 		useI18n();
 		const visual = useMemo(() => visualOfBlock(source), [source]);
 		const fence = useMemo(() => codeFenceOf(source), [source]);
-		const { markdown, pictures, onlyPictures } = useMemo(() => safeBlock(source), [source]);
+		const { markdown, pictures, onlyPictures } = useMemo(
+			() => safeBlock(source, files),
+			[source, files]
+		);
 		// The view ticks its own box at once and says how it stands now.
 		const tick = useMemo(
 			() =>
@@ -135,6 +145,7 @@ Block.displayName = "MarkdownBlock";
 export const MarkdownText = ({
 	text,
 	mine = false,
+	streaming = false,
 	agent,
 	folder,
 	quiet,
@@ -144,6 +155,8 @@ export const MarkdownText = ({
 }: {
 	text: string;
 	mine?: boolean;
+	/** Set while the text still grows, so it isn't asked what files it names. */
+	streaming?: boolean;
 	agent?: AgentId;
 	/** The folder a relative link starts from, as a Markdown file's own. */
 	folder?: string;
@@ -192,6 +205,14 @@ export const MarkdownText = ({
 				: onLink,
 		[onPill, onLink]
 	);
+	// In a Markdown file a name may mean one beside that file, so only a
+	// reply's open.
+	const { source } = useServices();
+	const files = useCodeFiles(
+		source,
+		agent ?? null,
+		mine || streaming || folder !== undefined ? null : text
+	);
 	const pieces = useMemo(() => markdownPieces(text), [text]);
 	// Each block numbers its own boxes from 0, so it learns how many come before it.
 	const firstTasks = useMemo(() => {
@@ -216,6 +237,7 @@ export const MarkdownText = ({
 						style={style}
 						mine={mine}
 						agent={agent}
+						files={files}
 						firstTask={firstTasks?.[i] ?? 0}
 						onTask={onTask}
 						onLink={onLinkPress}

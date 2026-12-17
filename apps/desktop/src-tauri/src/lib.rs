@@ -191,6 +191,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         )
         .constant("TERMINALS_SINCE", maxhq_protocol::message::TERMINALS_SINCE)
         .constant("FOLDERS_SINCE", maxhq_protocol::message::FOLDERS_SINCE)
+        .constant(
+            "CHECK_FILES_MOST",
+            maxhq_protocol::message::CHECK_FILES_MOST,
+        )
         .constant("SESSIONS_SINCE", maxhq_protocol::message::SESSIONS_SINCE)
         .constant(
             "DISPATCHER_CHATS_SINCE",

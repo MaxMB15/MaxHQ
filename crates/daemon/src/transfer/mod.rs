@@ -29,6 +29,7 @@ mod fetch;
 pub(crate) mod look;
 mod pull;
 mod push;
+pub(crate) mod there;
 mod upload;
 
 #[cfg(test)]

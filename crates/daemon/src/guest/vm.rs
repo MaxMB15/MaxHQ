@@ -530,6 +530,10 @@ impl Files for NoFiles {
 
     fn keep_picture(&self, _agent: AgentId, _media_type: String, _data: String) {}
 
+    fn there(&self, _paths: Vec<String>) -> crate::session::clock::BoxFuture<Vec<String>> {
+        Box::pin(async { Vec::new() })
+    }
+
     fn place(
         &self,
         _staged: TransferId,

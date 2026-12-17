@@ -85,7 +85,7 @@ import type {
 } from "./source";
 
 import { readMockChanges } from "./mock-changes";
-import { findMockGitItems, findMockPaths } from "./mock-find";
+import { checkMockFiles, findMockGitItems, findMockPaths } from "./mock-find";
 import { mockAgents } from "./mock-agents";
 import { mockAppKeyEntities, mockAppKeys } from "./mock-app-keys";
 import { mockClaims } from "./mock-claims";
@@ -1587,6 +1587,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 			return DONE;
 		},
 		findPaths: async (_agent, query) => findMockPaths(query),
+		checkFiles: async (_agent, paths) => checkMockFiles(paths),
 		readChanges: async (_agent, ask) => readMockChanges(ask),
 		forkAgent,
 		findGitItems: async (agent, query, repo) =>

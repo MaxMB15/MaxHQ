@@ -294,6 +294,8 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 	continueHere: (agent) => ask({ kind: "continue_here", agent }),
 	takeOver: (agent, mode) => ask({ kind: "take_over", agent, mode }),
 	findPaths: async (agent, query) => orThrow(await ask({ kind: "find_paths", agent, query })),
+	checkFiles: async (agent, paths) =>
+		orThrow(await ask({ kind: "check_files", agent, paths: [...paths] })),
 	readChanges: async (agent, read) =>
 		orThrow(await ask({ kind: "read_changes", agent, ask: read })),
 	forkAgent: async (agent, turn) => orThrow(await ask({ kind: "fork_agent", agent, turn })),

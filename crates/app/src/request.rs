@@ -202,6 +202,10 @@ pub enum Request {
     /// agent runs on. It gives at most 50 files and folders, relative to
     /// the folder, best first, and leaves out what `.gitignore` does.
     FindPaths { agent: AgentId, query: String },
+    /// Asks which of some files a reply names are there, in the folders of
+    /// the agent that wrote it, on the device the agent runs on. Null when
+    /// the device's `maxd` is too old to say.
+    CheckFiles { agent: AgentId, paths: Vec<String> },
     /// Reads what changed in an agent's checkout, on the device the agent
     /// runs on. Null when the device's `maxd` is too old to.
     ReadChanges { agent: AgentId, ask: ChangesAsk },
@@ -1217,6 +1221,7 @@ pub enum Response {
     ContinueHere(ActionOutcome),
     TakeOver(ActionOutcome),
     FindPaths(Vec<PathMatch>),
+    CheckFiles(Option<Vec<String>>),
     ReadChanges(Option<ChangesRead>),
     ForkAgent(Option<AgentId>),
     FindGitItems(GitItemSearch),
@@ -1467,6 +1472,7 @@ impl Request {
             Self::ContinueHere { .. } => "continue_here",
             Self::TakeOver { .. } => "take_over",
             Self::FindPaths { .. } => "find_paths",
+            Self::CheckFiles { .. } => "check_files",
             Self::ReadChanges { .. } => "read_changes",
             Self::ForkAgent { .. } => "fork_agent",
             Self::FindGitItems { .. } => "find_git_items",
@@ -1713,6 +1719,7 @@ impl Response {
             Self::ContinueHere(_) => "continue_here",
             Self::TakeOver(_) => "take_over",
             Self::FindPaths(_) => "find_paths",
+            Self::CheckFiles(_) => "check_files",
             Self::ReadChanges(_) => "read_changes",
             Self::ForkAgent(_) => "fork_agent",
             Self::FindGitItems(_) => "find_git_items",
@@ -2092,6 +2099,16 @@ impl<C: Connector> App<C> {
                 match devices.act_unless_old(action).await? {
                     None => Response::ForkAgent(None),
                     Some(ActionOutcome::Started { agent }) => Response::ForkAgent(Some(agent)),
+                    Some(other) => return Err(lookup_failed(other)),
+                }
+            }
+            Request::CheckFiles { agent, paths } => {
+                let action = ClientMessage::CheckFiles { key, agent, paths };
+                match devices.act_unless_old(action).await? {
+                    None => Response::CheckFiles(None),
+                    Some(ActionOutcome::FilesChecked { there }) => {
+                        Response::CheckFiles(Some(there))
+                    }
                     Some(other) => return Err(lookup_failed(other)),
                 }
             }
@@ -4178,6 +4195,7 @@ mod tests {
             json!({"kind": "continue_here", "agent": a}),
             json!({"kind": "take_over", "agent": a, "mode": "after_turn"}),
             json!({"kind": "find_paths", "agent": a, "query": "src/ma"}),
+            json!({"kind": "check_files", "agent": a, "paths": ["src/main.rs"]}),
             json!({
                 "kind": "read_changes",
                 "agent": a,
@@ -5460,7 +5478,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 188);
+        assert_eq!(kinds.len() + mac_only.len(), 189);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting

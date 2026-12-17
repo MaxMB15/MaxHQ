@@ -1121,11 +1121,12 @@ const releaseChecklist = (now: Timestamp): TimelineItem[] => {
 		)
 	);
 	// A command the agent ran and a block of commands it names, which you
-	// can run yourself.
+	// can run yourself, though the block names no language. Of the paths it
+	// names, the two that are there open their file.
 	s.add(run("git status --short", "", 0, MAXHQ_FOLDER), { took: 90 });
 	s.add(
 		say(
-			"Every manifest says 0.2.0, so nothing is out of step. Next is the full test run:\n\n```sh\ncargo test --workspace\n```"
+			"Every manifest says 0.2.0, as `RELEASING.md` asks, and `src/main.rs:12` reads it from there. I'll add the notes as `docs/releases/0.3.0.md` on `release/0.3.0`. Next is the full test run:\n\n```\ncargo test --workspace\n```"
 		)
 	);
 	// It hands the notes and the bundle to agents of their own.

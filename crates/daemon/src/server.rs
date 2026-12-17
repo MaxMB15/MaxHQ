@@ -1609,6 +1609,7 @@ impl Connection {
             | ClientMessage::CloseTimeline { .. }
             | ClientMessage::Watching { .. }
             | ClientMessage::FindPaths { .. }
+            | ClientMessage::CheckFiles { .. }
             | ClientMessage::ReadChanges { .. }
             | ClientMessage::ListProcesses { .. }
             | ClientMessage::SignalProcess { .. }

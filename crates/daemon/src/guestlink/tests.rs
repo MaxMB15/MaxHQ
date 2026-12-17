@@ -1336,6 +1336,19 @@ async fn a_path_search_runs_in_the_guest_and_its_answer_is_checked() {
     let (found, ()) = within(async { tokio::join!(search, answer) }).await;
     assert!(found.is_err());
 
+    // The check for files a reply names goes the same way.
+    let path = "/path/to/work/README.md".to_owned();
+    let check = host.guests.check_files(workspace, vec![path.clone()]);
+    let answer = async {
+        let HostToGuest::CheckFiles { req, paths } = peer.recv().await else {
+            panic!("expected the check");
+        };
+        peer.send(&GuestToHost::FilesChecked { req, there: paths })
+            .await;
+    };
+    let (there, ()) = within(async { tokio::join!(check, answer) }).await;
+    assert_eq!(there.unwrap(), [path]);
+
     // A workspace with no link says so.
     let found = host
         .guests

@@ -11,11 +11,13 @@ use std::time::{Duration, Instant};
 
 use maxhq_protocol::frame::MAX_TRANSFER_CHUNK;
 use maxhq_protocol::message::{ErrorCode, ManifestEntry};
-use maxhq_transfer::beneath::Dir;
+use maxhq_transfer::beneath::{Dir, FileType};
 use maxhq_transfer::manifest::{self, Kind};
 use maxhq_transfer::{Failure, Outgoing, Receiver, Room, Source, Walk};
 use tokio::time::{interval_at, Interval, MissedTickBehavior};
 use tracing::debug;
+
+use crate::guarded::guarded;
 
 /// How often a landing fsyncs and sends the credit that moved.
 pub const TICK: Duration = Duration::from_secs(1);
@@ -266,6 +268,17 @@ impl Inside {
             .dir(&self.parts)
             .map_err(|err| Failure::io(&err, None))
     }
+
+    /// Whether a regular file is at the path, from its name in its folder
+    /// alone.
+    pub fn is_file(&self) -> bool {
+        self.parts.split_last().is_some_and(|(leaf, parent)| {
+            self.top
+                .dir(parent)
+                .and_then(|dir| dir.kind(leaf))
+                .is_ok_and(|kind| kind.is_some_and(FileType::is_file))
+        })
+    }
 }
 
 /// Finds `path` below one of `roots` for a guest acting for a user who can
@@ -465,6 +478,20 @@ pub fn named(path: &str) -> Result<PathBuf, Failure> {
         ));
     }
     Ok(found)
+}
+
+/// Whether macOS would ask you before a look at `path` below one of
+/// `roots`, since a folder it guards is on the way. A root you picked
+/// inside such a folder is yours to look in already.
+pub fn asks(roots: &[PathBuf], path: &str, home: Option<&Path>) -> bool {
+    let Ok((mut folder, parts)) = below(roots, path) else {
+        return false;
+    };
+    !guarded(&folder, home)
+        && parts.iter().any(|part| {
+            folder.push(part);
+            guarded(&folder, home)
+        })
 }
 
 /// The folder in `roots` that `path` is under, named as `roots` names it,

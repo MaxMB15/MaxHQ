@@ -408,6 +408,16 @@ Select part of an agent's reply and copy it with ⌘C. It goes on the clipboard 
 - **Copy as Markdown** in the agent's **More** menu copies the whole conversation, and **Export as Markdown…** saves it in a file.
 - **Copy as raw text**, `⌃⇧C`, copies the Markdown alone. The **Keyboard** card in Settings can swap it with ⌘C. See [Settings](settings.md).
 
+## Open a file an agent names
+<!-- id: agents-composer/open-file -->
+
+Agents often write a file as code, such as `src/main.rs:12`. Once a reply is finished, a dotted line appears under each one that's there, and a click opens the file in MaxHQ's file viewer, at its line.
+
+- It works for files in the agent's own folder and its attachments, on any device and in a container, for the kinds of file the viewer opens.
+- Anything else stays plain code: a branch, a folder, a file that isn't there, or one outside the agent's folders.
+- The device has to run a maxd new enough to say which files are there. With an older one, every path stays plain.
+- On the phone a tap opens it the same way.
+
 ## Download a remote agent's files
 <!-- id: agents-composer/download -->
 

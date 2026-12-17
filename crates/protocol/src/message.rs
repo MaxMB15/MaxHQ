@@ -891,6 +891,20 @@ pub enum ClientMessage {
         /// What to read.
         ask: ChangesAsk,
     },
+    /// Asks which of some files a reply names are there, in the agent's
+    /// folders as the agent sees them, so the apps make only those a link.
+    /// It goes by name alone, for the kinds of file the viewer opens, and
+    /// follows no link. The outcome is [`ActionOutcome::FilesChecked`]. A
+    /// resend looks again. Since [`CHECK_FILES_SINCE`].
+    CheckFiles {
+        /// Matches the result.
+        key: IdempotencyKey,
+        /// The agent whose folders to look in.
+        agent: AgentId,
+        /// Absolute paths, or paths relative to the agent's folder, at most
+        /// [`CHECK_FILES_MOST`].
+        paths: Vec<String>,
+    },
     /// Looks for pull requests and issues in the GitHub repo of an agent's
     /// folder, for the composer's `#` menu. A query of digits looks that
     /// number up first. The outcome is [`ActionOutcome::GitItems`]. A
@@ -2821,6 +2835,7 @@ impl ClientMessage {
             | Self::FindGitItems { host: Some(_), .. } => GITLAB_SINCE,
             Self::AnswerRunGate { .. } => RUN_GATE_ANSWERS_SINCE,
             Self::ReadChanges { .. } => CHANGES_SINCE,
+            Self::CheckFiles { .. } => CHECK_FILES_SINCE,
             Self::OpenPull { .. } => OPEN_PULL_SINCE,
             Self::ForkAgent { .. } => FORK_SINCE,
             Self::SetFcmKey { .. } => FCM_SINCE,
@@ -2888,6 +2903,7 @@ impl ClientMessage {
             | Self::SetGuestSshKey { key, .. }
             | Self::FindPaths { key, .. }
             | Self::ReadChanges { key, .. }
+            | Self::CheckFiles { key, .. }
             | Self::FindGitItems { key, .. }
             | Self::ListProcesses { key, .. }
             | Self::SignalProcess { key, .. }
@@ -3803,6 +3819,14 @@ pub const OPEN_PULL_SINCE: u32 = 95;
 /// and says the device needs an update.
 pub const FORK_SINCE: u32 = 96;
 
+/// The first protocol whose `maxd` says which files a reply names are
+/// there, with [`ClientMessage::CheckFiles`]. The app asks an older one
+/// nothing, and a path in inline code stays text.
+pub const CHECK_FILES_SINCE: u32 = 97;
+
+/// The most files one [`ClientMessage::CheckFiles`] asks about.
+pub const CHECK_FILES_MOST: usize = 64;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -3908,6 +3932,12 @@ pub enum ActionOutcome {
     Paths {
         /// At most [`crate::find::MAX_PATH_MATCHES`].
         matches: Vec<PathMatch>,
+    },
+    /// The files a [`ClientMessage::CheckFiles`] asked about that are
+    /// there. Since [`CHECK_FILES_SINCE`].
+    FilesChecked {
+        /// Their paths, as they were asked.
+        there: Vec<String>,
     },
     /// What a [`ClientMessage::ReadChanges`] read. Since
     /// [`CHANGES_SINCE`].
@@ -5572,6 +5602,28 @@ mod tests {
         assert_eq!(fork.since(), 96);
         assert_eq!(fork.action_key(), Some(key()));
         assert_eq!(round_trip(&fork)["turn"], "claude:0199a7c2");
+    }
+
+    #[test]
+    fn checking_files_survives_a_round_trip_and_goes_to_no_older_maxd() {
+        let check = ClientMessage::CheckFiles {
+            key: key(),
+            agent: agent(),
+            paths: vec!["src/main.rs".into()],
+        };
+        assert_eq!(check.since(), CHECK_FILES_SINCE);
+        assert_eq!(check.action_key(), Some(key()));
+        assert!(!check.reaches(Some(CHECK_FILES_SINCE - 1)));
+        let sent = round_trip(&check);
+        assert_eq!(sent["type"], "check_files");
+        assert_eq!(sent["paths"], json!(["src/main.rs"]));
+        let checked = ActionOutcome::FilesChecked {
+            there: vec!["src/main.rs".into()],
+        };
+        let sent = round_trip(&checked);
+        assert_eq!(sent["status"], "files_checked");
+        assert_eq!(sent["there"], json!(["src/main.rs"]));
+        const { assert!(CHECK_FILES_SINCE <= crate::PROTOCOL_VERSION) };
     }
 
     #[test]

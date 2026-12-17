@@ -474,6 +474,15 @@ export type DataSource = HelperCalls & {
 	 */
 	readonly findPaths: (agent: AgentId, query: string) => Promise<PathMatch[]>;
 	/**
+	 * The ones of `paths` that are files the viewer can open in the agent's
+	 * folders, as it sees them, by name alone. At most CHECK_FILES_MOST go
+	 * at once. Null when the device's maxd is too old to say.
+	 */
+	readonly checkFiles: (
+		agent: AgentId,
+		paths: readonly string[]
+	) => Promise<readonly string[] | null>;
+	/**
 	 * What changed in an agent's checkout: the branch and its files, or the
 	 * patches of some. Null when the device's maxd is too old to read it.
 	 * `needs_trust` waits for a yes to the settings it names, and asking

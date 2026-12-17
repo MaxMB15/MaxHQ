@@ -4,8 +4,12 @@
 import { Lexer, type Token } from "marked";
 import { describe, expect, it } from "vitest";
 
+import { codeFilesIn } from "@maxhq/shared/agent-view/code-files";
+import { localFileLink } from "@maxhq/shared/agent-view/viewer-files";
+
 import { color, font } from "../theme";
 import {
+	CODE_LINK,
 	markdownPieces,
 	markdownStyle,
 	opensInBrowser,
@@ -48,6 +52,38 @@ describe("safeBlock", () => {
 		const block = "Some **bold**, `code` and a [link](https://example.com).\n";
 		expect(safeBlock(block)).toBe(block);
 		expect(safeBlock("1 < 2 and a <b>bold</b> word")).toBe("1 < 2 and a <b>bold</b> word");
+	});
+
+	it("makes inline code a link to its file only when the file is there", () => {
+		const files = codeFilesIn("`src/main.rs:12` `docs/a%20b.md` `C:\\app\\x.ts`");
+		const linked = (text: string) => blockOf(text, files).markdown;
+		expect(linked("In `src/main.rs:12` on `feat/a`, not `src/gone.rs`.")).toBe(
+			"In [`src/main.rs:12`](<src/main.rs:12#>) on `feat/a`, not `src/gone.rs`."
+		);
+		expect(linked("- a\n- **`src/main.rs:12`**\n")).toBe(
+			"- a\n- **[`src/main.rs:12`](<src/main.rs:12#>)**\n"
+		);
+		expect(linked("| a |\n| - |\n| `src/main.rs:12` |")).toContain(
+			"| [`src/main.rs:12`](<src/main.rs:12#>) |"
+		);
+		// A ! just before would make it an image, and a link holds no link.
+		expect(linked("!`src/main.rs:12`")).toBe("\\![`src/main.rs:12`](<src/main.rs:12#>)");
+		const named = "[`src/main.rs:12`](https://example.com)";
+		expect(linked(named)).toBe(named);
+		const fence = "```\n`src/main.rs:12`\n```";
+		expect(linked(fence)).toBe(fence);
+		expect(blockOf("In `src/main.rs:12`.").markdown).toBe("In `src/main.rs:12`.");
+	});
+
+	it("gives a link around inline code a target that opens its file", () => {
+		const files = codeFilesIn("`src/main.rs:12` `docs/C%23.md` `C:\\app\\x.ts:3`");
+		expect(files.size).toBe(3);
+		for (const [code, file] of files) {
+			const [paragraph] = new Lexer().lex(blockOf(`\`${code}\``, files).markdown);
+			const link = paragraph && "tokens" in paragraph ? paragraph.tokens?.[0] : undefined;
+			expect(link?.type).toBe("link");
+			expect(localFileLink(link && "href" in link ? link.href : "")).toEqual(file);
+		}
 	});
 
 	it("shows an image as a link to it, named by its alt text", () => {
@@ -282,8 +318,19 @@ describe("markdownStyle", () => {
 	it("colors web links in a reply only", () => {
 		const reply = markdownStyle(false, 0.5, 1);
 		expect(reply.link).toEqual({ color: color.foreground, underline: false });
-		expect(reply.linkVariants).toEqual({ [WEB]: { color: color.primary } });
+		expect(reply.linkVariants?.[WEB]).toEqual({ color: color.primary });
 		expect(markdownStyle(true, 0.5, 1).linkVariants).toBeUndefined();
+	});
+
+	it("keeps a link around inline code looking like code, underlined", () => {
+		const reply = markdownStyle(false, 0.5, 1);
+		expect(reply.linkVariants?.[CODE_LINK]).toEqual({
+			color: color.terminal,
+			fontFamily: font.mono,
+			underline: true,
+		});
+		for (const url of ["https://example.com/a", "src/main.rs:12", "docs/plan.md#steps"])
+			expect(new RegExp(CODE_LINK).test(url)).toBe(false);
 	});
 
 	it("sets code in the mono font", () => {

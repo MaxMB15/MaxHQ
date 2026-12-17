@@ -169,6 +169,35 @@ async fn a_file_the_agent_was_sent_stages_again_from_its_attachments() {
 }
 
 #[tokio::test]
+async fn a_file_check_names_what_is_in_the_agents_folder() {
+    let mut h = Harness::new();
+    fs::create_dir_all(h.folder.join("src")).unwrap();
+    fs::write(h.folder.join("src/main.rs"), "fn main() {}").unwrap();
+    fs::write(h.dir.path().join("secret.md"), "x").unwrap();
+    let (agent, _) = h.start_claude(None).await;
+    let outside = h.dir.path().join("secret.md").display().to_string();
+    let paths = vec!["src/main.rs".into(), "src/gone.rs".into(), outside];
+    let checked = h
+        .act(|key| ClientMessage::CheckFiles { key, agent, paths })
+        .await;
+    assert_eq!(
+        checked,
+        ActionOutcome::FilesChecked {
+            there: vec!["src/main.rs".into()]
+        }
+    );
+    let nobody = AgentId::generate();
+    let checked = h
+        .act(|key| ClientMessage::CheckFiles {
+            key,
+            agent: nobody,
+            paths: vec!["src/main.rs".into()],
+        })
+        .await;
+    assert_eq!(reason(&checked), "This device doesn't have that agent.");
+}
+
+#[tokio::test]
 async fn the_changes_read_comes_from_the_agents_folder() {
     let mut h = Harness::new();
     let (agent, _) = h.start_claude(None).await;

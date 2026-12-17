@@ -58,6 +58,9 @@ pub(crate) trait Files: Send + Sync + 'static {
     /// `KeepPicture` from the host: a picture from `agent`'s tool result
     /// to write into its folder. It doesn't wait.
     fn keep_picture(&self, agent: AgentId, media_type: String, data: String);
+    /// `CheckFiles` from the host: the ones of `paths` that are files in the
+    /// guest's folders.
+    fn there(&self, paths: Vec<String>) -> BoxFuture<Vec<String>>;
     /// `Place` from the host: moves the upload staged as `staged` into the
     /// checkout at `cwd`.
     fn place(
@@ -137,6 +140,11 @@ impl Files for files::Files {
 
     fn keep_picture(&self, agent: AgentId, media_type: String, data: String) {
         files::Files::keep_picture(self, agent, media_type, data);
+    }
+
+    fn there(&self, paths: Vec<String>) -> BoxFuture<Vec<String>> {
+        let files = self.clone();
+        Box::pin(async move { files::Files::there(&files, paths).await })
     }
 
     fn place(

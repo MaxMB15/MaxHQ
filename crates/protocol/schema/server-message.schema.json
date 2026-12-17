@@ -1465,6 +1465,27 @@
           ]
         },
         {
+          "description": "The files a [`ClientMessage::CheckFiles`] asked about that are\nthere. Since [`CHECK_FILES_SINCE`].",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "files_checked"
+            },
+            "there": {
+              "description": "Their paths, as they were asked.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "status",
+            "there"
+          ]
+        },
+        {
           "description": "What a [`ClientMessage::ReadChanges`] read. Since\n[`CHANGES_SINCE`].",
           "type": "object",
           "properties": {

@@ -2703,6 +2703,7 @@ fn action_targets(merge: &Merge, action: &ClientMessage) -> Result<Vec<Target>, 
         | ClientMessage::ContinueHere { agent, .. }
         | ClientMessage::TakeOver { agent, .. }
         | ClientMessage::FindPaths { agent, .. }
+        | ClientMessage::CheckFiles { agent, .. }
         | ClientMessage::ReadChanges { agent, .. }
         | ClientMessage::ForkAgent { agent, .. }
         | ClientMessage::ListProcesses { agent, .. }
@@ -3353,6 +3354,10 @@ pub(crate) mod tests {
                     Some(ActionOutcome::Paths {
                         matches: Vec::new(),
                     }),
+                    false,
+                ),
+                ClientMessage::CheckFiles { .. } => (
+                    Some(ActionOutcome::FilesChecked { there: Vec::new() }),
                     false,
                 ),
                 ClientMessage::ReadChanges { .. } => (

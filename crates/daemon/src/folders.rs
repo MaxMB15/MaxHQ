@@ -135,7 +135,7 @@ fn answer_for(key: IdempotencyKey) -> Arc<OnceCell<ActionOutcome>> {
 /// `answer_in` for it. A request that finds every turn taken for a moment
 /// is turned away, and a thread that outlives its answer keeps its turn
 /// until it ends, so a hung disk ties up a few threads, not all of them.
-async fn in_turn<T: Send + 'static>(
+pub async fn in_turn<T: Send + 'static>(
     turns: &Arc<Semaphore>,
     answer_in: Duration,
     too_long: &str,

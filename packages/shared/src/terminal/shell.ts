@@ -9,6 +9,8 @@ import type { AgentId, DeviceId } from "../bindings";
 import type { ViewState } from "../view/replica";
 import { deviceName } from "../view/select";
 
+import { PROMPT, readsAsCommands } from "./commands";
+
 /** What the composer sends: a message, a command, or a command run privately with `!!`. */
 export type ShellMode = "message" | "shell" | "private";
 
@@ -36,8 +38,6 @@ export const SHELL_LANGUAGES: ReadonlySet<string> = new Set([
 export const isShellLanguage = (lang: string | null | undefined): boolean =>
 	lang != null && SHELL_LANGUAGES.has(lang.trim().toLowerCase());
 
-const PROMPT = /^\s*\$ /;
-
 /**
  * The commands of a console block: each line after a `$ ` prompt, and the
  * lines it goes on to after a trailing `\`. The output between them stays
@@ -57,14 +57,23 @@ export const consoleCommand = (code: string): string => {
 	return kept.join("\n");
 };
 
+const named = (lang: string | null | undefined): string => lang?.trim().toLowerCase() ?? "";
+
+/**
+ * Whether a code block holds commands to run: one in a shell's language,
+ * or one with no language whose every line reads as a command.
+ */
+export const isCommandBlock = (code: string, lang: string | null | undefined): boolean =>
+	isShellLanguage(lang) || (named(lang) === "" && readsAsCommands(code, consoleCommand(code)));
+
 /**
  * The command a shell code block holds, ready for the composer: the code
- * as it is, without its last line breaks, and for a console block only its
- * commands.
+ * as it is, without its last line breaks, and for a console block, or one
+ * with no language, only its commands.
  */
 export const commandOfBlock = (code: string, lang: string | null | undefined): string => {
 	const text = code.replace(/\n+$/, "");
-	return lang?.trim().toLowerCase() === "console" ? consoleCommand(text) : text;
+	return ["console", ""].includes(named(lang)) ? consoleCommand(text) : text;
 };
 
 /** A folder with the home folder written as `~`, the way a prompt shows it. */

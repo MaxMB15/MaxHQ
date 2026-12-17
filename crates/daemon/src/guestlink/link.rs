@@ -462,6 +462,7 @@ impl Link {
             | GuestToHost::Holders { req, .. }
             | GuestToHost::WorktreeReady { req, .. }
             | GuestToHost::FoundPaths { req, .. }
+            | GuestToHost::FilesChecked { req, .. }
             | GuestToHost::ChangesRead { req, .. }
             | GuestToHost::SessionForked { req, .. }
             | GuestToHost::Ignored { req, .. }

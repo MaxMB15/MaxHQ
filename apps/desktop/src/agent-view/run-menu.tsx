@@ -23,7 +23,7 @@ import type { ReactNode } from "react";
 import type { AgentId } from "@maxhq/shared/bindings";
 import { t, useI18n } from "@maxhq/shared/i18n";
 import { supportsTerminals } from "@maxhq/shared/terminal/select";
-import { commandOfBlock, isShellLanguage, runPlace } from "@maxhq/shared/terminal/shell";
+import { commandOfBlock, isCommandBlock, runPlace } from "@maxhq/shared/terminal/shell";
 
 import { useView } from "@/app/services";
 // From the file itself, not the composer's index: the index reaches back
@@ -123,9 +123,12 @@ const PasteEntry = ({ agent, command }: { agent: AgentId; command: () => string 
 	);
 };
 
-/** Run ▾ for a code block, when its language holds commands. */
+/**
+ * Run ▾ for a code block that holds commands, as its language says or, for
+ * a block with none, as its text does.
+ */
 export const RunMenu = ({ code, lang }: { code: string; lang: string | null }) =>
-	isShellLanguage(lang) ? <ShellRunMenu code={code} lang={lang} /> : null;
+	isCommandBlock(code, lang) ? <ShellRunMenu code={code} lang={lang} /> : null;
 
 const ShellRunMenu = ({ code, lang }: { code: string; lang: string | null }) => {
 	useI18n();

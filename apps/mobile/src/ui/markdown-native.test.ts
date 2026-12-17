@@ -13,6 +13,8 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { codeFilesIn } from "@maxhq/shared/agent-view/code-files";
+
 import { safeBlock } from "./markdown";
 
 const CPP = fileURLToPath(
@@ -79,6 +81,14 @@ describe.skipIf(!hasCompiler)("the native view's parser", () => {
 
 	it("makes an image a link to its address", () => {
 		expect(read(`![a](${leak})`)).toEqual([`link ${leak}`]);
+	});
+
+	it("makes inline code a link to its file", () => {
+		const text = "In `src/main.rs:12`, !`docs/a.md` and `feat/a`.";
+		expect(read(safeBlock(text, codeFilesIn(text)).markdown)).toEqual([
+			"link src/main.rs:12#",
+			"link docs/a.md#",
+		]);
 	});
 
 	it("never reports an image the Markdown check missed", () => {

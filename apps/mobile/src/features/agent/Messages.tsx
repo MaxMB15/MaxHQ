@@ -266,6 +266,7 @@ export const AssistantMessage = ({ item }: { item: ItemOf<"assistant_message"> }
 			<VisualOriginContext value={origin}>
 				<MarkdownText
 					text={item.streaming ? withCaret(item.text) : item.text}
+					streaming={item.streaming}
 					agent={agent}
 					onQuote={origin ? onQuote : undefined}
 				/>

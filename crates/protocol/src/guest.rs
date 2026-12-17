@@ -48,7 +48,7 @@ use crate::timeline::TimelineItem;
 use crate::workflow::{NodeDetail, RunSnapshot};
 
 /// The guest link version. Host and guest must match it exactly.
-pub const GUEST_PROTOCOL_VERSION: u32 = 15;
+pub const GUEST_PROTOCOL_VERSION: u32 = 16;
 
 /// The most bytes a message body from the guest may take, 4 MiB.
 pub const MAX_MESSAGE_LEN: usize = 4 * 1024 * 1024;
@@ -206,6 +206,14 @@ pub enum HostToGuest {
         cwd: String,
         /// What you typed after `@`.
         query: String,
+    },
+    /// Asks which of `paths` are files in the work and attachments folders,
+    /// by name alone, without following a link. Since [`CHECK_FILES_SINCE`].
+    CheckFiles {
+        /// Matches the [`GuestToHost::FilesChecked`].
+        req: u64,
+        /// Absolute paths inside the container.
+        paths: Vec<String>,
     },
     /// Reads what changed in the checkout at `cwd`, as user `agent`. New
     /// in guest protocol 14, [`CHANGES_SINCE`].
@@ -711,6 +719,13 @@ pub enum GuestToHost {
         /// The matches, best first, or why the search failed.
         result: Result<Vec<PathMatch>, String>,
     },
+    /// What came of a [`HostToGuest::CheckFiles`].
+    FilesChecked {
+        /// The request's `req`.
+        req: u64,
+        /// The ones of its `paths` that are files.
+        there: Vec<String>,
+    },
     /// What came of a [`HostToGuest::ReadChanges`].
     ChangesRead {
         /// The request's `req`.
@@ -1028,6 +1043,7 @@ impl HostToGuest {
             Self::LeasePair { .. } => LEASE_PAIR_SINCE,
             Self::ReadChanges { .. } => CHANGES_SINCE,
             Self::ForkSession { .. } => FORK_SESSION_SINCE,
+            Self::CheckFiles { .. } => CHECK_FILES_SINCE,
             _ => 0,
         }
     }
@@ -1045,6 +1061,9 @@ pub const CHANGES_SINCE: u32 = 14;
 
 /// The first guest protocol that copies a Claude session for a fork.
 pub const FORK_SESSION_SINCE: u32 = 15;
+
+/// The first guest protocol that says which files are there.
+pub const CHECK_FILES_SINCE: u32 = 16;
 
 impl GuestToHost {
     /// The most bytes this message's JSON may take: [`MAX_LINE_MESSAGE_LEN`]
@@ -1612,6 +1631,16 @@ mod tests {
     }
 
     #[test]
+    fn checking_files_goes_to_no_older_guest() {
+        let check = HostToGuest::CheckFiles {
+            req: 1,
+            paths: vec!["/home/agent/work/README.md".into()],
+        };
+        assert_eq!(check.since(), CHECK_FILES_SINCE);
+        const { assert!(CHECK_FILES_SINCE <= GUEST_PROTOCOL_VERSION) };
+    }
+
+    #[test]
     fn reading_changes_needs_guest_protocol_14() {
         let read = HostToGuest::ReadChanges {
             req: 1,
@@ -1737,6 +1766,13 @@ mod tests {
                     req: 9,
                     cwd: "/home/agent/work".into(),
                     query: "src/ma".into(),
+                },
+            ),
+            (
+                "check_files",
+                HostToGuest::CheckFiles {
+                    req: 9,
+                    paths: vec!["/home/agent/work/README.md".into()],
                 },
             ),
             (
@@ -2234,6 +2270,13 @@ mod tests {
                         path: "src/main.rs".into(),
                         kind: crate::find::PathKind::File,
                     }]),
+                },
+            ),
+            (
+                "files_checked",
+                GuestToHost::FilesChecked {
+                    req: 9,
+                    there: vec!["/home/agent/work/README.md".into()],
                 },
             ),
             (

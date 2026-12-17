@@ -1549,6 +1549,37 @@
       ]
     },
     {
+      "description": "Asks which of some files a reply names are there, in the agent's\nfolders as the agent sees them, so the apps make only those a link.\nIt goes by name alone, for the kinds of file the viewer opens, and\nfollows no link. The outcome is [`ActionOutcome::FilesChecked`]. A\nresend looks again. Since [`CHECK_FILES_SINCE`].",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent whose folders to look in.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "key": {
+          "description": "Matches the result.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "paths": {
+          "description": "Absolute paths, or paths relative to the agent's folder, at most\n[`CHECK_FILES_MOST`].",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "check_files"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "agent",
+        "paths"
+      ]
+    },
+    {
       "description": "Looks for pull requests and issues in the GitHub repo of an agent's\nfolder, for the composer's `#` menu. A query of digits looks that\nnumber up first. The outcome is [`ActionOutcome::GitItems`]. A\nresend looks again.",
       "type": "object",
       "properties": {
@@ -6444,6 +6475,27 @@
           "required": [
             "status",
             "matches"
+          ]
+        },
+        {
+          "description": "The files a [`ClientMessage::CheckFiles`] asked about that are\nthere. Since [`CHECK_FILES_SINCE`].",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "files_checked"
+            },
+            "there": {
+              "description": "Their paths, as they were asked.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "status",
+            "there"
           ]
         },
         {

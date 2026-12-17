@@ -3,7 +3,8 @@
 
 // What the `@` and `#` menus find in the sample build: a small workspace
 // and a repository's pull requests and issues, matched the way the backend
-// matches them.
+// matches them. The files a sample reply names are there when they're in
+// the same workspace.
 
 import type { Timestamp } from "../bindings";
 import type { GitItemRef, GitItemSearch, PathMatch } from "./source";
@@ -21,6 +22,7 @@ const PATHS: readonly PathMatch[] = [
 	{ path: "docs/setup.md", kind: "file" },
 	{ path: "Cargo.toml", kind: "file" },
 	{ path: "README.md", kind: "file" },
+	{ path: "RELEASING.md", kind: "file" },
 ];
 
 /** At most this many paths come back, like the backend's search. */
@@ -38,6 +40,10 @@ export const findMockPaths = (query: string): PathMatch[] => {
 	const wanted = query.toLowerCase();
 	return PATHS.filter((match) => fuzzy(match.path, wanted)).slice(0, MAX_PATHS);
 };
+
+/** The ones of `paths` that are files in the sample workspace. */
+export const checkMockFiles = (paths: readonly string[]): string[] =>
+	paths.filter((path) => PATHS.some((match) => match.kind === "file" && match.path === path));
 
 type Seed = Pick<GitItemRef, "number" | "kind" | "title" | "state" | "head" | "base" | "body">;
 

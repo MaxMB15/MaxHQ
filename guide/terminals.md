@@ -179,7 +179,7 @@ Once it ends:
 ## Run a code block from an agent's reply
 <!-- id: terminals/run-code-block -->
 
-A shell code block in an agent's reply, such as one marked bash, zsh, sh or fish, has a Run menu. Nothing runs from the menu itself, so you can read the command first.
+A shell code block in an agent's reply, such as one marked bash, zsh, sh or fish, has a Run menu. So does a block with no language when every line in it reads as a command, as after a `$` prompt. Output, code and file lists don't. Nothing runs from the menu itself, so you can read the command first.
 
 - Run, with "The agent sees the output", puts the command in the composer after !, ready to edit. Press ↩ to run it.
 - Run privately, with "The agent doesn't see it", does the same after !!.

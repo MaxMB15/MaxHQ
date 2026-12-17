@@ -197,6 +197,17 @@ pub trait HolderPlaces: Send + Sync + 'static {
         let _ = (workspace, cwd, query);
         Box::pin(async { Err("this maxd has no guest links yet".to_owned()) })
     }
+    /// Asks a workspace's guest which of `paths`, absolute in the
+    /// container, are files in its folders.
+    fn check_files(
+        &self,
+        workspace: WorkspaceId,
+        paths: Vec<String>,
+    ) -> BoxFuture<Result<Vec<String>, String>> {
+        let _ = (workspace, paths);
+        Box::pin(async { Err("this maxd has no guest links yet".to_owned()) })
+    }
+
     /// Has a workspace's guest read what changed in the checkout at `cwd`.
     fn read_changes(
         &self,

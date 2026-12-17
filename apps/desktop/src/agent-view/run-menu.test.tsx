@@ -217,6 +217,23 @@ describe("Run ▾ on a code block", () => {
 		expect(await screen.findByRole("button", { name: "Run this code" })).toBeInTheDocument();
 	});
 
+	it("is on a block with no language that reads as commands, and takes only those", async () => {
+		renderItem(reply("```\n$ pnpm install\nPackages: +12\n$ pnpm test\n```\n"));
+
+		fireEvent.click(
+			within(await openRun()).getByRole("menuitem", { name: /^RunThe agent sees/ })
+		);
+
+		expect((await commandField()).value).toBe("pnpm install\npnpm test");
+	});
+
+	it("isn't on a block with no language that holds output", async () => {
+		const { container } = renderItem(reply("```\nrunning 3 tests\nok\n```\n"));
+		await findBlocks(container);
+
+		expect(screen.queryByRole("button", { name: "Run this code" })).toBeNull();
+	});
+
 	it("isn't on code that isn't commands", async () => {
 		const { container } = renderItem(reply("```ts\nconst a = 1;\n```\n"));
 		await findBlocks(container);

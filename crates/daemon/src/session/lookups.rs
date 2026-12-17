@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! The composer's lookups: the `@` path search, the `#` GitHub lookup and
-//! an agent's excerpt, and the Changes pane's read of a checkout. Each runs off the loop and answers the connection
-//! that asked. They skip the action keys, since asking again only looks
-//! again, and the app asks on every keystroke. The excerpt and the read
-//! tool read a timeline the same way, which is here too.
+//! The lookups: the composer's `@` path search, `#` GitHub lookup and
+//! excerpt of an agent, the check for the files a reply names, and the
+//! Changes pane's read of a checkout. Each runs off the loop and answers the
+//! connection that asked. They skip the action keys, since asking again only
+//! looks again, and the app asks on every keystroke. The excerpt and the
+//! read tool read a timeline the same way, which is here too.
 
 use std::borrow::Borrow;
 use std::collections::HashSet;
@@ -32,6 +33,7 @@ use crate::changes;
 use crate::drive::PlaceHost;
 use crate::find;
 use crate::secrets;
+use crate::transfer::there;
 use maxhq_core::forge::{Forge, RepoRef};
 
 /// Why a lookup names an agent this device can't find.
@@ -139,6 +141,34 @@ impl Manager {
             let outcome = match result {
                 Ok(matches) => ActionOutcome::Paths { matches },
                 Err(reason) => refused(format!("Couldn't search the agent's folder: {reason}")),
+            };
+            let _ = tx.send(Input::Found {
+                conn,
+                key,
+                outcome: Box::new(outcome),
+            });
+        });
+    }
+
+    /// Answers `CheckFiles`: which files a reply names are there, in the
+    /// agent's folders on this device or in its container.
+    pub(super) fn check_files(
+        &mut self,
+        conn: u64,
+        key: IdempotencyKey,
+        agent: AgentId,
+        paths: Vec<String>,
+    ) {
+        let place = match self.found_place(agent) {
+            Ok(place) => place,
+            Err(reason) => return self.found(conn, key, refused(reason)),
+        };
+        let places = self.places.clone();
+        let tx = self.tx.clone();
+        tokio::spawn(async move {
+            let outcome = match there::check(&place, paths, places.as_ref()).await {
+                Ok(there) => ActionOutcome::FilesChecked { there },
+                Err(reason) => refused(format!("Couldn't check the files: {reason}")),
             };
             let _ = tx.send(Input::Found {
                 conn,

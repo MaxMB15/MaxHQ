@@ -367,6 +367,22 @@ impl Files {
         }
     }
 
+    /// Which of `paths` are files in the work folder or the attachments, the
+    /// folders downloads come from, without following a link.
+    pub async fn there(&self, paths: Vec<String>) -> Vec<String> {
+        let roots = [
+            self.shared.config.work.clone(),
+            self.shared.config.attachments.clone(),
+        ];
+        let look = move || {
+            paths
+                .into_iter()
+                .filter(|path| disk::inside(&roots, path).is_ok_and(|found| found.is_file()))
+                .collect()
+        };
+        tokio::task::spawn_blocking(look).await.unwrap_or_default()
+    }
+
     /// `Place` from the host: moves the upload staged as `staged` into the
     /// checkout at `cwd`, under the work folder, as
     /// [`deliver::place`](crate::transfer::deliver::place) does. Running

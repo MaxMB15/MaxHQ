@@ -6,16 +6,19 @@
 // native view never loads an image: each one shows as a link to it, and one
 // on the agent's device or in the text itself comes out as a picture to draw
 // under the block. One on the web stays a link, since loading it would tell
-// its server you read the reply. Raw HTML shows as text.
+// its server you read the reply. Raw HTML shows as text. Inline code that
+// names a file that's there becomes a link to it.
 
 import { t } from "@maxhq/shared/i18n";
 
 import { Lexer, type Token, type Tokens } from "marked";
 import type { MarkdownStyle } from "react-native-enriched-markdown";
 
+import { type CodeFiles, NO_FILES } from "@maxhq/shared/agent-view/code-files";
 import { mathSegments } from "@maxhq/shared/agent-view/display-math";
 import { splitBlocks } from "@maxhq/shared/agent-view/markdown";
 import { type MediaSource, resolveMediaSource } from "@maxhq/shared/agent-view/media-source";
+import type { FileLink } from "@maxhq/shared/agent-view/viewer-files";
 
 import { color, font, radius, size, tint } from "../theme";
 
@@ -25,6 +28,17 @@ const web = new RegExp(WEB);
 
 /** Whether a link opens, in the browser. Any other link stays text. */
 export const opensInBrowser = (url: string): boolean => web.test(url);
+
+/**
+ * The pattern of a link around inline code, which the native view keeps
+ * looking like code. The empty `#` at its end sets it apart from a link
+ * the agent wrote, and the path still opens and copies as one.
+ */
+export const CODE_LINK = "#$";
+
+/** Where a link around inline code goes, as Markdown writes it between `<` and `>`. */
+const codeTarget = ({ path, line }: FileLink): string =>
+	`${path.replace(/[%#]/g, encodeURIComponent).replace(/[<>\\]/g, "\\$&")}${line ? `:${line}` : ""}#`;
 
 // A backslash shows any ASCII punctuation as itself.
 const literal = (text: string): string => text.replace(/[!-/:-@[-`{-~]/g, "\\$&");
@@ -133,10 +147,12 @@ const allPictures = (tokens: readonly Token[], drawn: ReadonlySet<Token>): boole
  * A block as the native view gets it: each image a link to it, or its alt
  * text inside a link, and each HTML block its text, with the pictures it
  * names. A block with an image this can't place shows as text with no
- * pictures, so no image ever loads from something it can't read.
+ * pictures, so no image ever loads from something it can't read. Inline
+ * code in `files` comes out as a link to its file.
  */
-export const safeBlock = (source: string): SafeBlock => {
-	if (!source.includes("![") && !source.includes("<")) {
+export const safeBlock = (source: string, files: CodeFiles = NO_FILES): SafeBlock => {
+	const names = [...files.keys()].some((code) => source.includes(code));
+	if (!names && !source.includes("![") && !source.includes("<")) {
 		return { markdown: source, pictures: [], onlyPictures: false };
 	}
 	const block = source.replace(/\r\n?/g, "\n");
@@ -145,6 +161,13 @@ export const safeBlock = (source: string): SafeBlock => {
 	const drawn = new Set<Token>();
 	let at = 0;
 	let lost = false;
+	// A ! just before a new link would make it an image.
+	const toLink = (found: Found, text: string) => {
+		const bang = bareBangBefore(block, found.start);
+		edits.push(
+			bang ? { ...found, start: found.start - 1, text: `\\!${text}` } : { ...found, text }
+		);
+	};
 	const walk = (tokens: readonly Token[], inLink: boolean) => {
 		for (const token of tokens) {
 			const found = find(block, token.raw, at);
@@ -164,16 +187,11 @@ export const safeBlock = (source: string): SafeBlock => {
 						pictures.push(picture);
 						drawn.add(token);
 					}
-					const text = inLink
-						? label
-						: `[${label}](<${token.href.replace(/[<>\\]/g, "\\$&")}>)`;
-					// A ! just before would make the new link an image again.
-					const bang = !inLink && bareBangBefore(block, found.start);
-					edits.push(
-						bang
-							? { ...found, start: found.start - 1, text: `\\!${text}` }
-							: { ...found, text }
-					);
+					if (inLink) edits.push({ ...found, text: label });
+					else toLink(found, `[${label}](<${token.href.replace(/[<>\\]/g, "\\$&")}>)`);
+				} else if (token.type === "codespan") {
+					const file = inLink ? undefined : files.get(token.text.trim());
+					if (file) toLink(found, `[${token.raw}](<${codeTarget(file)}>)`);
 				} else if (token.type === "html" && token.block) {
 					edits.push({ ...found, text: asText(token.raw, found.gaps) });
 				}
@@ -266,7 +284,18 @@ export const markdownStyle = (
 		h6: heading(size.body),
 		strong: { color: color.foregroundStrong },
 		link: { color: color.foreground, underline: false },
-		...(mine ? {} : { linkVariants: { [WEB]: { color: color.primary } } }),
+		...(mine
+			? {}
+			: {
+					linkVariants: {
+						[WEB]: { color: color.primary },
+						[CODE_LINK]: {
+							color: color.terminal,
+							fontFamily: font.mono,
+							underline: true,
+						},
+					},
+				}),
 		code: {
 			fontFamily: font.mono,
 			fontSize: size.meta,

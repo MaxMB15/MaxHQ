@@ -18,11 +18,12 @@ import {
 	useState,
 } from "react";
 
-import { useServicesIfAny } from "@/app/services";
+import { useServices, useServicesIfAny } from "@/app/services";
 import { ViewLinkAnchor } from "@/app/view-link";
 import { panesOf } from "@/layout/panes";
 import { useRowIfAny } from "@maxhq/shared/agent-view/context";
 import { headingSlug, linkTarget, pathFrom } from "@maxhq/shared/agent-view/link-target";
+import type { AgentId } from "@maxhq/shared/bindings";
 import { isViewLink } from "@maxhq/shared/guide/view-link";
 import { formatNumber, useI18n } from "@maxhq/shared/i18n";
 
@@ -110,6 +111,44 @@ const Anchor = ({
 	);
 };
 
+/** A link that opens a file on the agent's device in the viewer, at its line. */
+export const FileAnchor = ({
+	agent,
+	path,
+	line,
+	children,
+	...attributes
+}: Omit<ComponentProps<"a">, "href" | "title" | "onClick"> & {
+	agent: AgentId;
+	path: string;
+	line: number | null;
+}) => {
+	const { t } = useI18n();
+	const services = useServices();
+	return (
+		<a
+			{...attributes}
+			href={`#${encodeURIComponent(path)}`}
+			title={
+				line === null
+					? t("Open {{name}}", { name: path })
+					: t("Open {{name}} at line {{line}}", {
+							name: path,
+							line: formatNumber(line, { useGrouping: false }),
+						})
+			}
+			onClick={(event) => {
+				event.preventDefault();
+				// Letting go at the end of a selection is a click too.
+				if (!(window.getSelection()?.isCollapsed ?? true)) return;
+				panesOf(services).openFile(agent, path, line === null ? {} : { line });
+			}}
+		>
+			{children}
+		</a>
+	);
+};
+
 const Link = ({
 	attributes,
 	id,
@@ -140,7 +179,6 @@ export const MarkdownLink = ({
 	children,
 	...attributes
 }: Attributes & { href?: string; children?: ReactNode }) => {
-	const { t } = useI18n();
 	const row = useRowIfAny();
 	const services = useServicesIfAny();
 	const folder = use(LinkFolder);
@@ -172,28 +210,16 @@ export const MarkdownLink = ({
 			);
 		case "file": {
 			if (!row || !services) return <Plain href={href}>{children}</Plain>;
-			const path = pathFrom(folder, target.path);
-			const { line } = target;
 			return (
-				<a
+				<FileAnchor
 					{...attributes}
-					href={`#${encodeURIComponent(path)}`}
+					agent={row.agent}
+					path={pathFrom(folder, target.path)}
+					line={target.line}
 					className={LINK}
-					title={
-						line === null
-							? t("Open {{name}}", { name: path })
-							: t("Open {{name}} at line {{line}}", {
-									name: path,
-									line: formatNumber(line, { useGrouping: false }),
-								})
-					}
-					onClick={(event) => {
-						event.preventDefault();
-						panesOf(services).openFile(row.agent, path, line === null ? {} : { line });
-					}}
 				>
 					{children}
-				</a>
+				</FileAnchor>
 			);
 		}
 		case "none":
