@@ -221,6 +221,19 @@ const GROUP_TITLE: Record<PaletteGroupId, string> = {
 /** A group's heading. */
 export const groupTitle = (id: PaletteGroupId): string => t(GROUP_TITLE[id]);
 
+/**
+ * What a heading says when its group shows only some of what matched, or
+ * null. `more` is set when more match than the group could count.
+ */
+export const groupAside = (
+	{ entries, total }: Pick<PaletteGroup<PaletteTarget>, "entries" | "total">,
+	more = false
+): string | null => {
+	const shown = entries.length;
+	if (more) return t("First {{shown}}, and more match", { shown });
+	return total > shown ? t("First {{shown}} of {{total}}", { shown, total }) : null;
+};
+
 /** How many agents you opened last the palette opens with. */
 const RECENT_SHOWN = 6;
 

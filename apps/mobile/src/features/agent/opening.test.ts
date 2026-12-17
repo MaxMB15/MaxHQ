@@ -73,4 +73,11 @@ describe("opensAtEnd", () => {
 		expect(opensAtEnd("e1", "e1")).toBe(true);
 		expect(opensAtEnd("e2", "e1")).toBe(false);
 	});
+
+	it("waits for a message once for each tap on it", () => {
+		const message = { item: "m1", position: 4 };
+		expect(opensAtEnd(message, undefined)).toBe(false);
+		expect(opensAtEnd(message, message)).toBe(true);
+		expect(opensAtEnd({ ...message }, message)).toBe(false);
+	});
 });

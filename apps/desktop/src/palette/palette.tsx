@@ -17,7 +17,7 @@
 // typing pauses, and those messages come last, so a late answer never moves
 // the lines above it.
 
-import { t as translate, useI18n } from "@maxhq/shared/i18n";
+import { useI18n } from "@maxhq/shared/i18n";
 
 import { Dialog } from "@base-ui/react/dialog";
 import {
@@ -74,6 +74,7 @@ import {
 	agentEntries,
 	deviceEntries,
 	type Entry,
+	groupAside,
 	groupTitle,
 	messageGroup,
 	noteEntries,
@@ -89,9 +90,8 @@ import {
 	searchPalette,
 } from "@maxhq/shared/palette/rank";
 import {
-	type ConversationsState,
+	conversationNotes,
 	createConversations,
-	type NoAnswer,
 	searchDevices,
 } from "@maxhq/shared/find/conversations";
 import { agentLook, agentStatusText } from "@maxhq/shared/status/activity";
@@ -332,31 +332,6 @@ const Line = memo(function Line({
 	);
 });
 
-// What the search across conversations still does, and what it couldn't look at.
-const conversationNotes = (said: ConversationsState): string[] => {
-	const without = (why: NoAnswer) =>
-		said.missing
-			.filter((one) => one.why === why)
-			.map((one) => one.name)
-			.join(", ");
-	const offline = without("offline");
-	const old = without("too_old");
-	const failed = without("failed");
-	return [
-		said.searching && translate("Searching conversations…"),
-		said.unread > 0 &&
-			translate("Still reading {{count, number}} conversations", { count: said.unread }),
-		offline && translate("Not connected, so not searched: {{devices}}", { devices: offline }),
-		old && translate("Needs an update to search conversations: {{devices}}", { devices: old }),
-		failed && translate("Couldn't search conversations: {{devices}}", { devices: failed }),
-		said.leftOut > 0 &&
-			translate("{{count, number}} conversations in containers not searched", {
-				count: said.leftOut,
-			}),
-		said.olderLeftOut && translate("The oldest messages aren't searched"),
-	].filter((note): note is string => Boolean(note));
-};
-
 const Keys = ({ keys, what }: { keys: string; what: string }) => (
 	<span className="inline-flex items-center gap-1.5">
 		<kbd className="rounded-[4px] border border-input bg-secondary px-1 font-sans text-[11px] text-secondary-foreground">
@@ -403,6 +378,7 @@ const Body = ({
 		[searching, index, query, sources, view, now, recent, current]
 	);
 	const groups = messages ? [...found, messages] : found;
+	const asides = groups.map((group) => groupAside(group, group.id === "message" && said.more));
 	const notes = conversationNotes(said);
 	const lines = groups.flatMap((group) => group.entries);
 	const at = Math.max(
@@ -484,19 +460,8 @@ const Body = ({
 							>
 								{groupTitle(group.id)}
 							</span>
-							{group.id === "message" && said.more ? (
-								<span className="tabular-nums">
-									{t("First {{shown}}, and more match", {
-										shown: group.entries.length,
-									})}
-								</span>
-							) : group.total > group.entries.length ? (
-								<span className="tabular-nums">
-									{t("First {{shown}} of {{total}}", {
-										shown: group.entries.length,
-										total: group.total,
-									})}
-								</span>
+							{asides[place] ? (
+								<span className="tabular-nums">{asides[place]}</span>
 							) : null}
 						</div>
 						{group.entries.map((entry, line) => (

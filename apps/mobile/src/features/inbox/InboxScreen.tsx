@@ -6,8 +6,10 @@
 // Mac, and the runs that wait for your review on GitHub, which a push
 // about one scrolls to, then a box of the agents waiting on you with
 // their answers, then
-// the skill changes waiting for you, then the filter, then the pinned
-// ones, then one group per project, then the hidden projects and the Working, snoozed and settled shelves. A
+// the skill changes waiting for you, then the search, then the pinned
+// ones, then one group per project, then the hidden projects and the Working, snoozed and settled shelves.
+// The search narrows the list by name, and under it lists the messages
+// that match in every conversation. A
 // project's group has a ⋯ for its menu, and opens with its Notes row, which
 // opens its notes, with a plus for a new one, while it has notes or a
 // connected device can take one, then its Workflows row while it has runs,
@@ -23,7 +25,7 @@
 
 import { t, useI18n, formatNumber } from "@maxhq/shared/i18n";
 
-import { useEffect, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useRef, useState } from "react";
 import {
 	FlatList,
 	KeyboardAvoidingView,
@@ -47,6 +49,7 @@ import type {
 	ProjectId,
 	SkillProposal,
 } from "@maxhq/shared/bindings";
+import { MAX_FIND_QUERY } from "@maxhq/shared/find/search";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { searchWords } from "@maxhq/shared/lib/words";
 import { skillProposals } from "@maxhq/shared/skills/library";
@@ -62,6 +65,7 @@ import {
 import { openAdmissions } from "@maxhq/shared/ui/admission";
 import { openRunReviews } from "@maxhq/shared/run-gates/answer";
 import { openRunGates } from "@maxhq/shared/run-gates/gates";
+import type { MessagePlace } from "@maxhq/shared/palette/entries";
 import { type Picked, togglePick, unpickDeleted } from "@maxhq/shared/ui/selection";
 import type { InboxStep } from "@maxhq/shared/view/inbox-actions";
 import { inboxList, type InboxRow, swipeMenu } from "@maxhq/shared/view/inbox-list";
@@ -112,6 +116,7 @@ import { RowRunChip, useOpenRun } from "../workflow/RunChips";
 import { workflowsEntry } from "../workflow/runs";
 import { UpdateBanners } from "../updates/UpdateBanners";
 import { UsageButton } from "../usage/UsageButton";
+import { Conversations } from "./Conversations";
 import { CustomSnoozeHost } from "./CustomSnooze";
 import { FirstRun } from "./FirstRun";
 import { openInboxSheet, openSelectionSheet } from "./InboxSheet";
@@ -351,6 +356,12 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 				(agent.activity.state === "needs_input" ? agent.activity.attention : undefined),
 		});
 
+	const openMessage = useCallback(
+		({ agent, item, position }: MessagePlace) =>
+			navigation.navigate("Agent", { agent, message: { item, position } }),
+		[navigation]
+	);
+
 	const change = (steps: readonly InboxStep[]) => void changeInbox(notices, steps);
 
 	const actionsOf = (agent: Agent): SwipeAction[] => {
@@ -425,7 +436,7 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 					/>
 				);
 			case "filter":
-				return <FilterField value={query} onChange={setQuery} />;
+				return <SearchField value={query} onChange={setQuery} />;
 			case "empty":
 				return <Text style={styles.note}>{t("No agents match")}</Text>;
 			case "hidden":
@@ -593,6 +604,12 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 			keyboardShouldPersistTaps="handled"
 			refreshControl={refreshControl}
 			ListHeaderComponent={<MacSwitch view={whole} macs={macs} />}
+			// Picking agents, a tap on a message would leave the list.
+			ListFooterComponent={
+				picked === null ? (
+					<Conversations query={query} view={view} now={now} onOpen={openMessage} />
+				) : undefined
+			}
 			ListEmptyComponent={
 				<Text style={styles.note}>
 					{status.state === "loading"
@@ -960,18 +977,28 @@ const AgentRow = ({
 	);
 };
 
-/** The filter at the top of the list, as the desktop sidebar's. */
-const FilterField = ({ value, onChange }: { value: string; onChange: (text: string) => void }) => {
+/**
+ * The search at the top of the list. It holds what you type itself and
+ * hands it on as a transition, so the keyboard never waits for a long list
+ * to narrow.
+ */
+const SearchField = ({ value, onChange }: { value: string; onChange: (text: string) => void }) => {
 	const { t } = useI18n();
+	const [text, setText] = useState(value);
+	const change = (next: string) => {
+		setText(next);
+		startTransition(() => onChange(next));
+	};
 	return (
 		<View style={styles.filter}>
 			<Search size={14} />
 			<TextInput
-				value={value}
-				onChangeText={onChange}
-				placeholder={t("Filter")}
+				value={text}
+				onChangeText={change}
+				placeholder={t("Search agents and conversations")}
 				placeholderTextColor={color.subtleForeground}
-				accessibilityLabel={t("Filter agents")}
+				accessibilityLabel={t("Search agents and conversations")}
+				maxLength={MAX_FIND_QUERY}
 				clearButtonMode="while-editing"
 				autoCapitalize="none"
 				autoCorrect={false}
@@ -980,9 +1007,9 @@ const FilterField = ({ value, onChange }: { value: string; onChange: (text: stri
 				style={styles.filterInput}
 			/>
 			{/* iOS draws its own clear button (clearButtonMode); Android has none. */}
-			{!platform.fieldsClear && value.length > 0 ? (
+			{!platform.fieldsClear && text.length > 0 ? (
 				<Pressable
-					onPress={() => onChange("")}
+					onPress={() => change("")}
 					accessibilityRole="button"
 					accessibilityLabel={t("Clear")}
 					hitSlop={8}

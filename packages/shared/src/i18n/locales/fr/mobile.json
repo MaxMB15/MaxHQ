@@ -153,6 +153,7 @@
 	"No agents yet. Start one on the Mac, and it shows here.": "Aucun agent pour le moment. Lance-en un sur le Mac, il apparaîtra ici.",
 	"No agents yet. Start one on the Mac, and it shows here._windows": "Aucun agent pour le moment. Lance-en un sur le PC, il apparaîtra ici.",
 	"No agents yet. Start one on the Mac, and it shows here._linux": "Aucun agent pour le moment. Lance-en un sur l'ordinateur, il apparaîtra ici.",
+	"Search agents and conversations": "Rechercher des agents et conversations",
 	"No longer ready. Add it again.": "N'est plus prêt. Ajoute-le à nouveau.",
 	"No matches": "Aucun résultat",
 	"No notes here. {{reason}}": "Aucune note ici. {{reason}}",
