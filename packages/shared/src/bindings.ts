@@ -54,6 +54,10 @@ export const INBOX_CLEAR_SINCE = 74 as const;
 
 export const INPUT_MODES_SINCE = 59 as const;
 
+export const MAC_START_COMMANDS = ["sudo ~/.local/bin/maxd service start-at login","sudo ~/.local/bin/maxd service start-at boot"] as const;
+
+export const MAC_UNINSTALL_COMMANDS = ["~/.local/bin/maxd service uninstall","sudo ~/.local/bin/maxd service uninstall"] as const;
+
 export const MAX_GATE_COMMENT = 2000 as const;
 
 export const MAX_INLINE_ATTACHMENT = 8388608 as const;
@@ -72,7 +76,7 @@ export const PICTURE_DEFAULTS = [{"long_edge":2576,"size_kb":3750,"vendor":"clau
 
 export const PICTURE_SETTINGS_SINCE = 81 as const;
 
-export const PROTOCOL_VERSION = 95 as const;
+export const PROTOCOL_VERSION = 96 as const;
 
 export const RESET_CREDITS_SINCE = 58 as const;
 
@@ -2155,7 +2159,7 @@ ip: string };
  */
 export type BootId = string;
 
-/**  A `maxd` build the app carries. */
+/**  A `maxd` build the app carries, or can fetch from its release. */
 export type BundledBuild = {
 	/**  The Rust target it runs on. */
 	target: string,
@@ -5775,6 +5779,12 @@ export type Device = {
 	 *  [`crate::message::RESTARTS_SINCE`].
 	 */
 	restart?: DeviceRestart | null,
+	/**
+	 *  How `maxd` starts on a Mac and what that needs. Unset on other
+	 *  systems, when no service runs `maxd`, and from a `maxd` older than
+	 *  [`crate::message::MAC_SERVICE_SINCE`].
+	 */
+	mac_service?: MacService | null,
 };
 
 /**  A device's hardware, as far as it matters for running a model. */
@@ -8989,6 +8999,37 @@ export type LoopState = {
 	/**  How many times it may, when the workflow says. */
 	budget: number | null,
 };
+
+/**  The service that runs `maxd` on a Mac. */
+export type MacService = {
+	/**  When it starts. */
+	starts: MacStart,
+	/**
+	 *  Whether it's the `maxd` of the MaxHQ app there, which starts and
+	 *  updates it. A Mac set up over SSH, with no app, has its own.
+	 */
+	desktop: boolean,
+	/**
+	 *  Whether FileVault is on, once `maxd` has asked. Then nothing starts
+	 *  after a restart until someone unlocks the disk.
+	 */
+	filevault: boolean | null,
+	/**
+	 *  The macOS version's first number, such as 26, which says what can
+	 *  unlock the disk.
+	 */
+	macos: number | null,
+};
+
+/**  When `maxd` starts on a Mac. */
+export type MacStart = 
+/**  After you log in at the Mac's screen, as a LaunchAgent. */
+"login" | 
+/**
+ *  When the Mac starts, before anyone logs in, as a LaunchDaemon that
+ *  runs as you.
+ */
+"boot";
 
 /**  Who made a task. */
 export type Maker = 
@@ -13615,7 +13656,17 @@ export type Settler =
 /**  Something you do on the host yourself, which the wizard words. */
 export type SetupHint = 
 /**  Turn on lingering, so maxd keeps running after you log out. */
-"linger";
+"linger" | 
+/**
+ *  Have a Mac's maxd start with the Mac, rather than after you log in
+ *  at its screen, which it does already.
+ */
+"start_at_boot" | 
+/**
+ *  Nobody is logged in at the Mac's screen, so log in there, or have
+ *  its maxd start with the Mac.
+ */
+"log_in_or_start_at_boot";
 
 /**  A host setup offers. */
 export type SetupHost = {
@@ -13638,7 +13689,11 @@ export type SetupHostFrom = "ssh_config" | "tailnet" |
  *  What a stage is doing. The wizard has the words for each, so none come
  *  from here.
  */
-export type SetupPhase = "reading_host_key" | "checking_system" | "copying_maxd" | "added_key" | "connecting" | 
+export type SetupPhase = "reading_host_key" | "checking_system" | "copying_maxd" | 
+/**  The Mac runs the MaxHQ app, so setup links to the app's `maxd`. */
+"using_app_maxd" | "added_key" | "connecting" | 
+/**  Nobody is logged in at the Mac, so its `maxd` doesn't run yet. */
+"waiting_for_login" | 
 /**  The host says it's a device MaxHQ knows, and waits for you to say so. */
 "waiting_for_answer" | "sending_logins";
 

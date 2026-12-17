@@ -6,7 +6,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use maxhq_core::skills::store::TreeStore;
 use maxhq_protocol::ids::{BootId, DeviceId};
-use maxhq_protocol::model::Device;
+use maxhq_protocol::model::{Device, MacService, MacStart};
 use rusqlite::params;
 
 use super::*;
@@ -16,6 +16,11 @@ use crate::skills::store::KEEP_FOR;
 use crate::testing::TempDir;
 
 fn hub_on(os: &str) -> Hub {
+    hub_run_by(os, None)
+}
+
+/// A device on `os` whose `maxd` the Mac service `mac_service` runs.
+fn hub_run_by(os: &str, mac_service: Option<MacService>) -> Hub {
     Hub::new(
         Device {
             id: DeviceId::derive(os),
@@ -29,6 +34,7 @@ fn hub_on(os: &str) -> Hub {
             build: None,
             target: None,
             wsl: None,
+            mac_service,
             limits: None,
         },
         HashMap::new(),
@@ -45,8 +51,11 @@ struct Rig {
 
 impl Rig {
     fn on(os: &str) -> Self {
+        Self::with(hub_on(os))
+    }
+
+    fn with(hub: Hub) -> Self {
         let dir = TempDir::new();
-        let hub = hub_on(os);
         let db = Db::open_in_memory().unwrap();
         let clock = Arc::new(FakeClock::new());
         let library = Self::open(&dir, &hub, &db, &clock);
@@ -112,6 +121,20 @@ fn a_mac_holds_the_library_unless_told_otherwise() {
     assert!(!mac.library.holds());
     mac.library.publish();
     assert_eq!(mac.published(), None);
+
+    // A Mac set up as a server leaves it to the one you sit at.
+    let service = |desktop| MacService {
+        starts: MacStart::Login,
+        desktop,
+        filevault: None,
+        macos: None,
+    };
+    let run_by = |desktop| Rig::with(hub_run_by("macos", Some(service(desktop))));
+    assert!(run_by(true).library.holds());
+    let server = run_by(false);
+    assert!(!server.library.holds());
+    server.hold(Some(true));
+    assert!(server.library.holds(), "unless you move it there");
 
     let linux = Rig::on("linux");
     assert!(!linux.library.holds());

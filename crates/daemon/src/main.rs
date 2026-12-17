@@ -173,6 +173,9 @@ const USAGE: &str = "usage:
   maxd service start       start maxd's service once it's installed
   maxd service stop        stop maxd until you next log in
   maxd service restart     stop maxd and start it again
+  maxd service start-at <boot | login>
+                           on a Mac set up without the app, start maxd when
+                           the Mac starts, or after you log in; through sudo
   maxd mcp --key-file <path>
                            serve the agent tools on stdin and stdout, for
                            a tool outside MaxHQ, with the key in that file
@@ -273,6 +276,10 @@ fn main() -> ExitCode {
             service(Action::Uninstall { delete_data: true })
         }
         ["service", "install", "--desktop"] => service(Action::Install { desktop: true }),
+        ["service", "start-at", when] => match Action::parse(&format!("start-at {when}")) {
+            Some(action) => service(action),
+            None => usage_error(),
+        },
         ["service", action] => match Action::parse(action) {
             Some(action) => service(action),
             None => usage_error(),
@@ -434,7 +441,11 @@ enum RunError {
 /// itself. `maxd run --test-instance` runs a throwaway one, as
 /// [`test_instance`] says.
 fn run(instance: Instance) -> ExitCode {
+    let log = if instance.test() { Ok(()) } else { own_log() };
     init_logging();
+    if let Err(err) = log {
+        warn!(%err, "couldn't open the log, so maxd writes none");
+    }
     // A test instance logs to whoever started it, never the service's log.
     if !instance.test() {
         rotate_log();
@@ -467,6 +478,18 @@ fn run(instance: Instance) -> ExitCode {
         }
         Err(err) => fail(&err),
     }
+}
+
+/// Sends what `maxd` writes to its log, for the LaunchDaemon, which has no
+/// log of its own ([`service::boot::open_log`]).
+fn own_log() -> io::Result<()> {
+    if std::env::var_os(service::boot::OWN_LOG_ENV).is_none_or(|value| value != "1") {
+        return Ok(());
+    }
+    let home = maxhq_os::home::home_dir()
+        .ok_or_else(|| io::Error::other("the home folder isn't known"))?;
+    let log = service::boot::open_log(&service::log_file(&home))?;
+    maxhq_os::proc::send_output_to(&log)
 }
 
 /// Moves launchd's log of `maxd` aside once it's past
@@ -778,6 +801,7 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
         spawn_task("the Codex usage check", usage::codex::run(hub.clone()));
         spawn_task("the Cursor login check", usage::cursor::run(hub.clone()));
         spawn_task("the WSL distro list", wsl::publish(hub.clone()));
+        spawn_task("the Mac service check", service::mac::publish(hub.clone()));
     }
 
     let hooks_port = hooks::port(&data).map_err(|source| RunError::DataDir {
@@ -1398,9 +1422,12 @@ fn proxy_with(mode: proxy::Mode) -> ExitCode {
     }
 }
 
-/// `maxd service install`, `uninstall`, `status`, `start`, `stop` or
-/// `restart`.
+/// `maxd service install`, `uninstall`, `status`, `start`, `stop`,
+/// `restart` or `start-at`.
 fn service(action: Action) -> ExitCode {
+    if let Some(done) = service_as_root(action) {
+        return done;
+    }
     let mut setup = match Setup::from_env() {
         Ok(setup) => setup,
         Err(err) => return service_failed(&err),
@@ -1414,6 +1441,12 @@ fn service(action: Action) -> ExitCode {
         Action::Start => service::start(&setup, &mut runner),
         Action::Stop => service::stop(&setup, &mut runner),
         Action::Restart => service::restart(&setup, &mut runner),
+        Action::StartAt(_) if setup.manager != service::Manager::Launchd => {
+            Err(ServiceError::NotAMac)
+        }
+        Action::StartAt(starts) => Err(ServiceError::StartAtNeedsAdmin(
+            maxhq_core::service::start_at_command(starts),
+        )),
         Action::Uninstall { delete_data } => {
             // Each line goes out as it's done, since ending agents and
             // stopping processes can take a while.
@@ -1441,6 +1474,45 @@ fn service(action: Action) -> ExitCode {
             };
         }
     };
+    service_report(report)
+}
+
+/// The parts of `maxd service` that root does on a Mac, for you through
+/// `sudo`: a change of when `maxd` starts, and an uninstall of one that
+/// starts with the Mac. `None` for the rest, which runs as you.
+fn service_as_root(action: Action) -> Option<ExitCode> {
+    if !cfg!(target_os = "macos") || !maxhq_os::proc::is_root() {
+        return None;
+    }
+    let mut runner = service::boot::RootSystem;
+    let mut setup = || {
+        let sudo = std::env::var("SUDO_UID").ok();
+        let owner = service::boot::Owner::of(sudo.as_deref(), &mut runner)?;
+        let exe = std::env::current_exe()
+            .and_then(std::fs::canonicalize)
+            .map_err(|source| ServiceError::Lookup {
+                what: "the maxd program",
+                source,
+            })?;
+        let setup = Setup::for_owner(&owner, exe, std::env::var_os("PATH").as_deref());
+        Ok::<_, ServiceError>((setup, owner))
+    };
+    let setup = match action {
+        Action::StartAt(_) | Action::Uninstall { .. } => setup(),
+        _ => return None,
+    };
+    let report = setup.and_then(|(setup, owner)| match action {
+        Action::StartAt(starts) => service::boot::start_at(&setup, &owner, starts, &mut runner),
+        Action::Uninstall { delete_data } => {
+            service::boot::uninstall(&setup, delete_data, &mut runner)
+        }
+        _ => Ok(Vec::new()),
+    });
+    Some(service_report(report))
+}
+
+/// Prints what a service action did, or why it failed.
+fn service_report(report: Result<Vec<String>, ServiceError>) -> ExitCode {
     match report {
         Ok(lines) => {
             for line in lines {

@@ -143,6 +143,15 @@ impl Install {
         }
     }
 
+    /// The `maxd` in this app's bundle on a Mac, beside its program. None
+    /// for a build from the source tree, whose `maxd` no release signed,
+    /// and off macOS, where the app carries every `maxd` as a resource.
+    pub fn own_mac_maxd(&self) -> Option<PathBuf> {
+        let maxd = self.exe.parent()?.join("maxd");
+        (matches!(self.kind, InstallKind::Mac) && !self.from_source() && maxd.is_file())
+            .then_some(maxd)
+    }
+
     /// The folder the app's resources were installed in, or none when it
     /// isn't there. On macOS it's the bundle's `Resources`, beside
     /// `Contents/MacOS`. On Linux it's `lib/MaxHQ` beside the program's
@@ -716,6 +725,7 @@ mod tests {
             version: None,
             target: Some("aarch64-apple-darwin".into()),
             local: true,
+            by_its_app: false,
             workspaces: false,
             tools: Vec::new(),
         }

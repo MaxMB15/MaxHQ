@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
-use maxhq_client::setup::{self as prepare, Confirmations, Setup, SetupBinary, Step, System};
+use maxhq_client::setup::{self as prepare, Confirmations, Setup, Step, System};
 use maxhq_protocol::ids::IdempotencyKey;
 use maxhq_protocol::ids::{AccountId, DeviceId, LinkId};
 use maxhq_protocol::link::{LinkState, Route};
@@ -31,9 +31,14 @@ use crate::{App, Caller};
 mod claim;
 
 pub use claim::{ClaimedLink, LinkClaimDetails};
+pub use maxhq_client::setup::{MaxdSource, SetupBinary, SetupError};
 
 /// How long a newly set-up device has to say hello.
 const HELLO_WITHIN: Duration = Duration::from_secs(60);
+
+/// How long a Mac with nobody logged in has, while you log in there or run
+/// the command that has its `maxd` start with the Mac.
+const LOGIN_WITHIN: Duration = prepare::CONFIRM_WITHIN;
 
 /// Why there's nowhere to keep the setup key: the system gave no data
 /// folder, which is in Application Support on a Mac.
@@ -245,8 +250,12 @@ pub enum SetupPhase {
     ReadingHostKey,
     CheckingSystem,
     CopyingMaxd,
+    /// The Mac runs the MaxHQ app, so setup links to the app's `maxd`.
+    UsingAppMaxd,
     AddedKey,
     Connecting,
+    /// Nobody is logged in at the Mac, so its `maxd` doesn't run yet.
+    WaitingForLogin,
     /// The host says it's a device MaxHQ knows, and waits for you to say so.
     WaitingForAnswer,
     SendingLogins,
@@ -257,9 +266,11 @@ impl SetupPhase {
     pub const fn step(self) -> SetupStep {
         match self {
             Self::ReadingHostKey => SetupStep::HostKey,
-            Self::CheckingSystem | Self::CopyingMaxd => SetupStep::Install,
+            Self::CheckingSystem | Self::CopyingMaxd | Self::UsingAppMaxd => SetupStep::Install,
             Self::AddedKey => SetupStep::Key,
-            Self::Connecting | Self::WaitingForAnswer => SetupStep::Handshake,
+            Self::Connecting | Self::WaitingForLogin | Self::WaitingForAnswer => {
+                SetupStep::Handshake
+            }
             Self::SendingLogins => SetupStep::Secrets,
         }
     }
@@ -271,6 +282,12 @@ impl SetupPhase {
 pub enum SetupHint {
     /// Turn on lingering, so maxd keeps running after you log out.
     Linger,
+    /// Have a Mac's maxd start with the Mac, rather than after you log in
+    /// at its screen, which it does already.
+    StartAtBoot,
+    /// Nobody is logged in at the Mac's screen, so log in there, or have
+    /// its maxd start with the Mac.
+    LogInOrStartAtBoot,
 }
 
 /// What a setup is doing. `setup` names the run.
@@ -333,6 +350,8 @@ struct Run<'a> {
     setup: String,
     host: String,
     at: Mutex<SetupStep>,
+    /// How long the device has to say hello.
+    hello_within: Duration,
     report: &'a (dyn Fn(SetupProgress) + Sync),
 }
 
@@ -349,6 +368,16 @@ impl Run<'_> {
 
     fn at(&self) -> SetupStep {
         *self.at.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Shows a command to run there yourself.
+    fn hint(&self, kind: SetupHint, command: String) {
+        (self.report)(SetupProgress::Hint {
+            setup: self.setup.clone(),
+            step: SetupStep::Install,
+            kind,
+            command,
+        });
     }
 
     /// Shows what the client did.
@@ -368,13 +397,34 @@ impl Run<'_> {
             }
             Step::Probe => self.step(SetupPhase::CheckingSystem),
             Step::Install => self.step(SetupPhase::CopyingMaxd),
-            Step::Linger { command } => (self.report)(SetupProgress::Hint {
-                setup: self.setup.clone(),
-                step: SetupStep::Install,
-                kind: SetupHint::Linger,
-                command,
-            }),
+            Step::AppMaxd => self.step(SetupPhase::UsingAppMaxd),
+            Step::Linger { command } => self.hint(SetupHint::Linger, command),
+            Step::StartAtBoot { command, logged_in } => {
+                let kind = match logged_in {
+                    true => SetupHint::StartAtBoot,
+                    false => SetupHint::LogInOrStartAtBoot,
+                };
+                self.hint(kind, command);
+            }
             Step::Key { .. } => self.step(SetupPhase::AddedKey),
+        }
+    }
+}
+
+/// The `maxd` the app carries for a target, or else its release's.
+struct CarriedFirst<'a, M> {
+    carried: BinaryDirs,
+    release: &'a M,
+}
+
+impl<M: MaxdSource> MaxdSource for CarriedFirst<'_, M> {
+    async fn maxd(&self, target: &str) -> Result<Option<SetupBinary>, SetupError> {
+        match self.carried.find(UpdateKind::Maxd, target) {
+            Some(found) => Ok(Some(SetupBinary {
+                path: found.path,
+                sha256: found.sha256,
+            })),
+            None => self.release.maxd(target).await,
         }
     }
 }
@@ -402,21 +452,25 @@ fn down_reason(merge: &Merge, link: LinkId) -> Option<String> {
 
 impl<C: Connector> App<C> {
     /// Sets `host` up as a device and hands it `secrets`, and gives the
-    /// link it got. `report` hears each step, ending with done or failed.
+    /// link it got. `release` gives a `maxd` the app carries none of, which
+    /// is a Mac's with another CPU. `report` hears each step, ending with
+    /// done or failed.
     pub async fn setup_device(
         &self,
         host: String,
         secrets: Vec<SetupSecret>,
+        release: &impl MaxdSource,
         report: &(dyn Fn(SetupProgress) + Sync),
     ) -> Result<LinkId, CommandError> {
         let setup = format!("setup-{}", SETUPS.fetch_add(1, Ordering::Relaxed) + 1);
-        let run = Run {
+        let mut run = Run {
             setup: setup.clone(),
             host: host.clone(),
             at: Mutex::new(SetupStep::Pick),
+            hello_within: HELLO_WITHIN,
             report,
         };
-        let result = self.set_up(&run, secrets).await;
+        let result = self.set_up(&mut run, secrets, release).await;
         asking().remove(&setup);
         match result {
             Ok((link, device)) => {
@@ -440,18 +494,14 @@ impl<C: Connector> App<C> {
 
     async fn set_up(
         &self,
-        run: &Run<'_>,
+        run: &mut Run<'_>,
         secrets: Vec<SetupSecret>,
+        release: &impl MaxdSource,
     ) -> Result<(LinkId, DeviceId), String> {
         let paths = prepare::paths().ok_or(NO_DATA_FOLDER)?;
-        let binaries = BinaryDirs::for_app();
-        let binary = |target: &str| {
-            binaries
-                .find(UpdateKind::Maxd, target)
-                .map(|found| SetupBinary {
-                    path: found.path,
-                    sha256: found.sha256,
-                })
+        let maxds = CarriedFirst {
+            carried: BinaryDirs::for_app(),
+            release,
         };
         let setup = match maxhq_client::wsl::parse_route_word(&run.host) {
             Some((distro, via)) => Setup::wsl(&System, &paths, &distro, via.as_deref()),
@@ -466,11 +516,16 @@ impl<C: Connector> App<C> {
                 .map_err(|error| error.0)?;
         }
         let prepared = setup
-            .prepare(binary, &CONFIRMS, &|done| run.client(done))
+            .prepare(maxds, &CONFIRMS, &|done| run.client(done))
             .await
             .map_err(|error| error.0)?;
 
-        run.step(SetupPhase::Connecting);
+        if prepared.waits_for_login {
+            run.hello_within = LOGIN_WITHIN;
+            run.step(SetupPhase::WaitingForLogin);
+        } else {
+            run.step(SetupPhase::Connecting);
+        }
         let link = self
             .devices
             .add_device(&prepared.host)
@@ -635,6 +690,7 @@ mod tests {
             build: None,
             target: None,
             wsl: Some(vec![distro("Ubuntu", true, 2), distro("Legacy", false, 1)]),
+            mac_service: None,
             limits: None,
         };
         merge.link_event(pc.id, LinkEvent::Synced(vec![Entity::Device(device)]));
@@ -660,6 +716,45 @@ mod tests {
         merge.link_event(set_up.id, link_state(&set_up, connected()));
         let offered = list_hosts(&merge, Vec::new());
         assert_eq!(offered[0].link, Some(set_up.id));
+    }
+
+    #[test]
+    fn a_mac_shows_its_command_by_whether_anyone_is_logged_in() {
+        let heard = Mutex::new(Vec::new());
+        let report = |progress| heard.lock().unwrap().push(progress);
+        let run = Run {
+            setup: "setup-0".into(),
+            host: "mac-mini".into(),
+            at: Mutex::new(SetupStep::Pick),
+            hello_within: HELLO_WITHIN,
+            report: &report,
+        };
+        for logged_in in [true, false] {
+            run.client(Step::StartAtBoot {
+                command: "sudo maxd".into(),
+                logged_in,
+            });
+        }
+        run.client(Step::AppMaxd);
+        let hint = |kind| SetupProgress::Hint {
+            setup: "setup-0".into(),
+            step: SetupStep::Install,
+            kind,
+            command: "sudo maxd".into(),
+        };
+        assert_eq!(
+            *heard.lock().unwrap(),
+            [
+                hint(SetupHint::StartAtBoot),
+                hint(SetupHint::LogInOrStartAtBoot),
+                SetupProgress::Step {
+                    setup: "setup-0".into(),
+                    step: SetupStep::Install,
+                    phase: SetupPhase::UsingAppMaxd,
+                },
+            ]
+        );
+        assert_eq!(run.at(), SetupStep::Install);
     }
 
     #[test]

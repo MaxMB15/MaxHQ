@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { PROTOCOL_VERSION, SIGNED_UPDATES_SINCE } from "../bindings";
+import { type DeviceLink, PROTOCOL_VERSION, SIGNED_UPDATES_SINCE } from "../bindings";
 import { device, link, MIN, NOW, workspace } from "../test/build";
 import { applySnapshot } from "../view/replica";
 import {
@@ -133,6 +133,35 @@ describe("signed updates", () => {
 });
 
 describe("planUpdate", () => {
+	it("updates a Mac set up over SSH, and leaves one with the app to its app", () => {
+		const target = "aarch64-apple-darwin";
+		const mac = (id: string, desktop: boolean, route: DeviceLink["route"]): Entity[] => [
+			{
+				entity: "device",
+				...device({ id: `dev-${id}` }),
+				os: "macos",
+				build: "old",
+				target,
+				mac_service: { starts: "login", desktop, filevault: null, macos: null },
+			},
+			{ entity: "device_link", ...link({ id, device: `dev-${id}`, route }) },
+		];
+		const ssh = { type: "ssh", host: "mac" } as const;
+		const plan = planUpdate(
+			applySnapshot({
+				seq: 1,
+				entities: [
+					...mac("mini", false, ssh),
+					...mac("studio", true, ssh),
+					...mac("here", true, { type: "local" }),
+				],
+			}),
+			[{ target, build: "new", signed: true }],
+			"0.1.0"
+		);
+		expect(plan.rows.map((row) => row.device)).toEqual(["dev-mini"]);
+	});
+
 	const entities = (
 		over: {
 			ticked?: ("claude" | "codex")[];

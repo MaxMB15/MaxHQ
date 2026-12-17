@@ -29,6 +29,7 @@ pub(crate) fn hub_of(name: &str) -> Hub {
             build: None,
             target: None,
             wsl: None,
+            mac_service: None,
             limits: None,
         },
         HashMap::new(),

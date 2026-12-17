@@ -80,18 +80,23 @@ pub(super) const NO_DISPATCHER_ACCOUNT: &str = concat!(
 );
 
 /// Whether this `maxd` makes the dispatcher: where a person sits at the
-/// device. That's every Mac and PC, whose `maxd` is always a desktop
-/// app's, and a Linux computer whose desktop app installed `maxd` as its
-/// service, which marks it. A Linux server's `maxd` makes none, so a phone
-/// never sends its requests there.
+/// device. That's a Mac with the MaxHQ app, every PC, and a Linux computer
+/// whose desktop app installed `maxd` as its service, which marks it. A
+/// Linux server's `maxd` makes none, nor does that of a Mac set up over
+/// SSH, so a phone never sends its requests there.
 pub fn wanted() -> bool {
-    wanted_on(std::env::consts::OS, crate::service::desktop_mark())
+    wanted_on(
+        std::env::consts::OS,
+        crate::service::desktop_mark(),
+        crate::service::mac::server(),
+    )
 }
 
 /// [`wanted`] on the system `os`, as Rust names it, where `marked` says
-/// whether the desktop app's service mark is set.
-pub(super) fn wanted_on(os: &str, marked: bool) -> bool {
-    matches!(os, "macos" | "windows") || marked
+/// whether the desktop app's service mark is set, and `server` whether
+/// it's a Mac with no app to run `maxd`.
+pub(super) fn wanted_on(os: &str, marked: bool, server: bool) -> bool {
+    matches!(os, "macos" | "windows") && !server || marked
 }
 
 /// What `submit_plan` answers.

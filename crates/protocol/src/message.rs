@@ -3781,6 +3781,11 @@ pub const CHANGES_SINCE: u32 = 94;
 /// the device needs an update.
 pub const OPEN_PULL_SINCE: u32 = 95;
 
+/// The first protocol whose `maxd` says when it starts on a Mac, in
+/// [`crate::model::Device::mac_service`]. An older one leaves it out, and
+/// the app then shows nothing about it.
+pub const MAC_SERVICE_SINCE: u32 = 96;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]

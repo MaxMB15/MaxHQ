@@ -7,7 +7,8 @@
 // it reads the host key, waits for you to trust it, installs maxd, adds
 // MaxHQ's key, connects through it and sends the logins. Nothing runs on
 // the host before you trust its key, and a host that can't keep maxd
-// running shows the command to fix it.
+// running shows the command to fix it. A Mac shows the one that has maxd
+// start with it rather than after a login.
 
 import { t, useI18n, formatNumber } from "@maxhq/shared/i18n";
 
@@ -33,6 +34,7 @@ import type {
 	SetupWsl,
 } from "@maxhq/shared/fleet/wire";
 import type { ConnectionLook } from "@maxhq/shared/status/connection";
+import { adminNote } from "@maxhq/shared/status/mac-service";
 import { isLocalAccount } from "@maxhq/shared/status/agent-kind";
 import { accountName } from "@maxhq/shared/status/usage";
 
@@ -54,10 +56,14 @@ export const phaseText = (phase: SetupPhase, host: string): string => {
 			return t("Checking the system");
 		case "copying_maxd":
 			return t("Copying maxd");
+		case "using_app_maxd":
+			return t("{{host}} runs the MaxHQ app, so MaxHQ links to its maxd", { host: host });
 		case "added_key":
 			return t("Added MaxHQ's key");
 		case "connecting":
 			return t("Connecting to maxd");
+		case "waiting_for_login":
+			return t("Waiting for maxd to start on {{host}}", { host: host });
 		case "waiting_for_answer":
 			return t("Waiting for your answer about which device this is");
 		case "sending_logins":
@@ -65,11 +71,27 @@ export const phaseText = (phase: SetupPhase, host: string): string => {
 	}
 };
 
-/** What a hint asks you to do on the host. */
-const hintText = (kind: SetupHint): string => {
+/** What a hint's command is for, and what running it means. */
+const hintText = (kind: SetupHint, host: string): readonly string[] => {
 	switch (kind) {
 		case "linger":
-			return t("maxd can't keep running after you log out until lingering is on.");
+			return [t("maxd can't keep running after you log out until lingering is on.")];
+		case "start_at_boot":
+			return [
+				t(
+					"maxd starts after you log in at {{host}}'s screen. This command has it start with the Mac instead, before anyone logs in.",
+					{ host: host }
+				),
+				adminNote(host),
+			];
+		case "log_in_or_start_at_boot":
+			return [
+				t(
+					"Nobody is logged in at {{host}}'s screen, so its maxd isn't running yet. Log in there, or have maxd start with the Mac with this command.",
+					{ host: host }
+				),
+				adminNote(host),
+			];
 	}
 };
 
@@ -430,9 +452,19 @@ const Running = ({
 
 			{state.hint ? (
 				<div className="flex flex-col gap-2 rounded-lg border border-sidebar-border bg-subpanel p-3">
-					<span className="selectable text-[12.5px] text-foreground">
-						{hintText(state.hint.kind)}
-					</span>
+					{hintText(state.hint.kind, host).map((line, i) => (
+						<span
+							key={line}
+							className={cn(
+								"selectable",
+								i === 0
+									? "text-[12.5px] text-foreground"
+									: "text-xs text-muted-foreground"
+							)}
+						>
+							{line}
+						</span>
+					))}
 					<div className="flex items-center gap-2">
 						<code
 							title={state.hint.command}

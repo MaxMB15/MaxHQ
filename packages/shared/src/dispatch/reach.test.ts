@@ -3,7 +3,7 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { Account, DeviceLink, Entity } from "../bindings";
+import type { Account, DeviceLink, Entity, MacService } from "../bindings";
 import { setInterfaceOs } from "../i18n";
 import { account, device, entities, link, NOW } from "../test/build";
 import { applySnapshot } from "../view/replica";
@@ -19,13 +19,24 @@ const dispatcher = (on: string): Entity => ({
 	plan: null,
 });
 
-const viewOf = (parts: { links: DeviceLink[]; dispatchers?: string[]; accounts?: Account[] }) =>
+const viewOf = (parts: {
+	links: DeviceLink[];
+	dispatchers?: string[];
+	accounts?: Account[];
+	/** The service that runs studio's maxd. */
+	service?: MacService;
+}) =>
 	applySnapshot({
 		seq: 1,
 		entities: [
 			...entities({
 				devices: [
-					device({ id: "dev-mac", name: "studio", os: "macos" }),
+					device({
+						id: "dev-mac",
+						name: "studio",
+						os: "macos",
+						mac_service: parts.service,
+					}),
 					device({ id: "dev-air", name: "air", os: "macos" }),
 					device({ id: "dev-box" }),
 					device({ id: "dev-pc", name: "tower", os: "windows" }),
@@ -72,6 +83,12 @@ describe("the dispatcher's Mac", () => {
 			dispatcher: undefined,
 			off: "Update MaxHQ on Studio to use the dispatcher",
 		});
+	});
+
+	it("never falls back to a Mac set up as a server, whose maxd has none", () => {
+		const service = { starts: "boot", desktop: false, filevault: null, macos: 26 } as const;
+		const view = viewOf({ links: [box, studio], dispatchers: [], service });
+		expect(dispatcherDevice(view)).toBeNull();
 	});
 
 	it("is none without a Mac", () => {

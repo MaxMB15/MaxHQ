@@ -86,6 +86,27 @@ async fn a_maxd_that_isnt_linked_is_refused() {
 }
 
 #[tokio::test]
+async fn the_apps_maxd_leaves_updates_to_the_app() {
+    let dir = TempDir::new();
+    let layout = Layout::new(dir.path());
+    let app = script(
+        &dir.path()
+            .join("Applications/MaxHQ.app/Contents/MacOS/maxd"),
+        &honest("app"),
+    );
+    // Setup links to it, so keys run the app's maxd.
+    fs::create_dir_all(layout.link().parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&app, layout.link()).unwrap();
+    let (staged, sha) = stage(&dir, &honest("new"));
+    let result = install_maxd(&layout, &staged, &sha, &app).await;
+    assert_eq!(result, Err(Refusal::OfTheApp));
+    assert_eq!(
+        fs::canonicalize(layout.link()).unwrap(),
+        fs::canonicalize(&app).unwrap()
+    );
+}
+
+#[tokio::test]
 async fn an_update_flips_the_link_and_keeps_the_previous_version() {
     let (dir, layout) = home_with(&honest("old"));
     let old_build = identity::build_of(&layout.link()).unwrap();
@@ -281,8 +302,9 @@ struct Recorded(Vec<String>);
 impl Runner for Recorded {
     fn run(&mut self, program: &str, args: &[&str]) -> io::Result<service::Ran> {
         self.0.push(format!("{program} {}", args.join(" ")));
+        // launchd knows no LaunchDaemon here.
         Ok(service::Ran {
-            success: true,
+            success: args.first() != Some(&"print"),
             ..Default::default()
         })
     }
@@ -298,7 +320,10 @@ fn a_restart_asks_the_service_manager() {
     launchd.restart().unwrap();
     assert_eq!(
         launchd.runner.0,
-        ["launchctl kickstart -k gui/501/com.maxagenthq.maxd"]
+        [
+            "launchctl print system/com.maxagenthq.maxd.501",
+            "launchctl kickstart -k gui/501/com.maxagenthq.maxd"
+        ]
     );
     let mut systemd = SystemServices {
         manager: Manager::Systemd,

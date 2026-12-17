@@ -12,6 +12,7 @@
 import { t } from "../i18n";
 
 import { SIGNED_UPDATES_SINCE, type DeviceId, type Timestamp } from "../bindings";
+import { runByItsApp } from "../status/mac-service";
 import type { ViewState } from "../view/replica";
 import type {
 	BundledBuild,
@@ -218,7 +219,10 @@ export const planUpdate = (
 		if (!link.device || link.state.state !== "connected") continue;
 		const device = view.tables.device.get(link.device);
 		if (!device) continue;
-		const maxd = isBehind(device, bundled, version);
+		// This computer's maxd, and that of another Mac with the app, move
+		// with their app.
+		const itsApps = link.route.type === "local" || runByItsApp(device.mac_service);
+		const maxd = !itsApps && isBehind(device, bundled, version);
 		const tools = updatableTools(view, link.device).map((t) => toolLabel(view, t));
 		if (maxd || tools.length > 0)
 			rows.push({

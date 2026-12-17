@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use maxhq_client::setup::host_key_alias;
 use maxhq_client::LinkEvent;
 
-use super::super::{SetupPhase, SetupProgress, SetupStep};
+use super::super::{SetupPhase, SetupProgress, SetupStep, HELLO_WITHIN};
 use super::*;
 use crate::devices::tests::{harness, Fake, Harness};
 use crate::merge::tests::{connected, link_state};
@@ -188,6 +188,7 @@ fn run(report: &(dyn Fn(SetupProgress) + Sync)) -> Run<'_> {
         setup: "setup-0".into(),
         host: "devbox".into(),
         at: Mutex::new(SetupStep::Handshake),
+        hello_within: HELLO_WITHIN,
         report,
     }
 }

@@ -20,7 +20,7 @@ use maxhq_core::authorized_keys;
 use maxhq_core::paths::{BUILD_LEN, WINDOWS_MAXD};
 use maxhq_core::shell::powershell::{encoded, literal};
 
-use super::{parse_probe, stop, Prepared, Run, Setup, SetupBinary, SetupError, Step};
+use super::{parse_probe, stop, HostKeys, MaxdSource, Prepared, Run, Setup, SetupError, Step};
 
 /// What turns on the SSH server a Windows PC needs, for a host that
 /// doesn't answer.
@@ -190,9 +190,9 @@ impl<R: Run> Setup<'_, R> {
     pub(super) async fn prepare_windows(
         self,
         facts: BTreeMap<String, String>,
-        binary: impl Fn(&str) -> Option<SetupBinary>,
+        maxds: &impl MaxdSource,
         step: &(dyn Fn(Step) + Sync),
-        (host_keys, host_keys_confirmed): (Vec<String>, bool),
+        (host_keys, host_keys_confirmed): HostKeys,
     ) -> Result<Prepared, SetupError> {
         let fact = |key: &str| facts.get(key).map_or("", String::as_str);
         let Some(target) = target_for_windows(fact("arch")) else {
@@ -211,7 +211,7 @@ impl<R: Run> Setup<'_, R> {
         }
         let public = self.public_key()?;
         let line = authorized_keys::windows_line(&maxd, &public, None).map_err(stop)?;
-        let binary = super::checked(binary(target), target)?;
+        let binary = super::checked(maxds.maxd(target).await?, target)?;
 
         step(Step::Install);
         let build = &binary.sha256[..BUILD_LEN];
@@ -254,6 +254,7 @@ impl<R: Run> Setup<'_, R> {
             host_keys_confirmed,
             // The logon task runs while you're logged in.
             linger: false,
+            waits_for_login: false,
         })
     }
 }

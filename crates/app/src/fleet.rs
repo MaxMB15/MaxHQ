@@ -109,7 +109,7 @@ pub const RELEASE_MANIFEST: &str = "maxd-release.json";
 /// The name of the manifest's minisign signature, beside it.
 pub const RELEASE_SIGNATURE: &str = "maxd-release.json.sig";
 
-/// A Linux binary this app can send.
+/// A `maxd` or guest binary this app can send.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Binary {
     /// Where it is on this machine.
@@ -145,9 +145,17 @@ pub trait Binaries: Send + Sync {
 /// with its binaries, for the device to check. A folder with the manifest
 /// alone sends it with the signature fetched for it
 /// ([`keep_fetched_signature`]), once there is one.
+///
+/// The Mac app's own `maxd` is beside its program rather than in a folder
+/// of these, and goes to other Macs with the same CPU. The one for the
+/// other CPU comes from the release ([`BinaryDirs::add`]).
 #[cfg(feature = "desktop")]
 pub struct BinaryDirs {
     dirs: Vec<PathBuf>,
+    /// The `maxd` the app itself runs, with the target it's for.
+    own: Option<(String, PathBuf)>,
+    /// Those fetched from the release, by target.
+    fetched: BTreeMap<String, Binary>,
     /// Sums by path, with the size and change time they were read at.
     sums: Mutex<BTreeMap<PathBuf, Sum>>,
 }
@@ -162,14 +170,29 @@ impl BinaryDirs {
     pub fn new(dirs: Vec<PathBuf>) -> Self {
         Self {
             dirs,
+            own: None,
+            fetched: BTreeMap::new(),
             sums: Mutex::new(BTreeMap::new()),
         }
+    }
+
+    /// These folders, and the Mac app's own `maxd` at `maxd`, built for
+    /// `target`.
+    pub fn with_own(mut self, target: &str, maxd: PathBuf) -> Self {
+        self.own = Some((target.to_owned(), maxd));
+        self
+    }
+
+    /// Adds the `maxd` for `target` that was fetched from the release.
+    pub fn add(&mut self, target: &str, binary: Binary) {
+        self.fetched.insert(target.to_owned(), binary);
     }
 
     /// The folders this app looks in: its install's resource folder (the
     /// Mac bundle's `Resources`, `lib/MaxHQ` on Linux, the install folder on
     /// Windows, as [`Install::resources`] finds it), and in a build from the
-    /// source tree, the folder [`BIN_DIR_ENV`] names.
+    /// source tree, the folder [`BIN_DIR_ENV`] names. A Mac app in its
+    /// bundle has its own `maxd` too.
     pub fn for_app() -> Self {
         let mut dirs = Vec::new();
         if let Some(resources) = Install::this_app().and_then(Install::resources) {
@@ -180,7 +203,21 @@ impl BinaryDirs {
         {
             dirs.push(PathBuf::from(dir));
         }
-        Self::new(dirs)
+        let found = Self::new(dirs);
+        match Install::this_app().and_then(Install::own_mac_maxd) {
+            Some(maxd) => found.with_own(&format!("{}-apple-darwin", std::env::consts::ARCH), maxd),
+            None => found,
+        }
+    }
+
+    /// The Mac app's own `maxd`, with the release its folders hold.
+    fn own_for(&self, target: &str) -> Option<Binary> {
+        let (_, path) = self.own.as_ref().filter(|(own, _)| own == target)?;
+        Some(Binary {
+            path: path.clone(),
+            sha256: self.sha256(path)?,
+            release: self.dirs.iter().find_map(|dir| release_in(dir)),
+        })
     }
 
     /// The file with `name` in the first folder that has it, checked.
@@ -226,9 +263,16 @@ impl BinaryDirs {
 
 #[cfg(feature = "desktop")]
 impl BinaryDirs {
-    /// The `maxd` builds the folders hold, one for each target, as the
-    /// first folder that has it gives it.
+    /// The `maxd` builds the app can send, one for each target: those the
+    /// folders hold, as the first folder that has it gives it, the Mac
+    /// app's own, and the ones its release has for Macs, once that was read
+    /// ([`publish_mac_builds`]).
     pub fn bundled(&self) -> Vec<BundledBuild> {
+        self.bundled_with(&published())
+    }
+
+    /// [`Self::bundled`], with the release's Mac builds given by target.
+    fn bundled_with(&self, published: &BTreeMap<String, String>) -> Vec<BundledBuild> {
         let mut targets: Vec<String> = self
             .dirs
             .iter()
@@ -239,10 +283,11 @@ impl BinaryDirs {
                 let target = name.strip_prefix("maxd-")?;
                 (!target.starts_with("guest-")).then(|| target.to_owned())
             })
+            .chain(self.own.iter().map(|(target, _)| target.clone()))
             .collect();
         targets.sort();
         targets.dedup();
-        targets
+        let carried: Vec<BundledBuild> = targets
             .into_iter()
             .filter_map(|target| {
                 let found = self.find(UpdateKind::Maxd, &target)?;
@@ -252,7 +297,17 @@ impl BinaryDirs {
                     target,
                 })
             })
-            .collect()
+            .collect();
+        let released: Vec<BundledBuild> = published
+            .iter()
+            .filter(|(target, _)| !carried.iter().any(|build| build.target == **target))
+            .map(|(target, build)| BundledBuild {
+                target: target.clone(),
+                build: build.clone(),
+                signed: true,
+            })
+            .collect();
+        carried.into_iter().chain(released).collect()
     }
 
     /// The manifest a folder holds without a signature, carried or
@@ -280,6 +335,39 @@ fn fetched() -> std::sync::MutexGuard<'static, BTreeMap<String, String>> {
     FETCHED.lock().unwrap_or_else(|poison| poison.into_inner())
 }
 
+/// The builds this app's release has for Macs, by target, once its signed
+/// manifest was read. The app fetches one only when a Mac needs it, and
+/// knows from this that a Mac is behind. They last until the app quits.
+#[cfg(feature = "desktop")]
+static PUBLISHED: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+
+#[cfg(feature = "desktop")]
+fn published() -> std::sync::MutexGuard<'static, BTreeMap<String, String>> {
+    PUBLISHED
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+}
+
+/// Keeps the Mac builds `manifest` lists, which a release key signed for
+/// this app's version.
+#[cfg(feature = "desktop")]
+pub fn publish_mac_builds(manifest: &maxhq_core::release::Manifest) {
+    *published() = mac_builds(manifest);
+}
+
+/// The Mac builds `manifest` lists, by target.
+#[cfg(feature = "desktop")]
+fn mac_builds(manifest: &maxhq_core::release::Manifest) -> BTreeMap<String, String> {
+    let build = |(name, sum): (&String, &String)| {
+        let target = name.strip_prefix("maxd-")?;
+        let build = sum.trim().get(..BUILD_LEN)?.to_ascii_lowercase();
+        target
+            .ends_with("-apple-darwin")
+            .then(|| (target.to_owned(), build))
+    };
+    manifest.binaries.iter().filter_map(build).collect()
+}
+
 /// Keeps `signature`, fetched with `published`, the manifest the release
 /// put beside it, when that is the same text as `carried`, the one this app
 /// carries. A build from source carries another one, and its `maxd` still
@@ -295,7 +383,7 @@ pub fn keep_fetched_signature(carried: &str, published: &str, signature: String)
     true
 }
 
-/// A `maxd` build the app carries.
+/// A `maxd` build the app carries, or can fetch from its release.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct BundledBuild {
     /// The Rust target it runs on.
@@ -316,7 +404,10 @@ impl Binaries for BinaryDirs {
             return None;
         }
         match kind {
-            UpdateKind::Maxd => self.named(&format!("maxd-{target}")),
+            UpdateKind::Maxd => self
+                .named(&format!("maxd-{target}"))
+                .or_else(|| self.own_for(target))
+                .or_else(|| self.fetched.get(target).cloned()),
             UpdateKind::Guest => self.named(&format!("maxd-guest-{target}")).or_else(|| {
                 target
                     .ends_with("-musl")
@@ -367,7 +458,7 @@ fn parse_sums(sums: &str, name: &str) -> Option<String> {
 
 /// A file's sha256, in hex.
 #[cfg(feature = "desktop")]
-pub(crate) fn sha256_file(path: &Path) -> std::io::Result<String> {
+pub fn sha256_file(path: &Path) -> std::io::Result<String> {
     let mut file = std::fs::File::open(path)?;
     let mut hash = Sha256::new();
     let mut buffer = vec![0; 1 << 16];
@@ -406,6 +497,9 @@ pub struct Machine {
     pub target: Option<String>,
     /// Whether it's this Mac.
     pub local: bool,
+    /// Whether it's another Mac whose `maxd` is its own MaxHQ app's, which
+    /// updates it.
+    pub by_its_app: bool,
     /// Whether it runs container workspaces.
     pub workspaces: bool,
     /// The agent CLIs it lets MaxHQ update that are behind.
@@ -445,6 +539,10 @@ pub struct Skipped {
 /// until you agree to send it.
 pub const UNSIGNED_SKIP: &str =
     "this app's maxd wasn't signed by a release, so it goes only once you choose Install anyway";
+
+/// Why another Mac with the MaxHQ app on it is left out.
+pub const ITS_APP_UPDATES_IT: &str =
+    "its maxd comes with the MaxHQ app there, so update the app on that Mac";
 
 /// What a run does.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -519,7 +617,11 @@ pub fn plan(
             }
             continue;
         }
-        let behind = behind && !machine.local;
+        let behind = behind && !machine.local && !machine.by_its_app;
+        if machine.by_its_app && wanted_tools.is_empty() {
+            skip(&mut plan, ITS_APP_UPDATES_IT);
+            continue;
+        }
         if !machine.connected {
             skip(&mut plan, "not connected");
             continue;
@@ -772,6 +874,9 @@ pub fn machines(merge: &Merge, only: Option<&[DeviceId]>) -> Vec<Machine> {
             Some(Entity::DeviceTools(found)) => tools_to_update(&found.tools, ticked),
             _ => Vec::new(),
         };
+        let local = links
+            .iter()
+            .any(|link| matches!(link.route, maxhq_protocol::link::Route::Local));
         machines.push(Machine {
             device: device.id,
             name: device.name.clone(),
@@ -785,9 +890,12 @@ pub fn machines(merge: &Merge, only: Option<&[DeviceId]>) -> Vec<Machine> {
             build: device.build.clone(),
             version: Some(device.maxd_version.clone()),
             target: device.target.clone(),
-            local: links
-                .iter()
-                .any(|link| matches!(link.route, maxhq_protocol::link::Route::Local)),
+            local,
+            by_its_app: !local
+                && device
+                    .mac_service
+                    .as_ref()
+                    .is_some_and(|service| service.desktop),
             workspaces: device.workspace_host.is_some(),
             tools,
         });
@@ -978,6 +1086,24 @@ pub(crate) fn device_name(merge: &Merge, device: DeviceId) -> String {
 }
 
 impl<C: Connector> App<C> {
+    /// The targets of the connected devices among `devices`, or of every
+    /// one when it's empty, that `binaries` has no `maxd` for. A Mac whose
+    /// `maxd` its app updates needs none from here.
+    #[cfg(feature = "desktop")]
+    pub fn targets_without(&self, devices: &[DeviceId], binaries: &dyn Binaries) -> Vec<String> {
+        let only = (!devices.is_empty()).then_some(devices);
+        let machines = self.view.read(|merge| machines(merge, only));
+        let mut targets: Vec<String> = machines
+            .into_iter()
+            .filter(|machine| machine.connected && !machine.local && !machine.by_its_app)
+            .filter_map(|machine| machine.target)
+            .filter(|target| binaries.find(UpdateKind::Maxd, target).is_none())
+            .collect();
+        targets.sort();
+        targets.dedup();
+        targets
+    }
+
     /// Sends an action to `device` under a fresh key, once its `maxd` does
     /// what `needs` names.
     pub(crate) async fn act_needing(

@@ -126,7 +126,7 @@ Each desktop app carries its own `maxd`, plus a static `maxd` for x86_64 and arm
 
 ### Devices, servers and containers
 
-- Adds a Linux machine or a Windows PC from your SSH config. The app checks the host key with you, copies `maxd` there, and adds a key to `authorized_keys` that can only run `maxd proxy`. A Windows PC needs the OpenSSH Server that comes with Windows.
+- Adds a Linux machine, a Mac or a Windows PC from your SSH config. The app checks the host key with you, copies `maxd` there, and adds a key to `authorized_keys` that can only run `maxd proxy`. A Windows PC needs the OpenSSH Server that comes with Windows, and a Mac needs Remote Login. A Mac can start `maxd` before anyone logs in, through one command you run with `sudo`.
 - Adds each WSL distribution on a Windows PC as a device of its own, reached through `wsl.exe`.
 - Creates container workspaces on a Linux host with Incus, with start, stop, snapshots and egress rules, and copies a project to another device.
 - Checks a Linux host against one spec file, `maxhq-host.toml`, and fixes what it can (`maxd host check`, `maxd host apply`). On NixOS the module in `nix/` reads the same file.
@@ -207,7 +207,7 @@ Tailscale is optional. If you use it, adding a device lists your tailnet's machi
 MaxHQ starts agents that read files and run commands on every device you add, so it keeps each path to those devices narrow and lets you see it.
 
 - **Nothing in between.** There's no MaxHQ server, account or relay. The apps reach your devices directly, over your own SSH or a local socket.
-- **A key that does one thing.** Adding a Linux machine or a Windows PC asks you to confirm its host key, copies `maxd` there, and adds a key whose forced command can only run `maxd proxy`.
+- **A key that does one thing.** Adding a Linux machine, a Mac or a Windows PC asks you to confirm its host key, copies `maxd` there, and adds a key whose forced command can only run `maxd proxy`.
 - **No program gets in unasked.** A program on a device that wants to control `maxd` without a key it trusts waits behind a "Let this program control …?" card until you allow it.
 - **Phones pinned at pairing.** A phone pairs with a one-time QR code and reaches your devices over SSH, or over TLS pinned at pairing with tokens you can revoke. It watches and answers until you let it do more.
 - **You set what agents may do.** Each agent's permission mode decides what it may do on its own, and everything else comes to you as a prompt. An agent needs a grant before it starts or reaches another agent, and a container workspace can't reach your LAN or tailnet.

@@ -418,6 +418,11 @@ fn user_service(env: &Env) -> HostItem {
         let why = "maxd can't tell where its service file goes here".to_owned();
         return item("service", LABEL, HostItemState::Unknown { why }, None);
     };
+    // Only an admin can write the service that starts with a Mac, so it's
+    // left as it is.
+    if setup.at_boot() {
+        return item("service", LABEL, HostItemState::Ok, None);
+    }
     let state = match std::fs::read_to_string(setup.file()) {
         Err(_) => HostItemState::Missing,
         Ok(text) if text == setup.contents() => HostItemState::Ok,

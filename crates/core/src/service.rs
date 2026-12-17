@@ -8,11 +8,17 @@
 //! reads which `maxd` the LaunchAgent, the systemd unit or the logon task
 //! runs, from the file both of them know.
 //!
+//! On a Mac the service is a LaunchAgent, which runs while you're logged
+//! in at its screen, or a LaunchDaemon that runs as you from when the Mac
+//! starts ([`launch_daemon_file`]). Only one of them is there at a time.
+//!
 //! On Windows the service is a logon task of the user's own, which needs
 //! no admin. It runs the launcher, `maxdw.exe` ([`launcher_program`]),
 //! which starts `maxd run` and starts it again, as launchd and systemd do.
 
 use std::path::{Path, PathBuf};
+
+use maxhq_protocol::model::MacStart;
 
 /// The LaunchAgent's label, which is also its file name.
 pub const LABEL: &str = "com.maxagenthq.maxd";
@@ -24,6 +30,67 @@ pub const UNIT: &str = "maxd.service";
 pub fn launch_agent_file(home: &Path) -> PathBuf {
     home.join("Library/LaunchAgents")
         .join(format!("{LABEL}.plist"))
+}
+
+/// The label of the LaunchDaemon that runs `maxd` as the user `uid` from
+/// when the Mac starts. The system has one list of these for everyone on
+/// the Mac, so each user's has its own name.
+pub fn launch_daemon_label(uid: u32) -> String {
+    format!("{LABEL}.{uid}")
+}
+
+/// The LaunchDaemon of the user `uid`, which only an admin can write,
+/// under `root`: `/`, or a temp folder in tests.
+pub fn launch_daemon_file(root: &Path, uid: u32) -> PathBuf {
+    root.join("Library/LaunchDaemons")
+        .join(format!("{}.plist", launch_daemon_label(uid)))
+}
+
+/// Whether `exe` is the `maxd` inside an app:
+/// `<name>.app/Contents/MacOS/maxd`.
+pub fn in_app(exe: &Path) -> bool {
+    let named = |path: Option<&Path>, name: &str| {
+        path.and_then(Path::file_name)
+            .is_some_and(|file_name| file_name == name)
+    };
+    let macos = exe.parent();
+    let contents = macos.and_then(Path::parent);
+    let app = contents.and_then(Path::parent);
+    named(Some(exe), "maxd")
+        && named(macos, "MacOS")
+        && named(contents, "Contents")
+        && app
+            .and_then(Path::extension)
+            .is_some_and(|extension| extension == "app")
+}
+
+/// The command that has `maxd` on a Mac set up over SSH start when the Mac
+/// starts, or go back to starting after you log in. You run it there, and
+/// `sudo` asks for the admin password, so MaxHQ never sees it. It's fixed
+/// text, so nothing a device says ends up in a command you paste.
+pub fn start_at_command(starts: MacStart) -> String {
+    format!(
+        "sudo ~/.local/bin/maxd service start-at {}",
+        start_word(starts)
+    )
+}
+
+/// The command that takes `maxd` off a Mac set up over SSH, for you to run
+/// there. One that starts with the Mac needs an admin.
+pub fn mac_uninstall_command(starts: MacStart) -> String {
+    let sudo = match starts {
+        MacStart::Login => "",
+        MacStart::Boot => "sudo ",
+    };
+    format!("{sudo}~/.local/bin/maxd service uninstall")
+}
+
+/// The word `maxd service start-at` takes for `starts`.
+pub fn start_word(starts: MacStart) -> &'static str {
+    match starts {
+        MacStart::Login => "login",
+        MacStart::Boot => "boot",
+    }
 }
 
 /// The program a LaunchAgent's `plist` runs: the first of its
@@ -329,12 +396,23 @@ pub fn restart_command(manager: Manager, uid: u32) -> (&'static str, Vec<String>
 
 /// One command that restarts `maxd`'s service on a device you reach over
 /// SSH, for its login shell to run. It picks launchd on macOS and
-/// `systemctl --user` everywhere else, the same as [`restart_command`].
+/// `systemctl --user` everywhere else, the same as [`restart_command`]. A
+/// Mac whose `maxd` starts with it has that `maxd` restart itself, since
+/// launchd lets only root restart such a job ([`boot_restart_command`]).
 /// The script is fixed text in single quotes, which sh, bash, zsh and fish
 /// all pass on unchanged.
 pub fn remote_restart_command() -> String {
     format!(
-        r#"sh -c 'if [ "$(uname)" = Darwin ]; then exec launchctl kickstart -k "gui/$(id -u)/{LABEL}"; else exec systemctl --user restart {UNIT}; fi'"#
+        r#"sh -c 'if [ "$(uname)" != Darwin ]; then exec systemctl --user restart {UNIT}; fi; u=$(id -u); if [ -e "/Library/LaunchDaemons/{LABEL}.$u.plist" ]; then exec "$HOME/.local/bin/maxd" service restart; fi; exec launchctl kickstart -k "gui/$u/{LABEL}"'"#
+    )
+}
+
+/// The program and arguments that restart this Mac's `maxd` when it starts
+/// with the Mac, for the user with the home folder `home`.
+pub fn boot_restart_command(home: &Path) -> (PathBuf, Vec<String>) {
+    (
+        home.join(".local/bin/maxd"),
+        vec!["service".to_owned(), "restart".to_owned()],
     )
 }
 
@@ -533,7 +611,42 @@ mod tests {
     fn the_remote_restart_is_fixed() {
         assert_eq!(
             remote_restart_command(),
-            r#"sh -c 'if [ "$(uname)" = Darwin ]; then exec launchctl kickstart -k "gui/$(id -u)/com.maxagenthq.maxd"; else exec systemctl --user restart maxd.service; fi'"#
+            r#"sh -c 'if [ "$(uname)" != Darwin ]; then exec systemctl --user restart maxd.service; fi; u=$(id -u); if [ -e "/Library/LaunchDaemons/com.maxagenthq.maxd.$u.plist" ]; then exec "$HOME/.local/bin/maxd" service restart; fi; exec launchctl kickstart -k "gui/$u/com.maxagenthq.maxd"'"#
+        );
+    }
+
+    #[test]
+    fn each_user_on_a_mac_has_a_launch_daemon_of_their_own() {
+        assert_eq!(
+            launch_daemon_file(Path::new("/"), 501),
+            Path::new("/Library/LaunchDaemons/com.maxagenthq.maxd.501.plist")
+        );
+        assert_ne!(launch_daemon_label(501), launch_daemon_label(502));
+        // The restart's script names the same file.
+        let script = remote_restart_command();
+        let named = launch_daemon_file(Path::new("/"), 501)
+            .to_string_lossy()
+            .replace("501", "$u");
+        assert!(script.contains(&named), "{named} in {script}");
+    }
+
+    #[test]
+    fn the_command_that_changes_when_maxd_starts_is_fixed() {
+        assert_eq!(
+            start_at_command(MacStart::Boot),
+            "sudo ~/.local/bin/maxd service start-at boot"
+        );
+        assert_eq!(
+            start_at_command(MacStart::Login),
+            "sudo ~/.local/bin/maxd service start-at login"
+        );
+        assert_eq!(
+            mac_uninstall_command(MacStart::Boot),
+            "sudo ~/.local/bin/maxd service uninstall"
+        );
+        assert_eq!(
+            mac_uninstall_command(MacStart::Login),
+            "~/.local/bin/maxd service uninstall"
         );
     }
 

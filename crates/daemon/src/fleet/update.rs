@@ -134,6 +134,9 @@ pub enum Refusal {
         "this maxd doesn't run from ~/.local/bin/maxd, so it can't update itself. Set it up again"
     )]
     NotLinked,
+    /// The running maxd is the MaxHQ app's, which brings its own updates.
+    #[error("this maxd comes with the MaxHQ app there, so update the app instead")]
+    OfTheApp,
     /// This device runs no container workspaces.
     #[error("this device has no guest binary to replace")]
     NoGuests,
@@ -234,8 +237,12 @@ pub async fn install_maxd(
 ) -> Result<Installed, Refusal> {
     verify(staged, sha256)?;
     let link = layout.link();
-    let linked = fs::canonicalize(layout.program()).map_err(|_| Refusal::NotLinked)?;
     let current = fs::canonicalize(current).map_err(|_| Refusal::NotLinked)?;
+    // The link may lead into the app, so that keys run its maxd.
+    if maxhq_core::service::in_app(&current) {
+        return Err(Refusal::OfTheApp);
+    }
+    let linked = fs::canonicalize(layout.program()).map_err(|_| Refusal::NotLinked)?;
     if linked != current {
         return Err(Refusal::NotLinked);
     }
@@ -396,14 +403,7 @@ pub struct SystemServices<R: Runner> {
 
 impl<R: Runner> Services for SystemServices<R> {
     fn restart(&mut self) -> io::Result<()> {
-        let (program, args) = maxhq_core::service::restart_command(self.manager, self.uid);
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let ran = self.runner.run(program, &args)?;
-        if ran.success {
-            Ok(())
-        } else {
-            Err(io::Error::other(ran.stderr.trim().to_owned()))
-        }
+        service::kick(self.manager, self.uid, &mut self.runner).map_err(io::Error::other)
     }
 }
 

@@ -5,7 +5,7 @@ Copyright (c) 2026 Max Boksem
 
 # Devices and links
 
-How to add a Linux machine, a Windows PC or a WSL distribution to MaxHQ, what maxd does on each device, how devices link to each other, and what each card on a device's tab in Settings changes.
+How to add a Linux machine, a Mac, a Windows PC or a WSL distribution to MaxHQ, what maxd does on each device, how devices link to each other, and what each card on a device's tab in Settings changes.
 
 ## Add a device over SSH
 
@@ -24,9 +24,42 @@ The dialog then lists each step as it runs: Reading devbox's host key, Checking 
 
 On a Linux host where maxd would stop when you log out, the dialog says lingering is off and shows sudo loginctl enable-linger with your user name, with Copy command. Run it on the host to keep maxd running.
 
-A Linux host needs an x86_64 or arm64 machine with a systemd user session. A Windows PC needs the OpenSSH Server that comes with Windows. If ssh can't reach it, the dialog says how to turn it on. There maxd goes under `%LOCALAPPDATA%\MaxHQ` and runs as a task that starts when you sign in. MaxHQ can't set up a Mac over SSH yet. Setup stops with "MaxHQ can't run on Darwin arm64 yet", or x86_64 on an Intel Mac.
+A Linux host needs an x86_64 or arm64 machine with a systemd user session. A Windows PC needs the OpenSSH Server that comes with Windows. If ssh can't reach it, the dialog says how to turn it on. There maxd goes under `%LOCALAPPDATA%\MaxHQ` and runs as a task that starts when you sign in. For a Mac, see [Add a Mac over SSH](devices.md#add-a-mac-over-ssh).
 
 When it's done, the dialog reads devbox is set up. Click Show devbox to open its page, or Done. Its agents show under Devices, and its settings on its tab in Settings. If a step fails, the dialog says why, and Try again goes back to Logins for the host so you can start it again. Since the token field empties once setup starts, paste the token again if you gave one.
+
+## Add a Mac over SSH
+
+<!-- id: devices/mac -->
+<!-- covers: view/device -->
+
+A Mac you use as a server, such as a Mac mini without a screen, joins MaxHQ the way a Linux machine does. It needs no MaxHQ app.
+
+1. On that Mac, turn on Remote Login under System Settings > General > Sharing.
+2. In MaxHQ, switch the sidebar to Devices, click Add device and go on as for any other host.
+
+maxd goes in `~/.local/bin` and starts after you log in at the Mac's screen. If nobody is logged in there, the dialog reads Waiting for maxd to start on, with the Mac's name. Log in, or run the command it shows, within 10 minutes. After that it stops, and Try again picks up where it was.
+
+When the Mac runs the MaxHQ app already, the dialog reads "runs the MaxHQ app, so MaxHQ links to its maxd". It adds no second maxd, and that Mac's app keeps updating its own.
+
+Your app carries the maxd for a Mac with the same kind of CPU as your own. For the other kind, or from Windows or Linux, it fetches the one for its version from the release on GitHub, and sends it only when the release's signature lists it. Later updates come through Update everything, like any other device's.
+
+**When maxd starts.** On the Mac's page, When maxd starts reads After you log in or When the Mac starts.
+
+1. Click Start with the Mac, or Start after a login to go back.
+2. Click Copy command, and run it on the Mac: `sudo ~/.local/bin/maxd service start-at boot`, or `login` to go back.
+
+The command runs maxd once as an admin, so sudo asks for a password. MaxHQ never sees it. maxd itself keeps running as you, not as an admin. `~/.local/bin/maxd` is a file in your home folder, which the agents you run there could change, so run the command only on a Mac whose agents you trust.
+
+Before anyone logs in, some things don't work:
+
+- macOS keeps the login keychain locked, where Claude Code and Cursor keep their logins. Turn on [Claude setup-tokens](devices.md#claude-setup-tokens-on-a-device) for the Mac and give it one.
+- Nothing can show on the screen, so nobody can answer when macOS asks whether maxd may read a folder such as Documents.
+- With FileVault on, nothing starts after a restart until someone unlocks the disk with a password. Since macOS 26 that works over SSH too: sign in with ssh and the password once, wait for it to disconnect you, then connect again. The page says when FileVault is on.
+
+Claude with a setup-token, Codex logins, Simulators, VMs and keeping the Mac awake haven't been tested before a login yet.
+
+To take maxd off the Mac, run the command under Remove on its page there: `~/.local/bin/maxd service uninstall`, with sudo in front when maxd starts with the Mac.
 
 ## Add a WSL distribution
 
@@ -60,7 +93,7 @@ Click a device under Devices to open its page. It reads from the top:
 - Leases: the test machines agents there hold now.
 - Routes.
 - ACP agents, then Device links.
-- Identity, then Restart. The page of the computer the app runs on also has Start maxd and Uninstall maxd here. Every other device's page has Remove device instead.
+- Identity, then Restart. On a Mac, When maxd starts comes next. The page of the computer the app runs on also has Start maxd and Uninstall maxd here. Every other device's page has Remove device instead.
 - Agents here, or Agents last seen here while it's offline, settled ones included.
 
 A section that needs the device says "Connect to" it while it's offline.
@@ -171,6 +204,8 @@ Remove device, under Remove after Restart on a device's page, takes a device out
 3. Confirm with Remove.
 
 MaxHQ forgets the device and closes its link. Your other devices each take out its key, cut their link to it and stop what it started on them, as soon as MaxHQ reaches them. Nothing on the device itself is deleted. To use it again, add it again.
+
+maxd keeps running on a Mac you set up over SSH. Under Remove device its page shows the command that takes maxd off it. Run that on the Mac before you remove it. It stops every agent there.
 
 ## Link devices so agents reach each other
 

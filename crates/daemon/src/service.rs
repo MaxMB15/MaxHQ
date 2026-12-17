@@ -4,7 +4,9 @@
 //! `maxd service`, which runs `maxd` in your login session: a LaunchAgent on
 //! macOS, a systemd user unit on Linux and a logon task of your own on
 //! Windows ([`task`]). On NixOS the module writes the unit, and install
-//! leaves it to the module.
+//! leaves it to the module. A Mac set up as a server can have a
+//! LaunchDaemon in the LaunchAgent's place, which runs before anyone logs
+//! in ([`boot`]).
 //!
 //! Every call to `launchctl`, `systemctl`, `loginctl` and `schtasks` goes
 //! through a [`Runner`], so tests check what would run without loading
@@ -12,6 +14,8 @@
 //! and [`app_watch`] has a `maxd` whose app was deleted uninstall itself.
 
 pub mod app_watch;
+pub mod boot;
+pub mod mac;
 pub mod task;
 pub mod uninstall;
 
@@ -28,9 +32,11 @@ use std::time::Duration;
 use maxhq_core::fs::{write_atomic, Atomic};
 use maxhq_core::paths::MaxdLayout;
 use maxhq_core::service::{
-    launcher_log, launcher_program, restart_command, task_file, task_xml, APP_ENV, APP_KEY,
+    launcher_log, launcher_program, restart_command, start_at_command, task_file, task_xml,
+    APP_ENV, APP_KEY,
 };
 use maxhq_os::fsmode;
+use maxhq_protocol::model::MacStart;
 use thiserror::Error;
 
 pub use maxhq_core::service::{launch_agent_file, Manager, LABEL, UNIT};
@@ -101,6 +107,9 @@ pub enum Action {
     Stop,
     /// Stop the service and start it again.
     Restart,
+    /// On a Mac, have the service start when the Mac starts, or after you
+    /// log in. It needs root.
+    StartAt(MacStart),
 }
 
 impl Action {
@@ -113,6 +122,8 @@ impl Action {
             "start" => Some(Self::Start),
             "stop" => Some(Self::Stop),
             "restart" => Some(Self::Restart),
+            "start-at login" => Some(Self::StartAt(MacStart::Login)),
+            "start-at boot" => Some(Self::StartAt(MacStart::Boot)),
             _ => None,
         }
     }
@@ -154,6 +165,31 @@ pub enum ServiceError {
         /// What it printed, or why it didn't run.
         detail: String,
     },
+    /// `maxd` starts with this Mac, so launchd takes this from root only.
+    #[error(
+        "maxd starts with this Mac, so it needs an admin. {what} takes one command: {command}"
+    )]
+    NeedsAdmin {
+        /// What was asked, such as "Stopping it".
+        what: &'static str,
+        /// The command that does it.
+        command: String,
+    },
+    /// Changing when `maxd` starts needs root.
+    #[error("changing when maxd starts needs an admin. Run `{0}`")]
+    StartAtNeedsAdmin(String),
+    /// Another `maxd` starts with this Mac, and there's to be only one.
+    #[error("another maxd starts with this Mac already, and there can be only one. To take it out, run `{command}`, then try again")]
+    StartsWithMac {
+        /// The command that uninstalls it.
+        command: String,
+    },
+    /// The MaxHQ app's `maxd` can't start with the Mac.
+    #[error("this maxd comes with the MaxHQ app, which starts it after you log in. Only a maxd set up without the app can start with the Mac")]
+    OfTheApp,
+    /// Only a Mac has a choice of when `maxd` starts.
+    #[error("maxd service start-at is for Macs")]
+    NotAMac,
     /// Uninstall was asked to delete the data of a `maxd` the NixOS module
     /// runs, which would start again without it.
     #[error("the NixOS module runs maxd here, so uninstall leaves its data alone. Take maxd out of your NixOS configuration, then run this again")]
@@ -439,6 +475,15 @@ impl Setup {
         task_xml(sid, &launcher_program(&self.app_folder()), &self.exe)
     }
 
+    /// Whether you're logged in at this Mac's screen, where launchd runs a
+    /// LaunchAgent. Where launchd can't be asked, starting the service says
+    /// why.
+    fn logged_in(&self, runner: &mut dyn Runner) -> bool {
+        runner
+            .run("launchctl", &["print", &self.domain()])
+            .map_or(true, |ran| ran.success)
+    }
+
     /// Whether launchd knows the service, loaded in your session.
     fn loaded(&self, runner: &mut dyn Runner) -> bool {
         runner
@@ -649,37 +694,59 @@ pub fn rotate_log(path: &Path, writing: &File, limit: u64) -> io::Result<Option<
 /// it exits. It leaves the rest of the job's process group alone when
 /// `maxd` stops, so the holders `maxd` started keep their agents running.
 pub fn plist(exe: &Path, path: &str, log: &Path) -> String {
+    job_plist(LABEL, exe, "", &[("PATH", path)], Some(log))
+}
+
+/// A launchd job called `label` that keeps `maxd run` going with the
+/// variables `env`. `more` is whole XML lines for what else it has.
+/// launchd writes what it logs to `log`, or nowhere.
+fn job_plist(
+    label: &str,
+    exe: &Path,
+    more: &str,
+    env: &[(&str, &str)],
+    log: Option<&Path>,
+) -> String {
     let exe = xml(&exe.to_string_lossy());
-    let path = xml(path);
-    let log = xml(&log.to_string_lossy());
+    let env: String = env
+        .iter()
+        .map(|(name, value)| {
+            format!(
+                "\t\t<key>{name}</key>\n\t\t<string>{}</string>\n",
+                xml(value)
+            )
+        })
+        .collect();
+    let log = log
+        .map(|log| {
+            let log = xml(&log.to_string_lossy());
+            format!(
+                "\t<key>StandardOutPath</key>\n\t<string>{log}</string>\n\t<key>StandardErrorPath</key>\n\t<string>{log}</string>\n"
+            )
+        })
+        .unwrap_or_default();
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>{LABEL}</string>
-	<key>ProgramArguments</key>
+	<string>{label}</string>
+{more}	<key>ProgramArguments</key>
 	<array>
 		<string>{exe}</string>
 		<string>run</string>
 	</array>
 	<key>EnvironmentVariables</key>
 	<dict>
-		<key>PATH</key>
-		<string>{path}</string>
-	</dict>
+{env}	</dict>
 	<key>RunAtLoad</key>
 	<true/>
 	<key>KeepAlive</key>
 	<true/>
 	<key>AbandonProcessGroup</key>
 	<true/>
-	<key>StandardOutPath</key>
-	<string>{log}</string>
-	<key>StandardErrorPath</key>
-	<string>{log}</string>
-</dict>
+{log}</dict>
 </plist>
 "#
     )
@@ -756,6 +823,9 @@ pub fn install(setup: &Setup, runner: &mut dyn Runner) -> Result<Vec<String>, Se
     if setup.module_owns_unit() {
         return Ok(owned_by_module(setup));
     }
+    if setup.at_boot() {
+        return boot::reinstall(setup, runner);
+    }
     let file = setup.file();
     let mut report = Vec::new();
     match setup.manager {
@@ -763,6 +833,12 @@ pub fn install(setup: &Setup, runner: &mut dyn Runner) -> Result<Vec<String>, Se
             make_dir(&setup.home.join("Library/LaunchAgents"), 0o755)?;
             make_dir(&setup.home.join("Library/Logs/MaxHQ"), 0o700)?;
             write_atomically(&file, &setup.contents())?;
+            report.push(format!("Installed {}.", file.display()));
+            if !setup.logged_in(runner) {
+                report.push(nobody_logged_in());
+                report.extend(setup.left_out_note());
+                return Ok(report);
+            }
             // Take down any copy from an earlier install, so the new file
             // and program are the ones that run. None loaded is fine.
             let _ = runner.run("launchctl", &["bootout", &setup.target()]);
@@ -774,7 +850,6 @@ pub fn install(setup: &Setup, runner: &mut dyn Runner) -> Result<Vec<String>, Se
             let domain = setup.domain();
             let file_arg = file.to_string_lossy();
             retry(runner, "launchctl", &["bootstrap", &domain, &file_arg])?;
-            report.push(format!("Installed {}.", file.display()));
             report.push(format!(
                 "maxd runs now and at every login, and logs to {}.",
                 setup.log_file().display()
@@ -810,11 +885,21 @@ pub fn install(setup: &Setup, runner: &mut dyn Runner) -> Result<Vec<String>, Se
     Ok(report)
 }
 
+/// What install says on a Mac with nobody logged in at its screen, where
+/// launchd has no session to run a LaunchAgent in.
+fn nobody_logged_in() -> String {
+    format!(
+        "Nobody is logged in at this Mac's screen, so maxd starts when you next log in there. To have it start with the Mac instead, run `{}`.",
+        start_at_command(MacStart::Boot)
+    )
+}
+
 /// Starts the installed service, which then runs until you log out, and
 /// again when you next log in. Where it runs already, that's left alone.
 /// Returns what to tell you.
 pub fn start(setup: &Setup, runner: &mut dyn Runner) -> Result<Vec<String>, ServiceError> {
     match setup.manager {
+        Manager::Launchd if setup.at_boot() => return boot::start(setup, runner),
         Manager::Launchd => {
             let target = setup.target();
             if setup.loaded(runner) {
@@ -850,6 +935,9 @@ pub fn start(setup: &Setup, runner: &mut dyn Runner) -> Result<Vec<String>, Serv
 /// it. The agents its holders keep go on running. Returns what to tell
 /// you.
 pub fn stop(setup: &Setup, runner: &mut dyn Runner) -> Result<Vec<String>, ServiceError> {
+    if setup.at_boot() {
+        return Err(setup.stop_needs_admin());
+    }
     let stopped = match setup.manager {
         Manager::Launchd => {
             let target = setup.target();
@@ -877,16 +965,28 @@ pub fn stop(setup: &Setup, runner: &mut dyn Runner) -> Result<Vec<String>, Servi
 /// Returns what to tell you.
 pub fn restart(setup: &Setup, runner: &mut dyn Runner) -> Result<Vec<String>, ServiceError> {
     match setup.manager {
-        Manager::Launchd if !setup.loaded(runner) => return start(setup, runner),
+        Manager::Launchd if !setup.at_boot() && !setup.loaded(runner) => {
+            return start(setup, runner)
+        }
         // The new launcher hands over to the one that runs maxd.
         Manager::TaskScheduler => task::run(setup, runner)?,
-        manager => {
-            let (program, args) = restart_command(manager, setup.uid);
-            let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            must(runner, program, &args)?;
-        }
+        manager => kick(manager, setup.uid, runner)?,
     }
     Ok(vec!["Restarted maxd.".into()])
+}
+
+/// Restarts the service that runs `maxd` under `manager` for the user
+/// `uid`: on a Mac the LaunchDaemon where launchd knows one, and the
+/// LaunchAgent otherwise.
+pub fn kick(manager: Manager, uid: u32, runner: &mut dyn Runner) -> Result<(), ServiceError> {
+    if manager == Manager::Launchd
+        && let Some(pid) = boot::boot_job(uid, runner)
+    {
+        return boot::restart_job(uid, pid, runner);
+    }
+    let (program, args) = restart_command(manager, uid);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    must(runner, program, &args).map(drop)
 }
 
 /// What install says where the NixOS module owns maxd's unit, and how to
@@ -956,9 +1056,12 @@ impl fmt::Display for Status {
 
 /// Asks the service manager how `maxd` is doing.
 pub fn status(setup: &Setup, runner: &mut dyn Runner) -> Result<Status, ServiceError> {
-    let file = setup.file();
+    let (file, target) = match setup.at_boot() {
+        true => (setup.boot_file(), setup.boot_target()),
+        false => (setup.file(), setup.target()),
+    };
     let (state, pid) = match setup.manager {
-        Manager::Launchd => match runner.run("launchctl", &["print", &setup.target()]) {
+        Manager::Launchd => match runner.run("launchctl", &["print", &target]) {
             Ok(ran) if ran.success => parse_launchctl_print(&ran.stdout),
             _ => ("not loaded".into(), None),
         },
@@ -1199,10 +1302,10 @@ mod tests {
                     self.answers[at].1.clone()
                 }
             });
-            // Unless told otherwise, launchd knows no job, as before any
-            // install.
+            // Unless told otherwise, you're logged in and launchd knows no
+            // job, as before any install.
             Ok(answer.unwrap_or(Ran {
-                success: !line.starts_with("launchctl print"),
+                success: !line.starts_with("launchctl print") || !line.contains(LABEL),
                 ..Ran::default()
             }))
         }
@@ -1541,6 +1644,7 @@ mod tests {
         assert_eq!(
             fake.ran,
             [
+                "launchctl print gui/501".to_owned(),
                 "launchctl bootout gui/501/com.maxagenthq.maxd".to_owned(),
                 "launchctl print gui/501/com.maxagenthq.maxd".to_owned(),
                 "launchctl enable gui/501/com.maxagenthq.maxd".to_owned(),
@@ -1565,7 +1669,7 @@ mod tests {
         impl Runner for Refuses {
             fn run(&mut self, _: &str, args: &[&str]) -> io::Result<Ran> {
                 let bootstrap = args.first() == Some(&"bootstrap");
-                let print = args.first() == Some(&"print");
+                let print = args.first() == Some(&"print") && args[1].contains(LABEL);
                 self.0 += u32::from(bootstrap);
                 Ok(Ran {
                     success: !bootstrap && !print,
@@ -1586,12 +1690,13 @@ mod tests {
         let dir = TempDir::new();
         let setup = setup(&dir, Manager::Launchd);
         // launchd still knows the old job for two checks after bootout.
-        let mut fake = Fake::default().answer_times("launchctl print", "", 2);
+        let mut fake = Fake::default().answer_times("launchctl print gui/501/", "", 2);
         install(&setup, &mut fake).unwrap();
         let print = "launchctl print gui/501/com.maxagenthq.maxd";
         assert_eq!(
             fake.ran,
             [
+                "launchctl print gui/501".to_owned(),
                 "launchctl bootout gui/501/com.maxagenthq.maxd".to_owned(),
                 print.to_owned(),
                 print.to_owned(),

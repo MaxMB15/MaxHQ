@@ -167,14 +167,24 @@ fn review_plan(folder: &Path) -> Value {
 #[test]
 fn the_dispatcher_runs_where_a_person_sits() {
     use crate::session::dispatcher::wanted_on;
-    assert!(wanted_on("macos", false));
+    assert!(wanted_on("macos", false, false));
     assert!(
-        wanted_on("windows", false),
+        wanted_on("windows", false, false),
         "a PC's maxd is always the app's"
     );
-    assert!(wanted_on("linux", true), "the desktop app marks its maxd");
-    assert!(!wanted_on("linux", false), "a server's maxd has no mark");
-    assert!(!wanted_on("freebsd", false));
+    assert!(
+        wanted_on("linux", true, false),
+        "the desktop app marks its maxd"
+    );
+    assert!(
+        !wanted_on("linux", false, false),
+        "a server's maxd has no mark"
+    );
+    assert!(!wanted_on("freebsd", false, false));
+    assert!(
+        !wanted_on("macos", false, true),
+        "nobody need sit at a Mac set up over SSH"
+    );
 }
 
 #[tokio::test]

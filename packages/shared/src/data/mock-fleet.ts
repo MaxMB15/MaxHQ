@@ -20,6 +20,7 @@ import type {
 	ToolTarget,
 	UseBucket,
 } from "../fleet/wire";
+import { startCommand } from "../status/mac-service";
 import { DEVBOX, MAC, MHQ_WORKSPACE } from "./mock-view";
 import type { CommandResult, DataSource } from "./source";
 
@@ -215,6 +216,7 @@ const SETUP_HOSTS: readonly SetupHost[] = [
 		wsl: null,
 	},
 	{ host: "build-box", from: "ssh_config", address: "192.168.1.60", link: null, wsl: null },
+	{ host: "mac-mini", from: "ssh_config", address: "192.168.1.70", link: null, wsl: null },
 ];
 
 /** The fingerprint each sample host shows. */
@@ -423,6 +425,15 @@ export const mockFleet = (
 			);
 		}
 		await step("install", "copying_maxd");
+		const isMac = host === "mac-mini";
+		if (isMac)
+			onProgress({
+				type: "hint",
+				setup: id,
+				step: "install",
+				kind: "start_at_boot",
+				command: startCommand("boot"),
+			});
 		await step("key", "added_key");
 		await step("handshake", "connecting");
 		await step("secrets", "sending_logins");
@@ -435,13 +446,23 @@ export const mockFleet = (
 				entity: "device",
 				id: device,
 				name: host,
-				os: "linux",
+				os: isMac ? "macos" : "linux",
 				boot_id: `${host}-boot-1`,
 				maxd_version: "0.1.0",
 				winding_down_until: null,
 				workspace_host: null,
 				build: null,
-				target: "x86_64-unknown-linux-musl",
+				target: isMac ? "aarch64-apple-darwin" : "x86_64-unknown-linux-musl",
+				...(isMac
+					? {
+							mac_service: {
+								starts: "login" as const,
+								desktop: false,
+								filevault: true,
+								macos: 26,
+							},
+						}
+					: {}),
 			},
 			{
 				entity: "device_link",

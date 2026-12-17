@@ -10,7 +10,8 @@
 //! everything, and keeps the signature while it runs when the release's
 //! manifest is the one it carries. Each device checks the signature before
 //! it runs a `maxd`, so the app only carries it. The Mac app carries its
-//! signature and fetches nothing.
+//! signature and fetches nothing here. What any app fetches for a Mac it
+//! carries no `maxd` for is [`crate::mac_maxd`]'s.
 
 use std::time::Duration;
 
@@ -21,7 +22,7 @@ use crate::updater;
 
 /// How long fetching each of the two small files may take. Update
 /// everything waits for it before it starts.
-const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
+pub const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Fetches the signature of the manifest this app carries without one.
 /// Does nothing when there's none to fetch, or when the updater doesn't
@@ -47,23 +48,52 @@ pub async fn fetch(app: &AppHandle) {
 /// download folder, and keeps the signature when the manifest is `carried`.
 /// Says whether it kept it.
 async fn fetch_from(files: &str, carried: &str) -> Result<bool, reqwest::Error> {
-    // reqwest leaves the TLS provider to the program, and the app's other
-    // connections use ring too.
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let client = reqwest::Client::builder().timeout(FETCH_TIMEOUT).build()?;
-    let get = |name: &str| {
-        let request = client.get(format!("{files}/{name}"));
-        async move { request.send().await?.error_for_status()?.text().await }
-    };
-    let published = get(fleet::RELEASE_MANIFEST).await?;
-    let signature = get(fleet::RELEASE_SIGNATURE).await?;
+    let client = client(FETCH_TIMEOUT)?;
+    let published = text(&client, files, fleet::RELEASE_MANIFEST).await?;
+    let signature = text(&client, files, fleet::RELEASE_SIGNATURE).await?;
     Ok(fleet::keep_fetched_signature(
         carried, &published, signature,
     ))
 }
 
+/// What fetches a release's files, each within `timeout`.
+pub fn client(timeout: Duration) -> Result<reqwest::Client, reqwest::Error> {
+    // reqwest leaves the TLS provider to the program, and the app's other
+    // connections use ring too.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    reqwest::Client::builder().timeout(timeout).build()
+}
+
+/// The file `name` in `files`, a release's download folder.
+async fn file(
+    client: &reqwest::Client,
+    files: &str,
+    name: &str,
+) -> Result<reqwest::Response, reqwest::Error> {
+    let request = client.get(format!("{files}/{name}"));
+    request.send().await?.error_for_status()
+}
+
+/// [`file`] as text.
+pub async fn text(
+    client: &reqwest::Client,
+    files: &str,
+    name: &str,
+) -> Result<String, reqwest::Error> {
+    file(client, files, name).await?.text().await
+}
+
+/// [`file`] as bytes.
+pub async fn bytes(
+    client: &reqwest::Client,
+    files: &str,
+    name: &str,
+) -> Result<Vec<u8>, reqwest::Error> {
+    Ok(file(client, files, name).await?.bytes().await?.to_vec())
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
 
@@ -72,7 +102,7 @@ mod tests {
     /// Serves `files` from a release's download folder over plain HTTP, one
     /// request a connection, and answers 404 for anything else. Returns the
     /// folder's address.
-    fn serve(files: &'static [(&'static str, &'static str)]) -> String {
+    pub(crate) fn serve(files: &'static [(&'static str, &'static str)]) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         std::thread::spawn(move || {

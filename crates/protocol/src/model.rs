@@ -104,6 +104,38 @@ pub struct Device {
     /// [`crate::message::RESTARTS_SINCE`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restart: Option<DeviceRestart>,
+    /// How `maxd` starts on a Mac and what that needs. Unset on other
+    /// systems, when no service runs `maxd`, and from a `maxd` older than
+    /// [`crate::message::MAC_SERVICE_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mac_service: Option<MacService>,
+}
+
+/// The service that runs `maxd` on a Mac.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct MacService {
+    /// When it starts.
+    pub starts: MacStart,
+    /// Whether it's the `maxd` of the MaxHQ app there, which starts and
+    /// updates it. A Mac set up over SSH, with no app, has its own.
+    pub desktop: bool,
+    /// Whether FileVault is on, once `maxd` has asked. Then nothing starts
+    /// after a restart until someone unlocks the disk.
+    pub filevault: Option<bool>,
+    /// The macOS version's first number, such as 26, which says what can
+    /// unlock the disk.
+    pub macos: Option<u32>,
+}
+
+/// When `maxd` starts on a Mac.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MacStart {
+    /// After you log in at the Mac's screen, as a LaunchAgent.
+    Login,
+    /// When the Mac starts, before anyone logs in, as a LaunchDaemon that
+    /// runs as you.
+    Boot,
 }
 
 /// The agents a restart of the device cut off: the ones that were working,

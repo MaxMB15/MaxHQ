@@ -127,7 +127,14 @@ impl Library {
                 skill_library: Some(holds),
                 ..
             })) => holds,
-            _ => device.os == "macos",
+            // A Mac set up as a server leaves it to the one you sit at.
+            _ => {
+                device.os == "macos"
+                    && device
+                        .mac_service
+                        .as_ref()
+                        .is_none_or(|service| service.desktop)
+            }
         }
     }
 

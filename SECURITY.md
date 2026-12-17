@@ -31,7 +31,7 @@ These are in scope:
 - the secrets `maxd` keeps for you, such as OpenRouter keys, Claude setup-tokens, GitLab tokens and the values you type for an agent's action
 - the web views that show agents' HTML visuals, and the rule that keeps them off the network unless you let a host through
 - the claude.ai page tools that Claude agents can use once you allow them
-- `maxd host apply`, `maxd service install` and the NixOS module
+- `maxd host apply`, `maxd service install`, `maxd service start-at`, which `sudo` runs on a Mac, and the NixOS module
 
 ## What MaxHQ does by design
 

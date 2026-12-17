@@ -100,6 +100,7 @@ pub fn hub_for(name: &str) -> Hub {
             build: None,
             target: None,
             wsl: None,
+            mac_service: None,
             limits: None,
         },
         HashMap::new(),
