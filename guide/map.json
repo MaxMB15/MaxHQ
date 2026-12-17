@@ -44,10 +44,16 @@
       "link": "maxhq://settings/keyboard",
       "terms": [
         "Keyboard",
+        "Copy and cut",
+        "Paste",
+        "Formatted",
         "Raw text",
         "Copy as raw text",
         "Cut as raw text",
         "Paste as raw text",
+        "Copy with formatting",
+        "Cut with formatting",
+        "Paste with formatting",
         "Reset to default"
       ],
       "title": "Keyboard"

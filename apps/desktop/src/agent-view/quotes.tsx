@@ -5,7 +5,7 @@
 // Add to chat over it puts the pill in this agent's composer, the right
 // click menu also offers the other open agents, and dragging it carries
 // the pill to any composer or to an agent in the sidebar. The menu ends
-// with Copy and Copy as raw text, see raw-clipboard.
+// with Copy and the line that copies the other way, see raw-clipboard.
 
 import { useCallback, useEffect } from "react";
 
@@ -15,7 +15,7 @@ import { type MenuEntry, useComposerNative } from "@/composer/native";
 import { paneAgent } from "@/layout/pane-id";
 import { panesOf } from "@/layout/panes";
 import { onText } from "@/native/context-guard";
-import { rawCopyEntry } from "@/raw-clipboard/actions";
+import { copyEntries } from "@/raw-clipboard/actions";
 import { rawSelectionText } from "@/raw-clipboard/targets";
 import type { Agent, AgentId } from "@maxhq/shared/bindings";
 import type { QuoteRef } from "@maxhq/shared/pills/draft";
@@ -107,8 +107,10 @@ export const TimelineQuotes = ({
 					entries: others.map((other) => addTo(other.id, other.title, false)),
 				},
 				{ kind: "separator" },
-				{ kind: "copy", text: window.getSelection()?.toString() || quote.text },
-				rawCopyEntry(rawSelectionText(window.getSelection()) ?? quote.text),
+				...copyEntries(
+					window.getSelection()?.toString() || quote.text,
+					rawSelectionText(window.getSelection()) ?? quote.text
+				),
 			];
 			if (native.contextMenu?.(entries, { x: event.clientX, y: event.clientY }))
 				event.preventDefault();

@@ -8,6 +8,11 @@
 // pick isn't. A write there puts the text on alone, with every other type
 // the clipboard held taken off. Outside the app the browser's clipboard
 // stands in.
+//
+// And the webview's own copy, cut and paste, formatting and all, which the
+// page can't start by itself.
+
+import type { ClipboardEdit } from "@maxhq/shared/bindings";
 
 import { commands } from "@/data/tauri-commands";
 
@@ -28,4 +33,18 @@ export const writeClipboardText = async (text: string): Promise<void> => {
 		return;
 	}
 	await navigator.clipboard.writeText(text);
+};
+
+/**
+ * Has the webview copy, cut or paste in the focused text, as its Edit menu
+ * item does, so the page hears the event with everything the clipboard
+ * holds. A browser copies and cuts this way only from a key or a click, and
+ * never pastes.
+ */
+export const clipboardEdit = async (edit: ClipboardEdit): Promise<void> => {
+	if (inApp()) {
+		await unwrap(commands.clipboardEdit(edit));
+		return;
+	}
+	document.execCommand(edit);
 };

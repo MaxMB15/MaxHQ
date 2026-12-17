@@ -22,7 +22,7 @@ Press `⌘/`, Show keyboard shortcuts, to see the list over any view. Settings h
 <!-- id: shortcuts/general -->
 <!-- covers: settings/shortcuts shortcut/open-the-command-palette shortcut/show-keyboard-shortcuts shortcut/open-settings shortcut/copy-as-raw-text shortcut/cut-as-raw-text shortcut/paste-as-raw-text -->
 
-General keys work in any view. The raw text keys hold Control on every system, and the Keyboard card in Settings changes them. See [Settings](settings.md).
+General keys work in any view. The raw text keys hold Control on every system. The Keyboard card in Settings changes them, and can swap them with `⌘C`, `⌘X` and `⌘V`. See [Settings](settings.md).
 
 | What it does | Keys |
 | --- | --- |

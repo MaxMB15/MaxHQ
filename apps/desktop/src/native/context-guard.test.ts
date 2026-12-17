@@ -3,13 +3,13 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { RawMenu, SpellingChoice } from "@maxhq/shared/bindings";
+import type { PageItem, SpellingChoice } from "@maxhq/shared/bindings";
 
 const menu = vi.hoisted(() => ({ contextMenu: vi.fn(() => true) }));
 vi.mock("./menu", () => menu);
 
 const spelling = vi.hoisted(() => ({
-	spellingMenu: vi.fn<(word: unknown, at: unknown, raw?: RawMenu) => Promise<SpellingChoice>>(
+	spellingMenu: vi.fn<(word: unknown, at: unknown, page?: PageItem[]) => Promise<SpellingChoice>>(
 		async () => ({ kind: "none" })
 	),
 }));
@@ -18,8 +18,11 @@ vi.mock("./spelling", () => spelling);
 const clipboard = vi.hoisted(() => ({
 	readClipboardText: vi.fn(async (): Promise<string | null> => "pasted"),
 	writeClipboardText: vi.fn<(text: string) => Promise<void>>(async () => {}),
+	clipboardEdit: vi.fn<(edit: string) => Promise<void>>(async () => {}),
 }));
 vi.mock("./clipboard", () => clipboard);
+
+import { resetClipboardPrefs, setUsualForms } from "@/raw-clipboard/prefs";
 
 import { guardContextMenu, guardReloadKey, watchReloadKeys } from "./context-guard";
 
@@ -50,6 +53,8 @@ describe("the right-click guard", () => {
 		menu.contextMenu.mockClear();
 		spelling.spellingMenu.mockClear();
 		clipboard.writeClipboardText.mockClear();
+		clipboard.clipboardEdit.mockClear();
+		resetClipboardPrefs();
 		vi.restoreAllMocks();
 	});
 
@@ -62,16 +67,16 @@ describe("the right-click guard", () => {
 		const field = document.getElementById("field") as HTMLInputElement;
 		field.value = "one two";
 		field.setSelectionRange(0, 3);
-		spelling.spellingMenu.mockResolvedValueOnce({ kind: "raw", edit: "cut" });
+		spelling.spellingMenu.mockResolvedValueOnce({ kind: "page", index: 1 });
 		expect(rightClick(field).defaultPrevented).toBe(true);
-		const [word, at, raw] = spelling.spellingMenu.mock.calls[0]!;
+		const [word, at, page] = spelling.spellingMenu.mock.calls[0]!;
 		expect(word).toBeNull();
 		expect(at).toEqual({ x: 5, y: 5 });
-		expect(raw).toEqual({
-			copy: { text: "Copy as raw text", keys: "Control+Shift+KeyC", enabled: true },
-			cut: { text: "Cut as raw text", keys: "Control+Shift+KeyX", enabled: true },
-			paste: { text: "Paste as raw text", keys: "Control+Shift+KeyV", enabled: true },
-		});
+		expect(page).toEqual([
+			{ text: "Copy as raw text", keys: "Control+Shift+KeyC", enabled: true },
+			{ text: "Cut as raw text", keys: "Control+Shift+KeyX", enabled: true },
+			{ text: "Paste as raw text", keys: "Control+Shift+KeyV", enabled: true },
+		]);
 		await vi.waitFor(() => expect(field.value).toBe(" two"));
 		expect(clipboard.writeClipboardText).toHaveBeenCalledWith("one");
 	});
@@ -80,16 +85,34 @@ describe("the right-click guard", () => {
 		const field = document.getElementById("field") as HTMLInputElement;
 		field.readOnly = true;
 		rightClick(field);
-		const raw = spelling.spellingMenu.mock.calls[0]![2]!;
-		expect([raw.copy.enabled, raw.cut.enabled, raw.paste.enabled]).toEqual([
-			false,
-			false,
-			false,
-		]);
+		const page = spelling.spellingMenu.mock.calls[0]![2]!;
+		expect(page.map((item) => item.enabled)).toEqual([false, false, false]);
 		// An editor that isn't one of the app's can only copy.
 		rightClick(document.getElementById("note")!);
 		const other = spelling.spellingMenu.mock.calls[1]![2]!;
-		expect(other.paste.enabled).toBe(false);
+		expect(other[2]!.enabled).toBe(false);
+	});
+
+	it("offers the other way once the usual keys are on raw text, and keeps Paste as raw text", async () => {
+		setUsualForms({ copy: "raw", paste: "raw" });
+		const field = document.getElementById("field") as HTMLInputElement;
+		field.value = "one two";
+		field.setSelectionRange(0, 3);
+		spelling.spellingMenu.mockResolvedValueOnce({ kind: "page", index: 2 });
+		rightClick(field);
+		expect(spelling.spellingMenu.mock.calls[0]![2]).toEqual([
+			{ text: "Copy with formatting", keys: "Control+Shift+KeyC", enabled: true },
+			{ text: "Cut with formatting", keys: "Control+Shift+KeyX", enabled: true },
+			{ text: "Paste with formatting", keys: "Control+Shift+KeyV", enabled: true },
+			{ text: "Paste as raw text", keys: null, enabled: true },
+		]);
+		await vi.waitFor(() => expect(clipboard.clipboardEdit).toHaveBeenCalledWith("paste"));
+		expect(field.value).toBe("one two");
+
+		spelling.spellingMenu.mockResolvedValueOnce({ kind: "page", index: 3 });
+		rightClick(field);
+		await vi.waitFor(() => expect(field.value).toBe("pasted two"));
+		expect(clipboard.clipboardEdit).toHaveBeenCalledTimes(1);
 	});
 
 	it("leaves the webview's menu on a field it checks the spelling of, for its guesses", () => {

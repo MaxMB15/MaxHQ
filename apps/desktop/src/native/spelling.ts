@@ -11,7 +11,7 @@ import { t } from "@maxhq/shared/i18n";
 import type {
 	MissingDictionary,
 	Misspelling,
-	RawMenu,
+	PageItem,
 	SpellingChoice,
 } from "@maxhq/shared/bindings";
 import { commands } from "@/data/tauri-commands";
@@ -54,15 +54,16 @@ export const checkSpelling = (text: string): Promise<Misspelling[]> =>
  * Shows the native spelling menu at a point in the webview, such as a
  * `contextmenu` event's `clientX` and `clientY`. Pass the misspelling under
  * the pointer for guesses, Ignore Spelling and Learn Spelling, or null for
- * a menu with only Cut, Copy and Paste. `raw` adds the raw text items after
- * those, and picking one resolves with `raw` for the page to carry out.
+ * a menu with only Cut, Copy and Paste. `page` adds items of the page's own
+ * after those, and picking one resolves with its index for the page to
+ * carry out.
  * Resolves once the menu closes. After `ignored` or `learned`, check the
  * text again.
  */
 export const spellingMenu = (
 	misspelling: Misspelling | null,
 	at: { readonly x: number; readonly y: number },
-	raw?: RawMenu
+	page?: PageItem[]
 ): Promise<SpellingChoice> =>
 	inApp()
 		? unwrap(
@@ -80,10 +81,10 @@ export const spellingMenu = (
 						cut: t("Cut"),
 						copy: t("Copy"),
 						paste: t("Paste"),
-						...(raw ? { raw } : {}),
+						...(page ? { page } : {}),
 					}
 				)
 			)
 		: Promise.resolve({ kind: "none" });
 
-export type { MissingDictionary, Misspelling, RawMenu, SpellingChoice };
+export type { MissingDictionary, Misspelling, PageItem, SpellingChoice };

@@ -4,18 +4,20 @@
 // Keeps the webview's own context menu, with Reload and Inspect Element,
 // out of the app. A right-click on a text field gets the app's edit menu,
 // the native spelling menu without a word: Cut, Copy and Paste, then the
-// same three as raw text. A field the webview checks the spelling of keeps
-// the webview's menu, for its guesses. One on selected text gets a native
-// Copy and Copy as raw text, and one a component answered already, such
-// as a MaxHQ menu or the composer's spelling menu, is left alone. Anywhere
-// else nothing shows. In a development build, holding Option on the
-// right-click lets the webview's menu through, for Inspect Element.
+// same three as raw text, or with formatting once the usual keys are set
+// to raw text. A field the webview checks the spelling of keeps the
+// webview's menu, for its guesses. One on selected text gets a native Copy
+// and the line that copies the other way, and one a component answered
+// already, such as a MaxHQ menu or the composer's spelling menu, is left
+// alone. Anywhere else nothing shows. In a development build, holding
+// Option on the right-click lets the webview's menu through, for Inspect
+// Element.
 //
 // Its reload keys stay out too: off a Mac, F5 and Control-R would reload
 // the page and drop the whole app. A development build keeps them, where
 // they reload the frontend.
 
-import { rawCopyEntry, rawMenuOf, runRaw } from "@/raw-clipboard/actions";
+import { copyEntries, editItems, shownItems } from "@/raw-clipboard/actions";
 import { rawSelectionText, rawTargetAt } from "@/raw-clipboard/targets";
 
 import { contextMenu } from "./menu";
@@ -38,16 +40,17 @@ const editableAt = (target: EventTarget | null): HTMLElement | null =>
 
 /**
  * Shows the edit menu over a field: Cut, Copy and Paste, which go to the
- * focused field as the system's do, and the raw text items, which the page
- * carries out on `field`. Returns false where it can't show, as a picker
- * or a field the webview checks the spelling of, whose own menu stays.
+ * focused field as the system's do, and the items the page carries out on
+ * `field`. Returns false where it can't show, as a picker or a field the
+ * webview checks the spelling of, whose own menu stays.
  */
 const editMenu = (field: HTMLElement, at: { readonly x: number; readonly y: number }): boolean => {
 	if (field instanceof HTMLSelectElement || field.spellcheck) return false;
 	const target = rawTargetAt(field);
 	if (!target) return false;
-	spellingMenu(null, at, rawMenuOf(target)).then((choice) => {
-		if (choice.kind === "raw") void runRaw(choice.edit, target).catch(console.error);
+	const items = editItems(target);
+	spellingMenu(null, at, shownItems(items)).then((choice) => {
+		if (choice.kind === "page") void items[choice.index]?.run().catch(console.error);
 	}, console.error);
 	return true;
 };
@@ -77,10 +80,7 @@ export const guardContextMenu = (event: MouseEvent, dev: boolean): void => {
 	const text = selectedAt(event.clientX, event.clientY);
 	if (
 		text !== null &&
-		!contextMenu(
-			[{ kind: "copy", text }, rawCopyEntry(rawSelectionText(window.getSelection()))],
-			at
-		)
+		!contextMenu(copyEntries(text, rawSelectionText(window.getSelection())), at)
 	)
 		return;
 	event.preventDefault();

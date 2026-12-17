@@ -4,12 +4,12 @@
 //! The spelling menu every platform shows: what's on it, in which order,
 //! and what happens once you pick. Each platform only draws the menu and
 //! talks to its own spell checker. The menu doubles as the edit menu of
-//! the app's text fields, so it can end with the raw text items, which the
-//! page carries out itself.
+//! the app's text fields, so it can end with items of the page's own, such
+//! as Paste as raw text, which the page carries out itself.
 
 use std::future::Future;
 
-use super::{blocking, NativeError, RawEdit, RawItem, SpellingChoice, SpellingMenuLabels};
+use super::{blocking, ClipboardEdit, NativeError, PageItem, SpellingChoice, SpellingMenuLabels};
 
 /// How many guesses the menu offers at most.
 pub const MAX_GUESSES: usize = 6;
@@ -26,16 +26,8 @@ pub enum Picked {
     Ignore,
     /// Learn Spelling.
     Learn,
-    /// Copy, Cut or Paste as raw text.
-    Raw(RawEdit),
-}
-
-/// An edit command for the focused text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Edit {
-    Cut,
-    Copy,
-    Paste,
+    /// The page's own item at this index.
+    Page(u32),
 }
 
 /// A line on the menu.
@@ -48,9 +40,9 @@ pub enum Entry<'a> {
     /// A line between groups.
     Separator,
     /// Cut, Copy or Paste.
-    Edit(&'a str, Edit),
-    /// Copy, Cut or Paste as raw text, with the keys it shows.
-    Raw(&'a RawItem, RawEdit),
+    Edit(&'a str, ClipboardEdit),
+    /// The page's own item at this index, with the keys it shows.
+    Page(&'a PageItem, u32),
 }
 
 /// The menu's lines, the way any Mac text field lays them out. `guesses`
@@ -79,17 +71,17 @@ pub fn entries<'a>(
         ]);
     }
     entries.extend([
-        Entry::Edit(&labels.cut, Edit::Cut),
-        Entry::Edit(&labels.copy, Edit::Copy),
-        Entry::Edit(&labels.paste, Edit::Paste),
+        Entry::Edit(&labels.cut, ClipboardEdit::Cut),
+        Entry::Edit(&labels.copy, ClipboardEdit::Copy),
+        Entry::Edit(&labels.paste, ClipboardEdit::Paste),
     ]);
-    if let Some(raw) = &labels.raw {
-        entries.extend([
-            Entry::Separator,
-            Entry::Raw(&raw.copy, RawEdit::Copy),
-            Entry::Raw(&raw.cut, RawEdit::Cut),
-            Entry::Raw(&raw.paste, RawEdit::Paste),
-        ]);
+    if let Some(page) = &labels.page {
+        entries.push(Entry::Separator);
+        entries.extend(
+            page.iter()
+                .zip(0..)
+                .map(|(item, index)| Entry::Page(item, index)),
+        );
     }
     entries
 }
@@ -130,7 +122,7 @@ fn punctuation(code: &str) -> Option<&'static str> {
 }
 
 /// Reads an accelerator such as `Control+Shift+KeyC`, with the key as its
-/// `KeyboardEvent.code`, which the page writes for the raw text items.
+/// `KeyboardEvent.code`, which the page writes for its own items.
 /// Only letters, digits and the punctuation keys a shortcut may use read,
 /// and anything else shows no keys.
 pub fn key_equivalent(keys: &str) -> Option<KeyEquivalent> {
@@ -202,7 +194,7 @@ where
             blocking(move || learn(&word)).await?;
             SpellingChoice::Learned
         }
-        (Picked::Raw(edit), _) => SpellingChoice::Raw { edit },
+        (Picked::Page(index), _) => SpellingChoice::Page { index },
         _ => SpellingChoice::None,
     };
     Ok(choice)
@@ -222,12 +214,12 @@ mod tests {
             cut: "Cut".to_owned(),
             copy: "Copy".to_owned(),
             paste: "Paste".to_owned(),
-            raw: None,
+            page: None,
         }
     }
 
-    fn raw_item(text: &str, keys: &str, enabled: bool) -> RawItem {
-        RawItem {
+    fn page_item(text: &str, keys: &str, enabled: bool) -> PageItem {
+        PageItem {
             text: text.to_owned(),
             keys: Some(keys.to_owned()),
             enabled,
@@ -247,9 +239,9 @@ mod tests {
                 Entry::Choice("Ignore Spelling", Picked::Ignore),
                 Entry::Choice("Learn Spelling", Picked::Learn),
                 Entry::Separator,
-                Entry::Edit("Cut", Edit::Cut),
-                Entry::Edit("Copy", Edit::Copy),
-                Entry::Edit("Paste", Edit::Paste),
+                Entry::Edit("Cut", ClipboardEdit::Cut),
+                Entry::Edit("Copy", ClipboardEdit::Copy),
+                Entry::Edit("Paste", ClipboardEdit::Paste),
             ]
         );
     }
@@ -268,32 +260,32 @@ mod tests {
         assert_eq!(
             entries(None, &labels),
             [
-                Entry::Edit("Cut", Edit::Cut),
-                Entry::Edit("Copy", Edit::Copy),
-                Entry::Edit("Paste", Edit::Paste),
+                Entry::Edit("Cut", ClipboardEdit::Cut),
+                Entry::Edit("Copy", ClipboardEdit::Copy),
+                Entry::Edit("Paste", ClipboardEdit::Paste),
             ]
         );
     }
 
     #[test]
-    fn the_raw_items_follow_the_edit_commands() {
+    fn the_pages_items_follow_the_edit_commands() {
         let mut labels = labels();
-        let raw = super::super::RawMenu {
-            copy: raw_item("Copy as raw text", "Control+Shift+KeyC", true),
-            cut: raw_item("Cut as raw text", "Control+Shift+KeyX", false),
-            paste: raw_item("Paste as raw text", "Control+Shift+KeyV", true),
-        };
-        labels.raw = Some(raw.clone());
+        let page = vec![
+            page_item("Copy as raw text", "Control+Shift+KeyC", true),
+            page_item("Cut as raw text", "Control+Shift+KeyX", false),
+            page_item("Paste with formatting", "Control+Shift+KeyV", true),
+        ];
+        labels.page = Some(page.clone());
         assert_eq!(
             entries(None, &labels),
             [
-                Entry::Edit("Cut", Edit::Cut),
-                Entry::Edit("Copy", Edit::Copy),
-                Entry::Edit("Paste", Edit::Paste),
+                Entry::Edit("Cut", ClipboardEdit::Cut),
+                Entry::Edit("Copy", ClipboardEdit::Copy),
+                Entry::Edit("Paste", ClipboardEdit::Paste),
                 Entry::Separator,
-                Entry::Raw(&raw.copy, RawEdit::Copy),
-                Entry::Raw(&raw.cut, RawEdit::Cut),
-                Entry::Raw(&raw.paste, RawEdit::Paste),
+                Entry::Page(&page[0], 0),
+                Entry::Page(&page[1], 1),
+                Entry::Page(&page[2], 2),
             ]
         );
     }
@@ -370,15 +362,10 @@ mod tests {
             (SpellingChoice::None, vec![])
         );
         assert_eq!(pick(None, Picked::Learn), (SpellingChoice::None, vec![]));
-        // A raw item comes back for the page, with or without a word.
+        // One of the page's items comes back for it, with or without a word.
         assert_eq!(
-            pick(None, Picked::Raw(RawEdit::Paste)),
-            (
-                SpellingChoice::Raw {
-                    edit: RawEdit::Paste
-                },
-                vec![]
-            )
+            pick(None, Picked::Page(2)),
+            (SpellingChoice::Page { index: 2 }, vec![])
         );
     }
 }

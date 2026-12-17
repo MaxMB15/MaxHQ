@@ -4,7 +4,7 @@
 import { invoke as __TAURI_INVOKE, Channel } from "@tauri-apps/api/core";
 import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
-import type { ActionOutcome, AgentId, AppUpdate, AppUpdateChanged, AttachmentPickerLabels, CommandError, CopiedProject, CopyTarget, DeviceId, Downloaded, FleetProgress, FocusAgent, FullDiskAccess, KeyHome, KeyHomeState, LinkId, MediaFile, MissingDictionary, Misspelling, NativeError, NotificationAccess, NotificationPrefs, OpenAsked, PathInfo, Request, Response, RunKey, SavedExport, SetupProgress, SetupSecret, SpellingChoice, SpellingMenuLabels, TimelineMessage, TransferProgress, UpdatePrefs, UpdateStatus, UploadTarget, ViewChanged, WebviewPoint, WorkflowMessage, WorkspaceId } from "@maxhq/shared/bindings";
+import type { ActionOutcome, AgentId, AppUpdate, AppUpdateChanged, AttachmentPickerLabels, ClipboardEdit, CommandError, CopiedProject, CopyTarget, DeviceId, Downloaded, FleetProgress, FocusAgent, FullDiskAccess, KeyHome, KeyHomeState, LinkId, MediaFile, MissingDictionary, Misspelling, NativeError, NotificationAccess, NotificationPrefs, OpenAsked, PathInfo, Request, Response, RunKey, SavedExport, SetupProgress, SetupSecret, SpellingChoice, SpellingMenuLabels, TimelineMessage, TransferProgress, UpdatePrefs, UpdateStatus, UploadTarget, ViewChanged, WebviewPoint, WorkflowMessage, WorkspaceId } from "@maxhq/shared/bindings";
 
 /** Commands */
 export const commands = {
@@ -119,9 +119,10 @@ export const commands = {
 	/**
 	 *  Shows the spelling menu at a point in the webview. With a misspelled
 	 *  word the menu offers guesses, Ignore Spelling and Learn Spelling, and it
-	 *  always offers Cut, Copy and Paste, then the raw text items when the
+	 *  always offers Cut, Copy and Paste, then the page's own items when the
 	 *  labels have them. Resolves once the menu closes. Ignore and Learn are
-	 *  already done by then, and a raw item comes back for the page to do.
+	 *  already done by then, and one of the page's items comes back for the
+	 *  page to do.
 	 */
 	spellingMenu: (word: string | null, language: string | null, at: WebviewPoint, labels: SpellingMenuLabels) => typedError<SpellingChoice, NativeError>(__TAURI_INVOKE("spelling_menu", { word, language, at, labels })),
 	/**
@@ -155,6 +156,15 @@ export const commands = {
 	 *  the page, which a native menu's pick isn't.
 	 */
 	writeClipboardText: (text: string) => typedError<null, NativeError>(__TAURI_INVOKE("write_clipboard_text", { text })),
+	/**
+	 *  Copies, cuts or pastes in the page's focused text the way the system's
+	 *  own menu item does, so the page hears the usual copy, cut or paste
+	 *  event with everything the clipboard holds. The keys and menu items that
+	 *  keep formatting call it while the usual keys are set to raw text: the
+	 *  webview never lets a page paste, and lets it copy only from a click or a
+	 *  key in it, which a native menu's pick isn't.
+	 */
+	clipboardEdit: (edit: ClipboardEdit) => typedError<null, NativeError>(__TAURI_INVOKE("clipboard_edit", { edit })),
 	/**
 	 *  Describes dropped, pasted or picked paths for their chips, in the same
 	 *  order.

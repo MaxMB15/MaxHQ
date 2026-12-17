@@ -8,6 +8,7 @@ import { ServicesProvider } from "@/app/services";
 import { browserNative, type ComposerNative, ComposerNativeProvider } from "@/composer/native";
 import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
 import { fakeSource } from "@/composer/testing";
+import { resetClipboardPrefs, setUsualForms } from "@/raw-clipboard/prefs";
 import type { Agent } from "@maxhq/shared/bindings";
 import { QUOTE_MIME } from "@maxhq/shared/pills/quote";
 import { agent as agentOf } from "@maxhq/shared/test/build";
@@ -99,6 +100,20 @@ describe("TimelineQuotes", () => {
 		document.getSelection()?.removeAllRanges();
 		raw.action();
 		await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("the part"));
+	});
+
+	it("offers Copy with formatting once the usual copy is raw text", () => {
+		setUsualForms({ copy: "raw" });
+		const { text, contextMenu } = setup();
+		fireEvent.contextMenu(text.parentElement!, { clientX: 40, clientY: 10 });
+		const [copy, other] = contextMenu.mock.calls[0]![0].slice(-2);
+		expect(copy).toEqual({ kind: "copy", text: "the part" });
+		expect(other).toMatchObject({
+			text: "Copy with formatting",
+			accelerator: "Control+Shift+KeyC",
+			enabled: true,
+		});
+		resetClipboardPrefs();
 	});
 
 	it("leaves a right click off the selection to the webview", () => {

@@ -406,7 +406,7 @@ Select part of an agent's reply and copy it with ⌘C. It goes on the clipboard 
 - A selection that runs past one reply, or one in a message you wrote, copies the way a browser would.
 - To copy a whole reply, point at it and click the copy button under it, **Copy the reply as Markdown**. It puts the HTML on the clipboard too.
 - **Copy as Markdown** in the agent's **More** menu copies the whole conversation, and **Export as Markdown…** saves it in a file.
-- **Copy as raw text**, `⌃⇧C`, copies the Markdown alone. See [Settings](settings.md).
+- **Copy as raw text**, `⌃⇧C`, copies the Markdown alone. The **Keyboard** card in Settings can swap it with ⌘C. See [Settings](settings.md).
 
 ## Download a remote agent's files
 <!-- id: agents-composer/download -->

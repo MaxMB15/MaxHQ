@@ -13,7 +13,7 @@ export {
 	spellingMenu,
 	type MissingDictionary,
 	type Misspelling,
-	type RawMenu,
+	type PageItem,
 	type SpellingChoice,
 } from "./spelling";
 export {

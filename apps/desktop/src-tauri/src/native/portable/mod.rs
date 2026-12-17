@@ -27,8 +27,8 @@ use tauri_plugin_dialog::{DialogExt, FilePath, MessageDialogButtons, MessageDial
 use tokio::sync::oneshot;
 
 use super::{
-    blocking, encode, fit, speller, spelling, AttachmentPickerLabels, MissingDictionary,
-    Misspelling, NativeError, SpellingChoice, SpellingMenuLabels,
+    blocking, encode, fit, speller, spelling, AttachmentPickerLabels, ClipboardEdit,
+    MissingDictionary, Misspelling, NativeError, SpellingChoice, SpellingMenuLabels,
 };
 
 /// The misspelled words in `text`, in the languages you use.
@@ -46,7 +46,7 @@ pub fn missing_dictionaries<R: Runtime>(app: &AppHandle<R>) -> Vec<MissingDictio
 /// Shows the spelling menu at a point in the webview: the guesses for
 /// `word`, from the dictionary for `language` when there is one, then
 /// Ignore Spelling and Learn Spelling, then Cut, Copy and Paste, and the
-/// raw text items when `labels` has them.
+/// page's own items when `labels` has them.
 pub async fn spelling_menu<R: Runtime>(
     webview: &Webview<R>,
     word: Option<String>,
@@ -65,6 +65,15 @@ pub async fn spelling_menu<R: Runtime>(
         move |word| os::learn(&learner, word),
     )
     .await
+}
+
+/// Copies, cuts or pastes in the page's focused text, as the webview's own
+/// command for it does.
+pub async fn edit<R: Runtime>(
+    webview: &Webview<R>,
+    edit: ClipboardEdit,
+) -> Result<(), NativeError> {
+    os::edit(webview, edit).map_err(NativeError::failed)
 }
 
 /// What the picker picks. GTK's and Windows' pickers take files or folders

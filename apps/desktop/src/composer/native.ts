@@ -18,7 +18,7 @@ import type {
 	MissingDictionary,
 	Misspelling,
 	PathInfo,
-	RawMenu,
+	PageItem,
 	SpellingChoice,
 } from "@/native";
 
@@ -32,7 +32,7 @@ export type {
 	MissingDictionary,
 	Misspelling,
 	PathInfo,
-	RawMenu,
+	PageItem,
 	SpellingChoice,
 };
 
@@ -51,13 +51,13 @@ export type ComposerNative = {
 	readonly checkSpelling: (text: string) => Promise<Misspelling[]>;
 	/**
 	 * Shows the spelling menu at a point in the webview, for the misspelling
-	 * under the pointer or for none, with the raw text items when `raw` is
-	 * given. Resolves once the menu closes.
+	 * under the pointer or for none, with the page's own items when `page`
+	 * is given. Resolves once the menu closes.
 	 */
 	readonly spellingMenu: (
 		misspelling: Misspelling | null,
 		at: { readonly x: number; readonly y: number },
-		raw?: RawMenu
+		page?: PageItem[]
 	) => Promise<SpellingChoice>;
 	/** Opens the system picker for files and folders. Empty when you cancel. */
 	readonly pickAttachments: () => Promise<string[]>;

@@ -3,9 +3,9 @@
 
 //! The spelling menu, an `NSMenu` laid out like the one in any Mac text
 //! field. Guesses, Ignore Spelling and Learn Spelling report back to a small
-//! target object, and so do the raw text items. Cut, Copy and Paste have no
-//! target, so AppKit sends them to the focused webview, which also decides
-//! whether they're enabled.
+//! target object, and so do the page's own items. Cut, Copy and Paste have
+//! no target, so AppKit sends them to the focused webview, which also
+//! decides whether they're enabled.
 
 // Declaring the target class and giving menu items a selector and a target
 // need `unsafe`.
@@ -19,8 +19,8 @@ use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThr
 use objc2_app_kit::{NSEventModifierFlags, NSMenu, NSMenuItem, NSView};
 use objc2_foundation::{NSPoint, NSString};
 
-use crate::native::spelling::{self, Edit, Entry, Picked};
-use crate::native::RawEdit;
+use crate::native::spelling::{self, Entry, Picked};
+use crate::native::ClipboardEdit;
 
 /// The tag of an item that wasn't picked.
 const NOTHING: isize = -1;
@@ -28,10 +28,8 @@ const NOTHING: isize = -1;
 const IGNORE: isize = -2;
 /// The tag of Learn Spelling.
 const LEARN: isize = -3;
-/// The tags of the raw text items.
-const RAW_COPY: isize = -4;
-const RAW_CUT: isize = -5;
-const RAW_PASTE: isize = -6;
+/// The tag of the page's first item. The ones after it count down from here.
+const PAGE: isize = -4;
 
 define_class!(
     // SAFETY: NSObject has no subclassing requirements, and the class has
@@ -64,9 +62,9 @@ impl Target {
         match self.ivars().get() {
             IGNORE => Picked::Ignore,
             LEARN => Picked::Learn,
-            RAW_COPY => Picked::Raw(RawEdit::Copy),
-            RAW_CUT => Picked::Raw(RawEdit::Cut),
-            RAW_PASTE => Picked::Raw(RawEdit::Paste),
+            page if page <= PAGE => {
+                u32::try_from(PAGE - page).map_or(Picked::Nothing, Picked::Page)
+            }
             index => usize::try_from(index).map_or(Picked::Nothing, Picked::Guess),
         }
     }
@@ -97,30 +95,29 @@ pub fn pop_up(
             // With no action, AppKit shows it disabled.
             Entry::Disabled(title) => item(mtm, &NSString::from_str(title), None, None, NOTHING),
             Entry::Separator => NSMenuItem::separatorItem(mtm),
-            Entry::Edit(title, edit) => {
-                let action = match edit {
-                    Edit::Cut => sel!(cut:),
-                    Edit::Copy => sel!(copy:),
-                    Edit::Paste => sel!(paste:),
-                };
-                item(mtm, &NSString::from_str(title), Some(action), None, NOTHING)
-            }
-            // A raw item that can't apply has no action, so AppKit shows it
-            // disabled, as it does the line for no guesses.
-            Entry::Raw(raw, edit) => {
-                let picked = Picked::Raw(edit);
-                let made = if raw.enabled {
+            Entry::Edit(title, edit) => item(
+                mtm,
+                &NSString::from_str(title),
+                Some(action(edit)),
+                None,
+                NOTHING,
+            ),
+            // One of the page's items that can't apply has no action, so
+            // AppKit shows it disabled, as it does the line for no guesses.
+            Entry::Page(page, index) => {
+                let title = NSString::from_str(&page.text);
+                let made = if page.enabled {
                     item(
                         mtm,
-                        &NSString::from_str(&raw.text),
+                        &title,
                         Some(sel!(pick:)),
                         Some(&target),
-                        tag(picked),
+                        tag(Picked::Page(index)),
                     )
                 } else {
-                    item(mtm, &NSString::from_str(&raw.text), None, None, NOTHING)
+                    item(mtm, &title, None, None, NOTHING)
                 };
-                if let Some(keys) = raw.keys.as_deref().and_then(spelling::key_equivalent) {
+                if let Some(keys) = page.keys.as_deref().and_then(spelling::key_equivalent) {
                     show_keys(&made, &keys);
                 }
                 made
@@ -145,9 +142,16 @@ fn tag(picked: Picked) -> isize {
         Picked::Guess(index) => isize::try_from(index).unwrap_or(NOTHING),
         Picked::Ignore => IGNORE,
         Picked::Learn => LEARN,
-        Picked::Raw(RawEdit::Copy) => RAW_COPY,
-        Picked::Raw(RawEdit::Cut) => RAW_CUT,
-        Picked::Raw(RawEdit::Paste) => RAW_PASTE,
+        Picked::Page(index) => isize::try_from(index).map_or(NOTHING, |index| PAGE - index),
+    }
+}
+
+/// The standard edit action for `edit`, which the app's Edit menu sends too.
+pub fn action(edit: ClipboardEdit) -> Sel {
+    match edit {
+        ClipboardEdit::Cut => sel!(cut:),
+        ClipboardEdit::Copy => sel!(copy:),
+        ClipboardEdit::Paste => sel!(paste:),
     }
 }
 
