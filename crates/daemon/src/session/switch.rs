@@ -12,11 +12,9 @@ use std::borrow::Cow;
 use std::path::PathBuf;
 
 use maxhq_core::handoff::{self, Strategy, Usage};
-use maxhq_protocol::ids::{AccountId, AgentId};
+use maxhq_protocol::ids::{AccountId, AgentId, SessionId};
 use maxhq_protocol::message::ActionOutcome;
-use maxhq_protocol::model::{
-    Account, Activity, AgentPermission, LoginKind, PermissionMode, Vendor,
-};
+use maxhq_protocol::model::{Account, AgentPermission, LoginKind, PermissionMode, Vendor};
 use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::timeline::{ItemBody, ItemId, ItemStatus, TimelineEvent, TimelineItem};
 use tracing::warn;
@@ -24,8 +22,9 @@ use uuid::Uuid;
 
 use super::held::{internal_key, Handoff, Internal, Native, Server, ServerKey, Target, Written};
 use super::requests::{guest_folder, STOPPING, UNREACHABLE};
+use super::vendors::one_process_per_agent;
 use super::{refused, Manager};
-use crate::drive::{Action, ActionKey};
+use crate::drive::{Action, ActionKey, Effects};
 use crate::skills::deliver;
 
 impl Manager {
@@ -158,17 +157,8 @@ impl Manager {
                 context: held.agent.context,
             });
         }
-        let session = held.session.take();
-        if held.own_process()
-            && let Some(session) = session
-            && let Some(hold) = self.holds.get_mut(&session)
-        {
-            // The holder no longer runs the agent, so nothing it says from
-            // here on reaches it.
-            hold.record.agent = None;
-            let record = hold.record.clone();
-            self.store_holder(session, &record);
-            self.stop_hold(session);
+        if let Some(session) = held.session.take() {
+            self.leave_holder(session);
         }
         if let Some(server) = codex_session {
             let key = internal_key();
@@ -183,10 +173,44 @@ impl Manager {
         }
     }
 
+    /// Stops a holder whose agent goes on without it, in another session.
+    /// It no longer runs the agent, so nothing it says from here on reaches
+    /// it.
+    pub(super) fn leave_holder(&mut self, session: SessionId) {
+        let Some(hold) = self.holds.get_mut(&session) else {
+            return;
+        };
+        hold.record.agent = None;
+        let record = hold.record.clone();
+        self.store_holder(session, &record);
+        self.stop_hold(session);
+    }
+
+    /// Drops what a holder still says of the agent that went on without it,
+    /// but for how what the agent shows of it ended.
+    pub(super) fn mute_left(&self, session: SessionId, fx: &mut Effects) {
+        let left = self.holds.get(&session).is_some_and(|hold| {
+            hold.record.agent.is_none() && one_process_per_agent(hold.record.vendor)
+        });
+        if !left {
+            return;
+        }
+        fx.agents.clear();
+        fx.gone.retain(|agent| self.parents.contains_key(agent));
+        fx.timeline.retain(|(agent, event)| {
+            let TimelineEvent::Upsert { item } = event else {
+                return true;
+            };
+            (self.timelines.get(agent)).is_some_and(|timeline| timeline.contains(&item.id))
+        });
+    }
+
     /// Makes the agent `to`'s, with the marker where it moved and the
     /// handoff its next message carries.
     fn arrive(&mut self, lead: AgentId, to: &Account, config_dir: PathBuf, model: String) {
         let now = self.clock.wall();
+        // What you took it back from stays with the vendor it leaves.
+        self.past_undo(lead);
         // A move starts a new run, which asks again before it uses notes
         // from a container.
         self.agent_tools.notes.remove(&lead);
@@ -212,29 +236,18 @@ impl Manager {
         if to.vendor == Vendor::Codex && held.mode == PermissionMode::Plan {
             held.mode = PermissionMode::Ask;
         }
-        if held.title.is_none() {
-            held.title = Some(held.agent.title.clone());
-        }
+        held.start_anew();
         held.agent.vendor = to.vendor;
         held.agent.model.clone_from(&model);
         held.agent.permission = Some(AgentPermission {
             requested: held.mode,
             effective: None,
         });
-        held.agent.context = None;
-        held.agent.activity = Activity::Idle;
-        held.agent.vendor_session_id = None;
         held.account = to.id;
         held.config_dir = config_dir;
         held.login = to.login;
         held.model = model.clone();
         held.vendor_session = vendor_session;
-        held.resumes = Default::default();
-        held.fault = None;
-        held.owed = None;
-        held.resuming = false;
-        held.resume_after = None;
-        held.down_since = None;
         held.adopt = to.vendor == Vendor::Codex;
 
         let marker = ItemId(format!("maxhq-handoff-{}", Uuid::now_v7()));
@@ -305,8 +318,14 @@ impl Manager {
         else {
             return Ok(());
         };
-        let pending = self.held.get(&lead).and_then(|held| held.handoff.clone());
-        let Some(pending) = pending.filter(|_| *agent == lead) else {
+        if *agent != lead {
+            return Ok(());
+        }
+        self.past_undo(lead);
+        let Some(pending) = self.held.get(&lead).and_then(|held| held.handoff.clone()) else {
+            if let Some(note) = self.take_rewind_note(lead) {
+                *text = handoff::add(&note, text);
+            }
             return Ok(());
         };
         let kinds: Vec<_> = attachments
@@ -338,7 +357,10 @@ impl Manager {
             handoff::deliver(lead, items, strategy, budget)
         };
         let history = history.ok_or_else(|| handoff::TOO_LITTLE.to_owned())?;
-        *text = handoff::wrap(&history, text);
+        *text = handoff::add(&history, text);
+        if let Some(note) = self.take_rewind_note(lead) {
+            *text = handoff::add(&note, text);
+        }
         if let Some(held) = self.held.get_mut(&lead) {
             held.handoff = None;
         }

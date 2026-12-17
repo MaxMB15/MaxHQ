@@ -680,7 +680,8 @@ fn multi_turn() {
     let fx = run.take();
     let items = items(&fx, lead());
     assert_eq!(text_of(item(&items, "cursor:t2:m0")), "Blue, this time.");
-    assert_eq!(item(&items, "cursor:t2:m0").turn.as_ref().unwrap().0, "t2");
+    let turn = item(&items, "cursor:t2:m0").turn.as_ref().unwrap();
+    assert_eq!(turn.0, "cursor:t2");
 }
 
 #[test]

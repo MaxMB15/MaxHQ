@@ -50,6 +50,21 @@ pub const FILE: &str = "maxd.db";
 /// set gets the card again.
 const TRUSTS_KEPT: i64 = 50;
 
+/// The row of `earlier` that keeps a conversation the agent `agent` left,
+/// beside the one under the agent's own ID.
+fn left_row(agent: &str, name: &str) -> String {
+    format!("{agent}/{name}")
+}
+
+/// Stores the items of one row of `earlier`.
+fn put_items(conn: &Connection, row: &str, items: &str) -> rusqlite::Result<usize> {
+    conn.execute(
+        "INSERT INTO earlier (agent, items) VALUES (?1, ?2)
+         ON CONFLICT (agent) DO UPDATE SET items = excluded.items",
+        params![row, items],
+    )
+}
+
 /// Every schema change, oldest first. Add new ones at the end and never
 /// edit one that has shipped. The comment by each table says what removes
 /// its rows, and a new table needs one too.
@@ -174,7 +189,9 @@ pub fn migrations() -> Migrations<'static> {
         // hidden_projects: until you show the project again.
         M::up("CREATE TABLE hidden_projects (project TEXT PRIMARY KEY);"),
         // The timeline items from before an agent moved to another vendor,
-        // whose own history doesn't have them. Goes with the held agent.
+        // whose own history doesn't have them, and under `<agent>/<marker>`
+        // those of a conversation it left when you took it back to a
+        // message. Both go with the held agent.
         M::up("CREATE TABLE earlier (agent TEXT PRIMARY KEY, items TEXT NOT NULL);"),
         // The names you gave agents, which stand over their CLIs' titles.
         // Until you clear the name or delete the agent.
@@ -759,12 +776,15 @@ impl Db {
     }
 
     /// Forgets a held agent, with the timeline items it kept from other
-    /// vendors.
+    /// vendors and the conversations it left.
     pub fn remove_held(&self, agent: AgentId) -> rusqlite::Result<()> {
         let id = agent.to_string();
         let conn = self.lock();
         conn.execute("DELETE FROM held WHERE agent = ?1", params![id])?;
-        conn.execute("DELETE FROM earlier WHERE agent = ?1", params![id])?;
+        conn.execute(
+            "DELETE FROM earlier WHERE agent = ?1 OR substr(agent, 1, length(?1) + 1) = ?1 || '/'",
+            params![id],
+        )?;
         conn.execute("DELETE FROM user_runs WHERE agent = ?1", params![id])?;
         Ok(())
     }
@@ -967,19 +987,22 @@ impl Db {
     /// The timeline items an agent kept from the vendors it ran on before,
     /// or none when it has none or they don't parse.
     pub fn earlier<T: DeserializeOwned>(&self, agent: AgentId) -> Option<Vec<T>> {
+        self.items(&agent.to_string())
+    }
+
+    /// The items of one row of `earlier`.
+    fn items<T: DeserializeOwned>(&self, row: &str) -> Option<Vec<T>> {
         let items: String = self
             .lock()
             .query_row(
                 "SELECT items FROM earlier WHERE agent = ?1",
-                params![agent.to_string()],
+                params![row],
                 |row| row.get(0),
             )
             .optional()
             .ok()??;
         serde_json::from_str(&items)
-            .inspect_err(
-                |err| tracing::warn!(%agent, %err, "skipping earlier items that don't parse"),
-            )
+            .inspect_err(|err| tracing::warn!(row, %err, "skipping items that don't parse"))
             .ok()
     }
 
@@ -991,12 +1014,62 @@ impl Db {
         items: &[T],
     ) -> Result<(), RecordError> {
         let items = serde_json::to_string(items)?;
-        self.lock().execute(
-            "INSERT INTO earlier (agent, items) VALUES (?1, ?2)
-             ON CONFLICT (agent) DO UPDATE SET items = excluded.items",
-            params![agent.to_string(), items],
-        )?;
+        put_items(&self.lock(), &agent.to_string(), &items)?;
         Ok(())
+    }
+
+    /// Has an agent go on with another conversation, all at once, so a stop
+    /// halfway leaves the old one or the new one. `record` is the agent
+    /// with the new one, and `earlier` the items its timeline keeps. `left`
+    /// names the conversation it leaves, with the items to keep until the
+    /// agent goes, or with none for one it takes up again. `holders` are the
+    /// holders whose records name the agent from now on, or no longer do.
+    pub fn swap_conversation<T: Serialize>(
+        &self,
+        agent: AgentId,
+        record: &impl Serialize,
+        earlier: &[T],
+        left: (&str, Option<&[T]>),
+        holders: &[(SessionId, impl Serialize)],
+    ) -> Result<(), RecordError> {
+        let id = agent.to_string();
+        let record = serde_json::to_string(record)?;
+        let earlier = serde_json::to_string(earlier)?;
+        let name = left_row(&id, left.0);
+        let items = left.1.map(serde_json::to_string).transpose()?;
+        let holders: Vec<(SessionId, String)> = holders
+            .iter()
+            .map(|(session, record)| Ok((*session, serde_json::to_string(record)?)))
+            .collect::<Result<_, serde_json::Error>>()?;
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        match items {
+            Some(items) => put_items(&tx, &name, &items)?,
+            None => tx.execute("DELETE FROM earlier WHERE agent = ?1", params![name])?,
+        };
+        put_items(&tx, &id, &earlier)?;
+        tx.execute(
+            "UPDATE held SET record = ?2 WHERE agent = ?1",
+            params![id, record],
+        )?;
+        for (session, record) in holders {
+            tx.execute(
+                "UPDATE holders SET record = ?2 WHERE session = ?1",
+                params![session.to_string(), record],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The items of a conversation an agent left, by its name, or none when
+    /// it has no such one or they don't parse.
+    pub fn left_conversation<T: DeserializeOwned>(
+        &self,
+        agent: AgentId,
+        name: &str,
+    ) -> Option<Vec<T>> {
+        self.items(&left_row(&agent.to_string(), name))
     }
 
     /// Every holder's record, the last seq read from it and its
@@ -2721,6 +2794,56 @@ mod tests {
         assert_eq!(db.earlier::<String>(agent).unwrap(), ["one", "two"]);
         db.remove_held(agent).unwrap();
         assert_eq!(db.earlier::<String>(agent), None);
+    }
+
+    #[test]
+    fn a_conversation_is_swapped_whole_or_not_at_all() {
+        let db = Db::open_in_memory().unwrap();
+        let agent = AgentId::generate();
+        let holder = SessionId::generate();
+        db.put_held(agent, &"old").unwrap();
+        db.put_earlier(agent, &["a", "b"]).unwrap();
+        db.put_holder(holder, &"runs the agent").unwrap();
+        let state = |db: &Db| {
+            (
+                db.held::<String>().unwrap(),
+                db.earlier::<String>(agent).unwrap(),
+                db.left_conversation::<String>(agent, "here"),
+                db.holders::<String>().unwrap()[0].record.clone(),
+            )
+        };
+        let before = state(&db);
+        let leave = |db: &Db| {
+            let holders = [(holder, "left")];
+            db.swap_conversation(agent, &"new", &["a"], ("here", Some(&["b"])), &holders)
+        };
+
+        // The last of its writes fails, so none of the others stay.
+        db.execute(
+            "CREATE TRIGGER no BEFORE UPDATE ON holders BEGIN SELECT RAISE(ABORT, 'no'); END",
+        )
+        .unwrap();
+        assert!(leave(&db).is_err());
+        assert_eq!(state(&db), before);
+        db.execute("DROP TRIGGER no").unwrap();
+
+        leave(&db).unwrap();
+        let want = |held: &str, earlier: &[&str], left: Option<&[&str]>, holder: &str| {
+            let all = |items: &[&str]| items.iter().map(|item| (*item).to_owned()).collect();
+            (
+                vec![held.to_owned()],
+                all(earlier),
+                left.map(all),
+                holder.to_owned(),
+            )
+        };
+        assert_eq!(state(&db), want("new", &["a"], Some(&["b"]), "left"));
+
+        // Taking it up again forgets what was kept aside.
+        let holders = [(holder, "runs the agent")];
+        db.swap_conversation(agent, &"old", &["a", "b"], ("here", None), &holders)
+            .unwrap();
+        assert_eq!(state(&db), want("old", &["a", "b"], None, "runs the agent"));
     }
 
     #[test]

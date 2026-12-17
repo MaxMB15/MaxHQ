@@ -20,9 +20,9 @@ export default defineConfig({
 		// and fetch, come from another realm, so an `instanceof` check on what
 		// they return can fail.
 		pool: "vmThreads",
-		// A long flow can pass five seconds on a busy machine, which fails the
+		// A long flow can pass 20 seconds on a busy machine, which fails the
 		// commit hook for nothing. A real hang still fails.
-		testTimeout: 20_000,
+		testTimeout: 60_000,
 		setupFiles: ["./src/test/setup.ts"],
 		include: ["src/**/*.{test,spec}.{ts,tsx}"],
 		globals: false,

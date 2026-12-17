@@ -46,6 +46,7 @@ use crate::pulls::{
     ChecksState, NewPull, PullAction, PullCheck, PullComment, PullDetail, PullFile, PullKey,
     PullListState, PullSummary,
 };
+use crate::rewind::RewindPlan;
 use crate::secret::Secret;
 use crate::skills::{
     EffectiveSkill, GlobalsPlan, LockedSkill, ProposalAction, ProposalDiff, ProposalSeen,
@@ -421,6 +422,58 @@ pub enum ClientMessage {
         /// The last turn the copy keeps. It has to have ended, and a
         /// message has to have started it.
         turn: TurnId,
+    },
+    /// Reads what taking an agent back to just before one of your messages
+    /// would do, and changes nothing. The outcome is
+    /// [`ActionOutcome::Rewind`], or a refusal that says why the agent
+    /// can't go back there. A resend hears the same. Since [`REWIND_SINCE`].
+    ReadRewind {
+        /// Matches the result.
+        key: IdempotencyKey,
+        /// The agent to take back.
+        agent: AgentId,
+        /// The turn the message started.
+        turn: TurnId,
+    },
+    /// Takes an agent back to just before one of your messages. It stays
+    /// the same agent, and carries on from what came before. What came
+    /// after leaves its timeline, which marks the place with
+    /// [`crate::timeline::ItemBody::Rewind`], and what the agent did to
+    /// files, commits and other services stays. Nothing runs until you
+    /// write to it. The outcome is [`ActionOutcome::Done`], and a refusal
+    /// changed nothing. Since [`REWIND_SINCE`].
+    RewindAgent {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The agent to take back.
+        agent: AgentId,
+        /// The turn the message started.
+        turn: TurnId,
+    },
+    /// Undoes the last [`ClientMessage::RewindAgent`]: the agent has its old
+    /// session and timeline again, as they were. It works while no message
+    /// went to the agent since, which the marker's
+    /// [`crate::timeline::ItemBody::Rewind::undo`] says. The outcome is
+    /// [`ActionOutcome::Done`], and a refusal changed nothing. Since
+    /// [`REWIND_SINCE`].
+    UndoRewind {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The agent you took back.
+        agent: AgentId,
+    },
+    /// Opens the conversation an agent left when you took it back, as a new
+    /// agent, the way [`ClientMessage::ForkAgent`] makes one. The agent
+    /// itself stays as it is, and so does the conversation, so this works
+    /// for as long as the agent exists. The outcome is
+    /// [`ActionOutcome::Started`]. Since [`REWIND_SINCE`].
+    OpenRewound {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The agent you took back.
+        agent: AgentId,
+        /// The line in its timeline where it went back.
+        marker: ItemId,
     },
     /// Sends a message to an agent.
     SendInput {
@@ -2937,6 +2990,10 @@ impl ClientMessage {
             Self::CheckFiles { .. } => CHECK_FILES_SINCE,
             Self::OpenPull { .. } => OPEN_PULL_SINCE,
             Self::ForkAgent { .. } => FORK_SINCE,
+            Self::ReadRewind { .. }
+            | Self::RewindAgent { .. }
+            | Self::UndoRewind { .. }
+            | Self::OpenRewound { .. } => REWIND_SINCE,
             Self::SearchConversations { .. } => CONVERSATION_SEARCH_SINCE,
             Self::SetFcmKey { .. } => FCM_SINCE,
             Self::SetPushToken { push, .. } if push.service == PushService::Fcm => FCM_SINCE,
@@ -2967,6 +3024,10 @@ impl ClientMessage {
         match self {
             Self::StartAgent { key, .. }
             | Self::ForkAgent { key, .. }
+            | Self::ReadRewind { key, .. }
+            | Self::RewindAgent { key, .. }
+            | Self::UndoRewind { key, .. }
+            | Self::OpenRewound { key, .. }
             | Self::SendInput { key, .. }
             | Self::CancelQueued { key, .. }
             | Self::Interrupt { key, .. }
@@ -4074,6 +4135,12 @@ pub const MOVE_FROM_ELSEWHERE_SINCE: u32 = 109;
 /// to no older `maxd`. Since protocol 110.
 pub const CONTAINER_TOKENS_SINCE: u32 = 110;
 
+/// The first protocol whose `maxd` takes an agent back to one of your
+/// messages with [`ClientMessage::RewindAgent`], and says what that would
+/// do with [`ClientMessage::ReadRewind`]. The app asks an older one nothing
+/// and says the device needs an update.
+pub const REWIND_SINCE: u32 = 111;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -4282,6 +4349,11 @@ pub enum ActionOutcome {
     Conversations {
         /// The messages that match, and what the search couldn't look at.
         search: ConversationSearch,
+    },
+    /// What a [`ClientMessage::ReadRewind`] read. Since [`REWIND_SINCE`].
+    Rewind {
+        /// What going back there would do.
+        plan: Box<RewindPlan>,
     },
     /// What a [`ClientMessage::ListIgnoredFiles`] found.
     IgnoredFiles {
@@ -6046,6 +6118,60 @@ mod tests {
         assert_eq!(sent["status"], "files_checked");
         assert_eq!(sent["there"], json!(["src/main.rs"]));
         const { assert!(CHECK_FILES_SINCE <= crate::PROTOCOL_VERSION) };
+    }
+
+    #[test]
+    fn reading_a_rewind_survives_a_round_trip_and_needs_its_protocol() {
+        use crate::rewind::{RewindPlan, RewindSession, RewindStays};
+
+        let read = ClientMessage::ReadRewind {
+            key: key(),
+            agent: agent(),
+            turn: TurnId("claude:0199a7c2".into()),
+        };
+        assert_eq!(read.since(), REWIND_SINCE);
+        assert_eq!(read.action_key(), Some(key()));
+        assert_eq!(round_trip(&read)["turn"], "claude:0199a7c2");
+        let go = ClientMessage::RewindAgent {
+            key: key(),
+            agent: agent(),
+            turn: TurnId("claude:0199a7c2".into()),
+        };
+        assert_eq!((go.since(), go.action_key()), (REWIND_SINCE, Some(key())));
+        assert_eq!(round_trip(&go)["type"], "rewind_agent");
+        let undo = ClientMessage::UndoRewind {
+            key: key(),
+            agent: agent(),
+        };
+        assert_eq!(round_trip(&undo)["type"], "undo_rewind");
+        let open = ClientMessage::OpenRewound {
+            key: key(),
+            agent: agent(),
+            marker: ItemId("maxhq-rewind-1".into()),
+        };
+        assert_eq!(round_trip(&open)["marker"], "maxhq-rewind-1");
+        for message in [undo, open] {
+            assert_eq!(message.since(), REWIND_SINCE);
+            assert_eq!(message.action_key(), Some(key()));
+        }
+
+        let mut stays = RewindStays::default();
+        (stays.commits).add(&ItemId("claude:toolu_1".into()), "1a2b3c4 Fix it".into());
+        let found = round_trip(&ActionOutcome::Rewind {
+            plan: Box::new(RewindPlan {
+                text: "Fix it".into(),
+                refs: Vec::new(),
+                attachments: Vec::new(),
+                replies: 3,
+                messages: 2,
+                session: RewindSession::Copy,
+                asks_again: true,
+                stays,
+            }),
+        });
+        assert_eq!(found["status"], "rewind");
+        assert_eq!(found["plan"]["session"], "copy");
+        assert_eq!(found["plan"]["stays"]["commits"]["count"], 1);
     }
 
     #[test]

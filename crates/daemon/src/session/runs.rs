@@ -263,6 +263,12 @@ impl Manager {
         let Some(row) = self.db.user_run::<TimelineItem>(agent, &id.0) else {
             return;
         };
+        // One that went when you took the agent back stays away.
+        let gone = (self.held.get(&agent).and_then(|held| held.rewinds.at()))
+            .is_some_and(|at| row.at < at);
+        if gone && !(self.timelines.get(&agent)).is_some_and(|timeline| timeline.contains(id)) {
+            return;
+        }
         let mut item = row.record;
         self.show_readings(agent, &mut item);
         self.timeline_events(vec![(agent, TimelineEvent::Upsert { item })]);

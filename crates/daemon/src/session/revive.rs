@@ -1876,6 +1876,17 @@ impl Manager {
             let driver = match record.vendor {
                 vendor if one_process_per_agent(vendor) => {
                     let Some(held) = record.agent.and_then(|agent| self.held.get(&agent)) else {
+                        if record.agent.is_none() && record.workspace.is_none() {
+                            // Its agent went on in another session, and the
+                            // run before stopped ahead of it. It mustn't run
+                            // beside one that takes its session up again.
+                            let ended = self.holders.end(session, None);
+                            tokio::spawn(async move {
+                                if let Ended::Unconfirmed { reason, .. } = ended.await {
+                                    warn!(%session, "couldn't end a holder no agent has: {reason}");
+                                }
+                            });
+                        }
                         let _ = self.db.remove_holder(session);
                         continue;
                     };
