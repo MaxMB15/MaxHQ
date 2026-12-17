@@ -9,7 +9,8 @@
 //! agent moved and points the tasks at the new one. A move that fails
 //! after the stop leaves the old agent stopped, so a message resumes it,
 //! and unmarked. An agent's move of itself runs the same steps, as
-//! `move_self` says.
+//! `move_self` says. The work in its folder goes along before the new agent
+//! starts, as `move_work` says.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -19,7 +20,7 @@ use std::time::Instant;
 use maxhq_core::agents::{arrival_mode, runnable, task_permission};
 use maxhq_core::handoff::{self, Usage};
 use maxhq_core::tools::agents::MAX_LIST;
-use maxhq_core::{inbox, names};
+use maxhq_core::{inbox, moving, names};
 use maxhq_protocol::agents::{
     Actor, AgentAt, AgentMoveStep, Arrival, Departure, MoveCheck, MoveRight, MoveTo, Moved,
     Permission, ToolAnswer,
@@ -30,6 +31,7 @@ use maxhq_protocol::model::{InboxChange, WorkspaceLocation};
 use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::tasks::{Maker, Task, TaskTarget};
 use maxhq_protocol::timeline::ItemId;
+use maxhq_protocol::work::{MoveWork, WorkLook};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 use tracing::warn;
@@ -43,11 +45,17 @@ use super::lookups::Take;
 use super::move_room::Tools;
 use super::move_self::{Carry, OwnLooked, Went};
 use super::move_tool::{Asking, Looked};
+use super::move_work::{Away, Taking, STEP_WITHIN};
 use super::requests::usable_folder;
 use super::{refused, stopping, Input, Manager, Sessions};
 use crate::agents::{PeerCalls, Unreachable};
+use crate::drive::codex::requests::visible;
 use crate::drive::ToolResult;
 use crate::moves::vendor_name;
+use crate::work::Works;
+use crate::worktrees::Tree;
+
+pub(super) use maxhq_core::moving::sentence;
 
 /// Where a step's outcome goes.
 pub(super) type Done = oneshot::Sender<ActionOutcome>;
@@ -65,7 +73,6 @@ const TARGETS_THERE: &str = "An agent that moves to this device runs under one o
                              agents listed run here, newest first, and can move elsewhere.";
 
 /// The moves in flight.
-#[derive(Default)]
 pub(super) struct Moves {
     /// The agents this device moves now.
     pub(super) moving: HashSet<AgentId>,
@@ -83,9 +90,33 @@ pub(super) struct Moves {
     pub(super) carry: HashMap<AgentId, Carry>,
     /// Where you let agents move without asking, as this device keeps it.
     pub(super) rights: Vec<MoveRight>,
+    /// The work that goes along, on its way out of this device or in.
+    pub(super) works: Works,
+    /// The agents here whose work is on its way to another device. Nothing
+    /// starts one again until it's there or the move is off.
+    pub(super) away: HashMap<AgentId, Away>,
+    /// The worktrees such work landed in, by the start of the agent that
+    /// gets each.
+    pub(super) landed: HashMap<IdempotencyKey, Tree>,
 }
 
 impl Moves {
+    /// No moves yet, with the work of those to come kept in `works`.
+    pub(super) fn new(works: Works) -> Self {
+        Self {
+            moving: HashSet::new(),
+            waiting: HashMap::new(),
+            asking: Vec::new(),
+            looking: HashMap::new(),
+            leaving: HashSet::new(),
+            carry: HashMap::new(),
+            rights: Vec::new(),
+            works,
+            away: HashMap::new(),
+            landed: HashMap::new(),
+        }
+    }
+
     /// When the next card nobody answers runs out.
     pub(super) fn deadline(&self) -> Option<Instant> {
         self.asking.iter().map(|asking| asking.until).min()
@@ -109,6 +140,8 @@ pub(super) struct Carrying {
     pub(super) along: Along,
     /// Names the move when it may be asked for again.
     pub(super) key: Option<IdempotencyKey>,
+    /// The work in its folder, when that goes along.
+    pub(super) work: Option<Taking>,
 }
 
 /// A step that waits for a stop or a start.
@@ -135,8 +168,22 @@ pub(super) enum Later {
     Located {
         to: MoveTo,
         project: Option<ProjectId>,
+        work: Option<Box<WorkLook>>,
         folder: Result<PathBuf, String>,
         done: Done,
+    },
+    /// The worktree that the work of an agent that arrives landed in, or
+    /// none when it isn't here any more.
+    Claimed {
+        from: DeviceId,
+        arrival: Box<Arrival>,
+        tree: Option<Box<Tree>>,
+        done: Done,
+    },
+    /// Both devices said what a move would do with an agent's work.
+    LookedAt {
+        key: IdempotencyKey,
+        outcome: ActionOutcome,
     },
     /// Both devices said what they could about a move a tool asked for.
     Looked(Box<Looked>),
@@ -192,9 +239,10 @@ impl Manager {
             from,
             to,
             stop,
+            work,
         } = message
         else {
-            return;
+            return self.look_at_move(conn, message);
         };
         match self.keys.begin(key, conn) {
             Seen::New => {}
@@ -204,7 +252,8 @@ impl Manager {
                 return;
             }
         }
-        if let Some(outcome) = self.move_agent(key, agent, from, to, stop) {
+        let saw = work.map(|work| *work);
+        if let Some(outcome) = self.move_agent(key, agent, from, to, stop, saw) {
             self.finish(key, Outcome::Action(outcome));
         }
     }
@@ -212,6 +261,8 @@ impl Manager {
     /// Moves `agent` from `from` to `to`, and answers `key` with the new
     /// agent once it runs, or with why it doesn't. `stop` stops a turn
     /// that runs or a prompt that waits; without it, such an agent stays.
+    /// `saw` is what you saw the move do with the work in its folder. With
+    /// none, as from an older app, that work stays.
     pub(super) fn move_agent(
         &mut self,
         key: IdempotencyKey,
@@ -219,6 +270,7 @@ impl Manager {
         from: DeviceId,
         to: MoveTo,
         stop: bool,
+        saw: Option<MoveWork>,
     ) -> Option<ActionOutcome> {
         let home = self.device;
         if self.agent_tools.peers.home().unwrap_or(home) != home {
@@ -240,7 +292,11 @@ impl Manager {
         let tx = self.tx.clone();
         let device = to.device;
         tokio::spawn(async move {
-            let outcome = mover.run(agent, from, to, project, stop, along).await;
+            let at = AgentAt {
+                device: from,
+                agent,
+            };
+            let outcome = mover.run(at, to, project, stop, along, saw).await;
             let later = Later::Ran {
                 key,
                 agent,
@@ -303,6 +359,7 @@ impl Manager {
     pub(super) fn mover(&self) -> Mover {
         Mover {
             here: self.device,
+            name: self.booked_name(self.device),
             tx: self.tx.clone(),
             peers: self.agent_tools.peers.clone(),
         }
@@ -344,14 +401,22 @@ impl Manager {
             Later::Located {
                 to,
                 project,
+                work,
                 folder,
                 done,
             } => match folder {
-                Ok(path) => self.answer_check(&to, project, Some(path), done),
+                Ok(path) => self.answer_check(&to, project, work, Some(path), done),
                 Err(reason) => {
                     let _ = done.send(refused(reason));
                 }
             },
+            Later::Claimed {
+                from,
+                arrival,
+                tree,
+                done,
+            } => self.arrive_here(from, arrival, tree.map(|tree| *tree), done),
+            Later::LookedAt { key, outcome } => self.finish(key, Outcome::Action(outcome)),
             Later::Ran {
                 key,
                 agent,
@@ -382,6 +447,10 @@ impl Manager {
         let Some(waiting) = self.moves.waiting.remove(&key) else {
             return;
         };
+        // A start that was refused never took its worktree.
+        if let Some(tree) = self.moves.landed.remove(&key) {
+            self.discard_landed(tree);
+        }
         let outcome = match outcome {
             Outcome::Action(outcome) => outcome.clone(),
             Outcome::Answer(_) => refused("MaxHQ couldn't do that."),
@@ -430,7 +499,7 @@ impl Manager {
                 };
                 let _ = done.send(ActionOutcome::Tool { answer });
             }
-            AgentMoveStep::Check { to, project } => self.check_move(to, project, done),
+            AgentMoveStep::Check { to, project, work } => self.check_move(to, project, work, done),
             AgentMoveStep::Look { agent } => {
                 let refusal = self.kept_from_leaving(agent, false);
                 let (Some(mut departure), None) = (self.departure(agent), &refusal) else {
@@ -446,22 +515,52 @@ impl Manager {
                 });
             }
             AgentMoveStep::Leave { agent, stop } => self.leave_device(agent, stop, done),
-            AgentMoveStep::Arrive { arrival } => self.arrive_here(from, arrival, done),
+            AgentMoveStep::Arrive { arrival } => match (&arrival.work, arrival.key) {
+                // The worktree it starts in is fetched first, unless it
+                // came already.
+                (Some(_), Some(key)) => {
+                    if let Some(done) = self.came(key, done) {
+                        self.claim_landed(from, arrival, key, done);
+                    }
+                }
+                _ => self.arrive_here(from, arrival, None, done),
+            },
+            AgentMoveStep::HasCome { key } => {
+                if let Some(done) = self.came(key, done) {
+                    let _ = done.send(ActionOutcome::Done);
+                }
+            }
             AgentMoveStep::Settle { agent, to, revoke } => {
                 let _ = done.send(self.settle_moved(from, agent, to, &revoke));
             }
             AgentMoveStep::CarryOn { agent, from } => {
                 let _ = done.send(self.carry_on_here(agent, &from));
             }
+            step @ (AgentMoveStep::LookAtWork { .. }
+            | AgentMoveStep::PackWork { .. }
+            | AgentMoveStep::ReadWork { .. }
+            | AgentMoveStep::ExpectWork { .. }
+            | AgentMoveStep::WriteWork { .. }
+            | AgentMoveStep::LandWork { .. }
+            | AgentMoveStep::DropWork { .. }) => self.work_step(step, done),
         }
     }
 
     /// Checks that an agent can start here as `to` says, without starting
-    /// it. A folder is looked for off the loop.
-    fn check_move(&mut self, to: MoveTo, project: Option<ProjectId>, done: Done) {
+    /// it, and where the `work` in its folder would land. A folder is looked
+    /// for off the loop.
+    fn check_move(
+        &mut self,
+        to: MoveTo,
+        project: Option<ProjectId>,
+        work: Option<Box<WorkLook>>,
+        done: Done,
+    ) {
         let path = match &to.place {
             AgentPlace::Folder { path } => PathBuf::from(path),
-            AgentPlace::Workspace { .. } => return self.answer_check(&to, project, None, done),
+            AgentPlace::Workspace { .. } => {
+                return self.answer_check(&to, project, work, None, done)
+            }
         };
         let hub = self.hub.clone();
         let tx = self.tx.clone();
@@ -470,6 +569,7 @@ impl Manager {
             let later = Later::Located {
                 to,
                 project,
+                work,
                 folder,
                 done,
             };
@@ -483,11 +583,15 @@ impl Manager {
         &self,
         to: &MoveTo,
         project: Option<ProjectId>,
+        work: Option<Box<WorkLook>>,
         folder: Option<PathBuf>,
         done: Done,
     ) {
         match self.move_checked(to, folder) {
-            Ok((check, tools, folder)) => self.add_room(check, &tools, folder, project, done),
+            Ok((check, tools, folder)) => {
+                let landing = self.landing_there(work, check.workspace, folder.clone());
+                self.add_room(check, &tools, folder, project, landing, done);
+            }
             Err(reason) => {
                 let _ = done.send(refused(reason));
             }
@@ -497,7 +601,7 @@ impl Manager {
     /// What the agent will run as here, with the tools it finds and the
     /// folder on this device it runs in, or why it can't. `folder` is the
     /// folder place, once found.
-    fn move_checked(
+    pub(super) fn move_checked(
         &self,
         to: &MoveTo,
         folder: Option<PathBuf>,
@@ -543,6 +647,7 @@ impl Manager {
             mode: Some(runnable(spec.vendor, self.default_mode())),
             container: info.guest.map(|guest| self.workspace_name(guest)),
             room: None,
+            work: None,
         };
         let folder = info.guest.is_none().then_some(info.cwd);
         Ok((check, tools, folder))
@@ -689,33 +794,60 @@ impl Manager {
         });
     }
 
-    /// Starts the agent that moves here, from what it took along. One that
-    /// came already under the same key isn't started twice: the device that
-    /// runs the move asks again after a restart.
-    fn arrive_here(&mut self, from: DeviceId, arrival: Box<Arrival>, done: Done) {
-        if let Some(key) = arrival.key {
-            let came = |held: &&super::held::Held| held.arrived == Some(key);
-            if let Some(held) = self.held.values().find(came) {
-                let agent = held.agent.id;
-                let _ = done.send(ActionOutcome::Started { agent });
-                return;
-            }
-            let starting = self
-                .moves
-                .waiting
-                .values_mut()
-                .find_map(|waiting| match waiting {
-                    Waiting::Arrive { arrival, done, .. } if arrival.key == Some(key) => Some(done),
-                    _ => None,
-                });
-            if let Some(asked) = starting {
+    /// Answers `done` with the agent the move `key` brought here, once it
+    /// started, or gives `done` back when none came.
+    fn came(&mut self, key: IdempotencyKey, done: Done) -> Option<Done> {
+        let came = |held: &&super::held::Held| held.arrived == Some(key);
+        if let Some(held) = self.held.values().find(came) {
+            let agent = held.agent.id;
+            let _ = done.send(ActionOutcome::Started { agent });
+            return None;
+        }
+        let starting = self
+            .moves
+            .waiting
+            .values_mut()
+            .find_map(|waiting| match waiting {
+                Waiting::Arrive { arrival, done, .. } if arrival.key == Some(key) => Some(done),
+                _ => None,
+            });
+        match starting {
+            Some(asked) => {
                 *asked = done;
-                return;
+                None
             }
+            None => Some(done),
+        }
+    }
+
+    /// Starts the agent that moves here, from what it took along, in the
+    /// worktree its work landed in when that came too. One that came already
+    /// under the same key isn't started twice: the device that runs the move
+    /// asks again after a restart.
+    fn arrive_here(
+        &mut self,
+        from: DeviceId,
+        arrival: Box<Arrival>,
+        tree: Option<Tree>,
+        done: Done,
+    ) {
+        let done = match arrival.key {
+            Some(key) => match self.came(key, done) {
+                Some(done) => done,
+                None => return,
+            },
+            None => done,
+        };
+        if arrival.work.is_some() && tree.is_none() {
+            let _ = done.send(refused("The work that came for it isn't here any more."));
+            return;
         }
         let mut spec = match self.spec_here(&arrival.to) {
             Ok(spec) => spec,
             Err(reason) => {
+                if let Some(tree) = tree {
+                    self.discard_landed(tree);
+                }
                 let _ = done.send(refused(reason));
                 return;
             }
@@ -732,6 +864,10 @@ impl Manager {
         spec.effort.clone_from(&departure.effort);
         spec.title = Some(departure.title.clone());
         let key = internal_key();
+        if let Some(tree) = tree {
+            spec.worktree = Some(Box::default());
+            self.moves.landed.insert(key, tree);
+        }
         // The start may finish at once, so the step waits for it first.
         self.moves.waiting.insert(
             key,
@@ -748,15 +884,19 @@ impl Manager {
     /// its first message start from the summary, and keeps the copies of
     /// the permissions of the tasks that follow it.
     fn arrived_here(&mut self, agent: AgentId, arrival: &Arrival, from: DeviceId) {
+        let work = arrival.work.as_deref();
+        let came = moving::work::arrived(work, &visible(&arrival.departure.device));
         if let Some(held) = self.held.get_mut(&agent) {
             held.moved = Some(Box::new(Moved {
                 to: None,
                 from: Some(arrival.from),
+                work: work.is_some(),
             }));
             held.arrived = arrival.key;
+            let brief = arrival.departure.brief.as_deref();
             // The lines around the summary are written here, so the device
             // it left only fills in what goes between them.
-            held.handoff = arrival.departure.brief.as_deref().map(|brief| Handoff {
+            held.handoff = (brief.is_some() || work.is_some()).then(|| Handoff {
                 marker: ItemId(format!("maxhq-moved-{}", Uuid::now_v7())),
                 since: None,
                 context: None,
@@ -764,6 +904,7 @@ impl Manager {
                     arrival.from.agent,
                     arrival.from.device,
                     brief,
+                    &visible(&came),
                 )),
             });
         }
@@ -792,6 +933,7 @@ impl Manager {
             return ActionOutcome::UnknownAgent;
         };
         held.moved.get_or_insert_with(Box::default).to = Some(to);
+        self.moves.away.remove(&agent);
         self.agent_tools.notes.remove(&agent);
         self.save(agent);
         self.publish(agent);
@@ -848,32 +990,39 @@ fn is_task_copy(permission: &Permission, home: DeviceId) -> bool {
 
 /// Runs a move's steps in order, off the loop, asking each device for its
 /// step: this one through the manager, others over their links.
+#[derive(Clone)]
 pub(super) struct Mover {
     here: DeviceId,
-    tx: mpsc::UnboundedSender<Input>,
+    /// This device's name.
+    name: String,
+    pub(super) tx: mpsc::UnboundedSender<Input>,
     peers: Arc<dyn PeerCalls>,
 }
 
 impl Mover {
     /// What `device` answers a step with.
     pub(super) async fn step(&self, device: DeviceId, step: AgentMoveStep) -> ActionOutcome {
+        self.try_step(device, step)
+            .await
+            .unwrap_or_else(|Unreachable(reason)| refused(reason))
+    }
+
+    /// What `device` answers a step with, or that it's out of reach.
+    pub(super) async fn try_step(
+        &self,
+        device: DeviceId,
+        step: AgentMoveStep,
+    ) -> Result<ActionOutcome, Unreachable> {
         if device != self.here {
-            return self
-                .peers
-                .move_step(device, step)
-                .await
-                .unwrap_or_else(|Unreachable(reason)| refused(reason));
+            return self.peers.move_step(device, step).await;
         }
         let (done, answer) = oneshot::channel();
-        let later = Later::Step {
+        self.tell(Later::Step {
             from: self.here,
             step,
             done,
-        };
-        if self.tx.send(Input::Move(Box::new(later))).is_err() {
-            return refused(stopping().text);
-        }
-        answer.await.unwrap_or_else(|_| refused(stopping().text))
+        });
+        Ok(answer.await.unwrap_or_else(|_| refused(stopping().text)))
     }
 
     /// This device.
@@ -881,50 +1030,66 @@ impl Mover {
         self.here
     }
 
-    /// Hands the manager something that came back for a move.
-    pub(super) fn tell(&self, later: Later) {
-        let _ = self.tx.send(Input::Move(Box::new(later)));
+    /// The name you gave a device.
+    pub(super) fn name_of(&self, device: DeviceId) -> String {
+        if device == self.here {
+            return self.name.clone();
+        }
+        let name = self.peers.name_of(device);
+        visible(&name.unwrap_or_else(|| device.to_string()))
     }
 
     /// Asks the device an agent goes to what it will run as there, and how
     /// much room it has. `project` is the one the agent works in.
-    pub(super) async fn check(&self, to: &MoveTo, project: Option<ProjectId>) -> ActionOutcome {
+    async fn check(&self, to: &MoveTo, project: Option<ProjectId>) -> ActionOutcome {
         let check = AgentMoveStep::Check {
             to: to.clone(),
             project,
+            work: None,
         };
         self.step(to.device, check).await
     }
 
-    /// Checks the device the agent goes to, stops it where it is, starts
-    /// the new one, and marks the old one moved. Answers with the new
-    /// agent.
+    /// Checks the device the agent goes to, and what you `saw` of its work,
+    /// stops it where it is, starts the new one, and marks the old one
+    /// moved. Answers with the new agent.
     async fn run(
         self,
-        agent: AgentId,
-        from: DeviceId,
+        was: AgentAt,
         to: MoveTo,
         project: Option<ProjectId>,
         stop: bool,
         along: Along,
+        saw: Option<MoveWork>,
     ) -> ActionOutcome {
-        match self.check(&to, project).await {
-            ActionOutcome::Checked { .. } => {}
-            other => return refused(failure(&other)),
-        }
+        let AgentAt {
+            device: from,
+            agent,
+        } = was;
+        let work = match saw {
+            None => match self.check(&to, project).await {
+                ActionOutcome::Checked { .. } => None,
+                other => return refused(failure(&other)),
+            },
+            Some(saw) => match self.look(was, &to, project).await {
+                Ok(looked) => match self.takes(&saw, &looked, from, to.device) {
+                    Ok(work) => work,
+                    Err(reason) => return refused(format!("The agent didn't move. {reason}")),
+                },
+                Err(reason) => return refused(reason),
+            },
+        };
         let departure = match self.step(from, AgentMoveStep::Leave { agent, stop }).await {
             ActionOutcome::Departed { departure } => departure,
             other => return refused(failure(&other)),
         };
         let carrying = Carrying {
-            agent: AgentAt {
-                device: from,
-                agent,
-            },
+            agent: was,
             to,
             departure: *departure,
             along,
             key: None,
+            work,
         };
         match self.carry(carrying).await {
             Ok(agent) => ActionOutcome::Started { agent },
@@ -936,8 +1101,9 @@ impl Mover {
         }
     }
 
-    /// Starts an agent that left again where it goes, and marks the old one
-    /// moved. Gives the new agent, or why it didn't start.
+    /// Starts an agent that left again where it goes, once its work is there
+    /// when that goes along, and marks the old one moved. Gives the new
+    /// agent, or why it didn't start.
     pub(super) async fn carry(&self, carrying: Carrying) -> Result<AgentId, String> {
         let Carrying {
             agent: was,
@@ -945,40 +1111,68 @@ impl Mover {
             departure,
             along,
             key,
+            work,
         } = carrying;
         let device = to.device;
-        let arrive = AgentMoveStep::Arrive {
-            arrival: Box::new(Arrival {
-                to,
-                from: was,
-                departure,
-                grants: along.grants,
-                key,
-            }),
+        let mut arrival = Arrival {
+            to,
+            from: was,
+            departure,
+            grants: along.grants,
+            key,
+            work: None,
         };
-        let new = match self.step(device, arrive).await {
+        let mut sent = None;
+        let started = match work {
+            None => {
+                let arrival = Box::new(arrival);
+                self.step(device, AgentMoveStep::Arrive { arrival }).await
+            }
+            Some(work) => {
+                let key = key.unwrap_or_else(IdempotencyKey::generate);
+                arrival.key = Some(key);
+                sent = Some(key);
+                let brought = async {
+                    let work = self.bring(was, &arrival.to, key, work).await?;
+                    arrival.work = Some(Box::new(work));
+                    let arrival = Box::new(arrival);
+                    // Asking twice starts one agent, so a link that drops
+                    // now costs nothing.
+                    let arrive = AgentMoveStep::Arrive { arrival };
+                    Ok::<_, String>(self.patient(device, arrive, STEP_WITHIN).await?)
+                };
+                let started = brought.await.unwrap_or_else(refused);
+                if !matches!(started, ActionOutcome::Started { .. }) {
+                    self.drop_later(key, device);
+                    // The old agent works on once its device let go of it.
+                    self.drop_work(key, was.device).await;
+                }
+                started
+            }
+        };
+        let new = match started {
             ActionOutcome::Started { agent } => agent,
             other => return Err(failure(&other)),
         };
+        self.settle(was, AgentAt { device, agent: new }, along.revoke)
+            .await;
+        if let Some(key) = sent {
+            self.drop_later(key, was.device);
+        }
+        Ok(new)
+    }
+
+    /// Has the device the agent `was` on mark it moved to `is`, and give
+    /// back the permissions in `revoke`.
+    pub(super) async fn settle(&self, was: AgentAt, is: AgentAt, revoke: Vec<PermissionId>) {
         let settle = AgentMoveStep::Settle {
             agent: was.agent,
-            to: AgentAt { device, agent: new },
-            revoke: along.revoke,
+            to: is,
+            revoke,
         };
         let settled = self.step(was.device, settle).await;
         if !matches!(settled, ActionOutcome::Done) {
             warn!(agent = %was.agent, reason = failure(&settled), "the moved agent couldn't be marked moved");
         }
-        Ok(new)
-    }
-}
-
-/// `reason` as a sentence, ending in a period.
-pub(super) fn sentence(reason: &str) -> String {
-    let reason = reason.trim_end();
-    if reason.ends_with(['.', '!', '?']) {
-        reason.to_owned()
-    } else {
-        format!("{reason}.")
     }
 }

@@ -3,7 +3,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import type { NewPull, OpenedPull } from "../bindings";
+import type { MoveTo, MoveWork, NewPull, OpenedPull } from "../bindings";
 
 import { requestCalls } from "./request-source";
 
@@ -59,5 +59,34 @@ describe("forkAgent", () => {
 		await expect(requestCalls(ask).forkAgent("agent-1", "turn-1")).rejects.toThrow(
 			"That turn hasn't ended"
 		);
+	});
+});
+
+describe("lookAtMove", () => {
+	it("gives what becomes of the work, or null from an old maxd, and throws a refusal", async () => {
+		const to: MoveTo = {
+			device: "device-2",
+			account: "account-1",
+			model: null,
+			place: { type: "workspace", workspace: "workspace-1" },
+		};
+		const work: MoveWork = { commits: 1, files: 2, ignored: 0, bytes: 1200 };
+		for (const data of [work, null]) {
+			const ask = vi.fn().mockResolvedValue({ status: "ok", data });
+			const looked = requestCalls(ask).lookAtMove("mac", "agent-1", "device-1", to);
+			await expect(looked).resolves.toEqual(data);
+			expect(ask).toHaveBeenCalledExactlyOnceWith({
+				kind: "look_at_move",
+				device: "mac",
+				agent: "agent-1",
+				from: "device-1",
+				to,
+			});
+		}
+		const error = { kind: "failed", message: "devbox didn't answer." };
+		const ask = vi.fn().mockResolvedValue({ status: "error", error });
+		await expect(
+			requestCalls(ask).lookAtMove("mac", "agent-1", "device-1", to)
+		).rejects.toThrow("devbox didn't answer");
 	});
 });

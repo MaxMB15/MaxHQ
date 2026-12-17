@@ -46,6 +46,7 @@ mod move_rights;
 mod move_room;
 mod move_self;
 mod move_tool;
+mod move_work;
 mod moved;
 mod note_tools;
 mod owner_words;
@@ -111,6 +112,7 @@ use uuid::Uuid;
 use crate::db::{AnswerRow, Db};
 use crate::drive::{ChildExit, Staged, ToolDone};
 use crate::hub::{self, Hub};
+use crate::work::Works;
 
 use attach::Attachments;
 use clock::Clock;
@@ -1024,6 +1026,10 @@ impl Manager {
         let agent_tools =
             agent_tools::AgentTools::load(&config.db, config.peers, config.leases, config.keys);
         let tasks = scheduled::Book::load(&config.db, config.hooks, config.funnel);
+        let works = Works::new(
+            config.attachments.with_file_name("moving"),
+            config.db.clone(),
+        );
         Self {
             agent_tools,
             actions,
@@ -1086,7 +1092,7 @@ impl Manager {
             trust_restarts: HashSet::new(),
             trust_fresh: HashSet::new(),
             moved: HashMap::new(),
-            moves: move_agent::Moves::default(),
+            moves: move_agent::Moves::new(works),
             gauge: config.gauge,
             worktrees: worktrees::Worktrees::default(),
             links: HashMap::new(),

@@ -1655,12 +1655,14 @@ async fn only_its_own_request_changes_what_a_projects_worktrees_get() {
     let get = ProjectWorktrees {
         copy: vec![".env".to_owned(), " ".to_owned()],
         setup: Some(" pnpm install ".to_owned()),
+        move_along: true,
     };
     let set = |get| manager.set_project_worktrees(device_id(), project_id(), get);
     assert_eq!(set(get.clone()), ActionOutcome::Done);
     let kept = ProjectWorktrees {
         copy: vec![".env".to_owned()],
         setup: Some("pnpm install".to_owned()),
+        move_along: true,
     };
     assert_eq!(manager.project_settings(project_id()).worktrees, kept);
     assert_eq!(rig.db.project_settings().unwrap()[0].worktrees, kept);

@@ -254,6 +254,8 @@ pub(super) fn plan_message(
                 from: device,
                 to,
                 stop: false,
+                // The plan's card says only a summary carries over.
+                work: None,
             };
             (message, Waited::Move)
         }

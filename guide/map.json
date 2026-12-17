@@ -601,6 +601,7 @@
         "Hooks, CI and task files",
         "Worktrees",
         "Ignored files that come along",
+        "Take them along when an agent moves",
         "Setup command"
       ],
       "title": "A project's settings"

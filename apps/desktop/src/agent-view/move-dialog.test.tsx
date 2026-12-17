@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import App from "@/App";
 import { mockSource } from "@/data/mock-source";
-import { FOLDERS_SINCE, MOVE_AGENT_SINCE } from "@maxhq/shared/bindings";
+import { FOLDERS_SINCE, MOVE_AGENT_SINCE, type MoveWork } from "@maxhq/shared/bindings";
 import { DEVBOX, DEVBOX_CLAUDE, MAC, MHQ_WORKSPACE } from "@maxhq/shared/data/mock-view";
 import type { DataSource } from "@maxhq/shared/data/source";
 import { FixedNow } from "@maxhq/shared/lib/clock";
@@ -74,8 +74,9 @@ describe("moving an agent", () => {
 		expect(dialog.getByRole("combobox", { name: "Folder, Comet" })).toBeInTheDocument();
 		expect(dialog.getByText("Not signed in on devbox")).toBeInTheDocument();
 		expect(dialog.getByText("It goes on with Claude on devbox.")).toBeInTheDocument();
-		// It isn't in a turn, so nothing stops first.
-		expect(dialog.getByRole("button", { name: "Move" })).toBeEnabled();
+		// It isn't in a turn, so nothing stops first. It waits for what both
+		// devices say of its work.
+		await waitFor(() => expect(dialog.getByRole("button", { name: "Move" })).toBeEnabled());
 
 		fireEvent.click(dialog.getByRole("button", { name: "Sign in to Cursor" }));
 		const settings = await screen.findByRole("dialog", { name: "Settings" });
@@ -92,6 +93,9 @@ describe("moving an agent", () => {
 		expect(dialog.getByRole("combobox", { name: "Folder, MaxHQ" })).toBeInTheDocument();
 		expect(dialog.getByText("Its current turn stops.")).toBeInTheDocument();
 		expect(dialog.getByText("2 automations will follow it.")).toBeInTheDocument();
+		await waitFor(() =>
+			expect(dialog.getByRole("button", { name: "Stop and move" })).toBeEnabled()
+		);
 		fireEvent.click(dialog.getByRole("button", { name: "Stop and move" }));
 
 		await waitFor(() =>
@@ -106,7 +110,8 @@ describe("moving an agent", () => {
 					place: { type: "workspace", workspace: MHQ_WORKSPACE },
 					mode: "auto",
 				},
-				true
+				true,
+				expect.objectContaining({ commits: 2, files: 5 })
 			)
 		);
 		// The new agent opens, and leads back to the old one.
@@ -132,6 +137,9 @@ describe("moving an agent", () => {
 		expect(full).toHaveTextContent("devbox's default");
 		fireEvent.pointerDown(full, { pointerType: "mouse" });
 		fireEvent.click(full);
+		await waitFor(() =>
+			expect(dialog.getByRole("button", { name: "Stop and move" })).toBeEnabled()
+		);
 		fireEvent.click(dialog.getByRole("button", { name: "Stop and move" }));
 		await waitFor(() =>
 			expect(move).toHaveBeenCalledWith(
@@ -139,9 +147,67 @@ describe("moving an agent", () => {
 				"agent-release",
 				MAC,
 				expect.objectContaining({ mode: "full_access" }),
-				true
+				true,
+				expect.anything()
 			)
 		);
+	});
+
+	it("says what becomes of the agent's work before it lets you move it", async () => {
+		const source = renderApp();
+		let answer: (work: MoveWork) => void = () => {};
+		const look = vi
+			.spyOn(source, "lookAtMove")
+			.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+		const move = vi.spyOn(source, "moveAgent").mockReturnValue(new Promise(() => {}));
+		await openAgent("Comet", /Seek bar thumbnails/);
+		const dialog = await openMove("Seek bar thumbnails");
+		expect(await dialog.findByText("Looking at the work in its folder…")).toBeInTheDocument();
+		expect(dialog.getByRole("button", { name: "Move" })).toBeDisabled();
+		await waitFor(() => expect(look).toHaveBeenCalled());
+		const work: MoveWork = {
+			commits: 1,
+			files: 2,
+			ignored: 1,
+			ignored_names: [".env"],
+			bytes: 1_200_000,
+			lands: { path: "/trees/comet/seek", branch: "seek" },
+			warnings: [{ about: "shared_folder", agents: 2 }],
+		};
+		await act(async () => answer(work));
+		expect(
+			dialog.getByText(
+				"Goes along: 1 unpushed commit and 2 changed files, about 1.2 MB, straight from Mac to devbox."
+			)
+		).toBeInTheDocument();
+		expect(dialog.getByText(/\/trees\/comet\/seek, on branch seek\./)).toBeInTheDocument();
+		expect(dialog.getByText(/stays on Mac: \.env/)).toBeInTheDocument();
+		expect(dialog.getByText(/2 other agents work in the same folder/)).toBeInTheDocument();
+
+		fireEvent.click(dialog.getByRole("button", { name: "Move" }));
+		expect(move.mock.lastCall?.[5]).toEqual(work);
+		expect(await dialog.findByText(/Its work is on the way/)).toBeInTheDocument();
+		expect(dialog.getByRole("button", { name: "Close" })).toBeEnabled();
+	});
+
+	it("says why it couldn't look, and moves nothing until it could", async () => {
+		const source = renderApp();
+		const look = vi
+			.spyOn(source, "lookAtMove")
+			.mockRejectedValueOnce(new Error("devbox didn't answer."))
+			.mockResolvedValue(null);
+		const move = vi.spyOn(source, "moveAgent");
+		await openAgent("Comet", /Seek bar thumbnails/);
+		const dialog = await openMove("Seek bar thumbnails");
+		expect(await dialog.findByRole("alert")).toHaveTextContent("devbox didn't answer.");
+		expect(dialog.getByRole("button", { name: "Move" })).toBeDisabled();
+		fireEvent.click(dialog.getByRole("button", { name: "Try again" }));
+		// The Mac's maxd turns out to be too old, so the work stays.
+		await waitFor(() => expect(dialog.getByRole("button", { name: "Move" })).toBeEnabled());
+		expect(look).toHaveBeenCalledTimes(2);
+		expect(dialog.getByText(/Files and uncommitted changes in .* stay on Mac\./)).toBeVisible();
+		fireEvent.click(dialog.getByRole("button", { name: "Move" }));
+		expect(move.mock.lastCall?.[5]).toBeNull();
 	});
 
 	it("suggests folders on the device it moves to, and browses them", async () => {

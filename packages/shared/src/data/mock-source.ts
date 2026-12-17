@@ -31,6 +31,7 @@ import {
 	type LinkState,
 	type LoginKind,
 	type MoveTo,
+	type MoveWork,
 	type PermissionMode,
 	type SshIncludeState,
 	type Timestamp,
@@ -43,6 +44,7 @@ import {
 import type { Entity } from "../fleet/wire";
 import { apply, inboxOf, isSnoozed } from "../view/inbox";
 import { networkReady } from "../settings/network-access";
+import { workGoes } from "../agent-access/move-work";
 import { narrower } from "../settings/permission";
 import { idOf, keyOf as entityKey } from "../view/replica";
 import { givenName } from "../ui/rename-agent";
@@ -978,7 +980,8 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		id: AgentId,
 		from: DeviceId,
 		to: MoveTo,
-		stop: boolean
+		stop: boolean,
+		work?: MoveWork | null
 	): Promise<ActionResult> => {
 		if (device !== MAC) return refused("Only the device that runs the MaxHQ app moves agents.");
 		if (from === to.device) return refused("The agent is on that device already.");
@@ -1037,10 +1040,35 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 					moved: { to: { device: to.device, agent: moved } },
 				};
 			}
-			return e.id === moved ? { ...e, moved: { from: { device: from, agent: id } } } : e;
+			const back = { device: from, agent: id };
+			return e.id === moved ? { ...e, moved: { from: back, work: workGoes(work) } } : e;
 		});
 		tasks.retarget(MAC, { device: from, agent: id }, { device: to.device, agent: moved });
 		return result;
+	};
+
+	// What a move would do with the work in the agent's folder: a few
+	// commits and files go along, unless the agent waits with nothing done.
+	const lookAtMove = async (
+		_device: DeviceId,
+		id: AgentId,
+		_from: DeviceId,
+		to: MoveTo
+	): Promise<MoveWork> => {
+		const agent = current.get(`agent:${id}`);
+		const branch = (agent?.entity === "agent" ? agent.branch : null) ?? "fix-login";
+		const home = to.device === MAC ? "/Users/sam" : "/home/sam";
+		return {
+			commits: 2,
+			files: 5,
+			ignored: 3,
+			ignored_names: [".env", "node_modules/", "dist/"],
+			bytes: 1_400_000,
+			lands: {
+				path: `${home}/.maxhq/worktrees/app/${branch.replaceAll("/", "-")}`,
+				branch,
+			},
+		};
 	};
 
 	// The dispatcher on the Mac, which plans through the same sample calls.
@@ -1680,6 +1708,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		...limitCalls,
 		deleteAgent,
 		moveAgent,
+		lookAtMove,
 		renameAgent,
 		setInbox,
 		continueHere: done,

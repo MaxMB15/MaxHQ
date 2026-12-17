@@ -81,10 +81,15 @@ describe("worktrees", () => {
 	});
 
 	it("get what the project says, with the default until it does", () => {
-		expect(worktreeKitOn(view, "p1", "dev-mac")).toEqual({ copy: [], setup: "pnpm install" });
+		expect(worktreeKitOn(view, "p1", "dev-mac")).toEqual({
+			copy: [],
+			setup: "pnpm install",
+			move_along: false,
+		});
 		expect(worktreeKitOn(view, "p1", "dev-pc")).toEqual({
 			copy: [...DEFAULT_COPIED],
 			setup: null,
+			move_along: false,
 		});
 		expect(worktreeKitOn(view, null, "dev-mac").setup).toBeNull();
 	});

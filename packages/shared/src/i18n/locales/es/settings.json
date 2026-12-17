@@ -684,6 +684,8 @@
 	"Ignored files that come along": "Archivos ignorados que se copian",
 	"A new worktree has the files git tracks. These kinds of file that git ignores are copied in too, one on each line. * stands for anything, so *.pem is any file that ends that way. A line with a / is a path from the top of the repository. Empty copies none.": "Un worktree nuevo tiene los archivos que git sigue. También se copian estos tipos de archivo que git ignora, uno por línea. * vale por cualquier cosa, así que *.pem es todo archivo que termina así. Una línea con / es una ruta desde la raíz del repositorio. Vacío no copia ninguno.",
 	"Setup command": "Comando de preparación",
+	"Take them along when an agent moves": "Llevarlos cuando un agente se traslada",
+	"When an agent moves to another of your devices and its work goes along, these files do too, into its new worktree. They often hold keys and passwords, which are then on both devices. Off unless you turn it on.": "Cuando un agente pasa a otro de tus dispositivos y su trabajo va con él, estos archivos también van, a su worktree nuevo. Suelen contener claves y contraseñas, que entonces quedan en ambos dispositivos. Desactivado salvo que lo actives.",
 	"Runs once at the top of each new worktree, before its agent starts. It runs as you, outside the agent's sandbox. If it fails, the agent starts anyway and its conversation says so.": "Se ejecuta una vez en la raíz de cada worktree nuevo, antes de que empiece su agente. Se ejecuta con tu usuario, fuera del sandbox del agente. Si falla, el agente empieza igualmente y la conversación lo dice.",
 	"Such as pnpm install": "Por ejemplo pnpm install",
 	"Couldn't save the worktree settings": "No se pudieron guardar los ajustes de los worktrees",

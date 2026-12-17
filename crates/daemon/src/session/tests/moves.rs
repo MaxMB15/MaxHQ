@@ -171,12 +171,26 @@ impl Harness {
         to: MoveTo,
         stop: bool,
     ) -> ActionOutcome {
+        self.move_with(agent, from, to, stop, None).await
+    }
+
+    /// The same, with what the app showed of its work.
+    pub(super) async fn move_with(
+        &mut self,
+        agent: AgentId,
+        from: DeviceId,
+        to: MoveTo,
+        stop: bool,
+        work: Option<maxhq_protocol::work::MoveWork>,
+    ) -> ActionOutcome {
+        let work = work.map(Box::new);
         self.act(|key| ClientMessage::MoveAgent {
             key,
             agent,
             from,
             to,
             stop,
+            work,
         })
         .await
     }
@@ -239,6 +253,7 @@ async fn an_agent_moves_with_a_summary_its_name_and_its_tasks() {
     let moved = Some(Box::new(Moved {
         to: Some(there),
         from: None,
+        work: false,
     }));
     assert_eq!(mac.agent(old).moved, moved);
     assert_eq!(mac.stored(old).moved, moved);
@@ -256,6 +271,7 @@ async fn an_agent_moves_with_a_summary_its_name_and_its_tasks() {
         Some(Box::new(Moved {
             to: None,
             from: Some(back),
+            work: false,
         }))
     );
 

@@ -683,6 +683,8 @@
 	"Ignored files that come along": "Ignored files that come along",
 	"A new worktree has the files git tracks. These kinds of file that git ignores are copied in too, one on each line. * stands for anything, so *.pem is any file that ends that way. A line with a / is a path from the top of the repository. Empty copies none.": "A new worktree has the files git tracks. These kinds of file that git ignores are copied in too, one on each line. * stands for anything, so *.pem is any file that ends that way. A line with a / is a path from the top of the repository. Empty copies none.",
 	"Setup command": "Setup command",
+	"Take them along when an agent moves": "Take them along when an agent moves",
+	"When an agent moves to another of your devices and its work goes along, these files do too, into its new worktree. They often hold keys and passwords, which are then on both devices. Off unless you turn it on.": "When an agent moves to another of your devices and its work goes along, these files do too, into its new worktree. They often hold keys and passwords, which are then on both devices. Off unless you turn it on.",
 	"Runs once at the top of each new worktree, before its agent starts. It runs as you, outside the agent's sandbox. If it fails, the agent starts anyway and its conversation says so.": "Runs once at the top of each new worktree, before its agent starts. It runs as you, outside the agent's sandbox. If it fails, the agent starts anyway and its conversation says so.",
 	"Such as pnpm install": "Such as pnpm install",
 	"Couldn't save the worktree settings": "Couldn't save the worktree settings",

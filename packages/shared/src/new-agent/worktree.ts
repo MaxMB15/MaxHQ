@@ -187,7 +187,10 @@ const NAMED_KINDS = 6;
  * The line that says where the worktree goes, which of the files git
  * ignores come along and which command runs in it first.
  */
-export const worktreeNote = (folder: string, { copy, setup }: WorktreeKit): string => {
+export const worktreeNote = (
+	folder: string,
+	{ copy, setup }: Pick<WorktreeKit, "copy" | "setup">
+): string => {
 	const goes =
 		copy.length === 0
 			? t("The worktree goes in {{folder}}. Files git ignores stay behind.", { folder })

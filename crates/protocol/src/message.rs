@@ -57,6 +57,7 @@ use crate::terminal::TerminalKind;
 use crate::time::Timestamp;
 use crate::timeline::{AttachmentRef, FindAt, ItemId, TimelineFind, TimelineUpdate, TurnId};
 use crate::usage_days::DayUsage;
+use crate::work::{MoveWork, WorkLook, WorkPack, WorkPlace, WorkState};
 use crate::workflow::{NodeDetail, RunKey, WorkflowUpdate};
 use crate::worktrees::{NewWorktree, ProjectWorktrees};
 use crate::{OLDEST_PROTOCOL_VERSION, PROTOCOL_VERSION};
@@ -2489,6 +2490,28 @@ pub enum ClientMessage {
         /// it, a move of an agent that works is refused.
         #[serde(default)]
         stop: bool,
+        /// What you saw the move do with the work in the agent's folder, as
+        /// [`ClientMessage::LookAtMove`] answered, programs you agreed to
+        /// included. None leaves the work where it is, as an app from
+        /// before [`WORK_MOVES_SINCE`] does.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(type = Option<MoveWork>, optional)]
+        work: Option<Box<MoveWork>>,
+    },
+    /// Asks both devices what a move would do with the work in the agent's
+    /// folder: what goes along, what stays and where it lands. Nothing
+    /// changes on either. Only the device that runs the MaxHQ app takes it.
+    /// The outcome is [`ActionOutcome::MoveLooked`]. Since
+    /// [`WORK_MOVES_SINCE`].
+    LookAtMove {
+        /// Names the answer.
+        key: IdempotencyKey,
+        /// The agent.
+        agent: AgentId,
+        /// The device it runs on.
+        from: DeviceId,
+        /// Where it goes.
+        to: MoveTo,
     },
 
     // Terminals, since [`TERMINALS_SINCE`]. Only the app and phones may
@@ -2846,6 +2869,7 @@ impl ClientMessage {
             Self::DeleteAgent { worktree: true, .. } | Self::SetProjectWorktrees { .. } => {
                 WORKTREES_SINCE
             }
+            Self::MoveAgent { work: Some(_), .. } | Self::LookAtMove { .. } => WORK_MOVES_SINCE,
             Self::MoveAgent { .. } => MOVE_AGENT_SINCE,
             Self::UndoDispatcherAction { .. } => DISPATCHER_ADMIN_SINCE,
             Self::TerminalOpen {
@@ -3100,6 +3124,7 @@ impl ClientMessage {
             | Self::RemoveAppKey { key, .. }
             | Self::AnswerAdmission { key, .. }
             | Self::MoveAgent { key, .. }
+            | Self::LookAtMove { key, .. }
             | Self::TerminalOpen { key, .. }
             | Self::TerminalInterrupt { key, .. }
             | Self::TerminalClose { key, .. }
@@ -3954,6 +3979,16 @@ pub const CONVERSATION_SEARCH_SINCE: u32 = 101;
 /// not checked, and an agent that moves there waits for a message.
 pub const MOVE_SELF_SINCE: u32 = 103;
 
+/// The first protocol whose `maxd` takes the work in an agent's folder along
+/// when the agent moves: the commits no remote has and the changes that
+/// aren't committed, as [`crate::work`] says. It answers
+/// [`ClientMessage::LookAtMove`], takes [`ClientMessage::MoveAgent::work`],
+/// the steps of [`crate::agents::AgentMoveStep`] that pack, hand over and
+/// land it, [`crate::agents::MoveLimits::work_mb`] and
+/// [`crate::worktrees::ProjectWorktrees::move_along`]. With an older one on
+/// either end the work stays where it is, and the card says so.
+pub const WORK_MOVES_SINCE: u32 = 104;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -4439,6 +4474,52 @@ pub enum ActionOutcome {
     Checked {
         /// What it would run as.
         check: Box<MoveCheck>,
+    },
+    /// What a move would do with the work in the agent's folder, for
+    /// [`ClientMessage::LookAtMove`].
+    MoveLooked {
+        /// What goes and where, or why it stays. None when everything is
+        /// committed and pushed, so there's nothing to take along.
+        work: Option<Box<MoveWork>>,
+    },
+    /// What work is in an agent's folder, for
+    /// [`crate::agents::AgentMoveStep::LookAtWork`].
+    WorkLooked {
+        /// Whether there are changes that aren't committed or commits that
+        /// aren't pushed, when that can be told.
+        unsaved: Option<bool>,
+        /// What it is, or none when there's none.
+        work: Option<Box<WorkLook>>,
+    },
+    /// The work is packed, for [`crate::agents::AgentMoveStep::PackWork`].
+    WorkPacked {
+        /// What's in it.
+        pack: Box<WorkPack>,
+    },
+    /// A part of the packed work, for
+    /// [`crate::agents::AgentMoveStep::ReadWork`].
+    WorkPart {
+        /// Its bytes, in base64. Fewer than were asked for only at the end.
+        data: String,
+    },
+    /// How far the work came, for
+    /// [`crate::agents::AgentMoveStep::ExpectWork`] and
+    /// [`crate::agents::AgentMoveStep::WriteWork`].
+    WorkTaken {
+        /// Where the next part starts.
+        #[specta(type = specta_typescript::Number)]
+        next: u64,
+        /// How far that part may go.
+        #[specta(type = specta_typescript::Number)]
+        window_end: u64,
+    },
+    /// The work is in a worktree of its own, for
+    /// [`crate::agents::AgentMoveStep::LandWork`].
+    WorkLanded {
+        /// What the worktree holds, read back from it.
+        state: WorkState,
+        /// Where it is.
+        place: WorkPlace,
     },
 
     // Terminals.
@@ -5754,6 +5835,7 @@ mod tests {
             worktrees: ProjectWorktrees {
                 copy: vec![".env".into()],
                 setup: Some("pnpm install".into()),
+                move_along: false,
             },
         };
         assert_eq!(set.since(), WORKTREES_SINCE);
@@ -8329,6 +8411,41 @@ mod tests {
         assert_eq!(moves.since(), MOVE_SELF_SINCE);
         assert!(!moves.reaches(Some(MOVE_SELF_SINCE - 1)));
         assert_eq!(moves.action_key(), Some(key()));
+
+        // A move that takes work along never reaches a maxd that would
+        // leave it behind without a word.
+        let to = MoveTo {
+            device: DeviceId::derive("devbox"),
+            account: AccountId::derive("work"),
+            model: None,
+            place: AgentPlace::Folder {
+                path: "/work/app".into(),
+            },
+            mode: None,
+        };
+        let moves = |work| ClientMessage::MoveAgent {
+            key: key(),
+            agent: agent(),
+            from: DeviceId::derive("mac"),
+            to: to.clone(),
+            stop: false,
+            work,
+        };
+        assert_eq!(moves(None).since(), MOVE_AGENT_SINCE);
+        assert_eq!(round_trip(&moves(None)).get("work"), None);
+        let along = moves(Some(Box::default()));
+        assert_eq!(along.since(), WORK_MOVES_SINCE);
+        assert!(!along.reaches(Some(WORK_MOVES_SINCE - 1)));
+        assert_eq!(round_trip(&along)["work"]["commits"], 0);
+        let look = ClientMessage::LookAtMove {
+            key: key(),
+            agent: agent(),
+            from: DeviceId::derive("mac"),
+            to: to.clone(),
+        };
+        assert_eq!(round_trip(&look)["type"], "look_at_move");
+        assert_eq!(look.since(), WORK_MOVES_SINCE);
+        assert_eq!(look.action_key(), Some(key()));
         // A bare one, as an app might send, ends when you take it back.
         let bare: ClientMessage = serde_json::from_value(json!({
             "type": "grant_control",

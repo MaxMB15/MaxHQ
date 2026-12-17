@@ -683,6 +683,8 @@
 	"Ignored files that come along": "Genegeerde bestanden die meekomen",
 	"A new worktree has the files git tracks. These kinds of file that git ignores are copied in too, one on each line. * stands for anything, so *.pem is any file that ends that way. A line with a / is a path from the top of the repository. Empty copies none.": "Een nieuwe worktree bevat de bestanden die git bijhoudt. Deze soorten bestanden die git negeert worden ook gekopieerd, één per regel. * staat voor alles, dus *.pem is elk bestand dat zo eindigt. Een regel met een / is een pad vanaf de bovenste map van de repository. Leeg kopieert niets.",
 	"Setup command": "Installatieopdracht",
+	"Take them along when an agent moves": "Neem ze mee als een agent verhuist",
+	"When an agent moves to another of your devices and its work goes along, these files do too, into its new worktree. They often hold keys and passwords, which are then on both devices. Off unless you turn it on.": "Als een agent naar een ander apparaat van je verhuist en zijn werk meegaat, gaan deze bestanden ook mee, naar zijn nieuwe worktree. Er staan vaak sleutels en wachtwoorden in, die dan op beide apparaten staan. Uit tenzij je het aanzet.",
 	"Runs once at the top of each new worktree, before its agent starts. It runs as you, outside the agent's sandbox. If it fails, the agent starts anyway and its conversation says so.": "Wordt één keer uitgevoerd in de bovenste map van elke nieuwe worktree, voordat de agent start. De opdracht draait onder jouw account, buiten de sandbox van de agent. Mislukt die, dan start de agent toch en staat dat in het gesprek.",
 	"Such as pnpm install": "Bijvoorbeeld pnpm install",
 	"Couldn't save the worktree settings": "Kon de worktree-instellingen niet opslaan",

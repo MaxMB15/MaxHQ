@@ -120,6 +120,7 @@ mod transfer;
 mod tunnel;
 mod turns;
 mod usage;
+mod work;
 mod workflow;
 mod workspace;
 mod worktrees;

@@ -119,8 +119,9 @@ A scheduled task can't start an agent in a worktree. The phone can, see [Phones]
 Worktrees on {device}, on the General tab of a project's settings, says what each new worktree of the project gets on that device. It shows for a device that has the project in a folder in a git checkout.
 
 - Ignored files that come along: the kinds of file git ignores that are copied in, one on each line. The default is .env, .env.*, .envrc and .dev.vars. * stands for anything in a name, so *.pem is any file that ends that way. A line with a / is a path from the top of the repository. Empty copies none.
+- Take them along when an agent moves: sends those same files to another of your devices when an agent moves there and its work goes along. They often hold keys and passwords, which are then on both devices, so it's off unless you turn it on. They're never put in git.
 - Setup command: runs once at the top of each new worktree before its agent starts, such as `pnpm install`. It runs as you, outside the agent's sandbox.
-- Reset to default puts both back. Click Save to keep a change.
+- Reset to default puts them all back. Click Save to keep a change.
 
 While the setup command runs, the line above the composer names it, and messages you send wait. Show output goes to its output in the conversation. Start now lets the agent go ahead, and the command keeps running. When the command fails, the agent starts anyway and the line says so until you dismiss it.
 

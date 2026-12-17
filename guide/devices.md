@@ -350,6 +350,7 @@ Agents that move here, in the New agents card, sets how much room the device wan
 - Memory for a moved agent: At least 2 GB free by default.
 - Disk for a moved agent: At least 5 GB free by default, on the disk of the folder it goes to.
 - CPU for a moved agent: At most 90% busy by default.
+- Work a moved agent brings: At most 1 GB by default, of its commits that aren't pushed and its changes. More than that stays on the device the agent leaves. As much as fits takes up to 2 GB.
 
 Off skips that check. A device whose maxd is older checks none of it, and the card says so.
 

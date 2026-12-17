@@ -28,6 +28,8 @@ import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { Header } from "../../ui/Header";
 import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { Muted, type SectionProps } from "../devices/section";
+import { takesWork } from "@maxhq/shared/settings/move-limits";
+
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
 import { AcpAgents } from "./AcpAgents";
 import { ActionsCard } from "./device-actions";
@@ -77,7 +79,7 @@ const Cards = (section: SectionProps) => {
 			<AccessCard {...props} />
 			<ActionsCard {...props} />
 			<PlacementCard {...props} />
-			<MovesCard {...props} />
+			<MovesCard {...props} work={takesWork(view, device)} />
 			<IdleCard {...props} />
 			<MemoryCard {...props} />
 			<PicturesCard {...props} />

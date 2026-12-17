@@ -139,6 +139,12 @@ pub struct ProjectWorktrees {
     /// the agent's sandbox.
     #[serde(default)]
     pub setup: Option<String>,
+    /// Whether the ignored files `copy` names go along with an agent's work
+    /// when it moves to another device. They often hold keys, so it's off
+    /// unless you turn it on. Since [`crate::message::WORK_MOVES_SINCE`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
+    pub move_along: bool,
 }
 
 impl Default for ProjectWorktrees {
@@ -146,6 +152,7 @@ impl Default for ProjectWorktrees {
         Self {
             copy: default_copied(),
             setup: None,
+            move_along: false,
         }
     }
 }
@@ -185,7 +192,11 @@ impl ProjectWorktrees {
         if setup.as_ref().is_some_and(|setup| setup.contains('\0')) {
             return Err("That setup command has a character no command can have.".to_owned());
         }
-        Ok(Self { copy, setup })
+        Ok(Self {
+            copy,
+            setup,
+            move_along: self.move_along,
+        })
     }
 
     /// Whether the ignored file at `path`, from the checkout's root with
@@ -251,6 +262,7 @@ mod tests {
         ProjectWorktrees {
             copy: patterns.iter().copied().map(str::to_owned).collect(),
             setup: None,
+            move_along: false,
         }
     }
 
@@ -309,13 +321,16 @@ mod tests {
         let kept = ProjectWorktrees {
             copy: vec![" .env ".into(), " ".into()],
             setup: Some("  pnpm install\n".into()),
+            move_along: true,
         };
         let checked = kept.checked().unwrap();
         assert_eq!(checked.copy, [".env"]);
         assert_eq!(checked.setup.as_deref(), Some("pnpm install"));
+        assert!(checked.move_along);
         let blank = ProjectWorktrees {
             copy: Vec::new(),
             setup: Some(" ".into()),
+            move_along: false,
         };
         assert_eq!(blank.checked().unwrap().setup, None);
 
@@ -327,6 +342,7 @@ mod tests {
             let long = ProjectWorktrees {
                 copy: Vec::new(),
                 setup: Some(setup),
+                move_along: false,
             };
             assert!(long.checked().is_err());
         }

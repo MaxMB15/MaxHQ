@@ -343,12 +343,12 @@ export const AccessCard = ({ view, device, lets, why, saver }: CardProps) => {
 };
 
 /** How much room an agent that moves to the device needs there. */
-export const MovesCard = ({ name, lets, why, saver }: CardProps) => {
+export const MovesCard = ({ name, lets, why, saver, work }: CardProps & { work: boolean }) => {
 	const { t } = useI18n();
 	const { shown, save, noteFor } = saver;
 	return (
 		<Card title={t("Agents that move here")} note={why.moves ?? moveLimitsHint(name)}>
-			{moveLimitRows(shown.move_limits).map((row, index) => (
+			{moveLimitRows(shown.move_limits, work).map((row, index) => (
 				<PickRow
 					key={row.key}
 					label={row.label}

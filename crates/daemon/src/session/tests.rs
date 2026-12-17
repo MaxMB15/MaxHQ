@@ -52,8 +52,9 @@ use crate::hub::{self, Command, Hub};
 use crate::testing::TempDir;
 
 /// How long a test waits for something before it fails. It costs a test
-/// that passes nothing, and a busy CI runner can take several seconds.
-const WAIT: Duration = Duration::from_secs(20);
+/// that passes nothing, and a busy machine can take tens of seconds over the
+/// many git calls of a move that takes work along.
+const WAIT: Duration = Duration::from_secs(60);
 
 /// How long a test waits to be sure something didn't happen.
 const QUIET: Duration = Duration::from_millis(50);
@@ -82,6 +83,7 @@ mod limits;
 mod loading;
 mod lookups;
 mod memory;
+mod move_work;
 mod moves;
 mod notes;
 mod notes_card;

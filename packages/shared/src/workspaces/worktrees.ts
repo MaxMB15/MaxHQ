@@ -32,7 +32,11 @@ export const worktreesFolder = (view: ViewState, device: DeviceId): string =>
 export type WorktreeKit = Required<ProjectWorktrees>;
 
 /** What a project's new worktrees get until you pick something else. */
-export const DEFAULT_WORKTREE_KIT: WorktreeKit = { copy: [...DEFAULT_COPIED], setup: null };
+export const DEFAULT_WORKTREE_KIT: WorktreeKit = {
+	copy: [...DEFAULT_COPIED],
+	setup: null,
+	move_along: false,
+};
 
 /** What a project's new worktrees get on a device. */
 export const worktreeKitOn = (
@@ -49,6 +53,7 @@ export const worktreeKitOn = (
 	return {
 		copy: kept?.copy ?? DEFAULT_WORKTREE_KIT.copy,
 		setup: kept?.setup ?? DEFAULT_WORKTREE_KIT.setup,
+		move_along: kept?.move_along ?? DEFAULT_WORKTREE_KIT.move_along,
 	};
 };
 

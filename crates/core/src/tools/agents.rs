@@ -322,8 +322,9 @@ pub(super) fn description(tool: Tool) -> &'static str {
              they did: you keep your vendor and project, move when your turn ends and carry on \
              there. If it can't be done, tell the user what you found. To stay after all, name \
              the device you're on. The agent stops and settles, and a new one starts on \
-             `to_device` under the same name, from a summary of the conversation: files and \
-             uncommitted changes stay behind. Scheduled tasks that target it follow. Another \
+             `to_device` under the same name, from a summary of the conversation. Commits that \
+             aren't pushed and uncommitted changes go along into a worktree there when both \
+             devices can, and the user's card says so. Files git ignores stay. Scheduled tasks that target it follow. Another \
              agent must be idle and needs an account and a workspace or folder there, as \
              list_targets with that `device` names them. It only moves once the user allows \
              you to run other agents. Returns its new id and device."

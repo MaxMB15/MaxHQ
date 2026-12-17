@@ -19,12 +19,15 @@ export type WorktreeDraft = {
 	readonly copy: string;
 	/** The command that runs first, or empty for none. */
 	readonly setup: string;
+	/** Whether those files go along with an agent's work to another device. */
+	readonly move: boolean;
 };
 
 /** The form's fields for settings a device keeps. */
 export const worktreeDraftOf = (kit: WorktreeKit): WorktreeDraft => ({
 	copy: kit.copy.join("\n"),
 	setup: kit.setup ?? "",
+	move: kit.move_along,
 });
 
 /** The settings the form's fields say. */
@@ -34,11 +37,13 @@ export const worktreeKitOf = (draft: WorktreeDraft): WorktreeKit => ({
 		.map((line) => line.trim())
 		.filter((line) => line !== ""),
 	setup: draft.setup.trim() || null,
+	move_along: draft.move,
 });
 
 /** Whether two projects' worktree settings say the same. */
 export const sameKit = (a: WorktreeKit, b: WorktreeKit): boolean =>
 	a.setup === b.setup &&
+	a.move_along === b.move_along &&
 	a.copy.length === b.copy.length &&
 	a.copy.every((pattern, i) => pattern === b.copy[i]);
 

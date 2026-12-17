@@ -11,6 +11,7 @@ import type {
 	DeviceSettings,
 	InlineRef,
 	MoveTo,
+	MoveWork,
 	Limits,
 	Permission,
 	ProjectSettings,
@@ -53,6 +54,8 @@ const MOVE_TO: MoveTo = {
 	model: null,
 	place: { type: "workspace", workspace: "workspace-1" },
 };
+
+const MOVE_WORK: MoveWork = { commits: 1, files: 2, ignored: 0, bytes: 1200 };
 
 export const INPUT: UserInput = { text: "hello", attachments: [] };
 export const ANSWER: AttentionAnswer = { type: "option", id: "allow" };
@@ -209,6 +212,19 @@ export const ACTIONS: Case[] = [
 			from: "device-2",
 			to: MOVE_TO,
 			stop: true,
+		},
+	],
+	[
+		"moveAgent",
+		(s) => s.moveAgent("device-1", "agent-1", "device-2", MOVE_TO, false, MOVE_WORK),
+		{
+			kind: "move_agent",
+			device: "device-1",
+			agent: "agent-1",
+			from: "device-2",
+			to: MOVE_TO,
+			stop: false,
+			work: MOVE_WORK,
 		},
 	],
 	[

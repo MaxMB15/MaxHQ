@@ -340,9 +340,34 @@ Move an agent when another device suits the work better, such as devbox for a lo
 
 1. Open the agent's **More** menu and pick **Move to…**.
 2. Pick the **Device**, **Account**, **Model** and **Folder**.
-3. Click **Move**, or **Stop and move** while a turn runs.
+3. Read what goes along and where it lands.
+4. Click **Move**, or **Stop and move** while a turn runs.
 
-Only a summary of the conversation carries over. The new agent's pane opens once it starts.
+A summary of the conversation carries over, and the work in the agent's folder goes along. The new agent's pane opens once it starts.
+
+### What becomes of its work
+
+MaxHQ looks at the folder on both devices before you can click **Move**, and says what it found.
+
+- The commits that aren't pushed and the changes that aren't committed go along: staged and unstaged changes, new, deleted and renamed files. They go straight from one of your devices to the other over MaxHQ's own link. Nothing is pushed to GitHub or anywhere else.
+- They land in a new worktree on the other device, on the agent's branch. When that branch is checked out there or has other commits there, the new one gets a number behind its name, such as `fix-login-2`. The checkout there doesn't change.
+- The old folder stays exactly as it was, and you remove it when you like.
+- Files git ignores stay, such as `.env` and `node_modules`. A project's settings can take env files along, see [Set up a project's new worktrees](projects.md#set-up-a-projects-new-worktrees).
+- The new agent starts only once the other device has read everything back and it's the same. When something goes wrong, what landed there goes again and the agent stays where it was.
+
+A warning names what you should know first: another agent in the same folder, whose changes go along too, a submodule, which is empty there, a link that leads out of the folder, or a changed file git was told to overlook, which stays. Git settings in the repository that run programs are listed too, since git would run them outside any sandbox. Clicking **Move** says yes to those.
+
+The work stays behind, and the dialog says why, when:
+
+- a merge or rebase isn't finished
+- the folder there isn't a checkout of the same repository
+- it's more than the other device takes or has disk for, see [Agents that move here](devices.md#agents-that-move-here-the-room-they-need)
+- the agent is in a container, or goes into one
+- maxd on one of the devices is older
+
+You can still move the agent then. Push first if it should go on with that work.
+
+Git compares the files as it stores them, so line endings may differ between Windows and the others. Files that Git LFS keeps come along when the old device has them.
 
 You can also just ask the agent: "move over to devbox". It asks you on a card in its conversation, goes once its turn ends, and carries on there by itself. Stop it before then to call the move off. See [Let an agent move itself](permissions.md#let-an-agent-move-itself).
 

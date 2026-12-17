@@ -5,10 +5,13 @@
 //! it, when your standing yes lets one go without asking, where it lands
 //! when it names only the device, and what the card and the agent read.
 
+pub mod work;
+
 use maxhq_protocol::agents::{MoveCheck, MoveRoom, MoveShort};
 use maxhq_protocol::ids::{AccountId, DeviceId, ProjectId, WorkspaceId};
 use maxhq_protocol::message::AgentPlace;
 use maxhq_protocol::model::{PermissionMode, Vendor, WorkspaceLocation};
+use maxhq_protocol::work::MoveWork;
 use serde::Deserialize;
 
 use crate::agents::mode_rank;
@@ -71,17 +74,19 @@ pub struct Standing<'a> {
     pub ran: PermissionMode,
     /// The mode it would start in there.
     pub mode: PermissionMode,
-    /// Whether work in its folder would stay behind, or none when that
+    /// Whether its folder has work that isn't pushed, or none when that
     /// can't be told.
     pub unsaved: Option<bool>,
+    /// What the move does with that work, or none when there is none.
+    pub work: Option<&'a MoveWork>,
 }
 
 impl Standing<'_> {
     /// Whether the move goes without a card. It never does into or out of a
     /// container, in a higher mode than the agent's, when work in its folder
-    /// would stay behind, or when the check found something wrong or
-    /// couldn't look at it. A move that has to make something first belongs
-    /// here too, and asks.
+    /// would stay behind or goes along with something to know first, or when
+    /// the check found something wrong or couldn't look at it. A move that
+    /// has to make something first belongs here too, and asks.
     pub fn covered(&self) -> bool {
         let Some(room) = &self.check.room else {
             return false;
@@ -89,7 +94,10 @@ impl Standing<'_> {
         !self.boxed
             && self.check.container.is_none()
             && mode_rank(self.mode) <= mode_rank(self.ran)
-            && self.unsaved == Some(false)
+            && match self.work {
+                Some(work) => work::is_clean(work),
+                None => self.unsaved == Some(false),
+            }
             && all_fine(room, self.project)
     }
 }
@@ -345,6 +353,25 @@ impl Offers {
     }
 }
 
+/// `reason` as a sentence, ending in a period.
+pub fn sentence(reason: &str) -> String {
+    let reason = reason.trim_end();
+    if reason.ends_with(['.', '!', '?']) {
+        reason.to_owned()
+    } else {
+        format!("{reason}.")
+    }
+}
+
+/// `reason` with its first letter as a sentence starts.
+pub fn capital(reason: &str) -> String {
+    let mut chars = reason.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
 /// The first few of `items`, with how many more there are, or none.
 fn list(items: impl Iterator<Item = String>) -> Option<String> {
     let mut items: Vec<String> = items.collect();
@@ -425,6 +452,7 @@ mod tests {
             mode: Some(PermissionMode::Ask),
             container: None,
             room,
+            work: None,
         }
     }
 
@@ -436,6 +464,7 @@ mod tests {
             ran: PermissionMode::Auto,
             mode: PermissionMode::Ask,
             unsaved: Some(false),
+            work: None,
         }
         .covered()
     }
@@ -445,7 +474,7 @@ mod tests {
         let limits = MoveLimits {
             memory_gb: 2,
             disk_gb: 5,
-            cpu_percent: 90,
+            ..MoveLimits::default()
         };
         let at = MoveRoom {
             mem_available: 2 * GB,
@@ -481,6 +510,7 @@ mod tests {
                 memory_gb: 0,
                 disk_gb: 0,
                 cpu_percent: 0,
+                work_mb: 0,
             },
             ..room()
         };
@@ -532,6 +562,7 @@ mod tests {
             ran: PermissionMode::Ask,
             mode: PermissionMode::Ask,
             unsaved: Some(false),
+            work: None,
         }
         .covered());
     }
@@ -546,6 +577,7 @@ mod tests {
             ran: PermissionMode::AcceptEdits,
             mode: PermissionMode::AcceptEdits,
             unsaved: Some(false),
+            work: None,
         };
         assert!(standing.covered());
         // Work that would stay behind asks, and so does not knowing.
@@ -556,6 +588,33 @@ mod tests {
             }
             .covered());
         }
+        // Work that goes along cleanly doesn't, and all else about it asks.
+        let place = maxhq_protocol::work::WorkPlace {
+            path: "/trees/app/fix".into(),
+            branch: "fix".into(),
+            renamed: None,
+        };
+        let goes = MoveWork {
+            commits: 1,
+            lands: Some(place),
+            ..MoveWork::default()
+        };
+        let with = |work: &MoveWork| {
+            Standing {
+                unsaved: Some(true),
+                work: Some(work),
+                ..standing
+            }
+            .covered()
+        };
+        assert!(with(&goes));
+        let warned = MoveWork {
+            warnings: vec![maxhq_protocol::work::WorkWarning::NoNewFiles],
+            ..goes.clone()
+        };
+        assert!(!with(&warned));
+        let older = maxhq_protocol::work::WorkStays::OlderTo;
+        assert!(!with(&work::staying(goes, older)));
         assert!(!Standing {
             boxed: true,
             ..standing

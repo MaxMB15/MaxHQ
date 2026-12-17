@@ -288,8 +288,10 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 	stopAgent: (agent) => ask({ kind: "stop_agent", agent }),
 	deleteAgent: (agent, worktree) =>
 		ask({ kind: "delete_agent", agent, ...(worktree ? { worktree } : {}) }),
-	moveAgent: (device, agent, from, to, stop) =>
-		ask({ kind: "move_agent", device, agent, from, to, stop }),
+	moveAgent: (device, agent, from, to, stop, work) =>
+		ask({ kind: "move_agent", device, agent, from, to, stop, ...(work ? { work } : {}) }),
+	lookAtMove: async (device, agent, from, to) =>
+		orThrow(await ask({ kind: "look_at_move", device, agent, from, to })),
 	renameAgent: (agent, title) => ask({ kind: "rename_agent", agent, title }),
 	setInbox: async (agents, change) => orThrow(await ask({ kind: "set_inbox", agents, change })),
 	continueHere: (agent) => ask({ kind: "continue_here", agent }),

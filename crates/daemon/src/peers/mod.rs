@@ -4,11 +4,11 @@
 //! Links between devices' `maxd`, so an agent on one device can start,
 //! message, read and wait on agents on another with the app closed.
 //!
-//! A link carries agent tool calls, wakes and their answers, and nothing
-//! else. Each side checks a call against its own copy of the caller's
-//! permission when it arrives. Links open for a call, over pinned SSH with
-//! the device's own key, and close after [`IDLE`] with no call open. The
-//! device at the other end serves a link only once it signs with that
+//! A link carries agent tool calls, wakes, the steps of an agent's move with
+//! the work it takes along, and their answers. Each side checks a call
+//! against its own copy of the caller's permission when it arrives. Links
+//! open for a call, over pinned SSH with the device's own key, and close
+//! after [`IDLE`] with no call open. The device at the other end serves a link only once it signs with that
 //! key, so a program there can't pass for the device that dialed. A
 //! device that takes no SSH logins only dials, and keeps a link up to the
 //! home of each permission that names it, so calls reach it the other way
@@ -1119,10 +1119,14 @@ impl Peers {
         let outcome = self.serve(from, request, via).await;
         let mut state = self.lock();
         state.running.remove(&key);
-        if state.answered.len() == ANSWERS_KEPT {
-            state.answered.pop_front();
+        // A part of an agent's work is big, and reading it again costs
+        // nothing, so those aren't kept.
+        if !matches!(outcome, ActionOutcome::WorkPart { .. }) {
+            if state.answered.len() == ANSWERS_KEPT {
+                state.answered.pop_front();
+            }
+            state.answered.push_back((key, outcome.clone()));
         }
-        state.answered.push_back((key, outcome.clone()));
         let _ = done.send(Some(outcome.clone()));
         outcome
     }

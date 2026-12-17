@@ -19,9 +19,10 @@
 //!
 //! An agent that moves to another device leaves its worktree here, under
 //! the old agent, which settles: so it goes or stays as any settled
-//! agent's does. The new one starts in the folder you pick there. An agent
-//! taken over from a terminal runs in the folder it was in, and a worktree
-//! you made yourself is never removed.
+//! agent's does. The new one starts in the folder you pick there, or in a
+//! worktree that its work landed in, as `move_work` says. An agent taken
+//! over from a terminal runs in the folder it was in, and a worktree you
+//! made yourself is never removed.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -157,6 +158,8 @@ impl Manager {
             kept: self.project_worktrees(info.workspace),
             now: self.clock.wall(),
         };
+        // One that moved here has its worktree already, with its work in it.
+        let landed = self.moves.landed.remove(&key);
         let from = info.cwd.clone();
         let start = Box::new(TreeStart {
             agent,
@@ -167,7 +170,11 @@ impl Manager {
         });
         let (db, hub, tx) = (self.db.clone(), self.hub.clone(), self.tx.clone());
         tokio::spawn(async move {
-            let made = match worktrees::make(&db, ask).await {
+            let made = match landed {
+                Some(tree) => Ok(Made::Ready(Box::new(tree))),
+                None => worktrees::make(&db, ask).await,
+            };
+            let made = match made {
                 Ok(Made::Ready(mut tree)) => {
                     let (path, cwd) = (tree.path.clone(), tree.cwd.clone());
                     let located = move || {
@@ -841,14 +848,14 @@ impl Manager {
 
     /// What a project's new worktrees get, as its settings on this device
     /// have it.
-    fn project_worktrees(&self, workspace: WorkspaceId) -> ProjectWorktrees {
+    pub(super) fn project_worktrees(&self, workspace: WorkspaceId) -> ProjectWorktrees {
         self.workspace_settings(workspace)
             .map(|settings| settings.worktrees)
             .unwrap_or_default()
     }
 
     /// The same for the project a held agent is in.
-    fn worktrees_kept(&self, lead: AgentId) -> ProjectWorktrees {
+    pub(super) fn worktrees_kept(&self, lead: AgentId) -> ProjectWorktrees {
         self.held
             .get(&lead)
             .map(|held| self.project_worktrees(held.agent.workspace))
@@ -856,7 +863,7 @@ impl Manager {
     }
 
     /// The name of the project a workspace belongs to.
-    fn project_name(&self, workspace: WorkspaceId) -> String {
+    pub(super) fn project_name(&self, workspace: WorkspaceId) -> String {
         let project = match self.hub.get(&EntityKey::Workspace(workspace)) {
             Some(Entity::Workspace(workspace)) => workspace.project,
             _ => None,

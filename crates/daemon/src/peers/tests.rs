@@ -90,8 +90,14 @@ impl Serve for Served {
     }
 
     fn move_step(&self, from: DeviceId, step: AgentMoveStep) -> BoxFuture<'_, ActionOutcome> {
+        let answer = match &step {
+            AgentMoveStep::ReadWork { len, .. } => ActionOutcome::WorkPart {
+                data: "A".repeat(*len as usize / 3 * 4),
+            },
+            _ => ActionOutcome::Done,
+        };
         self.moves.lock().unwrap().push((from, step));
-        Box::pin(async { ActionOutcome::Done })
+        Box::pin(async { answer })
     }
 
     fn cut_off(&self, device: DeviceId) {
@@ -653,6 +659,35 @@ async fn only_the_device_that_runs_the_app_moves_agents() {
     let done = within("the step", a.peers.move_step(b.id, step.clone())).await;
     assert_eq!(done, Ok(ActionOutcome::Done));
     assert_eq!(*b.served.moves.lock().unwrap(), [(a.id, step)]);
+}
+
+#[tokio::test]
+async fn the_largest_part_of_an_agents_work_crosses_a_link_and_isnt_kept() {
+    let net = Net::default();
+    let a = Device::new(&net, "a");
+    let b = Device::new(&net, "b");
+    a.knows(true, &[(&b, true)]);
+    b.knows(true, &[(&a, true)]);
+    b.homed_at(&a);
+    let key = IdempotencyKey::derive("move");
+    let len = u32::try_from(maxhq_protocol::work::MAX_WORK_PART).unwrap();
+    for offset in [0, u64::from(len)] {
+        let read = AgentMoveStep::ReadWork { key, offset, len };
+        let part = within("a part", a.peers.move_step(b.id, read)).await;
+        let Ok(ActionOutcome::WorkPart { data }) = part else {
+            panic!("{part:?}");
+        };
+        let write = AgentMoveStep::WriteWork { key, offset, data };
+        let wrote = within("the same back", a.peers.move_step(b.id, write)).await;
+        assert_eq!(wrote, Ok(ActionOutcome::Done));
+        // A line that drops between two parts only costs a new one.
+        net.cut();
+    }
+    let kept = &b.peers.lock().answered;
+    let parts = kept
+        .iter()
+        .filter(|(_, outcome)| matches!(outcome, ActionOutcome::WorkPart { .. }));
+    assert_eq!((kept.len(), parts.count()), (2, 0));
 }
 
 #[tokio::test]

@@ -4,7 +4,7 @@
 // The Move sheet, from the agent's More menu, as the desktop's Move dialog:
 // the device to move the agent to, the account there, the model, and the
 // folder there, a checkout of the same repository picked first. It says
-// what carries over and what stays, and while a turn runs its button reads
+// what carries over and what stays, as both devices found it, and while a turn runs its button reads
 // Stop and move. The Mac that runs MaxHQ moves the agent, which needs its
 // switch for this phone, so the button stays in view, off, until the Mac
 // turns it on. Once the new agent starts, its screen takes the sheet's place.
@@ -15,15 +15,20 @@ import { useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { failureOf } from "@maxhq/shared/agent-view/answer";
+import { workGoes, workLines } from "@maxhq/shared/agent-access/move-work";
 import {
 	agentDevice,
 	MOVE_FOLDER,
 	type MoveChoices,
 	moveForm,
+	moveLines,
 	NO_MOVE_CHOICES,
 } from "@maxhq/shared/agent-view/move-agent";
+import { lookWords, useMoveLook } from "@maxhq/shared/agent-view/move-look";
+import type { Agent, Timestamp } from "@maxhq/shared/bindings";
 import { dispatcherDevice } from "@maxhq/shared/dispatch/reach";
 import { useNow } from "@maxhq/shared/lib/clock";
+import type { ViewState } from "@maxhq/shared/view/replica";
 import { deviceName } from "@maxhq/shared/view/select";
 
 import type { ScreenProps } from "../../navigation";
@@ -39,15 +44,9 @@ import { Picker } from "../tasks/Picker";
 export const MoveScreen = ({ navigation, route }: ScreenProps<"MoveAgent">) => {
 	const { t } = useI18n();
 
-	const services = useServices();
 	const view = useView((s) => s.view);
 	const now = useNow(30_000);
 	const agent = view.tables.agent.get(route.params.agent);
-	const [choices, setChoices] = useState<MoveChoices>(NO_MOVE_CHOICES);
-	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<string | null>(null);
-	const home = dispatcherDevice(view);
-	const allowed = useLetsPhone(home);
 
 	const close = () => navigation.goBack();
 	if (!agent) {
@@ -63,7 +62,35 @@ export const MoveScreen = ({ navigation, route }: ScreenProps<"MoveAgent">) => {
 		);
 	}
 
+	return <MoveForm agent={agent} view={view} now={now} navigation={navigation} />;
+};
+
+/** The sheet for an agent that's there. */
+const MoveForm = ({
+	agent,
+	view,
+	now,
+	navigation,
+}: {
+	agent: Agent;
+	view: ViewState;
+	now: Timestamp;
+	navigation: ScreenProps<"MoveAgent">["navigation"];
+}) => {
+	const { t } = useI18n();
+	const services = useServices();
+	const [choices, setChoices] = useState<MoveChoices>(NO_MOVE_CHOICES);
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+	const home = dispatcherDevice(view);
+	const from = agentDevice(view, agent);
+	const allowed = useLetsPhone(home);
+	const close = () => navigation.goBack();
 	const form = moveForm(view, agent, choices, now);
+	const { look, again } = useMoveLook(services.source, home, agent.id, from, form.to);
+	const work = look.state === "known" ? look.work : null;
+	// The move is held to what both devices said, so it waits for that.
+	const ready = look.state === "known" || look.state === "older";
 	const pick = (patch: Partial<MoveChoices>) => {
 		setChoices((c) => ({ ...c, ...patch }));
 		setError(null);
@@ -74,11 +101,10 @@ export const MoveScreen = ({ navigation, route }: ScreenProps<"MoveAgent">) => {
 			: t("Couldn't {{what}}.", { what: t("move the agent") });
 
 	const move = () => {
-		const from = agentDevice(view, agent);
-		if (!form.to || home === null || from === null || busy || !allowed) return;
+		if (!form.to || home === null || from === null || busy || !allowed || !ready) return;
 		setBusy(true);
 		setError(null);
-		services.source.moveAgent(home, agent.id, from, form.to, form.stop).then(
+		services.source.moveAgent(home, agent.id, from, form.to, form.stop, work).then(
 			(result) => {
 				setBusy(false);
 				const why = failureOf(result);
@@ -95,7 +121,16 @@ export const MoveScreen = ({ navigation, route }: ScreenProps<"MoveAgent">) => {
 	};
 
 	const there = form.device === null ? "" : deviceName(view, form.device);
-	const status = error ?? form.problem;
+	const here = from === null ? "" : deviceName(view, from);
+	const warnings = work ? workLines(work, here, there).warnings : [];
+	const failed = !error && !form.problem && look.state === "failed";
+	const status =
+		busy && workGoes(work)
+			? t("Its work is on the way. You can close this, and the move goes on.")
+			: (error ??
+				form.problem ??
+				(look.state === "failed" ? look.reason : null) ??
+				lookWords(look));
 	return (
 		<KeyboardScreen style={styles.screen}>
 			<Header
@@ -157,26 +192,32 @@ export const MoveScreen = ({ navigation, route }: ScreenProps<"MoveAgent">) => {
 					) : null}
 				</Part>
 				<View style={styles.lines}>
-					{form.lines.map((line) => (
+					{moveLines(view, agent, form.device, form.account, work).map((line) => (
 						<View key={line} style={styles.line}>
 							<Text style={styles.bullet}>•</Text>
 							<Text style={styles.lineText}>{line}</Text>
 						</View>
 					))}
 				</View>
+				{warnings.map((line) => (
+					<Text key={line} style={styles.warning}>
+						{line}
+					</Text>
+				))}
 				{status ? (
 					<Text
-						style={[styles.status, error !== null && styles.failed]}
-						accessibilityRole={error !== null ? "alert" : undefined}
+						style={[styles.status, (error !== null || failed) && styles.failed]}
+						accessibilityRole={error !== null || failed ? "alert" : undefined}
 						accessibilityLiveRegion="polite"
 					>
 						{status}
 					</Text>
 				) : null}
+				{failed ? <Button label={t("Try again")} small onPress={again} /> : null}
 				<Button
 					label={form.action}
 					tone="primary"
-					disabled={busy || form.to === null || !allowed}
+					disabled={busy || form.to === null || !allowed || !ready}
 					onPress={move}
 				/>
 				{home !== null && !allowed ? <NeedsSwitch /> : null}
@@ -195,4 +236,5 @@ const styles = StyleSheet.create({
 	lineText: { flex: 1, color: color.secondaryForeground, fontSize: size.small, lineHeight: 19 },
 	status: { color: color.mutedForeground, fontSize: size.small },
 	failed: { color: color.errorText },
+	warning: { color: color.connectingText, fontSize: size.small, fontWeight: "500" },
 });

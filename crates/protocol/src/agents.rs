@@ -22,6 +22,7 @@ use crate::message::AgentPlace;
 use crate::model::{PermissionMode, Vendor};
 use crate::notes::{NoteVersion, VersionHash};
 use crate::time::Timestamp;
+use crate::work::{MoveWork, WorkLanding, WorkLook, WorkPack};
 
 /// How many levels of agents a permission reaches when you don't say.
 pub const DEPTH: u8 = 3;
@@ -708,6 +709,12 @@ pub struct Moved {
     /// The agent it was on the device it came from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<AgentAt>,
+    /// Whether the work in its folder went along. Since
+    /// [`crate::message::WORK_MOVES_SINCE`]; an older device leaves it out,
+    /// and its work stayed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
+    pub work: bool,
 }
 
 /// Where an agent moves to.
@@ -760,6 +767,12 @@ pub struct MoveCheck {
     /// [`crate::message::MOVE_SELF_SINCE`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub room: Option<MoveRoom>,
+    /// Where the agent's work would land, when the check asked. A device
+    /// from before [`crate::message::WORK_MOVES_SINCE`] leaves it out, and
+    /// takes none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(type = Option<WorkLanding>, optional)]
+    pub work: Option<Box<WorkLanding>>,
 }
 
 /// What a device found out about itself for an agent that moves there.
@@ -815,9 +828,9 @@ pub enum MoveShort {
     Project,
 }
 
-/// How much room a device wants left before an agent moves to it. Below
-/// one of them the card warns, and a move you let go without asking asks.
-/// Each is off at 0.
+/// How much room a device wants left before an agent moves to it, and how
+/// much work it takes along. Below what it wants left the card warns, and a
+/// move you let go without asking asks. Each is off at 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct MoveLimits {
     /// Free memory, in GiB, up to [`MoveLimits::MAX_GB`].
@@ -830,6 +843,12 @@ pub struct MoveLimits {
     /// How busy its CPUs may be, in percent of them all, up to 100.
     #[serde(default = "default_move_cpu")]
     pub cpu_percent: u8,
+    /// The most of its unpushed work an agent brings, in MB, up to
+    /// [`MoveLimits::MAX_WORK_MB`], which is also what 0 allows. More stays
+    /// on the device it leaves. Since
+    /// [`crate::message::WORK_MOVES_SINCE`].
+    #[serde(default = "default_move_work")]
+    pub work_mb: u32,
 }
 
 fn default_move_memory() -> u16 {
@@ -844,12 +863,17 @@ fn default_move_cpu() -> u8 {
     90
 }
 
+fn default_move_work() -> u32 {
+    1000
+}
+
 impl Default for MoveLimits {
     fn default() -> Self {
         Self {
             memory_gb: default_move_memory(),
             disk_gb: default_move_disk(),
             cpu_percent: default_move_cpu(),
+            work_mb: default_move_work(),
         }
     }
 }
@@ -857,6 +881,9 @@ impl Default for MoveLimits {
 impl MoveLimits {
     /// The most GiB of memory or disk a device may want free.
     pub const MAX_GB: u16 = 4096;
+
+    /// The most MB of work a move takes along, which a transfer holds.
+    pub const MAX_WORK_MB: u32 = 2000;
 
     /// Whether they're the defaults, so they're left out on the wire.
     #[must_use]
@@ -871,6 +898,7 @@ impl MoveLimits {
             memory_gb: self.memory_gb.min(Self::MAX_GB),
             disk_gb: self.disk_gb.min(Self::MAX_GB),
             cpu_percent: self.cpu_percent.min(100),
+            work_mb: self.work_mb.min(Self::MAX_WORK_MB),
         }
     }
 }
@@ -896,8 +924,8 @@ pub struct Departure {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub container: Option<String>,
     /// Whether its folder has changes that aren't committed or commits that
-    /// aren't pushed, which stay behind, when the device looked and could
-    /// tell. Since [`crate::message::MOVE_SELF_SINCE`].
+    /// aren't pushed, when the device looked and could tell. Since
+    /// [`crate::message::MOVE_SELF_SINCE`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unsaved: Option<bool>,
 }
@@ -921,6 +949,12 @@ pub struct Arrival {
     /// starts another each time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<IdempotencyKey>,
+    /// The work that landed there under `key`, whose worktree it starts in.
+    /// Without it the agent starts in the folder `to` names. Since
+    /// [`crate::message::WORK_MOVES_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(type = Option<MoveWork>, optional)]
+    pub work: Option<Box<MoveWork>>,
 }
 
 /// One step of moving an agent to another device. Only the device that
@@ -945,6 +979,11 @@ pub enum AgentMoveStep {
         /// as none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         project: Option<ProjectId>,
+        /// The work in the agent's folder, so the device says where that
+        /// would land. Since [`crate::message::WORK_MOVES_SINCE`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(type = Option<WorkLook>, optional)]
+        work: Option<Box<WorkLook>>,
     },
     /// Says whether the agent could leave now and what it would take
     /// along, without stopping it or summing anything up. The outcome is
@@ -992,6 +1031,94 @@ pub enum AgentMoveStep {
         agent: AgentId,
         /// The name of the device it left.
         from: String,
+    },
+
+    /// Says whether the move `key` names brought an agent here already. The
+    /// outcome is [`crate::message::ActionOutcome::Started`] with it, or
+    /// `Done` when none came. Since [`crate::message::WORK_MOVES_SINCE`].
+    HasCome {
+        /// The move.
+        key: IdempotencyKey,
+    },
+
+    // The work that goes along, since [`crate::message::WORK_MOVES_SINCE`].
+    // A device from before refuses the first of them, the look, or leaves
+    // out where the work would land, and then it stays. `key` names the
+    // move.
+    /// Says what work is in an agent's folder, also while it works. The
+    /// outcome is [`crate::message::ActionOutcome::WorkLooked`].
+    LookAtWork {
+        /// The agent.
+        agent: AgentId,
+        /// The commits the device it goes to has, which needn't go, once
+        /// that's known.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        has: Vec<String>,
+    },
+    /// Packs the work in the folder of an agent that left, beside the
+    /// checkout, which stays as it is. The outcome is
+    /// [`crate::message::ActionOutcome::WorkPacked`].
+    PackWork {
+        /// The move.
+        key: IdempotencyKey,
+        /// The agent that left.
+        agent: AgentId,
+        /// The commits the other device has.
+        has: Vec<String>,
+        /// The token of the programs you agreed git may run for it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trusted: Option<String>,
+    },
+    /// Reads a part of the packed work. The outcome is
+    /// [`crate::message::ActionOutcome::WorkPart`].
+    ReadWork {
+        /// The move.
+        key: IdempotencyKey,
+        /// Where the part starts, in the pack's files laid end to end.
+        #[specta(type = specta_typescript::Number)]
+        offset: u64,
+        /// How many bytes to read, at most [`crate::work::MAX_WORK_PART`].
+        len: u32,
+    },
+    /// Tells the device the agent goes to what comes, so it makes room. The
+    /// same ask again picks up where the parts stopped. The outcome is
+    /// [`crate::message::ActionOutcome::WorkTaken`].
+    ExpectWork {
+        /// The move.
+        key: IdempotencyKey,
+        /// Where the agent goes.
+        to: MoveTo,
+        /// What comes.
+        pack: Box<WorkPack>,
+        /// The branch it lands on.
+        branch: String,
+        /// The token of the programs you agreed git may run there.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trusted: Option<String>,
+    },
+    /// Hands over the next part. The outcome is
+    /// [`crate::message::ActionOutcome::WorkTaken`].
+    WriteWork {
+        /// The move.
+        key: IdempotencyKey,
+        /// Where the part starts.
+        #[specta(type = specta_typescript::Number)]
+        offset: u64,
+        /// Its bytes, in base64.
+        data: String,
+    },
+    /// Unpacks the work into a worktree of its own, then reads that back.
+    /// The outcome is [`crate::message::ActionOutcome::WorkLanded`].
+    LandWork {
+        /// The move.
+        key: IdempotencyKey,
+    },
+    /// Clears what the device still keeps for a move: the packed files, and
+    /// a worktree no agent started in. The outcome is
+    /// [`crate::message::ActionOutcome::Done`], also when there's nothing.
+    DropWork {
+        /// The move.
+        key: IdempotencyKey,
     },
 }
 
@@ -1193,6 +1320,7 @@ mod tests {
             memory_gb: u16::MAX,
             disk_gb: 1,
             cpu_percent: 200,
+            work_mb: u32::MAX,
         };
         assert_eq!(
             wild.in_range(),
@@ -1200,6 +1328,7 @@ mod tests {
                 memory_gb: MoveLimits::MAX_GB,
                 disk_gb: 1,
                 cpu_percent: 100,
+                work_mb: MoveLimits::MAX_WORK_MB,
             }
         );
     }
@@ -1232,7 +1361,14 @@ mod tests {
             "place": {"type": "folder", "path": "/work"},
         }});
         let step: AgentMoveStep = serde_json::from_value(check).expect("an old check reads");
-        assert!(matches!(step, AgentMoveStep::Check { project: None, .. }));
+        assert!(matches!(
+            step,
+            AgentMoveStep::Check {
+                project: None,
+                work: None,
+                ..
+            }
+        ));
     }
 
     #[test]

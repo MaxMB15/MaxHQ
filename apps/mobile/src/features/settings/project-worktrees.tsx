@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // What a project's new worktrees get on a device, as the desktop's card for
-// it: the kinds of file that git ignores and come along anyway, and a
+// it: the kinds of file that git ignores and come along anyway, whether
+// those also go to another device with an agent that moves there, and a
 // command that runs in each first. The command runs as you, so a device
 // takes a change only from a phone it lets do everything.
 
@@ -22,6 +23,7 @@ import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { CardBody, Muted, NoteLine } from "../devices/section";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
+import { SwitchRow } from "./device-parts";
 import { Box, Setting } from "./project-fields";
 
 /** The card for one device, or nothing when the project's folder there isn't a git checkout. */
@@ -75,6 +77,17 @@ export const ProjectWorktrees = ({
 					style={styles.lines}
 				/>
 			</Setting>
+			{form.moves ? (
+				<SwitchRow
+					label={t("Take them along when an agent moves")}
+					sub={t(
+						"When an agent moves to another of your devices and its work goes along, these files do too, into its new worktree. They often hold keys and passwords, which are then on both devices. Off unless you turn it on."
+					)}
+					value={draft.move}
+					off={off}
+					onChange={(move) => set({ move })}
+				/>
+			) : null}
 			<Setting
 				label={t("Setup command")}
 				note={t(

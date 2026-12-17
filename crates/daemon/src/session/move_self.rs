@@ -27,7 +27,7 @@
 use std::time::{Duration, Instant};
 
 use maxhq_core::agents::{self as rules, narrower, Turn};
-use maxhq_core::moving::{self, Keeps, Offers};
+use maxhq_core::moving::{self, work, Keeps, Offers};
 use maxhq_core::tools::agents::{Destination, DeviceRef, Move};
 use maxhq_protocol::agents::{
     AgentAt, AgentMoveStep, Departure, LeaveContainer, MoveCheck, MoveTo, Permission,
@@ -36,6 +36,7 @@ use maxhq_protocol::ids::{AgentId, DeviceId, IdempotencyKey, PermissionId, Proje
 use maxhq_protocol::message::{ActionOutcome, ClientMessage, SendMode, UserInput};
 use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::timeline::NoticeLevel;
+use maxhq_protocol::work::{MoveWork, WorkStays};
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 use tracing::{info, warn};
@@ -44,6 +45,7 @@ use super::agent_tools::{failure, request_key, Calling, Reply, Then, NO_CONN};
 use super::held::internal_key;
 use super::idem::Outcome;
 use super::move_agent::{sentence, Along, Carrying, Later, Mover, ALREADY_THERE};
+use super::move_work::Looked;
 use super::{refused, Input, Manager};
 use crate::drive::codex::requests::visible;
 
@@ -67,9 +69,11 @@ const UNSURE: &str = "MaxHQ restarted in the middle of the move, and the other d
                       whether an agent started there. Look there before doing the work twice.";
 /// Why a move you let go without asking stops once you took that back.
 const TAKEN_BACK: &str = "The user took back that you may move there without asking.";
-/// Why such a move stops once there's work it would leave behind.
+/// What's added to why such a move stops once the work in its folder no
+/// longer goes along by itself.
 const LEAVES_WORK: &str = "Your folder has work that isn't committed or pushed, and a move \
-                           without asking leaves none behind. Commit and push it, or ask again.";
+                           without asking takes all of it along or doesn't go. Ask again, and \
+                           the user decides.";
 
 /// How often an agent that arrived is told to carry on, while its device
 /// can't be reached.
@@ -79,7 +83,7 @@ const CARRY_SOON: Duration = Duration::from_secs(5);
 /// How many times it's tried before MaxHQ leaves it to you.
 const CARRY_TRIES: u32 = 60;
 /// The most of another device's reason the agent reads.
-const REASON_CHARS: usize = 300;
+const REASON_CHARS: usize = 600;
 
 /// An agent's own move, kept with the agent so a restart of `maxd` finds
 /// it.
@@ -119,8 +123,16 @@ pub struct Plan {
     pub to: MoveTo,
     /// What the device it goes to said then, which the move is held to.
     pub seen: MoveCheck,
+    /// What the move was to do with the work in its folder then, which it's
+    /// held to as well. One kept before work went along left it behind.
+    #[serde(default = "stays_behind")]
+    pub work: MoveWork,
     /// Whether a standing yes let it go rather than a card.
     pub standing: bool,
+}
+
+fn stays_behind() -> MoveWork {
+    work::staying(MoveWork::default(), WorkStays::OlderFrom)
 }
 
 /// An agent that arrived and has yet to be told to carry on.
@@ -137,9 +149,7 @@ pub(super) struct OwnLooked {
     pub(super) lead: AgentId,
     /// The user's words the agent quotes for the mode it runs in there.
     pub(super) words: Option<String>,
-    found: Result<(MoveTo, Box<MoveCheck>), String>,
-    /// Whether work in its folder would stay behind.
-    unsaved: Option<bool>,
+    found: Result<(MoveTo, Looked), String>,
 }
 
 /// How an agent's own move went.
@@ -184,7 +194,10 @@ impl Manager {
             return self.stay(reply, lead);
         }
         let name = self.booked_name(to);
-        let then = Then::Leaving { to: name.clone() };
+        let then = Then::Leaving {
+            to: name.clone(),
+            lead,
+        };
         let key = request_key(caller.actor, &asked.request_id);
         if self.repeat(key) {
             return self.join(key, reply, then);
@@ -201,16 +214,16 @@ impl Manager {
         let mover = self.mover();
         let tx = self.tx.clone();
         let words = asked.user_words;
-        let left = self.left_behind(lead);
+        let at = self.at_home(lead);
         tokio::spawn(async move {
-            let there = mover.look_there(to, &name, asked.to, &keeps, tells);
-            let (found, unsaved) = tokio::join!(there, left);
+            let found = mover
+                .look_there(at, to, &name, asked.to, &keeps, tells)
+                .await;
             let looked = OwnLooked {
                 key,
                 lead,
                 words,
                 found,
-                unsaved,
             };
             let _ = tx.send(Input::Move(Box::new(Later::OwnLooked(Box::new(looked)))));
         });
@@ -290,17 +303,22 @@ impl Manager {
             lead,
             words,
             found,
-            unsaved,
         } = looked;
         // You stopped the agent meanwhile.
         if self.moves.looking.get(&lead) != Some(&key) {
             return self.finish(key, Outcome::Action(refused(CALLED_OFF)));
         }
         self.moves.looking.remove(&lead);
-        let (to, check) = match found {
+        let (to, looked) = match found {
             Ok(found) => found,
             Err(reason) => return self.finish(key, Outcome::Action(refused(reason))),
         };
+        let Looked {
+            check,
+            unsaved,
+            work,
+            ..
+        } = looked;
         let Some(departure) = self.departure(lead) else {
             return self.finish(key, Outcome::Action(ActionOutcome::UnknownAgent));
         };
@@ -325,12 +343,18 @@ impl Manager {
                 ran: departure.mode,
                 mode: modes.approve,
                 unsaved,
+                work: work.as_ref(),
             }
             .covered();
         if !covered {
-            return self.ask_to_leave(key, lead, to, *check, departure, modes);
+            return self.ask_to_leave(key, lead, to, (*check, work), departure, modes);
         }
         let name = self.booked_name(to.device);
+        let along = work
+            .as_ref()
+            .filter(|work| work::goes(work))
+            .map(|work| work::says(Some(work), &self.booked_name(self.device), &name).join(" "))
+            .unwrap_or_default();
         let plan = Plan {
             key: IdempotencyKey::generate(),
             to: MoveTo {
@@ -338,16 +362,14 @@ impl Manager {
                 ..to
             },
             seen: *check,
+            work: work.unwrap_or_default(),
             standing: true,
         };
-        self.notice_at(
-            lead,
-            NoticeLevel::Info,
-            &format!(
-                "This agent moves to {name} when its turn ends. You let it move there without \
-                 asking."
-            ),
+        let line = format!(
+            "This agent moves to {name} when its turn ends. You let it move there without \
+             asking. {along}"
         );
+        self.notice_at(lead, NoticeLevel::Info, line.trim_end());
         self.let_go(lead, plan);
         self.finish(key, Outcome::Action(ActionOutcome::Done));
     }
@@ -439,9 +461,8 @@ impl Manager {
 
     /// Whether an agent left for another device and the move hasn't ended.
     pub(super) fn has_left(&self, lead: AgentId) -> bool {
-        self.held
-            .get(&lead)
-            .is_some_and(|held| matches!(held.leaving, Some(Leaving::Goes { .. })))
+        let goes = |held: &super::held::Held| matches!(held.leaving, Some(Leaving::Goes { .. }));
+        self.held.get(&lead).is_some_and(goes) || self.work_is_away(lead)
     }
 
     /// Runs each agent's own move that its agent is ready for, and asks
@@ -530,18 +551,8 @@ impl Manager {
         let mover = self.mover();
         let tx = self.tx.clone();
         let device = own.to.device;
-        // The turn may have left work since a standing yes let it go.
-        let left = (own.plan.standing && !again).then(|| self.left_behind(lead));
         tokio::spawn(async move {
-            let behind = match left {
-                Some(left) => left.await != Some(false),
-                None => false,
-            };
-            let went = if behind {
-                Went::Stays(LEAVES_WORK.to_owned())
-            } else {
-                mover.run_own(own).await
-            };
+            let went = mover.run_own(own).await;
             let later = Later::OwnRan {
                 lead,
                 to: device,
@@ -738,8 +749,7 @@ impl Manager {
         let here = visible(&self.hub.device().name);
         let text = format!(
             "[MaxHQ] You moved here from {from}, as the user allowed. You run on {here} now, in \
-             {}. Files and uncommitted changes in your old folder stayed on {from}. Carry on \
-             with your task.",
+             {}. Carry on with your task.",
             visible(&held.cwd.display().to_string())
         );
         // The same key each time, so asking twice sends it once.
@@ -805,12 +815,13 @@ impl Mover {
     /// left out filled in from what's there, and what its device says.
     async fn look_there(
         &self,
+        at: AgentAt,
         device: DeviceId,
         name: &str,
         asked: Destination,
         keeps: &Keeps,
         tells: bool,
-    ) -> Result<(MoveTo, Box<MoveCheck>), String> {
+    ) -> Result<(MoveTo, Looked), String> {
         let (account, place) = match (asked.account, asked.place) {
             (Some(account), Some(place)) => (account, place),
             (account, place) => {
@@ -828,10 +839,8 @@ impl Mover {
             mode: None,
         };
         let project = keeps.project.as_ref().map(|(id, _)| *id);
-        match self.check(&to, project).await {
-            ActionOutcome::Checked { check } => Ok((to, check)),
-            other => Err(failure(&other)),
-        }
+        let looked = self.look(at, &to, project).await?;
+        Ok((to, looked))
     }
 
     /// What `device` lists for an agent that moves there.
@@ -844,8 +853,8 @@ impl Mover {
         }
     }
 
-    /// Runs an agent's own move: checks the device again, has the agent
-    /// leave if it's still ready, and starts the new one.
+    /// Runs an agent's own move: checks the device and its work again, has
+    /// the agent leave if it's still ready, and starts the new one.
     async fn run_own(self, own: OwnRun) -> Went {
         let OwnRun {
             lead,
@@ -857,16 +866,40 @@ impl Mover {
             revoke,
             again,
         } = own;
-        let check = match self.check(&to, project).await {
-            ActionOutcome::Checked { check } => check,
-            other => return Went::Stays(failure(&other)),
+        let was = AgentAt {
+            device: self.here(),
+            agent: lead,
         };
-        if let Some(reason) = moving::changed_since(&plan.seen, &check, &name) {
+        // It may have arrived before `maxd` restarted. An older device
+        // doesn't say, and finds out when the agent comes again.
+        if again {
+            let asked = AgentMoveStep::HasCome { key: plan.key };
+            if let ActionOutcome::Started { agent } = self.step(to.device, asked).await {
+                let device = to.device;
+                self.settle(was, AgentAt { device, agent }, revoke).await;
+                self.drop_later(plan.key, was.device);
+                let carries = true;
+                return Went::There { agent, carries };
+            }
+        }
+        let looked = match self.look(was, &to, project).await {
+            Ok(looked) => looked,
+            Err(reason) => return Went::Stays(reason),
+        };
+        if let Some(reason) = moving::changed_since(&plan.seen, &looked.check, &name) {
             return Went::Stays(reason);
         }
+        let work = match self.takes(&plan.work, &looked, was.device, to.device) {
+            Ok(work) => work,
+            // The turn may have left work since a standing yes let it go.
+            Err(reason) if plan.standing => {
+                return Went::Stays(format!("{} {LEAVES_WORK}", sentence(&reason)))
+            }
+            Err(reason) => return Went::Stays(reason),
+        };
         // An older device can't tell that it's the same move, so it might
         // start a second agent.
-        let carries = check.room.is_some();
+        let carries = looked.check.room.is_some();
         if again && !carries {
             return Went::Stays(UNSURE.to_owned());
         }
@@ -876,14 +909,12 @@ impl Mover {
             None => return Went::NotYet,
         };
         let carrying = Carrying {
-            agent: AgentAt {
-                device: self.here(),
-                agent: lead,
-            },
+            agent: was,
             to,
             departure: *departure,
             along: Along { grants, revoke },
             key: Some(plan.key),
+            work,
         };
         match self.carry(carrying).await {
             Ok(agent) => Went::There { agent, carries },

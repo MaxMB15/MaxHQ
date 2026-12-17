@@ -55,6 +55,7 @@ use maxhq_protocol::terminal::TerminalKind;
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{FindAt, ItemId, TimelineFind, TurnId};
 use maxhq_protocol::usage_days::UsageDayList;
+use maxhq_protocol::work::MoveWork;
 use maxhq_protocol::workflow::{NodeDetail, RunKey};
 use maxhq_protocol::worktrees::ProjectWorktrees;
 use maxhq_protocol::ClientMessage;
@@ -1070,7 +1071,9 @@ pub enum Request {
     },
     /// Moves an agent on `from` to another device, through the `maxd` on
     /// `device`, the one the app runs with. `stop` stops a turn that runs
-    /// or a prompt that waits first.
+    /// or a prompt that waits first. `work` is what `look_at_move` said of
+    /// the work in its folder, which the move is held to, and without it
+    /// that work stays.
     MoveAgent {
         device: DeviceId,
         agent: AgentId,
@@ -1078,6 +1081,17 @@ pub enum Request {
         to: MoveTo,
         #[serde(default)]
         stop: bool,
+        #[serde(default)]
+        work: Option<Box<MoveWork>>,
+    },
+    /// Asks what such a move would do with the work in the agent's folder.
+    /// Answers with nothing to take along as none of it, and with null when
+    /// the `maxd` on `device` is too old to take any.
+    LookAtMove {
+        device: DeviceId,
+        agent: AgentId,
+        from: DeviceId,
+        to: MoveTo,
     },
     // Terminals. Each goes to the device of the agent it runs for, and
     // only a device whose `maxd` holds terminals takes one.
@@ -1441,6 +1455,7 @@ pub enum Response {
     UndoDispatcherAction(ActionOutcome),
     ActOnChat(ActionOutcome),
     MoveAgent(ActionOutcome),
+    LookAtMove(Option<MoveWork>),
     TerminalOpen(ActionOutcome),
     TerminalAttach,
     TerminalDetach,
@@ -1689,6 +1704,7 @@ impl Request {
             Self::UndoDispatcherAction { .. } => "undo_dispatcher_action",
             Self::ActOnChat { .. } => "act_on_chat",
             Self::MoveAgent { .. } => "move_agent",
+            Self::LookAtMove { .. } => "look_at_move",
             Self::TerminalOpen { .. } => "terminal_open",
             Self::TerminalAttach { .. } => "terminal_attach",
             Self::TerminalDetach { .. } => "terminal_detach",
@@ -1939,6 +1955,7 @@ impl Response {
             Self::UndoDispatcherAction(_) => "undo_dispatcher_action",
             Self::ActOnChat(_) => "act_on_chat",
             Self::MoveAgent(_) => "move_agent",
+            Self::LookAtMove(_) => "look_at_move",
             Self::TerminalOpen(_) => "terminal_open",
             Self::TerminalAttach => "terminal_attach",
             Self::TerminalDetach => "terminal_detach",
@@ -3302,6 +3319,7 @@ impl<C: Connector> App<C> {
                 from,
                 to,
                 stop,
+                work,
             } => {
                 let action = ClientMessage::MoveAgent {
                     key,
@@ -3309,8 +3327,29 @@ impl<C: Connector> App<C> {
                     from,
                     to,
                     stop,
+                    work,
                 };
                 Response::MoveAgent(devices.act_on(device, action).await?)
+            }
+            Request::LookAtMove {
+                device,
+                agent,
+                from,
+                to,
+            } => {
+                let action = ClientMessage::LookAtMove {
+                    key,
+                    agent,
+                    from,
+                    to,
+                };
+                match devices.act_on_unless_old(device, action).await? {
+                    None => Response::LookAtMove(None),
+                    Some(ActionOutcome::MoveLooked { work }) => {
+                        Response::LookAtMove(Some(work.map(|work| *work).unwrap_or_default()))
+                    }
+                    Some(other) => return Err(lookup_failed(other)),
+                }
             }
             Request::TerminalOpen {
                 agent,

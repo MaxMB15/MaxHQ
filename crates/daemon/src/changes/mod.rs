@@ -18,8 +18,9 @@
 //! container the agent can run anything there already, so nothing is
 //! asked.
 
-mod git;
+pub(crate) mod git;
 mod parse;
+pub(crate) mod snapshot;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -173,8 +174,13 @@ pub(crate) struct Programs {
 /// around `cwd` on this device, or none when it would run none. This
 /// blocks, as [`read`] does.
 pub(crate) fn programs(cwd: &Path) -> Result<Option<Programs>, String> {
-    let git = Git::new(cwd, None, Instant::now() + READ_WITHIN);
-    let settings = git.settings_that_run(true)?;
+    programs_of(&Git::new(cwd, None, Instant::now() + READ_WITHIN), true)
+}
+
+/// The programs `git` would run as it reads its checkout, or with `writes`
+/// as it writes one, or none when it would run none.
+pub(crate) fn programs_of(git: &Git<'_>, writes: bool) -> Result<Option<Programs>, String> {
+    let settings = git.settings_that_run(writes)?;
     Ok((!settings.is_empty()).then(|| Programs {
         settings: shown(&settings),
         token: token(&settings),
@@ -307,7 +313,7 @@ fn check_paths(paths: &[ChangedPath]) -> Result<(), String> {
     Ok(())
 }
 
-fn inside(path: &str) -> bool {
+pub(crate) fn inside(path: &str) -> bool {
     !path.is_empty()
         && path.len() <= MAX_PATH
         && !path.contains('\0')

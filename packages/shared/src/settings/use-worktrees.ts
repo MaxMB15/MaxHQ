@@ -20,6 +20,7 @@ import { t } from "../i18n";
 import type { ViewState } from "../view/replica";
 import { DEFAULT_WORKTREE_KIT, makesWorktrees, worktreeKitOn } from "../workspaces/worktrees";
 
+import { takesWork } from "./move-limits";
 import {
 	sameKit,
 	type WorktreeDraft,
@@ -73,6 +74,8 @@ export type ProjectWorktreesForm = {
 	readonly shows: boolean;
 	/** Whether the device's `maxd` makes worktrees. */
 	readonly knows: boolean;
+	/** Whether it takes an agent's work along to another device. */
+	readonly moves: boolean;
 	readonly draft: WorktreeDraft;
 	readonly set: (change: Partial<WorktreeDraft>) => void;
 	readonly changed: boolean;
@@ -124,6 +127,7 @@ export const useProjectWorktrees = (
 	return {
 		shows: remote || inside === true,
 		knows: makesWorktrees(view, device),
+		moves: takesWork(view, device),
 		draft,
 		set,
 		changed,

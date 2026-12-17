@@ -265,7 +265,9 @@ impl Manager {
                 return self.dispatcher_message(conn, message)
             }
             ClientMessage::ActOnChat { .. } => return self.chat_message(conn, message),
-            ClientMessage::MoveAgent { .. } => return self.move_message(conn, message),
+            ClientMessage::MoveAgent { .. } | ClientMessage::LookAtMove { .. } => {
+                return self.move_message(conn, message)
+            }
             ClientMessage::StartAgent { key, .. }
             | ClientMessage::ForkAgent { key, .. }
             | ClientMessage::SendInput { key, .. }
@@ -1688,6 +1690,9 @@ impl Manager {
             if down {
                 if self.is_stopping(lead) {
                     return Some(refused(STOPPING));
+                }
+                if self.has_left(lead) {
+                    return Some(refused(MOVING));
                 }
                 self.unpause(lead, keep_owed);
                 self.revive(lead);

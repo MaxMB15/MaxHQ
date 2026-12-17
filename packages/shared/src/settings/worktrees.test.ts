@@ -10,22 +10,36 @@ import { sameKit, worktreeDevices, worktreeDraftOf, worktreeKitOf } from "./work
 
 describe("a project's worktree settings", () => {
 	it("go into the form a kind of file on each line, and back without blanks", () => {
-		const kit = { copy: [".env", "config/*.local.json"], setup: "pnpm install" };
+		const kit = {
+			copy: [".env", "config/*.local.json"],
+			setup: "pnpm install",
+			move_along: true,
+		};
 		const draft = worktreeDraftOf(kit);
-		expect(draft).toEqual({ copy: ".env\nconfig/*.local.json", setup: "pnpm install" });
+		expect(draft).toEqual({
+			copy: ".env\nconfig/*.local.json",
+			setup: "pnpm install",
+			move: true,
+		});
 		expect(worktreeKitOf(draft)).toEqual(kit);
-		expect(worktreeKitOf({ copy: " .env \n\n", setup: "  " })).toEqual({
+		expect(worktreeKitOf({ copy: " .env \n\n", setup: "  ", move: false })).toEqual({
 			copy: [".env"],
 			setup: null,
+			move_along: false,
 		});
-		expect(worktreeDraftOf({ copy: [], setup: null })).toEqual({ copy: "", setup: "" });
+		expect(worktreeDraftOf({ copy: [], setup: null, move_along: false })).toEqual({
+			copy: "",
+			setup: "",
+			move: false,
+		});
 	});
 
 	it("say the same only with the same files in the same order and the same command", () => {
-		const kit = { copy: [".env", ".envrc"], setup: null };
-		expect(sameKit(kit, { copy: [".env", ".envrc"], setup: null })).toBe(true);
-		expect(sameKit(kit, { copy: [".env"], setup: null })).toBe(false);
+		const kit = { copy: [".env", ".envrc"], setup: null, move_along: false };
+		expect(sameKit(kit, { ...kit, copy: [".env", ".envrc"] })).toBe(true);
+		expect(sameKit(kit, { ...kit, copy: [".env"] })).toBe(false);
 		expect(sameKit(kit, { ...kit, setup: "make" })).toBe(false);
+		expect(sameKit(kit, { ...kit, move_along: true })).toBe(false);
 	});
 
 	it("show for each device with a checkout in a folder that isn't a worktree itself", () => {

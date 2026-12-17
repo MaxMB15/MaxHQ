@@ -5590,6 +5590,50 @@
         "type": {
           "type": "string",
           "const": "move_agent"
+        },
+        "work": {
+          "description": "What you saw the move do with the work in the agent's folder, as\n[`ClientMessage::LookAtMove`] answered, programs you agreed to\nincluded. None leaves the work where it is, as an app from\nbefore [`WORK_MOVES_SINCE`] does.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MoveWork"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "agent",
+        "from",
+        "to"
+      ]
+    },
+    {
+      "description": "Asks both devices what a move would do with the work in the agent's\nfolder: what goes along, what stays and where it lands. Nothing\nchanges on either. Only the device that runs the MaxHQ app takes it.\nThe outcome is [`ActionOutcome::MoveLooked`]. Since\n[`WORK_MOVES_SINCE`].",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "from": {
+          "description": "The device it runs on.",
+          "$ref": "#/$defs/DeviceId"
+        },
+        "key": {
+          "description": "Names the answer.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "to": {
+          "description": "Where it goes.",
+          "$ref": "#/$defs/MoveTo"
+        },
+        "type": {
+          "type": "string",
+          "const": "look_at_move"
         }
       },
       "required": [
@@ -7786,6 +7830,147 @@
           ]
         },
         {
+          "description": "What a move would do with the work in the agent's folder, for\n[`ClientMessage::LookAtMove`].",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "move_looked"
+            },
+            "work": {
+              "description": "What goes and where, or why it stays. None when everything is\ncommitted and pushed, so there's nothing to take along.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/MoveWork"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "description": "What work is in an agent's folder, for\n[`crate::agents::AgentMoveStep::LookAtWork`].",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "work_looked"
+            },
+            "unsaved": {
+              "description": "Whether there are changes that aren't committed or commits that\naren't pushed, when that can be told.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "work": {
+              "description": "What it is, or none when there's none.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkLook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "description": "The work is packed, for [`crate::agents::AgentMoveStep::PackWork`].",
+          "type": "object",
+          "properties": {
+            "pack": {
+              "description": "What's in it.",
+              "$ref": "#/$defs/WorkPack"
+            },
+            "status": {
+              "type": "string",
+              "const": "work_packed"
+            }
+          },
+          "required": [
+            "status",
+            "pack"
+          ]
+        },
+        {
+          "description": "A part of the packed work, for\n[`crate::agents::AgentMoveStep::ReadWork`].",
+          "type": "object",
+          "properties": {
+            "data": {
+              "description": "Its bytes, in base64. Fewer than were asked for only at the end.",
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "work_part"
+            }
+          },
+          "required": [
+            "status",
+            "data"
+          ]
+        },
+        {
+          "description": "How far the work came, for\n[`crate::agents::AgentMoveStep::ExpectWork`] and\n[`crate::agents::AgentMoveStep::WriteWork`].",
+          "type": "object",
+          "properties": {
+            "next": {
+              "description": "Where the next part starts.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "status": {
+              "type": "string",
+              "const": "work_taken"
+            },
+            "window_end": {
+              "description": "How far that part may go.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "status",
+            "next",
+            "window_end"
+          ]
+        },
+        {
+          "description": "The work is in a worktree of its own, for\n[`crate::agents::AgentMoveStep::LandWork`].",
+          "type": "object",
+          "properties": {
+            "place": {
+              "description": "Where it is.",
+              "$ref": "#/$defs/WorkPlace"
+            },
+            "state": {
+              "description": "What the worktree holds, read back from it.",
+              "$ref": "#/$defs/WorkState"
+            },
+            "status": {
+              "type": "string",
+              "const": "work_landed"
+            }
+          },
+          "required": [
+            "status",
+            "state",
+            "place"
+          ]
+        },
+        {
           "description": "A terminal is open, for [`ClientMessage::TerminalOpen`]. For\n[`ClientMessage::SessionRun`], the command runs in this fresh shell,\nwhose `UserRun` card says why. For [`ClientMessage::SessionCd`], the\nsession opened in the folder.",
           "type": "object",
           "properties": {
@@ -8333,6 +8518,17 @@
             "to": {
               "description": "Where the agent goes.",
               "$ref": "#/$defs/MoveTo"
+            },
+            "work": {
+              "description": "The work in the agent's folder, so the device says where that\nwould land. Since [`crate::message::WORK_MOVES_SINCE`].",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkLook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -8450,6 +8646,225 @@
             "step",
             "agent",
             "from"
+          ]
+        },
+        {
+          "description": "Says whether the move `key` names brought an agent here already. The\noutcome is [`crate::message::ActionOutcome::Started`] with it, or\n`Done` when none came. Since [`crate::message::WORK_MOVES_SINCE`].",
+          "type": "object",
+          "properties": {
+            "key": {
+              "description": "The move.",
+              "$ref": "#/$defs/IdempotencyKey"
+            },
+            "step": {
+              "type": "string",
+              "const": "has_come"
+            }
+          },
+          "required": [
+            "step",
+            "key"
+          ]
+        },
+        {
+          "description": "Says what work is in an agent's folder, also while it works. The\noutcome is [`crate::message::ActionOutcome::WorkLooked`].",
+          "type": "object",
+          "properties": {
+            "agent": {
+              "description": "The agent.",
+              "$ref": "#/$defs/AgentId"
+            },
+            "has": {
+              "description": "The commits the device it goes to has, which needn't go, once\nthat's known.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "step": {
+              "type": "string",
+              "const": "look_at_work"
+            }
+          },
+          "required": [
+            "step",
+            "agent"
+          ]
+        },
+        {
+          "description": "Packs the work in the folder of an agent that left, beside the\ncheckout, which stays as it is. The outcome is\n[`crate::message::ActionOutcome::WorkPacked`].",
+          "type": "object",
+          "properties": {
+            "agent": {
+              "description": "The agent that left.",
+              "$ref": "#/$defs/AgentId"
+            },
+            "has": {
+              "description": "The commits the other device has.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "key": {
+              "description": "The move.",
+              "$ref": "#/$defs/IdempotencyKey"
+            },
+            "step": {
+              "type": "string",
+              "const": "pack_work"
+            },
+            "trusted": {
+              "description": "The token of the programs you agreed git may run for it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "step",
+            "key",
+            "agent",
+            "has"
+          ]
+        },
+        {
+          "description": "Reads a part of the packed work. The outcome is\n[`crate::message::ActionOutcome::WorkPart`].",
+          "type": "object",
+          "properties": {
+            "key": {
+              "description": "The move.",
+              "$ref": "#/$defs/IdempotencyKey"
+            },
+            "len": {
+              "description": "How many bytes to read, at most [`crate::work::MAX_WORK_PART`].",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "offset": {
+              "description": "Where the part starts, in the pack's files laid end to end.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "step": {
+              "type": "string",
+              "const": "read_work"
+            }
+          },
+          "required": [
+            "step",
+            "key",
+            "offset",
+            "len"
+          ]
+        },
+        {
+          "description": "Tells the device the agent goes to what comes, so it makes room. The\nsame ask again picks up where the parts stopped. The outcome is\n[`crate::message::ActionOutcome::WorkTaken`].",
+          "type": "object",
+          "properties": {
+            "branch": {
+              "description": "The branch it lands on.",
+              "type": "string"
+            },
+            "key": {
+              "description": "The move.",
+              "$ref": "#/$defs/IdempotencyKey"
+            },
+            "pack": {
+              "description": "What comes.",
+              "$ref": "#/$defs/WorkPack"
+            },
+            "step": {
+              "type": "string",
+              "const": "expect_work"
+            },
+            "to": {
+              "description": "Where the agent goes.",
+              "$ref": "#/$defs/MoveTo"
+            },
+            "trusted": {
+              "description": "The token of the programs you agreed git may run there.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "step",
+            "key",
+            "to",
+            "pack",
+            "branch"
+          ]
+        },
+        {
+          "description": "Hands over the next part. The outcome is\n[`crate::message::ActionOutcome::WorkTaken`].",
+          "type": "object",
+          "properties": {
+            "data": {
+              "description": "Its bytes, in base64.",
+              "type": "string"
+            },
+            "key": {
+              "description": "The move.",
+              "$ref": "#/$defs/IdempotencyKey"
+            },
+            "offset": {
+              "description": "Where the part starts.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "step": {
+              "type": "string",
+              "const": "write_work"
+            }
+          },
+          "required": [
+            "step",
+            "key",
+            "offset",
+            "data"
+          ]
+        },
+        {
+          "description": "Unpacks the work into a worktree of its own, then reads that back.\nThe outcome is [`crate::message::ActionOutcome::WorkLanded`].",
+          "type": "object",
+          "properties": {
+            "key": {
+              "description": "The move.",
+              "$ref": "#/$defs/IdempotencyKey"
+            },
+            "step": {
+              "type": "string",
+              "const": "land_work"
+            }
+          },
+          "required": [
+            "step",
+            "key"
+          ]
+        },
+        {
+          "description": "Clears what the device still keeps for a move: the packed files, and\na worktree no agent started in. The outcome is\n[`crate::message::ActionOutcome::Done`], also when there's nothing.",
+          "type": "object",
+          "properties": {
+            "key": {
+              "description": "The move.",
+              "$ref": "#/$defs/IdempotencyKey"
+            },
+            "step": {
+              "type": "string",
+              "const": "drop_work"
+            }
+          },
+          "required": [
+            "step",
+            "key"
           ]
         }
       ]
@@ -8785,6 +9200,17 @@
         "to": {
           "description": "Where it goes.",
           "$ref": "#/$defs/MoveTo"
+        },
+        "work": {
+          "description": "The work that landed there under `key`, whose worktree it starts in.\nWithout it the agent starts in the folder `to` names. Since\n[`crate::message::WORK_MOVES_SINCE`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MoveWork"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -9054,6 +9480,56 @@
       "description": "Something an agent needs from you, such as a permission prompt.",
       "type": "string",
       "format": "uuid"
+    },
+    "BigFile": {
+      "description": "A file that takes much of what goes.",
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "description": "How many bytes it has.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "path": {
+          "description": "Its path from the checkout's top folder.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "bytes"
+      ]
+    },
+    "BranchRenamed": {
+      "description": "Why the work lands on a branch by another name.",
+      "oneOf": [
+        {
+          "description": "A checkout there is on that branch.",
+          "type": "string",
+          "const": "checked_out"
+        },
+        {
+          "description": "The branch there has commits this one doesn't.",
+          "type": "string",
+          "const": "own_commits"
+        },
+        {
+          "description": "The agent is on no branch.",
+          "type": "string",
+          "const": "detached"
+        },
+        {
+          "description": "That device can't have a branch by that name beside its others.",
+          "type": "string",
+          "const": "name"
+        },
+        {
+          "description": "Another reason, or one this build can't read.",
+          "type": "string",
+          "const": "other"
+        }
+      ]
     },
     "CatalogRef": {
       "description": "One file of one catalog model.",
@@ -10092,7 +10568,7 @@
           "type": "string"
         },
         "unsaved": {
-          "description": "Whether its folder has changes that aren't committed or commits that\naren't pushed, which stay behind, when the device looked and could\ntell. Since [`crate::message::MOVE_SELF_SINCE`].",
+          "description": "Whether its folder has changes that aren't committed or commits that\naren't pushed, when the device looked and could tell. Since\n[`crate::message::MOVE_SELF_SINCE`].",
           "type": [
             "boolean",
             "null"
@@ -11358,6 +11834,24 @@
             "target"
           ]
         }
+      ]
+    },
+    "EnvFile": {
+      "description": "An ignored file that goes along.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "Its path from the checkout's top folder.",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "The SHA-256 of what it holds, in hex.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "sha256"
       ]
     },
     "ExcerptSpan": {
@@ -14108,6 +14602,17 @@
           "description": "The account's vendor.",
           "$ref": "#/$defs/Vendor"
         },
+        "work": {
+          "description": "Where the agent's work would land, when the check asked. A device\nfrom before [`crate::message::WORK_MOVES_SINCE`] leaves it out, and\ntakes none.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkLanding"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "workspace": {
           "description": "The workspace that folder belongs to.",
           "$ref": "#/$defs/WorkspaceId"
@@ -14128,7 +14633,7 @@
       "format": "uuid"
     },
     "MoveLimits": {
-      "description": "How much room a device wants left before an agent moves to it. Below\none of them the card warns, and a move you let go without asking asks.\nEach is off at 0.",
+      "description": "How much room a device wants left before an agent moves to it, and how\nmuch work it takes along. Below what it wants left the card warns, and a\nmove you let go without asking asks. Each is off at 0.",
       "type": "object",
       "properties": {
         "cpu_percent": {
@@ -14153,6 +14658,13 @@
           "format": "uint16",
           "default": 2,
           "maximum": 65535,
+          "minimum": 0
+        },
+        "work_mb": {
+          "description": "The most of its unpushed work an agent brings, in MB, up to\n[`MoveLimits::MAX_WORK_MB`], which is also what 0 allows. More stays\non the device it leaves. Since\n[`crate::message::WORK_MOVES_SINCE`].",
+          "type": "integer",
+          "format": "uint32",
+          "default": 1000,
           "minimum": 0
         }
       }
@@ -14348,6 +14860,107 @@
         "device",
         "account",
         "place"
+      ]
+    },
+    "MoveWork": {
+      "description": "What a move does with the work in the agent's folder, as its card shows\nit. The move is held to it: one that would do something else by the time\nthe agent leaves doesn't run.",
+      "type": "object",
+      "properties": {
+        "biggest": {
+          "description": "The biggest changed file, when there is one.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BigFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bytes": {
+          "description": "About how many bytes go.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "commits": {
+          "description": "The commits that no remote has and the other device lacks.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "env_files": {
+          "description": "The ignored files that go along, as the project's setting says.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "files": {
+          "description": "The files with changes that aren't committed, new ones included.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "ignored": {
+          "description": "The files and folders git ignores, which stay.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "ignored_names": {
+          "description": "The first few of those by name, at most [`MAX_NAMES`].",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "lands": {
+          "description": "Where it lands. None when it stays, or when there's nothing to take\nalong.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkPlace"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "programs": {
+          "description": "The programs git runs on either device to pack or unpack it, which\nwait for your yes. At most one for each device.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/WorkPrograms"
+          }
+        },
+        "stays": {
+          "description": "Why it stays, or none when it goes.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkStays"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "warnings": {
+          "description": "What to know before it goes, which you may pass. One this build\ncan't read is left out.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/WorkWarning"
+          }
+        }
+      },
+      "required": [
+        "commits",
+        "files",
+        "ignored",
+        "bytes"
       ]
     },
     "NetworkAccessSettings": {
@@ -16181,6 +16794,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "move_along": {
+          "description": "Whether the ignored files `copy` names go along with an agent's work\nwhen it moves to another device. They often hold keys, so it's off\nunless you turn it on. Since [`crate::message::WORK_MOVES_SINCE`].",
+          "type": "boolean"
         },
         "setup": {
           "description": "A command that runs once in each new worktree before its agent\nstarts, such as `pnpm install`, or none. It runs as you, outside\nthe agent's sandbox.",
@@ -19272,6 +19889,589 @@
           "description": "Windows PowerShell 5.1, `powershell.exe`, which comes with Windows.",
           "type": "string",
           "const": "power_shell"
+        }
+      ]
+    },
+    "WorkLanding": {
+      "description": "What the device an agent goes to says about taking its work.",
+      "type": "object",
+      "properties": {
+        "has": {
+          "description": "Which of [`WorkLook::history`] it has, with everything they build on.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "lands": {
+          "description": "Where it would land, or none when it can't.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkPlace"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "limit_mb": {
+          "description": "The most work it takes, in MB. None takes as much as a transfer\nholds.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "programs": {
+          "description": "The programs its git would run to write the files.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkPrograms"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stays": {
+          "description": "Why it can't take it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkStays"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "WorkLook": {
+      "description": "What the device an agent leaves found in its folder, without running\nanything the repository names.",
+      "type": "object",
+      "properties": {
+        "branch": {
+          "description": "The branch the agent is on, or none when it's on none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "head": {
+          "description": "The commit the agent is on. Empty when there's none.",
+          "type": "string",
+          "default": ""
+        },
+        "history": {
+          "description": "Commits its work builds on, for the other device to say which it\nhas: where its own commits start, then its history from the last one\nback, ever further apart. At most [`MAX_HISTORY`].",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "odd_name": {
+          "description": "A name Windows can't have, when there is one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "twins": {
+          "description": "Two names that differ only in case, when there are any.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "work": {
+          "description": "What it makes of it so far: what there is, how much goes, what to\nknow and why it can't go. Where it lands is left for the other\ndevice.",
+          "$ref": "#/$defs/MoveWork"
+        }
+      },
+      "required": [
+        "work"
+      ]
+    },
+    "WorkPack": {
+      "description": "An agent's work, packed into a few files on the device it leaves.",
+      "type": "object",
+      "properties": {
+        "entries": {
+          "description": "The files, as a transfer lists them.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ManifestEntry"
+          }
+        },
+        "inside": {
+          "description": "The agent's folder in the checkout, with `/` between parts, and\nempty for its top.",
+          "type": "string"
+        },
+        "state": {
+          "description": "What the checkout held when they were made.",
+          "$ref": "#/$defs/WorkState"
+        }
+      },
+      "required": [
+        "entries",
+        "state",
+        "inside"
+      ]
+    },
+    "WorkPlace": {
+      "description": "Where the work lands on the device the agent goes to: a worktree made\nfor it, so nothing in the checkout there changes.",
+      "type": "object",
+      "properties": {
+        "branch": {
+          "description": "Its branch.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The worktree's folder.",
+          "type": "string"
+        },
+        "renamed": {
+          "description": "Why that isn't the branch the agent is on now, or none when it is.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BranchRenamed"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "branch"
+      ]
+    },
+    "WorkPrograms": {
+      "description": "The settings in a repository's own git config that name programs git\nwould run as it reads or writes the checkout's files.",
+      "type": "object",
+      "properties": {
+        "settings": {
+          "description": "Them as you read them.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "there": {
+          "description": "Whether it's the repository on the device the agent goes to.",
+          "type": "boolean"
+        },
+        "token": {
+          "description": "What stands for exactly these.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "there",
+        "settings",
+        "token"
+      ]
+    },
+    "WorkState": {
+      "description": "What a checkout holds, in the terms git compares files by. Two with the\nsame state are on the same commit, with the same changes staged and the\nsame files beside them.",
+      "type": "object",
+      "properties": {
+        "env_files": {
+          "description": "The ignored files that go along.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/EnvFile"
+          }
+        },
+        "files": {
+          "description": "The tree of every file that's there and not ignored: its name, its\ncontents, whether it can run and where a link points.",
+          "type": "string"
+        },
+        "head": {
+          "description": "The commit it's on.",
+          "type": "string"
+        },
+        "large": {
+          "description": "The contents Git LFS keeps outside the repository, by their SHA-256.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "staged": {
+          "description": "The tree of what's staged.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "head",
+        "staged",
+        "files"
+      ]
+    },
+    "WorkStays": {
+      "description": "Why the work stays where it is.",
+      "oneOf": [
+        {
+          "description": "`maxd` on the device the agent leaves is too old.",
+          "type": "object",
+          "properties": {
+            "why": {
+              "type": "string",
+              "const": "older_from"
+            }
+          },
+          "required": [
+            "why"
+          ]
+        },
+        {
+          "description": "`maxd` on the device it goes to is too old.",
+          "type": "object",
+          "properties": {
+            "why": {
+              "type": "string",
+              "const": "older_to"
+            }
+          },
+          "required": [
+            "why"
+          ]
+        },
+        {
+          "description": "The agent runs in a container, or goes into one.",
+          "type": "object",
+          "properties": {
+            "why": {
+              "type": "string",
+              "const": "container"
+            }
+          },
+          "required": [
+            "why"
+          ]
+        },
+        {
+          "description": "Its folder isn't in a git repository.",
+          "type": "object",
+          "properties": {
+            "why": {
+              "type": "string",
+              "const": "no_repo"
+            }
+          },
+          "required": [
+            "why"
+          ]
+        },
+        {
+          "description": "The repository has no commit yet, so a worktree has nothing to start\nfrom.",
+          "type": "object",
+          "properties": {
+            "why": {
+              "type": "string",
+              "const": "no_commits"
+            }
+          },
+          "required": [
+            "why"
+          ]
+        },
+        {
+          "description": "A merge, a rebase or the like isn't finished, or files are in\nconflict.",
+          "type": "object",
+          "properties": {
+            "why": {
+              "type": "string",
+              "const": "unfinished"
+            }
+          },
+          "required": [
+            "why"
+          ]
+        },
+        {
+          "description": "The folder there isn't in a git repository.",
+          "type": "object",
+          "properties": {
+            "why": {
+              "type": "string",
+              "const": "no_checkout"
+            }
+          },
+          "required": [
+            "why"
+          ]
+        },
+        {
+          "description": "The repository there shares no commit with this one.",
+          "type": "object",
+          "properties": {
+            "why": {
+              "type": "string",
+              "const": "no_shared"
+            }
+          },
+          "required": [
+            "why"
+          ]
+        },
+        {
+          "description": "It's more than the device it goes to takes.",
+          "type": "object",
+          "properties": {
+            "limit_mb": {
+              "description": "The most it takes, in MB, from\n[`crate::agents::MoveLimits::work_mb`].",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "why": {
+              "type": "string",
+              "const": "too_big"
+            }
+          },
+          "required": [
+            "why",
+            "limit_mb"
+          ]
+        },
+        {
+          "description": "The disk there hasn't room for it and the checkout it lands in.",
+          "type": "object",
+          "properties": {
+            "free": {
+              "description": "How many are free there, less what stays free.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "needs": {
+              "description": "How many bytes it takes.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "why": {
+              "type": "string",
+              "const": "no_room"
+            }
+          },
+          "required": [
+            "why",
+            "needs",
+            "free"
+          ]
+        },
+        {
+          "description": "Two names differ only in case, which the disk there can't tell apart.",
+          "type": "object",
+          "properties": {
+            "first": {
+              "description": "One.",
+              "type": "string"
+            },
+            "second": {
+              "description": "The other.",
+              "type": "string"
+            },
+            "why": {
+              "type": "string",
+              "const": "twin_names"
+            }
+          },
+          "required": [
+            "why",
+            "first",
+            "second"
+          ]
+        },
+        {
+          "description": "The system there can't have a file by this name.",
+          "type": "object",
+          "properties": {
+            "path": {
+              "description": "Its path.",
+              "type": "string"
+            },
+            "why": {
+              "type": "string",
+              "const": "odd_name"
+            }
+          },
+          "required": [
+            "why",
+            "path"
+          ]
+        },
+        {
+          "description": "Git, or the device, says no.",
+          "type": "object",
+          "properties": {
+            "reason": {
+              "description": "Why, for a person to read.",
+              "type": "string"
+            },
+            "why": {
+              "type": "string",
+              "const": "failed"
+            }
+          },
+          "required": [
+            "why",
+            "reason"
+          ]
+        },
+        {
+          "description": "Another reason, or one this build can't read.",
+          "type": "object",
+          "properties": {
+            "why": {
+              "type": "string",
+              "const": "other"
+            }
+          },
+          "required": [
+            "why"
+          ]
+        }
+      ]
+    },
+    "WorkWarning": {
+      "description": "Something to know before the work goes. `names` has the first few of\nwhat it counts, at most [`MAX_NAMES`].",
+      "oneOf": [
+        {
+          "description": "Other agents work in the same folder, and nothing tells their\nchanges from this one's, so theirs go along too.",
+          "type": "object",
+          "properties": {
+            "about": {
+              "type": "string",
+              "const": "shared_folder"
+            },
+            "agents": {
+              "description": "How many.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "about",
+            "agents"
+          ]
+        },
+        {
+          "description": "Repositories inside this one, such as submodules, whose own work\nstays.",
+          "type": "object",
+          "properties": {
+            "about": {
+              "type": "string",
+              "const": "inner_repos"
+            },
+            "count": {
+              "description": "How many.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "names": {
+              "description": "Their folders.",
+              "type": "array",
+              "default": [],
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "about",
+            "count"
+          ]
+        },
+        {
+          "description": "Changed links that point outside the checkout. They go along as\nlinks, and nothing follows them.",
+          "type": "object",
+          "properties": {
+            "about": {
+              "type": "string",
+              "const": "outside_links"
+            },
+            "count": {
+              "description": "How many.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "names": {
+              "description": "Their paths.",
+              "type": "array",
+              "default": [],
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "about",
+            "count"
+          ]
+        },
+        {
+          "description": "Changed files that git was told to overlook, as with\n`git update-index --skip-worktree`. They stay.",
+          "type": "object",
+          "properties": {
+            "about": {
+              "type": "string",
+              "const": "overlooked"
+            },
+            "count": {
+              "description": "How many.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "names": {
+              "description": "Their paths.",
+              "type": "array",
+              "default": [],
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "about",
+            "count"
+          ]
+        },
+        {
+          "description": "Git was told not to look for new files in the repository, so any\nthere are stay.",
+          "type": "object",
+          "properties": {
+            "about": {
+              "type": "string",
+              "const": "no_new_files"
+            }
+          },
+          "required": [
+            "about"
+          ]
         }
       ]
     },

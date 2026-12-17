@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // The card of a move an agent asks for, its own or another agent's: what
-// the move does, what's short on the device it goes to or stays behind,
-// what that device has for it, and Approve, Always allow and Decline, each
+// the move does and what becomes of the work in its folder, what's short on
+// the device it goes to or to know first, what that device has for it, and Approve, Always allow and Decline, each
 // with what it does.
 
 import { useI18n } from "@maxhq/shared/i18n";
@@ -55,6 +55,13 @@ export const MoveCard = ({
 				<p className="text-[12.5px] leading-normal text-foreground select-text">
 					{card.what}
 				</p>
+				<ul className="flex flex-col gap-1 text-[12.5px] leading-normal text-foreground">
+					{card.work.map((line) => (
+						<li key={line} className="select-text">
+							{line}
+						</li>
+					))}
+				</ul>
 				{card.wall ? (
 					<p className="text-[12.5px] leading-normal text-foreground select-text">
 						{card.wall}

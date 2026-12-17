@@ -127,11 +127,16 @@ describe("a project's worktree settings", () => {
 		expect(card.getByText(/runs as you, outside the agent's sandbox/)).toBeInTheDocument();
 		fireEvent.change(files(card), { target: { value: ".env\n\n*.pem\n" } });
 		fireEvent.change(setup(card), { target: { value: " pnpm install " } });
+		const along = card.getByRole("switch", { name: "Take them along when an agent moves" });
+		expect(along).not.toBeChecked();
+		expect(card.getByText(/They often hold keys and passwords/)).toBeInTheDocument();
+		fireEvent.click(along);
 		fireEvent.click(card.getByRole("button", { name: "Save" }));
 		expect(await card.findByText("Saved")).toBeInTheDocument();
 		expect(save).toHaveBeenCalledExactlyOnceWith("dev-mac", "proj-maxhq", {
 			copy: [".env", "*.pem"],
 			setup: "pnpm install",
+			move_along: true,
 		});
 		expect(others).not.toHaveBeenCalled();
 		expect(files(card)).toHaveValue(".env\n*.pem");
@@ -139,6 +144,7 @@ describe("a project's worktree settings", () => {
 		fireEvent.click(card.getByRole("button", { name: "Reset to default" }));
 		expect(files(card)).toHaveValue(".env\n.env.*\n.envrc\n.dev.vars");
 		expect(setup(card)).toHaveValue("");
+		expect(along).not.toBeChecked();
 		expect(card.getByRole("button", { name: "Save" })).toBeEnabled();
 	});
 

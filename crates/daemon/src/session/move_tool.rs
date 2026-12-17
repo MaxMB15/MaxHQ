@@ -24,10 +24,10 @@ use std::time::{Duration, Instant};
 use maxhq_core::agents::{
     self as rules, mode_name, mode_title, runnable, Ask, Target, NOT_ALLOWED,
 };
-use maxhq_core::moving;
+use maxhq_core::moving::{self, work};
 use maxhq_core::tools::agents::{Move, WAIT};
 use maxhq_protocol::agents::{
-    AccessLevel, AgentMoveStep, Departure, MoveCheck, MoveTo, Permission,
+    AccessLevel, AgentAt, AgentMoveStep, Departure, MoveCheck, MoveTo, Permission,
 };
 use maxhq_protocol::attention::{AnswerOutcome, AttentionAnswer};
 use maxhq_protocol::ids::{AgentId, AttentionId, ClientId, DeviceId, IdempotencyKey, PermissionId};
@@ -36,6 +36,7 @@ use maxhq_protocol::model::PermissionMode;
 use maxhq_protocol::timeline::{
     Consent, ConsentFact, MoveAsk, Question, QuestionOption, TimelineItem,
 };
+use maxhq_protocol::work::MoveWork;
 
 use super::access::ALWAYS_ID;
 use super::agent_tools::{failure, request_key, Calling, Reply, Then, NO_CONN};
@@ -44,6 +45,7 @@ use super::folders::picked;
 use super::idem::Outcome;
 use super::move_agent::{Later, Moves, ALREADY_THERE, NOT_HOME};
 use super::move_self::Plan;
+use super::move_work;
 use super::{refused, Input, Manager};
 use crate::drive::codex::requests::visible;
 use crate::moves::vendor_name;
@@ -87,6 +89,8 @@ pub(super) struct Asking {
     from: DeviceId,
     to: MoveTo,
     modes: Modes,
+    /// What the card says the move does with the work in its folder.
+    work: MoveWork,
     /// Set when the agent asks to move itself: what the card showed, and
     /// the label of the answer that also lets it move there without asking,
     /// when the card offers it.
@@ -119,20 +123,17 @@ struct Shown {
     itself: bool,
 }
 
-/// What stays on the device an agent leaves, for a card.
-fn stays_behind(ask: &MoveAsk) -> String {
-    if ask.unsaved == Some(true) {
-        format!(
-            "Its folder has changes that aren't committed or commits that aren't pushed, and they \
-             stay on {}.",
-            ask.from
-        )
-    } else {
-        format!(
-            "Files and uncommitted changes in its folder stay on {}.",
-            ask.from
-        )
+/// What becomes of the work in an agent's folder, for a card.
+fn about_work(ask: &MoveAsk) -> String {
+    let work = ask.work.as_deref();
+    let mut lines = work::says(work, &ask.from, &ask.to);
+    if ask.itself && work.is_none_or(|work| work.stays.is_none()) {
+        lines.push("What it still changes before its turn ends goes along too.".to_owned());
     }
+    if let Some(work) = work {
+        lines.extend(work::warnings(work, &ask.from, &ask.to));
+    }
+    lines.join(" ")
 }
 
 /// What both devices said about a move a tool asked for, before the card.
@@ -148,8 +149,9 @@ pub(super) struct Looked {
     to: MoveTo,
     /// Whether the agent can leave, as its device says.
     look: ActionOutcome,
-    /// What it will run as there, as the other device says.
-    check: ActionOutcome,
+    /// What it will run as there and what becomes of its work, as both
+    /// devices say.
+    check: Result<move_work::Looked, String>,
     /// The user's words the caller quotes for the mode it runs in there.
     words: Option<String>,
 }
@@ -198,9 +200,13 @@ impl Manager {
             .then(|| self.project_of(agent))
             .flatten();
         tokio::spawn(async move {
+            let at = AgentAt {
+                device: from,
+                agent,
+            };
             let (look, check) = tokio::join!(
                 mover.step(from, AgentMoveStep::Look { agent }),
-                mover.check(&to, project),
+                mover.look(at, &to, project),
             );
             let looked = Looked {
                 key,
@@ -269,9 +275,9 @@ impl Manager {
             ActionOutcome::Departed { departure } => departure,
             other => return self.finish(key, Outcome::Action(refused(failure(&other)))),
         };
-        let check = match check {
-            ActionOutcome::Checked { check } => check,
-            other => return self.finish(key, Outcome::Action(refused(failure(&other)))),
+        let move_work::Looked { check, work, .. } = match check {
+            Ok(looked) => looked,
+            Err(reason) => return self.finish(key, Outcome::Action(refused(reason))),
         };
         let Some(permission) = self.agent_tools.permissions.get(&permission).cloned() else {
             return self.finish(key, Outcome::Action(refused(NOT_ALLOWED)));
@@ -308,7 +314,8 @@ impl Manager {
             enters: check.container.as_deref().map(visible),
             itself: false,
         };
-        let ask = move_ask(&departure, *check, shown);
+        let ask = move_ask(&departure, *check, work, shown);
+        let work = ask.work.as_deref().cloned().unwrap_or_default();
         self.open_move_card(feed, &ask, |event, item, until| Asking {
             event,
             item,
@@ -317,6 +324,7 @@ impl Manager {
             from,
             to,
             modes,
+            work,
             own: None,
             until,
         });
@@ -344,7 +352,7 @@ impl Manager {
         key: IdempotencyKey,
         lead: AgentId,
         to: MoveTo,
-        check: MoveCheck,
+        (check, work): (MoveCheck, Option<MoveWork>),
         departure: Departure,
         modes: Modes,
     ) {
@@ -358,7 +366,8 @@ impl Manager {
             enters: check.container.as_deref().map(visible),
             itself: true,
         };
-        let ask = move_ask(&departure, check.clone(), shown);
+        let ask = move_ask(&departure, check.clone(), work, shown);
+        let work = ask.work.as_deref().cloned().unwrap_or_default();
         let own = Some((Box::new(check), ask.always.clone()));
         let from = self.device;
         self.open_move_card(lead, &ask, |event, item, until| Asking {
@@ -369,6 +378,7 @@ impl Manager {
             from,
             to,
             modes,
+            work,
             own,
             until,
         });
@@ -515,6 +525,7 @@ impl Manager {
                             ..asking.to
                         },
                         seen,
+                        work: asking.work,
                         standing: false,
                     };
                     self.let_go(asking.agent, plan);
@@ -526,7 +537,8 @@ impl Manager {
                     mode: Some(mode),
                     ..asking.to
                 };
-                self.move_agent(asking.key, asking.agent, asking.from, to, false)
+                let saw = Some(asking.work);
+                self.move_agent(asking.key, asking.agent, asking.from, to, false, saw)
             }
             None => Some(refused(DECLINED)),
         };
@@ -573,8 +585,13 @@ fn always_to(to: &str) -> String {
 }
 
 /// What a move's card shows: the move of the agent `departure` describes
-/// to where `check` says, as `shown` adds.
-fn move_ask(departure: &Departure, check: MoveCheck, shown: Shown) -> MoveAsk {
+/// to where `check` says, with its `work`, as `shown` adds.
+fn move_ask(
+    departure: &Departure,
+    check: MoveCheck,
+    work: Option<MoveWork>,
+    shown: Shown,
+) -> MoveAsk {
     let walls = shown.leaves.is_some() || shown.enters.is_some();
     let always = (shown.itself && !walls && check.room.is_some()).then(|| always_to(&shown.to));
     MoveAsk {
@@ -590,6 +607,7 @@ fn move_ask(departure: &Departure, check: MoveCheck, shown: Shown) -> MoveAsk {
         higher: shown.modes.higher,
         follow: u32::try_from(shown.follow).unwrap_or(u32::MAX),
         unsaved: departure.unsaved,
+        work: work.map(|work| Box::new(move_work::shown(work))),
         asked_from: shown.asked_from,
         leaves: shown.leaves,
         enters: shown.enters,
@@ -613,7 +631,7 @@ fn move_question(ask: &MoveAsk) -> (String, Question) {
             "{title} asks to move itself. Once its turn ends it stops on {from} and settles, and \
              a new agent carries on with the task on {to} under the same name, from a summary of \
              the conversation. {} Commands it left running stop.",
-            stays_behind(ask)
+            about_work(ask)
         ));
         if ask.room.is_none() {
             risk.push_str(&format!(
@@ -624,7 +642,7 @@ fn move_question(ask: &MoveAsk) -> (String, Question) {
         risk.push_str(&format!(
             "{title} stops on {from} and settles. A new agent starts on {to} under the same \
              name, from a summary of the conversation. {}",
-            stays_behind(ask)
+            about_work(ask)
         ));
     }
     if let Some(room) = &ask.room {
@@ -646,6 +664,7 @@ fn move_question(ask: &MoveAsk) -> (String, Question) {
         1 => risk.push_str(" 1 automation will follow it."),
         n => risk.push_str(&format!(" {n} automations will follow it.")),
     }
+    let lands = ask.work.as_ref().and_then(|work| work.lands.as_ref());
     let mut facts = vec![
         ("Agent", title.clone()),
         ("From", from.clone()),
@@ -656,16 +675,20 @@ fn move_question(ask: &MoveAsk) -> (String, Question) {
         ),
         ("Runs in", mode_title(ask.mode)),
         ("Model", ask.model.clone()),
-        ("Folder", ask.place.clone()),
+        (
+            "Folder",
+            lands.map_or(&ask.place, |place| &place.path).clone(),
+        ),
     ];
     facts.extend(moving::room_facts(
         ask.room.as_ref(),
         vendor_name(ask.vendor),
     ));
-    facts.push((
-        "Carries over",
-        "Only a summary of the conversation".to_owned(),
-    ));
+    let carries = match lands {
+        Some(_) => "A summary of the conversation, and the work in its folder",
+        None => "Only a summary of the conversation",
+    };
+    facts.push(("Carries over", carries.to_owned()));
     facts.push(("Automations", ask.follow.to_string()));
     let containers = [
         ("Asked from container", &ask.asked_from),
@@ -741,8 +764,8 @@ fn move_options(ask: &MoveAsk) -> Vec<QuestionOption> {
             always.clone(),
             format!(
                 "Approves this move, and lets it go to {} without asking when the check there \
-                 finds nothing wrong. It never raises its mode or crosses a container's wall. \
-                 Take it back in its Agent access.",
+                 finds nothing wrong and all the work in its folder goes along. It never raises \
+                 its mode or crosses a container's wall. Take it back in its Agent access.",
                 ask.to
             ),
         ));

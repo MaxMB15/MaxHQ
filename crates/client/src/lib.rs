@@ -191,6 +191,17 @@ pub enum LinkEvent {
     },
 }
 
+/// How long an action may take beyond what any other does: a move that
+/// takes an agent's work along sends it before it answers, and a look at
+/// one reads the checkouts on both devices.
+fn patience(action: &ClientMessage) -> Duration {
+    match action {
+        ClientMessage::MoveAgent { work: Some(_), .. } => Duration::from_secs(3720),
+        ClientMessage::LookAtMove { .. } => Duration::from_secs(180),
+        _ => Duration::ZERO,
+    }
+}
+
 /// Why a request to a device didn't go out or got no result.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum LinkError {
@@ -1004,6 +1015,7 @@ impl LinkHandle {
         reply: fn(oneshot::Sender<T>) -> Reply,
     ) -> Result<T, LinkError> {
         let (sender, result) = oneshot::channel();
+        let within = self.reply.max(patience(&message));
         self.book.lock().wait(key, message.clone(), reply(sender))?;
         // Stops waiting however this ends, including when the caller drops
         // the future.
@@ -1012,7 +1024,7 @@ impl LinkHandle {
             key,
         };
         self.post(message).await?;
-        match tokio::time::timeout(self.reply, result).await {
+        match tokio::time::timeout(within, result).await {
             Ok(Ok(outcome)) => Ok(outcome),
             Ok(Err(_)) => Err(LinkError::Closed),
             Err(_) => Err(LinkError::TimedOut),

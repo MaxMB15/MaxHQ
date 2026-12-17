@@ -2,12 +2,21 @@
 // Copyright (c) 2026 Max Boksem
 
 // How much memory, disk and idle CPU a device wants left before an agent
-// moves to it. Below one of them the move's card warns, which you may pass,
-// and an agent you let move without asking asks after all. Each can be off.
-// A `maxd` from before this checks none of it.
+// moves to it, and how much of its unpushed work that agent brings. Below
+// what it wants left the move's card warns, which you may pass, and an agent
+// you let move without asking asks after all. More work than the limit
+// stays where it is. Each can be off. A `maxd` from before this checks none
+// of it.
 
-import { type DeviceId, MOVE_SELF_SINCE, type MoveLimits as Wire } from "../bindings";
+import {
+	type DeviceId,
+	MOVE_SELF_SINCE,
+	type MoveLimits as Wire,
+	WORK_MOVES_SINCE,
+} from "../bindings";
+import { formatBytes } from "../agent-view/format";
 import { t } from "../i18n";
+import { formatFileSize } from "../local-models/wording";
 import type { Option } from "../new-agent/spec";
 import type { ViewState } from "../view/replica";
 import { linkForDevice } from "../view/select";
@@ -16,7 +25,18 @@ import { linkForDevice } from "../view/select";
 export type MoveLimits = Required<Wire>;
 
 /** The limits unless a device says otherwise. */
-export const DEFAULT_MOVE_LIMITS: MoveLimits = { memory_gb: 2, disk_gb: 5, cpu_percent: 90 };
+export const DEFAULT_MOVE_LIMITS: MoveLimits = {
+	memory_gb: 2,
+	disk_gb: 5,
+	cpu_percent: 90,
+	work_mb: 1000,
+};
+
+/** Whether a device's `maxd` takes the work of an agent that moves there. */
+export const takesWork = (view: ViewState, device: DeviceId): boolean => {
+	const protocol = linkForDevice(view, device)?.protocol ?? null;
+	return protocol !== null && protocol >= WORK_MOVES_SINCE;
+};
 
 /** Whether a device's `maxd` checks its room for an agent that moves there. */
 export const checksMoves = (view: ViewState, device: DeviceId): boolean => {
@@ -32,7 +52,10 @@ export const moveLimitsOf = (view: ViewState, device: DeviceId): MoveLimits => (
 
 /** Whether two devices' limits say the same. */
 export const sameMoveLimits = (a: Wire, b: Wire): boolean =>
-	a.memory_gb === b.memory_gb && a.disk_gb === b.disk_gb && a.cpu_percent === b.cpu_percent;
+	a.memory_gb === b.memory_gb &&
+	a.disk_gb === b.disk_gb &&
+	a.cpu_percent === b.cpu_percent &&
+	a.work_mb === b.work_mb;
 
 /** One limit, as a settings row. */
 export type MoveLimitRow = {
@@ -48,17 +71,21 @@ export type MoveLimitRow = {
 const choices = (
 	offered: readonly number[],
 	current: number,
-	words: (value: number) => string
+	words: (value: number) => string,
+	off: string = t("Off")
 ): Option[] =>
 	[...new Set([0, ...offered, current])]
 		.sort((a, b) => a - b)
 		.map((value) => ({
 			value: String(value),
-			label: value === 0 ? t("Off") : words(value),
+			label: value === 0 ? off : words(value),
 		}));
 
-/** The rows for a device's limits: free memory, free disk and busy CPUs. */
-export const moveLimitRows = (shown: Wire): readonly MoveLimitRow[] => {
+/**
+ * The rows for a device's limits: free memory, free disk and busy CPUs, and
+ * how much work comes along when its `maxd` takes any (`work`).
+ */
+export const moveLimitRows = (shown: Wire, work: boolean): readonly MoveLimitRow[] => {
 	const limits = { ...DEFAULT_MOVE_LIMITS, ...shown };
 	const left = (value: number) => t("At least {{value}} GB free", { value });
 	return [
@@ -79,12 +106,32 @@ export const moveLimitRows = (shown: Wire): readonly MoveLimitRow[] => {
 				t("At most {{value}}% busy", { value })
 			),
 		},
+		...(work
+			? [
+					{
+						key: "work_mb" as const,
+						label: t("Work a moved agent brings"),
+						options: choices(
+							[100, 500, 1000, 2000],
+							limits.work_mb,
+							(value) =>
+								t("At most {{size}}", {
+									size:
+										value < 1000
+											? formatBytes(value * 1e6)
+											: formatFileSize(value * 1e6),
+								}),
+							t("As much as fits")
+						),
+					},
+				]
+			: []),
 	];
 };
 
 /** What the limits do, for the line over the rows. */
 export const moveLimitsHint = (name: string): string =>
 	t(
-		"Before an agent moves to {{name}}, its card shows what's free there. Below one of these it warns, and an agent you let move without asking asks first.",
+		"Before an agent moves to {{name}}, its card shows what's free there. Below one of these it warns, and an agent you let move without asking asks first. Work over the last one stays on the device the agent leaves.",
 		{ name }
 	);

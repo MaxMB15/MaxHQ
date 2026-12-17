@@ -68,7 +68,7 @@ impl Repo {
     }
 
     /// Every file under `.git` with its bytes, which a read must not change.
-    fn insides(&self) -> BTreeMap<PathBuf, Vec<u8>> {
+    pub(crate) fn insides(&self) -> BTreeMap<PathBuf, Vec<u8>> {
         let mut found = BTreeMap::new();
         let mut folders = vec![self.root.join(".git")];
         while let Some(folder) = folders.pop() {
@@ -87,7 +87,7 @@ impl Repo {
 
 /// The folder as git names it: a Mac's temp folder is behind a link, and a
 /// Windows one may be in its short form.
-fn real(temp: &TempDir) -> PathBuf {
+pub(crate) fn real(temp: &TempDir) -> PathBuf {
     maxhq_os::path::plain(temp.path().canonicalize().unwrap())
 }
 
@@ -520,20 +520,20 @@ fn what_a_guest_sends_is_checked() {
 
 /// The planted programs are shell scripts, so these run on Unix.
 #[cfg(unix)]
-mod planted {
+pub(crate) mod planted {
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;
 
     /// A script that leaves a file behind when it runs, and passes on what
     /// it's given.
-    struct Planted {
-        script: PathBuf,
-        ran: PathBuf,
+    pub(crate) struct Planted {
+        pub(crate) script: PathBuf,
+        pub(crate) ran: PathBuf,
     }
 
     impl Planted {
-        fn new(repo: &Repo, name: &str) -> Self {
+        pub(crate) fn new(repo: &Repo, name: &str) -> Self {
             let script = repo.temp.path().join(name);
             let ran = repo.temp.path().join(format!("{name}.ran"));
             fs::write(
@@ -545,11 +545,11 @@ mod planted {
             Self { script, ran }
         }
 
-        fn path(&self) -> &str {
+        pub(crate) fn path(&self) -> &str {
             self.script.to_str().unwrap()
         }
 
-        fn ran(&self) -> bool {
+        pub(crate) fn ran(&self) -> bool {
             self.ran.exists()
         }
     }

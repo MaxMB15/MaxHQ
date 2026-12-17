@@ -2066,12 +2066,14 @@ impl Power for FakePower {
 #[derive(Clone, Default)]
 pub struct FakePeers {
     sessions: Arc<Mutex<Option<(super::Sessions, DeviceId)>>>,
+    others: Arc<Mutex<HashMap<DeviceId, super::Sessions>>>,
     calls: Arc<Mutex<Vec<(DeviceId, maxhq_protocol::agents::PeerCall)>>>,
     down: Arc<std::sync::atomic::AtomicBool>,
     home: Arc<Mutex<Option<DeviceId>>>,
     names: Arc<Mutex<HashMap<DeviceId, String>>>,
     claimed_mode: Arc<Mutex<Option<PermissionMode>>>,
     older: Arc<std::sync::atomic::AtomicBool>,
+    leaves_work: Arc<std::sync::atomic::AtomicBool>,
     faults: Arc<Mutex<Vec<(&'static str, Fault)>>>,
     steps: Arc<Mutex<Vec<&'static str>>>,
 }
@@ -2083,6 +2085,27 @@ pub enum Fault {
     Lost,
     /// The step runs, and its answer never comes.
     Silent,
+    /// The step runs, and its answer comes out wrong.
+    Garbled,
+}
+
+/// Changes what a step of taking work along answers, as a bad disk or line
+/// might.
+fn garble(outcome: &mut ActionOutcome) {
+    match outcome {
+        ActionOutcome::WorkPart { data } => {
+            let other = if data.starts_with('A') { "B" } else { "A" };
+            data.replace_range(..1, other);
+        }
+        ActionOutcome::WorkLanded { state, .. } => state.files = state.staged.clone(),
+        other => panic!("nothing to change in {other:?}"),
+    }
+}
+
+/// Whether a step takes an agent's work along, which a `maxd` from before
+/// that refuses.
+fn takes_work(name: &str) -> bool {
+    name.ends_with("_work") || name == "has_come"
 }
 
 /// A move's step by its name on the wire.
@@ -2096,6 +2119,14 @@ fn step_name(step: &maxhq_protocol::agents::AgentMoveStep) -> &'static str {
         Step::Arrive { .. } => "arrive",
         Step::Settle { .. } => "settle",
         Step::CarryOn { .. } => "carry_on",
+        Step::HasCome { .. } => "has_come",
+        Step::LookAtWork { .. } => "look_at_work",
+        Step::PackWork { .. } => "pack_work",
+        Step::ReadWork { .. } => "read_work",
+        Step::ExpectWork { .. } => "expect_work",
+        Step::WriteWork { .. } => "write_work",
+        Step::LandWork { .. } => "land_work",
+        Step::DropWork { .. } => "drop_work",
     }
 }
 
@@ -2104,6 +2135,14 @@ impl FakePeers {
     /// says nothing of its room, and refuses the step it doesn't know.
     pub fn older(&self) {
         self.older.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.leaves_work();
+    }
+
+    /// Answers as a `maxd` from before work went along: it refuses those
+    /// steps, and says nothing of where work would land.
+    pub fn leaves_work(&self) {
+        self.leaves_work
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// Has `fault` hit the next step named `step`.
@@ -2119,6 +2158,12 @@ impl FakePeers {
     /// Answers each call with `sessions`, as sent from `home`.
     pub fn answer_with(&self, sessions: &super::Sessions, home: DeviceId) {
         *lock(&self.sessions) = Some((sessions.clone(), home));
+    }
+
+    /// Answers the steps of moves that go to `device` with `sessions`
+    /// instead.
+    pub fn answer_for(&self, device: DeviceId, sessions: &super::Sessions) {
+        lock(&self.others).insert(device, sessions.clone());
     }
 
     /// Takes the line down, or brings it back up.
@@ -2176,7 +2221,7 @@ impl crate::agents::PeerCalls for FakePeers {
 
     fn move_step(
         &self,
-        _device: DeviceId,
+        device: DeviceId,
         step: maxhq_protocol::agents::AgentMoveStep,
     ) -> crate::agents::Stepped<'_> {
         let claimed = *lock(&self.claimed_mode);
@@ -2186,14 +2231,20 @@ impl crate::agents::PeerCalls for FakePeers {
             let at = faults.iter().position(|(step, _)| *step == name);
             at.map(|at| faults.remove(at).1)
         };
-        let answering = self.answering().filter(|_| fault != Some(Fault::Lost));
+        let mut answering = self.answering().filter(|_| fault != Some(Fault::Lost));
+        if let (Some((sessions, _)), Some(other)) =
+            (&mut answering, lock(&self.others).get(&device))
+        {
+            sessions.clone_from(other);
+        }
         let older = self.older.load(std::sync::atomic::Ordering::SeqCst);
+        let leaves_work = self.leaves_work.load(std::sync::atomic::Ordering::SeqCst);
         let steps = self.steps.clone();
         Box::pin(async move {
             let Some((sessions, home)) = answering else {
                 return Err(crate::agents::Unreachable("no line to that device".into()));
             };
-            if older && name == "carry_on" {
+            if (older && name == "carry_on") || (leaves_work && takes_work(name)) {
                 return Ok(super::refused("This maxd can't do that. Update it."));
             }
             lock(&steps).push(name);
@@ -2201,8 +2252,16 @@ impl crate::agents::PeerCalls for FakePeers {
             if fault == Some(Fault::Silent) {
                 std::future::pending::<()>().await;
             }
-            if let (ActionOutcome::Checked { check }, true) = (&mut outcome, older) {
-                check.room = None;
+            if fault == Some(Fault::Garbled) {
+                garble(&mut outcome);
+            }
+            if let ActionOutcome::Checked { check } = &mut outcome {
+                if older {
+                    check.room = None;
+                }
+                if leaves_work {
+                    check.work = None;
+                }
             }
             if let (ActionOutcome::Departed { departure }, Some(mode)) = (&mut outcome, claimed) {
                 departure.mode = mode;

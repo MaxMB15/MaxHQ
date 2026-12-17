@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { i18n } from "../i18n";
 
-import type { MoveAsk, MoveRoom, Question } from "../bindings";
+import type { MoveAsk, MoveRoom, MoveWork, Question } from "../bindings";
 
 import { MOVE_QUESTION, moveCard, moveOf } from "./move-card";
 
@@ -78,6 +78,7 @@ describe("moveCard", () => {
 		const shown = card(move());
 		expect(shown.title).toBe("Site search wants to move to devbox");
 		expect(shown.what).toContain("a new agent carries on with the task on devbox");
+		expect(shown.work).toEqual(["Files and uncommitted changes stay on Mac."]);
 		expect(shown.warnings).toEqual([]);
 		expect(shown.wall).toBeNull();
 		expect(facts(move())).toMatchObject({
@@ -117,6 +118,38 @@ describe("moveCard", () => {
 			"devbox has 3 GB of disk free there, under the 5 GB it wants left.",
 			"The agent's project isn't in that folder on devbox.",
 		]);
+	});
+
+	it("says what becomes of the work, and shows the folder it lands in", () => {
+		const work: MoveWork = {
+			commits: 1,
+			files: 2,
+			ignored: 0,
+			bytes: 1_500_000,
+			lands: { path: "/trees/app/fix", branch: "fix" },
+			warnings: [{ about: "no_new_files" }],
+		};
+		const asked = move({ unsaved: true, work });
+		expect(card(asked).work).toEqual([
+			"Goes along: 1 unpushed commit and 2 changed files, about 1.5 MB, straight from Mac to devbox.",
+			"Lands in a worktree of its own on devbox: /trees/app/fix, on branch fix.",
+			"Nothing in its folder on Mac changes, and nothing is pushed.",
+			"What it still changes before its turn ends goes along too.",
+		]);
+		expect(card(asked).warnings).toEqual([
+			"Git was told not to look for new files in that repository, so any there are stay on Mac.",
+		]);
+		expect(facts(asked).Folder).toBe("/trees/app/fix");
+		// Another agent's move runs now, so there's no more to come.
+		expect(card(move({ itself: false, work })).work).toHaveLength(3);
+
+		const stuck = move({ unsaved: true, work: { ...work, stays: { why: "unfinished" } } });
+		expect(card(stuck).work).toEqual([
+			"Stays on Mac: 1 unpushed commit and 2 changed files. A merge, rebase or the like isn't finished there. Finish it or call it off first.",
+		]);
+		expect(facts(stuck).Folder).toBe("/work/app");
+
+		expect(card(move({ unsaved: false })).work[0]).toContain("no work to take along");
 	});
 
 	it("never calls what nobody checked fine", () => {

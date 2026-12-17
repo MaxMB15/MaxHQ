@@ -11,6 +11,7 @@ use maxhq_protocol::processes::AgentWait;
 use maxhq_protocol::state::{DeviceTools, ToolInfo, ToolKind, ToolOwner, ToolPlace, ToolUpdate};
 use maxhq_protocol::tasks::TaskTarget;
 use maxhq_protocol::timeline::{MoveAsk, NoticeLevel, Question};
+use maxhq_protocol::work::WorkStays;
 use serde_json::{json, Value};
 
 use super::moves::{buttons, card_facts, pair, shows, GB};
@@ -32,7 +33,7 @@ const GOES: &str = "Approved. You move to devbox once this turn ends, and carry 
 impl Harness {
     /// Puts the project both devices work on in this one's folder, and has
     /// its Claude CLI installed and signed in.
-    fn ready(&mut self) {
+    pub(super) fn ready(&mut self) {
         let git = self.folder.join(".git");
         fs::create_dir_all(&git).unwrap();
         fs::write(
@@ -41,6 +42,11 @@ impl Harness {
         )
         .unwrap();
         fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        self.set_up();
+    }
+
+    /// The same for a folder that has its repository already.
+    pub(super) fn set_up(&mut self) {
         self.hub.locate_folder(&self.folder);
         self.cli(Some("2.1.0"));
         self.account(|account| account.email = Some("me@example.com".into()));
@@ -48,7 +54,7 @@ impl Harness {
     }
 
     /// Says whether this device's folder has work that isn't pushed.
-    fn unsaved(&self, unsaved: Option<bool>) {
+    pub(super) fn unsaved(&self, unsaved: Option<bool>) {
         let checkout = Checkout::Folder(self.folder.clone());
         self.fakes.unsaved.answer(checkout, unsaved);
     }
@@ -83,7 +89,7 @@ impl Harness {
     }
 
     /// Starts an agent in the middle of a turn. Returns it and its holder.
-    async fn working(&mut self) -> (AgentId, SessionId) {
+    pub(super) async fn working(&mut self) -> (AgentId, SessionId) {
         let (agent, session) = self.start_claude(Some("Build it")).await;
         let say = Say {
             agents: vec![self.reported(agent, Activity::Busy)],
@@ -102,7 +108,7 @@ impl Harness {
 
     /// Reports the agent's activity, without waiting to see it, since an
     /// agent let go may leave as soon as it's idle.
-    async fn now_is(&self, session: SessionId, agent: AgentId, activity: Activity) {
+    pub(super) async fn now_is(&self, session: SessionId, agent: AgentId, activity: Activity) {
         let say = Say {
             agents: vec![self.reported(agent, activity)],
             ..Say::default()
@@ -111,7 +117,7 @@ impl Harness {
     }
 
     /// Has an agent ask to move itself to devbox, by name.
-    async fn asks(&self, session: SessionId, agent: AgentId, key: &str, more: Value) {
+    pub(super) async fn asks(&self, session: SessionId, agent: AgentId, key: &str, more: Value) {
         let mut arguments = json!({"request_id": key, "to_device": "Devbox"});
         if let (Some(arguments), Value::Object(more)) = (arguments.as_object_mut(), more) {
             arguments.extend(more);
@@ -124,7 +130,13 @@ impl Harness {
     }
 
     /// Has an agent ask to move itself, and approves it with `label`.
-    async fn let_go(&mut self, session: SessionId, agent: AgentId, key: &str, label: &str) {
+    pub(super) async fn let_go(
+        &mut self,
+        session: SessionId,
+        agent: AgentId,
+        key: &str,
+        label: &str,
+    ) {
         self.asks(session, agent, key, json!({})).await;
         let card = self.move_card().await;
         assert_eq!(
@@ -136,14 +148,14 @@ impl Harness {
     }
 
     /// The agent `agent` became on devbox, once it did.
-    async fn became(&self, agent: AgentId) -> AgentId {
+    pub(super) async fn became(&self, agent: AgentId) -> AgentId {
         eventually("the move", || self.agent(agent).moved.is_some()).await;
         let moved = self.agent(agent).moved.expect("it moved");
         moved.to.expect("it went somewhere").agent
     }
 
     /// The lines MaxHQ put in an agent's timeline.
-    async fn lines(&mut self, agent: AgentId) -> Vec<(NoticeLevel, String)> {
+    pub(super) async fn lines(&mut self, agent: AgentId) -> Vec<(NoticeLevel, String)> {
         let items = match self.open(agent, None, 200).await {
             TimelineUpdate::Reset { items, .. } => items,
             other => panic!("expected a reset, got {other:?}"),
@@ -170,7 +182,7 @@ impl Harness {
     }
 
     /// What the last message to `session`'s CLI said.
-    fn last_sent(&self, session: SessionId) -> String {
+    pub(super) fn last_sent(&self, session: SessionId) -> String {
         self.sent(session).last().cloned().unwrap_or_default()
     }
 }
@@ -185,7 +197,7 @@ fn ready_pair() -> (Harness, Harness) {
 }
 
 /// Puts devbox in the Mac's link book under its name.
-fn link(mac: &Harness, devbox: &Harness) {
+pub(super) fn link(mac: &Harness, devbox: &Harness) {
     let book = maxhq_protocol::agents::PeerBook {
         ssh: true,
         peers: vec![maxhq_protocol::agents::PeerEntry {
@@ -204,7 +216,7 @@ fn link(mac: &Harness, devbox: &Harness) {
 
 /// Restarts the Mac's `maxd`, with its line to devbox and what the CLI of
 /// `agent` wrote down of its conversation.
-async fn restart(mac: &mut Harness, devbox: &Harness, agent: AgentId) {
+pub(super) async fn restart(mac: &mut Harness, devbox: &Harness, agent: AgentId) {
     let session = mac.stored(agent).vendor_session;
     let history = vec![
         said(agent, "u1", "Build it"),
@@ -216,13 +228,13 @@ async fn restart(mac: &mut Harness, devbox: &Harness, agent: AgentId) {
 }
 
 /// What a move's card asks, as an app draws it.
-fn ask_of(question: &Question) -> MoveAsk {
+pub(super) fn ask_of(question: &Question) -> MoveAsk {
     let consent = question.consent.as_ref().expect("a consent card");
     *consent.moving.clone().expect("it says which move")
 }
 
 /// Waits for a moment in which nothing should happen.
-async fn a_while() {
+pub(super) async fn a_while() {
     tokio::time::sleep(Duration::from_millis(150)).await;
 }
 
@@ -772,7 +784,7 @@ async fn an_older_device_reads_as_not_checked_and_the_agent_waits_there() {
 
 /// Gives `agent` a standing yes for devbox, on the card of a move that then
 /// doesn't happen, so it's still here and idle.
-async fn allowed(mac: &mut Harness) -> (AgentId, SessionId) {
+pub(super) async fn allowed(mac: &mut Harness) -> (AgentId, SessionId) {
     let (agent, session) = mac.working().await;
     mac.let_go(session, agent, "first", ALWAYS).await;
     let stay = json!({"request_id": "stay", "to_device": "mac"});
@@ -852,7 +864,7 @@ async fn work_that_would_stay_behind_is_on_the_card_and_never_left_without_askin
     assert_eq!(ask_of(&question).unsaved, Some(true));
     let risk = &question.consent.as_ref().unwrap().risk;
     assert!(
-        risk.contains("changes that aren't committed or commits that aren't pushed, and they"),
+        risk.contains("The work in its folder stays on mac."),
         "{risk}"
     );
     mac.answer_move(card.id, DECLINE).await;
@@ -927,6 +939,8 @@ async fn a_standing_yes_is_never_offered_or_used_across_a_containers_wall() {
     assert_eq!(buttons(&question), [APPROVE, DECLINE]);
     let risk = &question.consent.as_ref().unwrap().risk;
     assert!(risk.starts_with("This move crosses a container's wall."));
+    let work = ask_of(&question).work.expect("it says what becomes of it");
+    assert_eq!(work.stays, Some(WorkStays::Container));
     assert_eq!(
         server.answer_move(card.id, ALWAYS).await,
         AnswerOutcome::UnknownEvent

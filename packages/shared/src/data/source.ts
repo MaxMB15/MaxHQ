@@ -64,6 +64,7 @@ import type {
 	MoveId,
 	MoveStep,
 	MoveTo,
+	MoveWork,
 	NodeDetail,
 	NewPull,
 	NoteId,
@@ -448,15 +449,31 @@ export type DataSource = HelperCalls & {
 	 * the `maxd` on `device`, the one the app runs with. A new agent starts
 	 * there from a summary of the conversation, the old one stops and
 	 * settles, and the tasks that send to it follow. `stop` stops a turn
-	 * that runs or a prompt that waits first. Answers with the new agent.
+	 * that runs or a prompt that waits first. `work` is what `lookAtMove`
+	 * said of the work in its folder, which the move is held to, and
+	 * without it that work stays. Answers with the new agent, once the work
+	 * is there.
 	 */
 	readonly moveAgent: (
 		device: DeviceId,
 		agent: AgentId,
 		from: DeviceId,
 		to: MoveTo,
-		stop: boolean
+		stop: boolean,
+		work?: MoveWork | null
 	) => Promise<ActionResult>;
+	/**
+	 * What such a move would do with the commits that aren't pushed and the
+	 * changes that aren't committed in the agent's folder: what goes along,
+	 * where it lands and what stays. Nothing changes on either device. Null
+	 * when the `maxd` on `device` is too old to take any of it along.
+	 */
+	readonly lookAtMove: (
+		device: DeviceId,
+		agent: AgentId,
+		from: DeviceId,
+		to: MoveTo
+	) => Promise<MoveWork | null>;
 	/**
 	 * Names an agent, held or seen outside MaxHQ, over the title its CLI
 	 * gives. A blank title clears the name.

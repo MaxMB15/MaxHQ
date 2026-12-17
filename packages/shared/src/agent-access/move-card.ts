@@ -7,6 +7,7 @@
 // answers with the English labels maxd sent, which it matches on. The card
 // names what the device the agent goes to found out about itself, warns for
 // each thing it's short of, and says Not checked for what nobody looked at.
+// It also says what becomes of the work in the agent's folder.
 
 import { formatGb } from "../agent-limits/usage";
 import { followLine } from "../dispatch/plan";
@@ -17,6 +18,8 @@ import { OS_NAME } from "../status/device-page";
 import { VENDOR_NAME } from "../status/usage";
 
 import type { AttentionAnswer, MoveAsk, MoveRoom, MoveShort, Question } from "../bindings";
+
+import { workGoes, workLines } from "./move-work";
 
 /** The question ID of a move's card. */
 export const MOVE_QUESTION = "agent-move";
@@ -45,8 +48,10 @@ export type MoveOption = {
 export type MoveCard = {
 	/** Such as "Site search wants to move to devbox". */
 	readonly title: string;
-	/** What the move does, and what stays behind. */
+	/** What the move does. */
 	readonly what: string;
+	/** What becomes of the work in its folder, one line each. */
+	readonly work: readonly string[];
 	/** The risk of crossing a container's wall, or null when it crosses none. */
 	readonly wall: string | null;
 	/** What's short there or stays behind, one line each. You may pass them. */
@@ -72,11 +77,11 @@ export const moveTitle = (ask: MoveAsk): string =>
 const what = (ask: MoveAsk): string =>
 	ask.itself
 		? t(
-				"When its turn ends, {{agent}} stops on {{from}}, and a new agent carries on with the task on {{to}}, from a summary of the conversation. Files in its folder stay on {{from}}, and commands it left running stop.",
+				"When its turn ends, {{agent}} stops on {{from}}, and a new agent carries on with the task on {{to}}, from a summary of the conversation. Commands it left running stop.",
 				{ agent: ask.agent, from: ask.from, to: ask.to }
 			)
 		: t(
-				"{{agent}} stops on {{from}}, and a new agent starts on {{to}} under the same name, from a summary of the conversation. Files in its folder stay on {{from}}.",
+				"{{agent}} stops on {{from}}, and a new agent starts on {{to}} under the same name, from a summary of the conversation.",
 				{ agent: ask.agent, from: ask.from, to: ask.to }
 			);
 
@@ -132,8 +137,23 @@ const shortLine = (short: MoveShort, room: MoveRoom, device: string): string => 
 	}
 };
 
+/** Whether the card came from a maxd that leaves work behind without a word of it. */
+const leavesWork = (ask: MoveAsk): boolean => !ask.work && ask.unsaved !== false;
+
+/** What becomes of the work in the agent's folder. */
+const work = (ask: MoveAsk): string[] => {
+	if (leavesWork(ask)) {
+		return [t("Files and uncommitted changes stay on {{device}}.", { device: ask.from })];
+	}
+	const { lines } = workLines(ask.work, ask.from, ask.to);
+	// The turn still runs, so there may be more by the time it goes.
+	return ask.itself && !ask.work?.stays
+		? [...lines, t("What it still changes before its turn ends goes along too.")]
+		: [...lines];
+};
+
 const warnings = (ask: MoveAsk): string[] => [
-	...(ask.unsaved
+	...(ask.unsaved && !ask.work
 		? [
 				t(
 					"Its folder has changes that aren't committed or commits that aren't pushed. They stay on {{device}}.",
@@ -141,6 +161,7 @@ const warnings = (ask: MoveAsk): string[] => [
 				),
 			]
 		: []),
+	...(ask.work ? workLines(ask.work, ask.from, ask.to).warnings : []),
 	...(ask.room?.short ?? []).map((short) => shortLine(short, ask.room!, ask.to)),
 ];
 
@@ -278,13 +299,17 @@ const option = (ask: MoveAsk, sent: string): MoveOption => {
 export const moveCard = (ask: MoveAsk, question: Question): MoveCard => ({
 	title: moveTitle(ask),
 	what: what(ask),
+	work: work(ask),
 	wall: wall(ask),
 	warnings: warnings(ask),
 	notes: notes(ask),
 	facts: [
 		{ label: t("From"), value: ask.from },
 		{ label: t("To"), value: ask.to },
-		{ label: t("Folder"), value: ask.place },
+		{
+			label: t("Folder"),
+			value: workGoes(ask.work) ? (ask.work?.lands?.path ?? ask.place) : ask.place,
+		},
 		{ label: t("Runs as"), value: `${VENDOR_NAME[ask.vendor]}, ${ask.account}` },
 		{ label: t("Model"), value: ask.model },
 		{ label: t("Permission mode"), value: MODE_LABEL[ask.mode] },

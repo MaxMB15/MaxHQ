@@ -5,12 +5,14 @@
 // agent to, the account there, its own vendor first, the model, and the
 // folder there, a checkout of the same repository picked first. A vendor
 // not signed in there gets a button that opens its sign-in in Settings.
-// It says what carries over and what stays, and the mode it runs in there:
-// the lower of its mode now and that device's default, or the higher one
-// you pick. While a turn runs its button reads Stop and move. The Mac that runs MaxHQ moves the agent, and
-// the new one opens once it starts.
+// It says what carries over and what stays, as both devices found it, and
+// the mode it runs in there: the lower of its mode now and that device's
+// default, or the higher one you pick. While a turn runs its button reads
+// Stop and move. The Mac that runs MaxHQ moves the agent, and the new one
+// opens once it starts.
 
 import { Dialog } from "@base-ui/react/dialog";
+import { TriangleAlert } from "lucide-react";
 import { useState } from "react";
 
 import { openAgent } from "@/app/open-agent";
@@ -22,13 +24,16 @@ import { PathField } from "@/paths/path-field";
 import { PRIMARY, SECONDARY } from "@/settings/controls";
 import { openSettings } from "@/settings/store";
 import { failureOf } from "@maxhq/shared/agent-view/answer";
+import { workGoes, workLines } from "@maxhq/shared/agent-access/move-work";
 import {
 	agentDevice,
 	MOVE_FOLDER,
 	type MoveChoices,
 	moveForm,
+	moveLines,
 	NO_MOVE_CHOICES,
 } from "@maxhq/shared/agent-view/move-agent";
+import { lookWords, useMoveLook } from "@maxhq/shared/agent-view/move-look";
 import type { Agent, PermissionMode } from "@maxhq/shared/bindings";
 import { dispatcherDevice } from "@maxhq/shared/dispatch/reach";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
@@ -47,18 +52,22 @@ const Form = ({ agent, onDone }: { agent: Agent; onDone: () => void }) => {
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const form = moveForm(view, agent, choices, now);
+	const home = dispatcherDevice(view);
+	const from = agentDevice(view, agent);
+	const { look, again } = useMoveLook(services.source, home, agent.id, from, form.to);
+	const work = look.state === "known" ? look.work : null;
+	// The move is held to what both devices said, so it waits for that.
+	const ready = look.state === "known" || look.state === "older";
 	const pick = (patch: Partial<MoveChoices>) => {
 		setChoices((c) => ({ ...c, ...patch }));
 		setError(null);
 	};
 
 	const move = () => {
-		const home = dispatcherDevice(view);
-		const from = agentDevice(view, agent);
-		if (!form.to || home === null || from === null) return;
+		if (!form.to || home === null || from === null || !ready) return;
 		setBusy(true);
 		setError(null);
-		services.source.moveAgent(home, agent.id, from, form.to, form.stop).then(
+		services.source.moveAgent(home, agent.id, from, form.to, form.stop, work).then(
 			(result) => {
 				setBusy(false);
 				const why = failureOf(result);
@@ -83,6 +92,11 @@ const Form = ({ agent, onDone }: { agent: Agent; onDone: () => void }) => {
 	};
 
 	const there = form.device === null ? "" : deviceName(view, form.device);
+	const here = from === null ? "" : deviceName(view, from);
+	const warnings = work ? workLines(work, here, there).warnings : [];
+	const status =
+		error ?? form.problem ?? (look.state === "failed" ? look.reason : null) ?? lookWords(look);
+	const wrong = error !== null || (!form.problem && look.state === "failed");
 	return (
 		<form
 			className="flex flex-col gap-4"
@@ -178,26 +192,63 @@ const Form = ({ agent, onDone }: { agent: Agent; onDone: () => void }) => {
 				</div>
 			) : null}
 			<ul className="flex list-disc flex-col gap-1 pl-4 text-[12.5px] leading-[1.45] text-secondary-foreground">
-				{form.lines.map((line) => (
-					<li key={line}>{line}</li>
+				{moveLines(view, agent, form.device, form.account, work).map((line) => (
+					<li key={line} className="select-text">
+						{line}
+					</li>
 				))}
 			</ul>
-			{error || form.problem ? (
+			{warnings.length > 0 ? (
+				<ul className="flex flex-col gap-1">
+					{warnings.map((line) => (
+						<li
+							key={line}
+							className="flex items-start gap-1.5 text-[12px] text-status-busy-text select-text"
+						>
+							<TriangleAlert
+								size={13}
+								strokeWidth={2}
+								aria-hidden
+								className="mt-0.5 shrink-0"
+							/>
+							{line}
+						</li>
+					))}
+				</ul>
+			) : null}
+			{busy && workGoes(work) ? (
+				<p role="status" className="text-[11.5px] text-muted-foreground">
+					{translate("Its work is on the way. You can close this, and the move goes on.")}
+				</p>
+			) : status ? (
 				<p
-					role={error ? "alert" : undefined}
+					role={wrong ? "alert" : "status"}
 					className={cn(
 						"text-[11.5px]",
-						error ? "text-status-error-text" : "text-muted-foreground"
+						wrong ? "text-status-error-text" : "text-muted-foreground"
 					)}
 				>
-					{error ?? form.problem}
+					{status}
+					{look.state === "failed" && !error && !form.problem ? (
+						<button
+							type="button"
+							onClick={again}
+							className="ml-2 cursor-pointer font-medium underline"
+						>
+							{translate("Try again")}
+						</button>
+					) : null}
 				</p>
 			) : null}
 			<div className="flex items-center justify-end gap-2">
-				<Dialog.Close className={SECONDARY} disabled={busy}>
-					{translate("Cancel")}
+				<Dialog.Close className={SECONDARY}>
+					{busy ? translate("Close") : translate("Cancel")}
 				</Dialog.Close>
-				<button type="submit" className={PRIMARY} disabled={busy || form.to === null}>
+				<button
+					type="submit"
+					className={PRIMARY}
+					disabled={busy || form.to === null || !ready}
+				>
 					{busy ? (
 						<Spinner
 							size={11}

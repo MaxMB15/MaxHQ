@@ -16,6 +16,7 @@ use maxhq_protocol::ids::{DeviceId, ProjectId, WorkspaceId};
 use maxhq_protocol::message::{ActionOutcome, HostLoad};
 use maxhq_protocol::model::{Account, LoginKind, Tool, Vendor};
 use maxhq_protocol::state::{Entity, EntityKey, ToolPlace};
+use maxhq_protocol::work::WorkLanding;
 
 use super::move_agent::Done;
 use super::Manager;
@@ -116,14 +117,16 @@ impl Manager {
     }
 
     /// Answers a check with `check`, once this device's load and disk are
-    /// read. `folder` is where the agent would run, or none in a container,
-    /// and `project` the one the agent works in.
+    /// read and it's known where the agent's work would land. `folder` is
+    /// where the agent would run, or none in a container, and `project` the
+    /// one the agent works in.
     pub(super) fn add_room(
         &self,
         mut check: MoveCheck,
         tools: &Tools,
         folder: Option<PathBuf>,
         project: Option<ProjectId>,
+        landing: impl Future<Output = Option<Box<WorkLanding>>> + Send + 'static,
         done: Done,
     ) {
         let gauge = self.gauge.clone();
@@ -137,7 +140,7 @@ impl Manager {
                     None => None,
                 }
             };
-            let (load, disk_free) = tokio::join!(gauge.load(), disk);
+            let (load, disk_free, landing) = tokio::join!(gauge.load(), disk, landing);
             let mut room = MoveRoom {
                 mem_available: load.mem_available,
                 mem_total: load.mem_total,
@@ -154,6 +157,7 @@ impl Manager {
             };
             room.short = moving::shorts(&room);
             check.room = Some(room);
+            check.work = landing;
             let _ = done.send(ActionOutcome::Checked {
                 check: Box::new(check),
             });

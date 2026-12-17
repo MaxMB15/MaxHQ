@@ -44,6 +44,23 @@ where
     })
 }
 
+/// Reads a value that may be left out, and one this build can't read as its
+/// type's default, which says so. For `deserialize_with`, as [`list`] is,
+/// with `#[specta(type = Option<...>)]`.
+pub(crate) fn or_default<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: DeserializeOwned + Default,
+{
+    let value = Option::<Value>::deserialize(deserializer)?;
+    Ok(value.map(|value| {
+        T::deserialize(&value).unwrap_or_else(|_| {
+            unreadable(&kind_of(&value, &[]));
+            T::default()
+        })
+    }))
+}
+
 /// Reads a list one item at a time, so only one item is ever held before
 /// it's read. `read` gives what to keep of each, nothing to leave it out,
 /// or an error that fails the list.

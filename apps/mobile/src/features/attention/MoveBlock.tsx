@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Max Boksem
 
 // The card of a move an agent asks for, its own or another agent's, laid
-// out as the desktop's: what the move does, what's short there or stays
-// behind, the details, and the answers. Always allow and a mode that acts
+// out as the desktop's: what the move does and what becomes of the work in
+// its folder, what's short there or to know first, the details, and the
+// answers. Always allow and a mode that acts
 // without asking need Let this phone do everything, so without it the card
 // leaves them off and says why. The card's title heads the card it sits in.
 
@@ -37,6 +38,11 @@ export const MoveBlock = ({
 	return (
 		<View style={styles.block}>
 			<Text style={styles.what}>{card.what}</Text>
+			{card.work.map((line) => (
+				<Text key={line} style={styles.what}>
+					{line}
+				</Text>
+			))}
 			{card.wall ? <Text style={styles.what}>{card.wall}</Text> : null}
 			{card.warnings.map((line) => (
 				<Text key={line} style={styles.warning}>

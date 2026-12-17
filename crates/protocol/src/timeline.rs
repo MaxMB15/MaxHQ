@@ -824,10 +824,15 @@ pub struct MoveAsk {
     /// How many automations follow it.
     pub follow: u32,
     /// Whether its folder has changes that aren't committed or commits that
-    /// aren't pushed, which stay on the device it leaves. None when that
-    /// can't be told.
+    /// aren't pushed. None when that can't be told.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unsaved: Option<bool>,
+    /// What the move does with those. None when there are none, and from a
+    /// `maxd` before [`crate::message::WORK_MOVES_SINCE`], which leaves them
+    /// where they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(type = Option<crate::work::MoveWork>, optional)]
+    pub work: Option<Box<crate::work::MoveWork>>,
     /// The container the asking agent runs in, by name, if it's in one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asked_from: Option<String>,

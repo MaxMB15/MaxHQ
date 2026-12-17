@@ -1628,7 +1628,8 @@ impl Connection {
             | ClientMessage::PullsDue { .. }
             | ClientMessage::LinkPull { .. }
             | ClientMessage::UnlinkPull { .. }
-            | ClientMessage::MoveAgent { .. }) => {
+            | ClientMessage::MoveAgent { .. }
+            | ClientMessage::LookAtMove { .. }) => {
                 if let Some(client) = &self.client {
                     client.send(message);
                 }

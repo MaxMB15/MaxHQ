@@ -4,8 +4,9 @@
 // Moving an agent to another device. The Mac that runs the MaxHQ app moves
 // it: a new agent starts on the other device, under any account signed in
 // there, from a summary of the conversation, and the old one stops and
-// settles. Files and uncommitted changes stay in the old folder, and the
-// tasks that Mac keeps for the agent follow it. The Move dialog picks the
+// settles. Its commits that aren't pushed and its changes go along into a
+// worktree of their own there, when both devices can, and the old folder
+// stays as it was. The tasks that Mac keeps for the agent follow it. The Move dialog picks the
 // device, the account, the model and the folder there, with a checkout of
 // the same repository picked first, and the banners on both agents point
 // at each other. A maxd from before `MOVE_AGENT_SINCE` can't take part.
@@ -22,12 +23,14 @@ import {
 	type DeviceId,
 	MOVE_AGENT_SINCE,
 	type MoveTo,
+	type MoveWork,
 	type PermissionMode,
 	type ProjectId,
 	type Vendor,
 	type Workspace,
 	type WorkspaceId,
 } from "../bindings";
+import { workGoes, workLines } from "../agent-access/move-work";
 import { followLine } from "../dispatch/plan";
 import { dispatcherDevice } from "../dispatch/reach";
 import {
@@ -358,32 +361,48 @@ const firstUsable = (options: readonly Option[], picked: string | null): string 
 	options.find((o) => !o.disabled)?.value ??
 	null;
 
-/** What the move does, a sentence each, for an agent going to `device` under `account`. */
+/**
+ * What the move does, a sentence each, for an agent going to `device` under
+ * `account`. `work` is what both devices said of the work in its folder, or
+ * none while nobody looked, or when the Mac's `maxd` leaves it behind.
+ */
 export const moveLines = (
 	view: ViewState,
 	agent: Agent,
 	device: DeviceId | null,
-	account: Account | undefined
+	account: Account | undefined,
+	work: MoveWork | null = null
 ): string[] => {
 	const from = agentDevice(view, agent);
 	const fromName = from === null ? t("Unknown device") : deviceName(view, from);
 	const workspace = view.tables.workspace.get(agent.workspace);
 	const follow = followingTasks(view, agent);
+	const there = device === null ? "" : deviceName(view, device);
+	const files =
+		work !== null
+			? workLines(work, fromName, there).lines
+			: [
+					workspace
+						? t("Files and uncommitted changes in {{folder}} stay on {{device}}.", {
+								folder: workspaceName(workspace),
+								device: fromName,
+							})
+						: t("Files and uncommitted changes stay on {{device}}.", {
+								device: fromName,
+							}),
+				];
 	return [
-		t("Only a summary of the conversation carries over."),
-		workspace
-			? t("Files and uncommitted changes in {{folder}} stay on {{device}}.", {
-					folder: workspaceName(workspace),
-					device: fromName,
-				})
-			: t("Files and uncommitted changes stay on {{device}}.", { device: fromName }),
+		workGoes(work)
+			? t("A summary of the conversation carries over, and the work in its folder.")
+			: t("Only a summary of the conversation carries over."),
+		...files,
 		t("This agent stops and settles on {{device}}.", { device: fromName }),
 		...(inTurn(agent) ? [t("Its current turn stops.")] : []),
 		...(account && accountKindNameIn(view, account) !== ownName(view, agent)
 			? [
 					t("It goes on with {{vendor}} on {{device}}.", {
 						vendor: accountKindNameIn(view, account),
-						device: device === null ? "" : deviceName(view, device),
+						device: there,
 					}),
 				]
 			: []),
@@ -512,10 +531,15 @@ export const movedBanner = (view: ViewState, agent: Agent): MovedBanner | null =
 		: {
 				way: "from",
 				title: t("Moved from {{device}}", { device }),
-				detail: t(
-					"It started from a summary of the conversation there. Files and uncommitted changes stayed on {{device}}.",
-					{ device }
-				),
+				detail: agent.moved?.work
+					? t(
+							"It started from a summary of the conversation there. Its unpushed commits and uncommitted changes came along, and the old folder on {{device}} stays as it was.",
+							{ device }
+						)
+					: t(
+							"It started from a summary of the conversation there. Files and uncommitted changes stayed on {{device}}.",
+							{ device }
+						),
 				other,
 			};
 };

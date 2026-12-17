@@ -354,7 +354,7 @@ pub(super) enum Then {
     Moved { device: DeviceId },
     /// An agent's move of itself: that it goes to the device named once its
     /// turn ends.
-    Leaving { to: String },
+    Leaving { to: String, lead: AgentId },
 }
 
 /// A call waiting for agents to finish their turn, need input or stop.
@@ -1824,10 +1824,11 @@ impl Manager {
             (Then::Moved { device }, ActionOutcome::Started { agent }) => {
                 Ok(json!({"agent": agent, "device": device}).to_string())
             }
-            (Then::Leaving { to }, ActionOutcome::Done) => Ok(format!(
+            (Then::Leaving { to, lead }, ActionOutcome::Done) => Ok(format!(
                 "Approved. You move to {to} once this turn ends, and carry on there from a \
-                 summary of this conversation. Files and uncommitted changes stay here, and \
-                 commands you left running stop. Finish what you're saying and end your turn."
+                 summary of this conversation. {} Commands you left running stop. Finish what \
+                 you're saying and end your turn.",
+                self.work_leaves(lead)
             )),
             (_, outcome) => Err(failure(outcome)),
         };

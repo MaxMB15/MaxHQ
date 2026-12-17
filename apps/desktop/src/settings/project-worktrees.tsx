@@ -2,12 +2,14 @@
 // Copyright (c) 2026 Max Boksem
 
 // What a project's new worktrees get on a device: the kinds of file that
-// git ignores and come along anyway, and a command that runs in each first.
-// Each device that has the project in a folder keeps its own. They save
+// git ignores and come along anyway, whether those also go to another
+// device with an agent that moves there, and a command that runs in each
+// first. Each device that has the project in a folder keeps its own. They save
 // apart from the project's other settings, and maxd says in words what it
 // won't keep.
 
 import { useServices, useView } from "@/app/services";
+import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import type { DeviceId, ProjectId } from "@maxhq/shared/bindings";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
@@ -16,12 +18,13 @@ import { useProjectWorktrees } from "@maxhq/shared/settings/use-worktrees";
 import { deviceName } from "@maxhq/shared/view/select";
 import { isLive } from "@maxhq/shared/workspaces/state";
 
-import { FIELD, PRIMARY, SECONDARY, Section, StatusNote } from "./controls";
+import { FIELD, PRIMARY, Row, SECONDARY, Section, StatusNote } from "./controls";
 
 /** The card's labels, for the settings search and the guide. */
 export const PROJECT_WORKTREE_TERMS: readonly string[] = [
 	"Worktrees",
 	"Ignored files that come along",
+	"Take them along when an agent moves",
 	"Setup command",
 ];
 
@@ -91,6 +94,21 @@ export const ProjectWorktrees = ({ project, device }: { project: ProjectId; devi
 						)}
 					/>
 				</label>
+				{form.moves ? (
+					<Row
+						title={translate("Take them along when an agent moves")}
+						sub={translate(
+							"When an agent moves to another of your devices and its work goes along, these files do too, into its new worktree. They often hold keys and passwords, which are then on both devices. Off unless you turn it on."
+						)}
+					>
+						<Switch
+							aria-label={translate("Take them along when an agent moves")}
+							checked={draft.move}
+							onCheckedChange={(move) => set({ move })}
+							disabled={off}
+						/>
+					</Row>
+				) : null}
 				<label className={BLOCK}>
 					<span className="text-[12.5px] text-foreground">
 						{translate("Setup command")}

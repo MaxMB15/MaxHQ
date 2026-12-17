@@ -119,7 +119,7 @@ When the repository's own git settings name programs that git would run, the pho
 - While the project's setup command runs, a line above the composer names it and the agent waits. Start now lets it go ahead, and Show output goes to the command in the conversation. When the command failed, the agent started anyway, and Dismiss hides the line.
 - Details marks the folder of an agent in a worktree and names the checkout it was made from.
 - When you delete such an agent, tick Delete its worktree too to take the worktree along. It goes only when everything in it is committed and pushed and nothing else uses it. When it can't go, a note in Agents says why and has its folder to copy.
-- The Worktrees card in a device's settings has where worktrees go and whether settling an agent removes its own. A project's settings have Worktrees on and the device's name, with the ignored files that come along and the setup command.
+- The Worktrees card in a device's settings has where worktrees go and whether settling an agent removes its own. A project's settings have Worktrees on and the device's name, with the ignored files that come along, whether an agent that moves takes them, and the setup command.
 
 Starting an agent, Start now and those two cards need Let this phone do everything. Deleting an agent with its worktree doesn't.
 

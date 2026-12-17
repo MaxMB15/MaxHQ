@@ -76,7 +76,7 @@ import {
 	MISSING_ACCESS,
 	missingAccessTitle,
 } from "@maxhq/shared/settings/missing-access";
-import { moveLimitRows, moveLimitsHint } from "@maxhq/shared/settings/move-limits";
+import { moveLimitRows, moveLimitsHint, takesWork } from "@maxhq/shared/settings/move-limits";
 import {
 	filledAgentLimits,
 	idleUnderPressure,
@@ -705,7 +705,7 @@ const Cards = ({
 						>
 							<StatusNote note={noteFor("moves")} />
 						</Row>
-						{moveLimitRows(shown.move_limits).map((row) => (
+						{moveLimitRows(shown.move_limits, takesWork(view, device)).map((row) => (
 							<Row key={row.key} title={row.label}>
 								<Picker
 									label={row.label}

@@ -53,7 +53,7 @@ use crate::session::holders::{Checkout, Unsaved};
 const GIT_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 /// The most bytes of one ignored file that comes along.
-const MAX_COPIED: u64 = 32 * 1024 * 1024;
+pub(crate) const MAX_COPIED: u64 = 32 * 1024 * 1024;
 
 /// The most characters a project's and a branch's folder name takes.
 const MAX_NAME: usize = 50;
@@ -89,6 +89,19 @@ pub struct Record {
     /// Set until an agent has it, so one a stopped `maxd` left half made
     /// goes.
     pub making: bool,
+    /// What its branch was before an agent's work landed on it, until the
+    /// agent has the worktree. One that goes first puts the branch back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landed: Option<LandedBranch>,
+}
+
+/// A branch that an agent's work landed on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LandedBranch {
+    /// The commit it was on, or none when it wasn't there.
+    pub was: Option<String>,
+    /// The commit it's on now.
+    pub now: String,
 }
 
 /// An ignored file that came along.
@@ -170,6 +183,7 @@ pub async fn make(db: &Db, ask: Ask) -> Result<Made, String> {
         made_at: ask.now,
         copied: Vec::new(),
         making: true,
+        landed: None,
     };
     // The record goes in first, so a `maxd` that stops now knows the folder
     // is its own to clear.
@@ -277,14 +291,17 @@ pub fn show(db: &Db, hub: &Hub) {
 /// Notes that an agent has the worktree, so it's no longer one to clear.
 pub fn finished(db: &Db, path: &Path, record: &mut Record) {
     record.making = false;
+    record.landed = None;
     if let Err(err) = db.put_worktree(path, record) {
         warn!(%err, path = %path.display(), "couldn't store the worktree");
     }
 }
 
-/// Removes a worktree nothing ran in yet, with its record.
+/// Removes a worktree nothing ran in yet, with its record. One that an
+/// agent's work landed in takes its branch back too.
 pub async fn discard(db: &Db, path: &Path, record: &Record) {
     clear(&record.repo, path).await;
+    put_back(record).await;
     if let Err(err) = db.remove_worktree(path) {
         warn!(%err, path = %path.display(), "couldn't forget the worktree");
     }
@@ -301,6 +318,7 @@ pub async fn clean_up(db: &Db, used: impl Fn(&Path) -> bool) {
     for (path, mut record) in rows {
         if record.making {
             clear(&record.repo, &path).await;
+            put_back(&record).await;
             if used(&path) {
                 finished(db, &path, &mut record);
                 continue;
@@ -410,16 +428,7 @@ fn look(mut ask: Ask) -> Result<Looked, String> {
     let checkout = find_checkout(&ask.folder)
         .ok_or("that folder isn't in a git repository, so there's nothing to make a worktree of")?;
     let root = checkout.root;
-    let home = maxhq_os::home::home_dir();
-    let held = crate::folders::expand(&ask.root, home.as_deref())?;
-    if held.starts_with(&root) || main_checkout(&root).is_some_and(|main| held.starts_with(main)) {
-        return Err(format!(
-            "the folder for worktrees, {}, is inside this repository. Pick another in the \
-             device's settings",
-            held.display()
-        ));
-    }
-    ask.root = held.to_string_lossy().into_owned();
+    ask.root = holder(&ask.root, &root)?.to_string_lossy().into_owned();
     if let Some(programs) = changes::programs(&root)?
         && ask.new.trusted.as_ref() != Some(&programs.token)
     {
@@ -433,20 +442,48 @@ fn look(mut ask: Ask) -> Result<Looked, String> {
     })
 }
 
-/// Makes an empty folder for the worktree of `branch` under `root`, with a
-/// number behind its name when that's taken. Making it is what claims it,
-/// so two starts at once never get the same one.
-fn free_folder(root: &str, project: &str, branch: &str) -> Result<PathBuf, String> {
+/// The folder that holds a repository's worktrees, as the setting `named`
+/// has it, which can't be inside the checkout at `root`.
+pub(crate) fn holder(named: &str, root: &Path) -> Result<PathBuf, String> {
+    let home = maxhq_os::home::home_dir();
+    let held = crate::folders::expand(named, home.as_deref())?;
+    if held.starts_with(root) || main_checkout(root).is_some_and(|main| held.starts_with(main)) {
+        return Err(format!(
+            "the folder for worktrees, {}, is inside this repository. Pick another in the \
+             device's settings",
+            held.display()
+        ));
+    }
+    Ok(held)
+}
+
+/// The folders the worktree of `branch` may go in under `root`: one by its
+/// name, then the same with a number behind it.
+fn folders_for(root: &str, project: &str, branch: &str) -> impl Iterator<Item = PathBuf> {
     let project = Path::new(root).join(folder_name(project));
-    let failed = |err: io::Error| format!("couldn't make {}: {err}", project.display());
-    std::fs::create_dir_all(&project).map_err(failed)?;
     let name = folder_name(branch);
-    for n in 1..=MAX_TRIES {
-        let path = project.join(if n == 1 {
+    (1..=MAX_TRIES).map(move |n| {
+        project.join(if n == 1 {
             name.clone()
         } else {
             format!("{name}-{n}")
-        });
+        })
+    })
+}
+
+/// The folder [`free_folder`] would make now.
+pub(crate) fn next_folder(root: &str, project: &str, branch: &str) -> Option<PathBuf> {
+    folders_for(root, project, branch).find(|path| !path.exists())
+}
+
+/// Makes an empty folder for the worktree of `branch` under `root`, with a
+/// number behind its name when that's taken. Making it is what claims it,
+/// so two starts at once never get the same one.
+pub(crate) fn free_folder(root: &str, project: &str, branch: &str) -> Result<PathBuf, String> {
+    let held = Path::new(root).join(folder_name(project));
+    let failed = |err: io::Error| format!("couldn't make {}: {err}", held.display());
+    std::fs::create_dir_all(&held).map_err(failed)?;
+    for path in folders_for(root, project, branch) {
         match std::fs::create_dir(&path) {
             Ok(()) => return Ok(path),
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
@@ -454,8 +491,9 @@ fn free_folder(root: &str, project: &str, branch: &str) -> Result<PathBuf, Strin
         }
     }
     Err(format!(
-        "{} has too many worktrees called {name}",
-        project.display()
+        "{} has too many worktrees called {}",
+        held.display(),
+        folder_name(branch)
     ))
 }
 
@@ -473,7 +511,16 @@ fn folder_name(name: &str) -> String {
         .take(MAX_NAME)
         .collect();
     let plain = plain.trim_matches(['.', '-']);
-    let stem = plain.split('.').next().unwrap_or_default();
+    if plain.is_empty() || is_device_name(plain) {
+        format!("worktree-{plain}").trim_end_matches('-').to_owned()
+    } else {
+        plain.to_owned()
+    }
+}
+
+/// Whether Windows keeps `name` for a device, whatever comes after a dot.
+pub(crate) fn is_device_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default();
     let numbered = |of: &str| {
         stem.len() == of.len() + 1
             && stem
@@ -481,21 +528,16 @@ fn folder_name(name: &str) -> String {
                 .is_some_and(|start| start.eq_ignore_ascii_case(of))
             && stem.ends_with(|c: char| c.is_ascii_digit())
     };
-    let device = ["con", "prn", "aux", "nul"]
+    ["con", "prn", "aux", "nul"]
         .iter()
         .any(|device| stem.eq_ignore_ascii_case(device))
         || numbered("com")
-        || numbered("lpt");
-    if plain.is_empty() || device {
-        format!("worktree-{plain}").trim_end_matches('-').to_owned()
-    } else {
-        plain.to_owned()
-    }
+        || numbered("lpt")
 }
 
 /// Copies the ignored files `kept` wants from the checkout at `from`, and
 /// notes them in `record`. Returns the ones that couldn't come.
-async fn bring_along(
+pub(crate) async fn bring_along(
     from: &Path,
     to: &Path,
     kept: &ProjectWorktrees,
@@ -655,6 +697,23 @@ async fn clear(repo: &Path, path: &Path) {
     }
 }
 
+/// Puts the branch an agent's work landed on back to where it was, unless
+/// it has moved on since.
+async fn put_back(record: &Record) {
+    let Some(landed) = &record.landed else {
+        return;
+    };
+    let branch = format!("refs/heads/{}", record.branch);
+    let mut args = vec!["update-ref", "--no-deref"];
+    match &landed.was {
+        Some(was) => args.extend([branch.as_str(), was, &landed.now]),
+        None => args.extend(["-d", &branch, &landed.now]),
+    }
+    if let Err(err) = within(ours(&record.repo).run(args)).await {
+        warn!(%err, branch = record.branch, "couldn't put a branch back");
+    }
+}
+
 /// Removes a folder and what's in it, if it's there.
 fn remove_tree(path: &Path) -> io::Result<()> {
     if let Ok(top) = Dir::open(path) {
@@ -683,7 +742,7 @@ async fn within<T>(work: impl Future<Output = Result<T, String>>) -> Result<T, S
 }
 
 /// Runs `work` where blocking is fine.
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, String> {
     tokio::task::spawn_blocking(work)

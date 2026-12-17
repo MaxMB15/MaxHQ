@@ -6,6 +6,7 @@
 
 use std::collections::HashSet;
 use std::ffi::OsStr;
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
@@ -19,6 +20,10 @@ use crate::guest::worktree;
 
 /// The most bytes of any answer but a patch.
 const MAX_LIST: usize = 8 * 1024 * 1024;
+
+/// The same for a list of every file in a repository, which has hundreds of
+/// thousands of them in the biggest ones.
+const MAX_TREE: usize = 256 * 1024 * 1024;
 
 /// The most of git's own words an error repeats.
 const MAX_WORDS: usize = 300;
@@ -69,9 +74,11 @@ const DIFF: &[&str] = &[
 ];
 
 /// Where a checkout keeps what a read needs.
-pub(super) struct Tree {
+pub(crate) struct Tree {
     /// Its top folder.
-    pub(super) root: PathBuf,
+    pub(crate) root: PathBuf,
+    /// The repository's own folder, which its worktrees share.
+    pub(crate) common: PathBuf,
     index: PathBuf,
     objects: PathBuf,
 }
@@ -98,27 +105,68 @@ pub(super) struct Patch {
 }
 
 /// Git in one checkout, until the read's deadline.
-pub(super) struct Git<'a> {
+pub(crate) struct Git<'a> {
     dir: PathBuf,
     user: Option<&'a RunAs>,
     until: Instant,
+    /// Settings every call overrides.
+    over: Vec<(String, String)>,
+    /// The most bytes of an answer.
+    most: usize,
 }
 
 impl<'a> Git<'a> {
-    pub(super) fn new(dir: &Path, user: Option<&'a RunAs>, until: Instant) -> Self {
+    pub(crate) fn new(dir: &Path, user: Option<&'a RunAs>, until: Instant) -> Self {
         Self {
             dir: dir.to_owned(),
             user,
             until,
+            over: Vec::new(),
+            most: MAX_LIST,
         }
     }
 
     /// The same, in another folder.
-    pub(super) fn at(&self, dir: &Path) -> Self {
-        Self::new(dir, self.user, self.until)
+    pub(crate) fn at(&self, dir: &Path) -> Self {
+        Self {
+            over: self.over.clone(),
+            most: self.most,
+            ..Self::new(dir, self.user, self.until)
+        }
     }
 
-    fn command<S: AsRef<OsStr>>(&self, args: impl IntoIterator<Item = S>) -> Command {
+    /// The same, for lists of every file in a big repository.
+    pub(crate) fn for_whole_trees(mut self) -> Self {
+        self.most = MAX_TREE;
+        self
+    }
+
+    /// The same, with `name` set to `value` whatever the config says.
+    pub(crate) fn with(mut self, name: &str, value: &str) -> Self {
+        self.over.push((name.to_owned(), value.to_owned()));
+        self
+    }
+
+    /// The same, with every filter any config names turned off, so git
+    /// compares files without running one. A changed file still counts as
+    /// changed, and one that only looks it may too.
+    pub(crate) fn without_filters(mut self) -> Result<Self, String> {
+        let all = self.must(self.command(["config", "--list", "-z"]), None)?;
+        let off = settings(&all).into_iter().filter_map(|(name, _)| {
+            let runs = [".clean", ".smudge", ".process"]
+                .iter()
+                .any(|end| name.ends_with(end));
+            if name.starts_with("filter.") && runs {
+                return Some((name, String::new()));
+            }
+            (name.starts_with("filter.") && name.ends_with(".required"))
+                .then(|| (name, "false".to_owned()))
+        });
+        self.over.extend(off.collect::<Vec<_>>());
+        Ok(self)
+    }
+
+    pub(crate) fn command<S: AsRef<OsStr>>(&self, args: impl IntoIterator<Item = S>) -> Command {
         let mut command = worktree::git(self.user);
         command.arg("-C").arg(&self.dir);
         keep_safe(&mut command);
@@ -128,22 +176,77 @@ impl<'a> Git<'a> {
             // own git, and paths are names, never patterns.
             .env("GIT_OPTIONAL_LOCKS", "0")
             .env("GIT_LITERAL_PATHSPECS", "1");
+        if !self.over.is_empty() {
+            // Through the environment, since a name can hold an `=`.
+            command.env("GIT_CONFIG_COUNT", self.over.len().to_string());
+            for (at, (name, value)) in self.over.iter().enumerate() {
+                command
+                    .env(format!("GIT_CONFIG_KEY_{at}"), name)
+                    .env(format!("GIT_CONFIG_VALUE_{at}"), value);
+            }
+        }
         command
     }
 
     fn ran(&self, command: Command, input: Option<Vec<u8>>, limit: usize) -> Result<Ran, String> {
-        bounded::run(command, input, limit, self.until).map_err(|err| match err {
-            RunError::Start(err) => format!("couldn't run git: {err}"),
-            RunError::TooLong => "git took too long".to_owned(),
-        })
+        bounded::run(command, input, limit, self.until).map_err(why_not)
+    }
+
+    /// Whether git answers a call with yes.
+    pub(crate) fn says_yes(&self, command: Command) -> Result<bool, String> {
+        Ok(self.ran(command, None, self.most)?.ok)
+    }
+
+    /// The lines a call printed, as many as fit, for a list whose start
+    /// is enough.
+    pub(crate) fn lines<S: AsRef<OsStr>>(
+        &self,
+        args: impl IntoIterator<Item = S>,
+    ) -> Result<Vec<String>, String> {
+        let ran = self.ran(self.command(args), None, self.most)?;
+        if !ran.ok && !ran.over {
+            return Err(words(&ran.stderr));
+        }
+        let text = String::from_utf8_lossy(&ran.stdout);
+        let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+        if ran.over {
+            // The last one may be cut.
+            lines.pop();
+        }
+        Ok(lines)
+    }
+
+    /// Runs a call that reads all of `from`, and gives what it printed.
+    pub(crate) fn feed(&self, command: Command, from: File) -> Result<Vec<u8>, String> {
+        let ran = bounded::run_from(command, from, self.most, self.until).map_err(why_not)?;
+        if !ran.ok {
+            return Err(words(&ran.stderr));
+        }
+        Ok(ran.stdout)
+    }
+
+    /// Runs a call that writes to `to`, stopped once that holds more than
+    /// `limit` bytes. Returns false for one that was.
+    pub(crate) fn fill(
+        &self,
+        command: Command,
+        input: Vec<u8>,
+        to: &File,
+        limit: u64,
+    ) -> Result<bool, String> {
+        let ran = bounded::run_into(command, input, to, limit, self.until).map_err(why_not)?;
+        if !ran.ok && !ran.over {
+            return Err(words(&ran.stderr));
+        }
+        Ok(!ran.over)
     }
 
     /// What a call printed, or None when git says no.
-    fn maybe<S: AsRef<OsStr>>(
+    pub(crate) fn maybe<S: AsRef<OsStr>>(
         &self,
         args: impl IntoIterator<Item = S>,
     ) -> Result<Option<String>, String> {
-        let ran = self.ran(self.command(args), None, MAX_LIST)?;
+        let ran = self.ran(self.command(args), None, self.most)?;
         Ok(ran
             .ok
             .then(|| String::from_utf8_lossy(&ran.stdout).trim_end().to_owned())
@@ -151,8 +254,8 @@ impl<'a> Git<'a> {
     }
 
     /// What a call that has to work printed.
-    fn must(&self, command: Command, input: Option<Vec<u8>>) -> Result<Vec<u8>, String> {
-        let ran = self.ran(command, input, MAX_LIST)?;
+    pub(crate) fn must(&self, command: Command, input: Option<Vec<u8>>) -> Result<Vec<u8>, String> {
+        let ran = self.ran(command, input, self.most)?;
         if ran.over {
             return Err("too much changed to list".to_owned());
         }
@@ -165,7 +268,7 @@ impl<'a> Git<'a> {
     /// The settings in the repository's own config that name a program or
     /// a place git would use during a read, or with `writes` as it writes a
     /// checkout's files, as `name = value`. No option turns these off.
-    pub(super) fn settings_that_run(&self, writes: bool) -> Result<Vec<String>, String> {
+    pub(crate) fn settings_that_run(&self, writes: bool) -> Result<Vec<String>, String> {
         let local = self.must(self.command(["config", "--local", "--list", "-z"]), None)?;
         let mut settings = settings(&local);
         if settings
@@ -198,11 +301,12 @@ impl<'a> Git<'a> {
 
     /// Where the checkout's parts are. None in a repository with no files
     /// checked out.
-    pub(super) fn tree(&self) -> Result<Option<Tree>, String> {
+    pub(crate) fn tree(&self) -> Result<Option<Tree>, String> {
         let args = [
             "rev-parse",
             "--path-format=absolute",
             "--show-toplevel",
+            "--git-common-dir",
             "--git-path",
             "index",
             "--git-path",
@@ -212,20 +316,21 @@ impl<'a> Git<'a> {
             return Ok(None);
         };
         let lines: Vec<&str> = printed.lines().collect();
-        let [root, index, objects] = lines[..] else {
+        let [root, common, index, objects] = lines[..] else {
             return Err("the checkout's path has a line break in it".to_owned());
         };
         Ok(Some(Tree {
             // Git writes "/" on every system, and a Windows device writes its
             // own paths with "\\", which putting the parts together again does.
             root: Path::new(root).components().collect(),
+            common: Path::new(common).components().collect(),
             index: PathBuf::from(index),
             objects: PathBuf::from(objects),
         }))
     }
 
     /// The commit `name` stands for.
-    pub(super) fn commit(&self, name: &str) -> Result<Option<String>, String> {
+    pub(crate) fn commit(&self, name: &str) -> Result<Option<String>, String> {
         let name = format!("{name}^{{commit}}");
         self.maybe([
             "rev-parse",
@@ -245,7 +350,7 @@ impl<'a> Git<'a> {
     }
 
     /// The branch that's checked out, or none on a detached HEAD.
-    pub(super) fn branch(&self) -> Result<Option<String>, String> {
+    pub(crate) fn branch(&self) -> Result<Option<String>, String> {
         self.maybe(["symbolic-ref", "--quiet", "--short", "HEAD"])
     }
 
@@ -425,7 +530,7 @@ impl<'a> Git<'a> {
     }
 
     /// The files a merge left in conflict.
-    pub(super) fn conflicts(&self) -> Result<HashSet<String>, String> {
+    pub(crate) fn conflicts(&self) -> Result<HashSet<String>, String> {
         let listed = self.must(self.command(["ls-files", "--unmerged", "-z"]), None)?;
         Ok(listed
             .split(|&byte| byte == 0)
@@ -458,6 +563,13 @@ impl<'a> Git<'a> {
             text: String::from_utf8_lossy(&ran.stdout).into_owned(),
             cut: ran.over,
         })
+    }
+}
+
+fn why_not(err: RunError) -> String {
+    match err {
+        RunError::Start(err) => format!("couldn't run git: {err}"),
+        RunError::TooLong => "git took too long".to_owned(),
     }
 }
 
@@ -530,14 +642,14 @@ pub(super) fn keep_safe(command: &mut Command) {
 
 /// A folder of our own for one read, with a copy of the checkout's index
 /// and room for what git writes. It goes when the read ends.
-pub(super) struct Scratch {
+pub(crate) struct Scratch {
     dir: PathBuf,
     /// The checkout's own objects, which git reads beside the scratch ones.
     objects: PathBuf,
 }
 
 impl Scratch {
-    pub(super) fn new(tree: &Tree, user: Option<&RunAs>, git: &Git<'_>) -> Result<Self, String> {
+    pub(crate) fn new(tree: &Tree, user: Option<&RunAs>, git: &Git<'_>) -> Result<Self, String> {
         let name = uuid::Uuid::now_v7().simple().to_string();
         let scratch = Self {
             dir: std::env::temp_dir().join(format!("maxhq-changes-{name}")),
@@ -572,7 +684,7 @@ impl Scratch {
 
     /// Has a command use this folder in place of the checkout's index and
     /// object store.
-    fn hand_to(&self, command: &mut Command) {
+    pub(crate) fn hand_to(&self, command: &mut Command) {
         command
             .env("GIT_INDEX_FILE", self.dir.join("index"))
             .env("GIT_OBJECT_DIRECTORY", self.dir.join("objects"))
