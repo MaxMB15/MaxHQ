@@ -408,6 +408,27 @@ Select part of an agent's reply and copy it with ⌘C. It goes on the clipboard 
 - **Copy as Markdown** in the agent's **More** menu copies the whole conversation, and **Export as Markdown…** saves it in a file.
 - **Copy as raw text**, `⌃⇧C`, copies the Markdown alone. See [Settings](settings.md).
 
+## Fork an agent from a reply
+<!-- id: agents-composer/fork -->
+
+A fork is a new agent with the conversation up to a point you pick. Use one to try another way, or to ask something on the side, while the first agent keeps its own conversation.
+
+1. Point at the last reply of a turn that ended and click **Fork from here** under it. For an agent's newest finished turn, you can also press ⌘K and pick **Fork from here**.
+2. Wait while the conversation copies. The button reads **Forking**, for up to a minute with a long one.
+3. The fork opens beside the first agent, ready to type in. It's called "Fork of" and the first one's title, and has the same account, model, effort, mode and folder.
+
+It costs nothing until you write. Your first message then makes it read the whole conversation again.
+
+Where the copy ends, a line reads **Forked from** and the first agent's title. Click it to open that agent. Once that agent is deleted, the line only names it.
+
+- Only the conversation is copied. The files are as they are now, not as they were at that point.
+- Both agents work in the same folder, so they can get in each other's way. Let one finish before the other changes the same files.
+- The first agent can be working, asleep or running in a terminal. Its sub-agents, queued messages and scheduled tasks stay with it.
+
+You can fork agents on Claude Code and Codex, local models included. A sub-agent, the dispatcher, and an agent on Cursor or another CLI can't be forked. After an agent moved to another vendor, or started a new session for a scheduled task, only the turns since then can be. When a fork doesn't work, the reason shows under the reply.
+
+On the phone, it's behind **More** under the reply. See [Phones](phones.md).
+
 ## Download a remote agent's files
 <!-- id: agents-composer/download -->
 

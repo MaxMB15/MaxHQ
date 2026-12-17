@@ -32,6 +32,7 @@ import { AgentAttachments, AgentUpdate, AssistantMessage, UserMessage } from "./
 import {
 	CompactionRow,
 	ErrorRow,
+	ForkRow,
 	HandoffRow,
 	InterruptedRow,
 	NewSessionRow,
@@ -135,6 +136,8 @@ const Body = ({ item }: { item: TimelineItem }) => {
 			return <HandoffRow item={item} />;
 		case "new_session":
 			return <NewSessionRow />;
+		case "fork":
+			return <ForkRow item={item} />;
 		case "agent_attachments":
 			return <AgentAttachments item={item} />;
 		case "agent_update":

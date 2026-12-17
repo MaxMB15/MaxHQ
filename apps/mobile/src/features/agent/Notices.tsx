@@ -2,21 +2,31 @@
 // Copyright (c) 2026 Max Boksem
 
 // The quieter items: errors, compaction, a stopped turn, a fresh session,
-// notices from the CLI, a move to another vendor, and anything MaxHQ doesn't
-// know how to show yet.
+// notices from the CLI, a move to another vendor, where a fork starts, and
+// anything MaxHQ doesn't know how to show yet.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { ReactNode } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { handoffEnd, handoffTitle, isOpen, newSessionLine } from "@maxhq/shared/agent-view/format";
+import {
+	forkLine,
+	forkNote,
+	handoffEnd,
+	handoffTitle,
+	isOpen,
+	newSessionLine,
+} from "@maxhq/shared/agent-view/format";
 import type { TimelineItem, Vendor } from "@maxhq/shared/bindings";
 import { formatTokens } from "@maxhq/shared/status/format";
 import { modelName } from "@maxhq/shared/view/select";
 
+import type { Screens } from "../../navigation";
 import { useView } from "../../services";
-import { color, font, radius, size, tint } from "../../theme";
+import { color, font, radius, size, tint, TOUCH } from "../../theme";
 import { Spinner } from "../../ui/Dot";
 import {
 	ArrowRightLeft,
@@ -25,6 +35,7 @@ import {
 	Info,
 	RotateCcw,
 	Shrink,
+	Split,
 	TriangleAlert,
 } from "../../ui/glyphs";
 import { SignInAgain } from "./SignInAgain";
@@ -150,6 +161,49 @@ export const HandoffRow = ({ item }: { item: ItemOf<"handoff"> }) => {
 	);
 };
 
+// The line is thinner than a finger, so it takes taps a little past itself.
+const LINE = 18;
+const SLOP = (TOUCH - LINE) / 2;
+
+/**
+ * Where a fork starts: what comes before it is a copy of another agent's
+ * conversation, which it opens while that agent is still there.
+ */
+export const ForkRow = ({ item }: { item: ItemOf<"fork"> }) => {
+	useI18n();
+	const navigation = useNavigation<NativeStackNavigationProp<Screens>>();
+	const title = useView((s) => s.view.tables.agent.get(item.from)?.title ?? null);
+	const line = forkLine(title ?? item.title);
+	const icon = <Split {...SMALL} />;
+	return (
+		<View style={styles.fork}>
+			{title === null ? (
+				<Divider icon={icon}>{line}</Divider>
+			) : (
+				<Divider
+					icon={icon}
+					after={
+						<Pressable
+							accessibilityRole="link"
+							hitSlop={SLOP}
+							onPress={() => navigation.push("Agent", { agent: item.from })}
+							style={({ pressed }) => [
+								styles.forkLink,
+								pressed ? styles.pressed : null,
+							]}
+						>
+							<Text numberOfLines={2} style={[styles.dividerText, styles.forkTitle]}>
+								{line}
+							</Text>
+						</Pressable>
+					}
+				/>
+			)}
+			<Text style={styles.forkNote}>{forkNote(title === null)}</Text>
+		</View>
+	);
+};
+
 /** Something the driver can't show yet. */
 export const UnknownRow = ({ item }: { item: ItemOf<"unknown"> }) => {
 	const { t } = useI18n();
@@ -208,6 +262,17 @@ const styles = StyleSheet.create({
 	},
 	warning: { color: color.busyText },
 	handoffEnd: { color: color.secondaryForeground, fontWeight: "500" },
+	fork: { gap: 4 },
+	forkLink: { flexShrink: 1, minHeight: LINE, justifyContent: "center" },
+	forkTitle: { color: color.secondaryForeground, textDecorationLine: "underline" },
+	forkNote: {
+		paddingHorizontal: 24,
+		color: color.mutedForeground,
+		fontSize: size.tiny,
+		lineHeight: 16,
+		textAlign: "center",
+	},
+	pressed: { opacity: 0.6 },
 	unknown: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 6 },
 	nativeKind: {
 		flexShrink: 1,

@@ -3,7 +3,8 @@
 
 // What you sent, on the right in a bubble, the files the agent sent you, on
 // the left in a frame, and the agent's reply as Markdown across the column,
-// with a button under it that copies the reply. A picture in either opens
+// with a button under it that copies the reply and, on the last one of a
+// turn, More, which forks the agent from there. A picture in either opens
 // whole on a tap. A file you placed in your message's text carries the number
 // its pill shows. A pill in what you sent opens its agent, note, pull
 // request, visual or picture on a tap, and words you select in a reply go
@@ -25,8 +26,15 @@ import {
 	View,
 } from "react-native";
 
+import {
+	FORK_WORDS,
+	forkableTurns,
+	forkAfter,
+	useForkState,
+	useForkTurn,
+} from "@maxhq/shared/agent-view/fork";
 import { attachmentMeta, formatBytes, sentFilesLine } from "@maxhq/shared/agent-view/format";
-import type { AttachmentId, AttachmentRef, TimelineItem } from "@maxhq/shared/bindings";
+import type { AttachmentId, AttachmentRef, TimelineItem, TurnId } from "@maxhq/shared/bindings";
 import { copyLabel, useCopyWith } from "@maxhq/shared/lib/copy";
 import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
 import { makeQuote } from "@maxhq/shared/pills/quote";
@@ -35,19 +43,24 @@ import { formatClock } from "@maxhq/shared/status/format";
 import { VisualOriginContext } from "@maxhq/shared/visuals/origin";
 
 import type { Screens } from "../../navigation";
-import { useView } from "../../services";
+import { useServices, useView } from "../../services";
 import { color, radius, size } from "../../theme";
 import { Check, CircleAlert, Copy, File, FileText, Folder, ImageIcon } from "../../ui/glyphs";
 import { opensInBrowser, withCaret } from "../../ui/markdown";
-import { ActivityDot } from "../../ui/Dot";
+import { showSheet } from "../../ui/choose";
+import { ActivityDot, Spinner } from "../../ui/Dot";
+import { More } from "../../ui/Icon";
 import { MarkdownText } from "../../ui/MarkdownText";
 import { useReduceMotion } from "../../ui/motion";
 import { PictureThumbs, showPicture } from "../../ui/Picture";
 import { quoteOfSelection } from "../composer/quote";
 import { sentMarkdown } from "../composer/sent-markdown";
+import { useAgentDevice } from "../changes/use-changes";
+import { useLetsPhone } from "../phone/everything";
 import { useFeedOrigin } from "../visuals/feed-origin";
 import { openVisual, visualOfItem } from "../visuals/visual";
 import { useFeed } from "./feed-context";
+import { replySheet } from "./reply-sheet";
 
 type ItemOf<K extends TimelineItem["kind"]> = Extract<TimelineItem, { kind: K }>;
 
@@ -235,21 +248,71 @@ const CopyReply = ({ text }: { text: string }) => {
 			accessibilityLabel={state === "idle" ? t("Copy the reply as Markdown") : undefined}
 			hitSlop={8}
 			onPress={() => copy(text)}
-			style={styles.copy}
+			style={styles.action}
 		>
 			<Icon size={12} strokeWidth={1.9} color={color.mutedForeground} />
-			<Text style={styles.copyText}>{copyLabel(state, t("Copy"))}</Text>
+			<Text style={styles.actionText}>{copyLabel(state, t("Copy"))}</Text>
 		</Pressable>
 	);
 };
 
+// The reply's own sheet, which forks the agent after the turn. Copying a
+// long conversation takes up to a minute, and Forking shows here meanwhile.
+// The new agent opens ready to type in, unless you went elsewhere by then:
+// it's in the list of agents too.
+const ReplyMore = ({ turn }: { turn: TurnId }) => {
+	const { t } = useI18n();
+	const navigation = useNavigation<NativeStackNavigationProp<Screens>>();
+	const { source, view } = useServices();
+	const { agent } = useFeed();
+	const lets = useLetsPhone(useAgentDevice(agent));
+	if (useForkState(source, agent, turn)?.state === "working")
+		return (
+			<View accessible accessibilityRole="progressbar" style={styles.action}>
+				<Spinner size={10} />
+				<Text style={styles.actionText}>{FORK_WORDS.working}</Text>
+			</View>
+		);
+	const fork = async () => {
+		const made = await forkAfter(source, view.getState().view, agent, turn);
+		if (made === null || !navigation.isFocused()) return;
+		quoteInbox.focus(made);
+		navigation.push("Agent", { agent: made });
+	};
+	return (
+		<Pressable
+			accessibilityRole="button"
+			accessibilityLabel={t("More")}
+			hitSlop={11}
+			onPress={() => showSheet(replySheet(lets, () => void fork()))}
+			style={styles.action}
+		>
+			<More size={16} />
+		</Pressable>
+	);
+};
+
+const ForkRefusal = ({ turn }: { turn: TurnId }) => {
+	const { source } = useServices();
+	const { agent } = useFeed();
+	const fork = useForkState(source, agent, turn);
+	return fork?.state === "failed" ? (
+		<Text accessibilityRole="alert" selectable style={styles.refusal}>
+			{fork.reason}
+		</Text>
+	) : null;
+};
+
 /**
  * The agent's reply, and once it has finished, a button that copies its
- * Markdown. While the agent's box shows, words you select in it can go
- * there as a quote, and so can a visual's errors.
+ * Markdown. The last reply of a turn that ended has More too. While the
+ * agent's box shows, words you select in it can go there as a quote, and so
+ * can a visual's errors.
  */
 export const AssistantMessage = ({ item }: { item: ItemOf<"assistant_message"> }) => {
-	const { agent } = useFeed();
+	const { agent, store } = useFeed();
+	const forkable = useView((s) => forkableTurns(s.view, agent));
+	const turn = useForkTurn(store, item.id, forkable);
 	const origin = useFeedOrigin(item);
 	const onQuote = useCallback(
 		(selected: string) => {
@@ -270,7 +333,13 @@ export const AssistantMessage = ({ item }: { item: ItemOf<"assistant_message"> }
 					onQuote={origin ? onQuote : undefined}
 				/>
 			</VisualOriginContext>
-			{!item.streaming && item.text.trim() !== "" ? <CopyReply text={item.text} /> : null}
+			{!item.streaming && item.text.trim() !== "" ? (
+				<View style={styles.actions}>
+					<CopyReply text={item.text} />
+					{turn !== null ? <ReplyMore turn={turn} /> : null}
+				</View>
+			) : null}
+			{turn !== null ? <ForkRefusal turn={turn} /> : null}
 		</View>
 	);
 };
@@ -337,12 +406,13 @@ const styles = StyleSheet.create({
 	chipMeta: { color: color.mutedForeground, fontSize: size.pill },
 	writing: { color: color.mutedForeground, fontSize: size.small },
 	reply: { gap: 4 },
-	copy: {
+	actions: { flexDirection: "row", alignItems: "center", gap: 16 },
+	action: {
 		height: 22,
-		alignSelf: "flex-start",
 		flexDirection: "row",
 		alignItems: "center",
 		gap: 6,
 	},
-	copyText: { color: color.mutedForeground, fontSize: size.tiny },
+	refusal: { color: color.errorText, fontSize: size.meta },
+	actionText: { color: color.mutedForeground, fontSize: size.tiny },
 });

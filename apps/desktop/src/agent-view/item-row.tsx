@@ -13,6 +13,7 @@ import { AgentAttachments, AgentUpdate, AssistantMessage, UserMessage } from "./
 import {
 	CompactionRow,
 	ErrorRow,
+	ForkRow,
 	HandoffRow,
 	InterruptedRow,
 	NewSessionRow,
@@ -53,6 +54,8 @@ export const estimateHeight = (kind: Kind): number => {
 		case "subagent":
 		case "limit_wait":
 			return 64;
+		case "fork":
+			return 58;
 		case "compaction":
 		case "interrupted":
 		case "turn_summary":
@@ -119,6 +122,8 @@ export const ItemBodyView = ({ item }: { item: TimelineItem }) => {
 			return <HandoffRow item={item} />;
 		case "new_session":
 			return <NewSessionRow />;
+		case "fork":
+			return <ForkRow item={item} />;
 		case "agent_attachments":
 			return <AgentAttachments item={item} />;
 		case "agent_update":

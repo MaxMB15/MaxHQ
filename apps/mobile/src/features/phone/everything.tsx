@@ -15,7 +15,7 @@ import { letsPhone } from "@maxhq/shared/settings/phones";
 
 import { useServices, useView } from "../../services";
 import { color, size } from "../../theme";
-import { tc } from "../macs/wording";
+import { switchLine } from "./switch-line";
 
 /** This phone's ID, or null off the phone's core, where nothing is gated. */
 const usePhoneId = (): PhoneId | null => {
@@ -67,13 +67,7 @@ export const useLetsNow = (): ((device: DeviceId) => boolean) => {
 /** The line under an action the switch keeps off. */
 export const NeedsSwitch = () => {
 	useI18n();
-	return (
-		<Text style={styles.hint}>
-			{tc(
-				"To do this from the phone, turn on Let this phone do everything for this device in the Mac's Settings, under Phones."
-			)}
-		</Text>
-	);
+	return <Text style={styles.hint}>{switchLine()}</Text>;
 };
 
 const styles = StyleSheet.create({

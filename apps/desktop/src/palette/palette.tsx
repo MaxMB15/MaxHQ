@@ -53,7 +53,8 @@ import { openSettings } from "@/settings/store";
 import { noticesOf } from "@/sidebar/notices";
 import { useUpdatePlan } from "@/sidebar/update-capsule";
 import { updateRunOf } from "@/sidebar/update-run";
-import type { Timestamp, WorkspaceId } from "@maxhq/shared/bindings";
+import { forkableTurns } from "@maxhq/shared/agent-view/fork";
+import type { AgentId, Timestamp, TurnId, WorkspaceId } from "@maxhq/shared/bindings";
 import { isActive } from "@maxhq/shared/fleet/update-view";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { hasWord } from "@maxhq/shared/lib/words";
@@ -76,6 +77,9 @@ import {
 } from "@maxhq/shared/palette/rank";
 import { agentLook, agentStatusText } from "@maxhq/shared/status/activity";
 import { deviceLook } from "@maxhq/shared/status/connection";
+import { lastForkTurn } from "@maxhq/shared/timeline/fork-turn";
+import { sharedTimeline } from "@maxhq/shared/timeline/registry";
+import { createTimelineStore } from "@maxhq/shared/timeline/store";
 import { showFailure } from "@maxhq/shared/ui/inbox-notice";
 import type { ViewState } from "@maxhq/shared/view/replica";
 import { linkContext, needsYou } from "@maxhq/shared/view/select";
@@ -119,6 +123,23 @@ const follow = (services: Services, target: PaletteTarget, split: boolean): void
 	}
 };
 
+const NO_TIMELINE = createTimelineStore();
+
+// The turn "Fork from here" forks after, from the timeline the agent's pane
+// has open. An agent that can't be forked has none opened for it.
+const useNewestForkTurn = (view: ViewState, agent: AgentId | undefined): TurnId | null => {
+	const { source } = useServices();
+	const forkable = agent === undefined ? "none" : forkableTurns(view, agent);
+	const store =
+		agent === undefined || forkable === "none"
+			? NO_TIMELINE
+			: sharedTimeline(source, agent).store;
+	return useStore(
+		store,
+		useCallback((s) => lastForkTurn(s, forkable), [forkable])
+	);
+};
+
 // Everything the palette lists, put together again only when something in it
 // changed.
 const useSources = (
@@ -131,6 +152,7 @@ const useSources = (
 	const selected = useUi((s) => s.selectedAgent);
 	const agent = selected === null ? undefined : view.tables.agent.get(selected);
 	const workspace = agent?.workspace;
+	const forkTurn = useNewestForkTurn(view, agent?.id);
 	const ask = useCallback(
 		(editor: EditorChoice) => {
 			if (workspace !== undefined) onAskEditor(workspace, editor);
@@ -156,6 +178,7 @@ const useSources = (
 					view,
 					now,
 					agent,
+					forkTurn,
 					editor,
 					updates: updating ? null : plan,
 				}),
@@ -164,7 +187,7 @@ const useSources = (
 		],
 		// The texts change with the language.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-		[services, view, now, agent, editor, plan, updating, language]
+		[services, view, now, agent, forkTurn, editor, plan, updating, language]
 	);
 };
 

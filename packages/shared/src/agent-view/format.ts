@@ -225,6 +225,17 @@ export const handoffLine = (item: Extract<TimelineItem, { kind: "handoff" }>): s
 /** The marker where a task's run started the agent on a fresh session. */
 export const newSessionLine = (): string => t("New session, for a scheduled task's run");
 
+/** Where a fork starts, such as "Forked from Fix the login". */
+export const forkLine = (title: string): string => t("Forked from {{title}}", { title });
+
+/** What a fork's line says under it. With the other agent gone, only what it says of the files. */
+export const forkNote = (gone: boolean): string =>
+	gone
+		? t("Only the conversation was copied. The files are as they are now.")
+		: t(
+				"Only the conversation was copied. The files are as they are now, and both agents work in the same folder, so they can get in each other's way."
+			);
+
 /** Where one stands among `count`, counting from one, such as "2 / 5". */
 export const placeLabel = (index: number, count: number): string =>
 	t("{{at}} / {{total}}", { at: index + 1, total: count });
