@@ -987,6 +987,7 @@
 	"Show more files": "Afficher plus de fichiers",
 	"Show or hide the sidebar": "Afficher ou masquer la barre latérale",
 	"Show output": "Afficher la sortie",
+	"The agent starts without waiting. The setup command keeps running.": "L'agent démarre sans attendre. La commande de préparation continue.",
 	"Show port {{port}}": "Afficher le port {{port}}",
 	"Show or hide the terminal panel": "Afficher ou masquer le panneau du terminal",
 	"Show possible loops": "Afficher les boucles possibles",

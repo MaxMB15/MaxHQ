@@ -3,7 +3,8 @@
 
 // The strip above a conversation: what the agent is doing, its title,
 // account and model, its PR chips, then how full its context is, where it
-// runs, which opens the workspace's ports, how many files changed, which
+// runs, which opens the workspace's ports, its folder, marked when it's a
+// git worktree of the agent's own, how many files changed, which
 // opens them, its git branch, which a click copies, Open in for an editor, and a
 // More menu, with who started it below for one the agent tools started,
 // the device it moved from with a way back to the old agent, the
@@ -18,7 +19,7 @@
 // on the right fold to their icons in the order `header-fit` sets, so they
 // never run into each other. The title gives up room last.
 
-import { Bot, Check, CircleAlert, Folder, GitBranch, X } from "lucide-react";
+import { Bot, Check, CircleAlert, Folder, FolderGit2, GitBranch, X } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { AccessSheet, agentHolder, canAllow, useHeld } from "@/agent-tools/access-sheet";
@@ -196,6 +197,8 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 	const workspace = view.tables.workspace.get(agent.workspace);
 	const observed = agent.control === "observed";
 	const location = workspace?.location;
+	// A worktree of its own, also one it shares with the agent it's a fork of.
+	const PlaceIcon = agent.worktree ? FolderGit2 : Folder;
 	const terminalActions = useTerminalActions();
 	// The ways into the agent's shell, while its device has terminals.
 	const terminals = workspace !== undefined && supportsTerminals(view, workspace.device);
@@ -410,9 +413,16 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 								"inline-flex min-w-0 items-center gap-[5px]",
 								folded.has("folder") ? "shrink-0" : "max-w-40"
 							)}
-							title={location.path}
+							title={
+								agent.worktree
+									? translate("{{path}}, a worktree of {{repo}}", {
+											path: location.path,
+											repo: agent.worktree.repo,
+										})
+									: location.path
+							}
 						>
-							<Folder size={12} strokeWidth={2} aria-hidden className="shrink-0" />
+							<PlaceIcon size={12} strokeWidth={2} aria-hidden className="shrink-0" />
 							<span className={folded.has("folder") ? "sr-only" : "truncate"}>
 								{nameOf(location.path)}
 							</span>

@@ -9,10 +9,10 @@
 import { useEffect, useMemo } from "react";
 
 import { type Services, useServices } from "@/app/services";
-import type { AgentId } from "@maxhq/shared/bindings";
+import type { AgentId, WorkspaceId } from "@maxhq/shared/bindings";
 import { type ChangesComments, createComments } from "@maxhq/shared/changes/comments";
 import { watchTurnEnds } from "@maxhq/shared/changes/follow";
-import type { ChangesReader } from "@maxhq/shared/changes/reader";
+import type { ChangesReader, KeptTrust } from "@maxhq/shared/changes/reader";
 import { useChanges } from "@maxhq/shared/changes/shared";
 import { trustIn } from "@maxhq/shared/changes/trust";
 import { type DraftStorage, goneAgents } from "@maxhq/shared/composer/saved-drafts";
@@ -28,6 +28,13 @@ export const storageAt = (key: string): DraftStorage => ({
 	write: (text) => localStorage.setItem(key, text),
 });
 const trustStorage = storageAt(TRUST_KEY);
+
+/**
+ * Your yes to the git settings of the checkout `workspace` names, kept for
+ * showing its changes and for making worktrees of it.
+ */
+export const trustOf = (workspace: () => WorkspaceId | undefined): KeptTrust =>
+	trustIn(trustStorage, workspace);
 
 const windows = new WeakMap<Services, ChangesComments>();
 
@@ -74,10 +81,7 @@ export const useAgentChanges = (agent: AgentId): ChangesReader => {
 	const key = useMemo(
 		() => ({
 			agent,
-			trust: trustIn(
-				trustStorage,
-				() => view.getState().view.tables.agent.get(agent)?.workspace
-			),
+			trust: trustOf(() => view.getState().view.tables.agent.get(agent)?.workspace),
 		}),
 		[agent, view]
 	);

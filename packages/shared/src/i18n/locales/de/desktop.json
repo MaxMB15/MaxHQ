@@ -993,6 +993,7 @@
 	"Show more files": "Weitere Dateien anzeigen",
 	"Show or hide the sidebar": "Seitenleiste ein- oder ausblenden",
 	"Show output": "Ausgabe zeigen",
+	"The agent starts without waiting. The setup command keeps running.": "Der Agent startet, ohne zu warten. Der Einrichtungsbefehl läuft weiter.",
 	"Show port {{port}}": "Port {{port}} anzeigen",
 	"Show or hide the terminal panel": "Terminalbereich ein- oder ausblenden",
 	"Show possible loops": "Mögliche Schleifen anzeigen",

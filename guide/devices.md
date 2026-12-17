@@ -211,6 +211,18 @@ Each device's settings are on its tab in Settings, under Devices and phones. Ope
 
 A vendor's effort row shows once a login of it on the device lists levels.
 
+## Worktrees: where they go and when they're removed
+
+<!-- id: devices/worktrees -->
+<!-- covers: settings/device/worktrees -->
+
+The Worktrees card on a device's tab is about the git worktrees MaxHQ makes for agents you start with In its own worktree. See [Projects and workspaces](projects.md).
+
+- Folder for worktrees: the folder that holds them all, ~/.maxhq/worktrees by default. Each worktree is in a folder for its project, named after its branch. Type another folder or click Browse…, then Save. Pick one outside your repositories. Worktrees made before stay where they are. Reset to default puts it back.
+- Remove the worktree when an agent settles: off by default. On, settling an agent removes its worktree, but only when everything in it is committed and pushed and nothing else uses it. Its branch stays, and a message to the agent makes the worktree again.
+
+A device whose maxd is too old for these says so on the card. Update it first.
+
 ## Other agents: reading without a permission
 
 <!-- id: devices/other-agents -->

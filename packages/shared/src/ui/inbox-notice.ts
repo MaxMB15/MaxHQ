@@ -4,7 +4,8 @@
 // The inbox changes you make from the sidebar and the notice they leave:
 // "Settled 3 agents" with an Undo for five seconds, or what went wrong.
 // Auto-settles that arrive live leave a notice too, whose Undo brings the
-// agents back. One of these lives with each window's services.
+// agents back. A worktree that stayed when you deleted its agent leaves a
+// line until you dismiss it. One of these lives with each window's services.
 
 import { t } from "../i18n";
 
@@ -22,6 +23,8 @@ import {
 	restoreSteps,
 } from "../view/inbox-actions";
 import type { ViewStore } from "../view/store";
+
+import type { KeptWorktree } from "./delete-agents";
 
 /** How long a notice offers its Undo. */
 export const UNDO_MS = 5000;
@@ -46,6 +49,8 @@ export type InboxNoticeState = {
 	readonly notice: InboxNotice | null;
 	/** What went wrong, one sentence for each reason, until dismissed. */
 	readonly failures: readonly string[];
+	/** The worktrees that stayed when their agents went, until dismissed. */
+	readonly kept: readonly KeptWorktree[];
 };
 
 /** The notice store and what it needs to make changes. */
@@ -67,7 +72,7 @@ export const createInboxNotices = (
 	view: ViewStore,
 	now: () => Timestamp = Date.now
 ): InboxNotices => ({
-	store: createStore<InboxNoticeState>(() => ({ notice: null, failures: [] })),
+	store: createStore<InboxNoticeState>(() => ({ notice: null, failures: [], kept: [] })),
 	source,
 	view,
 	now,
@@ -186,6 +191,18 @@ export const showFailure = (notices: InboxNotices, text: string): void =>
 /** Hides what went wrong. */
 export const dismissFailures = (notices: InboxNotices): void =>
 	notices.store.setState({ failures: [] });
+
+/** Shows the worktrees that stayed, after any already there. */
+export const showKept = (notices: InboxNotices, kept: readonly KeptWorktree[]): void => {
+	if (kept.length === 0) return;
+	const paths = new Set(kept.map((one) => one.path));
+	notices.store.setState((s) => ({
+		kept: [...s.kept.filter((one) => !paths.has(one.path)), ...kept],
+	}));
+};
+
+/** Hides the worktrees that stayed. */
+export const dismissKept = (notices: InboxNotices): void => notices.store.setState({ kept: [] });
 
 /**
  * Leaves a notice whenever auto-settle settles agents while the window

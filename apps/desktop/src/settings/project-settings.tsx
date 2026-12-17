@@ -5,7 +5,8 @@
 // workspaces, then what each device keeps for it: each device keeps its
 // own copy, so each gets its own form and its own Save, and its own
 // permissions: the "Always allow" command rules and the kinds of file
-// agents may change without asking. Skills has the project's skills.
+// agents may change without asking. A device that has the project in a
+// folder also keeps what its worktrees get. Skills has the project's skills.
 
 import { Tabs } from "@base-ui/react/tabs";
 import { useQuery } from "@tanstack/react-query";
@@ -19,6 +20,8 @@ import type { CommandRule, DeviceId, EditKind, ProjectId } from "@maxhq/shared/b
 import { useNow } from "@maxhq/shared/lib/clock";
 import { cn } from "@/lib/utils";
 import { settleDaysText } from "@maxhq/shared/settings/inbox";
+import { worktreeDevices } from "@maxhq/shared/settings/worktrees";
+import type { ViewState } from "@maxhq/shared/view/replica";
 import { deviceName } from "@maxhq/shared/view/select";
 import { isLive } from "@maxhq/shared/workspaces/state";
 import { ProjectSkillsTab } from "@/skills/skills-tab";
@@ -42,6 +45,7 @@ import {
 	sameDraft,
 	shownDraft,
 } from "./project";
+import { PROJECT_WORKTREE_TERMS, ProjectWorktrees } from "./project-worktrees";
 import { failureOf, type Note } from "./result";
 import type { ProjectTab } from "./store";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
@@ -527,7 +531,14 @@ export const PROJECT_TERMS: readonly string[] = [
 	"Commit author",
 	"Allowed commands",
 	"Hooks, CI and task files",
+	...PROJECT_WORKTREE_TERMS,
 ];
+
+/** The ones a project's own page has: its worktrees show only where it's in a folder. */
+export const projectTerms = (view: ViewState, project: ProjectId): readonly string[] =>
+	worktreeDevices(view, project).length > 0
+		? PROJECT_TERMS
+		: PROJECT_TERMS.filter((term) => !PROJECT_WORKTREE_TERMS.includes(term));
 
 /** One project's page in the settings. */
 const TAB =
@@ -564,6 +575,9 @@ export const ProjectSettingsPage = ({
 						<OnDevice key={device} project={project} device={device} />
 					))
 				)}
+				{worktreeDevices(view, project).map((device) => (
+					<ProjectWorktrees key={device} project={project} device={device} />
+				))}
 			</Tabs.Panel>
 			<Tabs.Panel value="skills">
 				<ProjectSkillsTab project={project} />

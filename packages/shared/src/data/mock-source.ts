@@ -20,6 +20,7 @@ import {
 	type CommandRule,
 	type CopyTarget,
 	type Credential,
+	DEFAULT_WORKTREES_FOLDER,
 	type Delta,
 	type DeviceId,
 	type DeviceLink,
@@ -46,6 +47,7 @@ import { narrower } from "../settings/permission";
 import { idOf, keyOf as entityKey } from "../view/replica";
 import { givenName } from "../ui/rename-agent";
 import { runName } from "../workflow/select";
+import { DEFAULT_WORKTREE_KIT, type WorktreeKit } from "../workspaces/worktrees";
 
 import { mockCliLogins } from "./mock-cli-login";
 import { dispatcherEntities, mockDispatcher } from "./mock-dispatcher";
@@ -86,7 +88,13 @@ import type {
 
 import { readMockChanges } from "./mock-changes";
 import { checkMockFiles, findMockGitItems, findMockPaths } from "./mock-find";
-import { mockWorktree } from "./mock-worktrees";
+import {
+	mockKeptReason,
+	type MockSetups,
+	mockSetups,
+	mockTrustAsk,
+	mockWorktree,
+} from "./mock-worktrees";
 import { mockAgents } from "./mock-agents";
 import { mockAppKeyEntities, mockAppKeys } from "./mock-app-keys";
 import { mockClaims } from "./mock-claims";
@@ -531,6 +539,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 	const limitCalls: LimitCalls = {
 		...limits,
 		startNow: async (agent) => {
+			if (setups?.skip(agent)) return DONE;
 			const result = await limits.startNow(agent);
 			if (
 				agent === MOCK_WAITING_AGENT &&
@@ -546,6 +555,8 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		},
 	};
 	const runs = mockRunSnapshots(now());
+	// The setup commands of agents' worktrees, once there are terminals to run them in.
+	let setups: MockSetups | null = null;
 
 	const build = (): Map<string, Entity> => {
 		const fleet = isSkillScenario(scenario) ? "connected" : scenario;
@@ -580,6 +591,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		seq += 1;
 		const delta: Delta = { seq, changes };
 		for (const listener of listeners) listener(delta);
+		setups?.check();
 	};
 
 	const update = (change: (e: Entity) => Entity) => {
@@ -742,7 +754,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 
 	// Deletes a lead agent the way maxd does, with its sub-agents and its
 	// prompts. One from your own terminal, or a sub-agent, is refused.
-	const deleteAgent = async (id: AgentId) => {
+	const deleteAgent = async (id: AgentId, worktree = false): Promise<ActionResult> => {
 		dispatcher.wake(id);
 		const agent = current.get(`agent:${id}`);
 		if (agent?.entity !== "agent") return missing(`agent ${id}`);
@@ -750,14 +762,21 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		if (agent.parent !== null) {
 			return refused("this is a sub-agent. Delete the agent that started it");
 		}
+		const tree = worktree ? agent.worktree : null;
+		const kept = tree
+			? mockKeptReason(agent, current.values(), setups?.worked(id) === true)
+			: null;
 		base = base.filter(
 			(e) =>
 				!(e.entity === "agent" && (e.id === id || e.parent === id)) &&
 				!(e.entity === "attention" && e.agent === id) &&
-				!(e.entity === "dispatcher_chat" && e.agent === id)
+				!(e.entity === "dispatcher_chat" && e.agent === id) &&
+				!(tree && kept === null && e.entity === "workspace" && e.id === agent.workspace)
 		);
 		commit();
-		return DONE;
+		return tree && kept !== null
+			? { status: "ok", data: { status: "worktree_kept", path: tree.path, reason: kept } }
+			: DONE;
 	};
 
 	// Names an agent the way maxd does, with a blank name bringing back the
@@ -778,6 +797,25 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 	const defaultMode = (device: DeviceId): PermissionMode => {
 		const settings = current.get(`device_settings:${device}`);
 		return settings?.entity === "device_settings" ? settings.default_permission : "ask";
+	};
+
+	/** Where a device's worktrees go, and what a project's get, as the settings have it. */
+	const worktreeFolder = (device: DeviceId): string => {
+		const settings = current.get(`device_settings:${device}`);
+		const kept =
+			settings?.entity === "device_settings" ? settings.worktrees?.folder : undefined;
+		return kept ?? DEFAULT_WORKTREES_FOLDER;
+	};
+	const worktreeKit = (from: Entity | undefined): WorktreeKit => {
+		const kept = [...current.values()].find(
+			(e) =>
+				from?.entity === "workspace" &&
+				e.entity === "project_settings" &&
+				e.project === from.project &&
+				e.device === from.device
+		);
+		const worktrees = kept?.entity === "project_settings" ? kept.worktrees : undefined;
+		return { ...DEFAULT_WORKTREE_KIT, ...worktrees };
 	};
 
 	// A held agent in the spec's workspace, or in a folder workspace made
@@ -818,14 +856,14 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		const at = now();
 		// One that asks for a worktree runs in a folder of its own, in the
 		// same project.
+		const from = [...current.values(), ...added].find(
+			(e) => e.entity === "workspace" && e.id === workspace
+		);
+		const asks = spec.worktree ? mockTrustAsk(spec.worktree, from) : null;
+		if (asks) return { status: "ok", data: asks } satisfies ActionResult;
+		const kit = worktreeKit(from);
 		const tree = spec.worktree
-			? mockWorktree(
-					spec.worktree,
-					id,
-					[...current.values(), ...added].find(
-						(e) => e.entity === "workspace" && e.id === workspace
-					)
-				)
+			? mockWorktree(spec.worktree, id, from, worktreeFolder(account.device), kit)
 			: null;
 		if (tree) {
 			added.push(tree.workspace);
@@ -872,6 +910,8 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 				),
 			stepMs
 		);
+		if (tree?.worktree.setup) setups?.run(id, kit.setup!);
+		if (tree && spec.first) setups?.hold(id, spec.first);
 		const result: ActionResult = { status: "ok", data: { status: "started", agent: id } };
 		return result;
 	};
@@ -918,6 +958,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 				context: null,
 				started_at: at,
 				last_activity_at: at,
+				...(from.worktree ? { worktree: { ...from.worktree, setup: null } } : {}),
 			},
 		];
 		commit();
@@ -1534,6 +1575,21 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 	};
 	// A message you send tells the sessions, so their open cards close.
 	const { sealSessions, ...terminalCalls } = mockTerminals(fleet, timelines);
+	setups = mockSetups({
+		agentOf: (id) => {
+			const e = current.get(`agent:${id}`);
+			return e?.entity === "agent" ? e : undefined;
+		},
+		entities: () => current.values(),
+		mark: (id, setup) =>
+			update((e) =>
+				e.entity === "agent" && e.id === id && e.worktree
+					? { ...e, worktree: { ...e.worktree, setup } }
+					: e
+			),
+		terminals: terminalCalls,
+		timelines,
+	});
 	return {
 		kind: "mock",
 		mock,
@@ -1602,6 +1658,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		sendInput: async (agent, input) => {
 			// A message closes the cards of commands you ran before it.
 			sealSessions(agent, input);
+			if (current.has(`agent:${agent}`)) setups?.hold(agent, input);
 			return DONE;
 		},
 		findPaths: async (_agent, query) => findMockPaths(query),

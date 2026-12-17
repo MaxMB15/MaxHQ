@@ -8,7 +8,9 @@
 // you haven't picked, or that no longer fits, falls back to a default, and
 // the defaults lean toward a place where an agent can start now. When more
 // than one device could take the agent and you haven't picked, the one with
-// the most free CPU and memory for its placement wins.
+// the most free CPU and memory for its placement wins. An agent in a folder
+// can get a git worktree of its own, and a worktree made for another agent
+// is never the default place.
 
 import { t } from "../i18n";
 
@@ -19,6 +21,7 @@ import type {
 	AgentPlace,
 	AgentSpec,
 	DeviceId,
+	NewWorktree,
 	PermissionMode,
 	ProjectId,
 	Vendor,
@@ -28,7 +31,7 @@ import type {
 import type { ActionResult, DeviceLoad } from "../data/source";
 import { NOT_OFFERED } from "../agent-view/controls";
 import { chooseDevice, PLACEMENT_WEIGHT } from "../fleet/balance";
-import { branchProblem, folderClash } from "./branch";
+import { baseProblem, branchProblem, folderClash } from "./branch";
 import { agentOfAccount } from "../settings/acp-agents";
 import {
 	MODE_HINT,
@@ -52,6 +55,7 @@ import type { Tone } from "../tasks/format";
 import { accountName, accountWindows, blockingWindow, type WindowView } from "../status/usage";
 import { all, type ViewState } from "../view/replica";
 import { deviceName, linkForDevice, modelsOf } from "../view/select";
+import { isAgentWorktree, makesWorktrees, worktreesLast } from "../workspaces/worktrees";
 
 import { isAbsolutePath } from "../folders/path";
 /** What you picked in the form. Unset fields take their default. */
@@ -71,8 +75,12 @@ export type Choices = {
 	readonly mode: PermissionMode | null;
 	readonly title: string;
 	readonly first: string;
-	/** The branch for an agent in a container. Empty lets `maxd` name one. */
+	/** The branch for an agent in a container or a worktree. Empty lets `maxd` name one. */
 	readonly branch: string;
+	/** Starts an agent in a folder in a git worktree of its own. */
+	readonly worktree: boolean;
+	/** What the worktree's new branch starts from. Empty lets `maxd` pick. */
+	readonly base: string;
 };
 
 /** One entry in a picker. */
@@ -111,8 +119,10 @@ export type Resolved = {
 	readonly mode: PermissionMode;
 	readonly title: string | null;
 	readonly first: string | null;
-	/** The branch to send, or null for a new one `maxd` names. */
+	/** A container's branch to send, or null for a new one `maxd` names. */
 	readonly branch: string | null;
+	/** The worktree to ask for, or null to run in the place itself. */
+	readonly worktree: Pick<NewWorktree, "branch" | "base"> | null;
 	/** Whether the device is the balancer's pick, not yours or the project's. */
 	readonly balanced: boolean;
 };
@@ -130,6 +140,8 @@ export const emptyChoices = (project: ProjectId | null = null): Choices => ({
 	title: "",
 	first: "",
 	branch: "",
+	worktree: false,
+	base: "",
 });
 
 const connected = (view: ViewState, device: DeviceId): boolean =>
@@ -139,10 +151,15 @@ const connected = (view: ViewState, device: DeviceId): boolean =>
 const ready = (view: ViewState, device: DeviceId): boolean =>
 	connected(view, device) && all(view, "account").some((a) => a.device === device);
 
+// A project's places, with the worktrees made for agents last, so none of
+// them is the default while there's another.
 const workspacesOf = (view: ViewState, project: ProjectId): Workspace[] =>
-	all(view, "workspace")
-		.filter((w) => w.project === project)
-		.sort((a, b) => a.id.localeCompare(b.id));
+	worktreesLast(
+		view,
+		all(view, "workspace")
+			.filter((w) => w.project === project)
+			.sort((a, b) => a.id.localeCompare(b.id))
+	);
 
 const agentsOn = (view: ViewState, device: DeviceId): number =>
 	all(view, "agent").filter(
@@ -180,6 +197,7 @@ export const workspaceOptions = (view: ViewState, project: ProjectId): Option[] 
 			label: deviceName(view, w.device),
 			detail: up ? workspaceWhere(w) : t("Not connected"),
 			disabled: !up,
+			...(isAgentWorktree(view, w) ? { tag: t("Worktree") } : {}),
 		};
 	});
 
@@ -478,6 +496,12 @@ export const resolve = (
 	const shownModel = local
 		? shownLocalModel(local.account, local.model)
 		: (model ?? models.find((m) => m.default)?.id ?? models[0]?.id ?? null);
+	const branch = choices.branch.trim() || null;
+	const inFolder = folder || (workspace !== undefined && !inContainer(workspace));
+	const worktree =
+		choices.worktree && inFolder && device !== null && makesWorktrees(view, device)
+			? { branch, base: choices.base.trim() || null }
+			: null;
 	const vendor = account?.vendor;
 	const mode =
 		choices.mode && (!vendor || vendorHasMode(vendor, choices.mode, account?.acp))
@@ -498,14 +522,16 @@ export const resolve = (
 		mode,
 		title: choices.title.trim() || null,
 		first: choices.first.trim() || null,
-		branch: inContainer(workspace) ? choices.branch.trim() || null : null,
+		branch: inContainer(workspace) ? branch : null,
+		worktree,
 		balanced: weighed !== null && device === weighed,
 	};
 };
 
 /**
- * The choices after a pick. A branch applies only in a container, so it's
- * dropped once the pick moves the place out of one.
+ * The choices after a pick. A branch applies only in a container and in a
+ * worktree, and what it starts from only in a worktree, so each is dropped
+ * once a pick leaves it nothing to apply to.
  */
 export const pickChoices = (
 	view: ViewState,
@@ -514,8 +540,10 @@ export const pickChoices = (
 	balanced: DeviceId | null = null
 ): Choices => {
 	const next = { ...choices, ...patch };
-	if (next.branch === "" || inContainer(resolve(view, next, balanced).workspace)) return next;
-	return { ...next, branch: "" };
+	if (next.branch === "" && next.base === "") return next;
+	const { workspace, worktree } = resolve(view, next, balanced);
+	if (worktree) return next;
+	return { ...next, branch: inContainer(workspace) ? next.branch : "", base: "" };
 };
 
 /** What starting would send, or why it can't start yet. */
@@ -551,7 +579,13 @@ export const planStart = (
 			? null
 			: (branchProblem(r.branch) ??
 				(r.workspace ? folderClash(view, r.workspace.id, r.branch) : null));
-	if (badBranch) return { ok: false, reason: badBranch };
+	const { worktree } = r;
+	const badTree = worktree
+		? ((worktree.branch === null ? null : branchProblem(worktree.branch)) ??
+			(worktree.base === null ? null : baseProblem(worktree.base)))
+		: null;
+	const bad = badBranch ?? badTree;
+	if (bad) return { ok: false, reason: bad };
 	const place: AgentPlace = r.workspace
 		? { type: "workspace", workspace: r.workspace.id }
 		: { type: "folder", path: r.path };
@@ -566,6 +600,7 @@ export const planStart = (
 			title: r.title,
 			first: r.first ? { text: r.first, attachments: [] } : null,
 			branch: r.branch,
+			...(worktree ? { worktree: { ...worktree, trusted: null } } : {}),
 		},
 	};
 };
@@ -583,5 +618,12 @@ export const startFailure = (result: ActionResult): string => {
 				return error.message;
 		}
 	}
-	return result.data.status === "refused" ? result.data.reason : t("It didn't start");
+	switch (result.data.status) {
+		case "refused":
+			return result.data.reason;
+		case "worktree_needs_trust":
+			return t("This repository's own git settings name programs that need your yes first.");
+		default:
+			return t("It didn't start");
+	}
 };
