@@ -5,9 +5,10 @@
 //!
 //! A release carries `maxd-release.json`, which lists its version and the
 //! sha256 of each `maxd-<target>`, and `maxd-release.json.sig`, a minisign
-//! signature over it made with the release key. `maxd` checks both before
-//! it installs an upload, and the app before it sends a `maxd` it fetched
-//! from the release.
+//! signature over it made with the release key. Each Mac's `maxd` is in a
+//! list of its own in the same form, `maxd-release-<target>.json`. `maxd`
+//! checks a list and its signature before it installs an upload, and the app
+//! before it sends a `maxd` it fetched from the release.
 
 use std::collections::BTreeMap;
 use std::sync::LazyLock;

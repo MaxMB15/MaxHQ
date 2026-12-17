@@ -34,9 +34,13 @@ const NeedCard = ({ title, children }: { title: string; children: ReactNode }) =
 	</div>
 );
 
-/** Which system and processor a maxd build is for, from its target name. */
-const daemonLabel = (file: FileView): string =>
-	`${file.name.includes("windows") ? "Windows" : "Linux"} · ${file.arch ?? ""}`;
+const isMacPackage = (file: FileView): boolean => file.name.endsWith(".pkg");
+
+/** Which system and processor a maxd build is for, from its file's name. */
+const daemonLabel = (file: FileView): string => {
+	if (isMacPackage(file)) return `macOS · ${file.arch === "arm64" ? "Apple silicon" : "Intel"}`;
+	return `${file.name.includes("windows") ? "Windows" : "Linux"} · ${file.arch ?? ""}`;
+};
 
 /** Every download for every system, what each needs, and how to check a file. */
 export const Download = ({ release }: { release: ReleaseView }) => {
@@ -68,8 +72,13 @@ export const Download = ({ release }: { release: ReleaseView }) => {
 					>
 						<p className="lede">
 							{t(
-								"The app carries maxd and copies it to the Linux machines and Windows PCs you add, so you only need these to set one up by hand."
+								"The app copies maxd to the Linux machines, Macs and Windows PCs you add, so you only need these to set one up by hand."
 							)}
+							{release.daemons.some(isMacPackage)
+								? ` ${t(
+										"On a Mac without the app, open the .pkg. It installs maxd for you alone, needs no admin password, and says how to add that Mac."
+									)}`
+								: null}
 						</p>
 					</SectionHead>
 					<ul className="card file-list">
@@ -106,6 +115,11 @@ export const Download = ({ release }: { release: ReleaseView }) => {
 						<Need name="Linux">
 							{t(
 								"x86_64 or arm64 with a systemd user session. maxd runs as a systemd user service."
+							)}
+						</Need>
+						<Need name="macOS">
+							{t(
+								"macOS 15 or later, with Remote Login on. maxd starts after you log in, or with the Mac."
 							)}
 						</Need>
 						<Need name="Windows">

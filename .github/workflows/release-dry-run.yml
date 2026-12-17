@@ -5,8 +5,10 @@
 # them, then signed and written up as the signing and publishing jobs would,
 # with throwaway keys: the updater's two, a current and a next one as in a
 # key change, which also sign the fleet's maxd-release.json as sign-desktop
-# does, and an Android upload key. It makes no release, uses no environment
-# and holds no secret. What a release would upload ends up in the
+# does, and an Android upload key. The Mac and iPhone apps aren't built, only
+# what a release carries for a Mac without the app, signed ad hoc: maxd, its
+# list and the .pkg, which the runner installs. It makes no release, uses no
+# environment and holds no secret. What a release would upload ends up in the
 # dry-run-release artifact, and the fleet the installers carry, without its
 # signature, in the fleet artifact.
 #
@@ -114,10 +116,92 @@ jobs:
     with:
       release: false
 
+  # A Mac's maxd on its own, as sign-macos makes it for the release, but
+  # signed ad hoc, not notarized, and with a list check signs. Then it
+  # installs the .pkg the way a person does and takes maxd off again. The
+  # runner is a throwaway Mac, so this is where the .pkg really runs.
+  macos-maxd:
+    name: macos-maxd (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: aarch64
+            runner: macos-15
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      ARCH: ${{ matrix.arch }}
+      MAXHQ_UNSIGNED_UPDATES: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
+        with:
+          toolchain: stable
+
+      - name: Make maxd, its list and the .pkg
+        run: sh scripts/release/package-macos.sh maxd --out dist
+
+      # Without sudo, since it installs into the home folder as its user.
+      - name: Install the .pkg
+        run: |
+          set -euo pipefail
+          installer -pkg "dist/maxd_$ARCH.pkg" -target CurrentUserHomeDirectory ||
+            { tail -n 50 /var/log/install.log; exit 1; }
+          build=$(cat dist/maxd-*-apple-darwin | shasum -a 256 | cut -c1-16)
+          maxd="$HOME/.local/bin/maxd"
+          ls -l "$maxd"
+          [[ "$(readlink "$maxd")" == "$HOME/.local/lib/maxhq/versions/$build/maxd" ]]
+          [[ "$(stat -f %u "$HOME/.local/lib/maxhq/versions/$build/maxd")" == "$(id -u)" ]]
+          [[ "$("$maxd" --build)" == "$build" ]]
+
+      # launchd runs a LaunchAgent only where someone is logged in at the
+      # screen, as the runner's user usually is.
+      - name: Check maxd runs as the runner's user
+        run: |
+          set -euo pipefail
+          if ! launchctl print "gui/$(id -u)" > /dev/null 2>&1; then
+            echo "::notice::Nobody is logged in at this runner's screen, so launchd started no maxd."
+            exit 0
+          fi
+          for _ in {1..30}; do
+            if "$HOME/.local/bin/maxd" service status; then break; fi
+            sleep 1
+          done
+          "$HOME/.local/bin/maxd" service status
+          [[ "$(ps -axo uid=,command= | awk -v uid="$(id -u)" '/\/maxd run$/ && $1 == uid' | wc -l)" -eq 1 ]]
+          [[ "$(ps -axo uid=,command= | awk '/\/maxd run$/ && $1 == 0' | wc -l)" -eq 0 ]]
+
+      - name: Uninstall maxd
+        run: |
+          set -euo pipefail
+          "$HOME/.local/bin/maxd" service uninstall --delete-data
+          [[ ! -e "$HOME/Library/LaunchAgents/com.maxagenthq.maxd.plist" ]]
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-maxd-${{ matrix.arch }}
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+
   # What sign-desktop, sign-android and publish-latest-json do with the
   # builds, run on whatever built, with throwaway keys made here.
   check:
-    needs: [linux-maxd, windows-maxd, fleet, build-windows, build-linux, build-android]
+    needs: [linux-maxd, windows-maxd, macos-maxd, fleet, build-windows, build-linux, build-android]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     permissions:
@@ -161,6 +245,13 @@ jobs:
           pattern: windows-maxd-*
           merge-multiple: true
           path: ${{ runner.temp }}/maxd
+
+      - name: Download the Mac maxd
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: macos-maxd-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/macs
 
       - name: Download the fleet
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
@@ -235,6 +326,14 @@ jobs:
           cp "$RUNNER_TEMP/signed-fleet/maxd-release.json" "$RUNNER_TEMP/signed-fleet/maxd-release.json.sig" \
             "$RELEASE/"
 
+      # sign-macos's: each Mac's list, which the Mac jobs left unsigned, signed
+      # with the same key as the fleet's.
+      - name: Sign the Macs' lists
+        run: |
+          set -euo pipefail
+          for list in "$RUNNER_TEMP"/macs/maxd-release-*.json; do node scripts/release/sign.mjs "$list"; done
+          cp "$RUNNER_TEMP"/macs/maxd* "$RUNNER_TEMP/maxd/"
+
       # publish-latest-json's: the bridge release's two manifests, written by
       # the release's write-manifests.sh, and SHA256SUMS for the maxd
       # binaries. The Macs' updater archives are stand-ins, signed with both
@@ -279,11 +378,12 @@ jobs:
             check("latest-v2.json", [...macs, ...desktop], false);
             check("latest.json", macs, true);
             if (failed) process.exit(1);' "$RELEASE" $desktop
-          sh scripts/release/maxd-sums.sh "$RUNNER_TEMP/maxd" > "$RUNNER_TEMP/maxd-assets"
+          sh scripts/release/maxd-sums.sh --macs "$RUNNER_TEMP/maxd" > "$RUNNER_TEMP/maxd-assets"
           while read -r name; do cp "$RUNNER_TEMP/maxd/$name" "$RELEASE/"; done < "$RUNNER_TEMP/maxd-assets"
-          # The installers carry the maxd the release uploads.
-          if ! cmp "$RUNNER_TEMP/fleet/SHA256SUMS" "$RELEASE/SHA256SUMS"; then
-            echo "::error::The fleet's SHA256SUMS isn't the release's."
+          # The installers carry the maxd the release uploads, whose
+          # SHA256SUMS has the Macs' files too.
+          if grep -vxFf "$RELEASE/SHA256SUMS" "$RUNNER_TEMP/fleet/SHA256SUMS"; then
+            echo "::error::The release's SHA256SUMS hasn't got these lines of the fleet's."
             exit 1
           fi
 

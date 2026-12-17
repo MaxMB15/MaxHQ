@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Max Boksem
 
-# Notarizes an app or a DMG with Apple and staples the ticket to it. An app
-# goes up as a zip, since notarytool doesn't take a folder.
+# Notarizes an app, a DMG or a signed .pkg with Apple and staples the ticket
+# to it. An app goes up as a zip, since notarytool doesn't take a folder.
 #
-#   sh scripts/release/notarize.sh <MaxHQ.app | file.dmg>
+#   sh scripts/release/notarize.sh <MaxHQ.app | file.dmg | file.pkg>
 #
 # Needs the App Store Connect API key, in the variables the macos-signing
 # action sets: APPLE_API_KEY (the key's ID), APPLE_API_ISSUER and
@@ -15,7 +15,7 @@ set -eu
 
 . "$(dirname "$0")/retry.sh"
 
-file=${1:?usage: notarize.sh <app or dmg>}
+file=${1:?usage: notarize.sh <app, dmg or pkg>}
 : "${APPLE_API_KEY:?}" "${APPLE_API_ISSUER:?}" "${APPLE_API_KEY_PATH:?}"
 name=$(basename "$file")
 

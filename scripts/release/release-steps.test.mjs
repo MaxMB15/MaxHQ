@@ -23,7 +23,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { desktopAssets, maxdAsset } from "./bundles.mjs";
+import { MACS, desktopAssets, macListAsset, macPackageAsset, maxdAsset } from "./bundles.mjs";
 import { MANIFEST, SIGNATURE, differences, fleetFiles } from "./fleet-files.mjs";
 import { latestJson, readDesktopSigs, signatureKeyId } from "./latest-json.mjs";
 import { fleetManifest } from "./maxd-release.mjs";
@@ -238,6 +238,56 @@ test("maxd-sums.sh sums the Linux maxd and each Windows one there", () => {
 		readFileSync(join(out, "SHA256SUMS"), "utf8"),
 		names.map((name) => `${sha(name)}  ${name}\n`).join("")
 	);
+});
+
+test("maxd-sums.sh --macs adds each Mac's maxd and .pkg, and its list to the upload", () => {
+	const out = folder("maxd-macs");
+	const put = (name, text = `binary ${name}`) => writeFileSync(join(out, name), text);
+	const sha = (name) => createHash("sha256").update(`binary ${name}`).digest("hex");
+	const linux = ["maxd-x86_64-unknown-linux-musl", "maxd-aarch64-unknown-linux-musl"];
+	for (const name of linux) put(name);
+	const macs = MACS.map(({ target }) => `maxd-${target}`);
+	assert.match(
+		sh("maxd-sums.sh", ["--macs", out]).stderr,
+		new RegExp(`has no ${macs[0]}`),
+		"a release needs both Macs'"
+	);
+	for (const [index, { target }] of MACS.entries()) {
+		put(macs[index]);
+		const list = fleetManifest(version(), [
+			[macs[index], sha(macs[index])],
+			[linux[0], sha(linux[0])],
+		]);
+		put(macListAsset(target), list);
+		put(`${macListAsset(target)}.sig`, "sig");
+	}
+	put(macPackageAsset("aarch64"));
+
+	const run = sh("maxd-sums.sh", ["--macs", out]);
+	assert.equal(run.status, 0, run.stderr);
+	const summed = [...linux, macs[0], macPackageAsset("aarch64"), macs[1]];
+	const lists = MACS.flatMap(({ target }) => {
+		const list = macListAsset(target);
+		return [list, `${list}.sig`];
+	});
+	assert.deepEqual(run.stdout.trim().split("\n"), [...summed, ...lists, "SHA256SUMS"]);
+	assert.match(run.stderr, /has no maxd_x64\.pkg, so the release goes out without it/);
+	assert.equal(
+		readFileSync(join(out, "SHA256SUMS"), "utf8"),
+		summed.map((name) => `${sha(name)}  ${name}\n`).join("")
+	);
+
+	// The fleet of the Windows and Linux apps never takes a Mac's.
+	const fleet = sh("maxd-sums.sh", [out]);
+	assert.deepEqual(fleet.stdout.trim().split("\n"), [...linux, "SHA256SUMS"]);
+
+	// A maxd its own signed list doesn't name by that sum stops the release.
+	put(macs[1], "another build");
+	const other = sh("maxd-sums.sh", ["--macs", out]);
+	assert.equal(other.status, 1);
+	assert.match(other.stderr, /doesn't list maxd-x86_64-apple-darwin with its sha256/);
+	rmSync(join(out, lists[1]));
+	assert.match(sh("maxd-sums.sh", ["--macs", out]).stderr, new RegExp(`has no ${lists[1]}`));
 });
 
 test(
@@ -553,17 +603,26 @@ const validate = async (make) => {
 	}
 };
 
-// A release with a Mac, a Linux installer, both Linux maxd, a Windows maxd
-// and an Android build.
-const release = (base, drop = []) => {
-	const sum = (name) => `${createHash("sha256").update(name).digest("hex")}  ${name}`;
+// A release with a Mac, a Linux installer, both Linux maxd, a Windows maxd,
+// both Macs' maxd with their lists and packages, and an Android build.
+const release = (base, drop = [], released = "0.2.0") => {
+	const sha = (name) => createHash("sha256").update(name).digest("hex");
+	const sum = (name) => `${sha(name)}  ${name}`;
 	const maxd = [
 		"maxd-x86_64-unknown-linux-musl",
 		"maxd-aarch64-unknown-linux-musl",
 		maxdAsset("x86_64-pc-windows-msvc"),
-	];
+		...MACS.flatMap(({ target, arch }) => [maxdAsset(target), macPackageAsset(arch)]),
+	].filter((name) => !drop.includes(`${name}, its sum too`));
+	const lists = MACS.flatMap(({ target }) => {
+		const name = maxdAsset(target);
+		return [
+			[macListAsset(target), fleetManifest("0.2.0", [[name, sha(name)]])],
+			[`${macListAsset(target)}.sig`, "sig"],
+		];
+	});
 	const manifest = JSON.stringify({
-		version: "0.2.0",
+		version: released,
 		platforms: {
 			"darwin-aarch64": { signature: "c2ln", url: `${base}/MaxHQ_0.2.0_aarch64.app.tar.gz` },
 			"linux-x86_64": { signature: "c2ln", url: `${base}/MaxHQ_x64.AppImage` },
@@ -587,6 +646,7 @@ const release = (base, drop = []) => {
 		"mobile.json": JSON.stringify({ android: { build: 1, apk_url: `${base}/MaxHQ.apk` } }),
 		"MaxHQ.apk": "apk",
 		"MaxHQ.aab": "aab",
+		...Object.fromEntries(lists),
 		...Object.fromEntries(maxd.map((name) => [name, "maxd"])),
 	};
 	for (const name of drop) delete files[name];
@@ -603,9 +663,10 @@ test(
 			good.stdout,
 			/--- latest-v2.json, linux-x86_64,linux-x86_64-appimage\n {2}download: OK\n {2}.sig: OK/
 		);
-		assert.match(good.stdout, /--- maxd\n(?: {2}.*: OK\n){3}/);
+		assert.match(good.stdout, /--- maxd\n(?: {2}.*: OK\n){7}/);
 		assert.match(good.stdout, /maxd-x86_64-pc-windows-msvc: OK/);
 		assert.match(good.stdout, /--- maxd-release.json\n {2}maxd-release.json.sig: OK/);
+		assert.match(good.stdout, /--- maxd for Macs\n(?: {2}maxd-release-.*: OK\n){4}/);
 		assert.match(good.stdout, /--- mobile.json, Android\n {2}MaxHQ.apk: OK\n {2}MaxHQ.aab: OK/);
 
 		const broken = await validate((base) =>
@@ -636,5 +697,41 @@ test(
 		assert.match(noLinux.stdout, /SHA256SUMS: has no maxd-x86_64-unknown-linux-musl/);
 		assert.match(noLinux.stdout, /--- maxd-release.json: none/);
 		assert.match(noLinux.stdout, /--- mobile.json: none/);
+	}
+);
+
+test(
+	"validate-release.sh checks each Mac's list, but not on a release from before them",
+	{ skip: !haveCurl },
+	async () => {
+		const [arm, intel] = MACS.map(({ target }) => maxdAsset(target));
+		const [armList, intelList] = MACS.map(({ target }) => macListAsset(target));
+		const broken = await validate((base) => {
+			const files = release(base, [`${intelList}.sig`]);
+			files[armList] = fleetManifest("0.2.0", [[arm, "0".repeat(64)]]);
+			return files;
+		});
+		assert.equal(broken.status, 1);
+		assert.match(
+			broken.stdout,
+			/darwin\.json: lists another sum for maxd-aarch64-apple-darwin/
+		);
+		assert.match(broken.stdout, /maxd-release-x86_64-apple-darwin\.json\.sig: HTTP 404/);
+
+		// Without the certificate for them there's no .pkg, and that's said.
+		const packages = MACS.map(({ arch }) => `${macPackageAsset(arch)}, its sum too`);
+		const noPackage = await validate((base) => release(base, packages));
+		assert.equal(noPackage.status, 0, noPackage.stdout);
+		assert.match(noPackage.stdout, /maxd_aarch64\.pkg: none/);
+
+		const none = [`${arm}, its sum too`, `${intel}, its sum too`, ...packages];
+		const lists = [armList, `${armList}.sig`, intelList, `${intelList}.sig`];
+		const old = await validate((base) => release(base, [...none, ...lists], "0.1.12"));
+		assert.equal(old.status, 0, old.stdout);
+		assert.match(old.stdout, /--- maxd for Macs\n {2}none \(a release from before/);
+		const missing = await validate((base) => release(base, [...none, ...lists]));
+		assert.equal(missing.status, 1);
+		assert.match(missing.stdout, /SHA256SUMS: has no maxd-aarch64-apple-darwin/);
+		assert.match(missing.stdout, /maxd-release-x86_64-apple-darwin\.json: HTTP 404/);
 	}
 );

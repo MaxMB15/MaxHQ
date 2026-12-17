@@ -42,6 +42,8 @@ maxd goes in `~/.local/bin` and starts after you log in at the Mac's screen. If 
 
 When the Mac runs the MaxHQ app already, the dialog reads "runs the MaxHQ app, so MaxHQ links to its maxd". It adds no second maxd, and that Mac's app keeps updating its own.
 
+**If you'd rather open a file on that Mac.** MaxHQ installs maxd when you add the Mac, so you don't need to. To install it yourself first, open MaxHQ's download page on the Mac and get `maxd_aarch64.pkg` for Apple silicon or `maxd_x64.pkg` for an Intel Mac. Open it and click through. It installs maxd for you alone, asks for no admin password and starts it, and its last page says how to add the Mac from MaxHQ, which is the two steps above. It opens without an internet connection too. On a Mac that runs the MaxHQ app it adds nothing.
+
 Your app carries the maxd for a Mac with the same kind of CPU as your own. For the other kind, or from Windows or Linux, it fetches the one for its version from the release on GitHub, and sends it only when the release's signature lists it. Later updates come through Update everything, like any other device's.
 
 **When maxd starts.** On the Mac's page, When maxd starts reads After you log in or When the Mac starts.

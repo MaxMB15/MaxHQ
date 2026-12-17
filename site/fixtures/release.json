@@ -170,6 +170,78 @@
 			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/MaxHQ.aab"
 		},
 		{
+			"name": "maxd_aarch64.pkg",
+			"content_type": "application/octet-stream",
+			"state": "uploaded",
+			"size": 21000000,
+			"digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/maxd_aarch64.pkg"
+		},
+		{
+			"name": "maxd_x64.pkg",
+			"content_type": "application/octet-stream",
+			"state": "uploaded",
+			"size": 22000000,
+			"digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/maxd_x64.pkg"
+		},
+		{
+			"name": "maxd-aarch64-apple-darwin",
+			"content_type": "application/octet-stream",
+			"state": "uploaded",
+			"size": 51000000,
+			"digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/maxd-aarch64-apple-darwin"
+		},
+		{
+			"name": "maxd-x86_64-apple-darwin",
+			"content_type": "application/octet-stream",
+			"state": "uploaded",
+			"size": 54000000,
+			"digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/maxd-x86_64-apple-darwin"
+		},
+		{
+			"name": "maxd-release-aarch64-apple-darwin.json",
+			"content_type": "application/octet-stream",
+			"state": "uploaded",
+			"size": 420,
+			"digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/maxd-release-aarch64-apple-darwin.json"
+		},
+		{
+			"name": "maxd-release-aarch64-apple-darwin.json.sig",
+			"content_type": "application/octet-stream",
+			"state": "uploaded",
+			"size": 420,
+			"digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/maxd-release-aarch64-apple-darwin.json.sig"
+		},
+		{
+			"name": "maxd-release-x86_64-apple-darwin.json",
+			"content_type": "application/octet-stream",
+			"state": "uploaded",
+			"size": 420,
+			"digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/maxd-release-x86_64-apple-darwin.json"
+		},
+		{
+			"name": "maxd-release-x86_64-apple-darwin.json.sig",
+			"content_type": "application/octet-stream",
+			"state": "uploaded",
+			"size": 420,
+			"digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+			"download_count": 0,
+			"browser_download_url": "https://github.com/Example-User/MaxHQ/releases/download/v1.2.3/maxd-release-x86_64-apple-darwin.json.sig"
+		},
+		{
 			"name": "maxd-x86_64-unknown-linux-musl",
 			"content_type": "application/octet-stream",
 			"state": "uploaded",

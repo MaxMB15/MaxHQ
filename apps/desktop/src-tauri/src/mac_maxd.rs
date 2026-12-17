@@ -5,12 +5,18 @@
 //! or any Mac when the app runs on Windows or Linux. Setup and Update
 //! everything fetch it from the release of the app's own version.
 //!
-//! The release lists it in `maxd-release.json`, which a release key signed.
-//! The app checks that signature and the download's sha256 before it sends
-//! the `maxd` anywhere, every time, since setup runs it over SSH with no
-//! `maxd` there to check it first. What it fetched stays in the app's cache
-//! for that version. A build from source knows no release, so it fetches
-//! nothing.
+//! The release lists it in `maxd-release-<target>.json`, which a release key
+//! signed. The app checks that signature and the download's sha256 before it
+//! sends the `maxd` anywhere, every time, since setup runs it over SSH with
+//! no `maxd` there to check it first. What it fetched stays in the app's
+//! cache for that version. A build from source knows no release, so it
+//! fetches nothing.
+//!
+//! Each Mac has a list of its own, the one its app carries, rather than a
+//! line in the release's `maxd-release.json`. Signing a Mac's `maxd` changes
+//! its sha256, and the Windows and Linux apps carry that file from before
+//! anything is signed, and take its signature only while the release's is
+//! the very same text.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -67,14 +73,13 @@ pub async fn look(app: &AppHandle) {
     let missing = app
         .state::<App>()
         .targets_without(&[], &fleet::BinaryDirs::for_app());
-    if !missing.iter().any(|target| is_mac(target)) {
-        return;
-    }
     let Some(place) = Place::here(app) else {
         return;
     };
-    if let Err(error) = place.release(release_keys()).await {
-        tracing::warn!(%error, "couldn't read the release's maxd builds for Macs");
+    for target in missing.iter().filter(|target| is_mac(target)) {
+        if let Err(error) = place.release(target, release_keys()).await {
+            tracing::warn!(%error, %target, "couldn't read the release's maxd build for a Mac");
+        }
     }
 }
 
@@ -116,15 +121,21 @@ impl Place {
         })
     }
 
-    /// The release's manifest with its signature, and what it lists, once
-    /// one of `keys` is shown to have signed it for this version. The cache
-    /// is tried first, and checked the same way.
-    async fn release(&self, keys: &[&str]) -> Result<(SignedRelease, Manifest), String> {
+    /// The release's manifest for the Mac `target` with its signature, and
+    /// what it lists, once one of `keys` is shown to have signed it for this
+    /// version. The cache is tried first, and checked the same way.
+    async fn release(
+        &self,
+        target: &str,
+        keys: &[&str],
+    ) -> Result<(SignedRelease, Manifest), String> {
+        let name = fleet::mac_manifest(target);
+        let signature_name = format!("{name}.sig");
         let dir = self.cache.join(&self.version);
         let kept = || -> Option<SignedRelease> {
             Some(SignedRelease {
-                manifest: std::fs::read_to_string(dir.join(fleet::RELEASE_MANIFEST)).ok()?,
-                signature: std::fs::read_to_string(dir.join(fleet::RELEASE_SIGNATURE)).ok()?,
+                manifest: std::fs::read_to_string(dir.join(&name)).ok()?,
+                signature: std::fs::read_to_string(dir.join(&signature_name)).ok()?,
             })
         };
         if let Some(release) = kept()
@@ -133,14 +144,18 @@ impl Place {
             return Ok((release, manifest));
         }
         let client = fleet_signature::client(fleet_signature::FETCH_TIMEOUT).map_err(words)?;
-        let get = |name: &'static str| fleet_signature::text(&client, &self.files, name);
+        let get = async |name: &str| {
+            fleet_signature::text(&client, &self.files, name)
+                .await
+                .map_err(words)
+        };
         let release = SignedRelease {
-            manifest: get(fleet::RELEASE_MANIFEST).await.map_err(words)?,
-            signature: get(fleet::RELEASE_SIGNATURE).await.map_err(words)?,
+            manifest: get(&name).await?,
+            signature: get(&signature_name).await?,
         };
         let manifest = self.checked(&release, keys)?;
-        self.keep(fleet::RELEASE_MANIFEST, release.manifest.as_bytes())?;
-        self.keep(fleet::RELEASE_SIGNATURE, release.signature.as_bytes())?;
+        self.keep(&name, release.manifest.as_bytes())?;
+        self.keep(&signature_name, release.signature.as_bytes())?;
         Ok((release, manifest))
     }
 
@@ -163,7 +178,7 @@ impl Place {
     /// The `maxd` for `target`, from the cache or else the release, with
     /// the sha256 the signed manifest lists.
     async fn maxd(&self, target: &str, keys: &[&str]) -> Result<Option<Binary>, String> {
-        let (release, manifest) = self.release(keys).await?;
+        let (release, manifest) = self.release(target, keys).await?;
         let Some(listed) = manifest.maxd(target) else {
             return Ok(None);
         };
@@ -238,6 +253,10 @@ mod tests {
     const MAC: &str = "aarch64-apple-darwin";
     const MAC_MAXD: &str = "test-only maxd aarch64-apple-darwin";
 
+    /// The names the release gives that Mac's manifest and its signature.
+    const MAC_MANIFEST: &str = "maxd-release-aarch64-apple-darwin.json";
+    const MAC_SIGNATURE: &str = "maxd-release-aarch64-apple-darwin.json.sig";
+
     struct Cache(PathBuf);
 
     impl Drop for Cache {
@@ -260,9 +279,15 @@ mod tests {
     #[tokio::test]
     async fn a_macs_maxd_comes_from_the_signed_release_and_stays() {
         let files = serve(&[
-            (fleet::RELEASE_MANIFEST, MANIFEST),
-            (fleet::RELEASE_SIGNATURE, SIGNATURE),
+            (MAC_MANIFEST, MANIFEST),
+            (MAC_SIGNATURE, SIGNATURE),
             ("maxd-aarch64-apple-darwin", MAC_MAXD),
+            // The Intel Mac's list, which here leaves its maxd out.
+            ("maxd-release-x86_64-apple-darwin.json", MANIFEST),
+            ("maxd-release-x86_64-apple-darwin.json.sig", SIGNATURE),
+            // The Windows and Linux apps' list, which no Mac is looked up in.
+            (fleet::RELEASE_MANIFEST, "another list"),
+            (fleet::RELEASE_SIGNATURE, "its signature"),
         ]);
         let (cache, place) = place(files, "0.2.0");
         std::fs::create_dir_all(cache.0.join("0.1.0")).unwrap();
@@ -271,7 +296,7 @@ mod tests {
         assert_eq!(found.sha256, fleet::sha256_file(&found.path).unwrap());
         assert_eq!(found.release.as_ref().unwrap().manifest, MANIFEST);
         assert!(!cache.0.join("0.1.0").exists(), "an older version's goes");
-        // The release has none for an Intel Mac.
+        // A list that leaves a Mac's maxd out has none for it.
         assert_eq!(place.maxd("x86_64-apple-darwin", &[KEY]).await, Ok(None));
 
         // Offline it comes from the cache, checked again.
@@ -286,10 +311,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn one_the_release_didnt_sign_is_refused() {
+    async fn one_the_release_didnt_sign_or_publish_is_refused() {
         let swapped = serve(&[
-            (fleet::RELEASE_MANIFEST, MANIFEST),
-            (fleet::RELEASE_SIGNATURE, SIGNATURE),
+            (MAC_MANIFEST, MANIFEST),
+            (MAC_SIGNATURE, SIGNATURE),
             ("maxd-aarch64-apple-darwin", "another maxd"),
         ]);
         let (cache, place_) = place(swapped, "0.2.0");
@@ -300,6 +325,13 @@ mod tests {
         // Signed by another key than the release's.
         let error = place_.maxd(MAC, release_keys()).await.unwrap_err();
         assert!(error.contains("isn't usable"), "{error}");
+
+        // A release from before Macs had a list of their own.
+        let error = place_
+            .maxd("x86_64-apple-darwin", &[KEY])
+            .await
+            .unwrap_err();
+        assert!(error.contains("404"), "{error}");
 
         // A real release, but not this app's version.
         let (_cache, newer) = place(place_.files.clone(), "0.3.0");
