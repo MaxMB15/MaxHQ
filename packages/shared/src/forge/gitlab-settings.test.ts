@@ -4,7 +4,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+	backstopOptions,
 	DEFAULT_GITLAB_SETTINGS,
+	eventsOptions,
 	filledGitlabSettings,
 	GITLAB_SETTING_WORDS,
 	gitlabSettingsChange,
@@ -24,6 +26,8 @@ describe("GitLab settings", () => {
 			quiet_minutes: 10,
 			reserve_hour: 1000,
 			reserve_minute: 20,
+			events_minutes: 2,
+			backstop_minutes: 15,
 		});
 		expect(filledGitlabSettings(undefined)).toEqual(DEFAULT_GITLAB_SETTINGS);
 		expect(isDefaultGitlabSettings(filledGitlabSettings({ quiet_minutes: 10 }))).toBe(true);
@@ -47,12 +51,23 @@ describe("GitLab settings", () => {
 		expect(requestsText(1)).toBe("1 request");
 		expect(GITLAB_SETTING_WORDS.quiet).toBe("Read a quiet merge request every");
 		expect(GITLAB_SETTING_WORDS.reserveMinuteHint).toContain("100 requests a minute");
+		expect(eventsOptions(2).map((option) => option.value)).toEqual(["1", "2", "5", "15"]);
+		expect(backstopOptions(20).map((option) => option.value)).toEqual([
+			"5",
+			"15",
+			"20",
+			"30",
+			"60",
+		]);
+		expect(GITLAB_SETTING_WORDS.events).toBe("Check for events every");
 	});
 
 	it("fill in what a device leaves out, and compare", () => {
 		const kept = filledGitlabSettings({ quiet_minutes: 30, reserve_hour: 2000 });
 		expect(kept.list_minutes).toBe(2);
 		expect(sameGitlabSettings(kept, DEFAULT_GITLAB_SETTINGS)).toBe(false);
+		const slower = filledGitlabSettings({ events_minutes: 5 });
+		expect(sameGitlabSettings(slower, DEFAULT_GITLAB_SETTINGS)).toBe(false);
 		expect(isDefaultGitlabSettings(kept)).toBe(false);
 		expect(gitlabSettingsChange(kept)).toEqual({ field: "gitlab", value: kept });
 	});

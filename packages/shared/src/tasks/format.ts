@@ -5,9 +5,9 @@
 // Adapted from MIT-licensed code, see THIRD_PARTY_NOTICES: the schedule label,
 // the relative time label, the outcome badges and the webhook delivery label. The
 // words a task shows in lists: what makes it run, when it runs next, how
-// its last run went and what came of each request. GitHub events, the hold
+// its last run went and what came of each request. GitHub and GitLab events, the hold
 // and the runs' own outcomes are new, as are the webhook address words and
-// how a GitHub events task hears of events.
+// how a forge's events task hears of events.
 
 import { formatNumber, t } from "../i18n";
 
@@ -29,7 +29,13 @@ import type {
 } from "../bindings";
 import { parseTime } from "../lib/zoned-time";
 import { formatAgo, listInWords } from "../status/format";
-import { COALESCE_SECS, MAX_WAIT_SECS, type PromptField, WEEKDAYS } from "./draft";
+import {
+	COALESCE_SECS,
+	type EventSource,
+	MAX_WAIT_SECS,
+	type PromptField,
+	WEEKDAYS,
+} from "./draft";
 
 const MINUTE = 60_000;
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -77,8 +83,21 @@ export const triggerLine = (trigger: Trigger, zone?: string): string => {
 				trigger.rules,
 				"event"
 			);
+		case "gitlab_events":
+			return waited(
+				t("On {{events}} in {{project}}", {
+					events: listInWords(trigger.events.map(gitlabEventLabel)),
+					project: gitlabProjectLine(trigger.host, trigger.project),
+				}),
+				trigger.rules,
+				"event"
+			);
 	}
 };
+
+/** A GitLab project in words: its path, and its host when that isn't gitlab.com. */
+export const gitlabProjectLine = (host: string, project: string): string =>
+	host === "gitlab.com" ? project : t("{{project}} on {{host}}", { project, host });
 
 /**
  * The hint under an At task's time picker, which shows the clock `here` is
@@ -154,6 +173,8 @@ export const nextRunLine = (task: Task, now: Timestamp): string => {
 			return task.trigger.on ? t("Listening") : t("Webhook off");
 		case "github_events":
 			return t("Watching {{task_trigger_repo}}", { task_trigger_repo: task.trigger.repo });
+		case "gitlab_events":
+			return t("Watching {{task_trigger_repo}}", { task_trigger_repo: task.trigger.project });
 		default:
 			return task.next_run !== null
 				? t("Next run {{relativeLine_task_next_run__now}}", {
@@ -164,18 +185,26 @@ export const nextRunLine = (task: Task, now: Timestamp): string => {
 };
 
 /**
- * How an enabled GitHub events task hears of events, such as "Instant
- * through a webhook. Last delivery 5 min ago", or null for any other task
- * and on a `maxd` from before webhooks.
+ * How an enabled GitHub or GitLab events task hears of events, such as
+ * "Instant through a webhook. Last delivery 5 min ago", or null for any
+ * other task and on a `maxd` from before webhooks. A GitLab task's device
+ * checks every `gitlabMinutes`, as its settings say.
  */
 export const webhookLine = (
 	task: Task,
 	reach: Pick<DeviceTasks, "webhooks">,
-	now: Timestamp
+	now: Timestamp,
+	gitlabMinutes = 2
 ): string | null => {
-	if (task.trigger.type !== "github_events" || !task.enabled || !reach.webhooks) return null;
+	const { type } = task.trigger;
+	if ((type !== "github_events" && type !== "gitlab_events") || !task.enabled || !reach.webhooks)
+		return null;
 	const webhook = reach.webhooks.find((w) => w.task === task.id);
-	const how = webhook?.instant ? t("Instant through a webhook") : t("Checks every minute");
+	const every =
+		type === "github_events"
+			? t("Checks every minute")
+			: t("Checks every {{count}} minutes", { count: gitlabMinutes });
+	const how = webhook?.instant ? t("Instant through a webhook") : every;
 	const last = webhook?.last_delivery;
 	return last != null
 		? t("{{value1}}. Last delivery {{value2}}", { value1: how, value2: formatAgo(last, now) })
@@ -236,6 +265,9 @@ export const RUN_CAUSE: Record<RunCause, string> = {
 	},
 	get github() {
 		return t("GitHub event");
+	},
+	get gitlab() {
+		return t("GitLab event");
 	},
 };
 
@@ -404,6 +436,67 @@ export const GITHUB_EVENTS: readonly { readonly event: string; readonly label: s
 export const githubEventLabel = (event: string): string =>
 	GITHUB_EVENTS.find((e) => e.event === event)?.label.toLowerCase() ?? event;
 
+/**
+ * The GitLab events a task can watch, by GitLab's `object_kind`. GitHub's
+ * reviews come as a merge request's `approved` action, and its review
+ * comments as comments.
+ */
+export const GITLAB_EVENTS: readonly { readonly event: string; readonly label: string }[] = [
+	{
+		event: "push",
+		get label() {
+			return t("Pushes");
+		},
+	},
+	{
+		event: "merge_request",
+		get label() {
+			return t("Merge requests");
+		},
+	},
+	{
+		event: "note",
+		get label() {
+			return t("Comments");
+		},
+	},
+	{
+		event: "issue",
+		get label() {
+			return t("Issues");
+		},
+	},
+	{
+		event: "pipeline",
+		get label() {
+			return t("Pipelines");
+		},
+	},
+	{
+		event: "tag_push",
+		get label() {
+			return t("Tags");
+		},
+	},
+	{
+		event: "release",
+		get label() {
+			return t("Releases");
+		},
+	},
+];
+
+/** A GitLab event's name in words, such as "merge requests". */
+export const gitlabEventLabel = (event: string): string =>
+	GITLAB_EVENTS.find((e) => e.event === event)?.label.toLowerCase() ?? event;
+
+/** How GitLab's events reach a task, said under the event picker. */
+export const gitlabLatencyNote = (minutes: number): string =>
+	t(
+		"When its device's webhooks take requests from elsewhere and it's signed in to the GitLab without Read only, maxd makes a webhook on the project, and events come at once. Otherwise it checks GitLab every {{count}} minutes, as its device's settings say. A pipeline runs the task each time its status changes, so filter on body.object_attributes.status for the ones you want.",
+		{ count: minutes }
+	);
+
 /** How events reach a task, said under the event picker. */
 export const GITHUB_LATENCY_NOTE =
 	"When its device's webhooks take requests from elsewhere, maxd sets up a webhook on the repository through the GitHub App. Pushes and PR events then come at once, while other events make maxd check GitHub's events API sooner. Otherwise it checks the events API every minute. The events API shows events 30 seconds to 6 hours after they happen.";
@@ -485,21 +578,25 @@ export const ownAddressHint = (port: number | null | undefined): string =>
 		}
 	);
 
-/** How a prompt's fields fill in, said under them, for GitHub events or a webhook. */
-export const fieldsNote = (github: boolean): string =>
-	github
+/** How a prompt's fields fill in, said under them, for a forge's events or a webhook. */
+export const fieldsNote = (events: EventSource): string =>
+	events === "github"
 		? t(
 				"Numbers, logins, actions, URLs and other structural values fill in as they are, and fenced when one doesn't look the way GitHub writes it. Free text, such as a title, a body or a comment, comes from whoever wrote it, so it stays out unless you allow it, and then fills in fenced as untrusted data."
 			)
-		: t(
-				"Every value from the request, headers and query included, comes from whoever sent it, so it stays out unless you allow it, and then fills in fenced as untrusted data."
-			);
+		: events === "gitlab"
+			? t(
+					"Numbers, usernames, actions, states, URLs and other structural values fill in as they are, and fenced when one doesn't look the way GitLab writes it. Free text, such as a title, a description, a comment or a branch's name, comes from whoever wrote it, so it stays out unless you allow it, and then fills in fenced as untrusted data."
+				)
+			: t(
+					"Every value from the request, headers and query included, comes from whoever sent it, so it stays out unless you allow it, and then fills in fenced as untrusted data."
+				);
 
 /** What a prompt's field is: free text, or a structural value. */
-export const fieldKind = ({ expression, free }: PromptField, github: boolean): string =>
+export const fieldKind = ({ expression, free }: PromptField, events: EventSource): string =>
 	free
 		? t("Free text")
-		: github && expression === "body"
+		: events && expression === "body"
 			? t("Structural parts")
 			: t("Structural");
 

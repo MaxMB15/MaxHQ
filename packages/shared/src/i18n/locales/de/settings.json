@@ -1554,5 +1554,9 @@
 	"Keep at most": "Höchstens behalten",
 	"Phones try the addresses {{name}} lists now first, then these, the latest first. Each one that doesn't answer adds a moment to connecting.": "Telefone versuchen zuerst die Adressen, die {{name}} jetzt angibt, dann diese, die neuesten zuerst. Jede, die nicht antwortet, verlängert das Verbinden um einen Moment.",
 	"addresses": "Adressen",
-	"Repeated alerts on {{name}}": "Wiederholte Hinweise auf {{name}}"
+	"Repeated alerts on {{name}}": "Wiederholte Hinweise auf {{name}}",
+	"Check for events every": "Auf Ereignisse prüfen alle",
+	"For GitLab events tasks on a project with no webhook of this device's.": "Für GitLab-Ereignisaufgaben in einem Projekt ohne Webhook dieses Geräts.",
+	"Check behind a webhook every": "Hinter einem Webhook prüfen alle",
+	"While the project's webhook delivers, in case one is missed.": "Solange der Webhook des Projekts liefert, falls einer verloren geht."
 }

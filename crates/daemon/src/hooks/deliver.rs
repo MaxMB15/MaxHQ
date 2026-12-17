@@ -10,9 +10,11 @@
 
 use futures::future::BoxFuture;
 use maxhq_core::agents;
-use maxhq_core::github_events::author_allowed;
-use maxhq_core::hooks::template::{self, Fields, Rendered, MAX_PROMPT_CHARS, PROMPT_TOO_LONG};
+use maxhq_core::hooks::template::{
+    self, Fields, Rendered, Source, MAX_PROMPT_CHARS, PROMPT_TOO_LONG,
+};
 use maxhq_core::hooks::{dedupe, filter, hold, verify, Incoming};
+use maxhq_core::{github_events, gitlab_events};
 use maxhq_protocol::tasks::{DeliveryOutcome, HookRules, Task, TaskDelivery, Trigger};
 use ring::rand::{SecureRandom, SystemRandom};
 
@@ -50,20 +52,21 @@ const DAY_MS: u64 = 24 * 60 * MINUTE_MS;
 fn rules(task: &Task) -> Option<&HookRules> {
     match &task.trigger {
         Trigger::Hook(hook) => Some(&hook.rules),
-        Trigger::GithubEvents { rules, .. } => Some(rules),
+        Trigger::GithubEvents { rules, .. } | Trigger::GitlabEvents { rules, .. } => Some(rules),
         _ => None,
     }
 }
 
 /// What a task's prompt may hold.
 fn fields(task: &Task) -> Fields<'_> {
-    let github = match &task.trigger {
-        Trigger::GithubEvents { repo, .. } => Some(repo.as_str()),
+    let source = match &task.trigger {
+        Trigger::GithubEvents { repo, .. } => Some(Source::Github(repo)),
+        Trigger::GitlabEvents { host, project, .. } => Some(Source::Gitlab { host, project }),
         _ => None,
     };
     Fields::of(
         rules(task).and_then(|rules| rules.fields.as_deref()),
-        github,
+        source,
     )
 }
 
@@ -232,9 +235,12 @@ impl Webhooks {
             }
             return DeliveryOutcome::Filtered;
         }
-        if matches!(task.trigger, Trigger::GithubEvents { .. })
-            && !author_allowed(&body, &rules.authors)
-        {
+        let allowed = match task.trigger {
+            Trigger::GithubEvents { .. } => github_events::author_allowed(&body, &rules.authors),
+            Trigger::GitlabEvents { .. } => gitlab_events::author_allowed(&body, &rules.authors),
+            _ => true,
+        };
+        if !allowed {
             if self.may_log(task, true) {
                 self.log(
                     record,
@@ -490,6 +496,7 @@ impl Webhooks {
         let delivered = Delivered { delivery, prompt };
         let fire = match task.trigger {
             Trigger::GithubEvents { .. } => Fire::Github(delivered),
+            Trigger::GitlabEvents { .. } => Fire::Gitlab(delivered),
             _ => Fire::Hook(delivered),
         };
         fired(self.inner.tasks.fire(task.id, fire).await)

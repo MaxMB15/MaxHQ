@@ -23,7 +23,7 @@ Each page covers one part of MaxHQ in short, task-shaped sections. Start with Ge
 - [Terminals and ! commands](terminals.md): terminals beside an agent and commands from the composer.
 - [Ports and forwards](ports.md): ports agents listen on and forwarding them to this computer.
 - [Skills](skills.md): the skill library, global skills and each project's skills.
-- [Scheduled tasks](scheduled-tasks.md): prompts on a schedule, from a webhook or on GitHub events.
+- [Scheduled tasks](scheduled-tasks.md): prompts on a schedule, from a webhook or on GitHub or GitLab events.
 - [Notifications](notifications.md): alerts, sounds, the app's badge and phone pushes.
 - [Runs that wait for your review](approvals.md): GitHub runs held for your review, such as a release's signing step, approving or rejecting them from MaxHQ, and the device that watches for them.
 - [Permissions](permissions.md): what agents may do without asking, and how far agent tools go.

@@ -71,7 +71,7 @@ impl Bell {
         headers: BTreeMap<String, String>,
         body: &str,
     ) -> (u16, &'static str) {
-        let (status, outcome) = self.bell.ring(headers, body.as_bytes().to_vec()).await;
+        let (status, outcome) = self.bell.ring("", headers, body.as_bytes().to_vec()).await;
         (status.as_u16(), outcome)
     }
 
@@ -248,20 +248,20 @@ async fn it_rings_at_its_token_and_admits_only_a_signed_delivery_from_a_known_ho
 
     let refused = Err((StatusCode::UNAUTHORIZED, "invalid_signature"));
     let signed = headers("pull_request", &guid(1), "sha256=00");
-    assert_eq!(bell.admit(&signed), Ok(()));
+    assert_eq!(bell.admit("", &signed), Ok(()));
     let mut unsigned = signed.clone();
     unsigned.remove("x-hub-signature-256");
-    assert_eq!(bell.admit(&unsigned), refused);
+    assert_eq!(bell.admit("", &unsigned), refused);
     let mut blank = signed.clone();
     blank.insert("x-hub-signature-256".into(), " ".into());
-    assert_eq!(bell.admit(&blank), refused);
+    assert_eq!(bell.admit("", &blank), refused);
     for hook in [None, Some("2"), Some("one")] {
         let mut other = signed.clone();
         match hook {
             Some(hook) => other.insert("x-github-hook-id".into(), hook.into()),
             None => other.remove("x-github-hook-id"),
         };
-        assert_eq!(bell.admit(&other), refused, "{hook:?}");
+        assert_eq!(bell.admit("", &other), refused, "{hook:?}");
     }
 }
 
@@ -283,7 +283,7 @@ async fn a_hook_whose_secret_is_empty_signs_nothing() {
     );
     let body = pull_body("opened", 4, REPO);
     let headers = headers("pull_request", &guid(1), &sign("", &body));
-    let (status, outcome) = empty.ring(headers, body.into_bytes()).await;
+    let (status, outcome) = empty.ring("", headers, body.into_bytes()).await;
     assert_eq!((status.as_u16(), outcome), (401, "invalid_signature"));
     settle().await;
     assert!(bell.rig.delivered().is_empty());
@@ -312,7 +312,7 @@ async fn a_delivery_before_its_repository_has_a_poller_is_turned_away_to_come_ag
     let body = pull_body("opened", 4, REPO);
     let ring = || {
         let headers = headers("pull_request", &guid(1), &sign(SECRET, &body));
-        early.ring(headers, body.clone().into_bytes())
+        early.ring("", headers, body.clone().into_bytes())
     };
     let (status, outcome) = ring().await;
     assert_eq!((status.as_u16(), outcome), (503, "not_ready"));

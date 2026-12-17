@@ -1554,5 +1554,9 @@
 	"Keep at most": "Keep at most",
 	"Phones try the addresses {{name}} lists now first, then these, the latest first. Each one that doesn't answer adds a moment to connecting.": "Phones try the addresses {{name}} lists now first, then these, the latest first. Each one that doesn't answer adds a moment to connecting.",
 	"addresses": "addresses",
-	"Repeated alerts on {{name}}": "Repeated alerts on {{name}}"
+	"Repeated alerts on {{name}}": "Repeated alerts on {{name}}",
+	"Check for events every": "Check for events every",
+	"For GitLab events tasks on a project with no webhook of this device's.": "For GitLab events tasks on a project with no webhook of this device's.",
+	"Check behind a webhook every": "Check behind a webhook every",
+	"While the project's webhook delivers, in case one is missed.": "While the project's webhook delivers, in case one is missed."
 }

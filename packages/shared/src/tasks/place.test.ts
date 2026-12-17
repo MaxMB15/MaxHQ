@@ -17,6 +17,8 @@ import {
 	draftHome,
 	freshBlock,
 	githubRepos,
+	gitlabHomeNote,
+	gitlabProjects,
 	homeOf,
 	keptByAutomation,
 	NEW_AGENT,
@@ -195,5 +197,76 @@ describe("the agents a task reaches", () => {
 				: e
 		);
 		expect(keptByAutomation(paused, "agent-release")).toBe(false);
+	});
+});
+
+describe("the GitLab projects a task can watch", () => {
+	const HOST = "code.example.test";
+	const signIn = (device: string, readOnly: boolean): Entity => ({
+		entity: "credential",
+		id: `gitlab-${device}`,
+		device,
+		kind: {
+			type: "gitlab_user",
+			host: HOST,
+			url: `https://${HOST}`,
+			login: "octo",
+			method: readOnly ? "glab" : "token",
+			read_only: readOnly,
+			client_id: null,
+			custom_ca: false,
+			version: null,
+			expires_at: null,
+		},
+		stored_at: NOW,
+		problem: null,
+	});
+	const project = (id: string, repo: string): Entity => ({
+		entity: "project",
+		id,
+		name: id,
+		repo,
+		default_vendor: null,
+		default_account: null,
+		default_workspace: null,
+	});
+	const withGitlab = (...more: Entity[]) =>
+		applySnapshot({
+			seq: 1,
+			entities: [
+				...mockEntities(NOW),
+				...tasks,
+				project("app", `https://${HOST}/group/app.git`),
+				project("elsewhere", "https://unknown.example.test/group/other.git"),
+				...more,
+			],
+		});
+	const value = `${HOST}/group/app`;
+
+	it("lists projects on hosts a device that runs tasks reads", () => {
+		expect(gitlabProjects(withGitlab())).toEqual([]);
+		expect(gitlabProjects(withGitlab(signIn(DEVBOX, true)))).toEqual([
+			{ value, host: HOST, path: "group/app" },
+		]);
+	});
+
+	it("lives where it may make a webhook, else where it can read", () => {
+		const reads = withGitlab(signIn(DEVBOX, true));
+		expect(defaultHome(reads, "gitlab_events", null, value)).toBe(DEVBOX);
+		const both = withGitlab(signIn(DEVBOX, true), signIn(MAC, false));
+		expect(defaultHome(both, "gitlab_events", null, value)).toBe(MAC);
+		expect(
+			draftHome(both, { ...emptyDraft(), kind: "gitlab_events", project: value, agent: null })
+		).toBe(MAC);
+	});
+
+	it("says when its device can't read the project or make a webhook", () => {
+		const both = withGitlab(signIn(DEVBOX, true), signIn(MAC, false));
+		expect(gitlabHomeNote(both, MAC, value, 2)).toBeNull();
+		expect(gitlabHomeNote(both, DEVBOX, value, 2)).toMatch(/only reads code.example.test/);
+		expect(gitlabHomeNote(withGitlab(signIn(DEVBOX, true)), MAC, value, 2)).toMatch(
+			/isn't signed in to code.example.test/
+		);
+		expect(gitlabHomeNote(both, null, value, 2)).toBeNull();
 	});
 });

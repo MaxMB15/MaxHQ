@@ -345,10 +345,11 @@ describe("needsSecret", () => {
 
 describe("the fields a prompt fills in", () => {
 	it("says which are free text, and how they fill in", () => {
-		expect(fieldKind({ expression: "body.title", free: true }, true)).toBe("Free text");
-		expect(fieldKind({ expression: "body", free: false }, true)).toBe("Structural parts");
-		expect(fieldKind({ expression: "body.number", free: false }, true)).toBe("Structural");
-		expect(fieldsNote(true)).toMatch(/^Numbers, logins/);
-		expect(fieldsNote(false)).toMatch(/^Every value from the request/);
+		expect(fieldKind({ expression: "body.title", free: true }, "github")).toBe("Free text");
+		expect(fieldKind({ expression: "body", free: false }, "gitlab")).toBe("Structural parts");
+		expect(fieldKind({ expression: "body.number", free: false }, "github")).toBe("Structural");
+		expect(fieldsNote("github")).toMatch(/^Numbers, logins/);
+		expect(fieldsNote("gitlab")).toMatch(/^Numbers, usernames/);
+		expect(fieldsNote(null)).toMatch(/^Every value from the request/);
 	});
 });

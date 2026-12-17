@@ -85,7 +85,7 @@ pub async fn paced_loop<T, Fetch, Fetching, Change, Changing, Pause, Pausing>(
 }
 
 /// The wait after `failures` polls in a row failed.
-pub(super) fn backoff(failures: u32) -> Duration {
+pub(crate) fn backoff(failures: u32) -> Duration {
     DEFAULT_INTERVAL
         .saturating_mul(1 << failures.saturating_sub(1).min(8))
         .min(MAX_BACKOFF)

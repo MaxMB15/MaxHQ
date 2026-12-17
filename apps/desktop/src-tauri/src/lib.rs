@@ -152,6 +152,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             "STRUCTURAL_SUFFIXES",
             maxhq_protocol::tasks::STRUCTURAL_SUFFIXES,
         )
+        .constant(
+            "GITLAB_STRUCTURAL_KEYS",
+            maxhq_protocol::tasks::GITLAB_STRUCTURAL_KEYS,
+        )
         .constant("MAX_NOTE_TITLE", maxhq_protocol::notes::MAX_NOTE_TITLE)
         .constant("MAX_NOTE_BODY", maxhq_protocol::notes::MAX_NOTE_BODY)
         .constant(
@@ -346,6 +350,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             maxhq_protocol::run_gates::MAX_PIPELINE_DAYS,
         )
         .constant("GITLAB_SINCE", maxhq_protocol::message::GITLAB_SINCE)
+        .constant(
+            "GITLAB_EVENTS_SINCE",
+            maxhq_protocol::message::GITLAB_EVENTS_SINCE,
+        )
         .constant(
             "MAC_START_COMMANDS",
             [MacStart::Login, MacStart::Boot].map(maxhq_core::service::start_at_command),

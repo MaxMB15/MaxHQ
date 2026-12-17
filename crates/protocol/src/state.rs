@@ -379,6 +379,7 @@ impl Entity {
             Self::Agent(agent) => agent.for_protocol(protocol),
             Self::Phone(phone) => phone.for_protocol(protocol),
             Self::Attention(event) => event.for_protocol(protocol),
+            Self::DeviceTasks(tasks) => tasks.for_protocol(protocol),
             _ => {}
         }
     }

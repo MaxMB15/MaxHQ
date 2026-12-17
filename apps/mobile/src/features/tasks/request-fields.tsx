@@ -3,9 +3,10 @@
 
 // The editor's parts for tasks that take requests, as the desktop's: the
 // signature a webhook checks, whether it holds requests while the target is
-// away, the GitHub repo and events a task watches, the fields its prompt
-// fills in, and the rules both share: filters, replay and coalesce keys, a
-// window that restarts, the oldest request it takes and its runs a day.
+// away, the GitHub repo or GitLab project and events a task watches, the
+// fields its prompt fills in, and the rules they share: filters, replay and
+// coalesce keys, a window that restarts, the oldest request it takes and its
+// runs a day.
 
 import { formatNumber, useI18n } from "@maxhq/shared/i18n";
 
@@ -14,6 +15,7 @@ import { StyleSheet, Text, View } from "react-native";
 import {
 	allowField,
 	emptyFilter,
+	eventsOf,
 	FILTER_OPS,
 	type FilterDraft,
 	type FilterOp,
@@ -29,7 +31,11 @@ import {
 	fieldsNote,
 	GITHUB_EVENTS,
 	GITHUB_LATENCY_NOTE,
+	GITLAB_EVENTS,
+	gitlabLatencyNote,
+	gitlabProjectLine,
 } from "@maxhq/shared/tasks/format";
+import type { GitlabProjectChoice } from "@maxhq/shared/tasks/place";
 
 import { color, font, radius, size } from "../../theme";
 import { Button } from "../../ui/Button";
@@ -174,10 +180,10 @@ const FilterRow = ({
 export const PromptFields = ({ draft, edit }: { draft: TaskDraft; edit: Edit }) => {
 	const { t } = useI18n();
 
-	const github = draft.kind === "github_events";
-	const used = promptFields(draft.prompt, github);
+	const events = eventsOf(draft.kind);
+	const used = promptFields(draft.prompt, events);
 	// A webhook from before the list fills in every field, framed.
-	const everything = draft.fields === null && !github;
+	const everything = draft.fields === null && !events;
 	const allowed = draft.fields ?? [];
 	const allow = (expression: string, on: boolean) =>
 		edit({ fields: allowField(draft.fields, expression, on) });
@@ -212,7 +218,7 @@ export const PromptFields = ({ draft, edit }: { draft: TaskDraft; edit: Edit }) 
 										{expression}
 									</Text>
 									<Text style={[styles.kind, free && styles.free]}>
-										{fieldKind(field, github)}
+										{fieldKind(field, events)}
 									</Text>
 								</View>
 								{free && !everything ? (
@@ -229,12 +235,12 @@ export const PromptFields = ({ draft, edit }: { draft: TaskDraft; edit: Edit }) 
 					})}
 				</View>
 			)}
-			<Hint>{fieldsNote(github)}</Hint>
+			<Hint>{fieldsNote(events)}</Hint>
 		</>
 	);
 };
 
-/** The rules a webhook and GitHub events share. */
+/** The rules a webhook and a forge's events share. */
 export const RulesFields = ({ draft, edit }: { draft: TaskDraft; edit: Edit }) => {
 	const { t } = useI18n();
 
@@ -369,6 +375,66 @@ export const GithubFields = ({
 				label={t("Only for the repo's owners, members and collaborators")}
 				note={t(
 					"Issues, pull requests, comments and reviews from anyone else won't run this task. Turn this off and, on a public repo, any stranger can start a run. Events with no author, such as pushes, forks and stars, run either way."
+				)}
+				value={draft.repoPeople}
+				onChange={(repoPeople) => edit({ repoPeople })}
+			/>
+		</>
+	);
+};
+
+/** The project and events a GitLab events task watches. */
+export const GitlabFields = ({
+	draft,
+	edit,
+	projects,
+	note,
+	minutes,
+}: {
+	draft: TaskDraft;
+	edit: Edit;
+	/** The GitLab projects MaxHQ knows on hosts a device reads. */
+	projects: readonly GitlabProjectChoice[];
+	/** Why the task's device can't do all it could on the project, if it can't. */
+	note: string | null;
+	/** How often the task's device checks GitLab without a webhook, in minutes. */
+	minutes: number;
+}) => {
+	const { t } = useI18n();
+	return (
+		<>
+			<Picker
+				label={t("GitLab project")}
+				value={draft.project}
+				options={projects.map((project) => ({
+					value: project.value,
+					label: gitlabProjectLine(project.host, project.path),
+				}))}
+				onChange={(project) => edit({ project })}
+				disabled={projects.length === 0}
+			/>
+			{projects.length === 0 ? (
+				<Hint>
+					{t(
+						"Sign in to a GitLab in Settings and add a project from it to MaxHQ to watch it."
+					)}
+				</Hint>
+			) : null}
+			{note ? <Hint warn>{note}</Hint> : null}
+			<Chips
+				label={t("Events")}
+				chips={GITLAB_EVENTS.map(({ event, label }) => ({
+					key: event,
+					label,
+					on: draft.events.has(event),
+				}))}
+				onToggle={(event, on) => edit({ events: toggled(draft.events, event, on) })}
+			/>
+			<Hint>{gitlabLatencyNote(minutes)}</Hint>
+			<Tick
+				label={t("Only for the project's Developers, Maintainers and Owners")}
+				note={t(
+					"Issues, merge requests and comments from anyone else won't run this task. Turn this off and, on a public project, anyone who can open an issue can start a run. Pushes, tags, pipelines and releases run either way."
 				)}
 				value={draft.repoPeople}
 				onChange={(repoPeople) => edit({ repoPeople })}

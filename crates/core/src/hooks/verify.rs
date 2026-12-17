@@ -6,7 +6,9 @@
 // constant time.
 
 //! Checks a webhook request's HMAC-SHA256 signature against the task's
-//! signing secret.
+//! signing secret: of its body alone, as GitHub and most senders sign, or
+//! of its ID, time and body, as the Standard Webhooks scheme signs, which
+//! GitLab's signed webhooks use since GitLab 19.1.
 
 use std::collections::BTreeMap;
 
@@ -46,6 +48,90 @@ pub fn verify(
     };
     let key = hmac::Key::new(hmac::HMAC_SHA256, secret);
     tag.is_some_and(|tag| hmac::verify(&key, body, &tag).is_ok())
+}
+
+/// The header with a Standard Webhooks delivery's ID, the same in each
+/// retry of it.
+pub const SIGNED_ID: &str = "webhook-id";
+/// The header with when it was sent, in seconds since 1970.
+pub const SIGNED_AT: &str = "webhook-timestamp";
+/// The header with its signatures, each `v1,` and a base64 digest, apart
+/// by spaces.
+pub const SIGNED: &str = "webhook-signature";
+/// How far a signed delivery's time may be from now, either way, as the
+/// scheme advises, so an old one can't be sent again.
+pub const SIGNED_TOLERANCE_SECS: u64 = 5 * 60;
+
+/// What a Standard Webhooks check of a delivery found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Signed {
+    /// A signature checks out, on the delivery with this ID.
+    Valid {
+        /// Its `webhook-id`.
+        id: String,
+    },
+    /// It carries no signature.
+    Missing,
+    /// It carries one that doesn't check out, or no ID or time to check it
+    /// with.
+    Bad,
+    /// Its signature checks out, but its time is too far from now.
+    Stale,
+}
+
+/// The key a Standard Webhooks signing secret holds: what follows its
+/// `whsec_`, in base64. None for anything else.
+pub fn signing_key(secret: &str) -> Option<Vec<u8>> {
+    let key = STANDARD
+        .decode(secret.trim().strip_prefix("whsec_")?)
+        .ok()?;
+    (!key.is_empty()).then_some(key)
+}
+
+/// Checks a delivery signed the Standard Webhooks way with `key`: an
+/// HMAC-SHA256 of its `webhook-id`, `webhook-timestamp` and body, joined
+/// by dots, that any one of its `v1` signatures matches, sent within
+/// [`SIGNED_TOLERANCE_SECS`] of `now`, in seconds since 1970. An empty key
+/// signs nothing.
+pub fn verify_signed(
+    key: &[u8],
+    headers: &BTreeMap<String, String>,
+    body: &[u8],
+    now: u64,
+) -> Signed {
+    let Some(signatures) = headers.get(SIGNED).map(|value| value.trim()) else {
+        return Signed::Missing;
+    };
+    let id = headers.get(SIGNED_ID).map(|id| id.trim());
+    let at = headers.get(SIGNED_AT).map(|at| at.trim());
+    let (Some(id), Some(at)) = (id, at) else {
+        return Signed::Bad;
+    };
+    let Ok(sent) = at.parse::<u64>() else {
+        return Signed::Bad;
+    };
+    if key.is_empty() || id.is_empty() || signatures.is_empty() {
+        return Signed::Bad;
+    }
+    let mut signed = Vec::with_capacity(id.len() + at.len() + body.len() + 2);
+    signed.extend_from_slice(id.as_bytes());
+    signed.push(b'.');
+    signed.extend_from_slice(at.as_bytes());
+    signed.push(b'.');
+    signed.extend_from_slice(body);
+    let key = hmac::Key::new(hmac::HMAC_SHA256, key);
+    let matches = signatures.split(' ').any(|one| {
+        one.strip_prefix("v1,")
+            .and_then(|digest| STANDARD.decode(digest).ok())
+            .is_some_and(|tag| hmac::verify(&key, &signed, &tag).is_ok())
+    });
+    if !matches {
+        return Signed::Bad;
+    }
+    if sent.abs_diff(now) > SIGNED_TOLERANCE_SECS {
+        return Signed::Stale;
+    }
+    Signed::Valid { id: id.to_owned() }
 }
 
 /// The bytes `text` writes in hex, in either case.
@@ -142,5 +228,73 @@ mod tests {
             BODY
         ));
         assert!(!verify(&check, SECRET, &headers("x-signature", HEX), BODY));
+    }
+
+    /// The example the Standard Webhooks scheme gives.
+    const SIGNED_SECRET: &str = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
+    const SIGNED_BODY: &[u8] = br#"{"test": 2432232314}"#;
+    const SIGNED_SENT: u64 = 1_614_265_330;
+    const SIGNED_DIGEST: &str = "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=";
+
+    fn signed(signature: Option<&str>) -> BTreeMap<String, String> {
+        let mut headers = BTreeMap::from([
+            (
+                SIGNED_ID.to_owned(),
+                "msg_p5jXN8AQM9LWM0D4loKWxJek".to_owned(),
+            ),
+            (SIGNED_AT.to_owned(), SIGNED_SENT.to_string()),
+        ]);
+        if let Some(signature) = signature {
+            headers.insert(SIGNED.to_owned(), signature.to_owned());
+        }
+        headers
+    }
+
+    #[test]
+    fn checks_a_standard_webhooks_signature_over_id_time_and_body() {
+        let key = signing_key(SIGNED_SECRET).unwrap();
+        let valid = Signed::Valid {
+            id: "msg_p5jXN8AQM9LWM0D4loKWxJek".into(),
+        };
+        let check = |headers: &BTreeMap<String, String>, body: &[u8], now| {
+            verify_signed(&key, headers, body, now)
+        };
+        assert_eq!(
+            check(&signed(Some(SIGNED_DIGEST)), SIGNED_BODY, SIGNED_SENT),
+            valid
+        );
+        // Another signature beside it, as GitLab may send one day.
+        let two = format!("v1,bm90IGl0 {SIGNED_DIGEST}");
+        assert_eq!(
+            check(&signed(Some(&two)), SIGNED_BODY, SIGNED_SENT + 60),
+            valid
+        );
+        assert_eq!(
+            check(&signed(None), SIGNED_BODY, SIGNED_SENT),
+            Signed::Missing
+        );
+        assert_eq!(
+            check(&signed(Some(SIGNED_DIGEST)), br#"{"test": 1}"#, SIGNED_SENT),
+            Signed::Bad
+        );
+        let mut moved = signed(Some(SIGNED_DIGEST));
+        moved.insert(SIGNED_AT.to_owned(), (SIGNED_SENT + 1).to_string());
+        assert_eq!(check(&moved, SIGNED_BODY, SIGNED_SENT), Signed::Bad);
+        assert_eq!(
+            check(&signed(Some(SIGNED_DIGEST)), SIGNED_BODY, SIGNED_SENT + 301),
+            Signed::Stale
+        );
+        // The body alone, as the other mode signs, doesn't count.
+        let body_only = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, &key), SIGNED_BODY);
+        let body_only = format!("v1,{}", STANDARD.encode(body_only.as_ref()));
+        assert_eq!(
+            check(&signed(Some(&body_only)), SIGNED_BODY, SIGNED_SENT),
+            Signed::Bad
+        );
+        assert_eq!(
+            verify_signed(&[], &signed(Some(SIGNED_DIGEST)), SIGNED_BODY, SIGNED_SENT),
+            Signed::Bad
+        );
+        assert_eq!(signing_key("MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"), None);
     }
 }
