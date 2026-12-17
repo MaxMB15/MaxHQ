@@ -12,7 +12,7 @@ import { useNow } from "@maxhq/shared/lib/clock";
 
 import { Dialog } from "@base-ui/react/dialog";
 import { Plus, TriangleAlert, X } from "lucide-react";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, useState } from "react";
 
 import { useServices, useSteadyView } from "@/app/services";
 import { Popover, PopoverPopup, PopoverTrigger } from "@/components/ui/popover";
@@ -69,6 +69,8 @@ import {
 	usePermissions,
 	useRefreshAgentTools,
 } from "./queries";
+import { MovesAllowed } from "./moves-allowed";
+import { ReachRow } from "./reach-row";
 import { ScopeFields } from "./scope-fields";
 import { SECTION_HEADING, TestDevicesSection } from "./test-devices";
 
@@ -151,37 +153,6 @@ const LEVELS: readonly AccessLevel[] = ["read", "control"];
 
 const targetKey = (target: PickTarget): string =>
 	target.type === "agent" ? `agent-${target.agent}` : `project-${target.project}`;
-
-/** One row of what a grant reaches: a name, a line under it, and what it allows. */
-export const ReachRow = ({
-	title,
-	detail,
-	tag,
-	children,
-}: {
-	title: string;
-	detail: string;
-	tag?: string;
-	children: ReactNode;
-}) => {
-	useI18n();
-	return (
-		<li className="flex min-w-0 items-center gap-3 rounded-[8px] border border-border bg-subpanel px-3 py-2">
-			<span className="flex min-w-0 flex-1 flex-col">
-				<span className="flex min-w-0 items-center gap-1.5 text-[12.5px] font-[550] text-foreground">
-					{tag ? (
-						<span className="rounded-[4px] bg-secondary px-1 text-[10.5px] font-[600] text-secondary-foreground">
-							{tag}
-						</span>
-					) : null}
-					<span className="truncate">{title}</span>
-				</span>
-				<span className="truncate text-[11px] text-muted-foreground">{detail}</span>
-			</span>
-			{children}
-		</li>
-	);
-};
 
 /** Can read or Can control for one pick. */
 export const LevelChoice = ({
@@ -633,6 +604,8 @@ const Form = ({
 					/>
 				) : null}
 			</section>
+
+			{holderAgent !== null ? <MovesAllowed agent={holderAgent} /> : null}
 
 			<div className="border-t border-border" />
 

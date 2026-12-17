@@ -1631,6 +1631,12 @@ pub struct DeviceSettings {
     /// reads as the defaults: 30 days and 8 addresses.
     #[serde(default)]
     pub remembered_addresses: crate::netaccess::RememberedAddresses,
+    /// How much memory, disk and idle CPU this device wants left before an
+    /// agent moves to it. Below one of them the move's card warns. A
+    /// `maxd` from before [`crate::message::MOVE_SELF_SINCE`] leaves it
+    /// out and checks none of it.
+    #[serde(default, skip_serializing_if = "crate::agents::MoveLimits::is_default")]
+    pub move_limits: crate::agents::MoveLimits,
 }
 
 impl DeviceSettings {
@@ -1683,6 +1689,7 @@ impl DeviceSettings {
             worktrees,
             agent_guidance,
             remembered_addresses,
+            move_limits,
         } = self;
         let differs = |same: &dyn Fn(&Self) -> bool| old.is_none_or(|old| !same(old));
         let mut changes = Vec::new();
@@ -1885,6 +1892,11 @@ impl DeviceSettings {
                 value: *remembered_addresses,
             });
         }
+        if differs(&|old| old.move_limits == *move_limits) {
+            changes.push(Change::MoveLimits {
+                value: *move_limits,
+            });
+        }
         changes
     }
 
@@ -1940,6 +1952,7 @@ impl DeviceSettings {
             DeviceSettingChange::RememberedAddresses { value } => {
                 self.remembered_addresses = value;
             }
+            DeviceSettingChange::MoveLimits { value } => self.move_limits = value,
         }
     }
 
@@ -1953,6 +1966,7 @@ impl DeviceSettings {
         self.run_gates = self.run_gates.in_range();
         self.gitlab = self.gitlab.in_range();
         self.worktrees = self.worktrees.in_range();
+        self.move_limits = self.move_limits.in_range();
         self.workflow_quiet_minutes = self.workflow_quiet_minutes.min(WORKFLOW_QUIET_MAX_MINUTES);
         self.remembered_addresses = self.remembered_addresses.in_range();
         self
@@ -2059,6 +2073,7 @@ impl DeviceSettingChange {
             Self::Worktrees { .. } => crate::message::WORKTREES_SINCE,
             Self::AgentGuidance { .. } => crate::message::GUIDANCE_SINCE,
             Self::RememberedAddresses { .. } => crate::message::REMEMBERED_ADDRESSES_SINCE,
+            Self::MoveLimits { .. } => crate::message::MOVE_SELF_SINCE,
             _ => 26,
         }
     }
@@ -2286,6 +2301,11 @@ pub enum DeviceSettingChange {
     RememberedAddresses {
         /// What it becomes.
         value: crate::netaccess::RememberedAddresses,
+    },
+    /// See [`DeviceSettings::move_limits`].
+    MoveLimits {
+        /// What it becomes.
+        value: crate::agents::MoveLimits,
     },
 }
 

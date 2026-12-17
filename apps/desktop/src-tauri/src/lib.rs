@@ -187,6 +187,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             "MOVE_AGENT_SINCE",
             maxhq_protocol::message::MOVE_AGENT_SINCE,
         )
+        .constant("MOVE_SELF_SINCE", maxhq_protocol::message::MOVE_SELF_SINCE)
         .constant(
             "FINISHED_SUB_AGENTS_SINCE",
             maxhq_protocol::message::FINISHED_SUB_AGENTS_SINCE,

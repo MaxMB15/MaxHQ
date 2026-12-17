@@ -78,6 +78,7 @@ import {
 	MISSING_ACCESS,
 	missingAccessTitle,
 } from "@maxhq/shared/settings/missing-access";
+import { moveLimitRows, moveLimitsHint } from "@maxhq/shared/settings/move-limits";
 import {
 	filledAgentLimits,
 	idleUnderPressure,
@@ -174,6 +175,7 @@ type Part =
 	| "worktrees"
 	| "guidance"
 	| "remembered"
+	| "moves"
 	| AgentLimitsPart;
 
 /** Days typed after Custom… for how long phones keep an old address. */
@@ -311,6 +313,10 @@ export const deviceCards = (view: ViewState, device: DeviceId): readonly DeviceC
 				translate("Notice before one expires"),
 				translate("Placement"),
 				translate("New agents you don't place"),
+				translate("Agents that move here"),
+				translate("Memory for a moved agent"),
+				translate("Disk for a moved agent"),
+				translate("CPU for a moved agent"),
 			],
 		},
 		{ id: "worktrees", terms: worktreeTerms() },
@@ -727,6 +733,35 @@ const Cards = ({
 								disabled={!live}
 							/>
 						</Row>
+					</CardPart>
+					<CardPart
+						title={translate("Agents that move here")}
+						label={translate("Room for agents that move to {{name}}", { name })}
+					>
+						<Row
+							title={translate("Room an agent needs")}
+							sub={why.moves ?? moveLimitsHint(name)}
+						>
+							<StatusNote note={noteFor("moves")} />
+						</Row>
+						{moveLimitRows(shown.move_limits).map((row) => (
+							<Row key={row.key} title={row.label}>
+								<Picker
+									label={row.label}
+									value={String(shown.move_limits[row.key])}
+									options={row.options}
+									onChange={(value) =>
+										void save("moves", {
+											move_limits: {
+												...shown.move_limits,
+												[row.key]: Number(value),
+											},
+										})
+									}
+									disabled={why.moves !== null}
+								/>
+							</Row>
+						))}
 					</CardPart>
 				</Section>
 			) : null}

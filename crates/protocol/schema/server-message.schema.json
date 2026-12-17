@@ -4163,6 +4163,13 @@
           "items": {
             "$ref": "#/$defs/ControlGrant"
           }
+        },
+        "moves": {
+          "description": "The agents you let move to a device without asking, which only the\ndevice that runs the MaxHQ app keeps. An older peer leaves it out,\nwhich reads as none. Since [`crate::message::MOVE_SELF_SINCE`].",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MoveRight"
+          }
         }
       },
       "required": [
@@ -4318,6 +4325,17 @@
           "description": "Checks that the account is signed in and the folder is there. The\noutcome is [`crate::message::ActionOutcome::Checked`], naming what\nthe agent will run as.",
           "type": "object",
           "properties": {
+            "project": {
+              "description": "The project the agent works in, so the device says whether it's\nin that folder. A device from before\n[`crate::message::MOVE_SELF_SINCE`] leaves it out, which reads\nas none.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ProjectId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "step": {
               "type": "string",
               "const": "check"
@@ -4419,6 +4437,29 @@
             "step",
             "agent",
             "to"
+          ]
+        },
+        {
+          "description": "Has an agent that moved here because it asked to carry on with its\ntask, once the one it was settled, so the two never work at once. An\nagent you wrote to first is left be. The outcome is\n[`crate::message::ActionOutcome::Done`]. Since\n[`crate::message::MOVE_SELF_SINCE`]; a device from before refuses\nit, and the agent waits there for a message.",
+          "type": "object",
+          "properties": {
+            "agent": {
+              "description": "The agent that arrived.",
+              "$ref": "#/$defs/AgentId"
+            },
+            "from": {
+              "description": "The name of the device it left.",
+              "type": "string"
+            },
+            "step": {
+              "type": "string",
+              "const": "carry_on"
+            }
+          },
+          "required": [
+            "step",
+            "agent",
+            "from"
           ]
         }
       ]
@@ -5192,6 +5233,17 @@
           "items": {
             "$ref": "#/$defs/Permission"
           }
+        },
+        "key": {
+          "description": "Names the move when the asking device may ask for it again after a\nrestart, so one agent starts for it. A device from before\n[`crate::message::MOVE_SELF_SINCE`] leaves it out, and an older one\nstarts another each time.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IdempotencyKey"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "to": {
           "description": "Where it goes.",
@@ -6775,6 +6827,17 @@
             "$ref": "#/$defs/ConsentFact"
           }
         },
+        "moving": {
+          "description": "The move an agent asks for, when that's what the card asks, so a\nclient can word the card in your language. An older peer leaving it\nout, or one this build can't read, reads as none, and the card shows\nthe text above. Since [`crate::message::MOVE_SELF_SINCE`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MoveAsk"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "reach": {
           "description": "What an agent asks to reach past its grant, when that's what the\ncard asks, so a client can word the card in your language. An older\npeer leaving it out, or one this build can't read, reads as none,\nand the card shows the text above. Since\n[`crate::message::AGENT_ACCESS_SINCE`].",
           "anyOf": [
@@ -7641,6 +7704,13 @@
         "title": {
           "description": "Its name.",
           "type": "string"
+        },
+        "unsaved": {
+          "description": "Whether its folder has changes that aren't committed or commits that\naren't pushed, which stay behind, when the device looked and could\ntell. Since [`crate::message::MOVE_SELF_SINCE`].",
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "required": [
@@ -8824,6 +8894,24 @@
             "field",
             "value"
           ]
+        },
+        {
+          "description": "See [`DeviceSettings::move_limits`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "move_limits"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "$ref": "#/$defs/MoveLimits"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
         }
       ]
     },
@@ -8974,6 +9062,10 @@
         "missing_access": {
           "description": "What happens when an agent here needs access its grant doesn't\ngive, or has no grant: a test device, starting an agent, or\nreaching another agent. A `maxd` from before\n[`crate::message::ACCESS_ASK_SINCE`] leaves it out, which reads as\n[`MissingAccess::Ask`].",
           "$ref": "#/$defs/MissingAccess"
+        },
+        "move_limits": {
+          "description": "How much memory, disk and idle CPU this device wants left before an\nagent moves to it. Below one of them the move's card warns. A\n`maxd` from before [`crate::message::MOVE_SELF_SINCE`] leaves it\nout and checks none of it.",
+          "$ref": "#/$defs/MoveLimits"
         },
         "network": {
           "description": "Whether phones reach this device over the network, and on which\nport.",
@@ -14032,7 +14124,7 @@
               "minimum": 0
             },
             "last_failure": {
-              "description": "Why the attempt before this one failed, as `Unreachable` said,\nso a screen can keep saying what to check while the next one\nruns. Unset on a first attempt and after a connection. Only a\nclient sets it, since `maxd` never sends a link; a client from\nbefore protocol 105 leaves it out.",
+              "description": "Why the attempt before this one failed, as `Unreachable` said,\nso a screen can keep saying what to check while the next one\nruns. Unset on a first attempt and after a connection. Only a\nclient sets it, since `maxd` never sends a link; a client from\nbefore protocol 106 leaves it out.",
               "type": [
                 "string",
                 "null"
@@ -15403,6 +15495,123 @@
         "state"
       ]
     },
+    "MoveAsk": {
+      "description": "An agent asking to move itself or another agent to another device.",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "The account's name.",
+          "type": "string"
+        },
+        "agent": {
+          "description": "The agent that moves, as it's shown.",
+          "type": "string"
+        },
+        "always": {
+          "description": "The answer that also lets the agent move to that device without\nasking from then on, by its label, when the card offers it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "asked_from": {
+          "description": "The container the asking agent runs in, by name, if it's in one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "enters": {
+          "description": "The container it goes into, by name, if it goes into one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "follow": {
+          "description": "How many automations follow it.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "from": {
+          "description": "The device it leaves, as it's shown.",
+          "type": "string"
+        },
+        "higher": {
+          "description": "The higher mode a second Approve starts it in, when there's one.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PermissionMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "itself": {
+          "description": "Whether it asked to move itself. Then it moves once its turn ends,\nand carries on there by itself.",
+          "type": "boolean"
+        },
+        "leaves": {
+          "description": "The container the agent leaves, by name, if it's in one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mode": {
+          "description": "The mode Approve starts it in.",
+          "$ref": "#/$defs/PermissionMode"
+        },
+        "model": {
+          "description": "The model, or the words for the account's default.",
+          "type": "string"
+        },
+        "place": {
+          "description": "The folder, or what's made for it.",
+          "type": "string"
+        },
+        "room": {
+          "description": "What the device it goes to found out about itself, or none when its\n`maxd` is too old to say, which the card shows as not checked.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MoveRoom"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "to": {
+          "description": "The device it goes to, as it's shown.",
+          "type": "string"
+        },
+        "unsaved": {
+          "description": "Whether its folder has changes that aren't committed or commits that\naren't pushed, which stay on the device it leaves. None when that\ncan't be told.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "vendor": {
+          "description": "What it runs as there, and the account, the model and the folder.",
+          "$ref": "#/$defs/Vendor"
+        }
+      },
+      "required": [
+        "agent",
+        "itself",
+        "from",
+        "to",
+        "vendor",
+        "account",
+        "model",
+        "place",
+        "mode",
+        "follow"
+      ]
+    },
     "MoveCheck": {
       "description": "What the device an agent moves to says it will run as there.",
       "type": "object",
@@ -15441,6 +15650,17 @@
           "description": "The folder it runs in, or what's made for it.",
           "type": "string"
         },
+        "room": {
+          "description": "How much room the device has for it and whether it finds its tools\nthere. A device from before this field leaves it out, which reads\nas not checked, never as fine. Since\n[`crate::message::MOVE_SELF_SINCE`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MoveRoom"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "vendor": {
           "description": "The account's vendor.",
           "$ref": "#/$defs/Vendor"
@@ -15463,6 +15683,36 @@
       "description": "One move of a workspace the old scripts made into MaxHQ.",
       "type": "string",
       "format": "uuid"
+    },
+    "MoveLimits": {
+      "description": "How much room a device wants left before an agent moves to it. Below\none of them the card warns, and a move you let go without asking asks.\nEach is off at 0.",
+      "type": "object",
+      "properties": {
+        "cpu_percent": {
+          "description": "How busy its CPUs may be, in percent of them all, up to 100.",
+          "type": "integer",
+          "format": "uint8",
+          "default": 90,
+          "maximum": 255,
+          "minimum": 0
+        },
+        "disk_gb": {
+          "description": "Free disk where the agent would run, in GiB, up to\n[`MoveLimits::MAX_GB`].",
+          "type": "integer",
+          "format": "uint16",
+          "default": 5,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "memory_gb": {
+          "description": "Free memory, in GiB, up to [`MoveLimits::MAX_GB`].",
+          "type": "integer",
+          "format": "uint16",
+          "default": 2,
+          "maximum": 65535,
+          "minimum": 0
+        }
+      }
     },
     "MoveLook": {
       "description": "What the look step found in the original.",
@@ -15564,6 +15814,146 @@
       "required": [
         "look",
         "steps"
+      ]
+    },
+    "MoveRight": {
+      "description": "A standing yes: an agent you let move itself to a device without\nasking. It covers a move whose check finds nothing wrong, in no higher\nmode than the agent's, and never one that crosses a container's wall or\nhas to make something. You give it on the card of a move the agent asks\nfor. It isn't a [`Permission`], since the agents it starts don't get\nit and no other device has a copy, and it stays with the agent as it\nmoves. Since [`crate::message::MOVE_SELF_SINCE`].",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent, where it is now.",
+          "$ref": "#/$defs/AgentAt"
+        },
+        "at": {
+          "description": "When you gave it.",
+          "$ref": "#/$defs/Timestamp"
+        },
+        "to": {
+          "description": "The device it may move to.",
+          "$ref": "#/$defs/DeviceId"
+        }
+      },
+      "required": [
+        "agent",
+        "to",
+        "at"
+      ]
+    },
+    "MoveRoom": {
+      "description": "What a device found out about itself for an agent that moves there.\nWhat it couldn't tell is none, which isn't fine either.",
+      "type": "object",
+      "properties": {
+        "arch": {
+          "description": "Its CPU type, as Rust's `std::env::consts::ARCH` names it.",
+          "type": "string"
+        },
+        "cli": {
+          "description": "Whether the vendor's CLI is there. One that isn't refuses the move,\nso this is never false on a card.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "cpu_count": {
+          "description": "How many CPUs it has.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "cpu_percent": {
+          "description": "How busy its CPUs are, in percent of them all.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "disk_free": {
+          "description": "Bytes free on the disk of the folder the agent runs in. None for a\nfolder in a container, too.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "limits": {
+          "description": "The limits it went by.",
+          "$ref": "#/$defs/MoveLimits"
+        },
+        "mem_available": {
+          "description": "Bytes of memory free for new work.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "mem_total": {
+          "description": "Bytes of memory in all.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "os": {
+          "description": "Its system, as [`crate::model::Device::os`] names it.",
+          "type": "string"
+        },
+        "project": {
+          "description": "Whether the agent's project is checked out in that folder. None\nwhen the agent is in no project.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "short": {
+          "description": "What it's short of by its own limits, which you may pass. One this\nbuild can't read is left out.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/MoveShort"
+          }
+        },
+        "signed_in": {
+          "description": "Whether the account is signed in. One that isn't refuses the move.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "mem_available",
+        "mem_total",
+        "cpu_count",
+        "os",
+        "arch",
+        "limits"
+      ]
+    },
+    "MoveShort": {
+      "description": "Something a device has too little of for an agent that moves there.",
+      "oneOf": [
+        {
+          "description": "Free memory.",
+          "type": "string",
+          "const": "memory"
+        },
+        {
+          "description": "Idle CPU.",
+          "type": "string",
+          "const": "cpu"
+        },
+        {
+          "description": "Free disk.",
+          "type": "string",
+          "const": "disk"
+        },
+        {
+          "description": "The agent's project, which isn't in the folder it goes to.",
+          "type": "string",
+          "const": "project"
+        }
       ]
     },
     "MoveState": {

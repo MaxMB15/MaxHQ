@@ -42,6 +42,7 @@ import {
 	GuidanceCard,
 	MemoryCard,
 	NewAgentsCard,
+	MovesCard,
 	PlacementCard,
 	ResetNoticeCard,
 	SetupTokensCard,
@@ -76,6 +77,7 @@ const Cards = (section: SectionProps) => {
 			<AccessCard {...props} />
 			<ActionsCard {...props} />
 			<PlacementCard {...props} />
+			<MovesCard {...props} />
 			<IdleCard {...props} />
 			<MemoryCard {...props} />
 			<PicturesCard {...props} />

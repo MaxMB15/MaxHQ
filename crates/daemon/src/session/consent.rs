@@ -763,6 +763,7 @@ pub(super) fn consent_card(
         edit: None,
         reach: None,
         access: None,
+        moving: None,
     };
     let choice = |label: &str, description: &str| QuestionOption {
         label: label.to_owned(),

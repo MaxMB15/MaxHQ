@@ -40,8 +40,10 @@ import type { InlineRef } from "@maxhq/shared/pills/wire";
 import { EndedCard, PrimaryButton, SecondaryButton, SendNote, WaitingCard } from "./card";
 import { ConsentCard } from "./consent";
 import { AccessCard } from "./access";
+import { MoveCard } from "./move";
 import { ReachCard } from "./reach";
 import { accessOf, accessTitle } from "@maxhq/shared/agent-access/access-card";
+import { moveOf, moveTitle } from "@maxhq/shared/agent-access/move-card";
 import { reachOf, reachTitle } from "@maxhq/shared/agent-access/reach-card";
 import { isOpen } from "@maxhq/shared/agent-view/format";
 import type { ItemOf } from "./types";
@@ -462,9 +464,11 @@ export const QuestionCard = ({ item }: { item: ItemOf<"question"> }) => {
 	const [first] = item.questions;
 	const reach = first ? reachOf(first) : null;
 	const access = first ? accessOf(first) : null;
+	const move = first ? moveOf(first) : null;
 	if (isOpen(item.status)) {
 		if (first && reach) return <ReachCard item={item} question={first} ask={reach} />;
 		if (access) return <AccessCard item={item} ask={access} />;
+		if (first && move) return <MoveCard item={item} question={first} ask={move} />;
 		return first?.consent ? (
 			<ConsentCard item={item} question={first} consent={first.consent} />
 		) : (
@@ -483,7 +487,9 @@ export const QuestionCard = ({ item }: { item: ItemOf<"question"> }) => {
 					? reachTitle(reach)
 					: access
 						? accessTitle(access)
-						: (first?.consent?.title ?? first?.text ?? translate("A question"))
+						: move
+							? moveTitle(move)
+							: (first?.consent?.title ?? first?.text ?? translate("A question"))
 			}
 			meta={dismissed ? SKIP_WORDS.dismissed : "Closed without an answer"}
 		/>

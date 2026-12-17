@@ -85,6 +85,7 @@ mod memory;
 mod moves;
 mod notes;
 mod notes_card;
+mod own_moves;
 mod pace;
 mod phone_switch;
 mod pulls;
@@ -178,6 +179,8 @@ struct Fakes {
     terminals: terminals::FakeTerminals,
     /// What the actions' checks see.
     checks: actions::FakeChecker,
+    /// What an agent that moves here finds free.
+    gauge: moves::FakeGauge,
 }
 
 /// Starts a manager over the test's fakes.
@@ -208,6 +211,7 @@ fn manager(dir: &Path, hub: &Hub, db: &Db, fakes: &Fakes, clock: &Arc<FakeClock>
         notes: crate::notes::Notes::new(db.clone(), hub.clone()),
         terminals: fakes.terminals.wiring(),
         checks: Arc::new(fakes.checks.clone()),
+        gauge: Arc::new(fakes.gauge.clone()),
         dispatcher: fakes
             .dispatcher
             .then(|| super::dispatcher::home(hub, &dir.join("data")))
@@ -492,6 +496,7 @@ impl Harness {
             dispatcher: false,
             terminals: terminals::FakeTerminals::default(),
             checks: actions::FakeChecker::default(),
+            gauge: moves::FakeGauge::default(),
         };
         let epoch = clock.wall();
         let hub = make_hub(dir.path(), &db, &host);
@@ -2479,6 +2484,7 @@ async fn device_settings_are_stored_and_published() {
         worktrees: Default::default(),
         agent_guidance: true,
         remembered_addresses: Default::default(),
+        move_limits: Default::default(),
     };
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {

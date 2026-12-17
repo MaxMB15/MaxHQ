@@ -9,6 +9,7 @@
 import { t } from "@maxhq/shared/i18n";
 
 import { accessOf, accessTitle } from "@maxhq/shared/agent-access/access-card";
+import { moveOf, moveTitle } from "@maxhq/shared/agent-access/move-card";
 import { reachOf, reachTitle } from "@maxhq/shared/agent-access/reach-card";
 import { decidedLine } from "@maxhq/shared/agent-view/answer";
 import { SKIP_WORDS, wasDismissed } from "@maxhq/shared/agent-view/dismiss";
@@ -106,9 +107,10 @@ export const promptOfItem = (item: FeedCard, event: AttentionEvent | undefined):
 		};
 	}
 	const first = item.questions[0];
-	// A reach or access card words its title from its facts, in the reader's language.
+	// A reach, access or move card words its title from its facts, in the reader's language.
 	const reach = first ? reachOf(first) : null;
 	const access = first ? accessOf(first) : null;
+	const move = first ? moveOf(first) : null;
 	return {
 		attention: item.attention,
 		title:
@@ -117,7 +119,9 @@ export const promptOfItem = (item: FeedCard, event: AttentionEvent | undefined):
 					? reachTitle(reach)
 					: access
 						? accessTitle(access)
-						: (first.consent?.title ?? first.header ?? t("Question"))
+						: move
+							? moveTitle(move)
+							: (first.consent?.title ?? first.header ?? t("Question"))
 				: t("{{count}} questions", { count: item.questions.length }),
 		clipped: false,
 		reason: null,

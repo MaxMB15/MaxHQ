@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use maxhq_core::db::{self, OpenError};
+use maxhq_protocol::agents::{AgentAt, MoveRight};
 use maxhq_protocol::guest::ScannedFile;
 use maxhq_protocol::ids::{
     AccountId, AcpAgentId, AgentId, AttentionId, ClientId, DeviceId, IdempotencyKey, LeaseId,
@@ -293,6 +294,14 @@ pub fn migrations() -> Migrations<'static> {
         // once its worktree is removed for good, or is found gone with no
         // agent left to come back to it.
         M::up("CREATE TABLE worktrees (path TEXT PRIMARY KEY, record TEXT NOT NULL);"),
+        // The devices you let an agent move to without asking, by where the
+        // agent is now. Only the device that runs the MaxHQ app has any,
+        // and a row follows its agent each time that device moves it.
+        M::up(
+            "CREATE TABLE move_rights (device TEXT NOT NULL, agent TEXT NOT NULL, \
+             to_device TEXT NOT NULL, at INTEGER NOT NULL, \
+             PRIMARY KEY (device, agent, to_device));",
+        ),
     ])
 }
 
@@ -1354,6 +1363,83 @@ impl Db {
         Ok(())
     }
 
+    /// The moves you let agents make without asking, oldest first. A row
+    /// that doesn't hold IDs is skipped.
+    pub fn move_rights(&self) -> rusqlite::Result<Vec<MoveRight>> {
+        let conn = self.lock();
+        let mut query = conn.prepare(
+            "SELECT device, agent, to_device, at FROM move_rights ORDER BY at, agent, to_device",
+        )?;
+        let rows = query.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, i64>(3)?,
+            ))
+        })?;
+        let mut rights = Vec::new();
+        for row in rows {
+            let (device, agent, to, at) = row?;
+            match (device.parse(), agent.parse(), to.parse()) {
+                (Ok(device), Ok(agent), Ok(to)) => rights.push(MoveRight {
+                    agent: AgentAt { device, agent },
+                    to,
+                    at: Timestamp(u64::try_from(at).unwrap_or(0)),
+                }),
+                _ => tracing::warn!(agent, "skipping a move's row without IDs"),
+            }
+        }
+        Ok(rights)
+    }
+
+    /// Keeps that an agent may move to a device without asking.
+    pub fn put_move_right(&self, right: &MoveRight) -> rusqlite::Result<()> {
+        let at = i64::try_from(right.at.0).unwrap_or(i64::MAX);
+        self.lock().execute(
+            "INSERT INTO move_rights (device, agent, to_device, at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (device, agent, to_device) DO UPDATE SET at = excluded.at",
+            params![
+                right.agent.device.to_string(),
+                right.agent.agent.to_string(),
+                right.to.to_string(),
+                at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Takes back that `agent` may move to `to` without asking, or to any
+    /// device when `to` is none.
+    pub fn remove_move_rights(&self, agent: AgentAt, to: Option<DeviceId>) -> rusqlite::Result<()> {
+        self.lock().execute(
+            "DELETE FROM move_rights
+             WHERE device = ?1 AND agent = ?2 AND (?3 IS NULL OR to_device = ?3)",
+            params![
+                agent.device.to_string(),
+                agent.agent.to_string(),
+                to.map(|to| to.to_string()),
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Has where `from` may move without asking follow it to `to`, the
+    /// agent it became.
+    pub fn follow_move_rights(&self, from: AgentAt, to: AgentAt) -> rusqlite::Result<()> {
+        self.lock().execute(
+            "UPDATE OR REPLACE move_rights SET device = ?3, agent = ?4
+             WHERE device = ?1 AND agent = ?2",
+            params![
+                from.device.to_string(),
+                from.agent.to_string(),
+                to.device.to_string(),
+                to.agent.to_string(),
+            ],
+        )?;
+        Ok(())
+    }
+
     /// The projects hidden from the sidebar. A row that doesn't hold a
     /// project ID is skipped.
     pub fn hidden_projects(&self) -> rusqlite::Result<Vec<ProjectId>> {
@@ -1962,6 +2048,39 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_moves_you_allow_follow_their_agent_and_survive_a_reopen() {
+        an_older_database_gains(41, "move_rights");
+        let dir = TempDir::new();
+        let path = dir.path().join(FILE);
+        let (mac, devbox) = (DeviceId::derive("mac"), DeviceId::derive("devbox"));
+        let at = |device, agent: &str| AgentAt {
+            device,
+            agent: AgentId::derive(agent),
+        };
+        let right = |agent, to, when| MoveRight {
+            agent,
+            to,
+            at: Timestamp(when),
+        };
+        let (first, other) = (at(mac, "first"), at(mac, "other"));
+        let db = Db::open(&path).unwrap();
+        db.put_move_right(&right(first, devbox, 1)).unwrap();
+        db.put_move_right(&right(first, mac, 2)).unwrap();
+        db.put_move_right(&right(other, devbox, 3)).unwrap();
+        // It moved, so both of its rows name the agent it became.
+        let became = at(devbox, "second");
+        db.follow_move_rights(first, became).unwrap();
+        db.remove_move_rights(became, Some(devbox)).unwrap();
+        let reopened = Db::open(&path).unwrap();
+        assert_eq!(
+            reopened.move_rights().unwrap(),
+            [right(became, mac, 2), right(other, devbox, 3)]
+        );
+        reopened.remove_move_rights(other, None).unwrap();
+        assert_eq!(reopened.move_rights().unwrap(), [right(became, mac, 2)]);
+    }
+
     /// Opens a database at schema version `before`, the one just before
     /// `table` came, with one `seen` row, and checks the row survives and
     /// `table` is there and empty. The version is fixed, so later
@@ -2448,6 +2567,7 @@ mod tests {
             worktrees: Default::default(),
             agent_guidance: true,
             remembered_addresses: Default::default(),
+            move_limits: Default::default(),
         }
     }
 

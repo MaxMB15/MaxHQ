@@ -22,6 +22,7 @@ import {
 	usePermissions,
 	useRefreshAgentTools,
 } from "@/agent-tools/queries";
+import { MovesAllowed, useMovesAllowed } from "@/agent-tools/moves-allowed";
 import { LimitFields, ScopeFields } from "@/agent-tools/scope-fields";
 import { CopyButton } from "@/components/copy-button";
 import { CopyIcon } from "@/components/copy-field";
@@ -306,6 +307,7 @@ export const GRANTS_TERMS: readonly string[] = [
 	"Reaches",
 	"Test devices",
 	"Expires",
+	"Moves without asking",
 ];
 
 /** The Access keys card's labels, for the settings search. */
@@ -419,6 +421,7 @@ export const GrantsCard = () => {
 	const now = useNow(60_000);
 	const permissions = usePermissions();
 	const keys = useKeys();
+	const moves = useMovesAllowed(null);
 	const held = permissions.data?.status === "ok" ? permissions.data.data : null;
 	const named = keys.data?.status === "ok" ? keys.data.data : [];
 	const rows = held ? grantRows(view, held, named, now) : null;
@@ -452,6 +455,11 @@ export const GrantsCard = () => {
 					<GrantsTable rows={rows} keys={named} />
 				</>
 			)}
+			{moves.length > 0 ? (
+				<div className="border-t border-sidebar-border px-4 py-3">
+					<MovesAllowed agent={null} />
+				</div>
+			) : null}
 		</Section>
 	);
 };

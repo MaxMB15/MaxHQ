@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use specta::Type;
 
-use crate::agents::AccessLevel;
+use crate::agents::{AccessLevel, MoveRoom};
 use crate::attention::{AttentionAnswer, AttentionOption};
 use crate::context::InlineRef;
 use crate::ids::{AccountId, AgentId, AttachmentId, AttentionId, ClientId, DeviceId, TerminalId};
@@ -783,6 +783,68 @@ pub struct Consent {
     )]
     #[specta(type = Option<AccessAsk>)]
     pub access: Option<AccessAsk>,
+    /// The move an agent asks for, when that's what the card asks, so a
+    /// client can word the card in your language. An older peer leaving it
+    /// out, or one this build can't read, reads as none, and the card shows
+    /// the text above. Since [`crate::message::MOVE_SELF_SINCE`].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::tolerant::or_none"
+    )]
+    #[specta(type = Option<MoveAsk>, optional)]
+    pub moving: Option<Box<MoveAsk>>,
+}
+
+/// An agent asking to move itself or another agent to another device.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct MoveAsk {
+    /// The agent that moves, as it's shown.
+    pub agent: String,
+    /// Whether it asked to move itself. Then it moves once its turn ends,
+    /// and carries on there by itself.
+    pub itself: bool,
+    /// The device it leaves, as it's shown.
+    pub from: String,
+    /// The device it goes to, as it's shown.
+    pub to: String,
+    /// What it runs as there, and the account, the model and the folder.
+    pub vendor: Vendor,
+    /// The account's name.
+    pub account: String,
+    /// The model, or the words for the account's default.
+    pub model: String,
+    /// The folder, or what's made for it.
+    pub place: String,
+    /// The mode Approve starts it in.
+    pub mode: PermissionMode,
+    /// The higher mode a second Approve starts it in, when there's one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub higher: Option<PermissionMode>,
+    /// How many automations follow it.
+    pub follow: u32,
+    /// Whether its folder has changes that aren't committed or commits that
+    /// aren't pushed, which stay on the device it leaves. None when that
+    /// can't be told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsaved: Option<bool>,
+    /// The container the asking agent runs in, by name, if it's in one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_from: Option<String>,
+    /// The container the agent leaves, by name, if it's in one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaves: Option<String>,
+    /// The container it goes into, by name, if it goes into one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enters: Option<String>,
+    /// What the device it goes to found out about itself, or none when its
+    /// `maxd` is too old to say, which the card shows as not checked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<MoveRoom>,
+    /// The answer that also lets the agent move to that device without
+    /// asking from then on, by its label, when the card offers it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub always: Option<String>,
 }
 
 /// An agent asking for access its grant doesn't give, or asking without a
@@ -1708,6 +1770,7 @@ mod tests {
             edit: None,
             reach: None,
             access: None,
+            moving: None,
         };
         assert!(serde_json::to_value(&plain).unwrap().get("edit").is_none());
     }

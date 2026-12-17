@@ -190,11 +190,14 @@ impl Manager {
             // agent leaves, so that device's copy never checks it.
             Call::MoveAgent(asked) => {
                 let from = asked.device.unwrap_or(self.device);
+                let agent = asked.agent.into_iter();
                 return Need {
                     device: from,
                     level: AccessLevel::Control,
                     act: ReachAct::Move,
-                    targets: vec![self.reach_target(caller, asked.agent, from, true)],
+                    targets: agent
+                        .map(|agent| self.reach_target(caller, agent, from, true))
+                        .collect(),
                 };
             }
             _ => (AccessLevel::Read, ReachAct::Read, Vec::new()),
@@ -913,6 +916,7 @@ impl Manager {
             device: self.device,
             grants,
             changed_at: self.agent_tools.changed_at,
+            moves: self.moves.rights.clone(),
         });
         if self
             .hub
@@ -1231,6 +1235,7 @@ pub(super) fn reach_question(ask: &ReachAsk, always: Option<&str>, zone: &TimeZo
             edit: None,
             reach: Some(ask.clone()),
             access: None,
+            moving: None,
         }),
     }
 }

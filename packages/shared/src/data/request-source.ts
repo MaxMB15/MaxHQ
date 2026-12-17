@@ -485,6 +485,7 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 			target,
 			target_device: targetDevice,
 		}),
+	takeBackMove: (home, agent, to) => ask({ kind: "take_back_move", device: home, agent, to }),
 	mintKey: (device, name, permission) => ask({ kind: "mint_key", device, name, permission }),
 	listKeys: (device) => ask({ kind: "list_keys", device }),
 	listDeviceLinks: (device) => ask({ kind: "list_device_links", device }),

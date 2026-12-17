@@ -33,7 +33,8 @@ use serde_json::{json, Value};
 use tracing::warn;
 
 use super::agent_tools::{
-    account_card, failure, no_account, workspace_card, Later, Reply, NO_CONN, NO_PLACE,
+    account_card, checkout_card, failure, no_account, workspace_card, Later, Reply, NO_CONN,
+    NO_PLACE,
 };
 use super::dispatcher_admin::{succeeded, Admin, Then};
 use super::dispatcher_guide;
@@ -622,13 +623,17 @@ impl Manager {
                 _ => {}
             }
         }
+        let trees: Vec<PathBuf> = self.db.worktrees().map_or_else(
+            |_| Vec::new(),
+            |trees| trees.into_iter().map(|(path, _)| path).collect(),
+        );
         let projects: Vec<Value> = projects
             .iter()
             .map(|project| {
                 let checkouts: Vec<Value> = workspaces
                     .iter()
                     .filter(|workspace| workspace.project == Some(project.id))
-                    .map(workspace_card)
+                    .map(|workspace| checkout_card(workspace, &trees))
                     .collect();
                 json!({
                     "project": project.id,
@@ -654,11 +659,9 @@ impl Manager {
 
     /// The other devices this one links to, by id and name.
     fn other_devices(&self) -> Value {
-        let book = self.db.peer_book().ok().flatten().unwrap_or_default();
-        book.peers
+        self.linked_devices()
             .iter()
-            .filter(|peer| peer.device != self.device)
-            .map(|peer| json!({"device": peer.device, "name": peer.name}))
+            .map(|(device, name)| json!({"device": device, "name": name}))
             .collect()
     }
 

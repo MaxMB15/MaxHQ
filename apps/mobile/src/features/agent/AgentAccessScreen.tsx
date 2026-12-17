@@ -4,17 +4,24 @@
 // An agent's access, from its More sheet: what its grant reaches, with a
 // banner while it reaches every agent on its devices, its test devices and
 // what you allowed it for a time where the device's maxd keeps them, and
-// who can reach the agent. maxd takes reach, picks, Start agents and test
+// who can reach the agent. Where it may move without asking shows too, and
+// the phone takes that back. maxd takes reach, picks, Start agents and test
 // devices only from the Mac, so the phone shows them and says so; it
 // revokes the grant and takes back control given with a pill.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useStore } from "zustand";
 
 import { takesTestDevices } from "@maxhq/shared/agent-access/grant";
+import {
+	type MoveAllowed,
+	moveAllowedHint,
+	movesAllowed,
+	takeBackMove,
+} from "@maxhq/shared/agent-access/moves";
 import { canAllow } from "@maxhq/shared/agent-tools/scope";
 import type { Agent } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -24,6 +31,7 @@ import { useServices, useView } from "../../services";
 import { color, size, tint } from "../../theme";
 import { Button } from "../../ui/Button";
 import { Card, CardRow } from "../../ui/Card";
+import { confirm } from "../../ui/choose";
 import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { Header } from "../../ui/Header";
 import { CardBody } from "../devices/section";
@@ -45,6 +53,34 @@ export const AgentAccessScreen = ({ navigation, route }: ScreenProps<"AgentAcces
 			<Text style={styles.gone}>{t("This agent is gone.")}</Text>
 		</View>
 	);
+};
+
+/** Asks, then takes back that the agent may move without asking, holding why it didn't go. */
+const useTakeBackMove = (agent: string) => {
+	const { t } = useI18n();
+	const { source } = useServices();
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+	const ask = (row: MoveAllowed) =>
+		confirm(
+			{
+				title: t("Take it back?"),
+				detail: t("{{agent}} asks you again before it moves to {{device}}.", {
+					agent,
+					device: row.device,
+				}),
+			},
+			t("Take back"),
+			() => {
+				setBusy(true);
+				setError(null);
+				void takeBackMove(source, row).then((reason) => {
+					setBusy(false);
+					setError(reason);
+				});
+			}
+		);
+	return { busy, error, ask };
 };
 
 /** Rows with Take back where control came from a pill. */
@@ -86,6 +122,8 @@ const Access = ({
 	const now = useNow(30_000);
 	const title = useShownTitle(agent);
 	const taking = useTakeBack();
+	const moving = useTakeBackMove(title);
+	const moves = useMemo(() => movesAllowed(view, agent.id), [view, agent.id]);
 	useEffect(() => {
 		void loadPermissions(permissions, source);
 	}, [source]);
@@ -162,6 +200,20 @@ const Access = ({
 						)}
 					</Card>
 				) : null}
+				{moves.length > 0 ? (
+					<Card title={t("Moves without asking")} note={moveAllowedHint()}>
+						{moves.map((row) => (
+							<CardRow key={`${row.home}-${row.right.to}`} label={row.device}>
+								<Button
+									label={t("Take back")}
+									small
+									disabled={moving.busy}
+									onPress={() => moving.ask(row)}
+								/>
+							</CardRow>
+						))}
+					</Card>
+				) : null}
 				{allows && tests ? (
 					<Card title={t("Test devices")} note={tc("Change test devices on the Mac.")}>
 						<CardRow label={tests.mode} note={tests.hint} />
@@ -189,6 +241,7 @@ const Access = ({
 					)}
 				</Card>
 				{taking.error ? <Text style={styles.error}>{taking.error}</Text> : null}
+				{moving.error ? <Text style={styles.error}>{moving.error}</Text> : null}
 			</ScrollView>
 		</View>
 	);

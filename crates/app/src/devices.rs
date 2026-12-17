@@ -4628,6 +4628,7 @@ pub(crate) mod tests {
             worktrees: Default::default(),
             agent_guidance: true,
             remembered_addresses: Default::default(),
+            move_limits: Default::default(),
         }
     }
 
@@ -4781,6 +4782,7 @@ pub(crate) mod tests {
                 worktrees: Default::default(),
                 agent_guidance: true,
                 remembered_addresses: Default::default(),
+                move_limits: Default::default(),
             }),
         };
         act(settings("nl")).unwrap();

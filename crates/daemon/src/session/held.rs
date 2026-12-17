@@ -163,6 +163,14 @@ pub struct Held {
     /// them. Each wakes it once when it ends.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub awaits: Vec<super::commands::Awaited>,
+    /// The move to another device the agent asked for itself, from when
+    /// it's let go until it ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaving: Option<super::move_self::Leaving>,
+    /// The move that started the agent here, when the device that ran it
+    /// may ask for it again, so it starts no second one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arrived: Option<IdempotencyKey>,
 }
 
 /// A task's run that waits to start the agent's fresh session.
@@ -250,6 +258,8 @@ impl Held {
             worktree: None,
             unstarted: false,
             awaits: Vec::new(),
+            leaving: None,
+            arrived: None,
         }
     }
 

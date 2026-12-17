@@ -52,6 +52,7 @@ import { DEFAULT_SETTLE_DAYS, keepsInboxes } from "./inbox";
 import { continuesAtLimit } from "./limits";
 import { DEFAULT_HISTORY_MIB, DEFAULT_MEMORY_ITEMS, keepsMemoryLimits } from "./memory";
 import { knowsMissingAccess } from "./missing-access";
+import { checksMoves, moveLimitsOf, sameMoveLimits } from "./move-limits";
 import { filledPictures, keepsPictureSettings, samePictures } from "./pictures";
 import { deviceDefault } from "./permission";
 import { knowsReadRights } from "./read-rights";
@@ -118,6 +119,7 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		worktrees: filledWorktreeSettings(kept?.worktrees),
 		agent_guidance: kept?.agent_guidance ?? true,
 		remembered_addresses: filledRemembered(kept?.remembered_addresses),
+		move_limits: moveLimitsOf(view, device),
 	};
 };
 
@@ -162,6 +164,7 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 		filledRemembered(a.remembered_addresses),
 		filledRemembered(b.remembered_addresses)
 	) &&
+	sameMoveLimits(a.move_limits, b.move_limits) &&
 	sameActionSettings(filledActionSettings(a.actions), filledActionSettings(b.actions)) &&
 	sameRunGateSettings(filledRunGateSettings(a.run_gates), filledRunGateSettings(b.run_gates)) &&
 	sameGitlabSettings(filledGitlabSettings(a.gitlab), filledGitlabSettings(b.gitlab)) &&
@@ -336,6 +339,8 @@ export type SettingsWhy = {
 	readonly guidance: string | null;
 	/** How long and how many old addresses the phones keep, which needs a `maxd` that keeps it. */
 	readonly remembered: string | null;
+	/** The room an agent that moves there needs, which an older `maxd` never checks. */
+	readonly moves: string | null;
 };
 
 /** Why each part of `device`'s settings can't change, given whether it answers. */
@@ -386,5 +391,6 @@ export const settingsWhy = (
 		worktrees: tooOld(makesWorktrees(view, device), true),
 		guidance: tooOld(knowsGuidance(view, device), false),
 		remembered: tooOld(keepsRemembered(view, device), true),
+		moves: tooOld(checksMoves(view, device), true),
 	};
 };

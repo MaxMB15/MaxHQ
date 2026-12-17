@@ -1644,6 +1644,7 @@ impl Connection {
             | ClientMessage::MintKey { .. }
             | ClientMessage::GrantControl { .. }
             | ClientMessage::TakeBackControl { .. }
+            | ClientMessage::TakeBackMove { .. }
             | ClientMessage::ListKeys { .. }) => {
                 if let Some(client) = &self.client {
                     client.send(message);

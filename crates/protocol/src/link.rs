@@ -243,7 +243,7 @@ pub enum LinkState {
         /// so a screen can keep saying what to check while the next one
         /// runs. Unset on a first attempt and after a connection. Only a
         /// client sets it, since `maxd` never sends a link; a client from
-        /// before protocol 105 leaves it out.
+        /// before protocol 106 leaves it out.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         last_failure: Option<String>,
     },

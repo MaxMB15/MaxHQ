@@ -860,13 +860,15 @@ impl Manager {
         notes
     }
 
-    /// Puts what `lead` is owed about actions that closed quietly in front
-    /// of a message you send it, where its timeline doesn't show it.
+    /// Puts what `lead` is owed about actions that closed quietly, and a
+    /// move of its own you called off, in front of a message you send it,
+    /// where its timeline doesn't show it.
     pub(super) fn tell_with_message(&mut self, lead: AgentId, text: &mut String) {
         if handoff::is_wrapped(text) {
             return;
         }
-        let notes = self.take_owed(lead, false);
+        let mut notes = self.take_owed(lead, false);
+        notes.extend(self.take_stay_note(lead));
         if !notes.is_empty() {
             *text = handoff::wrap(&notes.join("\n\n"), text);
         }

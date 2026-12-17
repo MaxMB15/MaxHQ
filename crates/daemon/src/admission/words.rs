@@ -103,6 +103,7 @@ impl Words {
                 edit: None,
                 reach: None,
                 access: None,
+                moving: None,
             }),
         }
     }
