@@ -344,7 +344,7 @@ Move an agent when another device suits the work better, such as devbox for a lo
 
 Only a summary of the conversation carries over. The new agent's pane opens once it starts.
 
-You can also just ask the agent: "move over to devbox". It asks you on a card in its conversation, goes once its turn ends, and carries on there by itself. Stop it before then to call the move off. See [Let an agent move itself](permissions.md#let-an-agent-move-itself).
+You can also just ask the agent, on any device: "move over to devbox". It asks you on a card in its conversation, goes once its turn ends, and carries on there by itself. Stop it before then to call the move off. See [Let an agent move itself](permissions.md#let-an-agent-move-itself).
 
 ## Take over a terminal session
 

@@ -4383,6 +4383,17 @@
               "description": "The agent.",
               "$ref": "#/$defs/AgentId"
             },
+            "own": {
+              "description": "Set for a move the agent asked for itself from that device, with\nits ask's key. It leaves only while that ask stands and nothing\nis left for it to do, and the outcome is\n[`crate::message::ActionOutcome::Done`] when it got to work\nagain, so it goes later. Since\n[`crate::message::MOVE_FROM_ELSEWHERE_SINCE`]; an older device\nnever asks.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IdempotencyKey"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "step": {
               "type": "string",
               "const": "leave"
@@ -5581,6 +5592,17 @@
           "description": "The agent asking.",
           "$ref": "#/$defs/AgentId"
         },
+        "away": {
+          "description": "Set when the device that runs the MaxHQ app asks this about an agent\non another device, whose timeline it can't put a card in. A client\nshows the question with that agent and answers the device that asks.\nNone for every other event. An older client takes the event for one\nabout an agent this device doesn't run, and leaves it out. Since\n[`crate::message::MOVE_FROM_ELSEWHERE_SINCE`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AwayAsk"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "created_at": {
           "description": "When the agent asked.",
           "$ref": "#/$defs/Timestamp"
@@ -5684,6 +5706,29 @@
       "required": [
         "id",
         "label"
+      ]
+    },
+    "AwayAsk": {
+      "description": "A question the device that runs the MaxHQ app asks about an agent on\nanother device.",
+      "type": "object",
+      "properties": {
+        "device": {
+          "description": "The device the agent runs on.",
+          "$ref": "#/$defs/DeviceId"
+        },
+        "home": {
+          "description": "The device that asks, which runs the MaxHQ app and takes the answer.",
+          "$ref": "#/$defs/DeviceId"
+        },
+        "question": {
+          "description": "The question, as a [`crate::timeline::ItemBody::Question`] in the\nagent's timeline would ask it.",
+          "$ref": "#/$defs/Question"
+        }
+      },
+      "required": [
+        "home",
+        "device",
+        "question"
       ]
     },
     "Badge": {
@@ -15580,6 +15625,10 @@
             "null"
           ]
         },
+        "comes_home": {
+          "description": "Whether it goes to the device that runs the MaxHQ app. Set only with\n`unproven`.",
+          "type": "boolean"
+        },
         "enters": {
           "description": "The container it goes into, by name, if it goes into one.",
           "type": [
@@ -15646,6 +15695,10 @@
           "description": "The device it goes to, as it's shown.",
           "type": "string"
         },
+        "unproven": {
+          "description": "Set when another device asks this for an agent it runs: its name,\nits mode, what stays behind and the summary the new agent starts\nfrom are that device's word, which nothing can check. Since\n[`crate::message::MOVE_FROM_ELSEWHERE_SINCE`].",
+          "type": "boolean"
+        },
         "unsaved": {
           "description": "Whether its folder has changes that aren't committed or commits that\naren't pushed, which stay on the device it leaves. None when that\ncan't be told.",
           "type": [
@@ -15669,6 +15722,34 @@
         "place",
         "mode",
         "follow"
+      ]
+    },
+    "MoveBounds": {
+      "description": "What a standing yes for an agent on another device is held to. That\ndevice's word for where the agent goes and what it runs as can't be\nchecked, so the yes covers only what you saw on the card you gave it on.",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "The account it runs under where it goes.",
+          "$ref": "#/$defs/AccountId"
+        },
+        "mode": {
+          "description": "The highest mode it starts in there.",
+          "$ref": "#/$defs/PermissionMode"
+        },
+        "on": {
+          "description": "The device the agent ran on, the only one it counts on.",
+          "$ref": "#/$defs/DeviceId"
+        },
+        "workspace": {
+          "description": "The workspace it runs in there.",
+          "$ref": "#/$defs/WorkspaceId"
+        }
+      },
+      "required": [
+        "on",
+        "account",
+        "workspace",
+        "mode"
       ]
     },
     "MoveCheck": {
@@ -15886,6 +15967,17 @@
         "at": {
           "description": "When you gave it.",
           "$ref": "#/$defs/Timestamp"
+        },
+        "bounds": {
+          "description": "What it's held to when you gave it while the agent ran on another\ndevice than the one that runs the MaxHQ app. None for one you gave\nwhile it ran there, which counts only there. Since\n[`crate::message::MOVE_FROM_ELSEWHERE_SINCE`]; an older peer leaves\nit out, and only ever gave the other kind.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MoveBounds"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "to": {
           "description": "The device it may move to.",
@@ -17013,6 +17105,149 @@
         "unread"
       ]
     },
+    "OwnMove": {
+      "description": "What a device tells the one that runs the MaxHQ app about a move an agent\non it asks for itself.",
+      "oneOf": [
+        {
+          "description": "The agent asks to go. The outcome comes once you answered:\n[`crate::message::ActionOutcome::Done`] when it may go, or `Refused`\nwith why not.",
+          "type": "object",
+          "properties": {
+            "about": {
+              "type": "string",
+              "const": "ask"
+            },
+            "ask": {
+              "description": "Where it wants to go.",
+              "$ref": "#/$defs/OwnMoveAsk"
+            }
+          },
+          "required": [
+            "about",
+            "ask"
+          ]
+        },
+        {
+          "description": "The agent's turn is over and it can leave now, if it may still go.\nThe asking device says so again until the move ended, so a lost\nanswer or a restart on either side does no harm. The outcome is\n`Done` while the move runs,\n[`crate::message::ActionOutcome::Started`] with the new agent once it\nmoved, or `Refused` with why it stays.",
+          "type": "object",
+          "properties": {
+            "about": {
+              "type": "string",
+              "const": "ready"
+            },
+            "key": {
+              "description": "The ask's key.",
+              "$ref": "#/$defs/IdempotencyKey"
+            },
+            "unsaved": {
+              "description": "Whether work in its folder would stay behind now, as\n[`Departure::unsaved`] says it.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "about",
+            "key"
+          ]
+        },
+        {
+          "description": "The agent stays after all, as when you stopped it. An open card\ncloses and a yes nobody used is gone. The outcome is `Done`.",
+          "type": "object",
+          "properties": {
+            "about": {
+              "type": "string",
+              "const": "off"
+            },
+            "key": {
+              "description": "The ask's key.",
+              "$ref": "#/$defs/IdempotencyKey"
+            }
+          },
+          "required": [
+            "about",
+            "key"
+          ]
+        }
+      ]
+    },
+    "OwnMoveAsk": {
+      "description": "Where an agent on the asking device wants to go, and what its device says\nof it. None of it can be checked, so the card shows it as that device's\nword.",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "The account there, or none for one like the agent's.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AccountId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "departure": {
+          "description": "Its name, its mode and what would stay behind, with no summary yet.",
+          "$ref": "#/$defs/Departure"
+        },
+        "key": {
+          "description": "Names the ask.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "label": {
+          "description": "Its account's name on its device.",
+          "type": "string"
+        },
+        "model": {
+          "description": "The model there, or none for the account's default.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "place": {
+          "description": "The folder there, or none for its project's.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentPlace"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "project": {
+          "description": "The project it works in, if it's in one.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProjectId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "project_name": {
+          "description": "That project's name.",
+          "type": "string"
+        },
+        "to": {
+          "description": "The device it wants to go to.",
+          "$ref": "#/$defs/DeviceId"
+        },
+        "vendor": {
+          "description": "Its vendor.",
+          "$ref": "#/$defs/Vendor"
+        }
+      },
+      "required": [
+        "key",
+        "to",
+        "departure",
+        "vendor",
+        "label"
+      ]
+    },
     "PackState": {
       "description": "Where a checkout's devflow pack stands.",
       "oneOf": [
@@ -17490,6 +17725,29 @@
             "kind",
             "server",
             "models"
+          ]
+        },
+        {
+          "description": "Something about the move an agent on the asking device asks for\nitself, for the device that runs the MaxHQ app, which decides about\nit. The asking device never says that you approved, that a device was\nchecked or that you let the agent go before: the asked device finds\nall three out itself. Since\n[`crate::message::MOVE_FROM_ELSEWHERE_SINCE`]; an older `maxd` reads\n[`PeerRequest::Unknown`] and refuses.",
+          "type": "object",
+          "properties": {
+            "agent": {
+              "description": "The agent, on the asking device.",
+              "$ref": "#/$defs/AgentId"
+            },
+            "ask": {
+              "description": "What about it.",
+              "$ref": "#/$defs/OwnMove"
+            },
+            "kind": {
+              "type": "string",
+              "const": "own_move"
+            }
+          },
+          "required": [
+            "kind",
+            "agent",
+            "ask"
           ]
         },
         {

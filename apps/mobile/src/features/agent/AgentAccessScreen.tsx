@@ -19,6 +19,7 @@ import { takesTestDevices } from "@maxhq/shared/agent-access/grant";
 import {
 	type MoveAllowed,
 	moveAllowedHint,
+	moveAllowedWhere,
 	movesAllowed,
 	takeBackMove,
 } from "@maxhq/shared/agent-access/moves";
@@ -203,7 +204,11 @@ const Access = ({
 				{moves.length > 0 ? (
 					<Card title={t("Moves without asking")} note={moveAllowedHint()}>
 						{moves.map((row) => (
-							<CardRow key={`${row.home}-${row.right.to}`} label={row.device}>
+							<CardRow
+								key={`${row.home}-${row.right.to}`}
+								label={row.device}
+								note={moveAllowedWhere(row)}
+							>
 								<Button
 									label={t("Take back")}
 									small

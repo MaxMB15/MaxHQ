@@ -1536,7 +1536,6 @@
 	"Access request": "Zugriffsanfrage",
 	"Move request": "Umzugsanfrage",
 	"May move to {{device}}": "Darf zu {{device}} umziehen",
-	"It may move itself there": "Er darf selbst dorthin umziehen",
 	"Take back moving {{agent}} to {{device}}": "Zurücknehmen, dass {{agent}} zu {{device}} umziehen darf",
 	"{{holder}} runs on {{device}}, so this reaches another device.": "{{holder}} läuft auf {{device}}, also erreicht das ein anderes Gerät.",
 	"Give {{holder}} control of {{target}}?": "{{holder}} die Kontrolle über {{target}} geben?",

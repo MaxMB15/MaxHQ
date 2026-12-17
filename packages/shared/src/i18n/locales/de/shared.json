@@ -2457,5 +2457,12 @@
 	"Sign in to a GitLab in Settings and add a project from it to MaxHQ to watch it.": "Melde dich in den Einstellungen bei einer GitLab an und füge MaxHQ ein Projekt von dort hinzu, um es zu beobachten.",
 	"Only for the project's Developers, Maintainers and Owners": "Nur für Developer, Maintainer und Owner des Projekts",
 	"Issues, merge requests and comments from anyone else won't run this task. Turn this off and, on a public project, anyone who can open an issue can start a run. Pushes, tags, pipelines and releases run either way.": "Issues, Merge Requests und Kommentare anderer lösen diese Aufgabe nicht aus. Schaltest du dies aus, kann bei einem öffentlichen Projekt jeder, der ein Issue eröffnen kann, einen Lauf starten. Pushes, Tags, Pipelines und Releases lösen sie unabhängig davon aus.",
-	"GitLab project": "GitLab-Projekt"
+	"GitLab project": "GitLab-Projekt",
+	"It may move itself there": "Er darf selbst dorthin umziehen",
+	"\"{{agent}}\" on {{from}} wants to move to {{device}}": "\"{{agent}}\" auf {{from}} will zu {{device}} umziehen",
+	"{{from}} asks for this. The agent's name, its mode and the summary the new agent starts from are its word, which MaxHQ can't check. If somebody broke into {{from}}, that summary can tell the new agent to do anything it may do on {{to}} in {{mode}}, and it starts by itself.": "{{from}} fragt danach. Der Name des Agenten, sein Modus und die Zusammenfassung, mit der der neue Agent beginnt, kommen von diesem Gerät, und MaxHQ kann sie nicht prüfen. Wenn jemand in {{from}} eingedrungen ist, kann diese Zusammenfassung den neuen Agenten alles tun lassen, was er auf {{to}} in {{mode}} darf, und er beginnt von selbst.",
+	"{{to}} runs MaxHQ for all your devices, so that reaches your files and sign-ins there.": "{{to}} führt MaxHQ für alle deine Geräte aus, das reicht also bis zu deinen Dateien und Anmeldungen dort.",
+	"Approves this move too. Later ones from {{from}} go without a card when the check finds nothing wrong and no work stays behind: only to this folder, under this account and in no higher mode. Take it back in its Agent access.": "Genehmigt auch diesen Umzug. Spätere von {{from}} gehen ohne Karte, wenn die Prüfung nichts findet und keine Arbeit zurückbleibt: nur in diesen Ordner, unter diesem Konto und in keinem höheren Modus. Zurücknehmen kannst du es in seinem Agentenzugriff.",
+	"Counts again once it's back where you allowed it": "Gilt wieder, sobald er zurück ist, wo du es erlaubt hast",
+	"From where it runs now, to the folder and account you saw": "Von dort, wo er jetzt läuft, in den Ordner und das Konto, die du gesehen hast"
 }

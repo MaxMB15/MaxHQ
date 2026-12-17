@@ -4029,6 +4029,17 @@ pub const TURN_ENDS_SINCE: u32 = 107;
 /// Since protocol 108.
 pub const GITLAB_EVENTS_SINCE: u32 = 108;
 
+/// The first protocol whose `maxd` lets an agent on another device than the
+/// one that runs the MaxHQ app ask to move itself. Its device passes the ask
+/// on with [`crate::agents::PeerRequest::OwnMove`], and the device that runs
+/// the app checks, asks you with an
+/// [`crate::attention::AttentionEvent::away`] and runs the move. It also
+/// adds [`crate::agents::MoveRight::bounds`] and the key in
+/// [`crate::agents::AgentMoveStep::Leave`]. An older `maxd` on the device
+/// that runs the app refuses the ask, and the agent reads that you can move
+/// it yourself.
+pub const MOVE_FROM_ELSEWHERE_SINCE: u32 = 109;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]

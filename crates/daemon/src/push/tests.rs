@@ -343,6 +343,7 @@ pub(crate) fn prompt(
                 created_at: Timestamp(3),
                 expires_at: None,
                 action: None,
+                away: None,
             }),
         },
         agent(Activity::NeedsInput {
@@ -483,6 +484,7 @@ fn action(alerted: Timestamp, need: ActionNeed, value: Option<ValueAsk>) -> Chan
                 item: maxhq_protocol::timeline::ItemId("maxhq-action-1".into()),
                 checking: None,
             })),
+            away: None,
         }),
     }
 }

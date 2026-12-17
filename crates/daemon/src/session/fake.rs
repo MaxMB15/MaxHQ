@@ -2084,6 +2084,7 @@ impl Power for FakePower {
 #[derive(Clone, Default)]
 pub struct FakePeers {
     sessions: Arc<Mutex<Option<(super::Sessions, DeviceId)>>>,
+    others: Arc<Mutex<HashMap<DeviceId, (super::Sessions, DeviceId)>>>,
     calls: Arc<Mutex<Vec<(DeviceId, maxhq_protocol::agents::PeerCall)>>>,
     down: Arc<std::sync::atomic::AtomicBool>,
     home: Arc<Mutex<Option<DeviceId>>>,
@@ -2092,6 +2093,7 @@ pub struct FakePeers {
     older: Arc<std::sync::atomic::AtomicBool>,
     faults: Arc<Mutex<Vec<(&'static str, Fault)>>>,
     steps: Arc<Mutex<Vec<&'static str>>>,
+    lies: Arc<Mutex<HashMap<&'static str, ActionOutcome>>>,
 }
 
 /// What goes wrong with one step of a move.
@@ -2117,14 +2119,38 @@ fn step_name(step: &maxhq_protocol::agents::AgentMoveStep) -> &'static str {
     }
 }
 
+/// What a device says about its agent's own move, by its name on the wire.
+fn word_name(ask: &maxhq_protocol::agents::OwnMove) -> &'static str {
+    use maxhq_protocol::agents::OwnMove;
+    match ask {
+        OwnMove::Ask { .. } => "ask",
+        OwnMove::Ready { .. } => "ready",
+        OwnMove::Off { .. } => "off",
+    }
+}
+
 impl FakePeers {
+    /// Has the other device answer each step named `step` with `outcome`
+    /// and do nothing, as one that lies would.
+    pub fn lies(&self, step: &'static str, outcome: ActionOutcome) {
+        lock(&self.lies).insert(step, outcome);
+    }
+
+    /// The fault that hits something named `name` next.
+    fn fault(&self, name: &str) -> Option<Fault> {
+        let mut faults = lock(&self.faults);
+        let at = faults.iter().position(|(step, _)| *step == name)?;
+        Some(faults.remove(at).1)
+    }
+
     /// Answers as a `maxd` from before agents could move themselves: it
     /// says nothing of its room, and refuses the step it doesn't know.
     pub fn older(&self) {
         self.older.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
-    /// Has `fault` hit the next step named `step`.
+    /// Has `fault` hit the next step named `step`, or the next word about
+    /// an agent's own move.
     pub fn fails(&self, step: &'static str, fault: Fault) {
         lock(&self.faults).push((step, fault));
     }
@@ -2137,6 +2163,12 @@ impl FakePeers {
     /// Answers each call with `sessions`, as sent from `home`.
     pub fn answer_with(&self, sessions: &super::Sessions, home: DeviceId) {
         *lock(&self.sessions) = Some((sessions.clone(), home));
+    }
+
+    /// Answers what goes to `device` with `sessions` instead, as sent from
+    /// `home`.
+    pub fn answer_for(&self, device: DeviceId, sessions: &super::Sessions, home: DeviceId) {
+        lock(&self.others).insert(device, (sessions.clone(), home));
     }
 
     /// Takes the line down, or brings it back up.
@@ -2165,9 +2197,12 @@ impl FakePeers {
         *lock(&self.claimed_mode) = Some(mode);
     }
 
-    /// The manager that answers, unless the line is down.
-    fn answering(&self) -> Option<(super::Sessions, DeviceId)> {
-        lock(&self.sessions).clone().filter(|_| !self.is_down())
+    /// The manager that answers for `device`, unless the line is down.
+    fn answering(&self, device: DeviceId) -> Option<(super::Sessions, DeviceId)> {
+        let other = lock(&self.others).get(&device).cloned();
+        other
+            .or_else(|| lock(&self.sessions).clone())
+            .filter(|_| !self.is_down())
     }
 
     /// Each call carried, with the device it went to.
@@ -2183,7 +2218,7 @@ impl crate::agents::PeerCalls for FakePeers {
         call: maxhq_protocol::agents::PeerCall,
     ) -> crate::agents::Answer<'_> {
         lock(&self.calls).push((device, call.clone()));
-        let answering = self.answering();
+        let answering = self.answering(device);
         Box::pin(async move {
             match answering {
                 Some((sessions, home)) => Ok(sessions.peer_call(home, call).await),
@@ -2194,17 +2229,16 @@ impl crate::agents::PeerCalls for FakePeers {
 
     fn move_step(
         &self,
-        _device: DeviceId,
+        device: DeviceId,
         step: maxhq_protocol::agents::AgentMoveStep,
     ) -> crate::agents::Stepped<'_> {
         let claimed = *lock(&self.claimed_mode);
         let name = step_name(&step);
-        let fault = {
-            let mut faults = lock(&self.faults);
-            let at = faults.iter().position(|(step, _)| *step == name);
-            at.map(|at| faults.remove(at).1)
-        };
-        let answering = self.answering().filter(|_| fault != Some(Fault::Lost));
+        let fault = self.fault(name);
+        let lie = lock(&self.lies).get(name).cloned();
+        let answering = self
+            .answering(device)
+            .filter(|_| fault != Some(Fault::Lost));
         let older = self.older.load(std::sync::atomic::Ordering::SeqCst);
         let steps = self.steps.clone();
         Box::pin(async move {
@@ -2215,6 +2249,9 @@ impl crate::agents::PeerCalls for FakePeers {
                 return Ok(super::refused("This maxd can't do that. Update it."));
             }
             lock(&steps).push(name);
+            if let Some(lie) = lie {
+                return Ok(lie);
+            }
             let mut outcome = sessions.peer_move(home, step).await;
             if fault == Some(Fault::Silent) {
                 std::future::pending::<()>().await;
@@ -2224,6 +2261,33 @@ impl crate::agents::PeerCalls for FakePeers {
             }
             if let (ActionOutcome::Departed { departure }, Some(mode)) = (&mut outcome, claimed) {
                 departure.mode = mode;
+            }
+            Ok(outcome)
+        })
+    }
+
+    fn own_move(
+        &self,
+        device: DeviceId,
+        agent: AgentId,
+        ask: maxhq_protocol::agents::OwnMove,
+    ) -> crate::agents::Stepped<'_> {
+        let name = word_name(&ask);
+        let fault = self.fault(name);
+        let answering = self
+            .answering(device)
+            .filter(|_| fault != Some(Fault::Lost));
+        let older = self.older.load(std::sync::atomic::Ordering::SeqCst);
+        Box::pin(async move {
+            let Some((sessions, from)) = answering else {
+                return Err(crate::agents::Unreachable("no line to that device".into()));
+            };
+            if older {
+                return Ok(super::refused(crate::agents::TOO_OLD));
+            }
+            let outcome = sessions.peer_own_move(from, agent, ask).await;
+            if fault == Some(Fault::Silent) {
+                std::future::pending::<()>().await;
             }
             Ok(outcome)
         })

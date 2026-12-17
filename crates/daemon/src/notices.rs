@@ -99,6 +99,22 @@ impl Raised {
         }
     }
 
+    /// A notice that `agent` on another device, called `title`, asks you
+    /// what `summary` says.
+    pub fn away(agent: AgentId, title: &str, summary: &str, at: Timestamp) -> Self {
+        Self {
+            agent: Some(agent),
+            at,
+            record: Record {
+                kind: NoticeKind::Question,
+                title: show_hidden(title),
+                project: None,
+                summary: Some(show_hidden(summary)),
+                restart: None,
+            },
+        }
+    }
+
     /// A notice that a banked reset of the account called `title` expires
     /// soon.
     pub fn reset_expiring(title: String, at: Timestamp) -> Self {

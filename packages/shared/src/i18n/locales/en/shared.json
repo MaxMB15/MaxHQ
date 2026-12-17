@@ -2457,5 +2457,12 @@
 	"Sign in to a GitLab in Settings and add a project from it to MaxHQ to watch it.": "Sign in to a GitLab in Settings and add a project from it to MaxHQ to watch it.",
 	"Only for the project's Developers, Maintainers and Owners": "Only for the project's Developers, Maintainers and Owners",
 	"Issues, merge requests and comments from anyone else won't run this task. Turn this off and, on a public project, anyone who can open an issue can start a run. Pushes, tags, pipelines and releases run either way.": "Issues, merge requests and comments from anyone else won't run this task. Turn this off and, on a public project, anyone who can open an issue can start a run. Pushes, tags, pipelines and releases run either way.",
-	"GitLab project": "GitLab project"
+	"GitLab project": "GitLab project",
+	"It may move itself there": "It may move itself there",
+	"\"{{agent}}\" on {{from}} wants to move to {{device}}": "\"{{agent}}\" on {{from}} wants to move to {{device}}",
+	"{{from}} asks for this. The agent's name, its mode and the summary the new agent starts from are its word, which MaxHQ can't check. If somebody broke into {{from}}, that summary can tell the new agent to do anything it may do on {{to}} in {{mode}}, and it starts by itself.": "{{from}} asks for this. The agent's name, its mode and the summary the new agent starts from are its word, which MaxHQ can't check. If somebody broke into {{from}}, that summary can tell the new agent to do anything it may do on {{to}} in {{mode}}, and it starts by itself.",
+	"{{to}} runs MaxHQ for all your devices, so that reaches your files and sign-ins there.": "{{to}} runs MaxHQ for all your devices, so that reaches your files and sign-ins there.",
+	"Approves this move too. Later ones from {{from}} go without a card when the check finds nothing wrong and no work stays behind: only to this folder, under this account and in no higher mode. Take it back in its Agent access.": "Approves this move too. Later ones from {{from}} go without a card when the check finds nothing wrong and no work stays behind: only to this folder, under this account and in no higher mode. Take it back in its Agent access.",
+	"Counts again once it's back where you allowed it": "Counts again once it's back where you allowed it",
+	"From where it runs now, to the folder and account you saw": "From where it runs now, to the folder and account you saw"
 }

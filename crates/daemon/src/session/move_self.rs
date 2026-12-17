@@ -20,9 +20,9 @@
 //! is, tells it why, and it works on. What's approved is kept with the
 //! agent, so a restart of `maxd` carries on from where the move was.
 //!
-//! Only the device that runs the MaxHQ app runs moves, so an agent on
-//! another one can't ask for its own: that device's word that you said yes
-//! would let it start agents on the rest of your devices.
+//! Only the device that runs the MaxHQ app runs moves and takes your yes,
+//! so an agent on another one has its device pass the ask on there:
+//! `move_via_home` says how, and `move_away` what that device makes of it.
 
 use std::time::{Duration, Instant};
 
@@ -44,31 +44,31 @@ use super::agent_tools::{failure, request_key, Calling, Reply, Then, NO_CONN};
 use super::held::internal_key;
 use super::idem::Outcome;
 use super::move_agent::{sentence, Along, Carrying, Later, Mover, ALREADY_THERE};
+use super::move_via_home::ViaHome;
 use super::{refused, Input, Manager};
 use crate::drive::codex::requests::visible;
 
-/// What an agent on a device that can't move it reads.
-const NOT_HOME: &str = "You run on a device that can't move you. The user can move you with Move \
-                        to in your More menu in MaxHQ.";
 /// What an agent that moved already reads.
 const MOVED: &str = "You moved to another device already.";
 /// What an agent reads while a move of its own is asked for or waits.
-const ONE_AT_A_TIME: &str = "You already asked to move. To go elsewhere, first name the device \
+pub(super) const ONE_AT_A_TIME: &str =
+    "You already asked to move. To go elsewhere, first name the device \
                              you're on, to stay.";
 /// What an agent reads where you turned asking off.
 const NO_ASKING: &str = "The user set this device to refuse what you have no access for, so you \
                          can't ask to move. They can move you with Move to in your More menu in \
                          MaxHQ.";
 /// What a call reads that you called off while it was asked for.
-const CALLED_OFF: &str = "The user stopped you, so you stay on this device.";
+pub(super) const CALLED_OFF: &str = "The user stopped you, so you stay on this device.";
 /// Why an agent stays after `maxd` stopped in the middle of its move to a
 /// device too old to say whether it arrived.
 const UNSURE: &str = "MaxHQ restarted in the middle of the move, and the other device can't say \
                       whether an agent started there. Look there before doing the work twice.";
 /// Why a move you let go without asking stops once you took that back.
-const TAKEN_BACK: &str = "The user took back that you may move there without asking.";
+pub(super) const TAKEN_BACK: &str = "The user took back that you may move there without asking.";
 /// Why such a move stops once there's work it would leave behind.
-const LEAVES_WORK: &str = "Your folder has work that isn't committed or pushed, and a move \
+pub(super) const LEAVES_WORK: &str =
+    "Your folder has work that isn't committed or pushed, and a move \
                            without asking leaves none behind. Commit and push it, or ask again.";
 
 /// How often an agent that arrived is told to carry on, while its device
@@ -96,6 +96,11 @@ pub enum Leaving {
     Goes {
         /// The move.
         plan: Box<Plan>,
+    },
+    /// The device that runs the MaxHQ app let it go, and runs the move.
+    ViaHome {
+        /// The move.
+        way: Box<ViaHome>,
     },
     /// It arrived, and the new agent has yet to hear that it carries on.
     Arrived {
@@ -142,6 +147,21 @@ pub(super) struct OwnLooked {
     unsaved: Option<bool>,
 }
 
+/// How long to wait after the `tries`th failed try to have an agent that
+/// arrived carry on, or none when MaxHQ leaves it to you.
+pub(super) fn carry_wait(tries: u32) -> Option<Duration> {
+    match tries {
+        0 | 1 => Some(CARRY_SOON),
+        CARRY_TRIES.. => None,
+        _ => Some(CARRY_EVERY),
+    }
+}
+
+/// Why an agent stays when the new one didn't start for `reason`.
+pub(super) fn not_started(reason: &str) -> String {
+    format!("The new agent didn't start there: {}", sentence(reason))
+}
+
 /// How an agent's own move went.
 pub(super) enum Went {
     /// It became `agent`, which carries on once it's told, if its device's
@@ -172,9 +192,6 @@ impl Manager {
         let Some(lead) = caller.agent else {
             return self.reply_now(reply, Err(super::move_tool::NO_AGENT.into()));
         };
-        if self.agent_tools.peers.home().unwrap_or(self.device) != self.device {
-            return self.reply_now(reply, Err(NOT_HOME.into()));
-        }
         let tells = caller.container.is_none() && self.reads_others();
         let to = match self.device_meant(&asked.to.device, tells) {
             Ok(to) => to,
@@ -198,6 +215,9 @@ impl Manager {
         self.keys.begin(key, NO_CONN);
         self.join(key, reply, then);
         self.moves.looking.insert(lead, key);
+        if let Some(home) = self.home_elsewhere() {
+            return self.ask_home(home, key, lead, (to, name), asked.to, keeps);
+        }
         let mover = self.mover();
         let tx = self.tx.clone();
         let words = asked.user_words;
@@ -237,9 +257,11 @@ impl Manager {
         }
         let waits = matches!(
             held.leaving,
-            Some(Leaving::Waits { .. } | Leaving::Goes { .. })
+            Some(Leaving::Waits { .. } | Leaving::Goes { .. } | Leaving::ViaHome { .. })
         );
-        if waits || self.moves.looking.contains_key(&lead) || self.moves.asks_for(lead) {
+        let asks =
+            self.moves.looking.contains_key(&lead) || self.moves.asks_for(self.at_home(lead));
+        if waits || asks {
             return Err(ONE_AT_A_TIME.into());
         }
         let grant = caller
@@ -387,13 +409,18 @@ impl Manager {
     /// went. One that left already goes on.
     pub(super) fn forget_plan(&mut self, lead: AgentId) -> Option<DeviceId> {
         let held = self.held.get_mut(&lead)?;
-        let to = match &held.leaving {
-            Some(Leaving::Waits { plan }) => plan.to.device,
+        let (to, asked) = match &held.leaving {
+            Some(Leaving::Waits { plan }) => (plan.to.device, None),
+            Some(Leaving::ViaHome { way }) if !way.left => (way.to, Some(way.key)),
             _ => return None,
         };
         held.leaving = None;
         self.moves.leaving.remove(&lead);
+        self.moves.polls.remove(&lead);
         self.save(lead);
+        if let Some(key) = asked {
+            self.tell_home_its_off(lead, key);
+        }
         Some(to)
     }
 
@@ -401,7 +428,12 @@ impl Manager {
     /// still asked for, and one that waits for its turn to end. The agent
     /// hears so with your next message.
     pub(super) fn call_off_move(&mut self, lead: AgentId) {
-        self.moves.looking.remove(&lead);
+        if let Some(key) = self.moves.looking.remove(&lead)
+            && self.home_elsewhere().is_some()
+        {
+            self.tell_home_its_off(lead, key);
+            self.finish(key, Outcome::Action(refused(CALLED_OFF)));
+        }
         self.close_own_card(lead, CALLED_OFF);
         let Some(to) = self.forget_plan(lead) else {
             return;
@@ -439,9 +471,14 @@ impl Manager {
 
     /// Whether an agent left for another device and the move hasn't ended.
     pub(super) fn has_left(&self, lead: AgentId) -> bool {
-        self.held
-            .get(&lead)
-            .is_some_and(|held| matches!(held.leaving, Some(Leaving::Goes { .. })))
+        let Some(held) = self.held.get(&lead) else {
+            return false;
+        };
+        match &held.leaving {
+            Some(Leaving::Goes { .. }) => true,
+            Some(Leaving::ViaHome { way }) => way.left,
+            _ => false,
+        }
     }
 
     /// Runs each agent's own move that its agent is ready for, and asks
@@ -468,6 +505,7 @@ impl Manager {
         for lead in due {
             self.ask_to_carry_on(lead);
         }
+        self.polls_due();
     }
 
     /// When an agent that arrived is asked about next.
@@ -479,14 +517,20 @@ impl Manager {
             .min()
     }
 
+    /// Whether an agent you let move is ready to: it waits to, and is done
+    /// here.
+    fn ready_to_leave(&self, lead: AgentId) -> bool {
+        let waits = |held: &super::held::Held| matches!(held.leaving, Some(Leaving::Waits { .. }));
+        self.held.get(&lead).is_some_and(waits) && self.done_here(lead)
+    }
+
     /// Whether an agent that moves itself is done here: its turn ended, and
     /// no message, task's run, sub-agent or anything it waits on is left.
-    fn ready_to_leave(&self, lead: AgentId) -> bool {
+    pub(super) fn done_here(&self, lead: AgentId) -> bool {
         let Some(held) = self.held.get(&lead) else {
             return false;
         };
-        matches!(held.leaving, Some(Leaving::Waits { .. }))
-            && held.paused.is_none()
+        held.paused.is_none()
             && held.owed.is_none()
             && !self.loading.waits(lead)
             && !self.renewing.contains_key(&lead)
@@ -643,12 +687,7 @@ impl Manager {
             return;
         };
         carry.tries += 1;
-        if !done && carry.tries < CARRY_TRIES {
-            let wait = if carry.tries == 1 {
-                CARRY_SOON
-            } else {
-                CARRY_EVERY
-            };
+        if !done && let Some(wait) = carry_wait(carry.tries) {
             carry.due = Some(now + wait);
             return;
         }
@@ -674,14 +713,19 @@ impl Manager {
 
     /// Keeps an agent whose own move failed where it is: says so in its
     /// timeline, tells it why, and has it work on.
-    fn stays(&mut self, lead: AgentId, name: &str, reason: &str) {
+    pub(super) fn stays(&mut self, lead: AgentId, name: &str, reason: &str) {
         self.moves.leaving.remove(&lead);
+        self.moves.polls.remove(&lead);
         let Some(held) = self.held.get_mut(&lead) else {
             return;
         };
         // You stopped it meanwhile, so it hears that instead.
-        let moves =
-            |leaving: &mut Leaving| matches!(leaving, Leaving::Waits { .. } | Leaving::Goes { .. });
+        let moves = |leaving: &mut Leaving| {
+            matches!(
+                leaving,
+                Leaving::Waits { .. } | Leaving::Goes { .. } | Leaving::ViaHome { .. }
+            )
+        };
         if held.leaving.take_if(moves).is_none() {
             return;
         }
@@ -754,11 +798,13 @@ impl Manager {
     pub(super) fn restore_own_moves(&mut self) {
         let mut left = Vec::new();
         let mut arrived = Vec::new();
+        let mut asked = Vec::new();
         for (lead, held) in &self.held {
             match &held.leaving {
                 Some(Leaving::Waits { .. }) => {
                     self.moves.leaving.insert(*lead);
                 }
+                Some(Leaving::ViaHome { .. }) => asked.push(*lead),
                 Some(Leaving::Goes { plan }) => {
                     match held.moved.as_ref().and_then(|moved| moved.to) {
                         Some(at) => arrived.push((*lead, at, plan.seen.room.is_some())),
@@ -774,6 +820,9 @@ impl Manager {
         }
         for lead in left {
             self.leave_now(lead);
+        }
+        for lead in asked {
+            self.poll_soon(lead);
         }
     }
 
@@ -803,7 +852,7 @@ pub(super) struct OwnRun {
 impl Mover {
     /// Where an agent that moves itself goes, with the account and place it
     /// left out filled in from what's there, and what its device says.
-    async fn look_there(
+    pub(super) async fn look_there(
         &self,
         device: DeviceId,
         name: &str,
@@ -857,19 +906,13 @@ impl Mover {
             revoke,
             again,
         } = own;
-        let check = match self.check(&to, project).await {
-            ActionOutcome::Checked { check } => check,
-            other => return Went::Stays(failure(&other)),
+        let carries = match self
+            .still_fine(&to, project, &plan.seen, &name, again)
+            .await
+        {
+            Ok(carries) => carries,
+            Err(reason) => return Went::Stays(reason),
         };
-        if let Some(reason) = moving::changed_since(&plan.seen, &check, &name) {
-            return Went::Stays(reason);
-        }
-        // An older device can't tell that it's the same move, so it might
-        // start a second agent.
-        let carries = check.room.is_some();
-        if again && !carries {
-            return Went::Stays(UNSURE.to_owned());
-        }
         let departure = match self.own_leave(lead, again).await {
             Some(ActionOutcome::Departed { departure }) => departure,
             Some(other) => return Went::Stays(failure(&other)),
@@ -887,11 +930,36 @@ impl Mover {
         };
         match self.carry(carrying).await {
             Ok(agent) => Went::There { agent, carries },
-            Err(reason) => Went::Stays(format!(
-                "The new agent didn't start there: {}",
-                sentence(&reason)
-            )),
+            Err(reason) => Went::Stays(not_started(&reason)),
         }
+    }
+
+    /// Checks the device an agent goes to again, right before it leaves.
+    /// Gives whether the new agent can be told to carry on there, or why the
+    /// move no longer may run. `again` is set when the agent may have left
+    /// before `maxd` restarted.
+    pub(super) async fn still_fine(
+        &self,
+        to: &MoveTo,
+        project: Option<ProjectId>,
+        seen: &MoveCheck,
+        name: &str,
+        again: bool,
+    ) -> Result<bool, String> {
+        let check = match self.check(to, project).await {
+            ActionOutcome::Checked { check } => check,
+            other => return Err(failure(&other)),
+        };
+        if let Some(reason) = moving::changed_since(seen, &check, name) {
+            return Err(reason);
+        }
+        // An older device can't tell that it's the same move, so it might
+        // start a second agent.
+        let carries = check.room.is_some();
+        if again && !carries {
+            return Err(UNSURE.to_owned());
+        }
+        Ok(carries)
     }
 
     /// Asks the loop to have an agent that moves itself leave. None when it

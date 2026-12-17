@@ -100,7 +100,7 @@ export const PIPELINE_DAYS_DEFAULT = 7 as const;
 
 export const PIPELINE_DAYS_MAX = 365 as const;
 
-export const PROTOCOL_VERSION = 108 as const;
+export const PROTOCOL_VERSION = 109 as const;
 
 export const READ_RUNS_SINCE = 100 as const;
 
@@ -1626,7 +1626,17 @@ agent: AgentId } |
 /**  The agent. */
 agent: AgentId; 
 /**  Whether to stop a turn that runs or a prompt that waits. */
-stop?: boolean } | 
+stop?: boolean; 
+/**
+ *  Set for a move the agent asked for itself from that device, with
+ *  its ask's key. It leaves only while that ask stands and nothing
+ *  is left for it to do, and the outcome is
+ *  [`crate::message::ActionOutcome::Done`] when it got to work
+ *  again, so it goes later. Since
+ *  [`crate::message::MOVE_FROM_ELSEWHERE_SINCE`]; an older device
+ *  never asks.
+ */
+own?: IdempotencyKey | null } | 
 /**
  *  Starts the agent from what it took along. The outcome is
  *  [`crate::message::ActionOutcome::Started`].
@@ -2267,6 +2277,15 @@ export type AttentionEvent = {
 	 *  [`crate::message::ACTIONS_SINCE`].
 	 */
 	action?: ActionMark | null,
+	/**
+	 *  Set when the device that runs the MaxHQ app asks this about an agent
+	 *  on another device, whose timeline it can't put a card in. A client
+	 *  shows the question with that agent and answers the device that asks.
+	 *  None for every other event. An older client takes the event for one
+	 *  about an agent this device doesn't run, and leaves it out. Since
+	 *  [`crate::message::MOVE_FROM_ELSEWHERE_SINCE`].
+	 */
+	away?: AwayAsk | null,
 };
 
 /**  Something an agent needs from you, such as a permission prompt. */
@@ -2304,6 +2323,22 @@ export type AttentionOption = {
 	 *  not said, and the id and label decide.
 	 */
 	kind?: string | null,
+};
+
+/**
+ *  A question the device that runs the MaxHQ app asks about an agent on
+ *  another device.
+ */
+export type AwayAsk = {
+	/**  The device that asks, which runs the MaxHQ app and takes the answer. */
+	home: DeviceId,
+	/**  The device the agent runs on. */
+	device: DeviceId,
+	/**
+	 *  The question, as a [`crate::timeline::ItemBody::Question`] in the
+	 *  agent's timeline would ask it.
+	 */
+	question: Question,
 };
 
 /**  A short label on a node, such as a tier or a chunk count. */
@@ -10203,6 +10238,34 @@ export type MoveAsk = {
 	 *  asking from then on, by its label, when the card offers it.
 	 */
 	always?: string | null,
+	/**
+	 *  Set when another device asks this for an agent it runs: its name,
+	 *  its mode, what stays behind and the summary the new agent starts
+	 *  from are that device's word, which nothing can check. Since
+	 *  [`crate::message::MOVE_FROM_ELSEWHERE_SINCE`].
+	 */
+	unproven?: boolean,
+	/**
+	 *  Whether it goes to the device that runs the MaxHQ app. Set only with
+	 *  `unproven`.
+	 */
+	comes_home?: boolean,
+};
+
+/**
+ *  What a standing yes for an agent on another device is held to. That
+ *  device's word for where the agent goes and what it runs as can't be
+ *  checked, so the yes covers only what you saw on the card you gave it on.
+ */
+export type MoveBounds = {
+	/**  The device the agent ran on, the only one it counts on. */
+	on: DeviceId,
+	/**  The account it runs under where it goes. */
+	account: AccountId,
+	/**  The workspace it runs in there. */
+	workspace: WorkspaceId,
+	/**  The highest mode it starts in there. */
+	mode: PermissionMode,
 };
 
 /**  What the device an agent moves to says it will run as there. */
@@ -10305,6 +10368,14 @@ export type MoveRight = {
 	to: DeviceId,
 	/**  When you gave it. */
 	at: Timestamp,
+	/**
+	 *  What it's held to when you gave it while the agent ran on another
+	 *  device than the one that runs the MaxHQ app. None for one you gave
+	 *  while it ran there, which counts only there. Since
+	 *  [`crate::message::MOVE_FROM_ELSEWHERE_SINCE`]; an older peer leaves
+	 *  it out, and only ever gave the other kind.
+	 */
+	bounds?: MoveBounds | null,
 };
 
 /**
@@ -10968,6 +11039,71 @@ export type OpenedPull = {
 /**  An item's position in a timeline, which a window holds as a number. */
 export type Ordinal = number;
 
+/**
+ *  What a device tells the one that runs the MaxHQ app about a move an agent
+ *  on it asks for itself.
+ */
+export type OwnMove = 
+/**
+ *  The agent asks to go. The outcome comes once you answered:
+ *  [`crate::message::ActionOutcome::Done`] when it may go, or `Refused`
+ *  with why not.
+ */
+{ about: "ask"; 
+/**  Where it wants to go. */
+ask: OwnMoveAsk } | 
+/**
+ *  The agent's turn is over and it can leave now, if it may still go.
+ *  The asking device says so again until the move ended, so a lost
+ *  answer or a restart on either side does no harm. The outcome is
+ *  `Done` while the move runs,
+ *  [`crate::message::ActionOutcome::Started`] with the new agent once it
+ *  moved, or `Refused` with why it stays.
+ */
+{ about: "ready"; 
+/**  The ask's key. */
+key: IdempotencyKey; 
+/**
+ *  Whether work in its folder would stay behind now, as
+ *  [`Departure::unsaved`] says it.
+ */
+unsaved?: boolean | null } | 
+/**
+ *  The agent stays after all, as when you stopped it. An open card
+ *  closes and a yes nobody used is gone. The outcome is `Done`.
+ */
+{ about: "off"; 
+/**  The ask's key. */
+key: IdempotencyKey };
+
+/**
+ *  Where an agent on the asking device wants to go, and what its device says
+ *  of it. None of it can be checked, so the card shows it as that device's
+ *  word.
+ */
+export type OwnMoveAsk = {
+	/**  Names the ask. */
+	key: IdempotencyKey,
+	/**  The device it wants to go to. */
+	to: DeviceId,
+	/**  The account there, or none for one like the agent's. */
+	account?: AccountId | null,
+	/**  The model there, or none for the account's default. */
+	model?: string | null,
+	/**  The folder there, or none for its project's. */
+	place?: AgentPlace | null,
+	/**  Its name, its mode and what would stay behind, with no summary yet. */
+	departure: Departure,
+	/**  Its vendor. */
+	vendor: Vendor,
+	/**  Its account's name on its device. */
+	label: string,
+	/**  The project it works in, if it's in one. */
+	project?: ProjectId | null,
+	/**  That project's name. */
+	project_name?: string,
+};
+
 /**  Where a checkout's devflow pack stands. */
 export type PackState = 
 /**  Its installer is running. */
@@ -11270,6 +11406,20 @@ server: ModelServerId } |
 server: ModelServerId; 
 /**  The models, by id. */
 models: string[] } | 
+/**
+ *  Something about the move an agent on the asking device asks for
+ *  itself, for the device that runs the MaxHQ app, which decides about
+ *  it. The asking device never says that you approved, that a device was
+ *  checked or that you let the agent go before: the asked device finds
+ *  all three out itself. Since
+ *  [`crate::message::MOVE_FROM_ELSEWHERE_SINCE`]; an older `maxd` reads
+ *  [`PeerRequest::Unknown`] and refuses.
+ */
+{ kind: "own_move"; 
+/**  The agent, on the asking device. */
+agent: AgentId; 
+/**  What about it. */
+ask: OwnMove } | 
 /**  A request from a newer `maxd`, which this one refuses. */
 { kind: "unknown" };
 
