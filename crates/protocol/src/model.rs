@@ -827,6 +827,31 @@ pub enum CredentialKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         expires_at: Option<Timestamp>,
     },
+    /// A token for one GitLab project that container workspaces on this
+    /// device clone and push with: a project access token the device made
+    /// with your sign-in for one workspace, which it ends when the
+    /// workspace goes, or a token you made for the project and gave it.
+    /// Never your own sign-in. A client from before
+    /// [`crate::message::CONTAINER_TOKENS_SINCE`] drops this credential.
+    GitlabProject {
+        /// The host, in lower case, such as "gitlab.com".
+        host: String,
+        /// The project's full path, such as "group/app".
+        path: String,
+        /// The workspace the device made it for, or none for a token you
+        /// gave it, which every workspace of the project here uses.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        workspace: Option<WorkspaceId>,
+        /// The token's name on GitLab.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        /// What GitLab lets it do, such as `write_repository`.
+        #[serde(default)]
+        scopes: Vec<String>,
+        /// When GitLab ends it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expires_at: Option<Timestamp>,
+    },
     /// The APNs key this device signs its pushes to phones with.
     Apns {
         /// Apple's ID for the key, from the `.p8` file's name.
@@ -1653,6 +1678,16 @@ pub struct DeviceSettings {
     /// [`DEFAULT_REPEAT_ALERT_MINUTES`].
     #[serde(default = "default_repeat_alert_minutes")]
     pub repeat_alert_minutes: u16,
+    /// How long the tokens this device makes for GitLab projects in its
+    /// container workspaces last, how long before one ends the next is
+    /// made, and whether they may use GitLab's API. A `maxd` from before
+    /// [`crate::message::CONTAINER_TOKENS_SINCE`] leaves it out, which
+    /// reads as the defaults.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::gitlab::ContainerTokenSettings::is_default"
+    )]
+    pub gitlab_containers: crate::gitlab::ContainerTokenSettings,
 }
 
 impl DeviceSettings {
@@ -1707,6 +1742,7 @@ impl DeviceSettings {
             remembered_addresses,
             move_limits,
             repeat_alert_minutes,
+            gitlab_containers,
         } = self;
         let differs = |same: &dyn Fn(&Self) -> bool| old.is_none_or(|old| !same(old));
         let mut changes = Vec::new();
@@ -1919,6 +1955,11 @@ impl DeviceSettings {
                 value: *repeat_alert_minutes,
             });
         }
+        if differs(&|old| old.gitlab_containers == *gitlab_containers) {
+            changes.push(Change::GitlabContainers {
+                value: *gitlab_containers,
+            });
+        }
         changes
     }
 
@@ -1978,6 +2019,7 @@ impl DeviceSettings {
             DeviceSettingChange::RepeatAlertMinutes { value } => {
                 self.repeat_alert_minutes = value;
             }
+            DeviceSettingChange::GitlabContainers { value } => self.gitlab_containers = value,
         }
     }
 
@@ -1995,6 +2037,7 @@ impl DeviceSettings {
         self.workflow_quiet_minutes = self.workflow_quiet_minutes.min(WORKFLOW_QUIET_MAX_MINUTES);
         self.remembered_addresses = self.remembered_addresses.in_range();
         self.repeat_alert_minutes = self.repeat_alert_minutes.min(REPEAT_ALERT_MAX_MINUTES);
+        self.gitlab_containers = self.gitlab_containers.in_range();
         self
     }
 
@@ -2111,6 +2154,7 @@ impl DeviceSettingChange {
             Self::RememberedAddresses { .. } => crate::message::REMEMBERED_ADDRESSES_SINCE,
             Self::MoveLimits { .. } => crate::message::MOVE_SELF_SINCE,
             Self::RepeatAlertMinutes { .. } => crate::message::TURN_ENDS_SINCE,
+            Self::GitlabContainers { .. } => crate::message::CONTAINER_TOKENS_SINCE,
             _ => 26,
         }
     }
@@ -2348,6 +2392,11 @@ pub enum DeviceSettingChange {
     RepeatAlertMinutes {
         /// What it becomes.
         value: u16,
+    },
+    /// See [`DeviceSettings::gitlab_containers`].
+    GitlabContainers {
+        /// What it becomes.
+        value: crate::gitlab::ContainerTokenSettings,
     },
 }
 
@@ -3142,6 +3191,43 @@ mod tests {
             changed.clamped().repeat_alert_minutes,
             REPEAT_ALERT_MAX_MINUTES
         );
+    }
+
+    #[test]
+    fn container_tokens_last_a_day_until_you_pick_otherwise() {
+        let old = json!({
+            "device": DeviceId::derive("d"),
+            "default_permission": "auto",
+            "workspace_network": null,
+            "workspace_pool": null,
+        });
+        let settings: DeviceSettings = serde_json::from_value(old).unwrap();
+        assert!(settings.gitlab_containers.is_default());
+        assert!(serde_json::to_value(&settings)
+            .unwrap()
+            .get("gitlab_containers")
+            .is_none());
+        let longer = DeviceSettingChange::GitlabContainers {
+            value: crate::gitlab::ContainerTokenSettings {
+                token_days: 7,
+                rotate_hours: 12,
+                api: false,
+            },
+        };
+        assert_eq!(
+            serde_json::to_value(&longer).unwrap(),
+            json!({
+                "field": "gitlab_containers",
+                "value": { "token_days": 7, "rotate_hours": 12, "api": false },
+            })
+        );
+        assert_eq!(longer.since(), crate::message::CONTAINER_TOKENS_SINCE);
+        let mut changed = settings.clone();
+        changed.change(longer.clone());
+        assert_eq!(changed.gitlab_containers.token_days, 7);
+        assert_eq!(changed.changes_from(Some(&settings)), [longer]);
+        changed.gitlab_containers.token_days = 0;
+        assert_eq!(changed.clamped().gitlab_containers.token_days, 1);
     }
 
     #[test]

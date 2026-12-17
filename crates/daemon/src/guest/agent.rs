@@ -8,7 +8,8 @@
 //! outside every holder's tree gets nothing.
 //!
 //! Each connection carries one request line and one answer line. Neither
-//! side shuts its write half to end one.
+//! side shuts its write half to end one. The helpers are this same binary,
+//! so the answer is the guest's own [`AgentReply`].
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -17,12 +18,14 @@ use std::time::Duration;
 
 use maxhq_protocol::guest::{TokenReply, TokenWant};
 use maxhq_protocol::ids::SessionId;
+use maxhq_protocol::secret::Secret;
+use maxhq_protocol::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
 
 use super::link::{refused, Guest};
-use crate::guestlink::github_repo;
+use crate::guestlink::{github_repo, same_url};
 
 /// The longest request line.
 const REQUEST_MAX: usize = 4096;
@@ -46,6 +49,65 @@ pub(crate) enum AgentWant {
         #[serde(default)]
         repo: Option<String>,
     },
+    /// The token for the workspace's own GitLab project, for `url` as git
+    /// names it, `https://{host}/{path}`, or for the workspace's project
+    /// when unset. A URL on another host gets
+    /// [`AgentReply::Elsewhere`], since git may ask about any host.
+    Gitlab {
+        /// What git asked about.
+        #[serde(default)]
+        url: Option<String>,
+    },
+}
+
+/// What the guest answers a helper.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(crate) enum AgentReply {
+    /// The token, good until `expires_at`.
+    Token {
+        /// The token.
+        value: Secret,
+        /// When it stops working.
+        expires_at: Timestamp,
+        /// Where the GitLab it's for is, for a GitLab token.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        gitlab: Option<String>,
+    },
+    /// The workspace serves nothing on the host asked about, so the helper
+    /// says nothing and git asks its other helpers.
+    Elsewhere,
+    /// No token, and why.
+    Refused {
+        /// Why, for a person to read.
+        reason: String,
+    },
+}
+
+impl AgentReply {
+    /// The host's answer, for a GitLab at `gitlab` when it's a GitLab's.
+    fn from_host(reply: TokenReply, gitlab: Option<String>) -> Self {
+        match reply {
+            TokenReply::Token { value, expires_at } => Self::Token {
+                value,
+                expires_at,
+                gitlab,
+            },
+            TokenReply::Refused { reason } => Self::Refused { reason },
+        }
+    }
+}
+
+/// A refusal to a helper, for `reason`.
+fn declined(reason: &str) -> AgentReply {
+    AgentReply::from_host(refused(reason), None)
+}
+
+/// The host and port of an https `url`, in lower case.
+fn authority(url: &str) -> Option<String> {
+    let rest = url.trim().strip_prefix("https://")?;
+    let authority = rest.split('/').next().filter(|part| !part.is_empty())?;
+    Some(authority.to_ascii_lowercase())
 }
 
 /// Serves the agent socket for good.
@@ -72,10 +134,10 @@ pub(crate) async fn accept(
 async fn serve(guest: Arc<Guest>, mut stream: UnixStream, proc_root: Arc<Path>) {
     let reply = match tokio::time::timeout(REQUEST_WAIT, read_request(&mut stream)).await {
         Ok(Ok(want)) => answer(&guest, &stream, &proc_root, want).await,
-        Ok(Err(reason)) => refused(&reason),
-        Err(_) => refused("the request didn't come in time"),
+        Ok(Err(reason)) => declined(&reason),
+        Err(_) => declined("the request didn't come in time"),
     };
-    if let TokenReply::Refused { reason } = &reply {
+    if let AgentReply::Refused { reason } = &reply {
         tracing::info!("refused a helper a token: {reason}");
     }
     let Ok(mut line) = serde_json::to_vec(&reply) else {
@@ -114,39 +176,60 @@ async fn answer(
     stream: &UnixStream,
     proc_root: &Path,
     want: AgentWant,
-) -> TokenReply {
+) -> AgentReply {
     let pid = match stream.peer_cred() {
         Ok(cred) => match cred.pid().and_then(|pid| u32::try_from(pid).ok()) {
             Some(pid) if pid > 0 => pid,
-            _ => return refused("couldn't tell which process is asking"),
+            _ => return declined("couldn't tell which process is asking"),
         },
-        Err(err) => return refused(&format!("couldn't tell which process is asking: {err}")),
+        Err(err) => return declined(&format!("couldn't tell which process is asking: {err}")),
     };
     let holders = guest.pids.holder_pids().await;
     let Some(session) = session_of(proc_root, pid, &holders) else {
-        return refused("only a process an agent runs can ask for a token");
+        return declined("only a process an agent runs can ask for a token");
     };
     let Some(current) = guest.current() else {
-        return refused("the host isn't linked to this workspace right now");
+        return declined("the host isn't linked to this workspace right now");
     };
+    let mut gitlab = None;
     let want = match want {
         AgentWant::Codex => TokenWant::Codex,
         AgentWant::Github { repo } => {
             let Some(own) = current.repo.as_deref().and_then(github_repo) else {
-                return refused("this workspace has no GitHub repository");
+                return declined("this workspace has no GitHub repository");
             };
             if repo.is_some_and(|asked| github_repo(&asked).as_deref() != Some(own.as_str())) {
-                return refused("only the workspace's own repository gets a token");
+                return declined("only the workspace's own repository gets a token");
             }
             TokenWant::Github { repo: own }
+        }
+        AgentWant::Gitlab { url } => {
+            let (Some(own), Some(at)) = (current.repo.as_deref(), current.gitlab.as_deref()) else {
+                return match url {
+                    Some(_) => AgentReply::Elsewhere,
+                    None => declined("this workspace has no GitLab repository"),
+                };
+            };
+            if let Some(asked) = url {
+                if authority(&asked) != authority(own) {
+                    return AgentReply::Elsewhere;
+                }
+                if !same_url(&asked, own) {
+                    return declined("only the workspace's own project gets a token");
+                }
+            }
+            gitlab = Some(at.to_owned());
+            TokenWant::Gitlab {
+                repo: own.to_owned(),
+            }
         }
     };
     // Over the limit the guest refuses on its own, since the host drops a
     // link that asks too often.
     if !guest.allow_token(session) {
-        return refused("this agent asked for too many tokens in the last minute");
+        return declined("this agent asked for too many tokens in the last minute");
     }
-    current.token(session, want).await
+    AgentReply::from_host(current.token(session, want).await, gitlab)
 }
 
 /// The session whose holder `pid` runs under, walking up `PPid` in

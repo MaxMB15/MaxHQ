@@ -2538,5 +2538,21 @@
 	"{{to}} runs MaxHQ for all your devices, so that reaches your files and sign-ins there.": "{{to}} ejecuta MaxHQ para todos tus dispositivos, así que eso alcanza tus archivos e inicios de sesión allí.",
 	"Approves this move too. Later ones from {{from}} go without a card when the check finds nothing wrong and no work stays behind: only to this folder, under this account and in no higher mode. Take it back in its Agent access.": "Aprueba también este traslado. Los siguientes desde {{from}} van sin tarjeta si la comprobación no encuentra nada mal y no se queda trabajo atrás: solo a esta carpeta, con esta cuenta y nunca en un modo más alto. Puedes retirarlo en su acceso del agente.",
 	"Counts again once it's back where you allowed it": "Vuelve a contar cuando esté de nuevo donde lo permitiste",
-	"From where it runs now, to the folder and account you saw": "Desde donde se ejecuta ahora, a la carpeta y la cuenta que viste"
+	"From where it runs now, to the folder and account you saw": "Desde donde se ejecuta ahora, a la carpeta y la cuenta que viste",
+	"Give the project's full path, such as group/app.": "Indica la ruta completa del proyecto, como group/app.",
+	"GitLab containers": "Contenedores de GitLab",
+	"A day each, six hours before, by default": "Un día cada uno, seis horas antes, por defecto",
+	"A container workspace of a GitLab project gets a token for that project alone. This device makes one with your sign-in, which needs the Maintainer role, and Premium on gitlab.com, or uses one you give it. Your own sign-in never goes into a container.": "Un espacio de trabajo en contenedor de un proyecto de GitLab recibe un token solo para ese proyecto. Este dispositivo crea uno con tu sesión, lo que requiere el rol Maintainer, y Premium en gitlab.com, o usa uno que le des. Tu propia sesión nunca entra en un contenedor.",
+	"Each token lasts": "Cada token dura",
+	"GitLab ends tokens at midnight UTC, so one lasts up to a day more.": "GitLab termina los tokens a medianoche UTC, así que uno dura hasta un día más.",
+	"Make the next one": "Crear el siguiente",
+	"Before the last one ends, for a container an agent uses.": "Antes de que termine el anterior, para un contenedor que usa un agente.",
+	"Let agents use GitLab's API": "Dejar que los agentes usen la API de GitLab",
+	"glab and opening a merge request through the API need it. Without it agents clone and push, and open a merge request with git push -o merge_request.create.": "glab y abrir una merge request mediante la API lo necesitan. Sin ello, los agentes clonan y hacen push, y abren una merge request con git push -o merge_request.create.",
+	"Container tokens": "Tokens de contenedores",
+	"No tokens yet. A container makes its own when it first clones.": "Aún no hay tokens. Un contenedor crea el suyo al clonar por primera vez.",
+	"Give a token for a project": "Dar un token para un proyecto",
+	"A project access token, or a fine-grained token made for that project alone, with write_repository. This device checks it reaches nothing else before it keeps it. Its containers use it instead of making their own.": "Un token de acceso de proyecto, o un token fine-grained creado solo para ese proyecto, con write_repository. Este dispositivo comprueba que no alcance nada más antes de guardarlo. Sus contenedores lo usan en lugar de crear el suyo.",
+	"Given by you": "Dado por ti",
+	"Made for {{name}}": "Creado para {{name}}"
 }

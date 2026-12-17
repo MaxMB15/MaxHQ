@@ -142,7 +142,7 @@ The Devices and phones group has a tab for each linked device and one for Phones
 
 - Connection, at the top of a device's tab: how this computer reaches it (Reached by), the maxd it runs, its System and its Device ID, plus its protocol and build when the device says them. Select a value to copy part of it, or hover it for a copy button.
 - Address for the phone: where a phone dials the device, such as `devbox.example.net:22`. Left empty, the phone uses the one this computer uses.
-- Below Connection come the device's cards: New agents, Worktrees, Inbox, Resources, Pictures, Terminals, Claude setup-tokens, and on a device that has them, New workspaces, Skill library, Network access, GitLab and Test machines. See [Devices and links](devices.md).
+- Below Connection come the device's cards: New agents, Worktrees, Inbox, Resources, Pictures, Terminals, Claude setup-tokens, and on a device that has them, New workspaces, Skill library, Network access, GitLab, GitLab containers and Test machines. See [Devices and links](devices.md).
 - A device's page has Settings, which opens its tab here. A link to one of its cards opens the tab at that card.
 - The Phones tab has Phones, Phone pushes and Android pushes.
 
@@ -395,6 +395,22 @@ The GitLab card, on the tab of a device signed in to a GitLab, sets how often it
 - Check behind a webhook every: how often it's checked while its webhook delivers, in case one is missed. 15 minutes by default.
 - Each picks from presets or Custom…, which takes a number you type.
 - Reset to default puts them all back.
+
+## GitLab containers: tokens for a GitLab project's workspaces
+
+<!-- id: settings/gitlab-containers -->
+<!-- covers: settings/device/gitlab-containers -->
+
+The GitLab containers card, on the tab of a device that makes workspaces, sets the tokens its containers of GitLab projects clone and push with. Your own sign-in reaches every project you can, so it never goes into a container. Each workspace gets a token for its project alone instead: one the device makes with your sign-in to that GitLab, or one you give it.
+
+- A token the device makes is a project access token named after the workspace, such as MaxHQ workspace mhq-app, with the Developer role. Making one needs your sign-in to that host on the device, not Read only, the Maintainer role on the project, and Premium or Ultimate on gitlab.com. Where it can't, the workspace says why, and a token you give works instead.
+- Each token lasts: 1 day by default, up to 30. GitLab ends tokens at midnight UTC, so one lasts up to a day more.
+- Make the next one: 6 hours before the last one ends, by default, for a container an agent uses. The old one is revoked. A container no agent used lets its token run out, and its next clone or push makes another.
+- Let agents use GitLab's API: on by default. It gives the token the `api` scope beside `read_repository` and `write_repository`, which glab and opening a merge request through the API need. Off, agents clone and push, and open a merge request with `git push -o merge_request.create`.
+- Each picks from presets or Custom…, which takes a number you type. Reset to default puts all three back.
+- Container tokens lists the tokens the device holds, each with its project, what it may do and when it ends. Revoke ends one the device made, and the workspace's next clone or push makes another. Forget drops one you gave from the device; it stays on GitLab until you revoke it there.
+- Give a token for a project takes a project access token, or a fine-grained token made for that project alone, with `write_repository`. Type the Host and the Project's full path, such as group/app, paste the Token and click Send. The device checks the token reaches that project alone and may push before it keeps it, and turns down your own personal access token. It's pasted on the computer, not the phone.
+- Deleting a workspace revokes the token made for it. Inside the container, git's credential helper and a `glab` wrapper answer for that project on that GitLab only, and a container of a GitLab project has to reach that host's HTTPS port, so a GitLab on a private address can't serve one.
 
 ## Phone pushes: the APNs key
 

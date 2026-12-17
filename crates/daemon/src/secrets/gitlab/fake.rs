@@ -9,7 +9,9 @@
 //! answers the REST and GraphQL reads and writes a merge request's source
 //! makes, and those of the runs that wait on you, its manual jobs and its
 //! deployments held for approval, and a project's webhooks, from what the
-//! test put in its state. It keeps every request it got, and can answer
+//! test put in its state. It makes and revokes project access tokens for
+//! containers, whose bots reach that project alone. It keeps every request
+//! it got, and can answer
 //! every one with 429.
 
 use std::collections::{HashMap, VecDeque};
@@ -86,12 +88,28 @@ pub struct State {
     pub may_write: bool,
     /// What holds the project's pipelines, for the runs that wait on you.
     pub gates: Gates,
+    /// Whether the user who signed in is a Maintainer of the project.
+    pub maintainer: bool,
+    /// Whether the project may have project access tokens, which gitlab.com
+    /// keeps to Premium and Ultimate.
+    pub project_tokens: bool,
+    /// The project access tokens made, as GitLab lists them, with the token
+    /// itself and whether it was revoked.
+    pub made: Vec<Value>,
+    /// The tokens whose user is a project's bot, which belongs to that
+    /// project alone.
+    pub bots: Vec<String>,
     /// The project's webhooks, as made, with their secrets.
     pub hooks: Vec<Value>,
     /// Whether this GitLab is older than signed webhooks, so it takes no
     /// signing secret.
     pub unsigned_hooks: bool,
 }
+
+/// The project every token reaches: its ID and its path.
+pub const PROJECT_ID: u64 = 42;
+/// The project's path.
+pub const PROJECT_PATH: &str = "group/app";
 
 /// A project's pipelines, jobs and deployments, as REST gives them.
 #[derive(Default)]
@@ -183,6 +201,24 @@ impl Fake {
         rest.split(':').next().unwrap_or_default().to_owned()
     }
 
+    /// A project access token you made for the project, with `scopes`,
+    /// whose bot belongs to the project alone.
+    pub fn bot_token(&self, scopes: &[&'static str]) -> String {
+        let token = self.token(scopes);
+        self.state().bots.push(token.clone());
+        token
+    }
+
+    /// The project access tokens made that weren't revoked.
+    pub fn live_made(&self) -> Vec<Value> {
+        self.state()
+            .made
+            .iter()
+            .filter(|made| made["revoked"] == false)
+            .cloned()
+            .collect()
+    }
+
     /// A personal access token that works, with `scopes`.
     pub fn token(&self, scopes: &[&'static str]) -> String {
         let mut state = self.state();
@@ -213,9 +249,25 @@ impl Default for State {
             rate: None,
             may_write: true,
             gates: Gates::default(),
+            maintainer: true,
+            project_tokens: true,
+            made: Vec::new(),
+            bots: Vec::new(),
             hooks: Vec::new(),
             unsigned_hooks: false,
         }
+    }
+}
+
+/// A scope by its name, as the fake keeps scopes.
+fn scope(name: &str) -> &'static str {
+    match name {
+        "api" => "api",
+        "read_api" => "read_api",
+        "read_repository" => "read_repository",
+        "write_repository" => "write_repository",
+        "read_user" => "read_user",
+        _ => "other",
     }
 }
 
@@ -415,6 +467,10 @@ impl State {
                 let Some(scopes) = token.and_then(|token| self.tokens.get(token)).cloned() else {
                     return (401, json!({ "message": "401 Unauthorized" }));
                 };
+                let token = token.unwrap_or_default();
+                if let Some(answer) = self.containers(method, target, token, body) {
+                    return answer;
+                }
                 self.api(method, target, &scopes, body)
             }
         }
@@ -434,6 +490,129 @@ impl State {
             "refresh_token": refresh,
             "created_at": 1_765_000_000,
         })
+    }
+
+    /// What the API answers about the project's own access tokens and who
+    /// a token reaches, or none for anything else.
+    fn containers(
+        &mut self,
+        method: &str,
+        target: &str,
+        token: &str,
+        body: &Value,
+    ) -> Option<(u16, Value)> {
+        let (path, query) = target.split_once('?').unwrap_or((target, ""));
+        let bot = self.bots.iter().any(|known| known == token);
+        let tokens_path = format!("/api/v4/projects/{PROJECT_ID}/access_tokens");
+        Some(match (method, path) {
+            ("GET", "/api/v4/projects") if query.contains("membership=true") => {
+                let mine = json!({ "id": PROJECT_ID, "path_with_namespace": PROJECT_PATH });
+                let other = json!({ "id": 7, "path_with_namespace": "someone/else" });
+                (
+                    200,
+                    if bot {
+                        json!([mine])
+                    } else {
+                        json!([mine, other])
+                    },
+                )
+            }
+            ("POST", path) if path == tokens_path => {
+                if !self.project_tokens {
+                    return Some((
+                        403,
+                        json!({ "message": "403 Forbidden - Project access tokens are not available on this plan" }),
+                    ));
+                }
+                if !self.maintainer || bot {
+                    return Some((403, json!({ "message": "403 Forbidden" })));
+                }
+                self.issued += 1;
+                let value = format!("{TOKEN_PREFIX}{}", self.issued);
+                let scopes: Vec<&'static str> = body["scopes"]
+                    .as_array()
+                    .map(|scopes| scopes.iter().filter_map(Value::as_str).map(scope).collect())
+                    .unwrap_or_default();
+                self.tokens.insert(value.clone(), scopes);
+                self.bots.push(value.clone());
+                let id = 100 + self.made.len() as u64;
+                let made = json!({
+                    "id": id,
+                    "name": body["name"],
+                    "description": body["description"],
+                    "scopes": body["scopes"],
+                    "expires_at": body["expires_at"],
+                    "access_level": body["access_level"],
+                    "active": true,
+                    "revoked": false,
+                    "token": value,
+                });
+                self.made.push(made.clone());
+                (201, made)
+            }
+            ("DELETE", path) if path.starts_with(&format!("{tokens_path}/")) => {
+                if !self.maintainer || bot {
+                    return Some((403, json!({ "message": "403 Forbidden" })));
+                }
+                let id = path
+                    .rsplit('/')
+                    .next()
+                    .and_then(|id| id.parse::<u64>().ok());
+                match self.made.iter().position(|made| made["id"].as_u64() == id) {
+                    Some(at) => {
+                        self.revoke(at);
+                        (204, Value::Null)
+                    }
+                    None => (404, json!({ "message": "404 Not Found" })),
+                }
+            }
+            ("DELETE", "/api/v4/personal_access_tokens/self") => {
+                match self.made.iter().position(|made| made["token"] == token) {
+                    Some(at) => self.revoke(at),
+                    None => {
+                        self.tokens.remove(token);
+                    }
+                }
+                (204, Value::Null)
+            }
+            ("GET", path)
+                if path
+                    .strip_prefix("/api/v4/projects/")
+                    .is_some_and(|rest| !rest.contains('/')) =>
+            {
+                let rest = path.strip_prefix("/api/v4/projects/").unwrap_or_default();
+                let asked = url::form_urlencoded::parse(rest.as_bytes())
+                    .next()
+                    .map(|(name, _)| name.into_owned())
+                    .unwrap_or_default();
+                if bot && !asked.eq_ignore_ascii_case(PROJECT_PATH) {
+                    return Some((404, json!({ "message": "404 Project Not Found" })));
+                }
+                let level = if bot || !self.maintainer { 30 } else { 40 };
+                let mut project = self.project.clone();
+                project["id"] = json!(PROJECT_ID);
+                project["path_with_namespace"] = json!(PROJECT_PATH);
+                // A role the test set stands, except for a bot's.
+                if bot || project.get("permissions").is_none() {
+                    project["permissions"] = json!({
+                        "project_access": { "access_level": level },
+                        "group_access": null,
+                    });
+                }
+                (200, project)
+            }
+            _ => return None,
+        })
+    }
+
+    /// Revokes the made token at `at`.
+    fn revoke(&mut self, at: usize) {
+        let made = &mut self.made[at];
+        made["revoked"] = json!(true);
+        made["active"] = json!(false);
+        if let Some(value) = made["token"].as_str() {
+            self.tokens.remove(value);
+        }
     }
 
     /// What the API answers a signed-in request.

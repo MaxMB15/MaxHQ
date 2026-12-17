@@ -1563,5 +1563,15 @@
 	"Check for events every": "Vérifier les événements toutes les",
 	"For GitLab events tasks on a project with no webhook of this device's.": "Pour les tâches d'événements GitLab sur un projet sans webhook de cet appareil.",
 	"Check behind a webhook every": "Vérifier derrière un webhook toutes les",
-	"While the project's webhook delivers, in case one is missed.": "Tant que le webhook du projet livre, au cas où un événement serait manqué."
+	"While the project's webhook delivers, in case one is missed.": "Tant que le webhook du projet livre, au cas où un événement serait manqué.",
+	"Revoking": "Révocation",
+	"Couldn't drop the container token": "Impossible de retirer le jeton du conteneur",
+	"Ends {{date}}": "Prend fin le {{date}}",
+	"{{path}} on {{host}}": "{{path}} sur {{host}}",
+	"Revoke it on GitLab? The workspace's next clone or push makes another.": "Le révoquer sur GitLab ? Le prochain clonage ou push de l'espace de travail en crée un autre.",
+	"Forget it here? It stays on GitLab until you revoke it there.": "L'oublier ici ? Il reste sur GitLab jusqu'à ce que vous le révoquiez là-bas.",
+	"project token": "jeton de projet",
+	"A token made for this project alone": "Un jeton créé pour ce seul projet",
+	"Kept for {{path}}'s containers.": "Gardé pour les conteneurs de {{path}}.",
+	"GitLab containers on {{name}}": "Conteneurs GitLab sur {{name}}"
 }

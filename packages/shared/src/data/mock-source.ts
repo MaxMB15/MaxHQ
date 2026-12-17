@@ -489,6 +489,14 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 				commit();
 				return base.length < before;
 			},
+			gave: (device, kind) =>
+				hold({
+					id: `cred-gitlab-project-${device}-${kind.host}/${kind.path.toLowerCase()}`,
+					device,
+					kind,
+					stored_at: now(),
+					problem: null,
+				}),
 		},
 	});
 	const withPulls = (entities: Entity[]): Entity[] =>

@@ -189,8 +189,12 @@ const USAGE: &str = "usage:
   maxd guest codex <program> [args...]
                            fetch Codex's model catalog, then run Codex
   maxd guest git-credential get
-                           git's credential helper, for github.com
+                           git's credential helper, for github.com and
+                           the workspace's own GitLab
   maxd guest github-token  print a token for the workspace's repo, for gh
+  maxd guest gitlab-token  print the token for the workspace's GitLab project
+  maxd guest glab <program> [args...]
+                           run glab with that token and its GitLab
   maxd guest probe <targets.json>
                            try each target and print what answered
   maxd host check          compare this host with its maxhq-host.toml
@@ -728,6 +732,7 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
             runtime: runtime.clone(),
             codex: Arc::new(guestlink::ChatGptSignIn),
             github: Arc::new(guestlink::GithubApp),
+            gitlab: Arc::new(guestlink::GitlabProjects),
             upgrader: Arc::new(workspace::GuestInstall(incus.clone())),
             guest_binary: guestlink::guest_binary(),
             keepalive: guestlink::Config::KEEPALIVE,
@@ -1130,6 +1135,8 @@ struct GuestSetup {
     codex: Arc<dyn guestlink::CodexTokens>,
     /// The GitHub token broker.
     github: Arc<dyn guestlink::GithubTokens>,
+    /// The GitLab token broker.
+    gitlab: Arc<dyn guestlink::GitlabTokens>,
     /// What installs this build's guest in a container.
     upgrader: Arc<dyn guestlink::Upgrader>,
     /// The guest binary it installs.
@@ -1183,6 +1190,7 @@ fn link_guests(
             owners: Arc::new(owners.clone()),
             codex: with.codex,
             github: with.github,
+            gitlab: with.gitlab,
             upgrader: with.upgrader,
             guest_binary: with.guest_binary,
             files: Arc::new(transfers.clone()),

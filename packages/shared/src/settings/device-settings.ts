@@ -23,6 +23,12 @@ import {
 } from "../bindings";
 import type { DeviceSettings } from "../fleet/wire";
 import {
+	containerTokensOf,
+	filledContainerTokens,
+	makesContainerTokens,
+	sameContainerTokens,
+} from "../forge/container-tokens";
+import {
 	filledGitlabSettings,
 	gitlabSettingsOf,
 	readsGitlab,
@@ -122,6 +128,7 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		remembered_addresses: filledRemembered(kept?.remembered_addresses),
 		move_limits: moveLimitsOf(view, device),
 		repeat_alert_minutes: kept?.repeat_alert_minutes ?? DEFAULT_REPEAT_MINUTES,
+		gitlab_containers: containerTokensOf(view, device),
 	};
 };
 
@@ -171,6 +178,10 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	sameActionSettings(filledActionSettings(a.actions), filledActionSettings(b.actions)) &&
 	sameRunGateSettings(filledRunGateSettings(a.run_gates), filledRunGateSettings(b.run_gates)) &&
 	sameGitlabSettings(filledGitlabSettings(a.gitlab), filledGitlabSettings(b.gitlab)) &&
+	sameContainerTokens(
+		filledContainerTokens(a.gitlab_containers),
+		filledContainerTokens(b.gitlab_containers)
+	) &&
 	sameLocalSettings(a.local_models, b.local_models) &&
 	a.skill_library === b.skill_library &&
 	a.network.on === b.network.on &&
@@ -346,6 +357,8 @@ export type SettingsWhy = {
 	readonly moves: string | null;
 	/** How long a repeated alert stays quiet, which needs a `maxd` that keeps it. */
 	readonly repeatAlerts: string | null;
+	/** How GitLab projects' containers get tokens, which needs a `maxd` that makes them. */
+	readonly containerTokens: string | null;
 };
 
 /** Why each part of `device`'s settings can't change, given whether it answers. */
@@ -398,5 +411,6 @@ export const settingsWhy = (
 		remembered: tooOld(keepsRemembered(view, device), true),
 		moves: tooOld(checksMoves(view, device), true),
 		repeatAlerts: tooOld(knowsRepeatAlerts(view, device), false),
+		containerTokens: tooOld(makesContainerTokens(view, device), true),
 	};
 };

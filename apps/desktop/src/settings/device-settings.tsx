@@ -123,6 +123,7 @@ import { offersSkills, skillLibrary } from "@maxhq/shared/skills/library";
 import { kindLabel, offersTestHosts } from "@maxhq/shared/test-hosts/hosts";
 import { deviceLive, placesOn } from "@maxhq/shared/test-hosts/place";
 import { deviceName } from "@maxhq/shared/view/select";
+import { filledContainerTokens } from "@maxhq/shared/forge/container-tokens";
 import { filledGitlabSettings, runsGitlabEvents } from "@maxhq/shared/forge/gitlab-settings";
 import { gitlabSignIns } from "@maxhq/shared/forge/sign-ins";
 import { wordingFor } from "@maxhq/shared/lib/os";
@@ -142,6 +143,7 @@ import {
 } from "./controls";
 import { AgentLimitRows, type AgentLimitsPart, AgentMemoryUsage } from "./agent-limits";
 import { CompactAtDefaultRows, EffortDefaultRows } from "./effort-defaults";
+import { GitlabContainersCard, gitlabContainersTerms } from "./gitlab-containers";
 import { GitlabReadsCard, gitlabReadsTerms } from "./gitlab-reads";
 import { type Custom, minutes, PresetPick, ResetRow } from "./prompts-settings";
 import { PhoneAddress } from "./phones-settings";
@@ -179,6 +181,7 @@ type Part =
 	| "tokens"
 	| "pictures"
 	| "gitlab"
+	| "gitlab-containers"
 	| "workflow-quiet"
 	| "worktrees"
 	| "guidance"
@@ -404,6 +407,11 @@ export const deviceCards = (view: ViewState, device: DeviceId): readonly DeviceC
 	}
 	if (gitlabSignIns(view).some((signIn) => signIn.device === device)) {
 		cards.push({ id: "gitlab-reads", terms: gitlabReadsTerms() });
+	}
+	// A device that makes workspaces makes containers for GitLab projects
+	// too, with or without a sign-in there.
+	if (record?.workspace_host) {
+		cards.push({ id: "gitlab-containers", terms: gitlabContainersTerms() });
 	}
 	if (offersTestHosts(view, device)) {
 		cards.push({
@@ -1364,6 +1372,18 @@ const Cards = ({
 					note={noteFor("gitlab")}
 					events={runsGitlabEvents(view, device)}
 					onSave={(gitlab) => void save("gitlab", { gitlab })}
+				/>
+			) : null}
+			{shows("gitlab-containers") ? (
+				<GitlabContainersCard
+					device={device}
+					name={name}
+					shown={filledContainerTokens(shown.gitlab_containers)}
+					why={why.containerTokens}
+					note={noteFor("gitlab-containers")}
+					onSave={(settings) =>
+						void save("gitlab-containers", { gitlab_containers: settings })
+					}
 				/>
 			) : null}
 		</>

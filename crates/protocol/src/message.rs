@@ -1690,6 +1690,30 @@ pub enum ClientMessage {
         /// The host.
         host: String,
     },
+    /// Gives this device a token you made for one project on a forge's
+    /// host, such as a GitLab project access token or a fine-grained
+    /// token, for its container workspaces of that project to clone and
+    /// push with instead of one it makes with your sign-in. The device
+    /// checks the token reaches that project alone and may push before it
+    /// keeps it, and it goes only into those workspaces. The outcome is
+    /// [`ActionOutcome::Done`] once it's kept, and the device publishes a
+    /// [`crate::model::CredentialKind::GitlabProject`]. Since
+    /// [`CONTAINER_TOKENS_SINCE`].
+    SetForgeProjectToken {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The forge the host is.
+        forge: Forge,
+        /// The host, such as "gitlab.com".
+        host: String,
+        /// The project's full path, such as "group/app".
+        path: String,
+        /// The token.
+        token: Secret,
+        /// Where its API is and a CA certificate, for a host this device
+        /// hasn't signed in to. A sign-in's own are used otherwise.
+        setup: ForgeHostSetup,
+    },
 
     // Signing in again.
     /// Runs the CLI's own login for a Claude, Codex or Cursor account that
@@ -2899,6 +2923,7 @@ impl ClientMessage {
             | Self::CheckForgeSignIn { .. }
             | Self::SetForgeToken { .. }
             | Self::ForgetForgeSignIn { .. } => GITLAB_SINCE,
+            Self::SetForgeProjectToken { .. } => CONTAINER_TOKENS_SINCE,
             Self::GetPull { host: Some(_), .. }
             | Self::PullFiles { host: Some(_), .. }
             | Self::PullComments { host: Some(_), .. }
@@ -3045,6 +3070,7 @@ impl ClientMessage {
             | Self::CheckForgeSignIn { key, .. }
             | Self::SetForgeToken { key, .. }
             | Self::ForgetForgeSignIn { key, .. }
+            | Self::SetForgeProjectToken { key, .. }
             | Self::BeginCliLogin { key, .. }
             | Self::FinishCliLogin { key, .. }
             | Self::CheckCliLogin { key, .. }
@@ -4039,6 +4065,14 @@ pub const GITLAB_EVENTS_SINCE: u32 = 108;
 /// that runs the app refuses the ask, and the agent reads that you can move
 /// it yourself.
 pub const MOVE_FROM_ELSEWHERE_SINCE: u32 = 109;
+
+/// The first protocol whose `maxd` makes container workspaces for GitLab
+/// projects: it takes [`ClientMessage::SetForgeProjectToken`], publishes
+/// [`crate::model::CredentialKind::GitlabProject`] and keeps
+/// [`crate::model::DeviceSettings::gitlab_containers`]. An older client
+/// drops those credentials, and the app sends the message and the setting
+/// to no older `maxd`. Since protocol 110.
+pub const CONTAINER_TOKENS_SINCE: u32 = 110;
 
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -5802,6 +5836,7 @@ mod tests {
                         remembered_addresses: Default::default(),
                         move_limits: Default::default(),
                         repeat_alert_minutes: 10,
+                        gitlab_containers: Default::default(),
                     }),
                 },
             ),
@@ -7432,6 +7467,7 @@ mod tests {
             remembered_addresses: Default::default(),
             move_limits: Default::default(),
             repeat_alert_minutes: 10,
+            gitlab_containers: Default::default(),
         };
         assert_eq!(old.changes_from(Some(&old)), []);
         let new = DeviceSettings {
@@ -8214,6 +8250,20 @@ mod tests {
         };
         assert_eq!(token.since(), GITLAB_SINCE);
         assert_eq!(round_trip(&token)["type"], json!("set_forge_token"));
+        let project = ClientMessage::SetForgeProjectToken {
+            key,
+            forge: Forge::Gitlab,
+            host: "gitlab.com".into(),
+            path: "group/app".into(),
+            token: Secret::from("test-not-a-real-token".to_owned()),
+            setup: ForgeHostSetup::default(),
+        };
+        assert_eq!(project.since(), CONTAINER_TOKENS_SINCE);
+        assert!(!project.reaches(Some(CONTAINER_TOKENS_SINCE - 1)));
+        assert_eq!(project.action_key(), Some(key));
+        let value = round_trip(&project);
+        assert_eq!(value["type"], json!("set_forge_project_token"));
+        assert_eq!(value["path"], json!("group/app"));
     }
 
     #[test]

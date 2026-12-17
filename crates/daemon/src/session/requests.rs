@@ -360,6 +360,7 @@ impl Manager {
             | ClientMessage::CheckForgeSignIn { .. }
             | ClientMessage::SetForgeToken { .. }
             | ClientMessage::ForgetForgeSignIn { .. }
+            | ClientMessage::SetForgeProjectToken { .. }
             | ClientMessage::BeginCliLogin { .. }
             | ClientMessage::FinishCliLogin { .. }
             | ClientMessage::CheckCliLogin { .. }

@@ -53,6 +53,8 @@ pub struct Config {
     pub data: PathBuf,
     /// Mints GitHub tokens for the clone and the push preflight.
     pub github: Arc<dyn Github>,
+    /// Makes and revokes the tokens of GitLab projects' containers.
+    pub gitlab: Arc<dyn super::Gitlab>,
     /// The links to each guest.
     pub links: Arc<dyn GuestLinks>,
     /// The guest binary. None looks for it where
@@ -80,6 +82,7 @@ impl Config {
             runtime,
             data,
             github: Arc::new(super::Broker),
+            gitlab: Arc::new(super::GitlabBroker),
             links: Arc::new(super::NoLinks),
             guest_binary: None,
             recipe: RECIPE_VERSION,
@@ -486,9 +489,10 @@ impl Manager {
     /// Forgets a workspace whose instance is gone.
     pub(super) fn forget(&self, workspace: WorkspaceId) {
         let mut shared = self.shared();
-        if shared.records.remove(&workspace).is_none() {
+        let Some(record) = shared.records.remove(&workspace) else {
             return;
-        }
+        };
+        let gitlab = record.keys.gitlab.is_some();
         if let Err(error) = self.inner.config.db.remove_workspace(workspace) {
             warn!(%workspace, %error, "couldn't forget a workspace");
         }
@@ -498,6 +502,12 @@ impl Manager {
         drop(shared);
         self.inner.config.links.forget(workspace);
         crate::skills::deliver::forget_workspace(workspace);
+        // A GitLab project's container had a token of its own, which goes
+        // with it.
+        if gitlab && let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            let tokens = self.inner.config.gitlab.clone();
+            runtime.spawn(async move { tokens.revoke(workspace).await });
+        }
     }
 
     /// Writes a record to the database and the hub. Callers hold the lock,

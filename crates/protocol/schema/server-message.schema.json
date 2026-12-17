@@ -7023,6 +7023,33 @@
         "strong"
       ]
     },
+    "ContainerTokenSettings": {
+      "description": "How the tokens a device makes for GitLab projects in its container\nworkspaces live. GitLab has nothing like a GitHub App's one-hour token,\nso each workspace gets a project access token of its own, made with\nyour sign-in and ended when the workspace goes, or uses a token you\nmade for the project. Your own sign-in never goes into a container. A\n`maxd` from before [`crate::message::CONTAINER_TOKENS_SINCE`] leaves it\nout, which reads as the defaults.",
+      "type": "object",
+      "properties": {
+        "api": {
+          "description": "Whether the token may use GitLab's API, the `api` scope, which\n`glab` and opening a merge request through the API need. Without\nit the token only clones and pushes, with `read_repository` and\n`write_repository`, and an agent opens a merge request with the\npush options `merge_request.create`.",
+          "type": "boolean",
+          "default": true
+        },
+        "rotate_hours": {
+          "description": "Hours before a token ends that the device makes the next one, from\n1 to [`MAX_ROTATE_HOURS`].",
+          "type": "integer",
+          "format": "uint16",
+          "default": 6,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "token_days": {
+          "description": "Days each token MaxHQ makes lasts, from 1 to [`MAX_TOKEN_DAYS`].\nGitLab ends a token at midnight UTC, so one lasts at least this\nlong and less than a day more.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 1,
+          "maximum": 65535,
+          "minimum": 0
+        }
+      }
+    },
     "ContainerUse": {
       "description": "What one container workspace has used in all, as Incus counts it.",
       "type": "object",
@@ -7482,6 +7509,66 @@
             "login",
             "method",
             "read_only"
+          ]
+        },
+        {
+          "description": "A token for one GitLab project that container workspaces on this\ndevice clone and push with: a project access token the device made\nwith your sign-in for one workspace, which it ends when the\nworkspace goes, or a token you made for the project and gave it.\nNever your own sign-in. A client from before\n[`crate::message::CONTAINER_TOKENS_SINCE`] drops this credential.",
+          "type": "object",
+          "properties": {
+            "expires_at": {
+              "description": "When GitLab ends it.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "host": {
+              "description": "The host, in lower case, such as \"gitlab.com\".",
+              "type": "string"
+            },
+            "name": {
+              "description": "The token's name on GitLab.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "path": {
+              "description": "The project's full path, such as \"group/app\".",
+              "type": "string"
+            },
+            "scopes": {
+              "description": "What GitLab lets it do, such as `write_repository`.",
+              "type": "array",
+              "default": [],
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "gitlab_project"
+            },
+            "workspace": {
+              "description": "The workspace the device made it for, or none for a token you\ngave it, which every workspace of the project here uses.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkspaceId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "host",
+            "path"
           ]
         },
         {
@@ -8992,6 +9079,24 @@
             "field",
             "value"
           ]
+        },
+        {
+          "description": "See [`DeviceSettings::gitlab_containers`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "gitlab_containers"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "$ref": "#/$defs/ContainerTokenSettings"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
         }
       ]
     },
@@ -9097,6 +9202,10 @@
         "gitlab": {
           "description": "How often `maxd` reads its GitLab hosts' merge requests and how\nmuch of each rate window it leaves for you. A `maxd` from before\n[`crate::message::GITLAB_SINCE`] leaves it out, which reads as the\ndefaults.",
           "$ref": "#/$defs/GitlabSettings"
+        },
+        "gitlab_containers": {
+          "description": "How long the tokens this device makes for GitLab projects in its\ncontainer workspaces last, how long before one ends the next is\nmade, and whether they may use GitLab's API. A `maxd` from before\n[`crate::message::CONTAINER_TOKENS_SINCE`] leaves it out, which\nreads as the defaults.",
+          "$ref": "#/$defs/ContainerTokenSettings"
         },
         "history_mib": {
           "description": "How much of each agent's history `maxd` keeps, in MiB from\n[`HISTORY_MIB`], or 0 for no limit. Past it the oldest items leave\nthe agent's timeline on this device, though the CLI's own history\nkeeps them. A `maxd` from before this leaves it out.",

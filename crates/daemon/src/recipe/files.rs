@@ -52,10 +52,13 @@ ExecStart=/usr/local/bin/maxd guest --test-host
 pub const GITCONFIG_PATH: &str = "/etc/gitconfig";
 
 /// Git's system config. The recipe owns the whole file, since Debian ships
-/// none. Git adds `get`, `store` or `erase` to the helper's command.
+/// none. Git adds `get`, `store` or `erase` to the helper's command. The
+/// helper answers for github.com and for the workspace's own GitLab, which
+/// can be any host, and says nothing for the rest, so git asks every host
+/// over https and names the project in the path.
 pub const GITCONFIG: &str = "\
 # Written by the MaxHQ recipe, which replaces any change made here.
-[credential \"https://github.com\"]
+[credential]
 \thelper = !/usr/local/bin/maxd guest git-credential
 \tuseHttpPath = true
 ";
@@ -73,6 +76,20 @@ set -e
 GH_TOKEN=\"$(/usr/local/bin/maxd guest github-token)\"
 export GH_TOKEN
 exec /usr/bin/gh \"$@\"
+";
+
+/// Where the `glab` wrapper lives. It comes before `/usr/bin` on `PATH`.
+pub const GLAB_WRAPPER_PATH: &str = "/usr/local/bin/glab";
+
+/// Runs the `glab` installed in the container, if any, with the token for
+/// the workspace's GitLab project and that GitLab as its host. `maxd`
+/// refuses to run it without a token, so `glab` never uses a login of its
+/// own.
+pub const GLAB_WRAPPER: &str = "\
+#!/bin/sh
+# Written by the MaxHQ recipe. Runs the glab installed in this container
+# with a token for this workspace's GitLab project alone.
+exec /usr/local/bin/maxd guest glab /usr/bin/glab \"$@\"
 ";
 
 /// The agent user's `.bashrc`.

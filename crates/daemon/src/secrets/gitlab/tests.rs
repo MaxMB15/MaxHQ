@@ -16,13 +16,18 @@ use maxhq_protocol::Secret;
 use reqwest::Method;
 use serde_json::{json, Value};
 
+use maxhq_protocol::gitlab::ContainerTokenSettings;
+use maxhq_protocol::ids::WorkspaceId;
+use maxhq_protocol::state::{Change, Entity, EntityKey};
+
+use super::containers::CONTAINERS_FILE;
 use super::fake::{merge_request, Fake, CLIENT_ID, LOGIN, USER_CODE};
 use super::{GitlabError, Glab, GITLAB_FILE};
 use crate::pulls::gitlab::GitlabReads;
 use crate::pulls::source::PullSource;
 use crate::secrets::chatgpt::Issuer;
 use crate::secrets::github::{Ran, RunError};
-use crate::secrets::testing::{hub, Clock, UNUSED_ISSUER};
+use crate::secrets::testing::{at, hub, Clock, UNUSED_ISSUER};
 use crate::secrets::{github, Secrets, DIR};
 use crate::session::clock::FakeClock;
 use crate::testing::TempDir;
@@ -651,4 +656,370 @@ async fn a_gitlab_behind_your_own_ca_is_reached_with_it() {
         matches!(refused, ActionOutcome::Refused { .. }),
         "{refused:?}"
     );
+}
+
+// Tokens for container workspaces of a GitLab project.
+
+/// The container tokens the hub shows on this device.
+fn container_credentials(secrets: &Secrets) -> Vec<Credential> {
+    crate::secrets::testing::credentials(secrets)
+        .into_iter()
+        .filter(|credential| matches!(credential.kind, CredentialKind::GitlabProject { .. }))
+        .collect()
+}
+
+/// The requests the fake got, as "METHOD /path".
+fn asked(fake: &Fake) -> Vec<String> {
+    fake.state()
+        .requests
+        .iter()
+        .map(|request| format!("{} {}", request.method, request.target))
+        .collect()
+}
+
+/// The access token the device signed in with.
+fn your_token(rig: &Rig) -> String {
+    rig.file().unwrap()["sessions"][0]["access_token"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// Sets this device's container token settings.
+fn container_settings(secrets: &Secrets, value: ContainerTokenSettings) {
+    let hub = &secrets.inner.hub;
+    let Some(Entity::DeviceSettings(mut settings)) =
+        hub.get(&EntityKey::DeviceSettings(hub.device().id))
+    else {
+        panic!("a hub has settings");
+    };
+    settings.gitlab_containers = value;
+    hub.apply([Change::Upsert {
+        value: Entity::DeviceSettings(settings),
+    }]);
+}
+
+fn workspace() -> WorkspaceId {
+    WorkspaceId::derive("ws")
+}
+
+#[tokio::test]
+async fn a_container_gets_a_token_for_its_project_alone_never_yours() {
+    let rig = Rig::new().await;
+    assert_eq!(rig.token(&["api"], false).await, ActionOutcome::Done);
+    let yours = your_token(&rig);
+    let token = rig
+        .secrets
+        .container_token(workspace(), &rig.repo(), "mhq-app")
+        .await
+        .unwrap();
+    assert_ne!(token.value.expose(), yours);
+    // A project access token for the workspace, as a Developer, with what
+    // cloning, pushing and opening a merge request take, ending on the
+    // first midnight a day away.
+    let [made] = rig.fake.live_made().try_into().unwrap();
+    assert_eq!(made["token"], token.value.expose());
+    assert_eq!(made["name"], "MaxHQ workspace mhq-app");
+    assert_eq!(made["access_level"], 30);
+    assert_eq!(
+        made["scopes"],
+        json!(["read_repository", "write_repository", "api"])
+    );
+    assert_eq!(made["expires_at"], "2026-12-16");
+    assert_eq!(token.expires_at, at("2026-12-16T00:00:00Z"));
+    // It shows as the workspace's, without the token.
+    let [credential] = container_credentials(&rig.secrets).try_into().unwrap();
+    let CredentialKind::GitlabProject {
+        path,
+        workspace: shown,
+        name,
+        ..
+    } = &credential.kind
+    else {
+        unreachable!()
+    };
+    assert_eq!(
+        (path.as_str(), *shown, name.as_deref()),
+        (
+            "group/app",
+            Some(workspace()),
+            Some("MaxHQ workspace mhq-app")
+        )
+    );
+    assert!(!serde_json::to_string(&credential)
+        .unwrap()
+        .contains("glpat-"));
+
+    // Asked again, it's the same one, with no new token on GitLab.
+    let before = asked(&rig.fake).len();
+    let again = rig
+        .secrets
+        .container_token(workspace(), &rig.repo(), "mhq-app")
+        .await
+        .unwrap();
+    assert_eq!(again.value, token.value);
+    assert_eq!(asked(&rig.fake).len(), before);
+
+    // A second start reads it back.
+    let reopened = open(&rig.temp, &rig.clock).await;
+    let kept = reopened
+        .container_token(workspace(), &rig.repo(), "mhq-app")
+        .await
+        .unwrap();
+    assert_eq!(kept.value, token.value);
+}
+
+#[tokio::test]
+async fn a_token_without_the_api_scope_only_clones_and_pushes() {
+    let rig = Rig::new().await;
+    assert_eq!(rig.token(&["api"], false).await, ActionOutcome::Done);
+    container_settings(
+        &rig.secrets,
+        ContainerTokenSettings {
+            token_days: 7,
+            rotate_hours: 6,
+            api: false,
+        },
+    );
+    rig.secrets
+        .container_token(workspace(), &rig.repo(), "mhq-app")
+        .await
+        .unwrap();
+    let [made] = rig.fake.live_made().try_into().unwrap();
+    assert_eq!(
+        made["scopes"],
+        json!(["read_repository", "write_repository"])
+    );
+    assert_eq!(made["expires_at"], "2026-12-22");
+}
+
+#[tokio::test]
+async fn the_next_token_comes_before_the_last_one_ends_and_the_old_one_is_revoked() {
+    let rig = Rig::new().await;
+    assert_eq!(rig.token(&["api"], false).await, ActionOutcome::Done);
+    let first = rig
+        .secrets
+        .container_token(workspace(), &rig.repo(), "mhq-app")
+        .await
+        .unwrap();
+    // Until six hours before it ends, it stays.
+    rig.clock.set(at("2026-12-15T17:59:00Z"));
+    let same = rig
+        .secrets
+        .container_token(workspace(), &rig.repo(), "mhq-app")
+        .await
+        .unwrap();
+    assert_eq!(same.value, first.value);
+    // Then the hourly check makes the next one, and revokes the first.
+    rig.clock.set(at("2026-12-15T18:30:00Z"));
+    rig.secrets.keep_gitlab().await;
+    let [made] = rig.fake.live_made().try_into().unwrap();
+    assert_ne!(made["token"], first.value.expose());
+    assert_eq!(made["name"], "MaxHQ workspace mhq-app");
+    assert_eq!(made["expires_at"], "2026-12-17");
+    assert!(asked(&rig.fake)
+        .iter()
+        .any(|request| request == "DELETE /api/v4/projects/42/access_tokens/100"));
+    let next = rig
+        .secrets
+        .container_token(workspace(), &rig.repo(), "mhq-app")
+        .await
+        .unwrap();
+    assert_eq!(next.value.expose(), made["token"]);
+}
+
+#[tokio::test]
+async fn an_idle_containers_token_runs_out_and_the_next_ask_makes_another() {
+    let rig = Rig::new().await;
+    assert_eq!(rig.token(&["api"], false).await, ActionOutcome::Done);
+    let first = rig
+        .secrets
+        .container_token(workspace(), &rig.repo(), "mhq-app")
+        .await
+        .unwrap();
+    // As a token no agent asked for since it was made.
+    rig.secrets.mark_containers_unused();
+    rig.clock.set(at("2026-12-15T20:00:00Z"));
+    rig.secrets.keep_gitlab().await;
+    assert_eq!(rig.fake.live_made().len(), 1);
+    let next = rig
+        .secrets
+        .container_token(workspace(), &rig.repo(), "mhq-app")
+        .await
+        .unwrap();
+    assert_ne!(next.value, first.value);
+}
+
+#[tokio::test]
+async fn a_workspace_that_goes_takes_its_token_with_it() {
+    let rig = Rig::new().await;
+    assert_eq!(rig.token(&["api"], false).await, ActionOutcome::Done);
+    let token = rig
+        .secrets
+        .container_token(workspace(), &rig.repo(), "mhq-app")
+        .await
+        .unwrap();
+    rig.secrets.revoke_container_token(workspace()).await;
+    assert!(rig.fake.live_made().is_empty());
+    assert!(!rig.fake.state().tokens.contains_key(token.value.expose()));
+    assert!(container_credentials(&rig.secrets).is_empty());
+    // Nothing of it stays in the store's folder.
+    let kept = fs::read_to_string(rig.temp.path().join(DIR).join(CONTAINERS_FILE));
+    assert!(kept.is_err(), "{kept:?}");
+
+    // Signed out by then, the token ends itself.
+    let rig = Rig::new().await;
+    assert_eq!(rig.token(&["api"], false).await, ActionOutcome::Done);
+    let token = rig
+        .secrets
+        .container_token(workspace(), &rig.repo(), "mhq-app")
+        .await
+        .unwrap();
+    assert_eq!(
+        rig.secrets
+            .forget_forge_sign_in(Forge::Gitlab, &rig.fake.host()),
+        ActionOutcome::Done
+    );
+    rig.secrets.revoke_container_token(workspace()).await;
+    assert!(asked(&rig.fake)
+        .iter()
+        .any(|request| request == "DELETE /api/v4/personal_access_tokens/self"));
+    assert!(!rig.fake.state().tokens.contains_key(token.value.expose()));
+}
+
+#[tokio::test]
+async fn a_container_token_needs_a_maintainer_and_a_plan_that_has_them() {
+    // Not signed in.
+    let rig = Rig::new().await;
+    let repo = RepoRef::at(Some("gitlab.com"), "group/app").unwrap();
+    let err = rig
+        .secrets
+        .container_token(workspace(), &repo, "mhq-app")
+        .await
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("isn't signed in to gitlab.com"),
+        "{err}"
+    );
+
+    // Signed in to read only.
+    assert_eq!(rig.token(&["read_api"], false).await, ActionOutcome::Done);
+    let err = rig
+        .secrets
+        .container_token(workspace(), &rig.repo(), "mhq-app")
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("only reads"), "{err}");
+
+    // Not a Maintainer.
+    let rig = Rig::new().await;
+    assert_eq!(rig.token(&["api"], false).await, ActionOutcome::Done);
+    rig.fake.state().maintainer = false;
+    let err = rig
+        .secrets
+        .container_token(workspace(), &rig.repo(), "mhq-app")
+        .await
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("aren't a Maintainer of group/app"),
+        "{err}"
+    );
+    assert!(rig.fake.state().made.is_empty());
+
+    // A plan without project access tokens.
+    let rig = Rig::new().await;
+    assert_eq!(rig.token(&["api"], false).await, ActionOutcome::Done);
+    rig.fake.state().project_tokens = false;
+    let err = rig
+        .secrets
+        .container_token(workspace(), &rig.repo(), "mhq-app")
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("Premium"), "{err}");
+    assert!(err.contains("fine-grained token"), "{err}");
+    assert!(container_credentials(&rig.secrets).is_empty());
+}
+
+#[tokio::test]
+async fn a_token_you_give_is_checked_and_then_used_instead_of_making_one() {
+    let rig = Rig::new().await;
+    let setup = ForgeHostSetup {
+        client_id: None,
+        ..rig.setup(false)
+    };
+    let give = |token: String, path: &str| {
+        rig.secrets.set_forge_project_token(
+            Forge::Gitlab,
+            rig.fake.host(),
+            path.to_owned(),
+            Secret::new(token),
+            setup.clone(),
+        )
+    };
+    let refusal = |outcome: ActionOutcome| match outcome {
+        ActionOutcome::Refused { reason } => reason,
+        other => panic!("expected a refusal, got {other:?}"),
+    };
+
+    // Your own token reaches every project you can, so it's turned down.
+    let why = refusal(give(rig.fake.token(&["api"]), "group/app").await);
+    assert!(why.contains("reaches more than group/app"), "{why}");
+    // One that can't push.
+    let why = refusal(give(rig.fake.bot_token(&["read_repository"]), "group/app").await);
+    assert!(why.contains("can't push"), "{why}");
+    // One for another project.
+    let why = refusal(give(rig.fake.bot_token(&["write_repository"]), "group/other").await);
+    assert!(why.contains("can't reach group/other"), "{why}");
+    // One GitLab doesn't take.
+    let why = refusal(give("glpat-test-not-a-real-token-x".to_owned(), "group/app").await);
+    assert!(why.contains("didn't take that token"), "{why}");
+    assert!(container_credentials(&rig.secrets).is_empty());
+
+    // A project access token made for the project alone is kept.
+    let given = rig.fake.bot_token(&["read_repository", "write_repository"]);
+    assert_eq!(give(given.clone(), "group/app").await, ActionOutcome::Done);
+    let [credential] = container_credentials(&rig.secrets).try_into().unwrap();
+    assert!(matches!(
+        &credential.kind,
+        CredentialKind::GitlabProject { workspace: None, path, .. } if path == "group/app"
+    ));
+    // The host counts as a GitLab now, and its containers use the token,
+    // with no sign-in and no token made on GitLab.
+    let token = rig
+        .secrets
+        .container_token(workspace(), &rig.repo(), "mhq-app")
+        .await
+        .unwrap();
+    assert_eq!(token.value.expose(), given);
+    assert!(rig.fake.state().made.is_empty());
+    assert!(rig.secrets.gitlab_url(&rig.fake.host()).is_some());
+    // A second start shows it, with no sign-in there either.
+    let again = open(&rig.temp, &rig.clock).await;
+    assert_eq!(container_credentials(&again).len(), 1);
+
+    // Forgotten, it's gone, and nothing is revoked on GitLab.
+    assert_eq!(rig.secrets.forget(credential.id).await, ActionOutcome::Done);
+    assert!(container_credentials(&rig.secrets).is_empty());
+    assert!(rig.fake.state().tokens.contains_key(&given));
+}
+
+#[tokio::test]
+async fn forgetting_a_made_token_revokes_it_and_the_next_ask_makes_another() {
+    let rig = Rig::new().await;
+    assert_eq!(rig.token(&["api"], false).await, ActionOutcome::Done);
+    let first = rig
+        .secrets
+        .container_token(workspace(), &rig.repo(), "mhq-app")
+        .await
+        .unwrap();
+    let [credential] = container_credentials(&rig.secrets).try_into().unwrap();
+    assert_eq!(rig.secrets.forget(credential.id).await, ActionOutcome::Done);
+    assert!(rig.fake.live_made().is_empty());
+    let next = rig
+        .secrets
+        .container_token(workspace(), &rig.repo(), "mhq-app")
+        .await
+        .unwrap();
+    assert_ne!(next.value, first.value);
 }

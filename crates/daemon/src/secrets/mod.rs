@@ -26,7 +26,7 @@ use maxhq_protocol::acp::AcpEnvValue;
 use maxhq_protocol::find::GitItemSearch;
 use maxhq_protocol::gitlab::ForgeHostSetup;
 use maxhq_protocol::guest::TokenReply;
-use maxhq_protocol::ids::{AccountId, AcpAgentId, CredentialId, DeviceId, SignInId};
+use maxhq_protocol::ids::{AccountId, AcpAgentId, CredentialId, DeviceId, SignInId, WorkspaceId};
 use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::model::{Account, Credential, LoginKind, Vendor};
 use maxhq_protocol::state::{Change, Entity, EntityKey};
@@ -62,7 +62,7 @@ pub use fcm::FcmKey;
 pub use github::{Fetched, GithubError, GithubGates, GithubToken, UserToken, NOT_GITHUB};
 #[cfg(test)]
 pub(crate) use gitlab::fake as fake_gitlab;
-pub use gitlab::{GitlabError, GitlabGates};
+pub use gitlab::{ContainerToken, GitlabError, GitlabGates};
 
 /// The store's folder under `maxd`'s data folder.
 pub const DIR: &str = "secrets";
@@ -237,6 +237,9 @@ impl Secrets {
     /// of ChatGPT waits on OpenAI, and the files go off the async threads.
     async fn forget(&self, credential: CredentialId) -> ActionOutcome {
         if let Some(outcome) = self.forget_chatgpt(credential).await {
+            return outcome;
+        }
+        if let Some(outcome) = self.forget_gitlab_project(credential).await {
             return outcome;
         }
         let secrets = self.clone();
@@ -450,6 +453,50 @@ pub fn forget_forge_sign_in(forge: Forge, host: &str) -> ActionOutcome {
         Some(store) => store.forget_forge_sign_in(forge, host),
         None => not_yet(),
     }
+}
+
+/// Answers `SetForgeProjectToken`.
+pub async fn set_forge_project_token(
+    forge: Forge,
+    host: String,
+    path: String,
+    token: Secret,
+    setup: ForgeHostSetup,
+) -> ActionOutcome {
+    match STORE.get() {
+        Some(store) => {
+            store
+                .set_forge_project_token(forge, host, path, token, setup)
+                .await
+        }
+        None => not_yet(),
+    }
+}
+
+/// The token a container workspace clones and pushes its GitLab project
+/// with: one made for the workspace, named after `label`, or one you gave
+/// for the project. Never your own sign-in's.
+pub async fn container_token(
+    workspace: WorkspaceId,
+    repo: &RepoRef,
+    label: &str,
+) -> Result<ContainerToken, GitlabError> {
+    match STORE.get() {
+        Some(store) => store.container_token(workspace, repo, label).await,
+        None => Err(GitlabError::NotSignedIn(repo.host().to_owned())),
+    }
+}
+
+/// Revokes the token made for `workspace`, which has gone.
+pub async fn revoke_container_token(workspace: WorkspaceId) {
+    if let Some(store) = STORE.get() {
+        store.revoke_container_token(workspace).await;
+    }
+}
+
+/// Where the GitLab at `host` is, as this device knows it.
+pub fn gitlab_url(host: &str) -> Option<String> {
+    STORE.get().and_then(|store| store.gitlab_url(host))
 }
 
 /// Your token on the GitLab at `host` on this device, which merges and

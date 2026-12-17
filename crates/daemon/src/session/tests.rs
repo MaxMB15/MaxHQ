@@ -2490,6 +2490,7 @@ async fn device_settings_are_stored_and_published() {
         remembered_addresses: Default::default(),
         move_limits: Default::default(),
         repeat_alert_minutes: 10,
+        gitlab_containers: Default::default(),
     };
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {

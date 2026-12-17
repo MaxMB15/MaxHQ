@@ -578,6 +578,9 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 		ask({ kind: "set_forge_token", device, forge, host, token, setup }),
 	forgetForgeSignIn: (device, forge, host) =>
 		ask({ kind: "forget_forge_sign_in", device, forge, host }),
+	// The token goes straight to the backend, and nothing here keeps it.
+	setForgeProjectToken: (device, forge, host, path, token, setup) =>
+		ask({ kind: "set_forge_project_token", device, forge, host, path, token, setup }),
 	beginCliLogin: (device, account, deviceCode) =>
 		ask({ kind: "begin_cli_login", device, account, device_code: deviceCode }),
 	// The code goes straight to the backend, and nothing here keeps it.

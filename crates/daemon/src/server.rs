@@ -879,6 +879,7 @@ impl Connection {
                     | ClientMessage::BeginForgeSignIn { .. }
                     | ClientMessage::SetForgeToken { .. }
                     | ClientMessage::ForgetForgeSignIn { .. }
+                    | ClientMessage::SetForgeProjectToken { .. }
                     | ClientMessage::SetAcpAgent { .. }
                     | ClientMessage::DeleteAcpAgent { .. }
                     | ClientMessage::ForgetCredential { .. }
@@ -1045,6 +1046,18 @@ impl Connection {
             ClientMessage::ForgetForgeSignIn { key, forge, host } => {
                 let forget = move || secrets::forget_forge_sign_in(forge, &host);
                 self.answer_when(key, tokio::task::spawn_blocking(forget));
+                Ok(())
+            }
+            ClientMessage::SetForgeProjectToken {
+                key,
+                forge,
+                host,
+                path,
+                token,
+                setup,
+            } => {
+                let set = secrets::set_forge_project_token(forge, host, path, token, setup);
+                self.answer_when(key, tokio::spawn(set));
                 Ok(())
             }
             // These read GitHub, or merge and approve as you, so they run

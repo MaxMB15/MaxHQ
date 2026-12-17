@@ -456,6 +456,7 @@ mod tests {
             remembered_addresses: Default::default(),
             move_limits: Default::default(),
             repeat_alert_minutes: 10,
+            gitlab_containers: Default::default(),
         }
     }
 

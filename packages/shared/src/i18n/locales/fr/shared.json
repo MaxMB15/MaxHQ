@@ -2538,5 +2538,21 @@
 	"{{to}} runs MaxHQ for all your devices, so that reaches your files and sign-ins there.": "{{to}} fait tourner MaxHQ pour tous tes appareils, donc cela atteint tes fichiers et tes connexions là-bas.",
 	"Approves this move too. Later ones from {{from}} go without a card when the check finds nothing wrong and no work stays behind: only to this folder, under this account and in no higher mode. Take it back in its Agent access.": "Approuve aussi ce déplacement. Les suivants depuis {{from}} se font sans carte si la vérification ne trouve rien d'anormal et qu'aucun travail ne reste en arrière : seulement vers ce dossier, sous ce compte et jamais dans un mode plus élevé. Tu peux reprendre l'autorisation dans son accès d'agent.",
 	"Counts again once it's back where you allowed it": "Compte de nouveau une fois qu'il est revenu là où tu l'as autorisé",
-	"From where it runs now, to the folder and account you saw": "Depuis là où il tourne maintenant, vers le dossier et le compte que tu as vus"
+	"From where it runs now, to the folder and account you saw": "Depuis là où il tourne maintenant, vers le dossier et le compte que tu as vus",
+	"Give the project's full path, such as group/app.": "Indiquez le chemin complet du projet, comme group/app.",
+	"GitLab containers": "Conteneurs GitLab",
+	"A day each, six hours before, by default": "Un jour chacun, six heures avant, par défaut",
+	"A container workspace of a GitLab project gets a token for that project alone. This device makes one with your sign-in, which needs the Maintainer role, and Premium on gitlab.com, or uses one you give it. Your own sign-in never goes into a container.": "Un espace de travail en conteneur d'un projet GitLab reçoit un jeton pour ce seul projet. Cet appareil en crée un avec votre connexion, ce qui demande le rôle Maintainer, et Premium sur gitlab.com, ou utilise celui que vous lui donnez. Votre propre connexion n'entre jamais dans un conteneur.",
+	"Each token lasts": "Chaque jeton dure",
+	"GitLab ends tokens at midnight UTC, so one lasts up to a day more.": "GitLab arrête les jetons à minuit UTC, un jeton dure donc jusqu'à un jour de plus.",
+	"Make the next one": "Créer le suivant",
+	"Before the last one ends, for a container an agent uses.": "Avant la fin du précédent, pour un conteneur qu'un agent utilise.",
+	"Let agents use GitLab's API": "Laisser les agents utiliser l'API de GitLab",
+	"glab and opening a merge request through the API need it. Without it agents clone and push, and open a merge request with git push -o merge_request.create.": "glab et l'ouverture d'une merge request par l'API en ont besoin. Sans cela, les agents clonent et poussent, et ouvrent une merge request avec git push -o merge_request.create.",
+	"Container tokens": "Jetons des conteneurs",
+	"No tokens yet. A container makes its own when it first clones.": "Aucun jeton pour l'instant. Un conteneur crée le sien à son premier clonage.",
+	"Give a token for a project": "Donner un jeton pour un projet",
+	"A project access token, or a fine-grained token made for that project alone, with write_repository. This device checks it reaches nothing else before it keeps it. Its containers use it instead of making their own.": "Un jeton d'accès de projet, ou un jeton fine-grained créé pour ce seul projet, avec write_repository. Cet appareil vérifie qu'il n'atteint rien d'autre avant de le garder. Ses conteneurs l'utilisent au lieu de créer le leur.",
+	"Given by you": "Donné par vous",
+	"Made for {{name}}": "Créé pour {{name}}"
 }
