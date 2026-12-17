@@ -191,6 +191,37 @@ describe("createFind", () => {
 		expect(state().turn).toBe(turn);
 	});
 
+	it("takes the nearest match left when the active one went, and leaves the view alone", async () => {
+		await search();
+		find.step(-1);
+		expect(state()).toMatchObject({ index: 29, match: { item: "m29", occurrence: 0 } });
+		const turn = state().turn;
+		const left = counts.slice(0, 12);
+		find.changed((item) => left.some((one) => one.item === item));
+		expect(state().match).toBeNull();
+		await vi.advanceTimersByTimeAsync(REFRESH_MS);
+		const { at, answer } = asks.at(-1)!;
+		expect(at).toEqual({ type: "index", index: 29 });
+		answer(selectFind(left, at));
+		await settle();
+		expect(state()).toMatchObject({ index: 11, match: { item: "m11", occurrence: 0 } });
+		expect(state().turn).toBe(turn);
+		// The next step goes on from there, and moves the view again.
+		find.step(-1);
+		expect(state()).toMatchObject({ index: 10, turn: turn + 1 });
+	});
+
+	it("drops an answer from before the active match went", async () => {
+		await search();
+		find.changed();
+		find.step(1);
+		const old = asks.at(-1)!;
+		find.changed((item) => item !== "m0");
+		old.answer();
+		await settle();
+		expect(state().match).toBeNull();
+	});
+
 	it("doesn't ask while the bar is closed", async () => {
 		find.changed();
 		await vi.advanceTimersByTimeAsync(REFRESH_MS);

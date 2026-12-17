@@ -2,14 +2,16 @@
 // Copyright (c) 2026 Max Boksem
 
 // The quieter items: errors, compaction, a stopped turn, a fresh session,
-// notices from the CLI, a move to another vendor, where a fork starts, and
-// anything MaxHQ doesn't know how to show yet.
+// notices from the CLI, a move to another vendor, where a fork starts,
+// where you took the agent back, and anything MaxHQ doesn't know how to
+// show yet.
 
 import {
 	ArrowRight,
 	ArrowRightLeft,
 	CircleAlert,
 	CircleStop,
+	History,
 	Info,
 	RotateCcw,
 	Shrink,
@@ -18,6 +20,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { openLeft } from "@/app/fork-agent";
 import { openAgent } from "@/app/open-agent";
 import { useServices, useSteadyView, useView } from "@/app/services";
 import { cn } from "@/lib/utils";
@@ -32,6 +35,10 @@ import {
 	isOpen,
 	newSessionLine,
 } from "@maxhq/shared/agent-view/format";
+import { useRow } from "@maxhq/shared/agent-view/context";
+import { REWIND_WORDS, undoRewind, useRewindLine } from "@maxhq/shared/agent-view/rewind";
+import { rewindNote, rewindTitle } from "@maxhq/shared/agent-view/rewind-words";
+import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
 import { signInAction } from "@maxhq/shared/settings/cli-sign-in";
 import type { AgentKind } from "@maxhq/shared/status/agent-kind";
 import { formatTokens } from "@maxhq/shared/status/format";
@@ -226,6 +233,10 @@ export const HandoffRow = ({ item }: { item: ItemOf<"handoff"> }) => {
 	);
 };
 
+// The words under a line across the column.
+const LINE_NOTE =
+	"mx-auto max-w-[560px] text-center text-[11.5px] leading-normal text-balance text-muted-foreground";
+
 /**
  * Where a fork starts: what comes before it is a copy of another agent's
  * conversation, which it opens while that agent is still there.
@@ -250,9 +261,56 @@ export const ForkRow = ({ item }: { item: ItemOf<"fork"> }) => {
 					</button>
 				)}
 			</Divider>
-			<p className="mx-auto max-w-[560px] text-center text-[11.5px] leading-normal text-balance text-muted-foreground">
-				{forkNote(title === null)}
+			<p className={LINE_NOTE}>{forkNote(title === null)}</p>
+		</div>
+	);
+};
+
+/**
+ * Where you took the agent back to one of your messages, and how much it
+ * left. Until your next message it has Undo. After that it opens what was
+ * there as a new agent, when the CLI can copy that.
+ */
+export const RewindRow = ({ item }: { item: ItemOf<"rewind"> }) => {
+	useI18n();
+	const services = useServices();
+	const { agent, readOnly } = useRow();
+	const { source, view } = services;
+	const last = useRewindLine(source, agent, item.id);
+	const working = last?.state === "working";
+	const undo = async () => {
+		if (await undoRewind(source, view.getState().view, agent, item.id))
+			quoteInbox.sendRewound(agent, null);
+	};
+	const open = () => openLeft(services, agent, item.id);
+	const acts = !readOnly && (item.undo || item.open);
+	return (
+		<div className="flex flex-col gap-1">
+			<Divider icon={<History size={12} strokeWidth={1.9} aria-hidden />}>
+				{rewindTitle(item)}
+			</Divider>
+			<p className={LINE_NOTE}>
+				{rewindNote(item)}
+				{acts ? (
+					<>
+						{" "}
+						<button
+							type="button"
+							aria-busy={working || undefined}
+							onClick={() => void (item.undo ? undo() : open())}
+							className="inline-flex cursor-pointer items-center gap-1.5 rounded-[4px] px-1 font-medium text-foreground underline-offset-2 outline-none select-none hover:underline focus-visible:ring-2 focus-visible:ring-ring aria-busy:cursor-default aria-busy:no-underline"
+						>
+							{working ? <Spinner size={10} /> : null}
+							{item.undo ? REWIND_WORDS.undo : REWIND_WORDS.open}
+						</button>
+					</>
+				) : null}
 			</p>
+			{last?.state === "failed" ? (
+				<p role="alert" className={cn(LINE_NOTE, "text-status-error-text select-text")}>
+					{last.reason}
+				</p>
+			) : null}
 		</div>
 	);
 };

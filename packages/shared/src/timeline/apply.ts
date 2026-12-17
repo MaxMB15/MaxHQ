@@ -16,6 +16,7 @@ import type {
 	TimelineItem,
 	TimelineUpdate,
 } from "../bindings";
+import { isOpen } from "../agent-view/format";
 import { draft } from "../lib/layered-map";
 
 /** Whether the first page has come in. */
@@ -43,6 +44,8 @@ export type TimelineState = {
 	readonly hasOlder: boolean;
 	/** Set while a page of older items is on its way. */
 	readonly loadingOlder: boolean;
+	/** The items that left when the agent was taken back while this was open, as they were. */
+	readonly went: ReadonlyMap<ItemId, TimelineItem>;
 };
 
 /** A timeline before its first page. */
@@ -56,6 +59,7 @@ export const EMPTY_TIMELINE: TimelineState = {
 	queued: [],
 	hasOlder: false,
 	loadingOlder: false,
+	went: new Map(),
 };
 
 // A call to request_action shows as the action's own card, which says
@@ -198,14 +202,61 @@ const applyEvents = (state: TimelineState, seq: Seq, events: readonly TimelineEv
 	return { ...state, seq, items: next, order: nextOrder, ...derived };
 };
 
+// The line where you last took the agent back, or undefined for none.
+const lastRewind = (items: readonly TimelineItem[]): ItemId | undefined =>
+	items.filter((item) => item.kind === "rewind").at(-1)?.id;
+
+// What ran in the session the agent left stopped there. Your own commands go on.
+const stopped = (item: TimelineItem): Pick<TimelineItem, "status"> => ({
+	status:
+		isOpen(item.status) && item.kind !== "user_run" && item.kind !== "user_session"
+			? "interrupted"
+			: item.status,
+});
+
+// What a reset leaves of the state when it comes from taking the agent back
+// or from undoing that, which the line of the last time tells, and null for
+// any other. maxd sends the newest page again then, and what's above it is
+// the same as it was. Dropping that would take the rows you're reading from
+// under you, so it stays, in front of the page. maxd numbers the whole
+// timeline in a row again too, so it counts down from the page's first
+// item, and the page before it can still be asked for.
+const acrossRewind = (
+	state: TimelineState,
+	page: readonly TimelineItem[]
+): (Pick<TimelineState, "went"> & { readonly above: readonly TimelineItem[] }) | null => {
+	const first = page[0];
+	if (!first) return null;
+	const start = Math.max(state.order.indexOf(first.id), 0);
+	const held = state.order.flatMap((id) => state.items.get(id) ?? []);
+	const now = lastRewind(page);
+	if (now === lastRewind(held.slice(start))) return null;
+	const above = held
+		.slice(0, start)
+		.map((item, i) => ({ ...item, ...stopped(item), ordinal: first.ordinal - start + i }));
+	// An undo brings back what went, so only a new line takes anything.
+	if (now === undefined || state.items.has(now)) return { above, went: EMPTY_TIMELINE.went };
+	const here = new Set(page.map((item) => item.id));
+	// With nothing in common, what's here may only be older than the page.
+	const met = held.findIndex((item) => here.has(item.id));
+	const gone = met < 0 ? [] : held.slice(met).filter((item) => !here.has(item.id));
+	const went = new Map([...state.went, ...gone.map((item) => [item.id, item] as const)]);
+	return { above, went };
+};
+
+// What any other reset leaves: nothing.
+const EVERYTHING = { above: [], went: EMPTY_TIMELINE.went } as const;
+
 /**
- * Applies one update. A reset replaces everything, events apply in order
- * unless they're older than what's here, and an older page goes in front.
+ * Applies one update. A reset replaces everything but the older pages a
+ * rewind left as they were, events apply in order unless they're older
+ * than what's here, and an older page goes in front.
  */
 export const applyUpdate = (state: TimelineState, update: TimelineUpdate): TimelineState => {
 	switch (update.type) {
 		case "reset": {
-			const items = new Map(update.items.map((item) => [item.id, item]));
+			const { above, went } = acrossRewind(state, update.items) ?? EVERYTHING;
+			const items = new Map([...above, ...update.items].map((item) => [item.id, item]));
 			const order = byOrdinal(items);
 			return {
 				...EMPTY_TIMELINE,
@@ -214,7 +265,8 @@ export const applyUpdate = (state: TimelineState, update: TimelineUpdate): Timel
 				items,
 				order,
 				...derive(items, order),
-				hasOlder: update.has_older,
+				hasOlder: above.length > 0 ? state.hasOlder : update.has_older,
+				went,
 			};
 		}
 		case "events":

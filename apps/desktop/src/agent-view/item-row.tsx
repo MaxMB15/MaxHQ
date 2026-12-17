@@ -18,6 +18,7 @@ import {
 	InterruptedRow,
 	NewSessionRow,
 	NoticeRow,
+	RewindRow,
 	UnknownRow,
 } from "./items/notices";
 import { PlanCard, TodosCard } from "./items/plan";
@@ -55,6 +56,7 @@ export const estimateHeight = (kind: Kind): number => {
 		case "limit_wait":
 			return 64;
 		case "fork":
+		case "rewind":
 			return 58;
 		case "compaction":
 		case "interrupted":
@@ -124,6 +126,8 @@ export const ItemBodyView = ({ item }: { item: TimelineItem }) => {
 			return <NewSessionRow />;
 		case "fork":
 			return <ForkRow item={item} />;
+		case "rewind":
+			return <RewindRow item={item} />;
 		case "agent_attachments":
 			return <AgentAttachments item={item} />;
 		case "agent_update":

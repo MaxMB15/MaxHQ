@@ -12,6 +12,7 @@ import { forkAgent } from "@/app/fork-agent";
 import { openAgent, openNextWaiting } from "@/app/open-agent";
 import type { EditorOpening } from "@/agent-view/open-in";
 import { headerAsks } from "@/agent-view/header-asks";
+import { askRewind } from "@/agent-view/rewind-dialog";
 import { canSplit, splitGroup, toggleMaximized } from "@/layout/commands";
 import { panesOf } from "@/layout/panes";
 import { focusComposer, keyHint, SHORTCUTS } from "@/layout/shortcuts";
@@ -25,6 +26,7 @@ import { toggleSidebar } from "@/sidebar/toggle";
 import { confirmAndStart } from "@/sidebar/update-capsule";
 import { openAgentShell } from "@/terminal/actions";
 import { FORK_WORDS } from "@maxhq/shared/agent-view/fork";
+import { REWIND_WORDS } from "@maxhq/shared/agent-view/rewind";
 import { canMove, moveBlocked } from "@maxhq/shared/agent-view/move-agent";
 import type { Agent, Timestamp, TurnId } from "@maxhq/shared/bindings";
 import type { UpdatePlan } from "@maxhq/shared/fleet/update-view";
@@ -46,6 +48,8 @@ export type CommandContext = {
 	readonly agent: Agent | undefined;
 	/** The newest turn of its that can be forked after, if any. */
 	readonly forkTurn: TurnId | null;
+	/** The turn your last message to it started, while it can go back there. */
+	readonly rewindTurn: TurnId | null;
 	/** The editor its folder opens in, when one can open it. */
 	readonly editor: EditorOpening | null;
 	/** What Update everything would do, or null while a run is going. */
@@ -108,7 +112,7 @@ const inboxCommands = (services: Services, { view, now, agent }: CommandContext)
 // sight, so each shows it first.
 const headerCommands = (
 	services: Services,
-	{ view, agent, forkTurn, editor }: CommandContext
+	{ view, agent, forkTurn, rewindTurn, editor }: CommandContext
 ): Entry[] => {
 	if (!agent) return [];
 	const detail = agent.title;
@@ -139,6 +143,19 @@ const headerCommands = (
 							void forkAgent(services, agent.id, forkTurn);
 						},
 						{ detail }
+					),
+				]
+			: []),
+		...(rewindTurn !== null
+			? [
+					command(
+						"rewind",
+						REWIND_WORDS.lastMessage,
+						() => {
+							openAgent(services, agent.id);
+							askRewind(services, agent.id, rewindTurn);
+						},
+						{ detail, terms: [REWIND_WORDS.label] }
 					),
 				]
 			: []),
