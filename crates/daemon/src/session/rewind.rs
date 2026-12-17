@@ -19,9 +19,10 @@
 //! halfway leaves the old conversation or the new one. Until it's over,
 //! what else needs the agent waits.
 //!
-//! Undo puts the old session and timeline back the same way, as long as no
-//! message went to the agent since. After one, what it left opens as a new
-//! agent instead, so nothing said since is lost.
+//! Undo puts the old session and timeline back the same way, with the files
+//! that went back before them, as long as no message went to the agent
+//! since. After one, what it left opens as a new agent instead, so nothing
+//! said since is lost. That leaves the files alone.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -45,7 +46,7 @@ use uuid::Uuid;
 use super::fork::{blocking, load, Items};
 use super::held::{Handoff, Held, HoldRecord, Native, Target};
 use super::idem::Outcome;
-use super::rewind_files::{FilesGoing, Listed, Wrote};
+use super::rewind_files::{FilesGoing, Listed, Undone, Wrote};
 use super::timeline::{Stored, Timeline};
 use super::{refused, Input, Manager};
 use crate::db::Db;
@@ -85,6 +86,10 @@ const STARTING: &str = "This agent is starting. Try again in a moment.";
 /// copied.
 const CHANGED: &str = "Something new came in while MaxHQ took this agent back, so it left \
                        everything as it was. Try again.";
+
+/// What a refusal adds once the files are back and the conversation isn't.
+const FILES_BACK: &str = "The files are as they were before you went back, but the conversation \
+                          isn't yet. Undo it again.";
 
 /// The refusal for a line where the agent left no conversation.
 const NOT_LEFT: &str = "This agent left no conversation there.";
@@ -255,6 +260,8 @@ pub(super) struct Undoing {
     marker: ItemId,
     /// Its old timeline, with what came after the marker at the end.
     items: Vec<TimelineItem>,
+    /// What came of its files, when those came back first.
+    files: Option<Undone>,
 }
 
 /// What came back for a rewind from off the loop.
@@ -272,10 +279,18 @@ pub(super) enum Later {
         agent: AgentId,
         result: Result<Box<Going>, String>,
     },
-    /// What an agent left was read, or why it can't have it back.
+    /// The files of an agent came back, or none can.
+    FilesUndone {
+        key: IdempotencyKey,
+        agent: AgentId,
+        result: Result<Undone, String>,
+    },
+    /// What an agent left was read, or why it can't have it back. `files`
+    /// says whether its files are back already.
     Undo {
         key: IdempotencyKey,
         agent: AgentId,
+        files: bool,
         result: Result<Box<Undoing>, String>,
     },
     /// The files went back, or a run of them broke off.
@@ -327,12 +342,32 @@ impl Manager {
                 }
                 Err(reason) => self.went_back(key, agent, refused(reason)),
             },
-            Later::Undo { key, agent, result } => {
-                let outcome = match result {
+            Later::FilesUndone { key, agent, result } => match result {
+                Ok(files) => self.undo_conversation(key, agent, Some(files)),
+                Err(reason) => {
+                    self.went_back(key, agent, refused(reason));
+                    // It may have broken off halfway.
+                    self.look_at_files(agent);
+                }
+            },
+            Later::Undo {
+                key,
+                agent,
+                files,
+                result,
+            } => {
+                let mut outcome = match result {
                     Ok(undoing) => self.take_up_again(key, *undoing),
                     Err(reason) => refused(reason),
                 };
+                if files && let ActionOutcome::Refused { reason } = &mut outcome {
+                    *reason = format!("{reason} {FILES_BACK}");
+                }
+                let stays = matches!(outcome, ActionOutcome::Refused { .. });
                 self.went_back(key, agent, outcome);
+                if files && stays {
+                    self.look_at_files(agent);
+                }
             }
             Later::Wrote {
                 key,
@@ -679,11 +714,13 @@ impl Manager {
     }
 
     /// Undoes the last time you took `agent` back, while no message went to
-    /// it since: it has its old session and timeline again.
+    /// it since: it has its old session and timeline again. With `files`,
+    /// those that went back come along, and first.
     pub(super) fn undo_rewind(
         &mut self,
         key: IdempotencyKey,
         agent: AgentId,
+        files: bool,
     ) -> Option<ActionOutcome> {
         if (self.held.get(&agent)).is_some_and(|held| held.rewinds.done.contains(&key)) {
             return Some(ActionOutcome::Done);
@@ -692,19 +729,46 @@ impl Manager {
             Ok(held) => held,
             Err(outcome) => return Some(*outcome),
         };
-        let left = match held.rewinds.left.last() {
-            Some(left) if left.undo => left,
+        match held.rewinds.left.last() {
+            Some(left) if left.undo => {}
             Some(_) => return Some(refused(rewind::WROTE_SINCE)),
             None => return Some(refused(rewind::NOTHING_TO_UNDO)),
+        }
+        let undo = match files.then(|| self.files_to_undo(agent)) {
+            Some(Err(reason)) => return Some(refused(reason)),
+            Some(Ok(undo)) => undo,
+            None => None,
         };
-        let marker = left.marker.clone();
-        let from = held.vendor_session.clone();
+        self.loading.hold(agent);
+        let Some(undo) = undo else {
+            self.undo_conversation(key, agent, None);
+            return None;
+        };
+        let tx = self.tx.clone();
+        tokio::spawn(async move {
+            let result = blocking(move || undo.run()).await;
+            let undone = Later::FilesUndone { key, agent, result };
+            let _ = tx.send(Input::Rewind(Box::new(undone)));
+        });
+        None
+    }
+
+    /// Reads the conversation that `agent` left, off the loop, to give it
+    /// back. `files` came back before it.
+    fn undo_conversation(&mut self, key: IdempotencyKey, agent: AgentId, files: Option<Undone>) {
+        let left = self.held.get(&agent).and_then(|held| {
+            let left = held.rewinds.left.last()?;
+            Some((left.marker.clone(), held.vendor_session.clone()))
+        });
+        let Some((marker, from)) = left else {
+            return self.went_back(key, agent, refused(rewind::NOTHING_TO_UNDO));
+        };
         let newest = self.timelines.get(&agent).and_then(Timeline::last_id);
         let items = self.stored_items(agent);
         let db = self.db.clone();
         let tx = self.tx.clone();
-        self.loading.hold(agent);
         tokio::spawn(async move {
+            let came = files.is_some();
             let result = blocking(move || {
                 let now = load_held(items)?;
                 let after = rewind::since(&now, &marker)?;
@@ -716,12 +780,18 @@ impl Manager {
                     newest,
                     marker,
                     items,
+                    files,
                 }))
             })
             .await;
-            let _ = tx.send(Input::Rewind(Box::new(Later::Undo { key, agent, result })));
+            let undo = Later::Undo {
+                key,
+                agent,
+                files: came,
+                result,
+            };
+            let _ = tx.send(Input::Rewind(Box::new(undo)));
         });
-        None
     }
 
     /// Gives an agent the conversation it left back, in one step as
@@ -742,7 +812,8 @@ impl Manager {
             return refused(CHANGED);
         }
         next.rewinds.remember(key);
-        next.rewinds.note = None;
+        let files = undoing.files;
+        next.rewinds.note = files.as_ref().and_then(|undone| undone.note.clone());
         // While the old CLI still stops it counts as one let go for being
         // idle, and starts again once it has for what comes meanwhile.
         let stopping = left.holder.filter(|session| {
@@ -750,8 +821,20 @@ impl Manager {
                 .is_some_and(|hold| hold.record.agent.is_none() && hold.stranded.is_none())
         });
         take_back(&mut next, left, stopping);
-        let left = (&undoing.marker, None, FilesRow::Stays);
-        self.swap_conversation(lead, next, undoing.items, left)
+        let row = match files {
+            Some(_) => FilesRow::Goes,
+            None => FilesRow::Stays,
+        };
+        let left = (&undoing.marker, None, row);
+        match (
+            self.swap_conversation(lead, next, undoing.items, left),
+            files,
+        ) {
+            (ActionOutcome::Done, Some(undone)) => ActionOutcome::WentBack {
+                files: Box::new(undone.files),
+            },
+            (outcome, _) => outcome,
+        }
     }
 
     /// Opens what `agent` left at `marker` when you took it back, as a new

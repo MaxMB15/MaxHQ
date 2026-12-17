@@ -820,7 +820,7 @@ describe("going back to a message", () => {
 
 		const whole = items.map((item) => item.id);
 		const ids = async (agent: string) => (await shown(mock, agent)).map((item) => item.id);
-		expect(await mock.undoRewind(id)).toBe(true);
+		expect(await mock.undoRewind(id)).toEqual({ files: null });
 		expect(await ids(id)).toEqual(whole);
 		await expect(mock.undoRewind(id)).rejects.toThrow("nothing to undo");
 

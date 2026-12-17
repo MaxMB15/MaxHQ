@@ -513,7 +513,7 @@ impl Manager {
                 agent, turn, files, ..
             } => self.rewind_agent(key, agent, turn, files),
             ClientMessage::FinishRewind { agent, .. } => self.finish_rewind(key, agent),
-            ClientMessage::UndoRewind { agent, .. } => self.undo_rewind(key, agent),
+            ClientMessage::UndoRewind { agent, files, .. } => self.undo_rewind(key, agent, files),
             ClientMessage::OpenRewound { agent, marker, .. } => {
                 self.open_rewound(key, agent, &marker)
             }

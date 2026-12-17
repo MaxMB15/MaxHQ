@@ -20,6 +20,10 @@
 //! line where the agent went back. You then carry on or undo it, since
 //! nothing changes in a project without you.
 //!
+//! Undo goes the other way around: the files come back first, and then the
+//! conversation. So the line is there until all of it is done, and a stop
+//! halfway leaves the same two ways on from it.
+//!
 //! While files change, a message to another agent in that checkout waits,
 //! and an agent that starts to work there by itself ends the run. The files
 //! not done by then stay as they are, and the answer names them.
@@ -78,7 +82,14 @@ const CHANGING: &str = "MaxHQ is putting files back in the same checkout right n
 const NOTHING_LEFT: &str = "There's nothing to carry on with. The files aren't waiting.";
 
 /// The refusal when the files' saves went.
-const NO_SAVES: &str = "MaxHQ no longer has the files it saved then, so they stay as they are.";
+const NO_SAVES: &str = "MaxHQ no longer has the files it saved then, so they stay as they are. \
+                        Undo without them to bring only the conversation back.";
+
+/// What else you can do when none of the files can change: as the agent goes
+/// back, as that's finished and as it's undone.
+const BACK: &str = "Try again, or go back without the files.";
+const FINISH: &str = "Try again later, or undo it.";
+const UNDO: &str = "Try again, or undo without the files.";
 
 /// What the manager keeps of files that go back.
 #[derive(Default)]
@@ -175,10 +186,17 @@ pub(super) struct FilesGoing {
 /// What came of a run.
 pub(super) struct Wrote {
     files: RewoundFiles,
-    /// How many of the files that went back the agent had edited, in its
-    /// folder and outside.
-    edited: (u32, u32),
+    /// How many of the agent's edits stay, in its folder and outside, once
+    /// that's known.
+    edits: Option<(u32, u32)>,
     note: Option<String>,
+}
+
+/// What came of undoing a run.
+pub(super) struct Undone {
+    pub(super) files: RewoundFiles,
+    /// What the agent reads with your next message, when files stayed.
+    pub(super) note: Option<String>,
 }
 
 /// What reading an agent's files needs from the session manager.
@@ -291,7 +309,7 @@ impl Manager {
         let work = if steps.is_empty() {
             None
         } else {
-            Some(self.start_run(agent)?)
+            Some(self.start_run(agent, BACK)?)
         };
         Ok(Picked {
             list,
@@ -301,17 +319,18 @@ impl Manager {
         })
     }
 
-    /// Starts a run in the checkout of `agent`, or says why none can.
-    fn start_run(&mut self, agent: AgentId) -> Result<Work, String> {
+    /// Starts a run in the checkout of `agent`, or says why none can and
+    /// what you can do `instead`.
+    fn start_run(&mut self, agent: AgentId, instead: &str) -> Result<Work, String> {
         let held = self.held.get(&agent).ok_or(NOTHING_LEFT)?;
         let cwd = held.cwd.clone();
-        let limits = self.files_limits(held).map_err(|why| refusal(&why))?;
-        let top = top_of(&cwd).ok_or_else(|| refusal(&Stay::NoCheckout))?;
+        let limits = (self.files_limits(held)).map_err(|why| refusal(&why, instead))?;
+        let top = top_of(&cwd).ok_or_else(|| refusal(&Stay::NoCheckout, instead))?;
         if self.files_back.runs.values().any(|run| run.top == top) {
             return Err(CHANGING.to_owned());
         }
         if let Some(agents) = self.working_in(&top, agent) {
-            return Err(refusal(&Stay::Working { agents }));
+            return Err(refusal(&Stay::Working { agents }, instead));
         }
         let stop = Stop::default();
         let run = Run {
@@ -434,7 +453,7 @@ impl Manager {
             Some(left) if left.files => return Some(refused(rewind::WROTE_SINCE)),
             _ => return Some(refused(NOTHING_LEFT)),
         };
-        let work = match self.start_run(agent) {
+        let work = match self.start_run(agent, FINISH) {
             Ok(work) => work,
             Err(reason) => return Some(refused(reason)),
         };
@@ -460,6 +479,21 @@ impl Manager {
         None
     }
 
+    /// Takes the checkout of `agent` to undo what went back there at the
+    /// line its conversation left, if files did.
+    pub(super) fn files_to_undo(&mut self, agent: AgentId) -> Result<Option<FilesUndo>, String> {
+        let waits = (self.held.get(&agent)).and_then(|held| held.rewinds.waiting().cloned());
+        let Some(marker) = waits else {
+            return Ok(None);
+        };
+        let work = self.start_run(agent, UNDO)?;
+        Ok(Some(FilesUndo {
+            agent,
+            marker,
+            work,
+        }))
+    }
+
     /// Takes in what came of the files of `agent`, and answers the request.
     pub(super) fn files_wrote(
         &mut self,
@@ -470,11 +504,7 @@ impl Manager {
     ) {
         let wrote = result.unwrap_or_else(|reason| {
             warn!(%agent, %reason, "the files didn't all go back");
-            Wrote {
-                files: rewound(RewoundState::CutShort, 0, 0, &[]),
-                edited: (0, 0),
-                note: None,
-            }
+            Wrote::unknown()
         });
         let unsure = wrote.files.state == RewoundState::CutShort;
         let files = Box::new(wrote.files.clone());
@@ -505,8 +535,9 @@ impl Manager {
         let Some(mut item) = item else { return };
         if let ItemBody::Rewind { files, stays, .. } = &mut item.body {
             *files = Some(Box::new(wrote.files));
-            stays.files = stays.files.saturating_sub(wrote.edited.0);
-            stays.outside = stays.outside.saturating_sub(wrote.edited.1);
+            if let Some(edits) = wrote.edits {
+                (stays.files, stays.outside) = edits;
+            }
         }
         self.timeline_events(vec![(agent, TimelineEvent::Upsert { item })]);
         self.keep_earlier(agent);
@@ -526,18 +557,16 @@ impl Manager {
         tokio::spawn(async move {
             let at = marker.clone();
             let found = blocking(move || stand(&saves, &db, agent, &at)).await;
-            match found {
-                Ok(Some(wrote)) => {
-                    let later = Later::Stands {
-                        agent,
-                        marker,
-                        wrote,
-                    };
-                    let _ = tx.send(Input::Rewind(Box::new(later)));
-                }
-                Ok(None) => {}
-                Err(reason) => warn!(%agent, %reason, "couldn't look how far the files got"),
-            }
+            let wrote = found.unwrap_or_else(|reason| {
+                warn!(%agent, %reason, "couldn't look how far the files got");
+                Wrote::unknown()
+            });
+            let later = Later::Stands {
+                agent,
+                marker,
+                wrote,
+            };
+            let _ = tx.send(Input::Rewind(Box::new(later)));
         });
     }
 
@@ -546,10 +575,13 @@ impl Manager {
     pub(super) fn files_stand(&mut self, agent: AgentId, marker: &ItemId, wrote: Wrote) {
         let waits = (self.held.get(&agent))
             .is_some_and(|held| held.rewinds.waiting() == Some(marker))
-            && !self.files_back.runs.contains_key(&agent)
+            && !self.files_back.runs.contains_key(&agent);
+        // One that was over before the stop says all there is to say, unless
+        // an undo of it was cut short.
+        let over = (wrote.files.state == RewoundState::Done || wrote.is_unknown())
             && (self.rewound_files(agent, marker))
-                .is_some_and(|files| files.state == RewoundState::CutShort);
-        if waits {
+                .is_some_and(|files| files.state == RewoundState::Done);
+        if waits && !over {
             self.show_files(agent, marker, wrote);
         }
     }
@@ -586,7 +618,8 @@ impl Picked {
         };
         let (from, turns) = (self.list.from.clone(), self.list.turns.clone());
         let aim = Aim::back(&marker.0, from.clone(), self.steps, turns.clone());
-        let ready = (work.saves.ready(&work.cwd, work.limits, aim)).map_err(|why| refusal(&why))?;
+        let ready =
+            (work.saves.ready(&work.cwd, work.limits, aim)).map_err(|why| refusal(&why, BACK))?;
         let back = PutBack {
             before: ready.now.clone(),
             after: from,
@@ -596,6 +629,7 @@ impl Picked {
                 turns,
                 made: ready.makes.clone(),
                 commits,
+                edited,
                 still: self.still,
             },
         };
@@ -657,9 +691,10 @@ impl Work {
             return Err(NOTHING_LEFT.to_owned());
         }
         let aim = back.finish(&marker.0);
-        let ready = (self.saves.ready(&self.cwd, self.limits, aim)).map_err(|why| refusal(&why))?;
+        let ready =
+            (self.saves.ready(&self.cwd, self.limits, aim)).map_err(|why| refusal(&why, FINISH))?;
         back.put.stage = Stage::Putting;
-        (self.db.keep_put_back(agent, &marker.0, &back)).map_err(|err| not_stored(&err))?;
+        keep(&self.db, agent, marker, &back)?;
         Ok(FilesGoing {
             back: Some(back),
             edited: (0, 0),
@@ -669,17 +704,66 @@ impl Work {
     }
 }
 
+/// Files about to come back, before the conversation they went with.
+pub(super) struct FilesUndo {
+    agent: AgentId,
+    marker: ItemId,
+    work: Work,
+}
+
+impl FilesUndo {
+    /// Brings the files back, or says why none can, with nothing changed.
+    /// This blocks.
+    pub(super) fn run(self) -> Result<Undone, String> {
+        let (work, marker) = (self.work, &self.marker);
+        let mut back = put_back(&work.db, self.agent, marker)?.ok_or(NO_SAVES)?;
+        let aim = back.undo(&marker.0);
+        let ready =
+            (work.saves.ready(&work.cwd, work.limits, aim)).map_err(|why| refusal(&why, UNDO))?;
+        // From here on a stop leaves something to carry on with.
+        back.put.stage = Stage::Reversing;
+        keep(&work.db, self.agent, marker, &back)?;
+        let went = work.saves.put(&ready, &work.stop);
+        if went.cut_short {
+            return Err("maxd is stopping".to_owned());
+        }
+        let mut left = Named::default();
+        for (path, _) in &went.left {
+            left.add(&path.shown());
+        }
+        Ok(Undone {
+            files: rewound(RewoundState::Done, went.put.len(), 0, &went.left),
+            note: (!went.left.is_empty()).then(|| rewind::undone_note(&left)),
+        })
+    }
+}
+
+impl Wrote {
+    /// For files that stopped halfway, when nobody can say how far.
+    fn unknown() -> Self {
+        Self {
+            files: rewound(RewoundState::CutShort, 0, 0, &[]),
+            edits: None,
+            note: None,
+        }
+    }
+
+    fn is_unknown(&self) -> bool {
+        self.files == Self::unknown().files
+    }
+}
+
 /// Keeps in `back` the files that went back, now that a run is over, and
 /// says what came of it.
 fn over(back: &mut PutBack, went: &Went) -> Wrote {
     let put: HashSet<&RelPath> = went.put.iter().map(|step| &step.path).collect();
     back.put.files.retain(|step| put.contains(&step.path));
     back.put.stage = Stage::Put;
-    let edits = |place| {
-        (went.put.iter())
-            .filter(|step| step.edit == Some(place))
-            .count()
+    let edits = |place, all: u32| {
+        let put = went.put.iter().filter(|step| step.edit == Some(place));
+        all.saturating_sub(count(put.count()))
     };
+    let (inside, outside) = back.put.edited;
     let mut still = Named::default();
     went.left
         .iter()
@@ -688,27 +772,24 @@ fn over(back: &mut PutBack, went: &Went) -> Wrote {
     let note = FilesNote::Back(count(went.put.len()), still);
     Wrote {
         files: rewound(RewoundState::Done, went.put.len(), 0, &went.left),
-        edited: (
-            count(edits(EditPlace::Inside)),
-            count(edits(EditPlace::Outside)),
-        ),
+        edits: Some((
+            edits(EditPlace::Inside, inside),
+            edits(EditPlace::Outside, outside),
+        )),
         note: Some(rewind::note(back.put.commits, &note)),
     }
 }
 
-/// How far the files at the line `marker` got, or none when they went back
-/// and nobody has to hear of it. This blocks.
-fn stand(saves: &Saves, db: &Db, agent: AgentId, marker: &ItemId) -> Result<Option<Wrote>, String> {
-    let Some(mut back) = put_back(db, agent, marker)? else {
-        return Ok(None);
-    };
+/// How far the files at the line `marker` got. This blocks.
+fn stand(saves: &Saves, db: &Db, agent: AgentId, marker: &ItemId) -> Result<Wrote, String> {
+    let mut back = put_back(db, agent, marker)?.ok_or(NO_SAVES)?;
     if back.put.stage == Stage::Put {
         // The stop came right after the last file.
         let went = Went {
             put: back.put.files.clone(),
             ..Went::default()
         };
-        return Ok(Some(over(&mut back, &went)));
+        return Ok(over(&mut back, &went));
     }
     let stand = saves.stand(&marker.0, &back);
     if back.put.stage == Stage::Putting && stand.waiting == 0 {
@@ -718,19 +799,19 @@ fn stand(saves: &Saves, db: &Db, agent: AgentId, marker: &ItemId) -> Result<Opti
             ..Went::default()
         };
         let wrote = over(&mut back, &went);
-        (db.keep_put_back(agent, &marker.0, &back)).map_err(|err| not_stored(&err))?;
-        return Ok(Some(wrote));
+        keep(db, agent, marker, &back)?;
+        return Ok(wrote);
     }
-    Ok(Some(Wrote {
+    Ok(Wrote {
         files: rewound(
             RewoundState::CutShort,
             stand.put.len(),
             stand.waiting,
             &stand.left,
         ),
-        edited: (0, 0),
+        edits: None,
         note: None,
-    }))
+    })
 }
 
 fn put_back(db: &Db, agent: AgentId, marker: &ItemId) -> Result<Option<PutBack>, String> {
@@ -738,16 +819,21 @@ fn put_back(db: &Db, agent: AgentId, marker: &ItemId) -> Result<Option<PutBack>,
         .map_err(|err| format!("MaxHQ couldn't read which files went back: {err}"))
 }
 
-fn not_stored(err: &crate::db::RecordError) -> String {
-    format!("MaxHQ couldn't store the change, so it left the files as they are: {err}")
+/// Has the database know how far the files are, before any more change.
+fn keep(db: &Db, agent: AgentId, marker: &ItemId, back: &PutBack) -> Result<(), String> {
+    match db.keep_put_back(agent, &marker.0, back) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(NO_SAVES.to_owned()),
+        Err(err) => Err(format!(
+            "MaxHQ couldn't store the change, so it left the files as they are: {err}"
+        )),
+    }
 }
 
-/// Why nothing changed, when none of the files can.
-fn refusal(why: &Stay) -> String {
-    format!(
-        "{} So nothing changed. Try again, or go back without the files.",
-        rewind::files_stay(why)
-    )
+/// Why nothing changed, when none of the files can, and what you can do
+/// `instead`.
+fn refusal(why: &Stay, instead: &str) -> String {
+    format!("{} So nothing changed. {instead}", rewind::files_stay(why))
 }
 
 fn rewound(

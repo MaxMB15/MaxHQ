@@ -3769,6 +3769,7 @@ pub(crate) mod tests {
             ClientMessage::UndoRewind {
                 key: key("undo"),
                 agent,
+                files: true,
             },
             ClientMessage::OpenRewound {
                 key: key("open"),
@@ -4050,6 +4051,7 @@ pub(crate) mod tests {
             ClientMessage::UndoRewind {
                 key: key("undo"),
                 agent: AgentId::derive("a"),
+                files: true,
             },
             ClientMessage::OpenRewound {
                 key: key("open"),

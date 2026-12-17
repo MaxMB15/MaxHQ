@@ -251,10 +251,11 @@ pub enum Request {
     /// reason when it couldn't, with nothing changed.
     FinishRewind { agent: AgentId },
     /// Undoes the last time `agent` was taken back, while no message went
-    /// to it since. Gives whether it did: false when the device's `maxd` is
-    /// too old to. Fails with the reason when it couldn't, with nothing
-    /// changed.
-    UndoRewind { agent: AgentId },
+    /// to it since. With `files`, those that went back come along, and it
+    /// gives what became of them, with the ones that stayed by name. Null
+    /// when the device's `maxd` is too old to. Fails with the reason when it
+    /// couldn't, with nothing changed unless that says otherwise.
+    UndoRewind { agent: AgentId, files: bool },
     /// Opens what `agent` left at the line `marker` when it was taken back,
     /// as a new agent on the same device, and gives its ID. Null when the
     /// device's `maxd` is too old to.
@@ -1289,7 +1290,7 @@ pub enum Response {
     ReadRewind(Option<Box<RewindPlan>>),
     RewindAgent(Option<Rewound>),
     FinishRewind(Option<Rewound>),
-    UndoRewind(bool),
+    UndoRewind(Option<Rewound>),
     OpenRewound(Option<AgentId>),
     FindGitItems(GitItemSearch),
     ExcerptAgent(AgentExcerpt),
@@ -2213,9 +2214,9 @@ impl<C: Connector> App<C> {
                 let action = ClientMessage::FinishRewind { key, agent };
                 Response::FinishRewind(rewound_unless_old(devices.act_unless_old(action).await?)?)
             }
-            Request::UndoRewind { agent } => {
-                let action = ClientMessage::UndoRewind { key, agent };
-                Response::UndoRewind(done_unless_old(devices.act_unless_old(action).await?)?)
+            Request::UndoRewind { agent, files } => {
+                let action = ClientMessage::UndoRewind { key, agent, files };
+                Response::UndoRewind(rewound_unless_old(devices.act_unless_old(action).await?)?)
             }
             Request::OpenRewound { agent, marker } => {
                 let action = ClientMessage::OpenRewound { key, agent, marker };
@@ -4134,16 +4135,6 @@ fn failed(message: &str) -> CommandError {
     }
 }
 
-/// Whether an action was done: not when the device's `maxd` is too old to
-/// get it.
-fn done_unless_old(outcome: Option<ActionOutcome>) -> Result<bool, CommandError> {
-    match outcome {
-        None => Ok(false),
-        Some(ActionOutcome::Done) => Ok(true),
-        Some(other) => Err(lookup_failed(other)),
-    }
-}
-
 /// What came of taking an agent back, or none when the device's `maxd` is
 /// too old to.
 fn rewound_unless_old(outcome: Option<ActionOutcome>) -> Result<Option<Rewound>, CommandError> {
@@ -4389,7 +4380,7 @@ mod tests {
                 "files": {"list": "0199a7c2", "back": true, "except": [3]},
             }),
             json!({"kind": "finish_rewind", "agent": a}),
-            json!({"kind": "undo_rewind", "agent": a}),
+            json!({"kind": "undo_rewind", "agent": a, "files": true}),
             json!({"kind": "open_rewound", "agent": a, "marker": "maxhq-rewind-1"}),
             json!({
                 "kind": "open_pull",

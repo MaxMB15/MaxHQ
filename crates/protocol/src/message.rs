@@ -465,16 +465,24 @@ pub enum ClientMessage {
         agent: AgentId,
     },
     /// Undoes the last [`ClientMessage::RewindAgent`]: the agent has its old
-    /// session and timeline again, as they were. It works while no message
-    /// went to the agent since, which the marker's
-    /// [`crate::timeline::ItemBody::Rewind::undo`] says. The outcome is
-    /// [`ActionOutcome::Done`], and a refusal changed nothing. Since
-    /// [`REWIND_SINCE`].
+    /// session and timeline again, as they were, and so are the files that
+    /// went back with it, but for those that changed since. It works while
+    /// no message went to the agent since, which the marker's
+    /// [`crate::timeline::ItemBody::Rewind::undo`] says.
+    ///
+    /// The outcome is [`ActionOutcome::WentBack`] when files were to come
+    /// back, with those that stayed by name, and [`ActionOutcome::Done`]
+    /// without. A refusal changed nothing, unless it says that the files
+    /// are back already. Since [`REWIND_SINCE`].
     UndoRewind {
         /// Makes a resend after a dropped connection safe.
         key: IdempotencyKey,
         /// The agent you took back.
         agent: AgentId,
+        /// Whether the files that went back come along. Without it they
+        /// stay as they are now. Since [`REWIND_FILES_SINCE`].
+        #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
+        files: bool,
     },
     /// Opens the conversation an agent left when you took it back, as a new
     /// agent, the way [`ClientMessage::ForkAgent`] makes one. The agent
@@ -2827,6 +2835,11 @@ pub enum ClientMessage {
     },
 }
 
+/// For a field that's on unless a message says otherwise.
+fn yes() -> bool {
+    true
+}
+
 impl ClientMessage {
     /// Reads a client's message, in either spelling: one from before
     /// [`US_SPELLING_SINCE`] sends [`ClientMessage::AcceptLicense`] the old
@@ -2973,9 +2986,9 @@ impl ClientMessage {
             Self::CheckFiles { .. } => CHECK_FILES_SINCE,
             Self::OpenPull { .. } => OPEN_PULL_SINCE,
             Self::ForkAgent { .. } => FORK_SINCE,
-            Self::RewindAgent { files: Some(_), .. } | Self::FinishRewind { .. } => {
-                REWIND_FILES_SINCE
-            }
+            Self::RewindAgent { files: Some(_), .. }
+            | Self::UndoRewind { files: false, .. }
+            | Self::FinishRewind { .. } => REWIND_FILES_SINCE,
             Self::ReadRewind { .. }
             | Self::RewindAgent { .. }
             | Self::UndoRewind { .. }
@@ -6047,11 +6060,17 @@ mod tests {
         });
         assert_eq!(went["status"], "went_back");
         assert_eq!(went["files"]["left"]["files"][0]["why"]["kind"], "changed");
-        let undo = ClientMessage::UndoRewind {
+        let undo = |files| ClientMessage::UndoRewind {
             key: key(),
             agent: agent(),
+            files,
         };
-        assert_eq!(round_trip(&undo)["type"], "undo_rewind");
+        let sent = round_trip(&undo(true));
+        assert_eq!(sent["type"], "undo_rewind");
+        assert_eq!(sent.get("files"), None, "an older maxd reads it too");
+        assert_eq!(undo(false).since(), REWIND_FILES_SINCE);
+        assert_eq!(round_trip(&undo(false))["files"], false);
+        let undo = undo(true);
         let open = ClientMessage::OpenRewound {
             key: key(),
             agent: agent(),

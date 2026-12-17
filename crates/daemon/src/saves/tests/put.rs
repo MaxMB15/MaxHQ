@@ -120,6 +120,7 @@ impl Story {
                 turns: vec![self.turn],
                 made: ready.makes.clone(),
                 commits: 0,
+                edited: (0, 0),
                 still: Named::default(),
             },
         }
@@ -184,7 +185,17 @@ fn tree(root: &Path) -> BTreeMap<String, String> {
             }
         }
     }
+    if !knows_when_made(root) {
+        found.retain(|name, _| !name.ends_with('/'));
+    }
     found
+}
+
+/// Whether the disk says when a folder was made. On one that doesn't, every
+/// folder stays.
+fn knows_when_made(root: &Path) -> bool {
+    let dir = maxhq_transfer::beneath::Dir::open(root).unwrap();
+    dir.made(".git").is_ok_and(|made| made.is_some())
 }
 
 /// The files that stayed, as `path why`.
@@ -479,7 +490,7 @@ fn a_folder_goes_only_when_the_turn_made_it_and_nothing_is_in_it() {
     let root = &story.repo.root;
     assert!(root.join("yours").is_dir());
     assert_eq!(story.text("logs/run.log").as_deref(), Some("ignored\n"));
-    assert!(!root.join("its").exists());
+    assert_eq!(root.join("its").exists(), !knows_when_made(root));
     story.undo(&row);
     assert_eq!(story.text("its/own/new.txt").as_deref(), Some("new\n"));
 
@@ -1017,12 +1028,12 @@ mod unix {
     }
 }
 
-/// Says how long a thousand files take to go back.
+/// Says how long many files take to go back.
 #[test]
 #[ignore = "takes a while and only measures"]
-fn how_long_a_thousand_files_take() {
+fn how_long_many_files_take() {
     let write = |repo: &Repo, text: &str| {
-        for n in 0..1_000 {
+        for n in 0..900 {
             repo.write(
                 &format!("many/{}/{n}.txt", n % 20),
                 &format!("{text} {n}\n"),

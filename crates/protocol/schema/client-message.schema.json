@@ -321,12 +321,16 @@
       ]
     },
     {
-      "description": "Undoes the last [`ClientMessage::RewindAgent`]: the agent has its old\nsession and timeline again, as they were. It works while no message\nwent to the agent since, which the marker's\n[`crate::timeline::ItemBody::Rewind::undo`] says. The outcome is\n[`ActionOutcome::Done`], and a refusal changed nothing. Since\n[`REWIND_SINCE`].",
+      "description": "Undoes the last [`ClientMessage::RewindAgent`]: the agent has its old\nsession and timeline again, as they were, and so are the files that\nwent back with it, but for those that changed since. It works while\nno message went to the agent since, which the marker's\n[`crate::timeline::ItemBody::Rewind::undo`] says.\n\nThe outcome is [`ActionOutcome::WentBack`] when files were to come\nback, with those that stayed by name, and [`ActionOutcome::Done`]\nwithout. A refusal changed nothing, unless it says that the files\nare back already. Since [`REWIND_SINCE`].",
       "type": "object",
       "properties": {
         "agent": {
           "description": "The agent you took back.",
           "$ref": "#/$defs/AgentId"
+        },
+        "files": {
+          "description": "Whether the files that went back come along. Without it they\nstay as they are now. Since [`REWIND_FILES_SINCE`].",
+          "type": "boolean"
         },
         "key": {
           "description": "Makes a resend after a dropped connection safe.",
@@ -18351,7 +18355,7 @@
           "const": "done"
         },
         {
-          "description": "`maxd` stopped halfway. While the line offers Undo,\n[`crate::ClientMessage::FinishRewind`] carries on.",
+          "description": "`maxd` stopped halfway, as they went back or as you undid that.\nWhile the line offers Undo, [`crate::ClientMessage::FinishRewind`]\nputs the rest of them back, and [`crate::ClientMessage::UndoRewind`]\ntakes it all back.",
           "type": "string",
           "const": "cut_short"
         }

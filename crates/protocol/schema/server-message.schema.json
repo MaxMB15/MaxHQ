@@ -21204,7 +21204,7 @@
           "const": "done"
         },
         {
-          "description": "`maxd` stopped halfway. While the line offers Undo,\n[`crate::ClientMessage::FinishRewind`] carries on.",
+          "description": "`maxd` stopped halfway, as they went back or as you undid that.\nWhile the line offers Undo, [`crate::ClientMessage::FinishRewind`]\nputs the rest of them back, and [`crate::ClientMessage::UndoRewind`]\ntakes it all back.",
           "type": "string",
           "const": "cut_short"
         }

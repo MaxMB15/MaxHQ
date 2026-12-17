@@ -13,7 +13,7 @@ use maxhq_protocol::rewind::{
 use maxhq_protocol::timeline::{FileOp, TurnId};
 
 use super::fork::of;
-use super::rewind::{edit, plan, read};
+use super::rewind::{edit, open, plan, read, undo};
 use super::*;
 use crate::changes::tests::git_in;
 use crate::saves::hook::{Hook, Step};
@@ -667,14 +667,8 @@ async fn files_a_stop_left_halfway_are_finished_when_you_say() {
         // The conversation is back, and the line says how far the files are.
         // The file under way is done.
         let put = u32::try_from(nth).unwrap() + 1;
-        let mut line = h.line(agent).await.0;
-        for _ in 0..500 {
-            if line.state != RewoundState::Writing {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-            line = h.line(agent).await.0;
-        }
+        let looked = |line: &RewoundFiles| line.state != RewoundState::Writing;
+        let line = h.says(agent, looked).await;
         assert_eq!((line.put, line.waiting), (put, 3 - put), "{line:?}");
         assert_eq!(h.texts(), halfway, "nothing changes without you");
         // A resend of the request hears the same.
@@ -741,14 +735,7 @@ async fn maxd_stops_between_two_files_and_not_within_one() {
     h.stop().await;
     held.go.send(true).unwrap();
     h.boot();
-    let line = || async { h.line(agent).await.0 };
-    for _ in 0..500 {
-        if line().await.state != RewoundState::Writing {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    let found = line().await;
+    let found = h.looked(agent).await;
     assert_eq!(
         (found.state, found.put, found.waiting),
         (RewoundState::CutShort, 2, 1)
@@ -819,4 +806,268 @@ async fn a_codex_agent_goes_back_with_its_files() {
     let request = h.picks(agent, "t1", everything).await;
     assert_eq!(went(h.act(request).await).put, 1);
     assert_eq!(h.text("first.txt"), None);
+}
+
+impl Harness {
+    /// Waits until the line where the agent went back says how far its files
+    /// are, after a restart.
+    async fn looked(&self, agent: AgentId) -> RewoundFiles {
+        let cut_short = |line: &RewoundFiles| line.state == RewoundState::CutShort;
+        self.says(agent, cut_short).await
+    }
+
+    /// Waits until the line where the agent went back says `what` of its
+    /// files.
+    async fn says(&self, agent: AgentId, what: impl Fn(&RewoundFiles) -> bool) -> RewoundFiles {
+        for _ in 0..500 {
+            let line = self.line(agent).await.0;
+            if what(&line) {
+                return line;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the line never said: {:?}", self.line(agent).await);
+    }
+
+    /// Stops `maxd` at the `nth` file that `request` changes, and starts it
+    /// again.
+    async fn cut_short(&mut self, nth: usize, request: Request) -> IdempotencyKey {
+        let held = self.hold_files(Step::Moved, nth);
+        let key = IdempotencyKey::generate();
+        self.phone.send(request(key));
+        eventually("a file changing", || held.reached.load(Ordering::SeqCst)).await;
+        self.stop().await;
+        held.go.send(false).unwrap();
+        self.fakes.saves.disturb(Hook::default());
+        self.boot();
+        key
+    }
+
+    /// The conversation as [`Harness::worked`] left it.
+    async fn whole(&self, agent: AgentId) -> bool {
+        let items = self.items(agent).await;
+        let back = |item: &TimelineItem| matches!(item.body, ItemBody::Rewind { .. });
+        let there = |id: &str| items.iter().any(|item| item.id.0 == id);
+        there("said-t1") && there("said-t2") && !items.iter().any(back)
+    }
+}
+
+#[tokio::test]
+async fn undoing_brings_the_files_and_the_conversation_back() {
+    let mut h = Harness::saving();
+    let (agent, _) = h.worked().await;
+    went(h.back_with(agent, "t2", everything).await);
+    let marker = h.stored(agent).rewinds.left[0].marker.clone();
+    assert_eq!(h.texts(), BEFORE);
+    let files = went(h.act(undo(agent)).await);
+    assert_eq!((files.state, files.put), (RewoundState::Done, 3));
+    assert_eq!(h.texts(), AFTER);
+    assert!(h.whole(agent).await);
+    assert_eq!(h.db.put_back(agent, &marker.0).unwrap(), None);
+    assert_eq!(h.send(agent, "Go on").await, ActionOutcome::Done);
+    let sent = h.sent(h.holders.last()).pop().unwrap();
+    assert_eq!(sent, "Go on", "everything is as the agent left it");
+
+    // It can go back again, and only its own changes are its own.
+    let session = h.holders.last();
+    h.begins(session, agent, "t3").await;
+    h.ends(session, agent).await;
+    h.both(agent, "t3").await;
+    let lists = h.lists(agent, "t2").await;
+    assert_eq!((lists.back.count, lists.ask.count), (3, 0));
+}
+
+#[tokio::test]
+async fn undoing_after_a_restart_leaves_what_you_edited_and_says_so() {
+    let mut h = Harness::saving();
+    let (agent, _) = h.worked().await;
+    went(h.back_with(agent, "t2", everything).await);
+    h.restart().await;
+    h.write("a.txt", "yours\n");
+    let key = IdempotencyKey::generate();
+    h.phone.send(undo(agent)(key));
+    let files = went(h.phone.result(key).await);
+    assert_eq!((files.put, left(&files)), (2, vec!["a.txt Changed".into()]));
+    assert_eq!(h.texts(), "yours - new");
+    assert!(h.whole(agent).await);
+    h.restart().await;
+    h.phone.send(undo(agent)(key));
+    assert_eq!(h.phone.result(key).await, ActionOutcome::Done, "once");
+
+    let lists = h.lists(agent, "t2").await;
+    assert_eq!(shown(&lists.ask), ["a.txt change since"]);
+    assert_eq!(h.send(agent, "Go on").await, ActionOutcome::Done);
+    let sent = h.sent(h.holders.last()).pop().unwrap();
+    assert!(
+        sent.contains("aren't as the conversation left them: a.txt."),
+        "{sent}"
+    );
+    assert!(maxhq_core::handoff::strip(&sent).ends_with("Go on"));
+}
+
+#[tokio::test]
+async fn an_undo_that_cant_change_files_changes_nothing_and_goes_without_them() {
+    let mut h = Harness::saving();
+    let (agent, _) = h.worked().await;
+    went(h.back_with(agent, "t2", everything).await);
+    let (two, other) = h.start_claude(None).await;
+    assert_eq!(h.send(two, "other").await, ActionOutcome::Done);
+    h.begins(other, two, "other").await;
+    let refusal = h.act(undo(agent)).await;
+    assert!(reason(&refusal).contains("works in the same checkout"));
+    assert!(reason(&refusal).contains("undo without the files"));
+    assert_eq!(h.texts(), BEFORE);
+    assert!(!h.whole(agent).await);
+    h.ends(other, two).await;
+
+    // The saved files went.
+    h.db.execute("DELETE FROM turn_saves").unwrap();
+    let refusal = h.act(undo(agent)).await;
+    assert!(
+        reason(&refusal).contains("no longer has the files"),
+        "{refusal:?}"
+    );
+    let outcome = h
+        .act(|key| ClientMessage::UndoRewind {
+            key,
+            agent,
+            files: false,
+        })
+        .await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    assert_eq!(h.texts(), BEFORE);
+    assert!(h.whole(agent).await);
+}
+
+#[tokio::test]
+async fn files_a_stop_left_halfway_are_taken_back() {
+    for nth in 0..3 {
+        let mut h = Harness::saving();
+        let (agent, _) = h.worked().await;
+        let request = h.picks(agent, "t2", everything).await;
+        h.cut_short(nth, request).await;
+        let files = went(h.act(undo(agent)).await);
+        assert_eq!(files.put, 3, "file {nth}");
+        assert_eq!(h.texts(), AFTER);
+        assert!(h.whole(agent).await);
+    }
+}
+
+#[tokio::test]
+async fn an_undo_a_stop_left_halfway_goes_either_way() {
+    for nth in 0..3 {
+        for finish in [false, true] {
+            let mut h = Harness::saving();
+            let (agent, _) = h.worked().await;
+            went(h.back_with(agent, "t2", everything).await);
+            h.cut_short(nth, Box::new(undo(agent))).await;
+            let halfway = h.texts();
+            let line = h.looked(agent).await;
+            let undone = u32::try_from(nth).unwrap() + 1;
+            assert_eq!((line.put, line.waiting), (3 - undone, undone));
+            assert!(!h.whole(agent).await, "the conversation comes last");
+            assert_eq!(h.texts(), halfway, "nothing changes without you");
+
+            if finish {
+                let outcome = h
+                    .act(|key| ClientMessage::FinishRewind { key, agent })
+                    .await;
+                let files = went(outcome);
+                assert_eq!((files.state, files.put), (RewoundState::Done, 3));
+                assert_eq!(h.texts(), BEFORE);
+                assert_eq!(h.line(agent).await, (files, 0));
+            } else {
+                assert_eq!(went(h.act(undo(agent)).await).put, 3);
+                assert_eq!(h.texts(), AFTER);
+                assert!(h.whole(agent).await);
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_conversation_that_cant_come_back_after_its_files_says_so() {
+    let mut h = Harness::saving();
+    let (agent, _) = h.worked().await;
+    went(h.back_with(agent, "t2", everything).await);
+    // The row of files can be written, and the conversation's can't.
+    h.db.execute("ALTER TABLE held RENAME TO aside").unwrap();
+    let refusal = h.act(undo(agent)).await;
+    assert!(
+        reason(&refusal).contains("The files are as they were before you went back"),
+        "{refusal:?}"
+    );
+    h.db.execute("ALTER TABLE aside RENAME TO held").unwrap();
+    assert_eq!(h.texts(), AFTER);
+    let line = h.looked(agent).await;
+    assert_eq!((line.put, line.waiting), (0, 3));
+    assert_eq!(went(h.act(undo(agent)).await).put, 3);
+    assert!(h.whole(agent).await);
+}
+
+#[tokio::test]
+async fn files_a_stop_left_halfway_whose_saves_went_stay_where_they_are() {
+    let mut h = Harness::saving();
+    let (agent, _) = h.worked().await;
+    let request = h.picks(agent, "t2", everything).await;
+    h.cut_short(0, request).await;
+    h.looked(agent).await;
+    h.db.execute("DELETE FROM turn_saves").unwrap();
+    h.restart().await;
+    let halfway = h.texts();
+    let unsure = |line: &RewoundFiles| (line.put, line.waiting, line.left.count) == (0, 0, 0);
+    let line = h.says(agent, unsure).await;
+    assert_eq!(line.state, RewoundState::CutShort);
+    let refusal = h
+        .act(|key| ClientMessage::FinishRewind { key, agent })
+        .await;
+    assert!(reason(&refusal).contains("no longer has the files"));
+    let undone = h
+        .act(|key| ClientMessage::UndoRewind {
+            key,
+            agent,
+            files: false,
+        })
+        .await;
+    assert_eq!(undone, ActionOutcome::Done);
+    assert!(h.whole(agent).await);
+    assert_eq!(h.texts(), halfway);
+}
+
+#[tokio::test]
+async fn each_undo_takes_the_files_one_step() {
+    let mut h = Harness::saving();
+    let (agent, _) = h.worked().await;
+    went(h.back_with(agent, "t2", everything).await);
+    let files = went(h.back_with(agent, "t1", everything).await);
+    assert_eq!(files.put, 1);
+    assert_eq!(h.text("first.txt"), None);
+    assert_eq!(went(h.act(undo(agent)).await).put, 1);
+    assert_eq!(
+        (h.text("first.txt").as_deref(), h.texts().as_str()),
+        (Some("first\n"), BEFORE)
+    );
+    assert_eq!(went(h.act(undo(agent)).await).put, 3);
+    assert_eq!(h.texts(), AFTER);
+    assert!(h.whole(agent).await);
+}
+
+#[tokio::test]
+async fn opening_what_was_there_leaves_the_files_alone() {
+    let mut h = Harness::saving();
+    let (agent, _) = h.worked().await;
+    went(h.back_with(agent, "t2", everything).await);
+    let marker = h.stored(agent).rewinds.left[0].marker.clone();
+    assert_eq!(h.send(agent, "Another way").await, ActionOutcome::Done);
+    let refusal = h.act(undo(agent)).await;
+    assert!(reason(&refusal).contains("can't be undone"));
+    let session = h.holders.last();
+    h.begins(session, agent, "t3").await;
+    h.ends(session, agent).await;
+    let opened = h.act(open(agent, &marker)).await;
+    assert!(
+        matches!(opened, ActionOutcome::Started { .. }),
+        "{opened:?}"
+    );
+    assert_eq!(h.texts(), BEFORE);
 }

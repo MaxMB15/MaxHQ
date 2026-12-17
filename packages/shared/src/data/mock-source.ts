@@ -1032,7 +1032,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		}
 		settle(id, whole(id, last.marker) ?? []);
 		left.get(id)?.pop();
-		return true;
+		return { files: null };
 	};
 
 	const openRewound = async (id: AgentId, marker: ItemId) => {

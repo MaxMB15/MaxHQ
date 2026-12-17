@@ -76,7 +76,6 @@ impl EditPlace {
 
 impl FileStep {
     /// The step that takes this one back.
-    #[allow(dead_code)] // Undoing calls it.
     fn reversed(self) -> Self {
         Self {
             path: self.path,
@@ -131,6 +130,9 @@ pub(crate) struct Journal {
     pub(crate) made: Vec<RelPath>,
     /// How many commits the agent made since the message.
     pub(crate) commits: u32,
+    /// How many files it edited that weren't as they were, in its folder
+    /// and outside.
+    pub(crate) edited: (u32, u32),
     /// The files that stay changed, since you didn't pick them or they were
     /// never saved.
     pub(crate) still: Named,
@@ -167,7 +169,6 @@ enum FoldersGo {
     /// Those made during one of these stretches of time.
     MadeDuring(Vec<(Timestamp, Timestamp)>),
     /// These.
-    #[allow(dead_code)] // Undoing says which.
     These(BTreeSet<RelPath>),
 }
 
@@ -205,7 +206,6 @@ impl PutBack {
     }
 
     /// Takes it back.
-    #[allow(dead_code)] // Undoing calls it.
     pub(crate) fn undo(&self, marker: &str) -> Aim {
         let files = self.put.files.iter().cloned().map(FileStep::reversed);
         Aim {
@@ -442,13 +442,17 @@ impl Saves {
     /// How far a run that was cut short got. It first clears up what the
     /// stop left beside the files. This blocks.
     pub(crate) fn stand(&self, marker: &str, back: &PutBack) -> Stand {
-        let aim = back.finish(marker);
+        let aim = if back.put.stage == Stage::Reversing {
+            back.undo(marker)
+        } else {
+            back.finish(marker)
+        };
         let root = Path::new(&aim.to.root);
         let _alone = self.alone(root);
         self.mend(root, &aim);
         let writer = self.writer(root, &aim.name, &|_, _| false);
         let mut stand = Stand::default();
-        for step in &aim.files {
+        for step in &back.put.files {
             let there = match &writer {
                 Ok(writer) => writer.look(&step.path),
                 Err(err) => Err(Left::Failed {

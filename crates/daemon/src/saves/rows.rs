@@ -66,7 +66,6 @@ pub(crate) enum FilesRow<'a> {
     /// It's made, as of then. The files change next.
     New(Timestamp, &'a PutBack),
     /// It goes, since they're as they were.
-    #[allow(dead_code)] // Undoing takes it.
     Goes,
 }
 
@@ -127,19 +126,19 @@ impl Db {
             .transpose()?)
     }
 
-    /// Keeps how far the files at the line `marker` are. One whose row went
-    /// meanwhile has nothing to keep.
+    /// Keeps how far the files at the line `marker` are. False when their
+    /// row went meanwhile, so there's nothing to go by any more.
     pub(crate) fn keep_put_back(
         &self,
         agent: AgentId,
         marker: &str,
         back: &PutBack,
-    ) -> Result<(), RecordError> {
-        self.lock().execute(
+    ) -> Result<bool, RecordError> {
+        let rows = self.lock().execute(
             "UPDATE turn_saves SET record = ?3 WHERE agent = ?1 AND turn = ?2",
             params![agent.to_string(), marker, serde_json::to_string(back)?],
         )?;
-        Ok(())
+        Ok(rows > 0)
     }
 
     /// Keeps the saves of `agent`'s turn, which started at `at`.

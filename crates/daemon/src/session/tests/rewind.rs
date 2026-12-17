@@ -739,11 +739,18 @@ async fn an_old_cli_that_outlived_maxd_ends_at_the_next_start() {
     assert!(h.agent(agent).asleep);
 }
 
-fn undo(agent: AgentId) -> impl FnOnce(IdempotencyKey) -> ClientMessage {
-    move |key| ClientMessage::UndoRewind { key, agent }
+pub(super) fn undo(agent: AgentId) -> impl FnOnce(IdempotencyKey) -> ClientMessage {
+    move |key| ClientMessage::UndoRewind {
+        key,
+        agent,
+        files: true,
+    }
 }
 
-fn open(agent: AgentId, marker: &ItemId) -> impl FnOnce(IdempotencyKey) -> ClientMessage {
+pub(super) fn open(
+    agent: AgentId,
+    marker: &ItemId,
+) -> impl FnOnce(IdempotencyKey) -> ClientMessage {
     let marker = marker.clone();
     move |key| ClientMessage::OpenRewound { key, agent, marker }
 }

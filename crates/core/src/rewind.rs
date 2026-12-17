@@ -355,6 +355,16 @@ pub fn note(commits: u32, files: &FilesNote) -> String {
     )
 }
 
+/// What the agent reads with your next message after you undid going back
+/// and `left` didn't come along.
+pub fn undone_note(left: &Named) -> String {
+    format!(
+        "The user took this conversation back to an earlier point with its files, and then undid \
+         that. These files aren't as the conversation left them: {left}. Look at them again \
+         before you rely on what the conversation says."
+    )
+}
+
 /// Why none of an agent's files can go back, in a sentence.
 pub fn files_stay(why: &RewindFilesStay) -> String {
     match why {
@@ -919,6 +929,7 @@ mod tests {
         let many: Vec<String> = (0..25).map(|n| format!("{n}.rs")).collect();
         let many: Vec<&str> = many.iter().map(String::as_str).collect();
         assert!(said(0, &many).contains("19.rs and 5 more"));
+        assert!(undone_note(&left(&["a.rs"])).contains("left them: a.rs."));
     }
 
     #[test]

@@ -364,8 +364,10 @@ pub enum RewoundState {
     Writing,
     /// It's over.
     Done,
-    /// `maxd` stopped halfway. While the line offers Undo,
-    /// [`crate::ClientMessage::FinishRewind`] carries on.
+    /// `maxd` stopped halfway, as they went back or as you undid that.
+    /// While the line offers Undo, [`crate::ClientMessage::FinishRewind`]
+    /// puts the rest of them back, and [`crate::ClientMessage::UndoRewind`]
+    /// takes it all back.
     CutShort,
 }
 

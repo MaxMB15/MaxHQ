@@ -535,11 +535,13 @@ export type DataSource = HelperCalls & {
 	readonly finishRewind: (agent: AgentId) => Promise<Rewound | null>;
 	/**
 	 * Undoes the last time an agent was taken back: it has its old session and
-	 * timeline again. Works while the line where it went back says `undo`.
-	 * Throws the reason when it couldn't, with nothing changed. False when the
-	 * device's maxd is too old to.
+	 * timeline again, and the files that went back come along unless `files`
+	 * is false. Works while the line where it went back says `undo`. Gives
+	 * what became of the files, with the ones that stayed by name. Throws the
+	 * reason when it couldn't, with nothing changed unless that says
+	 * otherwise. Null when the device's maxd is too old to.
 	 */
-	readonly undoRewind: (agent: AgentId) => Promise<boolean>;
+	readonly undoRewind: (agent: AgentId, files?: boolean) => Promise<Rewound | null>;
 	/**
 	 * Opens what an agent left at the line `marker` when it was taken back, as
 	 * a new agent, and gives its ID. Works while that line says `open`. Null
