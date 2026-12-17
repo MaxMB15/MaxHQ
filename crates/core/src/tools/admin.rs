@@ -349,6 +349,8 @@ fn setting(change: &DeviceSettingChange) -> Risk {
         // Lower ones let an agent you let move on its own go when a card
         // would have warned you.
         | S::MoveLimits { .. }
+        // Fewer days or less space lets go of files saved before a turn.
+        | S::SavedFiles { .. }
         // Refuse turns off the cards that let agents ask for more access.
         | S::MissingAccess { .. }
         // Its linked devices switch lets other devices use this one's models.
@@ -1517,6 +1519,15 @@ mod tests {
             (
                 AdminAction::ChangeSettings {
                     changes: vec![DeviceSettingChange::LocalModels {
+                        value: Default::default(),
+                    }],
+                },
+                Risk::Confirm,
+                Risk::Confirm,
+            ),
+            (
+                AdminAction::ChangeSettings {
+                    changes: vec![DeviceSettingChange::SavedFiles {
                         value: Default::default(),
                     }],
                 },

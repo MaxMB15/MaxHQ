@@ -48,6 +48,7 @@
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 
+use maxhq_core::secret_names::holds_secrets;
 use maxhq_protocol::model::{CommandRule, EditKind};
 
 /// Commands that only read, whatever their arguments.
@@ -1065,41 +1066,6 @@ fn is_lefthook(name: &str) -> bool {
         _ => name,
     };
     matches!(stem, "lefthook" | "lefthook-local")
-}
-
-/// Whether a lower-cased name holds keys or tokens.
-fn holds_secrets(name: &str) -> bool {
-    matches!(
-        name,
-        ".ssh"
-            | ".aws"
-            | ".gnupg"
-            | ".netrc"
-            | ".kube"
-            | ".docker"
-            | ".git-credentials"
-            | ".pgpass"
-            | ".npmrc"
-            | ".pypirc"
-            | ".tauri"
-            | ".appstoreconnect"
-            | ".terraform.d"
-            | ".vault-token"
-            | ".claude.json"
-            | ".credentials.json"
-            | "auth.json"
-            | "credentials.toml"
-            | "keychains"
-            | "credentials"
-            | "credentials.json"
-            | "secrets"
-    ) || name.starts_with(".env")
-        || ["id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"]
-            .iter()
-            .any(|key| name.starts_with(key))
-        || [".pem", ".key", ".p8", ".token"]
-            .iter()
-            .any(|end| name.ends_with(end))
 }
 
 /// Whether a lower-cased name is where a CLI keeps its sign-in. Inside the

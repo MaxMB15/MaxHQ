@@ -294,6 +294,7 @@ impl Manager {
             memory_soft: None,
             workflow_env_allowed: None,
             worktrees: Default::default(),
+            save_large: false,
         }
     }
 
@@ -317,6 +318,8 @@ impl Manager {
             settings.worktrees = stored
                 .map(|stored| stored.worktrees.clone())
                 .unwrap_or_default();
+            // Its own request changes it, so an older app can't turn it off.
+            settings.save_large = stored.is_some_and(|stored| stored.save_large);
             if let Err(error) = self.inner.config.db.put_project_settings(&settings) {
                 return refused(format!("maxd couldn't save the settings: {error}"));
             }
@@ -353,13 +356,35 @@ impl Manager {
         project: ProjectId,
         worktrees: ProjectWorktrees,
     ) -> ActionOutcome {
-        if device != self.inner.device {
-            return refused("These settings belong to another device.");
-        }
         let worktrees = match worktrees.checked() {
             Ok(worktrees) => worktrees,
             Err(reason) => return refused(reason),
         };
+        self.change_one(device, project, |settings| settings.worktrees = worktrees)
+    }
+
+    /// Answers `SetProjectSaving`: saves and shows whether the project's
+    /// files are saved around turns however many there are.
+    pub fn set_project_saving(
+        &self,
+        device: DeviceId,
+        project: ProjectId,
+        large: bool,
+    ) -> ActionOutcome {
+        self.change_one(device, project, |settings| settings.save_large = large)
+    }
+
+    /// Changes one of a project's settings on this device, then saves and
+    /// shows them.
+    fn change_one(
+        &self,
+        device: DeviceId,
+        project: ProjectId,
+        change: impl FnOnce(&mut ProjectSettings),
+    ) -> ActionOutcome {
+        if device != self.inner.device {
+            return refused("These settings belong to another device.");
+        }
         // Held so a change to the others at the same time isn't lost.
         let mut shared = self.shared();
         let mut settings = shared
@@ -367,7 +392,7 @@ impl Manager {
             .get(&project)
             .cloned()
             .unwrap_or_else(|| self.default_settings(project));
-        settings.worktrees = worktrees;
+        change(&mut settings);
         if let Err(error) = self.inner.config.db.put_project_settings(&settings) {
             return refused(format!("maxd couldn't save the settings: {error}"));
         }

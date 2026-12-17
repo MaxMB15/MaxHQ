@@ -376,6 +376,10 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 	setProjectSettings: (settings) => ask({ kind: "set_project_settings", settings }),
 	setProjectWorktrees: (device, project, worktrees) =>
 		ask({ kind: "set_project_worktrees", device, project, worktrees }),
+	setProjectSaving: (device, project, large) =>
+		ask({ kind: "set_project_saving", device, project, large }),
+	readSavedFiles: (device) => ask({ kind: "read_saved_files", device }),
+	deleteSavedFiles: (device) => ask({ kind: "delete_saved_files", device }),
 	setProjectHidden: (project, hidden) => ask({ kind: "set_project_hidden", project, hidden }),
 	removeCommandRule: (device, project, rule) =>
 		ask({ kind: "remove_command_rule", device, project, rule }),

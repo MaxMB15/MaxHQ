@@ -589,6 +589,7 @@ mod tests {
                     memory_soft: None,
                     workflow_env_allowed: None,
                     worktrees: Default::default(),
+                    save_large: false,
                 }),
             },
         ]);

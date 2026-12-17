@@ -674,6 +674,20 @@
       "title": "Worktrees"
     },
     {
+      "id": "settings/device/saved-files",
+      "link": "maxhq://device/{device}/saved-files",
+      "terms": [
+        "Save files around each turn",
+        "What isn't saved",
+        "Largest checkout",
+        "Keep them for",
+        "Use at most",
+        "Saved now",
+        "Delete everything saved"
+      ],
+      "title": "Files saved for rewinding"
+    },
+    {
       "id": "settings/device/inbox",
       "link": "maxhq://device/{device}/inbox",
       "terms": [

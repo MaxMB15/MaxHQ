@@ -197,11 +197,21 @@ impl Manager {
         };
         let places = self.places.clone();
         let tx = self.tx.clone();
+        let saves = self.files_saved.saves().clone();
+        let by = self.clients.get(&conn).map(|viewer| viewer.by);
         tokio::spawn(async move {
             let result = match folder.host {
                 PlaceHost::Local => {
                     let cwd = folder.cwd;
-                    let read = move || changes::read(&cwd, &ask, &changes::Place::Device);
+                    let read = move || {
+                        let read = changes::read(&cwd, &ask, &changes::Place::Device);
+                        // A yes to the repository's git settings counts for
+                        // saving its files too.
+                        if let (Some(token), Some(by), Ok(_)) = (&ask.trusted, by, &read) {
+                            saves.agree(&cwd, token, by);
+                        }
+                        read
+                    };
                     tokio::task::spawn_blocking(read)
                         .await
                         .unwrap_or_else(|err| Err(format!("the read stopped: {err}")))

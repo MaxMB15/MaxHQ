@@ -35,6 +35,8 @@ import {
 	type MoveTo,
 	type MoveWork,
 	type PermissionMode,
+	type ProjectId,
+	type ProjectSettings,
 	type SshIncludeState,
 	type Timestamp,
 	type Vendor,
@@ -103,6 +105,7 @@ import {
 import { mockAgents } from "./mock-agents";
 import { mockAppKeyEntities, mockAppKeys } from "./mock-app-keys";
 import { mockClaims } from "./mock-claims";
+import { mockSavedFiles } from "./mock-saved-files";
 import { sampleSessionTerminal } from "./mock-sessions";
 import { mockTerminals } from "./mock-terminals";
 import { mockFolders } from "./mock-folders";
@@ -818,6 +821,33 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		const settings = current.get(`device_settings:${device}`);
 		return settings?.entity === "device_settings" ? settings.default_permission : "ask";
 	};
+
+	/** Changes one of the settings a device keeps for a project. */
+	const changeProject = (
+		device: DeviceId,
+		project: ProjectId,
+		change: Partial<Pick<ProjectSettings, "worktrees" | "save_large">>
+	): ActionResult => {
+		const kept = base.find(
+			(e) => e.entity === "project_settings" && e.device === device && e.project === project
+		);
+		const entity: Entity =
+			kept?.entity === "project_settings"
+				? { ...kept, ...change }
+				: {
+						entity: "project_settings",
+						project,
+						device,
+						resume_on_restart: true,
+						ignored_ports: [],
+						git_author: null,
+						...change,
+					};
+		base = [...base.filter((e) => keyOf(e) !== keyOf(entity)), entity];
+		commit();
+		return DONE;
+	};
+	const saved = mockSavedFiles();
 
 	/** Where a device's worktrees go, and what a project's get, as the settings have it. */
 	const worktreeFolder = (device: DeviceId): string => {
@@ -1928,24 +1958,20 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		setProjectWorktrees: async (device, project, worktrees) => {
 			if (!has("device", device)) return missing(`device ${device}`);
 			if (!has("project", project)) return missing(`project ${project}`);
-			const kept = base.find(
-				(e) =>
-					e.entity === "project_settings" && e.device === device && e.project === project
-			);
-			const entity: Entity =
-				kept?.entity === "project_settings"
-					? { ...kept, worktrees }
-					: {
-							entity: "project_settings",
-							project,
-							device,
-							resume_on_restart: true,
-							ignored_ports: [],
-							git_author: null,
-							worktrees,
-						};
-			base = [...base.filter((e) => keyOf(e) !== keyOf(entity)), entity];
-			commit();
+			return changeProject(device, project, { worktrees });
+		},
+		setProjectSaving: async (device, project, large) => {
+			if (!has("device", device)) return missing(`device ${device}`);
+			if (!has("project", project)) return missing(`project ${project}`);
+			return changeProject(device, project, { save_large: large });
+		},
+		readSavedFiles: async (device) =>
+			has("device", device)
+				? { status: "ok", data: { status: "saved_files", space: saved.of(device) } }
+				: missing(`device ${device}`),
+		deleteSavedFiles: async (device) => {
+			if (!has("device", device)) return missing(`device ${device}`);
+			saved.remove(device);
 			return DONE;
 		},
 		// A hide goes on the Mac's list, and a show takes the project off every list.

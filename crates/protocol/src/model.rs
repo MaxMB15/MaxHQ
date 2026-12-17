@@ -528,6 +528,14 @@ pub struct ProjectSettings {
     )]
     #[specta(optional)]
     pub worktrees: crate::worktrees::ProjectWorktrees,
+    /// Whether the device saves the files of this project's checkouts around
+    /// its agents' turns however many there are, rather than only up to
+    /// [`crate::saves::SavedFilesSettings::max_files`]. Only
+    /// [`crate::message::ClientMessage::SetProjectSaving`] changes it, and
+    /// `maxd` ignores what a client sends here. Left out, it reads as off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
+    pub save_large: bool,
 }
 
 /// The workflow variables you allowed for a project's agents on a device.
@@ -1688,6 +1696,15 @@ pub struct DeviceSettings {
         skip_serializing_if = "crate::gitlab::ContainerTokenSettings::is_default"
     )]
     pub gitlab_containers: crate::gitlab::ContainerTokenSettings,
+    /// Whether this device saves the files of an agent's checkout before and
+    /// after each turn, how large a checkout it saves, and how long and how
+    /// much it keeps. A `maxd` from before
+    /// [`crate::message::SAVED_FILES_SINCE`] leaves it out and saves none.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::saves::SavedFilesSettings::is_default"
+    )]
+    pub saved_files: crate::saves::SavedFilesSettings,
 }
 
 impl DeviceSettings {
@@ -1743,6 +1760,7 @@ impl DeviceSettings {
             move_limits,
             repeat_alert_minutes,
             gitlab_containers,
+            saved_files,
         } = self;
         let differs = |same: &dyn Fn(&Self) -> bool| old.is_none_or(|old| !same(old));
         let mut changes = Vec::new();
@@ -1960,6 +1978,11 @@ impl DeviceSettings {
                 value: *gitlab_containers,
             });
         }
+        if differs(&|old| old.saved_files == *saved_files) {
+            changes.push(Change::SavedFiles {
+                value: *saved_files,
+            });
+        }
         changes
     }
 
@@ -2020,6 +2043,7 @@ impl DeviceSettings {
                 self.repeat_alert_minutes = value;
             }
             DeviceSettingChange::GitlabContainers { value } => self.gitlab_containers = value,
+            DeviceSettingChange::SavedFiles { value } => self.saved_files = value,
         }
     }
 
@@ -2034,6 +2058,7 @@ impl DeviceSettings {
         self.gitlab = self.gitlab.in_range();
         self.worktrees = self.worktrees.in_range();
         self.move_limits = self.move_limits.in_range();
+        self.saved_files = self.saved_files.in_range();
         self.workflow_quiet_minutes = self.workflow_quiet_minutes.min(WORKFLOW_QUIET_MAX_MINUTES);
         self.remembered_addresses = self.remembered_addresses.in_range();
         self.repeat_alert_minutes = self.repeat_alert_minutes.min(REPEAT_ALERT_MAX_MINUTES);
@@ -2155,6 +2180,7 @@ impl DeviceSettingChange {
             Self::MoveLimits { .. } => crate::message::MOVE_SELF_SINCE,
             Self::RepeatAlertMinutes { .. } => crate::message::TURN_ENDS_SINCE,
             Self::GitlabContainers { .. } => crate::message::CONTAINER_TOKENS_SINCE,
+            Self::SavedFiles { .. } => crate::message::SAVED_FILES_SINCE,
             _ => 26,
         }
     }
@@ -2397,6 +2423,11 @@ pub enum DeviceSettingChange {
     GitlabContainers {
         /// What it becomes.
         value: crate::gitlab::ContainerTokenSettings,
+    },
+    /// See [`DeviceSettings::saved_files`].
+    SavedFiles {
+        /// What it becomes.
+        value: crate::saves::SavedFilesSettings,
     },
 }
 

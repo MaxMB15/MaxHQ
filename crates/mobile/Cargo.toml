@@ -20,6 +20,8 @@ getrandom.workspace = true
 maxhq-app = { workspace = true, features = ["phone"] }
 maxhq-client = { workspace = true, features = ["ws"] }
 maxhq-core.workspace = true
+# The phone's data stays out of backups.
+maxhq-os.workspace = true
 maxhq-protocol.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -28,18 +30,8 @@ tracing.workspace = true
 uniffi.workspace = true
 zeroize = { workspace = true, features = ["serde"] }
 
-# The phone's data stays out of backups. Its keys live in the Keychain
-# through maxhq-app's key store.
-[target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
-objc2-core-foundation = { workspace = true, features = [
-    "std",
-    "CFError",
-    "CFNumber",
-    "CFString",
-    "CFURL",
-] }
-
-# On Android they live under an Android Keystore key, which the key store
+# An iPhone's keys live in the Keychain through maxhq-app's key store. On
+# Android they live under an Android Keystore key, which the key store
 # reaches over JNI once the VM loads the core.
 [target.'cfg(target_os = "android")'.dependencies]
 jni.workspace = true

@@ -70,6 +70,7 @@ A project's settings open from its menu in the sidebar: click ⋯ on the project
 - General holds Workspaces, the project's containers on devices with Incus, with New workspace and Copy to another device….
 - Below that, each device that hosts workspaces for the project gets an "On {device}" part, kept on the device. Change a field, then click Save.
 - Each device that has the project in a folder gets a "Worktrees on {device}" part, with a Save of its own.
+- The same devices get a "Files saved for rewinding on {device}" part, with a switch that saves as you click it.
 - Skills holds the project's own skills.
 
 A device keeps a project's settings once it hosts workspaces. A device whose maxd is too old says to update it first.
@@ -126,6 +127,15 @@ Worktrees on {device}, on the General tab of a project's settings, says what eac
 While the setup command runs, the line above the composer names it, and messages you send wait. Show output goes to its output in the conversation. Start now lets the agent go ahead, and the command keeps running. When the command fails, the agent starts anyway and the line says so until you dismiss it. It doesn't run for an agent whose work came along from another device. That agent hears so, and can run it itself.
 
 Where a device keeps its worktrees, and whether settling an agent removes its own, is in the device's settings. See [Devices and links](devices.md).
+
+## Save the files of a large project around turns
+
+<!-- id: projects/saved-files -->
+<!-- covers: settings/project -->
+
+A device copies what changed in an agent's checkout before and after each turn, for checkouts with up to as many files as its Largest checkout setting says, 50,000 by default. For a project with more, turn on Save this project whatever its size, under Files saved for rewinding on {device} on the General tab of the project's settings. The first copy of a large project can take minutes and runs in the background. Turns that end before it's done have no copy from before them.
+
+The switch is grayed out while Save files around each turn is off in the device's settings. What's copied, where it is and how to delete it is in [Devices and links](devices.md).
 
 ## Review the commands agents may run
 

@@ -1304,6 +1304,7 @@ mod tests {
             move_limits: Default::default(),
             repeat_alert_minutes: 10,
             gitlab_containers: Default::default(),
+            saved_files: Default::default(),
         });
         assert_eq!(settings.key(), EntityKey::DeviceSettings(id));
         assert_eq!(
@@ -1682,6 +1683,7 @@ mod tests {
                     memory_soft: None,
                     workflow_env_allowed: None,
                     worktrees: Default::default(),
+                    save_large: false,
                 }),
             ),
             (

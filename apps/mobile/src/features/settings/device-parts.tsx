@@ -61,7 +61,8 @@ export type Part =
 	| "guidance"
 	| "remembered"
 	| "moves"
-	| "repeatAlerts";
+	| "repeatAlerts"
+	| "savedFiles";
 
 export type DeviceSave = {
 	/** The settings as the page shows them, with what you just picked. */
