@@ -4,6 +4,7 @@
 //! Forking an agent after one of its turns.
 
 use maxhq_protocol::agents::AccessLevel;
+use maxhq_protocol::processes::AgentWait;
 use maxhq_protocol::timeline::TurnId;
 
 use super::*;
@@ -182,10 +183,11 @@ async fn a_resend_makes_one_agent_even_after_a_restart() {
 async fn a_working_agent_forks_after_the_turns_that_ended() {
     let mut h = Harness::new();
     let (agent, session) = h.start_claude(None).await;
-    h.lived(agent, session, two_turns(agent), Activity::Busy)
-        .await;
-    let refusal = h.act(fork(agent, "claude:u2")).await;
-    assert_eq!(reason(&refusal), FORK_RUNNING);
+    for activity in [Activity::BusyInSubagents, Activity::Busy] {
+        h.lived(agent, session, two_turns(agent), activity).await;
+        let refusal = h.act(fork(agent, "claude:u2")).await;
+        assert_eq!(reason(&refusal), FORK_RUNNING);
+    }
     assert!(h.vendors.forks().is_empty());
 
     started(h.act(fork(agent, "claude:u1")).await);
@@ -212,7 +214,9 @@ async fn queued_messages_and_what_still_runs_dont_come_along() {
             reply(agent, "r1", "It runs.", ItemStatus::Completed),
         ),
     ];
-    h.lived(agent, session, items, Activity::BusyInSubagents)
+    // Its turn ended with a sub-agent still at work.
+    let on = AgentWait::Agents { count: 1 };
+    h.lived(agent, session, items, Activity::Waiting { on })
         .await;
     let new = started(h.act(fork(agent, "claude:u1")).await);
     let (_, items, _) = reset(h.open(new, None, 50).await);

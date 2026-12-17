@@ -64,6 +64,7 @@ import { chipLook, showsLimits } from "./limits";
 import { openPortCount, showsPorts } from "./running";
 import { hasSubAgents, subAgentCount } from "./sub-agents";
 import { tc } from "../macs/wording";
+import { NEEDS_SWITCH } from "../phone/switch-line";
 import { agentForge } from "../pulls/pulls";
 
 /** What the More sheet can offer. */
@@ -324,9 +325,6 @@ export const copyOutSheet = (agent: Agent, pick: (what: CopyOut) => void): Sheet
 /** The line that says where to turn the switch on. */
 const SWITCH_LINE =
 	"To pick Auto or Full access from the phone, turn on Let this phone do everything for this device in the Mac's Settings, under Phones.";
-
-/** Why Auto and Full access are grayed out while the switch is off. */
-const NEEDS_SWITCH = "Needs the switch";
 
 /**
  * The permission page: the modes the desktop's picker lists, each with

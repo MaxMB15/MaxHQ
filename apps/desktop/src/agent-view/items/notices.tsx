@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // The quieter items: errors, compaction, a stopped turn, a fresh session,
-// notices from the CLI, a move to another vendor, and anything MaxHQ doesn't know how to show yet.
+// notices from the CLI, a move to another vendor, where a fork starts, and
+// anything MaxHQ doesn't know how to show yet.
 
 import {
 	ArrowRight,
@@ -12,16 +13,20 @@ import {
 	Info,
 	RotateCcw,
 	Shrink,
+	Split,
 	TriangleAlert,
 } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { openAgent } from "@/app/open-agent";
 import { useServices, useSteadyView, useView } from "@/app/services";
 import { cn } from "@/lib/utils";
 import { openCliSignIn } from "@/settings/cli-sign-in";
 import { openSettings } from "@/settings/store";
 import type { AccountId } from "@maxhq/shared/bindings";
 import {
+	forkLine,
+	forkNote,
 	handoffKinds,
 	handoffTitle,
 	isOpen,
@@ -218,6 +223,37 @@ export const HandoffRow = ({ item }: { item: ItemOf<"handoff"> }) => {
 				<HandoffEnd kind={kinds.to} model={item.to_model} />
 			</span>
 		</Divider>
+	);
+};
+
+/**
+ * Where a fork starts: what comes before it is a copy of another agent's
+ * conversation, which it opens while that agent is still there.
+ */
+export const ForkRow = ({ item }: { item: ItemOf<"fork"> }) => {
+	useI18n();
+	const services = useServices();
+	const title = useView((s) => s.view.tables.agent.get(item.from)?.title ?? null);
+	const line = forkLine(title ?? item.title);
+	return (
+		<div className="flex flex-col gap-1">
+			<Divider icon={<Split size={12} strokeWidth={1.9} aria-hidden />}>
+				{title === null ? (
+					line
+				) : (
+					<button
+						type="button"
+						onClick={() => openAgent(services, item.from)}
+						className="cursor-pointer underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:text-foreground focus-visible:underline"
+					>
+						{line}
+					</button>
+				)}
+			</Divider>
+			<p className="mx-auto max-w-[560px] text-center text-[11.5px] leading-normal text-balance text-muted-foreground">
+				{forkNote(title === null)}
+			</p>
+		</div>
 	);
 };
 

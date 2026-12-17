@@ -378,7 +378,7 @@ impl Manager {
     }
 
     /// The device a workspace is on.
-    fn device_of(&self, workspace: WorkspaceId) -> Option<DeviceId> {
+    pub(super) fn device_of(&self, workspace: WorkspaceId) -> Option<DeviceId> {
         match self.hub.get(&EntityKey::Workspace(workspace)) {
             Some(Entity::Workspace(workspace)) => Some(workspace.device),
             _ => None,

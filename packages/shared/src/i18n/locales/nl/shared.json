@@ -1656,6 +1656,13 @@
 	"Update maxd on {{devices}} to get their pushes on this phone._one": "Werk maxd bij op {{devices}} om de pushberichten ervan op deze telefoon te krijgen.",
 	"Update maxd on {{devices}} to get their pushes on this phone._other": "Werk maxd bij op {{devices}} om hun pushberichten op deze telefoon te krijgen.",
 	"New session, for a scheduled task's run": "Nieuwe sessie, voor een uitvoering van een geplande taak",
+	"Fork from here": "Vanaf hier forken",
+	"Forking": "Fork wordt gemaakt",
+	"Starts a new agent with the conversation up to here, in the same folder. It costs nothing until you write. Your first message then makes it read the whole conversation again.": "Start een nieuwe agent met het gesprek tot hier, in dezelfde map. Het kost niets tot je iets schrijft. Je eerste bericht laat de agent daarna het hele gesprek opnieuw lezen.",
+	"Forked from {{title}}": "Geforkt van {{title}}",
+	"Only the conversation was copied. The files are as they are now.": "Alleen het gesprek is gekopieerd. De bestanden zijn zoals ze nu zijn.",
+	"Only the conversation was copied. The files are as they are now, and both agents work in the same folder, so they can get in each other's way.": "Alleen het gesprek is gekopieerd. De bestanden zijn zoals ze nu zijn, en beide agents werken in dezelfde map, dus ze kunnen elkaar in de weg zitten.",
+	"Update maxd on {{device}} to fork an agent there.": "Werk maxd bij op {{device}} om daar een agent te forken.",
 	"The dispatcher keeps its session, so it can't start a fresh one.": "De dispatcher houdt zijn sessie, dus hij kan geen nieuwe starten.",
 	"{{device}} runs an older maxd that can't start a fresh session. Update it to turn this on.": "{{device}} draait een oudere maxd die geen nieuwe sessie kan starten. Werk deze bij om dit aan te zetten.",
 	"An admin key can create and delete keys on your OpenRouter account. MaxHQ keeps it on this device and uses it only to read your balance.": "Een beheerderssleutel kan sleutels op je OpenRouter-account aanmaken en verwijderen. MaxHQ bewaart hem op dit apparaat en gebruikt hem alleen om je saldo te lezen.",
@@ -2293,5 +2300,7 @@
 	"No agent was busy.": "Geen agent was bezig.",
 	"Couldn't change who sees the command.": "Kon niet wijzigen wie de opdracht ziet.",
 	"Couldn't change who sees the command. {{reason}}.": "Kon niet wijzigen wie de opdracht ziet. {{reason}}.",
-	"The agent is waiting on this": "De agent wacht hierop"
+	"The agent is waiting on this": "De agent wacht hierop",
+	"Conversations": "Gesprekken",
+	"You:": "Jij:"
 }

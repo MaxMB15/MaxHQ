@@ -2155,6 +2155,29 @@
       ]
     },
     {
+      "description": "Looks through the conversations of every agent on the device,\nsettled ones too, for what you wrote and what the agents answered.\nThe outcome is [`ActionOutcome::Conversations`]. A newer search from\nthe same connection stops this one, and one for nothing only does\nthat. A resend looks again. Since [`CONVERSATION_SEARCH_SINCE`].",
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "Matches the result.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "query": {
+          "description": "The words to look for, in any order and ignoring case and\naccents, with a phrase in quotes taken as it is. At most\n[`crate::conversations::MAX_QUERY`] characters.",
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "search_conversations"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "query"
+      ]
+    },
+    {
       "description": "Lists the files git ignores in a workspace's checkout, such as\n`.env`, for copying a project. Wholly ignored folders such as\n`node_modules` don't appear. The outcome is\n[`ActionOutcome::IgnoredFiles`]. A resend lists again.",
       "type": "object",
       "properties": {
@@ -6824,6 +6847,24 @@
           ]
         },
         {
+          "description": "What a [`ClientMessage::SearchConversations`] found. Since\n[`CONVERSATION_SEARCH_SINCE`].",
+          "type": "object",
+          "properties": {
+            "search": {
+              "description": "The messages that match, and what the search couldn't look at.",
+              "$ref": "#/$defs/ConversationSearch"
+            },
+            "status": {
+              "type": "string",
+              "const": "conversations"
+            }
+          },
+          "required": [
+            "status",
+            "search"
+          ]
+        },
+        {
           "description": "What a [`ClientMessage::ListIgnoredFiles`] found.",
           "type": "object",
           "properties": {
@@ -9711,6 +9752,110 @@
         }
       ]
     },
+    "ConversationHit": {
+      "description": "A message that matches.",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent whose conversation it's in.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "at": {
+          "description": "When it was written, if the CLI said.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "by": {
+          "description": "Who wrote it.",
+          "$ref": "#/$defs/Speaker"
+        },
+        "excerpt": {
+          "description": "A short piece of the message around the match, in order, with\nsecrets masked.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExcerptSpan"
+          }
+        },
+        "fit": {
+          "description": "How well it matches.",
+          "$ref": "#/$defs/Fit"
+        },
+        "item": {
+          "description": "The message.",
+          "$ref": "#/$defs/ItemId"
+        },
+        "position": {
+          "description": "Where `text` starts in the message as the app shows it, in UTF-16\nunits with each run of whitespace as one.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "text": {
+          "description": "The first match as the message shows it, for going to it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent",
+        "item",
+        "by",
+        "fit",
+        "excerpt",
+        "text",
+        "position"
+      ]
+    },
+    "ConversationSearch": {
+      "description": "What a search across a device's conversations found.",
+      "type": "object",
+      "properties": {
+        "hits": {
+          "description": "The messages that match, best first, and the newest first among\nequals. At most [`MAX_HITS`], and [`MAX_HITS_PER_AGENT`] of one\nagent.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConversationHit"
+          }
+        },
+        "left_out": {
+          "description": "How many conversations can't be searched, such as one a container\nkeeps that MaxHQ didn't start.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "more": {
+          "description": "Whether more messages match than `hits` holds.",
+          "type": "boolean"
+        },
+        "older_left_out": {
+          "description": "Whether the oldest messages were left out, since the index reached\nits size limit.",
+          "type": "boolean"
+        },
+        "replaced": {
+          "description": "Whether a newer search from the same connection stopped this one,\nso it found nothing.",
+          "type": "boolean"
+        },
+        "unread": {
+          "description": "How many conversations the device still has to read before it can\nsearch them. Asking again a little later finds what's in them.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "hits",
+        "more",
+        "unread",
+        "left_out",
+        "older_left_out",
+        "replaced"
+      ]
+    },
     "CredentialId": {
       "description": "A login or key a device holds.",
       "type": "string",
@@ -11160,6 +11305,24 @@
         }
       ]
     },
+    "ExcerptSpan": {
+      "description": "A run of an excerpt's text.",
+      "type": "object",
+      "properties": {
+        "hit": {
+          "description": "Whether it's part of a match.",
+          "type": "boolean"
+        },
+        "text": {
+          "description": "The text.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "hit"
+      ]
+    },
     "Filter": {
       "description": "One test on a request, such as `headers.x-github-event` equals `push`.",
       "type": "object",
@@ -11365,6 +11528,26 @@
       "required": [
         "item",
         "occurrence"
+      ]
+    },
+    "Fit": {
+      "description": "How well a message matches, worst first.",
+      "oneOf": [
+        {
+          "description": "It has every word, one of them only inside another word.",
+          "type": "string",
+          "const": "inside"
+        },
+        {
+          "description": "It has every word, each at the start of a word.",
+          "type": "string",
+          "const": "words"
+        },
+        {
+          "description": "It has the words in a row, as you typed them.",
+          "type": "string",
+          "const": "phrase"
+        }
       ]
     },
     "FolderCheckout": {
@@ -17651,6 +17834,21 @@
           "description": "Someone else's. Its skills are pinned, and an update shows what it\nadds before it lands.",
           "type": "string",
           "const": "third_party"
+        }
+      ]
+    },
+    "Speaker": {
+      "description": "Who wrote a message.",
+      "oneOf": [
+        {
+          "description": "You, or an agent or a task that wrote in your place.",
+          "type": "string",
+          "const": "user"
+        },
+        {
+          "description": "The agent.",
+          "type": "string",
+          "const": "agent"
         }
       ]
     },

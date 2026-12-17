@@ -68,6 +68,17 @@ A repository's own git settings can name programs git runs to show changes, and 
 
 On a device whose maxd is too old, Changes says it needs a newer one. See [Agents and the composer](agents-composer.md) for the same on your computer.
 
+## Fork an agent on the phone
+<!-- id: phones/fork -->
+
+A fork is a new agent with the conversation up to a reply you pick, in the same folder.
+
+1. Tap the three dots under the last reply of a turn that ended, next to Copy.
+2. Tap Fork from here. Forking shows under the reply while the conversation copies, for up to a minute with a long one.
+3. The fork opens, ready to type in. If you went to another screen by then, find it in Agents, as "Fork of" and the first agent's title.
+
+It needs Let this phone do everything for the agent's device. Without it, Fork from here is grayed out and the sheet says where to turn that on. See [Agents and the composer](agents-composer.md) for what a fork takes along and which agents have one.
+
 ## Let a phone reach a device over the network
 
 <!-- id: phones/network-access -->
@@ -175,7 +186,7 @@ With it off, the phone can still follow your agents and act on the ones that run
 - Change a project's settings, end test machine leases and accept licenses.
 - Watch a ! command in an agent's terminal and stop it with Ctrl-C.
 
-It can't start or move agents, set one to Auto or Full access, save a scheduled task, change a device's settings, install anything, make, copy or delete workspaces, restore a snapshot, browse folders, agree to a repository's git settings, run a ! command, open or watch a shell, type into a terminal, download models, forward ports, stop processes, copy files out, build or reset test machines, change skills, or store sign-ins. Those show grayed out on the phone, and a device that's asked anyway answers "A phone can't do that. To let this phone, turn on Let this phone do everything for it in the Mac's Settings, under Phones." A Windows or Linux device says the computer's Settings there.
+It can't start, fork or move agents, set one to Auto or Full access, save a scheduled task, change a device's settings, install anything, make, copy or delete workspaces, restore a snapshot, browse folders, agree to a repository's git settings, run a ! command, open or watch a shell, type into a terminal, download models, forward ports, stop processes, copy files out, build or reset test machines, change skills, or store sign-ins. Those show grayed out on the phone, and a device that's asked anyway answers "A phone can't do that. To let this phone, turn on Let this phone do everything for it in the Mac's Settings, under Phones." A Windows or Linux device says the computer's Settings there.
 
 ## See and limit what agents reach from the phone
 

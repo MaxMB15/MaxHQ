@@ -658,7 +658,7 @@ const ComposerBody = ({
 			if (quotes.length === 0) return;
 			const texts = quotes.flatMap(({ text }) => text ?? []);
 			const pills = quotes
-				.filter(({ text }) => text === undefined)
+				.filter(({ quote, visual }) => quote !== undefined || visual !== undefined)
 				.flatMap(({ quote, visual }, index): Segment[] => [
 					...(index > 0 ? [{ type: "text", text: " " } as const] : []),
 					...(quote
@@ -673,6 +673,7 @@ const ComposerBody = ({
 				leaveShell();
 				handle.append(texts.join("\n\n"), focus);
 			}
+			if (focus && pills.length === 0 && texts.length === 0) handle.focus();
 		};
 		take();
 		return quoteInbox.watch(agent.id, take);

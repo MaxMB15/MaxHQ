@@ -317,6 +317,8 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 		orThrow(await ask({ kind: "excerpt_agent", agent, budget })),
 	findInTimeline: async (agent, query, at) =>
 		orThrow(await ask({ kind: "find_in_timeline", agent, query, at })),
+	searchConversations: async (device, query) =>
+		orThrow(await ask({ kind: "search_conversations", device, query })),
 	answer: (event, answer, refs = [], agent) =>
 		ask({
 			kind: "answer",

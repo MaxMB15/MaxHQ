@@ -86,6 +86,11 @@ impl History {
         self
     }
 
+    /// Leaves out the pictures MCP tools gave back.
+    pub fn leave_pictures(&mut self) {
+        self.state.pictures = None;
+    }
+
     /// A reader for `thread`'s rollout under `config_dir`, the account's
     /// `CODEX_HOME`, looking in `sessions` and then `archived_sessions`.
     /// Returns `None` when there's no rollout for it.

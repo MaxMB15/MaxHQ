@@ -17,6 +17,7 @@ use uuid::Uuid;
 use super::unprompted::ClaudeSession;
 use crate::drive::acp::{self, Flavor};
 use crate::drive::{claude, codex, cursor, local, Driver, Launch, Login, Place};
+use crate::search::Stamp;
 
 /// Reads a session's history from the CLI's own files, a little more each
 /// call.
@@ -35,6 +36,14 @@ pub trait History: Send {
     fn account(&mut self, account: AccountId) {
         let _ = account;
     }
+    /// How its file is now, which tells a later look whether it changed.
+    /// None when there's no file here to look at.
+    fn stamp(&self) -> Option<Stamp> {
+        None
+    }
+    /// Leaves out the pictures in tool results rather than keep them as
+    /// files, for a read that only wants what was said.
+    fn leave_pictures(&mut self) {}
 }
 
 /// Builds launches, drivers and history readers for each vendor.
@@ -297,6 +306,14 @@ impl History for Transcript {
         self.0.limit(bytes);
     }
 
+    fn stamp(&self) -> Option<Stamp> {
+        Stamp::of(self.0.path())
+    }
+
+    fn leave_pictures(&mut self) {
+        self.0.leave_pictures();
+    }
+
     fn account(&mut self, account: AccountId) {
         self.0.set_account(account);
     }
@@ -308,6 +325,14 @@ struct Rollout(codex::History);
 impl History for Rollout {
     fn read(&mut self) -> io::Result<Vec<TimelineItem>> {
         self.0.read()
+    }
+
+    fn stamp(&self) -> Option<Stamp> {
+        Stamp::of(self.0.path())
+    }
+
+    fn leave_pictures(&mut self) {
+        self.0.leave_pictures();
     }
 
     fn account(&mut self, account: AccountId) {

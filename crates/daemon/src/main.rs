@@ -100,6 +100,7 @@ mod push;
 mod recipe;
 mod reset_notice;
 mod run_gates;
+mod search;
 // XH's and XI's secret store. Nothing reads ChatGPT sign-ins from it
 // before XI's Codex broker.
 #[allow(dead_code)]
@@ -866,6 +867,7 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
         attachments: data.join("attachments"),
         resume: data.join("resume"),
         timelines: data.join("timelines"),
+        search: search::Index::open(data.join(search::FILE)),
         power: power::system(),
         owners,
         ports: linked.holders.clone(),

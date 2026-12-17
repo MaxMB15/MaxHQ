@@ -1705,6 +1705,13 @@
 	"Update maxd on {{devices}} to get their pushes on this phone._one": "Actualiza maxd en {{devices}} para recibir sus notificaciones en este teléfono.",
 	"Update maxd on {{devices}} to get their pushes on this phone._other": "Actualiza maxd en {{devices}} para recibir sus notificaciones en este teléfono.",
 	"New session, for a scheduled task's run": "Nueva sesión, para la ejecución de una tarea programada",
+	"Fork from here": "Crear un fork desde aquí",
+	"Forking": "Creando el fork",
+	"Starts a new agent with the conversation up to here, in the same folder. It costs nothing until you write. Your first message then makes it read the whole conversation again.": "Inicia un agente nuevo con la conversación hasta aquí, en la misma carpeta. No cuesta nada hasta que escribas. Tu primer mensaje le hace entonces volver a leer toda la conversación.",
+	"Forked from {{title}}": "Fork de {{title}}",
+	"Only the conversation was copied. The files are as they are now.": "Solo se copió la conversación. Los archivos están como están ahora.",
+	"Only the conversation was copied. The files are as they are now, and both agents work in the same folder, so they can get in each other's way.": "Solo se copió la conversación. Los archivos están como están ahora, y ambos agentes trabajan en la misma carpeta, así que pueden estorbarse.",
+	"Update maxd on {{device}} to fork an agent there.": "Actualiza maxd en {{device}} para crear un fork de un agente allí.",
 	"The dispatcher keeps its session, so it can't start a fresh one.": "El dispatcher conserva su sesión, así que no puede iniciar una nueva.",
 	"{{device}} runs an older maxd that can't start a fresh session. Update it to turn this on.": "{{device}} tiene una versión antigua de maxd que no puede iniciar una sesión nueva. Actualízala para activar esta opción.",
 	"An admin key can create and delete keys on your OpenRouter account. MaxHQ keeps it on this device and uses it only to read your balance.": "Una clave de administración puede crear y borrar claves en tu cuenta de OpenRouter. MaxHQ la guarda en este dispositivo y solo la usa para leer tu saldo.",
@@ -2363,5 +2370,7 @@
 	"No agent was busy.": "Ningún agente estaba trabajando.",
 	"Couldn't change who sees the command.": "No se pudo cambiar quién ve el comando.",
 	"Couldn't change who sees the command. {{reason}}.": "No se pudo cambiar quién ve el comando. {{reason}}.",
-	"The agent is waiting on this": "El agente está esperando esto"
+	"The agent is waiting on this": "El agente está esperando esto",
+	"Conversations": "Conversaciones",
+	"You:": "Tú:"
 }

@@ -8,6 +8,7 @@
 // those stay in the menus that ask first.
 
 import type { Services } from "@/app/services";
+import { forkAgent } from "@/app/fork-agent";
 import { openAgent, openNextWaiting } from "@/app/open-agent";
 import type { EditorOpening } from "@/agent-view/open-in";
 import { headerAsks } from "@/agent-view/header-asks";
@@ -23,8 +24,9 @@ import { snoozeChoices } from "@/sidebar/snooze-choices";
 import { toggleSidebar } from "@/sidebar/toggle";
 import { confirmAndStart } from "@/sidebar/update-capsule";
 import { openAgentShell } from "@/terminal/actions";
+import { FORK_WORDS } from "@maxhq/shared/agent-view/fork";
 import { canMove, moveBlocked } from "@maxhq/shared/agent-view/move-agent";
-import type { Agent, Timestamp } from "@maxhq/shared/bindings";
+import type { Agent, Timestamp, TurnId } from "@maxhq/shared/bindings";
 import type { UpdatePlan } from "@maxhq/shared/fleet/update-view";
 import { projectForge } from "@maxhq/shared/forge/sign-ins";
 import { forgeTerms } from "@maxhq/shared/forge/terms";
@@ -42,6 +44,8 @@ export type CommandContext = {
 	readonly now: Timestamp;
 	/** The agent you're looking at, if any. */
 	readonly agent: Agent | undefined;
+	/** The newest turn of its that can be forked after, if any. */
+	readonly forkTurn: TurnId | null;
 	/** The editor its folder opens in, when one can open it. */
 	readonly editor: EditorOpening | null;
 	/** What Update everything would do, or null while a run is going. */
@@ -102,7 +106,10 @@ const inboxCommands = (services: Services, { view, now, agent }: CommandContext)
 
 // What the header and its menu do with the agent. Its pane may be out of
 // sight, so each shows it first.
-const headerCommands = (services: Services, { view, agent, editor }: CommandContext): Entry[] => {
+const headerCommands = (
+	services: Services,
+	{ view, agent, forkTurn, editor }: CommandContext
+): Entry[] => {
 	if (!agent) return [];
 	const detail = agent.title;
 	const device = view.tables.workspace.get(agent.workspace)?.device;
@@ -121,6 +128,20 @@ const headerCommands = (services: Services, { view, agent, editor }: CommandCont
 			{ detail, hint: keyHint(SHORTCUTS.changes), common: true }
 		),
 		command("rename", t("Rename"), inHeader("rename"), { detail }),
+		...(forkTurn !== null
+			? [
+					command(
+						"fork",
+						FORK_WORDS.label,
+						() => {
+							// A refusal shows in its conversation.
+							openAgent(services, agent.id);
+							void forkAgent(services, agent.id, forkTurn);
+						},
+						{ detail }
+					),
+				]
+			: []),
 		...(canMove(view, agent) && moveBlocked(view, agent) === null
 			? [command("move", t("Move to…"), inHeader("move"), { detail })]
 			: []),
