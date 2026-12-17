@@ -797,9 +797,8 @@ mod tampered {
     #[cfg(unix)]
     #[test]
     fn git_in_a_store_asks_no_remote() {
-        use crate::saves::store::Missing;
-
         use crate::changes::tests::planted::Planted;
+        use crate::saves::store::Missing;
 
         let (device, repo) = (Device::new(), Repo::new());
         let planted = Planted::new(&repo, "planted");

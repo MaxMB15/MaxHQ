@@ -132,7 +132,7 @@ Where a device keeps its worktrees, and whether settling an agent removes its ow
 <!-- id: projects/saved-files -->
 <!-- covers: settings/project -->
 
-A device copies what changed in an agent's checkout before and after each turn, for checkouts with up to as many files as its Largest checkout setting says, 50,000 by default. For a project with more, turn on Save this project whatever its size, under Files saved for rewinding on {device} on the General tab of the project's settings. The first copy of a large project takes minutes and runs in the background. Turns that end before it's done have no copy from before them.
+A device copies what changed in an agent's checkout before and after each turn, for checkouts with up to as many files as its Largest checkout setting says, 50,000 by default. For a project with more, turn on Save this project whatever its size, under Files saved for rewinding on {device} on the General tab of the project's settings. The first copy of a large project can take minutes and runs in the background. Turns that end before it's done have no copy from before them.
 
 The switch is grayed out while Save files around each turn is off in the device's settings. What's copied, where it is and how to delete it is in [Devices and links](devices.md).
 

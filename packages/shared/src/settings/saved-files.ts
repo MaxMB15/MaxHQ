@@ -118,7 +118,7 @@ export const savedFilesRows = (shown: SavedFiles): readonly SavedFilesRow[] => [
 		key: "max_files",
 		label: t("Largest checkout"),
 		sub: t(
-			"One with more files isn't saved, unless its project's settings say so. The first save of a large one takes minutes."
+			"One with more files isn't saved, unless its project's settings say so. The first save of a large one can take minutes."
 		),
 		options: choices([10_000, 25_000, 50_000, 100_000, 250_000], shown.max_files, (files) =>
 			plural(files, "file")
@@ -174,7 +174,7 @@ export const saveLargeHint = (view: ViewState, device: DeviceId, name: string): 
 	const { on, max_files } = savedFilesOf(view, device);
 	return on
 		? t(
-				"{{name}} saves the files around an agent's turns for checkouts with up to {{files}}. Turn this on for a project with more. Its first save takes minutes.",
+				"{{name}} saves the files around an agent's turns for checkouts with up to {{files}}. Turn this on for a project with more. Its first save can take minutes.",
 				{ name, files: plural(max_files, "file") }
 			)
 		: t(
