@@ -62,6 +62,8 @@ export type ChangesState = {
 	/** The comparison `shown` answers, which is the one before while a new one reads. */
 	readonly shownOf: ChangesOf | null;
 	readonly shown: ChangesShown | null;
+	/** How many files weren't committed when that was last read, or null before. */
+	readonly uncommitted: number | null;
 	/** Whether the list is being read. */
 	readonly reading: boolean;
 	/** Why the last read of the list failed. What it showed before stays. */
@@ -199,6 +201,7 @@ export const openChanges = (
 		of: UNCOMMITTED,
 		shownOf: null,
 		shown: null,
+		uncommitted: null,
 		reading: false,
 		error: null,
 		patches: new Map(),
@@ -258,6 +261,7 @@ export const openChanges = (
 		return {
 			...ok,
 			shown: { kind: "files", changes },
+			...(of.kind === "uncommitted" ? { uncommitted: changes.files_total } : {}),
 			patches: other ? new Map() : kept(patches, changes, wanted),
 		};
 	};

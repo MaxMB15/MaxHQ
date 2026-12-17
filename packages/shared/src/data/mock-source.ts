@@ -86,7 +86,7 @@ import type {
 	TransferProgress,
 } from "./source";
 
-import { readMockChanges } from "./mock-changes";
+import { leftAfterRuns, readMockChanges } from "./mock-changes";
 import { searchMockConversations } from "./mock-conversations";
 import { checkMockFiles, findMockGitItems, findMockPaths } from "./mock-find";
 import {
@@ -1664,7 +1664,8 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		},
 		findPaths: async (_agent, query) => findMockPaths(query),
 		checkFiles: async (_agent, paths) => checkMockFiles(paths),
-		readChanges: async (agent, ask) => readMockChanges(ask, agent),
+		readChanges: async (agent, ask) =>
+			readMockChanges(ask, agent, leftAfterRuns(current.values(), agent)),
 		forkAgent,
 		findGitItems: async (agent, query, repo) =>
 			findMockGitItems(repo ?? repoOf(agent), query, now()),

@@ -406,8 +406,15 @@ const planFor = (command: string, cwd: string, now: () => Timestamp): Plan => {
 		};
 	if (words[0] === "echo")
 		return { type: "script", exit: 0, lines: [[0, `${words.slice(1).join(" ")}\r\n`]] };
-	// What the Changes view runs. The hook turns down a message that says "wip".
+	// What the Changes view runs. The hook turns down a message that says
+	// "wip", and one that says "signed" asks for the key's passphrase.
 	if (words[0] === "git" && words[1] === "-C" && / commit /.test(command)) {
+		if (/\bsigned\b/i.test(command))
+			return {
+				type: "password",
+				prompt: "Enter passphrase for key '~/.ssh/id_ed25519': ",
+				done: "[usage-cache 4e1d2c7] Keep the answer\r\n",
+			};
 		const turnedDown = /\bwip\b/i.test(command);
 		return {
 			type: "script",

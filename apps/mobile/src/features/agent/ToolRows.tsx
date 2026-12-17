@@ -447,10 +447,17 @@ const RunFollow = ({ item, running }: { item: ItemOf<"user_run">; running: boole
  * that takes the whole screen, or reads keys one at a time, says to open
  * it on the Mac, since the phone has no keys to give it.
  */
-export const UserRunRow = ({ item }: { item: ItemOf<"user_run"> }) => {
+export const UserRunRow = ({
+	item,
+	opened = false,
+}: {
+	item: ItemOf<"user_run">;
+	/** Whether its output shows at first, once it ended. */
+	opened?: boolean;
+}) => {
 	const { t } = useI18n();
 	const terminal = useView((s) => terminalById(s.view, item.terminal));
-	const [open, setOpen] = useFold(`open:${item.id}`, item.id);
+	const [open, setOpen] = useFold(`open:${item.id}`, item.id, opened);
 	const status = runStatus(terminal, item) ?? item.process;
 	const running = status.state === "running";
 	const waits = terminal !== undefined && waitsForYou(terminal);

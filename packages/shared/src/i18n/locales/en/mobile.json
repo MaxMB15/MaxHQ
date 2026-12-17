@@ -693,6 +693,9 @@
 	"Or agree to them in MaxHQ on the Mac, and see the changes there.": "Or agree to them in MaxHQ on the Mac, and see the changes there.",
 	"Or agree to them in MaxHQ on the Mac, and see the changes there._windows": "Or agree to them in MaxHQ on the PC, and see the changes there.",
 	"Or agree to them in MaxHQ on the Mac, and see the changes there._linux": "Or agree to them in MaxHQ on the computer, and see the changes there.",
+	"The command is asking something the phone can't answer yet. Answer it in this agent's conversation on the Mac, or stop it.": "The command is asking something the phone can't answer yet. Answer it in this agent's conversation on the Mac, or stop it.",
+	"The command is asking something the phone can't answer yet. Answer it in this agent's conversation on the Mac, or stop it._windows": "The command is asking something the phone can't answer yet. Answer it in this agent's conversation on the PC, or stop it.",
+	"The command is asking something the phone can't answer yet. Answer it in this agent's conversation on the Mac, or stop it._linux": "The command is asking something the phone can't answer yet. Answer it in this agent's conversation on the computer, or stop it.",
 	"Keep private": "Keep private",
 	"Share with the agent": "Share with the agent"
 }

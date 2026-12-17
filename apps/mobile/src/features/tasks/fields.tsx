@@ -53,6 +53,7 @@ export const TextField = ({
 	mono,
 	secure,
 	lines,
+	maxLength,
 	keyboardType,
 }: {
 	label: string;
@@ -65,6 +66,8 @@ export const TextField = ({
 	secure?: boolean;
 	/** How many lines it shows, for a field that takes several. */
 	lines?: number;
+	/** The most characters it takes. */
+	maxLength?: number;
 	keyboardType?: TextInputProps["keyboardType"];
 }) => {
 	const plain = mono || secure || keyboardType !== undefined;
@@ -85,6 +88,7 @@ export const TextField = ({
 				keyboardType={keyboardType}
 				multiline={lines !== undefined}
 				numberOfLines={lines}
+				maxLength={maxLength}
 				textAlignVertical={lines !== undefined ? "top" : undefined}
 				style={[
 					mono && styles.mono,
