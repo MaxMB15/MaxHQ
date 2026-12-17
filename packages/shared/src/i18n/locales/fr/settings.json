@@ -521,7 +521,7 @@
 	"App {{app_id}}{{value2}}. Key SHA-256 {{value3}}…": "Application {{app_id}}{{value2}}. SHA-256 de la clé {{value3}}…",
 	", which is offline": ", qui est hors ligne",
 	"Signed in as @{{login}} on {{name}}{{value3}}": "Connecté en tant que @{{login}} sur {{name}}{{value3}}",
-	"Merges and approvals go through ": "Les fusions et approbations passent par ",
+	"Merges, approvals and the pull requests you open go through ": "Les fusions, les approbations et les pull requests que vous ouvrez passent par ",
 	" as you. Sign out deletes the sign-in there. To revoke it on GitHub too, use": " en votre nom. La déconnexion supprime la session sur cet appareil. Pour la révoquer aussi sur GitHub, utilisez",
 	"Authorized GitHub Apps": "GitHub Apps autorisées",
 	"of GitHub on {{name}}": "de GitHub sur {{name}}",

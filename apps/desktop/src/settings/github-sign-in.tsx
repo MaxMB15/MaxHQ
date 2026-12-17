@@ -65,7 +65,7 @@ const SignedIn = ({ signIn }: { signIn: Exclude<GithubSignIn, { state: "none" }>
 			}
 			sub={
 				<>
-					{translate("Merges and approvals go through ")}
+					{translate("Merges, approvals and the pull requests you open go through ")}
 					{signIn.name}{" "}
 					{translate(
 						" as you. Sign out deletes the sign-in there. To revoke it on GitHub too, use"

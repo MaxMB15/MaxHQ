@@ -50,7 +50,7 @@ export const FileLine = ({
 				<span className="min-w-0 truncate">{path.slice(0, cut)}</span>
 				<span className="max-w-full shrink-0 truncate">{path.slice(cut)}</span>
 				{from ? (
-					<span className="ml-[1ch] min-w-0 truncate text-muted-foreground">
+					<span className="ml-[1ch] min-w-0 shrink-[1000] truncate text-muted-foreground">
 						{" "}
 						{t("moved from {{from}}", { from })}
 					</span>
