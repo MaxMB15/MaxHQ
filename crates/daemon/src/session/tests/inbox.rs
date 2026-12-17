@@ -652,6 +652,7 @@ async fn a_projects_own_days_count_and_a_run_that_ends_is_looked_at_at_once() {
         workflow_env: true,
         memory_soft: None,
         workflow_env_allowed: None,
+        worktrees: Default::default(),
     }));
 
     h.clock.advance(DAY + SWEEP_EVERY);
@@ -749,6 +750,7 @@ async fn an_agent_waiting_for_its_limit_snoozes_until_the_reset_when_the_device_
         run_gates: Default::default(),
         gitlab: Default::default(),
         workflow_quiet_minutes: 60,
+        worktrees: Default::default(),
     };
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {

@@ -51,12 +51,13 @@ use crate::skills::{
     SkillLock, SkillProposal, SkillSource, SourceKind, SourceTrust, TreeHash,
 };
 use crate::state::{Delta, Seq, Snapshot, ToolKind, ToolPlace};
-use crate::tasks::{HookAddress, Run, Task, TaskDelivery};
+use crate::tasks::{HookAddress, Run, Task, TaskDelivery, TaskTarget};
 use crate::terminal::TerminalKind;
 use crate::time::Timestamp;
 use crate::timeline::{AttachmentRef, FindAt, ItemId, TimelineFind, TimelineUpdate, TurnId};
 use crate::usage_days::DayUsage;
 use crate::workflow::{NodeDetail, RunKey, WorkflowUpdate};
+use crate::worktrees::{NewWorktree, ProjectWorktrees};
 use crate::{OLDEST_PROTOCOL_VERSION, PROTOCOL_VERSION};
 
 /// The most bytes [`AttachmentSource::Bytes`] may hold once decoded, 8 MiB.
@@ -493,6 +494,13 @@ pub enum ClientMessage {
         key: IdempotencyKey,
         /// The agent to delete.
         agent: AgentId,
+        /// Removes the worktree `maxd` made that the agent runs in too, when
+        /// nothing in it is unsaved and nothing else uses it. Its branch
+        /// stays. The agent goes either way, and the outcome is
+        /// [`ActionOutcome::WorktreeKept`] when the worktree doesn't. Since
+        /// [`WORKTREES_SINCE`].
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        worktree: bool,
     },
     /// Names an agent, held or seen outside MaxHQ. The name stands over
     /// any title its CLI or observer gives, through restarts, until the
@@ -647,6 +655,20 @@ pub enum ClientMessage {
         key: IdempotencyKey,
         /// The settings to keep.
         settings: ProjectSettings,
+    },
+    /// Changes what a project's new worktrees get on the device: the files
+    /// that come along and the command that sets them up. That command runs
+    /// as you, so only the app and a phone whose switch is on may send
+    /// this. Since [`WORKTREES_SINCE`].
+    SetProjectWorktrees {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The device that keeps them.
+        device: DeviceId,
+        /// The project.
+        project: ProjectId,
+        /// What they get from now on.
+        worktrees: ProjectWorktrees,
     },
     /// Hides a project from the sidebar, or shows it again, in the list
     /// the device keeps. Only a device that publishes
@@ -984,7 +1006,8 @@ pub enum ClientMessage {
         start: u64,
     },
     /// Starts an agent's turn that waits in line for memory now, ahead of
-    /// the line. Since [`AGENT_LIMITS_SINCE`].
+    /// the line, or one that waits for its new worktree's setup command,
+    /// which runs on. Since [`AGENT_LIMITS_SINCE`].
     StartNow {
         /// Matches the result.
         key: IdempotencyKey,
@@ -2782,10 +2805,14 @@ impl ClientMessage {
                 ANSWER_PILLS_SINCE.max(refs_since(refs))
             }
             Self::SendInput { input, .. } => input.since(),
-            Self::StartAgent { spec, .. } => spec
-                .first
-                .as_ref()
-                .map_or(OLDEST_PROTOCOL_VERSION, UserInput::since),
+            Self::StartAgent { spec, .. } => spec.since(),
+            Self::SaveTask { task, .. } => match &task.target {
+                TaskTarget::New { spec, .. } => spec.since(),
+                TaskTarget::Agent { .. } => OLDEST_PROTOCOL_VERSION,
+            },
+            Self::DeleteAgent { worktree: true, .. } | Self::SetProjectWorktrees { .. } => {
+                WORKTREES_SINCE
+            }
             Self::MoveAgent { .. } => MOVE_AGENT_SINCE,
             Self::UndoDispatcherAction { .. } => DISPATCHER_ADMIN_SINCE,
             Self::TerminalOpen {
@@ -2889,6 +2916,7 @@ impl ClientMessage {
             | Self::StopWorkspace { key, .. }
             | Self::DeleteWorkspace { key, .. }
             | Self::SetProjectSettings { key, .. }
+            | Self::SetProjectWorktrees { key, .. }
             | Self::WindDown { key, .. }
             | Self::StoreClaudeToken { key, .. }
             | Self::StoreCursorKey { key, .. }
@@ -3329,6 +3357,28 @@ pub struct AgentSpec {
     /// before [`EFFORT_SINCE`] ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    /// Starts an agent in a folder in a git worktree of its own, made from
+    /// the checkout the folder is in. None runs it in the folder itself. A
+    /// `maxd` from before [`WORKTREES_SINCE`] would leave it out and do
+    /// that, so it never gets a spec with one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<Box<NewWorktree>>,
+}
+
+impl AgentSpec {
+    /// The first protocol version that reads this spec and does all of it:
+    /// its first message's, or [`WORKTREES_SINCE`] with a worktree.
+    #[must_use]
+    pub fn since(&self) -> u32 {
+        let first = self
+            .first
+            .as_ref()
+            .map_or(OLDEST_PROTOCOL_VERSION, UserInput::since);
+        match self.worktree {
+            Some(_) => first.max(WORKTREES_SINCE),
+            None => first,
+        }
+    }
 }
 
 /// Where a new agent runs.
@@ -3827,6 +3877,13 @@ pub const CHECK_FILES_SINCE: u32 = 97;
 /// The most files one [`ClientMessage::CheckFiles`] asks about.
 pub const CHECK_FILES_MOST: usize = 64;
 
+/// The first protocol whose `maxd` starts an agent in a worktree of its own
+/// on your computer ([`AgentSpec::worktree`]), removes one with
+/// [`ClientMessage::DeleteAgent`], and takes
+/// [`ClientMessage::SetProjectWorktrees`]. The app offers none of it for an
+/// older one, and sends it no spec with a worktree.
+pub const WORKTREES_SINCE: u32 = 98;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -3944,6 +4001,24 @@ pub enum ActionOutcome {
     Changes {
         /// What it found, or what to agree to first.
         read: ChangesRead,
+    },
+    /// Nothing started, since making the worktree a
+    /// [`ClientMessage::StartAgent`] asked for would run programs the
+    /// repository's own git config names. Since [`WORKTREES_SINCE`].
+    WorktreeNeedsTrust {
+        /// Those settings, as `name = value`.
+        settings: Vec<String>,
+        /// Goes back in [`NewWorktree::trusted`] once you agree. It stands
+        /// for these exact settings, so a change to any asks again.
+        token: String,
+    },
+    /// A [`ClientMessage::DeleteAgent`] deleted the agent and left its
+    /// worktree. Since [`WORKTREES_SINCE`].
+    WorktreeKept {
+        /// The worktree's folder.
+        path: String,
+        /// Why it stayed, as a sentence.
+        reason: String,
     },
     /// What a [`ClientMessage::FindGitItems`] found.
     GitItems {
@@ -4951,6 +5026,7 @@ mod tests {
         let start = ClientMessage::StartAgent {
             key: key(),
             spec: AgentSpec {
+                worktree: None,
                 effort: None,
                 vendor: Vendor::Claude,
                 account: "0199a7c2-0000-7000-8000-000000000005".parse().unwrap(),
@@ -5297,6 +5373,7 @@ mod tests {
                 ClientMessage::StartAgent {
                     key: key(),
                     spec: AgentSpec {
+                        worktree: None,
                         effort: None,
                         vendor: Vendor::Claude,
                         account: "0199a7c2-0000-7000-8000-000000000005".parse().unwrap(),
@@ -5317,6 +5394,7 @@ mod tests {
                 ClientMessage::StartAgent {
                     key: key(),
                     spec: AgentSpec {
+                        worktree: None,
                         effort: None,
                         vendor: Vendor::Codex,
                         account: "0199a7c2-0000-7000-8000-000000000005".parse().unwrap(),
@@ -5385,6 +5463,7 @@ mod tests {
                 ClientMessage::DeleteAgent {
                     key: key(),
                     agent: agent(),
+                    worktree: false,
                 },
             ),
             (
@@ -5506,6 +5585,7 @@ mod tests {
                         run_gates: Default::default(),
                         gitlab: Default::default(),
                         workflow_quiet_minutes: 60,
+                        worktrees: Default::default(),
                     }),
                 },
             ),
@@ -5539,6 +5619,93 @@ mod tests {
         ];
         for (tag, message) in messages {
             assert_eq!(round_trip(&message)["type"], tag);
+        }
+    }
+
+    #[test]
+    fn worktrees_survive_a_round_trip_and_never_reach_an_older_maxd() {
+        let spec = |worktree: Option<NewWorktree>| AgentSpec {
+            vendor: Vendor::Claude,
+            account: AccountId::derive("claude"),
+            place: AgentPlace::Folder {
+                path: "/Users/me/example-app".into(),
+            },
+            model: None,
+            permission: None,
+            title: None,
+            first: None,
+            branch: None,
+            origin: None,
+            effort: None,
+            worktree: worktree.map(Box::new),
+        };
+        let start = |worktree| ClientMessage::StartAgent {
+            key: key(),
+            spec: spec(worktree),
+        };
+        // One that skipped the field would run it in the shared checkout.
+        let own = start(Some(NewWorktree {
+            branch: Some("fix/login".into()),
+            base: None,
+            trusted: None,
+        }));
+        assert_eq!(own.since(), WORKTREES_SINCE);
+        assert!(!own.reaches(Some(WORKTREES_SINCE - 1)));
+        assert_eq!(
+            round_trip(&own)["spec"]["worktree"],
+            json!({ "branch": "fix/login", "base": null, "trusted": null })
+        );
+        let shared = start(None);
+        assert!(shared.reaches(Some(OLDEST_PROTOCOL_VERSION)));
+        assert_eq!(round_trip(&shared)["spec"].get("worktree"), None);
+
+        let delete = |worktree| ClientMessage::DeleteAgent {
+            key: key(),
+            agent: agent(),
+            worktree,
+        };
+        assert_eq!(delete(true).since(), WORKTREES_SINCE);
+        assert_eq!(delete(false).since(), OLDEST_PROTOCOL_VERSION);
+        assert_eq!(round_trip(&delete(false)).get("worktree"), None);
+        assert_eq!(round_trip(&delete(true))["worktree"], true);
+
+        let set = ClientMessage::SetProjectWorktrees {
+            key: key(),
+            device: DeviceId::derive("d"),
+            project: ProjectId::derive("p"),
+            worktrees: ProjectWorktrees {
+                copy: vec![".env".into()],
+                setup: Some("pnpm install".into()),
+            },
+        };
+        assert_eq!(set.since(), WORKTREES_SINCE);
+        assert_eq!(set.action_key(), Some(key()));
+        assert_eq!(
+            round_trip(&set)["worktrees"],
+            json!({ "copy": [".env"], "setup": "pnpm install" })
+        );
+        let change = DeviceSettingChange::Worktrees {
+            value: crate::worktrees::WorktreeSettings::default(),
+        };
+        assert_eq!(change.since(), WORKTREES_SINCE);
+
+        for (status, outcome) in [
+            (
+                "worktree_needs_trust",
+                ActionOutcome::WorktreeNeedsTrust {
+                    settings: vec!["filter.lfs.smudge = git-lfs smudge -- %f".into()],
+                    token: "token".into(),
+                },
+            ),
+            (
+                "worktree_kept",
+                ActionOutcome::WorktreeKept {
+                    path: "/Users/me/.maxhq/worktrees/example-app/fix-login".into(),
+                    reason: "It has changes or commits that aren't pushed.".into(),
+                },
+            ),
+        ] {
+            assert_eq!(round_trip(&outcome)["status"], status);
         }
     }
 
@@ -6079,6 +6246,7 @@ mod tests {
                         workflow_env: true,
                         memory_soft: None,
                         workflow_env_allowed: None,
+                        worktrees: Default::default(),
                     },
                 },
             ),
@@ -6994,6 +7162,7 @@ mod tests {
             run_gates: Default::default(),
             gitlab: Default::default(),
             workflow_quiet_minutes: 60,
+            worktrees: Default::default(),
         };
         assert_eq!(old.changes_from(Some(&old)), []);
         let new = DeviceSettings {
@@ -7283,6 +7452,7 @@ mod tests {
         assert_eq!(value["results"][1]["type"], json!("task_saved"));
 
         let spec = AgentSpec {
+            worktree: None,
             effort: None,
             vendor: Vendor::Cursor,
             account: AccountId::derive("cursor"),

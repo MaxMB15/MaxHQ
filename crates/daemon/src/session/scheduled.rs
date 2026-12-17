@@ -323,6 +323,11 @@ impl Manager {
     /// gets a permission of its own, scoped to its target; one an agent
     /// made keeps that agent's.
     fn save_task(&mut self, key: IdempotencyKey, mut task: Task) -> Option<ActionOutcome> {
+        // A run starts its agent through the agent tools, which name no
+        // worktree, so it would start in the shared checkout.
+        if matches!(&task.target, TaskTarget::New { spec, .. } if spec.worktree.is_some()) {
+            return Some(refused(super::worktrees::NOT_FOR_TASKS));
+        }
         if task.prompt.trim().is_empty() {
             return Some(refused("A task needs a prompt."));
         }
@@ -1355,6 +1360,7 @@ impl Manager {
         Ok(TaskTarget::New {
             device,
             spec: Box::new(AgentSpec {
+                worktree: None,
                 effort: None,
                 vendor: new.vendor,
                 account,

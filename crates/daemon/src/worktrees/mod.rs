@@ -1,0 +1,700 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Max Boksem
+
+//! Git worktrees on this device, one for an agent that asks for its own,
+//! so two agents in one repository don't share a checkout. The session
+//! manager says when one is made and when it goes (`session::worktrees`);
+//! this does the work, off its loop. A container's agents get theirs from
+//! their guest (`guest::worktree`), and both make them the same way.
+//!
+//! They all go in one folder, `~/.maxhq/worktrees` unless a setting names
+//! another, as `<project>/<branch>`. It isn't in the repository, where
+//! linters, test runners, file watchers and searches would read every
+//! agent's copy of the code as part of the project, and `git status` would
+//! list them. It isn't beside the repository either: that may be in
+//! Documents or on the Desktop, which macOS guards. It's short, so a deep
+//! tree stays within what Windows programs take, and has no space, which
+//! `~/Library/Application Support` does.
+//!
+//! The database keeps a record of each worktree made here, and nothing
+//! without one is ever removed. A branch never is. One that's still being
+//! made when `maxd` stops goes at the next start.
+//!
+//! Git runs here outside any sandbox, in a repository whose config an agent
+//! can write. `crate::changes` says what runs and what waits for a yes.
+
+#[cfg(test)]
+mod tests;
+
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use maxhq_core::git::{find_checkout, head_branch, main_checkout};
+use maxhq_core::ignored_files;
+use maxhq_os::{fsmode, proc};
+use maxhq_protocol::message::IgnoredFile;
+use maxhq_protocol::time::Timestamp;
+use maxhq_protocol::worktrees::{NewWorktree, ProjectWorktrees};
+use maxhq_transfer::beneath::{Dir, FileType};
+use ring::digest::{digest, SHA256};
+use serde::{Deserialize, Serialize};
+use tracing::warn;
+
+use crate::changes::{self, Programs};
+use crate::db::Db;
+use crate::guest::worktree::{self as guest, Git};
+use crate::hub::Hub;
+use crate::session::holders::{Checkout, Unsaved};
+
+/// How long making or removing one may take. A big repository writes many
+/// files.
+const GIT_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
+/// The most bytes of one ignored file that comes along.
+const MAX_COPIED: u64 = 32 * 1024 * 1024;
+
+/// The most characters a project's and a branch's folder name takes.
+const MAX_NAME: usize = 50;
+
+/// How many names are tried for one that's free.
+const MAX_TRIES: usize = 100;
+
+/// How long a stopped agent's process gets to end before its worktree
+/// stays. The holder kills one that doesn't quit sooner than that.
+pub const END_WITHIN: Duration = if cfg!(test) {
+    Duration::from_millis(300)
+} else {
+    Duration::from_secs(15)
+};
+
+/// What's kept about a worktree made here.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Record {
+    /// The repository's main checkout, or the one it was made from when
+    /// the repository has none.
+    pub repo: PathBuf,
+    /// The folder that stands for its project, as the hub has it.
+    pub project: String,
+    /// The branch it was on last, as far as MaxHQ knows, for making it
+    /// again.
+    pub branch: String,
+    /// The programs you agreed git may run, by their token.
+    pub trusted: Option<String>,
+    /// When it was made.
+    pub made_at: Timestamp,
+    /// The ignored files that came along.
+    pub copied: Vec<Copied>,
+    /// Set until an agent has it, so one a stopped `maxd` left half made
+    /// goes.
+    pub making: bool,
+}
+
+/// An ignored file that came along.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Copied {
+    /// Its path from the worktree's top folder.
+    pub path: String,
+    /// The SHA-256 of what it held then, in hex, which tells a change to
+    /// it, since git doesn't.
+    pub digest: String,
+}
+
+/// A worktree to make.
+pub struct Ask {
+    /// The folder the agent would have run in.
+    pub folder: PathBuf,
+    /// What you asked for.
+    pub new: NewWorktree,
+    /// The branch when you named none.
+    pub branch: String,
+    /// The name of the project, for its folder.
+    pub project: String,
+    /// The folder that holds the worktrees, as the setting has it.
+    pub root: String,
+    /// What comes along.
+    pub kept: ProjectWorktrees,
+    /// The time now.
+    pub now: Timestamp,
+}
+
+/// A worktree that's made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tree {
+    /// Its top folder.
+    pub path: PathBuf,
+    /// The folder in it that the one you picked is in the checkout.
+    pub cwd: PathBuf,
+    /// What's stored about it.
+    pub record: Record,
+    /// The ignored files that should have come along and couldn't.
+    pub missed: Vec<String>,
+}
+
+/// What came of making a worktree.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Made {
+    /// It's there, with its record stored as being made.
+    Ready(Box<Tree>),
+    /// Git would run these programs, so nothing was made.
+    NeedsTrust(Programs),
+}
+
+/// What came of removing a worktree.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Removed {
+    /// Its folder is gone.
+    Gone,
+    /// It stays, for this reason, as a sentence.
+    Kept(String),
+}
+
+/// Makes the worktree `ask` describes. One that couldn't be finished
+/// leaves nothing but its branch behind.
+pub async fn make(db: &Db, ask: Ask) -> Result<Made, String> {
+    let looked = blocking(move || look(ask)).await??;
+    let (ask, root, start) = match looked {
+        Looked::Fine { ask, root, start } => (*ask, root, start),
+        Looked::NeedsTrust(programs) => return Ok(Made::NeedsTrust(programs)),
+    };
+    let branch = ask.new.branch.clone().unwrap_or(ask.branch);
+    guest::check_name("branch", &branch, false)?;
+    let (held, project, named) = (ask.root, ask.project, branch.clone());
+    let path = blocking(move || free_folder(&held, &project, &named)).await??;
+    let mut record = Record {
+        repo: main_checkout(&root).unwrap_or_else(|| root.clone()),
+        project: String::new(),
+        branch: branch.clone(),
+        trusted: ask.new.trusted,
+        made_at: ask.now,
+        copied: Vec::new(),
+        making: true,
+    };
+    // The record goes in first, so a `maxd` that stops now knows the folder
+    // is its own to clear.
+    if let Err(err) = db.put_worktree(&path, &record) {
+        let _ = std::fs::remove_dir(&path);
+        return Err(format!("couldn't note the worktree: {err}"));
+    }
+    let git = ours(&root);
+    let base = ask.new.base.as_deref();
+    let added = guest::add(&git, &path, &branch, base, Some(&start));
+    if let Err(reason) = within(added).await {
+        discard(db, &path, &record).await;
+        return Err(reason);
+    }
+    let missed = bring_along(&root, &path, &ask.kept, &mut record).await;
+    let inside = ask.folder.strip_prefix(&root).unwrap_or(Path::new(""));
+    let cwd = Some(path.join(inside))
+        .filter(|cwd| !inside.as_os_str().is_empty() && cwd.is_dir())
+        .unwrap_or_else(|| path.clone());
+    Ok(Made::Ready(Box::new(Tree {
+        path,
+        cwd,
+        record,
+        missed,
+    })))
+}
+
+/// Makes a worktree that went again, at `path` on its branch as that
+/// stands now. Returns its record and the files that couldn't come along.
+pub async fn again(
+    db: &Db,
+    path: &Path,
+    kept: &ProjectWorktrees,
+) -> Result<(Record, Vec<String>), String> {
+    let mut record = db
+        .worktree(path)
+        .ok_or("MaxHQ has no record of the agent's worktree, so it can't make it again")?;
+    // A disk that isn't there would get a second one in its place.
+    let holds = path.parent().and_then(Path::parent);
+    if !holds.is_some_and(Path::is_dir) {
+        return Err(format!(
+            "the folder that held the agent's worktree isn't there: {}",
+            holds.unwrap_or(path).display()
+        ));
+    }
+    let repo = record.repo.clone();
+    let programs = blocking(move || changes::programs(&repo)).await??;
+    if let Some(programs) =
+        programs.filter(|programs| record.trusted.as_ref() != Some(&programs.token))
+    {
+        return Err(format!(
+            "git would run programs this repository's settings name, and you haven't agreed to \
+             these: {}. Make the worktree yourself with git worktree add {} {}, then send a \
+             message",
+            programs.settings.join(", "),
+            path.display(),
+            record.branch
+        ));
+    }
+    record.making = true;
+    db.put_worktree(path, &record)
+        .map_err(|err| format!("couldn't note the worktree: {err}"))?;
+    let repo = record.repo.clone();
+    let git = ours(&repo);
+    // One whose folder went some other way is still on git's list.
+    let _ = git
+        .run(["worktree".as_ref(), "remove".as_ref(), path.as_os_str()])
+        .await;
+    let local = format!("refs/heads/{}", record.branch);
+    let there = git
+        .run(["rev-parse", "--verify", "--quiet", &local])
+        .await
+        .is_ok();
+    let added = async {
+        if !there {
+            return Err(format!("the branch {} is gone", record.branch));
+        }
+        guest::add(&git, path, &record.branch, None, None).await
+    };
+    if let Err(reason) = within(added).await {
+        // Nothing was in the folder, and the record stays for another try.
+        clear(&record.repo, path).await;
+        record.making = false;
+        let _ = db.put_worktree(path, &record);
+        return Err(reason);
+    }
+    let missed = bring_along(&repo, path, kept, &mut record).await;
+    finished(db, path, &mut record);
+    Ok((record, missed))
+}
+
+/// Tells the hub which project each worktree made here belongs to, before
+/// anything looks one up.
+pub fn show(db: &Db, hub: &Hub) {
+    match db.worktrees() {
+        Ok(rows) => {
+            for (path, record) in rows {
+                hub.known_worktree(&path, record.project);
+            }
+        }
+        Err(err) => warn!(%err, "couldn't read the worktrees"),
+    }
+}
+
+/// Notes that an agent has the worktree, so it's no longer one to clear.
+pub fn finished(db: &Db, path: &Path, record: &mut Record) {
+    record.making = false;
+    if let Err(err) = db.put_worktree(path, record) {
+        warn!(%err, path = %path.display(), "couldn't store the worktree");
+    }
+}
+
+/// Removes a worktree nothing ran in yet, with its record.
+pub async fn discard(db: &Db, path: &Path, record: &Record) {
+    clear(&record.repo, path).await;
+    if let Err(err) = db.remove_worktree(path) {
+        warn!(%err, path = %path.display(), "couldn't forget the worktree");
+    }
+}
+
+/// Clears the worktrees a `maxd` that stopped left half made, and forgets
+/// the ones that are gone. `used` says whether an agent has one, whose
+/// record stays so it can be made again.
+pub async fn clean_up(db: &Db, used: impl Fn(&Path) -> bool) {
+    let rows = db.worktrees().unwrap_or_else(|err| {
+        warn!(%err, "couldn't read the worktrees");
+        Vec::new()
+    });
+    for (path, mut record) in rows {
+        if record.making {
+            clear(&record.repo, &path).await;
+            if used(&path) {
+                finished(db, &path, &mut record);
+                continue;
+            }
+        }
+        // A folder that's there, or whose disk isn't, keeps its record.
+        let gone = !path.exists()
+            && path
+                .parent()
+                .is_some_and(|project| project.parent().is_some_and(Path::is_dir));
+        if gone
+            && !used(&path)
+            && let Err(err) = db.remove_worktree(&path)
+        {
+            warn!(%err, path = %path.display(), "couldn't forget the worktree");
+        }
+    }
+}
+
+/// Removes the worktree at `path` when nothing in it would be lost, once
+/// the processes in `pids` ended. `again` says an agent may come back to
+/// it, so it has to be on a branch it can be made from. The caller made
+/// sure nothing else uses it.
+pub async fn remove(
+    db: &Db,
+    unsaved: Arc<dyn Unsaved>,
+    path: &Path,
+    pids: &[u32],
+    again: bool,
+) -> Removed {
+    let kept = |reason: &str| Removed::Kept(reason.to_owned());
+    let Some(mut record) = db.worktree(path) else {
+        return kept("MaxHQ didn't make it.");
+    };
+    let until = Instant::now() + END_WITHIN;
+    while pids.iter().any(|pid| proc::alive(*pid)) {
+        if Instant::now() >= until {
+            return kept("The agent's process is still running there.");
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    if path.exists() {
+        match head_branch(path) {
+            Some(branch) => record.branch = branch,
+            None if again => {
+                return kept("No branch is checked out in it, so it couldn't be made again.")
+            }
+            None => {}
+        }
+        match unsaved.unsaved(Checkout::Folder(path.to_owned())).await {
+            Some(false) => {}
+            Some(true) => return kept("It has changes or commits that aren't pushed."),
+            None => return kept("MaxHQ couldn't tell whether everything in it is saved."),
+        }
+        let (at, copied) = (path.to_owned(), record.copied.clone());
+        let left = blocking(move || left_by_git(&at, &copied)).await;
+        match left {
+            Ok(None) => {}
+            Ok(Some(reason)) => return Removed::Kept(reason),
+            Err(reason) => return Removed::Kept(reason),
+        }
+    }
+    // Stored before it goes, so whatever stops `maxd` now can't leave the
+    // agent to come back on an older branch.
+    if let Err(err) = db.put_worktree(path, &record) {
+        return Removed::Kept(format!("MaxHQ couldn't note that it goes: {err}."));
+    }
+    let args = ["worktree".as_ref(), "remove".as_ref(), path.as_os_str()];
+    let git = ours(&record.repo);
+    // Without --force, git looks for changes once more and refuses.
+    let removed = within(git.run(args)).await;
+    if let Err(reason) = removed {
+        // Git takes its own note of a worktree away even when a file in it
+        // wouldn't go. What's left then was saved, as the checks found.
+        if path.join(".git").exists() {
+            return Removed::Kept(format!("{}.", reason.trim_end_matches('.')));
+        }
+        let rest = path.to_owned();
+        let cleared = blocking(move || remove_tree(&rest)).await;
+        if path.exists() {
+            let why = cleared.and_then(|done| done.map_err(|err| err.to_string()));
+            let why = why.err().unwrap_or(reason);
+            return Removed::Kept(format!("Some of it couldn't be removed: {why}."));
+        }
+    }
+    if let Some(project) = path.parent() {
+        // It only goes when it's empty.
+        let _ = std::fs::remove_dir(project);
+    }
+    Removed::Gone
+}
+
+/// What looking at the folder came to.
+enum Looked {
+    /// A worktree can be made from the checkout at `root`. A new branch
+    /// starts at `start` when you named nothing.
+    Fine {
+        ask: Box<Ask>,
+        root: PathBuf,
+        start: String,
+    },
+    NeedsTrust(Programs),
+}
+
+/// Checks that a worktree can be made, and what git would run. It blocks.
+fn look(mut ask: Ask) -> Result<Looked, String> {
+    let checkout = find_checkout(&ask.folder)
+        .ok_or("that folder isn't in a git repository, so there's nothing to make a worktree of")?;
+    let root = checkout.root;
+    let home = maxhq_os::home::home_dir();
+    let held = crate::folders::expand(&ask.root, home.as_deref())?;
+    if held.starts_with(&root) || main_checkout(&root).is_some_and(|main| held.starts_with(main)) {
+        return Err(format!(
+            "the folder for worktrees, {}, is inside this repository. Pick another in the \
+             device's settings",
+            held.display()
+        ));
+    }
+    ask.root = held.to_string_lossy().into_owned();
+    if let Some(programs) = changes::programs(&root)?
+        && ask.new.trusted.as_ref() != Some(&programs.token)
+    {
+        return Ok(Looked::NeedsTrust(programs));
+    }
+    let start = changes::starts_from(&root)?;
+    Ok(Looked::Fine {
+        ask: Box::new(ask),
+        root,
+        start,
+    })
+}
+
+/// Makes an empty folder for the worktree of `branch` under `root`, with a
+/// number behind its name when that's taken. Making it is what claims it,
+/// so two starts at once never get the same one.
+fn free_folder(root: &str, project: &str, branch: &str) -> Result<PathBuf, String> {
+    let project = Path::new(root).join(folder_name(project));
+    let failed = |err: io::Error| format!("couldn't make {}: {err}", project.display());
+    std::fs::create_dir_all(&project).map_err(failed)?;
+    let name = folder_name(branch);
+    for n in 1..=MAX_TRIES {
+        let path = project.join(if n == 1 {
+            name.clone()
+        } else {
+            format!("{name}-{n}")
+        });
+        match std::fs::create_dir(&path) {
+            Ok(()) => return Ok(path),
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(err) => return Err(failed(err)),
+        }
+    }
+    Err(format!(
+        "{} has too many worktrees called {name}",
+        project.display()
+    ))
+}
+
+/// `name` as a folder's name that every system takes: letters, digits and
+/// `.`, `_` and `-`, with no dot at either end, and none of the names
+/// Windows keeps for devices.
+fn folder_name(name: &str) -> String {
+    let plain: String = name
+        .chars()
+        .map(|c| match c {
+            '.' | '_' | '-' => c,
+            c if c.is_ascii_alphanumeric() => c,
+            _ => '-',
+        })
+        .take(MAX_NAME)
+        .collect();
+    let plain = plain.trim_matches(['.', '-']);
+    let stem = plain.split('.').next().unwrap_or_default();
+    let numbered = |of: &str| {
+        stem.len() == of.len() + 1
+            && stem
+                .get(..of.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(of))
+            && stem.ends_with(|c: char| c.is_ascii_digit())
+    };
+    let device = ["con", "prn", "aux", "nul"]
+        .iter()
+        .any(|device| stem.eq_ignore_ascii_case(device))
+        || numbered("com")
+        || numbered("lpt");
+    if plain.is_empty() || device {
+        format!("worktree-{plain}").trim_end_matches('-').to_owned()
+    } else {
+        plain.to_owned()
+    }
+}
+
+/// Copies the ignored files `kept` wants from the checkout at `from`, and
+/// notes them in `record`. Returns the ones that couldn't come.
+async fn bring_along(
+    from: &Path,
+    to: &Path,
+    kept: &ProjectWorktrees,
+    record: &mut Record,
+) -> Vec<String> {
+    if kept.copy.is_empty() {
+        record.copied.clear();
+        return Vec::new();
+    }
+    let (from, to, kept) = (from.to_owned(), to.to_owned(), kept.clone());
+    match blocking(move || copy_ignored(&from, &to, &kept)).await {
+        Ok((copied, missed)) => {
+            record.copied = copied;
+            missed
+        }
+        Err(err) => {
+            warn!(%err, "the copy of the ignored files stopped");
+            Vec::new()
+        }
+    }
+}
+
+/// Copies ignored files into a new worktree, each with its mode. It goes
+/// folder by folder from both tops and refuses a link at any part, so a
+/// file comes only from the checkout and lands only in the worktree.
+fn copy_ignored(from: &Path, to: &Path, kept: &ProjectWorktrees) -> (Vec<Copied>, Vec<String>) {
+    let mut git = guest::git(None);
+    changes::keep_safe(&mut git);
+    let found = ignored_files::list_where(git, from, |path| kept.copies(path));
+    let mut copied = Vec::new();
+    let mut missed = Vec::new();
+    for IgnoredFile { path, .. } in found.files {
+        match copy_one(from, to, &path) {
+            Ok(Some(digest)) => copied.push(Copied { path, digest }),
+            // The branch has a file there itself.
+            Ok(None) => {}
+            Err(err) => {
+                warn!(%err, %path, "couldn't copy an ignored file into a worktree");
+                missed.push(path);
+            }
+        }
+    }
+    if found.truncated {
+        missed.push("…".to_owned());
+    }
+    (copied, missed)
+}
+
+/// Copies the file at `path` and returns what it holds, as a digest, or
+/// none when there's one already.
+fn copy_one(from: &Path, to: &Path, path: &str) -> io::Result<Option<String>> {
+    let mut folders: Vec<String> = path.split('/').map(str::to_owned).collect();
+    let name = folders.pop().ok_or(io::ErrorKind::InvalidInput)?;
+    let source = Dir::open(from)?
+        .dir_by_parts(&folders)?
+        .read_regular(&name)?;
+    let meta = source.metadata()?;
+    let mut bytes = Vec::new();
+    source.take(MAX_COPIED + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_COPIED {
+        return Err(io::Error::other("it's too big"));
+    }
+    let mut into = Dir::open(to)?;
+    for folder in &folders {
+        into.make_dir(folder, 0o755)?;
+        into = into.dir(std::slice::from_ref(folder))?;
+    }
+    if into.kind(&name)?.is_some() {
+        return Ok(None);
+    }
+    let mut file = into.open_file(&name, true)?;
+    // Its mode first, so nobody reads a secret before it's kept from them.
+    fsmode::set_file_mode(&file, fsmode::mode_of(&meta) & 0o777)?;
+    file.write_all(&bytes)?;
+    Ok(Some(hex(&bytes)))
+}
+
+/// Why a worktree git calls clean still holds something to keep, or none.
+/// It also makes every folder in it one that can be emptied, since skills
+/// are kept in folders that are read-only. It blocks.
+fn left_by_git(path: &Path, copied: &[Copied]) -> Option<String> {
+    let top = match Dir::open(path) {
+        Ok(top) => top,
+        Err(err) => return Some(format!("It couldn't be read: {err}.")),
+    };
+    let changed = copied
+        .iter()
+        .find(|one| digest_of(&top, &one.path).is_some_and(|now| now != one.digest));
+    if let Some(changed) = changed {
+        return Some(format!("{} changed since it was copied in.", changed.path));
+    }
+    let proposals = top
+        .dir(&[".maxhq".to_owned(), "proposals".to_owned()])
+        .and_then(|dir| dir.names());
+    if proposals.is_ok_and(|names| !names.is_empty()) {
+        return Some("It has skill proposals you haven't answered.".to_owned());
+    }
+    open_up(&top);
+    None
+}
+
+/// What the file at `path` holds now, as a digest. None when it's gone,
+/// and an empty one, which matches nothing, when it can't be read.
+fn digest_of(top: &Dir, path: &str) -> Option<String> {
+    let mut folders: Vec<String> = path.split('/').map(str::to_owned).collect();
+    let name = folders.pop()?;
+    let read = || {
+        let mut bytes = Vec::new();
+        top.dir_by_parts(&folders)?
+            .read_regular(&name)?
+            .take(MAX_COPIED + 1)
+            .read_to_end(&mut bytes)?;
+        Ok::<_, io::Error>(hex(&bytes))
+    };
+    match read() {
+        Ok(digest) => Some(digest),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => None,
+        Err(_) => Some(String::new()),
+    }
+}
+
+/// Lets the owner change every folder below `dir`, without following a
+/// link. One that can't be changed is left, and git says so.
+fn open_up(dir: &Dir) {
+    let mut left = vec![];
+    let mut push = |dir: &Dir| {
+        for name in dir.names().unwrap_or_default() {
+            if matches!(dir.kind(&name), Ok(Some(FileType::Directory)))
+                && let Ok(below) = dir.dir(&[name])
+            {
+                left.push(below);
+            }
+        }
+        left.pop()
+    };
+    let mut next = push(dir);
+    while let Some(dir) = next {
+        let _ = dir.set_own_mode(0o755);
+        next = push(&dir);
+    }
+}
+
+/// Takes the folder of a worktree nothing ran in away, with git's note of
+/// it.
+async fn clear(repo: &Path, path: &Path) {
+    let args = [
+        "worktree".as_ref(),
+        "remove".as_ref(),
+        "--force".as_ref(),
+        path.as_os_str(),
+    ];
+    let _ = within(ours(repo).run(args)).await;
+    let path = path.to_owned();
+    let cleared = blocking(move || remove_tree(&path).map_err(|err| (path, err))).await;
+    if let Ok(Err((path, err))) = cleared {
+        warn!(%err, path = %path.display(), "couldn't clear a half-made worktree");
+    }
+}
+
+/// Removes a folder and what's in it, if it's there.
+fn remove_tree(path: &Path) -> io::Result<()> {
+    if let Ok(top) = Dir::open(path) {
+        open_up(&top);
+    }
+    match maxhq_transfer::remove_tree(path) {
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+        removed => removed,
+    }
+}
+
+/// Git on this device, in the checkout at `repo`.
+fn ours(repo: &Path) -> Git<'_> {
+    Git {
+        repo,
+        user: None,
+        ours: true,
+    }
+}
+
+/// What `work` gives, or an error once it took too long.
+async fn within<T>(work: impl Future<Output = Result<T, String>>) -> Result<T, String> {
+    tokio::time::timeout(GIT_TIMEOUT, work)
+        .await
+        .unwrap_or_else(|_| Err("git took too long".to_owned()))
+}
+
+/// Runs `work` where blocking is fine.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|err| format!("the work stopped: {err}"))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    digest(&SHA256, bytes)
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}

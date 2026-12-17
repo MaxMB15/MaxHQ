@@ -9,7 +9,7 @@ use maxhq_protocol::timeline::TurnId;
 use super::*;
 use crate::drive::FORK_RUNNING;
 
-fn fork(agent: AgentId, turn: &str) -> impl FnOnce(IdempotencyKey) -> ClientMessage {
+pub(super) fn fork(agent: AgentId, turn: &str) -> impl FnOnce(IdempotencyKey) -> ClientMessage {
     let turn = TurnId(turn.to_owned());
     move |key| ClientMessage::ForkAgent { key, agent, turn }
 }
@@ -32,7 +32,7 @@ fn asked(agent: AgentId, turn: &str, text: &str, refs: Vec<InlineRef>) -> Timeli
 }
 
 /// Two turns that ended.
-fn two_turns(agent: AgentId) -> Vec<TimelineItem> {
+pub(super) fn two_turns(agent: AgentId) -> Vec<TimelineItem> {
     vec![
         asked(agent, "claude:u1", "Rework the API", Vec::new()),
         of(
@@ -50,7 +50,7 @@ fn two_turns(agent: AgentId) -> Vec<TimelineItem> {
 impl Harness {
     /// Has the agent's driver report `items`, with the agent doing
     /// `activity`.
-    async fn lived(
+    pub(super) async fn lived(
         &self,
         agent: AgentId,
         session: SessionId,

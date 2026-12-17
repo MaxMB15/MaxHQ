@@ -48,6 +48,7 @@ type RemoteCalls = Pick<
 	| "listEditors"
 	| "openInEditor"
 	| "setProjectSettings"
+	| "setProjectWorktrees"
 	| "setProjectHidden"
 	| "removeCommandRule"
 	| "removeAllowedEdit"
@@ -179,6 +180,7 @@ export const remoteCalls = (): RemoteCalls => ({
 	listEditors: async () => ({ available: [], known: [] }),
 	openInEditor: async () => ({ status: "ok", data: null }),
 	setProjectSettings: done,
+	setProjectWorktrees: done,
 	setProjectHidden: done,
 	removeCommandRule: done,
 	removeAllowedEdit: done,

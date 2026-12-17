@@ -1492,6 +1492,7 @@ impl Manager {
             None => None,
         };
         let spec = AgentSpec {
+            worktree: None,
             effort: None,
             vendor: start.vendor,
             account,

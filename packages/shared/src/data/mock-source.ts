@@ -86,6 +86,7 @@ import type {
 
 import { readMockChanges } from "./mock-changes";
 import { checkMockFiles, findMockGitItems, findMockPaths } from "./mock-find";
+import { mockWorktree } from "./mock-worktrees";
 import { mockAgents } from "./mock-agents";
 import { mockAppKeyEntities, mockAppKeys } from "./mock-app-keys";
 import { mockClaims } from "./mock-claims";
@@ -815,6 +816,21 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		}
 		const id = `agent-new-${started}`;
 		const at = now();
+		// One that asks for a worktree runs in a folder of its own, in the
+		// same project.
+		const tree = spec.worktree
+			? mockWorktree(
+					spec.worktree,
+					id,
+					[...current.values(), ...added].find(
+						(e) => e.entity === "workspace" && e.id === workspace
+					)
+				)
+			: null;
+		if (tree) {
+			added.push(tree.workspace);
+			workspace = tree.workspace.id;
+		}
 		const inContainer = current.get(`workspace:${workspace}`);
 		added.push({
 			entity: "agent",
@@ -822,6 +838,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 			workspace,
 			// maxd names a branch for an agent in a container when you don't.
 			branch:
+				tree?.branch ??
 				spec.branch ??
 				(inContainer?.entity === "workspace" && inContainer.managed ? `maxhq/${id}` : null),
 			parent: null,
@@ -842,6 +859,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 			context: null,
 			started_at: at,
 			last_activity_at: at,
+			...(tree ? { worktree: tree.worktree } : {}),
 		});
 		base = [...base, ...added];
 		commit();
@@ -1694,6 +1712,29 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 			if (!has("device", settings.device)) return missing(`device ${settings.device}`);
 			if (!has("project", settings.project)) return missing(`project ${settings.project}`);
 			const entity: Entity = { entity: "project_settings", ...settings };
+			base = [...base.filter((e) => keyOf(e) !== keyOf(entity)), entity];
+			commit();
+			return DONE;
+		},
+		setProjectWorktrees: async (device, project, worktrees) => {
+			if (!has("device", device)) return missing(`device ${device}`);
+			if (!has("project", project)) return missing(`project ${project}`);
+			const kept = base.find(
+				(e) =>
+					e.entity === "project_settings" && e.device === device && e.project === project
+			);
+			const entity: Entity =
+				kept?.entity === "project_settings"
+					? { ...kept, worktrees }
+					: {
+							entity: "project_settings",
+							project,
+							device,
+							resume_on_restart: true,
+							ignored_ports: [],
+							git_author: null,
+							worktrees,
+						};
 			base = [...base.filter((e) => keyOf(e) !== keyOf(entity)), entity];
 			commit();
 			return DONE;

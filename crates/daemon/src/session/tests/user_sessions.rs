@@ -845,7 +845,13 @@ async fn a_command_that_goes_in_after_its_agent_went_ends_the_session() {
     eventually("the holder's files going", || h.holders.forgotten(session)).await;
     let key = h.bang(agent, "ls", false, false);
     h.session_request(key).await;
-    let outcome = h.act(|key| ClientMessage::DeleteAgent { key, agent }).await;
+    let outcome = h
+        .act(|key| ClientMessage::DeleteAgent {
+            key,
+            agent,
+            worktree: false,
+        })
+        .await;
     assert_eq!(outcome, ActionOutcome::Done);
 
     h.fakes.terminals.note(RunNote::Session {
@@ -929,7 +935,13 @@ async fn the_manager_lets_go_of_cards_and_blocks_it_no_longer_needs() {
     // Deleting the agent lets go of its open cards and blocks.
     h.wrote(agent, live.id, 2, "ls", false).await;
     remembers(&h, agent, (Some(1), 1)).await;
-    let outcome = h.act(|key| ClientMessage::DeleteAgent { key, agent }).await;
+    let outcome = h
+        .act(|key| ClientMessage::DeleteAgent {
+            key,
+            agent,
+            worktree: false,
+        })
+        .await;
     assert_eq!(outcome, ActionOutcome::Done);
     remembers(&h, agent, (None, 0)).await;
 }

@@ -13,6 +13,7 @@ use crate::forward::ForwardError;
 
 /// A frame from the client.
 #[derive(Debug)]
+#[allow(clippy::large_enum_variant)]
 enum Got {
     Message(ClientMessage),
     Data { stream: StreamId, data: Vec<u8> },

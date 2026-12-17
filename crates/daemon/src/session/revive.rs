@@ -463,6 +463,7 @@ impl Manager {
                 };
                 if let Some(held) = self.held.get_mut(&lead) {
                     held.down_since = None;
+                    held.unstarted = false;
                 }
                 self.save(lead);
                 self.publish(lead);
@@ -1313,6 +1314,9 @@ impl Manager {
             self.wait_for(lead, Later::Resume);
             return;
         }
+        if self.holds_for_worktree(lead) {
+            return;
+        }
         self.give_agent_key(lead);
         let Some(held) = self.held.get(&lead) else {
             return;
@@ -1329,7 +1333,8 @@ impl Manager {
                     .handoff
                     .as_ref()
                     .is_some_and(|handoff| handoff.since.is_none())
-                    || self.trust_fresh.contains(&lead);
+                    || self.trust_fresh.contains(&lead)
+                    || held.unstarted;
                 Cli::Claude {
                     uuid,
                     resume: !fresh,
@@ -1558,6 +1563,12 @@ impl Manager {
             return;
         }
         let adopt = held.vendor() == Vendor::Codex && held.adopt;
+        if adopt && self.holds_for_worktree(lead) {
+            return;
+        }
+        let Some(held) = self.held.get(&lead) else {
+            return;
+        };
         let mut sent = false;
         if let Some(text) = held.owed.clone() {
             let key = internal_key();
@@ -1934,6 +1945,8 @@ impl Manager {
                 held.resuming = false;
             }
         }
+
+        self.restore_worktrees().await;
 
         // A Claude or Cursor agent that should run but has no holder lost
         // it while `maxd` was down.

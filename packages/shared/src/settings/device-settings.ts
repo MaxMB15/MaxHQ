@@ -15,7 +15,7 @@ import {
 } from "../actions/settings";
 import { agentLimitsOf, keepsAgentLimits } from "../agent-limits/settings";
 import { setsEffort } from "../agent-view/effort";
-import { type DeviceId, FCM_SINCE } from "../bindings";
+import { DEFAULT_WORKTREES_FOLDER, type DeviceId, FCM_SINCE } from "../bindings";
 import type { DeviceSettings } from "../fleet/wire";
 import {
 	filledGitlabSettings,
@@ -99,6 +99,10 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		run_gates: runGateWire(runGateSettingsOf(view, device)),
 		gitlab: gitlabSettingsOf(view, device),
 		workflow_quiet_minutes: kept?.workflow_quiet_minutes ?? DEFAULT_QUIET_MINUTES,
+		worktrees: {
+			folder: kept?.worktrees?.folder ?? DEFAULT_WORKTREES_FOLDER,
+			remove_settled: kept?.worktrees?.remove_settled ?? false,
+		},
 	};
 };
 
@@ -136,6 +140,8 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	a.reset_notice_hours === b.reset_notice_hours &&
 	a.unmarked_work === b.unmarked_work &&
 	a.workflow_quiet_minutes === b.workflow_quiet_minutes &&
+	a.worktrees.folder === b.worktrees.folder &&
+	a.worktrees.remove_settled === b.worktrees.remove_settled &&
 	sameActionSettings(filledActionSettings(a.actions), filledActionSettings(b.actions)) &&
 	sameRunGateSettings(filledRunGateSettings(a.run_gates), filledRunGateSettings(b.run_gates)) &&
 	sameGitlabSettings(filledGitlabSettings(a.gitlab), filledGitlabSettings(b.gitlab)) &&

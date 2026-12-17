@@ -286,7 +286,8 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 		ask({ kind: "set_model", agent, model, account: account ?? null }),
 	setEffort: (agent, effort) => ask({ kind: "set_effort", agent, effort }),
 	stopAgent: (agent) => ask({ kind: "stop_agent", agent }),
-	deleteAgent: (agent) => ask({ kind: "delete_agent", agent }),
+	deleteAgent: (agent, worktree) =>
+		ask({ kind: "delete_agent", agent, ...(worktree ? { worktree } : {}) }),
 	moveAgent: (device, agent, from, to, stop) =>
 		ask({ kind: "move_agent", device, agent, from, to, stop }),
 	renameAgent: (agent, title) => ask({ kind: "rename_agent", agent, title }),
@@ -358,6 +359,8 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 			column: column ?? null,
 		}),
 	setProjectSettings: (settings) => ask({ kind: "set_project_settings", settings }),
+	setProjectWorktrees: (device, project, worktrees) =>
+		ask({ kind: "set_project_worktrees", device, project, worktrees }),
 	setProjectHidden: (project, hidden) => ask({ kind: "set_project_hidden", project, hidden }),
 	removeCommandRule: (device, project, rule) =>
 		ask({ kind: "remove_command_rule", device, project, rule }),
