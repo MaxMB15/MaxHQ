@@ -12,7 +12,7 @@ use maxhq_protocol::timeline::TurnId;
 
 use super::known::Known;
 use super::object::{ObjectKind, Pack};
-use super::store::Store;
+use super::store::{Missing, Store};
 use super::*;
 use crate::changes::tests::{git_in, Repo};
 use crate::checkout::{Kind, RelPath};
@@ -470,6 +470,51 @@ fn past_the_limit_the_oldest_saves_go_first() {
     }
 }
 
+/// On a full disk nothing is written and nothing is lost: what was saved
+/// stays, though it takes more than it may, until there's room to write it
+/// anew.
+#[test]
+fn a_full_disk_costs_no_save() {
+    let (device, repo) = (Device::new(), Repo::new());
+    let mut saves = Vec::new();
+    for turn in 1..=8 {
+        repo.write("noise.txt", &noise(50_000));
+        let save = device.save(&repo);
+        device.keep("a", turn, &save);
+        saves.push(save);
+    }
+    let all = device.saves.space();
+    let readable = |device: &Device| -> bool {
+        saves
+            .iter()
+            .all(|save| device.text(save, "noise.txt").is_ok())
+    };
+
+    device.saves.leave_free(u64::MAX);
+    repo.write("noise.txt", &noise(50_000));
+    let refused = device.saves.take(&repo.root, PLENTY);
+    assert_eq!(refused, Err(NotSaved::DiskFull));
+    device.saves.tidy(Timestamp(9), 30, all.bytes / 2);
+    assert_eq!(
+        device.saves.space(),
+        all,
+        "not a byte more, nor a save less"
+    );
+    assert!(readable(&device));
+
+    // With room to save but not to write the store anew, it would only grow.
+    device.saves.leave_free(0);
+    device.saves.0.over.store(true, Ordering::Release);
+    let refused = device.saves.take(&repo.root, PLENTY);
+    assert_eq!(refused, Err(NotSaved::DiskFull));
+
+    // Once there's room, the oldest go and saves go on.
+    device.saves.fit(all.bytes / 2);
+    let space = device.saves.space();
+    assert!(space.bytes <= all.bytes / 2 && space.turns < all.turns);
+    device.save(&repo);
+}
+
 #[tokio::test]
 async fn files_that_never_fit_are_left_alone_for_a_while() {
     let (device, repo) = (Device::new(), Repo::new());
@@ -645,11 +690,38 @@ mod tampered {
         let hex = Id::of(ObjectKind::Blob, b"bye\n").to_string();
         let gone = device.store_dir(&save).join("objects").join(&hex[..2]);
         fs::remove_dir_all(gone).unwrap();
-        device.saves.gather(&device.saves.names());
+        assert!(device.saves.gather(&device.saves.names()));
+        assert_eq!(device.store().packs(), 1, "it's still put in order");
         assert_eq!(
             device.text(&save, "a.txt").as_deref(),
             Ok("one\ntwo\nthree\n")
         );
+        assert_eq!(device.text(&save, "gone.txt"), Err(Unreadable::Damaged));
+        let next = device.save(&repo);
+        assert_eq!(device.text(&next, "gone.txt").as_deref(), Ok("bye\n"));
+    }
+
+    #[test]
+    fn a_store_nobody_can_read_starts_over() {
+        let (device, repo) = (Device::new(), Repo::new());
+        let save = device.save(&repo);
+        device.keep("a", 1, &save);
+        let packs = device.store_dir(&save).join("objects").join("pack");
+        for pack in fs::read_dir(&packs).unwrap() {
+            let pack = pack.unwrap().path();
+            if pack.extension().is_some_and(|end| end == "pack") {
+                // Its list of contents stays, and the contents are half.
+                let half = fs::read(&pack).unwrap();
+                maxhq_transfer::beneath::Dir::open(&packs)
+                    .unwrap()
+                    .remove_file(pack.file_name().unwrap().to_str().unwrap())
+                    .unwrap();
+                fs::write(&pack, &half[..half.len() / 2]).unwrap();
+            }
+        }
+        assert!(device.text(&save, "a.txt").is_err());
+        assert!(device.saves.gather(&device.saves.names()));
+        assert_eq!(device.saves.space(), Space::default());
         let next = device.save(&repo);
         assert_eq!(device.text(&next, "gone.txt").as_deref(), Ok("bye\n"));
     }
@@ -743,7 +815,7 @@ mod tampered {
         let nowhere = Id::plain(b"nowhere");
         assert!(!store.holds(nowhere, until));
         assert_eq!(store.whole(&[nowhere], until), Ok(false));
-        assert!(store.gather(&[nowhere], until).is_err());
+        assert!(store.gather(&[nowhere], Missing::Stop, until).is_err());
         assert!(!planted.ran(), "the remote's program ran");
         let asked = std::process::Command::new("git")
             .args(["cat-file", "-e", &nowhere.to_string()])
@@ -783,6 +855,43 @@ mod unix {
             device.differs(&first, &second),
             ["link Link Link", "run.sh File Program", "turns File Link"]
         );
+    }
+
+    /// Git can't write a new pack here, as on a disk that just filled up.
+    #[test]
+    fn a_save_that_cant_be_written_leaves_the_others_whole() {
+        if rustix::process::geteuid().is_root() {
+            return;
+        }
+        let (device, repo) = (Device::new(), Repo::new());
+        let first = device.save(&repo);
+        device.keep("a", 1, &first);
+        let packs = device.store_dir(&first).join("objects").join("pack");
+        let lock = |mode| fs::set_permissions(&packs, fs::Permissions::from_mode(mode)).unwrap();
+        repo.write("a.txt", "changed\n");
+        lock(0o500);
+        let failed = device.saves.take(&repo.root, PLENTY);
+        assert!(matches!(failed, Err(NotSaved::Failed { .. })), "{failed:?}");
+        assert!(!device.saves.gather(&device.saves.names()));
+        lock(0o700);
+        // Half of a pack, as git leaves one when the disk fills up, and half
+        // of what the save found.
+        fs::write(packs.join("tmp_pack_AbCdEf"), vec![7; 10_000]).unwrap();
+        let place = device.store().known(Path::new(&first.root));
+        fs::write(place.with_extension("next"), b"mhqknow1 and no more").unwrap();
+
+        assert_eq!(device.text(&first, "gone.txt").as_deref(), Ok("bye\n"));
+        let second = device.save(&repo);
+        device.keep("a", 2, &second);
+        assert_eq!(device.differs(&first, &second), ["a.txt File File"]);
+        assert!(device.saves.gather(&device.saves.names()));
+        assert!(!packs.join("tmp_pack_AbCdEf").exists());
+        let until = Instant::now() + LONGEST;
+        assert_eq!(
+            device.store().whole(&[first.id, second.id], until),
+            Ok(true)
+        );
+        assert_eq!(device.text(&second, "a.txt").as_deref(), Ok("changed\n"));
     }
 
     #[test]
@@ -860,6 +969,69 @@ fn how_long_a_save_takes() {
     device.saves.gather(&device.saves.names());
     println!("put in order in {:.2?}", from.elapsed());
     println!("takes {} KiB", device.saves.space().bytes / 1024);
+}
+
+/// The real thing: stores on a small disk that fills up during a save.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "mounts a small disk image"]
+fn a_disk_that_fills_up_during_a_save_leaves_the_store_whole() {
+    use std::process::Command;
+
+    let temp = TempDir::new();
+    let (image, disk) = (temp.path().join("small.dmg"), temp.path().join("disk"));
+    fs::create_dir(&disk).unwrap();
+    let hdiutil = |args: &[&str]| {
+        let ran = Command::new("hdiutil").args(args).output().unwrap();
+        assert!(ran.status.success(), "{args:?}: {ran:?}");
+    };
+    let (image, at) = (image.to_str().unwrap(), disk.to_str().unwrap());
+    hdiutil(&["create", "-quiet", "-size", "24m", "-fs", "HFS+", image]);
+    hdiutil(&["attach", "-quiet", "-nobrowse", "-mountpoint", at, image]);
+    let result = std::panic::catch_unwind(|| {
+        let repo = Repo::new();
+        let saves = Saves::new(disk.join(DIR), Db::open_in_memory().unwrap());
+        saves.leave_free(0);
+        let device = Device {
+            temp: TempDir::new(),
+            saves,
+        };
+        let text = |save: &Save, path: &str| {
+            let file = device.saves.file(save, &super::tests::at(path))?;
+            Ok::<_, Unreadable>(String::from_utf8(file.bytes).unwrap())
+        };
+        let first = device.save(&repo);
+        device.keep("a", 1, &first);
+        let free = maxhq_os::disk::free_space(&disk).unwrap();
+        let ballast = disk.join("ballast");
+        fs::write(
+            &ballast,
+            vec![1; usize::try_from(free).unwrap() - 1_500_000],
+        )
+        .unwrap();
+        repo.write("noise.txt", &noise(6_000_000));
+        let refused = device.saves.take(&repo.root, PLENTY);
+        assert_eq!(refused, Err(NotSaved::DiskFull));
+        // Something else took the room after that was checked, so git runs
+        // out halfway.
+        let until = Instant::now() + LONGEST;
+        let open = || Store::open(&device.saves.store_dir(&first.store)).unwrap();
+        let mut pack = Pack::default();
+        pack.add(ObjectKind::Blob, noise(6_000_000).as_bytes())
+            .unwrap();
+        let failed = open().add(pack, until);
+        println!("on a full disk: {failed:?}");
+        assert!(failed.is_err());
+        assert_eq!(text(&first, "gone.txt").as_deref(), Ok("bye\n"));
+        device.saves.gather(&device.saves.names());
+        assert_eq!(text(&first, "gone.txt").as_deref(), Ok("bye\n"));
+        fs::remove_file(&ballast).unwrap();
+        let second = device.save(&repo);
+        device.keep("a", 2, &second);
+        assert_eq!(open().whole(&[first.id, second.id], until), Ok(true));
+    });
+    hdiutil(&["detach", "-quiet", "-force", at]);
+    result.unwrap();
 }
 
 #[cfg(target_os = "macos")]

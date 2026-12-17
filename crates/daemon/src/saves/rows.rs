@@ -167,6 +167,11 @@ impl Db {
         )
     }
 
+    /// Forgets the turns whose saves the store `store` had.
+    pub(super) fn forget_store_saves(&self, store: &str) -> rusqlite::Result<HashSet<String>> {
+        self.forget_saves("store = ?1", params![store])
+    }
+
     /// Forgets every save.
     #[allow(dead_code)] // The settings call it.
     pub(super) fn forget_all_saves(&self) -> rusqlite::Result<()> {

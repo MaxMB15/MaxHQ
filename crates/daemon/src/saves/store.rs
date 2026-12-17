@@ -61,6 +61,15 @@ pub(super) struct Store {
     dir: PathBuf,
 }
 
+/// What [`Store::gather`] does about an object that isn't there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Missing {
+    /// It stops, and the store stays as it is.
+    Stop,
+    /// It keeps the rest.
+    Skip,
+}
+
 /// Objects read from a store, each the one its ID names.
 pub(super) type Objects = HashMap<Id, (ObjectKind, Vec<u8>)>;
 
@@ -200,25 +209,51 @@ impl Store {
     }
 
     /// Puts what the saves `roots` hold in one pack and drops everything
-    /// else. Nobody may add to the store meanwhile. When git can't, as when
-    /// an object is gone, the store stays as it is.
-    pub(super) fn gather(&self, roots: &[Id], until: Instant) -> Result<(), String> {
+    /// else. Nobody may add to the store meanwhile. When git can't, the store
+    /// stays as it is.
+    pub(super) fn gather(
+        &self,
+        roots: &[Id],
+        missing: Missing,
+        until: Instant,
+    ) -> Result<(), String> {
         let failed = |err: io::Error| format!("couldn't tidy the saved files: {err}");
         let folder = Dir::open(&self.dir.join("objects").join("pack")).map_err(failed)?;
+        // Git leaves what it was writing when it stops halfway, as on a full
+        // disk. Nobody writes now, so what's here is that.
+        let drop_halves = || -> io::Result<()> {
+            let names = folder.names()?.into_iter();
+            let mut halves = names.filter(|name| name.starts_with("tmp_"));
+            halves.try_for_each(|name| folder.remove_file(&name))
+        };
+        drop_halves().map_err(failed)?;
         let before = folder.names().map_err(failed)?;
         let asked: String = roots.iter().map(|id| format!("{id}\n")).collect();
-        let command = self.git([
+        let mut command = self.git([
             "pack-objects",
             "--revs",
             "--delta-base-offset",
             "--threads=2",
             "-q",
-            "objects/pack/pack",
         ]);
-        let ran = Self::ran(command, Some(asked.into_bytes()), SMALL, until)?;
-        if !ran.ok {
-            return Err(words(&ran.stderr));
+        if missing == Missing::Skip {
+            command.arg("--missing=allow-any");
         }
+        command.arg("objects/pack/pack");
+        let ran = Self::ran(command, Some(asked.into_bytes()), SMALL, until).and_then(|ran| {
+            if ran.ok {
+                Ok(ran)
+            } else {
+                Err(words(&ran.stderr))
+            }
+        });
+        let ran = match ran {
+            Ok(ran) => ran,
+            Err(err) => {
+                drop_halves().map_err(failed)?;
+                return Err(err);
+            }
+        };
         // The same objects make a pack of the same name, which then stays.
         let made = String::from_utf8_lossy(&ran.stdout);
         let made: Vec<&str> = made.lines().collect();

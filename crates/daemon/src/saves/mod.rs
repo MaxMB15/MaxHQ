@@ -32,7 +32,7 @@ mod tests;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -62,6 +62,10 @@ const AT_ONCE: usize = 4;
 
 /// How long one save may take. Only a large checkout's first comes near it.
 const LONGEST: Duration = Duration::from_secs(20 * 60);
+
+/// How much of the disk saves leave free. Below it there's no new save, and
+/// the ones there stay as they are.
+const LEAVE_FREE: u64 = 1024 * 1024 * 1024;
 
 /// How long a checkout isn't tried again once it proved too large, or a
 /// save of it took longer than [`SLOW`] and failed.
@@ -175,6 +179,11 @@ struct Inner {
     /// Goes up when everything saved is deleted, which ends the saves that
     /// run.
     deleted: AtomicU64,
+    /// Set while the saves take more than they may and can't be made smaller,
+    /// as on a full disk, so no more are taken.
+    over: AtomicBool,
+    /// How much of the disk saves leave free, in bytes.
+    leave_free: AtomicU64,
     room: Semaphore,
 }
 
@@ -192,6 +201,8 @@ impl Saves {
             sweeping: Mutex::default(),
             resting: Mutex::default(),
             deleted: AtomicU64::new(0),
+            over: AtomicBool::new(false),
+            leave_free: AtomicU64::new(LEAVE_FREE),
             room: Semaphore::new(AT_ONCE),
         }))
     }
@@ -324,6 +335,20 @@ impl Saves {
 
     fn agreed(&self, key: &str, token: &str) -> bool {
         self.0.db.folder_trusted(key, token).unwrap_or(false)
+    }
+
+    /// Has saves leave `bytes` of the disk free, for a test that needs a full
+    /// one or a small one.
+    #[cfg(test)]
+    pub(crate) fn leave_free(&self, bytes: u64) {
+        self.0.leave_free.store(bytes, Ordering::Release);
+    }
+
+    /// Whether writing `bytes` more leaves enough of the disk free.
+    fn has_room(&self, bytes: u64) -> bool {
+        let free = maxhq_os::disk::free_space(&self.0.dir).unwrap_or(u64::MAX);
+        let leave = self.0.leave_free.load(Ordering::Acquire);
+        free >= leave.saturating_add(bytes)
     }
 
     /// Keeps every save from starting until what this gives is dropped, for

@@ -8,6 +8,7 @@
 use std::collections::HashSet;
 use std::io;
 use std::path::Path;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use maxhq_os::fsmode;
@@ -15,7 +16,7 @@ use maxhq_protocol::ids::AgentId;
 use maxhq_protocol::time::Timestamp;
 use tracing::{info, warn};
 
-use super::store::{size_of, Store};
+use super::store::{size_of, Missing, Store};
 use super::{lock, Id, Save, Saves};
 
 /// How long tidying one store may take.
@@ -65,17 +66,27 @@ impl Saves {
 
     /// Drops what saves cut short left behind, then lets go of the oldest
     /// saves until all of them take less than `bytes`. This blocks.
+    ///
+    /// A store gets smaller by being written anew, which takes room. On a
+    /// disk with too little, no save goes for nothing: they all stay, and
+    /// none is added until there's room again.
     pub(super) fn fit(&self, bytes: u64) {
         // Whoever sweeps now takes these along, and a save doesn't wait.
         let Ok(_alone) = self.0.sweeping.try_lock() else {
             return;
         };
         self.sweep_leftovers();
-        if size_of(&self.0.dir) <= bytes {
-            return;
-        }
+        let fits = size_of(&self.0.dir) <= bytes || self.shrink(bytes);
+        self.0.over.store(!fits, Ordering::Release);
+    }
+
+    /// Lets go of the oldest saves until the rest takes well under `bytes`.
+    /// False when a store couldn't be made smaller.
+    fn shrink(&self, bytes: u64) -> bool {
         // Putting the stores in order may be enough, with nothing lost.
-        self.gather(&self.names());
+        if !self.gather(&self.names()) {
+            return false;
+        }
         let enough = bytes / 100 * DOWN_TO;
         while size_of(&self.0.dir) > enough {
             let turns = self.count().0;
@@ -84,15 +95,17 @@ impl Saves {
                 // What's left is the saves of turns under way, which don't
                 // fit either.
                 lock(&self.0.handed).clear();
-                self.gather(&self.names());
-                return;
+                return self.gather(&self.names());
             }
             info!(
                 turns,
                 "the saved files outgrew their limit, so the oldest went"
             );
-            self.gather(&went);
+            if !self.gather(&went) {
+                return false;
+            }
         }
+        true
     }
 
     /// How many turns have saves, and of how many agents.
@@ -134,9 +147,7 @@ impl Saves {
     /// This blocks until it's gone.
     #[allow(dead_code)] // The settings call it.
     pub(crate) fn delete_all(&self) -> Result<(), String> {
-        self.0
-            .deleted
-            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        self.0.deleted.fetch_add(1, Ordering::AcqRel);
         self.0
             .db
             .forget_all_saves()
@@ -152,6 +163,7 @@ impl Saves {
                 _ => {}
             }
         }
+        self.0.over.store(false, Ordering::Release);
         Ok(())
     }
 
@@ -173,15 +185,19 @@ impl Saves {
     }
 
     /// Drops what nothing names from each of the stores `names`, and removes
-    /// the stores that leaves empty.
-    pub(super) fn gather(&self, names: &HashSet<String>) {
+    /// the stores that leaves empty. False when one stays as it was. It's
+    /// then tried again with the others.
+    pub(super) fn gather(&self, names: &HashSet<String>) -> bool {
+        let mut all = true;
         for name in names {
             let store = self.store_lock(name);
             let _alone = store.write().unwrap_or_else(|err| err.into_inner());
             if let Err(err) = self.gather_one(name) {
                 warn!(%err, store = %name, "couldn't tidy the saved files");
+                all = false;
             }
         }
+        all
     }
 
     /// [`Saves::gather`] for one store, whose lock the caller holds alone.
@@ -204,21 +220,32 @@ impl Saves {
         let Some(store) = Store::find(&dir).map_err(failed)? else {
             return Ok(());
         };
+        // What's kept is written anew before the old goes.
+        if !self.has_room(size_of(&dir)) {
+            return Err("the disk is too full to write them anew".to_owned());
+        }
         let keep: Vec<Id> = keep.into_iter().collect();
         let until = Instant::now() + TIDY_WITHIN;
-        let gathered = store.gather(&keep, until);
-        if gathered.is_err() && !store.whole(&keep, until)? {
-            // Something took objects out of it. Each save in it still gives
-            // what it has, and the next save starts from nothing it can't
-            // check.
-            store.forget_checkouts(|_| false).map_err(failed)?;
-            return Err("parts of it are missing".to_owned());
+        let Err(err) = store.gather(&keep, Missing::Stop, until) else {
+            // A save that went can't be what the next one builds on.
+            return store
+                .forget_checkouts(|save| keep.contains(&save))
+                .map_err(failed);
+        };
+        if store.whole(&keep, until)? {
+            return Err(err);
         }
-        gathered?;
-        // A save that went can't be what the next one builds on.
-        store
-            .forget_checkouts(|save| keep.contains(&save))
-            .map_err(failed)
+        // Something took objects out of it. Each save in it still gives what
+        // it has, and the next save builds on none of them.
+        warn!(%err, store = %name, "parts of the saved files are missing");
+        store.forget_checkouts(|_| false).map_err(failed)?;
+        if let Err(err) = store.gather(&keep, Missing::Skip, until) {
+            // What's there can't be read either, so it starts over.
+            warn!(%err, store = %name, "the saved files can't be read, so they go");
+            self.went(self.0.db.forget_store_saves(name));
+            maxhq_transfer::remove_tree(&dir).map_err(failed)?;
+        }
+        Ok(())
     }
 }
 

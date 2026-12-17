@@ -490,6 +490,45 @@ async fn a_save_that_fails_says_why_and_the_turn_goes_on() {
 }
 
 #[tokio::test]
+async fn a_full_disk_loses_no_message_and_fails_no_turn() {
+    let mut h = Harness::saving();
+    let (agent, session) = h.start_claude(Some("one")).await;
+    h.begins(session, agent, "one").await;
+    h.fakes.saves.leave_free(u64::MAX);
+    h.write("a.txt", "changed\n");
+    h.ends(session, agent).await;
+    let problem = |h: &Harness, name: &str| h.saves_of(agent, name).and_then(|one| one.problem);
+    eventually("why it wasn't saved", || {
+        problem(&h, "one") == Some(NotSaved::DiskFull)
+    })
+    .await;
+    let first = h.saves_of(agent, "one").unwrap();
+    assert!(first.before.is_some() && !first.tells_whose());
+
+    // The database is on the same disk, so nothing can be noted either.
+    h.db.execute("ALTER TABLE turn_saves RENAME TO gone")
+        .unwrap();
+    assert_eq!(h.send(agent, "two").await, ActionOutcome::Done);
+    h.begins(session, agent, "two").await;
+    assert_eq!(h.activity(agent), Activity::Busy);
+    h.ends(session, agent).await;
+    assert_eq!(h.sent(session), ["one", "two"]);
+    h.db.execute("ALTER TABLE gone RENAME TO turn_saves")
+        .unwrap();
+
+    // With room again, the next turn is saved and the first save still reads.
+    h.fakes.saves.leave_free(0);
+    assert_eq!(h.send(agent, "three").await, ActionOutcome::Done);
+    h.begins(session, agent, "three").await;
+    h.write("new.txt", "new\n");
+    h.ends(session, agent).await;
+    let (saves, before, after) = h.both(agent, "three").await;
+    assert!(saves.tells_whose());
+    assert_eq!(h.differ(&before, &after), ["new.txt"]);
+    assert_eq!(h.differ(&first.before.unwrap(), &before), ["a.txt"]);
+}
+
+#[tokio::test]
 async fn deleting_an_agent_deletes_its_saves() {
     let mut h = Harness::saving();
     let (agent, session) = h.start_claude(Some("one")).await;

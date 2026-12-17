@@ -9,6 +9,7 @@
 use std::cell::LazyCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -33,9 +34,6 @@ pub(super) const MAX_FILE: u64 = 32 * 1024 * 1024;
 /// How many bytes of new contents go to git at a time, so a first save
 /// doesn't hold a whole project in memory.
 const BATCH: usize = 48 * 1024 * 1024;
-
-/// How much of the disk a save leaves free.
-const LEAVE_FREE: u64 = 1024 * 1024 * 1024;
 
 impl Saves {
     /// Saves the files of the checkout around `cwd`. This blocks.
@@ -79,8 +77,7 @@ impl Saves {
         let store = Store::open(&self.store_dir(&name)).map_err(NotSaved::failed)?;
         let place = store.known(checkout.root());
         let known = Known::load(&place).filter(|known| store.holds(known.save, until));
-        let free = maxhq_os::disk::free_space(&self.0.dir).unwrap_or(u64::MAX);
-        if free < LEAVE_FREE {
+        if self.0.over.load(Ordering::Acquire) || !self.has_room(0) {
             return Err(NotSaved::DiskFull);
         }
         let mut adding = Adding {
@@ -315,8 +312,7 @@ impl Adding<'_> {
         if self.added > self.most {
             return Err(NotSaved::NoRoom);
         }
-        let free = maxhq_os::disk::free_space(&self.saves.0.dir).unwrap_or(u64::MAX);
-        if free < LEAVE_FREE.saturating_add(pack.len() as u64) {
+        if !self.saves.has_room(pack.len() as u64) {
             return Err(NotSaved::DiskFull);
         }
         self.store
