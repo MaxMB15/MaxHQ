@@ -1009,3 +1009,83 @@ async fn what_an_agent_left_goes_with_it() {
     assert_eq!(deleted.await, ActionOutcome::Done);
     assert_eq!(kept(&h), None);
 }
+
+#[tokio::test]
+async fn an_acp_agent_goes_back_to_a_smaller_copy_and_can_undo_it() {
+    let mut h = Harness::new();
+    let account = h.acp_agent(false);
+    let mut spec = h.spec(Vendor::Acp, None);
+    spec.account = account;
+    let agent = started(h.act(|key| ClientMessage::StartAgent { key, spec }).await);
+    let session = h.holders.last();
+    let mut items = turn(agent, "acp:t1", "Rework the API", "Reworked.");
+    items.extend(turn(agent, "acp:t2", "Now the docs", "Written."));
+    let say = Say {
+        agents: vec![Agent {
+            vendor_session_id: Some("acp-1".into()),
+            ..h.reported(agent, Activity::Idle)
+        }],
+        timeline: items.into_iter().map(|item| upsert(agent, item)).collect(),
+        ..Say::default()
+    };
+    h.say(session, &say).await;
+    let before = h.items(agent).await;
+
+    let plan = plan(h.act(read(agent, "acp:t2")).await);
+    assert_eq!(plan.session, RewindSession::Summary);
+    assert!(!plan.asks_again);
+    let outcome = h.act(rewind(agent, "acp:t2")).await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    assert_eq!(h.reads(agent).await, ["acp:t1", "r-acp:t1", BACK]);
+    let back = h.items(agent).await.pop().unwrap();
+    assert_eq!(back.status, ItemStatus::Pending);
+
+    // Undone, its CLI loads the session it had.
+    eventually("the old CLI ending", || h.holders.exited(session)).await;
+    assert_eq!(h.act(undo(agent)).await, ActionOutcome::Done);
+    assert_eq!(unplaced(&h.items(agent).await), unplaced(&before));
+    let stored = h.stored(agent);
+    assert_eq!((stored.vendor_session.as_str(), stored.epoch), ("acp-1", 0));
+    assert_eq!(stored.handoff, None);
+
+    // Not undone, a new one starts with what fits of the conversation.
+    let outcome = h.act(rewind(agent, "acp:t2")).await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    assert_eq!(h.send(agent, "Another way").await, ActionOutcome::Done);
+    let kept = h.vendors.acp_kept().pop().unwrap();
+    assert_eq!((kept.session, kept.epoch), (None, 1));
+    let sent = h.sent(h.holders.last());
+    assert!(sent[0].contains("Reworked."), "{}", sent[0]);
+    assert!(!sent[0].contains("Written."), "{}", sent[0]);
+    assert_eq!(after_note(&sent[0]), "Another way");
+
+    // A CLI that can't copy has nothing to open it with.
+    let (marker, undoes, opens) = line(&h.items(agent).await);
+    assert!(!undoes && !opens);
+    let refusal = h.act(open(agent, &marker)).await;
+    assert!(reason(&refusal).contains("can't copy a conversation"));
+}
+
+#[tokio::test]
+async fn a_new_acp_sessions_turns_show_after_a_restart() {
+    let mut h = Harness::new();
+    let account = h.acp_agent(false);
+    let mut spec = h.spec(Vendor::Acp, None);
+    spec.account = account;
+    let agent = started(h.act(|key| ClientMessage::StartAgent { key, spec }).await);
+    let session = h.holders.last();
+    let items = turn(agent, "acp:t1", "Rework the API", "Reworked.");
+    h.lived(agent, session, items, Activity::Idle).await;
+    let outcome = h.act(rewind(agent, "acp:t1")).await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    assert_eq!(h.send(agent, "Another way").await, ActionOutcome::Done);
+    let holder = h.holders.last();
+    let items = turn(agent, "acp.1:t1", "Another way", "Sure.");
+    let say = Say {
+        agents: vec![h.reported(agent, Activity::Idle)],
+        history: vec![(agent, items)],
+        ..Say::default()
+    };
+    h.say(holder, &say).await;
+    assert_eq!(h.reads(agent).await, [BACK, "acp.1:t1", "r-acp.1:t1"]);
+}

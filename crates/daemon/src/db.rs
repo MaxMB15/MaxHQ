@@ -189,7 +189,9 @@ pub fn migrations() -> Migrations<'static> {
         // hidden_projects: until you show the project again.
         M::up("CREATE TABLE hidden_projects (project TEXT PRIMARY KEY);"),
         // The timeline items from before an agent moved to another vendor,
-        // whose own history doesn't have them. Goes with the held agent.
+        // whose own history doesn't have them, and under `<agent>/<marker>`
+        // those of a conversation it left when you took it back to a
+        // message. Both go with the held agent.
         M::up("CREATE TABLE earlier (agent TEXT PRIMARY KEY, items TEXT NOT NULL);"),
         // The names you gave agents, which stand over their CLIs' titles.
         // Until you clear the name or delete the agent.
@@ -2674,6 +2676,56 @@ mod tests {
         assert_eq!(db.earlier::<String>(agent).unwrap(), ["one", "two"]);
         db.remove_held(agent).unwrap();
         assert_eq!(db.earlier::<String>(agent), None);
+    }
+
+    #[test]
+    fn a_conversation_is_swapped_whole_or_not_at_all() {
+        let db = Db::open_in_memory().unwrap();
+        let agent = AgentId::generate();
+        let holder = SessionId::generate();
+        db.put_held(agent, &"old").unwrap();
+        db.put_earlier(agent, &["a", "b"]).unwrap();
+        db.put_holder(holder, &"runs the agent").unwrap();
+        let state = |db: &Db| {
+            (
+                db.held::<String>().unwrap(),
+                db.earlier::<String>(agent).unwrap(),
+                db.left_conversation::<String>(agent, "here"),
+                db.holders::<String>().unwrap()[0].record.clone(),
+            )
+        };
+        let before = state(&db);
+        let leave = |db: &Db| {
+            let holders = [(holder, "left")];
+            db.swap_conversation(agent, &"new", &["a"], ("here", Some(&["b"])), &holders)
+        };
+
+        // The last of its writes fails, so none of the others stay.
+        db.execute(
+            "CREATE TRIGGER no BEFORE UPDATE ON holders BEGIN SELECT RAISE(ABORT, 'no'); END",
+        )
+        .unwrap();
+        assert!(leave(&db).is_err());
+        assert_eq!(state(&db), before);
+        db.execute("DROP TRIGGER no").unwrap();
+
+        leave(&db).unwrap();
+        let want = |held: &str, earlier: &[&str], left: Option<&[&str]>, holder: &str| {
+            let all = |items: &[&str]| items.iter().map(|item| (*item).to_owned()).collect();
+            (
+                vec![held.to_owned()],
+                all(earlier),
+                left.map(all),
+                holder.to_owned(),
+            )
+        };
+        assert_eq!(state(&db), want("new", &["a"], Some(&["b"]), "left"));
+
+        // Taking it up again forgets what was kept aside.
+        let holders = [(holder, "runs the agent")];
+        db.swap_conversation(agent, &"old", &["a", "b"], ("here", None), &holders)
+            .unwrap();
+        assert_eq!(state(&db), want("old", &["a", "b"], None, "runs the agent"));
     }
 
     #[test]

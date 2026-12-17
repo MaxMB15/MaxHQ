@@ -106,9 +106,10 @@ impl Stream {
         id
     }
 
-    /// The turn's ID on its items.
+    /// The turn's ID on its items. Each session numbers its turns from one,
+    /// so the base, which tells an agent's sessions apart, goes with it.
     pub fn turn_id(&self) -> Option<TurnId> {
-        (self.turn > 0).then(|| TurnId(format!("t{}", self.turn)))
+        (self.turn > 0).then(|| TurnId(format!("{}:t{}", self.base, self.turn)))
     }
 
     /// A new item in this turn.

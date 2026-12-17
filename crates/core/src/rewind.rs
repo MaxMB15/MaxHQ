@@ -69,10 +69,20 @@ pub struct Point {
 /// up to a turn.
 pub fn point(items: &[TimelineItem], turn: &TurnId, copies: bool) -> Result<Point, &'static str> {
     let of_turn = |item: &TimelineItem| item.parent.is_none() && item.turn.as_ref() == Some(turn);
-    let at = items.iter().position(of_turn).ok_or(NO_TURN)?;
-    let message = items
+    // An ACP agent's turns once had the same IDs in each of its sessions, so
+    // the one it runs now comes first.
+    let now = items
+        .iter()
+        .rposition(starts_session)
+        .map_or(0, |found| found + 1);
+    let at = (now..items.len())
+        .chain(0..now)
+        .find(|at| of_turn(&items[*at]))
+        .ok_or(NO_TURN)?;
+    let message = items[at..]
         .iter()
         .position(|item| of_turn(item) && matches!(item.body, ItemBody::UserMessage { .. }))
+        .map(|found| at + found)
         .ok_or(NO_MESSAGE)?;
     match &items[message].body {
         ItemBody::UserMessage {
@@ -123,6 +133,12 @@ fn left_behind(item: &TimelineItem) -> Option<&'static str> {
     }
 }
 
+/// Whether the agent's CLI started another session at `item`.
+fn starts_session(item: &TimelineItem) -> bool {
+    starts_anew(item)
+        || matches!(item.body, ItemBody::Rewind { session, .. } if session != RewindSession::Copy)
+}
+
 /// Whether the agent's CLI started a session of its own at `item`, which
 /// has nothing from before it.
 fn starts_anew(item: &TimelineItem) -> bool {
@@ -140,7 +156,11 @@ pub fn split(
     point: &Point,
 ) -> (Vec<TimelineItem>, Vec<TimelineItem>) {
     let gone = items.split_off(point.at);
-    let turns: HashSet<TurnId> = items.iter().filter_map(|item| item.turn.clone()).collect();
+    let mut turns: HashSet<TurnId> = items.iter().filter_map(|item| item.turn.clone()).collect();
+    if let Some(turn) = gone.first().and_then(|item| item.turn.as_ref()) {
+        // An older session of an ACP agent can have a turn by the same ID.
+        turns.remove(turn);
+    }
     let stays = |item: &&TimelineItem| {
         item.turn.as_ref().is_some_and(|turn| turns.contains(turn))
             || (is_yours(item) && is_open(item))
@@ -427,6 +447,7 @@ fn said(input: Option<&str>) -> Option<String> {
 mod tests {
     use maxhq_protocol::ids::AgentId;
     use maxhq_protocol::model::Vendor;
+    use maxhq_protocol::rewind::RewindCounts;
     use maxhq_protocol::timeline::{FileEdit, FileOp};
 
     use super::*;
@@ -572,6 +593,30 @@ mod tests {
         items[2] = item("new", None, ItemBody::NewSession);
         assert_eq!(at(&items, "1"), Err(BEFORE_FRESH));
         assert_eq!(at(&items, "2").unwrap().session, RewindSession::Fresh);
+    }
+
+    #[test]
+    fn a_turn_two_sessions_share_is_the_newer_ones() {
+        let back = ItemBody::Rewind {
+            replies: 1,
+            messages: 1,
+            session: RewindSession::Summary,
+            stays: RewindCounts::default(),
+            undo: false,
+            open: false,
+        };
+        let items = [
+            message("t1", Delivery::Sent),
+            reply("t1"),
+            item("back", None, back),
+            message("t1", Delivery::Sent),
+            reply("t1"),
+        ];
+        let found = point(&items, &TurnId("t1".into()), false).unwrap();
+        assert_eq!((found.at, found.message), (3, 3));
+        assert_eq!(found.session, RewindSession::Summary);
+        let (kept, gone) = split(items.to_vec(), &found);
+        assert_eq!((kept.len(), gone.len()), (3, 2));
     }
 
     #[test]
