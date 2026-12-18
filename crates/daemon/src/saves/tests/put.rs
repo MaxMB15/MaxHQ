@@ -329,6 +329,9 @@ fn a_file_that_changed_since_the_list_stays() {
     assert_eq!(story.text("made/new"), None);
 }
 
+/// Whether this system can have two files change places in one step.
+const EXCHANGES: bool = cfg!(not(windows));
+
 /// Someone writes the file at each step of its change, on disks that can
 /// and can't have two files change places.
 #[test]
@@ -355,10 +358,10 @@ fn a_file_written_at_the_last_moment_is_never_lost() {
                 let after = story.tree();
                 let disturbed = after.values().any(|text| text == "mine\n");
                 // A removed file has no step that writes, and only a disk
-                // that can't exchange has one in between.
+                // that can't exchange has one in between. Windows never can.
                 let passes = match step {
                     Step::Write | Step::Wrote | Step::PutIn => path != "made/new",
-                    Step::Between => no_exchange && path == "edit",
+                    Step::Between => (no_exchange || !EXCHANGES) && path == "edit",
                     Step::Checked | Step::Moved => true,
                 };
                 assert_eq!(disturbed, passes, "{what}\n{after:?}");
@@ -675,8 +678,10 @@ fn a_stop_at_any_step_can_be_finished_or_undone() {
         let ways = [(false, false), (false, true), (true, false), (true, true)];
         let ways = ways.map(|(no_exchange, undo)| all.spawn(move || stops(no_exchange, undo)));
         let steps = ways.map(|way| way.join().unwrap());
-        // The one step more is on a disk that can't exchange two files.
-        assert_eq!(steps, [12, 12, 13, 13]);
+        // The one step more is on a disk that can't exchange two files,
+        // which Windows never can.
+        let with = if EXCHANGES { 12 } else { 13 };
+        assert_eq!(steps, [with, with, 13, 13]);
     });
 }
 

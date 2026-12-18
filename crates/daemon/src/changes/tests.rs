@@ -25,6 +25,10 @@ impl Repo {
         fs::create_dir(&root).unwrap();
         let repo = Self { temp, root };
         repo.git(&["init", "-q", "-b", "main"]);
+        // A newer git tidies up after a commit in the background, which
+        // writes in `.git` while a test looks there.
+        repo.git(&["config", "maintenance.auto", "false"]);
+        repo.git(&["config", "gc.auto", "0"]);
         repo.write("a.txt", "one\ntwo\nthree\n");
         repo.write("move me.txt", "keep\nthis\ntext\nas\nit\nis\n");
         repo.write("gone.txt", "bye\n");
