@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // One changed file on a line: how it changed, its path and how many lines
-// it adds and deletes. A PR's files and an agent's changes share it.
+// it adds and deletes. A PR's files, an agent's changes and the files that
+// go back with a conversation share it.
 
 import type { ReactNode } from "react";
 
@@ -19,14 +20,15 @@ export const FileLine = ({
 	size,
 	children,
 }: {
-	/** How it changed, in words. */
+	/** How it changed, in words, or empty for nothing to say. */
 	status: string;
 	/** Whether the status needs you, such as a conflict. */
 	alert?: boolean;
 	path: string;
 	/** Where it was before it moved. */
 	from?: string | null;
-	size: { readonly additions: number; readonly deletions: number };
+	/** How many lines it adds and deletes, when that's known. */
+	size?: { readonly additions: number; readonly deletions: number };
 	/** What goes before the size. */
 	children?: ReactNode;
 }) => {
@@ -34,14 +36,16 @@ export const FileLine = ({
 	const cut = path.lastIndexOf("/") + 1;
 	return (
 		<>
-			<span
-				className={cn(
-					"shrink-0",
-					alert ? "font-[600] text-status-error-text" : "text-muted-foreground"
-				)}
-			>
-				{status}
-			</span>
+			{status ? (
+				<span
+					className={cn(
+						"shrink-0",
+						alert ? "font-[600] text-status-error-text" : "text-muted-foreground"
+					)}
+				>
+					{status}
+				</span>
+			) : null}
 			{/* Where it's narrow the folder gives way first, and the name last. */}
 			<span
 				className="flex min-w-0 flex-1 text-left font-mono whitespace-pre text-foreground"
@@ -57,7 +61,7 @@ export const FileLine = ({
 				) : null}
 			</span>
 			{children}
-			<PullSize pull={size} />
+			{size ? <PullSize pull={size} /> : null}
 		</>
 	);
 };

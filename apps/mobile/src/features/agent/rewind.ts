@@ -5,8 +5,8 @@
 // can't go back now, and taking it back with the message in its box. The
 // rules and words are the shared rewind.ts's.
 
-import { goBack, rewindBlocked } from "@maxhq/shared/agent-view/rewind";
-import type { AgentId, RewindPlan, TurnId } from "@maxhq/shared/bindings";
+import { goBack, rewindBlocked, type WentBack } from "@maxhq/shared/agent-view/rewind";
+import type { AgentId, RewindPick, RewindPlan, TurnId } from "@maxhq/shared/bindings";
 import type { DataSource } from "@maxhq/shared/data/source";
 import { t } from "@maxhq/shared/i18n";
 import { type QuoteInbox, quoteInbox } from "@maxhq/shared/pills/quote-inbox";
@@ -25,10 +25,11 @@ export const blockedNow = (view: ViewState, agent: AgentId): string | null =>
 		: rewindBlocked(view, agent);
 
 /**
- * Takes the agent back to just before the message that started `turn`, and
- * gives why it couldn't, or null when it did. The message goes in the box
- * first, where the phone saves it: going back can take a minute, and the
- * system may close the app meanwhile. A refusal takes it out again.
+ * Takes the agent back to just before the message that started `turn`, with
+ * the files `pick` names, and gives why it couldn't or what became of the
+ * files. The message goes in the box first, where the phone saves it: going
+ * back can take a minute, and the system may close the app meanwhile. A
+ * refusal takes it out again.
  */
 export const takeBack = async (
 	source: DataSource,
@@ -36,10 +37,11 @@ export const takeBack = async (
 	agent: AgentId,
 	turn: TurnId,
 	plan: RewindPlan,
+	pick?: RewindPick,
 	inbox: Pick<QuoteInbox, "sendRewound"> = quoteInbox
-): Promise<string | null> => {
+): Promise<WentBack> => {
 	inbox.sendRewound(agent, plan, false);
-	const refused = await goBack(source, view, agent, turn);
-	if (refused !== null) inbox.sendRewound(agent, null, false);
-	return refused;
+	const went = await goBack(source, view, agent, turn, pick);
+	if (went.refused !== undefined) inbox.sendRewound(agent, null, false);
+	return went;
 };

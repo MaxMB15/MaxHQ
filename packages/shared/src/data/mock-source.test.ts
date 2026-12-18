@@ -10,7 +10,7 @@ import { all, applyDelta, applySnapshot, idOf, type ViewState } from "../view/re
 import { DEFAULT_INBOX, inboxOf } from "../view/inbox";
 import { agentLinkContext, deviceGroups } from "../view/select";
 import { NOW } from "../test/build";
-import { CUT_SHORT_AGENT } from "./mock-rewind-files";
+import { CUT_SHORT_AGENT, MANY_FILES_AGENT } from "./mock-rewind-files";
 import { mockSource } from "./mock-source";
 import {
 	CLAUDE,
@@ -854,6 +854,40 @@ describe("going back to a message", () => {
 		await expect(mock.finishRewind(id)).rejects.toThrow("nothing to carry on");
 		const undone = await mock.undoRewind(id);
 		expect(undone?.files?.left.count).toBe(1);
+	});
+
+	it("holds a terminal agent you take over, so its messages can be edited from", async () => {
+		const mock = source();
+		const control = async () => {
+			const { entities } = await mock.snapshot();
+			const found = entities.find(
+				(e) => e.entity === "agent" && e.id === "agent-usage-popover"
+			);
+			return found?.entity === "agent" ? found.control : null;
+		};
+		expect(await control()).toBe("observed");
+		await mock.takeOver("agent-usage-popover", "cancel");
+		expect(await control()).toBe("observed");
+		await mock.takeOver("agent-usage-popover", "now");
+		expect(await control()).toBe("held");
+	});
+
+	it("says it writes the files of the sample with the most, until it answers", async () => {
+		const mock = mockSource({ now: () => NOW, tick: false, stepMs: 1 });
+		const asked = (await shown(mock, MANY_FILES_AGENT)).filter(
+			(item) => item.kind === "user_message" && item.delivery === "sent" && item.turn !== null
+		);
+		const turn = asked.at(-1)!.turn!;
+		const files = (await mock.readRewind(MANY_FILES_AGENT, turn))?.files;
+		if (files?.kind !== "changed") throw new Error("no file can go back");
+		const going = mock.rewindAgent(MANY_FILES_AGENT, turn, { list: files.list, back: true });
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		const line = async () =>
+			(await shown(mock, MANY_FILES_AGENT)).find((item) => item.kind === "rewind");
+		expect(await line()).toMatchObject({ files: { state: "writing", put: 0 } });
+		const went = await going;
+		expect(await line()).toMatchObject({ files: went!.files });
+		expect(went?.files?.state).toBe("done");
 	});
 
 	it("carries on with files that stopped halfway, or takes them back", async () => {
