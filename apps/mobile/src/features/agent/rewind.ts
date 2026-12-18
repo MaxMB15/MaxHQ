@@ -39,7 +39,7 @@ export const takeBack = async (
 	inbox: Pick<QuoteInbox, "sendRewound"> = quoteInbox
 ): Promise<string | null> => {
 	inbox.sendRewound(agent, plan, false);
-	const refused = await goBack(source, view, agent, turn);
+	const refused = (await goBack(source, view, agent, turn)).refused ?? null;
 	if (refused !== null) inbox.sendRewound(agent, null, false);
 	return refused;
 };

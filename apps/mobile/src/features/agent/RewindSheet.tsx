@@ -18,7 +18,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { REWIND_WORDS, useRewindRead } from "@maxhq/shared/agent-view/rewind";
 import {
 	REWIND_DIALOG_WORDS,
-	rewindFiles,
 	rewindGoes,
 	rewindNotes,
 	rewindRuns,
@@ -134,7 +133,7 @@ const Plan = ({
 			<ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
 				<Text style={styles.text}>{rewindGoes(plan)}</Text>
 				{/* The files to put back go here, once a plan names them. */}
-				<Text style={styles.text}>{rewindFiles()}</Text>
+				<Text style={styles.text}>{t("The files stay as they are.")}</Text>
 				{parts.length > 0 || runs ? <Stays parts={parts} runs={runs} /> : null}
 				{rewindNotes(plan, name).map((note) => (
 					<Text key={note} style={styles.text}>

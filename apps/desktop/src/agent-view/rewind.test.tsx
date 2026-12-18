@@ -12,9 +12,11 @@ import type {
 	Agent,
 	DeviceLink,
 	ItemBody,
+	RewindFiles,
 	RewindList,
 	RewindPlan,
 	Rewound,
+	RewoundFiles,
 	TimelineItem,
 } from "@maxhq/shared/bindings";
 import type { DataSource } from "@maxhq/shared/data/source";
@@ -126,7 +128,11 @@ describe("Edit from here", () => {
 		const rewindAgent = vi.fn(() => new Promise<Rewound | null>((resolve) => (done = resolve)));
 		const { agent, asked } = await ask({ readRewind: async () => PLAN, rewindAgent });
 		expect(await asked.findByText(/2 replies and 1 later message leave/)).toBeVisible();
-		expect(asked.getByText("The files stay as they are.")).toBeVisible();
+		expect(
+			asked.getByText(
+				"The files stay as they are. Update maxd on devbox to put them back too."
+			)
+		).toBeVisible();
 		// An agent that only talked gets a small dialog.
 		expect(asked.queryByText(/already happened/)).toBeNull();
 		expect(asked.queryByText(/can't undo what commands/)).toBeNull();
@@ -283,5 +289,176 @@ describe("the line where an agent went back", () => {
 		show([line({ undo: false, open: false })]);
 		expect(await screen.findByText(/left the conversation/)).toBeVisible();
 		expect(screen.queryByRole("button")).toBeNull();
+	});
+});
+
+const LISTS: RewindFiles = {
+	kind: "changed",
+	list: "list-1",
+	back: {
+		count: 2,
+		files: [
+			{ id: 0, path: "src/meter.rs", change: "change", by: { who: "turns" }, edited: true },
+			{ id: 1, path: "Cargo.lock", change: "change", by: { who: "turns" }, edited: false },
+		],
+	},
+	ask: {
+		count: 1,
+		files: [{ id: 2, path: "README.md", change: "change", by: { who: "since" }, edited: true }],
+	},
+	unsaved: { count: 1, files: [{ path: ".env.local", why: "secret" }] },
+};
+
+const DONE: RewoundFiles = { state: "done", put: 2, waiting: 0, left: { count: 0, files: [] } };
+
+describe("the files that go back with it", () => {
+	it("ticks the agent's own files, never one someone else may have changed, and sends what you pick", async () => {
+		const rewindAgent = vi.fn(async (): Promise<Rewound> => ({ files: DONE }));
+		const { agent, asked } = await ask({
+			readRewind: async () => ({ ...PLAN, files: LISTS }),
+			rewindAgent,
+		});
+		const all = await asked.findByRole("checkbox", { name: "Put 2 files back" });
+		expect(all).toHaveAttribute("aria-checked", "true");
+		expect(asked.getByText(/^MaxHQ first saves the files as they are now/)).toBeVisible();
+		expect(
+			asked.getByText("1 file that may hold someone else's work stays as it is.")
+		).toBeVisible();
+		expect(asked.getByText("1 file MaxHQ never saved stays as it is.")).toBeVisible();
+		expect(asked.queryByText("The files stay as they are.")).toBeNull();
+
+		fireEvent.click(asked.getByRole("button", { name: "Show files" }));
+		expect(asked.getByRole("checkbox", { name: "Put src/meter.rs back" })).toHaveAttribute(
+			"aria-checked",
+			"true"
+		);
+		const readme = asked.getByRole("checkbox", { name: "Put README.md back" });
+		expect(readme).toHaveAttribute("aria-checked", "false");
+		expect(asked.getByText("changed since")).toBeVisible();
+		expect(asked.getByText("by a command, or by you")).toBeVisible();
+		expect(asked.getByText("looks like a secret")).toBeVisible();
+		expect(asked.queryByRole("checkbox", { name: "Put .env.local back" })).toBeNull();
+
+		fireEvent.click(asked.getByRole("checkbox", { name: "Put Cargo.lock back" }));
+		fireEvent.click(readme);
+		expect(asked.getByRole("checkbox", { name: "Put 2 files back" })).toBeVisible();
+		expect(asked.getByText("1 file you unticked stays as it is.")).toBeVisible();
+		fireEvent.click(asked.getByRole("button", { name: "Edit from here" }));
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(rewindAgent).toHaveBeenCalledWith(agent.id, "t1", {
+			list: "list-1",
+			back: true,
+			except: [1],
+			also: [2],
+		});
+	});
+
+	it("says the files stay when you untick them all, and still names the lists", async () => {
+		const rewindAgent = vi.fn(async (): Promise<Rewound> => ({ files: null }));
+		const { agent, asked } = await ask({
+			readRewind: async () => ({ ...PLAN, files: LISTS }),
+			rewindAgent,
+		});
+		fireEvent.click(await asked.findByRole("checkbox", { name: "Put 2 files back" }));
+		expect(asked.getByText("The files stay as they are.")).toBeVisible();
+		expect(asked.queryByText(/^MaxHQ first saves/)).toBeNull();
+		fireEvent.click(asked.getByRole("button", { name: "Edit from here" }));
+		await waitFor(() =>
+			expect(rewindAgent).toHaveBeenCalledWith(agent.id, "t1", {
+				list: "list-1",
+				back: false,
+				except: [],
+				also: [],
+			})
+		);
+	});
+
+	it("says in one line why none can go back, with no tick", async () => {
+		const { asked } = await ask({
+			readRewind: async () => ({
+				...PLAN,
+				files: { kind: "stay", why: { kind: "under_way", what: "rebase" } },
+			}),
+		});
+		expect(
+			await asked.findByText(
+				"The files stay as they are. A rebase is under way in the checkout."
+			)
+		).toBeVisible();
+		expect(asked.queryByRole("checkbox")).toBeNull();
+		expect(asked.queryByRole("button", { name: "Show files" })).toBeNull();
+	});
+
+	it("names the files that stayed once it went back, and then gives the composer the focus", async () => {
+		const left = {
+			count: 1,
+			files: [{ path: "README.md", why: { kind: "changed" as const } }],
+		};
+		const { agent, asked } = await ask({
+			readRewind: async () => ({ ...PLAN, files: LISTS }),
+			rewindAgent: async () => ({ files: { ...DONE, put: 1, left } }),
+		});
+		fireEvent.click(await asked.findByRole("button", { name: "Edit from here" }));
+		const told = await screen.findByRole("heading", { name: "Some files stayed as they were" });
+		expect(told).toBeVisible();
+		const dialog = within(screen.getByRole("dialog"));
+		expect(dialog.getByText("The conversation went back, and 1 file with it.")).toBeVisible();
+		expect(dialog.getByText("README.md")).toBeVisible();
+		expect(dialog.getByText("changed at the last moment")).toBeVisible();
+		expect(quoteInbox.take(agent.id)).toEqual([
+			{ rewound: { ...PLAN, files: LISTS }, focus: true },
+		]);
+		fireEvent.click(dialog.getByRole("button", { name: "OK" }));
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	});
+});
+
+describe("the line where files went back", () => {
+	const line = (files: RewoundFiles, over: object = {}) =>
+		timelineItem({ ...wentBack("copy"), files, ...over } as ItemBody, {
+			id: "line",
+			started_at: 1,
+		});
+
+	it("says how many went back", async () => {
+		show([line({ ...DONE, put: 6 })]);
+		expect(
+			await screen.findByText(/left the conversation\. 6 files went back\./)
+		).toBeVisible();
+	});
+
+	it("says it's writing, and offers nothing meanwhile", async () => {
+		show([line({ ...DONE, state: "writing", put: 1, waiting: 5 })]);
+		expect(await screen.findByText(/Putting 6 files back\./)).toBeVisible();
+		expect(screen.queryByRole("button")).toBeNull();
+	});
+
+	it("offers to finish or undo when maxd stopped halfway", async () => {
+		const finishRewind = vi.fn(async (): Promise<Rewound> => ({ files: { ...DONE, put: 6 } }));
+		const { agent } = show([line({ ...DONE, state: "cut_short", put: 2, waiting: 4 })], {
+			finishRewind,
+		});
+		expect(
+			await screen.findByText(/MaxHQ stopped before the files were all back\. 4 still wait\./)
+		).toBeVisible();
+		expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
+		fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+		await waitFor(() => expect(finishRewind).toHaveBeenCalledWith(agent.id));
+	});
+
+	it("says which files stayed after an undo because they changed since", async () => {
+		const left = {
+			count: 1,
+			files: [{ path: "src/poll.rs", why: { kind: "changed" as const } }],
+		};
+		const undoRewind = vi.fn(async (): Promise<Rewound> => ({
+			files: { ...DONE, put: 5, left },
+		}));
+		show([line({ ...DONE, put: 6 })], { undoRewind });
+		fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+		const dialog = within(await screen.findByRole("dialog"));
+		expect(dialog.getByText("The conversation is back, and 5 files with it.")).toBeVisible();
+		expect(dialog.getByText("src/poll.rs")).toBeVisible();
+		expect(dialog.getByText("changed since you went back")).toBeVisible();
 	});
 });

@@ -267,7 +267,7 @@ A device whose maxd is too old for these says so on the card. Update it first.
 <!-- id: devices/saved-files -->
 <!-- covers: settings/device/saved-files -->
 
-Before and after each turn of an agent, MaxHQ copies what changed in the checkout the agent works in, so that taking a conversation back can put its files back too. MaxHQ can't put them back yet. It makes the copies already, so they're there once it can. The Files saved for rewinding card on a device's tab is about them.
+Before and after each turn of an agent, MaxHQ copies what changed in the checkout the agent works in, so that taking a conversation back can put its files back too. Edit from here on one of your messages can put them back, see [Agents and the composer](agents-composer.md). The Files saved for rewinding card on a device's tab is about them.
 
 The copies are in the folder saves in MaxHQ's own data folder on that device, which only your user can open. They never leave the device, nothing sends them to another device or to a vendor, and Time Machine leaves them out. Nothing is written in your repository.
 

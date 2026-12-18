@@ -83,13 +83,13 @@ export const SAVED_FILES_WORDS = {
 	},
 };
 
-/** What saving does, where the copies are and who sees them. The line that says they can't go back goes once they can. */
+/** What saving does, where the copies are and who sees them, and what puts them back. */
 export const savedFilesHint = (name: string, os: string | null | undefined): string => {
 	const what = t(
 		"Before and after each turn, MaxHQ copies what changed in the agent's checkout, so its files can go back when you take a conversation back. The copies are in MaxHQ's own folder on {{name}} and never leave that device.",
 		{ name }
 	);
-	const lines = [what, t("MaxHQ can't put them back yet.")];
+	const lines = [what, t("Edit from here on one of your messages can put them back.")];
 	if (wordingFor(os) === undefined) lines.push(t("Time Machine leaves them out."));
 	return lines.join(" ");
 };

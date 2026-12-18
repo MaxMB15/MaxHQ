@@ -47,10 +47,11 @@ describe("the settings for saved files", () => {
 			expect(sameSavedFiles(DEFAULTS, { ...DEFAULTS, ...change })).toBe(false);
 	});
 
-	it("say where the copies are, and that a Mac's backups skip them", () => {
+	it("say where the copies are, what puts them back, and that a Mac's backups skip them", () => {
 		expect(savedFilesHint("Mac", "macos")).toMatch(
-			/on Mac and never leave that device\..*Time Machine/
+			/on Mac and never leave that device\. Edit from here .* can put them back\..*Time Machine/
 		);
+		expect(savedFilesHint("Mac", "macos")).not.toMatch(/can't put them back/);
 		expect(savedFilesHint("devbox", "linux")).not.toContain("Time Machine");
 	});
 });
