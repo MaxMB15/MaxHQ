@@ -36,7 +36,13 @@ import {
 	newSessionLine,
 } from "@maxhq/shared/agent-view/format";
 import { useRow } from "@maxhq/shared/agent-view/context";
-import { REWIND_WORDS, undoRewind, useRewindLine } from "@maxhq/shared/agent-view/rewind";
+import {
+	finishRewind,
+	REWIND_WORDS,
+	undoRewind,
+	useRewindLine,
+} from "@maxhq/shared/agent-view/rewind";
+import { canFinish, FILES_WORDS } from "@maxhq/shared/agent-view/rewind-files";
 import { rewindNote, rewindTitle } from "@maxhq/shared/agent-view/rewind-words";
 import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
 import { signInAction } from "@maxhq/shared/settings/cli-sign-in";
@@ -266,10 +272,16 @@ export const ForkRow = ({ item }: { item: ItemOf<"fork"> }) => {
 	);
 };
 
+// A button in the words under a line.
+const LINE_BUTTON =
+	"inline-flex cursor-pointer items-center gap-1.5 rounded-[4px] px-1 font-medium text-foreground underline-offset-2 outline-none select-none hover:underline focus-visible:ring-2 focus-visible:ring-ring aria-busy:cursor-default aria-busy:no-underline";
+
 /**
- * Where you took the agent back to one of your messages, and how much it
- * left. Until your next message it has Undo. After that it opens what was
- * there as a new agent, when the CLI can copy that.
+ * Where you took the agent back to one of your messages, how much it left,
+ * and how its files stand. Until your next message it has Undo, and Finish
+ * too when maxd stopped before the files were all back. After that it opens
+ * what was there as a new agent, when the CLI can copy that. Nothing is
+ * offered while the files are being written.
  */
 export const RewindRow = ({ item }: { item: ItemOf<"rewind"> }) => {
 	useI18n();
@@ -278,19 +290,38 @@ export const RewindRow = ({ item }: { item: ItemOf<"rewind"> }) => {
 	const { source, view } = services;
 	const last = useRewindLine(source, agent, item.id);
 	const working = last?.state === "working";
+	const writing = item.files?.state === "writing";
 	const undo = async () => {
 		if (await undoRewind(source, view.getState().view, agent, item.id))
 			quoteInbox.sendRewound(agent, null);
 	};
+	const finish = () => void finishRewind(source, view.getState().view, agent, item.id);
 	const open = () => openLeft(services, agent, item.id);
-	const acts = !readOnly && (item.undo || item.open);
+	const acts = !readOnly && !writing && (item.undo || item.open);
+	const finishes = acts && canFinish(item.files, item.undo);
 	return (
 		<div className="flex flex-col gap-1">
 			<Divider icon={<History size={12} strokeWidth={1.9} aria-hidden />}>
 				{rewindTitle(item)}
 			</Divider>
 			<p className={LINE_NOTE}>
+				{writing ? (
+					<Spinner size={10} className="mr-1.5 inline-block align-[-1px]" />
+				) : null}
 				{rewindNote(item)}
+				{finishes ? (
+					<>
+						{" "}
+						<button
+							type="button"
+							aria-busy={working || undefined}
+							onClick={finish}
+							className={LINE_BUTTON}
+						>
+							{FILES_WORDS.finish}
+						</button>
+					</>
+				) : null}
 				{acts ? (
 					<>
 						{" "}
@@ -298,7 +329,7 @@ export const RewindRow = ({ item }: { item: ItemOf<"rewind"> }) => {
 							type="button"
 							aria-busy={working || undefined}
 							onClick={() => void (item.undo ? undo() : open())}
-							className="inline-flex cursor-pointer items-center gap-1.5 rounded-[4px] px-1 font-medium text-foreground underline-offset-2 outline-none select-none hover:underline focus-visible:ring-2 focus-visible:ring-ring aria-busy:cursor-default aria-busy:no-underline"
+							className={LINE_BUTTON}
 						>
 							{working ? <Spinner size={10} /> : null}
 							{item.undo ? REWIND_WORDS.undo : REWIND_WORDS.open}

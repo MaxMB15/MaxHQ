@@ -21,11 +21,13 @@ import {
 	newSessionLine,
 } from "@maxhq/shared/agent-view/format";
 import {
+	finishRewind,
 	openRewound,
 	REWIND_WORDS,
 	undoRewind,
 	useRewindLine,
 } from "@maxhq/shared/agent-view/rewind";
+import { canFinish, FILES_WORDS } from "@maxhq/shared/agent-view/rewind-files";
 import { rewindNote, rewindTitle } from "@maxhq/shared/agent-view/rewind-words";
 import type { TimelineItem, Vendor } from "@maxhq/shared/bindings";
 import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
@@ -238,20 +240,37 @@ export const RewindRow = ({ item }: { item: ItemOf<"rewind"> }) => {
 	};
 	const open = async () =>
 		openMade(await openRewound(source, view.getState().view, agent, item.id));
+	const finish = () => void finishRewind(source, view.getState().view, agent, item.id);
+	const writing = item.files?.state === "writing";
+	const acts = !readOnly && !writing && (item.undo || item.open);
 	return (
 		<View style={styles.fork}>
 			<Divider icon={<History {...SMALL} />}>{rewindTitle(item)}</Divider>
-			<Text style={styles.forkNote}>{rewindNote(item)}</Text>
-			{!readOnly && (item.undo || item.open) ? (
+			<View style={styles.rewindNote}>
+				{writing ? <Spinner size={10} /> : null}
+				<Text style={[styles.forkNote, styles.rewindText]}>{rewindNote(item)}</Text>
+			</View>
+			{acts ? (
 				<View style={styles.rewindActs}>
-					<Button
-						label={item.undo ? REWIND_WORDS.undo : REWIND_WORDS.open}
-						tone="link"
-						small
-						icon={working ? <Spinner size={10} /> : undefined}
-						disabled={working || !lets}
-						onPress={() => void (item.undo ? undo() : open())}
-					/>
+					<View style={styles.rewindButtons}>
+						{canFinish(item.files, item.undo) ? (
+							<Button
+								label={FILES_WORDS.finish}
+								tone="link"
+								small
+								disabled={working || !lets}
+								onPress={finish}
+							/>
+						) : null}
+						<Button
+							label={item.undo ? REWIND_WORDS.undo : REWIND_WORDS.open}
+							tone="link"
+							small
+							icon={working ? <Spinner size={10} /> : undefined}
+							disabled={working || !lets}
+							onPress={() => void (item.undo ? undo() : open())}
+						/>
+					</View>
 					{lets ? null : <NeedsSwitch />}
 				</View>
 			) : null}
@@ -337,6 +356,15 @@ const styles = StyleSheet.create({
 		textAlign: "center",
 	},
 	rewindActs: { alignItems: "center", paddingHorizontal: 24 },
+	rewindButtons: { flexDirection: "row", justifyContent: "center", gap: 4 },
+	rewindNote: {
+		flexDirection: "row",
+		alignItems: "center",
+		justifyContent: "center",
+		gap: 6,
+		paddingHorizontal: 24,
+	},
+	rewindText: { flexShrink: 1, paddingHorizontal: 0 },
 	refusal: { color: color.errorText },
 	pressed: { opacity: 0.6 },
 	unknown: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 6 },

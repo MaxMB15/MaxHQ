@@ -3,12 +3,25 @@
 
 // "Edit from here", the same on the desktop and the phone: which agents go
 // back to one of your messages and why one can't now, what maxd says going
-// back would do, going back, undoing it, and opening what was left. The
-// words for what a plan says are in rewind-words.ts.
+// back would do, going back with the files you picked, carrying on with
+// files a stop of maxd left halfway, undoing it, and opening what was left.
+// When some files stayed, the answer is kept for the app to name them. The
+// words for what a plan says are in rewind-words.ts and rewind-files.ts.
 
 import { useEffect, useState } from "react";
+import { useStore } from "zustand";
+import { createStore, type StoreApi } from "zustand/vanilla";
 
-import { type AgentId, type ItemId, REWIND_SINCE, type RewindPlan, type TurnId } from "../bindings";
+import {
+	type AgentId,
+	type ItemId,
+	REWIND_SINCE,
+	type RewindPick,
+	type RewindPlan,
+	type Rewound,
+	type RewoundFiles,
+	type TurnId,
+} from "../bindings";
 import type { DataSource } from "../data/source";
 import { t } from "../i18n";
 import { reasonOf } from "../lib/outcome";
@@ -16,6 +29,7 @@ import type { ViewState } from "../view/replica";
 import { agentDeviceName, dispatcherHomes, isDispatcher, linkForDevice } from "../view/select";
 import type { ViewStore } from "../view/store";
 import { type Attempt, createAttempts } from "./attempts";
+import { type RewoundHow, worthTelling } from "./rewind-files";
 
 /**
  * Whether an agent can be taken back to a message at all: a lead agent
@@ -97,41 +111,116 @@ export const useRewindRead = (
 	return read;
 };
 
-/** Takes an agent back to just before a message. Gives why it couldn't, or null when it did. */
+/** What came of files that went back or came back, for the app to say when some stayed. */
+export type RewoundNews = {
+	readonly agent: AgentId;
+	readonly how: RewoundHow;
+	readonly files: RewoundFiles;
+};
+
+type Held = { readonly news: RewoundNews | null };
+
+const news = new WeakMap<DataSource, StoreApi<Held>>();
+
+const newsOf = (source: DataSource): StoreApi<Held> => {
+	let store = news.get(source);
+	if (!store) {
+		store = createStore<Held>(() => ({ news: null }));
+		news.set(source, store);
+	}
+	return store;
+};
+
+// Keeps what came of the files when it needs saying, in place of what was kept.
+const tell = (source: DataSource, agent: AgentId, how: RewoundHow, rewound: Rewound): void => {
+	const { files } = rewound;
+	if (files && worthTelling(files)) newsOf(source).setState({ news: { agent, how, files } });
+};
+
+// What's kept for `agent`, or for any agent without one.
+const newsFor = ({ news: told }: Held, agent: AgentId | undefined): RewoundNews | null =>
+	told && (agent === undefined || told.agent === agent) ? told : null;
+
+/** What came of the files the last time some stayed, of `agent` or of any, until it's dismissed. */
+export const rewoundNews = (source: DataSource, agent?: AgentId): RewoundNews | null =>
+	newsFor(newsOf(source).getState(), agent);
+
+/** The same, for a view to follow. */
+export const useRewoundNews = (source: DataSource, agent?: AgentId): RewoundNews | null =>
+	useStore(newsOf(source), (held) => newsFor(held, agent));
+
+/** Forgets what came of the files, once the app has said it. */
+export const dismissRewoundNews = (source: DataSource): void =>
+	newsOf(source).setState({ news: null });
+
+/** Why an agent couldn't go back, or what became of the files that were to go along. */
+export type WentBack =
+	| { readonly refused: string; readonly files?: undefined }
+	| { readonly refused?: undefined; readonly files: RewoundFiles | null };
+
+/**
+ * Takes an agent back to just before a message, with the files `pick`
+ * names. Without it every file stays, as from a maxd too old to put any
+ * back. Gives why it couldn't, or what became of the files.
+ */
 export const goBack = async (
 	source: DataSource,
 	view: ViewState,
 	agent: AgentId,
-	turn: TurnId
-): Promise<string | null> => {
+	turn: TurnId,
+	pick?: RewindPick
+): Promise<WentBack> => {
 	try {
-		return (await source.rewindAgent(agent, turn)) !== null ? null : needsUpdate(view, agent);
+		const went = await (pick
+			? source.rewindAgent(agent, turn, pick)
+			: source.rewindAgent(agent, turn));
+		if (went === null) return { refused: needsUpdate(view, agent) };
+		tell(source, agent, "back", went);
+		return { files: went.files };
 	} catch (error) {
-		return reasonOf(error);
+		return { refused: reasonOf(error) };
 	}
 };
 
-// One at a time for each line, whether it undoes or opens.
+// One at a time for each line, whether it undoes, finishes or opens.
 const lines = createAttempts();
 
 const keyOf = (agent: AgentId, marker: ItemId): string => `${agent} ${marker}`;
 
 /**
- * Undoes the last time an agent was taken back, at its line `marker`. Says
- * whether it did. A refusal is kept for the line to show.
+ * Undoes the last time an agent was taken back, at its line `marker`, and
+ * gives what became of the files that come back with it. Null when it
+ * couldn't, with the refusal kept for the line.
  */
-export const undoRewind = async (
+export const undoRewind = (
 	source: DataSource,
 	view: ViewState,
 	agent: AgentId,
 	marker: ItemId
-): Promise<boolean> => {
-	const undone = await lines.run(source, keyOf(agent, marker), async () => {
-		if ((await source.undoRewind(agent)) !== null) return true;
-		throw new Error(needsUpdate(view, agent));
+): Promise<Rewound | null> =>
+	lines.run(source, keyOf(agent, marker), async () => {
+		const undone = await source.undoRewind(agent);
+		if (undone === null) throw new Error(needsUpdate(view, agent));
+		tell(source, agent, "undo", undone);
+		return undone;
 	});
-	return undone === true;
-};
+
+/**
+ * Puts back the rest of the files that a stop of maxd left halfway, at the
+ * line `marker`. Null when it couldn't, with the refusal kept for the line.
+ */
+export const finishRewind = (
+	source: DataSource,
+	view: ViewState,
+	agent: AgentId,
+	marker: ItemId
+): Promise<Rewound | null> =>
+	lines.run(source, keyOf(agent, marker), async () => {
+		const done = await source.finishRewind(agent);
+		if (done === null) throw new Error(needsUpdate(view, agent));
+		tell(source, agent, "finish", done);
+		return done;
+	});
 
 /**
  * Opens what an agent left at the line `marker` as a new agent, and gives

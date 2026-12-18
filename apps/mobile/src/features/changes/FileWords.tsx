@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// A changed file's two parts in a row, the same in the list and in the
-// commit sheet: its name over its folder, and how it changed over its counts.
+// A changed file's two parts in a row, the same in the list, in the commit
+// sheet and among the files that go back with a conversation: its name over
+// its folder, and how it changed over its counts.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -15,7 +16,13 @@ import { color, font, size } from "../../theme";
 import { PullSize } from "../pulls/look";
 
 /** The file's name, its folder, and where it moved from. */
-export const FileName = ({ file, note }: { file: ChangedFile; note?: string }) => {
+export const FileName = ({
+	file,
+	note,
+}: {
+	file: Pick<ChangedFile, "path" | "status" | "from">;
+	note?: string;
+}) => {
 	const { t } = useI18n();
 	const cut = file.path.lastIndexOf("/") + 1;
 	const folder = file.path.slice(0, Math.max(0, cut - 1));
