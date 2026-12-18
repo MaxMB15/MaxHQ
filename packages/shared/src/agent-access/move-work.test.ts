@@ -60,7 +60,8 @@ describe("what a move does with the work", () => {
 		const reasons: [WorkStays, string][] = [
 			[{ why: "older_from" }, "maxd on Mac is older and can't send it."],
 			[{ why: "older_to" }, "maxd on devbox is older and can't take it."],
-			[{ why: "container" }, "Work doesn't go into or out of a container yet."],
+			[{ why: "container" }, "An older maxd can't take work into or out of a container."],
+			[{ why: "unreachable" }, "Its container doesn't answer."],
 			[{ why: "no_repo" }, "Its folder isn't in a git repository."],
 			[{ why: "no_commits" }, "Its repository has no commit yet."],
 			[{ why: "unfinished" }, "A merge, rebase or the like isn't finished there."],
@@ -125,6 +126,22 @@ describe("what a move does with the work", () => {
 			"Git on devbox runs programs from the repository's own settings to write the files, outside any sandbox: filter.y.smudge = y. An agent can write those settings.",
 		]);
 		expect(lines({ warnings, programs, stays: { why: "other" } }).warnings).toEqual([]);
+	});
+
+	it("says what comes out of a container, and which keys there stay apart from it", () => {
+		const out = lines({
+			warnings: [{ about: "leaves_container" }],
+			env_there: [".env", ".env.local"],
+			ignored: 0,
+		});
+		expect(out.warnings).toEqual([
+			"An agent in a container made these files, and outside it nothing holds back what runs them. Until you trust them there, the new agent starts without the hooks, MCP servers and settings in them.",
+		]);
+		expect(out.lines.at(-1)).toBe(
+			"The project's own ignored files on devbox aren't copied in beside it, since they can hold keys: .env, .env.local"
+		);
+		const stays = lines({ env_there: [".env"], stays: { why: "unreachable" } });
+		expect(stays.lines.join(" ")).not.toContain("beside it");
 	});
 
 	it("says it in each language", () => {

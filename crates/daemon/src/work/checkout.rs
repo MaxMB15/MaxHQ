@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 //! A checkout at either end of a move: where it is, whether its work can go
-//! along now, and what git may run in it.
+//! along now, and what git may run in it. In a container git runs what the
+//! repository there names, since the agent can run anything there already.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -39,11 +40,21 @@ pub(super) struct Checkout {
 impl Checkout {
     /// The checkout around `cwd`, with git ready to run in it for up to
     /// `within`. `writes` says whether git writes its files. It runs none
-    /// of the programs the repository names.
-    pub(super) fn open(cwd: &Path, writes: bool, within: Duration) -> Result<Self, WorkStays> {
+    /// of the programs the repository names, and finds none to ask about
+    /// `boxed` in a container.
+    pub(super) fn open(
+        cwd: &Path,
+        writes: bool,
+        within: Duration,
+        boxed: bool,
+    ) -> Result<Self, WorkStays> {
         let found = find_checkout(cwd).ok_or(WorkStays::NoRepo)?;
         let git = Git::new(cwd, None, Instant::now() + within).for_whole_trees();
-        let programs = changes::programs_of(&git, writes).map_err(failed)?;
+        let programs = if boxed {
+            None
+        } else {
+            changes::programs_of(&git, writes).map_err(failed)?
+        };
         let Some(tree) = git.tree().map_err(failed)? else {
             return Err(WorkStays::NoRepo);
         };

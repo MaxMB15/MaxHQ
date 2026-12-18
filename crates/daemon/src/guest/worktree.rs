@@ -219,7 +219,7 @@ pub(crate) fn check_name(what: &str, name: &str, base: bool) -> Result<(), Strin
 }
 
 /// The repo's folder: the one the repo URL names, or the only one there.
-fn find_repo(work: &Path, repo_url: Option<&str>) -> Result<PathBuf, String> {
+pub(crate) fn find_repo(work: &Path, repo_url: Option<&str>) -> Result<PathBuf, String> {
     if let Some(name) = repo_url.and_then(repo_folder) {
         let repo = work.join(name);
         if repo.join(".git").exists() {

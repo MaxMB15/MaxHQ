@@ -177,6 +177,11 @@ pub struct Held {
     /// and what that left to do.
     #[serde(default, skip_serializing_if = "Rewinds::is_empty")]
     pub rewinds: Rewinds,
+    /// Whether work that may be anyone's landed in the container's worktree
+    /// the agent runs in, so what you trusted of the project there doesn't
+    /// count for its files. One on this device has that in its own record.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub apart: bool,
     /// The move that started the agent here, when the device that ran it
     /// may ask for it again, so it starts no second one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -270,6 +275,7 @@ impl Held {
             awaits: Vec::new(),
             leaving: None,
             went_on: false,
+            apart: false,
             rewinds: Rewinds::default(),
             arrived: None,
         }

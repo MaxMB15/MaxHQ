@@ -41,6 +41,7 @@ use uuid::Uuid;
 
 use super::held::{internal_key, Held, Server, ServerKey, StartInfo};
 use super::idem::Outcome;
+use super::move_work::Landed;
 use super::requests::default_branch;
 use super::{refused, Input, Manager};
 use crate::drive::Message;
@@ -159,7 +160,10 @@ impl Manager {
             now: self.clock.wall(),
         };
         // One that moved here has its worktree already, with its work in it.
-        let landed = self.moves.landed.remove(&key);
+        let landed = match self.moves.landed.remove(&key) {
+            Some(Landed::Tree(tree)) => Some(tree),
+            _ => None,
+        };
         let from = info.cwd.clone();
         let start = Box::new(TreeStart {
             agent,
@@ -171,7 +175,7 @@ impl Manager {
         let (db, hub, tx) = (self.db.clone(), self.hub.clone(), self.tx.clone());
         tokio::spawn(async move {
             let made = match landed {
-                Some(tree) => Ok(Made::Ready(Box::new(tree))),
+                Some(tree) => Ok(Made::Ready(tree)),
                 None => worktrees::make(&db, ask).await,
             };
             let made = match made {

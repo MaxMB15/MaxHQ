@@ -57,7 +57,7 @@ impl Harness {
     }
 
     /// Commits a change on a branch and leaves another uncommitted.
-    fn works_on_a_branch(&self) {
+    pub(super) fn works_on_a_branch(&self) {
         git_in(&self.folder, &["switch", "-q", "-c", "fix"]);
         self.write("a.txt", "two\n");
         git_in(&self.folder, &["commit", "-q", "-a", "-m", "its own"]);
@@ -92,7 +92,7 @@ impl Harness {
     }
 
     /// The worktrees in the test's own folder.
-    fn trees(&self) -> Vec<PathBuf> {
+    pub(super) fn trees(&self) -> Vec<PathBuf> {
         let projects = fs::read_dir(self.dir.path().join("trees")).into_iter();
         let projects = projects.flatten().flatten().map(|project| project.path());
         let trees = projects.flat_map(|project| fs::read_dir(project).unwrap().flatten());
@@ -101,7 +101,7 @@ impl Harness {
 
     /// Nothing is left of work that was to come here, nor of work that was
     /// to leave.
-    async fn nothing_left(&self) {
+    pub(super) async fn nothing_left(&self) {
         let moving = self.dir.path().join("moving");
         let packed = || {
             let left = fs::read_dir(&moving).into_iter().flatten().flatten();
@@ -119,13 +119,18 @@ impl Harness {
 
     /// The CLI of the agent that came, which starts once its worktree is
     /// ready.
-    async fn started_cli(&self) -> SessionId {
+    pub(super) async fn started_cli(&self) -> SessionId {
         eventually("its CLI", || !self.holders.sessions().is_empty()).await;
         self.holders.last()
     }
 
     /// What the app hears a move of `agent` would do with its work.
-    async fn look_at(&mut self, agent: AgentId, from: DeviceId, to: MoveTo) -> Option<MoveWork> {
+    pub(super) async fn look_at(
+        &mut self,
+        agent: AgentId,
+        from: DeviceId,
+        to: MoveTo,
+    ) -> Option<MoveWork> {
         let looked = self
             .act(|key| ClientMessage::LookAtMove {
                 key,
@@ -142,7 +147,7 @@ impl Harness {
 }
 
 /// Every file in a folder but git's own.
-fn files(root: &Path) -> BTreeMap<String, String> {
+pub(super) fn files(root: &Path) -> BTreeMap<String, String> {
     let entries = fs::read_dir(root).unwrap().flatten();
     entries
         .filter(|entry| entry.file_name() != ".git")
@@ -155,7 +160,7 @@ fn files(root: &Path) -> BTreeMap<String, String> {
 
 /// The Mac and devbox with a checkout of one project each, and nothing in
 /// either that isn't pushed. The remote goes with the third.
-async fn two_cloned() -> (Harness, Harness, TempDir) {
+pub(super) async fn two_cloned() -> (Harness, Harness, TempDir) {
     let remote = TempDir::new();
     let first = remote.path().join("first");
     fs::create_dir(&first).unwrap();
@@ -194,7 +199,7 @@ async fn elsewhere_with_work() -> (Harness, Harness, TempDir) {
 }
 
 /// A third device the Mac reaches, called `name`, with the same checkout.
-async fn third(mac: &Harness, remote: &TempDir, name: &str) -> Harness {
+pub(super) async fn third(mac: &Harness, remote: &TempDir, name: &str) -> Harness {
     let device = Device {
         id: DeviceId::derive(name),
         name: name.into(),
@@ -764,6 +769,7 @@ async fn a_device_that_sends_more_than_the_card_said_gets_nothing_in() {
                 large: Vec::new(),
             },
             inside: String::new(),
+            boxed: false,
         };
         let pack = Box::new(pack);
         ("pack_work", ActionOutcome::WorkPacked { pack })

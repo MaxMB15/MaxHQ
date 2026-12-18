@@ -225,6 +225,7 @@ async fn serve(test_host: bool) -> io::Result<()> {
         guest.test_host = Some(Arc::new(host));
     }
     let guest = Arc::new(guest);
+    guest.steps.tidy(&guest.data).await;
     tracing::info!("the guest listens on {HOST_SOCKET} and {AGENT_SOCKET}");
     tokio::spawn(agent::accept(guest.clone(), agent, PathBuf::from("/proc")));
     link::accept(guest, host).await;
@@ -317,6 +318,7 @@ pub fn main(args: &[&str]) -> Option<ExitCode> {
         ["github-token"] => github_token(),
         ["gitlab-token"] => gitlab_token(),
         ["glab", command @ ..] if !command.is_empty() => glab(command),
+        ["work", dir, work] => crate::work::boxed::main(Path::new(dir), Path::new(work)),
         _ => return None,
     })
 }

@@ -34,7 +34,8 @@ use crate::changes::{ChangesAsk, ChangesRead};
 use crate::find::PathMatch;
 use crate::frame::{DecodeError, Frame, FrameDecoder, MAX_FRAME_LEN};
 use crate::ids::{
-    AgentId, BootId, DeviceId, LeaseId, SessionId, StreamId, TransferId, WorkspaceId,
+    AgentId, BootId, DeviceId, IdempotencyKey, LeaseId, SessionId, StreamId, TransferId,
+    WorkspaceId,
 };
 use crate::leases::{KeyPress, Orientation, RunOutput};
 use crate::message::{ErrorCode, IgnoredFile, ManifestEntry, PlaceFailure, TunnelEnd};
@@ -45,10 +46,11 @@ use crate::secret::Secret;
 use crate::skills::{PackState, TreeHash};
 use crate::time::Timestamp;
 use crate::timeline::TimelineItem;
+use crate::work::{WorkLanding, WorkLook, WorkPack, WorkPlace, WorkState};
 use crate::workflow::{NodeDetail, RunSnapshot};
 
 /// The guest link version. Host and guest must match it exactly.
-pub const GUEST_PROTOCOL_VERSION: u32 = 18;
+pub const GUEST_PROTOCOL_VERSION: u32 = 19;
 
 /// The most bytes a message body from the guest may take, 4 MiB.
 pub const MAX_MESSAGE_LEN: usize = 4 * 1024 * 1024;
@@ -238,6 +240,14 @@ pub enum HostToGuest {
         req: u64,
         /// What to copy, with its folders inside the container.
         fork: SessionFork,
+    },
+    /// Runs a step of taking an agent's work into or out of the container,
+    /// as user `agent`. New in guest protocol 19, [`WORK_SINCE`].
+    Work {
+        /// Matches the [`GuestToHost::Worked`].
+        req: u64,
+        /// The step.
+        step: WorkStep,
     },
     /// Lists the processes in the tree under a holder, the way the guest
     /// looks for its ports. New in guest protocol 10.
@@ -746,6 +756,13 @@ pub enum GuestToHost {
         /// Why there's no copy, if there isn't one.
         result: Result<(), String>,
     },
+    /// What came of a [`HostToGuest::Work`].
+    Worked {
+        /// The request's `req`.
+        req: u64,
+        /// What it came to.
+        answer: WorkAnswer,
+    },
     /// What came of a [`HostToGuest::ListProcesses`].
     Processes {
         /// The request's `req`.
@@ -1045,6 +1062,151 @@ impl ForkEnd {
     }
 }
 
+/// A step of taking an agent's work into or out of a container, for
+/// [`HostToGuest::Work`]. They're the steps of
+/// [`crate::agents::AgentMoveStep`] with what only the host knows filled in,
+/// and can be asked again the same way. `key` names the move.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "step", rename_all = "snake_case")]
+pub enum WorkStep {
+    /// Says what work is in a folder. The answer is [`WorkAnswer::Looked`].
+    Look {
+        /// The agent's folder.
+        cwd: String,
+        /// The commits the other device has, once it said.
+        has: Vec<String>,
+        /// The patterns of the ignored files that go along, when the
+        /// project's setting sends them.
+        env: Option<Vec<String>>,
+        /// The folders other agents in the container work in.
+        others: Vec<String>,
+    },
+    /// Packs it. The answer is [`WorkAnswer::Packed`].
+    Pack {
+        /// The move.
+        key: IdempotencyKey,
+        /// The agent's folder.
+        cwd: String,
+        /// The commits the other device has.
+        has: Vec<String>,
+        /// As in [`WorkStep::Look`].
+        env: Option<Vec<String>>,
+    },
+    /// Reads a part of the packed work. The answer is [`WorkAnswer::Part`].
+    Read {
+        /// The move.
+        key: IdempotencyKey,
+        /// Where the part starts.
+        offset: u64,
+        /// How many bytes to read, at most [`crate::work::MAX_WORK_PART`].
+        len: u32,
+    },
+    /// Says where work would land in the container. The answer is
+    /// [`WorkAnswer::Landing`].
+    Landing {
+        /// The work.
+        look: Box<WorkLook>,
+        /// Whether it's only a device's word.
+        unproven: bool,
+    },
+    /// Makes room for work. The answer is [`WorkAnswer::Taken`].
+    Expect {
+        /// The move.
+        key: IdempotencyKey,
+        /// What comes.
+        pack: Box<WorkPack>,
+        /// The branch it lands on.
+        branch: String,
+        /// The most that comes, in MB.
+        limit_mb: u32,
+        /// Whether it's only a device's word.
+        unproven: bool,
+    },
+    /// Takes the next part. The answer is [`WorkAnswer::Taken`].
+    Write {
+        /// The move.
+        key: IdempotencyKey,
+        /// Where the part starts.
+        offset: u64,
+        /// Its bytes, in base64.
+        data: String,
+    },
+    /// Lands it in a worktree of its own and reads that back. The answer is
+    /// [`WorkAnswer::Landed`].
+    Land {
+        /// The move.
+        key: IdempotencyKey,
+    },
+    /// Keeps the worktree for the agent that's about to start in it, so it
+    /// no longer goes by itself. The answer is [`WorkAnswer::Claimed`].
+    Claim {
+        /// The move.
+        key: IdempotencyKey,
+    },
+    /// Clears what's kept for a move, and the worktree with it. The answer
+    /// is [`WorkAnswer::Done`].
+    Drop {
+        /// The move.
+        key: IdempotencyKey,
+    },
+}
+
+/// What a [`WorkStep`] came to. The host believes none of it: it's what a
+/// container says, where an agent can do as it likes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "answer", rename_all = "snake_case")]
+pub enum WorkAnswer {
+    /// What's in the folder.
+    Looked {
+        /// It.
+        look: Box<WorkLook>,
+    },
+    /// The work is packed.
+    Packed {
+        /// What's in the pack.
+        pack: Box<WorkPack>,
+    },
+    /// A part of it.
+    Part {
+        /// Its bytes, in base64.
+        data: String,
+    },
+    /// Where it would land.
+    Landing {
+        /// That, or why it can't.
+        landing: Box<WorkLanding>,
+    },
+    /// It's ready for more.
+    Taken {
+        /// Where the next part starts.
+        next: u64,
+        /// How far it may go.
+        window_end: u64,
+    },
+    /// The work landed and was read back.
+    Landed {
+        /// What the worktree holds.
+        state: WorkState,
+        /// Where it is.
+        place: WorkPlace,
+    },
+    /// The worktree waits for its agent.
+    Claimed {
+        /// Its branch.
+        branch: String,
+        /// The agent's folder in it, with `/` between parts, and empty for
+        /// its top.
+        inside: String,
+    },
+    /// Done.
+    Done,
+    /// It can't.
+    Refused {
+        /// Why, for a person to read.
+        reason: String,
+    },
+}
+
 /// One proposal folder in a container's checkout.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GuestProposal {
@@ -1079,6 +1241,7 @@ impl HostToGuest {
             Self::ForkSession { fork, .. } if fork.look || !fork.end.is_after() => FORK_END_SINCE,
             Self::ForkSession { .. } => FORK_SESSION_SINCE,
             Self::CheckFiles { .. } => CHECK_FILES_SINCE,
+            Self::Work { .. } => WORK_SINCE,
             _ => 0,
         }
     }
@@ -1103,6 +1266,9 @@ pub const CHECK_FILES_SINCE: u32 = 16;
 /// The first guest protocol that copies a Claude session up to just before
 /// a turn or whole, and that only looks whether it can.
 pub const FORK_END_SINCE: u32 = 18;
+
+/// The first guest protocol that takes an agent's work along.
+pub const WORK_SINCE: u32 = 19;
 
 impl GuestToHost {
     /// The most bytes this message's JSON may take: [`MAX_LINE_MESSAGE_LEN`]
@@ -1699,6 +1865,31 @@ mod tests {
         };
         assert_eq!(read.since(), 14);
         const { assert!(CHANGES_SINCE <= GUEST_PROTOCOL_VERSION) };
+    }
+
+    #[test]
+    fn taking_work_along_needs_guest_protocol_19() {
+        let key = IdempotencyKey::derive("move");
+        let work = HostToGuest::Work {
+            req: 1,
+            step: WorkStep::Land { key },
+        };
+        assert_eq!(work.since(), 19);
+        const { assert!(WORK_SINCE <= GUEST_PROTOCOL_VERSION) };
+        // Every step and answer has a name of its own beside the message's.
+        let json = serde_json::to_value(&work).unwrap();
+        assert_eq!(
+            (&json["type"], &json["step"]["step"]),
+            (&"work".into(), &"land".into())
+        );
+        let answer = GuestToHost::Worked {
+            req: 1,
+            answer: WorkAnswer::Part {
+                data: "QQ==".into(),
+            },
+        };
+        let body = serde_json::to_vec(&answer).unwrap();
+        assert_eq!(GuestToHost::parse(&body).unwrap(), answer);
     }
 
     fn session_fork() -> SessionFork {

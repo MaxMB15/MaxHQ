@@ -41,6 +41,8 @@ pub(crate) struct Ask<'a> {
     pub(crate) env: Option<&'a ProjectWorktrees>,
     /// How many other agents work in the checkout.
     pub(crate) others: u32,
+    /// Whether it's in the container this runs in.
+    pub(crate) boxed: bool,
 }
 
 /// Looks at the work around an agent's folder. It blocks.
@@ -55,7 +57,7 @@ pub(crate) fn look(ask: &Ask<'_>) -> WorkLook {
 }
 
 fn read(ask: &Ask<'_>) -> Result<WorkLook, WorkStays> {
-    let mut checkout = Checkout::open(ask.cwd, false, LOOK_WITHIN)?;
+    let mut checkout = Checkout::open(ask.cwd, false, LOOK_WITHIN, ask.boxed)?;
     if std::env::home_dir().is_some_and(|home| home == checkout.tree.root) {
         return Err(failed("its repository is your whole home folder".into()));
     }
@@ -147,6 +149,7 @@ fn gather(ask: &Ask<'_>, checkout: &Checkout, head: &str) -> Result<WorkLook, St
         history: history(checkout)?,
         twins,
         odd_name,
+        boxed: ask.boxed,
     })
 }
 

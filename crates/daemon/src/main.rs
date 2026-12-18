@@ -198,6 +198,8 @@ const USAGE: &str = "usage:
   maxd guest gitlab-token  print the token for the workspace's GitLab project
   maxd guest glab <program> [args...]
                            run glab with that token and its GitLab
+  maxd guest work <folder> <work folder>
+                           pack and land agents' work, as the agent's user
   maxd guest probe <targets.json>
                            try each target and print what answered
   maxd host check          compare this host with its maxhq-host.toml

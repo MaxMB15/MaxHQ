@@ -28,28 +28,32 @@
 //! standing yes. There it lands on a branch of its own, and none of its
 //! files run because you trusted the project's. No work from another device
 //! starts the project's setup command, which would run outside the sandbox.
+//! Work that comes out of a container into a folder lands the same way,
+//! since an agent in there made it. `move_boxed` has the steps that run in
+//! a container.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures::future::BoxFuture;
-use maxhq_core::git::find_checkout;
 use maxhq_core::moving::work as rules;
 use maxhq_protocol::agents::{AgentAt, AgentMoveStep, MoveCheck, MoveLimits, MoveTo};
+use maxhq_protocol::guest::WorkStep;
 use maxhq_protocol::ids::{AgentId, DeviceId, IdempotencyKey, ProjectId, WorkspaceId};
 use maxhq_protocol::message::{ActionOutcome, AgentPlace, ClientMessage};
-use maxhq_protocol::model::WorkspaceLocation;
-use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::work::{
     MoveWork, WorkLanding, WorkLook, WorkPlace, WorkStays, WorkWarning, MAX_WORK_PART,
 };
 use maxhq_protocol::worktrees::ProjectWorktrees;
+use tokio::sync::oneshot;
 use tracing::info;
 
 use super::agent_tools::failure;
-use super::holders::Checkout;
+use super::holders::{Checkout, HolderPlaces};
 use super::idem::{Outcome, Seen};
 use super::move_agent::{Done, Later, Mover, ALREADY_THERE, NOT_HOME, WENT_ON};
+use super::move_boxed::{self, BoxedTree, Passed};
 use super::move_self::Leaving;
 use super::{refused, Input, Manager};
 use crate::agents::Unreachable;
@@ -120,14 +124,34 @@ pub(super) struct Underway {
     until: Instant,
 }
 
+/// The worktree that the work of an agent that arrives landed in.
+pub(super) enum Landed {
+    /// On this device.
+    Tree(Box<Tree>),
+    /// In a container here.
+    Boxed(BoxedTree),
+}
+
+/// Where work for an agent that arrives here lands.
+enum Lands {
+    /// In a folder on this device.
+    Here(Box<work::Where>),
+    /// In this container.
+    In(WorkspaceId),
+}
+
 /// What's read of the manager's state to look at the work in an agent's
 /// folder, so the look runs off the loop.
 struct Spot {
     checkout: Option<Checkout>,
     /// The ignored files that go along, when the project's setting says so.
     env: Option<ProjectWorktrees>,
-    /// The folders other agents on the device work in.
+    /// The folders other agents work in, on the device or in the same
+    /// container.
     others: Vec<PathBuf>,
+    /// The name of the container it's in, if it's in one.
+    name: String,
+    places: Arc<dyn HolderPlaces>,
 }
 
 impl Manager {
@@ -201,10 +225,74 @@ impl Manager {
             AgentMoveStep::DropWork { key } => underway.retain(|_, sent| sent.key != *key),
             _ => {}
         }
+        if let Some(passed) = self.step_inside(&step) {
+            let places = self.places.clone();
+            tokio::spawn(async move {
+                let outcome = match passed {
+                    Ok(passed) => passed.run(places).await,
+                    Err(reason) => refused(reason),
+                };
+                let _ = done.send(outcome);
+            });
+            return;
+        }
         let answer = self.work_answer(step);
         tokio::spawn(async move {
             let _ = done.send(answer.await);
         });
+    }
+
+    /// `step` for the guest that runs it, when the work is in a container
+    /// here or goes into one, or why it can't.
+    fn step_inside(&mut self, step: &AgentMoveStep) -> Option<Result<Passed, String>> {
+        match step {
+            AgentMoveStep::PackWork {
+                key, agent, has, ..
+            } => {
+                let Spot { checkout, env, .. } = self.spot(*agent);
+                let Some(Checkout::Container { workspace, dir }) = checkout else {
+                    return None;
+                };
+                self.note_boxed(*key, workspace, false);
+                let pack = WorkStep::Pack {
+                    key: *key,
+                    cwd: dir,
+                    has: has.clone(),
+                    env: env.as_ref().map(|kept| kept.copy.clone()),
+                };
+                self.passed_as(*key, pack, env).map(Ok)
+            }
+            AgentMoveStep::ExpectWork {
+                key,
+                to,
+                pack,
+                branch,
+                unproven,
+                ..
+            } => {
+                let workspace = match self.lands_at(to, *unproven) {
+                    Ok(Lands::In(workspace)) => workspace,
+                    Ok(Lands::Here(_)) => return None,
+                    Err(reason) => return Some(Err(reason)),
+                };
+                self.note_boxed(*key, workspace, *unproven);
+                let expect = WorkStep::Expect {
+                    key: *key,
+                    pack: pack.clone(),
+                    branch: branch.clone(),
+                    limit_mb: self.work_limit(),
+                    unproven: *unproven,
+                };
+                self.passed_as(*key, expect, None).map(Ok)
+            }
+            step => {
+                let passed = self.passed(step)?;
+                if let AgentMoveStep::DropWork { key } = step {
+                    self.moves.boxed.remove(key);
+                }
+                Some(Ok(passed))
+            }
+        }
     }
 
     /// What a step of taking work along does, with what it needs of the
@@ -219,6 +307,18 @@ impl Manager {
                 }
                 let unsaved = self.left_behind(agent);
                 let spot = self.spot(agent);
+                // A container says only now and then what it has, so it's
+                // asked.
+                if let Some(Checkout::Container { .. }) = spot.checkout {
+                    return Box::pin(async move {
+                        let work = Box::new(spot.look(has).await);
+                        let nothing = work.work.stays.is_none() && rules::is_nothing(&work.work);
+                        ActionOutcome::WorkLooked {
+                            unsaved: work.work.stays.is_none().then_some(!nothing),
+                            work: Some(work),
+                        }
+                    });
+                }
                 Box::pin(async move {
                     let unsaved = unsaved.await;
                     let work = match unsaved {
@@ -238,7 +338,7 @@ impl Manager {
                 let Some(Checkout::Folder(cwd)) = checkout else {
                     return refuse("The agent isn't in a folder on this device.".to_owned());
                 };
-                Box::pin(async move { works.pack(key, cwd, has, env, trusted).await })
+                Box::pin(async move { works.pack(key, cwd, has, env, trusted, false).await })
             }
             AgentMoveStep::ReadWork { key, offset, len } => {
                 Box::pin(async move { works.read(key, offset, len).await })
@@ -251,8 +351,9 @@ impl Manager {
                 trusted,
                 unproven,
             } => {
-                let at = match self.lands_at(&to, unproven) {
-                    Ok(at) => at,
+                let at = match self.lands_at(&to, unproven || pack.boxed) {
+                    Ok(Lands::Here(at)) => *at,
+                    Ok(Lands::In(_)) => return refuse("That goes into a container.".to_owned()),
                     Err(reason) => return refuse(reason),
                 };
                 let expected = work::Expected {
@@ -276,8 +377,8 @@ impl Manager {
     /// kept from starting and what's packed goes.
     pub(super) fn keep_work(&mut self, lead: AgentId) {
         if let Some(sent) = self.moves.underway.remove(&lead) {
-            let works = self.moves.works.clone();
-            tokio::spawn(async move { works.drop_work(sent.key).await });
+            let (done, _) = oneshot::channel();
+            self.work_step(AgentMoveStep::DropWork { key: sent.key }, done);
         }
     }
 
@@ -303,6 +404,13 @@ impl Manager {
     /// What's needed to look at the work in an agent's folder.
     fn spot(&self, agent: AgentId) -> Spot {
         let kept = self.worktrees_kept(agent);
+        let checkout = self
+            .agent_now(agent)
+            .and_then(|agent| self.checkout(&agent));
+        let inside = match &checkout {
+            Some(Checkout::Container { workspace, .. }) => Some(*workspace),
+            _ => None,
+        };
         let others = self
             .hub
             .leads()
@@ -311,51 +419,54 @@ impl Manager {
                 let gone = other.moved.as_ref().is_some_and(|moved| moved.to.is_some());
                 other.id != agent && !gone && self.hub.inbox(other.id).settled.is_none()
             })
-            .filter_map(
-                |other| match self.hub.get(&EntityKey::Workspace(other.workspace)) {
-                    Some(Entity::Workspace(workspace)) => match workspace.location {
-                        WorkspaceLocation::Folder { path } => Some(path.into()),
-                        WorkspaceLocation::Container { .. } => None,
-                    },
-                    _ => None,
-                },
-            )
+            .filter_map(|other| match self.checkout(&other)? {
+                Checkout::Folder(path) => inside.is_none().then_some(path),
+                Checkout::Container { workspace, dir } => {
+                    (inside == Some(workspace)).then(|| dir.into())
+                }
+            })
             .collect();
         Spot {
-            checkout: self
-                .agent_now(agent)
-                .and_then(|agent| self.checkout(&agent)),
+            checkout,
             env: kept.move_along.then_some(kept),
             others,
+            name: inside.map_or_else(String::new, |inside| self.workspace_name(inside)),
+            places: self.places.clone(),
         }
     }
 
     /// Where work for an agent that goes to `to` lands here, or why it
     /// can't.
-    fn lands_at(&self, to: &MoveTo, unproven: bool) -> Result<work::Where, String> {
+    fn lands_at(&self, to: &MoveTo, unproven: bool) -> Result<Lands, String> {
         let folder = match &to.place {
             AgentPlace::Folder { path } => Some(PathBuf::from(path)),
             AgentPlace::Workspace { .. } => None,
         };
         let (check, _, folder) = self.move_checked(to, folder)?;
-        let folder = folder
-            .ok_or_else(|| rules::stays(&WorkStays::Container, "that device", "this device"))?;
-        Ok(self.lands_in(folder, check.workspace, unproven))
+        Ok(match folder {
+            Some(folder) => Lands::Here(Box::new(self.lands_in(folder, check.workspace, unproven))),
+            None => Lands::In(check.workspace),
+        })
+    }
+
+    /// The most work that comes here with an agent, in MB.
+    fn work_limit(&self) -> u32 {
+        match self.device_settings().move_limits.in_range().work_mb {
+            0 => MoveLimits::MAX_WORK_MB,
+            limit => limit,
+        }
     }
 
     /// Where work for an agent in `folder` of `workspace` lands here.
     fn lands_in(&self, folder: PathBuf, workspace: WorkspaceId, unproven: bool) -> work::Where {
-        let settings = self.device_settings();
-        let limit_mb = match settings.move_limits.in_range().work_mb {
-            0 => MoveLimits::MAX_WORK_MB,
-            limit => limit,
-        };
         work::Where {
             folder,
-            holder: settings.worktrees.in_range().folder,
-            project: self.project_name(workspace),
+            home: work::Home::Device {
+                holder: self.device_settings().worktrees.in_range().folder,
+                project: self.project_name(workspace),
+            },
             kept: self.project_worktrees(workspace),
-            limit_mb,
+            limit_mb: self.work_limit(),
             unproven,
             now: self.clock.wall(),
         }
@@ -369,14 +480,18 @@ impl Manager {
         workspace: WorkspaceId,
         folder: Option<PathBuf>,
     ) -> impl Future<Output = Option<Box<WorkLanding>>> + Send + 'static {
-        let at = folder.map(|folder| self.lands_in(folder, workspace, comes.unproven));
+        let Comes { work, unproven } = comes;
+        // What an agent in a container made may be anyone's outside it.
+        let apart = unproven || work.as_ref().is_some_and(|look| look.boxed);
+        let at = folder.map(|folder| self.lands_in(folder, workspace, apart));
+        let (places, limit_mb) = (self.places.clone(), self.work_limit());
+        let name = self.workspace_name(workspace);
         async move {
-            let look = comes.work?;
+            let look = work?;
             let Some(at) = at else {
-                return Some(Box::new(WorkLanding {
-                    stays: Some(WorkStays::Container),
-                    ..WorkLanding::default()
-                }));
+                let inside = (workspace, name.as_str());
+                let landing = move_boxed::landing(&*places, inside, look, unproven, limit_mb);
+                return Some(Box::new(landing.await));
             };
             let landing = worktrees::blocking(move || work::landing(&look, &at)).await;
             Some(Box::new(landing.unwrap_or_else(|reason| WorkLanding {
@@ -389,16 +504,28 @@ impl Manager {
     /// Fetches the worktree a moved agent's work landed in, off the loop,
     /// for the start that waits for it.
     pub(super) fn claim_landed(
-        &self,
+        &mut self,
         from: DeviceId,
         arrival: Box<maxhq_protocol::agents::Arrival>,
         key: IdempotencyKey,
         done: Done,
     ) {
+        // `maxd` may have restarted since the work landed in a container.
+        // It kept nothing then, and takes the files for anyone's.
+        if let AgentPlace::Workspace { workspace } = arrival.to.place
+            && !self.moves.boxed.contains_key(&key)
+            && self.workspaces.container(workspace).is_some()
+        {
+            self.note_boxed(key, workspace, true);
+        }
         let works = self.moves.works.clone();
+        let inside = self.claim_boxed(key);
         let mover = self.mover();
         tokio::spawn(async move {
-            let tree = works.claim(key).await.map(Box::new);
+            let tree = match inside {
+                Some(inside) => inside.await,
+                None => works.claim(key).await.map(Landed::from),
+            };
             mover.tell(Later::Claimed {
                 from,
                 arrival,
@@ -410,9 +537,16 @@ impl Manager {
 
     /// Takes away a worktree that work landed in and no agent got, off the
     /// loop.
-    pub(super) fn discard_landed(&self, tree: Tree) {
-        let db = self.db.clone();
-        tokio::spawn(async move { worktrees::discard(&db, &tree.path, &tree.record).await });
+    pub(super) fn discard_landed(&mut self, landed: Landed) {
+        match landed {
+            Landed::Tree(tree) => {
+                let db = self.db.clone();
+                tokio::spawn(async move {
+                    worktrees::discard(&db, &tree.path, &tree.record).await;
+                });
+            }
+            Landed::Boxed(tree) => self.discard_boxed(&tree),
+        }
     }
 }
 
@@ -436,24 +570,31 @@ impl Spot {
             work: rules::staying(MoveWork::default(), why),
             ..WorkLook::default()
         };
-        let cwd = match self.checkout {
+        let Self {
+            checkout,
+            env,
+            others,
+            name,
+            places,
+        } = self;
+        let cwd = match checkout {
             Some(Checkout::Folder(cwd)) => cwd,
-            Some(Checkout::Container { .. }) => return stays(WorkStays::Container),
+            Some(Checkout::Container { workspace, dir }) => {
+                let others = others
+                    .iter()
+                    .map(|path| path.to_string_lossy().into_owned());
+                let (inside, others) = ((workspace, name.as_str()), others.collect());
+                return move_boxed::look(&*places, inside, dir, has, env, others).await;
+            }
             None => return stays(WorkStays::NoRepo),
         };
-        let Self { env, others, .. } = self;
         let looked = worktrees::blocking(move || {
-            // A worktree inside another checkout isn't in that one.
-            let root = find_checkout(&cwd).map(|checkout| checkout.root);
-            let same = |folder: &&PathBuf| {
-                root.is_some() && find_checkout(folder).map(|checkout| checkout.root) == root
-            };
-            let others = others.iter().filter(same).count();
             work::look(&work::Look {
                 cwd: &cwd,
                 has: &has,
                 env: env.as_ref(),
-                others: u32::try_from(others).unwrap_or(u32::MAX),
+                others: work::boxed::beside(&cwd, &others),
+                boxed: false,
             })
         });
         match looked.await {
@@ -636,10 +777,12 @@ impl Mover {
             has: taking.has.clone(),
             trusted: trusted(false),
         };
-        let pack = match self.patient(was.device, pack, STEP_WITHIN).await? {
+        let mut pack = match self.patient(was.device, pack, STEP_WITHIN).await? {
             ActionOutcome::WorkPacked { pack } => pack,
             other => return Err(Broke::Over(failure(&other))),
         };
+        // You saw it come out of a container, whatever is said now.
+        pack.boxed |= taking.work.warnings.contains(&WorkWarning::LeavesContainer);
         let total = work::total(&pack);
         let state = pack.state.clone();
         // Only that device says how much it is until now, and the limit is
@@ -665,8 +808,14 @@ impl Mover {
         info!(agent = %was.agent, bytes = total, "sending an agent's work to another device");
         // What a part of that size comes to in base64.
         let most = MAX_WORK_PART.div_ceil(3) * 4;
+        // Files may come out wrong and go again, and parts can be half as
+        // big on a slow link. More than that gets nowhere.
+        let mut left = total.saturating_mul(8).div_ceil(MAX_WORK_PART as u64) + 64;
         while at.0 < total {
             let (offset, window_end) = at;
+            left = left.checked_sub(1).ok_or_else(|| {
+                Broke::Over("The other device asked for the same over and over.".to_owned())
+            })?;
             let room = window_end.saturating_sub(offset).min(MAX_WORK_PART as u64);
             let read = AgentMoveStep::ReadWork {
                 key,
@@ -689,6 +838,10 @@ impl Mover {
                 ActionOutcome::WorkTaken { next, window_end } if next != offset => {
                     (next, window_end)
                 }
+                ActionOutcome::WorkTaken { .. } => {
+                    let reason = "The other device didn't take a part of the work.";
+                    return Err(Broke::Again(reason.to_owned()));
+                }
                 other => return Err(Broke::Again(failure(&other))),
             };
         }
@@ -701,6 +854,8 @@ impl Mover {
             ActionOutcome::WorkLanded { .. } => Err(Broke::Over(
                 "What arrived there isn't what was sent.".to_owned(),
             )),
+            // Its `maxd` restarted once all of it was there.
+            ActionOutcome::Refused { reason } if reason == work::GONE => Err(Broke::Again(reason)),
             other => Err(Broke::Over(failure(&other))),
         }
     }
@@ -754,6 +909,7 @@ pub(super) fn shown(mut work: MoveWork) -> MoveWork {
     let mut texts: Vec<&mut String> = Vec::new();
     texts.extend(&mut work.ignored_names);
     texts.extend(&mut work.env_files);
+    texts.extend(&mut work.env_there);
     texts.extend(work.biggest.iter_mut().map(|big| &mut big.path));
     if let Some(place) = &mut work.lands {
         texts.extend([&mut place.path, &mut place.branch]);
@@ -766,7 +922,9 @@ pub(super) fn shown(mut work: MoveWork) -> MoveWork {
             WorkWarning::InnerRepos { names, .. }
             | WorkWarning::OutsideLinks { names, .. }
             | WorkWarning::Overlooked { names, .. } => texts.extend(names),
-            WorkWarning::SharedFolder { .. } | WorkWarning::NoNewFiles => {}
+            WorkWarning::SharedFolder { .. }
+            | WorkWarning::NoNewFiles
+            | WorkWarning::LeavesContainer => {}
         }
     }
     match &mut work.stays {

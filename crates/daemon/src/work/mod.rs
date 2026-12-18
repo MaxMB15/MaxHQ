@@ -16,7 +16,13 @@
 //! Neither end trusts the other's repository, or its own: an agent can
 //! write either one's config. `crate::changes` says what git runs and what
 //! waits for your yes.
+//!
+//! Work in a container goes the same way. There the steps run inside it, as
+//! [`boxed`] says, and the device around it passes them on.
 
+// Only a guest runs these, and the guest role builds on Unix alone.
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) mod boxed;
 mod checkout;
 mod land;
 mod large;
@@ -44,7 +50,7 @@ use tracing::{info, warn};
 use crate::db::Db;
 use crate::worktrees::{self, Tree};
 
-pub(crate) use land::{landing, Where};
+pub(crate) use land::{landing, Home, Where};
 pub(crate) use look::{look, Ask as Look};
 
 /// The packed files' names: all in one folder, git's pack first, then what
@@ -68,7 +74,7 @@ const ROOM: Room = Room {
 };
 
 /// Why a step finds nothing: `maxd` restarted, or it took too long.
-const GONE: &str = "The work isn't here any more.";
+pub(crate) const GONE: &str = "The work isn't here any more.";
 
 /// The work underway on this device, both what leaves and what comes.
 #[derive(Clone)]
@@ -172,7 +178,8 @@ impl Works {
     }
 
     /// Packs the work around the folder `cwd`, for the move `key`. Asked
-    /// again, it packs it again.
+    /// again, it packs it again. `boxed` says it's in the container this
+    /// runs in.
     pub(crate) async fn pack(
         &self,
         key: IdempotencyKey,
@@ -180,6 +187,7 @@ impl Works {
         has: Vec<String>,
         env: Option<ProjectWorktrees>,
         trusted: Option<String>,
+        boxed: bool,
     ) -> ActionOutcome {
         self.sweep();
         let leaving = {
@@ -197,6 +205,7 @@ impl Works {
                     has: &has,
                     env: env.as_ref(),
                     trusted: trusted.as_deref(),
+                    boxed,
                 };
                 pack::pack(&ask, &files.0).map(|packed| (packed, files))
             });
@@ -423,6 +432,12 @@ impl Works {
             let Tree { path, record, .. } = &landed.tree;
             worktrees::discard(&self.0.db, path, record).await;
         }
+    }
+
+    /// Whether nothing leaves or comes now.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.sweep();
+        lock(&self.0.leaving).is_empty() && lock(&self.0.coming).is_empty()
     }
 
     /// Clears the work nobody asked for in [`KEPT`].
