@@ -100,6 +100,7 @@ type RemoteCalls = Pick<
 	| "forkAgent"
 	| "readRewind"
 	| "rewindAgent"
+	| "finishRewind"
 	| "undoRewind"
 	| "openRewound"
 	| "stageFound"
@@ -250,8 +251,9 @@ export const remoteCalls = (): RemoteCalls => ({
 	readChanges: async () => ({ kind: "no_checkout" }),
 	forkAgent: async () => "agent-fork",
 	readRewind: async () => null,
-	rewindAgent: async () => true,
-	undoRewind: async () => true,
+	rewindAgent: async () => ({ files: null }),
+	finishRewind: async () => ({ files: null }),
+	undoRewind: async () => ({ files: null }),
 	openRewound: async () => "agent-rewound",
 	stageFound: async (_agent, paths) => each(paths),
 	findGitItems: async () => ({ repo: null, items: [], unavailable: null }),

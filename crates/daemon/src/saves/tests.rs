@@ -11,6 +11,9 @@ use maxhq_protocol::ids::AgentId;
 use maxhq_protocol::saves::SavedSpace;
 use maxhq_protocol::timeline::TurnId;
 
+mod put;
+mod trace;
+
 use super::known::Known;
 use super::object::{ObjectKind, Pack};
 use super::store::Store;
@@ -602,7 +605,7 @@ mod tampered {
 
     /// Writes `contents` over the object `id`, which then says it's that
     /// one.
-    fn forge(device: &Device, save: &Save, id: Id, kind: &str, contents: &[u8]) {
+    pub(super) fn forge(device: &Device, save: &Save, id: Id, kind: &str, contents: &[u8]) {
         let objects = device.store_dir(save).join("objects");
         let id = id.to_string();
         fs::create_dir_all(objects.join(&id[..2])).unwrap();
@@ -614,7 +617,7 @@ mod tampered {
     }
 
     /// Takes every object out of its pack, so each can be written over.
-    fn unpack(device: &Device, save: &Save) {
+    pub(super) fn unpack(device: &Device, save: &Save) {
         let dir = device.store_dir(save);
         let packs = dir.join("objects").join("pack");
         let until = Instant::now() + LONGEST;

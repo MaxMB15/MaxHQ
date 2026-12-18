@@ -14,6 +14,7 @@ import type {
 	ItemBody,
 	RewindList,
 	RewindPlan,
+	Rewound,
 	TimelineItem,
 } from "@maxhq/shared/bindings";
 import type { DataSource } from "@maxhq/shared/data/source";
@@ -121,8 +122,8 @@ const ask = async (
 
 describe("Edit from here", () => {
 	it("says what goes, goes back, and hands the message to the composer", async () => {
-		let done: (went: boolean) => void = () => {};
-		const rewindAgent = vi.fn(() => new Promise<boolean>((resolve) => (done = resolve)));
+		let done: (went: Rewound | null) => void = () => {};
+		const rewindAgent = vi.fn(() => new Promise<Rewound | null>((resolve) => (done = resolve)));
 		const { agent, asked } = await ask({ readRewind: async () => PLAN, rewindAgent });
 		expect(await asked.findByText(/2 replies and 1 later message leave/)).toBeVisible();
 		expect(asked.getByText("The files stay as they are.")).toBeVisible();
@@ -138,7 +139,7 @@ describe("Edit from here", () => {
 		expect(screen.getByRole("dialog")).toBeInTheDocument();
 		expect(rewindAgent).toHaveBeenCalledTimes(1);
 		expect(rewindAgent).toHaveBeenCalledWith(agent.id, "t1");
-		await act(async () => done(true));
+		await act(async () => done({ files: null }));
 		expect(quoteInbox.take(agent.id)).toEqual([{ rewound: PLAN, focus: true }]);
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	});
@@ -246,7 +247,7 @@ describe("the line where an agent went back", () => {
 		timelineItem({ ...wentBack("copy"), ...over } as ItemBody, { id: "line", started_at: 1 });
 
 	it("undoes it, and has the composer take the message out again", async () => {
-		const undoRewind = vi.fn(async () => true);
+		const undoRewind = vi.fn(async () => ({ files: null }));
 		const { agent } = show([line()], { undoRewind });
 		expect(await screen.findByText(/^Took the conversation back to here at/)).toBeVisible();
 		expect(screen.queryByRole("button", { name: "Open what was here before" })).toBeNull();

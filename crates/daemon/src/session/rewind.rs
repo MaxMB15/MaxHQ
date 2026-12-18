@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Max Boksem
 
 //! Taking an agent back to just before one of your messages. This takes
-//! back the conversation only: files, commits and whatever else the agent
-//! did stay, and the answer to `ReadRewind` names them first.
+//! back the conversation, and [`super::rewind_files`] the files you pick.
+//! Commits and whatever else the agent did stay, and the answer to
+//! `ReadRewind` names them first.
 //!
 //! The vendor's CLI copies its session up to there, the step a fork is
 //! made with too. The first message of a session leaves nothing to copy,
@@ -18,22 +19,23 @@
 //! halfway leaves the old conversation or the new one. Until it's over,
 //! what else needs the agent waits.
 //!
-//! Undo puts the old session and timeline back the same way, as long as no
-//! message went to the agent since. After one, what it left opens as a new
-//! agent instead, so nothing said since is lost.
+//! Undo puts the old session and timeline back the same way, with the files
+//! that went back before them, as long as no message went to the agent
+//! since. After one, what it left opens as a new agent instead, so nothing
+//! said since is lost. That leaves the files alone.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use maxhq_core::rewind::{self, Edited, Point};
+use maxhq_core::rewind::{self, Edited, FilesNote, Point};
 use maxhq_core::{fs_ext, skills};
 use maxhq_protocol::guest::{ForkEnd, SessionFork};
 use maxhq_protocol::ids::{AccountId, AgentId, IdempotencyKey, SessionId};
 use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::model::{Activity, ContextUsage, LoginKind, PermissionMode, Vendor};
 use maxhq_protocol::processes::AgentWait;
-use maxhq_protocol::rewind::{RewindPlan, RewindSession};
+use maxhq_protocol::rewind::{RewindPick, RewindPlan, RewindSession};
 use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{ItemBody, ItemId, ItemStatus, TimelineEvent, TimelineItem, TurnId};
@@ -44,11 +46,13 @@ use uuid::Uuid;
 use super::fork::{blocking, load, Items};
 use super::held::{Handoff, Held, HoldRecord, Native, Target};
 use super::idem::Outcome;
+use super::rewind_files::{FilesGoing, Listed, Undone, Wrote};
 use super::timeline::{Stored, Timeline};
 use super::{refused, Input, Manager};
 use crate::db::Db;
 use crate::drive::{Action, Effects, Forked, Place, PlaceHost};
 use crate::posix_path;
+use crate::saves::FilesRow;
 
 /// How many of the requests that took an agent back it remembers.
 const KEEP_DONE: usize = 16;
@@ -82,6 +86,10 @@ const STARTING: &str = "This agent is starting. Try again in a moment.";
 /// copied.
 const CHANGED: &str = "Something new came in while MaxHQ took this agent back, so it left \
                        everything as it was. Try again.";
+
+/// What a refusal adds once the files are back and the conversation isn't.
+const FILES_BACK: &str = "The files are as they were before you went back, but the conversation \
+                          isn't yet. Undo it again.";
 
 /// The refusal for a line where the agent left no conversation.
 const NOT_LEFT: &str = "This agent left no conversation there.";
@@ -126,13 +134,23 @@ impl Rewinds {
         self.left.is_empty() && self.done.is_empty() && self.note.is_none()
     }
 
+    /// The line where files went back with the conversation last, while you
+    /// can still do something about them.
+    pub(super) fn waiting(&self) -> Option<&ItemId> {
+        let left = self.left.last().filter(|left| left.files && left.undo)?;
+        Some(&left.marker)
+    }
+
     /// When you last took the agent back, if you did.
     pub fn at(&self) -> Option<Timestamp> {
         self.left.last().map(|left| left.at)
     }
 
     /// Remembers a request that's done.
-    fn remember(&mut self, key: IdempotencyKey) {
+    pub(super) fn remember(&mut self, key: IdempotencyKey) {
+        if self.done.contains(&key) {
+            return;
+        }
         if self.done.len() >= KEEP_DONE {
             self.done.remove(0);
         }
@@ -174,6 +192,10 @@ pub struct Left {
     pub handoff: Option<Handoff>,
     /// Whether undoing still brings it back: no message went since.
     pub undo: bool,
+    /// Whether files went back with it. The saves' table has which, under
+    /// the marker.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub files: bool,
     /// The holder that ran it, while that stops.
     #[serde(skip)]
     pub holder: Option<SessionId>,
@@ -198,6 +220,7 @@ impl Left {
             natives: held.natives.clone(),
             handoff: held.handoff.clone(),
             undo: true,
+            files: false,
             holder: held.session,
         }
     }
@@ -222,6 +245,8 @@ pub(super) struct Going {
     gone: Vec<TimelineItem>,
     /// How many commits it made in those.
     commits: u32,
+    /// The files that go back with it, if you picked any.
+    files: Option<FilesGoing>,
 }
 
 /// An agent whose last rewind is being undone, with nothing changed yet.
@@ -235,6 +260,8 @@ pub(super) struct Undoing {
     marker: ItemId,
     /// Its old timeline, with what came after the marker at the end.
     items: Vec<TimelineItem>,
+    /// What came of its files, when those came back first.
+    files: Option<Undone>,
 }
 
 /// What came back for a rewind from off the loop.
@@ -242,7 +269,8 @@ pub(super) enum Later {
     /// What going back would do was read, or why the agent can't.
     Read {
         key: IdempotencyKey,
-        result: Result<Box<RewindPlan>, String>,
+        agent: AgentId,
+        result: Result<(Box<RewindPlan>, Option<Listed>), String>,
     },
     /// The agent can go back now, and a Claude session was copied, or why
     /// it can't.
@@ -251,11 +279,38 @@ pub(super) enum Later {
         agent: AgentId,
         result: Result<Box<Going>, String>,
     },
-    /// What an agent left was read, or why it can't have it back.
+    /// The files of an agent came back, or none can.
+    FilesUndone {
+        key: IdempotencyKey,
+        agent: AgentId,
+        result: Result<Undone, String>,
+    },
+    /// What an agent left was read, or why it can't have it back. `files`
+    /// says whether its files are back already.
     Undo {
         key: IdempotencyKey,
         agent: AgentId,
+        files: bool,
         result: Result<Box<Undoing>, String>,
+    },
+    /// The files went back, or a run of them broke off.
+    Wrote {
+        key: IdempotencyKey,
+        agent: AgentId,
+        marker: ItemId,
+        result: Result<Wrote, String>,
+    },
+    /// The files that were left halfway can't go on, and why.
+    Stayed {
+        key: IdempotencyKey,
+        agent: AgentId,
+        reason: String,
+    },
+    /// How far files got that a stop of `maxd` left halfway.
+    Stands {
+        agent: AgentId,
+        marker: ItemId,
+        wrote: Wrote,
     },
 }
 
@@ -263,9 +318,14 @@ impl Manager {
     /// Takes in what came back for a rewind.
     pub(super) fn rewind_later(&mut self, later: Later) {
         match later {
-            Later::Read { key, result } => {
+            Later::Read { key, agent, result } => {
                 let outcome = match result {
-                    Ok(plan) => ActionOutcome::Rewind { plan },
+                    Ok((plan, list)) => {
+                        if let Some(list) = list {
+                            self.keep_list(agent, list);
+                        }
+                        ActionOutcome::Rewind { plan }
+                    }
                     Err(reason) => refused(reason),
                 };
                 self.finish(key, Outcome::Action(outcome));
@@ -276,25 +336,60 @@ impl Manager {
                 }
                 Ok(going) => {
                     let copy = going.copy.clone();
-                    let outcome = self.go_back(key, *going, copy);
-                    self.went_back(key, agent, outcome);
+                    if let Some(outcome) = self.go_back(key, *going, copy) {
+                        self.went_back(key, agent, outcome);
+                    }
                 }
                 Err(reason) => self.went_back(key, agent, refused(reason)),
             },
-            Later::Undo { key, agent, result } => {
-                let outcome = match result {
+            Later::FilesUndone { key, agent, result } => match result {
+                Ok(files) => self.undo_conversation(key, agent, Some(files)),
+                Err(reason) => {
+                    self.went_back(key, agent, refused(reason));
+                    // It may have broken off halfway.
+                    self.look_at_files(agent);
+                }
+            },
+            Later::Undo {
+                key,
+                agent,
+                files,
+                result,
+            } => {
+                let mut outcome = match result {
                     Ok(undoing) => self.take_up_again(key, *undoing),
                     Err(reason) => refused(reason),
                 };
+                if files && let ActionOutcome::Refused { reason } = &mut outcome {
+                    *reason = format!("{reason} {FILES_BACK}");
+                }
+                let stays = matches!(outcome, ActionOutcome::Refused { .. });
                 self.went_back(key, agent, outcome);
+                if files && stays {
+                    self.look_at_files(agent);
+                }
             }
+            Later::Wrote {
+                key,
+                agent,
+                marker,
+                result,
+            } => self.files_wrote(key, agent, &marker, result),
+            Later::Stayed { key, agent, reason } => {
+                self.went_back(key, agent, refused(reason));
+            }
+            Later::Stands {
+                agent,
+                marker,
+                wrote,
+            } => self.files_stand(agent, &marker, wrote),
         }
     }
 
     /// Reads what taking `agent` back to just before the message that
     /// started `turn` would do, off the loop.
     pub(super) fn read_rewind(
-        &self,
+        &mut self,
         key: IdempotencyKey,
         agent: AgentId,
         turn: TurnId,
@@ -318,17 +413,20 @@ impl Manager {
         let running = self.view(agent).and_then(|agent| agent.running);
         let running = running.filter(|running| running.count > 0);
         let own = held.own_process();
+        let files = self.files_ask(agent, held, &turn);
+        let landed = self.files_saved.landed(agent);
         let (vendors, places) = (self.vendors.clone(), self.places.clone());
         let bytes = self.limits.disk;
         let tx = self.tx.clone();
         tokio::spawn(async move {
             let result = async {
                 let reading = (vendors.clone(), places.clone());
-                let mut plan = blocking(move || {
+                let (mut plan, gone, place) = blocking(move || {
                     let (vendors, places) = reading;
-                    let items = load(Items::Held(items), &*vendors, &*places, agent, bytes)?;
+                    let mut items = load(Items::Held(items), &*vendors, &*places, agent, bytes)?;
                     let point = rewind::point(&items, &turn, can_copy(vendor))?;
-                    Ok(plan(&items, &point, &place))
+                    let plan = plan(&items, &point, &place);
+                    Ok((plan, items.split_off(point.at), place))
                 })
                 .await?;
                 if plan.session == RewindSession::Copy {
@@ -343,27 +441,42 @@ impl Manager {
                 plan.asks_again = asks_again && plan.session == RewindSession::Copy;
                 plan.stays.running_stops = own && running.is_some();
                 plan.stays.running = running;
-                Ok(Box::new(plan))
+                let mut files = files.read(landed, gone, place).await;
+                files.narrow(&mut plan.stays);
+                plan.files = Some(files.files);
+                Ok((Box::new(plan), files.listed))
             }
             .await;
-            let _ = tx.send(Input::Rewind(Box::new(Later::Read { key, result })));
+            let _ = tx.send(Input::Rewind(Box::new(Later::Read { key, agent, result })));
         });
         None
     }
 
     /// Takes `agent` back to just before the message that started `turn`.
     /// Reading its timeline and copying a Claude session take a while, so
-    /// they run off the loop, and what else needs the agent waits.
+    /// they run off the loop, and what else needs the agent waits. The files
+    /// you picked are saved and looked at there too, so a refusal comes
+    /// before anything changed.
     pub(super) fn rewind_agent(
         &mut self,
         key: IdempotencyKey,
         agent: AgentId,
         turn: TurnId,
+        files: Option<RewindPick>,
     ) -> Option<ActionOutcome> {
         // A resend after a restart finds that it went back already.
-        if (self.held.get(&agent)).is_some_and(|held| held.rewinds.done.contains(&key)) {
-            return Some(ActionOutcome::Done);
+        if let Some(done) = self.went_back_already(key, agent) {
+            return Some(done);
         }
+        // Nothing is taken for an agent that can't go anywhere.
+        if let Err(outcome) = self.can_go_back(agent) {
+            return Some(*outcome);
+        }
+        let files = match files.map(|pick| self.files_picked(agent, &turn, &pick)) {
+            None => None,
+            Some(Ok(picked)) => Some(picked),
+            Some(Err(reason)) => return Some(refused(reason)),
+        };
         let held = match self.can_go_back(agent) {
             Ok(held) => held,
             Err(outcome) => return Some(*outcome),
@@ -401,9 +514,16 @@ impl Manager {
                         kept,
                         gone,
                         commits: plan.stays.commits.count,
+                        files: None,
                     })
                 })
                 .await?;
+                if let Some(files) = files {
+                    let at = going.kept.last().map(|item| item.id.clone());
+                    let commits = going.commits;
+                    let ready = move || files.ready(&at.ok_or(CHANGED)?, commits);
+                    going.files = Some(blocking(ready).await?);
+                }
                 if going.session == RewindSession::Copy {
                     copies?;
                     if vendor == Vendor::Claude {
@@ -471,74 +591,136 @@ impl Manager {
                 .and_then(|found| found.vendor_session_id.clone());
             let outcome = match &thread {
                 Some(_) => self.go_back(key, going, thread.clone()),
-                None => refused("Codex copied the conversation without an ID."),
+                None => Some(refused("Codex copied the conversation without an ID.")),
             };
-            if outcome != ActionOutcome::Done
-                && let Some(held) = self.held.get_mut(&agent)
-            {
+            let back = matches!(outcome, None | Some(ActionOutcome::Done));
+            if !back && let Some(held) = self.held.get_mut(&agent) {
                 // The driver moved on to the copy, so the next action loads
                 // the agent's own thread again.
                 held.adopt = true;
                 held.left = thread;
                 self.save(agent);
             }
-            self.codex_loaded(key, &started, outcome == ActionOutcome::Done);
+            self.codex_loaded(key, &started, back);
             self.routed.remove(&key);
-            self.went_back(key, agent, outcome);
+            if let Some(outcome) = outcome {
+                self.went_back(key, agent, outcome);
+            }
         }
     }
 
     /// Lets an agent go on as it was when Codex couldn't copy its thread.
     pub(super) fn rewind_failed(&mut self, key: IdempotencyKey) {
         if let Some(going) = self.rewinding.remove(&key) {
+            self.files_over(going.agent);
             self.let_go_on(going.agent);
         }
     }
 
+    /// The answer to a request that's done already, as when it's sent again
+    /// after a restart.
+    pub(super) fn went_back_already(
+        &self,
+        key: IdempotencyKey,
+        agent: AgentId,
+    ) -> Option<ActionOutcome> {
+        let rewinds = &self.held.get(&agent)?.rewinds;
+        if !rewinds.done.contains(&key) {
+            return None;
+        }
+        let files = (rewinds.left.last())
+            .filter(|_| rewinds.done.last() == Some(&key))
+            .and_then(|left| self.rewound_files(agent, &left.marker));
+        Some(
+            files.map_or(ActionOutcome::Done, |files| ActionOutcome::WentBack {
+                files: Box::new(files),
+            }),
+        )
+    }
+
     /// Answers the request that took an agent back, or couldn't, and
     /// carries on with what waited for it.
-    fn went_back(&mut self, key: IdempotencyKey, agent: AgentId, outcome: ActionOutcome) {
+    pub(super) fn went_back(
+        &mut self,
+        key: IdempotencyKey,
+        agent: AgentId,
+        outcome: ActionOutcome,
+    ) {
+        self.files_over(agent);
         self.let_go_on(agent);
         self.finish(key, Outcome::Action(outcome));
     }
 
     /// Puts the conversation up to the message in place of the one the agent
     /// has, with `copy` as its session when its CLI made one. The database
-    /// takes all of it at once, before anything here changes.
+    /// takes all of it at once, before anything here changes. With files to
+    /// change there's no outcome yet: that comes once they have.
     fn go_back(
         &mut self,
         key: IdempotencyKey,
-        going: Going,
+        mut going: Going,
         copy: Option<String>,
-    ) -> ActionOutcome {
+    ) -> Option<ActionOutcome> {
         let lead = going.agent;
         let held = match self.can_go_back(lead) {
             Ok(held) => held,
-            Err(outcome) => return *outcome,
+            Err(outcome) => return Some(*outcome),
         };
         let newest = self.timelines.get(&lead).and_then(Timeline::last_id);
         let Some(marker) = going.kept.last().map(|item| item.id.clone()) else {
-            return refused(CHANGED);
+            return Some(refused(CHANGED));
         };
         if held.vendor_session != going.from || newest != going.newest {
-            return refused(CHANGED);
+            return Some(refused(CHANGED));
         }
+        let now = self.clock.wall();
+        let files = going.files.take();
+        let shown = going.kept.last_mut().and_then(|item| match &mut item.body {
+            ItemBody::Rewind {
+                files: at, stays, ..
+            } => {
+                let shown = files.as_ref()?.show(stays);
+                *at = Some(Box::new(shown.clone()));
+                Some(shown)
+            }
+            _ => None,
+        });
         let mut next = held.clone();
-        next.rewinds
-            .left
-            .push(Left::of(held, marker.clone(), self.clock.wall()));
+        let left = Left {
+            files: files.as_ref().is_some_and(FilesGoing::runs),
+            ..Left::of(held, marker.clone(), now)
+        };
+        next.rewinds.left.push(left);
         next.rewinds.remember(key);
-        next.rewinds.note = Some(rewind::note(going.commits));
+        let note = files.as_ref().map_or(&FilesNote::Stay, FilesGoing::note);
+        next.rewinds.note = Some(rewind::note(going.commits, note));
         go_on_from(&mut next, &going, &marker, copy);
-        self.swap_conversation(lead, next, going.kept, &marker, Some(&going.gone))
+        let row = match files.as_ref().and_then(|files| files.back.as_ref()) {
+            Some(back) => FilesRow::New(now, back),
+            None => FilesRow::Stays,
+        };
+        let left = (&marker, Some(&going.gone[..]), row);
+        let outcome = self.swap_conversation(lead, next, going.kept, left);
+        match (outcome, files, shown) {
+            (ActionOutcome::Done, Some(files), _) if files.runs() => {
+                self.write_files(key, lead, marker, files);
+                None
+            }
+            (ActionOutcome::Done, Some(_), Some(shown)) => Some(ActionOutcome::WentBack {
+                files: Box::new(shown),
+            }),
+            (outcome, ..) => Some(outcome),
+        }
     }
 
     /// Undoes the last time you took `agent` back, while no message went to
-    /// it since: it has its old session and timeline again.
+    /// it since: it has its old session and timeline again. With `files`,
+    /// those that went back come along, and first.
     pub(super) fn undo_rewind(
         &mut self,
         key: IdempotencyKey,
         agent: AgentId,
+        files: bool,
     ) -> Option<ActionOutcome> {
         if (self.held.get(&agent)).is_some_and(|held| held.rewinds.done.contains(&key)) {
             return Some(ActionOutcome::Done);
@@ -547,19 +729,46 @@ impl Manager {
             Ok(held) => held,
             Err(outcome) => return Some(*outcome),
         };
-        let left = match held.rewinds.left.last() {
-            Some(left) if left.undo => left,
+        match held.rewinds.left.last() {
+            Some(left) if left.undo => {}
             Some(_) => return Some(refused(rewind::WROTE_SINCE)),
             None => return Some(refused(rewind::NOTHING_TO_UNDO)),
+        }
+        let undo = match files.then(|| self.files_to_undo(agent)) {
+            Some(Err(reason)) => return Some(refused(reason)),
+            Some(Ok(undo)) => undo,
+            None => None,
         };
-        let marker = left.marker.clone();
-        let from = held.vendor_session.clone();
+        self.loading.hold(agent);
+        let Some(undo) = undo else {
+            self.undo_conversation(key, agent, None);
+            return None;
+        };
+        let tx = self.tx.clone();
+        tokio::spawn(async move {
+            let result = blocking(move || undo.run()).await;
+            let undone = Later::FilesUndone { key, agent, result };
+            let _ = tx.send(Input::Rewind(Box::new(undone)));
+        });
+        None
+    }
+
+    /// Reads the conversation that `agent` left, off the loop, to give it
+    /// back. `files` came back before it.
+    fn undo_conversation(&mut self, key: IdempotencyKey, agent: AgentId, files: Option<Undone>) {
+        let left = self.held.get(&agent).and_then(|held| {
+            let left = held.rewinds.left.last()?;
+            Some((left.marker.clone(), held.vendor_session.clone()))
+        });
+        let Some((marker, from)) = left else {
+            return self.went_back(key, agent, refused(rewind::NOTHING_TO_UNDO));
+        };
         let newest = self.timelines.get(&agent).and_then(Timeline::last_id);
         let items = self.stored_items(agent);
         let db = self.db.clone();
         let tx = self.tx.clone();
-        self.loading.hold(agent);
         tokio::spawn(async move {
+            let came = files.is_some();
             let result = blocking(move || {
                 let now = load_held(items)?;
                 let after = rewind::since(&now, &marker)?;
@@ -571,12 +780,18 @@ impl Manager {
                     newest,
                     marker,
                     items,
+                    files,
                 }))
             })
             .await;
-            let _ = tx.send(Input::Rewind(Box::new(Later::Undo { key, agent, result })));
+            let undo = Later::Undo {
+                key,
+                agent,
+                files: came,
+                result,
+            };
+            let _ = tx.send(Input::Rewind(Box::new(undo)));
         });
-        None
     }
 
     /// Gives an agent the conversation it left back, in one step as
@@ -597,7 +812,8 @@ impl Manager {
             return refused(CHANGED);
         }
         next.rewinds.remember(key);
-        next.rewinds.note = None;
+        let files = undoing.files;
+        next.rewinds.note = files.as_ref().and_then(|undone| undone.note.clone());
         // While the old CLI still stops it counts as one let go for being
         // idle, and starts again once it has for what comes meanwhile.
         let stopping = left.holder.filter(|session| {
@@ -605,7 +821,20 @@ impl Manager {
                 .is_some_and(|hold| hold.record.agent.is_none() && hold.stranded.is_none())
         });
         take_back(&mut next, left, stopping);
-        self.swap_conversation(lead, next, undoing.items, &undoing.marker, None)
+        let row = match files {
+            Some(_) => FilesRow::Goes,
+            None => FilesRow::Stays,
+        };
+        let left = (&undoing.marker, None, row);
+        match (
+            self.swap_conversation(lead, next, undoing.items, left),
+            files,
+        ) {
+            (ActionOutcome::Done, Some(undone)) => ActionOutcome::WentBack {
+                files: Box::new(undone.files),
+            },
+            (outcome, _) => outcome,
+        }
     }
 
     /// Opens what `agent` left at `marker` when you took it back, as a new
@@ -677,16 +906,16 @@ impl Manager {
     }
 
     /// Has an agent go on as `next`, with `items` as its timeline. `left`
-    /// are the items of the conversation it leaves at `marker`, or none for
-    /// one it takes up again. The database takes all of it at once, before
+    /// are the items of the conversation it leaves at a line of its
+    /// timeline, or none for one it takes up again, with what becomes of the
+    /// row of files there. The database takes all of it at once, before
     /// anything here changes. Its old CLI stops and no longer speaks for it.
     fn swap_conversation(
         &mut self,
         lead: AgentId,
         next: Held,
         items: Vec<TimelineItem>,
-        marker: &ItemId,
-        left: Option<&[TimelineItem]>,
+        (marker, left, files): (&ItemId, Option<&[TimelineItem]>, FilesRow<'_>),
     ) -> ActionOutcome {
         let named = |session: Option<SessionId>, agent: Option<AgentId>| {
             let mut record = self.holds.get(&session?)?.record.clone();
@@ -698,7 +927,8 @@ impl Manager {
             .into_iter()
             .chain(named(next.session, Some(lead)))
             .collect();
-        let stored = (self.db).swap_conversation(lead, &next, &items, (&marker.0, left), &holders);
+        let left = (&marker.0[..], left, &files);
+        let stored = (self.db).swap_conversation(lead, &next, &items, left, &holders);
         if let Err(err) = stored {
             warn!(%err, agent = %lead, "couldn't store the agent's other conversation");
             return refused(format!(
@@ -755,7 +985,7 @@ impl Manager {
     }
 
     /// The agent to take back, or why it can't go anywhere now.
-    fn can_go_back(&self, agent: AgentId) -> Result<&Held, Box<ActionOutcome>> {
+    pub(super) fn can_go_back(&self, agent: AgentId) -> Result<&Held, Box<ActionOutcome>> {
         let refused = |reason: &str| Box::new(refused(reason));
         if self.lead_of(agent) != agent {
             return Err(refused(SUB_AGENT));
@@ -900,7 +1130,7 @@ fn marker(agent: AgentId, plan: &RewindPlan, at: Timestamp) -> TimelineItem {
     // A new session waits for your next message to bring it the rest.
     let waits = plan.session == RewindSession::Summary;
     TimelineItem {
-        id: ItemId(format!("maxhq-rewind-{}", Uuid::now_v7())),
+        id: ItemId(format!("{}{}", rewind::MARKER, Uuid::now_v7())),
         agent,
         turn: None,
         parent: None,
@@ -917,6 +1147,7 @@ fn marker(agent: AgentId, plan: &RewindPlan, at: Timestamp) -> TimelineItem {
             messages: plan.messages.saturating_add(1),
             session: plan.session,
             stays: plan.stays.counts(),
+            files: None,
             undo: true,
             open: false,
         },
@@ -999,13 +1230,14 @@ fn plan(items: &[TimelineItem], point: &Point, place: &Place) -> RewindPlan {
         session: point.session,
         asks_again: false,
         stays: rewind::stays(gone, edited),
+        files: None,
     }
 }
 
 /// Tells where a file is by the path an edit names, without looking at the
 /// disk for the file: in the folder of the agent that runs at `place`, or
 /// elsewhere. A container's paths are its own.
-fn edited(place: &Place) -> impl Fn(&str) -> Edited {
+pub(super) fn edited(place: &Place) -> impl Fn(&str) -> Edited {
     let cwd = place.cwd.clone();
     let guest = matches!(place.host, PlaceHost::Guest { .. });
     // A CLI can name the folder by its real path, as macOS's /tmp has.

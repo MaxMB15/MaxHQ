@@ -108,7 +108,7 @@ export const PIPELINE_DAYS_DEFAULT = 7 as const;
 
 export const PIPELINE_DAYS_MAX = 365 as const;
 
-export const PROTOCOL_VERSION = 113 as const;
+export const PROTOCOL_VERSION = 114 as const;
 
 export const READ_RUNS_SINCE = 100 as const;
 
@@ -715,6 +715,13 @@ search: ConversationSearch }) & { agent?: never; answer?: never; at?: never; att
 ({ status: "rewind"; 
 /**  What going back there would do. */
 plan: RewindPlan }) & { agent?: never; answer?: never; at?: never; attachment?: never; block?: never; book?: never; branches?: never; buckets?: never; callback_port?: never; check?: never; checks?: never; cloud?: never; code?: never; command?: never; comments?: never; containers?: never; data?: never; days?: never; default_branch?: never; deliveries?: never; departure?: never; detail?: never; diff?: never; error?: never; excerpt?: never; existing?: never; expires_at?: never; failed?: never; files?: never; find?: never; flavor?: never; forward?: never; hashes?: never; hook_url?: never; host_key?: never; id?: never; image?: never; item?: never; keys?: never; list?: never; listing?: never; mac?: never; matches?: never; merged?: never; models?: never; more?: never; next?: never; on?: never; outcome?: never; pack?: never; page?: never; pair?: never; paste?: never; path?: never; permission?: never; permissions?: never; phone?: never; place?: never; probe?: never; public_key?: never; pull?: never; pulls?: never; queued?: never; read?: never; reason?: never; results?: never; revoked?: never; rules?: never; runs?: never; search?: never; seed?: never; server?: never; settings?: never; sign_in?: never; skills?: never; snapshots?: never; space?: never; state?: never; stored?: never; task?: never; terminal?: never; there?: never; token?: never; top?: never; trees?: never; truncated?: never; unsaved?: never; url?: never; user_code?: never; verification_uri?: never; version?: never; versions?: never; window_end?: never; work?: never; workspace?: never; written?: never } | 
+/**
+ *  The agent went back with files, or they went on. Since
+ *  [`REWIND_FILES_SINCE`].
+ */
+({ status: "went_back"; 
+/**  What became of them. */
+files: RewoundFiles }) & { agent?: never; answer?: never; at?: never; attachment?: never; block?: never; book?: never; branches?: never; buckets?: never; callback_port?: never; check?: never; checks?: never; cloud?: never; code?: never; command?: never; comments?: never; containers?: never; data?: never; days?: never; default_branch?: never; deliveries?: never; departure?: never; detail?: never; diff?: never; error?: never; excerpt?: never; existing?: never; expires_at?: never; failed?: never; find?: never; flavor?: never; forward?: never; hashes?: never; hook_url?: never; host_key?: never; id?: never; image?: never; item?: never; keys?: never; list?: never; listing?: never; mac?: never; matches?: never; merged?: never; models?: never; more?: never; next?: never; on?: never; outcome?: never; pack?: never; page?: never; pair?: never; paste?: never; path?: never; permission?: never; permissions?: never; phone?: never; place?: never; plan?: never; probe?: never; public_key?: never; pull?: never; pulls?: never; queued?: never; read?: never; reason?: never; results?: never; revoked?: never; rules?: never; runs?: never; search?: never; seed?: never; server?: never; settings?: never; sign_in?: never; skills?: never; snapshots?: never; space?: never; state?: never; stored?: never; task?: never; terminal?: never; there?: never; token?: never; top?: never; trees?: never; truncated?: never; unsaved?: never; url?: never; user_code?: never; verification_uri?: never; version?: never; versions?: never; window_end?: never; work?: never; workspace?: never; written?: never } | 
 /**  What a [`ClientMessage::ListIgnoredFiles`] found. */
 ({ status: "ignored_files"; 
 /**  The files, sorted by path, at most 200. */
@@ -3255,9 +3262,14 @@ turn: TurnId }) & { account?: never; action?: never; address?: never; admission?
  *  the same agent, and carries on from what came before. What came
  *  after leaves its timeline, which marks the place with
  *  [`crate::timeline::ItemBody::Rewind`], and what the agent did to
- *  files, commits and other services stays. Nothing runs until you
- *  write to it. The outcome is [`ActionOutcome::Done`], and a refusal
- *  changed nothing. Since [`REWIND_SINCE`].
+ *  commits and other services stays. So do its files, but for those
+ *  you say go back. Nothing runs until you write to it.
+ * 
+ *  The outcome is [`ActionOutcome::WentBack`] with files, and
+ *  [`ActionOutcome::Done`] without. A file that couldn't go back is
+ *  named there, and the conversation goes back all the same. A refusal
+ *  changed nothing, as when none of the files can. Since
+ *  [`REWIND_SINCE`].
  */
 ({ type: "rewind_agent"; 
 /**  Makes a resend after a dropped connection safe. */
@@ -3265,20 +3277,48 @@ key: IdempotencyKey;
 /**  The agent to take back. */
 agent: AgentId; 
 /**  The turn the message started. */
-turn: TurnId }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; ask?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; comment?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; forge?: never; fork?: never; forward?: never; fresh?: never; from?: never; gate?: never; granted?: never; hashes?: never; hidden?: never; holder?: never; holder_device?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; large?: never; lead?: never; lease?: never; license?: never; limit?: never; local_port?: never; lock?: never; mac?: never; marker?: never; message?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; pull?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; removed?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; setup?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; target_device?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; unsigned?: never; until?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; work?: never; workspace?: never; worktree?: never; worktrees?: never } | 
+turn: TurnId; 
+/**
+ *  The files that go back with it, from what
+ *  [`ClientMessage::ReadRewind`] listed, or none for every file to
+ *  stay. Since [`REWIND_FILES_SINCE`].
+ */
+files?: RewindPick | null }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; ask?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; comment?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; filter?: never; force?: never; forge?: never; fork?: never; forward?: never; fresh?: never; from?: never; gate?: never; granted?: never; hashes?: never; hidden?: never; holder?: never; holder_device?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; large?: never; lead?: never; lease?: never; license?: never; limit?: never; local_port?: never; lock?: never; mac?: never; marker?: never; message?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; pull?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; removed?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; setup?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; target_device?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; unsigned?: never; until?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; work?: never; workspace?: never; worktree?: never; worktrees?: never } | 
+/**
+ *  Carries on with the files that went back with an agent's conversation
+ *  when a stop of `maxd` cut that short, which the marker's
+ *  [`crate::timeline::ItemBody::Rewind::files`] says. It works while no
+ *  message went to the agent since. The outcome is
+ *  [`ActionOutcome::WentBack`], and a refusal changed nothing. Since
+ *  [`REWIND_FILES_SINCE`].
+ */
+({ type: "finish_rewind"; 
+/**  Makes a resend after a dropped connection safe. */
+key: IdempotencyKey; 
+/**  The agent you took back. */
+agent: AgentId }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; ask?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; comment?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; forge?: never; fork?: never; forward?: never; fresh?: never; from?: never; gate?: never; granted?: never; hashes?: never; hidden?: never; holder?: never; holder_device?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; large?: never; lead?: never; lease?: never; license?: never; limit?: never; local_port?: never; lock?: never; mac?: never; marker?: never; message?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; pull?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; removed?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; setup?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; target_device?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; turn?: never; unsigned?: never; until?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; work?: never; workspace?: never; worktree?: never; worktrees?: never } | 
 /**
  *  Undoes the last [`ClientMessage::RewindAgent`]: the agent has its old
- *  session and timeline again, as they were. It works while no message
- *  went to the agent since, which the marker's
- *  [`crate::timeline::ItemBody::Rewind::undo`] says. The outcome is
- *  [`ActionOutcome::Done`], and a refusal changed nothing. Since
- *  [`REWIND_SINCE`].
+ *  session and timeline again, as they were, and so are the files that
+ *  went back with it, but for those that changed since. It works while
+ *  no message went to the agent since, which the marker's
+ *  [`crate::timeline::ItemBody::Rewind::undo`] says.
+ * 
+ *  The outcome is [`ActionOutcome::WentBack`] when files were to come
+ *  back, with those that stayed by name, and [`ActionOutcome::Done`]
+ *  without. A refusal changed nothing, unless it says that the files
+ *  are back already. Since [`REWIND_SINCE`].
  */
 ({ type: "undo_rewind"; 
 /**  Makes a resend after a dropped connection safe. */
 key: IdempotencyKey; 
 /**  The agent you took back. */
-agent: AgentId }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; ask?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; comment?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; forge?: never; fork?: never; forward?: never; fresh?: never; from?: never; gate?: never; granted?: never; hashes?: never; hidden?: never; holder?: never; holder_device?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; large?: never; lead?: never; lease?: never; license?: never; limit?: never; local_port?: never; lock?: never; mac?: never; marker?: never; message?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; pull?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; removed?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; setup?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; target_device?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; turn?: never; unsigned?: never; until?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; work?: never; workspace?: never; worktree?: never; worktrees?: never } | 
+agent: AgentId; 
+/**
+ *  Whether the files that went back come along. Without it they
+ *  stay as they are now. Since [`REWIND_FILES_SINCE`].
+ */
+files?: boolean }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; ask?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; comment?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; filter?: never; force?: never; forge?: never; fork?: never; forward?: never; fresh?: never; from?: never; gate?: never; granted?: never; hashes?: never; hidden?: never; holder?: never; holder_device?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; large?: never; lead?: never; lease?: never; license?: never; limit?: never; local_port?: never; lock?: never; mac?: never; marker?: never; message?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; pull?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; removed?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; setup?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; target_device?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; turn?: never; unsigned?: never; until?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; work?: never; workspace?: never; worktree?: never; worktrees?: never } | 
 /**
  *  Opens the conversation an agent left when you took it back, as a new
  *  agent, the way [`ClientMessage::ForkAgent`] makes one. The agent
@@ -9385,6 +9425,11 @@ session: RewindSession;
 /**  How much of what it did since then stayed. */
 stays: RewindCounts; 
 /**
+ *  What became of the files that were to go back with it, or none
+ *  when none were. Since [`crate::message::REWIND_FILES_SINCE`].
+ */
+files?: RewoundFiles | null; 
+/**
  *  Whether [`crate::ClientMessage::UndoRewind`] still brings back
  *  what was here. Your next message to the agent ends that.
  */
@@ -13496,18 +13541,28 @@ export type Request =
 /**
  *  Takes `agent` back to just before the message that started `turn`.
  *  It stays the same agent, what came after leaves its timeline, and
- *  nothing runs until you write to it. Files stay as they are. Gives
- *  whether it did: false when the device's `maxd` is too old to. Fails
- *  with the reason when it couldn't, with nothing changed.
+ *  nothing runs until you write to it. `files` are the ones that go back
+ *  with it, from the lists `ReadRewind` gave, or null for all to stay.
+ *  Gives what became of those, with the ones that couldn't go back by
+ *  name. Null when the device's `maxd` is too old to. Fails with the
+ *  reason when it couldn't, with nothing changed.
  */
-{ kind: "rewind_agent"; agent: AgentId; turn: TurnId } | 
+{ kind: "rewind_agent"; agent: AgentId; turn: TurnId; files?: RewindPick | null } | 
+/**
+ *  Carries on with the files of `agent` that a stop of `maxd` left
+ *  halfway, which the line where it went back says. Gives what became of
+ *  them. Null when the device's `maxd` is too old to. Fails with the
+ *  reason when it couldn't, with nothing changed.
+ */
+{ kind: "finish_rewind"; agent: AgentId } | 
 /**
  *  Undoes the last time `agent` was taken back, while no message went
- *  to it since. Gives whether it did: false when the device's `maxd` is
- *  too old to. Fails with the reason when it couldn't, with nothing
- *  changed.
+ *  to it since. With `files`, those that went back come along, and it
+ *  gives what became of them, with the ones that stayed by name. Null
+ *  when the device's `maxd` is too old to. Fails with the reason when it
+ *  couldn't, with nothing changed unless that says otherwise.
  */
-{ kind: "undo_rewind"; agent: AgentId } | 
+{ kind: "undo_rewind"; agent: AgentId; files: boolean } | 
 /**
  *  Opens what `agent` left at the line `marker` when it was taken back,
  *  as a new agent on the same device, and gives its ID. Null when the
@@ -14300,7 +14355,7 @@ export type ResetNotice = {
  *  The answer to a [`Request`], of the same kind. A request that only
  *  does something answers with its kind alone.
  */
-export type Response = { kind: "app_info"; value: AppInfo } | { kind: "view_snapshot"; value: Snapshot } | { kind: "mark_seen" } | { kind: "set_shown" } | { kind: "refresh_usage" } | { kind: "usage_opened" } | { kind: "use_reset_credit"; value: ActionOutcome } | { kind: "refresh_links" } | { kind: "add_device"; value: LinkId } | { kind: "rename_device" } | { kind: "remove_device" } | { kind: "start_local_maxd" } | { kind: "uninstall_local_maxd" } | { kind: "restart_maxd" } | { kind: "close_timeline" } | { kind: "load_older" } | { kind: "close_workflow" } | { kind: "node_detail"; value: NodeDetail } | { kind: "start_agent"; value: ActionOutcome } | { kind: "send_input"; value: ActionOutcome } | { kind: "cancel_queued"; value: ActionOutcome } | { kind: "interrupt"; value: ActionOutcome } | { kind: "set_permission"; value: ActionOutcome } | { kind: "set_model"; value: ActionOutcome } | { kind: "set_effort"; value: ActionOutcome } | { kind: "stop_agent"; value: ActionOutcome } | { kind: "delete_agent"; value: ActionOutcome } | { kind: "rename_agent"; value: ActionOutcome } | { kind: "set_inbox"; value: ActionReply[] } | { kind: "continue_here"; value: ActionOutcome } | { kind: "take_over"; value: ActionOutcome } | { kind: "find_paths"; value: PathMatch[] } | { kind: "check_files"; value?: string[] | null } | { kind: "read_changes"; value?: ChangesRead | null } | { kind: "fork_agent"; value?: AgentId | null } | { kind: "read_rewind"; value?: RewindPlan | null } | { kind: "rewind_agent"; value: boolean } | { kind: "undo_rewind"; value: boolean } | { kind: "open_rewound"; value?: AgentId | null } | { kind: "find_git_items"; value: GitItemSearch } | { kind: "excerpt_agent"; value: AgentExcerpt } | { kind: "find_in_timeline"; value: TimelineFind } | { kind: "search_conversations"; value?: ConversationSearch | null } | { kind: "list_processes"; value: ProcessList } | { kind: "signal_process"; value: ActionOutcome } | { kind: "stop_process"; value: ActionOutcome } | { kind: "let_process_run"; value: ActionOutcome } | { kind: "start_now"; value: ActionOutcome } | { kind: "restart_cli"; value: ActionOutcome } | { kind: "clear_runaway"; value: ActionOutcome } | { kind: "read_note"; value: NoteVersion } | { kind: "save_note"; value: SavedNote } | { kind: "note_history"; value: NoteVersionInfo[] } | { kind: "answer"; value: ActionOutcome } | { kind: "action_later"; value: ActionOutcome } | { kind: "stage_offered"; value: ActionReply[] } | { kind: "stage_found"; value: ActionReply[] } | { kind: "stage_pasted"; value: ActionOutcome } | { kind: "cancel_transfer" } | { kind: "open_forward"; value: OpenedForward } | { kind: "close_forward" } | { kind: "open_localhost" } | { kind: "set_device_settings"; value: ActionOutcome } | { kind: "create_workspace"; value: ActionOutcome } | { kind: "start_workspace"; value: ActionOutcome } | { kind: "stop_workspace"; value: ActionOutcome } | { kind: "delete_workspace"; value: ActionOutcome } | { kind: "ssh_include"; value: {
+export type Response = { kind: "app_info"; value: AppInfo } | { kind: "view_snapshot"; value: Snapshot } | { kind: "mark_seen" } | { kind: "set_shown" } | { kind: "refresh_usage" } | { kind: "usage_opened" } | { kind: "use_reset_credit"; value: ActionOutcome } | { kind: "refresh_links" } | { kind: "add_device"; value: LinkId } | { kind: "rename_device" } | { kind: "remove_device" } | { kind: "start_local_maxd" } | { kind: "uninstall_local_maxd" } | { kind: "restart_maxd" } | { kind: "close_timeline" } | { kind: "load_older" } | { kind: "close_workflow" } | { kind: "node_detail"; value: NodeDetail } | { kind: "start_agent"; value: ActionOutcome } | { kind: "send_input"; value: ActionOutcome } | { kind: "cancel_queued"; value: ActionOutcome } | { kind: "interrupt"; value: ActionOutcome } | { kind: "set_permission"; value: ActionOutcome } | { kind: "set_model"; value: ActionOutcome } | { kind: "set_effort"; value: ActionOutcome } | { kind: "stop_agent"; value: ActionOutcome } | { kind: "delete_agent"; value: ActionOutcome } | { kind: "rename_agent"; value: ActionOutcome } | { kind: "set_inbox"; value: ActionReply[] } | { kind: "continue_here"; value: ActionOutcome } | { kind: "take_over"; value: ActionOutcome } | { kind: "find_paths"; value: PathMatch[] } | { kind: "check_files"; value?: string[] | null } | { kind: "read_changes"; value?: ChangesRead | null } | { kind: "fork_agent"; value?: AgentId | null } | { kind: "read_rewind"; value?: RewindPlan | null } | { kind: "rewind_agent"; value?: Rewound | null } | { kind: "finish_rewind"; value?: Rewound | null } | { kind: "undo_rewind"; value?: Rewound | null } | { kind: "open_rewound"; value?: AgentId | null } | { kind: "find_git_items"; value: GitItemSearch } | { kind: "excerpt_agent"; value: AgentExcerpt } | { kind: "find_in_timeline"; value: TimelineFind } | { kind: "search_conversations"; value?: ConversationSearch | null } | { kind: "list_processes"; value: ProcessList } | { kind: "signal_process"; value: ActionOutcome } | { kind: "stop_process"; value: ActionOutcome } | { kind: "let_process_run"; value: ActionOutcome } | { kind: "start_now"; value: ActionOutcome } | { kind: "restart_cli"; value: ActionOutcome } | { kind: "clear_runaway"; value: ActionOutcome } | { kind: "read_note"; value: NoteVersion } | { kind: "save_note"; value: SavedNote } | { kind: "note_history"; value: NoteVersionInfo[] } | { kind: "answer"; value: ActionOutcome } | { kind: "action_later"; value: ActionOutcome } | { kind: "stage_offered"; value: ActionReply[] } | { kind: "stage_found"; value: ActionReply[] } | { kind: "stage_pasted"; value: ActionOutcome } | { kind: "cancel_transfer" } | { kind: "open_forward"; value: OpenedForward } | { kind: "close_forward" } | { kind: "open_localhost" } | { kind: "set_device_settings"; value: ActionOutcome } | { kind: "create_workspace"; value: ActionOutcome } | { kind: "start_workspace"; value: ActionOutcome } | { kind: "stop_workspace"; value: ActionOutcome } | { kind: "delete_workspace"; value: ActionOutcome } | { kind: "ssh_include"; value: {
 	state: SshIncludeState,
 } } | { kind: "setup_ssh_include"; value: {
 	state: SshIncludeState,
@@ -14330,6 +14385,39 @@ export type ReviewVerdict =
 /**  Was dismissed. */
 "dismissed";
 
+/**  An agent that worked in the same checkout. */
+export type RewindAgentName = {
+	/**  The agent. */
+	agent: AgentId,
+	/**  Its title, or none when it's gone. */
+	title: string | null,
+};
+
+/**  Who changed a file since a message. */
+export type RewindBy = 
+/**  Only the agent's turns did. */
+{ who: "turns" } | 
+/**  It changed between the agent's turns or after the last one too. */
+{ who: "since" } | 
+/**  It changed in a turn while these agents worked there too. */
+{ who: "others"; 
+/**  The other agents. */
+agents: RewindAgentName[] } | 
+/**
+ *  Nobody can tell, since the files around a turn weren't saved, or not
+ *  in time.
+ */
+{ who: "unknown" };
+
+/**  What going back does to a file. */
+export type RewindChange = 
+/**  It gets its old contents again. */
+"change" | 
+/**  It's gone and comes back. */
+"make" | 
+/**  It's new and goes. */
+"remove";
+
 /**
  *  How many of each thing stayed when an agent went back, as
  *  [`RewindStays`] lists them.
@@ -14355,6 +14443,125 @@ export type RewindCounts = {
 	outside: number,
 };
 
+/**  A file that isn't as it was before the message. */
+export type RewindFile = {
+	/**
+	 *  Its number in the lists, which a [`RewindPick`] goes by. Two names
+	 *  that aren't Unicode can look the same.
+	 */
+	id: number,
+	/**  Its path from the checkout's top folder, with `/` between the parts. */
+	path: string,
+	/**  What going back does to it. */
+	change: RewindChange,
+	/**  Who changed it since. */
+	by: RewindBy,
+	/**
+	 *  Whether one of the agent's edits names it. A file none does was
+	 *  changed by a command, or by you during a turn.
+	 */
+	edited: boolean,
+};
+
+/**  Files that can go back: how many, and the first [`MAX_LISTED`] by path. */
+export type RewindFileList = {
+	/**  How many there are. */
+	count: number,
+	/**  Each. */
+	files: RewindFile[],
+};
+
+/**
+ *  What going back does to the files in the agent's checkout. Since
+ *  [`crate::message::REWIND_FILES_SINCE`].
+ */
+export type RewindFiles = 
+/**  They all stay as they are, and why. */
+{ kind: "stay"; 
+/**  Why. */
+why: RewindFilesStay } | 
+/**
+ *  These aren't as they were before the message. None of the lists has
+ *  any when they all are.
+ */
+{ kind: "changed"; 
+/**
+ *  Names these lists in a [`RewindPick`], for as long as `maxd`
+ *  keeps them. A list it no longer has is read again.
+ */
+list: string; 
+/**
+ *  The ones that go back at first: only the agent's own turns
+ *  changed them.
+ */
+back: RewindFileList; 
+/**
+ *  The ones that stay at first, since they may hold someone else's
+ *  work. Each can go back when you say so.
+ */
+ask: RewindFileList; 
+/**
+ *  The ones that stay whatever you say, since MaxHQ never saved
+ *  them, as far as a turn that goes changed them.
+ */
+unsaved: RewindUnsavedList };
+
+/**  Why none of an agent's files can go back. */
+export type RewindFilesStay = 
+/**  The agent works in a container, whose files aren't saved yet. */
+{ kind: "container" } | 
+/**  Its folder isn't in a git checkout. */
+{ kind: "no_checkout" } | 
+/**  Saving files is off. */
+{ kind: "off" } | 
+/**
+ *  The repository's git settings wait for your yes, which looking at
+ *  its changes asks for.
+ */
+{ kind: "needs_yes" } | 
+/**
+ *  There's no save from just before the message: it's from before MaxHQ
+ *  saved files here, or the save was old or deleted.
+ */
+{ kind: "no_save" } | 
+/**  The files are still being saved. */
+{ kind: "saving" } | 
+/**  The checkout has more files than the device saves. */
+{ kind: "too_many"; 
+/**  How many, when they could be counted. */
+files: number | null } | 
+/**  Its files take more than the device may keep. */
+{ kind: "no_room" } | 
+/**  The device's disk is almost full. */
+{ kind: "disk_full" } | 
+/**  The save is there, but part of it is missing or was changed. */
+{ kind: "damaged" } | 
+/**  Other agents work in the same checkout. */
+{ kind: "working"; 
+/**  Which ones. */
+agents: RewindAgentName[] } | 
+/**  Git is in the middle of something there. */
+{ kind: "under_way"; 
+/**  What. */
+what: RewindUnderWay } | 
+/**
+ *  The checkout is on another branch than it was. None stands for no
+ *  branch.
+ */
+{ kind: "branch"; 
+/**  The branch then. */
+then: string | null; 
+/**  The branch now. */
+now: string | null } | 
+/**  The agent works in another checkout than it did then. */
+{ kind: "elsewhere"; 
+/**  The checkout's folder then. */
+folder: string } | 
+/**  Something went wrong. */
+{ kind: "failed"; 
+/**  What. */
+reason: string };
+
 /**  One thing an agent did. */
 export type RewindItem = {
 	/**  The item that shows it. */
@@ -14362,6 +14569,64 @@ export type RewindItem = {
 	/**  One line that says what it was. */
 	text: string,
 };
+
+/**  A file that was to go back and stayed as it was. */
+export type RewindLeft = {
+	/**  Its path from the checkout's top folder, with `/` between the parts. */
+	path: string,
+	/**  Why it stayed. */
+	why: RewindLeftWhy,
+};
+
+/**
+ *  Files that stayed as they were: how many, and the first [`MAX_LISTED`]
+ *  by path.
+ */
+export type RewindLeftList = {
+	/**  How many there are. */
+	count: number,
+	/**  Each. */
+	files: RewindLeft[],
+};
+
+/**  Why a file stayed as it was. */
+export type RewindLeftWhy = 
+/**
+ *  It isn't what the list showed any more, or something else has its
+ *  name.
+ */
+{ kind: "changed" } | 
+/**
+ *  Something stands in its way: a folder at its name, or a link or a
+ *  file where one of its folders was.
+ */
+{ kind: "blocked" } | 
+/**  It's in another repository now, or leads to git's own files. */
+{ kind: "repository" } | 
+/**
+ *  It has a second name, a hard link, which would keep the other
+ *  contents.
+ */
+{ kind: "linked" } | 
+/**  The disk is full. */
+{ kind: "no_room" } | 
+/**  The disk wouldn't let it be written, or it belongs to another user. */
+{ kind: "denied" } | 
+/**  What was saved of it is missing or isn't what was saved. */
+{ kind: "damaged" } | 
+/**  Another agent started to work in the checkout. */
+{ kind: "working" } | 
+/**
+ *  It was written at the last moment, twice. The first version is
+ *  beside it under another name.
+ */
+{ kind: "kept"; 
+/**  That name. */
+name: string } | 
+/**  Something else went wrong. */
+{ kind: "failed"; 
+/**  What. */
+reason: string };
 
 /**
  *  One kind of thing an agent did: how many, and the first
@@ -14373,6 +14638,24 @@ export type RewindList = {
 	count: number,
 	/**  Each, with the item that shows it. */
 	items: RewindItem[],
+};
+
+/**
+ *  Which files go back with the conversation, from the lists of a
+ *  [`RewindFiles::Changed`].
+ */
+export type RewindPick = {
+	/**  The lists' name. */
+	list: string,
+	/**
+	 *  Whether the files in `back` go, those it has no room to name
+	 *  included.
+	 */
+	back: boolean,
+	/**  The ones in `back` that stay after all. */
+	except?: number[],
+	/**  Any others that go back. */
+	also?: number[],
 };
 
 /**  What taking an agent back to just before one of your messages does. */
@@ -14402,6 +14685,12 @@ export type RewindPlan = {
 	asks_again: boolean,
 	/**  What already happened and stays as it is. */
 	stays: RewindStays,
+	/**
+	 *  What it does to the files in the agent's checkout, or none from a
+	 *  `maxd` that can't put them back. Since
+	 *  [`crate::message::REWIND_FILES_SINCE`].
+	 */
+	files?: RewindFiles | null,
 };
 
 /**
@@ -14446,9 +14735,16 @@ export type RewindStays = {
 	tools: RewindList,
 	/**  The sub-agents it ran, whose own work isn't in the other lists. */
 	subagents: RewindList,
-	/**  The files it edited in its folder, by path, each once. */
+	/**
+	 *  The files it edited in its folder, by path, each once. Those that
+	 *  [`RewindPlan::files`] puts back at first aren't among them, and
+	 *  neither are those that are as they were.
+	 */
 	files: RewindList,
-	/**  The files it edited outside its folder, by path, each once. */
+	/**
+	 *  The files it edited outside its folder, by path, each once, with the
+	 *  same left out.
+	 */
 	outside: RewindList,
 	/**  What it started that still runs, or none when nothing does. */
 	running?: AgentRunning | null,
@@ -14458,6 +14754,91 @@ export type RewindStays = {
 	 */
 	running_stops: boolean,
 };
+
+/**  What git is in the middle of in a checkout. */
+export type RewindUnderWay = 
+/**  A merge. */
+"merge" | 
+/**  A rebase, or patches from mail. */
+"rebase" | 
+/**  A cherry-pick. */
+"cherry_pick" | 
+/**  A revert. */
+"revert" | 
+/**  None of these, but files are in conflict. */
+"conflict";
+
+/**  A file that was never saved, so it can't go back. */
+export type RewindUnsaved = {
+	/**  Its path from the checkout's top folder, with `/` between the parts. */
+	path: string,
+	/**  Why it wasn't saved. */
+	why: RewindUnsavedWhy,
+};
+
+/**
+ *  Files that were never saved: how many, and the first [`MAX_LISTED`] by
+ *  path.
+ */
+export type RewindUnsavedList = {
+	/**  How many there are. */
+	count: number,
+	/**  Each. */
+	files: RewindUnsaved[],
+};
+
+/**  Why a file isn't saved. */
+export type RewindUnsavedWhy = 
+/**  It looks like it holds a secret. */
+"secret" | 
+/**  It's too large. */
+"too_large" | 
+/**  It's in a submodule or another repository. */
+"repository" | 
+/**  Git ignores it. */
+"ignored" | 
+/**  The disk wouldn't let it be read. */
+"unreadable" | 
+/**  It kept changing while it was read. */
+"changing";
+
+/**  What came of taking an agent back to a message. */
+export type Rewound = {
+	/**
+	 *  What became of the files that were to go back with it, or null when
+	 *  none were.
+	 */
+	files: RewoundFiles | null,
+};
+
+/**
+ *  How files went back with a conversation, or came back when that was
+ *  undone.
+ */
+export type RewoundFiles = {
+	/**  How far they are. */
+	state: RewoundState,
+	/**  How many are as they should be. */
+	put: number,
+	/**  How many still wait, once `maxd` stopped halfway. */
+	waiting: number,
+	/**  The ones that were to go and stayed as they were. */
+	left: RewindLeftList,
+};
+
+/**  How far files that go back are. */
+export type RewoundState = 
+/**  They're being written. */
+"writing" | 
+/**  It's over. */
+"done" | 
+/**
+ *  `maxd` stopped halfway, as they went back or as you undid that.
+ *  While the line offers Undo, [`crate::ClientMessage::FinishRewind`]
+ *  puts the rest of them back, and [`crate::ClientMessage::UndoRewind`]
+ *  takes it all back.
+ */
+"cut_short";
 
 /**  How a client reaches a device. */
 export type Route = 

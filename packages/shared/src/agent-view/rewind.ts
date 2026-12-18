@@ -105,7 +105,7 @@ export const goBack = async (
 	turn: TurnId
 ): Promise<string | null> => {
 	try {
-		return (await source.rewindAgent(agent, turn)) ? null : needsUpdate(view, agent);
+		return (await source.rewindAgent(agent, turn)) !== null ? null : needsUpdate(view, agent);
 	} catch (error) {
 		return reasonOf(error);
 	}
@@ -127,7 +127,7 @@ export const undoRewind = async (
 	marker: ItemId
 ): Promise<boolean> => {
 	const undone = await lines.run(source, keyOf(agent, marker), async () => {
-		if (await source.undoRewind(agent)) return true;
+		if ((await source.undoRewind(agent)) !== null) return true;
 		throw new Error(needsUpdate(view, agent));
 	});
 	return undone === true;

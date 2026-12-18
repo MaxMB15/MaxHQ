@@ -46,7 +46,7 @@ use crate::pulls::{
     ChecksState, NewPull, PullAction, PullCheck, PullComment, PullDetail, PullFile, PullKey,
     PullListState, PullSummary,
 };
-use crate::rewind::RewindPlan;
+use crate::rewind::{RewindPick, RewindPlan, RewoundFiles};
 use crate::secret::Secret;
 use crate::skills::{
     EffectiveSkill, GlobalsPlan, LockedSkill, ProposalAction, ProposalDiff, ProposalSeen,
@@ -440,9 +440,14 @@ pub enum ClientMessage {
     /// the same agent, and carries on from what came before. What came
     /// after leaves its timeline, which marks the place with
     /// [`crate::timeline::ItemBody::Rewind`], and what the agent did to
-    /// files, commits and other services stays. Nothing runs until you
-    /// write to it. The outcome is [`ActionOutcome::Done`], and a refusal
-    /// changed nothing. Since [`REWIND_SINCE`].
+    /// commits and other services stays. So do its files, but for those
+    /// you say go back. Nothing runs until you write to it.
+    ///
+    /// The outcome is [`ActionOutcome::WentBack`] with files, and
+    /// [`ActionOutcome::Done`] without. A file that couldn't go back is
+    /// named there, and the conversation goes back all the same. A refusal
+    /// changed nothing, as when none of the files can. Since
+    /// [`REWIND_SINCE`].
     RewindAgent {
         /// Makes a resend after a dropped connection safe.
         key: IdempotencyKey,
@@ -450,18 +455,43 @@ pub enum ClientMessage {
         agent: AgentId,
         /// The turn the message started.
         turn: TurnId,
+        /// The files that go back with it, from what
+        /// [`ClientMessage::ReadRewind`] listed, or none for every file to
+        /// stay. Since [`REWIND_FILES_SINCE`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        files: Option<RewindPick>,
+    },
+    /// Carries on with the files that went back with an agent's conversation
+    /// when a stop of `maxd` cut that short, which the marker's
+    /// [`crate::timeline::ItemBody::Rewind::files`] says. It works while no
+    /// message went to the agent since. The outcome is
+    /// [`ActionOutcome::WentBack`], and a refusal changed nothing. Since
+    /// [`REWIND_FILES_SINCE`].
+    FinishRewind {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The agent you took back.
+        agent: AgentId,
     },
     /// Undoes the last [`ClientMessage::RewindAgent`]: the agent has its old
-    /// session and timeline again, as they were. It works while no message
-    /// went to the agent since, which the marker's
-    /// [`crate::timeline::ItemBody::Rewind::undo`] says. The outcome is
-    /// [`ActionOutcome::Done`], and a refusal changed nothing. Since
-    /// [`REWIND_SINCE`].
+    /// session and timeline again, as they were, and so are the files that
+    /// went back with it, but for those that changed since. It works while
+    /// no message went to the agent since, which the marker's
+    /// [`crate::timeline::ItemBody::Rewind::undo`] says.
+    ///
+    /// The outcome is [`ActionOutcome::WentBack`] when files were to come
+    /// back, with those that stayed by name, and [`ActionOutcome::Done`]
+    /// without. A refusal changed nothing, unless it says that the files
+    /// are back already. Since [`REWIND_SINCE`].
     UndoRewind {
         /// Makes a resend after a dropped connection safe.
         key: IdempotencyKey,
         /// The agent you took back.
         agent: AgentId,
+        /// Whether the files that went back come along. Without it they
+        /// stay as they are now. Since [`REWIND_FILES_SINCE`].
+        #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
+        files: bool,
     },
     /// Opens the conversation an agent left when you took it back, as a new
     /// agent, the way [`ClientMessage::ForkAgent`] makes one. The agent
@@ -2893,6 +2923,11 @@ pub enum ClientMessage {
     },
 }
 
+/// For a field that's on unless a message says otherwise.
+fn yes() -> bool {
+    true
+}
+
 impl ClientMessage {
     /// Reads a client's message, in either spelling: one from before
     /// [`US_SPELLING_SINCE`] sends [`ClientMessage::AcceptLicense`] the old
@@ -3050,6 +3085,9 @@ impl ClientMessage {
             Self::CheckFiles { .. } => CHECK_FILES_SINCE,
             Self::OpenPull { .. } => OPEN_PULL_SINCE,
             Self::ForkAgent { .. } => FORK_SINCE,
+            Self::RewindAgent { files: Some(_), .. }
+            | Self::UndoRewind { files: false, .. }
+            | Self::FinishRewind { .. } => REWIND_FILES_SINCE,
             Self::ReadRewind { .. }
             | Self::RewindAgent { .. }
             | Self::UndoRewind { .. }
@@ -3086,6 +3124,7 @@ impl ClientMessage {
             | Self::ForkAgent { key, .. }
             | Self::ReadRewind { key, .. }
             | Self::RewindAgent { key, .. }
+            | Self::FinishRewind { key, .. }
             | Self::UndoRewind { key, .. }
             | Self::OpenRewound { key, .. }
             | Self::SendInput { key, .. }
@@ -4223,6 +4262,11 @@ pub const WORK_MOVES_SINCE: u32 = 112;
 /// the app then shows none of it.
 pub const SAVED_FILES_SINCE: u32 = 113;
 
+/// The first protocol whose `maxd` puts an agent's files back along with its
+/// conversation, and says which ones in
+/// [`crate::rewind::RewindPlan::files`].
+pub const REWIND_FILES_SINCE: u32 = 114;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -4442,6 +4486,12 @@ pub enum ActionOutcome {
     Rewind {
         /// What going back there would do.
         plan: Box<RewindPlan>,
+    },
+    /// The agent went back with files, or they went on. Since
+    /// [`REWIND_FILES_SINCE`].
+    WentBack {
+        /// What became of them.
+        files: Box<RewoundFiles>,
     },
     /// What a [`ClientMessage::ListIgnoredFiles`] found.
     IgnoredFiles {
@@ -6300,7 +6350,12 @@ mod tests {
 
     #[test]
     fn reading_a_rewind_survives_a_round_trip_and_needs_its_protocol() {
-        use crate::rewind::{RewindPlan, RewindSession, RewindStays};
+        use crate::rewind::{
+            RewindAgentName, RewindBy, RewindChange, RewindFile, RewindFileList, RewindFiles,
+            RewindFilesStay, RewindLeft, RewindLeftList, RewindLeftWhy, RewindPick, RewindPlan,
+            RewindSession, RewindStays, RewindUnsaved, RewindUnsavedList, RewindUnsavedWhy,
+            RewoundFiles, RewoundState,
+        };
 
         let read = ClientMessage::ReadRewind {
             key: key(),
@@ -6314,14 +6369,59 @@ mod tests {
             key: key(),
             agent: agent(),
             turn: TurnId("claude:0199a7c2".into()),
+            files: None,
         };
         assert_eq!((go.since(), go.action_key()), (REWIND_SINCE, Some(key())));
-        assert_eq!(round_trip(&go)["type"], "rewind_agent");
-        let undo = ClientMessage::UndoRewind {
+        let sent = round_trip(&go);
+        assert_eq!(sent["type"], "rewind_agent");
+        assert_eq!(sent.get("files"), None, "an older maxd reads it too");
+        let with_files = ClientMessage::RewindAgent {
+            key: key(),
+            agent: agent(),
+            turn: TurnId("claude:0199a7c2".into()),
+            files: Some(RewindPick {
+                list: "0199a7c2".into(),
+                back: true,
+                except: vec![3],
+                also: Vec::new(),
+            }),
+        };
+        assert_eq!(with_files.since(), REWIND_FILES_SINCE);
+        assert_eq!(round_trip(&with_files)["files"]["except"][0], 3);
+        let finish = ClientMessage::FinishRewind {
             key: key(),
             agent: agent(),
         };
-        assert_eq!(round_trip(&undo)["type"], "undo_rewind");
+        assert_eq!(finish.since(), REWIND_FILES_SINCE);
+        assert_eq!(finish.action_key(), Some(key()));
+        assert_eq!(round_trip(&finish)["type"], "finish_rewind");
+        let went = round_trip(&ActionOutcome::WentBack {
+            files: Box::new(RewoundFiles {
+                state: RewoundState::Done,
+                put: 5,
+                waiting: 0,
+                left: RewindLeftList {
+                    count: 1,
+                    files: vec![RewindLeft {
+                        path: "src/main.rs".into(),
+                        why: RewindLeftWhy::Changed,
+                    }],
+                },
+            }),
+        });
+        assert_eq!(went["status"], "went_back");
+        assert_eq!(went["files"]["left"]["files"][0]["why"]["kind"], "changed");
+        let undo = |files| ClientMessage::UndoRewind {
+            key: key(),
+            agent: agent(),
+            files,
+        };
+        let sent = round_trip(&undo(true));
+        assert_eq!(sent["type"], "undo_rewind");
+        assert_eq!(sent.get("files"), None, "an older maxd reads it too");
+        assert_eq!(undo(false).since(), REWIND_FILES_SINCE);
+        assert_eq!(round_trip(&undo(false))["files"], false);
+        let undo = undo(true);
         let open = ClientMessage::OpenRewound {
             key: key(),
             agent: agent(),
@@ -6335,21 +6435,68 @@ mod tests {
 
         let mut stays = RewindStays::default();
         (stays.commits).add(&ItemId("claude:toolu_1".into()), "1a2b3c4 Fix it".into());
-        let found = round_trip(&ActionOutcome::Rewind {
-            plan: Box::new(RewindPlan {
-                text: "Fix it".into(),
-                refs: Vec::new(),
-                attachments: Vec::new(),
-                replies: 3,
-                messages: 2,
-                session: RewindSession::Copy,
-                asks_again: true,
-                stays,
-            }),
+        let mut plan = RewindPlan {
+            text: "Fix it".into(),
+            refs: Vec::new(),
+            attachments: Vec::new(),
+            replies: 3,
+            messages: 2,
+            session: RewindSession::Copy,
+            asks_again: true,
+            stays,
+            files: None,
+        };
+        let found = |plan: &RewindPlan| {
+            let plan = Box::new(plan.clone());
+            round_trip(&ActionOutcome::Rewind { plan })
+        };
+        let old = found(&plan);
+        assert_eq!(old["status"], "rewind");
+        assert_eq!(old["plan"]["session"], "copy");
+        assert_eq!(old["plan"]["stays"]["commits"]["count"], 1);
+        assert_eq!(old["plan"].get("files"), None);
+
+        let file = |id, by| RewindFile {
+            id,
+            path: format!("src/{id}.rs"),
+            change: RewindChange::Change,
+            by,
+            edited: true,
+        };
+        let others = RewindBy::Others {
+            agents: vec![RewindAgentName {
+                agent: agent(),
+                title: Some("Docs".into()),
+            }],
+        };
+        plan.files = Some(RewindFiles::Changed {
+            list: "0199a7c2".into(),
+            back: RewindFileList {
+                count: 900,
+                files: vec![file(0, RewindBy::Turns)],
+            },
+            ask: RewindFileList {
+                count: 1,
+                files: vec![file(7, others)],
+            },
+            unsaved: RewindUnsavedList {
+                count: 1,
+                files: vec![RewindUnsaved {
+                    path: ".env".into(),
+                    why: RewindUnsavedWhy::Secret,
+                }],
+            },
         });
-        assert_eq!(found["status"], "rewind");
-        assert_eq!(found["plan"]["session"], "copy");
-        assert_eq!(found["plan"]["stays"]["commits"]["count"], 1);
+        let files = &found(&plan)["plan"]["files"];
+        assert_eq!(files["kind"], "changed");
+        assert_eq!(files["back"]["count"], 900);
+        assert_eq!(files["ask"]["files"][0]["by"]["who"], "others");
+        plan.files = Some(RewindFiles::Stay {
+            why: RewindFilesStay::TooMany {
+                files: Some(90_000),
+            },
+        });
+        assert_eq!(found(&plan)["plan"]["files"]["why"]["kind"], "too_many");
     }
 
     #[test]

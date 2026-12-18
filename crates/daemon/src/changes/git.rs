@@ -551,10 +551,36 @@ impl<'a> Git<'a> {
         Ok(parse::files(&self.must(command, None)?))
     }
 
+    /// Whether git names `before` among the commits that led to `commit`.
+    pub(crate) fn comes_after(&self, commit: &str, before: &str) -> Result<bool, String> {
+        let args = ["merge-base", "--is-ancestor", before, commit];
+        Ok(self.ran(self.command(args), None, MAX_LIST)?.ok)
+    }
+
+    /// Where the checkout keeps each of `names` of its own, such as
+    /// `MERGE_HEAD`.
+    pub(crate) fn own_paths(&self, names: &[&str]) -> Result<Vec<PathBuf>, String> {
+        let mut command = self.command(["rev-parse", "--path-format=absolute"]);
+        for name in names {
+            command.args(["--git-path", name]);
+        }
+        let printed = String::from_utf8_lossy(&self.must(command, None)?).into_owned();
+        let paths: Vec<PathBuf> = printed.lines().map(PathBuf::from).collect();
+        if paths.len() != names.len() {
+            return Err("the checkout's path has a line break in it".to_owned());
+        }
+        Ok(paths)
+    }
+
+    /// The entries a merge left in conflict, each ended by a NUL.
+    pub(crate) fn unmerged(&self) -> Result<Vec<u8>, String> {
+        self.must(self.command(["ls-files", "--unmerged", "-z"]), None)
+    }
+
     /// The files a merge left in conflict.
     pub(crate) fn conflicts(&self) -> Result<HashSet<String>, String> {
-        let listed = self.must(self.command(["ls-files", "--unmerged", "-z"]), None)?;
-        Ok(listed
+        Ok(self
+            .unmerged()?
             .split(|&byte| byte == 0)
             .filter_map(|entry| std::str::from_utf8(entry).ok())
             .filter_map(|entry| entry.split_once('\t'))

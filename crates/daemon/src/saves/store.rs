@@ -195,6 +195,25 @@ impl Store {
         Ok(read_batch(&ran.stdout))
     }
 
+    /// How many bytes the store says each of `ids` holds, as far as it has
+    /// them. It's only good for reading a few at a time.
+    pub(super) fn sizes(&self, ids: &[Id], until: Instant) -> Result<HashMap<Id, usize>, String> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let asked: String = ids.iter().map(|id| format!("{id}\n")).collect();
+        let command = self.git(["cat-file", "--batch-check=%(objectname) %(objectsize)"]);
+        // An ID, a size and what's around them.
+        let limit = ids.len() * 128 + SMALL;
+        let ran = Self::ran(command, Some(asked.into_bytes()), limit, until)?;
+        let line = |line: &str| {
+            let (id, size) = line.split_once(' ')?;
+            Some((Id::parse(id)?, size.parse().ok()?))
+        };
+        let printed = String::from_utf8_lossy(&ran.stdout).into_owned();
+        Ok(printed.lines().filter_map(line).collect())
+    }
+
     /// Whether the store has the object `id` as it should be.
     pub(super) fn holds(&self, id: Id, until: Instant) -> bool {
         self.objects(&[id], SMALL, until)

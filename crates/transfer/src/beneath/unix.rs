@@ -11,7 +11,7 @@ use std::os::unix::ffi::OsStringExt;
 use std::path::Path;
 
 use maxhq_protocol::message::ErrorCode;
-use rustix::fs::{AtFlags, Mode, OFlags};
+use rustix::fs::{AtFlags, Mode, OFlags, RenameFlags};
 use rustix::io::Errno;
 
 use super::{FileType, Stamp};
@@ -188,6 +188,14 @@ pub fn open_file(dir: &Handle, name: &OsStr, create: bool) -> io::Result<File> {
     Ok(File::from(fd))
 }
 
+/// The umask takes its bits from the mode, as for any program's new file.
+pub fn new_file(dir: &Handle, name: &OsStr, program: bool) -> io::Result<File> {
+    let flags = OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let mode = if program { 0o777 } else { 0o666 };
+    let fd = rustix::fs::openat(dir, name, flags, Mode::from_raw_mode(mode))?;
+    Ok(File::from(fd))
+}
+
 pub fn read_file(dir: &Handle, name: &OsStr) -> io::Result<File> {
     let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
     let fd = rustix::fs::openat(dir, name, flags, Mode::empty())?;
@@ -245,7 +253,58 @@ pub fn rename(
     Ok(rustix::fs::renameat(from_dir, from, to_dir, to)?)
 }
 
-pub fn symlink(target: &str, dir: &Handle, name: &OsStr) -> io::Result<()> {
+/// Renames `from` to `to` in `dir` unless `to` is taken.
+pub fn rename_new(dir: &Handle, from: &OsStr, to: &OsStr) -> io::Result<()> {
+    match rustix::fs::renameat_with(dir, from, dir, to, RenameFlags::NOREPLACE) {
+        Err(err) if flag_missing(err) => {}
+        renamed => return Ok(renamed?),
+    }
+    // A second name fails on a taken one too, and then the first one goes.
+    rustix::fs::linkat(dir, from, dir, to, AtFlags::empty())?;
+    Ok(rustix::fs::unlinkat(dir, from, AtFlags::empty())?)
+}
+
+/// Swaps two names in `dir`. False where the system or the disk can't.
+pub fn exchange(dir: &Handle, one: &OsStr, other: &OsStr) -> io::Result<bool> {
+    match rustix::fs::renameat_with(dir, one, dir, other, RenameFlags::EXCHANGE) {
+        Ok(()) => Ok(true),
+        Err(err) if flag_missing(err) => Ok(false),
+        Err(err) => Err(err.into()),
+    }
+}
+
+/// Whether a rename failed because the system or the disk doesn't know its
+/// flag.
+fn flag_missing(err: Errno) -> bool {
+    [Errno::INVAL, Errno::NOSYS, Errno::NOTSUP, Errno::OPNOTSUPP].contains(&err)
+}
+
+#[cfg(target_vendor = "apple")]
+pub fn made(dir: &Handle, name: &OsStr) -> io::Result<Option<i64>> {
+    let stat = stat(dir, name)?.0;
+    Ok(Some(nanos(stat.st_birthtime, stat.st_birthtime_nsec)))
+}
+
+#[cfg(not(target_vendor = "apple"))]
+pub fn made(dir: &Handle, name: &OsStr) -> io::Result<Option<i64>> {
+    use rustix::fs::StatxFlags;
+
+    match rustix::fs::statx(dir, name, AtFlags::SYMLINK_NOFOLLOW, StatxFlags::BTIME) {
+        Ok(stat) if stat.stx_mask & StatxFlags::BTIME.bits() != 0 => {
+            Ok(Some(nanos(stat.stx_btime.tv_sec, stat.stx_btime.tv_nsec)))
+        }
+        Ok(_) | Err(Errno::NOSYS | Errno::PERM) => Ok(None),
+        Err(err) => Err(err.into()),
+    }
+}
+
+/// Hands the bytes to the disk. A Mac has a stronger call that also empties
+/// the disk's own cache, which takes many times as long for each file.
+pub fn flush(file: &File) -> io::Result<()> {
+    Ok(rustix::fs::fsync(file)?)
+}
+
+pub fn symlink(target: &OsStr, dir: &Handle, name: &OsStr) -> io::Result<()> {
     Ok(rustix::fs::symlinkat(target, dir, name)?)
 }
 

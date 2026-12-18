@@ -19,7 +19,7 @@ use tracing::warn;
 use super::known::{encode_left_out, Known, KnownFile};
 use super::object::{build_folders, encode_folder, Id, Named, Node, ObjectKind, Pack, Saved};
 use super::store::Store;
-use super::{lock, store_name, trust_key, Limits, NotSaved, Save, Saves, LONGEST};
+use super::{lock, store_name, trust_key, Alone, Limits, NotSaved, Save, Saves, LONGEST};
 use crate::checkout::{
     self, Checkout, Entry, Files, LeftOut, Listing, NoListing, NotOpen, RelPath, Why,
 };
@@ -36,21 +36,41 @@ pub(super) const MAX_FILE: u64 = 32 * 1024 * 1024;
 const BATCH: usize = 48 * 1024 * 1024;
 
 impl Saves {
+    /// The checkout around `cwd`, to look at until `until`. This blocks, as
+    /// everything that looks at it does.
+    pub(crate) fn open(&self, cwd: &Path, until: Instant) -> Result<Checkout, NotSaved> {
+        let agreed = |token: &str| trust_key(cwd).is_some_and(|key| self.agreed(&key, token));
+        Checkout::open(cwd, agreed, until).map_err(|why| match why {
+            NotOpen::NoCheckout => NotSaved::NoCheckout,
+            NotOpen::NeedsYes(_) => NotSaved::NeedsYes,
+            NotOpen::Failed(reason) => NotSaved::Failed { reason },
+        })
+    }
+
     /// Saves the files of the checkout around `cwd`. This blocks.
     pub(super) fn take(&self, cwd: &Path, limits: Limits) -> Result<Save, NotSaved> {
         let until = Instant::now() + LONGEST;
         let era = self.era();
-        let agreed = |token: &str| trust_key(cwd).is_some_and(|key| self.agreed(&key, token));
-        let checkout = Checkout::open(cwd, agreed, until).map_err(|why| match why {
-            NotOpen::NoCheckout => NotSaved::NoCheckout,
-            NotOpen::NeedsYes(_) => NotSaved::NeedsYes,
-            NotOpen::Failed(reason) => NotSaved::Failed { reason },
-        })?;
+        let checkout = self.open(cwd, until)?;
+        let alone = self.alone(checkout.root());
+        self.take_in(&checkout, &alone, limits, until, era)
+    }
+
+    /// Saves the files of a checkout the caller has to itself. `era` is from
+    /// when it was asked for. This blocks.
+    pub(super) fn take_in(
+        &self,
+        checkout: &Checkout,
+        _alone: &Alone,
+        limits: Limits,
+        until: Instant,
+        era: u64,
+    ) -> Result<Save, NotSaved> {
         let name = store_name(checkout.repository());
+        // The checkout's turn comes before this lock everywhere. Waiting for
+        // it with this one held could hold up whoever has it.
         let store_lock = self.store_lock(&name);
-        let checkout_lock = self.checkout_lock(checkout.root());
         let _in_store = store_lock.read().unwrap_or_else(|err| err.into_inner());
-        let _in_turn = lock(&checkout_lock);
         // Deleting everything takes the store's lock after it counts up.
         if self.era() != era {
             return Err(NotSaved::Stopped);
