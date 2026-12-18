@@ -140,13 +140,14 @@ It needs Let this phone do everything for the agent's device. Without it, Fork f
 Take an agent back to just before one of your messages, change the message and send it again.
 
 1. Tap the three dots under your message, next to its time.
-2. Tap Edit from here. A sheet counts the replies and later messages that go, and says what already happened and stays. Tap a count, such as 14 commands, to see each.
-3. Tap Edit from here under it. Nothing is sent: the message is in the box again, with its pills and files, and the keyboard is up. What you were typing stays, under the message.
-4. Change it and send it.
+2. Tap Edit from here. A sheet counts the replies and later messages that go, says which files go back, and says what already happened and stays. Tap a count, such as 14 commands, to see each.
+3. Check the files. A tick such as Put 6 files back is on when the agent's turns changed files nobody else did. Tap a list, such as Someone else may have changed these, to see its files with why each is there, and tap a file to tick or untick it. Files MaxHQ never saved can't be ticked. When no file can go back, the sheet says why in one line.
+4. Tap Edit from here under it. Nothing is sent: the message is in the box again, with its pills and files, and the keyboard is up. What you were typing stays, under the message.
+5. Change it and send it.
 
-A line in the conversation says when the agent went back and how much it left. Undo there brings it all back, and takes the message out of the box again unless you changed what's in the box or the app restarted since. Once you send a message, the line has Open what was here before, which opens the old conversation as a new agent.
+A line in the conversation says when the agent went back, how much it left and how many files went back. Undo there brings it all back, files included, and takes the message out of the box again unless you changed what's in the box or the app restarted since. When a file stayed as it was, because someone changed it at the last moment or since you went back, a sheet names it and says why. If maxd stopped before the files were all back, the line says how many still wait and has Finish next to Undo. Once you send a message, the line has Open what was here before, which opens the old conversation as a new agent.
 
-Edit from here is grayed out while the agent works or waits for you, while your message to it is still on its way, and on a device whose maxd needs an update. The sheet says which. It needs Let this phone do everything for the agent's device, and so do Undo and Open what was here before. See [Agents and the composer](agents-composer.md) for what stays as it is, and when to fork instead.
+Edit from here is grayed out while the agent works or waits for you, while your message to it is still on its way, and on a device whose maxd needs an update. The sheet says which. It needs Let this phone do everything for the agent's device, and so do Undo, Finish and Open what was here before. See [Agents and the composer](agents-composer.md) for which files go back, what stays as it is, and when to fork instead.
 
 ## Let a phone reach a device over the network
 
