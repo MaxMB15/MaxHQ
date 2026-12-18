@@ -61,6 +61,7 @@ export type Part =
 	| "guidance"
 	| "remembered"
 	| "moves"
+	| "checkouts"
 	| "repeatAlerts"
 	| "savedFiles";
 

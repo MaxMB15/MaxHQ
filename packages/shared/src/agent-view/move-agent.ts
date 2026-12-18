@@ -10,6 +10,9 @@
 // device, the account, the model and the folder there, with a checkout of
 // the same repository picked first, and the banners on both agents point
 // at each other. A maxd from before `MOVE_AGENT_SINCE` can't take part.
+// When nothing of the agent's project is on that device, MaxHQ can make a
+// container or a checkout for it there first: the dialog asks that device
+// what it could make, shows exactly that, and Make it and move is your yes.
 // The agent runs there in the lower of its mode now and that device's
 // default, unless you pick the higher one.
 
@@ -22,14 +25,26 @@ import {
 	type AgentId,
 	type DeviceId,
 	MOVE_AGENT_SINCE,
+	type MakeOffer,
 	type MoveTo,
 	type MoveWork,
+	type NewPlace,
 	type PermissionMode,
 	type ProjectId,
 	type Vendor,
 	type Workspace,
 	type WorkspaceId,
 } from "../bindings";
+import {
+	makesLine,
+	makesNote,
+	makesPlaces,
+	pickedPlace,
+	placeFacts,
+	type PlacePick,
+	placeShort,
+	whyLine,
+} from "../agent-access/move-place";
 import { workGoes, workLines } from "../agent-access/move-work";
 import { followLine } from "../dispatch/plan";
 import { dispatcherDevice } from "../dispatch/reach";
@@ -176,6 +191,32 @@ export const moveAccountOptions = (
 
 /** The pick that moves the agent to a folder you type. */
 export const MOVE_FOLDER = "*folder";
+
+/** The picks that have MaxHQ make a place there first. */
+const MAKE_PICKS: Readonly<Record<PlacePick, string>> = {
+	container: "*container",
+	checkout: "*checkout",
+};
+
+/** What to ask about making a place, when the agent's project isn't there. */
+export type MakeWanted = {
+	/** Stands for the rest, so an answer is kept with what it's for. */
+	readonly key: string;
+	/** The device that runs the app, which asks. */
+	readonly home: DeviceId;
+	readonly agent: AgentId;
+	readonly from: DeviceId;
+	readonly to: DeviceId;
+	readonly account: AccountId;
+	readonly model: string | null;
+};
+
+/** What the device said it could make, or why nothing, for one `MakeWanted`. */
+export type MakeLook = {
+	readonly for: string;
+	readonly offer: MakeOffer | null;
+	readonly reason: string | null;
+};
 
 const projectOf = (view: ViewState, workspace: Workspace) =>
 	workspace.project === null ? undefined : view.tables.project.get(workspace.project);
@@ -354,6 +395,65 @@ export type MoveForm = {
 	readonly problem: string | null;
 	/** Where it goes, once nothing is in the way. */
 	readonly to: MoveTo | null;
+	/** Set when the project isn't there, to ask what could be made. */
+	readonly wanted: MakeWanted | null;
+	/** What gets made first, when the place picked has to be. */
+	readonly makes: MoveFormMakes | null;
+};
+
+/** What the dialog says of a place that gets made first. */
+export type MoveFormMakes = {
+	readonly place: NewPlace;
+	/** What becomes of the work in the agent's folder, which the move is held to. */
+	readonly work: MoveWork;
+	/** What it is, why it's recommended and when it goes again. */
+	readonly lines: readonly string[];
+	/** What the device is short of then. You may pass it. */
+	readonly warnings: readonly string[];
+	/** Everything about it. */
+	readonly facts: readonly { readonly label: string; readonly value: string }[];
+};
+
+/** The offer's places as picks, over the folders there. */
+const makeOptions = (offer: MakeOffer | null): Option[] =>
+	(offer?.options ?? []).map(({ place }) => ({
+		value: MAKE_PICKS[place.kind.kind],
+		label: place.kind.kind === "container" ? t("New container") : t("New checkout"),
+		detail: place.kind.kind === "container" ? place.kind.name : place.kind.folder,
+		group: t("Make it there"),
+	}));
+
+/** What a move says of a folder where everything is committed and pushed. */
+const NO_WORK: MoveWork = { commits: 0, files: 0, ignored: 0, bytes: 0 };
+
+/** The kind of place a pick has made, or null for one that's there. */
+const kindPicked = (place: string | null): PlacePick | null =>
+	place === MAKE_PICKS.container
+		? "container"
+		: place === MAKE_PICKS.checkout
+			? "checkout"
+			: null;
+
+const formMakes = (
+	offer: MakeOffer | null,
+	place: string | null,
+	from: string,
+	there: string
+): MoveFormMakes | null => {
+	const kind = kindPicked(place);
+	const option = kind ? pickedPlace(offer, kind) : null;
+	if (!offer || !option) return null;
+	const why = offer.options[0] === option ? whyLine(offer) : null;
+	const room = option.check.room;
+	return {
+		place: option.place,
+		work: option.work ?? NO_WORK,
+		lines: [makesLine(option.place, there), ...(why ? [why] : []), makesNote()],
+		warnings: (room?.short ?? []).flatMap(
+			(short) => placeShort(short, room!, option.place, there) ?? []
+		),
+		facts: placeFacts(option.place, from),
+	};
 };
 
 const firstUsable = (options: readonly Option[], picked: string | null): string | null =>
@@ -365,13 +465,15 @@ const firstUsable = (options: readonly Option[], picked: string | null): string 
  * What the move does, a sentence each, for an agent going to `device` under
  * `account`. `work` is what both devices said of the work in its folder, or
  * none while nobody looked, or when the Mac's `maxd` leaves it behind.
+ * `makes` is the place that gets made first, when one is.
  */
 export const moveLines = (
 	view: ViewState,
 	agent: Agent,
 	device: DeviceId | null,
 	account: Account | undefined,
-	work: MoveWork | null = null
+	work: MoveWork | null = null,
+	makes: NewPlace | null = null
 ): string[] => {
 	const from = agentDevice(view, agent);
 	const fromName = from === null ? t("Unknown device") : deviceName(view, from);
@@ -380,7 +482,7 @@ export const moveLines = (
 	const there = device === null ? "" : deviceName(view, device);
 	const files =
 		work !== null
-			? workLines(work, fromName, there).lines
+			? workLines(work, fromName, there, makes?.code.from === "device").lines
 			: [
 					workspace
 						? t("Files and uncommitted changes in {{folder}} stay on {{device}}.", {
@@ -415,7 +517,8 @@ export const moveForm = (
 	view: ViewState,
 	agent: Agent,
 	choices: MoveChoices,
-	now: number
+	now: number,
+	look: MakeLook | null = null
 ): MoveForm => {
 	const devices = moveDeviceOptions(view, agent);
 	const device = firstUsable(devices, choices.device);
@@ -440,18 +543,43 @@ export const moveForm = (
 			: accounts;
 	const listed = modelsOf(view, account);
 	const model = local ? local.model : listed.some((m) => m.id === wanted) ? wanted : null;
-	const places = device === null ? [] : movePlaceOptions(view, device);
+	const same = device === null ? null : sameRepoPlace(view, agent, device);
+	const home = dispatcherDevice(view);
+	const from = agentDevice(view, agent);
+	const project = view.tables.workspace.get(agent.workspace)?.project ?? null;
+	const toMake: MakeWanted | null =
+		device !== null &&
+		account &&
+		same === null &&
+		project !== null &&
+		home !== null &&
+		from !== null &&
+		makesPlaces(view, home) &&
+		makesPlaces(view, device)
+			? {
+					key: [agent.id, device, account.id, model ?? ""].join(" "),
+					home,
+					agent: agent.id,
+					from,
+					to: device,
+					account: account.id,
+					model,
+				}
+			: null;
+	const looked = toMake !== null && look?.for === toMake.key ? look : null;
+	const offer = looked?.offer ?? null;
+	const places =
+		device === null ? [] : [...makeOptions(offer), ...movePlaceOptions(view, device)];
 	const place = places.some((o) => o.value === choices.place)
 		? choices.place
-		: device === null
-			? null
-			: sameRepoPlace(view, agent, device);
+		: (same ?? makeOptions(offer)[0]?.value ?? null);
 	const path = choices.path.trim();
 	const ran = agentMode(view, agent, agentDevice(view, agent));
 	const modes = device === null || !account ? [] : movedModes(view, device, account.vendor, ran);
 	const mode = modes.find((m) => m === choices.mode) ?? modes[0] ?? null;
 	const stop = inTurn(agent);
 	const name = device === null ? "" : deviceName(view, device);
+	const makes = formMakes(offer, place, from === null ? "" : deviceName(view, from), name);
 	const problem =
 		moveBlocked(view, agent) ??
 		(device === null
@@ -459,7 +587,9 @@ export const moveForm = (
 			: !account
 				? t("Sign in on {{device}} first.", { device: name })
 				: place === null
-					? t("Pick a folder on {{device}}.", { device: name })
+					? toMake !== null && looked === null
+						? t("Checking what MaxHQ could make on {{device}}…", { device: name })
+						: (looked?.reason ?? t("Pick a folder on {{device}}.", { device: name }))
 					: place === MOVE_FOLDER && !isAbsolutePath(path)
 						? t("Type the folder's full path, starting with /")
 						: null);
@@ -472,7 +602,10 @@ export const moveForm = (
 					place:
 						place === MOVE_FOLDER
 							? { type: "folder", path }
-							: { type: "workspace", workspace: place },
+							: {
+									type: "workspace",
+									workspace: makes?.place.workspace ?? place,
+								},
 					mode,
 				}
 			: null;
@@ -495,9 +628,11 @@ export const moveForm = (
 		mode,
 		lines: moveLines(view, agent, device, account),
 		stop,
-		action: stop ? t("Stop and move") : t("Move"),
+		action: makes ? t("Make it and move") : stop ? t("Stop and move") : t("Move"),
 		problem,
 		to,
+		wanted: toMake,
+		makes,
 	};
 };
 

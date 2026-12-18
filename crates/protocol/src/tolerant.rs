@@ -23,6 +23,7 @@ use crate::admission::AppKeyOrigin;
 use crate::agents::PeerRequest;
 use crate::attention::AnswerOutcome;
 use crate::dispatch::PlanOutcome;
+use crate::making::MakeWhy;
 use crate::message::{ActionOutcome, ErrorCode};
 use crate::run_gates::{GateKind, GateOutcome, ManualJobs, RunState, WatchState};
 use crate::timeline::ItemBody;
@@ -166,6 +167,13 @@ impl Unknown for GateOutcome {
 impl Unknown for RunState {
     fn unknown(_: &str) -> Self {
         Self::Unknown
+    }
+}
+
+/// A reason from a newer `maxd` reads as the one that claims least.
+impl Unknown for MakeWhy {
+    fn unknown(_: &str) -> Self {
+        Self::Only
     }
 }
 

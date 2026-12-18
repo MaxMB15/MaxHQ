@@ -1205,6 +1205,7 @@ pub fn default_settings(device: &Device) -> DeviceSettings {
         repeat_alert_minutes: maxhq_protocol::model::DEFAULT_REPEAT_ALERT_MINUTES,
         gitlab_containers: Default::default(),
         saved_files: Default::default(),
+        checkout_folder: None,
     }
 }
 

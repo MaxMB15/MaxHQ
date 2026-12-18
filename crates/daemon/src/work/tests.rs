@@ -1565,6 +1565,60 @@ mod planted {
     }
 }
 
+#[test]
+fn where_work_lands_in_a_checkout_that_isnt_there_yet_is_where_it_lands_once_it_is() {
+    let new = |starts: &str, whole| NewCheckout {
+        bytes: 1000,
+        files: 500,
+        starts: Some(starts.into()),
+        whole,
+    };
+    for (on, lands_on) in [("fix/login", "fix/login"), ("main", "main-2"), ("", "")] {
+        let ends = Ends::new();
+        match on {
+            "" => drop(ends.from.git(&["checkout", "-q", "--detach"])),
+            "main" => {}
+            on => drop(ends.from.git(&["switch", "-q", "-c", on])),
+        }
+        ends.from.write("a.txt", "changed\n");
+        ends.from.commit("its own");
+        let look = ends.look(&[]);
+        let fresh = ends.to.root.with_file_name("fresh");
+        let at = Where {
+            folder: fresh.clone(),
+            ..ends.at()
+        };
+        let foreseen = landing_in_new(&look, &at, &new("main", false));
+        assert!(foreseen.has.is_empty() && foreseen.stays.is_none());
+        let place = foreseen.lands.clone().expect("it lands");
+        if !on.is_empty() {
+            assert_eq!(place.branch, lands_on);
+        }
+        assert!(!fresh.exists() && !ends.trees().exists(), "it only looks");
+
+        // Now a clone is there.
+        let (pushed, there) = (ends.to.root.to_str().unwrap(), fresh.to_str().unwrap());
+        git_in(ends.to.temp.path(), &["clone", "-q", pushed, there]);
+        let found = landing(&look, &at);
+        assert!(!found.has.is_empty());
+        assert_eq!(found.lands, Some(place), "from {on:?}");
+        assert_eq!(found.limit_mb, foreseen.limit_mb);
+    }
+
+    // One made of the agent's own branches has its commits too.
+    let ends = Ends::new();
+    let look = ends.look(&[]);
+    let all = landing_in_new(&look, &ends.at(), &new("main", true));
+    assert_eq!(all.has, [look.head.as_str()]);
+    // The disk has to hold the checkout, the worktree and the work.
+    let big = NewCheckout {
+        bytes: u64::MAX / 2,
+        ..new("main", false)
+    };
+    let full = landing_in_new(&look, &ends.at(), &big).stays;
+    assert!(matches!(full, Some(WorkStays::NoRoom { .. })), "{full:?}");
+}
+
 /// The steps in a container, each end in a work folder of its own.
 mod inside {
     use super::*;
@@ -1759,6 +1813,57 @@ mod inside {
         assert_eq!(to.trees(), Vec::<String>::new());
         assert_eq!(to.git(&["branch", "--format=%(refname:short)"]), "main");
         assert!(to.inside.is_idle());
+    }
+
+    #[tokio::test]
+    async fn where_work_lands_in_a_new_container_is_where_its_guest_lands_it() {
+        for (on, lands_on) in [("fix/login", "fix/login"), ("main", "main-2")] {
+            let (from, to, _remote) = two().await;
+            // The agent on the branch the checkout itself is on works in it.
+            let old = if on == "main" {
+                from.work().join("repo")
+            } else {
+                from.agent(on).await
+            };
+            fs::write(old.join("new.txt"), "new\n").unwrap();
+            let cwd = old.display().to_string();
+            let step = WorkStep::Look {
+                cwd,
+                has: Vec::new(),
+                env: None,
+                others: Vec::new(),
+            };
+            let WorkAnswer::Looked { look } = from.ask(step).await else {
+                panic!("it looks");
+            };
+            // What a device foresees before the container is there.
+            let at = Where {
+                folder: to.work(),
+                home: Home::Container(to.work()),
+                kept: ProjectWorktrees::default(),
+                limit_mb: 1000,
+                unproven: false,
+                now: Timestamp(1),
+            };
+            let new = NewCheckout {
+                bytes: 0,
+                files: 0,
+                starts: Some("main".into()),
+                whole: false,
+            };
+            let foreseen = landing_in_new(&look, &at, &new);
+            assert_eq!(foreseen.boxed, Some(true));
+            let place = foreseen.lands.expect("it lands");
+            assert_eq!(place.branch, lands_on);
+            let step = WorkStep::Landing {
+                look,
+                unproven: false,
+            };
+            let WorkAnswer::Landing { landing } = to.ask(step).await else {
+                panic!("it says where");
+            };
+            assert_eq!(landing.lands, Some(place), "from {on}");
+        }
     }
 
     #[tokio::test]

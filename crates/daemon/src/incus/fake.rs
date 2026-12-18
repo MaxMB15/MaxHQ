@@ -154,6 +154,9 @@ pub struct State {
     pub state_delay: Duration,
     /// The disk each instance's root uses, in bytes, as its state reports.
     pub disk_used: BTreeMap<String, u64>,
+    /// The images on the device. Making an instance from one that isn't here
+    /// adds it, as Incus fetches it.
+    pub images: Vec<Value>,
     /// Finished operations, by ID.
     operations: BTreeMap<String, Value>,
     /// Streamed execs waiting for their WebSockets, by operation ID.
@@ -567,12 +570,21 @@ fn respond(
             sync(Value::Array(state.instances.values().cloned().collect()))
         }
         ("POST", "/1.0/instances") => create(&mut state, body),
+        ("GET", "/1.0/images?recursion=1") => sync(Value::Array(state.images.clone())),
         // The pools and networks stay the recorded ones; the log keeps
         // what was asked.
         ("POST", "/1.0/storage-pools" | "/1.0/networks") => sync(Value::Null),
         _ => {
             if let Some(pool) = target.strip_prefix("/1.0/storage-pools/") {
                 storage_pool(&state, pool)
+            } else if let Some(image) = target.strip_prefix("/1.0/images/") {
+                let before = state.images.len();
+                state.images.retain(|kept| kept["fingerprint"] != image);
+                if state.images.len() == before {
+                    error(404, "Image not found")
+                } else {
+                    state.finish(json!({}))
+                }
             } else if let Some(rest) = target.strip_prefix("/1.0/instances/")
                 && let Some((name, path)) = rest.split_once("/files?path=")
                 && matches!(method, "GET" | "HEAD")
@@ -657,8 +669,31 @@ fn create(state: &mut State, body: Value) -> (u16, Value) {
     instance["expanded_config"] = body["config"].clone();
     instance["devices"] = body["devices"].clone();
     instance["profiles"] = body["profiles"].clone();
+    if let Some(alias) = body["source"]["alias"].as_str() {
+        let there = |image: &Value| image["update_source"]["alias"] == alias;
+        if !state.images.iter().any(there) {
+            state.images.push(image(alias, true));
+        }
+        let base = state.images.iter().find(|image| there(image));
+        instance["config"]["volatile.base_image"] =
+            base.map_or(Value::Null, |image| image["fingerprint"].clone());
+    }
     state.instances.insert(name, instance);
     state.finish(json!({}))
+}
+
+/// An image from the server MaxHQ's containers start from. `cached` is
+/// false for one you fetched by hand.
+pub fn image(alias: &str, cached: bool) -> Value {
+    json!({
+        "fingerprint": format!("print-of-{}", alias.replace('/', "-")),
+        "cached": cached,
+        "update_source": {
+            "alias": alias,
+            "server": super::IMAGE_SERVER,
+            "protocol": "simplestreams",
+        },
+    })
 }
 
 /// A create that copies `source`, an instance or `<instance>/<snapshot>`,

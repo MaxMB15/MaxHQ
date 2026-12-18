@@ -6,24 +6,31 @@ import { describe, expect, it, vi } from "vitest";
 
 import App from "@/App";
 import { mockSource } from "@/data/mock-source";
-import { FOLDERS_SINCE, MOVE_AGENT_SINCE, type MoveWork } from "@maxhq/shared/bindings";
+import {
+	FOLDERS_SINCE,
+	MOVE_AGENT_SINCE,
+	MOVE_MAKES_SINCE,
+	type MoveWork,
+} from "@maxhq/shared/bindings";
 import { DEVBOX, DEVBOX_CLAUDE, MAC, MHQ_WORKSPACE } from "@maxhq/shared/data/mock-view";
 import type { DataSource } from "@maxhq/shared/data/source";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import { NOW } from "@maxhq/shared/test/build";
 import { createUiStore } from "@maxhq/shared/ui/store";
 
-// The app on the sample source, with every device's maxd speaking `protocol`.
-const renderApp = (protocol: number = MOVE_AGENT_SINCE) => {
+// The app on the sample source, with every device's maxd speaking `protocol`
+// and the workspace `without` and its agents left out.
+const renderApp = (protocol: number = MOVE_AGENT_SINCE, without?: string) => {
 	const source = mockSource({ now: () => NOW, tick: false });
 	const snapshot = source.snapshot;
 	const speaking: DataSource["snapshot"] = async () => {
 		const state = await snapshot();
 		return {
 			...state,
-			entities: state.entities.map((e) =>
-				e.entity === "device_link" ? { ...e, protocol } : e
-			),
+			entities: state.entities
+				.filter((e) => !(e.entity === "workspace" && e.id === without))
+				.filter((e) => !(e.entity === "agent" && e.workspace === without))
+				.map((e) => (e.entity === "device_link" ? { ...e, protocol } : e)),
 		};
 	};
 	Object.assign(source, { snapshot: speaking });
@@ -64,6 +71,46 @@ const anotherFolder = async (dialog: ReturnType<typeof within>) => {
 };
 
 describe("moving an agent", () => {
+	it("makes a place for a project the device lacks, and Stop calls it off", async () => {
+		// devbox has nothing of Comet without its container there.
+		const source = renderApp(MOVE_MAKES_SINCE, "ws-bravo");
+		const look = vi.spyOn(source, "lookAtMake");
+		const work = vi.spyOn(source, "lookAtMove");
+		const move = vi.spyOn(source, "moveAgent");
+		const stop = vi.spyOn(source, "stopMaking");
+		await openAgent("Comet", /Seek bar thumbnails/);
+		const dialog = await openMove("Seek bar thumbnails");
+		const makes = within(
+			await dialog.findByRole("region", { name: "What MaxHQ makes there first" })
+		);
+		expect(look).toHaveBeenCalledTimes(1);
+		expect(makes.getByText(/doesn't have this project yet/)).toBeInTheDocument();
+		expect(makes.getByText("Disk it takes")).toBeInTheDocument();
+		// What it could make says what becomes of the work, so nobody asks about
+		// a place that isn't there.
+		work.mockClear();
+		const inside =
+			/^Lands in a worktree of its own on devbox: \/home\/agent\/work\/\.worktrees\//;
+		expect(dialog.getByText(inside)).toBeInTheDocument();
+		fireEvent.click(dialog.getByRole("button", { name: "Make it and move" }));
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		const made = move.mock.calls[0]?.[6];
+		expect(made).toBeTruthy();
+		const lands = { path: expect.stringContaining("/home/agent/work/.worktrees/") };
+		expect(move.mock.calls[0]?.[5]).toMatchObject({ lands });
+		expect(work).not.toHaveBeenCalled();
+		expect(move.mock.calls[0]?.[3].place).toEqual({
+			type: "workspace",
+			workspace: made?.workspace,
+		});
+		// The agent's view says how it goes until you stop it.
+		const line = await screen.findByRole("region", { name: /^Making / });
+		expect(within(line).getByRole("status")).toHaveTextContent(/^Step 1 of 6: /);
+		fireEvent.click(within(line).getByRole("button", { name: "Stop" }));
+		await waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(screen.queryByRole("region", { name: /^Making / })).toBeNull());
+	});
+
 	it("offers the accounts there, and a way to sign in to a vendor that isn't", async () => {
 		renderApp();
 		await openAgent("Comet", /Seek bar thumbnails/);

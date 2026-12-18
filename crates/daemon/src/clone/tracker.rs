@@ -32,6 +32,8 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tracing::warn;
 
+use super::made::{self, ForMove};
+
 /// How long git may say nothing before the clone shows as stalled. Git
 /// prints nothing while a transfer waits on the network, and the kernel
 /// can take many minutes to give up on a dead connection.
@@ -79,6 +81,8 @@ pub struct Spec {
     /// Whether the folder was there, empty, before the clone, so taking
     /// a partial checkout away leaves it.
     existed: bool,
+    /// Set for a clone a move makes.
+    made: Option<ForMove>,
 }
 
 impl Spec {
@@ -91,6 +95,16 @@ impl Spec {
             folder,
             url: String::new(),
             existed: false,
+            made: None,
+        }
+    }
+
+    /// The folder git clones into: the checkout's own, or for a move one
+    /// beside it.
+    fn into(&self) -> PathBuf {
+        match &self.made {
+            Some(made) => made::staging(&self.folder, made.key),
+            None => self.folder.clone(),
         }
     }
 }
@@ -157,13 +171,14 @@ impl Tracker {
 
     /// Starts cloning `url` into a new folder `name` in `parent`, for
     /// `project`. The answer is the folder's workspace, and the clone goes
-    /// on after it.
+    /// on after it. `made` is set for a move's.
     pub async fn start(
         self: &Arc<Self>,
         project: ProjectId,
         url: String,
         parent: String,
         name: String,
+        made: Option<ForMove>,
     ) -> Result<WorkspaceId, String> {
         let _turn = self.actions.lock().await;
         let tracker = self.clone();
@@ -176,13 +191,23 @@ impl Tracker {
             if tracker.lock().contains_key(&workspace) {
                 return Err("A clone into this destination is already in progress.".to_owned());
             }
-            let existed = check_destination(&folder)?;
+            // A move's never goes in a folder that's there, not even an
+            // empty one.
+            let existed = match &made {
+                Some(made) => {
+                    made::free(&folder)?;
+                    made::clear(&folder, made.key)?;
+                    false
+                }
+                None => check_destination(&folder)?,
+            };
             Ok(Spec {
                 workspace,
                 project,
                 folder,
                 url,
                 existed,
+                made,
             })
         };
         let spec = tokio::task::spawn_blocking(claim)
@@ -264,6 +289,11 @@ impl Tracker {
         Ok(())
     }
 
+    /// Where a clone here stands, or none when none runs or waits there.
+    pub fn state(&self, workspace: WorkspaceId) -> Option<CloneState> {
+        self.lock().get(&workspace).map(|entry| entry.state.clone())
+    }
+
     fn lock(&self) -> MutexGuard<'_, HashMap<WorkspaceId, Entry>> {
         self.clones.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -288,7 +318,11 @@ impl Tracker {
 
     async fn run(self: Arc<Self>, spec: Spec, stopped: oneshot::Receiver<()>) {
         let workspace = spec.workspace;
-        match self.git_clone(&spec, stopped).await {
+        let ended = match self.git_clone(&spec, stopped).await {
+            Ended::Cloned => landed(&spec).await,
+            ended => ended,
+        };
+        match ended {
             Ended::Cloned => {
                 // It's no longer a clone before the sink hears, so a late
                 // cancel can't take the checkout away.
@@ -310,7 +344,8 @@ impl Tracker {
     /// Runs `git clone --progress` in the folder's parent, passing on its
     /// progress, until it ends or `stopped` fires.
     async fn git_clone(&self, spec: &Spec, mut stopped: oneshot::Receiver<()>) -> Ended {
-        let (Some(parent), Some(name)) = (spec.folder.parent(), spec.folder.file_name()) else {
+        let into = spec.into();
+        let (Some(parent), Some(name)) = (into.parent(), into.file_name()) else {
             return Ended::Failed(NOT_CLONED.to_owned());
         };
         let mut git = Command::new(&self.git);
@@ -429,6 +464,19 @@ impl Tracker {
     }
 }
 
+/// Moves a move's finished clone to its place. Any other is there already.
+async fn landed(spec: &Spec) -> Ended {
+    let Some(made) = spec.made.clone() else {
+        return Ended::Cloned;
+    };
+    let (into, folder) = (spec.into(), spec.folder.clone());
+    match tokio::task::spawn_blocking(move || made::land(&into, &folder, &made)).await {
+        Ok(Ok(())) => Ended::Cloned,
+        Ok(Err(reason)) => Ended::Failed(reason),
+        Err(_) => Ended::Failed(NOT_CLONED.to_owned()),
+    }
+}
+
 /// Stops a run and waits for its git to go.
 async fn stop(run: Run) {
     let _ = run.stop.send(());
@@ -510,6 +558,9 @@ async fn discard_off_loop(spec: Spec) -> Result<(), String> {
 /// anything else in it came from somewhere other than the clone. A folder
 /// that was there before the clone stays, empty.
 fn discard(spec: &Spec) -> Result<(), String> {
+    if let Some(made) = &spec.made {
+        return made::clear(&spec.folder, made.key);
+    }
     let folder = &spec.folder;
     let names: Vec<OsString> = match fs::read_dir(folder) {
         Ok(entries) => entries.flatten().map(|entry| entry.file_name()).collect(),

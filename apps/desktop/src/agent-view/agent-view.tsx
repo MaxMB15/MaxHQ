@@ -45,6 +45,7 @@ import type { JumpTarget } from "./jump";
 import { LoadingModel } from "./loading-model";
 import { OutsideBanner } from "./outside-banner";
 import { TimelineQuotes } from "./quotes";
+import { MakingBanner } from "./making-banner";
 import { MovedBanner, movedAway } from "./moved-banner";
 import { canResume, ResumeBanner } from "./resume-banner";
 import { RunawayCards } from "./runaway-card";
@@ -180,6 +181,7 @@ export const AgentView = ({
 					<AwayAskCard agent={agent.id} />
 				</RowProvider>
 				<CloneBanner workspace={agent.workspace} className="shrink-0 px-7 pb-2" />
+				<MakingBanner agent={agent.id} />
 				{observed ? <OutsideBanner agent={agent} /> : null}
 				{movedAway(agent) ? (
 					<MovedBanner agent={agent} />

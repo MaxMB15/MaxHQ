@@ -32,6 +32,7 @@ use maxhq_protocol::ids::{
 };
 use maxhq_protocol::limits::RunawayKind;
 use maxhq_protocol::local_models::ModelAction;
+use maxhq_protocol::making::NewPlace;
 use maxhq_protocol::message::{
     ActionOutcome, AgentPlace, AgentSpec, AttachmentSource, HostLoad, IgnoredFile, SendMode,
     TakeOverMode, ToolTarget, UserInput,
@@ -1145,6 +1146,10 @@ pub enum Request {
         stop: bool,
         #[serde(default)]
         work: Option<Box<MoveWork>>,
+        /// The place you said yes to having made there first.
+        #[serde(default)]
+        #[specta(optional)]
+        make: Option<Box<NewPlace>>,
     },
     /// Asks what such a move would do with the work in the agent's folder.
     /// Answers with nothing to take along as none of it, and with null when
@@ -1154,6 +1159,24 @@ pub enum Request {
         agent: AgentId,
         from: DeviceId,
         to: MoveTo,
+    },
+    /// Asks what the device `to` could make for an agent on `from` that
+    /// would move there, when the agent's project isn't there, through the
+    /// `maxd` on `device`, the one the app runs with.
+    LookAtMake {
+        device: DeviceId,
+        agent: AgentId,
+        from: DeviceId,
+        to: DeviceId,
+        account: AccountId,
+        #[serde(default)]
+        model: Option<String>,
+    },
+    /// Calls off a move whose place is being made, at `device`, the one the
+    /// app runs with.
+    StopMaking {
+        device: DeviceId,
+        making: IdempotencyKey,
     },
     // Terminals. Each goes to the device of the agent it runs for, and
     // only a device whose `maxd` holds terminals takes one.
@@ -1527,6 +1550,8 @@ pub enum Response {
     ActOnChat(ActionOutcome),
     MoveAgent(ActionOutcome),
     LookAtMove(Option<MoveWork>),
+    LookAtMake(ActionOutcome),
+    StopMaking(ActionOutcome),
     TerminalOpen(ActionOutcome),
     TerminalAttach,
     TerminalDetach,
@@ -1785,6 +1810,8 @@ impl Request {
             Self::ActOnChat { .. } => "act_on_chat",
             Self::MoveAgent { .. } => "move_agent",
             Self::LookAtMove { .. } => "look_at_move",
+            Self::LookAtMake { .. } => "look_at_make",
+            Self::StopMaking { .. } => "stop_making",
             Self::TerminalOpen { .. } => "terminal_open",
             Self::TerminalAttach { .. } => "terminal_attach",
             Self::TerminalDetach { .. } => "terminal_detach",
@@ -2045,6 +2072,8 @@ impl Response {
             Self::ActOnChat(_) => "act_on_chat",
             Self::MoveAgent(_) => "move_agent",
             Self::LookAtMove(_) => "look_at_move",
+            Self::LookAtMake(_) => "look_at_make",
+            Self::StopMaking(_) => "stop_making",
             Self::TerminalOpen(_) => "terminal_open",
             Self::TerminalAttach => "terminal_attach",
             Self::TerminalDetach => "terminal_detach",
@@ -3482,6 +3511,7 @@ impl<C: Connector> App<C> {
                 to,
                 stop,
                 work,
+                make,
             } => {
                 let action = ClientMessage::MoveAgent {
                     key,
@@ -3490,6 +3520,7 @@ impl<C: Connector> App<C> {
                     to,
                     stop,
                     work,
+                    make,
                 };
                 Response::MoveAgent(devices.act_on(device, action).await?)
             }
@@ -3512,6 +3543,28 @@ impl<C: Connector> App<C> {
                     }
                     Some(other) => return Err(lookup_failed(other)),
                 }
+            }
+            Request::LookAtMake {
+                device,
+                agent,
+                from,
+                to,
+                account,
+                model,
+            } => {
+                let action = ClientMessage::LookAtMake {
+                    key,
+                    agent,
+                    from,
+                    to,
+                    account,
+                    model,
+                };
+                Response::LookAtMake(devices.act_on(device, action).await?)
+            }
+            Request::StopMaking { device, making } => {
+                let action = ClientMessage::StopMaking { key, making };
+                Response::StopMaking(devices.act_on(device, action).await?)
             }
             Request::TerminalOpen {
                 agent,

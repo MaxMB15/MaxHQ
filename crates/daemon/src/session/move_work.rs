@@ -63,7 +63,7 @@ use crate::worktrees::{self, Tree};
 
 /// How long one part of the work may take to come or go, so a link that
 /// hangs is tried again.
-const PART_WITHIN: Duration = Duration::from_secs(60);
+pub(super) const PART_WITHIN: Duration = Duration::from_secs(60);
 /// How long packing or landing may take.
 pub(super) const STEP_WITHIN: Duration = Duration::from_secs(25 * 60);
 /// How long a device may be out of reach before the move gives up, and how
@@ -85,7 +85,7 @@ const CLEAR_WITHIN: Duration = Duration::from_secs(30);
 const AWAY: Duration = Duration::from_secs(30 * 60);
 /// How often the work starts over when a device lost what came so far, as
 /// one whose `maxd` restarted does.
-const STARTS: u32 = 3;
+pub(super) const STARTS: u32 = 3;
 
 /// What both devices say about a move and the work that's in the agent's
 /// folder.
@@ -96,7 +96,15 @@ pub(super) struct Looked {
     /// What the move does with it, or none when there is none.
     pub(super) work: Option<MoveWork>,
     /// The commits the other device has.
-    has: Vec<String>,
+    pub(super) has: Vec<String>,
+}
+
+/// What the device an agent is on says about the work in its folder.
+pub(super) struct Found {
+    /// Whether there is any that isn't pushed, when that can be told.
+    pub(super) unsaved: Option<bool>,
+    /// What it is. None when there's none, or when that device can't say.
+    pub(super) look: Option<Box<WorkLook>>,
 }
 
 /// Work that goes along.
@@ -458,7 +466,12 @@ impl Manager {
     }
 
     /// Where work for an agent in `folder` of `workspace` lands here.
-    fn lands_in(&self, folder: PathBuf, workspace: WorkspaceId, unproven: bool) -> work::Where {
+    pub(super) fn lands_in(
+        &self,
+        folder: PathBuf,
+        workspace: WorkspaceId,
+        unproven: bool,
+    ) -> work::Where {
         work::Where {
             folder,
             home: work::Home::Device {
@@ -616,50 +629,58 @@ impl Mover {
         project: Option<ProjectId>,
         unproven: bool,
     ) -> Result<Looked, String> {
-        let (unsaved, first) = self.look_at_work(at, Vec::new()).await?;
+        let found = self.look_at_work(at, Vec::new()).await?;
         let check = AgentMoveStep::Check {
             to: to.clone(),
             project,
-            work: first.clone(),
+            work: found.look.clone(),
             unproven,
         };
         let check = match self.step(to.device, check).await {
             ActionOutcome::Checked { check } => check,
             other => return Err(failure(&other)),
         };
-        if unsaved == Some(false) {
-            return Ok(Looked {
-                check,
-                unsaved,
-                work: None,
-                has: Vec::new(),
-            });
-        }
-        let has = check.work.as_ref().map(|landing| landing.has.clone());
-        let has = has.unwrap_or_default();
-        // Now that the other device said what it has, what goes is known.
-        let look = if has.is_empty() {
-            first
-        } else {
-            self.look_at_work(at, has.clone()).await?.1
-        };
-        let work = rules::plan(look.as_deref(), check.work.as_deref());
+        let (work, has) = self.becomes(at, &found, check.work.as_deref()).await?;
         Ok(Looked {
             check,
-            unsaved,
-            work: Some(work),
+            unsaved: found.unsaved,
+            work,
             has,
         })
     }
 
-    /// What the device an agent is on says about the work in its folder:
-    /// whether there is any, and what, held to what it can say when it's
-    /// another device. An older `maxd` there says nothing of it.
-    async fn look_at_work(
+    /// What a move does with the work `found` in the folder of the agent
+    /// `at`, given where the other device says it lands. None when there is
+    /// none. With the commits that device has.
+    pub(super) async fn becomes(
+        &self,
+        at: AgentAt,
+        found: &Found,
+        landing: Option<&WorkLanding>,
+    ) -> Result<(Option<MoveWork>, Vec<String>), String> {
+        if found.unsaved == Some(false) {
+            return Ok((None, Vec::new()));
+        }
+        let has = landing.map(|landing| landing.has.clone());
+        let has = has.unwrap_or_default();
+        // Now that the other device said what it has, what goes is known.
+        let work = if has.is_empty() {
+            rules::plan(found.look.as_deref(), landing)
+        } else {
+            let again = self.look_at_work(at, has.clone()).await?;
+            rules::plan(again.look.as_deref(), landing)
+        };
+        Ok((Some(work), has))
+    }
+
+    /// What the device an agent is on says about the work in its folder,
+    /// held to what it can say when it's another device. An older `maxd`
+    /// there says nothing of it.
+    pub(super) async fn look_at_work(
         &self,
         at: AgentAt,
         has: Vec<String>,
-    ) -> Result<(Option<bool>, Option<Box<WorkLook>>), String> {
+    ) -> Result<Found, String> {
         let step = AgentMoveStep::LookAtWork {
             agent: at.agent,
             has,
@@ -672,10 +693,16 @@ impl Mover {
                 } else {
                     work.map(|look| held(*look))
                 };
-                Ok((unsaved, work))
+                Ok(Found {
+                    unsaved,
+                    look: work,
+                })
             }
             Ok(outcome @ ActionOutcome::UnknownAgent) => Err(failure(&outcome)),
-            Ok(_) => Ok((None, None)),
+            Ok(_) => Ok(Found {
+                unsaved: None,
+                look: None,
+            }),
             Err(Unreachable(reason)) => Err(reason),
         }
     }
@@ -801,50 +828,17 @@ impl Mover {
             unproven: taking.unproven,
         };
         let expect = self.patient(to.device, expect, PART_WITHIN).await?;
-        let mut at = match expect {
+        let at = match expect {
             ActionOutcome::WorkTaken { next, window_end } => (next, window_end),
             other => return Err(Broke::Over(failure(&other))),
         };
         info!(agent = %was.agent, bytes = total, "sending an agent's work to another device");
-        // What a part of that size comes to in base64.
-        let most = MAX_WORK_PART.div_ceil(3) * 4;
-        // Files may come out wrong and go again, and parts can be half as
-        // big on a slow link. More than that gets nowhere.
-        let mut left = total.saturating_mul(8).div_ceil(MAX_WORK_PART as u64) + 64;
-        while at.0 < total {
-            let (offset, window_end) = at;
-            left = left.checked_sub(1).ok_or_else(|| {
-                Broke::Over("The other device asked for the same over and over.".to_owned())
-            })?;
-            let room = window_end.saturating_sub(offset).min(MAX_WORK_PART as u64);
-            let read = AgentMoveStep::ReadWork {
-                key,
-                offset,
-                len: u32::try_from(room).unwrap_or(u32::MAX),
-            };
-            // A device that lost what it had says so, and then all of it
-            // goes again.
-            let data = match self.patient(was.device, read, PART_WITHIN).await? {
-                ActionOutcome::WorkPart { data } if !data.is_empty() && data.len() <= most => data,
-                ActionOutcome::WorkPart { .. } => {
-                    return Err(Broke::Over("A part of the work came out wrong.".to_owned()))
-                }
-                other => return Err(Broke::Again(failure(&other))),
-            };
-            let write = AgentMoveStep::WriteWork { key, offset, data };
-            at = match self.patient(to.device, write, PART_WITHIN).await? {
-                // It goes back to a file's start when that came out wrong,
-                // and gives up itself after a few.
-                ActionOutcome::WorkTaken { next, window_end } if next != offset => {
-                    (next, window_end)
-                }
-                ActionOutcome::WorkTaken { .. } => {
-                    let reason = "The other device didn't take a part of the work.";
-                    return Err(Broke::Again(reason.to_owned()));
-                }
-                other => return Err(Broke::Again(failure(&other))),
-            };
-        }
+        let step = |part| match part {
+            Part::Read { offset, len } => AgentMoveStep::ReadWork { key, offset, len },
+            Part::Write { offset, data } => AgentMoveStep::WriteWork { key, offset, data },
+        };
+        self.hand_over((was.device, to.device), total, at, step, |_| ())
+            .await?;
         let land = AgentMoveStep::LandWork { key };
         match self.patient(to.device, land, STEP_WITHIN).await? {
             ActionOutcome::WorkLanded {
@@ -858,6 +852,57 @@ impl Mover {
             ActionOutcome::Refused { reason } if reason == work::GONE => Err(Broke::Again(reason)),
             other => Err(Broke::Over(failure(&other))),
         }
+    }
+
+    /// Takes `total` bytes from one device to the other in parts, each with
+    /// the step that `step` makes of it. The part that starts at `at.0` comes
+    /// first, and may go as far as `at.1`. `told` hears how far it is.
+    pub(super) async fn hand_over(
+        &self,
+        (from, to): (DeviceId, DeviceId),
+        total: u64,
+        mut at: (u64, u64),
+        step: impl Fn(Part) -> AgentMoveStep,
+        mut told: impl FnMut(u64),
+    ) -> Result<(), Broke> {
+        // What a part of that size comes to in base64.
+        let most = MAX_WORK_PART.div_ceil(3) * 4;
+        // Files may come out wrong and go again, and parts can be half as
+        // big on a slow link. More than that gets nowhere.
+        let mut left = total.saturating_mul(8).div_ceil(MAX_WORK_PART as u64) + 64;
+        while at.0 < total {
+            let (offset, window_end) = at;
+            left = left.checked_sub(1).ok_or_else(|| {
+                Broke::Over("The other device asked for the same over and over.".to_owned())
+            })?;
+            told(offset);
+            let room = window_end.saturating_sub(offset).min(MAX_WORK_PART as u64);
+            let len = u32::try_from(room).unwrap_or(u32::MAX);
+            // A device that lost what it had says so, and then all of it
+            // goes again.
+            let read = step(Part::Read { offset, len });
+            let data = match self.patient(from, read, PART_WITHIN).await? {
+                ActionOutcome::WorkPart { data } if !data.is_empty() && data.len() <= most => data,
+                ActionOutcome::WorkPart { .. } => {
+                    return Err(Broke::Over("A part of it came out wrong.".to_owned()))
+                }
+                other => return Err(Broke::Again(failure(&other))),
+            };
+            let write = step(Part::Write { offset, data });
+            at = match self.patient(to, write, PART_WITHIN).await? {
+                // It goes back to a file's start when that came out wrong,
+                // and gives up itself after a few.
+                ActionOutcome::WorkTaken { next, window_end } if next != offset => {
+                    (next, window_end)
+                }
+                ActionOutcome::WorkTaken { .. } => {
+                    let reason = "The other device didn't take a part of it.";
+                    return Err(Broke::Again(reason.to_owned()));
+                }
+                other => return Err(Broke::Again(failure(&other))),
+            };
+        }
+        Ok(())
     }
 
     /// Asks `device` for a step that can be asked for again, until it
@@ -939,7 +984,23 @@ pub(super) fn shown(mut work: MoveWork) -> MoveWork {
     work
 }
 
-/// Why sending the work stopped.
+/// One step of taking files over.
+pub(super) enum Part {
+    /// Reads the next part, of at most `len` bytes.
+    Read {
+        /// Where it starts.
+        offset: u64,
+        len: u32,
+    },
+    /// Hands it to the other device, in base64.
+    Write {
+        /// Where it starts.
+        offset: u64,
+        data: String,
+    },
+}
+
+/// Why sending files stopped.
 pub(super) enum Broke {
     /// It can't go.
     Over(String),

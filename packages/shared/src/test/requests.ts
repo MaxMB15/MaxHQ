@@ -12,6 +12,7 @@ import type {
 	InlineRef,
 	MoveTo,
 	MoveWork,
+	NewPlace,
 	Limits,
 	Permission,
 	ProjectSettings,
@@ -56,6 +57,13 @@ const MOVE_TO: MoveTo = {
 };
 
 const MOVE_WORK: MoveWork = { commits: 1, files: 2, ignored: 0, bytes: 1200 };
+const NEW_PLACE: NewPlace = {
+	workspace: "workspace-1",
+	kind: { kind: "checkout", folder: "/code/app" },
+	code: { from: "device" },
+	bytes: 1,
+	sized: true,
+};
 
 export const INPUT: UserInput = { text: "hello", attachments: [] };
 export const ANSWER: AttentionAnswer = { type: "option", id: "allow" };
@@ -216,7 +224,7 @@ export const ACTIONS: Case[] = [
 	],
 	[
 		"moveAgent",
-		(s) => s.moveAgent("device-1", "agent-1", "device-2", MOVE_TO, false, MOVE_WORK),
+		(s) => s.moveAgent("device-1", "agent-1", "device-2", MOVE_TO, false, MOVE_WORK, NEW_PLACE),
 		{
 			kind: "move_agent",
 			device: "device-1",
@@ -225,7 +233,26 @@ export const ACTIONS: Case[] = [
 			to: MOVE_TO,
 			stop: false,
 			work: MOVE_WORK,
+			make: NEW_PLACE,
 		},
+	],
+	[
+		"lookAtMake",
+		(s) => s.lookAtMake("device-1", "agent-1", "device-2", "device-3", "account-1", null),
+		{
+			kind: "look_at_make",
+			device: "device-1",
+			agent: "agent-1",
+			from: "device-2",
+			to: "device-3",
+			account: "account-1",
+			model: null,
+		},
+	],
+	[
+		"stopMaking",
+		(s) => s.stopMaking("device-1", "making-1"),
+		{ kind: "stop_making", device: "device-1", making: "making-1" },
 	],
 	[
 		"renameAgent",

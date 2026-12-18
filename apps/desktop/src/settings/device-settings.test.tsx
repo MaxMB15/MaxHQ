@@ -202,6 +202,7 @@ describe("device settings", () => {
 			repeat_alert_minutes: 10,
 			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			saved_files: SAVED_FILES_DEFAULTS,
+			checkout_folder: null,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -262,6 +263,7 @@ describe("device settings", () => {
 			repeat_alert_minutes: 10,
 			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			saved_files: SAVED_FILES_DEFAULTS,
+			checkout_folder: null,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -346,6 +348,7 @@ describe("device settings", () => {
 			repeat_alert_minutes: 10,
 			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			saved_files: SAVED_FILES_DEFAULTS,
+			checkout_folder: null,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -417,15 +420,40 @@ describe("device settings", () => {
 		).toBeInTheDocument();
 	});
 
+	it("keeps the folder moves make checkouts in, and goes back to the default", async () => {
+		const { source } = await renderDevice("link-devbox");
+		const save = vi.spyOn(source, "setDeviceSettings");
+		const card = within(await section("devbox"));
+		const field = card.getByRole("textbox", { name: "Folder for new checkouts" });
+		expect(field).toHaveValue("");
+		const form = field.closest("form");
+		if (!form) throw new Error("the field has a form of its own");
+		expect(within(form).getByRole("button", { name: "Save" })).toBeDisabled();
+		fireEvent.change(field, { target: { value: " ~/code " } });
+		fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+		await waitFor(() =>
+			expect(save).toHaveBeenLastCalledWith(
+				expect.objectContaining({ checkout_folder: "~/code" })
+			)
+		);
+		await waitFor(() => expect(field).toHaveValue("~/code"));
+		fireEvent.click(within(form).getByRole("button", { name: "Reset to default" }));
+		await waitFor(() =>
+			expect(save).toHaveBeenLastCalledWith(
+				expect.objectContaining({ checkout_folder: null })
+			)
+		);
+	});
+
 	it("can't change a device that isn't connected", async () => {
 		await renderDevice("link-devbox", "tailscale_off");
 		expect(await mode("devbox")).toBeDisabled();
 		// The default mode, both Compact at defaults, the guidance on replies,
-		// both usage limits, the reset notice, the placement and the room for
-		// moves each say it.
+		// both usage limits, the reset notice, the placement, the room for
+		// moves and the folder for their checkouts each say it.
 		expect(
 			within(await section("devbox")).getAllByText("Connect to devbox to change it.")
-		).toHaveLength(9);
+		).toHaveLength(10);
 	});
 
 	it("shows the network and pool new workspaces get", async () => {
@@ -493,6 +521,7 @@ describe("device settings", () => {
 			repeat_alert_minutes: 10,
 			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			saved_files: SAVED_FILES_DEFAULTS,
+			checkout_folder: null,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -558,6 +587,7 @@ describe("device settings", () => {
 			repeat_alert_minutes: 10,
 			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			saved_files: SAVED_FILES_DEFAULTS,
+			checkout_folder: null,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -637,6 +667,7 @@ describe("device settings", () => {
 			repeat_alert_minutes: 10,
 			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			saved_files: SAVED_FILES_DEFAULTS,
+			checkout_folder: null,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -824,6 +855,7 @@ describe("device settings", () => {
 			repeat_alert_minutes: 10,
 			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			saved_files: SAVED_FILES_DEFAULTS,
+			checkout_folder: null,
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],

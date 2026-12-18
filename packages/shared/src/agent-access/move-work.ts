@@ -225,19 +225,24 @@ const going = (work: MoveWork, from: string, to: string): string[] => {
 /**
  * The lines about the work of an agent that goes from `from` to `to`.
  * `work` is null when everything in its folder is committed and pushed.
+ * With `sent` the project's own code comes from that device too, with
+ * commits that may not be pushed anywhere.
  */
 export const workLines = (
 	work: MoveWork | null | undefined,
 	from: string,
-	to: string
+	to: string,
+	sent = false
 ): WorkLines => {
 	const nothing = !work || (work.commits === 0 && work.files === 0);
 	if (!work || (nothing && !work.stays)) {
 		return {
 			lines: [
-				t(
-					"Everything in its folder is committed and pushed, so there's no work to take along."
-				),
+				sent
+					? t("Everything in its folder is committed, and comes with the project.")
+					: t(
+							"Everything in its folder is committed and pushed, so there's no work to take along."
+						),
 			],
 			warnings: [],
 		};

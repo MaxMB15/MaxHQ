@@ -85,6 +85,7 @@ mod loading;
 mod lookups;
 mod memory;
 mod move_boxed;
+mod move_makes;
 mod move_work;
 mod moves;
 mod notes;
@@ -222,6 +223,7 @@ fn manager(dir: &Path, hub: &Hub, db: &Db, fakes: &Fakes, clock: &Arc<FakeClock>
         checks: Arc::new(fakes.checks.clone()),
         gauge: Arc::new(fakes.gauge.clone()),
         saves: fakes.saves.clone(),
+        makes: crate::making::for_tests(hub, db, &dir.join("making")),
         dispatcher: fakes
             .dispatcher
             .then(|| super::dispatcher::home(hub, &dir.join("data")))
@@ -2502,6 +2504,7 @@ async fn device_settings_are_stored_and_published() {
         repeat_alert_minutes: 10,
         gitlab_containers: Default::default(),
         saved_files: Default::default(),
+        checkout_folder: None,
     };
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {

@@ -332,6 +332,46 @@ pub struct Pool {
     pub config: BTreeMap<String, String>,
 }
 
+/// One image on this device, as Incus reports it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct Image {
+    /// What it's known by.
+    pub fingerprint: String,
+    /// Whether Incus fetched it for an instance, rather than you by hand.
+    #[serde(default)]
+    pub cached: bool,
+    /// Where it came from, for one that came from a server.
+    #[serde(default)]
+    pub update_source: Option<ImageSource>,
+}
+
+/// Where an image came from.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct ImageSource {
+    /// Its name there, such as `debian/13`.
+    #[serde(default)]
+    pub alias: String,
+    /// The server.
+    #[serde(default)]
+    pub server: String,
+}
+
+impl Image {
+    /// Whether it's the one an instance made from `image`, such as
+    /// `images:debian/13`, starts from.
+    pub fn is(&self, image: &str) -> bool {
+        self.update_source.as_ref().is_some_and(|source| {
+            source.alias == image_alias(image)
+                && source.server.trim_end_matches('/') == IMAGE_SERVER
+        })
+    }
+}
+
+/// The name an image of the `images:` remote has on its server.
+fn image_alias(image: &str) -> &str {
+    image.strip_prefix("images:").unwrap_or(image)
+}
+
 /// A client of the Incus daemon on this device.
 #[derive(Clone, Debug)]
 pub struct Incus {
@@ -421,6 +461,35 @@ impl Incus {
         )
         .await?;
         serde_json::from_value(envelope.metadata).map_err(|e| http::broken(e).into())
+    }
+
+    /// The bytes free in a storage pool, or none when Incus doesn't say.
+    pub async fn pool_free(&self, pool: &str) -> Result<Option<u64>, IncusError> {
+        let uri = format!("/1.0/storage-pools/{}/resources", http::escape(pool));
+        let envelope = http::call(&self.socket, Method::GET, &uri, None).await?;
+        let space = |what: &str| envelope.metadata["space"][what].as_u64();
+        Ok(space("total")
+            .filter(|total| *total > 0)
+            .zip(space("used"))
+            .map(|(total, used)| total.saturating_sub(used)))
+    }
+
+    /// Every image on this device.
+    pub async fn images(&self) -> Result<Vec<Image>, IncusError> {
+        let envelope =
+            http::call(&self.socket, Method::GET, "/1.0/images?recursion=1", None).await?;
+        serde_json::from_value(envelope.metadata).map_err(|e| http::broken(e).into())
+    }
+
+    /// Deletes an image Incus fetched for an instance. One you put there
+    /// yourself stays.
+    pub async fn delete_fetched(&self, image: &Image) -> Result<(), IncusError> {
+        if !image.cached {
+            return Err(http::broken("that image isn't one Incus fetched").into());
+        }
+        let uri = format!("/1.0/images/{}", http::escape(&image.fingerprint));
+        http::run(&self.socket, Method::DELETE, &uri, None, CHANGE_LIMIT).await?;
+        Ok(())
     }
 
     /// Makes a storage pool with `driver` and `config`, for the host
@@ -1023,11 +1092,7 @@ fn create_body(name: &InstanceName, spec: InstanceSpec) -> Result<Value, IncusEr
     let devices = devices(&spec.pool, &spec.network, &spec.guest_socket)?;
     let mut config = spec.config;
     config.insert(MANAGED_KEY.to_owned(), "true".to_owned());
-    let alias = spec
-        .image
-        .strip_prefix("images:")
-        .unwrap_or(&spec.image)
-        .to_owned();
+    let alias = image_alias(&spec.image).to_owned();
     Ok(json!({
         "name": name.as_str(),
         "type": "container",

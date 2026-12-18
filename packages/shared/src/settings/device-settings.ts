@@ -58,6 +58,7 @@ import { DEFAULT_SETTLE_DAYS, keepsInboxes } from "./inbox";
 import { continuesAtLimit } from "./limits";
 import { DEFAULT_HISTORY_MIB, DEFAULT_MEMORY_ITEMS, keepsMemoryLimits } from "./memory";
 import { knowsMissingAccess } from "./missing-access";
+import { makesPlaces } from "../agent-access/move-place";
 import { checksMoves, moveLimitsOf, sameMoveLimits } from "./move-limits";
 import { filledPictures, keepsPictureSettings, samePictures } from "./pictures";
 import { deviceDefault } from "./permission";
@@ -131,6 +132,7 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		repeat_alert_minutes: kept?.repeat_alert_minutes ?? DEFAULT_REPEAT_MINUTES,
 		gitlab_containers: containerTokensOf(view, device),
 		saved_files: savedFilesOf(view, device),
+		checkout_folder: kept?.checkout_folder ?? null,
 	};
 };
 
@@ -178,6 +180,7 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	sameMoveLimits(a.move_limits, b.move_limits) &&
 	a.repeat_alert_minutes === b.repeat_alert_minutes &&
 	sameSavedFiles(a.saved_files, b.saved_files) &&
+	a.checkout_folder === b.checkout_folder &&
 	sameActionSettings(filledActionSettings(a.actions), filledActionSettings(b.actions)) &&
 	sameRunGateSettings(filledRunGateSettings(a.run_gates), filledRunGateSettings(b.run_gates)) &&
 	sameGitlabSettings(filledGitlabSettings(a.gitlab), filledGitlabSettings(b.gitlab)) &&
@@ -364,6 +367,8 @@ export type SettingsWhy = {
 	readonly containerTokens: string | null;
 	/** The files saved around agents' turns, which an older `maxd` saves none of. */
 	readonly savedFiles: string | null;
+	/** Where a move makes a checkout, which needs a `maxd` that makes them. */
+	readonly checkouts: string | null;
 };
 
 /** Why each part of `device`'s settings can't change, given whether it answers. */
@@ -418,5 +423,6 @@ export const settingsWhy = (
 		repeatAlerts: tooOld(knowsRepeatAlerts(view, device), false),
 		containerTokens: tooOld(makesContainerTokens(view, device), true),
 		savedFiles: tooOld(savesFiles(view, device), true),
+		checkouts: tooOld(makesPlaces(view, device), false),
 	};
 };

@@ -710,5 +710,6 @@
 	"Keep private": "Privé houden",
 	"Share with the agent": "Delen met de agent",
 	"MaxHQ can't use this phone's local network": "MaxHQ kan het lokale netwerk van deze telefoon niet gebruiken",
-	"iOS keeps MaxHQ off the local network, so this phone can't reach {{name}} at {{address}}. Open Settings and turn on Local Network.": "iOS houdt MaxHQ van het lokale netwerk, dus deze telefoon kan {{name}} niet bereiken op {{address}}. Open Instellingen en zet Lokaal netwerk aan."
+	"iOS keeps MaxHQ off the local network, so this phone can't reach {{name}} at {{address}}. Open Settings and turn on Local Network.": "iOS houdt MaxHQ van het lokale netwerk, dus deze telefoon kan {{name}} niet bereiken op {{address}}. Open Instellingen en zet Lokaal netwerk aan.",
+	"This phone can't make something there.": "Deze telefoon kan daar niets aanmaken."
 }

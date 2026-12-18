@@ -120,6 +120,7 @@ async fn start(tracker: &Arc<Tracker>, parent: &str, url: &str) -> Result<Worksp
             url.to_owned(),
             parent.to_owned(),
             "name".to_owned(),
+            None,
         )
         .await
 }
@@ -251,6 +252,7 @@ fn only_a_partial_clone_is_discarded() {
         folder: root.path().join(name),
         url: URL.to_owned(),
         existed,
+        made: None,
     };
     let partial = spec("partial", false);
     fs::create_dir_all(partial.folder.join(".git")).unwrap();

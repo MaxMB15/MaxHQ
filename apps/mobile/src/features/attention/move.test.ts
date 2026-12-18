@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { MoveAsk, Question } from "@maxhq/shared/bindings";
+import { OFFER } from "@maxhq/shared/test/make-offer";
 
 import { moveShown } from "./move";
 import { promptOfEvent, promptOfItem, promptWithoutCard } from "./prompt";
@@ -74,6 +75,19 @@ describe("moveShown", () => {
 			"decline",
 		]);
 		expect(moveShown(other, asked, true).buttons).toHaveLength(3);
+	});
+
+	it("makes something there only with the switch, in the kind you picked", () => {
+		const makes: MoveAsk = { ...ask, always: undefined, makes: OFFER };
+		const asked = { ...question(makes, ["Approve", "Decline"]), id: "agent-move-makes" };
+		const held = moveShown(makes, asked, false);
+		expect(held.held).toBe(true);
+		expect(held.buttons.map((b) => b.key)).toEqual(["decline"]);
+		const [make] = moveShown(makes, asked, true, "checkout").buttons;
+		expect(make).toMatchObject({
+			label: "Make it and move",
+			answer: { answers: [{ values: ["Approve"] }, { values: ["checkout"] }] },
+		});
 	});
 
 	it("words the card's title in the reader's language", () => {

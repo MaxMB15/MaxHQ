@@ -352,7 +352,7 @@ pub(super) enum Then {
     Done(&'static str),
     /// A move: the new agent, on the device it moved to.
     Moved { device: DeviceId },
-    /// An agent's move of itself: that it goes to the device named once its
+    /// The move of `lead` itself: that it goes to the device named once its
     /// turn ends.
     Leaving { to: String, lead: AgentId },
 }
@@ -1829,12 +1829,23 @@ impl Manager {
             (Then::Moved { device }, ActionOutcome::Started { agent }) => {
                 Ok(json!({"agent": agent, "device": device}).to_string())
             }
-            (Then::Leaving { to, lead }, ActionOutcome::Done) => Ok(format!(
-                "Approved. You move to {to} once this turn ends, and carry on there from a \
-                 summary of this conversation. {} Commands you left running stop. Finish what \
-                 you're saying and end your turn.",
-                self.work_leaves(lead)
-            )),
+            (Then::Leaving { to, lead }, ActionOutcome::Done) => {
+                let leaves = self.work_leaves(lead);
+                Ok(match self.making_first(lead) {
+                    Some(makes) => format!(
+                        "Approved. MaxHQ first makes {makes} on {to} for you, which can take \
+                         several minutes. You move there once that's done and your turn ended, \
+                         and carry on there from a summary of this conversation. {leaves} \
+                         Commands you left running stop. Carry on with your task until then, or \
+                         end your turn. You hear it if it fails."
+                    ),
+                    None => format!(
+                        "Approved. You move to {to} once this turn ends, and carry on there from \
+                         a summary of this conversation. {leaves} Commands you left running stop. \
+                         Finish what you're saying and end your turn."
+                    ),
+                })
+            }
             (_, outcome) => Err(failure(outcome)),
         };
         self.reply_now(job.reply, result);

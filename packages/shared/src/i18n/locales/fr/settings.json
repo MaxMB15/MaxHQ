@@ -1599,5 +1599,9 @@
 	"The files from before those turns can't be put back after this. Your own files and your agents aren't touched. The next turns are saved again, unless you turn that off.": "Les fichiers d'avant ces tours ne pourront plus être rétablis. Vos propres fichiers et vos agents ne sont pas touchés. Les prochains tours sont de nouveau enregistrés, sauf si vous désactivez cela.",
 	"Save this project whatever its size": "Enregistrer ce projet quelle que soit sa taille",
 	"{{name}} saves the files around an agent's turns for checkouts with up to {{files}}. Turn this on for a project with more. Its first save can take minutes.": "{{name}} enregistre les fichiers autour des tours d'un agent pour les checkouts d'au plus {{files}}. Activez ceci pour un projet qui en a plus. Son premier enregistrement peut prendre quelques minutes.",
-	"{{name}} saves no files around turns. Turn on Save files around each turn in its settings first.": "{{name}} n'enregistre aucun fichier autour des tours. Activez d'abord Enregistrer les fichiers avant et après chaque tour dans ses réglages."
+	"{{name}} saves no files around turns. Turn on Save files around each turn in its settings first.": "{{name}} n'enregistre aucun fichier autour des tours. Activez d'abord Enregistrer les fichiers avant et après chaque tour dans ses réglages.",
+	"Folder for new checkouts": "Dossier des nouveaux checkouts",
+	"Choose the folder for new checkouts": "Choisissez le dossier des nouveaux checkouts",
+	"When a move makes a checkout of the agent's project here, it goes in this folder. The move's card names it, and nothing is made before you approve.": "Quand un déplacement crée ici un checkout du projet de l'agent, il va dans ce dossier. La carte du déplacement l'indique, et rien n'est créé avant votre accord.",
+	"Where your other checkouts are": "Là où sont vos autres checkouts"
 }

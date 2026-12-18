@@ -1305,6 +1305,7 @@ mod tests {
             repeat_alert_minutes: 10,
             gitlab_containers: Default::default(),
             saved_files: Default::default(),
+            checkout_folder: None,
         });
         assert_eq!(settings.key(), EntityKey::DeviceSettings(id));
         assert_eq!(

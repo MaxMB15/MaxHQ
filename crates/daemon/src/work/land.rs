@@ -156,6 +156,95 @@ pub(crate) fn landing(look: &WorkLook, at: &Where) -> WorkLanding {
     }
 }
 
+/// A checkout a move still has to make, where work would land in a worktree
+/// of it.
+#[derive(Clone, Debug)]
+pub(crate) struct NewCheckout {
+    /// About how many bytes it takes, and how many of those are its files,
+    /// which the worktree has again.
+    pub(crate) bytes: u64,
+    pub(crate) files: u64,
+    /// The branch it starts on, when that's known.
+    pub(crate) starts: Option<String>,
+    /// Whether the agent's own branch comes with it, with every commit.
+    pub(crate) whole: bool,
+}
+
+/// The same for a checkout that isn't in `at.folder` yet, as far as it can
+/// be told before. It changes nothing.
+pub(crate) fn landing_in_new(look: &WorkLook, at: &Where, new: &NewCheckout) -> WorkLanding {
+    let limit_mb = Some(at.limit_mb);
+    match foresee(look, at, new) {
+        Ok(found) => WorkLanding { limit_mb, ..found },
+        Err(why) => WorkLanding {
+            limit_mb,
+            stays: Some(why),
+            ..WorkLanding::default()
+        },
+    }
+}
+
+fn foresee(look: &WorkLook, at: &Where, new: &NewCheckout) -> Result<WorkLanding, WorkStays> {
+    let boxed = at.home.boxed();
+    let holder = at.home.holds(&at.folder).map_err(failed)?;
+    // The disks of these fold the case of names unless somebody chose
+    // another kind. A container is Linux, whose disks take any name, and
+    // what it's made with counts its disk.
+    let folds = !boxed && cfg!(any(windows, target_os = "macos"));
+    let odd = if boxed { &None } else { &look.odd_name };
+    if let Some(why) = cant_hold(folds, &look.twins, odd) {
+        return Err(why);
+    }
+    if !is_object(&look.head) {
+        return Err(failed("the commit it's on can't be read".into()));
+    }
+    if !boxed {
+        let needs = [new.bytes, new.files, look.work.bytes];
+        let needs = needs.into_iter().fold(0, u64::saturating_add);
+        room_for(&holder, needs)?;
+    }
+    // Git checks the branch out it starts on, and has no other yet.
+    let starts: Vec<String> = new.starts.iter().cloned().collect();
+    let names = Names {
+        folds,
+        here: starts
+            .iter()
+            .map(|name| (name.clone(), String::new()))
+            .collect(),
+        out: starts,
+        remotes: vec!["origin".to_owned()],
+    };
+    let none = |_: &str| Ok(false);
+    let chosen = choose(&names, at, look.branch.as_deref(), &look.head, none, none);
+    let chosen = chosen.map_err(failed)?;
+    Ok(WorkLanding {
+        // Nothing else of it is known to be there.
+        has: if new.whole && look.branch.is_some() {
+            vec![look.head.clone()]
+        } else {
+            Vec::new()
+        },
+        lands: Some(lands(at, &at.folder, chosen)?),
+        boxed: Some(boxed),
+        ..WorkLanding::default()
+    })
+}
+
+/// The place a worktree of the repository at `root` gets on the `chosen`
+/// branch.
+fn lands(at: &Where, root: &Path, chosen: Chosen) -> Result<WorkPlace, WorkStays> {
+    let path = at.home.next(root, &chosen.name).map_err(failed)?;
+    Ok(WorkPlace {
+        // A container's paths have slashes, whatever this device's have.
+        path: match at.home {
+            Home::Container(_) => path.to_string_lossy().replace('\\', "/"),
+            Home::Device { .. } => path.display().to_string(),
+        },
+        branch: chosen.name,
+        renamed: chosen.renamed,
+    })
+}
+
 fn find(look: &WorkLook, at: &Where) -> Result<WorkLanding, WorkStays> {
     let boxed = at.home.boxed();
     let open = Checkout::open(&at.folder, true, LOOK_WITHIN, boxed);
@@ -169,7 +258,8 @@ fn find(look: &WorkLook, at: &Where) -> Result<WorkLanding, WorkStays> {
     if has.is_empty() {
         return Err(WorkStays::NoShared);
     }
-    if let Some(why) = cant_hold(git, &look.twins, &look.odd_name).map_err(failed)? {
+    let names = Names::read(git).map_err(failed)?;
+    if let Some(why) = cant_hold(names.folds, &look.twins, &look.odd_name) {
         return Err(why);
     }
     if !is_object(&look.head) {
@@ -185,11 +275,15 @@ fn find(look: &WorkLook, at: &Where) -> Result<WorkLanding, WorkStays> {
             .fold(look.work.bytes, |sum, file| sum.saturating_add(file.bytes)),
     )?;
     let history: HashSet<&String> = look.history.iter().collect();
-    let chosen = choose(git, at, look.branch.as_deref(), &look.head, |tip| {
-        Ok(history.contains(&tip.to_owned()))
-    })
+    let chosen = choose(
+        &names,
+        at,
+        look.branch.as_deref(),
+        &look.head,
+        |name| reads(git, name),
+        |tip| Ok(history.contains(&tip.to_owned())),
+    )
     .map_err(failed)?;
-    let path = at.home.next(root, &chosen.name).map_err(failed)?;
     let env_there = if at.unproven {
         worktrees::comes_along(root, &at.kept)
     } else {
@@ -197,11 +291,7 @@ fn find(look: &WorkLook, at: &Where) -> Result<WorkLanding, WorkStays> {
     };
     Ok(WorkLanding {
         has,
-        lands: Some(WorkPlace {
-            path: path.display().to_string(),
-            branch: chosen.name,
-            renamed: chosen.renamed,
-        }),
+        lands: Some(lands(at, root, chosen)?),
         limit_mb: None,
         programs: checkout.programs.map(|programs| WorkPrograms {
             there: true,
@@ -262,24 +352,23 @@ fn known(git: &Git<'_>, history: &[String]) -> Result<Vec<String>, String> {
         .collect())
 }
 
-/// Why the disk or the system here can't hold files by these names.
+/// Why the disk or the system here can't hold files by these names. `folds`
+/// says whether two that differ only in case are one.
 fn cant_hold(
-    git: &Git<'_>,
+    folds: bool,
     twins: &Option<(String, String)>,
     odd_name: &Option<String>,
-) -> Result<Option<WorkStays>, String> {
-    if let Some((first, second)) = twins
-        && folds_case(git)?
-    {
-        return Ok(Some(WorkStays::TwinNames {
+) -> Option<WorkStays> {
+    if let Some((first, second)) = twins.as_ref().filter(|_| folds) {
+        return Some(WorkStays::TwinNames {
             first: first.clone(),
             second: second.clone(),
-        }));
+        });
     }
-    Ok(odd_name
+    odd_name
         .as_ref()
         .filter(|_| cfg!(windows))
-        .map(|path| WorkStays::OddName { path: path.clone() }))
+        .map(|path| WorkStays::OddName { path: path.clone() })
 }
 
 /// Whether the disk takes two names that differ only in case for one, as
@@ -299,41 +388,73 @@ struct Chosen {
     renamed: Option<BranchRenamed>,
 }
 
+/// The names a repository has, which a new branch has to fit beside.
+struct Names {
+    /// Whether two that differ only in case are one.
+    folds: bool,
+    /// Its branches, each with its last commit.
+    here: Vec<(String, String)>,
+    /// The branches that are checked out.
+    out: Vec<String>,
+    remotes: Vec<String>,
+}
+
+impl Names {
+    fn read(git: &Git<'_>) -> Result<Self, String> {
+        let here = git.lines([
+            "for-each-ref",
+            "--format=%(objectname) %(refname)",
+            "refs/heads",
+        ])?;
+        let out = git.lines(["worktree", "list", "--porcelain"])?;
+        Ok(Self {
+            folds: folds_case(git)?,
+            here: here
+                .iter()
+                .filter_map(|line| line.split_once(" refs/heads/"))
+                .map(|(tip, name)| (name.to_owned(), tip.to_owned()))
+                .collect(),
+            out: out
+                .iter()
+                .filter_map(|line| line.strip_prefix("branch refs/heads/"))
+                .map(str::to_owned)
+                .collect(),
+            remotes: git.lines(["remote"])?,
+        })
+    }
+}
+
+/// Whether git already reads `name` as something else, such as a tag.
+fn reads(git: &Git<'_>, name: &str) -> Result<bool, String> {
+    git.says_yes(git.command(["rev-parse", "--verify", "--quiet", name]))
+}
+
 /// Picks the branch that work on commit `head` lands on: the `wanted` one
 /// when it's free, or when nothing has it checked out and `ours` says that
 /// its last commit is one the work builds on. Any other gets a number
 /// behind its name, and so does one that's here already when the work may
-/// be anyone's.
+/// be anyone's. `reads` says whether git takes a name for something else.
 fn choose(
-    git: &Git<'_>,
+    names: &Names,
     at: &Where,
     wanted: Option<&str>,
     head: &str,
+    reads: impl Fn(&str) -> Result<bool, String>,
     ours: impl Fn(&str) -> Result<bool, String>,
 ) -> Result<Chosen, String> {
-    let folds = folds_case(git)?;
+    let Names {
+        folds,
+        here,
+        out,
+        remotes,
+    } = names;
     let same = |name: &str| {
-        if folds {
+        if *folds {
             name.to_lowercase()
         } else {
             name.to_owned()
         }
     };
-    let listed = git.lines([
-        "for-each-ref",
-        "--format=%(objectname) %(refname)",
-        "refs/heads",
-    ])?;
-    let here: Vec<(&str, &str)> = listed
-        .iter()
-        .filter_map(|line| line.split_once(" refs/heads/"))
-        .map(|(tip, name)| (name, tip))
-        .collect();
-    let listed = git.lines(["worktree", "list", "--porcelain"])?;
-    let out: Vec<&str> = listed
-        .iter()
-        .filter_map(|line| line.strip_prefix("branch refs/heads/"))
-        .collect();
     // A branch is a file in git's folder, so `fix` and `fix/login` can't
     // both be there.
     let free = |name: &str| {
@@ -347,7 +468,6 @@ fn choose(
     };
     // A branch `origin/main` here would stand for the remote's own in every
     // command you type, and one named as a tag would hide behind it.
-    let remotes = git.lines(["remote"])?;
     let remotes = |name: &str| {
         let name = same(name);
         remotes.iter().any(|remote| {
@@ -359,8 +479,7 @@ fn choose(
         if !free(name) || remotes(name) || !at.home.takes(name) {
             return Ok(false);
         }
-        let reads = git.command(["rev-parse", "--verify", "--quiet", name]);
-        Ok(!git.says_yes(reads)?)
+        Ok(!reads(name)?)
     };
     let chosen = |name: &str, was: Option<&str>, renamed| Chosen {
         name: name.to_owned(),
@@ -379,7 +498,7 @@ fn choose(
             let there = here.iter().find(|(name, _)| *name == wanted);
             let renamed = match there {
                 _ if fits(wanted)? => return Ok(chosen(wanted, None, None)),
-                _ if out.contains(&wanted) => BranchRenamed::CheckedOut,
+                _ if out.iter().any(|name| name == wanted) => BranchRenamed::CheckedOut,
                 _ if at.unproven => BranchRenamed::Name,
                 Some((_, tip)) if at.home.takes(wanted) && ours(tip)? => {
                     return Ok(chosen(wanted, Some(tip), None))
@@ -586,11 +705,14 @@ fn unpack(
             .fold(0, |sum, file| sum.saturating_add(file.bytes));
         check_names(git, &found)?;
     }
-    let chosen = choose(git, at, Some(branch), head, |tip| {
+    let names = Names::read(git)?;
+    let builds_on = |tip: &str| {
         let mut command = git.command(["merge-base", "--is-ancestor", tip, head]);
         beside.hand_to(&mut command);
         git.says_yes(command)
-    })?;
+    };
+    let taken = |name: &str| reads(git, name);
+    let chosen = choose(&names, at, Some(branch), head, taken, builds_on)?;
     git.feed(import(), open()?)?;
     let storage = large::storage(&checkout, true)?;
     Ok(Unpacked {
@@ -616,7 +738,7 @@ fn check_names(git: &Git<'_>, files: &[TreeFile]) -> Result<(), String> {
         }
     }
     let (twins, odd_name) = awkward(files.iter().map(|file| &file.name));
-    match cant_hold(git, &twins, &odd_name)? {
+    match cant_hold(folds_case(git)?, &twins, &odd_name) {
         Some(why) => Err(reason(&why)),
         None => Ok(()),
     }

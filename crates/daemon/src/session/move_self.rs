@@ -45,6 +45,7 @@ use super::agent_tools::{failure, request_key, Calling, Reply, Then, NO_CONN};
 use super::held::internal_key;
 use super::idem::Outcome;
 use super::move_agent::{sentence, Along, Carrying, Later, Mover, ALREADY_THERE};
+use super::move_make::{There, Whose};
 use super::move_via_home::ViaHome;
 use super::move_work::Looked;
 use super::{refused, Input, Manager};
@@ -133,6 +134,10 @@ pub struct Plan {
     pub work: MoveWork,
     /// Whether a standing yes let it go rather than a card.
     pub standing: bool,
+    /// Whether its place is made first, under the same key. A move kept
+    /// before that was possible has one.
+    #[serde(default)]
+    pub makes: bool,
 }
 
 fn stays_behind() -> MoveWork {
@@ -153,7 +158,7 @@ pub(super) struct OwnLooked {
     pub(super) lead: AgentId,
     /// The user's words the agent quotes for the mode it runs in there.
     pub(super) words: Option<String>,
-    found: Result<(MoveTo, Looked), String>,
+    found: Result<There, String>,
 }
 
 /// How long to wait after the `tries`th failed try to have an agent that
@@ -236,7 +241,7 @@ impl Manager {
         let at = self.at_home(lead);
         tokio::spawn(async move {
             let found = mover
-                .look_there(at, to, &name, asked.to, &keeps, tells)
+                .look_or_make(at, to, &name, asked.to, (&keeps, tells), Whose::Agent)
                 .await;
             let looked = OwnLooked {
                 key,
@@ -271,8 +276,9 @@ impl Manager {
             held.leaving,
             Some(Leaving::Waits { .. } | Leaving::Goes { .. } | Leaving::ViaHome { .. })
         );
+        let at = self.at_home(lead);
         let asks =
-            self.moves.looking.contains_key(&lead) || self.moves.asks_for(self.at_home(lead));
+            self.moves.looking.contains_key(&lead) || self.moves.asks_for(at) || self.makes_for(at);
         if waits || asks {
             return Err(ONE_AT_A_TIME.into());
         }
@@ -296,7 +302,7 @@ impl Manager {
     }
 
     /// What an agent that names only a device keeps where it goes.
-    fn what_it_keeps(&self, lead: AgentId) -> Option<Keeps> {
+    pub(super) fn what_it_keeps(&self, lead: AgentId) -> Option<Keeps> {
         let held = self.held.get(&lead)?;
         let label = match self.hub.get(&EntityKey::Account(held.account)) {
             Some(Entity::Account(account)) => account.label,
@@ -330,7 +336,7 @@ impl Manager {
             return self.finish(key, Outcome::Action(refused(CALLED_OFF)));
         }
         self.moves.looking.remove(&lead);
-        let (to, looked) = match found {
+        let There { to, looked, makes } = match found {
             Ok(found) => found,
             Err(reason) => return self.finish(key, Outcome::Action(refused(reason))),
         };
@@ -365,10 +371,12 @@ impl Manager {
                 mode: modes.approve,
                 unsaved,
                 work: work.as_ref(),
+                makes: makes.is_some(),
             }
             .covered();
         if !covered {
-            return self.ask_to_leave(key, lead, to, (*check, work), departure, modes);
+            let seen = (*check, work, makes);
+            return self.ask_to_leave(key, lead, to, seen, departure, modes);
         }
         let name = self.booked_name(to.device);
         let along = work
@@ -385,6 +393,7 @@ impl Manager {
             seen: *check,
             work: work.unwrap_or_default(),
             standing: true,
+            makes: false,
         };
         let line = format!(
             "This agent moves to {name} when its turn ends. You let it move there without \
@@ -430,9 +439,9 @@ impl Manager {
     /// went. One that left already goes on.
     pub(super) fn forget_plan(&mut self, lead: AgentId) -> Option<DeviceId> {
         let held = self.held.get_mut(&lead)?;
-        let (to, asked) = match &held.leaving {
-            Some(Leaving::Waits { plan }) => (plan.to.device, None),
-            Some(Leaving::ViaHome { way }) if !way.left => (way.to, Some(way.key)),
+        let (to, asked, plan) = match &held.leaving {
+            Some(Leaving::Waits { plan }) => (plan.to.device, None, Some(plan.key)),
+            Some(Leaving::ViaHome { way }) if !way.left => (way.to, Some(way.key), None),
             _ => return None,
         };
         held.leaving = None;
@@ -441,6 +450,9 @@ impl Manager {
         self.save(lead);
         if let Some(key) = asked {
             self.tell_home_its_off(lead, key);
+        }
+        if let Some(key) = plan {
+            self.unmake(key);
         }
         Some(to)
     }
@@ -539,10 +551,15 @@ impl Manager {
             .min()
     }
 
-    /// Whether an agent you let move is ready to: it waits to, and is done
-    /// here.
+    /// Whether an agent you let move is ready to: it waits to, the place it
+    /// goes to is there, and it's done here.
     fn ready_to_leave(&self, lead: AgentId) -> bool {
-        let waits = |held: &super::held::Held| matches!(held.leaving, Some(Leaving::Waits { .. }));
+        let waits = |held: &super::held::Held| match &held.leaving {
+            Some(Leaving::Waits { plan }) => {
+                !plan.makes || self.waits_for_place(plan.key) == Some(false)
+            }
+            _ => false,
+        };
         self.held.get(&lead).is_some_and(waits) && self.done_here(lead)
     }
 
@@ -593,6 +610,7 @@ impl Manager {
             again,
         };
         self.moves.moving.insert(lead);
+        self.making_goes(own.plan.key, true);
         let mover = self.mover();
         let tx = self.tx.clone();
         let device = own.to.device;
@@ -636,7 +654,13 @@ impl Manager {
         self.moves.moving.remove(&lead);
         match went {
             // It stays let go, and goes once it's ready again.
-            Went::NotYet => {}
+            Went::NotYet => {
+                if let Some(Leaving::Waits { plan }) =
+                    self.held.get(&lead).and_then(|held| held.leaving.as_ref())
+                {
+                    self.making_goes(plan.key, false);
+                }
+            }
             Went::There { agent, carries } => {
                 let at = AgentAt { device: to, agent };
                 info!(agent = %lead, became = %agent, device = %to, "an agent moved itself");
@@ -656,6 +680,11 @@ impl Manager {
         self.retarget(from, at);
         self.rights_follow(from, at);
         self.moves.leaving.remove(&lead);
+        if let Some(Leaving::Waits { plan } | Leaving::Goes { plan }) =
+            self.held.get(&lead).and_then(|held| held.leaving.as_ref())
+        {
+            self.making_done(plan.key);
+        }
         if let Some(held) = self.held.get_mut(&lead) {
             held.leaving = carries.then_some(Leaving::Arrived { at });
             self.save(lead);
@@ -738,11 +767,14 @@ impl Manager {
                 Leaving::Waits { .. } | Leaving::Goes { .. } | Leaving::ViaHome { .. }
             )
         };
-        if held.leaving.take_if(moves).is_none() {
+        let Some(moved) = held.leaving.take_if(moves) else {
             return;
-        }
+        };
         self.save(lead);
         self.keep_work(lead);
+        if let Leaving::Waits { plan } | Leaving::Goes { plan } = moved {
+            self.unmake(plan.key);
+        }
         let reason: String = visible(reason).chars().take(REASON_CHARS).collect();
         let reason = sentence(&reason);
         let here = self.booked_name(self.device);
@@ -841,6 +873,7 @@ impl Manager {
     /// Forgets what's kept of the own moves of an agent that's gone.
     pub(super) fn forget_own_move(&mut self, lead: AgentId) {
         self.call_off_move(lead);
+        self.unmake_for(self.at_home(lead));
         if let Err(reason) = self.drop_rights(self.at_home(lead), None) {
             warn!(%reason, agent = %lead, "couldn't forget the deleted agent's moves");
         }
@@ -864,14 +897,15 @@ pub(super) struct OwnRun {
 impl Mover {
     /// Where an agent that moves itself goes, with the account and place it
     /// left out filled in from what's there, and what its device says.
+    /// `unproven` says whether the device the agent `at` is on asks for it.
     pub(super) async fn look_there(
         &self,
         at: AgentAt,
         device: DeviceId,
         name: &str,
         asked: Destination,
-        keeps: &Keeps,
-        tells: bool,
+        (keeps, tells): (&Keeps, bool),
+        unproven: bool,
     ) -> Result<(MoveTo, Looked), String> {
         let (account, place) = match (asked.account, asked.place) {
             (Some(account), Some(place)) => (account, place),
@@ -890,14 +924,12 @@ impl Mover {
             mode: None,
         };
         let project = keeps.project.as_ref().map(|(id, _)| *id);
-        // What an agent elsewhere asks for, its device asks for.
-        let unproven = at.device != self.here();
         let looked = self.look(at, &to, project, unproven).await?;
         Ok((to, looked))
     }
 
     /// What `device` lists for an agent that moves there.
-    async fn offers(&self, device: DeviceId) -> Result<Offers, String> {
+    pub(super) async fn offers(&self, device: DeviceId) -> Result<Offers, String> {
         match self.step(device, AgentMoveStep::Targets).await {
             ActionOutcome::Tool { answer } if !answer.failed => serde_json::from_str(&answer.text)
                 .map_err(|_| "That device's answer couldn't be read.".to_owned()),

@@ -143,6 +143,7 @@ import {
 	SEG_ITEM,
 	StatusNote,
 } from "./controls";
+import { CheckoutFolderRow } from "./checkout-folder";
 import { AgentLimitRows, type AgentLimitsPart, AgentMemoryUsage } from "./agent-limits";
 import { CompactAtDefaultRows, EffortDefaultRows } from "./effort-defaults";
 import { GitlabContainersCard, gitlabContainersTerms } from "./gitlab-containers";
@@ -190,6 +191,7 @@ type Part =
 	| "guidance"
 	| "remembered"
 	| "moves"
+	| "checkouts"
 	| "repeat-alerts"
 	| "saved-files"
 	| AgentLimitsPart;
@@ -333,6 +335,7 @@ export const deviceCards = (view: ViewState, device: DeviceId): readonly DeviceC
 				translate("Memory for a moved agent"),
 				translate("Disk for a moved agent"),
 				translate("CPU for a moved agent"),
+				translate("Folder for new checkouts"),
 			],
 		},
 		{ id: "worktrees", terms: worktreeTerms() },
@@ -786,6 +789,15 @@ const Cards = ({
 								/>
 							</Row>
 						))}
+						<CheckoutFolderRow
+							device={device}
+							kept={shown.checkout_folder ?? null}
+							why={why.checkouts}
+							note={noteFor("checkouts")}
+							onSave={(checkout_folder) =>
+								void save("checkouts", { checkout_folder })
+							}
+						/>
 					</CardPart>
 				</Section>
 			) : null}

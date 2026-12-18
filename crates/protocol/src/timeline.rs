@@ -16,6 +16,7 @@ use crate::agents::{AccessLevel, MoveRoom};
 use crate::attention::{AttentionAnswer, AttentionOption};
 use crate::context::InlineRef;
 use crate::ids::{AccountId, AgentId, AttachmentId, AttentionId, ClientId, DeviceId, TerminalId};
+use crate::making::MakeOffer;
 use crate::model::{EditKind, PermissionMode, Vendor};
 use crate::rewind::{RewindCounts, RewindSession, RewoundFiles};
 use crate::state::Seq;
@@ -887,6 +888,15 @@ pub struct MoveAsk {
     /// `unproven`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub comes_home: bool,
+    /// What gets made on the device it goes to first, since the agent's
+    /// project isn't there: the one it recommends, which the other fields
+    /// describe, then the one you may pick instead. None when nothing is.
+    /// Such a card's question goes by another ID, so a client from before
+    /// [`crate::message::MOVE_MAKES_SINCE`] shows its text instead of a card
+    /// that leaves this out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(type = Option<MakeOffer>, optional)]
+    pub makes: Option<Box<MakeOffer>>,
 }
 
 /// An agent asking for access its grant doesn't give, or asking without a

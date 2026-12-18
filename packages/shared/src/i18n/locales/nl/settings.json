@@ -1594,5 +1594,9 @@
 	"The files from before those turns can't be put back after this. Your own files and your agents aren't touched. The next turns are saved again, unless you turn that off.": "De bestanden van voor die beurten kunnen hierna niet meer terug. Je eigen bestanden en je agents blijven zoals ze zijn. De volgende beurten worden weer bewaard, tenzij je dat uitzet.",
 	"Save this project whatever its size": "Dit project bewaren, hoe groot het ook is",
 	"{{name}} saves the files around an agent's turns for checkouts with up to {{files}}. Turn this on for a project with more. Its first save can take minutes.": "{{name}} bewaart de bestanden rond de beurten van een agent voor checkouts met hooguit {{files}}. Zet dit aan voor een project met meer. De eerste keer bewaren kan minuten duren.",
-	"{{name}} saves no files around turns. Turn on Save files around each turn in its settings first.": "{{name}} bewaart geen bestanden rond beurten. Zet eerst Bestanden rond elke beurt bewaren aan in de instellingen van dat apparaat."
+	"{{name}} saves no files around turns. Turn on Save files around each turn in its settings first.": "{{name}} bewaart geen bestanden rond beurten. Zet eerst Bestanden rond elke beurt bewaren aan in de instellingen van dat apparaat.",
+	"Folder for new checkouts": "Map voor nieuwe checkouts",
+	"Choose the folder for new checkouts": "Kies de map voor nieuwe checkouts",
+	"When a move makes a checkout of the agent's project here, it goes in this folder. The move's card names it, and nothing is made before you approve.": "Als een verhuizing hier een checkout van het project van de agent maakt, komt die in deze map. De kaart van de verhuizing noemt hem, en er wordt niets gemaakt voordat je goedkeurt.",
+	"Where your other checkouts are": "Waar je andere checkouts staan"
 }

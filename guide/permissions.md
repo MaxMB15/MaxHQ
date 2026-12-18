@@ -195,12 +195,31 @@ The card names the Folder, the account and the Permission mode it would get ther
 - A warning says when something is short there, or what to know before the work goes. You may approve all the same.
 - A CLI that isn't installed or a login that's signed out stops the move before any card, and the agent tells you what to do.
 - Approve lets this one move go. The agent finishes its turn first, with any message you queued and whatever it waits on, and then a new agent carries on there by itself. It never runs in a higher mode than before.
-- Always allow this agent to move to devbox approves it too, and later moves there go without a card while the check finds nothing wrong and no work stays behind. Work that goes along with a warning asks first. A line in its conversation says when it goes. It covers that agent and that device only, never a higher mode, and never a move into or out of a container. The agents it starts don't get it. It stays with the agent when it moves.
+- Always allow this agent to move to devbox approves it too, and later moves there go without a card while the check finds nothing wrong and no work stays behind. Work that goes along with a warning asks first. A line in its conversation says when it goes. It covers that agent and that device only, never a higher mode, never a move into or out of a container, and never one that has to make something there first. The agents it starts don't get it. It stays with the agent when it moves.
 - Decline leaves the agent where it is, and so does no answer within 10 minutes.
 
 Stop the agent before its turn ends to call the move off. When a move fails, say because the device went offline, the agent stays where it is, hears why, and carries on.
 
 To take an Always back, open the agent's ⋯ menu, then Agent access, and click Take back under Moves without asking. The Grants card in Settings › Permissions lists every agent's. On the phone, it's under More, Agent access. A phone without Let this phone do everything can approve a move and take an Always back, but not give one.
+
+### When its project isn't on that device
+
+<!-- id: permissions/move-makes -->
+
+MaxHQ can make a place for the project first. The card then says What MaxHQ makes there first:
+
+- **New container**, on a device with Incus: a workspace like the ones you make yourself, with the network and storage pool from that device's New workspaces card. The card names the container, its Image, Storage pool and Memory limit, and that it Starts with the device.
+- **New checkout**: a clone in a folder, beside most of that device's other checkouts. Pick another folder under Folder for new checkouts in the [device's settings](devices.md#agents-that-move-here-the-room-they-need).
+
+When both can be made you pick one, and the card says why the first is recommended: a container keeps the agent away from your other files there, while a checkout fits a device whose agents already work in folders. Code says where the project comes from: its remote, or, when that device can't reach a remote that has it or nothing was pushed there yet, the agent's own device over MaxHQ's own link. Nothing is pushed anywhere. Disk it takes counts towards the room the device needs.
+
+The card also says what becomes of the work in the agent's folder for the place you pick. It goes along into a worktree of its own there, as with a place you had already: beside a new checkout, or in a new container's work folder.
+
+**Make it and move** is the only thing that has it made. An Always you gave before doesn't cover it, the card offers none, and a phone needs Let this phone do everything.
+
+The agent works on until the place is there, and then moves once its turn ends. A line over its composer says which step it's at, and **Stop** calls the move off. When the move fails or you stop it, MaxHQ removes what it made and nothing else. Something that somebody used in the meantime stays, and MaxHQ says so. Once the agent has moved, the place is a workspace like any other: it stays when the agent leaves, and you delete it like any other.
+
+The agent tells you what to do when nothing can be made: another folder or container there has that name, the device has no sign-in that can read the repository, or its maxd is older. For an agent on another device that asks for itself, only what your computer and the device it goes to know of the project counts, and its own device never sends the code. Use Move to… for a project only that device has.
 
 ### When the agent runs on another device
 

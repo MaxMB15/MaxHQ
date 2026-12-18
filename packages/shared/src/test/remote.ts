@@ -38,6 +38,8 @@ type RemoteCalls = Pick<
 	| "deleteAgent"
 	| "moveAgent"
 	| "lookAtMove"
+	| "lookAtMake"
+	| "stopMaking"
 	| "renameAgent"
 	| "listIgnoredFiles"
 	| "copyProject"
@@ -181,6 +183,8 @@ export const remoteCalls = (): RemoteCalls => ({
 	deleteAgent: done,
 	moveAgent: done,
 	lookAtMove: async () => null,
+	lookAtMake: done,
+	stopMaking: done,
 	renameAgent: done,
 	listIgnoredFiles: async () => ({ files: [], truncated: false }),
 	copyProject: async () => ({ workspace: "workspace-copy", written: 0, failed: [] }),

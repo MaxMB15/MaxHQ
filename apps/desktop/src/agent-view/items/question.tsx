@@ -11,8 +11,8 @@
 import { Ban, Check, CircleCheck, MessageCircleQuestionMark } from "lucide-react";
 import { type KeyboardEvent, useCallback, useId, useState } from "react";
 
-import type { AttentionAnswer, Question, QuestionAnswer } from "@maxhq/shared/bindings";
-import { useView } from "@/app/services";
+import type { AgentId, AttentionAnswer, Question, QuestionAnswer } from "@maxhq/shared/bindings";
+import { useSteadyView, useView } from "@/app/services";
 import { Tooltip } from "@/components/ui/tooltip";
 import { AnswerField, useAnswerPlace } from "@/composer/answer-field";
 import { cn } from "@/lib/utils";
@@ -44,6 +44,7 @@ import { MoveCard } from "./move";
 import { ReachCard } from "./reach";
 import { accessOf, accessTitle } from "@maxhq/shared/agent-access/access-card";
 import { moveOf, moveTitle } from "@maxhq/shared/agent-access/move-card";
+import { makingLine, MAKES_QUESTION } from "@maxhq/shared/agent-access/move-place";
 import { reachOf, reachTitle } from "@maxhq/shared/agent-access/reach-card";
 import { isOpen } from "@maxhq/shared/agent-view/format";
 import type { ItemOf } from "./types";
@@ -421,6 +422,17 @@ const LiveQuestion = ({ item }: { item: ItemOf<"question"> }) => {
 const answerText = (question: Question | undefined, answer: QuestionAnswer): string =>
 	question?.secret ? translate("Hidden") : answer.values.map(shownAnswer).join(", ");
 
+/** How the place an agent's move makes stands, on the card you approved it on. */
+const MakingNow = ({ agent }: { agent: AgentId }) => {
+	useI18n();
+	const line = makingLine(useSteadyView(), agent);
+	return line ? (
+		<p className="ml-[22px] text-[12px] text-muted-foreground tabular-nums select-text">
+			{`${line.title}. ${line.detail}`}
+		</p>
+	) : null;
+};
+
 /** Questions, waiting or answered. */
 export const QuestionCard = ({ item }: { item: ItemOf<"question"> }) => {
 	useI18n();
@@ -458,6 +470,7 @@ export const QuestionCard = ({ item }: { item: ItemOf<"question"> }) => {
 						);
 					})}
 				</dl>
+				{item.questions[0]?.id === MAKES_QUESTION ? <MakingNow agent={item.agent} /> : null}
 			</EndedCard>
 		);
 	}

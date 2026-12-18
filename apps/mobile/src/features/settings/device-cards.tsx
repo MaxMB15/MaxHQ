@@ -69,7 +69,10 @@ import { knowsSetupTokens, setupTokenQuestion } from "@maxhq/shared/settings/set
 import { skillLibrary } from "@maxhq/shared/skills/library";
 import { deviceName } from "@maxhq/shared/view/select";
 
+import { useCheckoutFolder } from "@maxhq/shared/settings/use-worktrees";
+
 import { useServices } from "../../services";
+import { font, size } from "../../theme";
 import { Card } from "../../ui/Card";
 import { confirm } from "../../ui/choose";
 import { autoConsent } from "../agent/auto-consent";
@@ -88,6 +91,7 @@ import {
 	SwitchRow,
 } from "./device-parts";
 import { memoryPanel } from "./memory-limits";
+import { Box, Setting } from "./project-fields";
 import { MemoryUse } from "./MemoryUse";
 
 const askAuto = (yes: () => void) => confirm(AUTO_QUESTION, AUTO_QUESTION.action, yes);
@@ -386,6 +390,60 @@ export const AccessCard = ({ view, device, lets, why, saver }: CardProps) => {
 	);
 };
 
+/**
+ * The folder a move makes a checkout in, when an agent's project isn't on
+ * the device. Empty means the folder most checkouts there are in.
+ */
+const CheckoutFolder = ({ lets, why, saver }: Pick<CardProps, "lets" | "why" | "saver">) => {
+	const { t } = useI18n();
+	const { shown, save, noteFor } = saver;
+	const off = isOff(why.checkouts, lets);
+	const field = useCheckoutFolder(
+		shown.checkout_folder ?? null,
+		(checkout_folder) => void save("checkouts", { checkout_folder })
+	);
+	return (
+		<>
+			<Setting
+				label={t("Folder for new checkouts")}
+				note={
+					why.checkouts ??
+					t(
+						"When a move makes a checkout of the agent's project here, it goes in this folder. The move's card names it, and nothing is made before you approve."
+					)
+				}
+			>
+				<Box
+					accessibilityLabel={t("Folder for new checkouts")}
+					value={field.folder}
+					onChangeText={field.type}
+					placeholder={t("Where your other checkouts are")}
+					returnKeyType="done"
+					onSubmitEditing={field.save}
+					editable={!off}
+					style={{ fontFamily: font.mono, fontSize: size.meta }}
+				/>
+				<Buttons>
+					<Button
+						label={t("Save")}
+						tone="primary"
+						small
+						disabled={off || !field.changed}
+						onPress={field.save}
+					/>
+					<Button
+						label={t("Reset to default")}
+						small
+						disabled={off || !field.resets}
+						onPress={field.reset}
+					/>
+				</Buttons>
+			</Setting>
+			<PartNote note={noteFor("checkouts")} />
+		</>
+	);
+};
+
 /** How much room an agent that moves to the device needs there. */
 export const MovesCard = ({ name, lets, why, saver, work }: CardProps & { work: boolean }) => {
 	const { t } = useI18n();
@@ -408,6 +466,7 @@ export const MovesCard = ({ name, lets, why, saver, work }: CardProps & { work: 
 					}
 				/>
 			))}
+			<CheckoutFolder lets={lets} why={why} saver={saver} />
 		</Card>
 	);
 };

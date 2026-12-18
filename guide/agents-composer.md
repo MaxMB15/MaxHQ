@@ -373,6 +373,8 @@ You can still move the agent then. Push first if it should go on with that work.
 
 Git compares the files as it stores them, so line endings may differ between Windows and the others. Files that Git LFS keeps come along when the old device has them.
 
+When that device has nothing of the agent's project, the dialog shows What MaxHQ makes there first: a New container or a New checkout, with its name, where the code comes from and about how much disk it takes. Pick the other one, or a folder that's there, under **Folder**. **Make it and move** has it made, and the agent works on until it's there. Its work goes along as above, into a worktree beside a new checkout, or into one in a new container's work folder, where the new agent starts. When nothing the agent works on was pushed yet, the checkout gets the agent's own branches from its device. See [When its project isn't on that device](permissions.md#when-its-project-isnt-on-that-device).
+
 You can also just ask the agent, on any device: "move over to devbox". It asks you on a card in its conversation, goes once its turn ends, and carries on there by itself. Stop it before then to call the move off. See [Let an agent move itself](permissions.md#let-an-agent-move-itself).
 
 ## Take over a terminal session

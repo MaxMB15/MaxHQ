@@ -439,6 +439,7 @@ async fn a_server_that_restarts_halfway_starts_the_work_over() {
         to,
         stop: true,
         work: work.map(Box::new),
+        make: None,
     });
     eventually("the first part", || {
         server.fakes.places.steps().contains(&"write")
@@ -473,6 +474,7 @@ async fn a_server_that_restarts_once_the_work_landed_still_gets_its_agent() {
         to,
         stop: true,
         work: work.map(Box::new),
+        make: None,
     });
     eventually("the work to land", || container.trees() == ["fix"]).await;
     eventually("the landing to be heard", || {

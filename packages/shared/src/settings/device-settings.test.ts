@@ -240,6 +240,7 @@ describe("settingsWhy", () => {
 			repeatAlerts: offline,
 			containerTokens: offline,
 			savedFiles: offline,
+			checkouts: offline,
 		});
 	});
 
@@ -272,6 +273,7 @@ describe("settingsWhy", () => {
 			repeatAlerts: null,
 			containerTokens: null,
 			savedFiles: null,
+			checkouts: null,
 		});
 	});
 

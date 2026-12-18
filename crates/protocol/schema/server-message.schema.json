@@ -2844,7 +2844,7 @@
           ]
         },
         {
-          "description": "A part of the packed work, for\n[`crate::agents::AgentMoveStep::ReadWork`].",
+          "description": "A part of the packed work, for\n[`crate::agents::AgentMoveStep::ReadWork`], or of a project's code,\nfor [`crate::agents::AgentMoveStep::ReadCode`].",
           "type": "object",
           "properties": {
             "data": {
@@ -2862,7 +2862,7 @@
           ]
         },
         {
-          "description": "How far the work came, for\n[`crate::agents::AgentMoveStep::ExpectWork`] and\n[`crate::agents::AgentMoveStep::WriteWork`].",
+          "description": "How far the work came, for\n[`crate::agents::AgentMoveStep::ExpectWork`] and\n[`crate::agents::AgentMoveStep::WriteWork`], or a project's code, for\n[`crate::agents::AgentMoveStep::ExpectCode`] and\n[`crate::agents::AgentMoveStep::WriteCode`].",
           "type": "object",
           "properties": {
             "next": {
@@ -2909,6 +2909,107 @@
             "status",
             "state",
             "place"
+          ]
+        },
+        {
+          "description": "What a device knows of the project an agent works in, for\n[`crate::agents::AgentMoveStep::LookAtProject`]. None when the agent\nis in no project.",
+          "type": "object",
+          "properties": {
+            "project": {
+              "description": "The project.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ProjectLook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "type": "string",
+              "const": "project_looked"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "description": "What a device could make for an agent that moves there, for\n[`crate::agents::AgentMoveStep::CouldMake`] and\n[`ClientMessage::LookAtMake`].",
+          "type": "object",
+          "properties": {
+            "offer": {
+              "description": "The places.",
+              "$ref": "#/$defs/MakeOffer"
+            },
+            "status": {
+              "type": "string",
+              "const": "could_make"
+            }
+          },
+          "required": [
+            "status",
+            "offer"
+          ]
+        },
+        {
+          "description": "How making a place stands, for\n[`crate::agents::AgentMoveStep::Make`].",
+          "type": "object",
+          "properties": {
+            "stands": {
+              "description": "Where it is.",
+              "$ref": "#/$defs/MakeStands"
+            },
+            "status": {
+              "type": "string",
+              "const": "make_stands"
+            }
+          },
+          "required": [
+            "status",
+            "stands"
+          ]
+        },
+        {
+          "description": "What a move made is gone again, for\n[`crate::agents::AgentMoveStep::Unmake`].",
+          "type": "object",
+          "properties": {
+            "left": {
+              "description": "Why something of it stays, for a person to read, or none when\nnothing does.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "const": "unmade"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "description": "A project's code is packed, for\n[`crate::agents::AgentMoveStep::PackCode`].",
+          "type": "object",
+          "properties": {
+            "entries": {
+              "description": "The files, as a transfer lists them.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ManifestEntry"
+              }
+            },
+            "status": {
+              "type": "string",
+              "const": "code_packed"
+            }
+          },
+          "required": [
+            "status",
+            "entries"
           ]
         },
         {
@@ -4366,6 +4467,13 @@
             "$ref": "#/$defs/ControlGrant"
           }
         },
+        "making": {
+          "description": "The places being made for moves you let go, oldest first, which only\nthe device that runs the MaxHQ app knows. Since\n[`crate::message::MOVE_MAKES_SINCE`]; an older peer leaves it out,\nand makes none.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MoveMaking"
+          }
+        },
         "moves": {
           "description": "The agents you let move to a device without asking, which only the\ndevice that runs the MaxHQ app keeps. An older peer leaves it out,\nwhich reads as none. Since [`crate::message::MOVE_SELF_SINCE`].",
           "type": "array",
@@ -4906,6 +5014,227 @@
             "step": {
               "type": "string",
               "const": "drop_work"
+            }
+          },
+          "required": [
+            "step",
+            "key"
+          ]
+        },
+        {
+          "description": "Says what the device the agent is on knows of its project, so the\nother can tell what it would make for it. The outcome is\n[`crate::message::ActionOutcome::ProjectLooked`].",
+          "type": "object",
+          "properties": {
+            "agent": {
+              "description": "The agent.",
+              "$ref": "#/$defs/AgentId"
+            },
+            "step": {
+              "type": "string",
+              "const": "look_at_project"
+            }
+          },
+          "required": [
+            "step",
+            "agent"
+          ]
+        },
+        {
+          "description": "Says what the device could make for an agent whose project it lacks,\nand makes nothing. The outcome is\n[`crate::message::ActionOutcome::CouldMake`], or `Refused` with why\nit can't make any and what to do.",
+          "type": "object",
+          "properties": {
+            "ask": {
+              "description": "What it's for.",
+              "$ref": "#/$defs/MakeAsk"
+            },
+            "step": {
+              "type": "string",
+              "const": "could_make"
+            },
+            "unproven": {
+              "description": "As in [`AgentMoveStep::Check`].",
+              "type": "boolean"
+            },
+            "work": {
+              "description": "The work in the agent's folder, as in [`AgentMoveStep::Check`],\nso each place says what becomes of it.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkLook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "step",
+            "ask"
+          ]
+        },
+        {
+          "description": "Has the device make the place you said yes to, unless it would make\nanother one by now. Asked again, it says how that stands and never\nmakes a second one. The outcome is\n[`crate::message::ActionOutcome::MakeStands`], or `Refused` with why\nit failed once what it made is gone.",
+          "type": "object",
+          "properties": {
+            "key": {
+              "description": "The move.",
+              "$ref": "#/$defs/IdempotencyKey"
+            },
+            "order": {
+              "description": "What you said yes to.",
+              "$ref": "#/$defs/MakeOrder"
+            },
+            "step": {
+              "type": "string",
+              "const": "make"
+            }
+          },
+          "required": [
+            "step",
+            "key",
+            "order"
+          ]
+        },
+        {
+          "description": "Removes what the device made for the move, and nothing that was there\nbefore or that somebody uses. The outcome is\n[`crate::message::ActionOutcome::Unmade`], also when there's nothing.",
+          "type": "object",
+          "properties": {
+            "key": {
+              "description": "The move.",
+              "$ref": "#/$defs/IdempotencyKey"
+            },
+            "step": {
+              "type": "string",
+              "const": "unmake"
+            }
+          },
+          "required": [
+            "step",
+            "key"
+          ]
+        },
+        {
+          "description": "Packs the code of an agent's project on the device the agent is on,\nas a clone of its remote would have it, beside the checkout, which\nstays as it is. The outcome is\n[`crate::message::ActionOutcome::CodePacked`].",
+          "type": "object",
+          "properties": {
+            "agent": {
+              "description": "The agent.",
+              "$ref": "#/$defs/AgentId"
+            },
+            "key": {
+              "description": "The move.",
+              "$ref": "#/$defs/IdempotencyKey"
+            },
+            "step": {
+              "type": "string",
+              "const": "pack_code"
+            }
+          },
+          "required": [
+            "step",
+            "key",
+            "agent"
+          ]
+        },
+        {
+          "description": "Reads a part of the packed code. The outcome is\n[`crate::message::ActionOutcome::WorkPart`].",
+          "type": "object",
+          "properties": {
+            "key": {
+              "description": "The move.",
+              "$ref": "#/$defs/IdempotencyKey"
+            },
+            "len": {
+              "description": "How many bytes to read, at most\n[`crate::work::MAX_WORK_PART`].",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "offset": {
+              "description": "Where the part starts.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "step": {
+              "type": "string",
+              "const": "read_code"
+            }
+          },
+          "required": [
+            "step",
+            "key",
+            "offset",
+            "len"
+          ]
+        },
+        {
+          "description": "Tells the device that waits for the code what comes. The same again\npicks up where the parts stopped. The outcome is\n[`crate::message::ActionOutcome::WorkTaken`].",
+          "type": "object",
+          "properties": {
+            "entries": {
+              "description": "What comes.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ManifestEntry"
+              }
+            },
+            "key": {
+              "description": "The move.",
+              "$ref": "#/$defs/IdempotencyKey"
+            },
+            "step": {
+              "type": "string",
+              "const": "expect_code"
+            }
+          },
+          "required": [
+            "step",
+            "key",
+            "entries"
+          ]
+        },
+        {
+          "description": "Hands it the next part. The outcome is\n[`crate::message::ActionOutcome::WorkTaken`].",
+          "type": "object",
+          "properties": {
+            "data": {
+              "description": "Its bytes, in base64.",
+              "type": "string"
+            },
+            "key": {
+              "description": "The move.",
+              "$ref": "#/$defs/IdempotencyKey"
+            },
+            "offset": {
+              "description": "Where the part starts.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "step": {
+              "type": "string",
+              "const": "write_code"
+            }
+          },
+          "required": [
+            "step",
+            "key",
+            "offset",
+            "data"
+          ]
+        },
+        {
+          "description": "Clears the packed code. The outcome is\n[`crate::message::ActionOutcome::Done`].",
+          "type": "object",
+          "properties": {
+            "key": {
+              "description": "The move.",
+              "$ref": "#/$defs/IdempotencyKey"
+            },
+            "step": {
+              "type": "string",
+              "const": "drop_code"
             }
           },
           "required": [
@@ -7188,6 +7517,42 @@
           },
           "required": [
             "state"
+          ]
+        }
+      ]
+    },
+    "CodeFrom": {
+      "description": "Where the code of a place a move makes comes from.",
+      "oneOf": [
+        {
+          "description": "It's cloned from the project's remote.",
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "string",
+              "const": "remote"
+            },
+            "url": {
+              "description": "The remote, with any credentials taken out.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "from",
+            "url"
+          ]
+        },
+        {
+          "description": "It comes from the device the agent leaves, over MaxHQ's own link,\nsince the device it goes to can't reach a remote that has it.",
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "string",
+              "const": "device"
+            }
+          },
+          "required": [
+            "from"
           ]
         }
       ]
@@ -9609,6 +9974,26 @@
             "field",
             "value"
           ]
+        },
+        {
+          "description": "See [`DeviceSettings::checkout_folder`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "checkout_folder"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field"
+          ]
         }
       ]
     },
@@ -9644,6 +10029,13 @@
           "default": 30,
           "maximum": 65535,
           "minimum": 0
+        },
+        "checkout_folder": {
+          "description": "The folder that new checkouts go in when a move makes one here,\nabsolute or starting with `~`, or none for the one your other\ncheckouts are in. A\n`maxd` from before [`crate::message::MOVE_MAKES_SINCE`] leaves it\nout, and makes none.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "claude_artifacts": {
           "description": "Whether Claude Code agents on this device may use the claude.ai\nartifact tools, which publish, read and change pages on your\nclaude.ai account. It applies to agents whose CLI starts after it\nchanges. A `maxd` from before [`crate::message::ARTIFACTS_SINCE`]\nleaves it out and always lets them.",
@@ -15340,6 +15732,210 @@
         }
       ]
     },
+    "MakeAsk": {
+      "description": "What the device that runs the MaxHQ app asks of the one an agent goes to,\nto find out what it could make.",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "The account the agent runs under there.",
+          "$ref": "#/$defs/AccountId"
+        },
+        "model": {
+          "description": "The model there, or none for the account's default.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "project": {
+          "description": "The project.",
+          "$ref": "#/$defs/ProjectLook"
+        }
+      },
+      "required": [
+        "project",
+        "account"
+      ]
+    },
+    "MakeOffer": {
+      "description": "What a device could make for an agent whose project it lacks.",
+      "type": "object",
+      "properties": {
+        "options": {
+          "description": "The places, the one the device recommends first. One this build can't\nread is left out.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MakeOption"
+          }
+        },
+        "why": {
+          "description": "Why it recommends the first.",
+          "$ref": "#/$defs/MakeWhy",
+          "default": "only"
+        }
+      },
+      "required": [
+        "options"
+      ]
+    },
+    "MakeOption": {
+      "description": "One place a device could make for an agent, and what the agent would run\nas there.",
+      "type": "object",
+      "properties": {
+        "check": {
+          "description": "What the agent runs as there, with the device's room. What it's\nshort of counts what gets made. Where the agent's work would land is\nforeseen, since nothing is there yet.",
+          "$ref": "#/$defs/MoveCheck"
+        },
+        "place": {
+          "description": "The place.",
+          "$ref": "#/$defs/NewPlace"
+        },
+        "work": {
+          "description": "What becomes of the work in the agent's folder, or none when there is\nnone. The device that runs the MaxHQ app fills it in.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MoveWork"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "place",
+        "check"
+      ]
+    },
+    "MakeOrder": {
+      "description": "What you said yes to, for the device that makes it.",
+      "type": "object",
+      "properties": {
+        "ask": {
+          "description": "What was asked when the card was drawn.",
+          "$ref": "#/$defs/MakeAsk"
+        },
+        "place": {
+          "description": "The place you picked on it.",
+          "$ref": "#/$defs/NewPlace"
+        }
+      },
+      "required": [
+        "ask",
+        "place"
+      ]
+    },
+    "MakeStands": {
+      "description": "How making a place stands.",
+      "oneOf": [
+        {
+          "description": "The device makes it.",
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "string",
+              "const": "making"
+            },
+            "done": {
+              "description": "How many steps are done.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "of": {
+              "description": "How many there are, or 0 when that isn't known.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "percent": {
+              "description": "How far along the step is, from 0 to 100, when that's known.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            },
+            "step": {
+              "description": "The step it's at, in a few words.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "at",
+            "step",
+            "done",
+            "of"
+          ]
+        },
+        {
+          "description": "It waits for the code from the device the agent leaves.",
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "string",
+              "const": "wants_code"
+            }
+          },
+          "required": [
+            "at"
+          ]
+        },
+        {
+          "description": "It's there, and the move goes on once the agent is ready.",
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "string",
+              "const": "made"
+            }
+          },
+          "required": [
+            "at"
+          ]
+        },
+        {
+          "description": "It ended without the move, and what it made is gone again. Only the\ndevice that runs the MaxHQ app says so, until you dismiss it.",
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "string",
+              "const": "ended"
+            },
+            "reason": {
+              "description": "Why, for a person to read.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "at",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "MakeWhy": {
+      "description": "Why a device recommends one place over the other.",
+      "oneOf": [
+        {
+          "description": "A container keeps the agent away from your other files there.",
+          "type": "string",
+          "const": "contained"
+        },
+        {
+          "description": "The agents on the device work in folders.",
+          "type": "string",
+          "const": "folders"
+        },
+        {
+          "description": "It's the only one the device can make, or a reason this build can't\nread.",
+          "type": "string",
+          "const": "only"
+        }
+      ]
+    },
     "Maker": {
       "description": "Who made a task.",
       "oneOf": [
@@ -16311,6 +16907,17 @@
             "null"
           ]
         },
+        "makes": {
+          "description": "What gets made on the device it goes to first, since the agent's\nproject isn't there: the one it recommends, which the other fields\ndescribe, then the one you may pick instead. None when nothing is.\nSuch a card's question goes by another ID, so a client from before\n[`crate::message::MOVE_MAKES_SINCE`] shows its text instead of a card\nthat leaves this out.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MakeOffer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "mode": {
           "description": "The mode Approve starts it in.",
           "$ref": "#/$defs/PermissionMode"
@@ -16605,6 +17212,39 @@
         "profiles",
         "devices",
         "resume_flag"
+      ]
+    },
+    "MoveMaking": {
+      "description": "A place that's being made for a move you let go, which the device that\nruns the MaxHQ app shows with the agent.",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent, where it is.",
+          "$ref": "#/$defs/AgentAt"
+        },
+        "key": {
+          "description": "Names the move.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "place": {
+          "description": "What's made.",
+          "$ref": "#/$defs/NewPlace"
+        },
+        "stands": {
+          "description": "How it stands.",
+          "$ref": "#/$defs/MakeStands"
+        },
+        "to": {
+          "description": "The device it goes to.",
+          "$ref": "#/$defs/DeviceId"
+        }
+      },
+      "required": [
+        "key",
+        "agent",
+        "to",
+        "place",
+        "stands"
       ]
     },
     "MovePlan": {
@@ -17254,6 +17894,41 @@
           "type": "string",
           "const": "unknown"
         }
+      ]
+    },
+    "NewPlace": {
+      "description": "A place a move makes, as the card shows it and your yes holds it to.",
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "description": "About how many bytes of disk it takes: the code, and for a container\nwhat's installed in it and its image when that isn't there yet.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "code": {
+          "description": "Where the project's code comes from.",
+          "$ref": "#/$defs/CodeFrom"
+        },
+        "kind": {
+          "description": "A container or a checkout.",
+          "$ref": "#/$defs/PlaceKind"
+        },
+        "sized": {
+          "description": "Whether `bytes` counts the project's code. It doesn't when nobody\ncould tell how big that is.",
+          "type": "boolean"
+        },
+        "workspace": {
+          "description": "The workspace it becomes.",
+          "$ref": "#/$defs/WorkspaceId"
+        }
+      },
+      "required": [
+        "workspace",
+        "kind",
+        "code",
+        "bytes",
+        "sized"
       ]
     },
     "NewWorktree": {
@@ -19290,6 +19965,76 @@
         "reason"
       ]
     },
+    "PlaceKind": {
+      "description": "What kind of place a move makes.",
+      "oneOf": [
+        {
+          "description": "A container workspace, in the device's Incus.",
+          "type": "object",
+          "properties": {
+            "image": {
+              "description": "The image it starts from, such as `images:debian/13`.",
+              "type": "string"
+            },
+            "image_there": {
+              "description": "Whether that image is on the device already.",
+              "type": "boolean"
+            },
+            "kind": {
+              "type": "string",
+              "const": "container"
+            },
+            "memory": {
+              "description": "Its soft memory limit in bytes, or none when it has none.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0
+            },
+            "name": {
+              "description": "The container's name, such as `mhq-app`.",
+              "type": "string"
+            },
+            "pool": {
+              "description": "The storage pool it's made on.",
+              "type": "string"
+            },
+            "starts_with_device": {
+              "description": "Whether it starts when the device does.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "image",
+            "image_there",
+            "pool",
+            "starts_with_device"
+          ]
+        },
+        {
+          "description": "A checkout in a folder of the device itself.",
+          "type": "object",
+          "properties": {
+            "folder": {
+              "description": "The folder, by its full path.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "checkout"
+            }
+          },
+          "required": [
+            "kind",
+            "folder"
+          ]
+        }
+      ]
+    },
     "Placement": {
       "description": "How readily new agents go to a device when you don't pick one.",
       "oneOf": [
@@ -19936,6 +20681,66 @@
       "description": "A project, which is one repository however many places it's checked out.",
       "type": "string",
       "format": "uuid"
+    },
+    "ProjectLook": {
+      "description": "What a device knows of the project an agent works in, for the one the\nagent goes to.",
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "description": "About how many bytes a checkout of it takes, when the device could\ntell.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "files": {
+          "description": "How many of those are its files, which each worktree has again.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "project": {
+          "description": "The project.",
+          "$ref": "#/$defs/ProjectId"
+        },
+        "remote": {
+          "description": "Its remote, if it has one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sends": {
+          "description": "Whether the device can send the code itself.",
+          "type": "boolean",
+          "default": false
+        },
+        "starts": {
+          "description": "The branch a checkout of what it sends starts on.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unpushed": {
+          "description": "Whether nothing the agent works on is on the remote, as far as the\ndevice knows: it was never pushed, or there's no remote. What it\nsends then is every branch it has.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "project",
+        "name"
+      ]
     },
     "ProjectNotes": {
       "description": "The notes one device holds for one project, tombstones included, so a\ndelete reaches every device. A device publishes none for a project\nwith no notes.",
