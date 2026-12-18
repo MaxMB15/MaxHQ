@@ -890,9 +890,19 @@ async fn a_workspace_that_goes_takes_its_token_with_it() {
 #[tokio::test]
 async fn whether_a_container_could_have_a_token_is_said_without_making_one() {
     let rig = Rig::new().await;
+    // The host is known on this device, as when `glab` is signed in to it,
+    // but this store isn't. Without that, its project can't be named before
+    // the sign-in, unless another test's store happens to know the host.
+    let known = maxhq_core::forge::Known::new();
+    known.set(maxhq_core::forge::KnownHost::gitlab(&format!(
+        "https://{}",
+        rig.fake.host()
+    )));
     let no = rig.secrets.could_make_container_token(&rig.repo()).await;
     let no = no.unwrap_err().to_string();
     assert!(no.contains("isn't signed in to"), "{no}");
+    // From here on the sign-in is what makes the host known.
+    drop(known);
     assert_eq!(rig.token(&["api"], false).await, ActionOutcome::Done);
     let could = rig.secrets.could_make_container_token(&rig.repo()).await;
     could.expect("a Maintainer can");
