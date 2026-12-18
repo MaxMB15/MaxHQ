@@ -118,6 +118,7 @@ import { mockUsageDays } from "./mock-usage-days";
 import { mockResetCredits } from "./mock-reset-credits";
 import { mockRewind, mockWentBack, rewindPoint } from "./mock-rewind";
 import {
+	MANY_FILES_AGENT,
 	mockEditsLeft,
 	mockFinished,
 	mockRewindFiles,
@@ -1080,12 +1081,30 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 						files: files.files,
 					}
 				: back.marker;
+		// The sample with the most files takes a moment to write them, as maxd
+		// would, and its line says so until it answers.
+		const writes = files !== null && id === MANY_FILES_AGENT && marker.kind === "rewind";
+		const { put = 0, waiting = 0 } = files?.files ?? {};
+		const writing: TimelineItem =
+			writes && files
+				? {
+						...marker,
+						files: { ...files.files, state: "writing", put: 0, waiting: put + waiting },
+					}
+				: marker;
 		// The line comes with the rest of the timeline, as maxd sends it.
-		settle(id, [...back.kept, marker]);
+		settle(id, [...back.kept, writing]);
 		left.set(id, [
 			...(left.get(id) ?? []),
 			{ marker: marker.id, gone: back.gone, undo: true, files },
 		]);
+		if (writes && files) {
+			const done = files.files;
+			await new Promise<void>((resolve) => setTimeout(resolve, 2 * stepMs));
+			timelines.amend(id, marker.id, (item) =>
+				item.kind === "rewind" ? { ...item, files: done } : item
+			);
+		}
 		return { files: files?.files ?? null };
 	};
 	const finishRewind = async (id: AgentId) => {
@@ -1917,7 +1936,17 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		renameAgent,
 		setInbox,
 		continueHere: done,
-		takeOver: done,
+		// An agent from a terminal continues here, so its own messages can be
+		// edited from, as maxd's would once the CLI hands over.
+		takeOver: async (id, mode) => {
+			if (mode !== "cancel")
+				update((e) =>
+					e.entity === "agent" && e.id === id && e.control === "observed"
+						? { ...e, control: "held" }
+						: e
+				);
+			return DONE;
+		},
 		excerptAgent: async (agent) => {
 			const found = current.get(`agent:${agent}`);
 			const title = found?.entity === "agent" ? found.title : agent;

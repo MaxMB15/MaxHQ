@@ -10,11 +10,22 @@ import {
 	REWIND_SINCE,
 	type RewindPlan,
 	type Rewound,
+	type RewoundFiles,
 } from "../bindings";
 import type { DataSource } from "../data/source";
 import { agent, device, entities, link, workspace } from "../test/build";
 import { applySnapshot } from "../view/replica";
-import { canRewind, goBack, openRewound, readRewind, rewindBlocked, undoRewind } from "./rewind";
+import {
+	canRewind,
+	dismissRewoundNews,
+	finishRewind,
+	goBack,
+	openRewound,
+	readRewind,
+	rewindBlocked,
+	undoRewind,
+	rewoundNews,
+} from "./rewind";
 
 const viewOf = (over: Partial<Agent> = {}, to: Partial<DeviceLink> = {}, ...more: Entity[]) =>
 	applySnapshot({
@@ -33,6 +44,9 @@ const viewOf = (over: Partial<Agent> = {}, to: Partial<DeviceLink> = {}, ...more
 const sourceOf = (calls: Partial<DataSource>) => calls as unknown as DataSource;
 
 const OLD = "Update maxd on devbox to edit from here.";
+
+const FILES: RewoundFiles = { state: "done", put: 3, waiting: 0, left: { count: 0, files: [] } };
+const LEFT = { count: 1, files: [{ path: "README.md", why: { kind: "changed" as const } }] };
 
 describe("which agents go back to a message", () => {
 	it("is any lead MaxHQ runs, whatever its vendor", () => {
@@ -79,28 +93,57 @@ describe("asking maxd", () => {
 		).resolves.toEqual({ refused: "That message joined a turn." });
 	});
 
-	it("goes back, or says why it couldn't", async () => {
-		const go = (rewindAgent: DataSource["rewindAgent"]) =>
-			goBack(sourceOf({ rewindAgent }), viewOf(), "a1", "t1");
-		await expect(go(async () => ({ files: null }))).resolves.toBeNull();
-		await expect(go(async () => null)).resolves.toBe(OLD);
-		await expect(
-			go(async () => {
-				throw new Error("This agent is working.");
-			})
-		).resolves.toBe("This agent is working.");
+	it("goes back with the files you picked, or says why it couldn't", async () => {
+		const rewindAgent = vi.fn<DataSource["rewindAgent"]>(async () => ({ files: null }));
+		const go = (pick?: { list: string; back: boolean }) =>
+			goBack(sourceOf({ rewindAgent }), viewOf(), "a1", "t1", pick);
+		await expect(go()).resolves.toEqual({ files: null });
+		expect(rewindAgent).toHaveBeenLastCalledWith("a1", "t1");
+		const pick = { list: "l1", back: true };
+		rewindAgent.mockResolvedValueOnce({ files: FILES });
+		await expect(go(pick)).resolves.toEqual({ files: FILES });
+		expect(rewindAgent).toHaveBeenLastCalledWith("a1", "t1", pick);
+		rewindAgent.mockResolvedValueOnce(null);
+		await expect(go()).resolves.toEqual({ refused: OLD });
+		rewindAgent.mockRejectedValueOnce(new Error("This agent is working."));
+		await expect(go()).resolves.toEqual({ refused: "This agent is working." });
 	});
 
-	it("undoes and opens one at a time for each line", async () => {
+	it("keeps what came of the files when some stayed, for the app to name them", async () => {
+		const source = sourceOf({
+			rewindAgent: async () => ({ files: FILES }),
+			undoRewind: async () => ({ files: { ...FILES, left: LEFT } }),
+			finishRewind: async () => ({ files: { ...FILES, state: "cut_short" as const } }),
+		});
+		await goBack(source, viewOf(), "a1", "t1", { list: "l1", back: true });
+		expect(rewoundNews(source)).toBeNull();
+		await expect(undoRewind(source, viewOf(), "a1", "line")).resolves.toEqual({
+			files: { ...FILES, left: LEFT },
+		});
+		expect(rewoundNews(source, "a1")).toMatchObject({ how: "undo", files: { left: LEFT } });
+		expect(rewoundNews(source, "a2")).toBeNull();
+		await finishRewind(source, viewOf(), "a1", "line");
+		expect(rewoundNews(source)?.how).toBe("finish");
+		dismissRewoundNews(source);
+		expect(rewoundNews(source)).toBeNull();
+	});
+
+	it("undoes, finishes and opens one at a time for each line", async () => {
 		let done: (undone: Rewound | null) => void = () => {};
 		const undo = vi.fn(() => new Promise<Rewound | null>((resolve) => (done = resolve)));
 		const open = vi.fn(async () => "a2");
-		const source = sourceOf({ undoRewind: undo, openRewound: open });
+		const finish = vi.fn(async () => ({ files: FILES }));
+		const source = sourceOf({ undoRewind: undo, openRewound: open, finishRewind: finish });
 		const first = undoRewind(source, viewOf(), "a1", "line");
 		await expect(openRewound(source, viewOf(), "a1", "line")).resolves.toBeNull();
+		await expect(finishRewind(source, viewOf(), "a1", "line")).resolves.toBeNull();
 		expect(open).not.toHaveBeenCalled();
+		expect(finish).not.toHaveBeenCalled();
 		await expect(openRewound(source, viewOf(), "a1", "another")).resolves.toBe("a2");
 		done({ files: null });
-		await expect(first).resolves.toBe(true);
+		await expect(first).resolves.toEqual({ files: null });
+		await expect(finishRewind(source, viewOf(), "a1", "line")).resolves.toEqual({
+			files: FILES,
+		});
 	});
 });

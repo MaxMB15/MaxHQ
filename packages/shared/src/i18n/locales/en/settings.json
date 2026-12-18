@@ -1575,7 +1575,7 @@
 	"Files saved for rewinding on {{name}}": "Files saved for rewinding on {{name}}",
 	"Save files around each turn": "Save files around each turn",
 	"Before and after each turn, MaxHQ copies what changed in the agent's checkout, so its files can go back when you take a conversation back. The copies are in MaxHQ's own folder on {{name}} and never leave that device.": "Before and after each turn, MaxHQ copies what changed in the agent's checkout, so its files can go back when you take a conversation back. The copies are in MaxHQ's own folder on {{name}} and never leave that device.",
-	"MaxHQ can't put them back yet.": "MaxHQ can't put them back yet.",
+	"Edit from here on one of your messages can put them back.": "Edit from here on one of your messages can put them back.",
 	"Time Machine leaves them out.": "Time Machine leaves them out.",
 	"What isn't saved": "What isn't saved",
 	"Files git ignores, files that look like secrets, such as env files and keys, files over 32 MB, and the files of agents in containers.": "Files git ignores, files that look like secrets, such as env files and keys, files over 32 MB, and the files of agents in containers.",

@@ -2,23 +2,36 @@
 // Copyright (c) 2026 Max Boksem
 
 // The sheet "Edit from here" opens, with what the desktop's dialog says. It
-// asks maxd what taking the agent back there would do: what goes, what the
-// agent did that stays, each kind a row that opens its list, and what still
-// runs. A refusal shows in its place. Its button takes the agent back and
-// puts the message in the box under the conversation, sending nothing, and
-// the keyboard comes up once the sheet is gone. The message leaves the
-// conversation meanwhile, so the sheet belongs to the screen, not to it.
+// asks maxd what taking the agent back there would do: what goes, which
+// files go back, what the agent did that stays, each kind a row that opens
+// its list, and what still runs. A refusal shows in its place. Its button
+// takes the agent back with the files you ticked and puts the message in the
+// box under the conversation, sending nothing, and the keyboard comes up once
+// the sheet is gone. When some files stayed, going back, undoing it or
+// finishing it, the sheet names them. The message leaves the conversation
+// meanwhile, so the sheet belongs to the screen, not to it.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Modal, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { REWIND_WORDS, useRewindRead } from "@maxhq/shared/agent-view/rewind";
+import {
+	dismissRewoundNews,
+	REWIND_WORDS,
+	type RewoundNews,
+	useRewindRead,
+	useRewoundNews,
+} from "@maxhq/shared/agent-view/rewind";
+import {
+	FILES_WORDS,
+	filesLine,
+	toldWords,
+	useFileTicks,
+} from "@maxhq/shared/agent-view/rewind-files";
 import {
 	REWIND_DIALOG_WORDS,
-	rewindFiles,
 	rewindGoes,
 	rewindNotes,
 	rewindRuns,
@@ -28,51 +41,37 @@ import {
 import type { AgentId, RewindPlan, TurnId } from "@maxhq/shared/bindings";
 import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
 import { agentKindName } from "@maxhq/shared/status/agent-kind";
+import { agentDeviceName } from "@maxhq/shared/view/select";
 
 import { OS } from "../../platform";
 import { useServices, useView } from "../../services";
-import { color, font, radius, size, TOUCH } from "../../theme";
+import { color, font, radius, size } from "../../theme";
 import { Button } from "../../ui/Button";
 import { Spinner } from "../../ui/Dot";
-import { ChevronDown, ChevronUp } from "../../ui/glyphs";
 import { Header } from "../../ui/Header";
 import { useAgentDevice } from "../changes/use-changes";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
 import { takeBack } from "./rewind";
+import { FilesPart, OpenRow, Told } from "./RewindFiles";
 
 // Android closes the sheet's window at once, and the one under it takes the
 // keyboard only a moment later.
 const ANDROID_FOCUS_MS = 150;
 
 /** One kind of thing that stays: its count, which opens the list of it. */
-const StaysRow = ({ part, first }: { part: StaysPart; first: boolean }) => {
-	const [open, setOpen] = useState(false);
-	const Icon = open ? ChevronUp : ChevronDown;
-	return (
-		<View style={first ? null : styles.next}>
-			<Pressable
-				accessibilityRole="button"
-				accessibilityState={{ expanded: open }}
-				onPress={() => setOpen(!open)}
-				style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-			>
-				<Text style={styles.label}>{part.label}</Text>
-				<Icon size={15} strokeWidth={2.2} color={color.mutedForeground} />
-			</Pressable>
-			{open ? (
-				<View style={styles.list}>
-					{part.items.map((item, index) => (
-						// One step can be in a list twice, as a file edit with two files is.
-						<Text key={`${item.item} ${index}`} selectable style={styles.item}>
-							{item.text}
-						</Text>
-					))}
-					{part.more ? <Text style={styles.small}>{part.more}</Text> : null}
-				</View>
-			) : null}
+const StaysRow = ({ part, first }: { part: StaysPart; first: boolean }) => (
+	<OpenRow label={part.label} first={first}>
+		<View style={styles.items}>
+			{part.items.map((item, index) => (
+				// One step can be in a list twice, as a file edit with two files is.
+				<Text key={`${item.item} ${index}`} selectable style={styles.item}>
+					{item.text}
+				</Text>
+			))}
+			{part.more ? <Text style={styles.small}>{part.more}</Text> : null}
 		</View>
-	);
-};
+	</OpenRow>
+);
 
 /** What the agent did that stays, and what still runs. */
 const Stays = ({ parts, runs }: { parts: readonly StaysPart[]; runs: string | null }) => (
@@ -117,24 +116,30 @@ const Plan = ({
 		const mine = agents.get(agent);
 		return mine ? agentKindName(mine, account, model_server) : t("This agent");
 	});
+	const device = useView((s) => agentDeviceName(s.view, agent));
+	const lists = plan.files?.kind === "changed" ? plan.files : null;
+	const ticks = useFileTicks(lists);
+	const line = filesLine(plan.files, device);
 	const parts = rewindStays(plan.stays);
 	const runs = rewindRuns(plan.stays);
 
 	const go = async () => {
 		onWorking(true);
 		setError(null);
-		const refused = await takeBack(source, view.getState().view, agent, turn, plan);
+		const went = await takeBack(source, view.getState().view, agent, turn, plan, ticks.pick);
 		onWorking(false);
-		if (refused === null) onDone();
-		else setError(refused);
+		if (went.refused === undefined) onDone();
+		else setError(went.refused);
 	};
 
 	return (
 		<>
 			<ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
 				<Text style={styles.text}>{rewindGoes(plan)}</Text>
-				{/* The files to put back go here, once a plan names them. */}
-				<Text style={styles.text}>{rewindFiles()}</Text>
+				{line !== null ? <Text style={styles.text}>{line}</Text> : null}
+				{line === null && lists ? (
+					<FilesPart lists={lists} ticks={ticks} off={working} />
+				) : null}
 				{parts.length > 0 || runs ? <Stays parts={parts} runs={runs} /> : null}
 				{rewindNotes(plan, name).map((note) => (
 					<Text key={note} style={styles.text}>
@@ -218,9 +223,32 @@ const Body = ({
 	);
 };
 
+/** What came of the files when some stayed, with one button that closes it. */
+const ToldBody = ({ news, onClose }: { news: RewoundNews; onClose: () => void }) => {
+	const { t } = useI18n();
+	const insets = useSafeAreaInsets();
+	return (
+		<View style={styles.screen}>
+			<Header
+				title={toldWords(news.how, news.files).title}
+				sheet
+				back={{ label: t("Close"), onPress: onClose, close: true }}
+			/>
+			<ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+				<Told news={news} />
+			</ScrollView>
+			<View style={[styles.foot, { paddingBottom: insets.bottom + 14 }]}>
+				<Button label={FILES_WORDS.ok} tone="primary" onPress={onClose} />
+			</View>
+		</View>
+	);
+};
+
 /**
  * The sheet for an agent's screen to draw, and the call that opens it for
  * the message that started a turn, which stays the same between renders.
+ * It also opens by itself to name the files that stayed when the agent went
+ * back, or when that was undone or finished from the line.
  */
 export const useRewindSheet = (
 	agent: AgentId
@@ -230,6 +258,10 @@ export const useRewindSheet = (
 	const [open, setOpen] = useState(false);
 	const [working, setWorking] = useState(false);
 	const went = useRef(false);
+	const { source } = useServices();
+	const news = useRewoundNews(source, agent);
+	const shown = open || news !== null;
+	const dismiss = () => dismissRewoundNews(source);
 
 	const ask = useCallback((turn: TurnId) => {
 		setAsked((last) => ({ turn, time: (last?.time ?? 0) + 1 }));
@@ -246,25 +278,29 @@ export const useRewindSheet = (
 	}, [agent]);
 	// Only iOS says when a sheet is gone.
 	useEffect(() => {
-		if (open || OS !== "android") return;
+		if (shown || OS !== "android") return;
 		const timer = setTimeout(gone, ANDROID_FOCUS_MS);
 		return () => clearTimeout(timer);
-	}, [open, gone]);
+	}, [shown, gone]);
 
 	return {
 		ask,
 		sheet: (
 			<Modal
-				visible={open}
+				visible={shown}
 				animationType="slide"
 				presentationStyle="pageSheet"
 				onDismiss={gone}
 				onRequestClose={() => {
 					// Once it's on its way, only its answer closes the sheet.
-					if (!working) close(false);
+					if (working) return;
+					if (open) close(false);
+					else dismiss();
 				}}
 			>
-				{asked ? (
+				{news && !open ? (
+					<ToldBody news={news} onClose={dismiss} />
+				) : asked ? (
 					<Body
 						key={asked.time}
 						agent={agent}
@@ -297,26 +333,7 @@ const styles = StyleSheet.create({
 		borderColor: color.border,
 		backgroundColor: color.card,
 	},
-	next: {
-		borderTopColor: color.rowDivider,
-		borderTopWidth: StyleSheet.hairlineWidth,
-	},
-	row: {
-		minHeight: TOUCH,
-		flexDirection: "row",
-		alignItems: "center",
-		gap: 10,
-		paddingHorizontal: 14,
-		paddingVertical: 10,
-	},
-	pressed: { backgroundColor: color.accent },
-	label: {
-		flex: 1,
-		color: color.foreground,
-		fontSize: size.body,
-		fontVariant: ["tabular-nums"],
-	},
-	list: { gap: 6, paddingHorizontal: 14, paddingBottom: 12 },
+	items: { gap: 6, paddingHorizontal: 14, paddingBottom: 6 },
 	item: {
 		color: color.secondaryForeground,
 		fontFamily: font.mono,

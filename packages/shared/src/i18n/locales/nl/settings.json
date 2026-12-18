@@ -1575,7 +1575,7 @@
 	"Files saved for rewinding on {{name}}": "Bestanden bewaard om terug te draaien op {{name}}",
 	"Save files around each turn": "Bestanden rond elke beurt bewaren",
 	"Before and after each turn, MaxHQ copies what changed in the agent's checkout, so its files can go back when you take a conversation back. The copies are in MaxHQ's own folder on {{name}} and never leave that device.": "Voor en na elke beurt kopieert MaxHQ wat er in de checkout van de agent is veranderd, zodat de bestanden terug kunnen als je een gesprek terugdraait. De kopieën staan in de eigen map van MaxHQ op {{name}} en verlaten dat apparaat nooit.",
-	"MaxHQ can't put them back yet.": "MaxHQ kan ze nog niet terugzetten.",
+	"Edit from here on one of your messages can put them back.": "Vanaf hier bewerken op een van je berichten kan ze terugzetten.",
 	"Time Machine leaves them out.": "Time Machine slaat ze over.",
 	"What isn't saved": "Wat niet wordt bewaard",
 	"Files git ignores, files that look like secrets, such as env files and keys, files over 32 MB, and the files of agents in containers.": "Bestanden die git negeert, bestanden die op geheimen lijken, zoals env-bestanden en sleutels, bestanden groter dan 32 MB, en de bestanden van agents in containers.",

@@ -129,6 +129,16 @@ describe("the line where it went back", () => {
 		expect(rewindNote(line({ replies: 0, messages: 1 }))).toMatch(/^1 message left/);
 	});
 
+	it("says how many files went back, or that they're on their way", () => {
+		const files = { state: "done", put: 6, waiting: 0, left: { count: 0, files: [] } };
+		expect(rewindNote(line({ replies: 1, messages: 1, files }))).toBe(
+			"1 reply and 1 message left the conversation. 6 files went back."
+		);
+		expect(
+			rewindNote(line({ files: { ...files, state: "writing", put: 2, waiting: 4 } }))
+		).toMatch(/Putting 6 files back\.$/);
+	});
+
 	it("says what a new session gets while it waits for your message", () => {
 		expect(rewindNote(line({}, "summary"))).toMatch(/Your next message brings the new session/);
 		expect(rewindNote({ ...line({}, "summary"), status: "completed" })).not.toMatch(

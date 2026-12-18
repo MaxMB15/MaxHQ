@@ -2,15 +2,16 @@
 // Copyright (c) 2026 Max Boksem
 
 // What "Edit from here" says. Its dialog, from maxd's plan: what goes, what
-// becomes of the files, what already happened and stays, what still runs,
-// and what the agent has afterward. An agent that did nothing but talk
-// gets only the first two. Then the line where it went back, which says
-// how much it left there.
+// already happened and stays, what still runs, and what the agent has
+// afterward. An agent that did nothing but talk gets only what goes and the
+// files. Then the line where it went back, which says how much it left there
+// and how its files stand. The files' own words are in rewind-files.ts.
 
 import type { RewindItem, RewindList, RewindPlan, RewindStays, TimelineItem } from "../bindings";
 import { t } from "../i18n";
 import { formatClock, listInWords } from "../status/format";
 import { isOpen, rewindLine } from "./format";
+import { rewoundNote } from "./rewind-files";
 
 // How many replies and messages, in words, or null for none of either.
 const sizeOf = (replies: number, messages: string | null): string | null => {
@@ -34,12 +35,6 @@ export const rewindGoes = (plan: Pick<RewindPlan, "replies" | "messages">): stri
 	const goes = t("{{what}} leave the conversation.", { count: replies + messages, what });
 	return `${back} ${goes} ${undo}`;
 };
-
-/**
- * What becomes of the files. They stay as they are until a plan names the
- * ones that can be put back, and this is where those go.
- */
-export const rewindFiles = (): string => t("The files stay as they are.");
 
 /** One kind of thing an agent did that stays. */
 export type StaysPart = {
@@ -153,16 +148,17 @@ export const rewindTitle = (item: RewindLine): string =>
 			});
 
 /**
- * How much the agent left at its line, and what it has of the rest while a
- * new session still waits for that.
+ * How much the agent left at its line, how its files stand, and what it has
+ * of the rest while a new session still waits for that.
  */
 export const rewindNote = (item: RewindLine): string => {
 	const { replies, messages } = item;
-	const left = t("{{what}} left the conversation. The files stayed as they were.", {
+	const left = t("{{what}} left the conversation.", {
 		count: replies + messages,
 		what: sizeOf(replies, t("{{count, number}} message", { count: messages })),
 	});
+	const said = `${left} ${rewoundNote(item.files ?? null)}`;
 	return isOpen(item.status) && item.session === "summary"
-		? `${left} ${t("Your next message brings the new session what fits of the rest.")}`
-		: left;
+		? `${said} ${t("Your next message brings the new session what fits of the rest.")}`
+		: said;
 };

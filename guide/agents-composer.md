@@ -480,13 +480,22 @@ On the phone, it's behind **More** under the reply. See [Phones](phones.md).
 Take an agent back to just before one of your messages, change the message and send it again. What came after it leaves the conversation, and the agent no longer knows about it.
 
 1. Point at your message and click **Edit from here** under it. For your last message, you can also press ⌘K and pick **Edit from your last message**.
-2. Read what the dialog says. It counts the replies and later messages that go, and lists what already happened and stays, such as commits, pushes, pull requests and commands. Click one, such as **14 commands**, to see each.
-3. Click **Edit from here**. The message is back in the composer, with its pills and files, and nothing is sent. What you were typing stays, under the message.
-4. Change it and send it.
+2. Read what the dialog says. It counts the replies and later messages that go, says which files go back, and lists what already happened and stays, such as commits, pushes, pull requests and commands. Click one, such as **14 commands**, to see each.
+3. Check the files. A tick such as **Put 6 files back** is on when the agent's turns changed files nobody else did. Click **Show files** to see each one, and tick or untick any of them.
+4. Click **Edit from here**. The message is back in the composer, with its pills and files, and nothing is sent. What you were typing stays, under the message.
+5. Change it and send it.
 
-Where it went back, a line says when, and how many replies and messages left the conversation. Click **Undo** there to bring it all back. That takes the message out of the composer again too, unless you changed the text. Once you send a message, the line has **Open what was here before** instead, which opens the old conversation as a new agent.
+**Which files go back.** The dialog lists every file that isn't as it was before your message, in three lists. Each file says what going back does to it, Changed, Added or Deleted, as on the Changes pane.
 
-- The files stay as they are, and so do commits and anything a command did elsewhere. The agent is told so with your next message.
+- **Only this agent changed these**: ticked. A file that none of the agent's edits names says "by a command, or by you", since an edit you made by hand during a turn looks the same as a command's.
+- **Someone else may have changed these**: not ticked, each with why: changed since, changed while another agent worked here too, which it names, or can't tell whose. Tick one to put it back anyway.
+- **MaxHQ never saved these**: files that look like a secret, are too large, are ignored by git or are in another repository. They can't be ticked.
+
+A list names 200 files at most, and says how many more there are. Before it writes anything, MaxHQ saves the files as they are now, so **Undo** brings them back too. A file someone changes at the last moment stays as it is, and the dialog names it afterward, with why. When no file can go back, one line in the dialog says why, such as another agent working in the same checkout, a rebase under way, the checkout on another branch, Save files around each turn off, an agent in a container, or no copy from before the message. See [Devices and links](devices.md) for what's saved.
+
+Where it went back, a line says when, how many replies and messages left the conversation, and how many files went back. While MaxHQ writes the files, the line says so. Click **Undo** there to bring it all back, files included. A file you changed since stays as it is, and MaxHQ names it. Undo takes the message out of the composer again too, unless you changed the text. If maxd stopped before the files were all back, the line says how many still wait, with **Finish** to put the rest back and **Undo**. Once you send a message, the line has **Open what was here before** instead, which opens the old conversation as a new agent.
+
+- Commits stay, and so does anything a command did elsewhere. Files that went back show as uncommitted changes on top of the agent's commits. The agent is told so with your next message.
 - The dialog names what still runs. On Claude Code and Cursor, going back stops what the agent left running, and on Codex it goes on.
 - What you allowed for the agent's session only is asked again.
 - Cursor, and other CLIs you add, can't go back. A new session gets the parts of the conversation that fit, and there's no **Open what was here before**.

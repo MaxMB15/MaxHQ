@@ -1575,7 +1575,7 @@
 	"Files saved for rewinding on {{name}}": "Fürs Zurückgehen gesicherte Dateien auf {{name}}",
 	"Save files around each turn": "Dateien vor und nach jeder Runde sichern",
 	"Before and after each turn, MaxHQ copies what changed in the agent's checkout, so its files can go back when you take a conversation back. The copies are in MaxHQ's own folder on {{name}} and never leave that device.": "Vor und nach jeder Runde kopiert MaxHQ, was sich im Checkout des Agents geändert hat, damit die Dateien zurück können, wenn du in einer Unterhaltung zurückgehst. Die Kopien liegen in MaxHQs eigenem Ordner auf {{name}} und verlassen das Gerät nie.",
-	"MaxHQ can't put them back yet.": "MaxHQ kann sie noch nicht zurückholen.",
+	"Edit from here on one of your messages can put them back.": "Ab hier bearbeiten bei einer deiner Nachrichten kann sie zurückholen.",
 	"Time Machine leaves them out.": "Time Machine lässt sie aus.",
 	"What isn't saved": "Was nicht gesichert wird",
 	"Files git ignores, files that look like secrets, such as env files and keys, files over 32 MB, and the files of agents in containers.": "Dateien, die git ignoriert, Dateien, die nach Geheimnissen aussehen, wie Env-Dateien und Schlüssel, Dateien über 32 MB und die Dateien von Agents in Containern.",

@@ -3,11 +3,13 @@
 
 // The dialog "Edit from here" opens, from a message or the command palette.
 // It asks maxd what taking the agent back there would do and says it: what
-// goes, what the agent did that stays, with each kind's list a click away,
-// and what still runs. A refusal shows in its place. Saying yes takes the
-// agent back and puts the message in its composer, sending nothing. One
-// dialog lives with each window, since the message it's about leaves the
-// conversation while it's open.
+// goes, which files go back, what the agent did that stays, with each kind's
+// list a click away, and what still runs. A refusal shows in its place.
+// Saying yes takes the agent back with the files you ticked and puts the
+// message in its composer, sending nothing. When some files stayed, going
+// back, undoing it or finishing it, the dialog names them. One dialog lives
+// with each window, since the message it's about leaves the conversation
+// while it's open.
 
 import { Dialog } from "@base-ui/react/dialog";
 import { ChevronDown } from "lucide-react";
@@ -19,10 +21,22 @@ import { type Services, useServices, useView } from "@/app/services";
 import { cn } from "@/lib/utils";
 import { PRIMARY, SECONDARY } from "@/settings/controls";
 import { BACKDROP, POPUP } from "@/workspaces/new-workspace";
-import { goBack, REWIND_WORDS, useRewindRead } from "@maxhq/shared/agent-view/rewind";
+import {
+	dismissRewoundNews,
+	goBack,
+	REWIND_WORDS,
+	type RewoundNews,
+	useRewindRead,
+	useRewoundNews,
+} from "@maxhq/shared/agent-view/rewind";
+import {
+	filesLine,
+	FILES_WORDS,
+	toldWords,
+	useFileTicks,
+} from "@maxhq/shared/agent-view/rewind-files";
 import {
 	REWIND_DIALOG_WORDS,
-	rewindFiles,
 	rewindGoes,
 	rewindNotes,
 	rewindRuns,
@@ -33,8 +47,10 @@ import type { AgentId, RewindPlan, TurnId } from "@maxhq/shared/bindings";
 import { useI18n } from "@maxhq/shared/i18n";
 import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
 import { agentKindName } from "@maxhq/shared/status/agent-kind";
+import { agentDeviceName } from "@maxhq/shared/view/select";
 
 import { Spinner } from "./icons";
+import { RewindFilesPart, RewoundList } from "./rewind-files";
 
 /** A message to take an agent back to: the one that started `turn`. */
 type Asked = { readonly agent: AgentId; readonly turn: TurnId };
@@ -152,6 +168,10 @@ const Plan = ({ asked, plan, onDone }: { asked: Asked; plan: RewindPlan; onDone:
 			? agentKindName(agent, s.view.tables.account, s.view.tables.model_server)
 			: t("This agent");
 	});
+	const device = useView((s) => agentDeviceName(s.view, asked.agent));
+	const lists = plan.files?.kind === "changed" ? plan.files : null;
+	const ticks = useFileTicks(lists);
+	const line = filesLine(plan.files, device);
 	const parts = rewindStays(plan.stays);
 	const runs = rewindRuns(plan.stays);
 
@@ -159,10 +179,16 @@ const Plan = ({ asked, plan, onDone }: { asked: Asked; plan: RewindPlan; onDone:
 		store.setState({ working: true });
 		setError(null);
 		const { source, view } = services;
-		const refused = await goBack(source, view.getState().view, asked.agent, asked.turn);
-		if (refused !== null) {
+		const went = await goBack(
+			source,
+			view.getState().view,
+			asked.agent,
+			asked.turn,
+			ticks.pick
+		);
+		if (went.refused !== undefined) {
 			store.setState({ working: false });
-			setError(refused);
+			setError(went.refused);
 			return;
 		}
 		quoteInbox.sendRewound(asked.agent, plan);
@@ -180,9 +206,11 @@ const Plan = ({ asked, plan, onDone }: { asked: Asked; plan: RewindPlan; onDone:
 			<div className="flex flex-col gap-1.5">
 				<Title>{REWIND_DIALOG_WORDS.title}</Title>
 				<Dialog.Description className={TEXT}>{rewindGoes(plan)}</Dialog.Description>
-				{/* The list of files to put back goes here, once a plan names them. */}
-				<p className={TEXT}>{rewindFiles()}</p>
+				{line === null ? null : <p className={TEXT}>{line}</p>}
 			</div>
+			{line === null && lists ? (
+				<RewindFilesPart lists={lists} ticks={ticks} off={working} />
+			) : null}
 			{parts.length > 0 || runs ? <Stays parts={parts} runs={runs} /> : null}
 			{rewindNotes(plan, name).map((note) => (
 				<p key={note} className={TEXT}>
@@ -209,6 +237,25 @@ const Plan = ({ asked, plan, onDone }: { asked: Asked; plan: RewindPlan; onDone:
 				</button>
 			</Actions>
 		</form>
+	);
+};
+
+/** What came of the files when some stayed, going back, undoing it or finishing it. */
+const Told = ({ news }: { news: RewoundNews }) => {
+	useI18n();
+	const words = toldWords(news.how, news.files);
+	return (
+		<div className="flex flex-col gap-3.5">
+			<div className="flex flex-col gap-1.5">
+				<Title>{words.title}</Title>
+				<Dialog.Description className={TEXT}>{words.went}</Dialog.Description>
+				{words.cut ? <p className={TEXT}>{words.cut}</p> : null}
+			</div>
+			<RewoundList news={news} />
+			<Actions>
+				<Dialog.Close className={PRIMARY}>{FILES_WORDS.ok}</Dialog.Close>
+			</Actions>
+		</div>
 	);
 };
 
@@ -248,20 +295,23 @@ const composerOf = (agent: AgentId): HTMLElement | null =>
 		`[data-agent-pane="${CSS.escape(agent)}"] .composer [contenteditable="true"]`
 	);
 
-/** The dialog, shown while a message waits for your answer. */
+/** The dialog, shown while a message waits for your answer, or files that stayed wait to be named. */
 export const RewindHost = () => {
 	useI18n();
 	const services = useServices();
 	const asked = useStore(storeOf(services), (s) => s.asked);
+	const news = useRewoundNews(services.source);
 	// The agent that went back, whose composer takes the focus.
 	const went = useRef<AgentId | null>(null);
 	useEffect(() => () => close(services), [services]);
 	return (
 		<Dialog.Root
-			open={asked !== null}
+			open={asked !== null || news !== null}
 			onOpenChange={(open) => {
 				// Once it's on its way, only its answer closes the dialog.
-				if (!open && !storeOf(services).getState().working) close(services);
+				if (open || storeOf(services).getState().working) return;
+				close(services);
+				dismissRewoundNews(services.source);
 			}}
 		>
 			<Dialog.Portal>
@@ -286,6 +336,8 @@ export const RewindHost = () => {
 								close(services);
 							}}
 						/>
+					) : news ? (
+						<Told news={news} />
 					) : null}
 				</Dialog.Popup>
 			</Dialog.Portal>
