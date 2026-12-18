@@ -61,6 +61,8 @@ pub(super) enum Later {
     Run(ItemId),
     /// Starting a task's fresh session.
     Fresh,
+    /// Looking how far the files got that went back with its conversation.
+    Files,
 }
 
 impl Loading {
@@ -131,6 +133,9 @@ impl Manager {
                 .is_some_and(|held| !held.fresh.is_empty())
             {
                 self.wait_for(id, Later::Fresh);
+            }
+            if (self.held.get(&id)).is_some_and(|held| held.rewinds.waiting().is_some()) {
+                self.wait_for(id, Later::Files);
             }
         }
         self.next_loads();
@@ -327,6 +332,7 @@ impl Manager {
             Later::Reseed => self.reseed(agent),
             Later::Run(id) => self.show_run(agent, &id),
             Later::Fresh => self.fresh_due(agent),
+            Later::Files => self.look_at_files(agent),
         }
     }
 
@@ -390,6 +396,7 @@ fn acts_on(message: &ClientMessage) -> Option<AgentId> {
         | ClientMessage::ReadRewind { agent, .. }
         | ClientMessage::RewindAgent { agent, .. }
         | ClientMessage::UndoRewind { agent, .. }
+        | ClientMessage::FinishRewind { agent, .. }
         | ClientMessage::OpenRewound { agent, .. }
         | ClientMessage::CancelQueued { agent, .. }
         | ClientMessage::Interrupt { agent, .. }

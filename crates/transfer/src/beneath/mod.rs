@@ -160,6 +160,18 @@ impl Dir {
         }
     }
 
+    /// Makes a folder named `name`, which can't be there yet, with the mode
+    /// this user's new folders get.
+    pub fn new_dir(&self, name: impl AsRef<OsStr>) -> io::Result<()> {
+        imp::make_dir(&self.handle, name.as_ref(), 0o777)
+    }
+
+    /// Makes the file `name` here to read and write, which can't be there
+    /// yet, with the mode this user's new files get. A `program` can run.
+    pub fn new_file(&self, name: impl AsRef<OsStr>, program: bool) -> io::Result<File> {
+        imp::new_file(&self.handle, name.as_ref(), program)
+    }
+
     /// Opens the file `name` here to read and write, making it when `create`
     /// is set. A link in its place fails rather than being followed.
     pub fn open_file(&self, name: &str, create: bool) -> io::Result<File> {
@@ -215,10 +227,30 @@ impl Dir {
         imp::rename(&self.handle, from, &into.handle, to, true)
     }
 
+    /// Moves `from` here to `to`, both in this folder, and fails with
+    /// [`io::ErrorKind::AlreadyExists`] when something has that name.
+    pub fn move_new(&self, from: impl AsRef<OsStr>, to: impl AsRef<OsStr>) -> io::Result<()> {
+        imp::rename_new(&self.handle, from.as_ref(), to.as_ref())
+    }
+
+    /// Has `one` and `other` here change places in one step, so each name
+    /// leads to something at every moment. False, with nothing changed, on
+    /// a system or a disk that can't.
+    pub fn exchange(&self, one: impl AsRef<OsStr>, other: impl AsRef<OsStr>) -> io::Result<bool> {
+        imp::exchange(&self.handle, one.as_ref(), other.as_ref())
+    }
+
+    /// When `name` here was made, in nanoseconds since 1970, without
+    /// following a link. None when the disk doesn't say.
+    pub fn made(&self, name: impl AsRef<OsStr>) -> io::Result<Option<i64>> {
+        imp::made(&self.handle, name.as_ref())
+    }
+
     /// Makes a link `name` here pointing at `target`. One that's there
     /// already with the same target is fine.
-    pub fn symlink(&self, target: &str, name: &str) -> io::Result<()> {
-        match imp::symlink(target, &self.handle, OsStr::new(name)) {
+    pub fn symlink(&self, target: impl AsRef<OsStr>, name: impl AsRef<OsStr>) -> io::Result<()> {
+        let (target, name) = (target.as_ref(), name.as_ref());
+        match imp::symlink(target, &self.handle, name) {
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
                 if self.read_link(name)? == *target {
                     Ok(())
@@ -231,8 +263,8 @@ impl Dir {
     }
 
     /// Removes the file or link `name` here. A missing one is fine.
-    pub fn remove_file(&self, name: &str) -> io::Result<()> {
-        gone(imp::unlink(&self.handle, OsStr::new(name), false))
+    pub fn remove_file(&self, name: impl AsRef<OsStr>) -> io::Result<()> {
+        gone(imp::unlink(&self.handle, name.as_ref(), false))
     }
 
     /// The names in this folder, leaving out any that aren't UTF-8.
@@ -262,7 +294,11 @@ impl Dir {
     /// Whether `name` and `other` here are the same file or folder, without
     /// following a link. On a disk that folds names, two spellings can be.
     /// A missing name isn't the same as anything.
-    pub fn same_entry(&self, name: &str, other: &str) -> io::Result<bool> {
+    pub fn same_entry(
+        &self,
+        name: impl AsRef<OsStr>,
+        other: impl AsRef<OsStr>,
+    ) -> io::Result<bool> {
         Ok(match (self.found(name)?, self.found(other)?) {
             (Some(one), Some(two)) => one.same(&two),
             _ => false,
@@ -322,7 +358,7 @@ impl Dir {
 
     /// Removes `name` here: an empty folder when `folder` is set, a file or
     /// link otherwise.
-    pub(crate) fn unlink(&self, name: &OsStr, folder: bool) -> io::Result<()> {
+    pub fn unlink(&self, name: &OsStr, folder: bool) -> io::Result<()> {
         imp::unlink(&self.handle, name, folder)
     }
 
@@ -400,6 +436,12 @@ pub fn set_mode(file: &File, executable: bool) -> io::Result<()> {
     maxhq_os::fsmode::set_file_mode(file, if executable { 0o755 } else { 0o644 })
 }
 
+/// Hands the disk what was written to `file`, so a power cut after the file
+/// takes another's place doesn't leave it empty.
+pub fn flush(file: &File) -> io::Result<()> {
+    imp::flush(file)
+}
+
 /// Whether any execute bit is set in `meta`. Never on Windows.
 pub fn executable(meta: &Metadata) -> bool {
     maxhq_os::fsmode::mode_of(meta) & 0o111 != 0
@@ -429,6 +471,8 @@ pub(crate) fn code_of(err: &io::Error) -> ErrorCode {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
+
     use super::*;
     use crate::testing::{self, TempDir};
     use crate::Failure;
@@ -584,6 +628,90 @@ mod tests {
         root.move_to(OsStr::new("f"), &root, OsStr::new("d"))
             .unwrap();
         assert!(temp.path().join("d").is_dir());
+    }
+
+    #[test]
+    fn a_new_name_never_lands_on_one_thats_there() {
+        let temp = TempDir::new();
+        let root = Dir::create(temp.path()).unwrap();
+        let read = |name: &str| std::fs::read_to_string(temp.path().join(name)).unwrap();
+        for (name, text) in [("a", "a"), ("b", "b")] {
+            root.new_file(name, false)
+                .unwrap()
+                .write_all(text.as_bytes())
+                .unwrap();
+        }
+        let taken = |result: io::Result<()>| {
+            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        };
+        taken(root.new_file("a", false).map(drop));
+        taken(root.new_dir("a"));
+        taken(root.move_new("a", "b"));
+        assert_eq!((read("a"), read("b")), ("a".into(), "b".into()));
+        root.new_dir("folder").unwrap();
+        taken(root.move_new("a", "folder"));
+        root.move_new("a", "c").unwrap();
+        assert_eq!(root.kind("a").unwrap(), None);
+        assert_eq!(read("c"), "a");
+        let missing = root.move_new("a", "d").unwrap_err();
+        assert_eq!(missing.kind(), io::ErrorKind::NotFound);
+
+        // A link is taken as itself, and so is one that leads nowhere.
+        if testing::symlink("nowhere", &temp.path().join("link")) {
+            taken(root.move_new("c", "link"));
+            taken(root.new_file("link", false).map(drop));
+            root.move_new("link", "moved").unwrap();
+            assert_eq!(root.read_link("moved").unwrap(), "nowhere");
+        }
+    }
+
+    #[test]
+    fn two_names_change_places_at_once_or_not_at_all() {
+        let temp = TempDir::new();
+        let root = Dir::create(temp.path()).unwrap();
+        std::fs::write(temp.path().join("a"), "a").unwrap();
+        std::fs::write(temp.path().join("b"), "b").unwrap();
+        let swapped = root.exchange("a", "b").unwrap();
+        // The disks these tests run on can, but for a Windows one.
+        assert_eq!(swapped, !cfg!(windows));
+        let now = std::fs::read(temp.path().join("a")).unwrap();
+        assert_eq!(now, if swapped { b"b" } else { b"a" });
+        if swapped {
+            let missing = root.exchange("a", "missing").unwrap_err();
+            assert_eq!(missing.kind(), io::ErrorKind::NotFound);
+        }
+        assert!(temp.path().join("a").exists());
+    }
+
+    #[test]
+    fn a_folder_knows_when_it_was_made() {
+        let temp = TempDir::new();
+        let root = Dir::create(temp.path()).unwrap();
+        root.new_dir("old").unwrap();
+        // Coarser than any disk's clock.
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        root.new_dir("new").unwrap();
+        std::fs::write(temp.path().join("old").join("file"), "x").unwrap();
+        let (Some(old), Some(new)) = (root.made("old").unwrap(), root.made("new").unwrap()) else {
+            return;
+        };
+        assert!(old < new, "a file in it changes nothing: {old} {new}");
+        assert!(root.made("missing").is_err());
+    }
+
+    #[test]
+    fn a_new_file_gets_the_mode_new_files_get() {
+        let temp = TempDir::new();
+        let root = Dir::create(temp.path()).unwrap();
+        std::fs::write(temp.path().join("usual"), "x").unwrap();
+        let usual = testing::mode(&temp.path().join("usual"));
+        flush(&root.new_file("plain", false).unwrap()).unwrap();
+        root.new_file("run", true).unwrap();
+        assert_eq!(testing::mode(&temp.path().join("plain")), usual);
+        if let (Some(usual), Some(run)) = (usual, testing::mode(&temp.path().join("run"))) {
+            assert_eq!(run & 0o666, usual & 0o666);
+            assert_ne!(run & 0o100, 0);
+        }
     }
 
     #[test]

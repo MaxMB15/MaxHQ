@@ -6,13 +6,14 @@
 
 use std::collections::HashSet;
 
+use maxhq_core::rewind::MARKER;
 use maxhq_protocol::ids::AgentId;
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::TurnId;
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-use super::{Id, NotSaved, Save};
+use super::{Id, NotSaved, Past, PutBack, Save};
 use crate::db::{Db, RecordError};
 
 /// What the files of one turn were, as the database keeps it.
@@ -46,7 +47,6 @@ impl TurnSaves {
     /// Whether what changed between the two saves is the turn's, or another
     /// agent's in [`TurnSaves::others`]. Otherwise nobody can tell whose a
     /// change is.
-    #[allow(dead_code)] // Putting files back asks it.
     pub(crate) fn tells_whose(&self) -> bool {
         self.before.is_some() && self.after.is_some() && !self.late && !self.unwatched
     }
@@ -58,7 +58,89 @@ impl TurnSaves {
     }
 }
 
+/// What becomes of the row of files that went back with a conversation, as
+/// the agent takes up another one.
+pub(crate) enum FilesRow<'a> {
+    /// Nothing does.
+    Stays,
+    /// It's made, as of then. The files change next.
+    New(Timestamp, &'a PutBack),
+    /// It goes, since they're as they were.
+    Goes,
+}
+
+impl FilesRow<'_> {
+    /// Does that for `agent`, whose line in the timeline is `marker`.
+    pub(crate) fn store(
+        &self,
+        conn: &Connection,
+        agent: AgentId,
+        marker: &str,
+    ) -> Result<(), RecordError> {
+        match self {
+            Self::Stays => {}
+            Self::New(at, back) => {
+                conn.execute(
+                    "INSERT INTO turn_saves (agent, turn, at, store, before_save, after_save, record)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![
+                        agent.to_string(),
+                        marker,
+                        millis(*at),
+                        back.before.store,
+                        back.before.id.to_string(),
+                        back.after.id.to_string(),
+                        serde_json::to_string(back)?
+                    ],
+                )?;
+            }
+            Self::Goes => {
+                conn.execute(
+                    "DELETE FROM turn_saves WHERE agent = ?1 AND turn = ?2",
+                    params![agent.to_string(), marker],
+                )?;
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Db {
+    /// The files that went back with `agent`'s conversation at the line
+    /// `marker`, or none when they didn't or their saves went.
+    pub(crate) fn put_back(
+        &self,
+        agent: AgentId,
+        marker: &str,
+    ) -> Result<Option<PutBack>, RecordError> {
+        let record: Option<String> = self
+            .lock()
+            .query_row(
+                "SELECT record FROM turn_saves WHERE agent = ?1 AND turn = ?2",
+                params![agent.to_string(), marker],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(record
+            .map(|record| serde_json::from_str(&record))
+            .transpose()?)
+    }
+
+    /// Keeps how far the files at the line `marker` are. False when their
+    /// row went meanwhile, so there's nothing to go by any more.
+    pub(crate) fn keep_put_back(
+        &self,
+        agent: AgentId,
+        marker: &str,
+        back: &PutBack,
+    ) -> Result<bool, RecordError> {
+        let rows = self.lock().execute(
+            "UPDATE turn_saves SET record = ?3 WHERE agent = ?1 AND turn = ?2",
+            params![agent.to_string(), marker, serde_json::to_string(back)?],
+        )?;
+        Ok(rows > 0)
+    }
+
     /// Keeps the saves of `agent`'s turn, which started at `at`.
     pub(crate) fn put_turn_saves(
         &self,
@@ -106,6 +188,36 @@ impl Db {
             .transpose()?)
     }
 
+    /// The turns of `agent` from `turn` on and the times its files went back
+    /// since, with when each started, oldest first. None when that turn has
+    /// no row.
+    pub(crate) fn turn_saves_from(
+        &self,
+        agent: AgentId,
+        turn: &TurnId,
+    ) -> Result<Vec<(TurnId, Timestamp, Past)>, RecordError> {
+        let conn = self.lock();
+        let mut query = conn.prepare(
+            "SELECT turn, at, record FROM turn_saves
+             WHERE agent = ?1 AND (at, rowid) >=
+                   (SELECT at, rowid FROM turn_saves WHERE agent = ?1 AND turn = ?2)
+             ORDER BY at, rowid",
+        )?;
+        let rows = query.query_map(params![agent.to_string(), turn.0], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get::<_, String>(2)?))
+        })?;
+        rows.map(|row| {
+            let (turn, at, record): (String, i64, String) = row?;
+            let past = if turn.starts_with(MARKER) {
+                Past::PutBack(serde_json::from_str(&record)?)
+            } else {
+                Past::Turn(serde_json::from_str(&record)?)
+            };
+            Ok((TurnId(turn), started(at), past))
+        })
+        .collect()
+    }
+
     /// The newest turn of `agent` with when it started, when its last save
     /// never came.
     pub(crate) fn unfinished_turn_saves(
@@ -124,8 +236,8 @@ impl Db {
         let Some((turn, at, None, record)) = newest else {
             return Ok(None);
         };
-        let at = Timestamp(u64::try_from(at).unwrap_or(0));
-        Ok(Some((TurnId(turn), at, serde_json::from_str(&record)?)))
+        let saves = serde_json::from_str(&record)?;
+        Ok(Some((TurnId(turn), started(at), saves)))
     }
 
     /// The saves a store has to keep.
@@ -205,6 +317,11 @@ impl Db {
 
 fn count(rows: i64) -> usize {
     usize::try_from(rows).unwrap_or(0)
+}
+
+/// When a row's turn started.
+fn started(at: i64) -> Timestamp {
+    Timestamp(u64::try_from(at).unwrap_or(0))
 }
 
 fn millis(at: Timestamp) -> i64 {

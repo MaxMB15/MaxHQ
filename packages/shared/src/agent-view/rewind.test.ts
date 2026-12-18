@@ -9,6 +9,7 @@ import {
 	type Entity,
 	REWIND_SINCE,
 	type RewindPlan,
+	type Rewound,
 } from "../bindings";
 import type { DataSource } from "../data/source";
 import { agent, device, entities, link, workspace } from "../test/build";
@@ -81,8 +82,8 @@ describe("asking maxd", () => {
 	it("goes back, or says why it couldn't", async () => {
 		const go = (rewindAgent: DataSource["rewindAgent"]) =>
 			goBack(sourceOf({ rewindAgent }), viewOf(), "a1", "t1");
-		await expect(go(async () => true)).resolves.toBeNull();
-		await expect(go(async () => false)).resolves.toBe(OLD);
+		await expect(go(async () => ({ files: null }))).resolves.toBeNull();
+		await expect(go(async () => null)).resolves.toBe(OLD);
 		await expect(
 			go(async () => {
 				throw new Error("This agent is working.");
@@ -91,15 +92,15 @@ describe("asking maxd", () => {
 	});
 
 	it("undoes and opens one at a time for each line", async () => {
-		let done: (undone: boolean) => void = () => {};
-		const undo = vi.fn(() => new Promise<boolean>((resolve) => (done = resolve)));
+		let done: (undone: Rewound | null) => void = () => {};
+		const undo = vi.fn(() => new Promise<Rewound | null>((resolve) => (done = resolve)));
 		const open = vi.fn(async () => "a2");
 		const source = sourceOf({ undoRewind: undo, openRewound: open });
 		const first = undoRewind(source, viewOf(), "a1", "line");
 		await expect(openRewound(source, viewOf(), "a1", "line")).resolves.toBeNull();
 		expect(open).not.toHaveBeenCalled();
 		await expect(openRewound(source, viewOf(), "a1", "another")).resolves.toBe("a2");
-		done(true);
+		done({ files: null });
 		await expect(first).resolves.toBe(true);
 	});
 });

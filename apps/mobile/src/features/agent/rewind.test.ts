@@ -50,7 +50,7 @@ describe("taking an agent back from the phone", () => {
 	};
 
 	it("has the message in the box before it asks, so closing the app loses nothing", async () => {
-		const { refused, heard, atAsk } = await back(async () => true);
+		const { refused, heard, atAsk } = await back(async () => ({ files: null }));
 		expect(refused).toBeNull();
 		expect(atAsk).toEqual([{ rewound: PLAN, focus: false }]);
 		expect(heard).toEqual(atAsk);

@@ -1928,6 +1928,22 @@ mod testing {
         found.unwrap_or_else(|| PathBuf::from(name))
     }
 
+    /// Links the folder `target` at `link`: with a symlink, or on Windows
+    /// with a junction, which anyone may make.
+    pub fn folder_link(target: &Path, link: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).unwrap();
+        #[cfg(windows)]
+        {
+            let made = Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .args([link, target])
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{made:?}");
+        }
+    }
+
     /// `dir` as a relative path from where this test runs, the way a
     /// relative entry on `PATH` reads. The tests that use it make Unix
     /// programs.

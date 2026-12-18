@@ -10,13 +10,13 @@ use maxhq_protocol::timeline::{FileEdit, FileOp, TurnId};
 use super::fork::{asked, of, two_turns};
 use super::*;
 
-fn read(agent: AgentId, turn: &str) -> impl FnOnce(IdempotencyKey) -> ClientMessage {
+pub(super) fn read(agent: AgentId, turn: &str) -> impl FnOnce(IdempotencyKey) -> ClientMessage {
     let turn = TurnId(turn.to_owned());
     move |key| ClientMessage::ReadRewind { key, agent, turn }
 }
 
 /// What going back would do.
-fn plan(outcome: ActionOutcome) -> RewindPlan {
+pub(super) fn plan(outcome: ActionOutcome) -> RewindPlan {
     match outcome {
         ActionOutcome::Rewind { plan } => *plan,
         other => panic!("expected a plan, got {other:?}"),
@@ -24,7 +24,7 @@ fn plan(outcome: ActionOutcome) -> RewindPlan {
 }
 
 /// An edit to the file at `path`.
-fn edit(agent: AgentId, id: &str, path: &str) -> TimelineItem {
+pub(super) fn edit(agent: AgentId, id: &str, path: &str) -> TimelineItem {
     let change = FileEdit {
         path: path.into(),
         old_path: None,
@@ -169,7 +169,12 @@ async fn only_an_agent_maxhq_runs_goes_back() {
 
 pub(super) fn rewind(agent: AgentId, turn: &str) -> impl FnOnce(IdempotencyKey) -> ClientMessage {
     let turn = TurnId(turn.to_owned());
-    move |key| ClientMessage::RewindAgent { key, agent, turn }
+    move |key| ClientMessage::RewindAgent {
+        key,
+        agent,
+        turn,
+        files: None,
+    }
 }
 
 /// The name a rewind's line goes by in [`Harness::reads`].
@@ -734,11 +739,18 @@ async fn an_old_cli_that_outlived_maxd_ends_at_the_next_start() {
     assert!(h.agent(agent).asleep);
 }
 
-fn undo(agent: AgentId) -> impl FnOnce(IdempotencyKey) -> ClientMessage {
-    move |key| ClientMessage::UndoRewind { key, agent }
+pub(super) fn undo(agent: AgentId) -> impl FnOnce(IdempotencyKey) -> ClientMessage {
+    move |key| ClientMessage::UndoRewind {
+        key,
+        agent,
+        files: true,
+    }
 }
 
-fn open(agent: AgentId, marker: &ItemId) -> impl FnOnce(IdempotencyKey) -> ClientMessage {
+pub(super) fn open(
+    agent: AgentId,
+    marker: &ItemId,
+) -> impl FnOnce(IdempotencyKey) -> ClientMessage {
     let marker = marker.clone();
     move |key| ClientMessage::OpenRewound { key, agent, marker }
 }

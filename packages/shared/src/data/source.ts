@@ -92,7 +92,9 @@ import type {
 	ProposalSeen,
 	PullAction,
 	PullListState,
+	RewindPick,
 	RewindPlan,
+	Rewound,
 	Run,
 	RunKey,
 	SavedNote,
@@ -531,17 +533,32 @@ export type DataSource = HelperCalls & {
 	 * Takes an agent back to just before the message that started a turn. It
 	 * stays the same agent, what came after leaves its timeline, and nothing
 	 * runs until you write to it, so the message's text goes back to the
-	 * composer. Throws the reason when it couldn't, with nothing changed.
-	 * False when the device's maxd is too old to.
+	 * composer. `files` are the ones that go back with it, from the lists
+	 * `readRewind` gave, and without it all of them stay. Gives what became of
+	 * those, with the ones that couldn't go back by name. Throws the reason
+	 * when it couldn't, with nothing changed. Null when the device's maxd is
+	 * too old to.
 	 */
-	readonly rewindAgent: (agent: AgentId, turn: TurnId) => Promise<boolean>;
+	readonly rewindAgent: (
+		agent: AgentId,
+		turn: TurnId,
+		files?: RewindPick
+	) => Promise<Rewound | null>;
+	/**
+	 * Carries on with the files of an agent that a stop of maxd left halfway,
+	 * which the line where it went back says while it still says `undo`. Gives
+	 * what became of them, and throws or gives null as `rewindAgent` does.
+	 */
+	readonly finishRewind: (agent: AgentId) => Promise<Rewound | null>;
 	/**
 	 * Undoes the last time an agent was taken back: it has its old session and
-	 * timeline again. Works while the line where it went back says `undo`.
-	 * Throws the reason when it couldn't, with nothing changed. False when the
-	 * device's maxd is too old to.
+	 * timeline again, and the files that went back come along unless `files`
+	 * is false. Works while the line where it went back says `undo`. Gives
+	 * what became of the files, with the ones that stayed by name. Throws the
+	 * reason when it couldn't, with nothing changed unless that says
+	 * otherwise. Null when the device's maxd is too old to.
 	 */
-	readonly undoRewind: (agent: AgentId) => Promise<boolean>;
+	readonly undoRewind: (agent: AgentId, files?: boolean) => Promise<Rewound | null>;
 	/**
 	 * Opens what an agent left at the line `marker` when it was taken back, as
 	 * a new agent, and gives its ID. Works while that line says `open`. Null

@@ -31,6 +31,7 @@ use maxhq_protocol::model::{Activity, Agent};
 use maxhq_protocol::saves::SavedFilesSettings;
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{Delivery, ItemBody, TimelineEvent, TimelineItem, TurnId};
+use tokio::sync::oneshot;
 use tracing::warn;
 
 use super::held::{is_busy, Target};
@@ -92,6 +93,8 @@ pub(super) struct TurnFiles {
     asked: u64,
     /// The settings it goes by, once they're read.
     settings: Option<SavedFilesSettings>,
+    /// Who waits for the saves of an agent's turns to be in.
+    landing: Vec<(AgentId, oneshot::Sender<()>)>,
 }
 
 /// A message held back.
@@ -165,6 +168,7 @@ impl TurnFiles {
             plain: HashMap::new(),
             asked: 0,
             settings: None,
+            landing: Vec::new(),
         }
     }
 
@@ -176,6 +180,43 @@ impl TurnFiles {
     /// Whether a message to `lead` waits for a save, so its CLI has to stay.
     pub(super) fn holds_back(&self, lead: AgentId) -> bool {
         self.back.contains_key(&Who::Agent(lead))
+    }
+
+    /// The agents a message is on its way to, each with its folder. One
+    /// that's still being started has no ID yet.
+    pub(super) fn about_to_work(&self, now: Instant) -> Vec<(Option<AgentId>, PathBuf)> {
+        (self.ready.iter())
+            .filter(|(_, ready)| {
+                (ready.sent).is_none_or(|sent| now.duration_since(sent) < STARTS_WITHIN)
+            })
+            .map(|(who, ready)| {
+                let agent = match who {
+                    Who::Agent(agent) => Some(*agent),
+                    Who::New(_) => None,
+                };
+                (agent, ready.cwd.clone())
+            })
+            .collect()
+    }
+
+    /// Says when the saves of every turn of `agent` are in, or none when
+    /// they are already.
+    pub(super) fn landed(&mut self, agent: AgentId) -> Option<oneshot::Receiver<()>> {
+        self.turns.iter().find(|turn| turn.agent == agent)?;
+        let (tell, landed) = oneshot::channel();
+        self.landing.push((agent, tell));
+        Some(landed)
+    }
+
+    /// Tells those who wait for an agent's saves that they're in.
+    fn tell_landed(&mut self) {
+        let turns = &self.turns;
+        let in_now = (self.landing).extract_if(.., |(agent, _)| {
+            turns.iter().all(|turn| turn.agent != *agent)
+        });
+        for (_, tell) in in_now {
+            let _ = tell.send(());
+        }
     }
 
     /// The turn of `agent` that runs.
@@ -201,9 +242,16 @@ impl Manager {
             .map(|(who, _)| *who)
             .collect();
         for who in due {
-            if let Some(ready) = self.files_saved.ready.get(&who) {
-                self.files_saved.slow.insert(ready.cwd.clone());
+            let cwd = (self.files_saved.ready.get(&who)).map(|ready| ready.cwd.clone());
+            if cwd.as_deref().is_some_and(|cwd| self.files_change_in(cwd)) {
+                // An agent's files go back there, and its work would get
+                // mixed up with them. The save comes right after.
+                if let Some(back) = self.files_saved.back.get_mut(&who) {
+                    back.until = now + HOLD;
+                }
+                continue;
             }
+            self.files_saved.slow.extend(cwd);
             self.send_on(who);
         }
     }
@@ -264,7 +312,7 @@ impl Manager {
     }
 
     /// How much to save of a checkout in `workspace`, or none for nothing.
-    fn saves_limits(&self, workspace: WorkspaceId) -> Option<Limits> {
+    pub(super) fn saves_limits(&self, workspace: WorkspaceId) -> Option<Limits> {
         let settings = self.device_settings().saved_files.in_range();
         if !settings.on {
             return None;
@@ -419,7 +467,7 @@ impl Manager {
             cwd: cwd.clone(),
         };
         self.files_saved.ready.insert(who, ready);
-        if self.files_saved.slow.contains(&cwd) {
+        if self.files_saved.slow.contains(&cwd) && !self.files_change_in(&cwd) {
             return Some(action);
         }
         let back = Back {
@@ -509,6 +557,7 @@ impl Manager {
                     files.slow.remove(&cwd);
                 }
                 self.save_landed(asked, result);
+                self.files_saved.tell_landed();
             }
             Later::Others {
                 agent,
@@ -767,6 +816,9 @@ impl Manager {
             self.turn_over(agent);
         }
         let starts = is_busy(&moved.to) && !moved.from.as_ref().is_some_and(is_busy);
+        if starts {
+            self.files_give_way(agent);
+        }
         if !starts
             || self
                 .files_saved
@@ -832,7 +884,7 @@ impl Manager {
     }
 
     /// The folder an agent works in, when it's on this device itself.
-    fn folder_here(&self, agent: &Agent) -> Option<PathBuf> {
+    pub(super) fn folder_here(&self, agent: &Agent) -> Option<PathBuf> {
         match self.checkout(agent)? {
             Checkout::Folder(folder) => Some(folder),
             Checkout::Container { .. } => None,
@@ -872,7 +924,9 @@ impl Manager {
         self.send_on(Who::Agent(lead));
         self.files_saved.ready.remove(&Who::Agent(lead));
         self.files_saved.turns.retain(|turn| turn.agent != lead);
+        self.files_saved.tell_landed();
         self.files_saved.ended.remove(&lead);
+        self.forget_lists(lead);
     }
 
     /// Lets go of every save of an agent you deleted.
@@ -914,7 +968,7 @@ impl Turn {
 
 /// The top folder of the checkout around `folder`, with no links in its
 /// path.
-fn top_of(folder: &Path) -> Option<PathBuf> {
+pub(super) fn top_of(folder: &Path) -> Option<PathBuf> {
     let checkout = maxhq_core::git::find_checkout(folder)?;
     checkout.root.canonicalize().ok()
 }

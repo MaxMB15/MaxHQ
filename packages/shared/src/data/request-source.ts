@@ -303,8 +303,11 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 		orThrow(await ask({ kind: "read_changes", agent, ask: read })),
 	forkAgent: async (agent, turn) => orThrow(await ask({ kind: "fork_agent", agent, turn })),
 	readRewind: async (agent, turn) => orThrow(await ask({ kind: "read_rewind", agent, turn })),
-	rewindAgent: async (agent, turn) => orThrow(await ask({ kind: "rewind_agent", agent, turn })),
-	undoRewind: async (agent) => orThrow(await ask({ kind: "undo_rewind", agent })),
+	rewindAgent: async (agent, turn, files) =>
+		orThrow(await ask({ kind: "rewind_agent", agent, turn, files: files ?? null })),
+	finishRewind: async (agent) => orThrow(await ask({ kind: "finish_rewind", agent })),
+	undoRewind: async (agent, files = true) =>
+		orThrow(await ask({ kind: "undo_rewind", agent, files })),
 	openRewound: async (agent, marker) =>
 		orThrow(await ask({ kind: "open_rewound", agent, marker })),
 	findGitItems: async (agent, query, repo, host) => {

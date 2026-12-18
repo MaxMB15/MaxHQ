@@ -44,7 +44,7 @@ use maxhq_protocol::notes::{NoteId, NoteVersion, NoteVersionInfo, VersionHash};
 use maxhq_protocol::notices::NoticePage;
 use maxhq_protocol::processes::{ProcessList, ProcessSignal};
 use maxhq_protocol::pulls::{NewPull, PullAction, PullListState};
-use maxhq_protocol::rewind::RewindPlan;
+use maxhq_protocol::rewind::{RewindPick, RewindPlan, RewoundFiles};
 use maxhq_protocol::run_gates::GateAnswer;
 use maxhq_protocol::secret::Secret;
 use maxhq_protocol::skills::{
@@ -235,15 +235,28 @@ pub enum Request {
     ReadRewind { agent: AgentId, turn: TurnId },
     /// Takes `agent` back to just before the message that started `turn`.
     /// It stays the same agent, what came after leaves its timeline, and
-    /// nothing runs until you write to it. Files stay as they are. Gives
-    /// whether it did: false when the device's `maxd` is too old to. Fails
-    /// with the reason when it couldn't, with nothing changed.
-    RewindAgent { agent: AgentId, turn: TurnId },
+    /// nothing runs until you write to it. `files` are the ones that go back
+    /// with it, from the lists `ReadRewind` gave, or null for all to stay.
+    /// Gives what became of those, with the ones that couldn't go back by
+    /// name. Null when the device's `maxd` is too old to. Fails with the
+    /// reason when it couldn't, with nothing changed.
+    RewindAgent {
+        agent: AgentId,
+        turn: TurnId,
+        #[serde(default)]
+        files: Option<RewindPick>,
+    },
+    /// Carries on with the files of `agent` that a stop of `maxd` left
+    /// halfway, which the line where it went back says. Gives what became of
+    /// them. Null when the device's `maxd` is too old to. Fails with the
+    /// reason when it couldn't, with nothing changed.
+    FinishRewind { agent: AgentId },
     /// Undoes the last time `agent` was taken back, while no message went
-    /// to it since. Gives whether it did: false when the device's `maxd` is
-    /// too old to. Fails with the reason when it couldn't, with nothing
-    /// changed.
-    UndoRewind { agent: AgentId },
+    /// to it since. With `files`, those that went back come along, and it
+    /// gives what became of them, with the ones that stayed by name. Null
+    /// when the device's `maxd` is too old to. Fails with the reason when it
+    /// couldn't, with nothing changed unless that says otherwise.
+    UndoRewind { agent: AgentId, files: bool },
     /// Opens what `agent` left at the line `marker` when it was taken back,
     /// as a new agent on the same device, and gives its ID. Null when the
     /// device's `maxd` is too old to.
@@ -1316,8 +1329,9 @@ pub enum Response {
     ReadChanges(Option<ChangesRead>),
     ForkAgent(Option<AgentId>),
     ReadRewind(Option<Box<RewindPlan>>),
-    RewindAgent(bool),
-    UndoRewind(bool),
+    RewindAgent(Option<Rewound>),
+    FinishRewind(Option<Rewound>),
+    UndoRewind(Option<Rewound>),
     OpenRewound(Option<AgentId>),
     FindGitItems(GitItemSearch),
     ExcerptAgent(AgentExcerpt),
@@ -1580,6 +1594,7 @@ impl Request {
             Self::ForkAgent { .. } => "fork_agent",
             Self::ReadRewind { .. } => "read_rewind",
             Self::RewindAgent { .. } => "rewind_agent",
+            Self::FinishRewind { .. } => "finish_rewind",
             Self::UndoRewind { .. } => "undo_rewind",
             Self::OpenRewound { .. } => "open_rewound",
             Self::FindGitItems { .. } => "find_git_items",
@@ -1839,6 +1854,7 @@ impl Response {
             Self::ForkAgent(_) => "fork_agent",
             Self::ReadRewind(_) => "read_rewind",
             Self::RewindAgent(_) => "rewind_agent",
+            Self::FinishRewind(_) => "finish_rewind",
             Self::UndoRewind(_) => "undo_rewind",
             Self::OpenRewound(_) => "open_rewound",
             Self::FindGitItems(_) => "find_git_items",
@@ -2241,13 +2257,22 @@ impl<C: Connector> App<C> {
                     Some(other) => return Err(lookup_failed(other)),
                 }
             }
-            Request::RewindAgent { agent, turn } => {
-                let action = ClientMessage::RewindAgent { key, agent, turn };
-                Response::RewindAgent(done_unless_old(devices.act_unless_old(action).await?)?)
+            Request::RewindAgent { agent, turn, files } => {
+                let action = ClientMessage::RewindAgent {
+                    key,
+                    agent,
+                    turn,
+                    files,
+                };
+                Response::RewindAgent(rewound_unless_old(devices.act_unless_old(action).await?)?)
             }
-            Request::UndoRewind { agent } => {
-                let action = ClientMessage::UndoRewind { key, agent };
-                Response::UndoRewind(done_unless_old(devices.act_unless_old(action).await?)?)
+            Request::FinishRewind { agent } => {
+                let action = ClientMessage::FinishRewind { key, agent };
+                Response::FinishRewind(rewound_unless_old(devices.act_unless_old(action).await?)?)
+            }
+            Request::UndoRewind { agent, files } => {
+                let action = ClientMessage::UndoRewind { key, agent, files };
+                Response::UndoRewind(rewound_unless_old(devices.act_unless_old(action).await?)?)
             }
             Request::OpenRewound { agent, marker } => {
                 let action = ClientMessage::OpenRewound { key, agent, marker };
@@ -3935,6 +3960,14 @@ fn move_device(merge: &Merge, moving: MoveId) -> Result<DeviceId, CommandError> 
     }
 }
 
+/// What came of taking an agent back to a message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct Rewound {
+    /// What became of the files that were to go back with it, or null when
+    /// none were.
+    pub files: Option<Box<RewoundFiles>>,
+}
+
 /// What a note save made the note's head.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct SavedNote {
@@ -4220,12 +4253,13 @@ fn failed(message: &str) -> CommandError {
     }
 }
 
-/// Whether an action was done: not when the device's `maxd` is too old to
-/// get it.
-fn done_unless_old(outcome: Option<ActionOutcome>) -> Result<bool, CommandError> {
+/// What came of taking an agent back, or none when the device's `maxd` is
+/// too old to.
+fn rewound_unless_old(outcome: Option<ActionOutcome>) -> Result<Option<Rewound>, CommandError> {
     match outcome {
-        None => Ok(false),
-        Some(ActionOutcome::Done) => Ok(true),
+        None => Ok(None),
+        Some(ActionOutcome::Done) => Ok(Some(Rewound { files: None })),
+        Some(ActionOutcome::WentBack { files }) => Ok(Some(Rewound { files: Some(files) })),
         Some(other) => Err(lookup_failed(other)),
     }
 }
@@ -4457,8 +4491,14 @@ mod tests {
             }),
             json!({"kind": "fork_agent", "agent": a, "turn": "claude:0199a7c2"}),
             json!({"kind": "read_rewind", "agent": a, "turn": "claude:0199a7c2"}),
-            json!({"kind": "rewind_agent", "agent": a, "turn": "claude:0199a7c2"}),
-            json!({"kind": "undo_rewind", "agent": a}),
+            json!({
+                "kind": "rewind_agent",
+                "agent": a,
+                "turn": "claude:0199a7c2",
+                "files": {"list": "0199a7c2", "back": true, "except": [3]},
+            }),
+            json!({"kind": "finish_rewind", "agent": a}),
+            json!({"kind": "undo_rewind", "agent": a, "files": true}),
             json!({"kind": "open_rewound", "agent": a, "marker": "maxhq-rewind-1"}),
             json!({
                 "kind": "open_pull",
@@ -5757,7 +5797,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 200);
+        assert_eq!(kinds.len() + mac_only.len(), 201);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting
