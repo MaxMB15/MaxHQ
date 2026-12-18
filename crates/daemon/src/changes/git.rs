@@ -707,12 +707,18 @@ impl Scratch {
         make_private(&scratch.dir).map_err(failed)?;
         std::fs::create_dir(scratch.dir.join("objects")).map_err(failed)?;
         let index = scratch.dir.join("index");
+        // The copy keeps the time the index was written. Git reads a file
+        // again when it changed in that second, since its size and time
+        // can't tell such a change, and it takes the second from the
+        // index's own time. A copy written now would hide the change.
         match user {
-            None => match std::fs::copy(&tree.index, &index) {
+            None => match File::open(&tree.index) {
                 // Before the first `git add` there's no index.
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-                copied => {
-                    copied.map_err(|err| format!("couldn't read the checkout's index: {err}"))?;
+                opened => {
+                    opened
+                        .and_then(|from| copy_index(from, &index))
+                        .map_err(|err| format!("couldn't read the checkout's index: {err}"))?;
                 }
             },
             // The agent's user copies it, since it may point anywhere and
@@ -720,7 +726,7 @@ impl Scratch {
             Some(user) => {
                 own(&scratch.dir, user).map_err(failed)?;
                 let mut copy = Command::new("sh");
-                copy.args(["-c", r#"[ ! -e "$1" ] || exec cp -- "$1" "$2""#, "sh"])
+                copy.args(["-c", r#"[ ! -e "$1" ] || exec cp -p -- "$1" "$2""#, "sh"])
                     .arg(&tree.index)
                     .arg(&index);
                 worktree::as_user(&mut copy, user);
@@ -757,6 +763,16 @@ impl Drop for Scratch {
 /// the separator.
 fn quoted(path: &str) -> String {
     format!("\"{}\"", path.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// Copies the index that's open as `from` to `to`, with the time that one
+/// was written. Its contents and its time come from the one open file, even
+/// when git puts a new index in its place meanwhile.
+fn copy_index(mut from: File, to: &Path) -> std::io::Result<()> {
+    let written = from.metadata()?.modified()?;
+    let mut copy = File::create_new(to)?;
+    std::io::copy(&mut from, &mut copy)?;
+    copy.set_modified(written)
 }
 
 /// Makes a folder only its owner can look in.

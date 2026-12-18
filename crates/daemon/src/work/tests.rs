@@ -4,7 +4,7 @@
 //! Work that goes from one real repository to another: what lands, what
 //! stays as it was on both ends, and what's refused.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 use maxhq_protocol::time::Timestamp;
@@ -886,7 +886,13 @@ async fn a_changed_file_git_lfs_keeps_lands_whole_and_the_old_store_is_untouched
     // at before git says anything there.
     let after = ends.from.insides();
     assert!(after == before, "the filter wrote in the old one");
-    assert!(files(path) == files(&ends.from.root));
+    let (there, here) = (files(path), files(&ends.from.root));
+    let names: BTreeSet<&PathBuf> = there.keys().chain(here.keys()).collect();
+    let differ: Vec<_> = names
+        .into_iter()
+        .filter(|name| there.get(*name) != here.get(*name))
+        .collect();
+    assert!(differ.is_empty(), "these landed different: {differ:?}");
     assert_eq!(status(path), status(&ends.from.root));
     let tree = ends.lands.claim(IdempotencyKey::derive("move")).await;
     assert_eq!(tree.unwrap().missed, ["far.bin (Git LFS)"]);

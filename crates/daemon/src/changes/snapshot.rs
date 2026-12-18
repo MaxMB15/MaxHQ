@@ -517,7 +517,7 @@ pub(crate) fn read_still(root: &Path, path: &str, limit: u64) -> io::Result<Vec<
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::time::{Duration, Instant};
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
     use super::*;
     use crate::changes::tests::Repo;
@@ -614,6 +614,33 @@ mod tests {
         assert!(matches!(differs(&repo), Some(Difference::Staged(_))));
         repo.git(&["commit", "-q", "-m", "more"]);
         assert_eq!(differs(&repo), Some(Difference::Commit));
+    }
+
+    #[test]
+    fn a_change_in_the_second_git_wrote_its_index_still_counts() {
+        let repo = Repo::new();
+        // Git as Linux and macOS builds it keeps whole seconds of a file's
+        // time, and this setting has every build do so.
+        repo.git(&["config", "core.checkStat", "minimal"]);
+        let path = repo.root.join("a.txt");
+        let text = fs::read_to_string(&path).unwrap();
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let second = UNIX_EPOCH + Duration::from_secs(now.as_secs() - 1_000);
+        let in_that_second = |path: &Path| {
+            let file = fs::File::options().write(true).open(path).unwrap();
+            file.set_modified(second).unwrap();
+        };
+        in_that_second(&path);
+        repo.git(&["update-index", "--refresh"]);
+        // The index was written in the second the file was, and the file
+        // changed again in it, to as many bytes. Only the index's own time
+        // tells git to read the file again.
+        in_that_second(&repo.root.join(".git/index"));
+        fs::write(&path, text.to_uppercase()).unwrap();
+        in_that_second(&path);
+        let files = state(&repo).files;
+        repo.git(&["add", "-A"]);
+        assert_eq!(files, repo.git(&["write-tree"]), "the change was missed");
     }
 
     #[test]
