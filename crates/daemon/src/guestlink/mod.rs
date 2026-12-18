@@ -46,8 +46,8 @@ use crate::session::holders::{HolderPlaces, Holders, PlaceChange, SessionOwners,
 use crate::session::vendors::History;
 use crate::workspace::GuestLinks;
 
-pub(crate) use self::link::unexpected;
 pub use self::link::GuestSender;
+pub(crate) use self::link::{unexpected, DOWN};
 
 mod holders;
 mod link;

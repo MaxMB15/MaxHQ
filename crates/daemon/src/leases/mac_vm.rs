@@ -36,9 +36,11 @@ use tokio::sync::oneshot;
 
 use super::backend::{Built, LeaseTarget, TestBackend, NO_PAIR};
 use super::detect::{self, Ready};
+use super::input::NO_TURNS;
 use super::mac_host::copy_app;
 use super::via_guest::{self, Guest};
 use crate::agent_device;
+use crate::guestlink::DOWN;
 use crate::incus::InstanceName;
 use crate::transfer::{self, MakeRequest};
 use crate::workspace::GuestLinks;
@@ -130,6 +132,19 @@ const COPY_WAIT: Duration = Duration::from_secs(30 * 60);
 
 /// How long one build step may run in the guest, the longest a run may.
 const STEP_WAIT: Duration = Duration::from_secs(maxhq_core::leases::MAX_RUN_SECONDS as u64);
+
+/// How many times the build asks whether the guest sees the Simulator's
+/// lease file, [`KIND_PAUSE`] apart.
+const KIND_TRIES: u32 = 120;
+
+/// How long the build waits before it asks again.
+const KIND_PAUSE: Duration = Duration::from_millis(500);
+
+/// Why a lease or a reset can't use the VM yet.
+const NOT_BUILT: &str = "The macOS test VM isn't built yet.";
+
+/// What a request says while the VM's guest has no link.
+const NOT_LINKED: &str = "the VM's guest isn't linked";
 
 /// The command the person types in the guest's Terminal, which the setup
 /// window shows below [`SETUP_NOTE`].
@@ -300,7 +315,7 @@ impl MacVm {
     async fn begin(&self, lease: LeaseId) -> Result<String, String> {
         let base = self.shared.folder.join(BASE);
         if !base.join(bundle::STATE).exists() {
-            return Err("The macOS test VM isn't built yet.".into());
+            return Err(NOT_BUILT.into());
         }
         let clone = self.clones().join(lease.to_string());
         remove(&clone)?;
@@ -551,7 +566,13 @@ impl TestBackend for MacVm {
             for lease in leases {
                 self.end(lease).await?;
             }
-            remove(&self.clones())
+            remove(&self.clones())?;
+            // With no base there's nothing to lease, so the host isn't ready
+            // after a reset, only after a build.
+            if !self.shared.folder.join(BASE).join(bundle::STATE).exists() {
+                return Err(NOT_BUILT.into());
+            }
+            Ok(())
         }
         .boxed()
     }
@@ -890,12 +911,52 @@ async fn do_step(
             // agent-device for its first screenshot, so the saved state
             // has them running.
             write_lease_file(share, TestKind::IosSimulator, instance)?;
-            let shot = via_guest::screenshot(guest, build_lease()).await.map(drop);
+            let shot = start_simulator(shared, guest, instance).await;
             write_lease_file(share, TestKind::Macos, instance)?;
             shot.map_err(|error| format!("The VM's Simulator didn't start: {error}"))
         }
         Step::Install | Step::Setup | Step::Save => Ok(()),
     }
+}
+
+/// Has the guest boot its Simulator and take the first screenshot. A guest
+/// busy with that first boot can miss its pings, so a link that drops
+/// comes up again for one more try.
+async fn start_simulator(
+    shared: &Shared,
+    guest: &Linked<'_>,
+    instance: &InstanceName,
+) -> Result<(), String> {
+    match simulator_shot(guest).await {
+        Err(error) if error == DOWN || error == NOT_LINKED => {
+            shared
+                .links
+                .up(guest.workspace, instance, GUEST_WAIT)
+                .await
+                .map_err(|error| format!("the guest didn't link again: {error}"))?;
+            simulator_shot(guest).await
+        }
+        shot => shot,
+    }
+}
+
+/// Takes the screenshot that boots the Simulator, once the guest sees the
+/// Simulator's lease file.
+///
+/// The guest reads that file at each request, and on a link that just came
+/// up it can still see the one before through the shared folder's cache. It
+/// would then capture its own screen in place of booting the Simulator. Only
+/// a Simulator answers which way its screen is turned, so that answer says
+/// the guest sees the new file.
+async fn simulator_shot(guest: &Linked<'_>) -> Result<(), String> {
+    for _ in 0..KIND_TRIES {
+        match via_guest::rotate(guest, build_lease(), None, STEP_WAIT).await {
+            Ok(_) => return via_guest::screenshot(guest, build_lease()).await.map(drop),
+            Err(error) if error == NO_TURNS => tokio::time::sleep(KIND_PAUSE).await,
+            Err(error) => return Err(error),
+        }
+    }
+    Err("the VM's guest never saw the Simulator's lease file".into())
 }
 
 /// Runs `script` in the guest for `step`, and fails with its last line.
@@ -1212,7 +1273,7 @@ impl Links for Wired {
             let out = self
                 .guests
                 .link(workspace)
-                .ok_or_else(|| "the VM's guest isn't linked".to_owned())?;
+                .ok_or_else(|| NOT_LINKED.to_owned())?;
             out.request(wait, make).await
         }
         .boxed()
