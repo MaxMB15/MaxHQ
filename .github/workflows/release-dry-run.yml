@@ -184,11 +184,10 @@ jobs:
           [[ "$(ps -axo uid=,command= | awk -v uid="$(id -u)" '/\/maxd run$/ && $1 == uid' | wc -l)" -eq 1 ]]
           [[ "$(ps -axo uid=,command= | awk '/\/maxd run$/ && $1 == 0' | wc -l)" -eq 0 ]]
 
-      - name: Uninstall maxd
-        run: |
-          set -euo pipefail
-          "$HOME/.local/bin/maxd" service uninstall --delete-data
-          [[ ! -e "$HOME/Library/LaunchAgents/com.maxagenthq.maxd.plist" ]]
+      # Each way maxd can start, with the runner's real launchd: after a
+      # login, with the Mac through sudo, back again, then uninstalled.
+      - name: Start maxd each way it can, then uninstall it
+        run: sh scripts/release/try-mac-service.sh
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
