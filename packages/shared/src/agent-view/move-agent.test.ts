@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { type Agent, type Entity, MOVE_AGENT_SINCE } from "../bindings";
+import { type Agent, type Entity, MOVE_AGENT_SINCE, MOVE_MAKES_SINCE } from "../bindings";
 import { mockTasks } from "../data/mock-tasks";
 import {
 	CLAUDE,
@@ -15,10 +15,13 @@ import {
 	mockEntities,
 } from "../data/mock-view";
 import { account, agent, device, entities, link, NOW, project, workspace } from "../test/build";
+import { CHECKOUT, CONTAINER, OFFER } from "../test/make-offer";
 import { applySnapshot, type ViewState } from "../view/replica";
 
 import {
 	canMove,
+	type MakeLook,
+	type MoveChoices,
 	MOVE_FOLDER,
 	moveAccountOptions,
 	moveBlocked,
@@ -173,6 +176,71 @@ describe("the folder there", () => {
 		const built = clones("github.com/owner/elsewhere");
 		const form = moveForm(built, agentIn(built, "a"), NO_MOVE_CHOICES, NOW);
 		expect(form).toMatchObject({ place: null, problem: "Pick a folder on box.", to: null });
+	});
+
+	it("offers to make a place when the project isn't there, and sends what you saw", () => {
+		const built = (protocol: number) => {
+			const view = clones("github.com/owner/elsewhere");
+			return applySnapshot({
+				seq: 1,
+				entities: [...view.tables.device_link.values()]
+					.map((l): Entity => ({ ...l, entity: "device_link", protocol }))
+					.concat(
+						entities({
+							devices: [...view.tables.device.values()],
+							projects: [...view.tables.project.values()],
+							workspaces: [...view.tables.workspace.values()],
+							accounts: [...view.tables.account.values()],
+							agents: [...view.tables.agent.values()],
+						})
+					),
+			});
+		};
+		// A maxd from before this is asked nothing.
+		const older = built(MOVE_MAKES_SINCE - 1);
+		expect(moveForm(older, agentIn(older, "a"), NO_MOVE_CHOICES, NOW).wanted).toBeNull();
+
+		const view = built(MOVE_MAKES_SINCE);
+		const a = agentIn(view, "a");
+		const form = (choices: MoveChoices, look: MakeLook | null) =>
+			moveForm(view, a, choices, NOW, look);
+		const bare = form(NO_MOVE_CHOICES, null);
+		expect(bare).toMatchObject({
+			problem: "Checking what MaxHQ could make on box…",
+			to: null,
+			makes: null,
+		});
+		const { wanted } = bare;
+		expect(wanted).toMatchObject({ from: "dev-mac", to: "dev-box", account: "box-claude" });
+		const look: MakeLook = { for: wanted?.key ?? "", offer: OFFER, reason: null };
+
+		// The recommended one first, with what it is and what it takes.
+		const offered = form(NO_MOVE_CHOICES, look);
+		expect(offered.places.slice(0, 2).map((o) => [o.label, o.detail])).toEqual([
+			["New container", "mhq-comet"],
+			["New checkout", "/home/me/code/comet"],
+		]);
+		expect(offered).toMatchObject({ problem: null, action: "Make it and move" });
+		expect(offered.makes?.place).toEqual(CONTAINER.place);
+		expect(offered.makes?.work).toEqual(CONTAINER.work);
+		expect(offered.makes?.warnings).toHaveLength(1);
+		expect(offered.to?.place).toEqual({ type: "workspace", workspace: "w-box" });
+		const other = offered.places[1]?.value ?? null;
+		const picked = form({ ...NO_MOVE_CHOICES, place: other }, look);
+		expect(picked.makes?.place).toEqual(CHECKOUT.place);
+		expect(picked.makes?.work).toEqual(CHECKOUT.work);
+		expect(picked.to?.place).toEqual({ type: "workspace", workspace: "w-folder" });
+
+		// A folder that's there makes nothing, and an answer for another
+		// device or account doesn't count.
+		const there = form({ ...NO_MOVE_CHOICES, place: "w-other" }, look);
+		expect(there).toMatchObject({ makes: null, action: "Move" });
+		expect(form(NO_MOVE_CHOICES, { ...look, for: "another" }).makes).toBeNull();
+		const none = { for: look.for, offer: null, reason: "box has no Incus." };
+		expect(form(NO_MOVE_CHOICES, none)).toMatchObject({
+			problem: "box has no Incus.",
+			to: null,
+		});
 	});
 
 	it("asks for a full path when you type one", () => {

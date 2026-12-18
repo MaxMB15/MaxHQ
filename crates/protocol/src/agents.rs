@@ -18,7 +18,8 @@ use crate::ids::{
 };
 use crate::leases::TestKind;
 use crate::local_models::LinkedModels;
-use crate::message::AgentPlace;
+use crate::making::{MakeAsk, MakeOrder, MoveMaking};
+use crate::message::{AgentPlace, ManifestEntry};
 use crate::model::{PermissionMode, Vendor};
 use crate::notes::{NoteVersion, VersionHash};
 use crate::time::Timestamp;
@@ -347,6 +348,17 @@ pub struct AgentControls {
     /// which reads as none. Since [`crate::message::MOVE_SELF_SINCE`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moves: Vec<MoveRight>,
+    /// The places being made for moves you let go, oldest first, which only
+    /// the device that runs the MaxHQ app knows. Since
+    /// [`crate::message::MOVE_MAKES_SINCE`]; an older peer leaves it out,
+    /// and makes none.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "crate::tolerant::list"
+    )]
+    #[specta(type = Vec<MoveMaking>, optional)]
+    pub making: Vec<MoveMaking>,
 }
 
 /// A standing yes: an agent you let move itself to a device without
@@ -1239,6 +1251,99 @@ pub enum AgentMoveStep {
     /// a worktree no agent started in. The outcome is
     /// [`crate::message::ActionOutcome::Done`], also when there's nothing.
     DropWork {
+        /// The move.
+        key: IdempotencyKey,
+    },
+
+    // Making the place an agent goes to, since
+    // [`crate::message::MOVE_MAKES_SINCE`]. A device from before refuses
+    // each of these. `key` names the move.
+    /// Says what the device the agent is on knows of its project, so the
+    /// other can tell what it would make for it. The outcome is
+    /// [`crate::message::ActionOutcome::ProjectLooked`].
+    LookAtProject {
+        /// The agent.
+        agent: AgentId,
+    },
+    /// Says what the device could make for an agent whose project it lacks,
+    /// and makes nothing. The outcome is
+    /// [`crate::message::ActionOutcome::CouldMake`], or `Refused` with why
+    /// it can't make any and what to do.
+    CouldMake {
+        /// What it's for.
+        ask: Box<MakeAsk>,
+        /// The work in the agent's folder, as in [`AgentMoveStep::Check`],
+        /// so each place says what becomes of it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        work: Option<Box<WorkLook>>,
+        /// As in [`AgentMoveStep::Check`].
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[specta(optional)]
+        unproven: bool,
+    },
+    /// Has the device make the place you said yes to, unless it would make
+    /// another one by now. Asked again, it says how that stands and never
+    /// makes a second one. The outcome is
+    /// [`crate::message::ActionOutcome::MakeStands`], or `Refused` with why
+    /// it failed once what it made is gone.
+    Make {
+        /// The move.
+        key: IdempotencyKey,
+        /// What you said yes to.
+        order: Box<MakeOrder>,
+    },
+    /// Removes what the device made for the move, and nothing that was there
+    /// before or that somebody uses. The outcome is
+    /// [`crate::message::ActionOutcome::Unmade`], also when there's nothing.
+    Unmake {
+        /// The move.
+        key: IdempotencyKey,
+    },
+    /// Packs the code of an agent's project on the device the agent is on,
+    /// as a clone of its remote would have it, beside the checkout, which
+    /// stays as it is. The outcome is
+    /// [`crate::message::ActionOutcome::CodePacked`].
+    PackCode {
+        /// The move.
+        key: IdempotencyKey,
+        /// The agent.
+        agent: AgentId,
+    },
+    /// Reads a part of the packed code. The outcome is
+    /// [`crate::message::ActionOutcome::WorkPart`].
+    ReadCode {
+        /// The move.
+        key: IdempotencyKey,
+        /// Where the part starts.
+        #[specta(type = specta_typescript::Number)]
+        offset: u64,
+        /// How many bytes to read, at most
+        /// [`crate::work::MAX_WORK_PART`].
+        len: u32,
+    },
+    /// Tells the device that waits for the code what comes. The same again
+    /// picks up where the parts stopped. The outcome is
+    /// [`crate::message::ActionOutcome::WorkTaken`].
+    ExpectCode {
+        /// The move.
+        key: IdempotencyKey,
+        /// What comes.
+        entries: Vec<ManifestEntry>,
+    },
+    /// Hands it the next part. The outcome is
+    /// [`crate::message::ActionOutcome::WorkTaken`].
+    WriteCode {
+        /// The move.
+        key: IdempotencyKey,
+        /// Where the part starts.
+        #[specta(type = specta_typescript::Number)]
+        offset: u64,
+        /// Its bytes, in base64.
+        data: String,
+    },
+    /// Clears the packed code. The outcome is
+    /// [`crate::message::ActionOutcome::Done`].
+    DropCode {
         /// The move.
         key: IdempotencyKey,
     },

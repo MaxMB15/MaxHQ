@@ -193,7 +193,7 @@ impl Manager {
 
     /// Why a delete would lose work, in words the person can act on, or
     /// None when it wouldn't.
-    async fn unpushed(
+    pub(super) async fn unpushed(
         &self,
         record: &super::keys::Record,
         found: &Instance,

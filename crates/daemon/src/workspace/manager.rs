@@ -143,6 +143,8 @@ pub(super) struct Inner {
     state: Mutex<Shared>,
     /// Wakes what waits for a change to a workspace to finish.
     freed: Notify,
+    /// Wakes a create when it may have been called off.
+    pub(super) called: Notify,
     capable: AtomicBool,
 }
 
@@ -152,6 +154,8 @@ pub(super) struct Shared {
     /// Workspaces a create, start, stop or delete is changing now.
     pub(super) ops: BTreeSet<WorkspaceId>,
     pub(super) settings: BTreeMap<ProjectId, ProjectSettings>,
+    /// Workspaces whose create is called off.
+    pub(super) called_off: BTreeSet<WorkspaceId>,
 }
 
 /// Marks a workspace as being changed until it drops.
@@ -209,6 +213,7 @@ impl Manager {
                 host_boot,
                 state: Mutex::new(shared),
                 freed: Notify::new(),
+                called: Notify::new(),
                 capable: AtomicBool::new(false),
             }),
         }

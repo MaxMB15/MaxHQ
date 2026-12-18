@@ -92,6 +92,7 @@ import { FeedItem } from "./FeedRow";
 import { FinishedAgent } from "./FinishedAgent";
 import { PlaceLine, SkillsChip } from "./HeaderLine";
 import { Latest } from "./Latest";
+import { MakingBanner } from "./MakingBanner";
 import { MovedBanner } from "./MovedBanner";
 import { Divider } from "./Notices";
 import { feedScroll, missingAgent, type OpenedFor, opensAtEnd } from "./opening";
@@ -475,6 +476,7 @@ const AgentBody = ({
 			<View style={{ paddingBottom: keyboard ? 0 : insets.bottom }}>
 				<CloneBanner workspace={agent.workspace} />
 				<MovedBanner agent={agent} way="to" />
+				<MakingBanner agent={agent.id} />
 				{observed ? null : <ResumeBanner agent={agent} />}
 				{observed ? null : <RunawayCard agent={agent} />}
 				<WorktreeSetup

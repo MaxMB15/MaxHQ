@@ -660,7 +660,8 @@
         "Agents that move here",
         "Memory for a moved agent",
         "Disk for a moved agent",
-        "CPU for a moved agent"
+        "CPU for a moved agent",
+        "Folder for new checkouts"
       ],
       "title": "New agents"
     },

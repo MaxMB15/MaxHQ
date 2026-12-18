@@ -29,7 +29,7 @@ use maxhq_protocol::ids::{
     AgentId, DeviceId, IdempotencyKey, PermissionId, ProjectId, WorkspaceId,
 };
 use maxhq_protocol::message::{ActionOutcome, AgentPlace, AgentSpec, ClientMessage};
-use maxhq_protocol::model::{InboxChange, WorkspaceLocation};
+use maxhq_protocol::model::{Account, InboxChange, WorkspaceLocation};
 use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::tasks::{Maker, Task, TaskTarget};
 use maxhq_protocol::timeline::ItemId;
@@ -46,6 +46,7 @@ use super::inbox::Busy;
 use super::lookups::Take;
 use super::move_away::{Away, AwayLooked, Finished};
 use super::move_boxed::InBoxes;
+use super::move_make::{Heard, Makings};
 use super::move_room::Tools;
 use super::move_self::{Carry, Leaving, OwnLooked, Went};
 use super::move_tool::{Asking, Looked};
@@ -69,7 +70,7 @@ pub(super) type Done = oneshot::Sender<ActionOutcome>;
 pub(super) const NOT_HOME: &str = "Only the device that runs the MaxHQ app moves agents.";
 
 /// What a move of an agent that's moving answers.
-const MOVING_ALREADY: &str = "That agent is moving already.";
+pub(super) const MOVING_ALREADY: &str = "That agent is moving already.";
 
 /// What an agent that asked to move reads when you move it yourself.
 const MOVED_BY_HAND: &str = "The user moves you themselves, so this ask is off.";
@@ -119,6 +120,9 @@ pub(super) struct Moves {
     /// The worktrees in containers here whose files may be anyone's, until
     /// the agent that starts in each has that noted.
     pub(super) apart: HashSet<(WorkspaceId, PathBuf)>,
+    /// The places being made for moves you let go, when this device runs the
+    /// MaxHQ app.
+    pub(super) making: Makings,
 }
 
 impl Moves {
@@ -139,6 +143,7 @@ impl Moves {
             landed: HashMap::new(),
             boxed: InBoxes::new(),
             apart: HashSet::new(),
+            making: Makings::new(),
         }
     }
 
@@ -146,7 +151,8 @@ impl Moves {
     /// elsewhere is gone on with.
     pub(super) fn deadline(&self) -> Option<Instant> {
         let cards = self.asking.iter().map(|asking| asking.until);
-        cards.chain(self.away.deadline()).min()
+        let making = self.making.values().filter_map(|making| making.due());
+        cards.chain(self.away.deadline()).chain(making).min()
     }
 }
 
@@ -257,6 +263,8 @@ pub(super) enum Later {
     AwayRan { at: AgentAt, went: Went },
     /// One try at having the new one carry on ended.
     AwayFinished { at: AgentAt, said: Finished },
+    /// Something about a place that's made for a move.
+    Make(Box<Heard>),
     /// A move this device ran ended, with the new agent or why not.
     Ran {
         key: IdempotencyKey,
@@ -290,9 +298,13 @@ impl Manager {
             to,
             stop,
             work,
+            make,
         } = message
         else {
-            return self.look_at_move(conn, message);
+            return match message {
+                ClientMessage::LookAtMove { .. } => self.look_at_move(conn, message),
+                message => self.make_message(conn, message),
+            };
         };
         match self.keys.begin(key, conn) {
             Seen::New => {}
@@ -302,26 +314,53 @@ impl Manager {
                 return;
             }
         }
-        let saw = work.map(|work| *work);
-        if let Some(outcome) = self.move_agent(key, agent, from, to, stop, saw) {
+        let at = AgentAt {
+            device: from,
+            agent,
+        };
+        let refused = match make {
+            Some(place) => self.order_by_hand(key, at, to, stop, (*place, work)),
+            None => self.move_agent(key, at, to, stop, work.map(|work| *work), None),
+        };
+        if let Some(outcome) = refused {
             self.finish(key, Outcome::Action(outcome));
         }
     }
 
-    /// Moves `agent` from `from` to `to`, and answers `key` with the new
-    /// agent once it runs, or with why it doesn't. `stop` stops a turn
-    /// that runs or a prompt that waits; without it, such an agent stays.
-    /// `saw` is what you saw the move do with the work in its folder. With
-    /// none, as from an older app, that work stays.
+    /// Whether the agent `at` moves now, or a place is made for its move.
+    /// One of its own whose place is being made gives way to you instead.
+    pub(super) fn moves_now(&self, at: AgentAt) -> bool {
+        self.away_runs(at) || self.moves.moving.contains(&at.agent) || self.made_by_hand(at)
+    }
+
+    /// Calls off what the agent `at` asked for itself, since you moved it.
+    pub(super) fn give_way(&mut self, at: AgentAt) {
+        if at.device == self.device {
+            self.forget_plan(at.agent);
+        } else {
+            self.call_off_away(at, None, MOVED_BY_HAND);
+        }
+    }
+
+    /// Moves the agent `at` to `to`, and answers `key` with the new agent
+    /// once it runs, or with why it doesn't. `stop` stops a turn that runs or
+    /// a prompt that waits; without it, such an agent stays. `saw` is what
+    /// you saw the move do with the work in its folder. With none, as from an
+    /// older app, that work stays. `made` names the move when a place was
+    /// made for it first.
     pub(super) fn move_agent(
         &mut self,
         key: IdempotencyKey,
-        agent: AgentId,
-        from: DeviceId,
+        at: AgentAt,
         to: MoveTo,
         stop: bool,
         saw: Option<MoveWork>,
+        made: Option<IdempotencyKey>,
     ) -> Option<ActionOutcome> {
+        let AgentAt {
+            device: from,
+            agent,
+        } = at;
         let home = self.device;
         if self.agent_tools.peers.home().unwrap_or(home) != home {
             return Some(refused(NOT_HOME));
@@ -329,30 +368,28 @@ impl Manager {
         if from == to.device {
             return Some(refused(ALREADY_THERE));
         }
-        let at = AgentAt {
-            device: from,
-            agent,
-        };
-        if self.away_runs(at) || !self.moves.moving.insert(agent) {
+        if self.moves_now(at) {
             return Some(refused(MOVING_ALREADY));
         }
+        self.moves.moving.insert(agent);
         // You chose where it goes, so a move of its own gives way.
-        if from == home {
-            self.forget_plan(agent);
-        } else {
-            self.call_off_away(at, None, MOVED_BY_HAND);
-        }
+        self.give_way(at);
         let project = (from == home).then(|| self.project_of(agent)).flatten();
         let along = self.takes_along(agent, from, &to);
         let mover = self.mover();
         let tx = self.tx.clone();
         let device = to.device;
         tokio::spawn(async move {
-            let at = AgentAt {
-                device: from,
-                agent,
+            let hand = ByHand {
+                was: at,
+                to,
+                project,
+                stop,
+                along,
+                saw,
+                made,
             };
-            let outcome = mover.run(at, to, project, stop, along, saw).await;
+            let outcome = mover.run(hand).await;
             let later = Later::Ran {
                 key,
                 agent,
@@ -460,6 +497,7 @@ impl Manager {
             Later::AwayLooked(looked) => self.away_looked(*looked),
             Later::AwayRan { at, went } => self.away_ran(at, went),
             Later::AwayFinished { at, said } => self.away_finished(at, said),
+            Later::Make(heard) => self.make_heard(*heard),
             Later::Located {
                 to,
                 project,
@@ -487,11 +525,12 @@ impl Manager {
                 outcome,
             } => {
                 self.moves.moving.remove(&agent);
+                let was = AgentAt {
+                    device: from,
+                    agent,
+                };
+                self.move_ran(was, &outcome);
                 if let ActionOutcome::Started { agent: new } = outcome {
-                    let was = AgentAt {
-                        device: from,
-                        agent,
-                    };
                     let is = AgentAt {
                         device: to,
                         agent: new,
@@ -628,6 +667,15 @@ impl Manager {
             | AgentMoveStep::WriteWork { .. }
             | AgentMoveStep::LandWork { .. }
             | AgentMoveStep::DropWork { .. }) => self.work_step(step, done),
+            step @ (AgentMoveStep::LookAtProject { .. }
+            | AgentMoveStep::CouldMake { .. }
+            | AgentMoveStep::Make { .. }
+            | AgentMoveStep::Unmake { .. }
+            | AgentMoveStep::PackCode { .. }
+            | AgentMoveStep::ReadCode { .. }
+            | AgentMoveStep::ExpectCode { .. }
+            | AgentMoveStep::WriteCode { .. }
+            | AgentMoveStep::DropCode { .. }) => self.make_step(step, done),
         }
     }
 
@@ -701,17 +749,7 @@ impl Manager {
             _ => return Err(NO_ACCOUNT.to_owned()),
         };
         let tools = self.tools_here(&account, info.guest)?;
-        let model = to
-            .model
-            .clone()
-            .or_else(|| {
-                account
-                    .models
-                    .iter()
-                    .find(|choice| choice.default)
-                    .map(|choice| choice.label.clone())
-            })
-            .unwrap_or_else(|| "its default model".to_owned());
+        let model = model_name(to.model.as_deref(), &account);
         let place = match info.guest {
             Some(_) => "a new worktree in its container".to_owned(),
             None => info.cwd.display().to_string(),
@@ -734,7 +772,7 @@ impl Manager {
 
     /// The start of an agent that moves here as `to` says, with no name,
     /// mode or effort yet.
-    fn spec_here(&self, to: &MoveTo) -> Result<AgentSpec, String> {
+    pub(super) fn spec_here(&self, to: &MoveTo) -> Result<AgentSpec, String> {
         if to.device != self.device {
             return Err("That move is for another device.".to_owned());
         }
@@ -970,6 +1008,10 @@ impl Manager {
     /// its first message start from the summary, and keeps the copies of
     /// the permissions of the tasks that follow it.
     fn arrived_here(&mut self, agent: AgentId, arrival: &Arrival, from: DeviceId) {
+        // With its work it's in a worktree beside the place made for it.
+        if let AgentPlace::Workspace { workspace } = &arrival.to.place {
+            self.makes.arrived(*workspace);
+        }
         let work = arrival.work.as_deref();
         // One in a container never gets the project's setup command.
         let boxed = self
@@ -1087,17 +1129,44 @@ impl Manager {
     }
 }
 
+/// The model an agent runs as, as a card shows it: the one that's picked,
+/// or the account's default.
+pub(super) fn model_name(picked: Option<&str>, account: &Account) -> String {
+    let default = || account.models.iter().find(|choice| choice.default);
+    picked
+        .map(str::to_owned)
+        .or_else(|| default().map(|choice| choice.label.clone()))
+        .unwrap_or_else(|| "its default model".to_owned())
+}
+
 /// What a device answers when an agent that left went on there after all.
 pub(super) const WENT_ON: &str =
     "The agent went on working there, since nothing was heard of its move.";
 
 /// What a device answers when the account a move names isn't there.
-const NO_ACCOUNT: &str = "That account isn't on that device.";
+pub(super) const NO_ACCOUNT: &str = "That account isn't on that device.";
 
 /// Whether `permission` is a copy of a task's permission that `home`
 /// keeps, the only kind a move hands over.
 fn is_task_copy(permission: &Permission, home: DeviceId) -> bool {
     matches!(permission.holder, Actor::Task { .. }) && permission.home == home
+}
+
+/// A move you or a tool made, about to run.
+struct ByHand {
+    /// The agent, where it is.
+    was: AgentAt,
+    to: MoveTo,
+    /// The project it works in, for one on this device.
+    project: Option<ProjectId>,
+    /// Whether a turn that runs is stopped.
+    stop: bool,
+    along: Along,
+    /// What you saw become of the work in its folder.
+    saw: Option<MoveWork>,
+    /// Names the move when a place was made for it, so the other device knows
+    /// whose the work that lands is.
+    made: Option<IdempotencyKey>,
 }
 
 /// Runs a move's steps in order, off the loop, asking each device for its
@@ -1168,15 +1237,16 @@ impl Mover {
     /// Checks the device the agent goes to, and what you `saw` of its work,
     /// stops it where it is, starts the new one, and marks the old one
     /// moved. Answers with the new agent.
-    async fn run(
-        self,
-        was: AgentAt,
-        to: MoveTo,
-        project: Option<ProjectId>,
-        stop: bool,
-        along: Along,
-        saw: Option<MoveWork>,
-    ) -> ActionOutcome {
+    async fn run(self, hand: ByHand) -> ActionOutcome {
+        let ByHand {
+            was,
+            to,
+            project,
+            stop,
+            along,
+            saw,
+            made,
+        } = hand;
         let AgentAt {
             device: from,
             agent,
@@ -1208,7 +1278,7 @@ impl Mover {
             to,
             departure: *departure,
             along,
-            key: None,
+            key: made,
             work,
         };
         match self.carry(carrying).await {

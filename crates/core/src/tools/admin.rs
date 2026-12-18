@@ -343,8 +343,9 @@ fn setting(change: &DeviceSettingChange) -> Risk {
         // It picks the program `!` commands and drawer shells run in.
         | S::WindowsShell { .. }
         | S::ReadOtherAgents { .. }
-        // It picks where checkouts go, and whether settling removes them.
+        // They pick where checkouts go, and whether settling removes them.
         | S::Worktrees { .. }
+        | S::CheckoutFolder { .. }
         | S::ClaudeArtifacts { .. }
         // Lower ones let an agent you let move on its own go when a card
         // would have warned you.

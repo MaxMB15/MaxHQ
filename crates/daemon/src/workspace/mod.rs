@@ -13,6 +13,7 @@ pub(crate) mod caps;
 mod create;
 pub(crate) mod egress;
 mod exec;
+mod for_move;
 mod install;
 mod keys;
 mod lifecycle;
@@ -55,7 +56,7 @@ pub use manager::{Config, Manager};
 pub use moved::mover;
 pub(crate) use repo::Repo;
 #[cfg(all(test, unix))]
-pub(crate) use tests::install_slow_stop;
+pub(crate) use tests::{install_slow_stop, Rig};
 #[cfg(test)]
 pub(crate) use unsaved::in_folder as unsaved_in;
 
@@ -290,6 +291,10 @@ pub trait Gitlab: Send + Sync + 'static {
         label: &'a str,
     ) -> BoxFuture<'a, Result<Secret, String>>;
 
+    /// Whether [`Gitlab::mint`] would have a token for `repo`, or why not.
+    /// Makes none.
+    fn could_mint<'a>(&'a self, repo: &'a RepoRef) -> BoxFuture<'a, Result<(), String>>;
+
     /// Revokes the token made for `workspace`, which has gone.
     fn revoke(&self, workspace: WorkspaceId) -> BoxFuture<'_, ()>;
 }
@@ -312,6 +317,15 @@ impl Gitlab for GitlabBroker {
             crate::secrets::container_token(workspace, repo, label)
                 .await
                 .map(|token| token.value)
+                .map_err(|error| error.to_string())
+        }
+        .boxed()
+    }
+
+    fn could_mint<'a>(&'a self, repo: &'a RepoRef) -> BoxFuture<'a, Result<(), String>> {
+        async move {
+            crate::secrets::could_make_container_token(repo)
+                .await
                 .map_err(|error| error.to_string())
         }
         .boxed()

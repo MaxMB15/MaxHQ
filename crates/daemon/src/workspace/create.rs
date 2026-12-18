@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use maxhq_core::clone_progress::{self, Lines};
@@ -54,6 +55,36 @@ pub(super) struct Plan {
     binary: PathBuf,
     config: BTreeMap<String, String>,
     op: Op,
+    /// Whether Incus made the container, after which calling the create off
+    /// leaves something to delete.
+    there: AtomicBool,
+}
+
+impl Plan {
+    /// What it would be called.
+    pub(super) fn name(&self) -> &InstanceName {
+        &self.name
+    }
+
+    /// The workspace it would be.
+    pub(super) fn workspace(&self) -> WorkspaceId {
+        self.workspace
+    }
+
+    /// The pool it would go on.
+    pub(super) fn pool(&self) -> &str {
+        &self.pool
+    }
+
+    /// What it would clone.
+    pub(super) fn repo(&self) -> &Repo {
+        &self.repo
+    }
+
+    /// Puts another key on the container.
+    pub(super) fn mark(&mut self, key: &str, value: String) {
+        self.config.insert(key.to_owned(), value);
+    }
 }
 
 /// Shows each step as it starts.
@@ -117,10 +148,14 @@ fn with_percent(step: &str, percent: u8) -> String {
 impl Manager {
     /// Answers `CreateWorkspace`.
     pub(super) async fn create(&self, spec: WorkspaceSpec) -> ActionOutcome {
-        let plan = match self.prepare(&spec).await {
-            Ok(plan) => plan,
-            Err(outcome) => return outcome,
-        };
+        match self.prepare(&spec, None, false).await {
+            Ok(plan) => self.make(plan, &spec),
+            Err(outcome) => outcome,
+        }
+    }
+
+    /// Makes the workspace that `plan` settled, in a task of its own.
+    pub(super) fn make(&self, plan: Plan, spec: &WorkspaceSpec) -> ActionOutcome {
         let steps = (self.config().steps)(0);
         let of = STEPS_BEFORE + steps.len() as u32 + STEPS_AFTER;
         let keys = match Keys::decode(&plan.config) {
@@ -153,10 +188,18 @@ impl Manager {
         ActionOutcome::Created { workspace }
     }
 
-    /// The checks that answer the request.
+    /// The checks that answer the request. `known` is the project's
+    /// repository when the device that asks for a move says it, for a project
+    /// that isn't here yet. With `looks` nothing at all is made, not even a
+    /// token, and what comes back isn't made either.
     // The refusal goes straight back to the client, once per request.
     #[allow(clippy::result_large_err)]
-    async fn prepare(&self, spec: &WorkspaceSpec) -> Result<Plan, ActionOutcome> {
+    pub(super) async fn prepare(
+        &self,
+        spec: &WorkspaceSpec,
+        known: Option<Repo>,
+        looks: bool,
+    ) -> Result<Plan, ActionOutcome> {
         let device = self.inner.device;
         if spec.device != device {
             return Err(refused("That workspace is for another device."));
@@ -170,7 +213,10 @@ impl Manager {
         let (network, pool) = self.place().await.map_err(refused)?;
         let caps = &self.config().caps;
         caps.check_parent().map_err(refused)?;
-        let repo = self.repo_for(spec).map_err(refused)?;
+        let repo = match known {
+            Some(repo) => repo,
+            None => self.repo_for(spec).map_err(refused)?,
+        };
         let title = match self.config().hub.get(&EntityKey::Project(spec.project)) {
             Some(Entity::Project(project)) => project.name,
             _ => repo.title(device),
@@ -223,9 +269,11 @@ impl Manager {
         // Before any token, since a GitLab one is made on GitLab and stays
         // until the workspace goes.
         let binary = self.guest_binary().map_err(refused)?;
-        self.mint(workspace, &repo, name.as_str())
-            .await
-            .map_err(refused)?;
+        let could = match repo.gitlab() {
+            Some(_) if looks => self.config().gitlab.could_mint(repo.reference()).await,
+            _ => self.mint(workspace, &repo, name.as_str()).await.map(drop),
+        };
+        could.map_err(refused)?;
         let keys = Keys {
             project: spec.project,
             device,
@@ -250,6 +298,7 @@ impl Manager {
             binary,
             config,
             op,
+            there: AtomicBool::new(false),
         })
     }
 
@@ -313,30 +362,33 @@ impl Manager {
         if let Some(Entity::Project(project)) =
             self.config().hub.get(&EntityKey::Project(spec.project))
         {
-            let remote = project.repo.as_deref().and_then(RepoRef::parse);
-            return match remote {
-                Some(repo) if repo.forge() == Forge::Github => Repo::parse(&repo.clone_url())
-                    .ok_or_else(|| format!("{} has no GitHub remote.", project.name)),
-                Some(repo) => {
-                    let host = repo.host();
-                    let base = self.config().gitlab.url(host).ok_or_else(|| {
-                        format!(
-                            "This device doesn't know where the GitLab at {host} is. Sign in to it in Settings, or give it a token made for {} there.",
-                            repo.path()
-                        )
-                    })?;
-                    Repo::on_gitlab(&base, repo.path()).ok_or_else(|| {
-                        format!("{base} isn't an https address, so a container can't clone from it.")
-                    })
-                }
-                None => Err(format!(
-                    "{} has no GitHub remote or GitLab remote this device knows, so it can't have a container.",
-                    project.name
-                )),
-            };
+            return self.repo_at(project.repo.as_deref(), &project.name);
         }
         self.app_repo(spec.project)
             .ok_or_else(|| "maxd doesn't know that project's repository on this device.".to_owned())
+    }
+
+    /// The repo at `remote`, which the project called `name` has.
+    pub(super) fn repo_at(&self, remote: Option<&str>, name: &str) -> Result<Repo, String> {
+        match remote.and_then(RepoRef::parse) {
+            Some(repo) if repo.forge() == Forge::Github => Repo::parse(&repo.clone_url())
+                .ok_or_else(|| format!("{name} has no GitHub remote.")),
+            Some(repo) => {
+                let host = repo.host();
+                let base = self.config().gitlab.url(host).ok_or_else(|| {
+                    format!(
+                        "This device doesn't know where the GitLab at {host} is. Sign in to it in Settings, or give it a token made for {} there.",
+                        repo.path()
+                    )
+                })?;
+                Repo::on_gitlab(&base, repo.path()).ok_or_else(|| {
+                    format!("{base} isn't an https address, so a container can't clone from it.")
+                })
+            }
+            None => Err(format!(
+                "{name} has no GitHub remote or GitLab remote this device knows, so it can't have a container."
+            )),
+        }
     }
 
     /// A token for `workspace`'s container to clone and push `repo` with:
@@ -369,8 +421,12 @@ impl Manager {
             of,
             step: String::new(),
         };
-        let result = self.build_steps(&plan, &mut progress).await;
         let workspace = plan.workspace;
+        let result = tokio::select! {
+            result = self.build_steps(&plan, &mut progress) => result,
+            () = self.called_off(workspace, &plan.there) => Err("it was called off".to_owned()),
+        };
+        self.shared().called_off.remove(&workspace);
         match result {
             Ok(()) => info!(instance = %plan.name, "the workspace is ready"),
             Err(error) => {
@@ -404,6 +460,8 @@ impl Manager {
             guest_socket: socket.clone(),
         };
         incus.create(name, spec).await.map_err(|e| e.to_string())?;
+        plan.there.store(true, Ordering::Relaxed);
+        self.inner.called.notify_waiters();
 
         progress.step("Starting the container");
         incus

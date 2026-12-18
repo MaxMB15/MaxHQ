@@ -1705,6 +1705,14 @@ pub struct DeviceSettings {
         skip_serializing_if = "crate::saves::SavedFilesSettings::is_default"
     )]
     pub saved_files: crate::saves::SavedFilesSettings,
+    /// The folder that new checkouts go in when a move makes one here,
+    /// absolute or starting with `~`, or none for the one your other
+    /// checkouts are in. A
+    /// `maxd` from before [`crate::message::MOVE_MAKES_SINCE`] leaves it
+    /// out, and makes none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub checkout_folder: Option<String>,
 }
 
 impl DeviceSettings {
@@ -1761,6 +1769,7 @@ impl DeviceSettings {
             repeat_alert_minutes,
             gitlab_containers,
             saved_files,
+            checkout_folder,
         } = self;
         let differs = |same: &dyn Fn(&Self) -> bool| old.is_none_or(|old| !same(old));
         let mut changes = Vec::new();
@@ -1983,6 +1992,11 @@ impl DeviceSettings {
                 value: *saved_files,
             });
         }
+        if differs(&|old| old.checkout_folder == *checkout_folder) {
+            changes.push(Change::CheckoutFolder {
+                value: checkout_folder.clone(),
+            });
+        }
         changes
     }
 
@@ -2044,6 +2058,7 @@ impl DeviceSettings {
             }
             DeviceSettingChange::GitlabContainers { value } => self.gitlab_containers = value,
             DeviceSettingChange::SavedFiles { value } => self.saved_files = value,
+            DeviceSettingChange::CheckoutFolder { value } => self.checkout_folder = value,
         }
     }
 
@@ -2063,6 +2078,10 @@ impl DeviceSettings {
         self.remembered_addresses = self.remembered_addresses.in_range();
         self.repeat_alert_minutes = self.repeat_alert_minutes.min(REPEAT_ALERT_MAX_MINUTES);
         self.gitlab_containers = self.gitlab_containers.in_range();
+        self.checkout_folder = self
+            .checkout_folder
+            .map(|folder| folder.trim().to_owned())
+            .filter(|folder| !folder.is_empty());
         self
     }
 
@@ -2181,6 +2200,7 @@ impl DeviceSettingChange {
             Self::RepeatAlertMinutes { .. } => crate::message::TURN_ENDS_SINCE,
             Self::GitlabContainers { .. } => crate::message::CONTAINER_TOKENS_SINCE,
             Self::SavedFiles { .. } => crate::message::SAVED_FILES_SINCE,
+            Self::CheckoutFolder { .. } => crate::message::MOVE_MAKES_SINCE,
             _ => 26,
         }
     }
@@ -2428,6 +2448,11 @@ pub enum DeviceSettingChange {
     SavedFiles {
         /// What it becomes.
         value: crate::saves::SavedFilesSettings,
+    },
+    /// See [`DeviceSettings::checkout_folder`].
+    CheckoutFolder {
+        /// What it becomes.
+        value: Option<String>,
     },
 }
 

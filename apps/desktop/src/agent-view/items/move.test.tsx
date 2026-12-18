@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -14,10 +14,12 @@ import type {
 } from "@maxhq/shared/bindings";
 import type { ActionResult } from "@maxhq/shared/data/source";
 import { MOVE_QUESTION } from "@maxhq/shared/agent-access/move-card";
+import { MAKES_QUESTION } from "@maxhq/shared/agent-access/move-place";
 import { RowProvider } from "@maxhq/shared/agent-view/context";
 import { clearKept } from "@maxhq/shared/agent-view/kept";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import { NOW } from "@maxhq/shared/test/build";
+import { OFFER } from "@maxhq/shared/test/make-offer";
 import { timelineItem } from "@maxhq/shared/timeline/build";
 import { createTimelineStore } from "@maxhq/shared/timeline/store";
 
@@ -120,6 +122,33 @@ const show = (q: Question, status: ItemStatus = "waiting") => {
 };
 
 describe("the move card", () => {
+	it("says what gets made first, and makes the kind you pick", () => {
+		const moving = { ...ask, always: undefined, makes: OFFER };
+		const answer = show({
+			...question,
+			id: MAKES_QUESTION,
+			options: ["Approve", "Decline"].map((label) => ({ label, description: null })),
+			consent: { ...question.consent!, moving },
+		});
+		const makes = within(screen.getByRole("region", { name: "What MaxHQ makes there first" }));
+		expect(makes.getByText(/first makes the container mhq-comet there/)).toBeInTheDocument();
+		expect(screen.getByText("images:debian/13, downloaded first")).toBeInTheDocument();
+		const checkout = makes.getByRole("radio", { name: "New checkout" });
+		expect(checkout).not.toBeChecked();
+		fireEvent.click(checkout);
+		expect(checkout).toBeChecked();
+		expect(makes.getByText(/makes a checkout in \/home\/me\/code\/comet/)).toBeInTheDocument();
+		expect(screen.queryByText("images:debian/13, downloaded first")).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "Make it and move" }));
+		expect(answer).toHaveBeenCalledWith("att-move", {
+			type: "questions",
+			answers: [
+				{ id: MAKES_QUESTION, values: ["Approve"] },
+				{ id: "agent-move-place", values: ["checkout"] },
+			],
+		});
+	});
+
 	it("says what moves, what's short, what stays, and what each answer does", () => {
 		const answer = show(question);
 		expect(screen.getByRole("region", { name: "Move request" })).toBeInTheDocument();

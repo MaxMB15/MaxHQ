@@ -374,6 +374,7 @@ Agents that move here, in the New agents card, sets how much room the device wan
 - Disk for a moved agent: At least 5 GB free by default, on the disk of the folder it goes to.
 - CPU for a moved agent: At most 90% busy by default.
 - Work a moved agent brings: At most 1 GB by default, of its commits that aren't pushed and its changes. More than that stays on the device the agent leaves. As much as fits takes up to 2 GB.
+- Folder for new checkouts: where a move makes a checkout when the agent's project isn't on the device. Empty, it's the folder most of the device's checkouts are in, or your home folder when it has none. Type another and click Save, or click Reset to default. See [When its project isn't on that device](permissions.md#when-its-project-isnt-on-that-device).
 
 Off skips that check. A device whose maxd is older checks none of it, and the card says so.
 

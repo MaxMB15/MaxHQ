@@ -26,7 +26,7 @@ use crate::session::move_tool::APPROVE;
 impl Harness {
     /// Puts a clone of `remote` in this device's folder, and its worktrees
     /// in the test's own.
-    async fn cloned(&mut self, remote: &Path) {
+    pub(super) async fn cloned(&mut self, remote: &Path) {
         let url = format!("file://{}", remote.to_str().unwrap().replace('\\', "/"));
         fs::create_dir_all(&self.folder).unwrap();
         git_in(&self.folder, &["clone", "-q", &url, "."]);
@@ -39,7 +39,7 @@ impl Harness {
     }
 
     /// Where worktrees go, and whether settling an agent removes its own.
-    async fn keep_settled_trees(&mut self, remove_settled: bool) {
+    pub(super) async fn keep_settled_trees(&mut self, remove_settled: bool) {
         let settings = DeviceSettings {
             worktrees: WorktreeSettings {
                 folder: self.dir.path().join("trees").display().to_string(),
@@ -60,7 +60,8 @@ impl Harness {
     pub(super) fn works_on_a_branch(&self) {
         git_in(&self.folder, &["switch", "-q", "-c", "fix"]);
         self.write("a.txt", "two\n");
-        git_in(&self.folder, &["commit", "-q", "-a", "-m", "its own"]);
+        git_in(&self.folder, &["add", "a.txt"]);
+        git_in(&self.folder, &["commit", "-q", "-m", "its own"]);
         self.write("new.txt", "new\n");
         self.unsaved(Some(true));
     }
@@ -158,9 +159,8 @@ pub(super) fn files(root: &Path) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// The Mac and devbox with a checkout of one project each, and nothing in
-/// either that isn't pushed. The remote goes with the third.
-pub(super) async fn two_cloned() -> (Harness, Harness, TempDir) {
+/// A remote with one commit on main, as `app.git` in its own folder.
+pub(super) fn a_remote() -> TempDir {
     let remote = TempDir::new();
     let first = remote.path().join("first");
     fs::create_dir(&first).unwrap();
@@ -173,6 +173,14 @@ pub(super) async fn two_cloned() -> (Harness, Harness, TempDir) {
         &first,
         &["clone", "-q", "--bare", ".", bare.to_str().unwrap()],
     );
+    remote
+}
+
+/// The Mac and devbox with a checkout of one project each, and nothing in
+/// either that isn't pushed. The remote goes with the third.
+pub(super) async fn two_cloned() -> (Harness, Harness, TempDir) {
+    let remote = a_remote();
+    let bare = remote.path().join("app.git");
     let (mut mac, mut devbox) = pair();
     mac.cloned(&bare).await;
     devbox.cloned(&bare).await;
@@ -566,6 +574,7 @@ async fn an_agent_whose_work_is_on_its_way_isnt_started_beside_the_new_one() {
         to,
         stop: true,
         work: work.map(Box::new),
+        make: None,
     });
     eventually("the work to land", || devbox.trees().len() == 1).await;
     let said = mac.send(old, "Are you still here?").await;

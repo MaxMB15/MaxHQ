@@ -43,7 +43,7 @@ pub(super) fn meet(mac: &Harness, devbox: &Harness) {
 }
 
 /// The same two, and a third device agents can go to.
-fn away_three() -> (Harness, Harness, Harness) {
+pub(super) fn away_three() -> (Harness, Harness, Harness) {
     let (mac, devbox) = away_pair();
     let mut cloud = Harness::on(Device {
         id: DeviceId::derive("cloud"),

@@ -7,7 +7,9 @@
 // what carries over and what stays, as both devices found it, and while a turn runs its button reads
 // Stop and move. The Mac that runs MaxHQ moves the agent, which needs its
 // switch for this phone, so the button stays in view, off, until the Mac
-// turns it on. Once the new agent starts, its screen takes the sheet's place.
+// turns it on. When nothing of the project is on the device, it says what
+// MaxHQ could make there, and the button makes it first. Once the new agent
+// starts, its screen takes the sheet's place.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -17,14 +19,12 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { failureOf } from "@maxhq/shared/agent-view/answer";
 import { workGoes, workLines } from "@maxhq/shared/agent-access/move-work";
 import {
-	agentDevice,
 	MOVE_FOLDER,
 	type MoveChoices,
-	moveForm,
 	moveLines,
 	NO_MOVE_CHOICES,
 } from "@maxhq/shared/agent-view/move-agent";
-import { lookWords, useMoveLook } from "@maxhq/shared/agent-view/move-look";
+import { lookWords, useMoveForm } from "@maxhq/shared/agent-view/move-look";
 import type { Agent, Timestamp } from "@maxhq/shared/bindings";
 import { dispatcherDevice } from "@maxhq/shared/dispatch/reach";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -37,6 +37,7 @@ import { color, size } from "../../theme";
 import { Button } from "../../ui/Button";
 import { Header } from "../../ui/Header";
 import { KeyboardScreen } from "../../ui/KeyboardScreen";
+import { Facts } from "../attention/ConsentBlock";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
 import { Hint, Part, TextField } from "../tasks/fields";
 import { Picker } from "../tasks/Picker";
@@ -82,15 +83,16 @@ const MoveForm = ({
 	const [choices, setChoices] = useState<MoveChoices>(NO_MOVE_CHOICES);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const home = dispatcherDevice(view);
-	const from = agentDevice(view, agent);
-	const allowed = useLetsPhone(home);
+	const allowed = useLetsPhone(dispatcherDevice(view));
 	const close = () => navigation.goBack();
-	const form = moveForm(view, agent, choices, now);
-	const { look, again } = useMoveLook(services.source, home, agent.id, from, form.to);
-	const work = look.state === "known" ? look.work : null;
-	// The move is held to what both devices said, so it waits for that.
-	const ready = look.state === "known" || look.state === "older";
+	const { home, from, form, look, again, work, ready } = useMoveForm(
+		services.source,
+		view,
+		agent,
+		choices,
+		now,
+		allowed
+	);
 	const pick = (patch: Partial<MoveChoices>) => {
 		setChoices((c) => ({ ...c, ...patch }));
 		setError(null);
@@ -104,7 +106,8 @@ const MoveForm = ({
 		if (!form.to || home === null || from === null || busy || !allowed || !ready) return;
 		setBusy(true);
 		setError(null);
-		services.source.moveAgent(home, agent.id, from, form.to, form.stop, work).then(
+		const make = form.makes ? [form.makes.place] : [];
+		services.source.moveAgent(home, agent.id, from, form.to, form.stop, work, ...make).then(
 			(result) => {
 				setBusy(false);
 				const why = failureOf(result);
@@ -122,6 +125,7 @@ const MoveForm = ({
 
 	const there = form.device === null ? "" : deviceName(view, form.device);
 	const here = from === null ? "" : deviceName(view, from);
+	const lines = moveLines(view, agent, form.device, form.account, work, form.makes?.place);
 	const warnings = work ? workLines(work, here, there).warnings : [];
 	const failed = !error && !form.problem && look.state === "failed";
 	const status =
@@ -191,8 +195,23 @@ const MoveForm = ({
 						/>
 					) : null}
 				</Part>
+				{form.makes ? (
+					<Part label={t("What MaxHQ makes there first")}>
+						{form.makes.lines.map((line) => (
+							<Text key={line} style={styles.lineText}>
+								{line}
+							</Text>
+						))}
+						{form.makes.warnings.map((line) => (
+							<Text key={line} style={styles.warning}>
+								{line}
+							</Text>
+						))}
+						<Facts facts={form.makes.facts} />
+					</Part>
+				) : null}
 				<View style={styles.lines}>
-					{moveLines(view, agent, form.device, form.account, work).map((line) => (
+					{lines.map((line) => (
 						<View key={line} style={styles.line}>
 							<Text style={styles.bullet}>•</Text>
 							<Text style={styles.lineText}>{line}</Text>

@@ -35,6 +35,7 @@ import {
 	type LoginKind,
 	type MoveTo,
 	type MoveWork,
+	type NewPlace,
 	type PermissionMode,
 	type ProjectId,
 	type ProjectSettings,
@@ -65,6 +66,7 @@ import {
 	mockLimitCalls,
 	withMockLimits,
 } from "./mock-limits";
+import { mockMaking } from "./mock-making";
 import { mockProcesses } from "./mock-processes";
 import { mockPulls } from "./mock-pulls";
 import { MOCK_TEST_HOST_SETTINGS, mockTestHosts } from "./mock-test-hosts";
@@ -1177,8 +1179,10 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		from: DeviceId,
 		to: MoveTo,
 		stop: boolean,
-		work?: MoveWork | null
+		work?: MoveWork | null,
+		make?: NewPlace | null
 	): Promise<ActionResult> => {
+		if (make) return making.make(id, from, to, stop, make, work);
 		if (device !== MAC) return refused("Only the device that runs the MaxHQ app moves agents.");
 		if (from === to.device) return refused("The agent is on that device already.");
 		const agent = current.get(`agent:${id}`);
@@ -1297,6 +1301,22 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		);
 	const later = (steps: readonly (() => void)[]) =>
 		steps.forEach((step, i) => setTimeout(step, (i + 1) * stepMs));
+
+	// The places moves make, when the agent's project isn't there.
+	const making = mockMaking({
+		home: MAC,
+		get: (key) => current.get(key),
+		entities: () => current.values(),
+		change: (edit) => {
+			base = edit(base);
+			commit();
+		},
+		later,
+		refused,
+		done: { status: "ok", data: { status: "done" } },
+		move: (agent, from, to, stop, work) => moveAgent(MAC, agent, from, to, stop, work),
+		work: lookAtMove,
+	});
 
 	const createWorkspace = async (spec: WorkspaceSpec) => {
 		const project = current.get(`project:${spec.project}`);
@@ -1911,6 +1931,8 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		deleteAgent,
 		moveAgent,
 		lookAtMove,
+		lookAtMake: making.lookAtMake,
+		stopMaking: making.stopMaking,
 		renameAgent,
 		setInbox,
 		continueHere: done,

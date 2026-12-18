@@ -732,5 +732,6 @@
 	"Keep private": "Garder privé",
 	"Share with the agent": "Partager avec l'agent",
 	"MaxHQ can't use this phone's local network": "MaxHQ ne peut pas utiliser le réseau local de ce téléphone",
-	"iOS keeps MaxHQ off the local network, so this phone can't reach {{name}} at {{address}}. Open Settings and turn on Local Network.": "iOS tient MaxHQ à l'écart du réseau local, donc ce téléphone ne peut pas joindre {{name}} à {{address}}. Ouvre Réglages et active Réseau local."
+	"iOS keeps MaxHQ off the local network, so this phone can't reach {{name}} at {{address}}. Open Settings and turn on Local Network.": "iOS tient MaxHQ à l'écart du réseau local, donc ce téléphone ne peut pas joindre {{name}} à {{address}}. Ouvre Réglages et active Réseau local.",
+	"This phone can't make something there.": "Ce téléphone ne peut rien y créer."
 }

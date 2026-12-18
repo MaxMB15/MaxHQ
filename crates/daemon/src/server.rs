@@ -834,6 +834,7 @@ impl Connection {
                     | ClientMessage::FinishRewind { .. }
                     | ClientMessage::OpenRewound { .. }
                     | ClientMessage::MoveAgent { .. }
+                    | ClientMessage::LookAtMake { .. }
                     | ClientMessage::GrantControl { .. }
                     | ClientMessage::SetPermission {
                         mode: PermissionMode::Auto | PermissionMode::FullAccess,
@@ -1672,7 +1673,9 @@ impl Connection {
             | ClientMessage::LinkPull { .. }
             | ClientMessage::UnlinkPull { .. }
             | ClientMessage::MoveAgent { .. }
-            | ClientMessage::LookAtMove { .. }) => {
+            | ClientMessage::LookAtMove { .. }
+            | ClientMessage::LookAtMake { .. }
+            | ClientMessage::StopMaking { .. }) => {
                 if let Some(client) = &self.client {
                     client.send(message);
                 }

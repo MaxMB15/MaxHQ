@@ -78,6 +78,7 @@ mod later;
 mod leases;
 mod limits;
 mod local_models;
+mod making;
 mod memory;
 mod moves;
 mod netaccess;
@@ -785,7 +786,16 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
     config.caps = workspace::Caps::read();
     let workspaces = workspace::Manager::new(config);
     workspace::install(workspaces.clone());
-    clone::install(hub.clone(), db.clone());
+    let clones = clone::install(hub.clone(), db.clone());
+    let makes = making::Makes::new(making::Parts {
+        hub: hub.clone(),
+        db: db.clone(),
+        dir: data.join("making"),
+        containers: Some(workspaces.clone()),
+        clones,
+        git: "git".into(),
+        home: maxhq_os::home::home_dir(),
+    });
     worktrees::show(&db, &hub);
     spawn_task(
         "the cloned folders' restore",
@@ -816,6 +826,7 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
             "the Incus observer",
             observe::incus::run(hub.clone(), incus_pass),
         );
+        spawn_task("the places moves make", makes.clone().run());
         spawn_task("the host check", host::publish(hub.clone()));
         spawn_task("the Claude usage check", usage::claude::run(hub.clone()));
         spawn_task("the Codex usage check", usage::codex::run(hub.clone()));
@@ -908,6 +919,7 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
         checks: Arc::new(session::SystemChecker),
         gauge: Arc::new(session::SystemGauge),
         saves,
+        makes: makes.clone(),
     });
     // The terminals a previous maxd left come back once the manager runs,
     // so it hears of the runs that ended meanwhile.

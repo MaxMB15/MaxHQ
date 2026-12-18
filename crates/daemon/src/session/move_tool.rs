@@ -35,6 +35,7 @@ use maxhq_protocol::attention::{
     AnswerOutcome, AttentionAnswer, AttentionEvent, AttentionKind, AwayAsk,
 };
 use maxhq_protocol::ids::{AgentId, AttentionId, ClientId, DeviceId, IdempotencyKey, PermissionId};
+use maxhq_protocol::making::{CodeFrom, MakeOrder};
 use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::model::PermissionMode;
 use maxhq_protocol::state::{Change, Entity};
@@ -52,6 +53,7 @@ use super::held::Open;
 use super::idem::Outcome;
 use super::move_agent::{Done, Later, Moves, ALREADY_THERE, NOT_HOME};
 use super::move_away::AwayAsked;
+use super::move_make::{to_place, By as MadeBy, Makes, There};
 use super::move_self::Plan;
 use super::move_work;
 use super::{refused, Input, Manager};
@@ -60,6 +62,16 @@ use crate::moves::vendor_name;
 
 /// The card's question, which clients know it by.
 pub const QUESTION: &str = "agent-move";
+/// The same of a move that makes its place first. A client from before that
+/// was possible doesn't know it, and shows the question's own words, which
+/// say what gets made, instead of a card of its own that doesn't.
+pub const MAKES: &str = "agent-move-makes";
+/// Which place you picked on it, sent as its own answer. Without one it's
+/// the first, which the question's words describe.
+pub const PICKED: &str = "agent-move-place";
+/// The two it can name.
+pub const CONTAINER: &str = "container";
+pub const CHECKOUT: &str = "checkout";
 /// Runs the move.
 pub const APPROVE: &str = "Approve";
 /// Refuses it.
@@ -86,6 +98,11 @@ pub(super) const ABOVE_CALLER: &str =
 /// can move itself.
 pub(super) const NO_AGENT: &str = "Give an `agent`.";
 
+/// What a card of an agent that moves itself is held to later: what the
+/// device it goes to said, what becomes of the work in its folder, and what
+/// gets made there first.
+pub(super) type Seen = (MoveCheck, Option<MoveWork>, Option<Makes>);
+
 /// A move waiting for your answer.
 pub(super) struct Asking {
     event: AttentionId,
@@ -93,7 +110,8 @@ pub(super) struct Asking {
     agent: AgentAt,
     to: MoveTo,
     modes: Modes,
-    /// What the card says the move does with the work in its folder.
+    /// What the card says the move does with the work in its folder. Each
+    /// place it offers to make says so itself.
     work: MoveWork,
     /// Who asks.
     by: By,
@@ -103,12 +121,21 @@ pub(super) struct Asking {
 /// Who asks for a move on a card, and so what hears how you answered.
 enum By {
     /// A call to move another agent, by its key, with the card in its
-    /// caller's feed.
-    Call(IdempotencyKey, Box<TimelineItem>),
+    /// caller's feed and what it offered to make.
+    Call(IdempotencyKey, Box<TimelineItem>, Option<Makes>),
     /// An agent here that asks to move itself.
     Own(IdempotencyKey, Box<TimelineItem>, Own),
     /// An agent on another device that does, for its device to hear.
     Away(Done, AwayAsked, Own),
+}
+
+/// The place you picked on a card that makes one.
+struct ToMake {
+    order: MakeOrder,
+    /// What the card said of it.
+    seen: MoveCheck,
+    /// What it said becomes of the work in the agent's folder, if any.
+    work: Option<Box<MoveWork>>,
 }
 
 /// What the card of an agent that asks to move itself showed.
@@ -117,6 +144,8 @@ struct Own {
     /// The label of the answer that also lets it move there without asking,
     /// when the card offers it.
     always: Option<String>,
+    /// What it offered to make, when the place isn't there.
+    makes: Option<Makes>,
 }
 
 impl By {
@@ -125,6 +154,23 @@ impl By {
         match self {
             Self::Call(..) => None,
             Self::Own(_, _, own) | Self::Away(_, _, own) => Some(own),
+        }
+    }
+
+    /// What its card offered to make, if the place isn't there.
+    fn makes(&self) -> Option<&Makes> {
+        match self {
+            Self::Call(_, _, makes) => makes.as_ref(),
+            Self::Own(_, _, own) | Self::Away(_, _, own) => own.makes.as_ref(),
+        }
+    }
+
+    /// The question its card asks.
+    fn question(&self) -> &'static str {
+        if self.makes().is_some() {
+            MAKES
+        } else {
+            QUESTION
         }
     }
 }
@@ -161,7 +207,11 @@ struct Shown {
 /// What becomes of the work in an agent's folder, for a card.
 fn about_work(ask: &MoveAsk) -> String {
     let work = ask.work.as_deref();
-    let mut lines = work::says(work, &ask.from, &ask.to);
+    let first = ask.makes.as_deref().and_then(|offer| offer.options.first());
+    let mut lines = match first {
+        Some(option) => moving::making::says(&option.place, work, &ask.from, &ask.to),
+        None => work::says(work, &ask.from, &ask.to),
+    };
     // Nothing follows on the word of another device once you saw that there
     // was nothing.
     let more = if ask.unproven {
@@ -191,12 +241,11 @@ pub(super) struct Looked {
     /// The agent as the reach check sees it.
     target: Target,
     from: DeviceId,
-    to: MoveTo,
     /// Whether the agent can leave, as its device says.
     look: ActionOutcome,
-    /// What it will run as there and what becomes of its work, as both
-    /// devices say.
-    check: Result<move_work::Looked, String>,
+    /// Where it goes, what it will run as there and what becomes of its
+    /// work, as both devices say.
+    found: Result<There, String>,
     /// The user's words the caller quotes for the mode it runs in there.
     words: Option<String>,
 }
@@ -221,18 +270,19 @@ impl Manager {
             to,
             user_words: words,
         } = asked;
-        let (agent, to) = match (agent.ok_or_else(|| NO_AGENT.to_owned()), to.full()) {
-            (Ok(agent), Ok(to)) => (agent, to),
+        let device_there = to.named();
+        let (agent, there) = match (agent.ok_or_else(|| NO_AGENT.to_owned()), device_there) {
+            (Ok(agent), Ok(there)) => (agent, there),
             (Err(reason), _) | (_, Err(reason)) => return self.reply_now(reply, Err(reason)),
         };
         let from = device.unwrap_or(self.device);
         let target = target.unwrap_or_else(|| Target::agent(agent));
         let key = request_key(caller.actor, &request_id);
-        let then = Then::Moved { device: to.device };
+        let then = Then::Moved { device: there };
         if self.repeat(key) {
             return self.join(key, reply, then);
         }
-        let feed = match self.may_ask_move(caller, permission, target, from, &to) {
+        let feed = match self.may_ask_move(caller, permission, target, from, there) {
             Ok(feed) => feed,
             Err(reason) => return self.reply_now(reply, Err(reason)),
         };
@@ -241,17 +291,18 @@ impl Manager {
         let mover = self.mover();
         let tx = self.tx.clone();
         let permission = permission.id;
-        let project = (from == self.device)
-            .then(|| self.project_of(agent))
+        let keeps = (from == self.device)
+            .then(|| self.what_it_keeps(agent))
             .flatten();
+        let name = self.booked_name(there);
+        let at = AgentAt {
+            device: from,
+            agent,
+        };
         tokio::spawn(async move {
-            let at = AgentAt {
-                device: from,
-                agent,
-            };
-            let (look, check) = tokio::join!(
+            let (look, found) = tokio::join!(
                 mover.step(from, AgentMoveStep::Look { agent }),
-                mover.look(at, &to, project, false),
+                mover.where_to(at, there, &name, to, keeps),
             );
             let looked = Looked {
                 key,
@@ -261,9 +312,8 @@ impl Manager {
                 agent,
                 target,
                 from,
-                to,
                 look,
-                check,
+                found,
                 words,
             };
             let _ = tx.send(Input::Move(Box::new(Later::Looked(Box::new(looked)))));
@@ -277,12 +327,12 @@ impl Manager {
         permission: &Permission,
         target: Target,
         from: DeviceId,
-        to: &MoveTo,
+        to: DeviceId,
     ) -> Result<AgentId, String> {
         if self.agent_tools.peers.home().unwrap_or(self.device) != self.device {
             return Err(NOT_HOME.into());
         }
-        if from == to.device {
+        if from == to {
             return Err(ALREADY_THERE.into());
         }
         let now = self.clock.wall();
@@ -292,7 +342,7 @@ impl Manager {
             level: AccessLevel::Control,
             targets: &[target],
         };
-        for ask in [leaves, Ask::on(to.device)] {
+        for ask in [leaves, Ask::on(to)] {
             rules::check(Some(permission), caller.rules(), &ask, now)
                 .map_err(|refusal| refusal.to_string())?;
         }
@@ -311,19 +361,19 @@ impl Manager {
             agent,
             target,
             from,
-            to,
             look,
-            check,
+            found,
             words,
         } = looked;
         let departure = match look {
             ActionOutcome::Departed { departure } => departure,
             other => return self.finish(key, Outcome::Action(refused(failure(&other)))),
         };
-        let move_work::Looked { check, work, .. } = match check {
-            Ok(looked) => looked,
+        let There { to, looked, makes } = match found {
+            Ok(found) => found,
             Err(reason) => return self.finish(key, Outcome::Action(refused(reason))),
         };
+        let move_work::Looked { check, work, .. } = looked;
         let Some(permission) = self.agent_tools.permissions.get(&permission).cloned() else {
             return self.finish(key, Outcome::Action(refused(NOT_ALLOWED)));
         };
@@ -361,7 +411,7 @@ impl Manager {
             unproven: false,
             comes_home: false,
         };
-        let ask = move_ask(&departure, *check, work, shown);
+        let ask = move_ask(&departure, *check, (work, makes.as_ref()), shown);
         let work = ask.work.as_deref().cloned().unwrap_or_default();
         let (event, item, until) = self.open_move_card(feed, &ask);
         self.moves.asking.push(Asking {
@@ -373,7 +423,7 @@ impl Manager {
             to,
             modes,
             work,
-            by: By::Call(key, Box::new(item)),
+            by: By::Call(key, Box::new(item), makes),
             until,
         });
     }
@@ -386,7 +436,8 @@ impl Manager {
         ask: &MoveAsk,
     ) -> (AttentionId, TimelineItem, Instant) {
         let (summary, question) = move_question(ask);
-        let (event, item) = self.open_timed_card(feed, QUESTION, summary, question);
+        let name = question.id.clone();
+        let (event, item) = self.open_timed_card(feed, &name, summary, question);
         (event, item, self.card_ends())
     }
 
@@ -404,7 +455,7 @@ impl Manager {
         key: IdempotencyKey,
         lead: AgentId,
         to: MoveTo,
-        (check, work): (MoveCheck, Option<MoveWork>),
+        (check, work, makes): Seen,
         departure: Departure,
         modes: Modes,
     ) {
@@ -420,11 +471,12 @@ impl Manager {
             unproven: false,
             comes_home: false,
         };
-        let ask = move_ask(&departure, check.clone(), work, shown);
+        let ask = move_ask(&departure, check.clone(), (work, makes.as_ref()), shown);
         let work = ask.work.as_deref().cloned().unwrap_or_default();
         let own = Own {
             seen: Box::new(check),
             always: ask.always.clone(),
+            makes,
         };
         let (event, item, until) = self.open_move_card(lead, &ask);
         self.moves.asking.push(Asking {
@@ -446,7 +498,7 @@ impl Manager {
         &mut self,
         at: AgentAt,
         to: MoveTo,
-        (check, work): (MoveCheck, Option<MoveWork>),
+        (check, work, makes): Seen,
         departure: Departure,
         asked: AwayAsked,
         done: Done,
@@ -468,11 +520,12 @@ impl Manager {
             unproven: true,
             comes_home: to.device == self.device,
         };
-        let ask = move_ask(&departure, check.clone(), work, shown);
+        let ask = move_ask(&departure, check.clone(), (work, makes.as_ref()), shown);
         let work = ask.work.as_deref().cloned().unwrap_or_default();
         let own = Own {
             seen: Box::new(check),
             always: ask.always.clone(),
+            makes,
         };
         let (summary, question) = move_question(&ask);
         let now = self.clock.wall();
@@ -556,8 +609,8 @@ impl Manager {
     /// feed, or that it closed unanswered.
     fn close_move_card(&mut self, event: AttentionId, by: &By, picked: Option<Vec<String>>) {
         match by {
-            By::Call(_, item) | By::Own(_, item, _) => {
-                self.close_timed_card(event, (**item).clone(), QUESTION, picked);
+            By::Call(_, item, _) | By::Own(_, item, _) => {
+                self.close_timed_card(event, (**item).clone(), by.question(), picked);
             }
             By::Away(..) => self.close_attention(event),
         }
@@ -566,7 +619,7 @@ impl Manager {
     /// Has who asked for a move hear what came of it.
     fn tell_asker(&mut self, by: By, outcome: ActionOutcome) {
         match by {
-            By::Call(key, _) | By::Own(key, ..) => self.finish(key, Outcome::Action(outcome)),
+            By::Call(key, ..) | By::Own(key, ..) => self.finish(key, Outcome::Action(outcome)),
             By::Away(done, ..) => {
                 let _ = done.send(outcome);
             }
@@ -672,11 +725,17 @@ impl Manager {
             Some(own) if self.person_app(conn) && !held_back => own.always.clone(),
             _ => None,
         };
+        let question = asking.by.question();
         let picked = match answer {
             AttentionAnswer::Option { id } if id == ALWAYS_ID => always.as_deref(),
-            answer => picked(answer, QUESTION),
+            answer => picked(answer, question),
         };
         let (pick, mode) = match picked {
+            // Making something on a device takes the switch, as making it by
+            // hand does.
+            Some(pick) if pick != DECLINE && held_back && asking.by.makes().is_some() => {
+                return AnswerOutcome::UnknownEvent;
+            }
             // Only the other device says the agent runs in this mode already,
             // so for a phone it's one that takes the switch.
             Some(APPROVE) if away && held_back && rules::needs_switch(modes.approve) => {
@@ -687,6 +746,26 @@ impl Manager {
             Some(pick) if higher.is_some_and(|mode| pick == approve_in(mode)) => (pick, higher),
             Some(pick) if always.as_deref() == Some(pick) => (pick, Some(modes.approve)),
             _ => return AnswerOutcome::UnknownEvent,
+        };
+        // Only what its card offered can be made.
+        let make = match (asking.by.makes(), mode) {
+            (Some(makes), Some(_)) => {
+                let kind = match self::picked(answer, PICKED) {
+                    Some(CONTAINER) => Some(true),
+                    Some(CHECKOUT) => Some(false),
+                    Some(_) => return AnswerOutcome::UnknownEvent,
+                    None => None,
+                };
+                let Some(option) = makes.pick(kind) else {
+                    return AnswerOutcome::UnknownEvent;
+                };
+                Some(ToMake {
+                    order: makes.order(&option.place),
+                    seen: moving::making::seen(&option.check),
+                    work: option.work.clone(),
+                })
+            }
+            _ => None,
         };
         let stands = always.as_deref() == Some(pick);
         let values = vec![pick.to_owned()];
@@ -702,12 +781,16 @@ impl Manager {
             mode: Some(mode),
             ..asking.to
         };
+        if let Some(make) = make {
+            self.make_first(asking.by, at, to, make);
+            return AnswerOutcome::Accepted;
+        }
         // An agent that asked for itself is told it moves once its turn
         // ends, and goes then.
         match asking.by {
-            By::Call(call, _) => {
+            By::Call(call, ..) => {
                 let saw = Some(asking.work);
-                if let Some(outcome) = self.move_agent(call, at.agent, at.device, to, false, saw) {
+                if let Some(outcome) = self.move_agent(call, at, to, false, saw, None) {
                     self.finish(call, Outcome::Action(outcome));
                 }
             }
@@ -721,6 +804,7 @@ impl Manager {
                     seen: *own.seen,
                     work: asking.work,
                     standing: false,
+                    makes: false,
                 };
                 self.let_go(at.agent, plan);
                 self.finish(call, Outcome::Action(ActionOutcome::Done));
@@ -729,12 +813,66 @@ impl Manager {
                 if stands {
                     self.allow_moves(at, to.device, Some(asked.goes));
                 }
-                let saw = (*own.seen, asking.work);
-                self.let_go_away(at, asked, to, saw, false);
+                let plan = Plan {
+                    key: IdempotencyKey::generate(),
+                    to,
+                    seen: *own.seen,
+                    work: asking.work,
+                    standing: false,
+                    makes: false,
+                };
+                self.let_go_away(at, asked, plan);
                 let _ = done.send(ActionOutcome::Done);
             }
         }
         AnswerOutcome::Accepted
+    }
+
+    /// Has the place you picked made for the move `by` asks for, which goes
+    /// on once it's there. Whoever asked hears so now, but a call to move
+    /// another agent hears once that moved.
+    fn make_first(&mut self, by: By, at: AgentAt, to: MoveTo, make: ToMake) {
+        let ToMake { order, seen, work } = make;
+        let to = to_place(&to, &order.place);
+        let device = to.device;
+        let plan = |key, to, work: Option<Box<MoveWork>>| Plan {
+            key,
+            to,
+            seen,
+            work: work.map(|work| *work).unwrap_or_default(),
+            standing: false,
+            makes: true,
+        };
+        let began = match by {
+            By::Call(call, ..) => {
+                let work = Some(work.unwrap_or_default());
+                let made_by = MadeBy::Call { to, work };
+                let began = self.begin_making(call, at, device, order, made_by);
+                return if let Err(reason) = began {
+                    self.finish(call, Outcome::Action(refused(reason)));
+                };
+            }
+            By::Own(..) | By::Away(..) => {
+                let key = IdempotencyKey::generate();
+                let made_by = match &by {
+                    By::Away(..) => MadeBy::Away,
+                    _ => MadeBy::Own,
+                };
+                let began = self.begin_making(key, at, device, order, made_by);
+                began.map(|()| plan(key, to, work))
+            }
+        };
+        match (began, by) {
+            (Err(reason), by) => self.tell_asker(by, refused(reason)),
+            (Ok(plan), By::Away(done, asked, _)) => {
+                self.let_go_away(at, asked, plan);
+                let _ = done.send(ActionOutcome::Done);
+            }
+            (Ok(plan), by) => {
+                self.let_go(at.agent, plan);
+                self.tell_asker(by, ActionOutcome::Done);
+            }
+        }
     }
 
     /// Takes back the move cards in `lead`'s feed, as
@@ -743,7 +881,7 @@ impl Manager {
     pub(super) fn withdraw_move_cards(&mut self, lead: AgentId) {
         self.close_cards(
             |asking| match &asking.by {
-                By::Call(_, item) | By::Own(_, item, _) => item.agent == lead,
+                By::Call(_, item, _) | By::Own(_, item, _) => item.agent == lead,
                 By::Away(..) => false,
             },
             super::consent::STOPPED,
@@ -787,18 +925,20 @@ fn always_to(to: &str) -> String {
 }
 
 /// What a move's card shows: the move of the agent `departure` describes
-/// to where `check` says, with its `work`, as `shown` adds.
+/// to where `check` says, with its `work` and what it `makes` there first,
+/// as `shown` adds.
 fn move_ask(
     departure: &Departure,
     check: MoveCheck,
-    work: Option<MoveWork>,
+    (work, makes): (Option<MoveWork>, Option<&Makes>),
     shown: Shown,
 ) -> MoveAsk {
     let walls = shown.leaves.is_some() || shown.enters.is_some();
     // A yes for good would never count across a wall, where the check can't
-    // look, or for a move from another device to this one.
-    let always = (shown.itself && !walls && check.room.is_some() && !shown.comes_home)
-        .then(|| always_to(&shown.to));
+    // look, for a move from another device to this one, or for making
+    // something.
+    let counts = !walls && makes.is_none() && check.room.is_some() && !shown.comes_home;
+    let always = (shown.itself && counts).then(|| always_to(&shown.to));
     MoveAsk {
         agent: visible(&departure.title),
         itself: shown.itself,
@@ -820,6 +960,7 @@ fn move_ask(
         always,
         unproven: shown.unproven,
         comes_home: shown.comes_home,
+        makes: makes.map(|makes| Box::new(makes.offer.clone())),
     }
 }
 
@@ -841,6 +982,18 @@ fn move_question(ask: &MoveAsk) -> (String, Question) {
         String::new()
     };
     risk.push_str(&crossing(ask));
+    // The place the question's own words describe is the first one.
+    let makes = ask.makes.as_deref();
+    let first = makes.and_then(|offer| offer.options.first());
+    if let (Some(offer), Some(option)) = (makes, first) {
+        risk.push_str(&moving::making::words(offer, &option.place, to));
+        if option.place.code == CodeFrom::Device {
+            risk.push_str(&format!(
+                "{to} can't reach a remote that has the project, so {from} sends it over MaxHQ's \
+                 own link, and nothing is pushed anywhere. "
+            ));
+        }
+    }
     if ask.itself {
         risk.push_str(&format!(
             "{title} asks to move itself. Once its turn ends it stops on {from} and settles, and \
@@ -863,7 +1016,10 @@ fn move_question(ask: &MoveAsk) -> (String, Question) {
     if let Some(room) = &ask.room {
         for short in &room.short {
             risk.push(' ');
-            risk.push_str(&moving::short_words(*short, room, to));
+            risk.push_str(&match first {
+                Some(option) => moving::making::short_words(*short, room, &option.place, to),
+                None => moving::short_words(*short, room, to),
+            });
         }
     }
     if let Some(higher) = ask.higher {
@@ -895,6 +1051,9 @@ fn move_question(ask: &MoveAsk) -> (String, Question) {
             lands.map_or(&ask.place, |place| &place.path).clone(),
         ),
     ];
+    if let Some(option) = first {
+        facts.extend(moving::making::facts(&option.place, from));
+    }
     facts.extend(moving::room_facts(
         ask.room.as_ref(),
         vendor_name(ask.vendor),
@@ -946,8 +1105,9 @@ fn move_question(ask: &MoveAsk) -> (String, Question) {
     } else {
         format!("Move {title} to {to}?").chars().take(80).collect()
     };
+    let id = if makes.is_some() { MAKES } else { QUESTION };
     let question = Question {
-        id: QUESTION.to_owned(),
+        id: id.to_owned(),
         header: Some(asks_for.to_owned()),
         text,
         options: move_options(ask),
@@ -965,10 +1125,10 @@ fn move_options(ask: &MoveAsk) -> Vec<QuestionOption> {
         label,
         description: Some(description),
     };
-    let when = if ask.itself {
-        "Moves the agent once its turn ends"
-    } else {
-        "Stops the agent and starts it again there"
+    let when = match (&ask.makes, ask.itself) {
+        (Some(_), _) => "Makes it, then moves the agent once its turn ended",
+        (None, true) => "Moves the agent once its turn ends",
+        (None, false) => "Stops the agent and starts it again there",
     };
     let mut options = vec![choice(
         APPROVE.to_owned(),

@@ -50,7 +50,7 @@ use tracing::{info, warn};
 use crate::db::Db;
 use crate::worktrees::{self, Tree};
 
-pub(crate) use land::{landing, Home, Where};
+pub(crate) use land::{landing, landing_in_new, Home, NewCheckout, Where};
 pub(crate) use look::{look, Ask as Look};
 
 /// The packed files' names: all in one folder, git's pack first, then what
@@ -334,20 +334,7 @@ impl Works {
             let Stage::Arriving(arriving) = &mut *stage else {
                 return Err(GONE.to_owned());
             };
-            let bytes = STANDARD
-                .decode(data)
-                .map_err(|_| "a part of the work can't be read".to_owned())?;
-            match arriving.receiver.write(offset, &bytes, Instant::now()) {
-                Ok(()) => {}
-                // Its first byte is asked for again.
-                Err(failure)
-                    if failure.code == ErrorCode::HashMismatch && arriving.wrong < RESTARTS =>
-                {
-                    arriving.wrong += 1;
-                }
-                Err(failure) => return Err(failure.message),
-            }
-            Ok(next(&mut arriving.receiver))
+            take_part(&mut arriving.receiver, &mut arriving.wrong, offset, &data)
         });
         match wrote.await.and_then(|wrote| wrote) {
             Ok(answer) => answer,
@@ -494,8 +481,28 @@ impl Default for Coming {
     }
 }
 
+/// Takes a part of what another device sends, and says where the one after
+/// it starts. `wrong` counts how often a file came out wrong, and then its
+/// first byte is asked for again.
+pub(crate) fn take_part(
+    receiver: &mut Receiver,
+    wrong: &mut u32,
+    offset: u64,
+    data: &str,
+) -> Result<ActionOutcome, String> {
+    let bytes = STANDARD
+        .decode(data)
+        .map_err(|_| "a part of it can't be read".to_owned())?;
+    match receiver.write(offset, &bytes, Instant::now()) {
+        Ok(()) => {}
+        Err(failure) if failure.code == ErrorCode::HashMismatch && *wrong < RESTARTS => *wrong += 1,
+        Err(failure) => return Err(failure.message),
+    }
+    Ok(next(receiver))
+}
+
 /// Where the next part starts and how far it may go.
-fn next(receiver: &mut Receiver) -> ActionOutcome {
+pub(crate) fn next(receiver: &mut Receiver) -> ActionOutcome {
     let window_end = receiver.extend_grant(Instant::now());
     ActionOutcome::WorkTaken {
         next: receiver.written(),

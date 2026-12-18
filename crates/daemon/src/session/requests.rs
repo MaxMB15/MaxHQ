@@ -273,9 +273,10 @@ impl Manager {
                 return self.dispatcher_message(conn, message)
             }
             ClientMessage::ActOnChat { .. } => return self.chat_message(conn, message),
-            ClientMessage::MoveAgent { .. } | ClientMessage::LookAtMove { .. } => {
-                return self.move_message(conn, message)
-            }
+            ClientMessage::MoveAgent { .. }
+            | ClientMessage::LookAtMove { .. }
+            | ClientMessage::LookAtMake { .. }
+            | ClientMessage::StopMaking { .. } => return self.move_message(conn, message),
             ClientMessage::StartAgent { key, .. }
             | ClientMessage::ForkAgent { key, .. }
             | ClientMessage::ReadRewind { key, .. }

@@ -34,6 +34,7 @@ use crate::ids::{
 };
 use crate::limits::RunawayKind;
 use crate::local_models::{ModelAction, ServerFlavor, ServerModel, ServerProbe};
+use crate::making::{MakeOffer, MakeStands, NewPlace, ProjectLook};
 use crate::model::{
     CommandRule, DeviceSettingChange, DeviceSettings, EditKind, InboxChange, PermissionMode,
     ProjectSettings, Tool, Vendor, WorkspaceSpec,
@@ -2645,6 +2646,13 @@ pub enum ClientMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[specta(type = Option<MoveWork>, optional)]
         work: Option<Box<MoveWork>>,
+        /// The place you said yes to having made first, whose workspace `to`
+        /// names. The agent works on meanwhile. The outcome is then
+        /// [`ActionOutcome::Done`] once it's being made, and
+        /// [`crate::agents::AgentControls::making`] says how it stands.
+        /// Since [`MOVE_MAKES_SINCE`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        make: Option<Box<NewPlace>>,
     },
     /// Asks both devices what a move would do with the work in the agent's
     /// folder: what goes along, what stays and where it lands. Nothing
@@ -2660,6 +2668,36 @@ pub enum ClientMessage {
         from: DeviceId,
         /// Where it goes.
         to: MoveTo,
+    },
+    /// Asks what the device an agent would move to could make for it, when
+    /// the agent's project isn't there. Makes nothing. Only the device that
+    /// runs the MaxHQ app takes it. The outcome is
+    /// [`ActionOutcome::CouldMake`], or `Refused` with why nothing can be
+    /// made there. Since [`MOVE_MAKES_SINCE`].
+    LookAtMake {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The agent.
+        agent: AgentId,
+        /// The device it runs on.
+        from: DeviceId,
+        /// The device it would go to.
+        to: DeviceId,
+        /// The account it would run under there.
+        account: AccountId,
+        /// The model there, or none for the account's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+    },
+    /// Calls a move off whose place is being made: what it made goes, and
+    /// the agent stays where it is and hears so. For one that ended already
+    /// this only stops showing it. The outcome is [`ActionOutcome::Done`].
+    /// Since [`MOVE_MAKES_SINCE`].
+    StopMaking {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The move, as [`crate::making::MoveMaking::key`] names it.
+        making: IdempotencyKey,
     },
 
     // Terminals, since [`TERMINALS_SINCE`]. Only the app and phones may
@@ -3028,6 +3066,9 @@ impl ClientMessage {
             Self::DeleteAgent { worktree: true, .. } | Self::SetProjectWorktrees { .. } => {
                 WORKTREES_SINCE
             }
+            Self::MoveAgent { make: Some(_), .. }
+            | Self::LookAtMake { .. }
+            | Self::StopMaking { .. } => MOVE_MAKES_SINCE,
             Self::MoveAgent { work: Some(_), .. } | Self::LookAtMove { .. } => WORK_MOVES_SINCE,
             Self::MoveAgent { .. } => MOVE_AGENT_SINCE,
             Self::UndoDispatcherAction { .. } => DISPATCHER_ADMIN_SINCE,
@@ -3304,6 +3345,8 @@ impl ClientMessage {
             | Self::AnswerAdmission { key, .. }
             | Self::MoveAgent { key, .. }
             | Self::LookAtMove { key, .. }
+            | Self::LookAtMake { key, .. }
+            | Self::StopMaking { key, .. }
             | Self::TerminalOpen { key, .. }
             | Self::TerminalInterrupt { key, .. }
             | Self::TerminalClose { key, .. }
@@ -4275,6 +4318,19 @@ pub const REWIND_FILES_SINCE: u32 = 114;
 /// either end such work stays where it is, and the card says so.
 pub const CONTAINER_WORK_SINCE: u32 = 115;
 
+/// The first protocol whose `maxd` can make the place a move needs, when the
+/// agent's project isn't on the device it goes to: a container workspace or
+/// a checkout in a folder, only after your yes on the move's card. It adds
+/// the steps in [`crate::agents::AgentMoveStep`] from
+/// [`crate::agents::AgentMoveStep::LookAtProject`] on,
+/// [`crate::timeline::MoveAsk::makes`],
+/// [`crate::agents::AgentControls::making`],
+/// [`ClientMessage::LookAtMake`], [`ClientMessage::StopMaking`], `make` in
+/// [`ClientMessage::MoveAgent`] and
+/// [`crate::model::DeviceSettings::checkout_folder`]. To an older one the
+/// move is refused, as it was. Since protocol 116.
+pub const MOVE_MAKES_SINCE: u32 = 116;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -4812,14 +4868,17 @@ pub enum ActionOutcome {
         pack: Box<WorkPack>,
     },
     /// A part of the packed work, for
-    /// [`crate::agents::AgentMoveStep::ReadWork`].
+    /// [`crate::agents::AgentMoveStep::ReadWork`], or of a project's code,
+    /// for [`crate::agents::AgentMoveStep::ReadCode`].
     WorkPart {
         /// Its bytes, in base64. Fewer than were asked for only at the end.
         data: String,
     },
     /// How far the work came, for
     /// [`crate::agents::AgentMoveStep::ExpectWork`] and
-    /// [`crate::agents::AgentMoveStep::WriteWork`].
+    /// [`crate::agents::AgentMoveStep::WriteWork`], or a project's code, for
+    /// [`crate::agents::AgentMoveStep::ExpectCode`] and
+    /// [`crate::agents::AgentMoveStep::WriteCode`].
     WorkTaken {
         /// Where the next part starts.
         #[specta(type = specta_typescript::Number)]
@@ -4835,6 +4894,41 @@ pub enum ActionOutcome {
         state: WorkState,
         /// Where it is.
         place: WorkPlace,
+    },
+    /// What a device knows of the project an agent works in, for
+    /// [`crate::agents::AgentMoveStep::LookAtProject`]. None when the agent
+    /// is in no project.
+    ProjectLooked {
+        /// The project.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project: Option<Box<ProjectLook>>,
+    },
+    /// What a device could make for an agent that moves there, for
+    /// [`crate::agents::AgentMoveStep::CouldMake`] and
+    /// [`ClientMessage::LookAtMake`].
+    CouldMake {
+        /// The places.
+        offer: Box<MakeOffer>,
+    },
+    /// How making a place stands, for
+    /// [`crate::agents::AgentMoveStep::Make`].
+    MakeStands {
+        /// Where it is.
+        stands: MakeStands,
+    },
+    /// What a move made is gone again, for
+    /// [`crate::agents::AgentMoveStep::Unmake`].
+    Unmade {
+        /// Why something of it stays, for a person to read, or none when
+        /// nothing does.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        left: Option<String>,
+    },
+    /// A project's code is packed, for
+    /// [`crate::agents::AgentMoveStep::PackCode`].
+    CodePacked {
+        /// The files, as a transfer lists them.
+        entries: Vec<ManifestEntry>,
     },
 
     // Terminals.
@@ -6102,6 +6196,7 @@ mod tests {
                         repeat_alert_minutes: 10,
                         gitlab_containers: Default::default(),
                         saved_files: Default::default(),
+                        checkout_folder: None,
                     }),
                 },
             ),
@@ -7929,6 +8024,7 @@ mod tests {
             repeat_alert_minutes: 10,
             gitlab_containers: Default::default(),
             saved_files: Default::default(),
+            checkout_folder: None,
         };
         assert_eq!(old.changes_from(Some(&old)), []);
         let new = DeviceSettings {
@@ -8998,6 +9094,7 @@ mod tests {
             from: DeviceId::derive("mac"),
             to: to.clone(),
             stop: false,
+            make: None,
             work,
         };
         assert_eq!(moves(None).since(), MOVE_AGENT_SINCE);

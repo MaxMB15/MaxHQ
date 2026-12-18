@@ -48,6 +48,9 @@ pub mod key {
     pub const PATH: &str = "user.maxhq.path";
     /// Where the GitLab the repo is on is, for a GitLab project.
     pub const GITLAB: &str = "user.maxhq.gitlab";
+    /// The move of an agent it was made for, which tells it from one by the
+    /// same name that the move didn't make.
+    pub const MOVE: &str = "user.maxhq.move";
 }
 
 /// What a container says about itself in its instance keys.

@@ -51,9 +51,9 @@ impl Gauge for SystemGauge {
 /// What the manager knows of the tools an agent that moves here needs.
 pub(super) struct Tools {
     /// Whether the vendor's CLI is here, or none when that isn't known.
-    cli: Option<bool>,
+    pub(super) cli: Option<bool>,
     /// Whether the account is signed in, or none when that isn't known.
-    signed_in: Option<bool>,
+    pub(super) signed_in: Option<bool>,
 }
 
 impl Manager {
@@ -73,16 +73,17 @@ impl Manager {
                 account.vendor.name()
             ));
         }
-        let signed_in = signed_in(account);
-        if signed_in == Some(false) {
-            return Err(format!(
-                "{} \"{}\" is signed out on that device. The user can sign in again in MaxHQ's \
-                 Settings, under Accounts.",
-                account.vendor.name(),
-                account.label
-            ));
-        }
+        let signed_in = still_signed_in(account)?;
         Ok(Tools { cli, signed_in })
+    }
+
+    /// The tools it finds in a container that's made for it, which comes with
+    /// each vendor's CLI. An agent you added yourself brings its own.
+    pub(super) fn tools_in_new(&self, account: &Account) -> Result<Tools, String> {
+        Ok(Tools {
+            cli: (account.vendor != Vendor::Acp).then_some(true),
+            signed_in: still_signed_in(account)?,
+        })
     }
 
     /// Whether the vendor's CLI is in the container `guest` or on this
@@ -131,7 +132,12 @@ impl Manager {
     ) {
         let gauge = self.gauge.clone();
         let limits = self.device_settings().move_limits.in_range();
-        let there = project.map(|project| self.project_in(check.workspace) == Some(project));
+        // A checkout of a project with no remote is another project here, so
+        // what was made for this one counts as it.
+        let there = project.map(|project| {
+            self.project_in(check.workspace) == Some(project)
+                || self.makes.made_for(check.workspace) == Some(project)
+        });
         let (cli, signed_in) = (tools.cli, tools.signed_in);
         tokio::spawn(async move {
             let disk = async {
@@ -176,11 +182,26 @@ impl Manager {
 }
 
 /// A share from 0 to 1 in whole percent.
-fn percent(share: f32) -> u8 {
+pub(super) fn percent(share: f32) -> u8 {
     // The share is clamped, so the percent fits.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let percent = (share.clamp(0.0, 1.0) * 100.0).round() as u8;
     percent
+}
+
+/// Whether an account is signed in, or none when nothing looked yet. One
+/// that's signed out can't run an agent, with what to do about it.
+fn still_signed_in(account: &Account) -> Result<Option<bool>, String> {
+    let signed_in = signed_in(account);
+    if signed_in == Some(false) {
+        return Err(format!(
+            "{} \"{}\" is signed out on that device. The user can sign in again in MaxHQ's \
+             Settings, under Accounts.",
+            account.vendor.name(),
+            account.label
+        ));
+    }
+    Ok(signed_in)
 }
 
 /// Whether an account is signed in, as its last usage check found, or none

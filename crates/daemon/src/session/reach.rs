@@ -929,6 +929,7 @@ impl Manager {
             grants,
             changed_at: self.agent_tools.changed_at,
             moves: self.moves.rights.clone(),
+            making: self.makings_shown(),
         });
         if self
             .hub

@@ -191,13 +191,14 @@ impl Harness {
             to,
             stop,
             work,
+            make: None,
         })
         .await
     }
 }
 
 /// Lets `lead` on the Mac run agents on both devices, as each keeps it.
-async fn allow_both(mac: &mut Harness, devbox: &mut Harness, lead: AgentId) {
+pub(super) async fn allow_both(mac: &mut Harness, devbox: &mut Harness, lead: AgentId) {
     let permission = Permission {
         id: PermissionId::derive("p"),
         holder: Actor::Agent { agent: lead },
@@ -221,7 +222,7 @@ async fn allow_both(mac: &mut Harness, devbox: &mut Harness, lead: AgentId) {
 }
 
 /// The agent a move started, from what the call answered.
-fn moved_to(answer: &str) -> AgentId {
+pub(super) fn moved_to(answer: &str) -> AgentId {
     let answer: Value = serde_json::from_str(answer).expect("the answer is JSON");
     serde_json::from_value(answer["agent"].clone()).expect("it names the new agent")
 }

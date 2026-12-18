@@ -8,8 +8,10 @@
 // It says what carries over and what stays, as both devices found it, and
 // the mode it runs in there: the lower of its mode now and that device's
 // default, or the higher one you pick. While a turn runs its button reads
-// Stop and move. The Mac that runs MaxHQ moves the agent, and the new one
-// opens once it starts.
+// Stop and move. When nothing of the project is on that device, it asks what
+// MaxHQ could make there, says exactly what that is, and the button makes it
+// first. The Mac that runs MaxHQ moves the agent, and the new one opens once
+// it starts.
 
 import { Dialog } from "@base-ui/react/dialog";
 import { TriangleAlert } from "lucide-react";
@@ -20,22 +22,20 @@ import { useServices, useSteadyView } from "@/app/services";
 import { cn } from "@/lib/utils";
 import { AGENT_FIELD } from "@/new-agent/agent-pickers";
 import { Picker } from "@/new-agent/picker";
+import { ConsentFacts } from "@/components/consent-facts";
 import { PathField } from "@/paths/path-field";
 import { PRIMARY, SECONDARY } from "@/settings/controls";
 import { openSettings } from "@/settings/store";
 import { failureOf } from "@maxhq/shared/agent-view/answer";
 import { workGoes, workLines } from "@maxhq/shared/agent-access/move-work";
 import {
-	agentDevice,
 	MOVE_FOLDER,
 	type MoveChoices,
-	moveForm,
 	moveLines,
 	NO_MOVE_CHOICES,
 } from "@maxhq/shared/agent-view/move-agent";
-import { lookWords, useMoveLook } from "@maxhq/shared/agent-view/move-look";
+import { lookWords, useMoveForm } from "@maxhq/shared/agent-view/move-look";
 import type { Agent, PermissionMode } from "@maxhq/shared/bindings";
-import { dispatcherDevice } from "@maxhq/shared/dispatch/reach";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { signInTitle } from "@maxhq/shared/settings/cli-sign-in";
@@ -51,13 +51,13 @@ const Form = ({ agent, onDone }: { agent: Agent; onDone: () => void }) => {
 	const [choices, setChoices] = useState<MoveChoices>(NO_MOVE_CHOICES);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const form = moveForm(view, agent, choices, now);
-	const home = dispatcherDevice(view);
-	const from = agentDevice(view, agent);
-	const { look, again } = useMoveLook(services.source, home, agent.id, from, form.to);
-	const work = look.state === "known" ? look.work : null;
-	// The move is held to what both devices said, so it waits for that.
-	const ready = look.state === "known" || look.state === "older";
+	const { home, from, form, look, again, work, ready } = useMoveForm(
+		services.source,
+		view,
+		agent,
+		choices,
+		now
+	);
 	const pick = (patch: Partial<MoveChoices>) => {
 		setChoices((c) => ({ ...c, ...patch }));
 		setError(null);
@@ -67,7 +67,8 @@ const Form = ({ agent, onDone }: { agent: Agent; onDone: () => void }) => {
 		if (!form.to || home === null || from === null || !ready) return;
 		setBusy(true);
 		setError(null);
-		services.source.moveAgent(home, agent.id, from, form.to, form.stop, work).then(
+		const make = form.makes ? [form.makes.place] : [];
+		services.source.moveAgent(home, agent.id, from, form.to, form.stop, work, ...make).then(
 			(result) => {
 				setBusy(false);
 				const why = failureOf(result);
@@ -93,6 +94,7 @@ const Form = ({ agent, onDone }: { agent: Agent; onDone: () => void }) => {
 
 	const there = form.device === null ? "" : deviceName(view, form.device);
 	const here = from === null ? "" : deviceName(view, from);
+	const lines = moveLines(view, agent, form.device, form.account, work, form.makes?.place);
 	const warnings = work ? workLines(work, here, there).warnings : [];
 	const status =
 		error ?? form.problem ?? (look.state === "failed" ? look.reason : null) ?? lookWords(look);
@@ -191,8 +193,29 @@ const Form = ({ agent, onDone }: { agent: Agent; onDone: () => void }) => {
 					))}
 				</div>
 			) : null}
+			{form.makes ? (
+				<section
+					aria-label={translate("What MaxHQ makes there first")}
+					className="flex flex-col gap-2 rounded-lg border border-border bg-subpanel px-3 py-2.5"
+				>
+					{form.makes.lines.map((line) => (
+						<p
+							key={line}
+							className="text-[12.5px] leading-[1.45] text-foreground first:font-medium"
+						>
+							{line}
+						</p>
+					))}
+					{form.makes.warnings.map((line) => (
+						<p key={line} className="text-[12px] text-status-busy-text">
+							{line}
+						</p>
+					))}
+					<ConsentFacts facts={form.makes.facts} />
+				</section>
+			) : null}
 			<ul className="flex list-disc flex-col gap-1 pl-4 text-[12.5px] leading-[1.45] text-secondary-foreground">
-				{moveLines(view, agent, form.device, form.account, work).map((line) => (
+				{lines.map((line) => (
 					<li key={line} className="select-text">
 						{line}
 					</li>

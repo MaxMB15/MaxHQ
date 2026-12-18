@@ -8,8 +8,10 @@
 // names what the device the agent goes to found out about itself, warns for
 // each thing it's short of, and says Not checked for what nobody looked at.
 // When another device asks for an agent it runs, the card says first what is
-// only that device's word and what could go wrong with it.
-// It also says what becomes of the work in the agent's folder.
+// only that device's word and what could go wrong with it. It also says what
+// becomes of the work in the agent's folder. When the agent's project isn't
+// there, the card says what gets made for it and lets you pick between a
+// container and a checkout.
 
 import { formatGb } from "../agent-limits/usage";
 import { followLine } from "../dispatch/plan";
@@ -20,7 +22,18 @@ import { OS_NAME } from "../status/device-page";
 import { VENDOR_NAME } from "../status/usage";
 
 import type { AttentionAnswer, MoveAsk, MoveRoom, MoveShort, Question } from "../bindings";
-
+import {
+	MAKES_QUESTION,
+	makesLine,
+	makesNote,
+	pickedPlace,
+	placeChoices,
+	placeFacts,
+	type PlacePick,
+	placeShort,
+	whyLine,
+	withPick,
+} from "./move-place";
 import { leavesContainer, untilTrusted, workGoes, workLimit, workLines } from "./move-work";
 
 /** The question ID of a move's card. */
@@ -61,6 +74,8 @@ export type MoveCard = {
 	readonly work: readonly string[];
 	/** The risk of crossing a container's wall, or null when it crosses none. */
 	readonly wall: string | null;
+	/** What gets made there first, or null when the place is there. */
+	readonly makes: MoveMakes | null;
 	/** What's short there or stays behind, one line each. You may pass them. */
 	readonly warnings: readonly string[];
 	/** What else follows from it, one line each. */
@@ -71,9 +86,25 @@ export type MoveCard = {
 	readonly options: readonly MoveOption[];
 };
 
+/** What a move makes first, as its card says it. */
+export type MoveMakes = {
+	/** What it is and where. */
+	readonly line: string;
+	/** Why it's the recommended one, when it is and there's another. */
+	readonly why: string | null;
+	/** When it's made, and when it goes again. */
+	readonly note: string;
+	/** The kinds to pick from, the recommended one first. Empty with one. */
+	readonly choices: readonly { readonly value: PlacePick; readonly label: string }[];
+	/** The kind shown. */
+	readonly pick: PlacePick;
+};
+
 /** The move a question asks about, or null when it's another question. */
 export const moveOf = (question: Question): MoveAsk | null =>
-	question.id === MOVE_QUESTION ? (question.consent?.moving ?? null) : null;
+	question.id === MOVE_QUESTION || question.id === MAKES_QUESTION
+		? (question.consent?.moving ?? null)
+		: null;
 
 /**
  * The card's title, such as "Site search wants to move to devbox". A name
@@ -191,9 +222,10 @@ const workWord = (ask: MoveAsk): string => {
 
 /** What becomes of the work in the agent's folder. */
 const work = (ask: MoveAsk): string[] => {
+	const sent = ask.makes?.options[0]?.place.code.from === "device";
 	const lines = leavesWork(ask)
 		? [t("Files and uncommitted changes stay on {{device}}.", { device: ask.from })]
-		: [...workLines(ask.work, ask.from, ask.to).lines];
+		: [...workLines(ask.work, ask.from, ask.to, sent).lines];
 	// The turn still runs, so there may be more by the time it goes. On the
 	// word of another device only more of what you saw does.
 	const more = ask.unproven ? workGoes(ask.work) : !leavesWork(ask) && !ask.work?.stays;
@@ -225,7 +257,11 @@ const warnings = (ask: MoveAsk): string[] => [
 				].join(" "),
 			]
 		: []),
-	...(ask.room?.short ?? []).map((short) => shortLine(short, ask.room!, ask.to)),
+	...(ask.room?.short ?? []).map((short) => {
+		const place = ask.makes?.options[0]?.place;
+		const line = place ? placeShort(short, ask.room!, place, ask.to) : null;
+		return line ?? shortLine(short, ask.room!, ask.to);
+	}),
 ];
 
 const notes = (ask: MoveAsk): string[] => {
@@ -301,7 +337,8 @@ const roomFacts = (ask: MoveAsk): { label: string; value: string }[] => {
 		},
 		{ label: t("CLI"), value: cli },
 	];
-	if (room.project !== null) {
+	// A place that's made comes with the project.
+	if (room.project !== null && !ask.makes) {
 		facts.push({
 			label: t("Project"),
 			value: room.project ? t("In that folder") : t("Not in that folder"),
@@ -311,10 +348,23 @@ const roomFacts = (ask: MoveAsk): { label: string; value: string }[] => {
 };
 
 const option = (ask: MoveAsk, sent: string): MoveOption => {
-	const answer: AttentionAnswer = {
-		type: "questions",
-		answers: [{ id: MOVE_QUESTION, values: [sent] }],
-	};
+	const place = ask.makes?.options[0]?.place;
+	const answer: AttentionAnswer = place
+		? withPick(sent, place.kind.kind)
+		: { type: "questions", answers: [{ id: MOVE_QUESTION, values: [sent] }] };
+	if (sent === APPROVE && place) {
+		return {
+			kind: "approve",
+			label: t("Make it and move"),
+			description: t(
+				"The agent moves once it's there and its turn ended, and runs in {{mode}} there.",
+				{ mode: MODE_LABEL[ask.mode] }
+			),
+			// Making something on a device takes the switch, as by hand.
+			gated: true,
+			answer,
+		};
+	}
 	if (sent === APPROVE) {
 		return {
 			kind: "approve",
@@ -357,9 +407,11 @@ const option = (ask: MoveAsk, sent: string): MoveOption => {
 	const higher = ask.higher ?? ask.mode;
 	return {
 		kind: "higher",
-		label: t("Approve in {{mode}}", { mode: MODE_LABEL[higher] }),
+		label: place
+			? t("Make it and move in {{mode}}", { mode: MODE_LABEL[higher] })
+			: t("Approve in {{mode}}", { mode: MODE_LABEL[higher] }),
 		description: t("It runs in {{mode}} there instead.", { mode: MODE_LABEL[higher] }),
-		gated: needsSwitch(higher),
+		gated: place !== undefined || needsSwitch(higher),
 		answer,
 	};
 };
@@ -371,26 +423,72 @@ const option = (ask: MoveAsk, sent: string): MoveOption => {
  */
 export const movePause = (ask: MoveAsk): number => (ask.unproven ? 1_000 : 0);
 
-/** The card for `ask`, with the answers `question` offers. */
-export const moveCard = (ask: MoveAsk, question: Question): MoveCard => ({
-	title: moveTitle(ask),
-	what: what(ask),
-	trust: trust(ask),
-	work: work(ask),
-	wall: wall(ask),
-	warnings: warnings(ask),
-	notes: notes(ask),
-	facts: [
-		{ label: t("From"), value: ask.from },
-		{ label: t("To"), value: ask.to },
-		{
-			label: t("Folder"),
-			value: workGoes(ask.work) ? (ask.work?.lands?.path ?? ask.place) : ask.place,
-		},
-		{ label: t("Runs as"), value: `${VENDOR_NAME[ask.vendor]}, ${ask.account}` },
-		{ label: t("Model"), value: ask.model },
-		{ label: t("Permission mode"), value: MODE_LABEL[ask.mode] },
-		...roomFacts(ask),
-	],
-	options: question.options.map((each) => option(ask, each.label)),
-});
+/** What gets made for `ask`, whose first option is the one shown. */
+const makes = (ask: MoveAsk, offered: MoveAsk): MoveMakes | null => {
+	const place = ask.makes?.options[0]?.place;
+	if (!place || !offered.makes) return null;
+	const recommended = offered.makes.options[0]?.place === place;
+	return {
+		line: makesLine(place, ask.to),
+		why: recommended ? whyLine(offered.makes) : null,
+		note: makesNote(),
+		choices: placeChoices(offered.makes),
+		pick: place.kind.kind,
+	};
+};
+
+/** `ask` with the place you picked as the one it goes to. */
+const asPicked = (ask: MoveAsk, pick: PlacePick | null): MoveAsk => {
+	const option = pickedPlace(ask.makes, pick);
+	if (!option || !ask.makes) return ask;
+	return {
+		...ask,
+		place: option.check.place,
+		enters: option.check.container ?? null,
+		room: option.check.room ?? null,
+		work: option.work ?? null,
+		makes: { ...ask.makes, options: [option] },
+	};
+};
+
+/**
+ * The card for `ask`, with the answers `question` offers. `pick` is the kind
+ * of place you picked, when one has to be made.
+ */
+export const moveCard = (
+	offered: MoveAsk,
+	question: Question,
+	pick: PlacePick | null = null
+): MoveCard => {
+	const ask = asPicked(offered, pick);
+	const place = ask.makes?.options[0]?.place;
+	return {
+		title: moveTitle(ask),
+		what: what(ask),
+		trust: trust(ask),
+		work: work(ask),
+		wall: wall(ask),
+		makes: makes(ask, offered),
+		warnings: warnings(ask),
+		notes: notes(ask),
+		facts: [
+			{ label: t("From"), value: ask.from },
+			{ label: t("To"), value: ask.to },
+			...(place
+				? placeFacts(place, ask.from)
+				: [
+						{
+							label: t("Folder"),
+							value: workGoes(ask.work)
+								? (ask.work?.lands?.path ?? ask.place)
+								: ask.place,
+						},
+					]),
+			{ label: t("Runs as"), value: `${VENDOR_NAME[ask.vendor]}, ${ask.account}` },
+			{ label: t("Model"), value: ask.model },
+			{ label: t("Permission mode"), value: MODE_LABEL[ask.mode] },
+			...roomFacts(ask),
+		],
+		options: question.options.map((each) => option(ask, each.label)),
+	};
+};

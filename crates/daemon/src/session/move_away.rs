@@ -30,6 +30,11 @@
 //!   the old one goes to the new one only then. So an honest device never
 //!   has two at work, and one that lies keeps only what it runs itself.
 //!
+//! When its project isn't where it goes, a place can be made there, and then
+//! only what this device and that one know of the project counts: its name,
+//! its remote and its size. The asking device picks which of your projects,
+//! and never sends its code, as `move_make` says.
+//!
 //! One yes starts one agent. It names the ask, is gone once used, and ends
 //! by itself after [`YES_LASTS`]. It's kept in the database, so a restart of
 //! `maxd` carries on from where the move was. A standing yes is kept here
@@ -43,8 +48,7 @@ use maxhq_core::moving::{self, Asks, Keeps, ASKS_OPEN};
 use maxhq_core::tools::agents::{Destination, DeviceRef};
 use maxhq_core::{handoff, notify};
 use maxhq_protocol::agents::{
-    AgentAt, AgentMoveStep, Departure, MoveBounds, MoveCheck, MoveRight, MoveTo, OwnMove,
-    OwnMoveAsk,
+    AgentAt, AgentMoveStep, Departure, MoveBounds, MoveRight, MoveTo, OwnMove, OwnMoveAsk,
 };
 use maxhq_protocol::attention::AttentionEvent;
 use maxhq_protocol::ids::{AgentId, DeviceId, IdempotencyKey, PermissionId, ProjectId};
@@ -58,7 +62,8 @@ use tokio::sync::oneshot;
 use tracing::{info, warn};
 
 use super::agent_tools::failure;
-use super::move_agent::{Along, Carrying, Done, Later, Mover, ALREADY_THERE, NOT_HOME};
+use super::move_agent::{sentence, Along, Carrying, Done, Later, Mover, ALREADY_THERE, NOT_HOME};
+use super::move_make::{There, Whose, FORGOTTEN};
 use super::move_self::{
     carry_wait, not_started, still_fine, Plan, Went, CALLED_OFF, ONE_AT_A_TIME, TAKEN_BACK,
 };
@@ -219,7 +224,7 @@ pub(super) struct AwayAsked {
 pub(super) struct AwayLooked {
     at: AgentAt,
     ask: OwnMoveAsk,
-    found: Result<(MoveTo, Looked), String>,
+    found: Result<There, String>,
     done: Done,
 }
 
@@ -308,6 +313,9 @@ impl Manager {
         let mover = self.mover();
         let tx = self.tx.clone();
         let name = self.booked_name(ask.to);
+        // Its project is one this device or the other knows, and they say
+        // what it is.
+        let ours = self.our_project(ask.project);
         tokio::spawn(async move {
             let asked = Destination {
                 device: DeviceRef::Id(ask.to),
@@ -324,8 +332,9 @@ impl Manager {
                 project,
             };
             // It reads why not, but never what else is on that device.
+            let whose = Whose::Ours(ours.await);
             let found = mover
-                .look_there(at, ask.to, &name, asked, &keeps, false)
+                .look_or_make(at, ask.to, &name, asked, (&keeps, false), whose)
                 .await;
             let looked = AwayLooked {
                 at,
@@ -358,7 +367,11 @@ impl Manager {
             .kept
             .get(&at)
             .is_some_and(|kept| kept.stage != Stage::Waits);
-        if goes || away.looking.contains_key(&at) || self.moves.asks_for(at) {
+        if goes
+            || away.looking.contains_key(&at)
+            || self.moves.asks_for(at)
+            || self.made_by_hand(at)
+        {
             return Err(ONE_AT_A_TIME.into());
         }
         let looking = away.looking.keys().filter(|by| by.device == at.device);
@@ -397,19 +410,20 @@ impl Manager {
             return;
         }
         self.moves.away.looking.remove(&at);
-        let (to, looked) = match found {
+        let found = match found {
             Ok(found) => found,
             Err(reason) => {
                 let _ = done.send(refused(reason));
                 return;
             }
         };
+        let There { to, looked, makes } = found.or_said(ask.departure.unsaved);
         let Looked {
             check,
             unsaved,
             work,
             ..
-        } = looked.or_said(ask.departure.unsaved);
+        } = looked;
         // Its device said so twice by now, and a standing yes takes both.
         let clean = unsaved.filter(|_| ask.departure.unsaved == Some(false));
         let Some(mode) = moving::unproven_mode(ask.departure.mode, &check) else {
@@ -447,6 +461,7 @@ impl Manager {
                 // it each time.
                 unsaved: clean,
                 work: None,
+                makes: makes.is_some(),
             }
             .covered();
         let asked = AwayAsked {
@@ -457,24 +472,25 @@ impl Manager {
             goes,
         };
         if !covered {
-            return self.ask_about_away(at, to, (*check, work), departure, asked, done);
+            let seen = (*check, work, makes);
+            return self.ask_about_away(at, to, seen, departure, asked, done);
         }
         info!(agent = %at.agent, from = %at.device, to = %to.device, "an agent elsewhere moves by a standing yes");
-        self.let_go_away(at, asked, to, (*check, MoveWork::default()), true);
+        let plan = Plan {
+            key: IdempotencyKey::generate(),
+            to,
+            seen: *check,
+            work: MoveWork::default(),
+            standing: true,
+            makes: false,
+        };
+        self.let_go_away(at, asked, plan);
         let _ = done.send(ActionOutcome::Done);
     }
 
     /// Keeps that an agent on another device may move once its device says
-    /// its turn is over. `seen` is what you saw of where it goes, and `work`
-    /// what becomes of the work in its folder.
-    pub(super) fn let_go_away(
-        &mut self,
-        at: AgentAt,
-        asked: AwayAsked,
-        to: MoveTo,
-        (seen, work): (MoveCheck, MoveWork),
-        standing: bool,
-    ) {
+    /// its turn is over.
+    pub(super) fn let_go_away(&mut self, at: AgentAt, asked: AwayAsked, plan: Plan) {
         let until = Timestamp(self.clock.wall().0.saturating_add(YES_LASTS));
         self.moves.away.over.remove(&at);
         self.moves.away.kept.insert(
@@ -482,13 +498,7 @@ impl Manager {
             AwayMove {
                 at,
                 ask: asked.ask,
-                plan: Plan {
-                    key: IdempotencyKey::generate(),
-                    to,
-                    seen,
-                    work,
-                    standing,
-                },
+                plan,
                 goes: asked.goes,
                 title: asked.title,
                 leaves: asked.leaves,
@@ -522,6 +532,17 @@ impl Manager {
         }
         if away.running.contains_key(&at) {
             return ActionOutcome::Done;
+        }
+        // Its device asks again until the place it goes to is there.
+        if kept.plan.makes {
+            match self.waits_for_place(kept.plan.key) {
+                Some(true) => return ActionOutcome::Done,
+                Some(false) => {}
+                None => {
+                    self.end_away(at, refused(FORGOTTEN));
+                    return refused(FORGOTTEN);
+                }
+            }
         }
         let again = kept.stage == Stage::Goes;
         if !again && let Some(reason) = self.no_longer(kept, unsaved) {
@@ -559,6 +580,7 @@ impl Manager {
         kept.stage = Stage::Goes;
         let kept = kept.clone();
         self.save_away(at);
+        self.making_goes(kept.plan.key, true);
         let along = self.takes_along(at.agent, at.device, &kept.plan.to);
         let (stands, called_off) = oneshot::channel();
         let running = Running {
@@ -602,7 +624,9 @@ impl Manager {
             // It goes once its device says it's ready again.
             Went::NotYet => {
                 kept.stage = Stage::Waits;
+                let key = kept.plan.key;
                 self.save_away(at);
+                self.making_goes(key, false);
             }
             Went::Stays(reason) => self.end_away(at, refused(reason)),
             Went::There { agent, carries } => {
@@ -613,7 +637,9 @@ impl Manager {
                     settled: false,
                     revoke,
                 };
+                let key = kept.plan.key;
                 self.save_away(at);
+                self.making_done(key);
                 self.finish_soon(at);
             }
         }
@@ -749,7 +775,20 @@ impl Manager {
         if let Some(kept) = self.moves.away.kept.remove(&at) {
             self.drop_away_row(at);
             self.moves.away.over.insert(at, (kept.ask, outcome));
+            // Nothing is left to take away once its agent is there.
+            self.unmake(kept.plan.key);
         }
+    }
+
+    /// Ends the move of an agent on another device whose place couldn't be
+    /// made or that you called off. Its device hears why when it asks.
+    pub(super) fn away_stays(&mut self, at: AgentAt, reason: &str) {
+        self.end_away(at, refused(sentence(reason)));
+    }
+
+    /// The key of the move you let `at` make.
+    pub(super) fn away_plan_key(&self, at: AgentAt) -> Option<IdempotencyKey> {
+        self.moves.away.kept.get(&at).map(|kept| kept.plan.key)
     }
 
     /// Calls the move an agent on another device asked for off: one that's
@@ -770,9 +809,11 @@ impl Manager {
     /// Forgets a yes whose move hasn't begun.
     fn forget_yes(&mut self, at: AgentAt) {
         let waits = |kept: &AwayMove| kept.stage == Stage::Waits;
-        if self.moves.away.kept.get(&at).is_some_and(waits) {
-            self.moves.away.kept.remove(&at);
+        if self.moves.away.kept.get(&at).is_some_and(waits)
+            && let Some(kept) = self.moves.away.kept.remove(&at)
+        {
             self.drop_away_row(at);
+            self.unmake(kept.plan.key);
         }
     }
 
@@ -791,6 +832,7 @@ impl Manager {
         for at in kept.into_iter().filter(|at| at.device == device) {
             self.moves.away.kept.remove(&at);
             self.drop_away_row(at);
+            self.unmake_for(at);
         }
         let rights = self.moves.rights.iter().map(|right| right.agent);
         let rights: Vec<AgentAt> = rights.filter(|at| at.device == device).collect();

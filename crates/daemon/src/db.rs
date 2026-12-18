@@ -354,6 +354,15 @@ pub fn migrations() -> Migrations<'static> {
              CREATE INDEX turn_saves_by_at ON turn_saves (at); \
              CREATE INDEX turn_saves_by_store ON turn_saves (store);",
         ),
+        // The places that moves make, by the move's key, as JSON: what this
+        // device made for an agent that comes here, until a day after
+        // nobody asks about it any more, and on the device that runs the
+        // MaxHQ app what each device is asked to make, until the agent is
+        // there or what was made is gone.
+        M::up(
+            "CREATE TABLE made_places (id TEXT PRIMARY KEY, record TEXT NOT NULL); \
+             CREATE TABLE makings (id TEXT PRIMARY KEY, record TEXT NOT NULL);",
+        ),
     ])
 }
 
@@ -1601,6 +1610,60 @@ impl Db {
         Ok(())
     }
 
+    /// What this device made for the move `key`, if anything.
+    pub fn made_place<T: DeserializeOwned>(
+        &self,
+        key: IdempotencyKey,
+    ) -> Result<Option<T>, RecordError> {
+        let record: Option<String> = self
+            .lock()
+            .query_row(
+                "SELECT record FROM made_places WHERE id = ?1",
+                [key.to_string()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(record.as_deref().map(serde_json::from_str).transpose()?)
+    }
+
+    /// Everything this device made for moves.
+    pub fn made_places<T: DeserializeOwned>(&self) -> rusqlite::Result<Vec<T>> {
+        self.records("made_places")
+    }
+
+    /// Keeps what this device makes for the move `key`.
+    pub fn put_made_place(
+        &self,
+        key: IdempotencyKey,
+        made: &impl Serialize,
+    ) -> Result<(), RecordError> {
+        self.put_record("made_places", &key.to_string(), made)
+    }
+
+    /// Forgets what this device made for the move `key`.
+    pub fn remove_made_place(&self, key: IdempotencyKey) -> rusqlite::Result<()> {
+        self.remove_record("made_places", &key.to_string())
+    }
+
+    /// The places this device, which runs the MaxHQ app, has others make.
+    pub fn makings<T: DeserializeOwned>(&self) -> rusqlite::Result<Vec<T>> {
+        self.records("makings")
+    }
+
+    /// Keeps what a device is asked to make for the move `key`.
+    pub fn put_making(
+        &self,
+        key: IdempotencyKey,
+        making: &impl Serialize,
+    ) -> Result<(), RecordError> {
+        self.put_record("makings", &key.to_string(), making)
+    }
+
+    /// Forgets what a device was asked to make for the move `key`.
+    pub fn remove_making(&self, key: IdempotencyKey) -> rusqlite::Result<()> {
+        self.remove_record("makings", &key.to_string())
+    }
+
     /// The projects hidden from the sidebar. A row that doesn't hold a
     /// project ID is skipped.
     pub fn hidden_projects(&self) -> rusqlite::Result<Vec<ProjectId>> {
@@ -1995,6 +2058,13 @@ impl Db {
         rows.map(|row| row.map(PathBuf::from)).collect()
     }
 
+    /// Forgets a folder MaxHQ cloned, once it's gone.
+    pub fn remove_folder(&self, path: &str) -> rusqlite::Result<()> {
+        self.lock()
+            .execute("DELETE FROM folders WHERE path = ?1", [path])?;
+        Ok(())
+    }
+
     /// Stores a folder MaxHQ cloned. Storing it again keeps when it was
     /// first added.
     pub fn add_folder(&self, path: &str, at: Timestamp) -> rusqlite::Result<()> {
@@ -2213,6 +2283,8 @@ mod tests {
     fn the_moves_you_allow_follow_their_agent_and_survive_a_reopen() {
         an_older_database_gains(41, "move_rights");
         an_older_database_gains(43, "away_moves");
+        an_older_database_gains(45, "made_places");
+        an_older_database_gains(45, "makings");
         let dir = TempDir::new();
         let path = dir.path().join(FILE);
         let (mac, devbox) = (DeviceId::derive("mac"), DeviceId::derive("devbox"));
@@ -2775,6 +2847,7 @@ mod tests {
             repeat_alert_minutes: 10,
             gitlab_containers: Default::default(),
             saved_files: Default::default(),
+            checkout_folder: None,
         }
     }
 

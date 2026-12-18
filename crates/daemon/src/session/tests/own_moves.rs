@@ -49,7 +49,7 @@ impl Harness {
     pub(super) fn set_up(&mut self) {
         self.hub.locate_folder(&self.folder);
         self.cli(Some("2.1.0"));
-        self.account(|account| account.email = Some("me@example.com".into()));
+        self.signed_in();
         self.unsaved(Some(false));
     }
 
@@ -76,6 +76,11 @@ impl Harness {
             device: self.host.id,
             tools: found.into_iter().collect(),
         }));
+    }
+
+    /// Has its Claude account signed in.
+    pub(super) fn signed_in(&mut self) {
+        self.account(|account| account.email = Some("me@example.com".into()));
     }
 
     /// Changes this device's Claude account.

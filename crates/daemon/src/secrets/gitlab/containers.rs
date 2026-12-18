@@ -41,7 +41,7 @@ use zeroize::Zeroizing;
 
 use super::api::Api;
 use super::{bad_ca, host_of, lock, where_is, GitlabError, Session};
-use crate::secrets::{pasted, refused, Secrets};
+use crate::secrets::{pasted, refused, Secrets, UserToken};
 
 /// The tokens container workspaces use.
 pub const CONTAINERS_FILE: &str = "gitlab-containers.json";
@@ -106,6 +106,17 @@ struct Given {
     #[serde(default)]
     expires_at: Option<Timestamp>,
     stored_at: Timestamp,
+}
+
+/// What it takes to make a token for a project.
+struct Maker {
+    session: Session,
+    api: Api,
+    /// Your own token, which makes the other.
+    me: UserToken,
+    project_id: u64,
+    /// The project's path, as GitLab spells it.
+    path: String,
 }
 
 /// [`CONTAINERS_FILE`].
@@ -410,6 +421,15 @@ impl Secrets {
         }
     }
 
+    /// Whether [`Self::container_token`] would have a token for a container
+    /// of `repo`, or why not. It makes none.
+    pub async fn could_make_container_token(&self, repo: &RepoRef) -> Result<(), GitlabError> {
+        if self.given_token(repo)?.is_some() {
+            return Ok(());
+        }
+        self.maker(repo).await.map(drop)
+    }
+
     /// The token you gave for `repo`'s project, if any. One that has ended
     /// says so rather than falling back on your sign-in.
     fn given_token(&self, repo: &RepoRef) -> Result<Option<ContainerToken>, GitlabError> {
@@ -476,14 +496,9 @@ impl Secrets {
             .cloned()
     }
 
-    /// Makes a project access token for `repo`'s project named `name`,
-    /// with your sign-in on its host, which needs the Maintainer role.
-    async fn make_container_token(
-        &self,
-        workspace: WorkspaceId,
-        repo: &RepoRef,
-        name: &str,
-    ) -> Result<Made, GitlabError> {
+    /// What making a token for `repo`'s project takes: your sign-in on its
+    /// host, with the Maintainer role there.
+    async fn maker(&self, repo: &RepoRef) -> Result<Maker, GitlabError> {
         let host = repo.host();
         let path = repo.path();
         let session: Option<Session> = lock(&self.gitlab().sessions).get(host).cloned();
@@ -497,9 +512,6 @@ impl Secrets {
                 "Your sign-in to {host} on this device only reads, so it can't make a token for {path}'s container. Sign in again without Read only, or give it a token made for {path}."
             )));
         }
-        let settings = self.container_settings();
-        let (date, expires_at) = ending(self.now(), settings.token_days);
-        let scopes = settings.scopes();
         let api = self.session_api(host)?;
         let me = self.gitlab_token(host).await?;
         let project = self
@@ -529,6 +541,37 @@ impl Secrets {
                 "You aren't a Maintainer of {path} on {host}, and making a token for its container takes one. Ask for the role there, or give this device a token made for {path} in Settings."
             )));
         }
+        Ok(Maker {
+            session,
+            api,
+            me,
+            project_id,
+            path: project["path_with_namespace"]
+                .as_str()
+                .unwrap_or(path)
+                .to_owned(),
+        })
+    }
+
+    /// Makes a project access token for `repo`'s project named `name`,
+    /// with your sign-in on its host, which needs the Maintainer role.
+    async fn make_container_token(
+        &self,
+        workspace: WorkspaceId,
+        repo: &RepoRef,
+        name: &str,
+    ) -> Result<Made, GitlabError> {
+        let Maker {
+            session,
+            api,
+            me,
+            project_id,
+            path: spelled,
+        } = self.maker(repo).await?;
+        let (host, path) = (repo.host(), repo.path());
+        let settings = self.container_settings();
+        let (date, expires_at) = ending(self.now(), settings.token_days);
+        let scopes = settings.scopes();
         let body = json!({
             "name": name,
             "description": format!("Made by MaxHQ for a container workspace. It ends with the workspace, or on {date}."),
@@ -560,10 +603,7 @@ impl Secrets {
         Ok(Made {
             workspace,
             host: host.to_owned(),
-            path: project["path_with_namespace"]
-                .as_str()
-                .unwrap_or(path)
-                .to_owned(),
+            path: spelled,
             url: session.url,
             ca_cert: session.ca_cert,
             project_id,

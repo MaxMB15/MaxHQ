@@ -256,6 +256,8 @@ struct Guest {
     worktree: ExecReply,
     /// What git says when a push preflight fails.
     push_fails: Option<String>,
+    /// Whether systemd is still booting, so a create waits for it.
+    boots: bool,
 }
 
 /// Answers one exec call the way a container would.
@@ -264,6 +266,7 @@ fn answer(guest: &Mutex<Guest>, call: &ExecCall) -> ExecReply {
     let cmd: Vec<&str> = call.command.iter().map(String::as_str).collect();
     let instance = call.instance.clone();
     match cmd.as_slice() {
+        ["systemctl", "is-system-running", "--wait"] if guest.boots => ExecReply::ok("starting\n"),
         ["systemctl", "is-system-running", "--wait"] => ExecReply::ok("running\n"),
         ["test", _, path] => {
             if guest.paths.contains(&(instance, (*path).to_owned())) {
@@ -374,6 +377,10 @@ impl Gitlab for FakeGitlab {
         .boxed()
     }
 
+    fn could_mint<'a>(&'a self, _repo: &'a RepoRef) -> BoxFuture<'a, Result<(), String>> {
+        async { Ok(()) }.boxed()
+    }
+
     fn revoke(&self, workspace: WorkspaceId) -> BoxFuture<'_, ()> {
         self.revoked.lock().unwrap().push(workspace);
         async {}.boxed()
@@ -456,11 +463,11 @@ pub(crate) async fn install_slow_stop(delay: Duration) -> Installed {
 }
 
 /// A device with a fake Incus, a hub, a database and the fakes around them.
-struct Rig {
-    fake: FakeIncus,
-    hub: Hub,
-    db: Db,
-    dir: TempDir,
+pub(crate) struct Rig {
+    pub(crate) fake: FakeIncus,
+    pub(crate) hub: Hub,
+    pub(crate) db: Db,
+    pub(crate) dir: TempDir,
     guest: Arc<Mutex<Guest>>,
     github: Arc<FakeGithub>,
     gitlab: Arc<FakeGitlab>,
@@ -468,8 +475,51 @@ struct Rig {
 }
 
 impl Rig {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::with_links(FakeLinks::default())
+    }
+
+    /// A manager whose containers boot for as long as [`Rig::boots`] says,
+    /// which has Incus's first answer, for the tests of what makes
+    /// workspaces for moves.
+    pub(crate) async fn patient(&self) -> Manager {
+        let manager = self.manager_timed(|timing| timing.ready_tries = 100_000);
+        tokio::spawn(manager.clone().run());
+        until("Incus to answer", || manager.capable()).await;
+        manager
+    }
+
+    /// A device like the one a rig is.
+    pub(crate) fn new_device() -> Device {
+        device()
+    }
+
+    /// Shows an agent in a workspace.
+    pub(crate) fn agent_in(&self, workspace: WorkspaceId) {
+        self.hub.apply([Change::Upsert {
+            value: agent("someone", workspace, Activity::Idle),
+        }]);
+    }
+
+    /// Has new containers boot for ever, or not any more.
+    pub(crate) fn boots(&self, boots: bool) {
+        self.guest.lock().unwrap().boots = boots;
+    }
+
+    /// Has the last step of a create fail, or none.
+    pub(crate) fn push_fails(&self, why: Option<&str>) {
+        self.guest.lock().unwrap().push_fails = why.map(str::to_owned);
+    }
+
+    /// How many GitLab tokens were made, and how many went again.
+    pub(crate) fn gitlab_tokens(&self) -> (usize, usize) {
+        let made = self.gitlab.made.lock().unwrap().len();
+        (made, self.gitlab.revoked.lock().unwrap().len())
+    }
+
+    /// Has the check for work that isn't pushed print `lines`.
+    pub(crate) fn unpushed(&self, lines: &str) {
+        self.guest.lock().unwrap().unpushed = ExecReply::ok(lines);
     }
 
     fn with_links(links: FakeLinks) -> Self {
@@ -544,7 +594,7 @@ impl Rig {
     }
 
     /// Names `agentbr0` and `agents` in the device's settings.
-    fn place(&self) {
+    pub(crate) fn place(&self) {
         let mut settings = crate::hub::default_settings(self.hub.device());
         settings.workspace_network = Some("agentbr0".to_owned());
         settings.workspace_pool = Some("agents".to_owned());
@@ -583,7 +633,7 @@ impl Rig {
 
     /// The writes the fake saw that change instances, as "METHOD target".
     /// Exec and its output logs are left out.
-    fn changes(&self) -> Vec<String> {
+    pub(crate) fn changes(&self) -> Vec<String> {
         self.fake
             .state()
             .writes()

@@ -487,6 +487,15 @@ pub async fn container_token(
     }
 }
 
+/// Whether [`container_token`] would have one for `repo`, or why not. Makes
+/// none.
+pub async fn could_make_container_token(repo: &RepoRef) -> Result<(), GitlabError> {
+    match STORE.get() {
+        Some(store) => store.could_make_container_token(repo).await,
+        None => Err(GitlabError::NotSignedIn(repo.host().to_owned())),
+    }
+}
+
 /// Revokes the token made for `workspace`, which has gone.
 pub async fn revoke_container_token(workspace: WorkspaceId) {
     if let Some(store) = STORE.get() {

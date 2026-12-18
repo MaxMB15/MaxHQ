@@ -227,6 +227,18 @@ pub enum DeviceRef {
 }
 
 impl Destination {
+    /// The device it goes to, by its id, when it names an account there too.
+    /// Without a place it goes to the agent's project there.
+    pub fn named(&self) -> Result<DeviceId, String> {
+        let DeviceRef::Id(device) = self.device else {
+            return Err("`to_device` isn't a valid id.".into());
+        };
+        match self.account {
+            Some(_) => Ok(device),
+            None => Err("Give an `account`.".into()),
+        }
+    }
+
     /// The whole of it, which a move of any agent but the caller has to
     /// name, or what's missing.
     pub fn full(self) -> Result<MoveTo, String> {
@@ -324,10 +336,12 @@ pub(super) fn description(tool: Tool) -> &'static str {
              the device you're on. The agent stops and settles, and a new one starts on \
              `to_device` under the same name, from a summary of the conversation. Commits that \
              aren't pushed and uncommitted changes go along into a worktree there when both \
-             devices can, and the user's card says so. Files git ignores stay. Scheduled tasks that target it follow. Another \
-             agent must be idle and needs an account and a workspace or folder there, as \
-             list_targets with that `device` names them. It only moves once the user allows \
-             you to run other agents. Returns its new id and device."
+             devices can, and the user's card says so. Files git ignores stay. Scheduled tasks \
+             that target it follow. Without a `workspace` or `folder` it goes to its project \
+             there, and when that device lacks the project the user can have MaxHQ make a \
+             container or a checkout for it first. Another agent must be idle and needs an \
+             account there, as list_targets with that `device` names it. It only moves once the \
+             user allows you to run other agents. Returns its new id and device."
         }
         _ => unreachable!("not an agent tool"),
     }
@@ -422,8 +436,8 @@ pub(super) fn input_schema(tool: Tool) -> Value {
                 "device": {"type": "string", "description": "The device the agent is on, by its id. Leave it out for the device you're on."},
                 "to_device": {"type": "string", "minLength": 1, "description": "The device to move to, by its id, or to move yourself, its name."},
                 "account": {"type": "string", "minLength": 1, "description": "The account there, as list_targets with that `device` gives it. Its vendor is the new agent's."},
-                "workspace": {"type": "string", "description": "The workspace there, as list_targets with that `device` gives it. Give this or `folder`."},
-                "folder": {"type": "string", "description": "An absolute folder there. Give this or `workspace`."},
+                "workspace": {"type": "string", "description": "The workspace there, as list_targets with that `device` gives it. Leave it and `folder` out for the agent's project."},
+                "folder": {"type": "string", "description": "An absolute folder there, instead of `workspace`."},
                 "model": {"type": "string", "description": "The model, as list_targets names it. Leave it out for the account's default."},
                 "user_words": {"type": "string", "description": MOVE_WORDS},
             }),

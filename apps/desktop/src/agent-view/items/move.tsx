@@ -5,20 +5,22 @@
 // the move does, what's only another device's word, what becomes of the
 // work in its folder, what's short on the device it goes to or to know
 // first, what that device has for it, and Approve, Always allow and
-// Decline, each
-// with what it does.
+// Decline, each with what it does. When the agent's project isn't there, it
+// says what gets made first and lets you pick the other kind of place.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { MoveRight, TriangleAlert } from "lucide-react";
-import { Fragment, useCallback } from "react";
+import { Fragment, useCallback, useState } from "react";
 
 import type { AttentionAnswer, MoveAsk, Question } from "@maxhq/shared/bindings";
 import { moveCard, movePause } from "@maxhq/shared/agent-access/move-card";
+import type { PlacePick } from "@maxhq/shared/agent-access/move-place";
 import { useSend } from "@maxhq/shared/agent-view/answer";
 import { rowName, useRow } from "@maxhq/shared/agent-view/context";
 import { useShownFor } from "@maxhq/shared/lib/shown-for";
 import { ConsentFacts } from "@/components/consent-facts";
+import { cn } from "@/lib/utils";
 
 import { PrimaryButton, SecondaryButton, SendNote, WaitingCard } from "./card";
 import type { ItemOf } from "./types";
@@ -36,7 +38,9 @@ export const MoveCard = ({
 	ask: MoveAsk;
 }) => {
 	const { t } = useI18n();
-	const card = moveCard(ask, question);
+	const [pick, setPick] = useState<PlacePick | null>(null);
+	const card = moveCard(ask, question, pick);
+	const { makes } = card;
 	const { answer } = useRow();
 	const name = rowName(useRow());
 	const send = useCallback(
@@ -69,6 +73,50 @@ export const MoveCard = ({
 						/>
 						{card.trust}
 					</p>
+				) : null}
+				{makes ? (
+					<section
+						aria-label={t("What MaxHQ makes there first")}
+						className="flex flex-col gap-1.5 rounded-lg border border-border bg-subpanel px-3 py-2.5"
+					>
+						{makes.choices.length > 0 ? (
+							<div
+								role="radiogroup"
+								aria-label={t("What to make")}
+								className="flex flex-wrap gap-1"
+							>
+								{makes.choices.map((choice) => (
+									<button
+										key={choice.value}
+										type="button"
+										role="radio"
+										aria-checked={choice.value === makes.pick}
+										disabled={busy}
+										onClick={() => setPick(choice.value)}
+										className={cn(
+											"inline-flex h-6 cursor-pointer items-center rounded-md border px-2 text-[11.5px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
+											choice.value === makes.pick
+												? "border-primary bg-primary/10 text-foreground-strong"
+												: "border-input text-secondary-foreground hover:bg-accent"
+										)}
+									>
+										{choice.label}
+									</button>
+								))}
+							</div>
+						) : null}
+						<p className="text-[12.5px] leading-normal font-medium text-foreground select-text">
+							{makes.line}
+						</p>
+						{makes.why ? (
+							<p className="text-[12px] text-secondary-foreground select-text">
+								{makes.why}
+							</p>
+						) : null}
+						<p className="text-[12px] text-muted-foreground select-text">
+							{makes.note}
+						</p>
+					</section>
 				) : null}
 				<ul className="flex flex-col gap-1 text-[12.5px] leading-normal text-foreground">
 					{card.work.map((line) => (

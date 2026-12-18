@@ -458,6 +458,7 @@ mod tests {
             repeat_alert_minutes: 10,
             gitlab_containers: Default::default(),
             saved_files: Default::default(),
+            checkout_folder: None,
         }
     }
 

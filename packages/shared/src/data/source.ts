@@ -66,6 +66,7 @@ import type {
 	MoveTo,
 	MoveWork,
 	NodeDetail,
+	NewPlace,
 	NewPull,
 	NoteId,
 	NoteVersion,
@@ -455,7 +456,9 @@ export type DataSource = HelperCalls & {
 	 * that runs or a prompt that waits first. `work` is what `lookAtMove`
 	 * said of the work in its folder, which the move is held to, and
 	 * without it that work stays. Answers with the new agent, once the work
-	 * is there.
+	 * is there. With `make`, the place you said yes to is made there first
+	 * and the agent works on meanwhile, so it answers done once that's
+	 * underway.
 	 */
 	readonly moveAgent: (
 		device: DeviceId,
@@ -463,7 +466,8 @@ export type DataSource = HelperCalls & {
 		from: DeviceId,
 		to: MoveTo,
 		stop: boolean,
-		work?: MoveWork | null
+		work?: MoveWork | null,
+		make?: NewPlace | null
 	) => Promise<ActionResult>;
 	/**
 	 * What such a move would do with the commits that aren't pushed and the
@@ -477,6 +481,25 @@ export type DataSource = HelperCalls & {
 		from: DeviceId,
 		to: MoveTo
 	) => Promise<MoveWork | null>;
+	/**
+	 * Asks what the device `to` could make for an agent on `from` that would
+	 * move there, when the agent's project isn't there, through the `maxd` on
+	 * `device`, the one the app runs with. Each place says what becomes of
+	 * the work in the agent's folder. Makes nothing.
+	 */
+	readonly lookAtMake: (
+		device: DeviceId,
+		agent: AgentId,
+		from: DeviceId,
+		to: DeviceId,
+		account: AccountId,
+		model: string | null
+	) => Promise<ActionResult>;
+	/**
+	 * Calls off the move `making` names while its place is being made, at
+	 * `device`, the one the app runs with, or stops showing how it ended.
+	 */
+	readonly stopMaking: (device: DeviceId, making: string) => Promise<ActionResult>;
 	/**
 	 * Names an agent, held or seen outside MaxHQ, over the title its CLI
 	 * gives. A blank title clears the name.

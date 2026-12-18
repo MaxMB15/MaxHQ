@@ -29,8 +29,8 @@ import {
 	worktreeKitOf,
 } from "./worktrees";
 
-/** The field for the folder that holds a device's worktrees. */
-export type WorktreesFolderField = {
+/** The field for a folder a device's settings name, such as the one for worktrees. */
+export type FolderField = {
 	readonly folder: string;
 	readonly type: (text: string) => void;
 	/** Whether there's anything to save. */
@@ -42,31 +42,50 @@ export type WorktreesFolderField = {
 	readonly reset: () => void;
 };
 
-/** The field over the settings the device has now. `onSave` sends them. */
-export const useWorktreesFolder = (
-	shown: Required<WorktreeSettings>,
-	onSave: (worktrees: Required<WorktreeSettings>) => void
-): WorktreesFolderField => {
+/**
+ * The field over the folder the device has now, `standard` unless you
+ * picked one. `onSave` sends another.
+ */
+const useFolder = (
+	kept: string,
+	standard: string,
+	onSave: (folder: string) => void
+): FolderField => {
 	// What you typed, dropped once the device reports another folder.
 	const [typed, setTyped] = useState<{ text: string; from: string } | null>(null);
-	const folder = typed && typed.from === shown.folder ? typed.text : shown.folder;
-	const changed = folder.trim() !== shown.folder;
-	const standard = shown.folder === DEFAULT_WORKTREES_FOLDER;
+	const folder = typed && typed.from === kept ? typed.text : kept;
+	const changed = folder.trim() !== kept;
 	const saveFolder = (next: string) => {
 		setTyped(null);
-		onSave({ ...shown, folder: next });
+		onSave(next);
 	};
 	return {
 		folder,
-		type: (text) => setTyped({ text, from: shown.folder }),
+		type: (text) => setTyped({ text, from: kept }),
 		changed,
 		save: () => {
-			if (changed) saveFolder(folder.trim() || DEFAULT_WORKTREES_FOLDER);
+			if (changed) saveFolder(folder.trim() || standard);
 		},
-		resets: !standard || changed,
-		reset: () => (standard ? setTyped(null) : saveFolder(DEFAULT_WORKTREES_FOLDER)),
+		resets: kept !== standard || changed,
+		reset: () => (kept === standard ? setTyped(null) : saveFolder(standard)),
 	};
 };
+
+/** The folder for worktrees in the settings the device has now. `onSave` sends them. */
+export const useWorktreesFolder = (
+	shown: Required<WorktreeSettings>,
+	onSave: (worktrees: Required<WorktreeSettings>) => void
+): FolderField =>
+	useFolder(shown.folder, DEFAULT_WORKTREES_FOLDER, (folder) => onSave({ ...shown, folder }));
+
+/**
+ * The folder for the checkouts moves make on a device, empty for the one its
+ * other checkouts are in. `onSave` sends it.
+ */
+export const useCheckoutFolder = (
+	kept: string | null,
+	onSave: (folder: string | null) => void
+): FolderField => useFolder(kept ?? "", "", (folder) => onSave(folder || null));
 
 /** The form for what a project's new worktrees get on one device. */
 export type ProjectWorktreesForm = {

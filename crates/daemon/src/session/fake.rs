@@ -2265,6 +2265,15 @@ fn step_name(step: &maxhq_protocol::agents::AgentMoveStep) -> &'static str {
         Step::WriteWork { .. } => "write_work",
         Step::LandWork { .. } => "land_work",
         Step::DropWork { .. } => "drop_work",
+        Step::LookAtProject { .. } => "look_at_project",
+        Step::CouldMake { .. } => "could_make",
+        Step::Make { .. } => "make",
+        Step::Unmake { .. } => "unmake",
+        Step::PackCode { .. } => "pack_code",
+        Step::ReadCode { .. } => "read_code",
+        Step::ExpectCode { .. } => "expect_code",
+        Step::WriteCode { .. } => "write_code",
+        Step::DropCode { .. } => "drop_code",
     }
 }
 
@@ -2410,6 +2419,9 @@ impl crate::agents::PeerCalls for FakePeers {
             };
             if (older && name == "carry_on") || (leaves_work && takes_work(name)) {
                 return Ok(super::refused("This maxd can't do that. Update it."));
+            }
+            if older && matches!(name, "look_at_project" | "could_make" | "make" | "unmake") {
+                return Ok(super::refused(crate::agents::TOO_OLD));
             }
             lock(&steps).push(name);
             if let Some(lie) = lie {

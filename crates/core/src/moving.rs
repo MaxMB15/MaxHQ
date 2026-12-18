@@ -7,6 +7,7 @@
 //! an agent on a device whose word can't be checked, also how often it may
 //! ask, how its name shows and the highest mode it starts in.
 
+pub mod making;
 pub mod work;
 
 use std::collections::VecDeque;
@@ -85,19 +86,22 @@ pub struct Standing<'a> {
     pub unsaved: Option<bool>,
     /// What the move does with that work, or none when there is none.
     pub work: Option<&'a MoveWork>,
+    /// Whether something has to be made there first.
+    pub makes: bool,
 }
 
 impl Standing<'_> {
     /// Whether the move goes without a card. It never does into or out of a
     /// container, in a higher mode than the agent's, when work in its folder
-    /// would stay behind or goes along with something to know first, or when
-    /// the check found something wrong or couldn't look at it. A move that
-    /// has to make something first belongs here too, and asks.
+    /// would stay behind or goes along with something to know first, when
+    /// something has to be made there first, or when the check found something
+    /// wrong or couldn't look at it.
     pub fn covered(&self) -> bool {
         let Some(room) = &self.check.room else {
             return false;
         };
-        !self.boxed
+        !self.makes
+            && !self.boxed
             && self.check.container.is_none()
             && mode_rank(self.mode) <= mode_rank(self.ran)
             && match self.work {
@@ -381,6 +385,16 @@ pub struct Keeps {
 }
 
 impl Offers {
+    /// The project an agent works in when nothing of it is on the device: no
+    /// folder, no worktree and no container. Then one can be made for it.
+    pub fn lacks<'a>(&self, keeps: &'a Keeps) -> Option<&'a (ProjectId, String)> {
+        let project = keeps.project.as_ref()?;
+        let places = |offered: &OfferedProject| {
+            offered.project == project.0 && !offered.workspaces.is_empty()
+        };
+        (!self.projects.iter().any(places)).then_some(project)
+    }
+
     /// The account an agent that named none gets there: one of its vendor,
     /// by the same name when there is one. `tells` says whether it may
     /// read what else is there.
@@ -576,6 +590,7 @@ mod tests {
             mode: PermissionMode::Ask,
             unsaved: Some(false),
             work: None,
+            makes: false,
         }
         .covered()
     }
@@ -674,6 +689,7 @@ mod tests {
             mode: PermissionMode::Ask,
             unsaved: Some(false),
             work: None,
+            makes: false,
         }
         .covered());
     }
@@ -689,8 +705,15 @@ mod tests {
             mode: PermissionMode::AcceptEdits,
             unsaved: Some(false),
             work: None,
+            makes: false,
         };
         assert!(standing.covered());
+        // Nor does it ever cover making something, however fine the rest is.
+        assert!(!Standing {
+            makes: true,
+            ..standing
+        }
+        .covered());
         // Work that would stay behind asks, and so does not knowing.
         for unsaved in [Some(true), None] {
             assert!(!Standing {
@@ -956,6 +979,16 @@ mod tests {
         let no_account = offers.account(&mine, "devbox", true).unwrap_err();
         assert!(no_account.starts_with("devbox has no Cursor account"));
         assert!(no_account.contains("Codex \"Pro\""), "{no_account}");
+        assert_eq!(offers.lacks(&mine), mine.project.as_ref());
+        let boxed = keeps(Vendor::Cursor, "Work", "boxed");
+        let in_a_container: Offers = serde_json::from_value(json!({"projects": [
+            {"project": ProjectId::derive("boxed"), "name": "boxed", "workspaces": [
+                {"workspace": WorkspaceId::derive("boxed"),
+                 "location": {"type": "container", "instance": "mhq-b", "path": "/work"}},
+            ]},
+        ]}))
+        .expect("the answer reads");
+        assert_eq!(in_a_container.lacks(&boxed), None, "it's in a container");
         let no_place = offers.place(&mine, "devbox", true).unwrap_err();
         assert!(no_place.starts_with("devbox has no folder with your project far."));
         assert!(no_place.contains("/home/me/app"), "{no_place}");

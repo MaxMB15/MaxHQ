@@ -44,6 +44,7 @@ mod lookups;
 mod move_agent;
 mod move_away;
 mod move_boxed;
+mod move_make;
 mod move_rights;
 mod move_room;
 mod move_self;
@@ -226,6 +227,9 @@ pub struct Config {
     pub gauge: Arc<dyn move_room::Gauge>,
     /// The files saved around agents' turns.
     pub saves: crate::saves::Saves,
+    /// What makes a place for an agent that moves here when its project
+    /// isn't here.
+    pub makes: crate::making::Makes,
 }
 
 pub use actions::SystemChecker;
@@ -261,6 +265,7 @@ pub fn start(config: Config) -> Sessions {
 #[cfg(test)]
 pub fn for_tests(hub: Hub, db: Db, attachments: PathBuf) -> Sessions {
     let notes = crate::notes::Notes::new(db.clone(), hub.clone());
+    let makes = crate::making::for_tests(&hub, &db, &attachments.with_file_name("making"));
     let terminals = crate::terminals::Terminals::wire(
         maxhq_hold::Terminals::new(maxhq_hold::Dirs {
             sessions: attachments.with_file_name("terminals"),
@@ -298,6 +303,7 @@ pub fn for_tests(hub: Hub, db: Db, attachments: PathBuf) -> Sessions {
         checks: Arc::new(actions::SystemChecker),
         gauge: Arc::new(SystemGauge),
         saves,
+        makes,
     })
 }
 
@@ -960,6 +966,8 @@ struct Manager {
     moves: move_agent::Moves,
     /// Reads how much room this device has for an agent that moves here.
     gauge: Arc<dyn move_room::Gauge>,
+    /// Makes the places agents that move here lack.
+    makes: crate::making::Makes,
     /// The worktrees work runs on, and their setup commands.
     worktrees: worktrees::Worktrees,
     /// The files saved around agents' turns, and the messages that wait for
@@ -1138,6 +1146,7 @@ impl Manager {
             moved: HashMap::new(),
             moves: move_agent::Moves::new(works),
             gauge: config.gauge,
+            makes: config.makes,
             worktrees: worktrees::Worktrees::default(),
             files_saved: saves::TurnFiles::new(config.saves),
             files_back: rewind_files::FilesBack::default(),
@@ -1221,6 +1230,7 @@ impl Manager {
         self.load_actions();
         self.start_tasks();
         self.wakes_owed();
+        self.restore_makings();
         self.restore_own_moves();
         let tx = self.tx.clone();
         tokio::spawn(async move {
@@ -1242,6 +1252,7 @@ impl Manager {
             self.restart_for_trust();
             self.own_moves_due();
             self.away_moves_due();
+            self.makings_due();
             self.sync();
             // A Codex thread let go to load its files goes before any wait.
             if self.work.len() > queued {

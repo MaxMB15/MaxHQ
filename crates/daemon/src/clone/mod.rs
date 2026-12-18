@@ -6,10 +6,12 @@
 //! shows each clone as its folder's workspace in the hub and saves the
 //! folder once it's cloned, so it's shown again after a restart.
 
+pub(crate) mod made;
 mod tracker;
 
-pub(crate) use tracker::redact;
+pub(crate) use tracker::{redact, Tracker};
 
+use std::ffi::OsString;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
@@ -20,7 +22,7 @@ use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
 use tracing::warn;
 
-use self::tracker::{Sink, Spec, Tracker};
+use self::tracker::{Sink, Spec};
 use crate::db::Db;
 use crate::hub::Hub;
 use crate::server::not_yet;
@@ -34,15 +36,21 @@ struct Clones {
 }
 
 /// Makes the clones on this device answer requests, with the `git` on
-/// PATH. Only the first call counts.
-pub fn install(hub: Hub, db: Db) {
-    let device = hub.device().id;
-    let sink = Arc::new(Shown {
-        hub: hub.clone(),
-        db,
+/// PATH. Only the first call counts. Gives them, for the checkouts moves
+/// make.
+pub fn install(hub: Hub, db: Db) -> Arc<Tracker> {
+    let tracker = shown_by(hub.clone(), db, "git");
+    let _ = CLONES.set(Clones {
+        tracker: tracker.clone(),
+        hub,
     });
-    let tracker = Tracker::new(device, "git", sink);
-    let _ = CLONES.set(Clones { tracker, hub });
+    tracker
+}
+
+/// Clones with the program `git` that show in `hub` and are kept in `db`.
+pub(crate) fn shown_by(hub: Hub, db: Db, git: impl Into<OsString>) -> Arc<Tracker> {
+    let device = hub.device().id;
+    Tracker::new(device, git, Arc::new(Shown { hub, db }))
 }
 
 /// Shows the folders MaxHQ cloned before, those still there.
@@ -80,7 +88,7 @@ pub async fn start(
     let Some(url) = repo_url(&clones.hub, project) else {
         return refused("maxd doesn't know that project's repository on this device.".to_owned());
     };
-    match clones.tracker.start(project, url, parent, name).await {
+    match clones.tracker.start(project, url, parent, name, None).await {
         Ok(workspace) => ActionOutcome::Created { workspace },
         Err(reason) => refused(reason),
     }
@@ -245,7 +253,7 @@ mod tests {
         let parent_text = parent.to_str().unwrap().to_owned();
         let url = "https://example.com/owner/name.git".to_owned();
         let workspace = tracker
-            .start(project, url, parent_text, "name".to_owned())
+            .start(project, url, parent_text, "name".to_owned(), None)
             .await
             .unwrap();
         let folder = parent.join("name");
