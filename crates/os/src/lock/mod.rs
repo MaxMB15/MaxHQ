@@ -29,6 +29,7 @@ mod tests {
     use super::*;
     use std::fs::OpenOptions;
     use std::io::{Read, Write};
+    use std::time::{Duration, Instant};
 
     #[test]
     fn a_held_file_bars_a_second_holder_and_stays_readable() {
@@ -59,7 +60,19 @@ mod tests {
         assert_eq!(text, "4242");
 
         drop(first);
-        try_hold(&second).unwrap();
+        // A child another test spawns holds a copy of every open file from
+        // its fork to its exec, and on Linux the lock goes with the copy,
+        // so the first holder's lock can outlast it for that moment.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            match try_hold(&second) {
+                Ok(()) => break,
+                Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(err) => panic!("the lock wasn't let go: {err}"),
+            }
+        }
         drop(second);
         std::fs::remove_dir_all(&dir).unwrap();
     }
