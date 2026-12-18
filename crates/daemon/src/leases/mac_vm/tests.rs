@@ -99,6 +99,19 @@ struct FakeLinks {
     fail_up: Mutex<bool>,
     /// What a failing run prints, if runs fail.
     fail_run: Mutex<Option<String>>,
+    /// How many of the next screen asks still see the macOS lease file, as
+    /// a guest whose link just came up can.
+    stale: Mutex<u32>,
+    /// How many of the next screen asks find the link dropped.
+    drops: Mutex<u32>,
+}
+
+/// Takes one from `count`, and says whether there was one.
+fn take_one(count: &Mutex<u32>) -> bool {
+    let mut count = lock(count);
+    let had = *count > 0;
+    *count = count.saturating_sub(1);
+    had
 }
 
 impl Links for FakeLinks {
@@ -130,7 +143,17 @@ impl Links for FakeLinks {
         make: MakeRequest,
     ) -> BoxFuture<'_, Result<GuestToHost, String>> {
         let failed = lock(&self.fail_run).clone();
-        let answer = match make(7) {
+        let message = make(7);
+        let screen = matches!(
+            message,
+            HostToGuest::LeaseScreenshot { .. } | HostToGuest::LeaseRotate { .. }
+        );
+        if screen && take_one(&self.drops) {
+            note(&self.log, "dropped".into());
+            return async { Err(DOWN.to_owned()) }.boxed();
+        }
+        let stale = screen && take_one(&self.stale);
+        let answer = match message {
             HostToGuest::LeaseRun { req, command, .. } => {
                 let script = command.last().cloned().unwrap_or_default();
                 let first = script.lines().find(|line| *line != "set -e").unwrap_or("");
@@ -144,6 +167,15 @@ impl Links for FakeLinks {
                         truncated: false,
                         timed_out: false,
                     }),
+                }
+            }
+            HostToGuest::LeaseScreenshot { req, .. } if stale => {
+                // The macOS kind captures the VM's own screen, which the
+                // build's guest has no right to.
+                note(&self.log, "stale screenshot".into());
+                GuestToHost::LeaseScreen {
+                    req,
+                    result: Err("The VM's screen couldn't be captured.".into()),
                 }
             }
             HostToGuest::LeaseScreenshot { req, .. } => {
@@ -179,6 +211,13 @@ impl Links for FakeLinks {
                 GuestToHost::LeaseDone {
                     req,
                     result: Ok(()),
+                }
+            }
+            HostToGuest::LeaseRotate { req, .. } if stale => {
+                note(&self.log, "stale rotate".into());
+                GuestToHost::LeaseTurned {
+                    req,
+                    result: Err(NO_TURNS.into()),
                 }
             }
             HostToGuest::LeaseRotate { req, to, .. } => {
@@ -257,6 +296,8 @@ fn setup() -> Setup {
         log: log.clone(),
         fail_up: Mutex::new(false),
         fail_run: Mutex::new(None),
+        stale: Mutex::new(0),
+        drops: Mutex::new(0),
     });
     let restore = dir.path().join("restore.ipsw");
     let find: Find = Arc::new(move || {
@@ -676,6 +717,7 @@ async fn a_build_installs_waits_for_setup_brings_in_the_tools_and_saves() {
             "run sudo xcodebuild -license accept".into(),
             "run xcrun simctl runtime add \"/Volumes/My Shared Files/ios-runtime.dmg\"".into(),
             "run base=https://nodejs.org/dist/latest-v22.x".into(),
+            "rotate current".into(),
             "screenshot".into(),
             "save".into(),
             "down".into(),
@@ -715,6 +757,81 @@ async fn a_failed_step_keeps_the_build_to_pick_up_there() {
             "run share=\"/Volumes/My Shared Files\"",
         ]
     );
+}
+
+/// The kind the build's lease file names now.
+fn lease_kind(s: &Setup) -> TestKind {
+    let lease = std::fs::read(s.folder.join(BUILD_SHARE).join(LEASE_FILE)).unwrap();
+    serde_json::from_slice::<LeaseFile>(&lease).unwrap().kind
+}
+
+#[tokio::test]
+async fn a_link_that_drops_while_the_simulator_boots_gets_one_more_try() {
+    let s = setup();
+    // Booting the Simulator keeps the guest from its pings once.
+    *lock(&s.links.drops) = 1;
+    s.macos.build().await.unwrap();
+    let calls = s.calls();
+    let at = calls.iter().position(|call| call == "dropped").unwrap();
+    assert_eq!(
+        calls[at..],
+        [
+            "dropped",
+            "up mhq-vm-build 180s",
+            "rotate current",
+            "screenshot",
+            "save",
+            "down",
+            "stop",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_build_that_resumes_boots_the_simulator_once_the_guest_sees_its_lease_file() {
+    let s = setup();
+    // Twice is too many, so the build stops at the Simulator.
+    *lock(&s.links.drops) = 2;
+    let failed = s.macos.build().await.unwrap_err();
+    assert_eq!(
+        failed,
+        "The VM's Simulator didn't start: the guest link is down"
+    );
+    assert_eq!(read_step(&s.folder), Step::AgentDevice);
+    assert_eq!(lease_kind(&s), TestKind::Macos);
+    s.calls();
+
+    // The next build's guest links afresh and still sees the macOS lease
+    // file for its first two asks.
+    *lock(&s.links.stale) = 2;
+    s.macos.build().await.unwrap();
+    assert_eq!(
+        s.calls(),
+        [
+            "start building restore=false window=false note=false mhq-vm-build",
+            "up mhq-vm-build 180s",
+            "stale rotate",
+            "stale rotate",
+            "rotate current",
+            "screenshot",
+            "save",
+            "down",
+            "stop",
+        ]
+    );
+    assert!(s.folder.join(BASE).join(bundle::STATE).exists());
+}
+
+#[tokio::test]
+async fn a_reset_never_makes_a_vm_that_was_never_built_ready() {
+    let s = setup();
+    for vm in [&s.macos, &s.ios] {
+        assert_eq!(vm.reset().await.unwrap_err(), NOT_BUILT);
+    }
+    // One that a build left reset as before.
+    s.base();
+    s.macos.reset().await.unwrap();
+    s.ios.reset().await.unwrap();
 }
 
 #[test]
