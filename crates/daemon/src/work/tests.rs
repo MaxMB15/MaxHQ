@@ -93,8 +93,10 @@ impl Ends {
     fn at(&self) -> Where {
         Where {
             folder: self.to.root.clone(),
-            holder: self.trees().to_string_lossy().into_owned(),
-            project: "app".into(),
+            home: Home::Device {
+                holder: self.trees().to_string_lossy().into_owned(),
+                project: "app".into(),
+            },
             kept: ProjectWorktrees::default(),
             limit_mb: self.limit_mb,
             unproven: self.unproven,
@@ -112,6 +114,7 @@ impl Ends {
             has,
             env: self.env.as_ref(),
             others: self.others,
+            boxed: false,
         })
     }
 
@@ -127,7 +130,10 @@ impl Ends {
     async fn pack(&self, trusted: Option<String>, has: &[String]) -> Result<WorkPack, String> {
         let key = IdempotencyKey::derive("move");
         let (cwd, env) = (self.from.root.clone(), self.env.clone());
-        match self.leaves.pack(key, cwd, has.to_vec(), env, trusted).await {
+        let packed = self
+            .leaves
+            .pack(key, cwd, has.to_vec(), env, trusted, false);
+        match packed.await {
             ActionOutcome::WorkPacked { pack } => Ok(*pack),
             ActionOutcome::Refused { reason } => Err(reason),
             other => panic!("{other:?}"),
@@ -421,12 +427,16 @@ async fn what_has_no_place_to_land_stays() {
         has: &[],
         env: None,
         others: 0,
+        boxed: false,
     });
     assert_eq!(look.work.stays, Some(WorkStays::NoRepo));
 
     // The folder for worktrees can't be in the checkout itself.
     let at = Where {
-        holder: ends.to.root.join("trees").display().to_string(),
+        home: Home::Device {
+            holder: ends.to.root.join("trees").display().to_string(),
+            project: "app".into(),
+        },
         ..ends.at()
     };
     assert!(matches!(
@@ -441,6 +451,7 @@ async fn what_has_no_place_to_land_stays() {
         has: &[],
         env: None,
         others: 0,
+        boxed: false,
     });
     assert_eq!(look.work.stays, Some(WorkStays::NoCommits));
 }
@@ -754,6 +765,30 @@ fn pointer(content: &[u8]) -> (String, String) {
 }
 
 #[tokio::test]
+async fn the_keys_kept_there_never_land_beside_files_that_may_be_anyones() {
+    for unproven in [false, true] {
+        let mut ends = Ends::new();
+        ends.unproven = unproven;
+        ends.to.write(".git/info/exclude", ".env*\nbuild/\n");
+        ends.to.write(".env", "KEY=there\n");
+        ends.to.write(".env.local", "KEY=two\n");
+        ends.to.write("build/out.txt", "big\n");
+        ends.from.write("a.txt", "changed\n");
+        let (work, _) = ends.card();
+        let place = ends.carry().await.unwrap();
+        let tree = Path::new(&place.path);
+        assert_eq!(tree.join(".env").exists(), !unproven);
+        assert_eq!(tree.join(".env.local").exists(), !unproven);
+        let named: &[&str] = if unproven {
+            &[".env", ".env.local"]
+        } else {
+            &[]
+        };
+        assert_eq!(work.env_there, named);
+    }
+}
+
+#[tokio::test]
 async fn what_git_lfs_keeps_for_unpushed_commits_goes_along() {
     let ends = Ends::new();
     let content = vec![7u8; 300_000];
@@ -891,7 +926,10 @@ async fn a_folder_in_the_checkout_stays_the_agents_folder() {
     let key = IdempotencyKey::derive("move");
     let cwd = ends.from.root.join("apps").join("web");
     let (_, landing) = ends.card();
-    let packed = ends.leaves.pack(key, cwd, landing.has, None, None).await;
+    let packed = ends
+        .leaves
+        .pack(key, cwd, landing.has, None, None, false)
+        .await;
     let ActionOutcome::WorkPacked { pack } = packed else {
         panic!("{packed:?}");
     };
@@ -1153,6 +1191,7 @@ mod prepared {
                 entries: walk.entries.clone(),
                 state: state.clone(),
                 inside: inside.to_owned(),
+                boxed: false,
             };
             let key = IdempotencyKey::generate();
             let expected = Expected {
@@ -1523,5 +1562,269 @@ mod planted {
             stays,
             Some(WorkStays::Failed { reason }) if reason.contains("another folder")
         ));
+    }
+}
+
+/// The steps in a container, each end in a work folder of its own.
+mod inside {
+    use super::*;
+    use crate::guest::worktree::prepare;
+    use crate::work::boxed::{serve, Asked, Inside, Said};
+    use maxhq_protocol::guest::{WorkAnswer, WorkStep};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    /// A container with a checkout of the project in its work folder.
+    pub(crate) struct Container {
+        pub(crate) temp: TempDir,
+        pub(crate) inside: Inside,
+    }
+
+    impl Container {
+        /// One that cloned the bare repository at `remote`.
+        async fn cloned(remote: &Path) -> Self {
+            let temp = TempDir::new();
+            let work = real(&temp).join("work");
+            fs::create_dir(&work).unwrap();
+            let url = format!("file://{}", remote.to_str().unwrap().replace('\\', "/"));
+            git_in(&work, &["clone", "-q", &url, "repo"]);
+            let inside = Self::open(&temp).await;
+            Self { temp, inside }
+        }
+
+        async fn open(temp: &TempDir) -> Inside {
+            let work = real(temp).join("work");
+            Inside::open(&real(temp).join("moving"), work)
+                .await
+                .unwrap()
+        }
+
+        fn work(&self) -> PathBuf {
+            real(&self.temp).join("work")
+        }
+
+        fn git(&self, args: &[&str]) -> String {
+            git_in(&self.work().join("repo"), args)
+        }
+
+        async fn ask(&self, step: WorkStep) -> WorkAnswer {
+            self.inside.answer(None, step).await
+        }
+
+        /// A worktree for an agent on `branch`, as its guest makes one.
+        async fn agent(&self, branch: &str) -> PathBuf {
+            let made = prepare(&self.work(), None, branch, None, None).await;
+            PathBuf::from(made.unwrap().path)
+        }
+
+        fn trees(&self) -> Vec<String> {
+            let trees = fs::read_dir(self.work().join(".worktrees")).into_iter();
+            let names = trees.flatten().flatten().map(|tree| tree.file_name());
+            let mut names: Vec<String> = names.map(|n| n.to_string_lossy().into_owned()).collect();
+            names.sort();
+            names
+        }
+    }
+
+    /// The same project in two containers, with the remote they share.
+    async fn two() -> (Container, Container, Repo) {
+        let first = Repo::new();
+        let remote = first.root.with_file_name("remote.git");
+        let to = remote.to_str().unwrap();
+        git_in(first.temp.path(), &["clone", "-q", "--bare", "repo", to]);
+        let from = Container::cloned(&remote).await;
+        let to = Container::cloned(&remote).await;
+        (from, to, first)
+    }
+
+    const KEY: &str = "move";
+
+    /// Takes the work in `cwd` from one to the other as a move does, and
+    /// gives the branch it landed on.
+    async fn carry(from: &Container, to: &Container, cwd: &Path) -> Result<String, String> {
+        let key = IdempotencyKey::derive(KEY);
+        let cwd = cwd.display().to_string();
+        let look = |has: Vec<String>| WorkStep::Look {
+            cwd: cwd.clone(),
+            has,
+            env: None,
+            others: Vec::new(),
+        };
+        let WorkAnswer::Looked { look: first } = from.ask(look(Vec::new())).await else {
+            panic!("it looks");
+        };
+        let landing = WorkStep::Landing {
+            look: first,
+            unproven: false,
+        };
+        let WorkAnswer::Landing { landing } = to.ask(landing).await else {
+            panic!("it says where");
+        };
+        let place = landing
+            .lands
+            .unwrap_or_else(|| panic!("it stays: {:?}", landing.stays));
+        let pack = WorkStep::Pack {
+            key,
+            cwd,
+            has: landing.has,
+            env: None,
+        };
+        let pack = match from.ask(pack).await {
+            WorkAnswer::Packed { pack } => pack,
+            other => panic!("{other:?}"),
+        };
+        let (total, state) = (total(&pack), pack.state.clone());
+        let expect = WorkStep::Expect {
+            key,
+            pack,
+            branch: place.branch.clone(),
+            limit_mb: 1000,
+            unproven: false,
+        };
+        let mut answer = to.ask(expect).await;
+        loop {
+            let offset = match answer {
+                WorkAnswer::Taken { next, .. } if next == total => break,
+                WorkAnswer::Taken { next, .. } => next,
+                WorkAnswer::Refused { reason } => return Err(reason),
+                other => panic!("{other:?}"),
+            };
+            let len = 100_000;
+            let WorkAnswer::Part { data } = from.ask(WorkStep::Read { key, offset, len }).await
+            else {
+                panic!("it reads");
+            };
+            answer = to.ask(WorkStep::Write { key, offset, data }).await;
+        }
+        match to.ask(WorkStep::Land { key }).await {
+            WorkAnswer::Landed { state: held, place } => {
+                assert_eq!(held, state);
+                Ok(place.branch)
+            }
+            WorkAnswer::Refused { reason } => Err(reason),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn work_lands_in_a_worktree_the_guest_finds_for_the_new_agent() {
+        let (from, to, _remote) = two().await;
+        let old = from.agent("fix/login").await;
+        let write = |path: &str, text: &str| fs::write(old.join(path), text).unwrap();
+        write("a.txt", "its own\n");
+        git_in(&old, &["commit", "-q", "-a", "-m", "its own"]);
+        write("a.txt", "staged\n");
+        git_in(&old, &["add", "a.txt"]);
+        write("a.txt", "changed\n");
+        write("new.txt", "new\n");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{symlink, PermissionsExt};
+            write("run.sh", "#!/bin/sh\n");
+            let mode = std::fs::Permissions::from_mode(0o755);
+            fs::set_permissions(old.join("run.sh"), mode).unwrap();
+            symlink("a.txt", old.join("way")).unwrap();
+        }
+        // A container asks about no program its own repository names.
+        from.git(&["config", "filter.sly.clean", "cat"]);
+        to.git(&["config", "filter.sly.smudge", "cat"]);
+        let before = (files(&old), status(&old), from.git(&["for-each-ref"]));
+        assert_eq!(carry(&from, &to, &old).await.unwrap(), "fix/login");
+        assert_eq!(
+            (files(&old), status(&old), from.git(&["for-each-ref"])),
+            before,
+            "the old one is as it was"
+        );
+        assert_eq!(to.trees(), ["fix-login"]);
+        #[cfg(unix)]
+        assert_eq!(
+            fs::read_link(to.work().join(".worktrees/fix-login/way")).unwrap(),
+            Path::new("a.txt")
+        );
+        assert!(!to.inside.is_idle(), "it waits for its agent");
+        let key = IdempotencyKey::derive(KEY);
+        for _ in 0..2 {
+            let claimed = to.ask(WorkStep::Claim { key }).await;
+            let WorkAnswer::Claimed { branch, inside } = claimed else {
+                panic!("{claimed:?}");
+            };
+            assert_eq!((branch.as_str(), inside.as_str()), ("fix/login", ""));
+        }
+        // That's where the guest has a new agent on that branch start.
+        let new = to.agent("fix/login").await;
+        assert_eq!(files(&new), files(&old));
+        assert_eq!(status(&new), status(&old));
+        assert_eq!(to.trees().len(), 1);
+        // A start that failed takes all of it away again.
+        assert_eq!(to.ask(WorkStep::Drop { key }).await, WorkAnswer::Done);
+        assert_eq!(to.trees(), Vec::<String>::new());
+        assert_eq!(to.git(&["branch", "--format=%(refname:short)"]), "main");
+        assert!(to.inside.is_idle());
+    }
+
+    #[tokio::test]
+    async fn a_folder_thats_taken_there_gets_another_branch() {
+        let (from, to, _remote) = two().await;
+        // Both branches would go in `fix-login`.
+        to.agent("fix-login").await;
+        let old = from.agent("fix/login").await;
+        fs::write(old.join("new.txt"), "new\n").unwrap();
+        assert_eq!(carry(&from, &to, &old).await.unwrap(), "fix/login-2");
+        assert_eq!(to.trees(), ["fix-login", "fix-login-2"]);
+    }
+
+    #[tokio::test]
+    async fn what_a_process_that_stopped_left_goes_and_a_claimed_worktree_stays() {
+        let (from, mut to, _remote) = two().await;
+        let old = from.agent("fix").await;
+        fs::write(old.join("new.txt"), "new\n").unwrap();
+        for claims in [false, true] {
+            carry(&from, &to, &old).await.unwrap();
+            if claims {
+                let key = IdempotencyKey::derive(KEY);
+                to.ask(WorkStep::Claim { key }).await;
+            }
+            to.inside = Container::open(&to.temp).await;
+            assert_eq!(to.trees().len(), usize::from(claims));
+            let branches = to.git(&["branch", "--list", "fix"]);
+            assert_eq!(branches.is_empty(), !claims, "{branches}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_process_answers_each_line_and_ends_once_its_idle() {
+        let (from, _to, _remote) = two().await;
+        let cwd = from.agent("fix").await;
+        let (ours, theirs) = tokio::io::duplex(1 << 20);
+        let (read, write) = tokio::io::split(theirs);
+        let quiet = Duration::from_millis(300);
+        let serving = tokio::spawn(serve(std::sync::Arc::new(from.inside), read, write, quiet));
+        let (read, mut write) = tokio::io::split(ours);
+        for req in 1..=2 {
+            let asked = Asked {
+                req,
+                repo: None,
+                step: WorkStep::Look {
+                    cwd: cwd.display().to_string(),
+                    has: Vec::new(),
+                    env: None,
+                    others: Vec::new(),
+                },
+            };
+            let mut line = serde_json::to_vec(&asked).unwrap();
+            line.push(b'\n');
+            write.write_all(&line).await.unwrap();
+        }
+        let mut lines = BufReader::new(read).lines();
+        let mut heard = Vec::new();
+        for _ in 0..2 {
+            let line = lines.next_line().await.unwrap().unwrap();
+            let said: Said = serde_json::from_str(&line).unwrap();
+            assert!(matches!(said.answer, WorkAnswer::Looked { look } if look.boxed));
+            heard.push(said.req);
+        }
+        heard.sort_unstable();
+        assert_eq!(heard, [1, 2]);
+        let ended = tokio::time::timeout(Duration::from_secs(30), serving).await;
+        ended.expect("it ends by itself").unwrap().unwrap();
     }
 }

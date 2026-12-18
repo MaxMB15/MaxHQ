@@ -24,7 +24,7 @@ use maxhq_protocol::timeline::{
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
-use super::held::{internal_key, Internal, Open, Target};
+use super::held::{internal_key, Held, Internal, Open, Target};
 use super::holders::{self, HolderPlaces};
 use super::{Input, Manager};
 use crate::db::Db;
@@ -278,9 +278,10 @@ impl Manager {
                 PlaceHost::Local => None,
                 PlaceHost::Guest { workspace } => Some(workspace),
             },
-            apart: matches!(place.host, PlaceHost::Local)
-                .then(|| self.unproven_tree(&place.cwd))
-                .flatten(),
+            apart: match place.host {
+                PlaceHost::Local => self.unproven_tree(&place.cwd),
+                PlaceHost::Guest { workspace } => self.unproven_inside(workspace, &place.cwd),
+            },
         }
     }
 
@@ -291,6 +292,22 @@ impl Manager {
         let (path, record) = around.find_map(|path| Some((path, self.db.worktree(path)?)))?;
         let unproven = record.came.is_some_and(|came| came.unproven);
         unproven.then(|| path.to_path_buf())
+    }
+
+    /// The same in the container `guest`, whose worktrees this device keeps
+    /// no record of: the folder an agent there works in that has that noted,
+    /// or the worktree one is about to start in.
+    fn unproven_inside(&self, guest: WorkspaceId, cwd: &Path) -> Option<PathBuf> {
+        let mut starting = self.moves.apart.iter();
+        let starting = starting.find(|(there, root)| *there == guest && cwd.starts_with(root));
+        let mut held = self.held.values();
+        let held = || {
+            let apart = |held: &&Held| {
+                held.apart && held.guest == Some(guest) && cwd.starts_with(&held.cwd)
+            };
+            held.find(apart).map(|held| held.cwd.clone())
+        };
+        starting.map(|(_, root)| root.clone()).or_else(held)
     }
 
     /// Codex reads a folder's files when it loads a thread, so a start or

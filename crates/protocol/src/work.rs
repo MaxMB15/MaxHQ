@@ -60,6 +60,13 @@ pub struct MoveWork {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub limit_mb: Option<u32>,
+    /// The first few of the project's own ignored files on that device that a
+    /// new worktree there gets and this one doesn't, since they hold keys and
+    /// what comes may be anyone's. Since
+    /// [`crate::message::CONTAINER_WORK_SINCE`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[specta(optional)]
+    pub env_there: Vec<String>,
     /// Where it lands. None when it stays, or when there's nothing to take
     /// along.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -140,8 +147,12 @@ pub enum WorkStays {
     OlderFrom,
     /// `maxd` on the device it goes to is too old.
     OlderTo,
-    /// The agent runs in a container, or goes into one.
+    /// The agent runs in a container, or goes into one, and `maxd` on that
+    /// device is from before [`crate::message::CONTAINER_WORK_SINCE`].
     Container,
+    /// The container doesn't answer, such as one that's stopped. Since
+    /// [`crate::message::CONTAINER_WORK_SINCE`].
+    Unreachable,
     /// Its folder isn't in a git repository.
     NoRepo,
     /// The repository has no commit yet, so a worktree has nothing to start
@@ -232,6 +243,10 @@ pub enum WorkWarning {
     /// Git was told not to look for new files in the repository, so any
     /// there are stay.
     NoNewFiles,
+    /// It comes out of a container into a folder on a device, where nothing
+    /// holds back what runs it. Since
+    /// [`crate::message::CONTAINER_WORK_SINCE`].
+    LeavesContainer,
 }
 
 /// The settings in a repository's own git config that name programs git
@@ -274,6 +289,11 @@ pub struct WorkLook {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub odd_name: Option<String>,
+    /// Whether the folder is in a container, as the device around it says.
+    /// Since [`crate::message::CONTAINER_WORK_SINCE`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
+    pub boxed: bool,
 }
 
 /// What the device an agent goes to says about taking its work.
@@ -303,6 +323,16 @@ pub struct WorkLanding {
     )]
     #[specta(type = Option<WorkStays>, optional)]
     pub stays: Option<WorkStays>,
+    /// Whether it lands in a container. None from a device that's too old
+    /// to take work out of one. Since
+    /// [`crate::message::CONTAINER_WORK_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub boxed: Option<bool>,
+    /// As in [`MoveWork::env_there`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[specta(optional)]
+    pub env_there: Vec<String>,
 }
 
 /// An agent's work, packed into a few files on the device it leaves.
@@ -315,6 +345,10 @@ pub struct WorkPack {
     /// The agent's folder in the checkout, with `/` between parts, and
     /// empty for its top.
     pub inside: String,
+    /// As in [`WorkLook::boxed`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
+    pub boxed: bool,
 }
 
 /// What a checkout holds, in the terms git compares files by. Two with the

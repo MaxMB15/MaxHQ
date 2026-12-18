@@ -246,6 +246,10 @@ describe("a move another device asks for", () => {
 			"What goes along, how much of it and what stays are devbox's word too. Mac takes no more than 500 MB, and moves no branch for it."
 		);
 		expect(warnings.at(-1)).toContain("If somebody broke into devbox, those files");
+		expect(warnings.at(-1)).toContain("starts without the hooks");
+		// Out of a container it says once what keeps them apart.
+		const out = shown({ work: { ...goes, warnings: [{ about: "leaves_container" }] } });
+		expect(out.warnings.join(" ").match(/starts without the hooks/g)).toHaveLength(1);
 
 		// With nothing to take, nothing more comes.
 		const nothing = shown({ unsaved: false });

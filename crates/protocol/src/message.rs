@@ -4267,6 +4267,14 @@ pub const SAVED_FILES_SINCE: u32 = 113;
 /// [`crate::rewind::RewindPlan::files`].
 pub const REWIND_FILES_SINCE: u32 = 114;
 
+/// The first protocol whose `maxd` takes the work of an agent along into and
+/// out of a container too, as [`crate::guest::WorkStep`] has its guest do.
+/// It sets [`crate::work::WorkLook::boxed`], [`crate::work::WorkPack::boxed`]
+/// and [`crate::work::WorkLanding::boxed`], and names what stays out of the
+/// worktree in [`crate::work::MoveWork::env_there`]. With an older one on
+/// either end such work stays where it is, and the card says so.
+pub const CONTAINER_WORK_SINCE: u32 = 115;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]

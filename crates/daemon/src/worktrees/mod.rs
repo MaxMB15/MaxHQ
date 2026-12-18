@@ -32,7 +32,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use maxhq_core::git::{find_checkout, head_branch, main_checkout};
-use maxhq_core::ignored_files;
+use maxhq_core::ignored_files::{self, Ignored};
 use maxhq_os::{fsmode, proc};
 use maxhq_protocol::message::IgnoredFile;
 use maxhq_protocol::time::Timestamp;
@@ -573,13 +573,27 @@ pub(crate) async fn bring_along(
     }
 }
 
+/// The ignored files of the checkout at `from` that a new worktree gets.
+/// This blocks.
+pub(crate) fn comes_along(from: &Path, kept: &ProjectWorktrees) -> Vec<String> {
+    if kept.copy.is_empty() {
+        return Vec::new();
+    }
+    let found = ignored_that_come(from, kept).files;
+    found.into_iter().map(|file| file.path).collect()
+}
+
+fn ignored_that_come(from: &Path, kept: &ProjectWorktrees) -> Ignored {
+    let mut git = guest::git(None);
+    changes::keep_safe(&mut git);
+    ignored_files::list_where(git, from, |path| kept.copies(path))
+}
+
 /// Copies ignored files into a new worktree, each with its mode. It goes
 /// folder by folder from both tops and refuses a link at any part, so a
 /// file comes only from the checkout and lands only in the worktree.
 fn copy_ignored(from: &Path, to: &Path, kept: &ProjectWorktrees) -> (Vec<Copied>, Vec<String>) {
-    let mut git = guest::git(None);
-    changes::keep_safe(&mut git);
-    let found = ignored_files::list_where(git, from, |path| kept.copies(path));
+    let found = ignored_that_come(from, kept);
     let mut copied = Vec::new();
     let mut missed = Vec::new();
     for IgnoredFile { path, .. } in found.files {

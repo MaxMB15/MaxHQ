@@ -55,6 +55,8 @@ mod unsaved;
 mod vm;
 #[cfg(unix)]
 mod wire;
+#[cfg(unix)]
+mod work;
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) mod worktree;
 

@@ -108,7 +108,7 @@ export const PIPELINE_DAYS_DEFAULT = 7 as const;
 
 export const PIPELINE_DAYS_MAX = 365 as const;
 
-export const PROTOCOL_VERSION = 114 as const;
+export const PROTOCOL_VERSION = 115 as const;
 
 export const READ_RUNS_SINCE = 100 as const;
 
@@ -11041,6 +11041,13 @@ export type MoveWork = {
 	/**  The most the device it goes to takes, in MB, once that said so. */
 	limit_mb?: number | null,
 	/**
+	 *  The first few of the project's own ignored files on that device that a
+	 *  new worktree there gets and this one doesn't, since they hold keys and
+	 *  what comes may be anyone's. Since
+	 *  [`crate::message::CONTAINER_WORK_SINCE`].
+	 */
+	env_there?: string[],
+	/**
 	 *  Where it lands. None when it stays, or when there's nothing to take
 	 *  along.
 	 */
@@ -17602,6 +17609,14 @@ export type WorkLanding = {
 	programs?: WorkPrograms | null,
 	/**  Why it can't take it. */
 	stays?: WorkStays | null,
+	/**
+	 *  Whether it lands in a container. None from a device that's too old
+	 *  to take work out of one. Since
+	 *  [`crate::message::CONTAINER_WORK_SINCE`].
+	 */
+	boxed?: boolean | null,
+	/**  As in [`MoveWork::env_there`]. */
+	env_there?: string[],
 };
 
 /**
@@ -17629,6 +17644,11 @@ export type WorkLook = {
 	twins?: [string, string] | null,
 	/**  A name Windows can't have, when there is one. */
 	odd_name?: string | null,
+	/**
+	 *  Whether the folder is in a container, as the device around it says.
+	 *  Since [`crate::message::CONTAINER_WORK_SINCE`].
+	 */
+	boxed?: boolean,
 };
 
 /**  An agent's work, packed into a few files on the device it leaves. */
@@ -17642,6 +17662,8 @@ export type WorkPack = {
 	 *  empty for its top.
 	 */
 	inside: string,
+	/**  As in [`WorkLook::boxed`]. */
+	boxed?: boolean,
 };
 
 /**
@@ -17697,8 +17719,16 @@ export type WorkStays =
 { why: "older_from" } | 
 /**  `maxd` on the device it goes to is too old. */
 { why: "older_to" } | 
-/**  The agent runs in a container, or goes into one. */
+/**
+ *  The agent runs in a container, or goes into one, and `maxd` on that
+ *  device is from before [`crate::message::CONTAINER_WORK_SINCE`].
+ */
 { why: "container" } | 
+/**
+ *  The container doesn't answer, such as one that's stopped. Since
+ *  [`crate::message::CONTAINER_WORK_SINCE`].
+ */
+{ why: "unreachable" } | 
 /**  Its folder isn't in a git repository. */
 { why: "no_repo" } | 
 /**
@@ -17788,7 +17818,13 @@ names?: string[] } |
  *  Git was told not to look for new files in the repository, so any
  *  there are stay.
  */
-{ about: "no_new_files" };
+{ about: "no_new_files" } | 
+/**
+ *  It comes out of a container into a folder on a device, where nothing
+ *  holds back what runs it. Since
+ *  [`crate::message::CONTAINER_WORK_SINCE`].
+ */
+{ about: "leaves_container" };
 
 /**  One workflow update, as a window's channel carries it. */
 export type WorkflowMessage = {

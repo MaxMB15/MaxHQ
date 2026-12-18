@@ -21,7 +21,7 @@ import { VENDOR_NAME } from "../status/usage";
 
 import type { AttentionAnswer, MoveAsk, MoveRoom, MoveShort, Question } from "../bindings";
 
-import { workGoes, workLimit, workLines } from "./move-work";
+import { leavesContainer, untilTrusted, workGoes, workLimit, workLines } from "./move-work";
 
 /** The question ID of a move's card. */
 export const MOVE_QUESTION = "agent-move";
@@ -215,10 +215,14 @@ const warnings = (ask: MoveAsk): string[] => [
 	...(ask.work ? workLines(ask.work, ask.from, ask.to).warnings : []),
 	...(ask.unproven && workGoes(ask.work)
 		? [
-				t(
-					"If somebody broke into {{from}}, those files can hold anything, and do harm once something runs them on {{to}}. Until you trust them there, the new agent starts without the hooks, MCP servers and settings in them.",
-					{ from: ask.from, to: ask.to }
-				),
+				[
+					t(
+						"If somebody broke into {{from}}, those files can hold anything, and do harm once something runs them on {{to}}.",
+						{ from: ask.from, to: ask.to }
+					),
+					// Work that comes out of a container says so already.
+					...(leavesContainer(ask.work) ? [] : [untilTrusted()]),
+				].join(" "),
 			]
 		: []),
 	...(ask.room?.short ?? []).map((short) => shortLine(short, ask.room!, ask.to)),

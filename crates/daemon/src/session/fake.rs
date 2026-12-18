@@ -8,7 +8,7 @@
 //! guests, the workspaces, the secret store, file delivery and the Mac's
 //! power assertion.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -19,7 +19,7 @@ use maxhq_core::excerpt::{CONTEXT, PAGE};
 use maxhq_core::tools::{too_big, Call, Page, Read, Send, Target, Tool, MAX_VISUAL_BYTES};
 use maxhq_protocol::acp::AcpEnvValue;
 use maxhq_protocol::attention::AttentionEvent;
-use maxhq_protocol::guest::{FolderScan, ForkEnd, SessionFork, Worktree};
+use maxhq_protocol::guest::{FolderScan, ForkEnd, SessionFork, WorkAnswer, WorkStep, Worktree};
 use maxhq_protocol::ids::{
     AccountId, AcpAgentId, AgentId, AttachmentId, AttentionId, BootId, DeviceId, IdempotencyKey,
     ProjectId, SessionId, WorkspaceId,
@@ -42,16 +42,19 @@ use super::clock::{BoxFuture, Clock};
 use super::holders::{
     AgentFiles, AgentSummary, Checkout, ChildState, ConnectError, Connection, Container,
     Credentials, DeliverError, Ended, Event, Exit, Hello, HoldWriter, HolderPlaces, Holders,
-    Launch, Line, Looked, PlaceChange, SpawnError, Unsaved, Workspaces, WriteError, WriteOutcome,
+    Launch, Line, Looked, PlaceChange, SpawnError, Unanswered, Unsaved, Workspaces, WriteError,
+    WriteOutcome,
 };
 use super::vendors::{History, Vendors, Wired};
 use crate::drive::{
     self, acp, cursor, local, Action, ActionKey, AttentionChange, ChildExit, Driver, Effects,
     Framing, HeldLine, Login, Place, PlaceHost, Staged, ToolCall, ToolDone, ToolResult, Write,
 };
+use crate::guest::worktree;
 use crate::power::{should_hold, Power};
 use crate::recipe;
 use crate::search::Stamp;
+use crate::work::boxed::Inside;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -1413,6 +1416,31 @@ struct Guests {
     histories: Vec<(WorkspaceId, String)>,
     /// What a folder scan in each guest answers, when it isn't empty.
     scans: HashMap<WorkspaceId, Result<FolderScan, String>>,
+    /// The guests whose containers have a real checkout, each with the
+    /// folder that's the container's work folder.
+    inside: HashMap<WorkspaceId, (PathBuf, Arc<Inside>)>,
+    /// What each guest says to a step of taking work along, by its name,
+    /// instead of doing it, in turn.
+    lies: HashMap<&'static str, VecDeque<WorkAnswer>>,
+    /// The steps whose answers get lost, with the link.
+    lost: Vec<&'static str>,
+    /// The steps that ran, in order.
+    steps: Vec<&'static str>,
+}
+
+/// A step of taking work along in a container by its name on the wire.
+fn inside_name(step: &WorkStep) -> &'static str {
+    match step {
+        WorkStep::Look { .. } => "look",
+        WorkStep::Pack { .. } => "pack",
+        WorkStep::Read { .. } => "read",
+        WorkStep::Landing { .. } => "landing",
+        WorkStep::Expect { .. } => "expect",
+        WorkStep::Write { .. } => "write",
+        WorkStep::Land { .. } => "land",
+        WorkStep::Claim { .. } => "claim",
+        WorkStep::Drop { .. } => "drop",
+    }
 }
 
 impl FakePlaces {
@@ -1498,6 +1526,34 @@ impl FakePlaces {
         self.up(workspace, boot);
     }
 
+    /// Has the container of `workspace` take work along for real, in the
+    /// folder `work` as its work folder.
+    pub fn works_in(&self, workspace: WorkspaceId, work: PathBuf, inside: Arc<Inside>) {
+        lock(&self.state).inside.insert(workspace, (work, inside));
+    }
+
+    /// Has each guest say each of `answers` to the step called `step` in
+    /// turn, over and over, and do nothing.
+    pub fn lies<const N: usize>(&self, step: &'static str, answers: [WorkAnswer; N]) {
+        lock(&self.state).lies.insert(step, answers.into());
+    }
+
+    /// Has each guest do the step called `step` itself again.
+    pub fn tells_the_truth(&self, step: &str) {
+        lock(&self.state).lies.remove(step);
+    }
+
+    /// Has a guest's link drop before its answer to the next step called
+    /// `step` comes.
+    pub fn loses(&self, step: &'static str) {
+        lock(&self.state).lost.push(step);
+    }
+
+    /// The steps of taking work along that ran in a guest, in order.
+    pub fn steps(&self) -> Vec<&'static str> {
+        lock(&self.state).steps.clone()
+    }
+
     /// Each worktree asked for: its workspace, agent and branch.
     pub fn worktrees(&self) -> Vec<(WorkspaceId, AgentId, String)> {
         lock(&self.state).worktrees.clone()
@@ -1566,6 +1622,18 @@ impl HolderPlaces for FakePlaces {
         _base: Option<String>,
     ) -> BoxFuture<Result<Worktree, String>> {
         let mut state = lock(&self.state);
+        if let Some((work, _)) = state.inside.get(&workspace).cloned() {
+            state.worktrees.push((workspace, agent, branch.clone()));
+            return Box::pin(async move {
+                let made = worktree::prepare(&work, None, &branch, None, None).await?;
+                let within = Path::new(&made.path).strip_prefix(&work);
+                let within = within.map_err(|err| err.to_string())?;
+                Ok(Worktree {
+                    path: format!("{}/{}", recipe::WORK, within.display()),
+                    ..made
+                })
+            });
+        }
         let result = if state.up.contains_key(&workspace) {
             state.worktrees.push((workspace, agent, branch.clone()));
             Ok(Worktree {
@@ -1576,6 +1644,48 @@ impl HolderPlaces for FakePlaces {
             Err("the guest isn't connected".to_owned())
         };
         Box::pin(async move { result })
+    }
+
+    fn work(
+        &self,
+        workspace: WorkspaceId,
+        mut step: WorkStep,
+    ) -> BoxFuture<Result<WorkAnswer, Unanswered>> {
+        let name = inside_name(&step);
+        let mut state = lock(&self.state);
+        let up = state.up.contains_key(&workspace);
+        let Some((work, inside)) = state.inside.get(&workspace).cloned().filter(|_| up) else {
+            return Box::pin(async { Err(Unanswered::Gone) });
+        };
+        state.steps.push(name);
+        if let Some(lies) = state.lies.get_mut(name) {
+            lies.rotate_left(1);
+            let lie = lies.back().cloned().expect("there's one");
+            return Box::pin(async move { Ok(lie) });
+        }
+        let lost = state.lost.iter().position(|step| *step == name);
+        let lost = lost.map(|at| state.lost.remove(at)).is_some();
+        // The container's work folder is somewhere else on this disk.
+        let there = |path: &mut String| {
+            if let Some(within) = path.strip_prefix(recipe::WORK) {
+                *path = format!("{}{within}", work.display());
+            }
+        };
+        match &mut step {
+            WorkStep::Look { cwd, others, .. } => {
+                there(cwd);
+                others.iter_mut().for_each(there);
+            }
+            WorkStep::Pack { cwd, .. } => there(cwd),
+            _ => {}
+        }
+        Box::pin(async move {
+            let answer = inside.answer(None, step).await;
+            if lost {
+                return Err(Unanswered::Gone);
+            }
+            Ok(answer)
+        })
     }
 
     fn fork_session(

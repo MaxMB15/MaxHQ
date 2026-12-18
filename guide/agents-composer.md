@@ -353,17 +353,20 @@ MaxHQ looks at the folder on both devices before you can click **Move**, and say
 - They land in a new worktree on the other device, on the agent's branch. When that branch is checked out there or has other commits there, the new one gets a number behind its name, such as `fix-login-2`. The checkout there doesn't change.
 - The project's setup command doesn't run in that worktree, since it would run what came from the other device outside any sandbox. The new agent hears that, and can run it itself.
 - The old folder stays exactly as it was, and you remove it when you like.
+- In and out of a container it goes the same way. In a container it lands in a worktree in the work folder, where the new agent starts.
 - Files git ignores stay, such as `.env` and `node_modules`. A project's settings can take env files along, see [Set up a project's new worktrees](projects.md#set-up-a-projects-new-worktrees).
 - The new agent starts only once the other device has read everything back and it's the same. When something goes wrong, what landed there goes again and the agent stays where it was.
 
 A warning names what you should know first: another agent in the same folder, whose changes go along too, a submodule, which is empty there, a link that leads out of the folder, or a changed file git was told to overlook, which stays. Git settings in the repository that run programs are listed too, since git would run them outside any sandbox. Clicking **Move** says yes to those.
+
+Work that comes out of a container into a folder on a device gets a warning of its own. An agent in the container made those files, and outside it nothing holds back what runs them. So they're kept apart there: they land on a new branch, the project's own `.env` files on that device aren't copied in beside them, and the new agent starts without the hooks, MCP servers and settings in them until you trust that worktree.
 
 The work stays behind, and the dialog says why, when:
 
 - a merge or rebase isn't finished
 - the folder there isn't a checkout of the same repository
 - it's more than the other device takes or has disk for, see [Agents that move here](devices.md#agents-that-move-here-the-room-they-need)
-- the agent is in a container, or goes into one
+- its container doesn't answer, such as one that's stopped
 - maxd on one of the devices is older
 
 You can still move the agent then. Push first if it should go on with that work.

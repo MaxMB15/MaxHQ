@@ -30,7 +30,7 @@ use maxhq_protocol::changes::{ChangesAsk, ChangesRead};
 use maxhq_protocol::find::PathMatch;
 use maxhq_protocol::guest::{
     FolderScan, GuestPort, GuestToHost, HostToGuest, SessionFork, TokenReply, WatchedHolder,
-    Worktree,
+    WorkAnswer, WorkStep, Worktree,
 };
 use maxhq_protocol::ids::{AccountId, AgentId, DeviceId, StreamId, TransferId, WorkspaceId};
 use maxhq_protocol::model::Vendor;
@@ -42,7 +42,7 @@ use tokio::task::JoinHandle;
 use crate::drive::pictures::ForGuest;
 use crate::incus::InstanceName;
 use crate::session::clock::BoxFuture;
-use crate::session::holders::{HolderPlaces, Holders, PlaceChange, SessionOwners};
+use crate::session::holders::{HolderPlaces, Holders, PlaceChange, SessionOwners, Unanswered};
 use crate::session::vendors::History;
 use crate::workspace::GuestLinks;
 
@@ -690,6 +690,29 @@ impl HolderPlaces for Guests {
             match reply {
                 GuestToHost::SessionForked { result, .. } => result,
                 other => Err(link::unexpected(&other)),
+            }
+        })
+    }
+
+    fn work(
+        &self,
+        workspace: WorkspaceId,
+        step: WorkStep,
+    ) -> BoxFuture<Result<WorkAnswer, Unanswered>> {
+        let link = self.shared.link(workspace);
+        let wait = match &step {
+            WorkStep::Look { .. } | WorkStep::Landing { .. } => link::LOOK_WAIT,
+            WorkStep::Pack { .. } | WorkStep::Land { .. } => link::PACK_WAIT,
+            _ => link::PART_WAIT,
+        };
+        Box::pin(async move {
+            let link = link.ok_or(Unanswered::Gone)?;
+            let asked = link.request(wait, |req| HostToGuest::Work { req, step });
+            match asked.await {
+                Ok(GuestToHost::Worked { answer, .. }) => Ok(answer),
+                Ok(other) => Err(Unanswered::Refused(link::unexpected(&other))),
+                Err(link::Failed::Down) => Err(Unanswered::Gone),
+                Err(err) => Err(Unanswered::Refused(err.to_string())),
             }
         })
     }

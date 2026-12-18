@@ -949,7 +949,11 @@ async fn a_standing_yes_is_never_offered_or_used_across_a_containers_wall() {
     let risk = &question.consent.as_ref().unwrap().risk;
     assert!(risk.starts_with("This move crosses a container's wall."));
     let work = ask_of(&question).work.expect("it says what becomes of it");
-    assert_eq!(work.stays, Some(WorkStays::Container));
+    assert_eq!(
+        work.stays,
+        Some(WorkStays::Unreachable),
+        "nothing runs there"
+    );
     assert_eq!(
         server.answer_move(card.id, ALWAYS).await,
         AnswerOutcome::UnknownEvent

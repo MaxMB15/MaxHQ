@@ -74,7 +74,7 @@ fn delivered(agent: AgentId, text: &str) -> Say {
     }
 }
 
-fn has_flags(holders: &FakeHolders, session: SessionId) -> bool {
+pub(super) fn has_flags(holders: &FakeHolders, session: SessionId) -> bool {
     let launch = holders.launch(session);
     let args: Vec<String> = launch
         .args
