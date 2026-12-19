@@ -1,0 +1,365 @@
+{
+	"version": 1,
+	"sha": "f9d28ed0a7c0b61f9bfbc455a20b218328a3590b",
+	"date": "2026-12-18T07:12:39.000Z",
+	"runUrl": "https://github.com/MaxMB15/MaxHQ/actions/runs/50246232069",
+	"appVersion": "1.0.0",
+	"coverage": {
+		"typescript": {
+			"lines": 75,
+			"statements": 74.1,
+			"functions": 67.8,
+			"branches": 69.3
+		},
+		"rust": {
+			"lines": 90.4,
+			"functions": 88.6,
+			"regions": 89.1
+		},
+		"packages": [
+			{
+				"name": "apps/desktop",
+				"language": "typescript",
+				"lines": 92.8,
+				"coveredLines": 21554,
+				"totalLines": 23222,
+				"functions": {
+					"covered": 6820,
+					"total": 7692
+				},
+				"branches": {
+					"covered": 15370,
+					"total": 18510
+				}
+			},
+			{
+				"name": "apps/mobile",
+				"language": "typescript",
+				"lines": 18,
+				"coveredLines": 2124,
+				"totalLines": 11778,
+				"functions": {
+					"covered": 719,
+					"total": 4453
+				},
+				"branches": {
+					"covered": 1639,
+					"total": 9628
+				}
+			},
+			{
+				"name": "packages/shared",
+				"language": "typescript",
+				"lines": 85.6,
+				"coveredLines": 20928,
+				"totalLines": 24437,
+				"functions": {
+					"covered": 6419,
+					"total": 8439
+				},
+				"branches": {
+					"covered": 16804,
+					"total": 20647
+				}
+			},
+			{
+				"name": "apps/desktop/src-tauri",
+				"language": "rust",
+				"lines": 60.6,
+				"coveredLines": 3189,
+				"totalLines": 5262,
+				"functions": {
+					"covered": 462,
+					"total": 869
+				},
+				"regions": {
+					"covered": 3982,
+					"total": 6165
+				}
+			},
+			{
+				"name": "crates/app",
+				"language": "rust",
+				"lines": 92.7,
+				"coveredLines": 26499,
+				"totalLines": 28589,
+				"functions": {
+					"covered": 3193,
+					"total": 3488
+				},
+				"regions": {
+					"covered": 33608,
+					"total": 36541
+				}
+			},
+			{
+				"name": "crates/client",
+				"language": "rust",
+				"lines": 85.1,
+				"coveredLines": 8460,
+				"totalLines": 9941,
+				"functions": {
+					"covered": 1168,
+					"total": 1395
+				},
+				"regions": {
+					"covered": 9213,
+					"total": 11161
+				}
+			},
+			{
+				"name": "crates/core",
+				"language": "rust",
+				"lines": 96.9,
+				"coveredLines": 33023,
+				"totalLines": 34067,
+				"functions": {
+					"covered": 3478,
+					"total": 3562
+				},
+				"regions": {
+					"covered": 44264,
+					"total": 46098
+				}
+			},
+			{
+				"name": "crates/daemon",
+				"language": "rust",
+				"lines": 89.2,
+				"coveredLines": 160845,
+				"totalLines": 180389,
+				"functions": {
+					"covered": 21025,
+					"total": 23960
+				},
+				"regions": {
+					"covered": 188439,
+					"total": 215936
+				}
+			},
+			{
+				"name": "crates/fake-agent",
+				"language": "rust",
+				"lines": 94.4,
+				"coveredLines": 453,
+				"totalLines": 480,
+				"functions": {
+					"covered": 72,
+					"total": 79
+				},
+				"regions": {
+					"covered": 620,
+					"total": 682
+				}
+			},
+			{
+				"name": "crates/hold",
+				"language": "rust",
+				"lines": 89.1,
+				"coveredLines": 5695,
+				"totalLines": 6389,
+				"functions": {
+					"covered": 785,
+					"total": 870
+				},
+				"regions": {
+					"covered": 7227,
+					"total": 8207
+				}
+			},
+			{
+				"name": "crates/mobile",
+				"language": "rust",
+				"lines": 82.2,
+				"coveredLines": 1258,
+				"totalLines": 1530,
+				"functions": {
+					"covered": 183,
+					"total": 230
+				},
+				"regions": {
+					"covered": 1476,
+					"total": 1846
+				}
+			},
+			{
+				"name": "crates/os",
+				"language": "rust",
+				"lines": 89.6,
+				"coveredLines": 2093,
+				"totalLines": 2337,
+				"functions": {
+					"covered": 388,
+					"total": 428
+				},
+				"regions": {
+					"covered": 2693,
+					"total": 3032
+				}
+			},
+			{
+				"name": "crates/protocol",
+				"language": "rust",
+				"lines": 98.8,
+				"coveredLines": 14150,
+				"totalLines": 14323,
+				"functions": {
+					"covered": 943,
+					"total": 968
+				},
+				"regions": {
+					"covered": 14792,
+					"total": 15024
+				}
+			},
+			{
+				"name": "crates/term",
+				"language": "rust",
+				"lines": 97.2,
+				"coveredLines": 883,
+				"totalLines": 908,
+				"functions": {
+					"covered": 94,
+					"total": 97
+				},
+				"regions": {
+					"covered": 999,
+					"total": 1033
+				}
+			},
+			{
+				"name": "crates/transfer",
+				"language": "rust",
+				"lines": 94.3,
+				"coveredLines": 3406,
+				"totalLines": 3613,
+				"functions": {
+					"covered": 404,
+					"total": 443
+				},
+				"regions": {
+					"covered": 4753,
+					"total": 5141
+				}
+			},
+			{
+				"name": "crates/vm",
+				"language": "rust",
+				"lines": 91.1,
+				"coveredLines": 41,
+				"totalLines": 45,
+				"functions": {
+					"covered": 3,
+					"total": 4
+				},
+				"regions": {
+					"covered": 38,
+					"total": 43
+				}
+			},
+			{
+				"name": "crates/wire",
+				"language": "rust",
+				"lines": 96.4,
+				"coveredLines": 510,
+				"totalLines": 529,
+				"functions": {
+					"covered": 66,
+					"total": 70
+				},
+				"regions": {
+					"covered": 705,
+					"total": 725
+				}
+			},
+			{
+				"name": "crates/workflow",
+				"language": "rust",
+				"lines": 97.6,
+				"coveredLines": 4035,
+				"totalLines": 4135,
+				"functions": {
+					"covered": 606,
+					"total": 623
+				},
+				"regions": {
+					"covered": 5129,
+					"total": 5265
+				}
+			}
+		]
+	},
+	"tests": {
+		"rust": 6937,
+		"typescript": 8892,
+		"scripts": 174,
+		"failed": 0,
+		"skipped": 23,
+		"suites": [
+			{
+				"name": "apps/desktop",
+				"runner": "vitest",
+				"passed": 3861,
+				"failed": 0,
+				"skipped": 0
+			},
+			{
+				"name": "apps/mobile",
+				"runner": "vitest",
+				"passed": 935,
+				"failed": 0,
+				"skipped": 0
+			},
+			{
+				"name": "packages/shared",
+				"runner": "vitest",
+				"passed": 4096,
+				"failed": 0,
+				"skipped": 0
+			},
+			{
+				"name": "workspace",
+				"runner": "cargo",
+				"passed": 6937,
+				"failed": 0,
+				"skipped": 19
+			},
+			{
+				"name": "scripts",
+				"runner": "node",
+				"passed": 174,
+				"failed": 0,
+				"skipped": 4
+			}
+		]
+	},
+	"lint": {
+		"clippyWarnings": 0,
+		"eslintErrors": 0,
+		"eslintWarnings": 0
+	},
+	"typecheckErrors": 0,
+	"advisories": {
+		"rust": 0,
+		"npm": 16
+	},
+	"size": {
+		"linesOfCode": {
+			"rust": 590615,
+			"typescript": 366534,
+			"javascript": 9264,
+			"css": 3638,
+			"swift": 414,
+			"kotlin": 1214,
+			"shell": 2321,
+			"other": 49572
+		},
+		"files": 3584,
+		"desktopBundleBytes": 48647453,
+		"desktopBundleGzipBytes": 13416862
+	},
+	"dependencies": {
+		"cargo": 786,
+		"npm": 1296
+	}
+}
