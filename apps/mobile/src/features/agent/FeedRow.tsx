@@ -8,7 +8,7 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { memo } from "react";
+import { memo, type ReactElement } from "react";
 import { View } from "react-native";
 import { useStore } from "zustand";
 import type { StoreApi } from "zustand/vanilla";
@@ -24,6 +24,7 @@ import { ActionCard } from "../attention/ActionCard";
 import { AttentionCard } from "../attention/AttentionCard";
 import { promptOfItem } from "../attention/prompt";
 import { useLetsPhone } from "../phone/everything";
+import { DispatcherChange } from "./DispatcherChange";
 import { useFeed } from "./feed-context";
 import { FoundRow } from "./FeedFind";
 import type { FeedGoal } from "./find";
@@ -41,6 +42,7 @@ import {
 	UnknownRow,
 } from "./Notices";
 import { PlanCard, TodosCard } from "./Plans";
+import { UserRunRow, UserSessionRows } from "./RanCommands";
 import { Reasoning } from "./Reasoning";
 import { SubAgentCard } from "./SubAgentCard";
 import {
@@ -50,7 +52,6 @@ import {
 	OpenedFileRow,
 	SearchRow,
 	ToolCallRow,
-	UserRunRow,
 	VisualRow,
 	WebRow,
 } from "./ToolRows";
@@ -90,7 +91,9 @@ const Action = ({ item }: { item: ActionItem }) => {
 	);
 };
 
-const Body = ({ item }: { item: TimelineItem }) => {
+// The return type leaves out undefined, so a kind with no case here fails the
+// typecheck instead of drawing an empty space.
+const Body = ({ item }: { item: TimelineItem }): ReactElement => {
 	switch (item.kind) {
 		case "user_message":
 			return <UserMessage item={item} />;
@@ -151,6 +154,11 @@ const Body = ({ item }: { item: TimelineItem }) => {
 			return <VisualRow item={item} />;
 		case "user_run":
 			return <UserRunRow item={item} />;
+		case "user_session":
+			return <UserSessionRows item={item} />;
+		case "dispatcher_action":
+		case "dispatcher_step":
+			return <DispatcherChange item={item} />;
 		case "unknown":
 			return <UnknownRow item={item} />;
 	}
