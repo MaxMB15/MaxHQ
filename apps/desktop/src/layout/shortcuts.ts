@@ -19,6 +19,7 @@ import { openNextWaiting } from "@/app/open-agent";
 import type { Services } from "@/app/services";
 import { onMac } from "@/native/platform";
 import { finderFor, inTerminal } from "@/agent-view/find/registry";
+import { focusActivePane } from "@/agent-view/pane-focus";
 import { togglePalette } from "@/palette/store";
 import { toggleShortcutList } from "@/shortcut-list/store";
 import { canUndoInbox, settleAndMoveOn, togglePinChosen, undoInbox } from "@/sidebar/commands";
@@ -165,14 +166,6 @@ const tabPlace = (e: Press): number | null => {
 	return match ? Number(match[1]) : null;
 };
 
-/** Carries on typing in the pane a shortcut moved to, once it has drawn. */
-export const focusComposer = (services: Services): void => {
-	setTimeout(() => {
-		const group = panesOf(services).api()?.activeGroup;
-		group?.element.querySelector<HTMLElement>('[contenteditable="true"]')?.focus();
-	}, 0);
-};
-
 // Whether focus is in a field you type in, which keeps its own undo.
 const typing = (): boolean => {
 	const at = document.activeElement;
@@ -186,7 +179,7 @@ export const keepsControl = (at: Element | null): boolean =>
 
 // What a key press does, or null when it isn't a shortcut. Holding a key
 // down moves focus or tabs on, and does the rest only once. A command that
-// returns true moves focus to the composer of the pane it showed.
+// returns true hands your keys to the pane it showed.
 const commandFor = (services: Services, e: Press): (() => boolean) | null => {
 	const panes = panesOf(services);
 	const once = (run: () => boolean) => (e.repeat ? () => false : run);
@@ -275,7 +268,7 @@ export const watchShortcuts = (services: Services): (() => void) => {
 		const command = commandFor(services, e) ?? (through ? commandFor(services, through) : null);
 		if (!command) return;
 		e.preventDefault();
-		if (command()) focusComposer(services);
+		if (command()) focusActivePane(services);
 	};
 	window.addEventListener("keydown", onKey);
 	return () => window.removeEventListener("keydown", onKey);

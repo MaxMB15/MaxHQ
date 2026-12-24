@@ -50,6 +50,7 @@ import { agentKindName } from "@maxhq/shared/status/agent-kind";
 import { agentDeviceName } from "@maxhq/shared/view/select";
 
 import { Spinner } from "./icons";
+import { composerOf } from "./pane-focus";
 import { RewindFilesPart, RewoundList } from "./rewind-files";
 
 /** A message to take an agent back to: the one that started `turn`. */
@@ -288,12 +289,6 @@ const Body = ({ asked, onDone }: { asked: Asked; onDone: () => void }) => {
 		</div>
 	);
 };
-
-// The text box of an agent's composer, while its pane shows.
-const composerOf = (agent: AgentId): HTMLElement | null =>
-	document.querySelector<HTMLElement>(
-		`[data-agent-pane="${CSS.escape(agent)}"] .composer [contenteditable="true"]`
-	);
 
 /** The dialog, shown while a message waits for your answer, or files that stayed wait to be named. */
 export const RewindHost = () => {

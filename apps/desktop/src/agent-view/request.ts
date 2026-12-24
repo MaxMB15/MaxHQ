@@ -15,7 +15,10 @@ import { isOpen } from "@maxhq/shared/agent-view/format";
 import { ASK_MS, createAsks } from "./asks";
 import { bringIntoView, type JumpTarget, seekItem } from "./jump";
 
-/** Marks the card that waits on you, which a request focuses. `WaitingCard` sets it. */
+/**
+ * Marks a card that waits on you, which a request or a move to its pane
+ * focuses. `WaitingCard` sets it, and the ask before a send that gives control.
+ */
 export const WAITING_CARD = "data-waiting-card";
 
 /** How long an ask waits for the list to mount, then for its card to come. */

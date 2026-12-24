@@ -212,6 +212,11 @@ const LiveApproval = ({ item }: { item: ItemOf<"approval"> }) => {
 	const turnDown = () => {
 		if (deny && !busy) submit(denyAnswer(deny, reason.text));
 	};
+	// Enter in the field denies only with a reason in it, so focus that lands
+	// there by itself never turns a request down.
+	const turnDownWhy = () => {
+		if (reason.text.trim() !== "") turnDown();
+	};
 	// The main button and Enter: the first yes, or the no when it comes first.
 	const answerMain = () => {
 		const main = mainAnswer(choices, reason.text);
@@ -297,7 +302,7 @@ const LiveApproval = ({ item }: { item: ItemOf<"approval"> }) => {
 								className="flex-1"
 								value={reason}
 								onChange={setReason}
-								onEnter={turnDown}
+								onEnter={turnDownWhy}
 								label={
 									vendor === "codex"
 										? translate("Reason for declining")
