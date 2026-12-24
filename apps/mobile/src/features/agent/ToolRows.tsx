@@ -9,16 +9,14 @@
 // the row for a read or an opened file, and the eye at the end of an edit's
 // row, whose own tap opens its changes. A claude.ai page a Claude agent
 // published or read opens in the browser from the arrow at its row's end.
-// A command you ran with `!` gets a row too, saying whether it waits for you
-// or how it ended, with its output once it ended. Once your message took it
-// along, the row also says when the agent waits on it, and keeps it private.
+// The commands you ran with `!` have their rows in RanCommands.tsx.
 
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { ComponentType, ReactNode } from "react";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { agentToolLine, agentToolOf, viewNames } from "@maxhq/shared/agent-view/agent-tools";
@@ -49,24 +47,13 @@ import type {
 	Timestamp,
 } from "@maxhq/shared/bindings";
 
-import { endedText } from "@maxhq/shared/terminal/ended";
-import {
-	awaitedLabel,
-	runSwitches,
-	shareCommand,
-	supportsFollowing,
-} from "@maxhq/shared/terminal/follow";
-import { handoffOf, handoffPhoneText } from "@maxhq/shared/terminal/handoff";
-import { runStatus } from "@maxhq/shared/terminal/output";
-import { terminalById, waitsForYou } from "@maxhq/shared/terminal/select";
 import { editPath } from "@maxhq/shared/timeline/diff";
 import { VisualOriginContext } from "@maxhq/shared/visuals/origin";
 
 import type { Screens } from "../../navigation";
-import { useServices, useView } from "../../services";
+import { useView } from "../../services";
 import { color, font, radius, size, TOUCH } from "../../theme";
 import { AnsiText } from "../../ui/AnsiText";
-import { Button } from "../../ui/Button";
 import { Spinner } from "../../ui/Dot";
 import { Elapsed } from "../../ui/Elapsed";
 import {
@@ -91,8 +78,6 @@ import {
 	Wrench,
 } from "../../ui/glyphs";
 import { PictureThumbs } from "../../ui/Picture";
-import { computerWordingNow } from "../macs/wording";
-import { useLetsPhone } from "../phone/everything";
 import { fileRoute } from "../viewer/file";
 import { useFeedOrigin } from "../visuals/feed-origin";
 import { visualOfItem } from "../visuals/visual";
@@ -115,7 +100,7 @@ const endedEarly = (status: ItemStatus): ReactNode => {
 };
 
 /** A path, a query or a command in a row, cut short to fit. A path keeps its end, the file's name. */
-const Target = ({
+export const Target = ({
 	children,
 	path = false,
 	most,
@@ -172,7 +157,8 @@ const ShowGlyph = ({ glyph: Shown = Eye }: { glyph?: Glyph }) => (
 	<Shown size={13} strokeWidth={2} color={color.mutedForeground} />
 );
 
-const ToolRow = ({
+/** One step's line, with its details under it while it's open. */
+export const ToolRow = ({
 	icon,
 	tint,
 	verb,
@@ -298,22 +284,27 @@ const WithPictures = ({
 
 const TAIL = 12;
 
-// A command in full, since a phone's row cuts it soon, then its output, with
-// only the last lines until you ask for all of them.
-const Output = ({
+/**
+ * A command in full, since a phone's row cuts it soon, then its output, with
+ * only the last lines until you ask for all of them.
+ */
+export const Output = ({
 	id,
+	item = id,
 	command,
 	text,
 	truncated,
 }: {
 	id: string;
+	/** The item find looks for, when the command is only a part of it. */
+	item?: string;
 	command: string;
 	text: string;
 	truncated: boolean;
 }) => {
 	const { t } = useI18n();
 
-	const [all, setAll] = useFold(`all:${id}`, id);
+	const [all, setAll] = useFold(`all:${id}`, item);
 	const lines = useMemo(() => text.replace(/\n$/, "").split("\n"), [text]);
 	const hidden = all ? 0 : Math.max(0, lines.length - TAIL);
 	const shown = useMemo(() => lines.slice(hidden).join("\n"), [lines, hidden]);
@@ -396,108 +387,6 @@ export const CommandRow = ({ item }: { item: ItemOf<"command"> }) => {
 				truncated={item.output_truncated}
 			/>
 		</ToolRow>
-	);
-};
-
-/**
- * Under a command your message took along: that the agent waits on it, and a
- * button that keeps it private or shares it again, when its device takes
- * that from this phone.
- */
-const RunFollow = ({ item, running }: { item: ItemOf<"user_run">; running: boolean }) => {
-	const { t } = useI18n();
-	const { agent } = useFeed();
-	const { source } = useServices();
-	const follows = useView((s) => supportsFollowing(s.view, item.device));
-	const lets = useLetsPhone(item.device);
-	const [busy, setBusy] = useState(false);
-	const [failure, setFailure] = useState<string | null>(null);
-	const awaited = running && item.awaited === true;
-	const switches = lets && runSwitches(item, follows);
-	if (!awaited && !switches) return null;
-
-	const toggle = async () => {
-		setBusy(true);
-		setFailure(await shareCommand(source, agent, item.id, { id: 0, private: item.private }));
-		setBusy(false);
-	};
-	return (
-		<View style={styles.follow}>
-			{awaited ? <Text style={styles.followText}>{awaitedLabel()}</Text> : null}
-			{switches ? (
-				<Button
-					label={item.private ? t("Share with the agent") : t("Keep private")}
-					small
-					disabled={busy}
-					onPress={() => void toggle()}
-				/>
-			) : null}
-			{failure !== null ? (
-				<Text style={styles.failed} accessibilityRole="alert">
-					{failure}
-				</Text>
-			) : null}
-		</View>
-	);
-};
-
-/**
- * A command you ran with `!`: how long it has run, that it waits for you,
- * or how it ended, with its output when opened once it ended. A program
- * that takes the whole screen, or reads keys one at a time, says to open
- * it on the Mac, since the phone has no keys to give it.
- */
-export const UserRunRow = ({
-	item,
-	opened = false,
-}: {
-	item: ItemOf<"user_run">;
-	/** Whether its output shows at first, once it ended. */
-	opened?: boolean;
-}) => {
-	const { t } = useI18n();
-	const terminal = useView((s) => terminalById(s.view, item.terminal));
-	const [open, setOpen] = useFold(`open:${item.id}`, item.id, opened);
-	const status = runStatus(terminal, item) ?? item.process;
-	const running = status.state === "running";
-	const waits = terminal !== undefined && waitsForYou(terminal);
-	const handoff = handoffOf(running, terminal);
-	const ended = status.state === "exited" ? status : null;
-	const failed = ended !== null && ended.stopped !== true && ended.code !== 0;
-	const row = (
-		<ToolRow
-			icon={Terminal}
-			verb={t("You ran")}
-			target={<Target>{item.command.split("\n")[0] ?? ""}</Target>}
-			meta={
-				handoff !== null ? (
-					handoffPhoneText(handoff, computerWordingNow())
-				) : waits ? (
-					t("Waiting for you")
-				) : ended ? (
-					<Text style={failed ? styles.failed : undefined}>
-						{endedText(ended, item.duration_ms)}
-					</Text>
-				) : null
-			}
-			since={terminal?.started_at ?? item.started_at}
-			running={running && !waits && handoff === null}
-			open={ended ? open : undefined}
-			onToggle={() => setOpen(!open)}
-		>
-			<Output
-				id={item.id}
-				command={item.command}
-				text={item.output}
-				truncated={item.output_truncated}
-			/>
-		</ToolRow>
-	);
-	return (
-		<View style={styles.step}>
-			{row}
-			{running || open ? <RunFollow item={item} running={running} /> : null}
-		</View>
 	);
 };
 
@@ -881,8 +770,6 @@ const styles = StyleSheet.create({
 	clock: { color: color.busyText },
 	failed: { color: color.errorText },
 	indent: { marginLeft: 28 },
-	follow: { marginLeft: 28, alignItems: "flex-start", gap: 6 },
-	followText: { color: color.mutedForeground, fontSize: size.tiny },
 	detail: {
 		marginLeft: 28,
 		overflow: "hidden",

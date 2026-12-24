@@ -31,7 +31,7 @@ import { CircleCheck, CircleX, X } from "../../ui/glyphs";
 import { IconButton } from "../../ui/Header";
 import { notifyError } from "../../ui/notice";
 import { FeedProvider } from "../agent/feed-context";
-import { UserRunRow } from "../agent/ToolRows";
+import { UserRunRow } from "../agent/RanCommands";
 import { tc } from "../macs/wording";
 import { PullButton } from "../pulls/PullChips";
 import { gitWorkIn } from "./git";
