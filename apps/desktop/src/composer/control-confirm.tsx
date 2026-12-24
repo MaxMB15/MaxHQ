@@ -19,6 +19,7 @@ import { deviceName } from "@maxhq/shared/view/select";
 import type { ViewState } from "@maxhq/shared/view/replica";
 import { useSteadyView } from "@/app/services";
 import { PrimaryButton, SecondaryButton } from "@/agent-view/items/card";
+import { WAITING_CARD } from "@/agent-view/request";
 import { Checkbox } from "@/components/ui/checkbox";
 import { SEG, SEG_ITEM } from "@/settings/controls";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
@@ -123,6 +124,8 @@ export const ControlConfirm = ({
 			ref={box}
 			aria-label={title}
 			tabIndex={-1}
+			// Moving to the pane comes back here, not to the text it holds up.
+			{...{ [WAITING_CARD]: "" }}
 			onKeyDown={onKeyDown}
 			className="mx-2 mb-2 flex flex-col gap-2.5 rounded-lg border border-status-busy/40 bg-status-busy/7 p-3 outline-none focus-visible:ring-2 focus-visible:ring-status-busy/30"
 		>

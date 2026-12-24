@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { onMac } from "@/native/platform";
 
+import { focusComposer } from "../pane-focus";
 import {
-	focusComposer,
 	focusFree,
 	heldLook,
 	InputRow,

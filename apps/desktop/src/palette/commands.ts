@@ -12,10 +12,11 @@ import { forkAgent } from "@/app/fork-agent";
 import { openAgent, openNextWaiting } from "@/app/open-agent";
 import type { EditorOpening } from "@/agent-view/open-in";
 import { headerAsks } from "@/agent-view/header-asks";
+import { focusActivePane } from "@/agent-view/pane-focus";
 import { askRewind } from "@/agent-view/rewind-dialog";
 import { canSplit, splitGroup, toggleMaximized } from "@/layout/commands";
 import { panesOf } from "@/layout/panes";
-import { focusComposer, keyHint, SHORTCUTS } from "@/layout/shortcuts";
+import { keyHint, SHORTCUTS } from "@/layout/shortcuts";
 import { openNewAgent } from "@/new-agent/store";
 import { openSettings } from "@/settings/store";
 import { toggleShortcutList } from "@/shortcut-list/store";
@@ -198,7 +199,7 @@ const paneCommands = (services: Services): Entry[] => {
 	const group = mode === "projects" && pullsOf === null ? api?.activeGroup : undefined;
 	// Typing carries on in the pane a command moved, as after its key.
 	const then = (moved: boolean) => {
-		if (moved) focusComposer(services);
+		if (moved) focusActivePane(services);
 	};
 	return [
 		...(api && group && canSplit(group)
@@ -258,7 +259,7 @@ export const commandEntries = (services: Services, context: CommandContext): Ent
 						"next-waiting",
 						t("Open the next agent waiting on you"),
 						() => {
-							if (openNextWaiting(services)) focusComposer(services);
+							if (openNextWaiting(services)) focusActivePane(services);
 						},
 						{ hint: keyHint(SHORTCUTS.nextWaiting), common: true }
 					),

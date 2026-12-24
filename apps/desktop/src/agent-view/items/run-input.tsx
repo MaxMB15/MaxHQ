@@ -41,6 +41,8 @@ import { holdsCommand, keyHint, SHORTCUTS } from "@/layout/shortcuts";
 import { onMac } from "@/native/platform";
 import { cn } from "@/lib/utils";
 
+import { focusComposer } from "../pane-focus";
+
 const KBD =
 	"rounded-[4px] border border-border px-1 font-mono text-[10.5px] text-subtle-foreground";
 
@@ -136,12 +138,6 @@ const typesText = (at: HTMLElement): boolean =>
 	at.isContentEditable ||
 	at.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
 
-/** The agent's pane, which carries its ID. */
-const paneOf = (agent: AgentId): HTMLElement | undefined =>
-	[...document.querySelectorAll<HTMLElement>("[data-agent-pane]")].find(
-		(pane) => pane.dataset.agentPane === agent
-	);
-
 /**
  * Whether focus is free for the terminal panel to take: nowhere, on
  * something you don't type in, or in this agent's composer. Never while
@@ -153,14 +149,6 @@ export const focusFree = (agent: AgentId): boolean => {
 	if (!typesText(at)) return true;
 	const pane = at.closest<HTMLElement>("[data-agent-pane]");
 	return pane?.dataset.agentPane === agent && at.closest(".composer-editor") !== null;
-};
-
-/** Puts focus in the agent's composer, which takes your keys back. */
-export const focusComposer = (agent: AgentId): void => {
-	const editors = [
-		...(paneOf(agent)?.querySelectorAll<HTMLElement>(".composer-editor") ?? []),
-	].filter((editor) => !editor.closest(".answer-field"));
-	editors.at(-1)?.focus();
 };
 
 /** Whether focus is nowhere, so the composer may take it. */

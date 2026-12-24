@@ -43,19 +43,13 @@ import {
 import { useStore } from "zustand";
 
 import { jumpToMessage } from "@/agent-view/jump";
-import { goToWaiting, openAgent } from "@/app/open-agent";
+import { focusActivePane, focusComposer } from "@/agent-view/pane-focus";
+import { openAgent } from "@/app/open-agent";
 import { type Services, useServices, useSteadyView, useUi } from "@/app/services";
 import { type EditorChoice, OpenInSetup, useEditorOpening } from "@/agent-view/open-in";
 import { Marked } from "@/components/marked";
 import { ActivityDot, ConnectionDot } from "@/components/status/dots";
-import {
-	focusComposer,
-	holdsCommand,
-	keyHint,
-	matches,
-	plainHint,
-	SHORTCUTS,
-} from "@/layout/shortcuts";
+import { holdsCommand, keyHint, matches, plainHint, SHORTCUTS } from "@/layout/shortcuts";
 import { cn } from "@/lib/utils";
 import { openNewAgent } from "@/new-agent/store";
 import { openNote } from "@/notes/open";
@@ -114,31 +108,25 @@ import { closePalette, focusedBefore, usePaletteOpen } from "./store";
 /** How often the list works out again what the clock changes, such as a snooze that ends. */
 const CLOCK_MS = 30_000;
 
-// An agent that runs in a terminal has no composer to type in. Focus leaves
-// the one it was in, so what you type next doesn't go to another agent.
-const letGo = (): void => {
-	if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-};
-
 /** Does what an entry stands for. `split` opens an agent or a note beside the focused pane. */
 const follow = (services: Services, target: PaletteTarget, split: boolean): void => {
 	switch (target.kind) {
 		case "agent":
-			letGo();
 			openAgent(services, target.agent, { split });
-			focusComposer(services);
 			// One that waits on you opens at the card it waits on, as ⌘J does.
-			return goToWaiting(services, target.agent);
+			return focusActivePane(services);
 		case "message":
-			letGo();
+			// An agent that runs in a terminal has no composer to type in. Focus
+			// leaves the one it was in, so what you type next doesn't go there.
+			if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 			jumpToMessage(services, target, { split });
-			return focusComposer(services);
+			// To the message, so past a card that waits on you.
+			return void setTimeout(focusComposer, 0, target.agent);
 		case "project":
 			return openNewAgent(services, target.project);
 		case "note":
-			letGo();
 			openNote(services, target.project, target.note, { split });
-			return focusComposer(services);
+			return focusActivePane(services);
 		case "device":
 			return services.ui.getState().selectLink(target.link);
 		case "setting":
