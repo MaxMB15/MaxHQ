@@ -130,7 +130,7 @@ fn a_link_that_names_a_device_another_knows_gets_nothing_until_you_answer() {
     drop(registry);
 
     // What it reports isn't merged as the device.
-    h.report_quiet(hostile.id, LinkEvent::Synced(vec![account_on("victim")]));
+    h.report(hostile.id, LinkEvent::Synced(vec![account_on("victim")]));
     let account = EntityKey::Account(AccountId::derive("victim"));
     assert_eq!(
         h.view.read(|merge| merge.store().get(&account).cloned()),

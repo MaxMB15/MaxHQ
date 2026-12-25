@@ -249,7 +249,7 @@ mod tests {
             nl.id,
             crate::merge::tests::link_state(&claims, crate::merge::tests::connected()),
         );
-        h.report_quiet(nl.id, LinkEvent::Synced(vec![forged()]));
+        h.report(nl.id, LinkEvent::Synced(vec![forged()]));
     }
 
     #[test]
