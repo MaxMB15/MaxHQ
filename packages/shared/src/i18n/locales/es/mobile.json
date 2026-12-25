@@ -730,5 +730,10 @@
 	"Share with the agent": "Compartir con el agente",
 	"MaxHQ can't use this phone's local network": "MaxHQ no puede usar la red local de este teléfono",
 	"iOS keeps MaxHQ off the local network, so this phone can't reach {{name}} at {{address}}. Open Settings and turn on Local Network.": "iOS mantiene a MaxHQ fuera de la red local, así que este teléfono no puede llegar a {{name}} en {{address}}. Abre Ajustes y activa Red local.",
-	"This phone can't make something there.": "Este teléfono no puede crear nada allí."
+	"This phone can't make something there.": "Este teléfono no puede crear nada allí.",
+	"This screen ran into a problem": "Esta pantalla ha tenido un problema",
+	"MaxHQ ran into a problem": "MaxHQ ha tenido un problema",
+	"Your agents keep working. This is what went wrong, for a report:": "Tus agentes siguen trabajando. Esto es lo que ha fallado, por si quieres informar de ello:",
+	"Go back": "Volver",
+	"Copy the details": "Copiar los detalles"
 }

@@ -25,7 +25,15 @@
 
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	type ComponentProps,
+	startTransition,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import {
 	FlatList,
 	KeyboardAvoidingView,
@@ -59,9 +67,11 @@ import { color, radius, size, TOUCH } from "../../theme";
 import { choose } from "../../ui/choose";
 import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { ConnectionDot } from "../../ui/Dot";
+import { FieldInSight } from "../../ui/FieldInSight";
 import { Header, IconButton } from "../../ui/Header";
 import { Chevron, Close, Gear, More, Plus, Search } from "../../ui/Icon";
 import { usePullToRefresh } from "../../ui/Refresh";
+import { StillCard } from "../../ui/StillCard";
 import { type SwipeAction } from "../../ui/SwipeRow";
 import { AdmissionCard } from "../attention/AdmissionCard";
 import { FOCUS_MS, focusIndex, gateFocus, isFocused } from "../attention/run-gate-focus";
@@ -103,6 +113,24 @@ const toggle = (set: ReadonlySet<string>, key: string): Set<string> => {
 	const next = new Set(set);
 	if (!next.delete(key)) next.add(key);
 	return next;
+};
+
+// The items with a yes or a no on them.
+const DECIDED: ReadonlySet<InboxItem["kind"]> = new Set(["admission", "gate", "review", "needs"]);
+
+type CellProps = Pick<
+	ComponentProps<typeof View>,
+	"style" | "onFocusCapture" | "onLayout" | "children"
+> & { readonly item: InboxItem };
+
+/** The list's frame around an item. One you decide on waits for your tap after it moves. */
+const Cell = ({ item, style, onFocusCapture, onLayout, children }: CellProps) => {
+	const Frame = DECIDED.has(item.kind) ? StillCard : View;
+	return (
+		<Frame style={style} onFocusCapture={onFocusCapture} onLayout={onLayout}>
+			{children}
+		</Frame>
+	);
 };
 
 export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
@@ -413,6 +441,7 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 				list.current?.scrollToOffset({ offset: index * averageItemLength, animated: true })
 			}
 			renderItem={renderItem}
+			CellRendererComponent={Cell}
 			contentContainerStyle={styles.content}
 			keyboardShouldPersistTaps="handled"
 			refreshControl={refreshControl}
@@ -431,6 +460,11 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 				</Text>
 			}
 		/>
+	);
+	const framed = (
+		<FieldInSight list={list} style={styles.list}>
+			{body}
+		</FieldInSight>
 	);
 	// The dispatcher's bar keeps the home indicator clear when it's there.
 	const bottom = (devices.length === 0 ? insets.bottom : 0) + 12;
@@ -531,13 +565,13 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 			{status.state === "failed" ? <Text style={styles.note}>{status.message}</Text> : null}
 			{devices.length === 0 ? (
 				<>
-					{body}
+					{framed}
 					{bar}
 					{notice}
 				</>
 			) : (
 				<Dispatcher onOpenAgent={(agent) => navigation.navigate("Agent", { agent })}>
-					{body}
+					{framed}
 					{bar}
 					{notice}
 				</Dispatcher>
@@ -606,6 +640,7 @@ const slop = (height: number) => {
 
 const styles = StyleSheet.create({
 	screen: { flex: 1, backgroundColor: color.background },
+	list: { flex: 1 },
 	content: { paddingHorizontal: 10, paddingTop: 12, paddingBottom: 96, gap: 0 },
 	pressed: { backgroundColor: color.accent },
 	devices: {

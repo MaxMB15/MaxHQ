@@ -7,13 +7,16 @@
 // on its grabber opens the sheet, a swipe down on either closes it. Nothing
 // in a plan runs until you confirm it. The dispatcher runs on the Mac, so
 // the bar says why it can't take a request while that Mac is out of reach.
+// The sheet follows its end as an agent's feed does: scrolled up, it stays
+// where you read until you go back with Latest, or ask or confirm something.
 
 import { t, useI18n } from "@maxhq/shared/i18n";
 
 import { useIsFocused } from "@react-navigation/native";
-import { type ComponentRef, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
 	Animated,
+	FlatList,
 	Keyboard,
 	LayoutAnimation,
 	PanResponder,
@@ -60,7 +63,7 @@ import {
 } from "@maxhq/shared/dispatch/plan";
 import { ANY_PLACE, takesAnswerPills, type Typed } from "@maxhq/shared/pills/answer";
 import { sentence } from "@maxhq/shared/status/format";
-import { feedIndexOf } from "@maxhq/shared/timeline/output";
+import { feedIndexOf, type FeedRow, rowsSince } from "@maxhq/shared/timeline/output";
 import { useTimeline } from "@maxhq/shared/timeline/use-timeline";
 import { attentionOf, deviceName } from "@maxhq/shared/view/select";
 
@@ -69,10 +72,13 @@ import { shownDispatcher } from "../../push/PushSetup";
 import { type Services, useServices, useSteadyView, useView } from "../../services";
 import { color, radius, size, tint, TOUCH } from "../../theme";
 import { Button } from "../../ui/Button";
+import { FieldInSight } from "../../ui/FieldInSight";
 import { Chevron } from "../../ui/Icon";
 import { useReduceMotion } from "../../ui/motion";
 import { FeedProvider, useFeedRows } from "../agent/feed-context";
+import { useFeedFollow } from "../agent/FeedFollow";
 import { FeedItem } from "../agent/FeedRow";
+import { Latest } from "../agent/Latest";
 import { ActionEventCard } from "../attention/ActionCard";
 import { AttentionCard } from "../attention/AttentionCard";
 import { useTypedField } from "../composer/typed-field";
@@ -392,12 +398,26 @@ const Sheet = ({
 		reach.device ? deviceName(s.view, reach.device) : tc("the Mac")
 	);
 	const servers = useView((s) => s.view.tables.model_server);
-	const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
 	const blocked = busy || reach.off !== null;
 	// The Mac's maxd refuses a phone's confirm of Auto or Full access
 	// unless it lets this phone do everything.
 	const lets = useLetsPhone(reach.device);
 	const held = !lets && !!plan && plan.items.some((item) => stepNeedsSwitch(item.step));
+
+	const outcome = (stop: () => void) => (
+		<>
+			{ran ? (
+				<Results run={ran} onOpenAgent={onOpenAgent} />
+			) : plan ? (
+				<PlanItems key={plan.id} plan={plan} lets={lets} onOpen={stop} />
+			) : null}
+			{note ? (
+				<Text accessibilityRole="alert" style={styles.note}>
+					{note}
+				</Text>
+			) : null}
+		</>
+	);
 
 	return (
 		<>
@@ -416,28 +436,21 @@ const Sheet = ({
 					/>
 				</View>
 			</View>
-			<ScrollView
-				ref={scroller}
-				contentContainerStyle={styles.content}
-				onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: false })}
-				keyboardShouldPersistTaps="handled"
-			>
-				{talking ? (
-					kept && <Conversation agent={talking} device={device} />
-				) : (
+			{talking ? (
+				kept && (
+					<Conversation key={talking.id} agent={talking} device={device} busy={busy}>
+						{outcome}
+					</Conversation>
+				)
+			) : (
+				<ScrollView
+					contentContainerStyle={styles.content}
+					keyboardShouldPersistTaps="handled"
+				>
 					<Text style={styles.hint}>{noConversationHint(busy)}</Text>
-				)}
-				{ran ? (
-					<Results run={ran} onOpenAgent={onOpenAgent} />
-				) : plan ? (
-					<PlanItems key={plan.id} plan={plan} lets={lets} />
-				) : null}
-				{note ? (
-					<Text accessibilityRole="alert" style={styles.note}>
-						{note}
-					</Text>
-				) : null}
-			</ScrollView>
+					{outcome(() => {})}
+				</ScrollView>
+			)}
 			{!ran && plan ? (
 				<View style={styles.actions}>
 					<Text style={styles.confirmHint}>{t(CONFIRM_HINT)}</Text>
@@ -474,43 +487,74 @@ const toggled = (set: ReadonlySet<number>, index: number): Set<number> => {
 /** What the conversation shows, with the actions the dispatcher asks you to do. */
 const withActions = (item: TimelineItem): boolean => inConversation(item) || item.kind === "action";
 
+const renderRow = ({ item: row }: { item: FeedRow }) => <FeedItem id={row.id} gap={row.gap} />;
+
 /**
- * What was said and asked, with each question answered in place. Its
- * reading and tool calls stay on the agent's own screen.
+ * What was said and asked, with each question answered in place, and under
+ * it what `children` draws, which calls `stop` before something in it opens.
+ * Its reading and tool calls stay on the agent's own screen.
  */
-const Conversation = ({ agent, device }: { agent: Agent; device: string }) => {
+const Conversation = ({
+	agent,
+	device,
+	busy,
+	children,
+}: {
+	agent: Agent;
+	device: string;
+	/** Whether something you sent is on its way, which the sheet goes to its end for. */
+	busy: boolean;
+	children: (stop: () => void) => ReactNode;
+}) => {
 	const { source } = useServices();
 	const timeline = useTimeline(source, agent.id);
 	const rows = useFeedRows(timeline.store, withActions);
+	const follow = useFeedFollow(rows, true);
+	const { end, stop } = follow;
+	useEffect(() => {
+		if (busy) end();
+	}, [busy, end]);
 	const asking = useView((s) => attentionOf(s.view, agent));
 	// The question it waits on, when the feed has no card for it yet.
 	const pending = asking && feedIndexOf(rows, asking.id) < 0 ? asking : undefined;
 	return (
 		<FeedProvider agent={agent} device={device} store={timeline.store}>
-			{/* One block in the sheet, whose own gap would add to the rows' spacing. */}
-			<View>
-				{rows.map((row) => (
-					<FeedItem key={row.id} id={row.id} gap={row.gap} />
-				))}
-				{pending ? (
-					<View style={styles.pending}>
-						{isAction(pending) ? (
-							<ActionEventCard
-								event={pending}
-								agent={agent.id}
-								vendor={agent.vendor}
-							/>
-						) : (
-							<AttentionCard
-								prompt={promptOfEvent(pending)}
-								vendor={agent.vendor}
-								place={device}
-							/>
-						)}
-					</View>
+			<FieldInSight list={follow.props.ref} style={styles.conversation}>
+				<FlatList
+					renderItem={renderRow}
+					contentContainerStyle={styles.rows}
+					keyboardShouldPersistTaps="handled"
+					ListFooterComponent={
+						<View style={styles.under}>
+							{pending ? (
+								<View key={pending.id}>
+									{isAction(pending) ? (
+										<ActionEventCard
+											event={pending}
+											agent={agent.id}
+											vendor={agent.vendor}
+										/>
+									) : (
+										<AttentionCard
+											prompt={promptOfEvent(pending)}
+											vendor={agent.vendor}
+											place={device}
+										/>
+									)}
+								</View>
+							) : null}
+							{isWorking(agent) ? (
+								<Text style={styles.waiting}>{t(WORKING_HINT)}</Text>
+							) : null}
+							{children(stop)}
+						</View>
+					}
+					{...follow.props}
+				/>
+				{follow.away ? (
+					<Latest fresh={rowsSince(follow.away, rows)} onPress={() => end()} />
 				) : null}
-				{isWorking(agent) ? <Text style={styles.waiting}>{t(WORKING_HINT)}</Text> : null}
-			</View>
+			</FieldInSight>
 		</FeedProvider>
 	);
 };
@@ -520,12 +564,24 @@ const Conversation = ({ agent, device }: { agent: Agent; device: string }) => {
  * lines. Unless the Mac `lets` this phone do everything, an item that
  * names Auto or Full access says it needs the switch.
  */
-const PlanItems = ({ plan, lets }: { plan: Plan; lets: boolean }) => {
+const PlanItems = ({
+	plan,
+	lets,
+	onOpen,
+}: {
+	plan: Plan;
+	lets: boolean;
+	/** Called as an item opens or closes, so the sheet stays where it is. */
+	onOpen: () => void;
+}) => {
 	const { t } = useI18n();
 
 	const view = useSteadyView();
 	const [opened, setOpened] = useState<ReadonlySet<number>>(() => new Set());
-	const onToggle = (index: number) => setOpened(toggled(opened, index));
+	const onToggle = (index: number) => {
+		onOpen();
+		setOpened(toggled(opened, index));
+	};
 	return (
 		<View style={styles.section} accessibilityLabel={t("Plan")}>
 			<Text style={styles.sectionTitle}>{sentence(planSummary(view, plan))}</Text>
@@ -643,9 +699,12 @@ const styles = StyleSheet.create({
 	},
 	title: { flex: 1, color: color.mutedForeground, fontSize: size.meta },
 	content: { paddingHorizontal: 14, paddingTop: 6, paddingBottom: 14, gap: 12 },
-	pending: { marginTop: 12 },
+	conversation: { flex: 1 },
+	// The rows carry their own gaps.
+	rows: { paddingHorizontal: 14, paddingTop: 6, paddingBottom: 14 },
+	under: { marginTop: 12, gap: 12 },
 	hint: { color: color.mutedForeground, fontSize: size.meta },
-	waiting: { marginTop: 12, color: color.mutedForeground, fontSize: size.meta },
+	waiting: { color: color.mutedForeground, fontSize: size.meta },
 	note: { color: color.errorText, fontSize: size.meta },
 	section: { gap: 6 },
 	sectionTitle: { color: color.foreground, fontSize: size.small, fontWeight: "600" },

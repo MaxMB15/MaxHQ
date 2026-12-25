@@ -9,8 +9,10 @@
 // questions with their options and a box for your own answer, and Dismiss
 // beside its submit button skips them and stops the turn. A card that asks
 // for your consent, or about an agent reaching past its grant, lays itself
-// out, as does one about access the agent doesn't have. Once it's answered
-// it says how, and an answer that came too late says so.
+// out, as does one about access the agent doesn't have. What you tick and
+// type stays when the card goes, until it's answered, but a secret goes with
+// its card. Once it's answered it says how, and an answer that came too late
+// says so.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -44,9 +46,11 @@ import { color, font, radius, size, tint } from "../../theme";
 import { Button } from "../../ui/Button";
 import { ActivityDot } from "../../ui/Dot";
 import { AttachedField, Input } from "../../ui/Field";
+import { StillCard } from "../../ui/StillCard";
 import { PatchView } from "../agent/PatchView";
 import { AccessBlock } from "./AccessBlock";
 import { ConsentBlock } from "./ConsentBlock";
+import { typedAnswers, useTyped } from "./kept";
 import { DETAIL_LINES, moreBelow, type Prompt } from "./prompt";
 import { usePromptTones } from "./prompt-prefs";
 import { MoveBlock } from "./MoveBlock";
@@ -106,8 +110,15 @@ export const AttentionCard = ({
 		if (state.state === "sent") void Haptics.notificationAsync(Success);
 		if (state.state === "failed") void Haptics.notificationAsync(Warning);
 	}, [state.state]);
-	const [text, setText] = useState("");
-	const [choices, setChoices] = useState<Record<string, Choice>>({});
+	const [typed, type] = useTyped(prompt.attention);
+	const setText = (text: string) => type({ text });
+	// The answers to questions that ask for a secret, which are never kept.
+	const [secrets, setSecrets] = useState<Readonly<Record<string, Choice>>>({});
+	const choices = { ...typed.choices, ...secrets };
+	const over = prompt.decided !== null || state.state === "sent" || state.state === "late";
+	useEffect(() => {
+		if (over) typedAnswers.drop(prompt.attention);
+	}, [over, prompt.attention]);
 	const [full, setFull] = useState(false);
 	const [lines, setLines] = useState(0);
 	const busy = state.state === "sending" || state.state === "sent";
@@ -115,7 +126,10 @@ export const AttentionCard = ({
 	const open = waits && !readOnly;
 	const questions =
 		prompt.questions.length > 0 ? questionsAnswer(prompt.questions, choices) : null;
-	const choose = (id: string, choice: Choice) => setChoices((all) => ({ ...all, [id]: choice }));
+	const choose = ({ id, secret }: Question, choice: Choice) =>
+		secret
+			? setSecrets((all) => ({ ...all, [id]: choice }))
+			: type({ choices: { [id]: choice } });
 	// A card that asks for your consent lays itself out, with its own buttons.
 	const [first] = prompt.questions;
 	const consent = first?.consent ?? null;
@@ -141,7 +155,7 @@ export const AttentionCard = ({
 				: null;
 
 	return (
-		<View
+		<StillCard
 			style={[
 				styles.card,
 				inbox ? styles.inboxCard : styles.feedCard,
@@ -235,7 +249,7 @@ export const AttentionCard = ({
 						key={question.id}
 						question={question}
 						choice={choices[question.id] ?? NO_CHOICE}
-						onChange={(choice) => choose(question.id, choice)}
+						onChange={(choice) => choose(question, choice)}
 					/>
 				))
 			) : null}
@@ -256,18 +270,18 @@ export const AttentionCard = ({
 			) : null}
 			{open && prompt.deny ? (
 				<AttachedField
-					value={text}
+					value={typed.text}
 					onChange={setText}
 					placeholder={t("Why not, or what to do instead")}
 					label={vendor === "codex" ? t("Reason for declining") : t("Reason for denying")}
 					button={prompt.deny.label}
 					danger
 					disabled={busy}
-					onSubmit={() => prompt.deny && submit(denyAnswer(prompt.deny, text))}
+					onSubmit={() => prompt.deny && submit(denyAnswer(prompt.deny, typed.text))}
 				/>
 			) : open && prompt.acceptsText ? (
 				<AttachedField
-					value={text}
+					value={typed.text}
 					onChange={setText}
 					placeholder={
 						prompt.permission ? t("Or say what to do instead") : t("Your answer")
@@ -276,7 +290,7 @@ export const AttentionCard = ({
 					button={t("Send")}
 					disabled={busy}
 					needsText
-					onSubmit={() => submit({ type: "text", text: text.trim() })}
+					onSubmit={() => submit({ type: "text", text: typed.text.trim() })}
 				/>
 			) : null}
 			{open && prompt.questions.length > 0 && !consent ? (
@@ -322,7 +336,7 @@ export const AttentionCard = ({
 				sent={skipping ? dismissSent(vendor) : null}
 			/>
 			{state.state === "failed" ? <Text style={styles.failed}>{state.message}</Text> : null}
-		</View>
+		</StillCard>
 	);
 };
 

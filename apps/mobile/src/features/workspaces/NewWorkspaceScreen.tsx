@@ -48,6 +48,7 @@ import { choose } from "../../ui/choose";
 import { ConnectionDot } from "../../ui/Dot";
 import { Input } from "../../ui/Field";
 import { Header } from "../../ui/Header";
+import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { Toggle } from "../../ui/Toggle";
 import { Buttons } from "../devices/section";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
@@ -225,7 +226,12 @@ const Form = ({
 	};
 
 	return (
-		<ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+		<ScrollView
+			contentContainerStyle={styles.content}
+			keyboardShouldPersistTaps="handled"
+			keyboardDismissMode="interactive"
+			automaticallyAdjustKeyboardInsets
+		>
 			<Text style={styles.body}>
 				{t(
 					"A container on a device with Incus, with the project's repo cloned in it. MaxHQ checks what the container can reach before any agent starts there."
@@ -310,7 +316,7 @@ export const NewWorkspaceScreen = ({ navigation, route }: ScreenProps<"NewWorksp
 	const [made, setMade] = useState<{ id: WorkspaceId; instance: string } | null>(null);
 	const close = () => navigation.goBack();
 	return (
-		<View style={styles.screen}>
+		<KeyboardScreen style={styles.screen}>
 			<Header
 				title={t("New workspace")}
 				sheet
@@ -325,7 +331,7 @@ export const NewWorkspaceScreen = ({ navigation, route }: ScreenProps<"NewWorksp
 					made={(id, instance) => setMade({ id, instance })}
 				/>
 			)}
-		</View>
+		</KeyboardScreen>
 	);
 };
 

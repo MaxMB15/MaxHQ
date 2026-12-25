@@ -4,12 +4,15 @@
 // The strip over a screen while the phone reaches none of its devices:
 // offline when the phone has no network, reconnecting, or saved data, with
 // when a device last answered. It's tinted in the color of the connection
-// dot that says the same.
+// dot that says the same. Offline shows at once, and the others only after
+// a few seconds, as banner-wait.ts tells.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { useNetInfo } from "@react-native-community/netinfo";
-import { StyleSheet, Text, View } from "react-native";
+import { useEffect } from "react";
+import { AppState, StyleSheet, Text, View } from "react-native";
+import { useStore } from "zustand";
 
 import { useNow } from "@maxhq/shared/lib/clock";
 import { phoneOnline } from "@maxhq/shared/status/phone-network";
@@ -17,6 +20,7 @@ import { connectionBanner } from "@maxhq/shared/status/reach";
 
 import { useViewOf } from "../services";
 import { color, radius, size, tint } from "../theme";
+import { createBannerWait } from "./banner-wait";
 import { ConnectionDot } from "./Dot";
 
 const TONE = {
@@ -28,6 +32,21 @@ const TONE = {
 // The only table the banner reads.
 const LINKS = ["device_link"] as const;
 
+const wait = createBannerWait(AppState.currentState !== "background");
+
+/** Whether the phone went without a device long enough to say so. */
+const useWaited = (without: boolean): boolean => {
+	useEffect(() => wait.without(without), [without]);
+	useEffect(() => {
+		const watch = AppState.addEventListener("change", (state) => {
+			// Under a system sheet the app is inactive, which closes no links.
+			if (state === "active" || state === "background") wait.onScreen(state === "active");
+		});
+		return () => watch.remove();
+	}, []);
+	return useStore(wait.over);
+};
+
 export const ConnectionBanner = () => {
 	useI18n();
 
@@ -35,7 +54,8 @@ export const ConnectionBanner = () => {
 	const now = useNow(10_000);
 	const online = phoneOnline(useNetInfo());
 	const banner = connectionBanner(view, { online, now });
-	if (!banner) return null;
+	const waited = useWaited(banner !== null);
+	if (!banner || (banner.tone !== "offline" && !waited)) return null;
 	const tone = TONE[banner.tone];
 	return (
 		<View

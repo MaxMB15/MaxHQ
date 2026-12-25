@@ -708,5 +708,10 @@
 	"Share with the agent": "Delen met de agent",
 	"MaxHQ can't use this phone's local network": "MaxHQ kan het lokale netwerk van deze telefoon niet gebruiken",
 	"iOS keeps MaxHQ off the local network, so this phone can't reach {{name}} at {{address}}. Open Settings and turn on Local Network.": "iOS houdt MaxHQ van het lokale netwerk, dus deze telefoon kan {{name}} niet bereiken op {{address}}. Open Instellingen en zet Lokaal netwerk aan.",
-	"This phone can't make something there.": "Deze telefoon kan daar niets aanmaken."
+	"This phone can't make something there.": "Deze telefoon kan daar niets aanmaken.",
+	"This screen ran into a problem": "Er ging iets mis op dit scherm",
+	"MaxHQ ran into a problem": "Er ging iets mis in MaxHQ",
+	"Your agents keep working. This is what went wrong, for a report:": "Je agents werken gewoon door. Dit ging er mis, voor een melding:",
+	"Go back": "Terug",
+	"Copy the details": "Details kopiëren"
 }
