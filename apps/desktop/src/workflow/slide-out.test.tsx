@@ -77,7 +77,11 @@ describe("the slide-out", () => {
 	it("opens the Workflow tab from the header chip, and the lead keeps its last tab", async () => {
 		renderApp();
 		await openLead("Search filters");
-		fireEvent.click(screen.getByRole("button", { name: /^Workflow, Search filters, / }));
+		const chip = screen.getByRole("button", { name: /^Workflow, Search filters, / });
+		// A long name gives way, and never the steps.
+		expect(within(chip).getByText("pipeline")).toHaveClass("truncate");
+		expect(within(chip).getByText(/^\d+\/\d+$/)).not.toHaveClass("truncate");
+		fireEvent.click(chip);
 		const panel = screen.getByRole("complementary", { name: "Sub-agents of Search filters" });
 		expect(within(panel).getByRole("tab", { name: "Workflow" })).toHaveAttribute(
 			"aria-selected",
@@ -95,9 +99,17 @@ describe("the slide-out", () => {
 	it("puts the latest run's chip on the lead's row, which opens its Workflow tab", async () => {
 		renderApp();
 		const row = await within(agents()).findByRole("option", { name: /Search filters/ });
-		expect(row).toHaveTextContent(/pipeline \d+\/\d+/);
+		// How far it is, whole, and the run's and the workflow's names on hover.
+		const steps = within(row).getByText(/^\d+\/\d+$/);
+		expect(row).not.toHaveTextContent("pipeline");
+		expect(steps.closest(".truncate")).toBeNull();
+		expect(steps.parentElement).toHaveClass("shrink-0");
+		expect(steps.parentElement).toHaveAttribute(
+			"title",
+			expect.stringMatching(/^Search filters, pipeline \d+\/\d+$/)
+		);
 		expect(row).toHaveAccessibleName(/Search filters, \d+ of \d+ done/);
-		fireEvent.click(within(row).getByText(/^pipeline /));
+		fireEvent.click(steps);
 		const panel = screen.getByRole("complementary", { name: "Sub-agents of Search filters" });
 		expect(within(panel).getByRole("tab", { name: "Workflow" })).toHaveAttribute(
 			"aria-selected",

@@ -33,6 +33,27 @@
       "title": "Updates"
     },
     {
+      "id": "settings/tour",
+      "link": "maxhq://settings/tour",
+      "terms": [
+        "Tour and help",
+        "Your first agent",
+        "Start the tour",
+        "Sample project",
+        "Offer to show me how",
+        "Show me how",
+        "Ask the dispatcher",
+        "Start an agent",
+        "Answer an approval",
+        "Review and commit",
+        "Change an agent's model",
+        "Connect a device",
+        "Pair a phone",
+        "Schedule a task"
+      ],
+      "title": "Tour and help"
+    },
+    {
       "id": "settings/keyboard",
       "link": "maxhq://settings/keyboard",
       "terms": [
@@ -1973,6 +1994,51 @@
       "id": "view/settings",
       "link": "maxhq://settings",
       "title": "Settings"
+    },
+    {
+      "id": "view/tour-first",
+      "link": "maxhq://tour/first",
+      "title": "Show me: Your first agent"
+    },
+    {
+      "id": "view/tour-dispatcher",
+      "link": "maxhq://tour/dispatcher",
+      "title": "Show me: Ask the dispatcher"
+    },
+    {
+      "id": "view/tour-start-agent",
+      "link": "maxhq://tour/start-agent",
+      "title": "Show me: Start an agent"
+    },
+    {
+      "id": "view/tour-answer",
+      "link": "maxhq://tour/answer",
+      "title": "Show me: Answer an approval"
+    },
+    {
+      "id": "view/tour-commit",
+      "link": "maxhq://tour/commit",
+      "title": "Show me: Review and commit"
+    },
+    {
+      "id": "view/tour-model",
+      "link": "maxhq://tour/model",
+      "title": "Show me: Change an agent's model"
+    },
+    {
+      "id": "view/tour-device",
+      "link": "maxhq://tour/device",
+      "title": "Show me: Connect a device"
+    },
+    {
+      "id": "view/tour-phone",
+      "link": "maxhq://tour/phone",
+      "title": "Show me: Pair a phone"
+    },
+    {
+      "id": "view/tour-task",
+      "link": "maxhq://tour/task",
+      "title": "Show me: Schedule a task"
     }
   ]
 }

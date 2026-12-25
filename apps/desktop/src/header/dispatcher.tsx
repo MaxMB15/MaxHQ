@@ -33,6 +33,7 @@ import { useTimeline } from "@/agent-view/use-timeline";
 import { openAgent } from "@/app/open-agent";
 import { useServices, useView } from "@/app/services";
 import { useMeantKeys, useSettled } from "@/lib/meant-keys";
+import { tourMark } from "@/tour/mark";
 import { type RowContext, RowProvider } from "@maxhq/shared/agent-view/context";
 import type { Agent, AttentionAnswer, AttentionId, InlineRef } from "@maxhq/shared/bindings";
 import {
@@ -65,6 +66,7 @@ import type { Draft } from "@maxhq/shared/pills/draft";
 import { imageNote } from "@maxhq/shared/composer/images";
 import { linkForDevice, modelsOf } from "@maxhq/shared/view/select";
 
+import { useDispatcherPanel } from "./dispatcher-panel";
 import { useDispatcherAccount } from "./dispatcher-prefs";
 import { ChatButtons, ChatsList, inDialog, MovedBar, useChatPanel } from "./dispatcher/chats";
 import { PlanView, Results } from "./dispatcher/plan";
@@ -172,7 +174,7 @@ export const DispatchBox = () => {
 	const dispatcher = useView((s) => (mac ? s.view.tables.dispatcher.get(mac) : undefined));
 	const talking = useView((s) => talkingTo(s.view, state, dispatcher));
 	const plan = shownPlan(state, dispatcher);
-	const [open, setOpen] = useState(false);
+	const [open, setOpen] = useDispatcherPanel();
 	const [focused, setFocused] = useState(false);
 	const box = useRef<HTMLDivElement>(null);
 	const input = useRef<AnswerFieldHandle>(null);
@@ -219,7 +221,7 @@ export const DispatchBox = () => {
 		};
 		document.addEventListener("pointerdown", onDown);
 		return () => document.removeEventListener("pointerdown", onDown);
-	}, [open]);
+	}, [open, setOpen]);
 
 	// Esc dismisses the plan, or with none closes the panel.
 	const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
@@ -264,7 +266,10 @@ export const DispatchBox = () => {
 			onKeyDown={onKeyDown}
 			className="relative mx-auto h-[34px] max-w-[780px] min-w-0 flex-[1_1_520px]"
 		>
-			<div className="absolute top-0 right-0 left-0 z-[110] flex flex-col gap-[6px]">
+			<div
+				{...tourMark("dispatcher")}
+				className="absolute top-0 right-0 left-0 z-[110] flex flex-col gap-[6px]"
+			>
 				<AnswerField
 					ref={input}
 					value={{ text, refs }}

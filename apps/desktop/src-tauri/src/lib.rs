@@ -15,6 +15,7 @@ mod mac_maxd;
 mod native;
 mod notify;
 mod privacy;
+mod sample;
 mod screen;
 mod suggest;
 mod terminal;
@@ -122,6 +123,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             notify::open_notification_settings,
             privacy::full_disk_access,
             privacy::open_full_disk_access_settings,
+            sample::make_sample_project,
+            sample::remove_sample_project,
             screen::screen_on,
             screen::set_screen_on,
             suggest::suggestions_supported,

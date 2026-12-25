@@ -4,8 +4,8 @@
 // Links that open a view of the app, such as maxhq://settings/open-in in a
 // dispatcher's answer: a place in Settings, an agent, a project's settings
 // or pull requests, a note, a device's page or a card of its settings, or
-// the projects or devices view. A link to a Settings page from before
-// opens where that page went.
+// the projects or devices view, or a tour. A link to a Settings page from
+// before opens where that page went.
 
 import type { ComponentProps } from "react";
 
@@ -15,6 +15,7 @@ import { parseViewLink, type ViewLink } from "@maxhq/shared/guide/view-link";
 import { linkForDevice } from "@maxhq/shared/view/select";
 import { openNote } from "@/notes/open";
 import { openSettings } from "@/settings/store";
+import { startTour } from "@/tour/store";
 
 import { openAgent } from "./open-agent";
 import { type Services, useServicesIfAny } from "./services";
@@ -42,6 +43,8 @@ export const openViewLink = (services: Services, link: ViewLink): void => {
 		}
 		case "mode":
 			return services.ui.getState().setMode(link.mode);
+		case "tour":
+			return startTour(services, link.tour);
 	}
 };
 

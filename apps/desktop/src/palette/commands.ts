@@ -26,6 +26,7 @@ import { startNote } from "@/sidebar/project-menu";
 import { toggleSidebar } from "@/sidebar/toggle";
 import { confirmAndStart } from "@/sidebar/update-capsule";
 import { openNewTask } from "@/tasks/new-task";
+import { startTour } from "@/tour/store";
 import type { Agent, Timestamp, TurnId } from "@maxhq/shared/bindings";
 import type { UpdatePlan } from "@maxhq/shared/fleet/update-view";
 import { projectForge } from "@maxhq/shared/forge/sign-ins";
@@ -38,6 +39,8 @@ import type { ViewState } from "@maxhq/shared/view/replica";
 import { needsYou } from "@maxhq/shared/view/select";
 import { deviceTasks } from "@maxhq/shared/tasks/place";
 import { dispatcherDevice } from "@maxhq/shared/dispatch/reach";
+import { TOUR_IDS, TOUR_TITLE } from "@maxhq/shared/tour/tour";
+import { tourOf } from "@maxhq/shared/tour/tours";
 
 /** What the commands are worked out from, besides the window's own state. */
 export type CommandContext = {
@@ -182,6 +185,19 @@ const elsewhereCommands = (services: Services, { view, agent }: CommandContext):
 	];
 };
 
+// One line for each tour, found by what you'd ask, such as "how do I commit".
+// One with nothing to show it on says so once you pick it.
+const tourCommands = (services: Services): Entry[] =>
+	TOUR_IDS.map((id) => {
+		const { detail, terms } = tourOf(id);
+		return command(
+			`tour:${id}`,
+			t("Show me: {{title}}", { title: t(TOUR_TITLE[id]) }),
+			() => startTour(services, id),
+			{ detail, terms: [...terms, t("How do I"), t("Help"), t("Tutorial")] }
+		);
+	});
+
 // The run shows in the sidebar's devices list, so that comes into view.
 const updateAll = (services: Services, plan: UpdatePlan) => () => {
 	services.ui.getState().setMode("devices");
@@ -224,6 +240,7 @@ export const commandEntries = (services: Services, context: CommandContext): Ent
 			hint: keyHint(SHORTCUTS.shortcuts),
 			common: true,
 		}),
+		...tourCommands(services),
 		...(updates && updates.rows.length > 0
 			? [
 					command("update", t("Update everything"), updateAll(services, updates), {

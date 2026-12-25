@@ -34,6 +34,7 @@ import { gitlabSettingsOf } from "@maxhq/shared/forge/gitlab-settings";
 import { deviceTasks, shownTaskDevice } from "@maxhq/shared/tasks/place";
 import { deviceName } from "@maxhq/shared/view/select";
 import { cn } from "@/lib/utils";
+import { tourMark } from "@/tour/mark";
 
 import {
 	ConfirmButton,
@@ -215,6 +216,7 @@ export const ScheduledTasksSettingsPage = () => {
 						) : null}
 						<button
 							type="button"
+							{...tourMark("new-task")}
 							className={cn(PRIMARY, "ml-auto")}
 							onClick={() => setEditing({ task: null, home: shown })}
 						>

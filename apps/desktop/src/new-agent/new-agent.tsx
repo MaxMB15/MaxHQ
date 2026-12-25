@@ -29,6 +29,7 @@ import { LocalMaxdNotice } from "@/main-area/local-maxd";
 import { agreedMode } from "@/settings/auto-consent";
 import { sendFirstSettingsFor } from "@/settings/project";
 import { noticesOf } from "@/sidebar/notices";
+import { tourMark } from "@/tour/mark";
 
 import { AGENT_FIELD, AgentPickers } from "./agent-pickers";
 import { BranchField } from "./branch-field";
@@ -202,51 +203,56 @@ const Form = ({
 				/>
 			</label>
 
-			<label className="flex flex-col gap-1.5">
-				<Label>{translate("First message")}</Label>
-				<textarea
-					ref={message}
-					value={choices.first}
-					onChange={(e) => pick({ first: e.target.value })}
-					{...typing}
-					placeholder={translate("Optional. What should it work on?")}
-					rows={4}
-					className={cn(AGENT_FIELD, "resize-none py-2 leading-normal")}
-				/>
-			</label>
+			<div {...tourMark("start-agent")} className="flex flex-col gap-4">
+				<label className="flex flex-col gap-1.5">
+					<Label>{translate("First message")}</Label>
+					<textarea
+						ref={message}
+						value={choices.first}
+						onChange={(e) => pick({ first: e.target.value })}
+						{...typing}
+						placeholder={translate("Optional. What should it work on?")}
+						rows={4}
+						className={cn(AGENT_FIELD, "resize-none py-2 leading-normal")}
+					/>
+				</label>
 
-			<div className="flex items-center gap-2">
-				<p
-					role="status"
-					className={cn(
-						"min-w-0 flex-1 text-[11.5px]",
-						failed ? "text-status-error-text" : "text-muted-foreground"
-					)}
-				>
-					{status}
-				</p>
-				{changed ? (
-					<button
-						type="button"
-						disabled={busy}
-						onClick={clear}
-						className="inline-flex h-[30px] items-center rounded-[7px] px-2.5 text-[12.5px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+				<div className="flex items-center gap-2">
+					<p
+						role="status"
+						className={cn(
+							"min-w-0 flex-1 text-[11.5px]",
+							failed ? "text-status-error-text" : "text-muted-foreground"
+						)}
 					>
-						{translate("Clear")}
+						{status}
+					</p>
+					{changed ? (
+						<button
+							type="button"
+							disabled={busy}
+							onClick={clear}
+							className="inline-flex h-[30px] items-center rounded-[7px] px-2.5 text-[12.5px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+						>
+							{translate("Clear")}
+						</button>
+					) : null}
+					<Dialog.Close className="inline-flex h-[30px] items-center rounded-[7px] border border-input bg-secondary px-3 text-[12.5px] text-foreground hover:bg-accent">
+						{translate("Cancel")}
+					</Dialog.Close>
+					<button
+						type="submit"
+						{...tourMark("start")}
+						title={translate("Start agent {{keyHint}}", { keyHint: keyHint(START) })}
+						disabled={!ready}
+						className="inline-flex h-[30px] items-center gap-2 rounded-[7px] bg-primary px-3 text-[12.5px] font-[650] text-primary-foreground shadow-lit enabled:hover:brightness-110 disabled:opacity-50"
+					>
+						{busy ? translate("Starting") : translate("Start agent")}
+						<span className="text-[10.5px] font-medium opacity-70">
+							{keyHint(START)}
+						</span>
 					</button>
-				) : null}
-				<Dialog.Close className="inline-flex h-[30px] items-center rounded-[7px] border border-input bg-secondary px-3 text-[12.5px] text-foreground hover:bg-accent">
-					{translate("Cancel")}
-				</Dialog.Close>
-				<button
-					type="submit"
-					title={translate("Start agent {{keyHint}}", { keyHint: keyHint(START) })}
-					disabled={!ready}
-					className="inline-flex h-[30px] items-center gap-2 rounded-[7px] bg-primary px-3 text-[12.5px] font-[650] text-primary-foreground shadow-lit enabled:hover:brightness-110 disabled:opacity-50"
-				>
-					{busy ? translate("Starting") : translate("Start agent")}
-					<span className="text-[10.5px] font-medium opacity-70">{keyHint(START)}</span>
-				</button>
+				</div>
 			</div>
 		</form>
 	);

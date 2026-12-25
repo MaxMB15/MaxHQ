@@ -18,6 +18,8 @@ import { ariaKeys, keyHint, SHORTCUTS } from "@/layout/shortcuts";
 import { cn } from "@/lib/utils";
 import { openNewAgent } from "@/new-agent/store";
 import { SkillChanges } from "@/skills/skill-changes";
+import { tourMark } from "@/tour/mark";
+import { TourOffer } from "@/tour/offer";
 import type { SidebarMode } from "@maxhq/shared/ui/store";
 
 import { AddDeviceButton } from "./add-device";
@@ -111,6 +113,7 @@ const ProjectsFooter = () => {
 	return (
 		<button
 			type="button"
+			{...tourMark("new-agent")}
 			title={t("New agent {{key}}", { key: key })}
 			aria-keyshortcuts={ariaKeys(SHORTCUTS.newAgent)}
 			onClick={() => openNewAgent(services)}
@@ -165,15 +168,25 @@ export const Sidebar = () => {
 			className="flex w-full min-w-0 flex-col border-r border-sidebar-border bg-sidebar px-1.5 py-2"
 		>
 			<ModeSwitch />
-			<Admissions />
-			<RunGates />
-			{mode === "projects" ? (
-				<>
-					<NeedsYou />
-					<SkillChanges />
-					<FilterField />
-				</>
-			) : null}
+			{/* What waits for you takes half the column at most, so the list and
+			    the buttons under it stay in reach. Past that each part scrolls by
+			    itself. Needs you and the skill changes shrink first, down to their
+			    first row, so an open run card keeps the most room. */}
+			<div className="flex max-h-1/2 shrink-0 flex-col">
+				<ScrollArea className="flex flex-col has-[section]:mb-2.5">
+					<Admissions />
+					<RunGates />
+				</ScrollArea>
+				{mode === "projects" ? (
+					<>
+						<NeedsYou />
+						<ScrollArea className="flex shrink-99 flex-col has-[section]:mb-2.5 has-[section]:min-h-7">
+							<SkillChanges />
+						</ScrollArea>
+					</>
+				) : null}
+			</div>
+			{mode === "projects" ? <FilterField /> : null}
 			<ScrollArea className="flex-1" viewportClassName="flex flex-col gap-0.5">
 				{mode === "projects" ? <ProjectList /> : <DeviceList />}
 			</ScrollArea>
@@ -181,6 +194,7 @@ export const Sidebar = () => {
 				<>
 					<SelectionBar />
 					<InboxNotice />
+					<TourOffer />
 					<ProjectsFooter />
 				</>
 			) : (

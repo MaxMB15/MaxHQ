@@ -16711,6 +16711,14 @@ export type RuntimeSupport =
  */
 "url_only";
 
+/**  A sample project the app made. */
+export type SampleFolder = {
+	/**  The folder. */
+	path: string,
+	/**  Whether it's a git repository, which showing its changes needs. */
+	git: boolean,
+};
+
 /**
  *  The file an export went to, for the menu to name it and the next export
  *  to start in the same folder.

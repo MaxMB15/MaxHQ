@@ -9,7 +9,7 @@ How to send a prompt to an agent on a schedule, from a webhook or on GitHub or G
 
 ## Make a scheduled task
 <!-- id: scheduled-tasks/new -->
-<!-- covers: settings/scheduled-tasks -->
+<!-- covers: view/tour-task settings/scheduled-tasks -->
 
 A scheduled task sends a prompt to an agent each time it runs. Its device runs it, so a task on another device runs whether your computer is on or not. Click New task in Settings › Scheduled tasks.
 

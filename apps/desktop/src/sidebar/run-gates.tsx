@@ -10,7 +10,9 @@
 // first, in a second step on the card that names the environment and the
 // jobs and takes an optional comment where the forge keeps one, unless
 // Settings say this Mac shouldn't. The bell and a click on a notification
-// open a card here too.
+// open a card here too. The sidebar gives the cards only so much room, so
+// an open one keeps its row at the top and its buttons at the bottom while
+// what's between them scrolls.
 //
 // Once the forge takes an answer, the gate's row gives way to its review
 // in the same place: who answered and when, and the run's jobs as they
@@ -68,6 +70,9 @@ const BUTTON =
 const QUIET = cn(BUTTON, "border border-input bg-secondary text-foreground hover:bg-accent");
 const NO = cn(BUTTON, "border border-input bg-secondary text-status-error-text hover:bg-accent");
 const YES = cn(BUTTON, "bg-primary font-semibold text-primary-foreground hover:bg-primary/90");
+// The answers' line, which stays in sight as the card scrolls behind it.
+const BUTTONS =
+	"sticky bottom-0 -mx-2.5 -mb-2 flex flex-wrap items-center justify-end gap-2 rounded-b-md bg-card px-2.5 py-2";
 
 /** The DOM id of a gate's row, which the bell scrolls to. */
 export const runGateRowId = (gate: RunGate): string => `run-gate-${gate.id}`;
@@ -112,12 +117,18 @@ const Step = ({
 	useI18n();
 	const [comment, setComment] = useState("");
 	const field = useId();
+	// What the answer does shows from its first line, though the focus is
+	// further down.
+	const form = useRef<HTMLFormElement>(null);
+	useEffect(() => form.current?.scrollIntoView?.({ block: "start" }), []);
 	const approve = answering.answer === "approve";
 	const WORDS = answerWords(card);
 	return (
 		<form
+			ref={form}
 			aria-label={answerHeading(card, answering.answer)}
-			className="mt-2 flex flex-col gap-1.5 border-t border-sidebar-border pt-2"
+			// Clear of the card's row, which stays at the top.
+			className="mt-2 flex scroll-mt-7 flex-col gap-1.5 border-t border-sidebar-border pt-2"
 			onSubmit={(event) => {
 				event.preventDefault();
 				onSend(comment);
@@ -146,7 +157,7 @@ const Step = ({
 					<p className="text-[11px] text-muted-foreground">{WORDS.publicNote}</p>
 				</>
 			) : null}
-			<div className="flex items-center justify-end gap-2">
+			<div className={BUTTONS}>
 				<button
 					ref={WORDS.takesComment ? undefined : first}
 					type="button"
@@ -192,7 +203,9 @@ const Card = ({
 	const [failure, setFailure] = useState<string | null>(null);
 	// The answer you went for last, whose button gets the focus back.
 	const [picked, setPicked] = useState<GateAnswer>("approve");
-	const { ask, button } = useAskFocus<HTMLButtonElement>(answering !== null && confirm);
+	const { ask, button } = useAskFocus<HTMLButtonElement>(answering !== null && confirm, {
+		preventScroll: true,
+	});
 	const canAnswer = answerable(view, gate);
 	const why = unanswerableNote(view, gate);
 	const WORDS = answerWords(card);
@@ -273,11 +286,18 @@ const Card = ({
 					onSend={(comment) => void send(answering.answer, comment)}
 				/>
 			) : (
-				<div className="mt-2 flex items-center gap-2">
-					<ForgeLink url={card.url} label={card.forgeLink} />
+				<>
+					{/* Not beside the answers, which leave it no room at the sidebar's width. */}
+					<div className="mt-2 flex">
+						<ForgeLink url={card.url} label={card.forgeLink} />
+					</div>
 					{canAnswer ? (
-						<>
-							<span className="flex-1" />
+						<div className={BUTTONS}>
+							{failure ? (
+								<p role="alert" className="w-full text-status-error-text">
+									{failure}
+								</p>
+							) : null}
 							<button
 								ref={picked === "reject" ? button : undefined}
 								type="button"
@@ -298,15 +318,10 @@ const Card = ({
 							>
 								{answering?.answer === "approve" ? WORDS.sending : WORDS.approve}
 							</button>
-						</>
+						</div>
 					) : null}
-				</div>
+				</>
 			)}
-			{failure ? (
-				<p role="alert" className="mt-1.5 text-[11.5px] text-status-error-text">
-					{failure}
-				</p>
-			) : null}
 		</div>
 	);
 };
@@ -415,16 +430,18 @@ const Row = ({
 	now: Timestamp;
 	children: (cardId: string) => ReactNode;
 }) => {
+	const whole = useRef<HTMLDivElement>(null);
 	const row = useRef<HTMLButtonElement>(null);
 	const cardId = `${rowId}-card`;
-	// The bell or a notification asked for this card: bring it into view.
+	// Its card opens under it, past the bottom of the cards' room. The bell or
+	// a notification that asked for it gives its row the focus as well.
 	useEffect(() => {
-		if (!open || asked === 0) return;
-		row.current?.scrollIntoView?.({ block: "nearest" });
-		row.current?.focus({ preventScroll: true });
+		if (!open) return;
+		whole.current?.scrollIntoView?.({ block: "nearest" });
+		if (asked > 0) row.current?.focus({ preventScroll: true });
 	}, [open, asked]);
 	return (
-		<div>
+		<div ref={whole}>
 			<button
 				ref={row}
 				id={rowId}
@@ -432,7 +449,10 @@ const Row = ({
 				aria-expanded={open}
 				aria-controls={open ? cardId : undefined}
 				onClick={() => toggleRunGate(id)}
-				className="flex h-7 w-full items-center gap-2 rounded-md px-1.5 text-left text-[12.5px] text-secondary-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:bg-accent"
+				className={cn(
+					"flex h-7 w-full items-center gap-2 rounded-md px-1.5 text-left text-[12.5px] text-secondary-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:bg-accent",
+					open && "sticky top-0 z-10 bg-sidebar"
+				)}
 			>
 				{icon}
 				<span className="min-w-0 flex-1 truncate">{title}</span>
@@ -491,7 +511,7 @@ export const RunGates = () => {
 						})
 					: t("Runs you answered")
 			}
-			className="mx-1 mb-2.5 flex shrink-0 flex-col gap-0.5"
+			className="mx-1 mb-2.5 flex shrink-0 flex-col gap-0.5 last:mb-0"
 		>
 			{entries.map((entry) =>
 				entry.kind === "gate" ? (

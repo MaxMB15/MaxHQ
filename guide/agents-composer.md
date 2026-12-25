@@ -10,7 +10,7 @@ How to start an agent, talk to it, answer what it asks, and keep track of many a
 ## Start an agent
 
 <!-- id: agents-composer/start -->
-<!-- covers: view/agent shortcut/new-agent shortcut/start-the-agent-in-the-new-agent-form settings/device/new-agents -->
+<!-- covers: view/tour-start-agent view/agent shortcut/new-agent shortcut/start-the-agent-in-the-new-agent-form settings/device/new-agents -->
 
 Press ⌘N, or click **New agent** at the foot of the sidebar or in a project's menu. MaxHQ starts the agent and holds it, and its pane opens once it's up.
 
@@ -38,6 +38,15 @@ The mode says what an agent may do without asking you. Pick it in the New agent 
 - **Full access** never asks. Use it in a workspace container.
 
 Each device sets the **Default mode** for new agents in its **New agents** card. It's Auto on a Mac and Full access on Windows and Linux until you change it. Running agents keep theirs.
+
+## Change an agent's model
+
+<!-- id: agents-composer/model -->
+<!-- covers: view/tour-model -->
+
+The model an agent runs is under its message box. Click it for the list, and pick another. The agent's next message runs on it, and a turn that's under way ends on the one it has.
+
+A model of another account moves the agent there.
 
 ## Set how hard an agent thinks
 
@@ -241,7 +250,7 @@ A picture zooms from 10% to 800%.
 ## Answer an approval card
 
 <!-- id: agents-composer/approval -->
-<!-- covers: shortcut/send-the-picked-answer-on-a-card-that-waits-on-you -->
+<!-- covers: view/tour-answer shortcut/send-the-picked-answer-on-a-card-that-waits-on-you -->
 
 When an agent wants to run a command or make an edit its mode doesn't allow, it shows a **Permission request** (Claude Code) or **Approval request** (Codex) card, and waits.
 
@@ -303,7 +312,7 @@ The same menu can copy the session ID, **Export as Markdown…** or **Copy as Ma
 <!-- id: agents-composer/inbox -->
 <!-- covers: shortcut/open-the-next-agent-waiting-on-you shortcut/settle-and-go-to-the-next-agent-waiting-or-settle-the-picked-ones shortcut/pin-or-unpin-the-chosen-agents shortcut/undo-the-last-change-while-its-notice-shows settings/device/settling -->
 
-The sidebar works as an inbox: agents that need you rise to **Needs you**, and the bell in the title bar counts them.
+The sidebar works as an inbox: agents that need you rise to **Needs you**, and the bell in the title bar counts them among your notifications.
 
 1. Press ⌘J to open the next agent waiting on you.
 2. When you're done with it, press ⇧⌘S to settle it and go to the next one.
@@ -640,6 +649,7 @@ A diff over 1,000 lines waits behind a button, and one over 512 KB isn't shown.
 ## Commit, push and open a PR
 
 <!-- id: agents-composer/commit -->
+<!-- covers: view/tour-commit -->
 
 Click **Commit** at the top of an agent's **Changes** pane to commit its work yourself, without asking the agent.
 

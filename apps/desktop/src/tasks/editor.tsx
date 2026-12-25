@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { AGENT_FIELD, AgentPickers } from "@/new-agent/agent-pickers";
 import { Picker } from "@/new-agent/picker";
 import { ConfirmButton, Label, PRIMARY, SECONDARY, StatusNote } from "@/settings/controls";
+import { tourMark } from "@/tour/mark";
 import type { DeviceId, Task } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import {
@@ -120,6 +121,7 @@ const Form = ({
 
 	return (
 		<form
+			{...tourMark("task-form")}
 			aria-label={saved ? t("Edit task") : t("New task")}
 			className="flex flex-col gap-4"
 			onSubmit={(e) => {

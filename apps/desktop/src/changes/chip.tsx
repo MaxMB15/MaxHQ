@@ -13,6 +13,7 @@ import { useServices } from "@/app/services";
 import { ariaKeys, keyHint, SHORTCUTS } from "@/layout/shortcuts";
 import { panesOf } from "@/layout/panes";
 import { useWindowVisible } from "@/layout/shown";
+import { tourMark } from "@/tour/mark";
 import type { AgentId } from "@maxhq/shared/bindings";
 import { filesText } from "@maxhq/shared/changes/look";
 import { t, formatNumber, useI18n } from "@maxhq/shared/i18n";
@@ -44,6 +45,7 @@ export const ChangesChip = ({
 	return (
 		<button
 			type="button"
+			{...tourMark("changes")}
 			aria-label={label}
 			aria-keyshortcuts={ariaKeys(SHORTCUTS.changes)}
 			title={`${label} ${keyHint(SHORTCUTS.changes)}`}

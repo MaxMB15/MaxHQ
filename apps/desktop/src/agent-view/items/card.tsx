@@ -10,6 +10,7 @@ import { type FocusEvent, type KeyboardEvent, type ReactNode, useCallback, useRe
 import type { Timestamp } from "@maxhq/shared/bindings";
 import { isInside, typesInto, useMeantKeys } from "@/lib/meant-keys";
 import { cn } from "@/lib/utils";
+import { tourMark } from "@/tour/mark";
 import { formatDuration, showHidden } from "@maxhq/shared/status/format";
 
 import { useWaitingCard } from "../conversation-cards";
@@ -171,6 +172,7 @@ export const WaitingCard = ({
 			aria-label={label}
 			tabIndex={still ? undefined : -1}
 			data-waiting-card={still ? undefined : ""}
+			{...(still ? null : tourMark("answer"))}
 			data-accent={accent}
 			{...guard}
 			onKeyDown={onKey}

@@ -219,6 +219,11 @@
 	   popups, menus, hover cards, the sub-agent panel, the usage card and
 	   the dispatch field while it's open. */
 	--scrim: rgb(0 0 0 / 0.5);
+	/* Over the rest of the window while a tour lights a control up. You
+	   still read what's under it and see where things are, so it's lighter
+	   over a dialog, whose scrim dims the rest already. */
+	--tour-dim: rgb(4 6 10 / 0.32);
+	--tour-dim-soft: rgb(4 6 10 / 0.16);
 	--popup-shadow: 0 18px 48px -12px rgb(0 0 0 / 0.7), 0 2px 6px rgb(0 0 0 / 0.4);
 	--menu-shadow: 0 18px 40px -16px rgb(0 0 0 / 0.75);
 	--hover-shadow: 0 14px 32px -12px rgb(0 0 0 / 0.7);
@@ -397,6 +402,8 @@
 
 	/* Shadows tinted with the text's own ink, and much lighter. */
 	--scrim: rgb(15 23 42 / 0.3);
+	--tour-dim: rgb(15 23 42 / 0.2);
+	--tour-dim-soft: rgb(15 23 42 / 0.1);
 	--popup-shadow: 0 18px 48px -12px rgb(15 23 42 / 0.24), 0 2px 6px rgb(15 23 42 / 0.08);
 	--menu-shadow: 0 18px 40px -16px rgb(15 23 42 / 0.26), 0 1px 3px rgb(15 23 42 / 0.06);
 	--hover-shadow: 0 14px 32px -12px rgb(15 23 42 / 0.24);

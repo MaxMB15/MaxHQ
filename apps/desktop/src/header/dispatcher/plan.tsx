@@ -33,6 +33,7 @@ import { useMeantKeys } from "@/lib/meant-keys";
 import { cn } from "@/lib/utils";
 import { PRIMARY, SECONDARY } from "@/settings/controls";
 import { openSettings } from "@/settings/store";
+import { tourMark } from "@/tour/mark";
 
 import { StepFiles } from "./step-files";
 
@@ -73,6 +74,7 @@ export const PlanView = ({
 	return (
 		<section
 			aria-label={t("Plan")}
+			{...tourMark("plan")}
 			className="flex shrink-0 flex-col gap-2 border-t border-sidebar-border px-4 py-3"
 		>
 			<p className="text-[12.5px] font-[600] text-foreground">
@@ -163,6 +165,7 @@ export const PlanView = ({
 					className={PRIMARY}
 					disabled={busy}
 					aria-keyshortcuts={keys ? "Enter" : undefined}
+					{...tourMark("confirm")}
 					onClick={onConfirm}
 				>
 					{t("Confirm")}

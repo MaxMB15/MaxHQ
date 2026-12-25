@@ -31,6 +31,7 @@ import { cn } from "@/lib/utils";
 import { Picker } from "@/new-agent/picker";
 import { FIELD, Label } from "@/settings/controls";
 import { scrub } from "@/settings/result";
+import { tourMark } from "@/tour/mark";
 import type { AccountId, DeviceId, LinkId } from "@maxhq/shared/bindings";
 import type {
 	SetupHint,
@@ -635,6 +636,7 @@ export const AddDeviceButton = ({ className }: { className: string }) => {
 		<>
 			<button
 				type="button"
+				{...tourMark("add-device")}
 				className={className}
 				onClick={() => {
 					setOpened((n) => n + 1);
@@ -657,7 +659,7 @@ export const AddDeviceButton = ({ className }: { className: string }) => {
 				</svg>
 				{t("Add device")}
 			</button>
-			<Dialog open={open} onOpenChange={setOpen}>
+			<Dialog open={open} onOpenChange={setOpen} {...tourMark("add-device-form")}>
 				<Wizard key={opened} onClose={() => setOpen(false)} />
 			</Dialog>
 		</>

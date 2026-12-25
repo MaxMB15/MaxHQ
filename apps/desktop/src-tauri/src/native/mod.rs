@@ -245,7 +245,7 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
 }
 
 /// Runs blocking native work on Tauri's blocking pool.
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, NativeError> {
     tauri::async_runtime::spawn_blocking(work)
@@ -391,6 +391,11 @@ pub async fn describe_paths(
 pub async fn trash_offered(app: State<'_, App>, path: String) -> Result<(), NativeError> {
     let path = app.offered().check(&path)?;
     blocking(move || trash_file(&path, platform::trash)).await?
+}
+
+/// Moves a file or folder of the app's own to the Trash.
+pub(crate) fn trash(path: &Path) -> Result<(), NativeError> {
+    platform::trash(path)
 }
 
 /// Moves `path` to the Trash with `trash` if it's a plain file.

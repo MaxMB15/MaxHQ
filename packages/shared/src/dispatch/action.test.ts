@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { AdminAction, Entity, Plan } from "../bindings";
+import type { AdminAction, Entity, Plan, Weekday } from "../bindings";
 import { agent, device, entities, project } from "../test/build";
 import { applySnapshot } from "../view/replica";
 
@@ -152,6 +152,28 @@ describe("an agent or a task the dispatcher started at once", () => {
 			undo: "ready",
 		});
 		expect(stepCard(view(), step({ undo: "key-old" })).undo).toBe("gone");
+	});
+
+	it("keeps the capital of a day it names", () => {
+		const on = (days: Weekday[]) =>
+			stepCard(
+				view(),
+				step({
+					step: {
+						type: "schedule_task",
+						device: "dev-mac",
+						name: "Typos",
+						prompt: "Check it",
+						trigger: { type: "at", days, time: { hour: 9, minute: 0 }, zone: "UTC" },
+						target: {
+							type: "task",
+							target: { type: "agent", device: "dev-mac", agent: "a-login" },
+						},
+					},
+				})
+			).line;
+		expect(on(["monday"])).toContain("that runs Mon at 09:00");
+		expect(on([])).toContain("that runs daily at 09:00");
 	});
 
 	it("says what it started and where", () => {

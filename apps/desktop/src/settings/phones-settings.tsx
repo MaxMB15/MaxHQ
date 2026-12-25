@@ -17,6 +17,7 @@ import { useServices, useSteadyView } from "@/app/services";
 import { ConsentCard } from "@/components/consent-card";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
+import { tourMark } from "@/tour/mark";
 import { useAction } from "@maxhq/shared/lib/use-action";
 import type { DeviceId, PhoneDevice, PhoneId, PhonePairing } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -56,6 +57,7 @@ const Code = ({ pairing }: { pairing: PhonePairing }) => {
 	return (
 		<svg
 			role="img"
+			{...tourMark("pair-code")}
 			aria-label={translate("Pairing code")}
 			viewBox={`-2 -2 ${size + 4} ${size + 4}`}
 			shapeRendering="crispEdges"
@@ -147,6 +149,7 @@ const AddPhone = ({ devices }: { devices: readonly PhoneDevice[] }) => {
 				<span className="flex items-center gap-2.5">
 					<button
 						type="button"
+						{...tourMark("pair-phone")}
 						className={PRIMARY}
 						disabled={busy || through === null}
 						onClick={() => void show()}

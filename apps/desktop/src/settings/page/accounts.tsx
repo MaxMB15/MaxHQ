@@ -9,6 +9,7 @@
 
 import { useServices, useViewOf } from "@/app/services";
 import { cn } from "@/lib/utils";
+import { tourMark } from "@/tour/mark";
 import type { EntityKind } from "@maxhq/shared/view/replica";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -66,7 +67,7 @@ export const AccountsCard = () => {
 	);
 	return (
 		<Section title={translate("Logins")}>
-			<div className="overflow-x-auto">
+			<div {...tourMark("agent-setup")} className="overflow-x-auto">
 				<table className="w-full border-collapse text-left text-[12.5px]">
 					<thead>
 						<tr className="border-b border-sidebar-border text-[11.5px] text-muted-foreground">

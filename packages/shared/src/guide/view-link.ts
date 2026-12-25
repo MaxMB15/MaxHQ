@@ -5,6 +5,8 @@
 // a dispatcher's answer. VIEWS lists the views a link reaches, and the
 // guide's map is made from it, so a new kind of link needs a guide section.
 
+import { TOUR_IDS, TOUR_TITLE, type TourId } from "../tour/tour";
+
 /** A view a link opens. */
 export type ViewLink =
 	| { readonly kind: "settings"; readonly page: string | null }
@@ -12,13 +14,18 @@ export type ViewLink =
 	| { readonly kind: "project"; readonly project: string; readonly tab: ProjectTab }
 	| { readonly kind: "note"; readonly project: string; readonly note: string }
 	| { readonly kind: "device"; readonly device: string; readonly card: string | null }
-	| { readonly kind: "mode"; readonly mode: "projects" | "devices" };
+	| { readonly kind: "mode"; readonly mode: "projects" | "devices" }
+	/** A tour, which starts where it shows its first step. */
+	| { readonly kind: "tour"; readonly tour: TourId };
 
 /** Where a project's link opens: its settings, a tab of them, or its pull requests. */
 export type ProjectTab = "general" | "skills" | "pulls";
 
 /** What every view link starts with. */
 const VIEW_LINK = "maxhq://";
+
+/** The link that starts a tour, such as maxhq://tour/commit. */
+export const linkForTour = (tour: TourId): string => `${VIEW_LINK}tour/${tour}`;
 
 /** A view a link reaches, with its link. Braces mark what the link fills in. */
 export type ViewEntry = {
@@ -40,6 +47,11 @@ export const VIEWS: readonly ViewEntry[] = [
 	{ id: "view/note", title: "A note", link: "maxhq://note/{project}/{note}" },
 	{ id: "view/device", title: "A device's page", link: "maxhq://device/{device}" },
 	{ id: "view/settings", title: "Settings", link: "maxhq://settings" },
+	...TOUR_IDS.map((tour) => ({
+		id: `view/tour-${tour}`,
+		title: `Show me: ${TOUR_TITLE[tour]}`,
+		link: linkForTour(tour),
+	})),
 ];
 
 const TABS: readonly ProjectTab[] = ["general", "skills", "pulls"];
@@ -80,6 +92,10 @@ export const parseViewLink = (href: string): ViewLink | null => {
 			return (first === "projects" || first === "devices") && second === undefined
 				? { kind: "mode", mode: first }
 				: null;
+		case "tour": {
+			const tour = TOUR_IDS.find((id) => id === first);
+			return tour !== undefined && second === undefined ? { kind, tour } : null;
+		}
 		default:
 			return null;
 	}

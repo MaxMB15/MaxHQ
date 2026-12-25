@@ -84,6 +84,7 @@ import { PORT_PROMPTS_TERMS, PortPromptsSection } from "../port-prompts-settings
 import { projectTerms } from "../project-settings";
 import { SCHEDULED_TASKS_TERMS } from "../scheduled-tasks-settings";
 import { SIDEBAR_TERMS, SidebarSettingsPage } from "../sidebar-settings";
+import { TOUR_TERMS, TourSettings } from "../tour-settings";
 import { UPDATES_TERMS, UpdatesSettingsPage } from "../updates-settings";
 import { ACCOUNTS_TERMS, AccountsCard } from "./accounts";
 import type { DetailEntry, SearchIndex } from "./find";
@@ -98,7 +99,7 @@ export type GroupEntry = {
 };
 
 export const GROUPS: readonly GroupEntry[] = [
-	{ group: "general", label: "General", hint: "Look, language and updates" },
+	{ group: "general", label: "General", hint: "Look, language, updates and help" },
 	{ group: "chat", label: "Chat", hint: "The composer, the sidebar, the dispatcher" },
 	{ group: "notifications", label: "Notifications", hint: "What MaxHQ tells you, and where" },
 	{
@@ -158,6 +159,13 @@ export const PAGE: readonly PageEntry[] = [
 		scope: "mac",
 		terms: UPDATES_TERMS,
 		Body: UpdatesSettingsPage,
+	},
+	{
+		card: "tour",
+		title: "Tour and help",
+		scope: "mac",
+		terms: TOUR_TERMS,
+		Body: TourSettings,
 	},
 	{
 		card: "keyboard",
@@ -375,6 +383,7 @@ export const PAGE: readonly PageEntry[] = [
 export const ALSO: Partial<Record<PageCard | DeviceCardId | OwnView["kind"], string>> = {
 	appearance: "Dark mode, light mode",
 	updates: "Version, new release",
+	tour: "Tutorial, onboarding, getting started, hints",
 	keyboard: "Hotkeys, key bindings",
 	"open-in": "VS Code, Cursor, editor",
 	notifications: "Alerts, sounds, banners",
