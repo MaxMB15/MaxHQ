@@ -275,9 +275,7 @@ jobs:
         uses: ./.github/actions/setup-frontend
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
-        with:
-          toolchain: stable
+        uses: ./.github/actions/setup-rust
 
       - name: Build maxd, maxd-vm and the app
         env:
@@ -585,9 +583,8 @@ jobs:
         uses: ./.github/actions/setup-frontend
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
+        uses: ./.github/actions/setup-rust
         with:
-          toolchain: stable
           # The core's two Apple targets, as apps/mobile/scripts/native.ts
           # lists them.
           targets: aarch64-apple-ios,aarch64-apple-ios-sim
