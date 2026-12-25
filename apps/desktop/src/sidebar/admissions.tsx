@@ -34,7 +34,7 @@ export const Admissions = () => {
 				count: rows.length,
 				countText: formatNumber(rows.length),
 			})}
-			className="mx-1 mb-2.5 flex shrink-0 flex-col gap-0.5"
+			className="mx-1 mb-2.5 flex shrink-0 flex-col gap-0.5 last:mb-0"
 		>
 			{rows.map(({ card, link }) => (
 				<button
@@ -44,7 +44,7 @@ export const Admissions = () => {
 					onClick={() => {
 						if (link !== null) selectLink(link);
 					}}
-					className="flex h-7 items-center gap-2 rounded-md px-1.5 text-left text-[12.5px] text-secondary-foreground hover:bg-accent hover:text-foreground disabled:hover:bg-transparent"
+					className="flex h-7 items-center gap-2 rounded-md px-1.5 text-left text-[12.5px] text-secondary-foreground hover:bg-accent hover:text-foreground focus-visible:-outline-offset-2 disabled:hover:bg-transparent"
 				>
 					<ShieldAlert
 						aria-hidden

@@ -19,9 +19,14 @@ export const focusNowhere = (): boolean => {
 /**
  * For a button that turns into a question in its place. `ask` goes on the
  * question's safe answer, which takes the focus as it shows, and `button`
- * on the button, which gets the focus back once the question goes.
+ * on the button, which gets the focus back once the question goes. A
+ * question that scrolls to its own start sets `preventScroll`: WebKit
+ * scrolls to what has the focus a moment later, and past that start.
  */
-export const useAskFocus = <Button extends HTMLElement>(asking: boolean) => {
+export const useAskFocus = <Button extends HTMLElement>(
+	asking: boolean,
+	{ preventScroll }: FocusOptions = {}
+) => {
 	const answer = useRef<HTMLElement>(null);
 	const ask = useCallback((element: HTMLElement | null) => {
 		answer.current = element;
@@ -29,10 +34,10 @@ export const useAskFocus = <Button extends HTMLElement>(asking: boolean) => {
 	const button = useRef<Button>(null);
 	const asked = useRef(false);
 	useEffect(() => {
-		if (asking) answer.current?.focus();
+		if (asking) answer.current?.focus({ preventScroll });
 		else if (asked.current && focusNowhere()) button.current?.focus();
 		asked.current = asking;
-	}, [asking]);
+	}, [asking, preventScroll]);
 	return { ask, button };
 };
 

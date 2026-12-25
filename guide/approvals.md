@@ -35,7 +35,7 @@ A GitLab is watched by each device signed in to it in a way that may approve, un
 
 <!-- id: approvals/where -->
 
-- A card at the top of the sidebar, under any program asking to get in, one row for each run that waits, oldest first, with how long it has waited. Click a row to open its card in place, and again to close it.
+- A card at the top of the sidebar, under any program asking to get in, one row for each run that waits, oldest first, with how long it has waited. Click a row to open its card in place, and again to close it. The cards and Needs you take half of the sidebar at most and scroll past that, and an open card keeps its buttons in sight.
 - Your phones get one push for each environment a run waits on, time-sensitive, under the Approvals switch, which is on at first. There's no reminder. Tap it to open the card. Its one button is Reject, which waits for the phone to unlock; approving takes the card, since a notification shows only part of the run.
 - Your computer shows a notification once for each, with the prompt sound, under the Approvals alert in Settings › Notifications. Click it to open the card in the sidebar.
 - The bell lists it under Now, as "Waits for your review" with its jobs, and the badge counts it until the run moves on. Click the row to open the card. Earlier keeps it afterward, and a click there opens the newest run that still waits.

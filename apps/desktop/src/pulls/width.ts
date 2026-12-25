@@ -13,8 +13,8 @@ export const PULL_WIDTH_KEY = "maxhq.pull-width";
 export const MIN_WIDTH = 340;
 /** What stays beside the panel for the agent or the list it's open next to. */
 export const ROOM_BESIDE = 340;
-/** The widest the panel is until you drag it. */
-export const DEFAULT_WIDTH = 520;
+/** The widest the panel is until you drag it, for a diff's lines of about 90 letters. */
+export const DEFAULT_WIDTH = 760;
 
 /** The panel's width in pixels, or null for the default. */
 type PullWidth = { readonly width: number | null };

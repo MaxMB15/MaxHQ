@@ -480,7 +480,18 @@ describe("the PR viewer", () => {
 		).toBeInTheDocument();
 	});
 
+	it("takes the room a wide window has, and says how wide it shows", async () => {
+		const shown = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(690);
+		renderApp();
+		const panel = await openPull(141);
+		const edge = within(panel).getByRole("separator", { name: "Resize the pull request" });
+		expect(edge).toHaveAttribute("aria-valuenow", "690");
+		expect(panel.style.getPropertyValue("--beside")).toBe("min(760px, 46%)");
+		shown.mockRestore();
+	});
+
 	it("gets wider by its edge, and keeps that", async () => {
+		vi.stubGlobal("innerWidth", 1600);
 		renderApp();
 		const panel = await openPull(141);
 		const edge = within(panel).getByRole("separator", { name: "Resize the pull request" });

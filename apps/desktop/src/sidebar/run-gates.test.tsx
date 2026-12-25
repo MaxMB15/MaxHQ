@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import App from "@/App";
 import { DEFAULT_APPROVAL_PREFS, setApprovalPrefs } from "@/app/approval-prefs";
@@ -156,11 +156,69 @@ const renderAnswering = (
 
 const GATE: Entity = { entity: "run_gate", ...gate() };
 
+// jsdom lays nothing out and has no scrollIntoView. Which part each call asks for tells.
+const intoView = vi.fn<(this: Element, options?: ScrollIntoViewOptions | boolean) => void>();
+beforeAll(() => {
+	Element.prototype.scrollIntoView = intoView;
+});
+afterAll(() => {
+	delete (Element.prototype as Partial<Element>).scrollIntoView;
+});
+
 /** Opens the sample gate's card. */
 const openCard = async () => {
 	fireEvent.click(await screen.findByRole("button", { name: new RegExp(TITLE) }));
 	return screen.getByRole("region", { name: TITLE });
 };
+
+describe("an open card in the sidebar", () => {
+	it("takes no room from the agents and New agent past half the sidebar", async () => {
+		renderAnswering([GATE, SIGNED_IN]);
+		const card = await openCard();
+		const nav = screen.getByRole("navigation", { name: "Agents" });
+		const waiting = [...nav.children].find((part) => part.contains(card))!;
+		expect(waiting).toHaveClass("max-h-1/2");
+		expect(waiting).toContainElement(screen.getByRole("region", { name: /agents need you$/ }));
+		expect(waiting).not.toContainElement(screen.getByRole("searchbox"));
+		expect(nav.lastElementChild).toHaveTextContent(/^New agent/);
+		// The cards scroll apart from Needs you, which stays in sight under them.
+		const cards = card.closest("[data-slot=scroll-area-viewport]")!;
+		expect(cards).not.toContainElement(within(nav).getByText("Needs you"));
+	});
+
+	it("keeps its row and its answers in sight as it scrolls", async () => {
+		renderAnswering([GATE, SIGNED_IN]);
+		const card = await openCard();
+		const answersOf = (name: string) =>
+			within(card).getByRole("button", { name }).parentElement;
+		expect(screen.getByRole("button", { name: new RegExp(TITLE) })).toHaveClass(
+			"sticky",
+			"top-0"
+		);
+		expect(answersOf("Approve")).toHaveClass("sticky", "bottom-0");
+		fireEvent.click(within(card).getByRole("button", { name: "Approve" }));
+		expect(answersOf("Approve and start")).toHaveClass("sticky", "bottom-0");
+	});
+
+	it("scrolls to its card as it opens, and to what an answer does before you send it", async () => {
+		renderAnswering([GATE, SIGNED_IN]);
+		const row = await screen.findByRole("button", { name: new RegExp(TITLE) });
+		intoView.mockClear();
+		const card = await openCard();
+		expect(intoView.mock.contexts).toEqual([row.parentElement]);
+		expect(row.parentElement).toContainElement(card);
+
+		intoView.mockClear();
+		const focused = vi.spyOn(HTMLElement.prototype, "focus");
+		fireEvent.click(within(card).getByRole("button", { name: "Approve" }));
+		// From its first line, also in a sidebar too low for the whole step.
+		expect(intoView.mock.contexts).toEqual([within(card).getByRole("form")]);
+		expect(intoView).toHaveBeenCalledWith({ block: "start" });
+		expect(within(card).getByLabelText("Comment for GitHub")).toHaveFocus();
+		expect(focused).toHaveBeenLastCalledWith({ preventScroll: true });
+		focused.mockRestore();
+	});
+});
 
 describe("approving and rejecting a run from its card", () => {
 	afterEach(() => setApprovalPrefs(DEFAULT_APPROVAL_PREFS));
@@ -207,9 +265,11 @@ describe("approving and rejecting a run from its card", () => {
 		const card = await openCard();
 		fireEvent.click(within(card).getByRole("button", { name: "Reject" }));
 		fireEvent.click(within(card).getByRole("button", { name: "Reject the run" }));
-		expect(await within(card).findByRole("alert")).toHaveTextContent(
-			"The GitHub App can't review deployments yet."
-		);
+		const why = await within(card).findByRole("alert");
+		expect(why).toHaveTextContent("The GitHub App can't review deployments yet.");
+		// Beside the answers, which stay in sight as the card scrolls.
+		const reject = within(card).getByRole("button", { name: "Reject" });
+		expect(why.parentElement).toBe(reject.parentElement);
 		expect(answers).toEqual([[gate().id, "reject", ""]]);
 	});
 

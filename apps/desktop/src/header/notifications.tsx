@@ -304,9 +304,10 @@ export const NotificationBell = () => {
 			>
 				<BellIcon />
 				{count ? (
+					// It starts at the bell's shoulder and grows away from it.
 					<span
 						aria-hidden
-						className="absolute -top-px -right-0.5 h-[15px] min-w-[15px] rounded-lg bg-status-ready px-1 text-center text-[10px] leading-[15px] font-bold text-status-ready-foreground"
+						className="absolute -top-1 left-[17px] h-[15px] min-w-[15px] rounded-lg bg-status-ready px-1 text-center text-[10px] leading-[15px] font-bold text-status-ready-foreground"
 					>
 						{formatNumber(count)}
 					</span>

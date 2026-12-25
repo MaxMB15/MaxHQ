@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// One agent's row in the projects view: the activity dot, the title, a chip
-// for its CPU or memory once either runs high, its PR chips when it has a PR
-// linked, its latest workflow run's chip, a To do chip while actions it
+// One agent's row in the projects view: the activity dot, the title, its
+// latest workflow run's chip, a chip for its CPU or memory once either runs
+// high, its PR chips when it has a PR linked, a To do chip while actions it
 // asked of you wait, a few words on the right, or a
 // muted Asleep once its idle CLI stopped, a cloud while an inbox change
 // waits for the device, and the connection dot. A click
@@ -429,9 +429,9 @@ const RowView = ({
 					/>
 				) : null}
 				<ClockedActivityDot agent={agent} view={latest} every={ROW_CLOCK_MS} />
-				{/* The usage chip shows whole or not at all: once the title would
-				    drop below 40% of the row the chip wraps onto a second line this
-				    box hides, and the title takes its room. */}
+				{/* The run and usage chips show whole or not at all: once the title
+				    would drop below 40% of the row, the last one wraps onto a second
+				    line this box hides, and the title takes its room. */}
 				<span className="flex h-6 min-w-[40%] flex-1 flex-wrap items-center gap-x-2 overflow-hidden">
 					<span
 						title={title}
@@ -451,10 +451,10 @@ const RowView = ({
 					>
 						{title}
 					</span>
+					<RowRunChipFor agent={agent.id} />
 					<RowUsageChip usage={agent.usage} />
 				</span>
 				<SmallPullChips agent={agent} />
-				<RowRunChipFor agent={agent.id} />
 				{toDo > 0 ? (
 					// Actions it asked of you, beside its spinner while it works on.
 					<span className="inline-flex h-4 shrink-0 items-center rounded-[4px] bg-prompt-action/16 px-[5px] text-[10.5px] font-semibold text-prompt-action-text">

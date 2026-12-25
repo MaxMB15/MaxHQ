@@ -98,6 +98,16 @@ describe("Needs you", () => {
 		expect(rows(box).at(-1)).toBe(`Printer driveruntil ${formatClock(NOW + 60 * MIN)}`);
 	});
 
+	it("scrolls its rows by itself and keeps its heading and first rows", async () => {
+		show();
+		const box = await screen.findByRole("region", { name: "3 agents need you" });
+		// It gives way to an open run card, down to a row and a half.
+		expect(box).toHaveClass("shrink-99", "min-h-[70px]");
+		const rowsIn = box.querySelector<HTMLElement>("[data-slot=scroll-area-viewport]")!;
+		expect(within(rowsIn).getAllByRole("button")).toHaveLength(rows(box).length);
+		expect(rowsIn).not.toContainElement(within(box).getByText("Needs you"));
+	});
+
 	it("names the actions on hover, and pulses a new required one", async () => {
 		show();
 		const box = await screen.findByRole("region", { name: "3 agents need you" });

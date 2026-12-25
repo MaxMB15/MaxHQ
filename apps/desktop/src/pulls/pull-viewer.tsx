@@ -101,7 +101,7 @@ export const PullViewer = ({ shown }: { shown: ShownPull }) => {
 			<ResizeEdge
 				label={gitlab ? t("Resize the merge request") : t("Resize the pull request")}
 				side="left"
-				width={width ?? DEFAULT_WIDTH}
+				width={width ?? (panel?.offsetWidth || DEFAULT_WIDTH)}
 				min={MIN_WIDTH}
 				max={Math.max(MIN_WIDTH, room() - ROOM_BESIDE)}
 				onDrag={(next) => showWidth(next, room())}

@@ -158,6 +158,7 @@ describe("workflow selectors", () => {
 			run: key("new"),
 			label: "new",
 			text: "pipeline 11/18",
+			steps: "11/18",
 			spoken: "new, 11 of 18 done, needs you",
 			needsYou: true,
 			done: false,

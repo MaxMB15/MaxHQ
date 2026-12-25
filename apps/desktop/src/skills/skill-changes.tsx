@@ -25,14 +25,14 @@ export const SkillChanges = () => {
 	return (
 		<section
 			aria-label={plural(proposals.length, "skill change")}
-			className="mx-1 mb-2.5 flex shrink-0 flex-col gap-0.5"
+			className="mx-1 mb-2.5 flex shrink-0 flex-col gap-0.5 last:mb-0"
 		>
 			{proposals.map((proposal) => (
 				<button
 					key={proposal.id}
 					type="button"
 					onClick={() => setViewing(proposal.id)}
-					className="flex h-7 items-center gap-2 rounded-md px-1.5 text-left text-[12.5px] text-secondary-foreground hover:bg-accent hover:text-foreground"
+					className="flex h-7 items-center gap-2 rounded-md px-1.5 text-left text-[12.5px] text-secondary-foreground hover:bg-accent hover:text-foreground focus-visible:-outline-offset-2"
 				>
 					<Sparkles aria-hidden size={13} strokeWidth={2} className="shrink-0" />
 					<span className="min-w-0 flex-1 truncate">{proposalTitle(view, proposal)}</span>

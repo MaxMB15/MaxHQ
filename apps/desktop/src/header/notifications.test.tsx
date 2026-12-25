@@ -59,6 +59,8 @@ describe("the bell", () => {
 		const bell = await renderBell();
 		const count = bell.textContent!;
 		expect(count).toMatch(/^\d+$/);
+		// Held at its left, so more digits don't cover the bell.
+		expect(within(bell).getByText(count)).toHaveClass("left-[17px]");
 
 		act(() => setBadgePrefs({ show: false }));
 		expect(bell).toHaveTextContent(/^$/);

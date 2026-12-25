@@ -270,7 +270,7 @@ The same menu can copy the session ID, **Export as Markdown…** or **Copy as Ma
 <!-- id: agents-composer/inbox -->
 <!-- covers: shortcut/open-the-next-agent-waiting-on-you shortcut/settle-and-go-to-the-next-agent-waiting-or-settle-the-picked-ones shortcut/pin-or-unpin-the-chosen-agents shortcut/undo-the-last-change-while-its-notice-shows settings/device/inbox -->
 
-The sidebar works as an inbox: agents that need you rise to **Needs you**, and the bell in the title bar counts them.
+The sidebar works as an inbox: agents that need you rise to **Needs you**, and the bell in the title bar counts them among your notifications.
 
 1. Press ⌘J to open the next agent waiting on you.
 2. When you're done with it, press ⇧⌘S to settle it and go to the next one.

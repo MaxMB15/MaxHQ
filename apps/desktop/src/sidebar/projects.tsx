@@ -38,6 +38,7 @@ import type { Agent, Timestamp } from "@maxhq/shared/bindings";
 import { cn } from "@/lib/utils";
 import { openNewAgent } from "@/new-agent/store";
 import { Menu, MenuPopup, MenuTrigger } from "@/components/ui/menu";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { ProjectWorkflows } from "@/workflow/containers";
 import { searchWords } from "@maxhq/shared/lib/words";
 import { foldKey } from "@maxhq/shared/ui/rows";
@@ -274,7 +275,7 @@ const NeedsYouRow = ({
 			}}
 			onPointerDown={(e) => pressAgent(services, item.agent, e.nativeEvent)}
 			className={cn(
-				"flex h-6 items-center gap-2 rounded-md px-1.5 text-left hover:bg-prompt-question/12",
+				"flex h-6 shrink-0 items-center gap-2 rounded-md px-1.5 text-left hover:bg-prompt-question/12 focus-visible:-outline-offset-2",
 				first && "bg-prompt-question/12"
 			)}
 		>
@@ -358,55 +359,63 @@ export const NeedsYou = () => {
 				count: items.length,
 				countText: formatNumber(items.length),
 			})}
-			className="mx-1 mb-2.5 flex shrink-0 flex-col rounded-lg border border-prompt-question/22 bg-prompt-question/7 p-1.5"
+			className={cn(
+				"mx-1 mb-2.5 flex shrink-99 flex-col rounded-lg border border-prompt-question/22 bg-prompt-question/7 p-1.5",
+				// The heading and the first row, and half of the next to say there are more.
+				items.length + later.length > 1 ? "min-h-[70px]" : "min-h-[58px]"
+			)}
 		>
 			<div
 				title={t("Next agent waiting on you {{value1}}", {
 					value1: keyHint(SHORTCUTS.nextWaiting),
 				})}
-				className="flex items-center justify-between pr-1 pb-1 pl-[11px] text-xs font-semibold text-prompt-question-text"
+				className="flex shrink-0 items-center justify-between pr-1 pb-1 pl-[11px] text-xs font-semibold text-prompt-question-text"
 			>
 				<span>{t("Needs you")}</span>
 				{items.length > 0 ? (
 					<span className="tabular-nums">{formatNumber(items.length)}</span>
 				) : null}
 			</div>
-			{items.map((item, i) => (
-				<NeedsYouRow key={item.agent.id} item={item} now={now} first={i === 0} />
-			))}
-			{later.length > 0 ? (
-				<>
-					<button
-						type="button"
-						aria-expanded={openLater}
-						onClick={() => setOpenLater(!openLater)}
-						className="flex h-6 items-center gap-2 rounded-md px-1.5 text-left text-[11.5px] text-muted-foreground hover:bg-prompt-question/12"
-					>
-						<ChevronRight
-							aria-hidden
-							size={12}
-							strokeWidth={2.2}
-							className={cn(
-								"shrink-0 transition-transform",
-								openLater && "rotate-90"
-							)}
-						/>
-						<span className="min-w-0 flex-1 truncate">{ACTION_WORDS.later}</span>
-						<span className="shrink-0 tabular-nums">{formatNumber(later.length)}</span>
-					</button>
-					{openLater
-						? later.map((item) => (
-								<NeedsYouRow
-									key={item.agent.id}
-									item={item}
-									now={now}
-									first={false}
-									putOff
-								/>
-							))
-						: null}
-				</>
-			) : null}
+			<ScrollArea className="flex flex-col" viewportClassName="flex flex-col">
+				{items.map((item, i) => (
+					<NeedsYouRow key={item.agent.id} item={item} now={now} first={i === 0} />
+				))}
+				{later.length > 0 ? (
+					<>
+						<button
+							type="button"
+							aria-expanded={openLater}
+							onClick={() => setOpenLater(!openLater)}
+							className="flex h-6 shrink-0 items-center gap-2 rounded-md px-1.5 text-left text-[11.5px] text-muted-foreground hover:bg-prompt-question/12 focus-visible:-outline-offset-2"
+						>
+							<ChevronRight
+								aria-hidden
+								size={12}
+								strokeWidth={2.2}
+								className={cn(
+									"shrink-0 transition-transform",
+									openLater && "rotate-90"
+								)}
+							/>
+							<span className="min-w-0 flex-1 truncate">{ACTION_WORDS.later}</span>
+							<span className="shrink-0 tabular-nums">
+								{formatNumber(later.length)}
+							</span>
+						</button>
+						{openLater
+							? later.map((item) => (
+									<NeedsYouRow
+										key={item.agent.id}
+										item={item}
+										now={now}
+										first={false}
+										putOff
+									/>
+								))
+							: null}
+					</>
+				) : null}
+			</ScrollArea>
 		</section>
 	);
 };

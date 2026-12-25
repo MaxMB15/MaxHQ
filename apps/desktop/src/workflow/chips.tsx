@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// A lead's latest run as a chip, such as "pipeline 11/18", on its sidebar
-// row and in its header, and a project's Workflows entry, which folds, with
+// A lead's latest run as a chip, "11/18" on its sidebar row and "pipeline
+// 11/18" in its header, and a project's Workflows entry, which folds, with
 // a row per run. Each opens the run in the slide-out. A run that stopped
 // with its agents or went quiet reads quiet, and its row says so in place
 // of its progress.
@@ -32,27 +32,25 @@ const LOOK = (chip: RunChip) =>
 
 /**
  * The chip on a sidebar row. The row is a button already, so the chip is
- * a span that takes the click before the row does. It shrinks, cutting its
- * text, before the row's title does.
+ * a span that takes the click before the row does. It shows how far the run
+ * is, and its name on hover, as a row has no room for both.
  */
 export const RowRunChip = ({ chip, onOpen }: { chip: RunChip; onOpen: () => void }) => {
 	useI18n();
 	return (
 		<span
-			title={chip.label}
+			title={`${chip.label}, ${chip.text}`}
 			onClick={(e: MouseEvent) => {
 				if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
 				e.stopPropagation();
 				onOpen();
 			}}
 			className={cn(
-				"inline-flex h-4 max-w-[84px] min-w-0 items-center rounded-[4px] border px-1 text-[10.5px] font-[600] tabular-nums hover:bg-accent",
+				"inline-flex h-4 shrink-0 items-center rounded-[4px] border px-1 text-[10.5px] font-[600] tabular-nums hover:bg-accent",
 				LOOK(chip)
 			)}
 		>
-			<span aria-hidden className="truncate">
-				{chip.text}
-			</span>
+			<span aria-hidden>{chip.steps}</span>
 			<span className="sr-only">, {chip.spoken}</span>
 		</span>
 	);
@@ -73,7 +71,8 @@ export const HeaderRunChip = ({ chip, onOpen }: { chip: RunChip; onOpen: () => v
 			)}
 		>
 			<Workflow aria-hidden size={12} strokeWidth={2} className="shrink-0" />
-			<span className="truncate">{chip.text}</span>
+			<span className="truncate">{chip.run.workflow}</span>
+			<span>{chip.steps}</span>
 		</button>
 	);
 };

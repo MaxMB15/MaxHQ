@@ -101,6 +101,8 @@ export type RunChip = {
 	readonly label: string;
 	/** The workflow and its progress, such as "pipeline 11/18". */
 	readonly text: string;
+	/** Its progress alone, such as "11/18", for where the workflow's name doesn't fit. */
+	readonly steps: string;
 	/** What it says to a screen reader, such as "Search filters, 11 of 18 done". */
 	readonly spoken: string;
 	readonly needsYou: boolean;
@@ -112,10 +114,12 @@ export type RunChip = {
 /** A run's chip. */
 export const runChip = (run: WorkflowRun): RunChip => {
 	const { done, total } = run.progress;
+	const steps = `${done}/${total}`;
 	return {
 		run: run.key,
 		label: run.label,
-		text: `${run.key.workflow} ${done}/${total}`,
+		text: `${run.key.workflow} ${steps}`,
+		steps,
 		spoken: t("{{value1}}, {{value2}} of {{value3}} done{{value4}}", {
 			value1: run.label,
 			value2: done,
