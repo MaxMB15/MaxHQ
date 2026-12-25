@@ -102,7 +102,7 @@ export const AppearanceSettingsPage = () => {
 			<Row
 				title={t("Interface size")}
 				sub={t(
-					"Text and everything around it. {{larger}}, {{smaller}} and {{actual}} change it from anywhere. A window too small for it draws smaller.",
+					"Text and everything around it. {{larger}}, {{smaller}} and {{actual}} change it from anywhere. A window that's too small for it shows everything smaller.",
 					{
 						larger: keyHint(SHORTCUTS.larger),
 						smaller: keyHint(SHORTCUTS.smaller),

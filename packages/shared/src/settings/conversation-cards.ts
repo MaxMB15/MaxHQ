@@ -9,7 +9,7 @@ export const CARDS_LABEL = "Cards over the conversation";
 
 /** Which cards these are and what the choices do, under the setting, as its key. */
 export const CARDS_NOTE =
-	"Port prompts, a process that uses too much memory, a stopped agent and the like. Floating, the text scrolls behind them. In their own strip, they take room from the conversation.";
+	"Port prompts, a process that uses too much memory, a stopped agent and the like. When they float, the text scrolls behind them. A strip of their own takes room from the conversation.";
 
 /** The choices' names, as their keys. */
 export const CARDS_FLOATING = "Floating over the text";

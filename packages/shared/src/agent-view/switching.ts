@@ -186,7 +186,7 @@ const nowActions = (agent: Agent, queued: QueuedSwitch, name: string): SwitchAct
 		ask: { ask: "now", go_on: false },
 	});
 	if (stage.stage === "failed")
-		return [now(t("Try again"), t("Messages you queued go once it works."))];
+		return [now(t("Try again"), t("Messages you queued are sent once it works."))];
 	if (stage.stage === "applying" || stage.stage === "others") return [];
 	const label = onlyRestarts(queued) ? t("Restart now") : t("Switch now");
 	if (queued.stops_turn !== true)
@@ -198,7 +198,7 @@ const nowActions = (agent: Agent, queued: QueuedSwitch, name: string): SwitchAct
 		label,
 		left
 			? t("Ends what the agent left running.")
-			: t("Stops this turn. Messages you queued go next.")
+			: t("Stops this turn. Messages you queued are sent next.")
 	);
 	// With nothing it was in the middle of, there's nothing to go on with.
 	if (!turnRuns(agent)) return [plain];

@@ -49,7 +49,7 @@ export const OfflineNote = ({
 							})}
 				</span>
 				<span className="text-xs text-secondary-foreground">
-					{t("These are its last settings. They can change once it's back.")}
+					{t("These are its last settings. You can change them once it's back.")}
 				</span>
 				<StatusNote note={note} />
 			</div>

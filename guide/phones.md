@@ -31,7 +31,7 @@ The phone app shows the same agents as the desktop app, so you can follow and an
 The app opens on Agents, the inbox, with the agents that need you first, then each project. Its header has Usage, Devices, More and Settings. More holds New agent, Pull requests, Scheduled tasks and Select. Pull requests reads Merge requests when every project with a list is on a GitLab, and Pull and merge requests when they're mixed.
 
 - Search agents and conversations, above the agents, finds an agent by name and what was said in every conversation. See below.
-- Tap an agent to read its conversation, answer its prompts and send messages. From there, open Details, Changes, Sub-agents, Ports and processes, or Move to… for another device.
+- Tap an agent to read its conversation, answer its prompts and send messages. From there, open Details, Changes, Sub-agents, Ports and processes, or Move to… for another device. A session you started in a terminal shows its prompts here too, but you answer them in that terminal.
 - The composer takes the same pills as on your computer, `@`, `#` and `$`, and `/` at the start of a message lists the agent's commands. See [Agents and the composer](agents-composer.md).
 - Notes opens a project's notes, to read and write. See [Notes](notes.md).
 - A project's menu has New agent, Notes, New note, Pull requests, Workflows, Scheduled tasks, Skills, Copy to another device…, Hide project and Project settings…. For a project on GitLab, Pull requests reads Merge requests.

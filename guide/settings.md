@@ -39,11 +39,11 @@ Each card has a tag that says where it applies.
 <!-- id: settings/appearance -->
 <!-- covers: settings/appearance -->
 
-The Appearance card, under General, sets the app's colors, the language of its interface and how big it draws. All three are kept on this computer and apply at once.
+The Appearance card, under General, sets the app's colors, the language of its interface and how big everything is. All three are kept on this computer and apply at once.
 
 - Colors, Theme: System, Light or Dark. System follows your computer's appearance as it changes through the day.
 - Language, Interface language: System, English, Nederlands, Deutsch, Français or Español. System follows this device's language.
-- Interface size: 80% to 150%, for the text and everything around it. `⌘+` and `⌘-` go one step up or down from anywhere, and `⌘0` goes back to 100%. A window too small for the size draws smaller until it has room.
+- Interface size: 80% to 150%, for the text and everything around it. `⌘+` and `⌘-` go one step up or down from anywhere, and `⌘0` goes back to 100%. A window that's too small for it shows everything smaller until it has room.
 
 ## Keyboard: copy, cut and paste as raw text
 

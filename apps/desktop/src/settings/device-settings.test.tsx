@@ -482,7 +482,7 @@ describe("device settings", () => {
 		expect(await mode("devbox")).toBeDisabled();
 		// The top of the tab says why once.
 		expect(
-			screen.getByText("These are its last settings. They can change once it's back.")
+			screen.getByText("These are its last settings. You can change them once it's back.")
 		).toBeInTheDocument();
 		// Each row still says what it does.
 		expect(
