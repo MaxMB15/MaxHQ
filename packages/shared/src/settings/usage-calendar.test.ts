@@ -258,8 +258,8 @@ describe("the usage calendar", () => {
 				"Geen beurten op donderdag 24 december 2026",
 			],
 			de: [
-				"12 Züge am Donnerstag, 24. Dezember 2026 · 1 Agent",
-				"Keine Züge am Donnerstag, 24. Dezember 2026",
+				"12 Runden am Donnerstag, 24. Dezember 2026 · 1 Agent",
+				"Keine Runden am Donnerstag, 24. Dezember 2026",
 			],
 			fr: [
 				"12 tours le jeudi 24 décembre 2026 · 1 agent",
