@@ -59,6 +59,7 @@
 	"Couldn't delete the note": "Couldn't delete the note",
 	"Couldn't list the agent's processes: {{message}}": "Couldn't list the agent's processes: {{message}}",
 	"Couldn't load. Tap to try again.": "Couldn't load. Tap to try again.",
+	"No longer kept": "No longer kept",
 	"Couldn't make the note": "Couldn't make the note",
 	"Couldn't open TestFlight.": "Couldn't open TestFlight.",
 	"Couldn't attach it: {{error}}": "Couldn't attach it: {{error}}",
@@ -710,6 +711,14 @@
 	"MaxHQ can't use this phone's local network": "MaxHQ can't use this phone's local network",
 	"iOS keeps MaxHQ off the local network, so this phone can't reach {{name}} at {{address}}. Open Settings and turn on Local Network.": "iOS keeps MaxHQ off the local network, so this phone can't reach {{name}} at {{address}}. Open Settings and turn on Local Network.",
 	"This phone can't make something there.": "This phone can't make something there.",
+	"Looking for the pull request. Its device may not be connected yet, or you've dealt with it already.": "Looking for the pull request. Its device may not be connected yet, or you've dealt with it already.",
+	"{{name}} is running": "{{name}} is running",
+	"{{name}} is still running": "{{name}} is still running",
+	"It ignored Stop. Forcing it ends it without a chance to clean up.": "It ignored Stop. Forcing it ends it without a chance to clean up.",
+	"Run again": "Run again",
+	"Force stop": "Force stop",
+	"MCP servers": "MCP servers",
+	"On your computer, Finished work in its settings shows what can go.": "On your computer, Finished work in its settings shows what can go.",
 	"This screen ran into a problem": "This screen ran into a problem",
 	"MaxHQ ran into a problem": "MaxHQ ran into a problem",
 	"Your agents keep working. This is what went wrong, for a report:": "Your agents keep working. This is what went wrong, for a report:",
@@ -729,5 +738,8 @@
 	"the messages on their way": "the messages on their way",
 	"This note isn't saved yet": "This note isn't saved yet",
 	"It saves once {{device}} is connected. If you leave now, you lose what you typed since the last save.": "It saves once {{device}} is connected. If you leave now, you lose what you typed since the last save.",
-	"Leave without saving": "Leave without saving"
+	"Leave without saving": "Leave without saving",
+	"Only the Mac gives an agent a permission. Confirm this plan there.": "Only the Mac gives an agent a permission. Confirm this plan there.",
+	"Only the Mac gives an agent a permission. Confirm this plan there._windows": "Only the PC gives an agent a permission. Confirm this plan there.",
+	"Only the Mac gives an agent a permission. Confirm this plan there._linux": "Only the computer gives an agent a permission. Confirm this plan there."
 }

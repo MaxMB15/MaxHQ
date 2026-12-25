@@ -120,6 +120,20 @@ A line under the account then says what came of it. A spent reset can't be undon
 
 Banked resets can expire. A line under the count says when the next one does, such as "Next expires Dec 14", or "Expires in 2 days" for your only one. It changes color when the next one expires within three days. Resets that never expire say so, such as "1 never expires". When Codex lists only some of them, the line says how many it gave dates for and leaves the rest out. Opening **Plan usage** asks each device for the dates unless it checked in the last 10 minutes, and each device checks again about once an hour and whenever its count changes. A device with an older maxd shows the count only.
 
+## Use a Claude reset
+<!-- id: getting-started/claude-resets -->
+
+Claude's resets are on Claude's own Usage page. Click **Use a reset…** under the Claude account in **Plan usage**, or on the card of an agent at its limit, to open the page in your browser. Sign in there with the email the button shows when you hover it. You can use a reset at any time, also before you reach a limit.
+
+When you come back to MaxHQ, it checks that account's usage, and again a minute later. Once the numbers show a refilled limit, the account says so, and agents that wait at the limit go on the way they do when it resets. An agent does that by itself only with **Continue after the limit** on or a message queued.
+
+Claude Code tells no other program how many resets you have, so you can note yours:
+
+1. Under the Claude account in **Plan usage**, click **I have a reset…**.
+2. Click **Tonight** or **In a week**, or **Pick a date…** for another date, a time, or more than one reset.
+
+The account then shows your note, such as "1 reset, until Thu 23:59". Click it to change or remove it. The device reminds you before a noted reset expires, as it does for Codex's; see [Devices](devices.md). The note goes away at its date. After a refill, MaxHQ asks once whether that used one of the resets you noted.
+
 ## See your agents by project
 <!-- id: getting-started/projects -->
 <!-- covers: view/projects shortcut/filter-the-agents shortcut/open-the-first-agent-the-filter-shows shortcut/clear-the-filter-then-leave-it shortcut/move-between-the-agents-on-an-agent-with-focus shortcut/open-the-agent-on-an-agent-with-focus -->
@@ -143,7 +157,7 @@ MaxHQ builds the project list from where you start agents, so you rarely add a p
 - A checkout with no remote is a project of its own, named by its device and folder.
 - An agent started in a terminal shows up under its project as soon as it runs, or under **Other places** when that project isn't yours yet.
 
-To start an agent in a folder MaxHQ doesn't know yet, pick **Use a local folder** in the New agent form.
+To start an agent in a folder MaxHQ doesn't know yet, pick **Use a local folder** in the New agent form. For a repository none of your devices has, pick **Clone a repository…** and paste its address; see [Clone a repository](projects.md#clone-a-repository).
 
 Right-click a project, or click its **⋯** button, for **New agent**, **Pull requests** (**Merge requests** on GitLab), **New note**, **Copy to another device…**, **Hide project**, **Move to Other places** and **Project settings…**.
 
@@ -203,7 +217,7 @@ Press ⌘/ to see every keyboard shortcut. See [Settings](settings.md) for each 
 
 Press ⌘N, or click **New agent** at the foot of the sidebar, to start an agent.
 
-1. Pick the **Project**, and where it runs.
+1. Pick the **Project**, and where it runs. With no project yet, pick **Clone a repository…** and paste an address, such as https://github.com/owner/name.
 2. Pick the **Agent**, which is the account it uses, and a **Mode**.
 3. Type a **First message**, such as "Add a dark mode toggle to example-app".
 4. Click **Start agent**, or press ⌘Enter.

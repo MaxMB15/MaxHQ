@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::forge::Forge;
-use crate::ids::AgentId;
+use crate::ids::{AgentId, DeviceId, MergeWaitId};
 use crate::time::Timestamp;
 
 /// One pull request.
@@ -288,6 +288,67 @@ pub enum CheckRerun {
     NeedsPermission,
 }
 
+/// A PR you had its forge merge by itself with [`PullAction::AutoMerge`],
+/// published by the device that did it for you.
+///
+/// You said yes to the commits you saw. GitHub goes on with ones pushed
+/// after that, unless whoever pushed them may not write to the repository,
+/// and an agent pushes as you. So the device looks at the PR while it
+/// waits, and turns it off once the head moves.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct MergeWait {
+    /// Its ID, [`MergeWait::id_for`] the device and the PR.
+    pub id: MergeWaitId,
+    /// The device that did it for you.
+    pub device: DeviceId,
+    /// The PR.
+    pub pull: PullKey,
+    /// The PR's title, empty until the device first looked at it.
+    pub title: String,
+    /// The head you said yes to.
+    pub head_sha: String,
+    /// When you did.
+    pub at: Timestamp,
+    /// How it stands now.
+    pub now: MergeWaitState,
+    /// When that changed last.
+    pub changed_at: Timestamp,
+}
+
+impl MergeWait {
+    /// The ID of `device`'s wait for the PR `pull`.
+    #[must_use]
+    pub fn id_for(device: DeviceId, pull: &PullKey) -> MergeWaitId {
+        MergeWaitId::derive(&format!(
+            "{device}:{}/{}:{}",
+            pull.host().to_ascii_lowercase(),
+            pull.repo.to_ascii_lowercase(),
+            pull.number
+        ))
+    }
+}
+
+/// How a [`MergeWait`] stands.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum MergeWaitState {
+    /// The forge merges it once what it asks for is there.
+    Waiting,
+    /// New commits arrived, so it doesn't merge by itself any more.
+    TurnedOff {
+        /// Whether the forge turned it off itself, as GitLab does.
+        by_forge: bool,
+    },
+    /// New commits arrived and it couldn't be turned off, which the device
+    /// tries again at each look.
+    StillOn {
+        /// Why, in words.
+        reason: String,
+    },
+    /// It merged with new commits before it could be turned off.
+    MergedUnseen,
+}
+
 /// One check run or commit status on a PR's head.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PullCheck {
@@ -555,6 +616,41 @@ pub struct NewPull {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::{Entity, EntityKey};
+
+    #[test]
+    fn a_merge_wait_reads_back_and_is_named_by_its_device_and_pr() {
+        let device = DeviceId::derive("mac");
+        let key = |repo: &str, host: Option<&str>| PullKey {
+            repo: repo.into(),
+            number: 12,
+            host: host.map(str::to_owned),
+            forge: Forge::Github,
+        };
+        let pull = key("octo/app", None);
+        let wait = MergeWait {
+            id: MergeWait::id_for(device, &pull),
+            device,
+            pull,
+            title: "Fix the build".into(),
+            head_sha: "abc123".into(),
+            at: Timestamp(1_000),
+            now: MergeWaitState::TurnedOff { by_forge: false },
+            changed_at: Timestamp(2_000),
+        };
+        let entity = Entity::MergeWait(wait.clone());
+        let wire = serde_json::to_value(&entity).unwrap();
+        assert_eq!(wire["entity"], "merge_wait");
+        assert_eq!(wire["now"]["state"], "turned_off");
+        assert_eq!(serde_json::from_value::<Entity>(wire).unwrap(), entity);
+        assert_eq!(entity.key(), EntityKey::MergeWait(wait.id));
+
+        // However the repository and its host are spelled.
+        let same = key("Octo/App", Some("GitHub.com"));
+        assert_eq!(MergeWait::id_for(device, &same), wait.id);
+        let other = DeviceId::derive("server");
+        assert_ne!(MergeWait::id_for(other, &wait.pull), wait.id);
+    }
 
     fn snapshot() -> PullSnapshot {
         PullSnapshot {

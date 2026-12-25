@@ -290,6 +290,8 @@ impl Manager {
         let (own, server) = (held.own_process(), held.server_key());
         if own {
             self.idle.restarting.insert(lead, session);
+        } else if let Some(hold) = self.holds.get_mut(&session) {
+            hold.driver.starts_over(lead);
         }
         self.release(lead, session).await;
         if !own {

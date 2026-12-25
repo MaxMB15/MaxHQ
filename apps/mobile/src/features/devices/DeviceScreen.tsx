@@ -58,12 +58,15 @@ import { DeviceTestHosts } from "../test-hosts/DeviceTestHosts";
 import { LeaseChips } from "../test-hosts/LeaseChips";
 import { DeviceMoves } from "../workspaces/DeviceMoves";
 import { DeviceWorkspaces } from "../workspaces/DeviceWorkspaces";
+import { NeedsSwitch, useLetsPhone } from "../phone/everything";
 import { DeviceIdentity, LinkClaimCard } from "./DeviceIdentity";
 import { DeviceInstalls } from "./DeviceInstalls";
 import { DeviceLoad } from "./DeviceLoad";
 import { DeviceRegistry } from "./DeviceRegistry";
 import { DeviceSetup } from "./DeviceSetup";
+import { LowDisks } from "./LowDisks";
 import { Buttons, CardBody, CopyTextButton, Muted, NoteLine, useAction } from "./section";
+import { windDownStep } from "./summary";
 import { onTheComputer } from "../macs/wording";
 
 const ICON = 14;
@@ -258,6 +261,7 @@ const Restart = ({
 	const { source } = useServices();
 	const [minutes, setMinutes] = useState(DEFAULT_WIND_DOWN_MINUTES);
 	const { busy, note, run } = useAction();
+	const step = windDownStep(live, winding, useLetsPhone(device));
 	const label = (m: number) => t("{{m}} min", { m: formatNumber(m) });
 	const pick = () =>
 		choose(
@@ -295,7 +299,7 @@ const Restart = ({
 							<Button
 								label={t("Wind down for restart")}
 								small
-								disabled={!live || busy || winding}
+								disabled={busy || step !== "ready"}
 								onPress={() =>
 									void run(t("Sending"), () =>
 										source.windDown(device, minutes * 60)
@@ -303,6 +307,7 @@ const Restart = ({
 								}
 							/>
 						</Buttons>
+						{step === "needs_switch" ? <NeedsSwitch /> : null}
 						<NoteLine note={note} />
 					</CardBody>
 				</>
@@ -556,6 +561,7 @@ export const DeviceScreen = ({ navigation, route }: ScreenProps<"Device">) => {
 				</View>
 
 				{until !== null ? <WindingDown name={link.name} until={until} /> : null}
+				<LowDisks disks={node.ctx.device?.low_disks ?? []} />
 				{localOff && !live ? (
 					<LocalNetworkOff name={link.name} address={localOff.host} />
 				) : null}

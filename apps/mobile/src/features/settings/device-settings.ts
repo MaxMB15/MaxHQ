@@ -3,10 +3,11 @@
 
 // What a device's settings page works out without React Native: what it
 // shows while a save is on its way, what a number field holds while you
-// type, which cards the device gets besides the ones every device has, and
-// what the row for an agent that needs access it doesn't have shows.
+// type, which cards the device gets besides the ones every device has, what
+// the row for an agent that needs access it doesn't have shows, and which
+// phones this one may sign out.
 
-import type { DeviceId, MissingAccess } from "@maxhq/shared/bindings";
+import type { DeviceId, MissingAccess, PhoneId, PhoneSession } from "@maxhq/shared/bindings";
 import { isThisMac, listsAppKeys } from "@maxhq/shared/settings/app-keys";
 import { runsChatgpt } from "@maxhq/shared/settings/chatgpt-sessions";
 import {
@@ -78,3 +79,10 @@ export const someCards = (view: ViewState, device: DeviceId): SomeCards => {
 		appKeys: isThisMac(view, device) || listsAppKeys(view, device),
 	};
 };
+
+/**
+ * Whether this phone, `phone`, may revoke `session`: its own, or any while
+ * the device `lets` it do everything.
+ */
+export const mayRevoke = (session: PhoneSession, phone: PhoneId | null, lets: boolean): boolean =>
+	lets || session.phone === phone;

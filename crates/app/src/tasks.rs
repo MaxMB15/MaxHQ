@@ -111,10 +111,14 @@ impl<C: Connector> App<C> {
                 _ => None,
             })
         })?;
+        // Turning a task on approves the command it runs first, so that goes
+        // along as you were shown it.
+        let shown = held.as_ref().filter(|_| enabled);
         let switch = ClientMessage::SetTaskEnabled {
             key: IdempotencyKey::generate(),
             task,
             enabled,
+            seen: shown.and_then(|task| task.check.clone()),
         };
         if let Some(outcome) = self.devices.act_on_unless_old(device, switch).await? {
             return Ok(outcome);
@@ -288,7 +292,7 @@ pub(crate) mod tests {
     use maxhq_protocol::message::Capabilities;
     use maxhq_protocol::state::Change;
     use maxhq_protocol::tasks::{
-        DeviceTasks, FunnelStep, Maker, RunCause, RunOutcome, TaskTarget, Trigger,
+        DeviceTasks, FunnelStep, Maker, RunCause, RunOutcome, TaskCheck, TaskTarget, Trigger,
     };
     use maxhq_protocol::time::Timestamp;
 
@@ -316,6 +320,8 @@ pub(crate) mod tests {
             last_run: None,
             approval_asked: None,
             by_dispatcher: false,
+            check: None,
+            quiet: None,
         }
     }
 
@@ -548,6 +554,31 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn turning_a_task_on_sends_the_check_you_were_shown() {
+        let check = TaskCheck {
+            command: "gh pr list".into(),
+            minutes: 5,
+            folder: Some("/work".into()),
+        };
+        let row = Task {
+            check: Some(check.clone()),
+            ..task("mine", "mac")
+        };
+        let (app, fake, _) = app_with(vec![row.clone()]);
+        for (enabled, shown) in [(true, Some(check)), (false, None)] {
+            drop(fake.calls());
+            block_on(app.set_task_enabled(DeviceId::derive("mac"), row.id, enabled)).unwrap();
+            assert!(
+                sent(&fake).iter().any(|(_, message)| matches!(
+                    message,
+                    ClientMessage::SetTaskEnabled { seen, .. } if *seen == shown
+                )),
+                "{enabled}"
+            );
+        }
+    }
+
+    #[test]
     fn an_older_maxd_gets_its_own_row_back_and_nothing_is_granted() {
         let (app, fake, nl, row) = app_with_a_row_aimed_at_the_mac();
         fake.record().oldest.insert(nl.id);
@@ -625,6 +656,7 @@ pub(crate) mod tests {
                     level: 0,
                     wake: true,
                     container: None,
+                    notify: Default::default(),
                 },
             },
             ..mine.clone()
@@ -761,6 +793,8 @@ pub(crate) mod tests {
             agent: Some(AgentId::derive("a")),
             delivery: None,
             error: None,
+            due: None,
+            checks: None,
         };
         fake.record().acts.extend([
             ActionOutcome::Runs {

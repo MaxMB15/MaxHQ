@@ -10,6 +10,9 @@ use std::sync::{Arc, Mutex};
 use maxhq_core::forge::{Forge, Known, KnownHost};
 use serde_json::json;
 
+use maxhq_protocol::pulls::{PullSide, PullSpot, ReviewLine};
+
+use super::review::{line_numbers, CANT_TELL, LINE_GONE, NOT_A_REVIEWER, OTHER_DRAFTS};
 use super::*;
 use crate::secrets::fake_gitlab::merge_request;
 
@@ -533,16 +536,19 @@ async fn threads_show_as_gitlab_holds_them_and_take_replies() {
     assert_eq!(odd.unwrap_err().to_string(), NO_THREAD);
 }
 
-/// What a review of MR 4 needs: its diff, and each write's answer.
-fn reviewed(replies: Vec<Result<Value, GitlabError>>) -> Gitlab<Arc<Fake>> {
+/// What a review of MR `number` needs: its diff, and each write's answer.
+/// A review that stops halfway is remembered by its MR, so a test of one
+/// takes a number of its own.
+fn reviewed(number: u64, replies: Vec<Result<Value, GitlabError>>) -> Gitlab<Arc<Fake>> {
     let gitlab = source();
     let fake = &gitlab.0;
-    fake.mrs.lock().unwrap().insert(4, merge_request(4, "abc"));
+    let mr = merge_request(number, "abc");
+    fake.mrs.lock().unwrap().insert(number, mr);
     let diffs = json!([{ "old_path": "a.rs", "new_path": "a.rs", "diff": "@@ -1,3 +1,4 @@\n one\n-two\n+2\n+2b\n three\n" }]);
     fake.gets
         .lock()
         .unwrap()
-        .insert(diffs_path(&repo(), 4, 1), diffs);
+        .insert(diffs_path(&repo(), number, 1), diffs);
     fake.replies.lock().unwrap().extend(replies);
     gitlab
 }
@@ -559,9 +565,7 @@ fn on(side: PullSide, line: u32) -> ReviewLine {
 
 #[tokio::test]
 async fn a_review_is_drafted_then_decided_then_published() {
-    let refs = json!({ "diff_refs": { "base_sha": "b", "start_sha": "s", "head_sha": "abc" } });
-    let draft = |id: u64| Ok(json!({ "id": id }));
-    let gitlab = reviewed(vec![Ok(refs), draft(1), draft(2)]);
+    let gitlab = reviewed(4, vec![refs(), Ok(json!([])), draft(1), draft(2)]);
     let lines = [on(PullSide::New, 4)];
     let review = ReviewOf {
         verdict: ReviewAsk::Approve,
@@ -572,42 +576,163 @@ async fn a_review_is_drafted_then_decided_then_published() {
         .review(&you(), &repo(), 4, review, "abc")
         .await
         .unwrap();
-    let sent = gitlab.0.sent.lock().unwrap().clone();
-    let steps: Vec<(&str, &str)> = sent
-        .iter()
-        .map(|(method, path, _)| {
-            let rest = path
-                .strip_prefix("/projects/Group%2FApp/merge_requests/4")
-                .unwrap();
-            (method.as_str(), rest)
-        })
-        .collect();
     assert_eq!(
-        steps,
+        steps(&gitlab, 4),
         [
-            ("GET", ""),
-            ("POST", "/draft_notes"),
-            ("POST", "/draft_notes"),
-            ("POST", "/approve"),
-            ("PUT", "/draft_notes/1/publish"),
-            ("PUT", "/draft_notes/2/publish"),
+            "GET ",
+            DRAFTS,
+            "POST /draft_notes",
+            "POST /draft_notes",
+            "POST /approve",
+            "POST /draft_notes/bulk_publish",
         ]
     );
+    let sent = gitlab.0.sent.lock().unwrap().clone();
     // A line that's in both files goes by both numbers.
     assert_eq!(
-        sent[1].2["position"],
+        sent[2].2["position"],
         json!({
             "position_type": "text", "base_sha": "b", "start_sha": "s", "head_sha": "abc",
             "old_path": "a.rs", "new_path": "a.rs", "old_line": 3, "new_line": 4,
         })
     );
-    assert_eq!(sent[2].2, json!({ "note": "Nice." }));
+    assert_eq!(sent[3].2, json!({ "note": "Nice." }));
+    assert_eq!(sent[5].2, json!({ "ids": [1, 2] }));
+}
+
+/// The commits an MR's comments are placed by.
+fn refs() -> Result<Value, GitlabError> {
+    Ok(json!({ "diff_refs": { "base_sha": "b", "start_sha": "s", "head_sha": "abc" } }))
+}
+
+/// GitLab's answer to a new draft.
+fn draft(id: u64) -> Result<Value, GitlabError> {
+    Ok(json!({ "id": id }))
+}
+
+/// GitLab not answering.
+fn down() -> Result<Value, GitlabError> {
+    Err(GitlabError::Refused {
+        status: 502,
+        message: "Bad gateway".to_owned(),
+    })
+}
+
+const DRAFTS: &str = "GET /draft_notes?page=1&per_page=100";
+
+/// What was asked of MR `number`, in order.
+fn steps(gitlab: &Gitlab<Arc<Fake>>, number: u64) -> Vec<String> {
+    let base = format!("/projects/Group%2FApp/merge_requests/{number}");
+    let sent = gitlab.0.sent.lock().unwrap();
+    sent.iter()
+        .map(|(method, path, _)| format!("{method} {}", path.replace(&base, "")))
+        .collect()
+}
+
+/// Approves MR `number` with a comment on a line and one on all of it.
+async fn approve_with_comments(gitlab: &Gitlab<Arc<Fake>>, number: u64) -> Result<(), ForgeError> {
+    gitlab.0.sent.lock().unwrap().clear();
+    let lines = [on(PullSide::New, 4)];
+    let review = ReviewOf {
+        verdict: ReviewAsk::Approve,
+        body: "Nice.",
+        lines: &lines,
+    };
+    gitlab.review(&you(), &repo(), number, review, "abc").await
+}
+
+/// Answers the next writes with `replies`.
+fn then(gitlab: &Gitlab<Arc<Fake>>, replies: Vec<Result<Value, GitlabError>>) {
+    *gitlab.0.replies.lock().unwrap() = replies.into();
+}
+
+#[tokio::test]
+async fn a_review_that_stopped_halfway_sends_only_whats_missing() {
+    let none = || Ok(json!([]));
+    let first = vec![
+        refs(),
+        none(),
+        draft(1),
+        draft(2),
+        Ok(json!({})),
+        down(),
+        Ok(json!([{ "id": 1 }, { "id": 2 }])),
+    ];
+    let gitlab = reviewed(41, first);
+    let stopped = approve_with_comments(&gitlab, 41).await.unwrap_err();
+    let why = stopped.to_string();
+    assert!(
+        why.starts_with("GitLab took your approval, but not"),
+        "{why}"
+    );
+
+    // The approval is out, so only the comments go, as new drafts.
+    let again = vec![
+        refs(),
+        Ok(json!([{ "id": 1 }, { "id": 2 }])),
+        Ok(json!({})),
+        Ok(json!({})),
+        draft(3),
+        draft(4),
+    ];
+    then(&gitlab, again);
+    approve_with_comments(&gitlab, 41).await.unwrap();
+    assert_eq!(
+        steps(&gitlab, 41),
+        [
+            "GET ",
+            DRAFTS,
+            "DELETE /draft_notes/1",
+            "DELETE /draft_notes/2",
+            "POST /draft_notes",
+            "POST /draft_notes",
+            "POST /draft_notes/bulk_publish",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn comments_that_went_out_unheard_arent_sent_twice() {
+    let sent = |after: Vec<Result<Value, GitlabError>>| {
+        let mut replies = vec![refs(), Ok(json!([])), draft(1), draft(2), Ok(json!({}))];
+        replies.extend(after);
+        replies
+    };
+    // Its answer got lost, and the drafts are gone, so they're out.
+    let gitlab = reviewed(42, sent(vec![down(), Ok(json!([]))]));
+    approve_with_comments(&gitlab, 42).await.unwrap();
+
+    // It doesn't answer that either. The next try finds them gone.
+    let gitlab = reviewed(43, sent(vec![down(), down()]));
+    let unsure = approve_with_comments(&gitlab, 43).await.unwrap_err();
+    assert_eq!(unsure.to_string(), CANT_TELL);
+    then(&gitlab, vec![refs(), Ok(json!([]))]);
+    approve_with_comments(&gitlab, 43).await.unwrap();
+    assert_eq!(steps(&gitlab, 43), ["GET ", DRAFTS]);
+}
+
+#[tokio::test]
+async fn drafts_you_wrote_on_gitlab_arent_published_with_a_review() {
+    let gitlab = reviewed(44, vec![refs(), Ok(json!([{ "id": 9 }]))]);
+    let refused = approve_with_comments(&gitlab, 44).await.unwrap_err();
+    assert_eq!(refused.to_string(), OTHER_DRAFTS);
+    assert_eq!(steps(&gitlab, 44), ["GET ", DRAFTS]);
+}
+
+#[tokio::test]
+async fn an_approval_gitlab_has_already_isnt_asked_again() {
+    let gitlab = reviewed(45, vec![refs(), Ok(json!([])), draft(1), draft(2)]);
+    let mut mr = merge_request(45, "abc");
+    mr["approvedBy"] = json!({ "nodes": [{ "username": you().login }] });
+    gitlab.0.mrs.lock().unwrap().insert(45, mr);
+    approve_with_comments(&gitlab, 45).await.unwrap();
+    assert!(!steps(&gitlab, 45).contains(&"POST /approve".to_owned()));
 }
 
 #[tokio::test]
 async fn a_review_gitlab_refuses_leaves_no_drafts() {
     let not = json!({ "mergeRequestRequestChanges": { "errors": ["Reviewer not found"] } });
-    let gitlab = reviewed(vec![Ok(json!({ "id": 1 })), Ok(not)]);
+    let gitlab = reviewed(4, vec![Ok(json!([])), draft(1), Ok(not)]);
     let review = ReviewOf {
         verdict: ReviewAsk::RequestChanges,
         body: "Not yet.",
@@ -621,7 +746,7 @@ async fn a_review_gitlab_refuses_leaves_no_drafts() {
     assert!(path.ends_with("/draft_notes/1"), "{path}");
 
     // A line that isn't there is said before anything goes out.
-    let gitlab = reviewed(vec![Ok(json!({}))]);
+    let gitlab = reviewed(4, vec![Ok(json!({}))]);
     let lines = [on(PullSide::Old, 9)];
     let review = ReviewOf {
         verdict: ReviewAsk::Comment,

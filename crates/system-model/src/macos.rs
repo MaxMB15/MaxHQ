@@ -32,7 +32,7 @@ type Done = extern "C" fn(usize, *const c_char);
 /// What `model.swift` exports.
 struct Library {
     state: extern "C" fn() -> i32,
-    reply: unsafe extern "C" fn(usize, *const c_char, i32, Done),
+    reply: unsafe extern "C" fn(usize, *const c_char, i32, u64, Done),
     stop: extern "C" fn(usize),
 }
 
@@ -88,7 +88,7 @@ fn open() -> Option<Library> {
             state: std::mem::transmute::<*mut c_void, extern "C" fn() -> i32>(state),
             reply: std::mem::transmute::<
                 *mut c_void,
-                unsafe extern "C" fn(usize, *const c_char, i32, Done),
+                unsafe extern "C" fn(usize, *const c_char, i32, u64, Done),
             >(reply),
             stop: std::mem::transmute::<*mut c_void, extern "C" fn(usize)>(stop),
         })
@@ -146,7 +146,7 @@ extern "C" fn done(run: usize, text: *const c_char) {
     let _ = answer.send(text);
 }
 
-pub async fn reply(turns: &[ModelTurn], tokens: u16) -> Option<String> {
+pub async fn reply(turns: &[ModelTurn], tokens: u16, seed: u32) -> Option<String> {
     let library = library()?;
     if state_of(library) != ModelState::Ready {
         return None;
@@ -162,7 +162,7 @@ pub async fn reply(turns: &[ModelTurn], tokens: u16) -> Option<String> {
     // `done` once with this run's number.
     #[allow(unsafe_code)]
     unsafe {
-        (library.reply)(run.number, json.as_ptr(), tokens.into(), done);
+        (library.reply)(run.number, json.as_ptr(), tokens.into(), seed.into(), done);
     }
     answer.await.ok().flatten()
 }
@@ -195,7 +195,7 @@ mod tests {
             turn(ModelRole::User, "What color is snow?"),
         ];
         // The first run may wait for macOS to load the model.
-        let answer = tokio::time::timeout(Duration::from_secs(120), reply(&turns, 8)).await;
+        let answer = tokio::time::timeout(Duration::from_secs(120), reply(&turns, 8, 0)).await;
         match state() {
             ModelState::Ready => {
                 assert!(answer.is_ok(), "it answers, with a text or with nothing");
@@ -207,7 +207,7 @@ mod tests {
     #[tokio::test]
     async fn a_run_nobody_waits_for_is_forgotten() {
         let turns = [turn(ModelRole::User, "Count to one hundred.")];
-        let _ = tokio::time::timeout(Duration::from_millis(1), reply(&turns, 200)).await;
+        let _ = tokio::time::timeout(Duration::from_millis(1), reply(&turns, 200, 1)).await;
         let left = waiting().as_ref().map_or(0, HashMap::len);
         assert!(left <= 1, "only the other test's run may still wait");
     }

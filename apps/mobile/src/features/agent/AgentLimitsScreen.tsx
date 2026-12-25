@@ -291,7 +291,7 @@ const OwnLimitsCard = ({ agent }: { agent: Agent }) => {
  * it to the version installed since, on the same conversation. While a turn
  * runs it waits for the turn's end, and it's off, with why, when no CLI runs.
  */
-const Restart = ({ agent }: { agent: Agent }) => {
+export const RestartCard = ({ agent }: { agent: Agent }) => {
 	useI18n();
 	const { source } = useServices();
 	const view = useSteadyView();
@@ -379,7 +379,7 @@ export const AgentLimitsScreen = ({ navigation, route }: ScreenProps<"AgentLimit
 				</ListSection>
 				<Busiest agent={agent} lets={lets} />
 				<OwnLimitsCard agent={agent} />
-				<Restart agent={agent} />
+				<RestartCard agent={agent} />
 			</ScrollView>
 		</View>
 	);

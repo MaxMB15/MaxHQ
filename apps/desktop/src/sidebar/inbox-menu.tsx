@@ -49,6 +49,7 @@ import {
 import { keyHint, SHORTCUTS } from "@/layout/shortcuts";
 import { cn } from "@/lib/utils";
 import type { AgentId, Timestamp } from "@maxhq/shared/bindings";
+import { NotifySubmenu } from "@/notify/notify-submenu";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { deletableAgents } from "@maxhq/shared/ui/delete-agents";
 import { showFailure } from "@maxhq/shared/ui/inbox-notice";
@@ -56,7 +57,7 @@ import { inboxMenu, inboxTargets } from "@maxhq/shared/view/inbox-actions";
 import { sessionIdLabel } from "@maxhq/shared/view/copy-agent";
 
 import { ROW_CLOCK_MS } from "./clock";
-import { runChoice } from "./commands";
+import { runChoice, runSteps } from "./commands";
 import { noticesOf } from "./notices";
 import { usePrefs } from "./prefs";
 import { snoozeChoices } from "./snooze-choices";
@@ -174,6 +175,21 @@ export const InboxMenuItems = ({
 					checked={menu.continueAtLimit === "on"}
 					onCheckedChange={(on) =>
 						runChoice(services, on ? menu.continueOn : menu.continueOff)
+					}
+				/>
+			) : null}
+			{menu.notify ? (
+				<NotifySubmenu
+					choices={menu.notify.choices}
+					picked={menu.notify.picked}
+					now={menu.notify.now}
+					onPick={(level) =>
+						runSteps(services, [
+							{
+								agents: menu.notify?.agents ?? [],
+								change: { change: "notify", level },
+							},
+						])
 					}
 				/>
 			) : null}

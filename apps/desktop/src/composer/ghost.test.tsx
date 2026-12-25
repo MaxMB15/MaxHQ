@@ -73,6 +73,7 @@ const open = async ({
 		state: vi.fn(async () => state),
 		openSettings: vi.fn(async () => {}),
 		run,
+		draft: run,
 	};
 	const native = { ...fake, native: { ...fake.native, model } };
 	const composer = renderComposer({

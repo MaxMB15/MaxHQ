@@ -826,6 +826,9 @@ impl CodexServer {
             return;
         }
         thread.resuming = true;
+        if !thread.loaded {
+            thread.mcp.loads(false);
+        }
         // The resume takes the thread's newest compaction point.
         thread.recompact = false;
         let mut params = Map::new();

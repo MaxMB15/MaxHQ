@@ -45,10 +45,10 @@ use maxhq_core::skills::store::TreeStore;
 use maxhq_protocol::frame;
 use maxhq_protocol::guest::{GuestToHost, HostToGuest, ATTACHMENTS_DIR};
 use maxhq_protocol::ids::{AgentId, AttachmentId, IdempotencyKey, TransferId, WorkspaceId};
-use maxhq_protocol::message::SHOW_ANYWAY_SINCE;
 use maxhq_protocol::message::{
     ActionOutcome, ErrorCode, ManifestEntry, UploadSource, UploadTarget,
 };
+use maxhq_protocol::message::{ATTACHMENT_DAYS_SINCE, SHOW_ANYWAY_SINCE};
 use maxhq_protocol::model::WorkspaceLocation;
 use maxhq_protocol::skills::TreeHash;
 use maxhq_protocol::state::{Entity, EntityKey};
@@ -266,13 +266,13 @@ impl Route {
     }
 
     /// `code` as this client reads it. One from before Show anyway gets
-    /// an outside path as a bad one, as it always did.
+    /// an outside path as a bad one, as it always did, and so does one from
+    /// before files went a path whose file did.
     fn code(&self, code: ErrorCode) -> ErrorCode {
-        let before = self
-            .protocol
-            .is_none_or(|protocol| protocol < SHOW_ANYWAY_SINCE);
+        let before = |since| self.protocol.is_none_or(|protocol| protocol < since);
         match code {
-            ErrorCode::Outside if before => ErrorCode::BadPath,
+            ErrorCode::Outside if before(SHOW_ANYWAY_SINCE) => ErrorCode::BadPath,
+            ErrorCode::NotKept if before(ATTACHMENT_DAYS_SINCE) => ErrorCode::BadPath,
             code => code,
         }
     }

@@ -1,0 +1,155 @@
+{
+	"read": [
+		{ "typed": "owner/name", "url": "https://github.com/owner/name.git", "name": "name" },
+		{
+			"typed": " Owner/Name.js ",
+			"url": "https://github.com/Owner/Name.js.git",
+			"name": "Name.js"
+		},
+		{
+			"typed": "https://github.com/owner/name",
+			"url": "https://github.com/owner/name.git",
+			"name": "name"
+		},
+		{
+			"typed": "https://github.com/owner/name.git",
+			"url": "https://github.com/owner/name.git",
+			"name": "name"
+		},
+		{
+			"typed": "http://www.github.com/owner/name/",
+			"url": "https://github.com/owner/name.git",
+			"name": "name"
+		},
+		{
+			"typed": "github.com/owner/name",
+			"url": "https://github.com/owner/name.git",
+			"name": "name"
+		},
+		{
+			"typed": "git clone https://github.com/owner/name.git",
+			"url": "https://github.com/owner/name.git",
+			"name": "name"
+		},
+		{
+			"typed": "https://github.com/owner/name/pull/142/files#diff-1",
+			"url": "https://github.com/owner/name.git",
+			"name": "name"
+		},
+		{
+			"typed": "https://github.com/owner/name/blob/main/src/app.ts?plain=1#L42",
+			"url": "https://github.com/owner/name.git",
+			"name": "name"
+		},
+		{
+			"typed": "https://github.com/owner/name/tree/feature/x",
+			"url": "https://github.com/owner/name.git",
+			"name": "name"
+		},
+		{
+			"typed": "https://user:hunter2@github.com/owner/name.git",
+			"url": "https://github.com/owner/name.git",
+			"name": "name"
+		},
+		{
+			"typed": "https://github.com/owner/name.git?access_token=hunter2",
+			"url": "https://github.com/owner/name.git",
+			"name": "name"
+		},
+		{
+			"typed": "git@github.com:owner/name.git",
+			"url": "git@github.com:owner/name.git",
+			"name": "name"
+		},
+		{
+			"typed": "git@work-github:owner/name",
+			"url": "git@work-github:owner/name",
+			"name": "name"
+		},
+		{
+			"typed": "ssh://git@github.com:22/owner/name.git",
+			"url": "ssh://git@github.com:22/owner/name.git",
+			"name": "name"
+		},
+		{
+			"typed": "ssh://git:hunter2@git.example.com/owner/name.git",
+			"url": "ssh://git@git.example.com/owner/name.git",
+			"name": "name"
+		},
+		{
+			"typed": "https://gitlab.com/group/sub/app/-/merge_requests/12/diffs",
+			"url": "https://gitlab.com/group/sub/app.git",
+			"name": "app"
+		},
+		{
+			"typed": "https://gitlab.com/group/sub/app",
+			"url": "https://gitlab.com/group/sub/app.git",
+			"name": "app"
+		},
+		{
+			"typed": "https://git.example.com:8443/group/app/-/tree/main",
+			"url": "https://git.example.com:8443/group/app",
+			"name": "app"
+		},
+		{
+			"typed": "https://codeberg.org/owner/name/src/branch/main/README.md",
+			"url": "https://codeberg.org/owner/name",
+			"name": "name"
+		},
+		{
+			"typed": "https://codeberg.org/owner/name/pulls/3",
+			"url": "https://codeberg.org/owner/name",
+			"name": "name"
+		},
+		{
+			"typed": "https://bitbucket.org/owner/name/pull-requests/3/diff",
+			"url": "https://bitbucket.org/owner/name",
+			"name": "name"
+		},
+		{
+			"typed": "https://git.example.com/group/sub/app.git",
+			"url": "https://git.example.com/group/sub/app.git",
+			"name": "app"
+		},
+		{
+			"typed": "https://git.example.com/~owner/name",
+			"url": "https://git.example.com/~owner/name",
+			"name": "name"
+		},
+		{
+			"typed": "https://dev.azure.com/org/project/_git/app",
+			"url": "https://dev.azure.com/org/project/_git/app",
+			"name": "app"
+		},
+		{ "typed": "owner/.ssh", "url": "https://github.com/owner/.ssh.git", "name": "ssh" }
+	],
+	"refused": [
+		"",
+		"name",
+		"-u",
+		"--upload-pack=touch /tmp/ran",
+		"--upload-pack=touch/ran",
+		"ext::sh -c touch% /tmp/ran",
+		"ext::sh",
+		"evil::owner/name",
+		"file:///srv/name.git",
+		"/srv/name.git",
+		"~/name",
+		"../name",
+		"C:\\code\\name",
+		"git://git.example.com/owner/name",
+		"http://git.example.com/owner/name",
+		"ftp://git.example.com/owner/name",
+		"ssh://-oProxyCommand=touch/x",
+		"ssh://git@-oProxyCommand=touch/x",
+		"git@-oProxyCommand=touch:x",
+		"git@git.example.com:-oProxyCommand=touch",
+		"git@git.example.com::name",
+		"https://github.com",
+		"https://git.example.com/../name",
+		"https://git.example.com/owner/name%0ax",
+		"https://git.example.com/owner/na me",
+		"https://gіthub.com/owner/name",
+		"git clone --upload-pack=touch https://github.com/owner/name"
+	]
+}

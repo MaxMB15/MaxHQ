@@ -68,15 +68,11 @@ const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 /// How long a list stays fresh for someone who opens it.
 const FRESH: Duration = Duration::from_secs(10 * 60);
 
-/// How long after a notice the next may come, and the next when the disk
-/// runs low.
+/// How long after a notice the next may come. A disk that runs short has
+/// one of its own, from `crate::disks`, which opens this list.
 const NOTICE_EVERY: u64 = 7 * 24 * 60 * 60 * 1_000;
-const LOW_EVERY: u64 = 24 * 60 * 60 * 1_000;
 
 const GB: u64 = 1_000_000_000;
-
-/// The disk runs low below this much.
-const LOW: u64 = 20 * GB;
 
 const ELSEWHERE: &str = "Those worktrees are on another device.";
 const BUSY: &str = "MaxHQ is still working on the clean-up. Try again once it's done.";
@@ -921,25 +917,21 @@ impl CleanUp {
     }
 
     /// Puts one notice in the log when there's something worth saying: what
-    /// went by itself, at most once a week, or enough to clean up, or a disk
-    /// that runs low with something to free.
+    /// went by itself, or enough to clean up, at most once a week.
     fn tell(&self) {
         let now = Timestamp::now();
         let mut state = self.inner.rows.state();
         let settings = self.settings();
         let waits = waiting(self.seen().found.iter());
-        let free = maxhq_os::home::home_dir().and_then(|home| disk::free_space(&home).ok());
-        let low = free.is_some_and(|free| free < LOW) && waits.bytes >= GB;
         let much = waits.bytes >= u64::from(settings.notice_gb) * GB;
         let last = state
             .told_at
             .map_or(u64::MAX, |at| now.0.saturating_sub(at.0));
         let went = state.since != Tally::default();
-        let due = (last >= NOTICE_EVERY && (went || much)) || (last >= LOW_EVERY && low);
-        if !due {
+        if last < NOTICE_EVERY || !(went || much) {
             return;
         }
-        let summary = summary(state.since, waits, free.filter(|_| low));
+        let summary = summary(state.since, waits);
         let raised = Raised::clean_up(&self.inner.hub.device().name, summary, now);
         // Noted first, so a log that can't be written to isn't tried at
         // every look.
@@ -1063,8 +1055,8 @@ fn waiting<'a>(found: impl Iterator<Item = &'a Found>) -> Tally {
     tally
 }
 
-/// A notice's words: what went, what waits, and how full the disk is.
-fn summary(went: Tally, waits: Tally, low: Option<u64>) -> String {
+/// A notice's words: what went and what waits.
+fn summary(went: Tally, waits: Tally) -> String {
     let count = |n: u32, one: &str, more: &str| match n {
         1 => format!("1 {one}"),
         n => format!("{n} {more}"),
@@ -1080,9 +1072,6 @@ fn summary(went: Tally, waits: Tally, low: Option<u64>) -> String {
         parts.join(" and ")
     };
     let mut said = Vec::new();
-    if let Some(free) = low {
-        said.push(format!("Only {} of the disk is free.", human(free)));
-    }
     if went != Tally::default() {
         said.push(format!(
             "Removed {}, about {}.",

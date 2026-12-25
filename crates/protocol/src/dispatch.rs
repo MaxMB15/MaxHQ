@@ -12,11 +12,12 @@ use specta::Type;
 use crate::agents::{MoveTo, TestDevices};
 use crate::ids::{AgentId, DeviceId, IdempotencyKey, ProjectId, TaskId, WorkspaceId};
 use crate::leases::TestKind;
-use crate::message::{AgentSpec, ToolTarget, UserInput};
+use crate::message::{AgentSpec, ToolTarget, UserInput, TASK_ONCE_SINCE};
 use crate::model::{DeviceSettingChange, InboxChange, PermissionMode};
-use crate::tasks::{TaskTarget, Trigger};
+use crate::tasks::{TaskCheck, TaskTarget, Trigger};
 use crate::time::Timestamp;
 use crate::timeline::AttachmentRef;
+use crate::OLDEST_PROTOCOL_VERSION;
 
 /// A device's dispatcher, as its `maxd` publishes it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -36,6 +37,16 @@ pub struct Dispatcher {
     /// as none.
     #[serde(default)]
     pub undo: Vec<IdempotencyKey>,
+}
+
+impl Dispatcher {
+    /// Shapes the dispatcher for a client speaking `protocol`: a plan with
+    /// a step it can't show whole stays out, so nobody confirms a command
+    /// or a time their app doesn't show.
+    pub fn for_protocol(&mut self, protocol: u32) {
+        self.plan
+            .take_if(|plan| plan.items.iter().any(|item| item.step.since() > protocol));
+    }
 }
 
 /// What the dispatcher proposes to do.
@@ -102,6 +113,11 @@ pub enum PlanStep {
         prompt: String,
         /// What makes it run.
         trigger: Box<Trigger>,
+        /// The command its device runs before each run. None before
+        /// [`crate::message::TASK_ONCE_SINCE`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        check: Option<TaskCheck>,
         /// The agent each run reaches.
         target: PlanTarget,
     },
@@ -125,6 +141,18 @@ pub enum PlanStep {
         /// What it does.
         action: AdminAction,
     },
+}
+
+impl PlanStep {
+    /// The first protocol whose clients show all of this step, of those
+    /// that [`Dispatcher::for_protocol`] keeps a plan from.
+    fn since(&self) -> u32 {
+        match self {
+            Self::ScheduleTask { check: Some(_), .. } => TASK_ONCE_SINCE,
+            Self::ScheduleTask { trigger, .. } => trigger.since(),
+            _ => OLDEST_PROTOCOL_VERSION,
+        }
+    }
 }
 
 /// A change the dispatcher makes to MaxHQ itself, as a plan item or at
@@ -389,4 +417,60 @@ pub enum ChatAct {
     /// Makes it the conversation now and asks its agent to save it to
     /// Notes.
     SaveNote,
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::tasks::{Zone, CHECK_MINUTES};
+
+    use super::*;
+
+    #[test]
+    fn an_older_client_gets_no_plan_it_cant_show_whole() {
+        let device = DeviceId::derive("d");
+        let schedule = |trigger, check| PlanStep::ScheduleTask {
+            device,
+            name: "Deploy".into(),
+            prompt: "Deploy it".into(),
+            trigger: Box::new(trigger),
+            check,
+            target: PlanTarget::Item { item: 0 },
+        };
+        let every = Trigger::Every { minutes: 5 };
+        let once = Trigger::Once {
+            at: Timestamp(1),
+            zone: Zone("UTC".into()),
+            done: false,
+        };
+        let check = TaskCheck {
+            command: "git fetch".into(),
+            minutes: CHECK_MINUTES,
+            folder: None,
+        };
+        for (step, shown) in [
+            (schedule(every.clone(), None), true),
+            (schedule(every, Some(check)), false),
+            (schedule(once, None), false),
+        ] {
+            let whole = Dispatcher {
+                device,
+                workspace: WorkspaceId::derive("dispatcher"),
+                agent: None,
+                plan: Some(Plan {
+                    id: 1,
+                    items: vec![PlanItem {
+                        reason: "You asked".into(),
+                        step,
+                    }],
+                }),
+                undo: Vec::new(),
+            };
+            let mut older = whole.clone();
+            older.for_protocol(TASK_ONCE_SINCE - 1);
+            assert_eq!(older.plan.is_some(), shown);
+            let mut newer = whole.clone();
+            newer.for_protocol(TASK_ONCE_SINCE);
+            assert_eq!(newer, whole);
+        }
+    }
 }

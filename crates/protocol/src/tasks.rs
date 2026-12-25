@@ -2,10 +2,11 @@
 // Copyright (c) 2026 Max Boksem
 
 //! Scheduled tasks. A task lives on one device, its home, whose `maxd`
-//! runs it: on a timer, on each request to its webhook, or on events in a
-//! GitHub repository or a GitLab project. Each run starts an agent or sends
-//! one a message, as a caller of the agent tools under the task's
-//! [`Permission`].
+//! runs it: once, on a timer, on each request to its webhook, or on events
+//! in a GitHub repository or a GitLab project. Each run starts an agent or
+//! sends one a message, as a caller of the agent tools under the task's
+//! [`Permission`]. A task on a timer can run a command first, its
+//! [`TaskCheck`], and leave the agent be when there's nothing to do.
 //!
 //! [`Permission`]: crate::agents::Permission
 
@@ -15,8 +16,18 @@ use specta::Type;
 
 use crate::agents::AgentOrigin;
 use crate::ids::{AgentId, DeviceId, PermissionId, TaskId};
-use crate::message::AgentSpec;
+use crate::message::{AgentSpec, GITLAB_EVENTS_SINCE, TASK_ONCE_SINCE};
 use crate::time::Timestamp;
+use crate::OLDEST_PROTOCOL_VERSION;
+
+/// How long a task's check may take when it doesn't say, in minutes.
+pub const CHECK_MINUTES: u32 = 5;
+
+/// The longest a task's check may take, in minutes.
+pub const MAX_CHECK_MINUTES: u32 = 60;
+
+/// The most characters a task's check takes.
+pub const MAX_CHECK_CHARS: u32 = 4000;
 
 /// A scheduled task.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -55,12 +66,84 @@ pub struct Task {
     /// Since protocol 56.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub by_dispatcher: bool,
+    /// The command its device runs each time the timer is due, before the
+    /// run, so an agent starts only when there's work. Only a task on a
+    /// timer has one. Since [`TASK_ONCE_SINCE`]; a save from an older
+    /// client keeps the one it can't show.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub check: Option<TaskCheck>,
+    /// The checks in a row that found nothing to do, set by `maxd`. None
+    /// once a check finds work or fails. `last_run` stays the run before
+    /// them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub quiet: Option<QuietChecks>,
+}
+
+impl Task {
+    /// The first protocol whose `maxd` runs this task, and whose clients
+    /// show all of it.
+    pub fn since(&self) -> u32 {
+        let target = match &self.target {
+            TaskTarget::New { spec, .. } => spec.since(),
+            TaskTarget::Agent { .. } => OLDEST_PROTOCOL_VERSION,
+        };
+        let check = match self.check {
+            Some(_) => TASK_ONCE_SINCE,
+            None => OLDEST_PROTOCOL_VERSION,
+        };
+        target.max(check).max(self.trigger.since())
+    }
+}
+
+/// A command a task's device runs before a run. It runs as you, in the
+/// shell and with the startup files a `!` command gets, in the folder the
+/// task's agent runs in. Exit 0 says there's work, and the agent starts
+/// with what the command printed. Exit 1 says there's nothing to do. Any
+/// other end fails the run.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct TaskCheck {
+    /// The command, as typed.
+    pub command: String,
+    /// How long it may take, in minutes, from 1 to [`MAX_CHECK_MINUTES`].
+    /// Past that it's stopped, which fails the run.
+    pub minutes: u32,
+    /// The folder it runs in, set by `maxd`. You approve the command in
+    /// this folder, and no other runs. None on a check a client made up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub folder: Option<String>,
+}
+
+/// Checks in a row that found nothing to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct QuietChecks {
+    /// When the first one started.
+    pub since: Timestamp,
+    /// When the last one ended.
+    pub last: Timestamp,
+    /// How many there were.
+    pub times: u32,
 }
 
 /// What makes a task run.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Trigger {
+    /// Once, at one moment. `maxd` turns the task off as its time comes,
+    /// before the run starts, so it never runs twice. It stays in the list
+    /// as done, and runs again only when you run it or give it another
+    /// time. Since [`TASK_ONCE_SINCE`]; an older client never sees one.
+    Once {
+        /// The moment.
+        at: Timestamp,
+        /// The time zone it was given in, which its words use.
+        zone: Zone,
+        /// Whether its time came, set by `maxd`.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        done: bool,
+    },
     /// Every so many minutes.
     Every {
         /// At least 1.
@@ -104,6 +187,32 @@ pub enum Trigger {
         /// `authors` are GitLab roles, such as `DEVELOPER`.
         rules: HookRules,
     },
+}
+
+impl Trigger {
+    /// The first protocol that knows this kind of trigger.
+    pub fn since(&self) -> u32 {
+        match self {
+            Self::Once { .. } => TASK_ONCE_SINCE,
+            Self::GitlabEvents { .. } => GITLAB_EVENTS_SINCE,
+            Self::Every { .. } | Self::At { .. } | Self::Hook(_) | Self::GithubEvents { .. } => {
+                OLDEST_PROTOCOL_VERSION
+            }
+        }
+    }
+
+    /// Whether a timer fires it, so it can have a [`TaskCheck`].
+    pub fn is_timer(&self) -> bool {
+        matches!(
+            self,
+            Self::Once { .. } | Self::Every { .. } | Self::At { .. }
+        )
+    }
+
+    /// Whether it runs once and its time came.
+    pub fn is_done(&self) -> bool {
+        matches!(self, Self::Once { done: true, .. })
+    }
 }
 
 /// A time of day, to the minute.
@@ -405,6 +514,10 @@ pub struct RunSummary {
     pub at: Timestamp,
     /// How it went.
     pub outcome: RunOutcome,
+    /// When it was due, as [`Run::due`] has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub due: Option<Timestamp>,
 }
 
 /// One run of a task.
@@ -426,6 +539,33 @@ pub struct Run {
     pub delivery: Option<String>,
     /// Why it failed, for a person to read.
     pub error: Option<String>,
+    /// When it was due, for a run at a set time that started over a minute
+    /// after it, since the device was asleep or off. Since
+    /// [`TASK_ONCE_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub due: Option<Timestamp>,
+    /// How many checks in a row found nothing to do, for a run that stands
+    /// for them all, whose outcome is [`RunOutcome::Nothing`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub checks: Option<u32>,
+}
+
+impl Run {
+    /// Shapes the run for a client speaking `protocol`: one from before
+    /// [`TASK_ONCE_SINCE`] can't read checks that found nothing, so it
+    /// gets them as a run that says so.
+    pub fn for_protocol(&mut self, protocol: u32) {
+        if protocol >= TASK_ONCE_SINCE || self.outcome != RunOutcome::Nothing {
+            return;
+        }
+        self.outcome = RunOutcome::Done;
+        self.error = Some(match self.checks {
+            Some(times) if times > 1 => format!("Checked {times} times, nothing to do."),
+            _ => "Checked, nothing to do.".to_owned(),
+        });
+    }
 }
 
 /// What made a run happen.
@@ -458,6 +598,9 @@ pub enum RunOutcome {
     Stopped,
     /// The device was asleep or off when it was due, so it didn't run.
     Missed,
+    /// Its check found nothing to do, so no agent started. Since
+    /// [`TASK_ONCE_SINCE`].
+    Nothing,
 }
 
 /// One request to a webhook, or one event from a forge, and what came of
@@ -599,26 +742,23 @@ pub struct DeviceTasks {
 
 impl DeviceTasks {
     /// Shapes the list for a client speaking `protocol`: one from before
-    /// [`crate::message::GITLAB_EVENTS_SINCE`] reads its whole list as one,
-    /// so it gets no GitLab events task, nor what's said of one.
+    /// [`GITLAB_EVENTS_SINCE`] reads its whole list as one, so it gets no
+    /// task on a trigger it doesn't know, nor what's said of one.
     pub fn for_protocol(&mut self, protocol: u32) {
-        if protocol >= crate::message::GITLAB_EVENTS_SINCE {
-            return;
-        }
-        let gitlab: Vec<TaskId> = self
+        let hidden: Vec<TaskId> = self
             .tasks
             .iter()
-            .filter(|task| matches!(task.trigger, Trigger::GitlabEvents { .. }))
+            .filter(|task| task.trigger.since() > protocol)
             .map(|task| task.id)
             .collect();
-        if gitlab.is_empty() {
+        if hidden.is_empty() {
             return;
         }
-        self.tasks.retain(|task| !gitlab.contains(&task.id));
+        self.tasks.retain(|task| !hidden.contains(&task.id));
         self.problems
-            .retain(|problem| !gitlab.contains(&problem.task));
+            .retain(|problem| !hidden.contains(&problem.task));
         self.webhooks
-            .retain(|webhook| !gitlab.contains(&webhook.task));
+            .retain(|webhook| !hidden.contains(&webhook.task));
     }
 }
 
@@ -681,6 +821,8 @@ mod tests {
             last_run: None,
             approval_asked: None,
             by_dispatcher: false,
+            check: None,
+            quiet: None,
         };
         let json = serde_json::to_value(&task).expect("it serializes");
         assert_eq!(json["trigger"]["type"], "hook");
@@ -719,6 +861,8 @@ mod tests {
             last_run: None,
             approval_asked: None,
             by_dispatcher: false,
+            check: None,
+            quiet: None,
         }
     }
 
@@ -767,6 +911,102 @@ mod tests {
         json["tasks"][0]["trigger"]["type"] = "forge_events".into();
         let read: DeviceTasks = serde_json::from_value(json).expect("the rest reads");
         assert_eq!(read.tasks, vec![timer]);
+    }
+
+    #[test]
+    fn a_one_time_task_and_its_check_round_trip() {
+        let mut task = gitlab_task("t");
+        task.trigger = Trigger::Once {
+            at: Timestamp(1_800_000_000_000),
+            zone: Zone("Europe/Amsterdam".into()),
+            done: false,
+        };
+        let plain = serde_json::to_value(&task).expect("it serializes");
+        assert_eq!(
+            plain["trigger"],
+            serde_json::json!({
+                "type": "once",
+                "at": 1_800_000_000_000_u64,
+                "zone": "Europe/Amsterdam",
+            })
+        );
+        assert!(plain.get("check").is_none() && plain.get("quiet").is_none());
+        task.check = Some(TaskCheck {
+            command: "git status --porcelain | grep .".into(),
+            minutes: CHECK_MINUTES,
+            folder: None,
+        });
+        task.quiet = Some(QuietChecks {
+            since: Timestamp(1),
+            last: Timestamp(2),
+            times: 3,
+        });
+        let json = serde_json::to_value(&task).expect("it serializes");
+        let back: Task = serde_json::from_value(json).expect("it reads back");
+        assert_eq!(back, task);
+    }
+
+    #[test]
+    fn an_older_client_gets_no_one_time_task_but_keeps_one_with_a_check() {
+        let mut once = gitlab_task("once");
+        once.trigger = Trigger::Once {
+            at: Timestamp(1),
+            zone: Zone("UTC".into()),
+            done: true,
+        };
+        let mut checked = gitlab_task("checked");
+        checked.trigger = Trigger::Every { minutes: 5 };
+        assert_eq!(checked.since(), OLDEST_PROTOCOL_VERSION);
+        checked.check = Some(TaskCheck {
+            command: "true".into(),
+            minutes: 1,
+            folder: None,
+        });
+        assert_eq!(
+            (once.since(), checked.since()),
+            (TASK_ONCE_SINCE, TASK_ONCE_SINCE)
+        );
+        let tasks = DeviceTasks {
+            device: DeviceId::derive("d"),
+            tasks: vec![once, checked.clone()],
+            address: HookAddress::Local,
+            port: None,
+            funnel: FunnelState::Off,
+            problems: Vec::new(),
+            webhooks: Vec::new(),
+        };
+        let mut older = tasks.clone();
+        older.for_protocol(TASK_ONCE_SINCE - 1);
+        assert_eq!(older.tasks, vec![checked]);
+        let mut newer = tasks.clone();
+        newer.for_protocol(TASK_ONCE_SINCE);
+        assert_eq!(newer, tasks);
+    }
+
+    #[test]
+    fn an_older_client_reads_quiet_checks_as_a_run_that_says_so() {
+        let quiet = Run {
+            task: TaskId::derive("t"),
+            cause: RunCause::Timer,
+            started: Timestamp(1),
+            ended: Some(Timestamp(2)),
+            outcome: RunOutcome::Nothing,
+            agent: None,
+            delivery: None,
+            error: None,
+            due: None,
+            checks: Some(12),
+        };
+        let mut older = quiet.clone();
+        older.for_protocol(TASK_ONCE_SINCE - 1);
+        assert_eq!(older.outcome, RunOutcome::Done);
+        assert_eq!(
+            older.error.as_deref(),
+            Some("Checked 12 times, nothing to do.")
+        );
+        let mut newer = quiet.clone();
+        newer.for_protocol(TASK_ONCE_SINCE);
+        assert_eq!(newer, quiet);
     }
 
     #[test]

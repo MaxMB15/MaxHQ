@@ -71,8 +71,9 @@ pub use crate::scope::unit_name;
 pub use crate::secret::Secret;
 pub use crate::spawn::DETACH_ENV;
 pub use crate::terminal::{
-    login_shell, Commands, Looked, Mark, Reached, RunOutput, ShellCommand, TermControl, TermEvent,
-    TermExit, TermHello, TermLaunch, TermLink, TermLook, TermModes, Terminals,
+    command_args, login_shell, Commands, Cutoff, Looked, Mark, Reached, RunOutput, ShellCommand,
+    TermControl, TermEvent, TermExit, TermHello, TermLaunch, TermLink, TermLook, TermModes,
+    Terminals,
 };
 
 /// Writes a line to stderr, dropping it if the write fails rather than

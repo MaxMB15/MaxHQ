@@ -118,6 +118,14 @@ impl ClaudeSession {
         });
     }
 
+    /// Ends the wait before its reset time, since the account's limit was
+    /// refilled. The messages held for the reset go now.
+    pub(super) fn lift(&mut self, fx: &mut Effects) {
+        self.convo.resets_at = None;
+        self.close_wait(self.now());
+        self.after(fx);
+    }
+
     /// Once the limit has reset: sends the held messages in order when the
     /// agent is idle, then closes the wait. A wait with no known reset
     /// time stays open until the API answers the lead.

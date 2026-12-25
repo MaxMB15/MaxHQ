@@ -4,7 +4,8 @@
 // The viewer's Summary tab: the PR's description, then what a merge depends
 // on, its checks, each reviewer's latest verdict and conflicts, right over
 // Merge and Approve as you. While only checks stand in the way, Merge has
-// the forge merge it once they pass, where the repository allows that. With
+// the forge merge these commits once they pass, where the repository allows
+// that, and says so when new ones turned that off. With
 // anything else against it, it names that and asks first; otherwise one
 // click merges. Each action is disabled with its reason on a line under the
 // buttons. With no sign-in, with one that only reads, or with the device
@@ -27,8 +28,9 @@ import { PRIMARY, SECONDARY, StatusNote } from "@/settings/controls";
 import type { MergeMethod, PullDetail, PullReview } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { termsFor } from "@maxhq/shared/forge/terms";
+import { useActing } from "@maxhq/shared/pulls/acting";
 import { approveUnavailableReason } from "@maxhq/shared/pulls/act";
-import { autoMergeText, checksLine, mergeOffer, mergeQuestion } from "@maxhq/shared/pulls/concerns";
+import { checksLine, mergeOffer, mergeQuestion } from "@maxhq/shared/pulls/concerns";
 import { pullSignIn } from "@maxhq/shared/pulls/devices";
 import {
 	allowedMergeMethods,
@@ -36,9 +38,9 @@ import {
 	mergeUnavailableReason,
 } from "@maxhq/shared/pulls/merge";
 import { latestVerdicts, mergeability, VERDICT } from "@maxhq/shared/pulls/review";
+import { autoMergeNow, forTheseCommits } from "@maxhq/shared/pulls/waits";
 import { pullPage } from "@maxhq/shared/forge/forges";
 
-import { useActing } from "./acting";
 import { ChecksMark } from "./look";
 import { useApprovePull, useAutoMerge, useMergePull } from "./queries";
 
@@ -96,9 +98,9 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 	const approveWhy = approveUnavailableReason(pr, signIn);
 	const busy = merge.isPending || approve.isPending || autoMerge.isPending;
 	const offer = mergeOffer(pr);
-	const set = autoMergeText(pr);
+	const auto = autoMergeNow(view, pr, now);
 	// With something against it, Merge isn't the button to reach for.
-	const quiet = offer.kind === "ask" || set !== null;
+	const quiet = offer.kind === "ask" || auto.on !== null;
 	const mergeLook = quiet ? SECONDARY : PRIMARY;
 	const at = { key: pr.summary.key, headSha: pr.summary.pull.head_sha };
 
@@ -135,10 +137,10 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 	const reasons = [...new Set([mergeWhy, approveWhy].filter((why) => why !== null))];
 	return (
 		<div className="flex flex-col gap-1.5">
-			{set !== null ? (
+			{auto.on !== null ? (
 				<div className="flex flex-wrap items-center gap-x-2 gap-y-1 pb-1.5 text-[12px]">
 					<span className="text-muted-foreground">{t("Auto-merge")}</span>
-					<span className="text-foreground">{set}</span>
+					<span className="text-foreground">{auto.on}</span>
 					<button
 						type="button"
 						className="text-primary hover:underline disabled:opacity-50"
@@ -149,7 +151,17 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 					>
 						{t("Turn off")}
 					</button>
+					{auto.these ? (
+						<span className="basis-full text-[11.5px] text-muted-foreground">
+							{forTheseCommits(pr.summary.key)}
+						</span>
+					) : null}
 				</div>
+			) : null}
+			{auto.note !== null ? (
+				<p role="status" className="pb-1.5 text-[12px] text-status-busy-text">
+					{auto.note}
+				</p>
 			) : null}
 			<div className="flex flex-wrap items-center gap-2">
 				<span className="inline-flex">
@@ -162,7 +174,7 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 						{merge.isPending
 							? t("Merging")
 							: offer.kind === "wait"
-								? t("Merge when checks pass")
+								? t("Merge these commits when checks pass")
 								: method
 									? MERGE_METHODS[method].title
 									: t("Merge")}
@@ -244,6 +256,11 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 					{approve.isPending ? t("Approving") : t("Approve")}
 				</button>
 			</div>
+			{offer.kind === "wait" && mergeWhy === null ? (
+				<p className="text-[11.5px] text-muted-foreground">
+					{forTheseCommits(pr.summary.key)}
+				</p>
+			) : null}
 			{offer.kind === "ask" && offer.cantWait !== null && mergeWhy === null ? (
 				<p className="text-[11.5px] text-muted-foreground">{offer.cantWait}</p>
 			) : null}

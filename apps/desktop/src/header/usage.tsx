@@ -11,8 +11,9 @@
 // link to its dashboard otherwise. A Codex account says how many resets it
 // has banked and when the next one expires, and Use reset spends one once
 // you confirm. Opening the popover asks each device to list those expiry
-// dates unless it did lately. Below the accounts, a cloud model server with
-// credits, such as OpenRouter, shows what's left.
+// dates unless it did lately. A Claude account's are the ones you noted, and
+// Use a reset… opens Claude's own page for them. Below the accounts, a cloud
+// model server with credits, such as OpenRouter, shows what's left.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -28,6 +29,7 @@ import {
 	useView,
 } from "@/app/services";
 import { requestConfirm } from "@/components/confirm";
+import { Button } from "@/components/ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import type { Account, Agent, Timestamp } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -38,7 +40,6 @@ import {
 	canUseReset,
 	resetCredits,
 	resetCreditsLine,
-	type ResetExpiryLine,
 	resetExpiryLine,
 	type ResetLine,
 	resetQuestion,
@@ -72,6 +73,8 @@ import {
 } from "@maxhq/shared/status/usage-text";
 import type { ViewState } from "@maxhq/shared/view/replica";
 import { fullestContexts, newestUsageCheck } from "@maxhq/shared/view/select";
+
+import { ClaudeResets, EXPIRY_TONE } from "./claude-reset";
 
 /** A context window this full turns its bar yellow. */
 const CONTEXT_FULL = 90;
@@ -238,12 +241,6 @@ const TONE: Record<ResetLine["tone"], string> = {
 	failed: "text-status-error-text",
 };
 
-/** The color of the line that says when the banked resets expire. */
-const EXPIRY_TONE: Record<ResetExpiryLine["tone"], string> = {
-	quiet: "text-muted-foreground",
-	warn: "text-status-busy-text",
-};
-
 /**
  * A Codex account's banked resets and when the next one expires, with Use
  * reset where its device can spend one. It asks first, since a reset can't
@@ -281,15 +278,14 @@ const ResetCredits = ({
 				<div className="flex min-h-[22px] items-center justify-between gap-2">
 					<span className="text-[11px] text-muted-foreground">{banked}</span>
 					{usable || running ? (
-						<button
-							type="button"
+						<Button
+							size="sm"
 							disabled={running}
 							aria-busy={running}
 							onClick={() => void use()}
-							className="h-[22px] shrink-0 rounded-[5px] border border-input bg-secondary px-2 text-[11px] whitespace-nowrap text-foreground enabled:hover:bg-accent disabled:opacity-60"
 						>
 							{running ? resetRunning() : t("Use reset")}
-						</button>
+						</Button>
 					) : null}
 				</div>
 			) : null}
@@ -381,7 +377,11 @@ export const AccountSection = ({
 			) : null}
 			{note ? <p className="text-[11px] text-status-busy-text">{note}</p> : null}
 			<ModelSection models={modelUsage(account)} now={now} />
-			<ResetCredits account={account} view={view} now={now} />
+			{account.vendor === "claude" ? (
+				<ClaudeResets plan={plan} view={view} now={now} />
+			) : (
+				<ResetCredits account={account} view={view} now={now} />
+			)}
 			{failureNote ? (
 				<p className="text-[11px] text-muted-foreground">{failureNote}</p>
 			) : null}

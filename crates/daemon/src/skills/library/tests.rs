@@ -35,6 +35,7 @@ fn hub_run_by(os: &str, mac_service: Option<MacService>) -> Hub {
             target: None,
             wsl: None,
             mac_service,
+            low_disks: Vec::new(),
             limits: None,
         },
         HashMap::new(),

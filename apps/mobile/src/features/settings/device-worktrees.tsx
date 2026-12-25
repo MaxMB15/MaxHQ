@@ -3,13 +3,15 @@
 
 // The Worktrees card of a device's settings, as the desktop's: the folder
 // that holds the git worktrees maxd makes for agents, saved with its own
-// button since it's typed, and whether settling an agent removes its
-// worktree. Both have a default to go back to.
+// button since it's typed, whether what a worktree starts from is fetched
+// first, and whether settling an agent removes its worktree. Each has a
+// default to go back to.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { DEFAULT_WORKTREES_FOLDER } from "@maxhq/shared/bindings";
 import { filledWorktreeSettings } from "@maxhq/shared/settings/device-settings";
+import { FETCH_WORDS } from "@maxhq/shared/settings/fetch-worktrees";
 import { useWorktreesFolder } from "@maxhq/shared/settings/use-worktrees";
 
 import { font, size } from "../../theme";
@@ -62,6 +64,13 @@ export const WorktreesCard = ({ name, lets, why, saver }: CardProps) => {
 					/>
 				</Buttons>
 			</Setting>
+			<SwitchRow
+				label={FETCH_WORDS.label}
+				sub={off ? FETCH_WORDS.sub : (why.fetchWorktrees ?? FETCH_WORDS.sub)}
+				value={why.fetchWorktrees === null && saver.shown.fetch_worktrees}
+				off={off || isOff(why.fetchWorktrees, lets)}
+				onChange={(on) => void save("worktrees", { fetch_worktrees: on })}
+			/>
 			<SwitchRow
 				label={t("Remove the worktree when an agent settles")}
 				sub={t(

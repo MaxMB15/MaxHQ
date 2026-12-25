@@ -105,6 +105,11 @@ impl CodexServer {
                     }
                 }
             }
+            "mcpServer/startupStatus/updated" => {
+                if let Some(thread) = self.threads.get_mut(id) {
+                    thread.mcp.codex(params);
+                }
+            }
             "turn/started" => self.turn_began(id, params, at, fx),
             "turn/completed" => self.turn_ended(id, params, at, fx),
             "turn/plan/updated" => self.plan_updated(id, params, at, fx),
@@ -134,6 +139,7 @@ impl CodexServer {
             return;
         };
         thread.loaded = false;
+        thread.mcp.loads(true);
         let turn = thread.active_turn().map(str::to_owned);
         thread.turn = Turn::Idle;
         let mut open: Vec<Open> = thread.open.drain().map(|(_, open)| open).collect();
@@ -267,6 +273,7 @@ impl CodexServer {
             upsert(fx, marker);
         }
         thread.echoes.clear();
+        thread.mcp.loaded();
         thread.interrupt_wanted = false;
         thread.ended_at = Some(at);
         thread.touch(at);

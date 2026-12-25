@@ -22,13 +22,17 @@ import {
 	GITLAB_PROJECT_PEOPLE,
 	isFreeText,
 	isKeyTemplate,
+	kindPatch,
 	NO_PERMISSION,
 	onClock,
+	onceMoment,
 	parseFilters,
 	promptFields,
 	promptFor,
 	rulesErrors,
 	SIGNATURE_DEFAULTS,
+	sourceOf,
+	staysDone,
 	targetFrom,
 	taskChoices,
 	type TaskDraft,
@@ -61,6 +65,115 @@ const built = (over: Partial<TaskDraft>) => {
 	if (!result.ok) throw new Error(result.reason);
 	return result.task;
 };
+
+describe("a task that runs once", () => {
+	const at = Date.UTC(2026, 6, 1, 16);
+	const once = (over: Partial<TaskDraft> = {}) =>
+		draft({ kind: "once", onceDay: "2026-07-01", onceTime: "18:00", ...over });
+	const reason = (from: TaskDraft, now: number) => {
+		const result = taskFromDraft(view, from, "task-new", now);
+		return result.ok ? null : result.reason;
+	};
+
+	it("starts at a whole hour that's still to come", () => {
+		const moment = onceMoment(emptyDraft("Europe/Amsterdam"))!;
+		expect(moment % 3_600_000).toBe(0);
+		expect(moment - Date.now()).toBeGreaterThanOrEqual(30 * 60_000 - 1000);
+		expect(moment - Date.now()).toBeLessThanOrEqual(90 * 60_000);
+	});
+
+	it("keeps the moment its day and time name in the zone", () => {
+		const result = taskFromDraft(view, once(), "task-new", at - 1);
+		expect(result.ok && result.task).toMatchObject({
+			trigger: { type: "once", at, zone: "Europe/Amsterdam" },
+			enabled: true,
+		});
+	});
+
+	it("says why a time can't be one", () => {
+		expect(reason(once(), at)).toBe("That time has passed. Pick a later one.");
+		expect(reason(once({ onceDay: "" }), at)).toBe("Pick a date and a time.");
+		expect(reason(once({ onceTime: "" }), at)).toBe("Pick a date and a time.");
+		expect(reason(once({ onceDay: "2027-03-28", onceTime: "02:30" }), at)).toBe(
+			"The clock skips that time that day. Pick another."
+		);
+	});
+
+	it("stays done when you only change its name, and runs again at another time", () => {
+		const ran = { ...saved("task-notes") };
+		// It came due part of the way into a minute, as "in 20 minutes" does.
+		ran.trigger = { type: "once", at: at + 12_345, zone: "Europe/Amsterdam", done: true };
+		const edited = taskToDraft(view, ran, "Europe/Amsterdam");
+		expect([edited.onceDay, edited.onceTime]).toEqual(["2026-07-01", "18:00"]);
+		expect(staysDone(edited)).toBe(true);
+		const later = at + 86_400_000;
+		const renamed = taskFromDraft(view, { ...edited, name: "Notes" }, "x", later);
+		expect(renamed.ok && renamed.task.trigger).toEqual(ran.trigger);
+		const again = { ...edited, onceDay: "2026-07-03" };
+		expect(staysDone(again)).toBe(false);
+		const set = taskFromDraft(view, again, "x", later);
+		expect(set.ok && set.task.trigger).toEqual({
+			type: "once",
+			at: at + 2 * 86_400_000,
+			zone: "Europe/Amsterdam",
+		});
+	});
+});
+
+describe("what sets a task off", () => {
+	it("asks for a timer first, then whether it repeats", () => {
+		expect(["once", "every", "at"].map((k) => sourceOf(k as "once"))).toEqual([
+			"timer",
+			"timer",
+			"timer",
+		]);
+		expect(sourceOf("hook")).toBe("hook");
+		const every = draft({ kind: "every" });
+		expect(kindPatch(every, "once").kind).toBe("once");
+		expect(kindPatch(draft({ kind: "once" }), "repeat").kind).toBe("every");
+		// Asking for what it does already changes nothing.
+		expect(kindPatch(draft({ kind: "at" }), "repeat").kind).toBe("at");
+		expect(kindPatch(draft({ kind: "once" }), "timer").kind).toBe("once");
+		expect(kindPatch(draft({ kind: "hook" }), "timer").kind).toBe("every");
+	});
+
+	it("keeps a saved task's zone and way to repeat", () => {
+		const morning = taskToDraft(view, saved("task-morning"), "Asia/Tokyo");
+		const once = { ...morning, ...kindPatch(morning, "once") };
+		expect(kindPatch(once, "repeat")).toMatchObject({ kind: "at", zone: "Europe/Amsterdam" });
+	});
+});
+
+describe("a check before each run", () => {
+	it("goes with the task, trimmed, while a timer runs it", () => {
+		const checks = { checks: true, check: " gh pr list | grep .\n", checkMinutes: "10" };
+		expect(built({ kind: "every", ...checks }).check).toEqual({
+			command: "gh pr list | grep .",
+			minutes: 10,
+		});
+		expect(built({ kind: "every", ...checks, checks: false })).not.toHaveProperty("check");
+		expect(built({ kind: "hook", ...checks })).not.toHaveProperty("check");
+	});
+
+	it("needs a command and a limit", () => {
+		const reason = (over: Partial<TaskDraft>) => {
+			const result = taskFromDraft(view, draft({ checks: true, ...over }), "x");
+			return result.ok ? null : result.reason;
+		};
+		expect(reason({ check: " " })).toBe("Write the command that looks for work.");
+		for (const checkMinutes of ["", "0", "61", "2.5"])
+			expect(reason({ check: "true", checkMinutes })).toBe(
+				"The check may take 1 to 60 minutes."
+			);
+	});
+
+	it("comes back into the editor as it was", () => {
+		const edited = taskToDraft(view, saved("task-requests"));
+		expect(edited.checks).toBe(true);
+		const result = taskFromDraft(view, edited, "x");
+		expect(result.ok && result.task.check).toEqual(saved("task-requests").check);
+	});
+});
 
 describe("a new task", () => {
 	it("starts every 15 minutes, or at 09:00 on workdays, in this zone", () => {

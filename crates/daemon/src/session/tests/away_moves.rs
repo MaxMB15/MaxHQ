@@ -84,6 +84,7 @@ fn ask(devbox: &Harness, to: &Harness, name: &str) -> OwnMoveAsk {
             brief: None,
             container: None,
             unsaved: Some(false),
+            notify: None,
         },
         vendor: Vendor::Claude,
         label: "Personal".into(),
@@ -698,6 +699,7 @@ async fn a_claimed_mode_never_passes_the_macs_own_default() {
         brief: Some(brief),
         container: None,
         unsaved: Some(false),
+        notify: None,
     };
     let departure = Box::new(leaves);
     let leaves = ActionOutcome::Departed { departure };

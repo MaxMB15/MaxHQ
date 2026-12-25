@@ -1247,6 +1247,31 @@ async fn a_download_never_follows_a_link_or_leaves_the_agents_folders() {
 }
 
 #[tokio::test]
+async fn a_file_of_the_conversation_thats_gone_says_so() {
+    let rig = Rig::new();
+    let path = rig.local.attachments.join("shot").join("shot.png");
+    let name = path.to_str().unwrap();
+    // The whole folder may be gone, or only the file in it.
+    for _ in 0..2 {
+        let now = rig.fetch_now(rig.local_agent, name, false).await;
+        assert_eq!(now.unwrap_err(), ErrorCode::NotKept);
+        // A client from before it reads a bad path.
+        let older = rig.fetch(rig.local_agent, name).await;
+        assert_eq!(older.unwrap_err(), ErrorCode::BadPath);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+    }
+    // A path that only starts there says nothing of what's elsewhere, and
+    // a file missing from the agent's own work isn't MaxHQ's to keep.
+    let above = rig.local.attachments.join("../../none.txt");
+    let work = rig.local.cwd.join("none.txt");
+    for other in [above, work] {
+        let other = other.to_str().unwrap();
+        let refused = rig.fetch_now(rig.local_agent, other, false).await;
+        assert_eq!(refused.unwrap_err(), ErrorCode::BadPath, "{other}");
+    }
+}
+
+#[tokio::test]
 async fn show_anyway_reads_one_named_file_outside_the_agents_folders() {
     let rig = Rig::new();
     let outside = TempDir::new();

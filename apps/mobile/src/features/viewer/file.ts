@@ -92,7 +92,8 @@ export type FileNote =
 	| { readonly kind: "reading"; readonly text: string }
 	/** `more` when it can be fetched whole on a tap. */
 	| { readonly kind: "large"; readonly text: string; readonly more: boolean }
-	| { readonly kind: "failed"; readonly text: string };
+	/** `again` unless trying again can't help. */
+	| { readonly kind: "failed"; readonly text: string; readonly again: boolean };
 
 /**
  * What the screen says for a file in this state, or null once it's ready.
@@ -139,6 +140,8 @@ export const fileNote = (
 					};
 		}
 		case "failed": {
+			if (media.refused === "gone")
+				return { kind: "failed", text: media.reason, again: false };
 			const outside = media.refused === "outside";
 			const said = outside
 				? t("{{name}} is outside the agent's folders.", { name })
@@ -148,7 +151,7 @@ export const fileNote = (
 				: media.refused
 					? blocked
 					: null;
-			return { kind: "failed", text: why ? `${said} ${why}` : said };
+			return { kind: "failed", text: why ? `${said} ${why}` : said, again: true };
 		}
 		case "ready":
 			return null;

@@ -23,6 +23,7 @@ import { AgentScreen } from "./features/agent/AgentScreen";
 import { MoveScreen } from "./features/agent/MoveScreen";
 import { AgentAccessScreen } from "./features/agent/AgentAccessScreen";
 import { AgentLimitsScreen } from "./features/agent/AgentLimitsScreen";
+import { McpServersScreen } from "./features/agent/McpServersScreen";
 import { RunningScreen } from "./features/agent/RunningScreen";
 import { SubAgentsScreen } from "./features/agent/SubAgentsScreen";
 import { Announcer } from "./features/attention/Announcer";
@@ -39,7 +40,7 @@ import { NewAgentScreen } from "./features/new-agent/NewAgentScreen";
 import { NoteScreen } from "./features/notes/NoteScreen";
 import { NotesScreen } from "./features/notes/NotesScreen";
 import { PhoneScreen } from "./features/phone/PhoneScreen";
-import { PullScreen, PullsScreen } from "./features/pulls";
+import { MergeWaitScreen, PullScreen, PullsScreen } from "./features/pulls";
 import { scanLinkOf } from "./features/scan/code";
 import { ScanScreen } from "./features/scan/ScanScreen";
 import { DeviceSettingsScreen } from "./features/settings/DeviceSettingsScreen";
@@ -140,6 +141,7 @@ const linking: LinkingOptions<Screens> = {
 			Lease: "lease/:device/:lease",
 			Pulls: "pulls",
 			Pull: { path: "pull/:device/:number", parse: { number: Number } },
+			MergeWait: "merge-wait/:wait",
 			Tasks: "tasks",
 			TaskActivity: "task/:task",
 			TaskEditor: "task-editor",
@@ -153,6 +155,7 @@ const linking: LinkingOptions<Screens> = {
 			MoveAgent: "move-agent/:agent",
 			Running: "running/:agent",
 			AgentLimits: "agent-limits/:agent",
+			McpServers: "mcp-servers/:agent",
 			SubAgents: "sub-agents/:agent",
 			AgentAccess: "agent-access/:agent",
 			NewAgent: "new-agent",
@@ -216,6 +219,11 @@ const Main = () => {
 							getId={agentPageId}
 						/>
 						<Stack.Screen
+							name="McpServers"
+							component={McpServersScreen}
+							getId={agentPageId}
+						/>
+						<Stack.Screen
 							name="SubAgents"
 							component={SubAgentsScreen}
 							getId={agentPageId}
@@ -250,6 +258,7 @@ const Main = () => {
 						<Stack.Screen name="File" component={FileScreen} getId={fileScreenId} />
 						<Stack.Screen name="Pulls" component={PullsScreen} />
 						<Stack.Screen name="Pull" component={PullScreen} getId={pullScreenId} />
+						<Stack.Screen name="MergeWait" component={MergeWaitScreen} />
 						<Stack.Screen name="Tasks" component={TasksScreen} />
 						<Stack.Screen name="TaskActivity" component={TaskActivityScreen} />
 						<Stack.Screen

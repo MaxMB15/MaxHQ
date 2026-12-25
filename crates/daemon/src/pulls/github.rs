@@ -21,7 +21,7 @@ use maxhq_protocol::pulls::{
 pub use self::rest::GithubPulls;
 use self::rest::{Pacing, Pull, Review};
 use super::open::{self, Found, Opened, Opening};
-use super::source::{Branches, Listed, PullSource, ReadPull, ReviewOf};
+use super::source::{Branches, Listed, PullSource, ReadPull, ReviewOf, Standing};
 use crate::forge::{github_open, ForgeError};
 use crate::observe::claude::time::parse_iso8601;
 use crate::secrets::{GithubError, UserToken};
@@ -179,6 +179,23 @@ where
                 Err(GithubError::Refused { status: 403, .. }) => Err(said(NO_WRITE_MERGE)),
                 Err(err) => Err(err.into()),
             }
+        })
+    }
+
+    fn standing<'a>(
+        &'a self,
+        repo: &'a RepoRef,
+        number: u64,
+    ) -> BoxFuture<'a, Result<Standing, ForgeError>> {
+        Box::pin(async move {
+            self.0.doubt(repo, number);
+            let pull = self.0.pull(repo, number).await?;
+            Ok(Standing {
+                state: read::state(&pull),
+                waits: pull.auto_merge.is_some(),
+                title: pull.title,
+                head_sha: pull.head.sha,
+            })
         })
     }
 

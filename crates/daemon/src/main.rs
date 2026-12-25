@@ -50,6 +50,7 @@ mod app_keys;
 #[allow(dead_code)]
 mod agent_device;
 mod agents;
+mod attachments;
 mod changes;
 mod checkout;
 mod clean_up;
@@ -58,7 +59,9 @@ mod clone;
 mod codesign;
 mod db;
 mod diagnostics;
+mod disks;
 mod doctext;
+mod drafts;
 // The session manager doesn't call the Claude driver yet.
 #[allow(dead_code)]
 mod drive;
@@ -677,6 +680,10 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
     // A test instance holds no sign-in, so it never watches.
     if !instance.test() {
         spawn_task(
+            "the watch for PRs that merge by themselves",
+            pulls::waits::watch(hub.clone(), db.clone()),
+        );
+        spawn_task(
             "the watch for runs that wait on you",
             run_gates::watch(
                 hub.clone(),
@@ -757,7 +764,7 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
         &hub,
         holds.clone(),
         &owners,
-        data.join("attachments"),
+        data.join(attachments::DIR),
         GuestSetup {
             runtime: runtime.clone(),
             codex: Arc::new(guestlink::ChatGptSignIn),
@@ -773,6 +780,7 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
     spawn_task("the port and tunnel links", linked.links.clone().run());
 
     let containers = cfg!(target_os = "linux").then(|| incus.clone());
+    let pools = containers.clone();
     // A test instance watches nothing on the machine: its agents, CLIs,
     // usage and workspaces aren't the test's.
     let watched = !instance.test() && std::env::var_os(NO_OBSERVERS_ENV).is_none();
@@ -812,20 +820,22 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
     config.caps = workspace::Caps::read();
     let workspaces = workspace::Manager::new(config);
     workspace::install(workspaces.clone());
-    let clones = clone::install(hub.clone(), db.clone());
+    let running = data.join("clones.json");
+    let left = clone::left_in(&running);
+    let clones = clone::install(hub.clone(), db.clone(), running);
     let makes = making::Makes::new(making::Parts {
         hub: hub.clone(),
         db: db.clone(),
         dir: data.join("making"),
         containers: Some(workspaces.clone()),
-        clones,
+        clones: clones.clone(),
         git: "git".into(),
         home: maxhq_os::home::home_dir(),
     });
     worktrees::show(&db, &hub);
     spawn_task(
         "the cloned folders' restore",
-        clone::restore(hub.clone(), db.clone()),
+        clone::restore(hub.clone(), db.clone(), clones, left),
     );
 
     if instance.test() {
@@ -859,6 +869,10 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
         spawn_task("the Cursor login check", usage::cursor::run(hub.clone()));
         spawn_task("the WSL distro list", wsl::publish(hub.clone()));
         spawn_task("the Mac service check", service::mac::publish(hub.clone()));
+        spawn_task(
+            "the watch on the disks",
+            disks::watch(hub.clone(), db.clone(), data.clone(), pools),
+        );
     }
 
     let hooks_port = hooks::port(&data).map_err(|source| RunError::DataDir {
@@ -917,15 +931,19 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
     }
     let saves = saves::Saves::new(data.join(saves::DIR), db.clone());
     spawn_task("the saved files' upkeep", saves.clone().watch(hub.clone()));
+    spawn_task(
+        "the old attachments' upkeep",
+        attachments::watch(hub.clone(), db.clone(), data.join(attachments::DIR)),
+    );
     let sessions = session::start(session::Config {
         hub: hub.clone(),
         db: db.clone(),
         holders: linked.guests.clone(),
         vendors: Arc::new(session::vendors::Wired {
-            pictures: Some(data.join("attachments")),
+            pictures: Some(data.join(attachments::DIR)),
         }),
         clock: Arc::new(session::clock::SystemClock),
-        attachments: data.join("attachments"),
+        attachments: data.join(attachments::DIR),
         resume: data.join("resume"),
         timelines: data.join("timelines"),
         search: search::Index::open(data.join(search::FILE)),
@@ -948,6 +966,7 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
             .flatten(),
         terminals,
         checks: Arc::new(session::SystemChecker),
+        task_checks: Arc::new(tasks::check::SystemChecks),
         gauge: Arc::new(session::SystemGauge),
         saves,
         makes: makes.clone(),
@@ -1023,6 +1042,13 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
     sessions.follow_problems(gitlab_events::merged(github_problems, gitlab_problems));
     sessions.follow_webhooks(gitlab_events::merged(github_hooks, gitlab_hooks));
 
+    {
+        let sessions = sessions.clone();
+        spawn_task(
+            "the watch for refilled Claude limits",
+            usage::refill::watch(hub.clone(), move |account| sessions.reset_used(account)),
+        );
+    }
     if let Some(agent_clis) = &agent_clis {
         agent_clis.follow_with(Arc::new(sessions.clone()));
     }
@@ -1037,7 +1063,7 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
         } else {
             fleet::update::Layout::from_env()
         },
-        attachments: data.join("attachments"),
+        attachments: data.join(attachments::DIR),
         guest_binary: guestlink::guest_binary(),
         guests: Some(linked.guests.clone()),
         monitor,

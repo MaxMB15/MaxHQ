@@ -24,7 +24,7 @@ import { switchLine } from "./switch-line";
  * This phone's ID, or null off the phone's core, where nothing is gated
  * unless the sample build asks for the switch off.
  */
-const usePhoneId = (): PhoneId | null => {
+export const usePhoneId = (): PhoneId | null => {
 	const { phone } = useServices();
 	const [id] = useState(() => {
 		if (phone === null) return samplePhone();

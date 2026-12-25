@@ -10,6 +10,7 @@ use maxhq_protocol::making::{CodeFrom, MakeOffer, MakeWhy, NewPlace, PlaceKind};
 use maxhq_protocol::work::MoveWork;
 
 use super::{capital, gb, shorts, work, GB};
+use crate::clone_problem;
 
 /// About how much disk the image a container starts from takes, for one
 /// that isn't there yet.
@@ -187,23 +188,7 @@ pub enum Reach {
 /// nothing known counts as a sign-in that's missing, so MaxHQ asks you
 /// rather than sends code another way.
 pub fn reach_of(stderr: &str) -> Reach {
-    const OUT: &[&str] = &[
-        "could not resolve host",
-        "couldn't resolve host",
-        "name or service not known",
-        "nodename nor servname provided",
-        "temporary failure in name resolution",
-        "connection refused",
-        "connection timed out",
-        "operation timed out",
-        "no route to host",
-        "network is unreachable",
-        "failed to connect",
-        "couldn't connect to server",
-        "could not connect to server",
-    ];
-    let said = stderr.to_lowercase();
-    if OUT.iter().any(|words| said.contains(words)) {
+    if clone_problem::out_of_reach(stderr) {
         Reach::Out
     } else {
         Reach::NoSignIn

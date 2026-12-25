@@ -5,7 +5,7 @@ Copyright (c) 2026 Max Boksem
 
 # Scheduled tasks
 
-How to send a prompt to an agent on a schedule, from a webhook or on GitHub or GitLab events, and how to check what each task did.
+How to send a prompt to an agent once, on a schedule, from a webhook or on GitHub or GitLab events, how to start it only when there's work, and how to check what each task did.
 
 ## Make a scheduled task
 <!-- id: scheduled-tasks/new -->
@@ -24,18 +24,66 @@ A new agent for a task never starts in Full access because its device does. It s
 
 With more than one device, the row at the top picks the device whose tasks show, and a new task starts out on that device. Each task shows its next and last run. A switch turns one on or off, and Edit opens it again. Delete removes a task with its runs and requests.
 
-## Run a task every few minutes or at set times
+## Run a task once, such as tonight at 18:00
+<!-- id: scheduled-tasks/once -->
+<!-- covers: settings/scheduled-tasks -->
+
+Leave Runs on On a timer, click Once and pick the Date and Time. The line under them says when that is, such as "Runs once on Thursday at 18:00".
+
+1. Start a task with New task, or open one with Edit.
+2. Under When it runs, keep Runs on On a timer and click Once.
+3. Pick the Date and the Time.
+4. Click Make task.
+
+You can also ask the dispatcher or an agent, such as "do this once at 18:00" or "tomorrow at 9". An agent's task waits for your approval, as any task it makes does. One you approve after its time runs at once, as a late one.
+
+- After its run the task stays in the list as Done, with its run in History. It never runs again by itself, also after a restart or when the clock changes.
+- To run it again, click Run now, or click Set again and pick another time.
+- When its device is asleep or off at that time, the task runs as soon as the device is back, and its row says how late, such as "Ran 5 min ago, 3 h late". The agent reads that too. After 12 hours the task counts as Missed and doesn't run.
+- A time the clock skips when summer time starts can't be picked. A time that comes twice when it ends means the first one.
+- A device whose maxd is too old can't run a task once. The editor says so, and Make task stays off until you update it. An older MaxHQ app or phone doesn't list these tasks.
+
+## Repeat a task every few minutes or at set times
 <!-- id: scheduled-tasks/schedule -->
 <!-- covers: settings/scheduled-tasks -->
 
-Set Runs to Every for a task that repeats after a number of minutes, or to At for set times of day. Both sit under When it runs in the task's editor.
+Leave Runs on On a timer and click Repeat. Every few minutes repeats after a number of minutes, and At set times runs at a time of day on the days you pick.
 
 1. Open the task with Edit, or start one with New task.
-2. Under When it runs, set Runs to Every and fill in the minutes, or set it to At.
-3. For At, fill in the Time and pick the Days. No days picked runs it every day. The time is in the device's time zone, which the editor names.
+2. Under When it runs, click Repeat, then Every few minutes or At set times.
+3. For Every few minutes, fill in the minutes. For At set times, fill in the Time and pick the Days. No days picked runs it every day. The time is in the device's time zone, which the editor names.
 4. Click Save task.
 
-The task's row shows its next run. To run it once right now, click Run now.
+The task's row shows its next run. To run it once right now, click Run now. A run at a set time that's more than 10 minutes late is missed, and the next one comes as planned.
+
+## Start the agent only when there's work
+<!-- id: scheduled-tasks/check -->
+<!-- covers: settings/scheduled-tasks -->
+
+Turn on Check for work first in a timer task's editor and write a command. The task's device runs it each time, and starts the agent only when it finds something, which saves a whole turn when there's nothing to do.
+
+1. Open the task with Edit, or start one on a timer with New task.
+2. Under Before it runs, turn on Check for work first.
+3. Fill in the Command, such as `gh pr list --search "review-requested:@me" | grep .`
+4. Keep Stop it after, minutes at 5, or pick 1 to 60.
+5. Click Save task.
+
+How the command ends decides what happens:
+
+- Exit 0 starts the agent. What the command printed goes after your prompt, marked as data and not as instructions: its last 100 lines, 24 KB at most, with secrets masked.
+- Exit 1 means there's nothing to do. No agent starts and nothing alerts you.
+- Any other exit fails the run, and so does a command that takes too long or that your shell can't read, such as one with a quote you didn't close. The task's row says Failed, and History says why.
+
+Those are the exits `grep`, `test` and `jq -e` already use, so a command can end in one of them. `git diff --quiet` answers the other way around: use `git status --porcelain | grep .` instead. Many programs also exit 1 when they break, so look at the last line History shows for quiet checks once in a while.
+
+- The command runs as you, in your own shell with your startup files, in the folder the agent works in, and always in a shell of its own. It has no terminal, so a command that asks for a password fails.
+- It should only look, since a restart of maxd can run it again. Pausing, changing or deleting the task stops it, with everything it started.
+- Checks in a row that find nothing are one line in the task's row and its History, such as "Checked 12 times since 09:00, nothing to do".
+- Run now runs the check too, so you can try it.
+- The agent must be on the device the task lives on, and not in a container.
+- When an agent or the dispatcher proposes a check, you read the exact command before it can run, on the agent's card or in the dispatcher's plan.
+- Your approval is for that command in that folder. When either changes, however it happened, the task turns off and waits for you again, and a run that was waiting fails instead. A script the command names isn't part of that: it runs as it is then, so an agent that works in the folder can change what it does.
+- A phone can approve a command only with Let this phone do everything on.
 
 ## Start a task from a webhook
 <!-- id: scheduled-tasks/webhook -->
@@ -141,7 +189,7 @@ An agent that a task sends to shows the task under Automations in its header, wi
 <!-- id: scheduled-tasks/history -->
 <!-- covers: settings/scheduled-tasks -->
 
-Click History on a task's row to see its runs and, for webhooks, every request it got. Each run says whether it ran, failed, stopped or was missed.
+Click History on a task's row to see its runs and, for webhooks, every request it got. Each run says whether it ran, failed, stopped, was missed or found nothing to do.
 
 1. Open Settings › Scheduled tasks.
 2. Click History on the task.
@@ -156,5 +204,5 @@ A delivery that didn't run says why: Duplicate, Coalesced, Queue full, Bad signa
 A task an agent makes, turns on or changes stays off until you approve it. Its row says "Waits for your approval".
 
 1. Open Settings › Scheduled tasks.
-2. Find the task marked Waits for your approval and read its Prompt and When it runs with Edit.
+2. Find the task marked Waits for your approval and read its Prompt and When it runs with Edit. A command it runs first shows in its row, after Checks first and the folder it runs in.
 3. Turn it on, or click Save task, to approve it. Leave it off, or Delete it, to refuse.

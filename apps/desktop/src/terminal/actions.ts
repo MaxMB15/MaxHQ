@@ -82,13 +82,16 @@ const checkSupported = (services: Services, agent: AgentId): boolean => {
 	return false;
 };
 
+/** The size a new tab of the agent's opens at: its active one's, which it takes the place of. */
+export const tabSize = (services: Services, agent: AgentId): TerminalSize => {
+	const tabs = terminalsOf(services.view.getState().view, agent);
+	const like = activeOf(tabs, drawersOf(services).getState().active[agent]);
+	return like ? { cols: like.cols, rows: like.rows } : FIRST_SIZE;
+};
+
 /** Opens a shell tab in the agent's drawer and makes it the active one. */
 export const openTab = async (services: Services, agent: AgentId): Promise<TerminalId | null> => {
-	const view = services.view.getState().view;
-	const tabs = terminalsOf(view, agent);
-	const like = activeOf(tabs, drawersOf(services).getState().active[agent]);
-	const size = like ? { cols: like.cols, rows: like.rows } : FIRST_SIZE;
-	const result = await openShell(services.source, agent, size);
+	const result = await openShell(services.source, agent, tabSize(services, agent));
 	const terminal = openedTerminal(result);
 	if (!terminal) {
 		fail(services, failureOf(result) ?? t("Couldn't open a terminal."));
@@ -264,15 +267,23 @@ export const clickTerminalButton = (
 	openDrawer(services, agent);
 };
 
-/** Opens the agent's drawer on this terminal's tab, or focuses its pane. */
-export const showInDrawer = (services: Services, agent: AgentId, terminal: TerminalId): void => {
+/**
+ * Opens the agent's drawer on this terminal's tab, or focuses its pane. The
+ * tab takes focus too, unless `focus` says to leave it where it is.
+ */
+export const showInDrawer = (
+	services: Services,
+	agent: AgentId,
+	terminal: TerminalId,
+	focus = true
+): void => {
 	const pane = panesOf(services)
 		.api()
 		?.getPanel(paneId({ kind: "terminal", agent, terminal }));
 	if (pane) return pane.api.setActive();
 	setDrawer(services, agent, { open: true });
 	setActive(services, agent, terminal);
-	drawersOf(services).setState({ focusing: agent });
+	if (focus) drawersOf(services).setState({ focusing: agent });
 };
 
 /**

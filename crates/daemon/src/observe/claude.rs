@@ -328,6 +328,8 @@ impl Observer {
             ended_with: None,
             cli: None,
             queued_switch: None,
+            mcp: None,
+            notify: None,
         }));
         if let Some(event) = attention {
             out.push(Entity::Attention(event));
@@ -414,6 +416,8 @@ impl Observer {
             ended_with: None,
             cli: None,
             queued_switch: None,
+            mcp: None,
+            notify: None,
         }
     }
 }
@@ -927,6 +931,7 @@ pub(crate) mod tests {
                 target: None,
                 wsl: None,
                 mac_service: None,
+                low_disks: Vec::new(),
                 limits: None,
             },
             HashMap::new(),
@@ -967,6 +972,8 @@ pub(crate) mod tests {
             ended_with: None,
             cli: None,
             queued_switch: None,
+            mcp: None,
+            notify: None,
         };
         hub.apply([Change::Upsert {
             value: Entity::Agent(elsewhere),
@@ -1098,6 +1105,7 @@ pub(crate) mod tests {
                 target: None,
                 wsl: None,
                 mac_service: None,
+                low_disks: Vec::new(),
                 limits: None,
             },
             HashMap::new(),

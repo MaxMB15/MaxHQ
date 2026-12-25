@@ -8,6 +8,7 @@
 import { t } from "../i18n";
 
 import type { Account, Credential, CredentialKind, DeviceId, Timestamp, Vendor } from "../bindings";
+import { type CommandShell, quoteFor } from "../changes/git-commands";
 import { readsGitlab } from "../forge/gitlab-settings";
 import { takesPushes } from "../push/push";
 import { listInWords } from "../status/format";
@@ -48,17 +49,36 @@ export const macAccounts = (view: ViewState, vendor: Vendor): Account[] => {
 		.sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
 };
 
-// The folder the CLI uses when `CLAUDE_CONFIG_DIR` isn't set.
-const DEFAULT_CLAUDE_DIR = /^\/(Users|home)\/[^/]+\/\.claude\/?$/;
+// The folder each CLI keeps its login in unless a variable names another.
+const LOGIN_FOLDER = {
+	claude: { variable: "CLAUDE_CONFIG_DIR", home: ".claude" },
+	codex: { variable: "CODEX_HOME", home: ".codex" },
+} as const;
 
-const quoted = (path: string) =>
-	/^[\w@%+=:,./-]+$/.test(path) ? path : `'${path.replaceAll("'", `'\\''`)}'`;
+// A home folder on a Mac, Linux or Windows.
+const HOME = /^(?:\/(?:Users|home)\/[^/]+|\/root|[A-Za-z]:[\\/]Users[\\/][^\\/]+)[\\/]/;
+
+/**
+ * A command of a CLI's as it runs for the login in `configDir`, which only
+ * a folder other than the CLI's own needs to name.
+ */
+export const forLogin = (
+	vendor: keyof typeof LOGIN_FOLDER,
+	configDir: string,
+	command: string,
+	shell: CommandShell = "sh"
+): string => {
+	const { variable, home } = LOGIN_FOLDER[vendor];
+	if (configDir.replace(HOME, "").replace(/[\\/]$/, "") === home) return command;
+	const folder = quoteFor(shell, configDir);
+	return shell === "powershell"
+		? `$env:${variable} = ${folder}; ${command}`
+		: `${variable}=${folder} ${command}`;
+};
 
 /** The command that mints a setup-token for the login in `configDir`. */
 export const setupTokenCommand = (configDir: string): string =>
-	DEFAULT_CLAUDE_DIR.test(configDir)
-		? "claude setup-token"
-		: `CLAUDE_CONFIG_DIR=${quoted(configDir)} claude setup-token`;
+	forLogin("claude", configDir, "claude setup-token");
 
 /** A device a login can go to. */
 export type Target = {

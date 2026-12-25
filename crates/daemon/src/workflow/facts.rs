@@ -278,6 +278,7 @@ mod tests {
                 target: None,
                 wsl: None,
                 mac_service: None,
+                low_disks: Vec::new(),
                 limits: None,
             },
             HashMap::new(),
@@ -350,6 +351,8 @@ mod tests {
                 ended_with: None,
                 cli: None,
                 queued_switch: None,
+                mcp: None,
+                notify: None,
             }),
         }]);
         id

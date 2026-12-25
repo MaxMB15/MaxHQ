@@ -7,6 +7,8 @@
 
 import { useEffect, useState } from "react";
 
+import type { AgentId } from "@maxhq/shared/bindings";
+
 import { CopyButton } from "@/components/copy-button";
 import { cn } from "@/lib/utils";
 
@@ -41,6 +43,7 @@ export const CodeBlock = ({
 	code,
 	lang,
 	title,
+	agent,
 	live = false,
 	className,
 }: {
@@ -49,6 +52,8 @@ export const CodeBlock = ({
 	lang: string | null;
 	/** What the header says, the language unless given. */
 	title?: string;
+	/** Whose composer Run puts commands in, for a block outside a reply. */
+	agent?: AgentId;
 	/** Set while the block is still streaming in. */
 	live?: boolean;
 	className?: string;
@@ -66,7 +71,7 @@ export const CodeBlock = ({
 			>
 				<span className="truncate">{title ?? lang ?? translate("Code")}</span>
 				<CopyButton text={text} />
-				{live ? null : <RunMenu code={text} lang={lang} />}
+				{live ? null : <RunMenu code={text} lang={lang} agent={agent} />}
 			</div>
 			<pre
 				data-lang={lang ?? undefined}

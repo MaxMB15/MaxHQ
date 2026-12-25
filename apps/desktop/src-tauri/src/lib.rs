@@ -147,6 +147,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             suggest::open_apple_intelligence_settings,
             suggest::suggest_reply,
             suggest::stop_suggesting,
+            suggest::draft_text,
+            suggest::stop_draft,
             updater::app_update,
             updater::check_for_update,
             updater::install_update,
@@ -199,6 +201,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .constant("PULL_ACTS_SINCE", maxhq_protocol::message::PULL_ACTS_SINCE)
         .constant("CLI_LOGIN_SINCE", maxhq_protocol::message::CLI_LOGIN_SINCE)
         .constant(
+            "CLAUDE_RESETS_SINCE",
+            maxhq_protocol::message::CLAUDE_RESETS_SINCE,
+        )
+        .constant(
             "CURSOR_LOGIN_SINCE",
             maxhq_protocol::message::CURSOR_LOGIN_SINCE,
         )
@@ -214,6 +220,15 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             "INBOX_CLEAR_SINCE",
             maxhq_protocol::message::INBOX_CLEAR_SINCE,
         )
+        .constant(
+            "QUIET_AGENTS_SINCE",
+            maxhq_protocol::message::QUIET_AGENTS_SINCE,
+        )
+        .constant(
+            "NOTIFY_DEFAULTS",
+            maxhq_protocol::notify::NotifySettings::default(),
+        )
+        .constant("NOTIFY_REACHES", maxhq_core::notify::audience::reaches())
         .constant(
             "SIGNED_UPDATES_SINCE",
             maxhq_protocol::message::SIGNED_UPDATES_SINCE,
@@ -235,6 +250,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             "DISPATCHER_FILES_SINCE",
             maxhq_protocol::message::DISPATCHER_FILES_SINCE,
         )
+        .constant("CLONE_URL_SINCE", maxhq_protocol::message::CLONE_URL_SINCE)
         .constant(
             "OWN_PROJECTS_SINCE",
             maxhq_protocol::message::OWN_PROJECTS_SINCE,
@@ -331,6 +347,14 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .constant("WORKTREES_SINCE", maxhq_protocol::message::WORKTREES_SINCE)
         .constant("REWIND_SINCE", maxhq_protocol::message::REWIND_SINCE)
         .constant(
+            "PROJECT_COMMANDS_SINCE",
+            maxhq_protocol::message::PROJECT_COMMANDS_SINCE,
+        )
+        .constant(
+            "MAX_PROJECT_COMMANDS",
+            maxhq_protocol::project_commands::MAX_PROJECT_COMMANDS,
+        )
+        .constant(
             "DEFAULT_WORKTREES_FOLDER",
             maxhq_protocol::worktrees::DEFAULT_WORKTREES_FOLDER,
         )
@@ -373,6 +397,18 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .constant(
             "REPEAT_ALERT_MAX_MINUTES",
             maxhq_protocol::model::REPEAT_ALERT_MAX_MINUTES,
+        )
+        .constant(
+            "ATTACHMENT_DAYS_SINCE",
+            maxhq_protocol::message::ATTACHMENT_DAYS_SINCE,
+        )
+        .constant(
+            "DEFAULT_ATTACHMENT_DAYS",
+            maxhq_protocol::model::DEFAULT_ATTACHMENT_DAYS,
+        )
+        .constant(
+            "ATTACHMENT_MAX_DAYS",
+            maxhq_protocol::model::ATTACHMENT_MAX_DAYS,
         )
         .constant(
             "REMEMBERED_ADDRESSES_SINCE",
@@ -423,6 +459,13 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             "GITLAB_EVENTS_SINCE",
             maxhq_protocol::message::GITLAB_EVENTS_SINCE,
         )
+        .constant("TASK_ONCE_SINCE", maxhq_protocol::message::TASK_ONCE_SINCE)
+        .constant("CHECK_MINUTES", maxhq_protocol::tasks::CHECK_MINUTES)
+        .constant(
+            "MAX_CHECK_MINUTES",
+            maxhq_protocol::tasks::MAX_CHECK_MINUTES,
+        )
+        .constant("MAX_CHECK_CHARS", maxhq_protocol::tasks::MAX_CHECK_CHARS)
         .constant(
             "MAC_START_COMMANDS",
             [MacStart::Login, MacStart::Boot].map(maxhq_core::service::start_at_command),
@@ -450,6 +493,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .constant(
             "MAX_CONTAINER_ROTATE_HOURS",
             maxhq_protocol::gitlab::MAX_ROTATE_HOURS,
+        )
+        .constant(
+            "WRITE_DRAFT_SINCE",
+            maxhq_protocol::message::WRITE_DRAFT_SINCE,
         )
 }
 
@@ -518,6 +565,7 @@ pub fn run() {
             app.manage(updater::Updates::new(UpdatePrefs::load(&registry)));
             app.manage(ScreenOn::start(&registry));
             app.manage(suggest::Suggesting::default());
+            app.manage(suggest::Drafting::default());
             let view = View::new(emit, sender);
             // A restart's report the app showed before you opened it again
             // doesn't show twice.

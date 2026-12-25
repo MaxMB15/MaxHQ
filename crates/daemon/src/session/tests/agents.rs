@@ -22,7 +22,7 @@ fn devbox() -> DeviceId {
 }
 
 /// A permission for `holder` on this device and devbox, with both vendors.
-fn permission(holder: Actor, limits: Limits) -> Permission {
+pub(super) fn permission(holder: Actor, limits: Limits) -> Permission {
     Permission {
         id: PermissionId::derive("p"),
         holder,
@@ -168,7 +168,7 @@ impl Harness {
     }
 
     /// What the lead's CLI was sent that starts with `[MaxHQ]`.
-    fn wakes(&self, session: SessionId) -> Vec<String> {
+    pub(super) fn wakes(&self, session: SessionId) -> Vec<String> {
         self.sent(session)
             .into_iter()
             .filter(|sent| sent.starts_with("[MaxHQ]"))
@@ -348,6 +348,7 @@ async fn an_agent_starts_another_waits_for_its_turn_and_stamps_its_origin() {
         level: 1,
         wake: false,
         container: None,
+        notify: Default::default(),
     };
     assert_eq!(h.agent(child).origin, Some(origin));
     h.restart().await;
@@ -620,6 +621,7 @@ async fn a_cut_permission_refuses_a_start_already_checked() {
         level: 1,
         wake: true,
         container: None,
+        notify: Default::default(),
     };
     // A start checked before the cut reaches the start with its origin.
     let outcome = h

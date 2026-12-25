@@ -126,7 +126,7 @@ export const PUSH_KINDS: readonly PushKindInfo[] = [
 		},
 		get detail() {
 			return t(
-				"An agent waits for a usage limit to reset, or a process uses too much memory or CPU"
+				"An agent waits for a usage limit to reset, a process uses too much memory or CPU, or a disk runs short of space"
 			);
 		},
 	},

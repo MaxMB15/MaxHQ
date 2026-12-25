@@ -10,6 +10,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
+use maxhq_protocol::drafts::DraftAsk;
 use maxhq_protocol::local_models::{
     ModelCatalog, ServerApis, ServerFlavor, ServerModel, ServerProbe,
 };
@@ -455,6 +456,68 @@ async fn post(base: &str, path: &str, token: Option<&Secret>, body: &Value) -> O
     serde_json::from_str(&answer.text().await.ok()?).ok()
 }
 
+/// The most tokens a draft takes, with room for a model that thinks first
+/// whatever it's told.
+const DRAFT_TOKENS: u32 = 2_000;
+
+/// What `model` on the server at `base` writes for `ask`, or why it wrote
+/// nothing.
+pub async fn write(
+    base: &str,
+    token: &Secret,
+    model: &str,
+    ask: &DraftAsk,
+) -> Result<String, String> {
+    let url = format!("{}/v1/messages", base.trim_end_matches('/'));
+    let body = json!({
+        "model": model,
+        "max_tokens": DRAFT_TOKENS,
+        "thinking": {"type": "disabled"},
+        "system": ask.system,
+        "messages": [{"role": "user", "content": ask.text}],
+    });
+    let answer = request(reqwest::Method::POST, &url, Some(token), true)
+        .timeout(TRY)
+        .header("content-type", "application/json")
+        .body(body.to_string())
+        .send()
+        .await
+        .map_err(|err| {
+            let why = crate::tools::install::fetch::plain(&err);
+            format!("Couldn't reach the model server: {why}")
+        })?;
+    let status = answer.status();
+    let said: Value = answer
+        .text()
+        .await
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    if !status.is_success() {
+        let why = said.pointer("/error/message").and_then(Value::as_str);
+        return Err(match why {
+            Some(why) => format!("The model server says: {}", start_of(why)),
+            None => format!("The model server answered {}.", status.as_u16()),
+        });
+    }
+    // Only the text: a model that thinks sends its thoughts beside it.
+    let text: String = said["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|part| part["text"].as_str())
+        .collect();
+    if text.trim().is_empty() {
+        return Err("The model wrote nothing.".to_owned());
+    }
+    Ok(text.trim().to_owned())
+}
+
+/// The start of a server's own words, enough to know what it's about.
+fn start_of(words: &str) -> String {
+    words.chars().take(300).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::tests::{Fake, Route};
@@ -462,6 +525,55 @@ mod tests {
 
     fn catalog() -> ModelCatalog {
         catalog::builtin()
+    }
+
+    fn draft() -> DraftAsk {
+        DraftAsk {
+            system: "Write a commit message.".into(),
+            text: "The change, 1 files:\nmenu.ts +2 -1".into(),
+            model: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_server_writes_a_draft_in_one_answer() {
+        let fake = Fake::start().await;
+        fake.json(
+            "POST /v1/messages",
+            200,
+            &json!({"type": "message", "content": [
+                {"type": "thinking", "thinking": "Hm."},
+                {"type": "text", "text": "Keep the menu open\n"},
+            ]}),
+        );
+        let token = Secret::new("sk-local".to_owned());
+        let text = write(&fake.base, &token, "qwen3.6", &draft()).await;
+        assert_eq!(text, Ok("Keep the menu open".to_owned()));
+        let asked = fake.seen();
+        assert_eq!(asked[0].header("x-api-key"), Some("sk-local"));
+        let body: Value = serde_json::from_str(&asked[0].body).unwrap();
+        assert_eq!(body["model"], "qwen3.6");
+        assert_eq!(body["system"], draft().system);
+        assert_eq!(body["messages"][0]["content"], draft().text);
+    }
+
+    #[tokio::test]
+    async fn a_server_that_writes_no_draft_says_why() {
+        let fake = Fake::start().await;
+        let token = Secret::new("sk-local".to_owned());
+        fake.json(
+            "POST /v1/messages",
+            429,
+            &json!({"type": "error", "error": {"message": "Out of credits"}}),
+        );
+        let failed = write(&fake.base, &token, "qwen3.6", &draft()).await;
+        assert_eq!(
+            failed,
+            Err("The model server says: Out of credits".to_owned())
+        );
+        fake.json("POST /v1/messages", 200, &json!({"content": []}));
+        let failed = write(&fake.base, &token, "qwen3.6", &draft()).await;
+        assert_eq!(failed, Err("The model wrote nothing.".to_owned()));
     }
 
     #[tokio::test]

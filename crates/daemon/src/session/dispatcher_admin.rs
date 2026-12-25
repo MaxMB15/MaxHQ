@@ -35,7 +35,7 @@ use super::agent_tools::{failure, Reply, NO_CONN};
 use super::dispatcher::Waited;
 use super::idem::Outcome;
 use super::{refused, Input, Manager};
-use crate::phones::PHONE_CANT;
+use crate::phones::{PHONE_CANT, PHONE_CANT_GRANT};
 
 /// How many changes Undo may still put back, newest kept.
 const KEEP_UNDO: usize = 50;
@@ -70,10 +70,10 @@ pub(super) const LOOSENS: &str =
 /// Why a start above the device's default mode waits for the user.
 pub(super) const RAISED: &str = "It runs an agent in a mode above this device's default.";
 
-/// Why Auto or Full access a phone asked for waits for the computer the
-/// dispatcher runs on.
+/// Why a change a phone asked for waits for the computer the dispatcher
+/// runs on.
 pub(super) const PHONE_ASKED: &str = concat!(
-    "A phone asked for Auto or Full access, so it waits for ",
+    "A phone without its switch asked for this, so it waits for ",
     maxhq_core::the_device!(),
     "'s confirm."
 );
@@ -224,7 +224,7 @@ impl Manager {
                 .as_deref()
                 .is_some_and(|words| self.owner_asked_for(lead, words, *mode))
         });
-        let phoned = admin::needs_switch(&step) && self.phone_asked(lead);
+        let phoned = self.takes_switch(&step) && self.phone_asked(lead);
         let loosens = self.loosens(&step);
         let risk = match admin::risk(&step, busy) {
             Risk::Direct if raised.is_some() || phoned || loosens => Risk::Confirm,
@@ -493,7 +493,13 @@ impl Manager {
                 project,
                 hidden,
             },
-            A::SetTask { task, enabled } => ClientMessage::SetTaskEnabled { key, task, enabled },
+            A::SetTask { task, enabled } => ClientMessage::SetTaskEnabled {
+                key,
+                task,
+                enabled,
+                // A plan names only the task, so it approves no command.
+                seen: None,
+            },
             A::RunTask { task } => ClientMessage::RunTaskNow { key, task },
             A::DeleteTask { task } => ClientMessage::DeleteTask { key, task },
             A::ChangeSettings { changes } => ClientMessage::UpdateDeviceSettings {
@@ -877,8 +883,7 @@ impl Manager {
 
     /// Answers `UndoDispatcherAction`: puts back the change on the card
     /// `action` names, once, unless something else changed it since. Only
-    /// a person in MaxHQ may, and a phone whose switch is off can't put
-    /// back Auto or Full access.
+    /// a person in MaxHQ may, and a phone only what it may have done.
     pub(super) fn undo_action(
         &mut self,
         conn: u64,
@@ -890,17 +895,14 @@ impl Manager {
                 "Only you can undo the dispatcher's changes, in MaxHQ.",
             ));
         }
-        let raises = |record: &Undo| {
-            let (device, action) = (record.device, record.inverse.clone());
-            admin::needs_switch(&PlanStep::Admin { device, action })
-        };
         let undo = &self.dispatcher.admin.undo;
-        if self.held_back(conn)
-            && undo
-                .iter()
-                .any(|record| record.key == action && raises(record))
-        {
-            return Some(refused(PHONE_CANT));
+        let step = undo.iter().find(|record| record.key == action);
+        let step = step.map(|record| PlanStep::Admin {
+            device: record.device,
+            action: record.inverse.clone(),
+        });
+        if let Some(reason) = self.kept_from_phone(conn, step.iter()) {
+            return Some(refused(reason));
         }
         let undo = &mut self.dispatcher.admin.undo;
         let Some(record) = undo
@@ -955,6 +957,20 @@ impl Manager {
         }
         let key = IdempotencyKey::generate();
         self.admin_start(key, self.device, action, None, Then::Peer(reply));
+    }
+
+    /// Why the phone `conn` may not have `steps` done, or none when it may
+    /// or it's no phone.
+    pub(super) fn kept_from_phone<'a>(
+        &self,
+        conn: u64,
+        mut steps: impl Iterator<Item = &'a PlanStep> + Clone,
+    ) -> Option<&'static str> {
+        self.clients.get(&conn)?.phone?;
+        if steps.clone().any(admin::only_the_mac) {
+            return Some(PHONE_CANT_GRANT);
+        }
+        (self.held_back(conn) && steps.any(|step| self.takes_switch(step))).then_some(PHONE_CANT)
     }
 
     /// What the fields a change names hold now, as the change that puts

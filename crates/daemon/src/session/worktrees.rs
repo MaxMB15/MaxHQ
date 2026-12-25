@@ -33,7 +33,7 @@ use maxhq_protocol::message::{ActionOutcome, AgentSpec};
 use maxhq_protocol::model::{Activity, PauseReason, Vendor, WorkspaceLocation};
 use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::terminal::{TerminalKind, TerminalStatus};
-use maxhq_protocol::timeline::{AttachmentRef, TimelineEvent};
+use maxhq_protocol::timeline::{AttachmentRef, NoticeLevel, TimelineEvent};
 use maxhq_protocol::worktrees::{AgentWorktree, ProjectWorktrees, WorktreeSetup};
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
@@ -152,13 +152,15 @@ impl Manager {
             Vendor::Codex => AgentId::derive(&format!("start:{key}")),
             vendor => maxhq_core::names::agent(vendor, &uuid.to_string()),
         };
+        let settings = self.device_settings();
         let ask = worktrees::Ask {
             folder: info.cwd.clone(),
             new,
             branch: default_branch(agent),
             project: self.project_name(info.workspace),
-            root: self.device_settings().worktrees.in_range().folder,
+            root: settings.worktrees.in_range().folder,
             kept: self.project_worktrees(info.workspace),
+            fetch: settings.fetch_worktrees.then_some(worktrees::FETCH_WITHIN),
             now: self.clock.wall(),
         };
         // One that moved here has its worktree already, with its work in it.
@@ -264,6 +266,7 @@ impl Manager {
             cwd,
             mut record,
             missed,
+            said,
         } = tree;
         info.cwd = cwd;
         info.workspace = workspace;
@@ -306,6 +309,9 @@ impl Manager {
         self.save(lead);
         worktrees::finished(&self.db, &path, &mut record);
         info!(agent = %lead, path = %path.display(), "made a worktree for the agent");
+        if let Some(said) = said {
+            self.notice_at(lead, NoticeLevel::Info, &said);
+        }
         self.tree_there(lead, &missed, setup);
         ActionOutcome::Started { agent: lead }
     }

@@ -31,6 +31,7 @@ use maxhq_protocol::ids::{
     ModelServerId, MoveId, ProjectId, SessionId, SkillSourceId, TestHostId, WorkspaceId,
 };
 use maxhq_protocol::leases::{TestHost, TestLease};
+use maxhq_protocol::mcp::McpState;
 use maxhq_protocol::model::{CommandRule, DeviceSettings, EditKind, Inbox, ProjectSettings};
 use maxhq_protocol::pulls::{PullKey, PullLink};
 use maxhq_protocol::skills::{ProjectSkills, SkillSource};
@@ -39,6 +40,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use rusqlite_migration::{Migrations, M};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
+use uuid::Uuid;
 
 use crate::model_lists::ModelList;
 use crate::own_projects;
@@ -51,6 +53,20 @@ pub const FILE: &str = "maxd.db";
 /// that change back, as on another branch, run without a new card. An older
 /// set gets the card again.
 const TRUSTS_KEPT: i64 = 50;
+
+/// The stored texts that can name a file in an agent's conversation, as
+/// [`Db::naming`] reads them.
+#[derive(Debug, Default)]
+pub struct Naming {
+    /// Each held agent's ID and record, which has the messages queued for
+    /// it.
+    pub held: Vec<(String, String)>,
+    /// The rows of `earlier` and their items, which for a fork come from
+    /// the agent it was forked from.
+    pub earlier: Vec<(String, String)>,
+    /// The tasks, and each note as it is now.
+    pub others: Vec<String>,
+}
 
 /// The row of `earlier` that keeps a conversation the agent `agent` left,
 /// beside the one under the agent's own ID.
@@ -413,7 +429,52 @@ const ADDED: &[&str] = &[
     // one that wouldn't install by itself. A row goes with its
     // workspace.
     "CREATE TABLE IF NOT EXISTS cli_updates (id TEXT PRIMARY KEY, record TEXT NOT NULL);",
+    // How short of room each disk is and when each level was last alerted,
+    // as JSON. A row goes a day after its disk had room again.
+    "CREATE TABLE IF NOT EXISTS low_disks (disk TEXT PRIMARY KEY, record TEXT NOT NULL);",
+    // The cards about MCP servers in trouble that you dismissed, by the
+    // account the server is set up for, or by the agent for MaxHQ's own
+    // server. A row goes once the server connects, or with its agent.
+    "CREATE TABLE IF NOT EXISTS dismissed_mcp (whose TEXT NOT NULL, server TEXT NOT NULL, \
+     state TEXT NOT NULL, PRIMARY KEY (whose, server, state)) WITHOUT ROWID;",
+    // The PRs you had their forge merge by themselves, as
+    // `crate::pulls::waits` keeps them, as JSON. A row goes once the PR
+    // merged or closed or you turned it off, and a week after new commits
+    // did.
+    "CREATE TABLE IF NOT EXISTS merge_waits (id TEXT PRIMARY KEY, record TEXT NOT NULL);",
+    // On how many days `crate::attachments` found an agent's old files set
+    // aside, and when it last counted one. A row goes with those files.
+    "CREATE TABLE IF NOT EXISTS leaving_attachments (agent TEXT PRIMARY KEY, \
+     days INTEGER NOT NULL, counted INTEGER NOT NULL);",
+    // The settings in `device_settings` that MaxHQ 1.0.0 doesn't know, by
+    // field, as JSON. It drops them when it saves, so after a way back to
+    // it they'd be the defaults again. A field a newer `maxd` stored stays
+    // for that one. Kept.
+    "CREATE TABLE IF NOT EXISTS newer_settings (device TEXT NOT NULL, field TEXT NOT NULL, \
+     value TEXT NOT NULL, PRIMARY KEY (device, field)) WITHOUT ROWID;",
 ];
+
+/// The protocol MaxHQ 1.0.0 speaks, the last `maxd` without
+/// `newer_settings`. Every version since stores the settings it knows
+/// there, so this number stays.
+const FORGETS_SETTINGS: u32 = 116;
+
+/// The settings 1.0.0 doesn't know, by field, as JSON.
+fn newer_settings(settings: &DeviceSettings) -> Result<Vec<(String, String)>, serde_json::Error> {
+    /// A change as it goes over the wire.
+    #[derive(serde::Deserialize)]
+    struct Named {
+        field: String,
+        value: serde_json::Value,
+    }
+    (settings.changes_from(None).iter())
+        .filter(|change| change.since() > FORGETS_SETTINGS)
+        .map(|change| {
+            let Named { field, value } = serde_json::from_value(serde_json::to_value(change)?)?;
+            Ok((field, value.to_string()))
+        })
+        .collect()
+}
 
 /// Why a record couldn't be read or written.
 #[derive(Debug, thiserror::Error)]
@@ -626,16 +687,9 @@ impl Db {
     /// may update as their modes say. A row from before the modes has only
     /// the ticks, and reads as the default modes.
     pub fn device_settings(&self, device: DeviceId) -> Result<Option<DeviceSettings>, RecordError> {
-        let record: Option<String> = self
-            .lock()
-            .query_row(
-                "SELECT record FROM device_settings WHERE device = ?1",
-                params![device.to_string()],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let mut settings: Option<DeviceSettings> = record
-            .map(|record| serde_json::from_str(&record))
+        let mut settings: Option<DeviceSettings> = self
+            .settings_record(device)?
+            .map(|record| serde_json::from_value(record.into()))
             .transpose()?;
         if let Some(settings) = &mut settings {
             settings.normalize_tool_updates();
@@ -646,19 +700,39 @@ impl Db {
     /// Whether the device's stored settings name `field`. A row stored by a
     /// `maxd` from before a setting leaves it out, and so does no row.
     pub fn settings_name(&self, device: DeviceId, field: &str) -> Result<bool, RecordError> {
-        let record: Option<String> = self
-            .lock()
+        let record = self.settings_record(device)?;
+        Ok(record.is_some_and(|record| record.contains_key(field)))
+    }
+
+    /// The device's settings as stored, with the ones MaxHQ 1.0.0 left out
+    /// when it stored them last as they were before.
+    fn settings_record(
+        &self,
+        device: DeviceId,
+    ) -> Result<Option<serde_json::Map<String, serde_json::Value>>, RecordError> {
+        let conn = self.lock();
+        let device = device.to_string();
+        let record: Option<String> = conn
             .query_row(
                 "SELECT record FROM device_settings WHERE device = ?1",
-                params![device.to_string()],
+                params![device],
                 |row| row.get(0),
             )
             .optional()?;
         let Some(record) = record else {
-            return Ok(false);
+            return Ok(None);
         };
-        let record: serde_json::Value = serde_json::from_str(&record)?;
-        Ok(record.get(field).is_some())
+        let mut record: serde_json::Map<_, _> = serde_json::from_str(&record)?;
+        let mut query =
+            conn.prepare("SELECT field, value FROM newer_settings WHERE device = ?1")?;
+        let mut rows = query.query(params![device])?;
+        while let Some(row) = rows.next()? {
+            let (field, value): (String, String) = (row.get(0)?, row.get(1)?);
+            if !record.contains_key(&field) {
+                record.insert(field, serde_json::from_str(&value)?);
+            }
+        }
+        Ok(Some(record))
     }
 
     /// The other devices this one links to, as the app last sent them.
@@ -691,11 +765,23 @@ impl Db {
     /// Stores the device's settings.
     pub fn set_device_settings(&self, settings: &DeviceSettings) -> Result<(), RecordError> {
         let record = serde_json::to_string(settings)?;
-        self.lock().execute(
+        let newer = newer_settings(settings)?;
+        let device = settings.device.to_string();
+        let mut conn = self.lock();
+        let change = conn.transaction()?;
+        change.execute(
             "INSERT INTO device_settings (device, record) VALUES (?1, ?2)
              ON CONFLICT (device) DO UPDATE SET record = excluded.record",
-            params![settings.device.to_string(), record],
+            params![device, record],
         )?;
+        for (field, value) in newer {
+            change.execute(
+                "INSERT INTO newer_settings (device, field, value) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (device, field) DO UPDATE SET value = excluded.value",
+                params![device, field, value],
+            )?;
+        }
+        change.commit()?;
         Ok(())
     }
 
@@ -715,6 +801,25 @@ impl Db {
             }
         }
         Ok(held)
+    }
+
+    /// The stored texts that can name a file in an agent's conversation.
+    pub fn naming(&self) -> rusqlite::Result<Naming> {
+        let conn = self.lock();
+        let texts = |sql: &str| -> rusqlite::Result<Vec<(String, String)>> {
+            conn.prepare(sql)?
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect()
+        };
+        let mut others = texts("SELECT id, record FROM tasks")?;
+        others.extend(texts(
+            "SELECT v.note, v.record FROM note_versions v JOIN note_heads h ON h.hash = v.hash",
+        )?);
+        Ok(Naming {
+            held: texts("SELECT agent, record FROM held")?,
+            earlier: texts("SELECT agent, items FROM earlier")?,
+            others: others.into_iter().map(|(_, text)| text).collect(),
+        })
     }
 
     /// Every terminal session kept since it ended. A row that doesn't parse
@@ -1883,6 +1988,56 @@ impl Db {
         Ok(())
     }
 
+    /// The cards about MCP servers you dismissed: whose server, its name and
+    /// the state it was in. A row this build can't read is skipped.
+    pub fn dismissed_mcp(&self) -> rusqlite::Result<HashSet<(Uuid, String, McpState)>> {
+        let conn = self.lock();
+        let mut query = conn.prepare("SELECT whose, server, state FROM dismissed_mcp")?;
+        let rows = query.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut cards = HashSet::new();
+        for row in rows {
+            let (whose, server, state) = row?;
+            match (whose.parse(), serde_json::from_str(&state)) {
+                (Ok(whose), Ok(state)) => {
+                    cards.insert((whose, server, state));
+                }
+                _ => tracing::warn!(whose, state, "skipping a dismissed MCP card"),
+            }
+        }
+        Ok(cards)
+    }
+
+    /// Keeps a dismissed card about an MCP server.
+    pub fn put_dismissed_mcp(
+        &self,
+        whose: Uuid,
+        server: &str,
+        state: McpState,
+    ) -> Result<(), RecordError> {
+        let state = serde_json::to_string(&state)?;
+        self.lock().execute(
+            "INSERT OR IGNORE INTO dismissed_mcp (whose, server, state) VALUES (?1, ?2, ?3)",
+            params![whose.to_string(), server, state],
+        )?;
+        Ok(())
+    }
+
+    /// Forgets the dismissed cards about one server, or about every one of
+    /// `whose` when `server` is none.
+    pub fn forget_dismissed_mcp(&self, whose: Uuid, server: Option<&str>) -> rusqlite::Result<()> {
+        self.lock().execute(
+            "DELETE FROM dismissed_mcp WHERE whose = ?1 AND (?2 IS NULL OR server = ?2)",
+            params![whose.to_string(), server],
+        )?;
+        Ok(())
+    }
+
     /// Every stored inbox. A row that doesn't hold an agent ID or doesn't
     /// parse is skipped.
     pub fn inboxes(&self) -> rusqlite::Result<HashMap<AgentId, Inbox>> {
@@ -2793,6 +2948,44 @@ mod tests {
     }
 
     #[test]
+    fn dismissed_mcp_cards_survive_a_reopen_until_forgotten() {
+        an_older_database_gains(46, "dismissed_mcp");
+        let dir = TempDir::new();
+        let path = dir.path().join(FILE);
+        let db = Db::open(&path).unwrap();
+        let (a, b) = (AccountId::derive("a").0, AccountId::derive("b").0);
+        for (whose, server, state) in [
+            (a, "docs", McpState::NeedsSignIn),
+            (a, "docs", McpState::NeedsSignIn),
+            (a, "docs", McpState::Failed),
+            (a, "db", McpState::Failed),
+            (b, "docs", McpState::Failed),
+        ] {
+            db.put_dismissed_mcp(whose, server, state).unwrap();
+        }
+        // A state from a newer build, and a row with no ID, are skipped.
+        db.lock()
+            .execute(
+                "INSERT INTO dismissed_mcp (whose, server, state) VALUES \
+                 (?1, 'docs', '\"asleep\"'), ('x', 'docs', '\"failed\"')",
+                params![a.to_string()],
+            )
+            .unwrap();
+        let db = Db::open(&path).unwrap();
+        assert_eq!(db.dismissed_mcp().unwrap().len(), 4);
+        db.forget_dismissed_mcp(a, Some("docs")).unwrap();
+        assert_eq!(
+            db.dismissed_mcp().unwrap(),
+            HashSet::from([
+                (a, "db".to_owned(), McpState::Failed),
+                (b, "docs".to_owned(), McpState::Failed),
+            ])
+        );
+        db.forget_dismissed_mcp(b, None).unwrap();
+        assert_eq!(db.dismissed_mcp().unwrap().len(), 1);
+    }
+
+    #[test]
     fn command_rules_survive_a_reopen_in_the_order_they_were_saved() {
         an_older_database_gains(25, "command_rules");
         let dir = TempDir::new();
@@ -2976,6 +3169,8 @@ mod tests {
             workflow_env_allowed: None,
             worktrees: Default::default(),
             save_large: false,
+            commands: Vec::new(),
+            notify: None,
         };
         db.put_project_settings(&settings).unwrap();
         let mut changed = settings.clone();
@@ -3015,6 +3210,76 @@ mod tests {
             .unwrap();
         let reopened = Db::open(&path).unwrap();
         assert_eq!(reopened.device_settings(device).unwrap(), Some(settings));
+    }
+
+    #[test]
+    fn settings_1_0_0_drops_come_back_as_you_left_them() {
+        use maxhq_protocol::clean_up::{CleanUpMode, CleanUpSettings};
+        use maxhq_protocol::clis::{CliUpdateMode, CliUpdates};
+        use maxhq_protocol::model::ResetNote;
+        use maxhq_protocol::notify::NotifySettings;
+
+        let db = Db::open_in_memory().unwrap();
+        let device = DeviceId::derive("d");
+        let cli_updates = CliUpdates {
+            codex: CliUpdateMode::Off,
+            ..CliUpdates::default()
+        };
+        // None of the ones it doesn't know is at its default.
+        let mut yours = DeviceSettings {
+            every_project: true,
+            tool_updates: cli_updates.ticked(),
+            cli_updates,
+            chatgpt_sessions: false,
+            clean_up: CleanUpSettings {
+                mode: CleanUpMode::Off,
+                ..CleanUpSettings::default()
+            },
+            attachment_days: 0,
+            reset_notes: vec![ResetNote {
+                account: maxhq_protocol::ids::AccountId::derive("a"),
+                count: 2,
+                expires_at: None,
+                refilled_at: None,
+            }],
+            fetch_worktrees: false,
+            notify: NotifySettings {
+                quiet_agents: false,
+                ..NotifySettings::default()
+            },
+            ..settings(device)
+        };
+        db.set_device_settings(&yours).unwrap();
+        // One a later version stored stays for it.
+        db.execute("INSERT INTO newer_settings SELECT device, 'later', '1' FROM device_settings")
+            .unwrap();
+
+        // 1.0.0 stores what it knows, with one setting changed there.
+        let mut row = serde_json::to_value(&yours).unwrap();
+        let row = row.as_object_mut().unwrap();
+        for (field, value) in newer_settings(&yours).unwrap() {
+            let left_out = row.remove(&field).map(|value| value.to_string());
+            assert_eq!(left_out, Some(value), "{field}");
+        }
+        assert!(!row.contains_key("attachment_days") && row.contains_key("auto_settle_days"));
+        row.insert("auto_settle_days".into(), 9.into());
+        db.lock()
+            .execute(
+                "UPDATE device_settings SET record = ?1",
+                params![serde_json::to_string(&row).unwrap()],
+            )
+            .unwrap();
+
+        yours.auto_settle_days = 9;
+        assert_eq!(db.device_settings(device).unwrap(), Some(yours.clone()));
+        assert!(db.settings_name(device, "attachment_days").unwrap());
+
+        // What you change since counts, back to a default too.
+        yours.attachment_days = 90;
+        yours.notify = NotifySettings::default();
+        db.set_device_settings(&yours).unwrap();
+        assert_eq!(db.device_settings(device).unwrap(), Some(yours));
+        assert!(db.settings_name(device, "later").unwrap());
     }
 
     #[test]
@@ -3126,6 +3391,10 @@ mod tests {
             checkout_folder: None,
             cli_updates: Default::default(),
             chatgpt_sessions: true,
+            attachment_days: 90,
+            reset_notes: Vec::new(),
+            fetch_worktrees: true,
+            notify: Default::default(),
         }
     }
 

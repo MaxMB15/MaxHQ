@@ -111,6 +111,8 @@ mod tests {
             ended_with: None,
             cli: None,
             queued_switch: None,
+            mcp: None,
+            notify: None,
         }
     }
 

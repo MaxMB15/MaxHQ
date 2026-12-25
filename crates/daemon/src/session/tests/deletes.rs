@@ -48,6 +48,9 @@ async fn deleting_a_running_agent_stops_it_and_forgets_it_with_its_sub_agents() 
     let attachments = h.dir.path().join("attachments").join(lead.to_string());
     fs::create_dir_all(&attachments).unwrap();
     fs::write(attachments.join("notes.txt"), "remember").unwrap();
+    // Older ones that wait to go.
+    let aside = crate::attachments::leaving(attachments.parent().unwrap(), lead);
+    fs::create_dir_all(&aside).unwrap();
     let flag = h.dir.path().join("resume").join(format!("{lead}.json"));
     fs::create_dir_all(flag.parent().unwrap()).unwrap();
     fs::write(&flag, "{}").unwrap();
@@ -55,7 +58,10 @@ async fn deleting_a_running_agent_stops_it_and_forgets_it_with_its_sub_agents() 
     assert_eq!(delete(&mut h, lead).await, ActionOutcome::Done);
     eventually("the stop", || h.holders.stops(session) == [STOP_GRACE]).await;
     eventually("the holder's files going", || h.holders.forgotten(session)).await;
-    eventually("the attachments going", || !attachments.exists()).await;
+    eventually("the attachments going", || {
+        !attachments.exists() && !aside.exists()
+    })
+    .await;
     for agent in [lead, sub.id] {
         assert!(h.hub.get(&EntityKey::Agent(agent)).is_none());
     }

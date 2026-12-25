@@ -134,7 +134,9 @@ const DeviceWhole = ({
 								bytes: formatBytes(media.size),
 							})}
 				</p>
-				{media.state === "failed" ? (
+				{media.state === "large" ? (
+					<DownloadButton path={path} name={name} className={PLAIN_BUTTON} />
+				) : media.refused === "gone" ? null : (
 					<button
 						type="button"
 						onClick={() => void loadMedia(source, agent, path, FULL_LIMIT)}
@@ -143,8 +145,6 @@ const DeviceWhole = ({
 						<RotateCw size={12} strokeWidth={2} aria-hidden />
 						{translate("Try again")}
 					</button>
-				) : (
-					<DownloadButton path={path} name={name} className={PLAIN_BUTTON} />
 				)}
 			</div>
 		);

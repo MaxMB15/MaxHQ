@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use futures::future::BoxFuture;
 use maxhq_core::names;
+use maxhq_protocol::drafts::DraftAsk;
 use maxhq_protocol::ids::{AccountId, ModelServerId};
 use maxhq_protocol::local_models::{
     managed_model_id, CatalogFile, CatalogModel, CatalogRef, DeviceHardware, KvShape, LinkedModels,
@@ -614,6 +615,20 @@ impl Service {
                 .filter_map(|m| Some((m.id.clone(), m.max_output?)))
                 .collect(),
         })
+    }
+
+    /// Has the server of `account` write what `ask` says, with the model its
+    /// agents run unless `ask` names another.
+    pub async fn write(&self, account: AccountId, ask: &DraftAsk) -> Result<String, String> {
+        let login = self
+            .login(account)
+            .ok_or("This account's model server isn't ready.")?;
+        let model = ask
+            .model
+            .clone()
+            .or(login.model)
+            .ok_or("This account's model server has no model yet.")?;
+        probe::write(&login.base_url, &login.token, &model, ask).await
     }
 
     /// What the server of a local agent on `account` does for it now.

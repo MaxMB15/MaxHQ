@@ -23,6 +23,7 @@
 //! Git runs here outside any sandbox, in a repository whose config an agent
 //! can write. `crate::changes` says what runs and what waits for a yes.
 
+mod start;
 #[cfg(test)]
 mod tests;
 
@@ -47,6 +48,9 @@ use crate::db::Db;
 use crate::guest::worktree::{self as guest, Git};
 use crate::hub::Hub;
 use crate::session::holders::{Checkout, Unsaved};
+
+use self::start::Start;
+pub use self::start::FETCH_WITHIN;
 
 /// How long making or removing one may take. A big repository writes many
 /// files.
@@ -140,6 +144,9 @@ pub struct Ask {
     pub root: String,
     /// What comes along.
     pub kept: ProjectWorktrees,
+    /// How long the fetch of the branch it starts from may take, or none
+    /// with the setting off.
+    pub fetch: Option<Duration>,
     /// The time now.
     pub now: Timestamp,
 }
@@ -155,6 +162,9 @@ pub struct Tree {
     pub record: Record,
     /// The ignored files that should have come along and couldn't.
     pub missed: Vec<String>,
+    /// What the conversation says about where it starts, as sentences, when
+    /// that isn't the remote's newest commit.
+    pub said: Option<String>,
 }
 
 /// What came of making a worktree.
@@ -205,8 +215,8 @@ pub async fn make(db: &Db, ask: Ask) -> Result<Made, String> {
         return Err(format!("couldn't note the worktree: {err}"));
     }
     let git = ours(&root);
-    let base = ask.new.base.as_deref();
-    let added = guest::add(&git, &path, &branch, base, Some(&start));
+    let (base, otherwise) = (start.base.as_deref(), start.otherwise.as_deref());
+    let added = guest::add(&git, &path, &branch, base, otherwise);
     if let Err(reason) = within(added).await {
         discard(db, &path, &record).await;
         return Err(reason);
@@ -221,6 +231,7 @@ pub async fn make(db: &Db, ask: Ask) -> Result<Made, String> {
         cwd,
         record,
         missed,
+        said: start.said,
     })))
 }
 
@@ -453,17 +464,18 @@ pub(crate) async fn take_away(repo: &Path, path: &Path) -> Removed {
 
 /// What looking at the folder came to.
 enum Looked {
-    /// A worktree can be made from the checkout at `root`. A new branch
-    /// starts at `start` when you named nothing.
+    /// A worktree can be made from the checkout at `root`, and starts at
+    /// `start`.
     Fine {
         ask: Box<Ask>,
         root: PathBuf,
-        start: String,
+        start: Start,
     },
     NeedsTrust(Programs),
 }
 
-/// Checks that a worktree can be made, and what git would run. It blocks.
+/// Checks that a worktree can be made, and what git would run, then says
+/// where it starts, which takes a fetch. It blocks.
 fn look(mut ask: Ask) -> Result<Looked, String> {
     let checkout = find_checkout(&ask.folder)
         .ok_or("that folder isn't in a git repository, so there's nothing to make a worktree of")?;
@@ -474,7 +486,7 @@ fn look(mut ask: Ask) -> Result<Looked, String> {
     {
         return Ok(Looked::NeedsTrust(programs));
     }
-    let start = changes::starts_from(&root)?;
+    let start = start::pick(&root, &ask.new, ask.fetch)?;
     Ok(Looked::Fine {
         ask: Box::new(ask),
         root,

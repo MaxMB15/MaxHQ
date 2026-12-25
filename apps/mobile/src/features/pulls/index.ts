@@ -5,6 +5,7 @@
 // chips, and the sheet that links a PR to an agent.
 
 export { LinkPullSheet } from "./LinkPullSheet";
+export { MergeWaitScreen } from "./MergeWaitScreen";
 export { PullChips } from "./PullChips";
 export { PullScreen } from "./PullScreen";
 export { PullsScreen } from "./PullsScreen";

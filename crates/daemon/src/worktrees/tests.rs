@@ -5,6 +5,8 @@
 //! left when it fails or goes, and that no program the repository names
 //! runs unasked.
 
+mod start;
+
 use std::fs;
 
 use maxhq_core::fs_ext::symlink;
@@ -72,6 +74,7 @@ impl Bench {
             project: "My app".into(),
             root: self.root.to_string_lossy().into_owned(),
             kept: ProjectWorktrees::default(),
+            fetch: None,
             now: Timestamp(1),
         }
     }

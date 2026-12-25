@@ -204,46 +204,86 @@ pub fn raised(step: &PlanStep, default: PermissionMode) -> Option<PermissionMode
     (mode == PermissionMode::FullAccess || mode_rank(mode) > mode_rank(default)).then_some(mode)
 }
 
-/// Whether a step names a mode only the Mac, or a phone whose switch it
-/// turned on, may give: a start's, a new agent's for a task, a move's, an
-/// agent's new mode or the device's new default. A start that names no
-/// mode runs in the default the Mac set, so it doesn't count.
+/// Whether only the Mac, or a phone whose switch it turned on, may have a
+/// step done, by asking for it, confirming it in a plan or putting it back.
+/// It's what such a phone can't do itself either, but for a start, a move
+/// or a task in a lower mode, which it gets by asking the dispatcher. Each
+/// step is named here, so a new one won't compile until it's decided.
 pub fn needs_switch(step: &PlanStep) -> bool {
-    let named = match step {
-        PlanStep::StartAgent { spec, .. }
-        | PlanStep::ScheduleTask {
-            target:
+    use AdminAction as A;
+    let named = |mode: Option<PermissionMode>| mode.is_some_and(agents::needs_switch);
+    let action = match step {
+        // A start that names no mode runs in the default the Mac set.
+        PlanStep::StartAgent { spec, .. } => return named(spec.permission),
+        PlanStep::SendMessage { .. } => return false,
+        // It runs a command as the user.
+        PlanStep::ScheduleTask { check: Some(_), .. } => return true,
+        PlanStep::ScheduleTask { target, .. } => {
+            return match target {
                 PlanTarget::Task {
                     target: TaskTarget::New { spec, .. },
-                },
-            ..
-        } => spec.permission,
-        PlanStep::MoveAgent { to, .. } => to.mode,
-        PlanStep::Admin {
-            action: AdminAction::SetMode { mode, .. },
-            ..
-        } => Some(*mode),
-        PlanStep::Admin {
-            action: AdminAction::ChangeSettings { changes },
-            ..
-        } => {
-            return changes.iter().any(|change| {
-                matches!(change, DeviceSettingChange::DefaultPermission { value } if agents::needs_switch(*value))
-            });
+                } => named(spec.permission),
+                PlanTarget::Task {
+                    target: TaskTarget::Agent { .. },
+                }
+                | PlanTarget::Item { .. } => false,
+            }
         }
-        _ => None,
+        PlanStep::MoveAgent { to, .. } => return named(to.mode),
+        PlanStep::Admin { action, .. } => action,
     };
-    named.is_some_and(agents::needs_switch)
+    match action {
+        A::SetMode { mode, .. } => agents::needs_switch(*mode),
+        // Settings let agents do more without asking, and some delete files.
+        A::ChangeSettings { .. } | A::UpdateTools { .. } | A::GrantPermission { .. } => true,
+        A::SetProject { changes, .. } => !changes.iter().all(|change| match change {
+            ProjectSettingChange::ResumeOnRestart { .. }
+            | ProjectSettingChange::SettleOnMerge { .. }
+            | ProjectSettingChange::AutoSettleDays { .. }
+            | ProjectSettingChange::IgnoredPorts { .. } => true,
+        }),
+        A::RenameAgent { .. }
+        | A::SetInbox { .. }
+        | A::MarkRead { .. }
+        | A::SetModel { .. }
+        | A::SetEffort { .. }
+        | A::Interrupt { .. }
+        | A::StopAgent { .. }
+        | A::DeleteAgent { .. }
+        | A::HideProject { .. }
+        | A::StartWorkspace { .. }
+        | A::StopWorkspace { .. }
+        // A plan never turns on or runs a task whose check waits for you.
+        | A::SetTask { .. }
+        | A::RunTask { .. }
+        | A::DeleteTask { .. }
+        // It only takes access back.
+        | A::RevokePermission { .. } => false,
+    }
+}
+
+/// Whether only the Mac may have a step done, whatever a phone's switch
+/// says: it lets an agent in, which outlives removing a lost phone.
+pub fn only_the_mac(step: &PlanStep) -> bool {
+    matches!(
+        step,
+        PlanStep::Admin {
+            action: AdminAction::GrantPermission { .. },
+            ..
+        }
+    )
 }
 
 /// The risk class of one change, before the switch and `asked` have their
 /// say. `busy` is whether the agent it names works or waits on a prompt,
 /// or for a task it turns on, whether that task waits for the user's
-/// approval or an agent made it.
+/// approval or an agent made it. A task with a check always asks: it runs
+/// a command as the user, who reads it in the plan first.
 pub fn risk(step: &PlanStep, busy: bool) -> Risk {
     use AdminAction as A;
     let idle = if busy { Risk::Confirm } else { Risk::Direct };
     let action = match step {
+        PlanStep::ScheduleTask { check: Some(_), .. } => return Risk::Confirm,
         PlanStep::StartAgent { .. }
         | PlanStep::SendMessage { .. }
         | PlanStep::ScheduleTask { .. } => return Risk::Direct,
@@ -349,6 +389,8 @@ fn setting(change: &DeviceSettingChange) -> Risk {
         | S::ChatgptSessions { .. }
         // They pick where checkouts go, and whether settling removes them.
         | S::Worktrees { .. }
+        // It has git reach a repository's remote with your sign-ins.
+        | S::FetchWorktrees { .. }
         | S::CheckoutFolder { .. }
         | S::ClaudeArtifacts { .. }
         // Lower ones let an agent you let move on its own go when a card
@@ -356,6 +398,8 @@ fn setting(change: &DeviceSettingChange) -> Risk {
         | S::MoveLimits { .. }
         // Fewer days or less space lets go of files saved before a turn.
         | S::SavedFiles { .. }
+        // So do fewer days here, with the files in old conversations.
+        | S::AttachmentDays { .. }
         // Refuse turns off the cards that let agents ask for more access.
         | S::MissingAccess { .. }
         // Its linked devices switch lets other devices use this one's models.
@@ -363,6 +407,8 @@ fn setting(change: &DeviceSettingChange) -> Risk {
         // Which device watches, and the mutes, decide whether you hear of
         // a run that waits for your review.
         | S::RunGates { .. }
+        // It decides which agents you hear at all.
+        | S::Notify { .. }
         // Fewer remembered addresses can leave a phone away from home no
         // way back to the device.
         | S::RememberedAddresses { .. } => Risk::Confirm,
@@ -374,6 +420,8 @@ fn setting(change: &DeviceSettingChange) -> Risk {
         // It decides how long containers' GitLab tokens last and what they
         // may do.
         | S::GitlabContainers { .. }
+        // Your own word for what you hold.
+        | S::ResetNotes { .. }
         | S::DispatcherActs { .. } => Risk::Never,
     }
 }
@@ -446,6 +494,7 @@ pub fn wants(call: Call) -> Result<Wants, String> {
                     line.chars().take(MAX_TITLE).collect()
                 }),
                 schedule: schedule.schedule.unwrap_or_default(),
+                check: schedule.check,
                 prompt,
                 target,
             })
@@ -1801,7 +1850,7 @@ mod tests {
         use maxhq_protocol::ids::AccountId;
         use maxhq_protocol::message::{AgentPlace, AgentSpec};
         use maxhq_protocol::model::Vendor;
-        use maxhq_protocol::tasks::Trigger;
+        use maxhq_protocol::tasks::{TaskCheck, Trigger, CHECK_MINUTES};
 
         let device = DeviceId::derive("mac");
         let agent = AgentId::derive("a");
@@ -1832,6 +1881,7 @@ mod tests {
             name: "nightly".into(),
             prompt: "p".into(),
             trigger: Box::new(Trigger::Every { minutes: 60 }),
+            check: None,
             target: PlanTarget::Task {
                 target: TaskTarget::New {
                     device,
@@ -1839,6 +1889,18 @@ mod tests {
                 },
             },
         };
+        let mut checked = task(None);
+        assert!(!needs_switch(&checked));
+        assert_eq!(risk(&checked, false), Risk::Direct);
+        if let PlanStep::ScheduleTask { check, .. } = &mut checked {
+            *check = Some(TaskCheck {
+                command: "git fetch".into(),
+                minutes: CHECK_MINUTES,
+                folder: None,
+            });
+        }
+        assert!(needs_switch(&checked));
+        assert_eq!(risk(&checked, false), Risk::Confirm);
         let mode = |mode| admin(AdminAction::SetMode { agent, mode });
         let default = |value| {
             admin(AdminAction::ChangeSettings {
@@ -1862,10 +1924,32 @@ mod tests {
             assert!(!needs_switch(&start(Some(low))), "{low:?}");
             assert!(!needs_switch(&task(Some(low))), "{low:?}");
             assert!(!needs_switch(&mode(low)), "{low:?}");
-            assert!(!needs_switch(&default(low)), "{low:?}");
+            assert!(needs_switch(&default(low)), "{low:?}");
         }
         // A start that names no mode runs in the default the Mac set.
         assert!(!needs_switch(&start(None)));
         assert!(!needs_switch(&admin(AdminAction::StopAgent { agent })));
+
+        // Any setting, a CLI's update and a permission.
+        let days = DeviceSettingChange::AttachmentDays { value: 1 };
+        let settings = admin(AdminAction::ChangeSettings {
+            changes: vec![days],
+        });
+        let update = admin(AdminAction::UpdateTools { tools: Vec::new() });
+        let grant = admin(AdminAction::GrantPermission {
+            agent,
+            devices: vec![device],
+            depth: 1,
+            tests: TestDevices::default(),
+            test_kinds: Vec::new(),
+        });
+        for step in [&settings, &update, &grant] {
+            assert!(needs_switch(step), "{step:?}");
+        }
+        // Taking one back is the phone's too, and giving one the Mac's alone.
+        let revoke = admin(AdminAction::RevokePermission { agent });
+        assert!(!needs_switch(&revoke));
+        assert!(only_the_mac(&grant));
+        assert!(!only_the_mac(&revoke) && !only_the_mac(&settings));
     }
 }

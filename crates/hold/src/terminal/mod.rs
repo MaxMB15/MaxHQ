@@ -58,6 +58,7 @@ use crate::{client as agent_client, secret, Detach, Dirs, SpawnError};
 
 pub use self::client::{Reached, TermControl, TermEvent, TermLink};
 pub use self::commands::{Commands, ShellCommand};
+pub use self::marker::Cutoff;
 pub use self::marks::Mark;
 pub use self::pick::login_shell;
 
@@ -183,6 +184,18 @@ impl TermLaunch {
             nonce: None,
         }
     }
+}
+
+/// How a command MaxHQ runs by itself for the user starts, outside a
+/// terminal: the program and its arguments. It gets the shell, the startup
+/// files and the variables a `!` run of it would, always in a shell of its
+/// own. [`Cutoff`] drops what the startup files print. PowerShell ends with
+/// 2 when a command of its own failed, not with the 1 of a `!` run, so a
+/// check can tell that from a program that found nothing.
+pub fn command_args(choice: WindowsShell, command: &str) -> (PathBuf, Vec<OsString>) {
+    let (program, _) = pick::pick_shell(choice);
+    let args = shell::command_args(&program, command);
+    (program, args)
 }
 
 /// What a terminal's program gets on top of the user's environment, so it

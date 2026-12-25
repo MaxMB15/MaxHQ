@@ -82,11 +82,12 @@ import {
 	dispatcherTitle,
 	itemLines,
 	itemPhrase,
+	planHold,
 	planSummary,
 	resultRows,
 	resultsTitle,
 	stepFiles,
-	stepNeedsSwitch,
+	stepHold,
 } from "@maxhq/shared/dispatch/plan";
 import { ANY_PLACE, draftOf, takesAnswerPills } from "@maxhq/shared/pills/answer";
 import { type Draft, fileNumbers, withFilesAfter } from "@maxhq/shared/pills/draft";
@@ -116,10 +117,11 @@ import { useAttach } from "../composer/choose-files";
 import { useTypedField } from "../composer/typed-field";
 import { promptOfEvent } from "../attention/prompt";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
+import { NEEDS_SWITCH } from "../phone/switch-line";
 import { useLingerMs } from "../settings/linger-pref";
 import { ASK_PLACEHOLDER, type DispatcherBar, dispatcherBar, resultLine, sheetOpens } from "./bar";
 import { dispatcherPrefs } from "./prefs";
-import { tc } from "../macs/wording";
+import { onTheComputer, tc } from "../macs/wording";
 
 /** The files of what you're writing to each device's dispatcher, kept as the draft is. */
 const stagings = new WeakMap<DispatchFlow, Map<DeviceId, Staging>>();
@@ -554,10 +556,10 @@ const Sheet = ({
 	);
 	const servers = useView((s) => s.view.tables.model_server);
 	const blocked = busy || reach.off !== null;
-	// The Mac's maxd refuses a phone's confirm of Auto or Full access
-	// unless it lets this phone do everything.
+	// The Mac's maxd refuses a phone's confirm of some steps unless it lets
+	// this phone do everything, and of a permission always.
 	const lets = useLetsPhone(reach.device);
-	const held = !lets && !!plan && plan.items.some((item) => stepNeedsSwitch(item.step));
+	const held = plan ? planHold(plan, lets) : null;
 
 	const outcome = (stop: () => void) => (
 		<>
@@ -624,14 +626,22 @@ const Sheet = ({
 						label={t("Confirm")}
 						tone="primary"
 						small
-						disabled={blocked || held}
+						disabled={blocked || held !== null}
 						onPress={() => void confirm(flow, reach.device, plan)}
 					/>
 				</View>
 			) : null}
 			{!ran && held ? (
 				<View style={styles.switchLine}>
-					<NeedsSwitch />
+					{held === "switch" ? (
+						<NeedsSwitch />
+					) : (
+						<Text style={styles.hint}>
+							{tc(
+								"Only the Mac gives an agent a permission. Confirm this plan there."
+							)}
+						</Text>
+					)}
 				</View>
 			) : null}
 		</>
@@ -748,8 +758,8 @@ const StepFiles = ({ files }: { files: readonly AttachmentRef[] }) =>
 
 /**
  * A plan waiting on you: its summary, and its items, each opening to its
- * lines. Unless the Mac `lets` this phone do everything, an item that
- * names Auto or Full access says it needs the switch.
+ * lines. An item this phone may not confirm says why: it needs the switch,
+ * unless the Mac `lets` this phone do everything, or it's the Mac's alone.
  */
 const PlanItems = ({
 	plan,
@@ -774,6 +784,7 @@ const PlanItems = ({
 			<Text style={styles.sectionTitle}>{sentence(planSummary(view, plan))}</Text>
 			{plan.items.map((item, index) => {
 				const open = opened.has(index);
+				const hold = stepHold(item.step, lets);
 				return (
 					<View key={index} style={styles.item}>
 						<Pressable
@@ -791,8 +802,10 @@ const PlanItems = ({
 								</Text>
 								<Text style={styles.reason}>{item.reason}</Text>
 								<StepFiles files={stepFiles(item.step)} />
-								{!lets && stepNeedsSwitch(item.step) ? (
-									<Text style={styles.reason}>{t("Needs the switch")}</Text>
+								{hold ? (
+									<Text style={styles.reason}>
+										{hold === "switch" ? t(NEEDS_SWITCH) : onTheComputer()}
+									</Text>
 								) : null}
 							</View>
 						</Pressable>

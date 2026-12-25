@@ -42,6 +42,8 @@ use maxhq_protocol::guest::GuestUnsaved;
 use maxhq_protocol::ids::{DeviceId, ProjectId, WorkspaceId};
 use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::model::{ProjectSettings, WorkspaceSpec};
+use maxhq_protocol::notify::NotifyLevel;
+use maxhq_protocol::project_commands::ProjectCommand;
 use maxhq_protocol::worktrees::ProjectWorktrees;
 use maxhq_protocol::Secret;
 use tokio::time::Instant;
@@ -239,6 +241,24 @@ pub async fn set_project_saving(
     large: bool,
 ) -> ActionOutcome {
     answer(|manager| async move { manager.set_project_saving(device, project, large) }).await
+}
+
+/// Answers `SetProjectCommands`.
+pub async fn set_project_commands(
+    device: DeviceId,
+    project: ProjectId,
+    commands: Vec<ProjectCommand>,
+) -> ActionOutcome {
+    answer(|manager| async move { manager.set_project_commands(device, project, commands) }).await
+}
+
+/// Answers `SetProjectNotify`.
+pub async fn set_project_notify(
+    device: DeviceId,
+    project: ProjectId,
+    level: Option<NotifyLevel>,
+) -> ActionOutcome {
+    answer(|manager| async move { manager.set_project_notify(device, project, level) }).await
 }
 
 /// Makes some changes to a project's settings on this device, for the

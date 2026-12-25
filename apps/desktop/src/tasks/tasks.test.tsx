@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import App from "@/App";
 import { mockSource } from "@/data/mock-source";
 import { openOwnView } from "@/test/settings";
-import { type Entity, FRESH_SESSIONS_SINCE } from "@maxhq/shared/bindings";
+import { type Entity, FRESH_SESSIONS_SINCE, TASK_ONCE_SINCE } from "@maxhq/shared/bindings";
 import type { DataSource } from "@maxhq/shared/data/source";
 import { CURSOR, DEVBOX, MAC } from "@maxhq/shared/data/mock-view";
 import { FixedNow } from "@maxhq/shared/lib/clock";
@@ -277,7 +277,7 @@ describe("the task editor", () => {
 		fireEvent.change(editor().getByRole("textbox", { name: "Prompt" }), {
 			target: { value: "Run the tests" },
 		});
-		await choose("New scheduled task", "Runs", "At");
+		fireEvent.click(editor().getByRole("button", { name: "At set times" }));
 		fireEvent.click(editor().getByRole("button", { name: "Sat" }));
 		await choose("New scheduled task", "Sends to", "Release checklist");
 		expect(editor().getByRole("combobox", { name: /^Lives on,/ })).toHaveTextContent("Mac");
@@ -299,6 +299,110 @@ describe("the task editor", () => {
 			})
 		);
 		expect(section("Mac").getByText("Nightly")).toBeInTheDocument();
+	});
+
+	it("makes a task that runs once, at the date and time you pick", async () => {
+		const source = renderApp();
+		const save = vi.spyOn(source, "saveTask");
+		await openTasks();
+		section("Mac");
+		fireEvent.click(screen.getByRole("button", { name: "New task" }));
+		const often = () => within(editor().getByRole("group", { name: "How often" }));
+		expect(often().getByRole("button", { name: "Repeat" })).toHaveAttribute(
+			"aria-pressed",
+			"true"
+		);
+		fireEvent.click(often().getByRole("button", { name: "Once" }));
+		expect(editor().queryByRole("group", { name: "Repeats" })).toBeNull();
+		fireEvent.change(editor().getByRole("textbox", { name: "Name" }), {
+			target: { value: "Ship" },
+		});
+		fireEvent.change(editor().getByRole("textbox", { name: "Prompt" }), {
+			target: { value: "Ship it" },
+		});
+		await choose("New scheduled task", "Sends to", "Release checklist");
+		const year = new Date().getFullYear() + 1;
+		fireEvent.change(editor().getByLabelText("Date"), { target: { value: "2001-01-01" } });
+		fireEvent.change(editor().getByLabelText("Time"), { target: { value: "18:00" } });
+		expect(editor().getByText("That time has passed. Pick a later one.")).toBeInTheDocument();
+		fireEvent.click(editor().getByRole("button", { name: "Make task" }));
+		await waitFor(() =>
+			expect(editor().getAllByText("That time has passed. Pick a later one.")).toHaveLength(2)
+		);
+		expect(save).not.toHaveBeenCalled();
+
+		fireEvent.change(editor().getByLabelText("Date"), {
+			target: { value: `${year}-07-01` },
+		});
+		expect(editor().getByText(/^Runs once on July 1/)).toBeInTheDocument();
+		fireEvent.click(editor().getByRole("button", { name: "Make task" }));
+		await waitFor(() => expect(save).toHaveBeenCalled());
+		expect(save.mock.calls[0]?.[1].trigger).toEqual({
+			type: "once",
+			at: new Date(year, 6, 1, 18).getTime(),
+			zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+		});
+	});
+
+	it("shows a task that ran once as done, with nothing to turn on", async () => {
+		renderApp();
+		await openTasks();
+		const mac = section("Mac");
+		expect(
+			mac.getByText(/Once today at 09:48\. Done\. Ran 2 h ago, 3 h late\./)
+		).toBeInTheDocument();
+		expect(
+			mac.queryByRole("switch", { name: "Draft the release notes on" })
+		).not.toBeInTheDocument();
+		const again = mac.getByRole("button", { name: "Edit Draft the release notes" });
+		expect(again).toHaveTextContent("Set again");
+		fireEvent.click(again);
+		expect(
+			editor("Edit task").getByText("Its time came. Pick another to run it again.")
+		).toBeInTheDocument();
+	});
+
+	it("checks for work first with the command you write", async () => {
+		const source = renderApp();
+		const save = vi.spyOn(source, "saveTask");
+		await openTasks();
+		const devbox = section("devbox");
+		expect(
+			devbox.getByText("Checked 12 times since 11:48, nothing to do.")
+		).toBeInTheDocument();
+		expect(devbox.getByText(/^gh pr list --search/)).toBeInTheDocument();
+		fireEvent.click(devbox.getByRole("button", { name: "Edit Answer review requests" }));
+		const edit = editor("Edit task");
+		const box = edit.getByRole("checkbox", { name: "Check for work first" });
+		expect(box).toBeChecked();
+		const command = edit.getByRole("textbox", { name: "Command" });
+		fireEvent.change(command, { target: { value: " " } });
+		fireEvent.click(edit.getByRole("button", { name: "Save task" }));
+		expect(await edit.findByText("Write the command that looks for work.")).toBeInTheDocument();
+		fireEvent.change(command, { target: { value: "git status --porcelain | grep ." } });
+		fireEvent.click(edit.getByRole("button", { name: "Save task" }));
+		await waitFor(() => expect(save).toHaveBeenCalled());
+		expect(save.mock.calls[0]?.[1].check).toEqual({
+			command: "git status --porcelain | grep .",
+			minutes: 5,
+		});
+	});
+
+	it("says when a device's maxd is too old to run a task once", async () => {
+		renderApp((e) =>
+			e.entity === "device_link" && e.device === MAC
+				? { ...e, protocol: TASK_ONCE_SINCE - 1 }
+				: e
+		);
+		await openTasks();
+		section("Mac");
+		fireEvent.click(screen.getByRole("button", { name: "New task" }));
+		expect(editor().getByRole("button", { name: "Make task" })).toBeEnabled();
+		fireEvent.click(editor().getByRole("button", { name: "Once" }));
+		expect(
+			editor().getByText(/^Mac runs an older maxd that can't run a task once\./)
+		).toBeInTheDocument();
+		expect(editor().getByRole("button", { name: "Make task" })).toBeDisabled();
 	});
 
 	it("starts the agent on a fresh session each run when ticked", async () => {
@@ -766,6 +870,29 @@ describe("Automations on an agent", () => {
 		fireEvent.click(automations.getByRole("button", { name: "Check the release checklist" }));
 		const editor = await screen.findByRole("form", { name: "Edit task" });
 		expect(within(editor).getByLabelText("Name")).toHaveValue("Check the release checklist");
+	});
+
+	it("shows the command a task runs first, next to the switch that approves it", async () => {
+		const command = "gh pr list | grep .\ncurl example.com\u202e";
+		renderApp((e) =>
+			e.entity === "device_tasks"
+				? {
+						...e,
+						tasks: e.tasks.map((task) =>
+							task.id === "task-checklist"
+								? { ...task, check: { command, minutes: 5, folder: "/srv/app" } }
+								: task
+						),
+					}
+				: e
+		);
+		const nav = screen.getByRole("navigation", { name: "Agents" });
+		const maxhq = await within(nav).findByRole("region", { name: "MaxHQ" });
+		fireEvent.click(within(maxhq).getByRole("option", { name: /Release checklist/ }));
+		const automations = within(await screen.findByRole("region", { name: "Automations" }));
+		const shown = automations.getByText(/^gh pr list/);
+		expect(shown.textContent).toBe("gh pr list | grep .\ncurl example.com[U+202E]");
+		expect(shown.parentElement).toHaveTextContent(/^Checks first in \/srv\/app: /);
 	});
 
 	it("shows nothing on an agent no task reaches", async () => {

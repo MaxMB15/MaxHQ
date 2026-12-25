@@ -64,7 +64,7 @@ export const TextField = ({
 	onChange: (value: string) => void;
 	placeholder?: string;
 	mono?: boolean;
-	type?: "text" | "password" | "time";
+	type?: "text" | "password" | "date" | "time";
 	className?: string;
 }) => {
 	useI18n();

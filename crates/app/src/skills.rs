@@ -406,6 +406,7 @@ mod tests {
             target: None,
             wsl: None,
             mac_service: None,
+            low_disks: Vec::new(),
             limits: None,
         })
     }
@@ -463,6 +464,10 @@ mod tests {
             checkout_folder: None,
             cli_updates: Default::default(),
             chatgpt_sessions: true,
+            attachment_days: 90,
+            reset_notes: Vec::new(),
+            fetch_worktrees: true,
+            notify: Default::default(),
         }
     }
 

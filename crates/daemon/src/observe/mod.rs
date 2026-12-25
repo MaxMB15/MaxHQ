@@ -9,6 +9,7 @@
 
 pub mod claude;
 pub mod codex;
+pub mod hush;
 pub mod incus;
 mod process;
 

@@ -15,6 +15,7 @@ The bell in the title bar counts what's under Now, as the badge on MaxHQ's icon 
 
 - Now lists the agents that need you, each with why, such as "Asking you a question", "Asks you to do something" or "Reported an error". An agent waiting on you "Stays until you answer it", and one that failed "Stays until it runs again". Click a row to open the agent at its prompt or the action it asked of you.
 - Now also has a row for each agent process that runs away with memory or CPU, saying what the agent's card says, such as "Release notes left vite running". Each counts on the badge until the process ends or someone clears it, on any device. See [Devices and links](devices.md).
+- Now has a row for each disk that's nearly full too, such as "Nearly out of disk space, with 3.2 GB free". It stays until there's room again. Click it to open what can go on that device. See [When a disk runs short of space](devices.md#when-a-disk-runs-short-of-space).
 - Earlier lists past notifications from every connected device, newest first. Unread ones have a dot. Show more loads the next 20. An agent you deleted reads "This agent is gone".
 - Mark all as read marks every notification read, and Clear forgets the ones under Earlier. Both take the rows out of Now, and Undo puts them back for five seconds. When something new comes in during those seconds, Clear leaves everything under Earlier, so you don't miss it, and says so.
 - Notification settings opens Settings › Notifications.
@@ -43,17 +44,36 @@ The test shows one notification whichever alert kinds are on. The top line says 
 The Alerts section of Settings › Notifications picks the kinds you get. They are the same kinds your phones get.
 
 - Needs input: an agent asks for a permission, an answer or a secret, or asks you to do something. MaxHQ's own cards count too, such as one asking whether an agent may message, start or move another agent: the alert says what's asked, such as "Planner wants to message Release notes", and the agent shows under Needs you until you answer, the card times out or you stop its turn. It alerts at once, unless that agent's pane has focus.
-- Approvals: a run waits for your review on GitHub, such as a release at its signing step. It alerts once for each environment the run waits on, and goes when the run is reviewed. See [Runs that wait for your review](approvals.md).
+- Approvals: a run waits for your review on GitHub, such as a release at its signing step. It alerts once for each environment the run waits on, and goes when the run is reviewed. See [Runs that wait for your review](approvals.md). New commits on a pull request you had merge by itself come here too. See [Review a project's pull requests](projects.md).
 - Error: an agent stopped on an error.
 - Finished: a turn ended while you were away, with nothing left for the agent to wait for. It says what the turn ended with, from the first sentence or heading of the agent's reply. Something the agent left running shows by the words it gave the command, such as "Still running: Dev server (localhost:5173)", or as a server by its port, never by its command line. An agent waiting on its own work, such as a command it marked with `wait_on`, shows Waiting and doesn't alert.
 - Updates: an agent asks you to look while it keeps working.
-- Limit: an agent waits for a usage limit to reset. The notice before a banked Codex reset expires comes under Limit too. Your phones also get a Limit push when an agent's process uses too much memory or CPU.
+- Limit: an agent waits for a usage limit to reset. The notice before a banked Codex reset expires comes under Limit too. Your phones also get a Limit push when an agent's process uses too much memory or CPU. A disk that runs short of space alerts under Limit on both, once when it's getting low and once when it's nearly full.
 
 Finished and Limit alert only when no pane shows that agent. Each alert shows once and goes away when the agent's state clears. An alert that says just what the same agent's last alert said stays quiet for 10 minutes, so an agent that ends turn after turn the same way alerts once. Change that for each device under Repeated alerts, in the Alerts card of its settings. A prompt always alerts. Click one to open the agent's pane, at the card it waits on when it waits on you.
 
 When an agent CLI updates on a device and brings new models, or can't install, the bell lists it under Earlier, such as "Updated to 2.1.358, with Opus 5.6 and Sonnet 5.6". Click it to open that device's CLIs. Updates without new models aren't listed. See [Updates](updates.md).
 
 When a device restarts, its agents come back without alerting again for what they showed before it went down. The ones that were busy, working or waiting on you, get one Error alert between them, such as "Restarted while 3 agents were busy. 1 waits for you." Click it to open the list of them, those that wait for you first, and click one to open it. The bell keeps the same notice under Earlier, and your phones get the same single push, whose tap opens the list. If you quit MaxHQ and open it again soon after, the alert doesn't show a second time.
+
+## Pick which agents notify you
+
+<!-- id: notifications/quiet-agents -->
+<!-- covers: settings/device/alerts -->
+
+Each agent notifies you about everything, only when it needs you, or nothing. The choice holds for the alerts on your computer, the pushes to your phones, the bell and the badge alike.
+
+- For one agent, right-click it in the sidebar and pick Notifications. On a phone, press and hold it.
+- For a project, pick Notifications in the project's menu. It goes for the project's agents on every device that has it.
+- For a device, use Agents notify you about, under Which agents notify you in its Alerts card, in Settings › Devices and phones.
+
+Default leaves it to the next one: an agent follows its project, and a project follows the device. Only when it needs you keeps permissions, questions, actions and errors, and leaves out finished turns, updates and limits. With Nothing no alert comes at all, but an agent that waits on you still shows under Needs you and still counts on the badge.
+
+An agent can start another one as quiet, for a test or a helper. Its notifications then go to the agent that started it, as messages, and the sidebar marks it with a small bell that's crossed out, such as "Quiet, started by Release checklist". When it asks for something only you can give, the agent that started it hears that, and tells you. If that one can't, because it was deleted, stopped, waits at its usage limit or runs on a device that's off, the prompt comes to you as any other. You can turn a quiet agent on in its menu at any time, and no agent can change what you picked. Turn off Agents may start quiet agents and you hear those agents too.
+
+Sessions outside your projects covers what nobody started in MaxHQ, such as `claude -p` or `codex exec` run by a script in a temporary folder. They notify you only when they need you, at first, and not at all from a place you ignored. A script that wants none of its sessions to notify you runs them with `MAXHQ_NOTIFY=none` in their environment.
+
+What a device says by itself always comes: a banked reset that expires, a run that waits for your review, a restart, an update, and a process that runs away with memory or CPU.
 
 ## Choose alert sounds
 

@@ -57,6 +57,7 @@ pub fn device(data_dir: &Path) -> Result<Device, IdentityError> {
         target: Some(TARGET.to_owned()),
         wsl: None,
         mac_service: crate::service::mac::here(),
+        low_disks: Vec::new(),
         limits: None,
     })
 }

@@ -40,6 +40,8 @@ fn task(name: &str, enabled: bool, device: DeviceId, agent: AgentId) -> Task {
         last_run: None,
         approval_asked: None,
         by_dispatcher: false,
+        check: None,
+        quiet: None,
     }
 }
 

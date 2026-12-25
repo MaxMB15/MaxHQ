@@ -27,6 +27,7 @@ pub(crate) mod tests;
 use std::path::{Component, Path};
 use std::time::{Duration, Instant};
 
+use maxhq_core::secret_names;
 use maxhq_hold::RunAs;
 use maxhq_protocol::changes::{
     ChangedFile, ChangedPatch, ChangedPath, Changes, ChangesAsk, ChangesOf, ChangesPart,
@@ -421,6 +422,20 @@ fn shown(settings: &[String]) -> Vec<String> {
         lines.push(format!("… {} more", settings.len() - MAX_SETTINGS));
     }
     lines
+}
+
+/// Marks the files that look like they hold a secret, so nothing but their
+/// names reaches a model that writes a draft. Host `maxd` marks a guest's
+/// too, whatever version the guest is.
+pub(crate) fn mark_secrets(read: &mut ChangesRead) {
+    let ChangesRead::Files { changes } = read else {
+        return;
+    };
+    for file in &mut changes.files {
+        file.secret = std::iter::once(&file.path)
+            .chain(&file.from)
+            .any(|path| secret_names::looks_secret(path));
+    }
 }
 
 /// Checks what a guest read, since the host trusts nothing from it: the

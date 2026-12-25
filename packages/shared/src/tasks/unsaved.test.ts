@@ -40,4 +40,6 @@ it("keeps an edit through the task's runs, but not once the task itself changed"
 	unsaved.keep(task, typed({ name: "Nightly, again" }, task));
 	expect(unsaved.find({ ...task, next_run: 1_000 })?.draft.name).toBe("Nightly, again");
 	expect(unsaved.find({ ...task, prompt: "Something else" })).toBeNull();
+	// Saving over a check someone changed meanwhile would put the old command back.
+	expect(unsaved.find({ ...task, check: { command: "true", minutes: 5 } })).toBeNull();
 });

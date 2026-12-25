@@ -22,14 +22,17 @@ pub struct Progress {
 }
 
 /// The line starts that name each stage, in the order git prints them.
-const STAGE_PREFIXES: [(&str, CloneStage); 7] = [
+const STAGE_PREFIXES: [(&str, CloneStage); 9] = [
     ("remote: Enumerating objects", CloneStage::Counting),
     ("remote: Counting objects", CloneStage::Counting),
     ("remote: Compressing objects", CloneStage::Counting),
     ("Receiving objects", CloneStage::Receiving),
     ("Resolving deltas", CloneStage::Resolving),
+    ("Checking objects", CloneStage::Resolving),
     ("Updating files", CloneStage::Checkout),
     ("Checking out files", CloneStage::Checkout),
+    // Git LFS getting its files.
+    ("Filtering content", CloneStage::Checkout),
 ];
 
 /// Reads one line of git's stderr, or None when it isn't progress.

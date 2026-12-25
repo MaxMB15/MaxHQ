@@ -5,8 +5,9 @@
 // Codex login with its windows, how much of each is used and when it
 // resets, and Cursor's month once a Mac turns Cursor usage on. A Codex
 // login says how many resets it has banked and when the next one expires,
-// which opening the screen asks each device to list unless it did lately.
-// Below them, a cloud model server with credits, such as OpenRouter, shows
+// which opening the screen asks each device to list unless it did lately. A
+// Claude login shows the resets you noted, and the way to Claude's own page
+// for them. Below them, a cloud model server with credits, such as OpenRouter, shows
 // what's left. Pulling the list down checks usage now.
 
 import { useI18n } from "@maxhq/shared/i18n";
@@ -47,6 +48,7 @@ import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { Header } from "../../ui/Header";
 import { usePullToRefresh } from "../../ui/Refresh";
 import { Bar } from "./Bar";
+import { ClaudeResets } from "./ClaudeResets";
 
 export const UsageScreen = ({ navigation }: ScreenProps<"Usage">) => {
 	const { t } = useI18n();
@@ -158,6 +160,9 @@ const AccountSection = ({
 				<Text style={[styles.note, expiry.tone === "warn" && styles.busyText]}>
 					{expiry.text}
 				</Text>
+			) : null}
+			{account.vendor === "claude" ? (
+				<ClaudeResets plan={plan} view={view} now={now} />
 			) : null}
 			{failureNote ? <Text style={styles.note}>{failureNote}</Text> : null}
 		</View>

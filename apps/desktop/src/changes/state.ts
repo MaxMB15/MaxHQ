@@ -94,19 +94,14 @@ export const watchReviews = (services: Services): (() => void) => {
 	};
 };
 
+/** Your yes to the git settings of the agent's repository, for reading its changes. */
+export const trustOf = ({ view }: Pick<Services, "view">, agent: AgentId): KeptTrust =>
+	trustIn(trustStorage, () => view.getState().view.tables.agent.get(agent)?.workspace);
+
 /** The agent's changes, shared by the views in this window. */
 export const useAgentChanges = (agent: AgentId): ChangesReader => {
 	const { source, view } = useServices();
-	const key = useMemo(
-		() => ({
-			agent,
-			trust: trustIn(
-				trustStorage,
-				() => view.getState().view.tables.agent.get(agent)?.workspace
-			),
-		}),
-		[agent, view]
-	);
+	const key = useMemo(() => ({ agent, trust: trustOf({ view }, agent) }), [agent, view]);
 	return useChanges(source, key);
 };
 

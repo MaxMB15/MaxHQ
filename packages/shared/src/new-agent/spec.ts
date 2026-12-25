@@ -58,6 +58,7 @@ import { accountName, accountWindows, blockingWindow, type WindowView } from "..
 import { all, type ViewState } from "../view/replica";
 import { deviceName, isConnected, modelsOf, workspaceName } from "../view/select";
 import { listedProjects } from "../view/own-projects";
+import { cloneOf } from "../workspaces/state";
 import { isSideFolder, mainFoldersFirst, makesWorktrees } from "../workspaces/worktrees";
 
 import { isAbsolutePath } from "../folders/path";
@@ -645,6 +646,15 @@ export const planStart = (
 	const name = deviceName(view, r.device);
 	if (!isConnected(view, r.device))
 		return { ok: false, reason: t("{{name}} isn't connected", { name: name }) };
+	const clone = r.workspace ? cloneOf(r.workspace) : null;
+	if (clone)
+		return {
+			ok: false,
+			reason:
+				clone.state === "cloning"
+					? t("An agent can start once the clone is done")
+					: t("The clone has to finish first"),
+		};
 	if (r.place === "folder" && !isAbsolutePath(r.path)) {
 		return { ok: false, reason: t("Type the folder's full path, starting with /") };
 	}

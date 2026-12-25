@@ -80,6 +80,42 @@ describe("a device's worktree settings", () => {
 		expect(save.mock.calls[0]![0].worktrees?.remove_settled).toBe(true);
 	});
 
+	it("turns the fetch off by itself, and leaves the others as they are", async () => {
+		const { card, save } = await open();
+		const fetches = card.getByRole("switch", { name: "Fetch before making a worktree" });
+		expect(fetches).toBeChecked();
+		fireEvent.click(fetches);
+		await waitFor(() => expect(save).toHaveBeenCalledOnce());
+		expect(save.mock.calls[0]![0]).toMatchObject({
+			fetch_worktrees: false,
+			worktrees: { folder: "~/.maxhq/worktrees", remove_settled: false },
+		});
+		expect(await card.findByText("Saved")).toBeInTheDocument();
+	});
+
+	it("can't fetch on a maxd from before it", async () => {
+		const { card } = await open((source) => ({
+			...source,
+			snapshot: async () => {
+				const snapshot = await source.snapshot();
+				const entities = snapshot.entities.map((e): Entity => {
+					if (e.entity !== "device_settings") return e;
+					const older = { ...e };
+					delete older.fetch_worktrees;
+					return older;
+				});
+				return { ...snapshot, entities };
+			},
+		}));
+		const fetches = card.getByRole("switch", { name: "Fetch before making a worktree" });
+		expect(fetches).toHaveAttribute("aria-disabled", "true");
+		expect(fetches).not.toBeChecked();
+		expect(
+			card.getByText("Mac's maxd is too old for this. Update it first.")
+		).toBeInTheDocument();
+		expect(folder(card)).toBeEnabled();
+	});
+
 	it("can't change on a maxd too old for them", async () => {
 		const { card } = await open(oldMaxd);
 		expect(

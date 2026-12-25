@@ -9,7 +9,8 @@
 // whether it runs in a terminal, whether changed skills restart it, and
 // whether it may run agents, which the phone can revoke but only the Mac
 // can allow. What changed in its checkout, with how many files, its
-// sub-agents and its ports and processes open from here too.
+// sub-agents, its ports and processes and its MCP servers open from here
+// too.
 
 import { formatNumber, useI18n } from "@maxhq/shared/i18n";
 
@@ -20,6 +21,7 @@ import { useStore } from "zustand";
 import { accessChip } from "@maxhq/shared/agent-access/grant";
 import { canAllow, limitsLine } from "@maxhq/shared/agent-tools/scope";
 import { modelLabel, sessionIdName } from "@maxhq/shared/agent-view/controls";
+import { mcpLine } from "@maxhq/shared/agent-view/mcp";
 import { movedBanner } from "@maxhq/shared/agent-view/move-agent";
 import type { Agent } from "@maxhq/shared/bindings";
 import { changedCount, filesText } from "@maxhq/shared/changes/look";
@@ -222,6 +224,7 @@ const Info = ({
 	const skills = waitsForSkills(view, agent.id);
 	const subAgents = hasSubAgents(view, agent.id) ? subAgentCount(view, agent.id) : null;
 	const ports = showsPorts(view, agent) ? openPortCount(view, agent.id) : null;
+	const servers = mcpLine(agent);
 	const notes = Boolean(startedBy || moved || terminal || skills);
 
 	return (
@@ -343,6 +346,13 @@ const Info = ({
 								<Text style={styles.count}>{formatNumber(ports)}</Text>
 							) : null}
 						</CardRow>
+					) : null}
+					{servers ? (
+						<CardRow
+							label={t("MCP servers")}
+							note={servers.text}
+							onPress={() => navigation.navigate("McpServers", { agent: agent.id })}
+						/>
 					) : null}
 				</Card>
 			</ScrollView>

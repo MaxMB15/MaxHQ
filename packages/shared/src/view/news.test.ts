@@ -70,6 +70,19 @@ describe("what a screen reader says of an agent", () => {
 		expect(said({ ...BUSY, inbox }, { ...DONE, inbox })).toEqual([]);
 		expect(said(BUSY, DONE, NOW - 1_000)).toEqual([]);
 	});
+
+	it("is nothing for one whose notifications don't reach you, unless you're in it", () => {
+		const quiet = { notify: { level: "nothing", by: "starter" } } as const;
+		const before = view([{ ...BUSY, ...quiet }]);
+		for (const after of [ASKS, DONE]) {
+			const now = view([{ ...after, ...quiet }]);
+			expect(newsBetween(before, now, NOW)).toEqual([]);
+			expect(newsBetween(before, now, NOW, "a1")).toHaveLength(1);
+		}
+		const needed = { notify: { level: "needs_you", by: "you" } } as const;
+		expect(said({ ...BUSY, ...needed }, { ...DONE, ...needed })).toEqual([]);
+		expect(said({ ...BUSY, ...needed }, { ...ASKS, ...needed })).toHaveLength(1);
+	});
 });
 
 describe("a reply read out", () => {

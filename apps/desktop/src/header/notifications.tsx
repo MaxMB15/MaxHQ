@@ -14,7 +14,8 @@
 // away, newest first, and the bell and the Dock count those rows too: they
 // go the same way, and on every device, as `maxd` keeps their clears. Then
 // comes a row for each run that waits for your review, which opens the
-// run's card in the sidebar and stays until the run moves on. A notice
+// run's card in the sidebar and stays until the run moves on, and one for
+// each disk that's nearly full, which stays until there's room. A notice
 // about an account, as before a banked reset expires, opens Accounts in
 // Settings, and one about a run opens the card of the newest run that
 // still waits.
@@ -52,6 +53,7 @@ import { noticesOf } from "@/sidebar/notices";
 import { showRunGate } from "@/sidebar/run-gate-store";
 import { offerUndo, undoNotice } from "@maxhq/shared/ui/inbox-notice";
 import { needsYou } from "@maxhq/shared/view/select";
+import { fullDiskRows } from "@maxhq/shared/notices/low-disk";
 import { restartOf, restartOfNotice } from "@maxhq/shared/notices/restart";
 import { showRestart } from "./restart-list";
 
@@ -221,10 +223,11 @@ export const NotificationBell = () => {
 
 	const runaways = useRunawayRows(view, now, services.source);
 	const gates = useMemo(() => runGateRows(view, now), [view, now]);
+	const disks = useMemo(() => fullDiskRows(view), [view]);
 	const notices = useMemo(() => nowRows(view, now, counts), [view, now, counts]);
 	const current = useMemo(
-		() => stillNow([...runaways.rows, ...gates, ...notices], leaving),
-		[runaways.rows, gates, notices, leaving]
+		() => stillNow([...runaways.rows, ...gates, ...disks, ...notices], leaving),
+		[runaways.rows, gates, disks, notices, leaving]
 	);
 	const earlier = useMemo(
 		() => stillEarlier(earlierRows(view, page?.notices ?? [], now, counts), leaving),
@@ -276,12 +279,16 @@ export const NotificationBell = () => {
 			if (newest) showRunGate(services, newest.id);
 			return;
 		}
-		if (row.kind === "clean_up" && row.device) {
+		if ((row.kind === "clean_up" || row.kind === "low_disk") && row.device) {
 			showDeviceCard(services, row.device, "clean-up");
 			return;
 		}
 		if (row.kind === "cli_update") {
 			openSettings(services, { kind: "clis", ...(row.device && { device: row.device }) });
+			return;
+		}
+		if (row.kind === "merge_wait") {
+			if (row.pull) services.ui.getState().openPull(row.pull);
 			return;
 		}
 		if (row.agent === null) {

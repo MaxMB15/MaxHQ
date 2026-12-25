@@ -59,6 +59,7 @@
 	"Couldn't delete the note": "Die Notiz konnte nicht gelöscht werden",
 	"Couldn't list the agent's processes: {{message}}": "Die Prozesse des Agenten konnten nicht aufgelistet werden: {{message}}",
 	"Couldn't load. Tap to try again.": "Laden fehlgeschlagen. Tippe, um es erneut zu versuchen.",
+	"No longer kept": "Nicht mehr aufbewahrt",
 	"Couldn't make the note": "Die Notiz konnte nicht erstellt werden",
 	"Couldn't open TestFlight.": "TestFlight ließ sich nicht öffnen.",
 	"Couldn't attach it: {{error}}": "Anhängen fehlgeschlagen: {{error}}",
@@ -710,6 +711,14 @@
 	"MaxHQ can't use this phone's local network": "MaxHQ kann das lokale Netzwerk dieses Telefons nicht nutzen",
 	"iOS keeps MaxHQ off the local network, so this phone can't reach {{name}} at {{address}}. Open Settings and turn on Local Network.": "iOS hält MaxHQ vom lokalen Netzwerk fern, daher erreicht dieses Telefon {{name}} unter {{address}} nicht. Öffne die Einstellungen und schalte „Lokales Netzwerk“ ein.",
 	"This phone can't make something there.": "Dieses Telefon kann dort nichts anlegen.",
+	"Looking for the pull request. Its device may not be connected yet, or you've dealt with it already.": "Der Pull Request wird gesucht. Vielleicht ist sein Gerät noch nicht verbunden, oder du hast ihn schon erledigt.",
+	"{{name}} is running": "{{name}} läuft",
+	"{{name}} is still running": "{{name}} läuft noch",
+	"It ignored Stop. Forcing it ends it without a chance to clean up.": "Stoppen wurde ignoriert. Ein erzwungener Stopp lässt keine Zeit zum Aufräumen.",
+	"Run again": "Erneut ausführen",
+	"Force stop": "Stopp erzwingen",
+	"MCP servers": "MCP-Server",
+	"On your computer, Finished work in its settings shows what can go.": "Auf deinem Computer zeigt Fertige Arbeit in seinen Einstellungen, was weg kann.",
 	"This screen ran into a problem": "Auf diesem Bildschirm ist ein Problem aufgetreten",
 	"MaxHQ ran into a problem": "In MaxHQ ist ein Problem aufgetreten",
 	"Your agents keep working. This is what went wrong, for a report:": "Deine Agenten arbeiten weiter. Das ist schiefgegangen, für eine Meldung:",
@@ -729,5 +738,8 @@
 	"the messages on their way": "die Nachrichten, die unterwegs sind",
 	"This note isn't saved yet": "Diese Notiz ist noch nicht gespeichert",
 	"It saves once {{device}} is connected. If you leave now, you lose what you typed since the last save.": "Sie wird gespeichert, sobald {{device}} verbunden ist. Wenn du jetzt gehst, verlierst du, was du seit dem letzten Speichern getippt hast.",
-	"Leave without saving": "Ohne Speichern gehen"
+	"Leave without saving": "Ohne Speichern gehen",
+	"Only the Mac gives an agent a permission. Confirm this plan there.": "Nur der Mac gibt einem Agenten eine Berechtigung. Bestätige diesen Plan dort.",
+	"Only the Mac gives an agent a permission. Confirm this plan there._windows": "Nur der PC gibt einem Agenten eine Berechtigung. Bestätige diesen Plan dort.",
+	"Only the Mac gives an agent a permission. Confirm this plan there._linux": "Nur der Computer gibt einem Agenten eine Berechtigung. Bestätige diesen Plan dort."
 }

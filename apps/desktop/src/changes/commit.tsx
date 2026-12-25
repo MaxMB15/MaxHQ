@@ -38,6 +38,7 @@ import {
 	pushStep,
 	pushText,
 } from "@maxhq/shared/changes/git-form";
+import { commitField, pullField } from "@maxhq/shared/changes/drafting/write";
 import { type GitRunner, pushPlan } from "@maxhq/shared/changes/git-state";
 import {
 	doingText,
@@ -64,6 +65,7 @@ import { isRemoteDevice } from "@/ports";
 import { tourMark } from "@/tour/mark";
 
 import { SMALL } from "./comments";
+import { DraftButtons, DraftNote, useDraft } from "./draft";
 import { commandReturnHint } from "./keys";
 import { gitWorkIn } from "./git-work";
 
@@ -185,9 +187,13 @@ const CommitForm = ({
 	const form = useMemo(() => commitForm(changes, left, message), [changes, left, message]);
 	const { able, picked, conflicts, ready, after } = form;
 	const all = picked.size === able.length;
+	const written = useDraft(
+		{ agent, kind: "commit", changes, picked },
+		useMemo(() => commitField(work, agent), [work, agent])
+	);
 
 	const commit = async (push: boolean) => {
-		if (!ready) return;
+		if (!ready || !written.use()) return;
 		const { steps, failure } = commitSteps(runner, changes, form, message, push);
 		setFailure(failure ?? null);
 		if (!steps) return;
@@ -196,7 +202,8 @@ const CommitForm = ({
 		work.run(agent, runner.agent, steps);
 	};
 	const onKeyDown = (event: KeyboardEvent) => {
-		if (event.nativeEvent.isComposing || event.key !== "Enter") return;
+		if (event.nativeEvent.isComposing || written.onKeyDown(event)) return;
+		if (event.key !== "Enter") return;
 		if (!event.metaKey && !event.ctrlKey) return;
 		event.preventDefault();
 		event.stopPropagation();
@@ -207,15 +214,26 @@ const CommitForm = ({
 			<PlainBox>
 				<textarea
 					ref={field}
-					rows={3}
+					rows={4}
 					value={message}
-					onChange={(event) => work.setMessage(agent, event.target.value)}
+					onChange={(event) => {
+						work.setMessage(agent, event.target.value);
+						written.typed();
+					}}
 					onKeyDown={onKeyDown}
 					aria-label={t("Commit message")}
 					placeholder={t("Commit message")}
-					className={AREA}
+					className={cn(AREA, "pb-8")}
+				/>
+				{/* Left of the microphone, which shares the corner. */}
+				<DraftButtons
+					draft={written}
+					label={t("Draft")}
+					disabled={picked.size === 0}
+					className="absolute right-9 bottom-1.5"
 				/>
 			</PlainBox>
+			<DraftNote draft={written} />
 			<div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
 				<label className="inline-flex items-center gap-2 text-[12px] text-foreground">
 					<Checkbox
@@ -306,8 +324,16 @@ const PullForm = ({
 	const field = useRef<HTMLInputElement>(null);
 	useEffect(() => field.current?.focus(), []);
 	const set = (over: Partial<PullDraft>) => work.setPull(agent, { ...draft, ...over });
+	const written = useDraft(
+		{ agent, kind: "pull", changes, base, body: draft.body },
+		useMemo(() => pullField(work, agent), [work, agent])
+	);
+	const type = (over: Partial<PullDraft>) => {
+		set(over);
+		written.typed();
+	};
 	const open = () => {
-		if (!ready) return;
+		if (!ready || !written.use()) return;
 		const { runner: who, steps } = pullSteps(agent, runner, changes, offer, form);
 		work.run(agent, who, steps);
 	};
@@ -347,20 +373,31 @@ const PullForm = ({
 				placeholder={t("Title")}
 				value={draft.title}
 				maxLength={MAX_PULL_TITLE}
-				onChange={(event) => set({ title: event.target.value })}
+				onChange={(event) => type({ title: event.target.value })}
+				onKeyDown={written.onKeyDown}
 				className={FIELD}
 			/>
 			<PlainBox>
 				<textarea
 					aria-label={t("Description")}
 					placeholder={t("Description, in Markdown")}
-					rows={5}
+					rows={6}
 					value={draft.body}
 					maxLength={MAX_PULL_BODY}
-					onChange={(event) => set({ body: event.target.value })}
-					className={AREA}
+					onChange={(event) => type({ body: event.target.value })}
+					onKeyDown={written.onKeyDown}
+					className={cn(AREA, "pb-8")}
+				/>
+				{/* Draft alone is the box below, for one that isn't ready for review. */}
+				<DraftButtons
+					draft={written}
+					label={t("Draft text")}
+					// The text it starts with isn't kept until you change it.
+					onWrite={() => set({})}
+					className="absolute right-9 bottom-1.5"
 				/>
 			</PlainBox>
+			<DraftNote draft={written} />
 			<div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
 				<label className="inline-flex items-center gap-2 text-[12px] text-foreground">
 					<Checkbox

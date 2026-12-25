@@ -161,6 +161,7 @@ mod tests {
             target: None,
             wsl: None,
             mac_service: None,
+            low_disks: Vec::new(),
             limits: None,
         })
     }

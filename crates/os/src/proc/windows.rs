@@ -78,6 +78,10 @@ pub fn own_group_tokio(command: &mut tokio::process::Command) -> &mut tokio::pro
     command.creation_flags(GROUP_FLAGS)
 }
 
+pub fn own_session(command: &mut std::process::Command) -> &mut std::process::Command {
+    own_group(command)
+}
+
 /// The name of the job the process that started at `started` leads.
 fn job_name(leader: u32, started: u64) -> io::Result<Vec<u16>> {
     win::wide(format!(r"Local\maxhq-group-{leader}-{started}"))

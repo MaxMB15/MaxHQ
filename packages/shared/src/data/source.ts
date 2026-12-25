@@ -39,6 +39,7 @@ import type {
 	CredentialId,
 	Delta,
 	DeviceId,
+	DraftAsk,
 	Downloaded,
 	EditKind,
 	EditorChoice,
@@ -72,6 +73,7 @@ import type {
 	NoteId,
 	NoteVersion,
 	NoteVersionInfo,
+	NotifyLevel,
 	OpenedPull,
 	PathMatch,
 	PeerLink,
@@ -87,6 +89,7 @@ import type {
 	ProcessList,
 	ProcessSignal,
 	RunawayKind,
+	ProjectCommand,
 	ProjectId,
 	ProjectSettings,
 	ProjectWorktrees,
@@ -214,7 +217,7 @@ export type DownloadResult =
  * A picture or video ready for the webview at `url`, or one larger than the
  * limit asked, which stayed on its device, with its size. Or a path the
  * device refused, saying whether it's outside the agent's folders, which
- * Show anyway can still fetch.
+ * Show anyway can still fetch, or was a file the device no longer keeps.
  */
 export type MediaResult =
 	| {
@@ -222,7 +225,7 @@ export type MediaResult =
 			data:
 				| { kind: "cached"; url: string; size: number }
 				| { kind: "too_large"; size: number }
-				| { kind: "refused"; outside: boolean; message: string };
+				| { kind: "refused"; outside: boolean; gone?: boolean; message: string };
 	  }
 	| { status: "error"; error: CommandError };
 
@@ -549,6 +552,12 @@ export type DataSource = HelperCalls & {
 	 */
 	readonly readChanges: (agent: AgentId, ask: ChangesAsk) => Promise<ChangesRead | null>;
 	/**
+	 * Has an account write a draft of a commit message or a pull request's
+	 * text, in one short run on the account's device. Rejects with the reason
+	 * when the run fails. Null when the device's maxd is too old to.
+	 */
+	readonly writeDraft: (account: AccountId, ask: DraftAsk) => Promise<string | null>;
+	/**
 	 * Starts a new agent that has another's conversation up to the end of a
 	 * turn, in the same folder, and gives its ID. The other agent stays as it
 	 * is. Throws the reason when the turn can't be forked after, such as one
@@ -753,6 +762,31 @@ export type DataSource = HelperCalls & {
 		project: ProjectId,
 		large: boolean
 	) => Promise<ActionResult>;
+	/**
+	 * The commands a device keeps for a project, all of them in order.
+	 * `setProjectSettings` leaves them as they are. A phone needs its switch
+	 * on.
+	 */
+	readonly setProjectCommands: (
+		device: DeviceId,
+		project: ProjectId,
+		commands: readonly ProjectCommand[]
+	) => Promise<ActionResult>;
+	/**
+	 * The commands the files in a project's folder offer, as
+	 * `commands_found`. It runs none and saves none. A phone needs its switch
+	 * on.
+	 */
+	readonly findProjectCommands: (device: DeviceId, path: string) => Promise<ActionResult>;
+	/**
+	 * Which notifications of the project's agents on a device reach you, or
+	 * null for the device's setting. `setProjectSettings` leaves it as it is.
+	 */
+	readonly setProjectNotify: (
+		device: DeviceId,
+		project: ProjectId,
+		level: NotifyLevel | null
+	) => Promise<ActionResult>;
 	/** What the files a device saved around its agents' turns take, as `saved_files`. */
 	readonly readSavedFiles: (device: DeviceId) => Promise<ActionResult>;
 	/** Deletes every file a device saved. A phone needs its switch on. */
@@ -763,6 +797,17 @@ export type DataSource = HelperCalls & {
 	readonly setProjectOwn: (project: ProjectId, own: boolean) => Promise<ActionResult>;
 	/** Makes the project of a folder on a device yours. A phone needs its switch on. */
 	readonly addProjectFolder: (device: DeviceId, path: string) => Promise<ActionResult>;
+	/**
+	 * Clones the repository at `url` into a new folder `name` in `parent` on a
+	 * device. It answers with the folder's workspace, which shows the clone,
+	 * and the project is yours once it's done. A phone needs its switch on.
+	 */
+	readonly cloneUrl: (
+		device: DeviceId,
+		url: string,
+		parent: string,
+		name: string
+	) => Promise<ActionResult>;
 	/** Takes one "Always allow" command rule off a project on the device that keeps it. */
 	readonly removeCommandRule: (
 		device: DeviceId,
@@ -974,6 +1019,11 @@ export type DataSource = HelperCalls & {
 		pid: number,
 		start: number
 	) => Promise<ActionResult>;
+	/**
+	 * Dismisses the card about an agent's MCP servers that failed or need a
+	 * sign-in, for every agent on its account, until such a server connects.
+	 */
+	readonly dismissMcp: (agent: AgentId) => Promise<ActionResult>;
 	/** One version of a note from a device's copy, its head when `version` is null. */
 	readonly readNote: (
 		device: DeviceId,

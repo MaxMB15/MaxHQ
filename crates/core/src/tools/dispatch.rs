@@ -7,6 +7,7 @@
 
 use maxhq_protocol::agents::MoveTo;
 use maxhq_protocol::ids::{AgentId, DeviceId, ProjectId};
+use maxhq_protocol::tasks::TaskCheck;
 use serde_json::{json, Map, Value};
 
 use super::agents::{id, message, move_to, named, number, text, MAX_TITLE};
@@ -138,6 +139,8 @@ pub enum Step {
         prompt: String,
         /// When it runs, in the shape schedule_task takes.
         schedule: Value,
+        /// The command to run before each run, if any.
+        check: Option<TaskCheck>,
         /// The agent each run reaches.
         target: Aim,
     },
@@ -250,6 +253,7 @@ pub(super) fn input_schema(tool: Tool) -> Value {
                 ("text".to_owned(), json!({"type": "string", "minLength": 1, "maxLength": MAX_MESSAGE, "description": "send_message: the message. A marker copied from the request carries its file or context, as in first_message."})),
                 ("prompt".to_owned(), json!({"type": "string", "minLength": 1, "maxLength": MAX_MESSAGE, "description": "schedule_task: what each run sends."})),
                 ("schedule".to_owned(), task["properties"]["schedule"].clone()),
+                ("check".to_owned(), task["properties"]["check"].clone()),
                 ("target".to_owned(), json!({"type": "object", "properties": target, "required": ["type"], "description": "schedule_task: the agent each run reaches."})),
             ]);
             json!({
@@ -328,6 +332,7 @@ fn proposed(item: &Value, earlier: &[Proposed]) -> Result<Proposed, String> {
                 Some(schedule @ Value::Object(_)) => schedule.clone(),
                 _ => return Err("Give a `schedule` object.".into()),
             },
+            check: super::tasks::check(&args)?,
             target: aim(
                 &fields(args.get("target").unwrap_or(&Value::Null))?,
                 earlier,

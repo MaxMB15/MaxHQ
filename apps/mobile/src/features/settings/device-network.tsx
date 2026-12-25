@@ -39,14 +39,20 @@ import { confirm } from "../../ui/choose";
 import { Buttons, CardBody, NoteLine, useAction } from "../devices/section";
 import { PresetRow } from "./custom-value";
 import { type CardProps, isOff, NumberRow, PartNote, SwitchRow } from "./device-parts";
+import { mayRevoke } from "./device-settings";
+import { usePhoneId } from "../phone/everything";
 import { onTheComputer } from "../macs/wording";
 
-/** A phone signed in to the device over the network, with its Revoke. */
-const PhoneSessionRow = ({ signed }: { signed: SignedIn }) => {
+/**
+ * A phone signed in to the device over the network, with its Revoke, which
+ * needs the switch (`lets`) unless it's this phone.
+ */
+const PhoneSessionRow = ({ signed, lets }: { signed: SignedIn; lets: boolean }) => {
 	const { t } = useI18n();
 	const { source } = useServices();
 	const now = useNow(60_000);
 	const { busy, note, run } = useAction();
+	const may = mayRevoke(signed.session, usePhoneId(), lets);
 	const revoke = () =>
 		confirm(
 			{ title: signed.name, detail: t("The phone has to pair again to reach it.") },
@@ -56,7 +62,13 @@ const PhoneSessionRow = ({ signed }: { signed: SignedIn }) => {
 	return (
 		<>
 			<CardRow label={signed.name} note={sessionLine(signed.session, now)}>
-				<Button small tone="danger" label={t("Revoke")} disabled={busy} onPress={revoke} />
+				<Button
+					small
+					tone="danger"
+					label={t("Revoke")}
+					disabled={busy || !may}
+					onPress={revoke}
+				/>
 			</CardRow>
 			{note ? (
 				<CardBody>
@@ -115,7 +127,7 @@ export const NetworkCard = ({ view, device, name, lets, why, saver }: CardProps)
 				<CardRow label={t("Addresses for phones")} note={access.hosts.join(", ")} />
 			) : null}
 			{signedIn(view, device).map((signed) => (
-				<PhoneSessionRow key={signed.session.id} signed={signed} />
+				<PhoneSessionRow key={signed.session.id} signed={signed} lets={lets} />
 			))}
 		</Card>
 	);

@@ -24,6 +24,7 @@ const ANY_ROOM: Room = Room {
 };
 
 /// A frame from the client.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 enum Got {
     Message(ClientMessage),
@@ -1218,6 +1219,7 @@ async fn a_path_outside_the_agents_folders_comes_back_refused_then_shows_anyway(
         got,
         Ok(Media::Refused {
             outside: true,
+            gone: false,
             message: "the path is outside the agent's folders".into(),
         })
     );
@@ -1236,7 +1238,27 @@ async fn a_path_outside_the_agents_folders_comes_back_refused_then_shows_anyway(
         bad,
         Ok(Media::Refused {
             outside: false,
+            gone: false,
             message: "no such file".into(),
+        })
+    );
+
+    // One that was there once says so.
+    let (went, ()) = tokio::join!(
+        handle.media(agent(), "/tmp/example/shot.png".into(), 1024, false, |_| {}),
+        async {
+            let (_, transfer, _, _) = fetch_asked(&mut device).await;
+            device
+                .failed(transfer, ErrorCode::NotKept, "no longer kept")
+                .await;
+        }
+    );
+    assert_eq!(
+        went,
+        Ok(Media::Refused {
+            outside: false,
+            gone: true,
+            message: "no longer kept".into(),
         })
     );
 

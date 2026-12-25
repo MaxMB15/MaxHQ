@@ -5,7 +5,7 @@ Copyright (c) 2026 Max Boksem
 
 # Projects and workspaces
 
-How MaxHQ groups agents by project, how to add a project and change its settings, how to give an agent a git worktree of its own, how workspaces run agents in containers on a Linux device, and where a project's pull requests show.
+How MaxHQ groups agents by project, how to add a project, clone one from its address and change its settings, how to give an agent a git worktree of its own, how workspaces run agents in containers on a Linux device, and where a project's pull requests show.
 
 ## Add a project
 
@@ -19,7 +19,7 @@ A project is a repository, and checkouts of the same repository on other devices
 3. Pick the Device, then type the path in Folder, such as ~/code/example-app, or click Browse….
 4. Click Start agent, or press `⌘⏎`.
 
-From then on the project shows under Projects in the sidebar. To add one without starting an agent, open Settings, then Projects, click Add… and pick its folder.
+From then on the project shows under Projects in the sidebar. To add one without starting an agent, open Settings, then Projects, click Add… and pick its folder. For a repository none of your devices has yet, see [Clone a repository](#clone-a-repository).
 
 An agent you ask to make or open a project adds it for you, with **Add a project to the sidebar**. MaxHQ also notices a repository an agent makes next to your other projects, such as with git init or git clone. The project says "Added by" and the agent's name for a week: click Keep, or Remove to take it out. Neither touches the folder.
 
@@ -36,6 +36,38 @@ How MaxHQ tells projects apart:
 - A temporary or cache folder, such as one in /tmp, is in no project, unless it's a checkout of a repository with a remote.
 
 A project can't be renamed.
+
+## Clone a repository
+
+<!-- id: projects/clone -->
+<!-- covers: settings/projects -->
+
+MaxHQ can clone a repository that none of your devices has yet onto the device you pick, and start an agent in it.
+
+1. Press `⌘N`, and in Project choose Clone a repository…. The command palette has it too, and Settings has Clone… under Projects.
+2. In Repository, paste its address, such as https://github.com/owner/name or git@github.com:owner/name.git, or type owner/name for one on GitHub. The address of a page works too, such as a pull request's or a file's. As you type, it suggests the repositories your GitHub App reaches and your projects on other devices.
+3. Pick the Device. A device whose maxd is too old is grayed out.
+4. Check Goes in and Folder name. Goes in starts as the device's Folder for new checkouts, else the folder most of your projects there are in. MaxHQ never clones over a folder with files in it.
+5. Click Clone, then fill in the rest of the form. Start agent works once the clone is done.
+
+The line at the top says how far git is, and Stop ends it. It keeps going if you close the form, and Settings lists it under Projects until it's done. Then the project is yours, and shows in the sidebar with its first agent.
+
+When a clone fails, the line says why, and Retry runs it again:
+
+- No sign-in: the device's own git gets the code, so sign in there. Copy the command it shows, such as `gh auth login`, and run it in a terminal on that device. Most servers say the same for a repository that isn't there, so check the address too.
+- SSH doesn't trust the server: connect to it once from a terminal on that device and check its key, or use the https address.
+- No connection, or a full disk: Retry once that's fixed.
+
+Nothing is left on the disk after a clone that failed or that you stopped. Remove takes it off the list, and in the form it brings the address back so you can change it.
+
+What's safe about it, for a repository you don't know:
+
+- MaxHQ takes https and ssh addresses only, and refuses one that would run a program or read a folder on the device.
+- Cloning runs nothing: no hooks, no submodules, and no filters from your git settings except Git LFS, which gets its large files when the device has it.
+- A password or token in an address is left out before it goes to the device, so it isn't kept in the checkout.
+- An agent is another matter. One you start there reads the repository's files, instructions and settings, so start one only in code you trust.
+
+A phone can clone a repository in its New agent form too, once the Mac lets it do everything on that device. An agent can't ask MaxHQ to clone one: it runs git itself, with your approval as for any command.
 
 ## Find a project in the sidebar
 
@@ -77,8 +109,9 @@ maxd follows the runs in agents' folders and in open projects. It checks them ev
 A project's settings open from its menu in the sidebar: click ⋯ on the project, then Project settings…. They also show under Projects in Settings.
 
 - General holds Workspaces, the project's containers on devices with Incus, with New workspace and Copy to another device….
+- Each device that has the project in a folder gets a "Commands on {device}" part, with the commands you run from an agent's header.
 - Below that, each device that hosts workspaces for the project gets an "On {device}" part, kept on the device. Change a field, then click Save.
-- Each device that has the project in a folder gets a "Worktrees on {device}" part, with a Save of its own.
+- The devices that have the project in a folder get a "Worktrees on {device}" part too, with a Save of its own.
 - The same devices get a "Files saved for rewinding on {device}" part, with a switch that saves as you click it.
 - Skills holds the project's own skills.
 
@@ -99,6 +132,38 @@ Each "On {device}" part of a project's General tab changes how that device treat
 - Memory per container: a soft limit in GiB. Empty uses the host's.
 - Commit author: the Name and Email on commits agents make in the project's containers. GitHub still shows the App as the pusher.
 
+## Save commands to run with a click
+
+<!-- id: projects/commands -->
+<!-- covers: settings/project -->
+
+A project can keep the commands you run often, such as Dev, Test and Build. Each device keeps its own list, and an agent has the list of the device it runs on.
+
+1. Open the project's settings and find Commands on {device}. The ⋯ menu in an agent's header goes there too: it has Add commands… while there are none. The part shows for a device that has the project in a folder.
+2. Under Found for this project, MaxHQ lists what the folder's files offer: scripts in package.json, a Cargo.toml, a Makefile and a justfile, and the commands you keep for the project on your other devices. Each shows the command and the text it runs. Read it first, since a cloned repository can hold anything. An offer says so when it can run more than its text: a long text is cut, and what make and just run also depends on other files and variables. A name with two rules in one file isn't offered. Add puts it in the list.
+3. Or click Add a command and type its Name and what it runs, on one line.
+4. Turn on Keeps running for a dev server or a watcher. The Run button then shows its name while it runs.
+5. To give it a key, click No key and press the keys. A key the app already uses says what for, and the app's own use comes first.
+6. Click Save. Nothing is kept or run before that.
+
+A list holds up to 20. The arrows change the order, and the cross takes a command out.
+
+Run them from any of these:
+
+- Run ▾ in the agent's header, beside Open in. In a narrow pane it's in the ⋯ menu, as Run a command.
+- The command palette, such as "Run Test in example-app", for the agent you're looking at.
+- The command's key, for the agent you're looking at.
+
+What happens then:
+
+- It runs as you in the agent's folder, in a shell of its own, as a command typed after !! does. An agent in a worktree runs it there and not in the main checkout.
+- Its terminal shows as a tab with the command's name in the panel under the agent. The agent doesn't see what it prints. Select text in the tab and click Send to agent to share some.
+- A folder runs each command once. When it runs already, also for another agent in the same folder or because you typed it after !, Run shows that terminal instead of starting a second one. A server the agent started itself isn't counted.
+- While it runs, Run ▾ has Stop and Run again under it. Run again stops it first. One that ignores Stop gets Force stop.
+- Once it ends, the menu shows how, such as "exit 1", and the next run takes its tab.
+
+A command that comes with a repository is only an offer until you save it, and no agent can change the list or run from it. Containers have no commands yet, as they have no terminals. A device whose maxd is too old says to update it first.
+
 ## Give an agent a git worktree of its own
 
 <!-- id: projects/worktrees -->
@@ -108,8 +173,17 @@ Two agents in the same folder trip over each other's changes. An agent in its ow
 1. Open New agent and pick a project's folder under Runs on, or Use a local folder. A container has no switch, since each agent there works on its own branch already.
 2. Turn on In its own worktree. It shows for a folder in a git checkout. It's grayed out while the device's maxd is too old.
 3. In Branch, type a name for a new branch or pick one the repository has. Left empty, MaxHQ names a new maxhq/ branch. Git allows a branch in one folder at a time.
-4. In Starts from, type a branch, a tag or a commit for the new branch to start from. Left empty, it starts from the branch the checkout left, which the field shows once MaxHQ knows it. A branch that's there already is used as it is. MaxHQ doesn't fetch, so fetch a branch the checkout doesn't have yet first, or a new one starts under its name.
+4. In Starts from, type a branch, a tag or a commit for the new branch to start from. Left empty, it starts from the branch the checkout left, which the field shows once MaxHQ knows it. A branch that's there already is used as it is. One that only the remote has and that this checkout never fetched starts as a new branch under its name, so fetch it first, or type it with the remote in front under Starts from, such as origin/fix-login.
 5. Click Start agent.
+
+MaxHQ fetches the branch a new worktree starts from first, only that one, so the agent starts from the remote's newest commit. What it starts from then depends on where your own copy of that branch stands:
+
+- It's the same as the remote's or behind it: the worktree starts from the remote's newest commit. Your own branch stays where it is.
+- It has commits you haven't pushed, also when the remote has new ones too: the worktree starts from your branch, so your work is in it. The conversation says how many commits each side has that the other doesn't. To start from the remote's instead, type origin/main under Starts from.
+- You typed a commit, a tag or a branch the remote doesn't have, or there's no remote: it starts there, and nothing is fetched.
+- The remote doesn't answer within 8 seconds, or it asks for a password: the worktree starts from what was fetched last, and the conversation says so and why.
+
+The fetch uses the sign-ins git has on that device and never asks for one. A repository whose own git settings say how to fetch, such as one with a core.sshCommand of its own, isn't fetched, since an agent can write those settings. Set it in your own git config instead. To turn the fetch off, see [Devices and links](devices.md#worktrees-where-they-go-and-when-theyre-removed).
 
 The form says where the worktree goes and which files come along. Files git ignores stay behind, except env files, until you change that in the project's settings.
 
@@ -229,7 +303,9 @@ A project's pull requests open from the Pull requests entry at the top of its gr
 4. On Summary, read how the Checks, Reviews and Conflicts stand, then click Approve, or pick a Merge method and click Merge.
 5. Click an agent's name in a row to go to the agent linked to it, and Back to return.
 
-With nothing against it, one click merges. When a check failed or still runs, or a reviewer asked for changes, Merge names that and asks first. When only checks stand in the way and the repository lets a merge wait for them, the button reads Merge when checks pass: the forge then merges it by itself, Summary says so, and Turn off stops it. Merge now instead is in the menu beside it.
+With nothing against it, one click merges. When a check failed or still runs, or a reviewer asked for changes, Merge names that and asks first. When only checks stand in the way and the repository lets a merge wait for them, the button reads Merge these commits when checks pass: the forge then merges it by itself, Summary says so, and Turn off stops it. Merge now instead is in the menu beside it.
+
+That yes is meant for the commits you saw. While a pull request waits, MaxHQ looks at it about every 10 seconds, and when new commits arrive it turns merging off, says so on Summary and in the bell, and alerts you under Approvals. Turn it on again once you've seen them. GitHub by itself would go on and merge what anyone with write access pushes, your agents included, and GitLab turns it off by itself. The device that holds your sign-in does the looking, so it has to be on. If every check on the new commits passes between two looks, or that device is asleep, GitHub may merge them first, and MaxHQ tells you that too.
 
 On Checks, Re-run failed runs every failed check again, and the arrow on a row runs that one. MaxHQ can run GitHub Actions and GitLab jobs again, not another service's checks. On GitHub this needs Actions set to Read and write on your GitHub App.
 
@@ -240,6 +316,10 @@ A pull request stays beside the agent or the page you opened it from. Drag its l
 On Conversation, Reply answers a thread on a line, and Resolve folds it once it's done. Open again brings it back. For the rest of the conversation, click Comment or review under the tabs, write, and click Send.
 
 To review, open Files, click a line number or drag across several, write your comment and click Comment. Your comments wait on this Mac until you click Finish the review, pick Comment, Approve or Request changes, and click Send. They then go out together under your name. GitHub doesn't let you approve or ask for changes on your own pull request, and GitLab takes a request for changes only from a reviewer.
+
+On GitLab the comments of a review go out together, after its approval or request for changes. If GitLab stops answering in between, MaxHQ says what went out and keeps the rest, and Send sends only what's missing. If it couldn't tell what went out, look on GitLab before you send again: the device remembers what it sent only until its maxd restarts. If you have draft comments of your own there, publish or delete them first, since GitLab would publish them along.
+
+The phone does all of this too, from Pull requests under More, except comments on lines, which you write on the desktop. There, Merge always asks first, and an alert about new commits opens the pull request.
 
 All of this needs your GitHub sign-in in Settings. Without it, click Reply on GitHub or Open on GitHub. MaxHQ gives agents no tool for any of it. See [Settings](settings.md).
 

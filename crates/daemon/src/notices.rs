@@ -5,23 +5,27 @@
 //! the rules the Mac's notifications and the phone pushes share, each
 //! notice before a banked reset expires, and each run that waits on your
 //! review that this device watched, kept in `maxd.db` so the app's
-//! inbox can list what came before. The newest [`NOTICES_KEPT`] stay. A client lists, marks read and clears them with
+//! inbox can list what came before. The newest [`NOTICES_KEPT`] stay. A
+//! client lists, marks read and clears them with
 //! [`ClientMessage::Notices`](maxhq_protocol::ClientMessage::Notices).
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use maxhq_core::notify::{project_name, Alert, Notification, NotificationSender, Notifier, Panes};
 use maxhq_core::store::Store;
-use maxhq_protocol::attention::{show_hidden, AttentionKind};
+use maxhq_protocol::attention::{show_hidden, AttentionEvent, AttentionKind};
 use maxhq_protocol::clis::CliUpdateNotice;
+use maxhq_protocol::disks::LowDisk;
 use maxhq_protocol::ids::{AgentId, DeviceId};
 use maxhq_protocol::message::{
-    ActionOutcome, ACTIONS_SINCE, CLEAN_UP_SINCE, CLI_UPDATES_SINCE, RESET_NOTICE_SINCE,
-    RESTART_NOTICES_SINCE, RUN_GATES_SINCE, STATUSES_SINCE,
+    ActionOutcome, ACTIONS_SINCE, CLEAN_UP_SINCE, CLI_UPDATES_SINCE, LOW_DISKS_SINCE,
+    MERGE_WAIT_SINCE, RESET_NOTICE_SINCE, RESTART_NOTICES_SINCE, RUN_GATES_SINCE, STATUSES_SINCE,
 };
-use maxhq_protocol::model::DeviceRestart;
+use maxhq_protocol::model::{Agent, DeviceRestart};
 use maxhq_protocol::notices::{Notice, NoticeCall, NoticeKind, NoticePage, NOTICES_KEPT};
+use maxhq_protocol::notify::StarterNote;
 use maxhq_protocol::phones::PushKind;
+use maxhq_protocol::pulls::MergeWait;
 use maxhq_protocol::state::{Change, Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
 use rusqlite::{params, Connection};
@@ -30,7 +34,7 @@ use tokio::sync::broadcast::error::RecvError;
 use tracing::warn;
 
 use crate::db::Db;
-use crate::hub::{Hub, Start};
+use crate::hub::{Hub, Start, StarterAlert};
 
 /// What a finished turn's notification says when it left nothing running,
 /// which the log's own words for the kind say already.
@@ -53,6 +57,12 @@ struct Record {
     /// Which CLI updated to what, for an update's notice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cli_update: Option<CliUpdateNotice>,
+    /// The disk that runs short of room, for its notice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    disk: Option<LowDisk>,
+    /// The PR that waits for another yes, for its notice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    merge_wait: Option<MergeWait>,
 }
 
 /// A notice before it has a row.
@@ -68,7 +78,7 @@ impl Raised {
     /// A notice of `kind` about `agent` in `project`, such as an action
     /// that closed by itself, which no alert raised.
     pub fn about(
-        agent: &maxhq_protocol::model::Agent,
+        agent: &Agent,
         project: Option<String>,
         kind: NoticeKind,
         summary: Option<String>,
@@ -84,6 +94,8 @@ impl Raised {
                 summary: summary.map(|summary| show_hidden(summary.trim())),
                 restart: None,
                 cli_update: None,
+                disk: None,
+                merge_wait: None,
             },
         }
     }
@@ -101,6 +113,8 @@ impl Raised {
                 summary: Some(show_hidden(&summary)),
                 restart: None,
                 cli_update: None,
+                disk: None,
+                merge_wait: None,
             },
         }
     }
@@ -118,6 +132,8 @@ impl Raised {
                 summary: Some(show_hidden(summary)),
                 restart: None,
                 cli_update: None,
+                disk: None,
+                merge_wait: None,
             },
         }
     }
@@ -135,6 +151,8 @@ impl Raised {
                 summary: None,
                 restart: None,
                 cli_update: None,
+                disk: None,
+                merge_wait: None,
             },
         }
     }
@@ -152,6 +170,8 @@ impl Raised {
                 summary: Some(summary),
                 restart: None,
                 cli_update: None,
+                disk: None,
+                merge_wait: None,
             },
         }
     }
@@ -169,6 +189,27 @@ impl Raised {
                 summary: Some(show_hidden(&summary)),
                 restart: Some(restart),
                 cli_update: None,
+                merge_wait: None,
+                disk: None,
+            },
+        }
+    }
+
+    /// The notice for a `disk` that runs short of room: `title` names the
+    /// device and `summary` says how much is left and what helps.
+    pub fn low_disk(title: &str, summary: &str, disk: LowDisk, at: Timestamp) -> Self {
+        Self {
+            agent: None,
+            at,
+            record: Record {
+                kind: NoticeKind::LowDisk,
+                title: show_hidden(title),
+                project: None,
+                summary: Some(show_hidden(summary)),
+                restart: None,
+                cli_update: None,
+                disk: Some(disk),
+                merge_wait: None,
             },
         }
     }
@@ -187,9 +228,57 @@ impl Raised {
                 summary: Some(show_hidden(summary)),
                 restart: None,
                 cli_update: Some(update),
+                disk: None,
+                merge_wait: None,
             },
         }
     }
+
+    /// The notice that a PR you had its forge merge by itself waits for
+    /// another yes: `title` names the PR and `summary` says what happened.
+    pub fn merge_wait(title: &str, summary: &str, wait: MergeWait, at: Timestamp) -> Self {
+        Self {
+            agent: None,
+            at,
+            record: Record {
+                kind: NoticeKind::MergeWait,
+                title: show_hidden(title),
+                project: None,
+                summary: Some(show_hidden(summary)),
+                restart: None,
+                cli_update: None,
+                disk: None,
+                merge_wait: Some(wait),
+            },
+        }
+    }
+}
+
+/// Keeps the notice of the disk at `at` in place of the one it had, or with
+/// none takes that out, so the log holds one while the disk is short. One
+/// that's no news comes in as read.
+pub(crate) fn record_disk(
+    conn: &Connection,
+    at: Option<&str>,
+    raised: Option<&Raised>,
+    news: bool,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "DELETE FROM notices WHERE json_extract(record, '$.kind') = 'low_disk' \
+         AND json_extract(record, '$.disk.at') IS ?1",
+        params![at],
+    )?;
+    let Some(raised) = raised else {
+        return Ok(());
+    };
+    record(conn, raised)?;
+    if !news {
+        conn.execute(
+            "UPDATE notices SET read_at = at WHERE id = last_insert_rowid()",
+            [],
+        )?;
+    }
+    Ok(())
 }
 
 /// Keeps a restart's notice in place of any earlier one for the same boot,
@@ -280,6 +369,12 @@ fn page(
     if protocol < CLEAN_UP_SINCE {
         hidden.push("json_extract(record, '$.kind') IS NOT 'clean_up'");
     }
+    if protocol < LOW_DISKS_SINCE {
+        hidden.push("json_extract(record, '$.kind') IS NOT 'low_disk'");
+    }
+    if protocol < MERGE_WAIT_SINCE {
+        hidden.push("json_extract(record, '$.kind') IS NOT 'merge_wait'");
+    }
     let only = match hidden.is_empty() {
         true => String::new(),
         false => format!(" WHERE {}", hidden.join(" AND ")),
@@ -324,6 +419,8 @@ fn page(
             read_at: read_at.map(time),
             restart: record.restart,
             cli_update: record.cli_update,
+            disk: record.disk,
+            merge_wait: record.merge_wait,
         });
     }
     Ok(NoticePage {
@@ -398,14 +495,40 @@ pub async fn answer(
 /// its notification said.
 type Said = (AgentId, Alert, PushKind, String);
 
+/// One for the agent that started the one it's about: what it says, its
+/// title and place, and whether it reached you too.
+#[derive(Clone, Debug)]
+struct ForStarter {
+    said: Said,
+    title: String,
+    place: Option<String>,
+    yours_too: bool,
+}
+
+/// What the notifier raised since the last look.
+#[derive(Default)]
+struct Raising {
+    said: Vec<Said>,
+    starters: Vec<ForStarter>,
+}
+
 /// Collects the alerts the notifier raises.
 #[derive(Clone, Default)]
-struct Collect(Arc<Mutex<Vec<Said>>>);
+struct Collect(Arc<Mutex<Raising>>);
 
 impl Collect {
-    fn take(&self) -> Vec<Said> {
-        std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner))
+    fn lock(&self) -> MutexGuard<'_, Raising> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    fn take(&self) -> Raising {
+        std::mem::take(&mut *self.lock())
+    }
+}
+
+/// What `notification` said, as the log keeps it.
+fn said(notification: &Notification, alert: Alert, kind: PushKind) -> Said {
+    (notification.agent, alert, kind, notification.body.clone())
 }
 
 impl NotificationSender for Collect {
@@ -413,18 +536,32 @@ impl NotificationSender for Collect {
     fn deliver(&self, _: &Notification) {}
 
     fn alert(&self, notification: &Notification, alert: Alert, kind: PushKind) {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).push((
-            notification.agent,
-            alert,
-            kind,
-            notification.body.clone(),
-        ));
+        self.lock().said.push(said(notification, alert, kind));
+    }
+
+    fn starter(&self, notification: &Notification, alert: Alert, kind: PushKind, yours_too: bool) {
+        self.lock().starters.push(ForStarter {
+            said: said(notification, alert, kind),
+            title: notification.title.clone(),
+            place: notification.subtitle.clone(),
+            yours_too,
+        });
     }
 
     // The log keeps what was said, whatever cleared since.
     fn remove(&self, _: &[String]) {}
 
     fn remove_all(&self) {}
+}
+
+/// What a change raised: notices for the log, and notifications for the
+/// agents that started the ones they're about.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Heard {
+    /// For the log.
+    pub raised: Vec<Raised>,
+    /// For starters.
+    pub starters: Vec<StarterAlert>,
 }
 
 /// The rules, run on a copy of the hub's state, as the pushes run them.
@@ -448,124 +585,165 @@ impl Log {
     }
 
     /// Takes the whole state, and what it raised, or nothing when `quiet`.
-    pub fn reset(&mut self, entities: Vec<Entity>, quiet: bool) -> Vec<Raised> {
+    pub fn reset(&mut self, entities: Vec<Entity>, quiet: bool) -> Heard {
         if let Some(delta) = self.store.replace(|_| true, entities) {
             self.notifier
                 .observe(&delta, &self.store, &Panes::default());
         }
-        let raised = self.raised();
+        let heard = self.heard();
         if quiet {
-            Vec::new()
+            Heard::default()
         } else {
-            raised
+            heard
         }
     }
 
     /// Takes a change to the state, and what it raised.
-    pub fn observe(&mut self, changes: Vec<Change>) -> Vec<Raised> {
+    pub fn observe(&mut self, changes: Vec<Change>) -> Heard {
         if let Some(delta) = self.store.apply(changes) {
             self.notifier
                 .observe(&delta, &self.store, &Panes::default());
         }
-        self.raised()
+        self.heard()
     }
 
-    /// What the notifier raised about this device's agents, as notices.
-    fn raised(&self) -> Vec<Raised> {
+    /// What the notifier raised about this device's agents.
+    fn heard(&self) -> Heard {
+        let Raising { said, starters } = self.said.take();
         let at = Timestamp::now();
-        self.said
-            .take()
+        let raised = (said.iter())
+            .filter_map(|said| self.notice(said, at))
+            .collect();
+        let starters = starters
             .into_iter()
-            .filter_map(|(agent, alert, kind, body)| {
-                let Some(Entity::Agent(agent)) = self.store.get(&EntityKey::Agent(agent)) else {
-                    return None;
+            .filter_map(|one| {
+                let (id, alert, kind, text) = one.said;
+                self.own_agent(id)?;
+                let kind = notice_kind(alert, kind, self.prompt(alert));
+                let note = StarterNote {
+                    kind,
+                    title: one.title,
+                    place: one.place,
+                    text,
+                    yours_too: one.yours_too,
                 };
-                // A peer's agents are its own to log.
-                match self.store.get(&EntityKey::Workspace(agent.workspace)) {
-                    Some(Entity::Workspace(workspace)) if workspace.device == self.device => {}
-                    _ => return None,
-                }
-                let prompt = match alert {
-                    Alert::NeedsInput(id) | Alert::Action(id) => {
-                        match self.store.get(&EntityKey::Attention(id)) {
-                            Some(Entity::Attention(event)) => Some(event),
-                            _ => None,
-                        }
-                    }
-                    _ => None,
-                };
-                let kind = match (alert, kind, prompt.map(|event| event.kind)) {
-                    (_, PushKind::Error, _) => NoticeKind::Error,
-                    (Alert::Action(_), _, _) => NoticeKind::Action,
-                    (Alert::NeedsInput(_), _, Some(AttentionKind::Question)) => {
-                        NoticeKind::Question
-                    }
-                    (Alert::NeedsInput(_), _, Some(AttentionKind::Permission)) => {
-                        NoticeKind::Permission
-                    }
-                    (Alert::NeedsInput(_), _, _) => NoticeKind::Input,
-                    (Alert::Done, _, _) => NoticeKind::Finished,
-                    (Alert::Limit, _, _) => NoticeKind::Limit,
-                    (Alert::Resume, _, _) => NoticeKind::Resumed,
-                    (Alert::Update, _, _) => NoticeKind::Update,
-                };
-                // A prompt says what it asks, an update what it says, and
-                // a finished turn what it left running.
-                let summary = match (alert, prompt) {
-                    (_, Some(event)) => Some(event.summary.trim().to_owned()),
-                    (Alert::Update, _) => agent
-                        .update
-                        .as_ref()
-                        .map(|update| update.message.trim().to_owned()),
-                    (Alert::Done, _) => Some(body).filter(|body| body != FINISHED),
-                    _ => None,
-                }
-                .map(|summary| show_hidden(&summary))
-                .filter(|summary| !summary.is_empty());
-                Some(Raised {
-                    agent: Some(agent.id),
-                    at,
-                    record: Record {
-                        kind,
-                        title: show_hidden(&maxhq_core::notify::title(agent)),
-                        project: project_name(agent, &self.store).map(|name| show_hidden(&name)),
-                        summary,
-                        restart: None,
-                        cli_update: None,
-                    },
-                })
+                Some(StarterAlert { agent: id, note })
             })
-            .collect()
+            .collect();
+        Heard { raised, starters }
+    }
+
+    /// The agent, when it runs on this device. A peer's agents are its own
+    /// to log.
+    fn own_agent(&self, agent: AgentId) -> Option<&Agent> {
+        let Some(Entity::Agent(agent)) = self.store.get(&EntityKey::Agent(agent)) else {
+            return None;
+        };
+        match self.store.get(&EntityKey::Workspace(agent.workspace)) {
+            Some(Entity::Workspace(workspace)) if workspace.device == self.device => Some(agent),
+            _ => None,
+        }
+    }
+
+    /// The prompt or action an alert is about, if it's about one.
+    fn prompt(&self, alert: Alert) -> Option<&AttentionEvent> {
+        let (Alert::NeedsInput(id) | Alert::Action(id)) = alert else {
+            return None;
+        };
+        match self.store.get(&EntityKey::Attention(id)) {
+            Some(Entity::Attention(event)) => Some(event),
+            _ => None,
+        }
+    }
+
+    /// An alert about one of this device's agents, as the log keeps it.
+    fn notice(&self, (agent, alert, kind, body): &Said, at: Timestamp) -> Option<Raised> {
+        let (alert, agent) = (*alert, self.own_agent(*agent)?);
+        let prompt = self.prompt(alert);
+        let kind = notice_kind(alert, *kind, prompt);
+        // A prompt says what it asks, an update what it says, and
+        // a finished turn what it left running.
+        let summary = match (alert, prompt) {
+            (_, Some(event)) => Some(event.summary.trim().to_owned()),
+            (Alert::Update, _) => agent
+                .update
+                .as_ref()
+                .map(|update| update.message.trim().to_owned()),
+            (Alert::Done, _) => Some(body.clone()).filter(|body| body != FINISHED),
+            _ => None,
+        }
+        .map(|summary| show_hidden(&summary))
+        .filter(|summary| !summary.is_empty());
+        Some(Raised {
+            agent: Some(agent.id),
+            at,
+            record: Record {
+                kind,
+                title: show_hidden(&maxhq_core::notify::title(agent)),
+                project: project_name(agent, &self.store).map(|name| show_hidden(&name)),
+                summary,
+                restart: None,
+                cli_update: None,
+                disk: None,
+                merge_wait: None,
+            },
+        })
     }
 }
 
-/// Keeps every notice raised, until the hub stops. Only the first state
-/// is quiet: what was waiting when `maxd` started went in the log the run
-/// before.
+/// The kind of notice for an alert of `kind`, about `prompt` if it's about
+/// one.
+fn notice_kind(alert: Alert, kind: PushKind, prompt: Option<&AttentionEvent>) -> NoticeKind {
+    match (alert, kind, prompt.map(|event| event.kind)) {
+        (_, PushKind::Error, _) => NoticeKind::Error,
+        (Alert::Action(_), _, _) => NoticeKind::Action,
+        (Alert::NeedsInput(_), _, Some(AttentionKind::Question)) => NoticeKind::Question,
+        (Alert::NeedsInput(_), _, Some(AttentionKind::Permission)) => NoticeKind::Permission,
+        (Alert::NeedsInput(_), _, _) => NoticeKind::Input,
+        (Alert::Done, _, _) => NoticeKind::Finished,
+        (Alert::Limit, _, _) => NoticeKind::Limit,
+        (Alert::Resume, _, _) => NoticeKind::Resumed,
+        (Alert::Update, _, _) => NoticeKind::Update,
+    }
+}
+
+/// Keeps every notice raised, and hands on what's for the agents that
+/// started others, until the hub stops. Only the first state is quiet: what
+/// was waiting when `maxd` started went in the log the run before.
 pub async fn watch(hub: Hub, db: Db) {
     let mut log = Log::new(hub.device().id);
     let mut quiet = true;
     loop {
         let subscription = hub.subscribe(None);
-        let raised = match subscription.start {
-            Start::Snapshot(snapshot) => log.reset(snapshot.entities, quiet),
-            Start::Deltas(deltas) => deltas
-                .into_iter()
-                .flat_map(|delta| log.observe(delta.changes))
+        let heard = match subscription.start {
+            Start::Snapshot(snapshot) => vec![log.reset(snapshot.entities, quiet)],
+            Start::Deltas(deltas) => (deltas.into_iter())
+                .map(|delta| log.observe(delta.changes))
                 .collect(),
         };
         quiet = false;
-        keep(&db, raised).await;
+        for heard in heard {
+            pass_on(&hub, &db, heard).await;
+        }
         let mut deltas = subscription.deltas;
         loop {
             match deltas.recv().await {
-                Ok(delta) => keep(&db, log.observe(delta.changes)).await,
+                Ok(delta) => pass_on(&hub, &db, log.observe(delta.changes)).await,
                 // Missed deltas: start again from the whole state.
                 Err(RecvError::Lagged(_)) => break,
                 Err(RecvError::Closed) => return,
             }
         }
     }
+}
+
+/// Hands each notification to who it's for: the log, or the agent that
+/// started the one it's about.
+async fn pass_on(hub: &Hub, db: &Db, heard: Heard) {
+    for alert in heard.starters {
+        hub.tell_starter(alert);
+    }
+    keep(db, heard.raised).await;
 }
 
 /// Writes notices to the log.

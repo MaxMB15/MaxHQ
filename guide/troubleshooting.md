@@ -149,6 +149,23 @@ When an agent hangs in a turn, stop the turn and send it a message. Press ⌘. (
 
 A card in a session MaxHQ doesn't hold says to answer it in the terminal, since MaxHQ can't answer it. If the agent still won't move, the header's ⋯ menu offers Move to… for another device or account, and Delete agent.
 
+## Fix an MCP server that failed or needs a sign-in
+<!-- id: troubleshooting/mcp-servers -->
+
+A Claude Code or Codex agent goes without the tools of an MCP server its CLI can't connect to. MaxHQ says nothing while every server works. The first time one fails or needs a sign-in, a card over the composer names it, says why, and gives the command that helps.
+
+1. For a sign-in, run the command on the card, such as `claude mcp login docs`. Run on its block puts it in the composer, ready to go, or paste it in a terminal in the agent's folder on its device. For an agent in a container, run it in that container.
+2. Finish the sign-in in your browser. On another device than the one you're at, the command prints a page's address instead of opening it.
+3. Click Restart CLI now on the card, so the CLI connects again. While the agent works it reads Restart CLI after this turn. The conversation goes on where it was, and the agent's next message shows how it went.
+
+- For a failure, Codex's reason is on the card. Claude Code gives none, so the card has the command that does, such as `claude mcp get docs`. Fix what it names, then restart the CLI.
+- Dismiss puts the card away for every agent on the same login, new ones too, until the server connects for one of them.
+- MCP servers in the agent's More menu says how many are connected, or which one isn't. Click it for the list of all of them, each with its state: Connected, Not connected yet, Needs a sign-in, Failed or Off. It also has the command again after you dismissed the card.
+- "This agent can't reach MaxHQ" means MaxHQ's own tools didn't connect. The agent can't start or message other agents, send you files or ask you to do something until you restart its CLI. Dismiss counts for that agent alone.
+- On the phone, one line over the message box says it. Tap it for the same list, with commands to copy and Restart CLI now, or tap Dismiss. The list is also in the agent's Details, under MCP servers.
+- MaxHQ takes a server's name and state from the CLI, never its settings. A reason is cut short, with addresses and anything that looks like a key taken out.
+- Cursor and local ACP agents don't say how their servers do, and neither does a device with an older maxd, so MaxHQ shows nothing for them.
+
 ## Fix "needs a newer maxd"
 <!-- id: troubleshooting/needs-newer-maxd -->
 

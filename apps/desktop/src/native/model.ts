@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The model that suggests replies: the one built into macOS, which the app
-// runs on this Mac. There's none in a browser or on another system.
+// The model that suggests replies and writes drafts: the one built into
+// macOS, which the app runs on this Mac. There's none in a browser or on another system.
 
 import type { SuggestionModel } from "@/composer/native";
 import { commands } from "@/data/tauri-commands";
@@ -22,6 +22,13 @@ const builtIn: SuggestionModel = {
 		return {
 			answer: unwrap(commands.suggestReply(run, [...turns])),
 			stop: () => void commands.stopSuggesting(run),
+		};
+	},
+	draft: (turns, again) => {
+		const run = ++runs;
+		return {
+			answer: unwrap(commands.draftText(run, [...turns], again)),
+			stop: () => void commands.stopDraft(run),
 		};
 	},
 };

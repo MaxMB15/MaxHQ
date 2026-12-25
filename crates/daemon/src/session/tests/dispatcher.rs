@@ -139,7 +139,7 @@ impl Harness {
     }
 
     /// This device's settings as clients see them.
-    fn settings_now(&self) -> DeviceSettings {
+    pub(super) fn settings_now(&self) -> DeviceSettings {
         match self.hub.get(&EntityKey::DeviceSettings(self.host.id)) {
             Some(Entity::DeviceSettings(settings)) => settings,
             _ => hub::default_settings(&self.host),

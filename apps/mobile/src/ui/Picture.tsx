@@ -274,7 +274,13 @@ const DevicePicture = ({
 				/>
 			);
 		case "failed":
-			return <Unavailable label={label} detail={media.reason} onRetry={loadAll} />;
+			return (
+				<Unavailable
+					label={label}
+					detail={media.reason}
+					onRetry={media.refused === "gone" ? undefined : loadAll}
+				/>
+			);
 		case "large":
 			return media.size <= FULL_LIMIT ? (
 				<View style={styles.note}>
@@ -358,7 +364,11 @@ const PictureThumb = ({
 			) : media?.state === "loading" ? (
 				<Spinner />
 			) : media?.state === "failed" ? (
-				<Text style={styles.thumbNote}>{t("Couldn't load. Tap to try again.")}</Text>
+				<Text style={styles.thumbNote}>
+					{media.refused === "gone"
+						? t("No longer kept")
+						: t("Couldn't load. Tap to try again.")}
+				</Text>
 			) : media?.state === "large" ? (
 				<Text style={styles.thumbNote}>{t("Too large to preview")}</Text>
 			) : null}
@@ -553,7 +563,11 @@ const DeviceWhole = ({
 			return (
 				<WholeNote
 					text={media.reason}
-					onRetry={() => void loadMedia(source, agent, path, FULL_LIMIT)}
+					onRetry={
+						media.refused === "gone"
+							? undefined
+							: () => void loadMedia(source, agent, path, FULL_LIMIT)
+					}
 				/>
 			);
 		case "large":

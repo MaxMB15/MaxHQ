@@ -316,6 +316,8 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 		orThrow(await ask({ kind: "check_files", agent, paths: [...paths] })),
 	readChanges: async (agent, read) =>
 		orThrow(await ask({ kind: "read_changes", agent, ask: read })),
+	writeDraft: async (account, draft) =>
+		orThrow(await ask({ kind: "write_draft", account, ask: draft })),
 	forkAgent: async (agent, turn) => orThrow(await ask({ kind: "fork_agent", agent, turn })),
 	readRewind: async (agent, turn) => orThrow(await ask({ kind: "read_rewind", agent, turn })),
 	rewindAgent: async (agent, turn, files) =>
@@ -396,11 +398,17 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 		ask({ kind: "set_project_worktrees", device, project, worktrees }),
 	setProjectSaving: (device, project, large) =>
 		ask({ kind: "set_project_saving", device, project, large }),
+	setProjectCommands: (device, project, commands) =>
+		ask({ kind: "set_project_commands", device, project, commands: [...commands] }),
+	findProjectCommands: (device, path) => ask({ kind: "find_project_commands", device, path }),
+	setProjectNotify: (device, project, level) =>
+		ask({ kind: "set_project_notify", device, project, level }),
 	readSavedFiles: (device) => ask({ kind: "read_saved_files", device }),
 	deleteSavedFiles: (device) => ask({ kind: "delete_saved_files", device }),
 	setProjectHidden: (project, hidden) => ask({ kind: "set_project_hidden", project, hidden }),
 	setProjectOwn: (project, own) => ask({ kind: "set_project_own", project, own }),
 	addProjectFolder: (device, path) => ask({ kind: "add_project_folder", device, path }),
+	cloneUrl: (device, url, parent, name) => ask({ kind: "clone_url", device, url, parent, name }),
 	removeCommandRule: (device, project, rule) =>
 		ask({ kind: "remove_command_rule", device, project, rule }),
 	removeAllowedEdit: (device, project, kind) =>
@@ -459,6 +467,7 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 	restartCli: (agent) => ask({ kind: "restart_cli", agent }),
 	clearRunaway: (agent, runaway, pid, start) =>
 		ask({ kind: "clear_runaway", agent, runaway, pid, start }),
+	dismissMcp: (agent) => ask({ kind: "dismiss_mcp", agent }),
 	readNote: (device, project, note, version) =>
 		ask({ kind: "read_note", device, project, note, version }),
 	saveNote: (device, project, note, save) =>

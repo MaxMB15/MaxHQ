@@ -1135,6 +1135,81 @@
       ]
     },
     {
+      "description": "Changes the commands a project keeps on the device, in\n[`ProjectSettings::commands`]. They run as you, so only the app and a\nphone whose switch is on may send this. Since\n[`PROJECT_COMMANDS_SINCE`].",
+      "type": "object",
+      "properties": {
+        "commands": {
+          "description": "All of them, in order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProjectCommand"
+          }
+        },
+        "device": {
+          "description": "The device that keeps them.",
+          "$ref": "#/$defs/DeviceId"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "project": {
+          "description": "The project.",
+          "$ref": "#/$defs/ProjectId"
+        },
+        "type": {
+          "type": "string",
+          "const": "set_project_commands"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "device",
+        "project",
+        "commands"
+      ]
+    },
+    {
+      "description": "Says which notifications of a project's agents on the device reach\nyou, in [`ProjectSettings::notify`]. Since [`QUIET_AGENTS_SINCE`].",
+      "type": "object",
+      "properties": {
+        "device": {
+          "description": "The device that keeps it.",
+          "$ref": "#/$defs/DeviceId"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "level": {
+          "description": "What reaches you, or none for the device's setting.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NotifyLevel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "project": {
+          "description": "The project.",
+          "$ref": "#/$defs/ProjectId"
+        },
+        "type": {
+          "type": "string",
+          "const": "set_project_notify"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "device",
+        "project"
+      ]
+    },
+    {
       "description": "Asks how much the files a device saved around its agents' turns take.\nThe outcome is [`ActionOutcome::SavedFiles`]. A resend looks again.\nSince [`SAVED_FILES_SINCE`].",
       "type": "object",
       "properties": {
@@ -2194,6 +2269,29 @@
       ]
     },
     {
+      "description": "Dismisses the card about the agent's MCP servers that failed or need\na sign-in. `maxd` keeps it for every agent on the same account, and\nsends it as [`crate::mcp::McpServer::dismissed`], until the server\nconnects for one of them. Since [`MCP_STATUS_SINCE`].",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent whose card it is.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "key": {
+          "description": "Matches the result.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "type": {
+          "type": "string",
+          "const": "dismiss_mcp"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "agent"
+      ]
+    },
+    {
       "description": "Reads one version of a project note from the device's copy, its\nhead when `version` is none. The outcome is\n[`ActionOutcome::NoteRead`]. A resend reads again.",
       "type": "object",
       "properties": {
@@ -2639,6 +2737,44 @@
         "key",
         "project",
         "device",
+        "parent",
+        "name"
+      ]
+    },
+    {
+      "description": "Clones the repository at an address into a new folder on a device's\nhost, for one no device has yet. Its project becomes yours once the\nclone is done. Nothing in the repository runs, and the device takes\nonly an https or ssh address with no sign-in in it. The outcome is\n[`ActionOutcome::Created`], as for [`ClientMessage::CloneFolder`], and\nthe same messages stop, retry and remove it. Since\n[`CLONE_URL_SINCE`].",
+      "type": "object",
+      "properties": {
+        "device": {
+          "description": "The device to clone it on.",
+          "$ref": "#/$defs/DeviceId"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "name": {
+          "description": "The new folder's name.",
+          "type": "string"
+        },
+        "parent": {
+          "description": "The folder to clone into, as an absolute path on the device or\none from home, such as `~/code`.",
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "clone_url"
+        },
+        "url": {
+          "description": "Where git clones from.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "device",
+        "url",
         "parent",
         "name"
       ]
@@ -3197,6 +3333,17 @@
         "key": {
           "description": "Makes a resend after a dropped connection safe.",
           "$ref": "#/$defs/IdempotencyKey"
+        },
+        "seen": {
+          "description": "The check your app showed as you turned it on, which approves\nthat one and no other. Since [`TASK_ONCE_SINCE`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskCheck"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "task": {
           "description": "The task, which this device must hold.",
@@ -6397,6 +6544,34 @@
       ]
     },
     {
+      "description": "Looks for commands to offer in the files at the top of a project's\nfolder. It runs none and saves none. The outcome is\n[`ActionOutcome::CommandsFound`]. Since [`PROJECT_COMMANDS_SINCE`].",
+      "type": "object",
+      "properties": {
+        "device": {
+          "description": "The device the folder is on.",
+          "$ref": "#/$defs/DeviceId"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "path": {
+          "description": "The folder's absolute path.",
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "find_project_commands"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "device",
+        "path"
+      ]
+    },
+    {
       "description": "Makes one folder on a device, for the folder browser's New folder.\nIts parent must be there already. A resend under the same key gets\nthe first answer, so a folder made before the connection dropped\nisn't reported as there already.",
       "type": "object",
       "properties": {
@@ -6710,6 +6885,34 @@
         "type",
         "key",
         "account"
+      ]
+    },
+    {
+      "description": "Has a model write a draft of a commit message or a pull request's\ntext, with one short run of an account on the device it goes to. The\nrun counts toward the account's plan, or runs on its model server.\nThe outcome is [`ActionOutcome::Drafted`]. Only the app and phones\nmay send it: peer links and agents' tools are refused. A resend\nafter a dropped connection writes again. Since [`WRITE_DRAFT_SINCE`].",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "The account that writes it.",
+          "$ref": "#/$defs/AccountId"
+        },
+        "ask": {
+          "description": "What to write, and from what.",
+          "$ref": "#/$defs/DraftAsk"
+        },
+        "key": {
+          "description": "Matches the result.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "type": {
+          "type": "string",
+          "const": "write_draft"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "account",
+        "ask"
       ]
     },
     {
@@ -8723,6 +8926,27 @@
           ]
         },
         {
+          "description": "The commands a project's folder offers, for\n[`ClientMessage::FindProjectCommands`].",
+          "type": "object",
+          "properties": {
+            "found": {
+              "description": "The ones worth a button.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FoundCommand"
+              }
+            },
+            "status": {
+              "type": "string",
+              "const": "commands_found"
+            }
+          },
+          "required": [
+            "status",
+            "found"
+          ]
+        },
+        {
           "description": "A page of the notification log, for [`ClientMessage::Notices`].",
           "type": "object",
           "properties": {
@@ -8813,6 +9037,24 @@
           "required": [
             "status",
             "outcome"
+          ]
+        },
+        {
+          "description": "The text a [`ClientMessage::WriteDraft`] asked for, as the model\nwrote it. Since [`WRITE_DRAFT_SINCE`].",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "drafted"
+            },
+            "text": {
+              "description": "The text.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "text"
           ]
         },
         {
@@ -9844,6 +10086,10 @@
           "maximum": 255,
           "minimum": 0
         },
+        "notify": {
+          "description": "Who the caller asked to hear the agent's notifications. A `maxd`\nfrom before [`crate::message::QUIET_AGENTS_SINCE`] leaves it out.",
+          "$ref": "#/$defs/NotifyAsk"
+        },
         "permission": {
           "description": "The permission it was started under.",
           "$ref": "#/$defs/PermissionId"
@@ -10718,6 +10964,10 @@
         "path": {
           "description": "Its path from the checkout's root, with `/` between parts.",
           "type": "string"
+        },
+        "secret": {
+          "description": "Whether it looks like it holds a secret, by its name or a folder's.\nNothing but its name goes to a model that writes a draft. A `maxd`\nfrom before [`crate::message::WRITE_DRAFT_SINCE`] leaves this out,\nso a client drafts nothing from its files.",
+          "type": "boolean"
         },
         "stamp": {
           "description": "Stands for the file as it is on disk. While it and\n[`Changes::against`] stay the same, so does the patch. None when\nthe file isn't there.",
@@ -12586,6 +12836,39 @@
         }
       ]
     },
+    "CommandKey": {
+      "description": "A key with what you hold.",
+      "type": "object",
+      "properties": {
+        "alt": {
+          "description": "Whether you hold Option, or Alt.",
+          "type": "boolean"
+        },
+        "code": {
+          "description": "The key, as a browser's `KeyboardEvent.code` names it, such as\n`KeyT`.",
+          "type": "string"
+        },
+        "control": {
+          "description": "Whether you hold Control.",
+          "type": "boolean"
+        },
+        "meta": {
+          "description": "Whether you hold Command, or the Windows or Super key.",
+          "type": "boolean"
+        },
+        "shift": {
+          "description": "Whether you hold Shift.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "code",
+        "control",
+        "alt",
+        "shift",
+        "meta"
+      ]
+    },
     "CommandRule": {
       "description": "A shell command an agent may run without asking, which you saved by\nanswering \"Always allow\". The `maxd` that runs the agent answers the\nagent's own prompt for it in every mode but Plan.",
       "type": "object",
@@ -12970,6 +13253,17 @@
         "mode": {
           "description": "The permission mode it ran in.",
           "$ref": "#/$defs/PermissionMode"
+        },
+        "notify": {
+          "description": "Which of its notifications reached you, when that was picked for it\nrather than left to its project or device, so it stays that way.\nSince [`crate::message::QUIET_AGENTS_SINCE`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NotifyLevel"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "title": {
           "description": "Its name.",
@@ -13994,6 +14288,84 @@
             "field",
             "value"
           ]
+        },
+        {
+          "description": "See [`DeviceSettings::notify`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "notify"
+            },
+            "value": {
+              "description": "What they become.",
+              "$ref": "#/$defs/NotifySettings"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
+        },
+        {
+          "description": "See [`DeviceSettings::fetch_worktrees`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "fetch_worktrees"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
+        },
+        {
+          "description": "See [`DeviceSettings::attachment_days`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "attachment_days"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "type": "integer",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
+        },
+        {
+          "description": "See [`DeviceSettings::reset_notes`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "reset_notes"
+            },
+            "value": {
+              "description": "What they become.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ResetNote"
+              }
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
         }
       ]
     },
@@ -14013,6 +14385,14 @@
         "agent_limits": {
           "description": "What `maxd` does when memory runs short, and the caps on what all\nagents use together. A `maxd` from before\n[`crate::message::AGENT_LIMITS_SINCE`] leaves it out, which reads as\nthe defaults: [`crate::limits::MemoryMode::Gentle`] and no caps.",
           "$ref": "#/$defs/AgentLimits"
+        },
+        "attachment_days": {
+          "description": "Days the files in an agent's conversation stay on this device once\nthe agent has left the sidebar, from 1 to\n[`ATTACHMENT_MAX_DAYS`], or 0 to keep them forever. They're the ones\nyou attached, and the pictures and pages it showed. A `maxd` from\nbefore [`crate::message::ATTACHMENT_DAYS_SINCE`] leaves it out and\nkeeps them all.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 90,
+          "maximum": 65535,
+          "minimum": 0
         },
         "auto_settle_days": {
           "description": "U-8. Days an agent sits idle before auto-settle settles it, from 1 to\n90, or 0 for never. A `maxd` from before inboxes leaves this out.",
@@ -14121,6 +14501,11 @@
           "type": "boolean",
           "default": false
         },
+        "fetch_worktrees": {
+          "description": "Whether the branch that a new worktree starts from is fetched first,\nso an agent starts from the remote's newest commit. A `maxd` from\nbefore [`crate::message::FETCHED_WORKTREES_SINCE`] leaves it out and\nfetches none. A setting of its own, so an older app saving\n[`Self::worktrees`] can't turn it back on.",
+          "type": "boolean",
+          "default": true
+        },
         "gitlab": {
           "description": "How often `maxd` reads its GitLab hosts' merge requests and how\nmuch of each rate window it leaves for you. A `maxd` from before\n[`crate::message::GITLAB_SINCE`] leaves it out, which reads as the\ndefaults.",
           "$ref": "#/$defs/GitlabSettings"
@@ -14186,6 +14571,10 @@
             "port": 7466
           }
         },
+        "notify": {
+          "description": "Which notifications of this device's agents reach you, and whether\nan agent may start one whose don't. A `maxd` from before\n[`crate::message::QUIET_AGENTS_SINCE`] leaves it out and passes every\none on, though it reads as the defaults here.",
+          "$ref": "#/$defs/NotifySettings"
+        },
         "pictures": {
           "description": "Whether pictures are fitted to what agents take, and each vendor's\nlong edge and size cap. A `maxd` from before\n[`crate::message::PICTURE_SETTINGS_SINCE`] leaves it out, which\nreads as the defaults: fitting on, at each vendor's own limits.",
           "$ref": "#/$defs/PictureSettings"
@@ -14216,8 +14605,15 @@
           "maximum": 65535,
           "minimum": 0
         },
+        "reset_notes": {
+          "description": "The resets you noted on this device's Claude accounts, one note for\neach account at most. Claude Code tells other programs nothing about\nthe resets it holds, so these are your word for it. A `maxd` from\nbefore [`crate::message::CLAUDE_RESETS_SINCE`] leaves it out and\nkeeps none.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ResetNote"
+          }
+        },
         "reset_notice_hours": {
-          "description": "How many hours before a banked Codex reset expires this device's\n`maxd` sends a notice, or 0 for none. A `maxd` from before\n[`crate::message::RESET_NOTICE_SINCE`] leaves it out and sends none.",
+          "description": "How many hours before a banked Codex reset, or a Claude reset you\nnoted, expires this device's `maxd` sends a notice, or 0 for none. A\n`maxd` from before [`crate::message::RESET_NOTICE_SINCE`] leaves it\nout and sends none.",
           "type": "integer",
           "format": "uint16",
           "default": 24,
@@ -14322,6 +14718,46 @@
           "type": "string",
           "const": "base64"
         }
+      ]
+    },
+    "DiskLevel": {
+      "description": "How short of room a disk is, the worse one last.",
+      "oneOf": [
+        {
+          "description": "The next large build or system update may not fit.",
+          "type": "string",
+          "const": "low"
+        },
+        {
+          "description": "Anything that writes can fail soon.",
+          "type": "string",
+          "const": "full"
+        }
+      ]
+    },
+    "DraftAsk": {
+      "description": "What a model should write, and from what.",
+      "type": "object",
+      "properties": {
+        "model": {
+          "description": "The model, as the account's list names it. With none, Claude Code\ntakes its smallest, Codex its default and a model server the one its\nagents run.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "system": {
+          "description": "What to do. At most [`MAX_DRAFT_SYSTEM`] bytes.",
+          "type": "string"
+        },
+        "text": {
+          "description": "What to do it with: the change and how the repository writes its\nown. At most [`MAX_DRAFT_TEXT`] bytes.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "system",
+        "text"
       ]
     },
     "EditKind": {
@@ -14895,6 +15331,36 @@
       "description": "A client's local port that carries connections to a [`PortId`].",
       "type": "string",
       "format": "uuid"
+    },
+    "FoundCommand": {
+      "description": "A command a client may offer to save, for\n[`crate::message::ClientMessage::FindProjectCommands`].",
+      "type": "object",
+      "properties": {
+        "command": {
+          "description": "The command as it would be saved.",
+          "$ref": "#/$defs/ProjectCommand"
+        },
+        "from": {
+          "description": "The file it's from, such as `package.json`.",
+          "type": "string"
+        },
+        "more": {
+          "description": "Whether it can run more than `runs` shows, so a client says so: the\ntext was cut, or it's from a Makefile or a justfile, where included\nfiles, variables and other rules have a say too.",
+          "type": "boolean"
+        },
+        "runs": {
+          "description": "What it runs in turn, as the file has it: a script's text or a\nrecipe's lines, cut short when it's long. A character that wouldn't\nshow is written out. None when the file has nothing to show.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "command",
+        "from",
+        "more"
+      ]
     },
     "GateAnswer": {
       "description": "How you answer a gate.",
@@ -15558,6 +16024,17 @@
           "description": "The most memory the agent may use before its CLI restarts between\nturns and its new turns wait. A `maxd` from before\n[`crate::message::AGENT_LIMITS_SINCE`] leaves it out, which reads as\n[`crate::limits::MemoryLimit::Auto`].",
           "$ref": "#/$defs/MemoryLimit"
         },
+        "notify": {
+          "description": "Which of its notifications you picked to get, whatever its project,\nits device or the agent that started it says. None leaves it to\nthem. A `maxd` from before [`crate::message::QUIET_AGENTS_SINCE`]\nleaves it out.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NotifyLevel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "pin": {
           "description": "Set while the agent is pinned.",
           "anyOf": [
@@ -15847,6 +16324,30 @@
               ],
               "format": "uint32",
               "minimum": 0
+            }
+          },
+          "required": [
+            "change"
+          ]
+        },
+        {
+          "description": "Sets [`Inbox::notify`]. A `maxd` before\n[`crate::message::QUIET_AGENTS_SINCE`] refuses it.",
+          "type": "object",
+          "properties": {
+            "change": {
+              "type": "string",
+              "const": "notify"
+            },
+            "level": {
+              "description": "What reaches you, or none to leave it to the agent's project,\nits device and the agent that started it.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/NotifyLevel"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -16556,6 +17057,45 @@
         "pinned"
       ]
     },
+    "LowDisk": {
+      "description": "A disk that runs short of room.",
+      "type": "object",
+      "properties": {
+        "alerted_at": {
+          "description": "When the device last alerted about this level. One that ran short\nagain soon after shows without another alert, so this is then from\nbefore.",
+          "$ref": "#/$defs/Timestamp"
+        },
+        "at": {
+          "description": "Its top folder, such as `/Volumes/Work`, or `Incus pool agents` for\na storage pool of the device's containers. None for the one that\nholds MaxHQ's data, which is most devices' only one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "free": {
+          "description": "Bytes free when the device last looked.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "level": {
+          "description": "How short it is.",
+          "$ref": "#/$defs/DiskLevel"
+        },
+        "total": {
+          "description": "The bytes it holds in all.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "level",
+        "free",
+        "total",
+        "alerted_at"
+      ]
+    },
     "MakeAsk": {
       "description": "What the device that runs the MaxHQ app asks of the one an agent goes to,\nto find out what it could make.",
       "type": "object",
@@ -16963,6 +17503,126 @@
           "description": "The commits rebased onto the base.",
           "type": "string",
           "const": "rebase"
+        }
+      ]
+    },
+    "MergeWait": {
+      "description": "A PR you had its forge merge by itself with [`PullAction::AutoMerge`],\npublished by the device that did it for you.\n\nYou said yes to the commits you saw. GitHub goes on with ones pushed\nafter that, unless whoever pushed them may not write to the repository,\nand an agent pushes as you. So the device looks at the PR while it\nwaits, and turns it off once the head moves.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When you did.",
+          "$ref": "#/$defs/Timestamp"
+        },
+        "changed_at": {
+          "description": "When that changed last.",
+          "$ref": "#/$defs/Timestamp"
+        },
+        "device": {
+          "description": "The device that did it for you.",
+          "$ref": "#/$defs/DeviceId"
+        },
+        "head_sha": {
+          "description": "The head you said yes to.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Its ID, [`MergeWait::id_for`] the device and the PR.",
+          "$ref": "#/$defs/MergeWaitId"
+        },
+        "now": {
+          "description": "How it stands now.",
+          "$ref": "#/$defs/MergeWaitState"
+        },
+        "pull": {
+          "description": "The PR.",
+          "$ref": "#/$defs/PullKey"
+        },
+        "title": {
+          "description": "The PR's title, empty until the device first looked at it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "device",
+        "pull",
+        "title",
+        "head_sha",
+        "at",
+        "now",
+        "changed_at"
+      ]
+    },
+    "MergeWaitId": {
+      "description": "A PR you had its forge merge by itself, derived from the device that\ndid it for you and the PR.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "MergeWaitState": {
+      "description": "How a [`MergeWait`] stands.",
+      "oneOf": [
+        {
+          "description": "The forge merges it once what it asks for is there.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "waiting"
+            }
+          },
+          "required": [
+            "state"
+          ]
+        },
+        {
+          "description": "New commits arrived, so it doesn't merge by itself any more.",
+          "type": "object",
+          "properties": {
+            "by_forge": {
+              "description": "Whether the forge turned it off itself, as GitLab does.",
+              "type": "boolean"
+            },
+            "state": {
+              "type": "string",
+              "const": "turned_off"
+            }
+          },
+          "required": [
+            "state",
+            "by_forge"
+          ]
+        },
+        {
+          "description": "New commits arrived and it couldn't be turned off, which the device\ntries again at each look.",
+          "type": "object",
+          "properties": {
+            "reason": {
+              "description": "Why, in words.",
+              "type": "string"
+            },
+            "state": {
+              "type": "string",
+              "const": "still_on"
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        },
+        {
+          "description": "It merged with new commits before it could be turned off.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "merged_unseen"
+            }
+          },
+          "required": [
+            "state"
+          ]
         }
       ]
     },
@@ -18018,7 +18678,7 @@
       "type": "object",
       "properties": {
         "base": {
-          "description": "What a branch that's made starts from: a branch, a tag or a commit.\nNone for the branch the folder's own left last, as\n[`crate::changes::Changes::base`] names it.",
+          "description": "What a branch that's made starts from: a branch, a tag or a commit.\nNone for the branch the folder's own left last, as\n[`crate::changes::Changes::base`] names it. A branch the remote has\ntoo is fetched first, and starts from the newer of the two, or from\nthe one here while it has commits the remote lacks.",
           "type": [
             "string",
             "null"
@@ -18255,6 +18915,17 @@
           "description": "The device that raised it.",
           "$ref": "#/$defs/DeviceId"
         },
+        "disk": {
+          "description": "The disk and how short of room it was then, for a\n[`NoticeKind::LowDisk`], so its row can say it in your language.\nNone for any other notice.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LowDisk"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "id": {
           "description": "Its number on its device, newer ones higher.",
           "type": "integer",
@@ -18264,6 +18935,17 @@
         "kind": {
           "description": "What it was about.",
           "$ref": "#/$defs/NoticeKind"
+        },
+        "merge_wait": {
+          "description": "The PR that waits for another yes, for a [`NoticeKind::MergeWait`],\nso its row can say it in your language and open the PR. None for any\nother notice.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MergeWait"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "project": {
           "description": "The agent's project then, if it had one.",
@@ -18458,6 +19140,16 @@
           "description": "The device cleaned up after finished work, or found enough of it to\nsay so. It's about no agent: the title names the device and the\nsummary says what. Since [`crate::message::CLEAN_UP_SINCE`]; an older\nclient gets none from the log.",
           "type": "string",
           "const": "clean_up"
+        },
+        {
+          "description": "A disk of the device runs short of room. It's about no agent: the\ntitle names the device, the summary says how much is left, and\n[`Notice::disk`] holds the details. A disk has one at a time, which\ngoes once there's room again. Since\n[`crate::message::LOW_DISKS_SINCE`]; an older client gets none from\nthe log.",
+          "type": "string",
+          "const": "low_disk"
+        },
+        {
+          "description": "New commits arrived on a PR you had its forge merge by itself, so it\nwaits for another yes. It's about no agent: the title names the PR,\nthe summary says what happened, and [`Notice::merge_wait`] holds the\ndetails. Since [`crate::message::MERGE_WAIT_SINCE`]; an older client\ngets none from the log.",
+          "type": "string",
+          "const": "merge_wait"
         }
       ]
     },
@@ -18490,6 +19182,72 @@
         "total",
         "unread"
       ]
+    },
+    "NotifyAsk": {
+      "description": "Who an agent that starts another one asked to hear that agent's\nnotifications. It never makes an agent louder than your settings do.",
+      "oneOf": [
+        {
+          "description": "You, as your settings say.",
+          "type": "string",
+          "const": "owner"
+        },
+        {
+          "description": "You, but only what waits on you. An agent you set that way passes\nit on to those it starts.",
+          "type": "string",
+          "const": "needs_owner"
+        },
+        {
+          "description": "The agent that started it, in your place.",
+          "type": "string",
+          "const": "starter"
+        },
+        {
+          "description": "Nobody.",
+          "type": "string",
+          "const": "none"
+        }
+      ]
+    },
+    "NotifyLevel": {
+      "description": "Which of an agent's notifications reach you, from the most to the\nfewest.",
+      "oneOf": [
+        {
+          "description": "Each one: prompts, errors, finished turns, updates and limits.",
+          "type": "string",
+          "const": "everything"
+        },
+        {
+          "description": "Only what waits on you: a permission, a question, an action or an\nerror.",
+          "type": "string",
+          "const": "needs_you"
+        },
+        {
+          "description": "None. A prompt still shows under Needs you and still counts.",
+          "type": "string",
+          "const": "nothing"
+        }
+      ]
+    },
+    "NotifySettings": {
+      "description": "One device's settings for who hears its agents.",
+      "type": "object",
+      "properties": {
+        "agents": {
+          "description": "What reaches you of an agent when neither you, its project nor the\nagent that started it says otherwise.",
+          "$ref": "#/$defs/NotifyLevel",
+          "default": "everything"
+        },
+        "elsewhere": {
+          "description": "The same for a session nobody started through MaxHQ, such as a\nscript's, in a folder that's no project of yours. Never more than\n`agents`.",
+          "$ref": "#/$defs/NotifyLevel",
+          "default": "needs_you"
+        },
+        "quiet_agents": {
+          "description": "Whether an agent may start one whose notifications don't reach you.\nOff, you hear those agents too, whatever they were started with.",
+          "type": "boolean",
+          "default": true
+        }
+      }
     },
     "OwnMove": {
       "description": "What a device tells the one that runs the MaxHQ app about a move an agent\non it asks for itself.",
@@ -19064,6 +19822,17 @@
         "device_name": {
           "description": "The asking device's name.",
           "type": "string"
+        },
+        "note": {
+          "description": "The notification that went to the caller instead of you, for an\nagent started with [`NotifyAsk::Starter`]. An older `maxd` skips it\nand only tells of the turn.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StarterNote"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "parent": {
           "description": "The agent that started it, on the asked device.",
@@ -19953,6 +20722,39 @@
         "rss_max"
       ]
     },
+    "ProjectCommand": {
+      "description": "One command you saved for a project.",
+      "type": "object",
+      "properties": {
+        "command": {
+          "description": "The command, as you'd type it after `!`, on one line.",
+          "type": "string"
+        },
+        "keeps_running": {
+          "description": "Whether it runs until you stop it, as a dev server or a watcher\ndoes.",
+          "type": "boolean"
+        },
+        "key": {
+          "description": "The key that runs it for the agent you're looking at, or none.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CommandKey"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "description": "What its button says, such as `Test`. No two in a list share one.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "command"
+      ]
+    },
     "ProjectId": {
       "description": "A project, which is one repository however many places it's checked out.",
       "type": "string",
@@ -20033,6 +20835,13 @@
           "maximum": 65535,
           "minimum": 0
         },
+        "commands": {
+          "description": "The commands you saved for this project, in the order you gave them,\nwhich clients show as buttons. Only\n[`crate::message::ClientMessage::SetProjectCommands`] changes them,\nand `maxd` ignores what a client sends here. Left out, it reads as\nnone.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProjectCommand"
+          }
+        },
         "device": {
           "description": "The device that keeps them.",
           "$ref": "#/$defs/DeviceId"
@@ -20067,6 +20876,17 @@
           "format": "uint64",
           "default": null,
           "minimum": 0
+        },
+        "notify": {
+          "description": "Which notifications of this project's agents reach you, or none for\nthe device's setting. Only\n[`crate::message::ClientMessage::SetProjectNotify`] changes it, and\n`maxd` ignores what a client sends here.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NotifyLevel"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "project": {
           "description": "The project these settings are for.",
@@ -21115,6 +21935,31 @@
         "values"
       ]
     },
+    "QuietChecks": {
+      "description": "Checks in a row that found nothing to do.",
+      "type": "object",
+      "properties": {
+        "last": {
+          "description": "When the last one ended.",
+          "$ref": "#/$defs/Timestamp"
+        },
+        "since": {
+          "description": "When the first one started.",
+          "$ref": "#/$defs/Timestamp"
+        },
+        "times": {
+          "description": "How many there were.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "since",
+        "last",
+        "times"
+      ]
+    },
     "QuoteSource": {
       "description": "What kind of item a quote is from.",
       "oneOf": [
@@ -21210,6 +22055,48 @@
           "type": "string",
           "const": "already_redeemed"
         }
+      ]
+    },
+    "ResetNote": {
+      "description": "Resets you noted on a Claude account, as Claude's Usage page shows them.\nSince [`crate::message::CLAUDE_RESETS_SINCE`].",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "The account that has them.",
+          "$ref": "#/$defs/AccountId"
+        },
+        "count": {
+          "description": "How many there are.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "expires_at": {
+          "description": "When they expire, or none for never. The note goes then.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "refilled_at": {
+          "description": "When `maxd` saw one of the account's limits refilled, until you say\nwhether that used one of these.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "account",
+        "count"
       ]
     },
     "ReviewAsk": {
@@ -22368,11 +23255,31 @@
           "description": "What made it run.",
           "$ref": "#/$defs/RunCause"
         },
+        "checks": {
+          "description": "How many checks in a row found nothing to do, for a run that stands\nfor them all, whose outcome is [`RunOutcome::Nothing`].",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
         "delivery": {
           "description": "The webhook request or GitHub event behind it.",
           "type": [
             "string",
             "null"
+          ]
+        },
+        "due": {
+          "description": "When it was due, for a run at a set time that started over a minute\nafter it, since the device was asleep or off. Since\n[`TASK_ONCE_SINCE`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "ended": {
@@ -22556,6 +23463,11 @@
           "description": "The device was asleep or off when it was due, so it didn't run.",
           "type": "string",
           "const": "missed"
+        },
+        {
+          "description": "Its check found nothing to do, so no agent started. Since\n[`TASK_ONCE_SINCE`].",
+          "type": "string",
+          "const": "nothing"
         }
       ]
     },
@@ -22566,6 +23478,17 @@
         "at": {
           "description": "When it started.",
           "$ref": "#/$defs/Timestamp"
+        },
+        "due": {
+          "description": "When it was due, as [`Run::due`] has it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "outcome": {
           "description": "How it went.",
@@ -23467,6 +24390,40 @@
         }
       ]
     },
+    "StarterNote": {
+      "description": "A notification of an agent's that went to the agent that started it, as\nyou would have seen it.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "What it's about.",
+          "$ref": "#/$defs/NoticeKind"
+        },
+        "place": {
+          "description": "Where the agent runs, as the notification names it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "description": "What it says.",
+          "type": "string"
+        },
+        "title": {
+          "description": "Its title, which is the agent's.",
+          "type": "string"
+        },
+        "yours_too": {
+          "description": "Whether it reached you as well, since you turned the agent's\nnotifications on.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "title",
+        "text"
+      ]
+    },
     "StreamId": {
       "description": "One connection through a forward.",
       "type": "string",
@@ -23642,6 +24599,17 @@
           "description": "Set by `maxd` for a task you made that the dispatcher saved at\nonce, for a request of yours, without a plan you confirmed. Its\nruns say the dispatcher made it. One from an older `maxd` has none.\nSince protocol 56.",
           "type": "boolean"
         },
+        "check": {
+          "description": "The command its device runs each time the timer is due, before the\nrun, so an agent starts only when there's work. Only a task on a\ntimer has one. Since [`TASK_ONCE_SINCE`]; a save from an older\nclient keeps the one it can't show.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskCheck"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "enabled": {
           "description": "Whether it runs. A paused task keeps its schedule and its webhook.",
           "type": "boolean"
@@ -23688,6 +24656,17 @@
           "description": "What the run sends the agent. For a webhook or a forge's events, a\ntemplate that takes values from the request.",
           "type": "string"
         },
+        "quiet": {
+          "description": "The checks in a row that found nothing to do, set by `maxd`. None\nonce a check finds work or fails. `last_run` stays the run before\nthem.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QuietChecks"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "target": {
           "description": "The agent each run reaches.",
           "$ref": "#/$defs/TaskTarget"
@@ -23706,6 +24685,33 @@
         "enabled",
         "permission",
         "made_by"
+      ]
+    },
+    "TaskCheck": {
+      "description": "A command a task's device runs before a run. It runs as you, in the\nshell and with the startup files a `!` command gets, in the folder the\ntask's agent runs in. Exit 0 says there's work, and the agent starts\nwith what the command printed. Exit 1 says there's nothing to do. Any\nother end fails the run.",
+      "type": "object",
+      "properties": {
+        "command": {
+          "description": "The command, as typed.",
+          "type": "string"
+        },
+        "folder": {
+          "description": "The folder it runs in, set by `maxd`. You approve the command in\nthis folder, and no other runs. None on a check a client made up.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "minutes": {
+          "description": "How long it may take, in minutes, from 1 to [`MAX_CHECK_MINUTES`].\nPast that it's stopped, which fails the run.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "command",
+        "minutes"
       ]
     },
     "TaskDelivery": {
@@ -24371,6 +25377,33 @@
     "Trigger": {
       "description": "What makes a task run.",
       "oneOf": [
+        {
+          "description": "Once, at one moment. `maxd` turns the task off as its time comes,\nbefore the run starts, so it never runs twice. It stays in the list\nas done, and runs again only when you run it or give it another\ntime. Since [`TASK_ONCE_SINCE`]; an older client never sees one.",
+          "type": "object",
+          "properties": {
+            "at": {
+              "description": "The moment.",
+              "$ref": "#/$defs/Timestamp"
+            },
+            "done": {
+              "description": "Whether its time came, set by `maxd`.",
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "once"
+            },
+            "zone": {
+              "description": "The time zone it was given in, which its words use.",
+              "$ref": "#/$defs/Zone"
+            }
+          },
+          "required": [
+            "type",
+            "at",
+            "zone"
+          ]
+        },
         {
           "description": "Every so many minutes.",
           "type": "object",

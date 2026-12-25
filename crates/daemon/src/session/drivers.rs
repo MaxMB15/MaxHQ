@@ -661,6 +661,7 @@ impl Manager {
         self.note_cli(id);
         self.lead_reported(id, &was.activity, &now);
         self.turn_reported(id, &was.activity, &now);
+        self.mcp_reported(id, was.mcp_servers());
         self.mark_dirty(id);
         self.publish(id);
     }
@@ -774,10 +775,18 @@ impl Manager {
         self.hub.hide_deleted(agents);
         self.forget_saves(lead);
         let attachments = self.attachments.agent_dir(&lead.to_string());
-        tokio::task::spawn_blocking(move || match maxhq_transfer::remove_tree(&attachments) {
-            Ok(()) => {}
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-            Err(err) => warn!(%err, agent = %lead, "couldn't delete the agent's attachments"),
+        // Old ones may wait beside it.
+        let aside = (attachments.parent()).map(|root| crate::attachments::leaving(root, lead));
+        tokio::task::spawn_blocking(move || {
+            for folder in [Some(attachments), aside].into_iter().flatten() {
+                match maxhq_transfer::remove_tree(&folder) {
+                    Ok(()) => {}
+                    Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(err) => {
+                        warn!(%err, agent = %lead, "couldn't delete the agent's attachments");
+                    }
+                }
+            }
         });
         info!(agent = %lead, "deleted the agent");
     }
@@ -793,6 +802,7 @@ impl Manager {
         }
         self.forget_task_cards(lead);
         self.switches.forget(lead);
+        self.forget_mcp(lead);
         self.dirty.remove(&lead);
         self.forget_restricted(lead);
         self.agent_tools.notes.remove(&lead);

@@ -2,13 +2,13 @@
 // Copyright (c) 2026 Max Boksem
 
 //! Notices before a banked reset expires. This device's `maxd` reads its
-//! own accounts' usage, so it knows when each banked reset expires while
-//! the app is closed. [`DeviceSettings::reset_notice_hours`] before one
-//! does, it keeps a row in the notification log, pushes to the phones that
-//! take usage limit pushes, and marks the account, so an app that's open
-//! shows it too. Each reset gets one notice for each lead time, kept in
-//! `maxd.db` so a restart never sends one again. A row goes once its reset
-//! has expired.
+//! own accounts' usage and keeps the Claude resets you noted, so it knows
+//! when each one expires while the app is closed.
+//! [`DeviceSettings::reset_notice_hours`] before one does, it keeps a row in
+//! the notification log, pushes to the phones that take usage limit pushes,
+//! and marks the account, so an app that's open shows it too. Each reset
+//! gets one notice for each lead time, kept in `maxd.db` so a restart never
+//! sends one again. A row goes once its reset has expired.
 //!
 //! [`DeviceSettings::reset_notice_hours`]: maxhq_protocol::model::DeviceSettings::reset_notice_hours
 
@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use maxhq_core::notify::reset_notice;
 use maxhq_protocol::ids::{AccountId, DeviceId};
-use maxhq_protocol::model::{Account, ResetNotice, DEFAULT_RESET_NOTICE_HOURS};
+use maxhq_protocol::model::{Account, ResetNote, ResetNotice, DEFAULT_RESET_NOTICE_HOURS};
 use maxhq_protocol::phones::PushKind;
 use maxhq_protocol::state::{Change, Entity};
 use maxhq_protocol::time::Timestamp;
@@ -60,40 +60,54 @@ fn expiries(account: &Account) -> impl Iterator<Item = Timestamp> + '_ {
     })
 }
 
-/// The notices due at `now`, `hours` ahead of each reset of `me`'s
-/// accounts that hasn't expired yet. None with 0 hours.
-fn due(accounts: &[Account], me: DeviceId, hours: u16, now: Timestamp) -> Vec<Due> {
+/// One reset that expires: the account that has it, and when.
+type Expiring = (AccountId, Timestamp);
+
+/// Each reset of `me`'s accounts that expires: those its CLI listed, and
+/// those you noted.
+fn expiring(accounts: &[Account], notes: &[ResetNote], me: DeviceId) -> Vec<Expiring> {
+    let mut all = Vec::new();
+    for account in accounts.iter().filter(|account| own(account, me)) {
+        let noted = notes.iter().filter(|note| note.account == account.id);
+        all.extend(
+            expiries(account)
+                .chain(noted.filter_map(|note| note.expires_at))
+                .map(|at| (account.id, at)),
+        );
+    }
+    all
+}
+
+/// The notices due at `now`, `hours` ahead of each of `resets` that hasn't
+/// expired yet. None with 0 hours.
+fn due(resets: &[Expiring], hours: u16, now: Timestamp) -> Vec<Due> {
     let lead = u64::from(hours) * HOUR;
     let mut due = Vec::new();
     if hours == 0 {
         return due;
     }
-    for account in accounts.iter().filter(|account| own(account, me)) {
-        for expires_at in expiries(account) {
-            let one = Due {
-                account: account.id,
-                notice: ResetNotice { expires_at, hours },
-            };
-            let window = expires_at.0.saturating_sub(lead)..expires_at.0;
-            if window.contains(&now.0) && !due.contains(&one) {
-                due.push(one);
-            }
+    for &(account, expires_at) in resets {
+        let one = Due {
+            account,
+            notice: ResetNotice { expires_at, hours },
+        };
+        let window = expires_at.0.saturating_sub(lead)..expires_at.0;
+        if window.contains(&now.0) && !due.contains(&one) {
+            due.push(one);
         }
     }
     due
 }
 
 /// When the next notice falls due after `now`, if one will.
-fn next(accounts: &[Account], me: DeviceId, hours: u16, now: Timestamp) -> Option<Timestamp> {
+fn next(resets: &[Expiring], hours: u16, now: Timestamp) -> Option<Timestamp> {
     if hours == 0 {
         return None;
     }
     let lead = u64::from(hours) * HOUR;
-    accounts
+    resets
         .iter()
-        .filter(|account| own(account, me))
-        .flat_map(expiries)
-        .map(|expires_at| expires_at.0.saturating_sub(lead))
+        .map(|(_, expires_at)| expires_at.0.saturating_sub(lead))
         .filter(|&at| at > now.0)
         .min()
         .map(Timestamp)
@@ -144,27 +158,29 @@ impl Watch {
     }
 
     /// How far ahead the stored settings say, or the default before any
-    /// are stored. The store has them before the hub does at start.
-    fn hours(&self) -> u16 {
+    /// are stored, and the resets you noted. The store has them before the
+    /// hub does at start.
+    fn settings(&self) -> (u16, Vec<ResetNote>) {
         match self.db.device_settings(self.me) {
-            Ok(Some(settings)) => settings.reset_notice_hours,
-            Ok(None) => DEFAULT_RESET_NOTICE_HOURS,
+            Ok(Some(settings)) => (settings.reset_notice_hours, settings.reset_notes),
+            Ok(None) => (DEFAULT_RESET_NOTICE_HOURS, Vec::new()),
             Err(err) => {
                 warn!(%err, "couldn't read the device settings for reset notices");
-                0
+                (0, Vec::new())
             }
         }
     }
 
     /// Sends each notice due at `now`, and says how long until the next.
     fn look(&mut self, now: Timestamp) -> Duration {
-        let hours = self.hours();
+        let (hours, notes) = self.settings();
         let me = self.me;
         let accounts = self.hub.pick(|entity| match entity {
             Entity::Account(account) if own(account, me) => Some(account.clone()),
             _ => None,
         });
-        for due in due(&accounts, me, hours, now) {
+        let resets = expiring(&accounts, &notes, me);
+        for due in due(&resets, hours, now) {
             if !self.seen.insert(due) {
                 continue;
             }
@@ -175,7 +191,7 @@ impl Watch {
                 warn!(%err, account = %due.account, "couldn't send a reset notice");
             }
         }
-        next(&accounts, me, hours, now)
+        next(&resets, hours, now)
             .map(|at| Duration::from_millis(at.0 - now.0))
             .unwrap_or(LOOK_AGAIN)
             .min(LOOK_AGAIN)

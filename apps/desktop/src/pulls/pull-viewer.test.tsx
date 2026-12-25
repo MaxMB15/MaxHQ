@@ -179,7 +179,9 @@ describe("the PR viewer", () => {
 		const act = vi.spyOn(source, "pullAction");
 		const panel = await openPull(145);
 		fireEvent.click(
-			await within(panel).findByRole("button", { name: "Merge when checks pass" })
+			await within(panel).findByRole("button", {
+				name: "Merge these commits when checks pass",
+			})
 		);
 		expect(await within(panel).findByText(/^On, once its checks pass: /)).toHaveTextContent(
 			"Squash and merge, set by example-user"
@@ -187,7 +189,9 @@ describe("the PR viewer", () => {
 		expect(screen.queryByRole("alertdialog")).toBeNull();
 		fireEvent.click(within(panel).getByRole("button", { name: "Turn off" }));
 		expect(
-			await within(panel).findByRole("button", { name: "Merge when checks pass" })
+			await within(panel).findByRole("button", {
+				name: "Merge these commits when checks pass",
+			})
 		).toBeEnabled();
 		expect(act.mock.calls.map(([, , action]) => action)).toEqual([
 			{ action: "auto_merge", method: "squash" },
@@ -195,11 +199,28 @@ describe("the PR viewer", () => {
 		]);
 	});
 
+	it("says when new commits turned a merge off, until you turn it on for them", async () => {
+		renderApp({ scenario: SIGNED_IN.id });
+		const panel = await openPull(145);
+		const off = "New commits arrived, so MaxHQ turned merging off. Turn it on again?";
+		expect(await within(panel).findByText(off)).toBeInTheDocument();
+		const again = "Merge these commits when checks pass";
+		expect(
+			within(panel).getByText(/^New commits turn it off, usually within 10 seconds/)
+		).toBeInTheDocument();
+		fireEvent.click(within(panel).getByRole("button", { name: again }));
+		expect(await within(panel).findByText(/^On, once its checks pass: /)).toBeInTheDocument();
+		expect(within(panel).queryByText(off)).toBeNull();
+		expect(
+			within(panel).getByText(/^New commits turn it off, usually within 10 seconds/)
+		).toBeInTheDocument();
+	});
+
 	it("still merges now when you ask it to, after a question", async () => {
 		const { source } = renderApp({ scenario: SIGNED_IN.id });
 		const act = vi.spyOn(source, "pullAction");
 		const panel = await openPull(145);
-		await within(panel).findByRole("button", { name: "Merge when checks pass" });
+		await within(panel).findByRole("button", { name: "Merge these commits when checks pass" });
 		fireEvent.click(within(panel).getByRole("button", { name: "Merge method" }));
 		fireEvent.click(await screen.findByRole("menuitem", { name: "Merge now instead…" }));
 		expect(await screen.findByRole("alertdialog")).toHaveTextContent(

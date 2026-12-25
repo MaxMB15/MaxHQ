@@ -6,8 +6,9 @@
 // own copy, so each gets its own form and its own Save, and its own
 // permissions: the "Always allow" command rules and the kinds of file
 // agents may change without asking. A device that has the project in a
-// folder also keeps what its worktrees get, and whether its files are saved
-// around turns whatever its size. Skills has the project's skills.
+// folder also keeps the commands you run from an agent's header, what its
+// worktrees get, and whether its files are saved around turns whatever its
+// size. Skills has the project's skills.
 
 import { Tabs } from "@base-ui/react/tabs";
 import { useQuery } from "@tanstack/react-query";
@@ -47,6 +48,7 @@ import {
 	sameDraft,
 	shownDraft,
 } from "./project";
+import { PROJECT_COMMAND_TERMS, ProjectCommands } from "./project-commands";
 import { PROJECT_WORKTREE_TERMS, ProjectWorktrees } from "./project-worktrees";
 import { ProjectSavedFiles } from "./saved-files";
 import type { ProjectTab } from "./store";
@@ -501,14 +503,18 @@ export const PROJECT_TERMS: readonly string[] = [
 	"Commit author",
 	"Allowed commands",
 	"Hooks, CI and task files",
+	...PROJECT_COMMAND_TERMS,
 	...PROJECT_WORKTREE_TERMS,
 ];
 
-/** The ones a project's own page has: its worktrees show only where it's in a folder. */
+// The cards that show only where the project is in a folder.
+const FOLDER_TERMS = [...PROJECT_COMMAND_TERMS, ...PROJECT_WORKTREE_TERMS];
+
+/** The ones a project's own page has: its commands and worktrees show only where it's in a folder. */
 export const projectTerms = (view: ViewState, project: ProjectId): readonly string[] =>
 	worktreeDevices(view, project).length > 0
 		? PROJECT_TERMS
-		: PROJECT_TERMS.filter((term) => !PROJECT_WORKTREE_TERMS.includes(term));
+		: PROJECT_TERMS.filter((term) => !FOLDER_TERMS.includes(term));
 
 /** One project's page in the settings. */
 const TAB =
@@ -524,6 +530,7 @@ export const ProjectSettingsPage = ({
 	useI18n();
 	const view = useSteadyView();
 	const devices = projectDevices(view, project);
+	const folders = worktreeDevices(view, project);
 	return (
 		<Tabs.Root defaultValue={tab} className="flex flex-col gap-[18px]">
 			<Tabs.List className="flex gap-1">
@@ -536,6 +543,9 @@ export const ProjectSettingsPage = ({
 			</Tabs.List>
 			<Tabs.Panel value="general" className="flex flex-col gap-[18px]">
 				<ProjectWorkspaces project={project} />
+				{folders.map((device) => (
+					<ProjectCommands key={device} project={project} device={device} />
+				))}
 				{devices.length === 0 ? (
 					<p className="text-xs text-muted-foreground">
 						{translate("A device keeps a project's settings once it hosts workspaces.")}
@@ -545,10 +555,10 @@ export const ProjectSettingsPage = ({
 						<OnDevice key={device} project={project} device={device} />
 					))
 				)}
-				{worktreeDevices(view, project).map((device) => (
+				{folders.map((device) => (
 					<ProjectWorktrees key={device} project={project} device={device} />
 				))}
-				{worktreeDevices(view, project).map((device) => (
+				{folders.map((device) => (
 					<ProjectSavedFiles key={device} project={project} device={device} />
 				))}
 			</Tabs.Panel>

@@ -18,14 +18,15 @@ import { PRIMARY, SECONDARY, SEG, SEG_ITEM, StatusNote } from "@/settings/contro
 import type { PullDetail, ReviewAsk } from "@maxhq/shared/bindings";
 import { termsFor } from "@maxhq/shared/forge/terms";
 import { useNow } from "@maxhq/shared/lib/clock";
+import { useActing } from "@maxhq/shared/pulls/acting";
+import { notesKey, useWritten } from "@maxhq/shared/pulls/written";
 import { reviewerAt } from "@maxhq/shared/pulls/devices";
 import { REVIEW_ASKS, reviewBlocked } from "@maxhq/shared/pulls/review";
 
-import { useActing } from "./acting";
-import { notesKey, reviewLine, reviewNotes, useReviewNotes } from "./line-notes";
+import { reviewLine, reviewNotes, useReviewNotes } from "./line-notes";
 import { SMALL } from "./parts";
 import { useCommentOnPull, useReviewPull } from "./queries";
-import { useWritten, Writing } from "./writing";
+import { Writing } from "./writing";
 
 const Form = ({
 	pr,

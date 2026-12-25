@@ -61,6 +61,8 @@ fn raised(agent: AgentId, at: u64, kind: NoticeKind) -> Raised {
             summary: None,
             restart: None,
             cli_update: None,
+            disk: None,
+            merge_wait: None,
         },
     }
 }
@@ -80,7 +82,7 @@ fn started() -> Log {
         entities.push(value);
     }
     assert!(
-        log.reset(entities, true).is_empty(),
+        log.reset(entities, true) == Heard::default(),
         "already waiting at start"
     );
     log
@@ -96,7 +98,7 @@ fn the_log_keeps_each_alert_with_its_kind_and_wording() {
             .collect()
     };
 
-    let finished = log.observe(vec![agent(Activity::DoneUnread)]);
+    let finished = log.observe(vec![agent(Activity::DoneUnread)]).raised;
     assert_eq!(finished.len(), 1);
     assert_eq!(finished[0].agent, Some(agent_id()));
     assert_eq!(finished[0].record.title, TITLE);
@@ -104,18 +106,22 @@ fn the_log_keeps_each_alert_with_its_kind_and_wording() {
     assert_eq!(kinds(finished), vec![(NoticeKind::Finished, None)]);
 
     log.observe(vec![agent(Activity::Busy)]);
-    let asked = log.observe(prompt(
-        AttentionKind::Permission,
-        "  Run cargo test?  ",
-        Vec::new(),
-    ));
+    let asked = log
+        .observe(prompt(
+            AttentionKind::Permission,
+            "  Run cargo test?  ",
+            Vec::new(),
+        ))
+        .raised;
     assert_eq!(
         kinds(asked),
         vec![(NoticeKind::Permission, Some("Run cargo test?".into()))]
     );
 
     log.observe(vec![agent(Activity::Busy)]);
-    let failed = log.observe(prompt(AttentionKind::Error, "", Vec::new()));
+    let failed = log
+        .observe(prompt(AttentionKind::Error, "", Vec::new()))
+        .raised;
     assert_eq!(kinds(failed), vec![(NoticeKind::Error, None)]);
 }
 
@@ -124,7 +130,8 @@ fn the_log_leaves_a_peers_agents_to_the_peer() {
     let mut log = started();
     log.observe(vec![workspace(DeviceId::derive("elsewhere"))]);
     log.observe(vec![agent(Activity::Busy)]);
-    assert!(log.observe(vec![agent(Activity::DoneUnread)]).is_empty());
+    let heard = log.observe(vec![agent(Activity::DoneUnread)]);
+    assert_eq!(heard, Heard::default());
 }
 
 #[test]

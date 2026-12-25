@@ -11,6 +11,7 @@ import { t } from "../i18n";
 import type { Agent, AgentId, Inbox, InboxChange, Timestamp } from "../bindings";
 import { formatWhen, plural } from "../status/format";
 import { canContinueAtLimit, continuesAfterLimit } from "../settings/limits";
+import { type NotifyMenu, notifyMenu } from "../notices/quiet";
 import { keptByAutomation } from "../tasks/place";
 import { atLimit, blockingWindow } from "../status/usage";
 
@@ -111,6 +112,11 @@ export type InboxMenu = {
 	readonly continueOff: InboxChoice | null;
 	/** Whether they all carry on after a limit, none do, or some do. */
 	readonly continueAtLimit: "on" | "off" | "mixed";
+	/**
+	 * Which of their notifications reach you. Null when a device of theirs
+	 * has no choice.
+	 */
+	readonly notify: NotifyMenu | null;
 };
 
 /** The menu for these agents, which come from `inboxTargets`. */
@@ -192,6 +198,7 @@ export const inboxMenu = (
 			several
 		),
 		continueAtLimit: stopping.length === 0 ? "on" : carrying.length === 0 ? "off" : "mixed",
+		notify: notifyMenu(view, targets),
 	};
 };
 
@@ -273,6 +280,7 @@ export const doneText = (
 		case "keep_loaded":
 		case "full_speed":
 		case "compact_at":
+		case "notify":
 		case "restore":
 			return null;
 	}
@@ -357,6 +365,9 @@ const TRIED: Record<InboxChange["change"], string> = {
 	},
 	get compact_at() {
 		return t("change Compact at for");
+	},
+	get notify() {
+		return t("change the notifications of");
 	},
 	get restore() {
 		return t("undo the change to");

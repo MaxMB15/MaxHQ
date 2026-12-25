@@ -19,6 +19,8 @@ use maxhq_protocol::model::{
     Activity, AllowedWorkflowEnv, Credential, CredentialKind, DeviceSettings, GuestState, Project,
     ProjectSettings, WorkspaceHost, WorkspaceLocation, WorkspaceState,
 };
+use maxhq_protocol::notify::NotifyLevel;
+use maxhq_protocol::project_commands::{self, ProjectCommand};
 use maxhq_protocol::state::{Change, Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::worktrees::ProjectWorktrees;
@@ -300,6 +302,8 @@ impl Manager {
             workflow_env_allowed: None,
             worktrees: Default::default(),
             save_large: false,
+            commands: Vec::new(),
+            notify: None,
         }
     }
 
@@ -325,6 +329,10 @@ impl Manager {
                 .unwrap_or_default();
             // Its own request changes it, so an older app can't turn it off.
             settings.save_large = stored.is_some_and(|stored| stored.save_large);
+            settings.commands = stored
+                .map(|stored| stored.commands.clone())
+                .unwrap_or_default();
+            settings.notify = stored.and_then(|stored| stored.notify);
             if let Err(error) = self.inner.config.db.put_project_settings(&settings) {
                 return refused(format!("maxd couldn't save the settings: {error}"));
             }
@@ -377,6 +385,32 @@ impl Manager {
         large: bool,
     ) -> ActionOutcome {
         self.change_one(device, project, |settings| settings.save_large = large)
+    }
+
+    /// Answers `SetProjectCommands`: saves and shows the commands you keep
+    /// for the project.
+    pub fn set_project_commands(
+        &self,
+        device: DeviceId,
+        project: ProjectId,
+        commands: Vec<ProjectCommand>,
+    ) -> ActionOutcome {
+        let commands = match project_commands::checked(commands) {
+            Ok(commands) => commands,
+            Err(reason) => return refused(reason),
+        };
+        self.change_one(device, project, |settings| settings.commands = commands)
+    }
+
+    /// Answers `SetProjectNotify`: saves and shows which notifications of
+    /// the project's agents reach you.
+    pub fn set_project_notify(
+        &self,
+        device: DeviceId,
+        project: ProjectId,
+        level: Option<NotifyLevel>,
+    ) -> ActionOutcome {
+        self.change_one(device, project, |settings| settings.notify = level)
     }
 
     /// Changes one of a project's settings on this device, then saves and

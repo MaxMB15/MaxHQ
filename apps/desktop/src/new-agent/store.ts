@@ -26,6 +26,8 @@ export type NewAgentState = {
 	readonly open: boolean;
 	/** The project it opened for, or null to start from the one you're looking at. */
 	readonly project: ProjectId | null;
+	/** Whether it opened on the fields that clone a repository. */
+	readonly clone: boolean;
 	/** Counts each opening, so the form reads the draft and the last starts every time. */
 	readonly opened: number;
 };
@@ -36,7 +38,12 @@ const stores = new WeakMap<Services, StoreApi<NewAgentState>>();
 export const newAgentOf = (services: Services): StoreApi<NewAgentState> => {
 	let store = stores.get(services);
 	if (!store) {
-		store = createStore<NewAgentState>(() => ({ open: false, project: null, opened: 0 }));
+		store = createStore<NewAgentState>(() => ({
+			open: false,
+			project: null,
+			clone: false,
+			opened: 0,
+		}));
 		stores.set(services, store);
 	}
 	return store;
@@ -50,11 +57,19 @@ export const lookingAt = (services: Services): ProjectId | null => {
 	return (agent && tables.workspace.get(agent.workspace)?.project) ?? null;
 };
 
-/** Opens the form, for a project or for the one you're looking at. */
-export const openNewAgent = (services: Services, project?: ProjectId | null): void =>
+/**
+ * Opens the form, for a project or for the one you're looking at, or with
+ * `clone` on the fields for a repository no device has yet.
+ */
+export const openNewAgent = (
+	services: Services,
+	project?: ProjectId | null,
+	clone: boolean = false
+): void =>
 	newAgentOf(services).setState((s) => ({
 		open: true,
 		project: project ?? lookingAt(services),
+		clone,
 		opened: s.opened + 1,
 	}));
 

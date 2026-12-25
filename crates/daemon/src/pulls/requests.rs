@@ -22,6 +22,7 @@ use maxhq_protocol::state::{Entity, EntityKey};
 
 use super::open::Presses;
 use super::source::{self, PullSource, ReviewOf};
+use super::waits;
 use crate::forge::{self, ForgeError};
 use crate::hub::Hub;
 use crate::secrets::UserToken;
@@ -118,12 +119,17 @@ pub async fn handle(message: ClientMessage, hub: Hub) -> ActionOutcome {
             );
             let acts = async {
                 let user = forge::you(&repo).await;
-                act(source, user, &repo, number, action, &expect_sha).await
+                act(source, user, &repo, number, action.clone(), &expect_sha).await
             };
-            return if says {
-                SAID.answer(key, acts).await
-            } else {
-                acts.await
+            if says {
+                return SAID.answer(key, acts).await;
+            }
+            return match waits::here() {
+                Some(waits) => {
+                    let pull = maxhq_core::pulls::key_in(&repo, number);
+                    waits.around(pull, &action, &expect_sha, acts).await
+                }
+                None => acts.await,
             };
         }
         ClientMessage::OpenPull {

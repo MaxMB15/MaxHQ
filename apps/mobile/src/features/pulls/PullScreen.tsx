@@ -23,11 +23,14 @@ import { useServices } from "../../services";
 import { color, font, size } from "../../theme";
 import { Header } from "../../ui/Header";
 import { usePullToRefresh } from "../../ui/Refresh";
+import { useReviewer } from "./act";
+import { PullConversationTab } from "./Conversation";
 import { OutLink, PullStateBadge } from "./look";
 import { pullId, pullWords } from "./pulls";
 import { PullSummaryTab } from "./PullSummary";
-import { PullChecksTab, PullConversationTab, PullFilesTab } from "./PullTabs";
+import { PullChecksTab, PullFilesTab } from "./PullTabs";
 import { usePullDrops, useRead } from "./read";
+import { ReviewBar } from "./ReviewBar";
 import { Tabs } from "./Tabs";
 
 type PullTab = "summary" | "files" | "checks" | "conversation";
@@ -51,6 +54,8 @@ export const PullScreen = ({ navigation, route }: ScreenProps<"Pull">) => {
 	const pull = pr.data?.summary.pull;
 	const shown = formatNumber(number, { useGrouping: false });
 	const words = pullWords(forge);
+	const login = useReviewer(key);
+	const openAt = pull?.state === "open" ? pull.head_sha : null;
 
 	return (
 		<View style={styles.screen}>
@@ -119,11 +124,19 @@ export const PullScreen = ({ navigation, route }: ScreenProps<"Pull">) => {
 				) : tab === "files" ? (
 					<PullFilesTab device={device} pull={key} page={pull?.url} />
 				) : tab === "checks" ? (
-					<PullChecksTab device={device} pull={key} />
+					<PullChecksTab device={device} pull={key} headSha={openAt} />
 				) : (
-					<PullConversationTab device={device} pull={key} page={pull?.url} />
+					<PullConversationTab
+						device={device}
+						pull={key}
+						page={pull?.url}
+						headSha={login === null ? null : (pull?.head_sha ?? null)}
+					/>
 				)}
 			</View>
+			{pr.data && openAt !== null && login !== null ? (
+				<ReviewBar key={pullId(key)} pr={pr.data} login={login} />
+			) : null}
 		</View>
 	);
 };

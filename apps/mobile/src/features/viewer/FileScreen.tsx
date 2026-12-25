@@ -388,11 +388,13 @@ const Body = ({
 			case "failed":
 				return (
 					<Note text={note.text} saving={saving}>
-						<Button
-							small
-							label={t("Try again")}
-							onPress={() => void loadMedia(source, agent, path, limit)}
-						/>
+						{note.again ? (
+							<Button
+								small
+								label={t("Try again")}
+								onPress={() => void loadMedia(source, agent, path, limit)}
+							/>
+						) : null}
 					</Note>
 				);
 			default:

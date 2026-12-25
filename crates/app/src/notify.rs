@@ -362,6 +362,7 @@ fn undone(change: &InboxChange, title: &str) -> String {
         InboxChange::FullSpeed { on: true } => format!("run {title} at full speed"),
         InboxChange::FullSpeed { on: false } => format!("run {title} at low priority"),
         InboxChange::CompactAt { .. } => format!("change when {title} compacts"),
+        InboxChange::Notify { .. } => format!("change the notifications of {title}"),
         InboxChange::Restore { .. } => format!("undo the change to {title}"),
     }
 }
@@ -440,6 +441,7 @@ pub(crate) mod tests {
                     target: None,
                     wsl: None,
                     mac_service: None,
+                    low_disks: Vec::new(),
                     limits: None,
                 }),
             },
@@ -516,6 +518,8 @@ pub(crate) mod tests {
             ended_with: None,
             cli: None,
             queued_switch: None,
+            mcp: None,
+            notify: None,
         }
     }
 

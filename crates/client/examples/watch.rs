@@ -161,5 +161,6 @@ fn kind(entity: &Entity) -> &'static str {
         Entity::RunGate(_) => "run gate",
         Entity::RunGateWatch(_) => "run gate watch",
         Entity::RunReview(_) => "run review",
+        Entity::MergeWait(_) => "merge wait",
     }
 }

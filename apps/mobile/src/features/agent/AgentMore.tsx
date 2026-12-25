@@ -7,8 +7,8 @@
 // same sheet and its effort level on a slider in a small dialog, as the
 // desktop's composer does (control-pages.tsx, which the phone's composer
 // opens too), links a pull request to it in a sheet, opens its
-// details, what changed in its checkout, its sub-agents and its ports and
-// processes, copies its session
+// details, what changed in its checkout, the commands its project keeps, its
+// sub-agents and its ports and processes, copies its session
 // ID and exports the conversation from a page of its own, opens its agent
 // access and the Move screen, and stops it or deletes one MaxHQ holds after
 // asking on a confirm card. The screen goes back to the agents once it's
@@ -22,6 +22,7 @@ import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useState } from "react";
 
 import { STOP_AGENT } from "@maxhq/shared/agent-view/controls";
+import { agentDevice } from "@maxhq/shared/agent-view/move-agent";
 import type { Agent, Permission } from "@maxhq/shared/bindings";
 import { changedCount } from "@maxhq/shared/changes/look";
 import { showKept } from "@maxhq/shared/ui/inbox-notice";
@@ -38,6 +39,8 @@ import { copyText } from "../../ui/copy";
 import { IconButton } from "../../ui/Header";
 import { More } from "../../ui/Icon";
 import { notifyError } from "../../ui/notice";
+import { useLetsPhone } from "../phone/everything";
+import { commandActs, commandsPage } from "./commands";
 import { useControlPages } from "./control-pages";
 import { confirmDelete } from "./delete";
 import type { ExportTo } from "./ExportConversation";
@@ -91,6 +94,7 @@ export const AgentMore = ({
 	const controls = useControlPages(agent);
 	const { run } = controls;
 	const changes = useAgentChanges(agent.id);
+	const lets = useLetsPhone(useView((s) => agentDevice(s.view, agent)));
 
 	const remove = () =>
 		confirmDelete(
@@ -129,6 +133,9 @@ export const AgentMore = ({
 			link: go(() => setLinking(true)),
 			details: go(() => navigation.navigate("AgentInfo", { agent: now.id })),
 			changes: go(() => navigation.navigate("Changes", { agent: now.id })),
+			commands: {
+				page: () => commandsPage(view, now, lets, commandActs(services, now.id, lets)),
+			},
 			subAgents: go(() => navigation.navigate("SubAgents", { agent: now.id })),
 			running: go(() => navigation.navigate("Running", { agent: now.id })),
 			usage: go(() => navigation.navigate("AgentLimits", { agent: now.id })),

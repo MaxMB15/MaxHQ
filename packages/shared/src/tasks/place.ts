@@ -18,6 +18,7 @@ import {
 	FRESH_SESSIONS_SINCE,
 	GITLAB_EVENTS_SINCE,
 	type Task,
+	TASK_ONCE_SINCE,
 } from "../bindings";
 import { gitlabSignIns, projectRepoRef } from "../forge/sign-ins";
 import { type Option, resolve } from "../new-agent/spec";
@@ -26,6 +27,7 @@ import { deviceName, dispatcherHomes, isConnected, linkForDevice } from "../view
 import {
 	gitlabProjectOf,
 	gitlabProjectValue,
+	takesRequests,
 	type TaskDraft,
 	targetFrom,
 	type TriggerKind,
@@ -141,7 +143,7 @@ export const defaultHome = (
 	const devices = taskDevices(view);
 	const own = target && devices.includes(target) ? target : null;
 	const on = alwaysOn(view);
-	if (kind === "every" || kind === "at") return own ?? on ?? devices[0] ?? null;
+	if (!takesRequests(kind)) return own ?? on ?? devices[0] ?? null;
 	if (kind === "github_events") {
 		const reach = githubRepos(view)
 			.filter((r) => r.repo === repo)
@@ -290,6 +292,70 @@ export const freshBlock = (
 		: null;
 };
 
+/** Where a draft's agent works, once that's known. */
+type AgentPlace = {
+	readonly device: DeviceId;
+	/** Whether that's in a container. */
+	readonly boxed: boolean;
+	/** The folder a new agent starts in. One that's there may work in another. */
+	readonly folder: string | null;
+};
+
+const agentPlace = (view: ViewState, draft: TaskDraft): AgentPlace | null => {
+	const target = targetFrom(view, draft);
+	if (typeof target === "string") return null;
+	const { device } = target;
+	const place = target.type === "new" ? target.spec.place : null;
+	if (place?.type === "folder") return { device, boxed: false, folder: place.path };
+	const id =
+		target.type === "agent" ? view.tables.agent.get(target.agent)?.workspace : place?.workspace;
+	const location = id ? view.tables.workspace.get(id)?.location : undefined;
+	return {
+		device,
+		boxed: location?.type === "container",
+		folder: place && location?.type === "folder" ? location.path : null,
+	};
+};
+
+/**
+ * Why a draft that runs once or checks first can't be saved on `home`, or
+ * null when it can: an older maxd runs neither, and a check runs in the
+ * folder its agent works in, on the task's own device and outside
+ * containers.
+ */
+export const timerBlock = (
+	view: ViewState,
+	draft: TaskDraft,
+	home: DeviceId | null
+): string | null => {
+	const checks = draft.checks && !takesRequests(draft.kind);
+	if (!home || (draft.kind !== "once" && !checks)) return null;
+	const protocol = linkForDevice(view, home)?.protocol ?? null;
+	const device = deviceName(view, home);
+	if (protocol !== null && protocol < TASK_ONCE_SINCE)
+		return draft.kind === "once"
+			? t(
+					"{{device}} runs an older maxd that can't run a task once. Update it to make one there.",
+					{ device }
+				)
+			: t(
+					"{{device}} runs an older maxd that can't check for work first. Update it to turn this on.",
+					{ device }
+				);
+	const place = checks ? agentPlace(view, draft) : null;
+	if (!place) return null;
+	if (place.device !== home)
+		return t(
+			"The check runs in the folder the agent works in, so the task must live on {{device}}, where its agent is.",
+			{ device: deviceName(view, place.device) }
+		);
+	return place.boxed ? t("A check can't run in a container yet.") : null;
+};
+
+/** The folder a draft's check runs in, when its new agent's place says so. */
+export const checkFolder = (view: ViewState, draft: TaskDraft): string | null =>
+	agentPlace(view, draft)?.folder ?? null;
+
 /** A task with the device it lives on. */
 export type HomedTask = { readonly task: Task; readonly home: DeviceId };
 
@@ -323,18 +389,22 @@ export const homeOf = (view: ViewState, task: string): DeviceId | undefined =>
 
 /**
  * The warning for a timed task on a Mac: it doesn't wake to run one, so a
- * time it sleeps through is missed.
+ * time it sleeps through is missed. One that runs once runs late instead,
+ * unless it's far too late.
  */
 export const sleepWarning = (
 	view: ViewState,
 	kind: TriggerKind,
 	home: DeviceId | null
-): string | null =>
-	kind !== "every" && kind !== "at"
-		? null
-		: home && view.tables.device.get(home)?.os === "macos"
-			? t(
-					"{{deviceName_view__home}} doesn't wake up to run it. A run it sleeps through is missed.",
-					{ deviceName_view__home: deviceName(view, home) }
-				)
-			: null;
+): string | null => {
+	if (takesRequests(kind) || !home || view.tables.device.get(home)?.os !== "macos") return null;
+	return kind === "once"
+		? t(
+				"{{device}} doesn't wake up to run it. If it's asleep then, the task runs late, or counts as missed after 12 hours.",
+				{ device: deviceName(view, home) }
+			)
+		: t(
+				"{{deviceName_view__home}} doesn't wake up to run it. A run it sleeps through is missed.",
+				{ deviceName_view__home: deviceName(view, home) }
+			);
+};

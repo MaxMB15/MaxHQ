@@ -629,6 +629,7 @@ fn own_ask(to: DeviceId) -> OwnMove {
                 brief: None,
                 container: None,
                 unsaved: Some(false),
+                notify: None,
             },
             vendor: Vendor::Claude,
             label: "Work".into(),
@@ -713,6 +714,7 @@ async fn a_wake_reaches_the_callers_device() {
         vendor: Vendor::Codex,
         device_name: "devbox".into(),
         turn: WakeTurn::Finished,
+        note: None,
     };
     within("the wake", PeerCalls::wake(&b.peers, a.id, wake.clone()))
         .await
@@ -1080,6 +1082,18 @@ async fn a_peer_link_carries_only_calls_wakes_and_answers() {
             key: IdempotencyKey::generate(),
             device: b.id,
             path: "/tmp/example/new".into(),
+        },
+        // Its buttons run as you.
+        ClientMessage::SetProjectCommands {
+            key: IdempotencyKey::generate(),
+            device: b.id,
+            project: ProjectId::derive("project"),
+            commands: Vec::new(),
+        },
+        ClientMessage::FindProjectCommands {
+            key: IdempotencyKey::generate(),
+            device: b.id,
+            path: "/tmp/example".into(),
         },
         ClientMessage::Notices {
             key: IdempotencyKey::generate(),

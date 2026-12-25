@@ -18,16 +18,20 @@ import { AddressRow } from "@/tasks/hook-address";
 import { HookUrl } from "@/tasks/hook-fields";
 import type { DeviceId, DeviceTasks, FunnelState, Task, TaskProblem } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
-import { localZone } from "@maxhq/shared/tasks/draft";
+import { localZone, takesRequests } from "@maxhq/shared/tasks/draft";
 import {
 	addressHint,
 	addressOf,
+	checkLine,
+	checkTitle,
 	hiddenHookUrl,
+	isDone,
 	lastRunLine,
 	makerLine,
 	needsSecret,
 	nextRunLine,
-	triggerLine,
+	quietLine,
+	scheduleLine,
 	webhookLine,
 } from "@maxhq/shared/tasks/format";
 import { gitlabSettingsOf } from "@maxhq/shared/forge/gitlab-settings";
@@ -80,15 +84,28 @@ const TaskRow = ({
 	const every = useView((s) => gitlabSettingsOf(s.view, home).events_minutes);
 	const heard = webhookLine(task, { webhooks }, now, every);
 	const maker = makerLine(task);
+	const check = checkLine(task);
+	const done = isDone(task);
 	return (
 		<Row
 			title={<span className="selectable">{task.name}</span>}
 			sub={
 				<>
 					<span className="block">
-						{triggerLine(task.trigger, localZone())}. {nextRunLine(task, now)}.{" "}
+						{scheduleLine(task.trigger, now, localZone())}. {nextRunLine(task, now)}.{" "}
 						{lastRunLine(task.last_run, now)}.
 					</span>
+					{task.quiet ? (
+						<span className="block">{quietLine(task.quiet, now)}.</span>
+					) : null}
+					{check ? (
+						<span className="block">
+							{checkTitle(task)}:{" "}
+							<code className="selectable font-mono text-[11px] break-all whitespace-pre-wrap">
+								{check}
+							</code>
+						</span>
+					) : null}
 					{heard ? <span className="block">{heard}.</span> : null}
 					{maker ? <span className="block">{maker}.</span> : null}
 					{needsSecret(task) ? (
@@ -155,13 +172,16 @@ const TaskRow = ({
 				aria-label={translate("Edit {{name}}", { name: task.name })}
 				onClick={onEdit}
 			>
-				{translate("Edit")}
+				{done ? translate("Set again") : translate("Edit")}
 			</button>
-			<Switch
-				aria-label={translate("{{name}} on", { name: task.name })}
-				checked={task.enabled}
-				onCheckedChange={(on) => void actions.setEnabled(task, home, on).then(answer)}
-			/>
+			{/* A time that came doesn't come back, so there's nothing to turn on. */}
+			{done ? null : (
+				<Switch
+					aria-label={translate("{{name}} on", { name: task.name })}
+					checked={task.enabled}
+					onCheckedChange={(on) => void actions.setEnabled(task, home, on).then(answer)}
+				/>
+			)}
 		</Row>
 	);
 };
@@ -171,6 +191,8 @@ export const SCHEDULED_TASKS_TERMS: readonly string[] = [
 	"New task",
 	"Prompt",
 	"When it runs",
+	"Once",
+	"Check for work first",
 	"Webhook",
 	"Rotate URL",
 	"Requests it takes",
@@ -232,11 +254,7 @@ export const ScheduledTasksSettingsPage = () => {
 									key={device}
 									title={deviceName(view, device)}
 									hint={
-										tasks.some(
-											(t) =>
-												t.trigger.type !== "every" &&
-												t.trigger.type !== "at"
-										)
+										tasks.some((t) => takesRequests(t.trigger.type))
 											? addressHint(addressOf(reach), funnel)
 											: undefined
 									}

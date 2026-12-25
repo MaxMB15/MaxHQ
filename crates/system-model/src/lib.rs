@@ -73,14 +73,15 @@ pub fn state() -> ModelState {
 }
 
 /// The model's answer to a conversation that ends with a user's turn, in at
-/// most `tokens` tokens, or None when it gave none. Dropping the future
-/// stops the model.
-pub async fn reply(turns: &[ModelTurn], tokens: u16) -> Option<String> {
+/// most `tokens` tokens, or None when it gave none. A `seed` of 0 gives the
+/// likeliest answer, the same one each time, and any other seed another one.
+/// Dropping the future stops the model.
+pub async fn reply(turns: &[ModelTurn], tokens: u16, seed: u32) -> Option<String> {
     #[cfg(target_os = "macos")]
-    return imp::reply(turns, tokens).await;
+    return imp::reply(turns, tokens, seed).await;
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (turns, tokens);
+        let _ = (turns, tokens, seed);
         None
     }
 }

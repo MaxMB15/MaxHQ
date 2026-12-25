@@ -169,17 +169,22 @@ impl<'a> Git<'a> {
     /// The same, with every filter any config names turned off, so git
     /// compares files without running one. A changed file still counts as
     /// changed, and one that only looks it may too.
-    pub(crate) fn without_filters(mut self) -> Result<Self, String> {
+    pub(crate) fn without_filters(self) -> Result<Self, String> {
+        self.without_filters_but(&[])
+    }
+
+    /// The same, except for the filters called one of `kept`.
+    pub(crate) fn without_filters_but(mut self, kept: &[&str]) -> Result<Self, String> {
         let all = self.must(self.command(["config", "--list", "-z"]), None)?;
-        let off = settings(&all).into_iter().filter_map(|(name, _)| {
-            let runs = [".clean", ".smudge", ".process"]
-                .iter()
-                .any(|end| name.ends_with(end));
-            if name.starts_with("filter.") && runs {
-                return Some((name, String::new()));
-            }
-            (name.starts_with("filter.") && name.ends_with(".required"))
-                .then(|| (name, "false".to_owned()))
+        let off = settings(&all).into_iter().filter_map(|(setting, _)| {
+            let (name, part) = setting.strip_prefix("filter.")?.rsplit_once('.')?;
+            let off = match part {
+                _ if kept.contains(&name) => None,
+                "clean" | "smudge" | "process" => Some(""),
+                "required" => Some("false"),
+                _ => None,
+            }?;
+            Some((setting, off.to_owned()))
         });
         self.over.extend(off.collect::<Vec<_>>());
         Ok(self)
@@ -306,21 +311,31 @@ impl<'a> Git<'a> {
     /// a place git would use during a read, or with `writes` as it writes a
     /// checkout's files, as `name = value`. No option turns these off.
     pub(crate) fn settings_that_run(&self, writes: bool) -> Result<Vec<String>, String> {
-        let local = self.must(self.command(["config", "--local", "--list", "-z"]), None)?;
-        let mut settings = settings(&local);
-        if settings
-            .iter()
-            .any(|(name, value)| name == "extensions.worktreeconfig" && value != "false")
-        {
-            let here = self.must(self.command(["config", "--worktree", "--list", "-z"]), None)?;
-            settings.extend(self::settings(&here));
-        }
+        let settings = self.own_settings(&[])?;
         let smudges = writes && self.smudges_elsewhere(&settings)?;
         Ok(settings
             .into_iter()
             .filter(|(name, _)| runs(name) || (writes && smudge(name)) || (smudges && helps(name)))
             .map(|(name, value)| format!("{name} = {value}"))
             .collect())
+    }
+
+    /// The settings in the repository's own config and its worktree's, with
+    /// `more` options for `git config`.
+    fn own_settings(&self, more: &[&str]) -> Result<Vec<(String, String)>, String> {
+        let list = |whose: &str| {
+            let mut command = self.command(["config", whose]);
+            command.args(more).args(["--list", "-z"]);
+            Ok::<_, String>(settings(&self.must(command, None)?))
+        };
+        let mut all = list("--local")?;
+        if all
+            .iter()
+            .any(|(name, value)| name == "extensions.worktreeconfig" && value != "false")
+        {
+            all.extend(list("--worktree")?);
+        }
+        Ok(all)
     }
 
     /// Whether a filter in your own config, as Git LFS sets one up, runs as
@@ -484,17 +499,128 @@ impl<'a> Git<'a> {
             return Ok(None);
         }
         // One deleted on the remote has nothing to count.
-        let range = format!("HEAD...{upstream}");
-        let Some(counts) = self.maybe(["rev-list", "--left-right", "--count", &range, "--"])?
-        else {
-            return Ok(None);
-        };
-        let mut counts = counts.split_whitespace().map(|n| n.parse().unwrap_or(0));
-        Ok(Some(Follows {
+        let apart = self.apart("HEAD", upstream)?;
+        Ok(apart.map(|(ahead, behind)| Follows {
             name: short.to_owned(),
-            ahead: counts.next().unwrap_or(0),
-            behind: counts.next().unwrap_or(0),
+            ahead,
+            behind,
         }))
+    }
+
+    /// How many commits `ours` and `theirs` each have that the other
+    /// doesn't, or none when one of them isn't there.
+    pub(crate) fn apart(&self, ours: &str, theirs: &str) -> Result<Option<(u32, u32)>, String> {
+        let range = format!("{ours}...{theirs}");
+        let counts = self.maybe(["rev-list", "--left-right", "--count", &range, "--"])?;
+        Ok(counts.map(|counts| {
+            let mut counts = counts.split_whitespace().map(|n| n.parse().unwrap_or(0));
+            (counts.next().unwrap_or(0), counts.next().unwrap_or(0))
+        }))
+    }
+
+    /// The remotes' names.
+    pub(crate) fn remotes(&self) -> Result<Vec<String>, String> {
+        self.lines(["remote"])
+    }
+
+    /// The one of `remotes` that the branch here called `branch` goes with:
+    /// the one it follows, else origin, else the only one.
+    pub(crate) fn remote_of(
+        &self,
+        branch: &str,
+        remotes: &[String],
+    ) -> Result<Option<String>, String> {
+        let follows = self.maybe(["config", "--get", &format!("branch.{branch}.remote")])?;
+        let known = |name: &String| remotes.contains(name);
+        let only = match remotes {
+            [one] => Some(one.clone()),
+            _ => None,
+        };
+        Ok(follows
+            .filter(known)
+            .or_else(|| Some("origin".to_owned()).filter(known))
+            .or(only))
+    }
+
+    /// Has the newest commit of `branch` on `remote` here, as
+    /// `refs/remotes/<remote>/<branch>`, and changes nothing else: no other
+    /// branch, no tag, no submodule and no tidying up after. Nobody is asked
+    /// for anything, so a remote that needs an answer fails.
+    ///
+    /// Left to itself git goes by the repository's config too. One set up as
+    /// a mirror has each fetch put your branches where the remote's are, so
+    /// commits that aren't pushed would go.
+    ///
+    /// It runs with your sign-ins, outside any sandbox, and an agent can
+    /// write the repository's config. So your own config may name programs,
+    /// as a credential helper, and a repository whose own does, or sends the
+    /// fetch some other way, isn't fetched. It could hand your sign-in on.
+    pub(crate) fn fetch(&self, remote: &str, branch: &str) -> Result<(), String> {
+        // What an included file sets counts as the repository's too.
+        let own = self.own_settings(&["--includes"])?;
+        if let Some((name, _)) = own.iter().find(|(name, _)| steers(name)) {
+            return Err(format!(
+                "this repository's own git settings say how to fetch ({})",
+                plain(name)
+            ));
+        }
+        let theirs = format!("refs/remotes/{remote}/{branch}");
+        // Git writes through a name that stands for another, such as for a
+        // branch of yours.
+        if let Some(other) = self.maybe(["symbolic-ref", "--quiet", &theirs])? {
+            return Err(format!("it only stands for {} here", plain(&other)));
+        }
+        let refspec = format!("+refs/heads/{branch}:{theirs}");
+        // A newer git also makes the remote's HEAD here.
+        let head = format!("remote.{remote}.followRemoteHEAD");
+        let mut command = self.at(&self.dir).with(&head, "never").command([
+            "-c",
+            "protocol.ext.allow=never",
+            "-c",
+            "credential.interactive=false",
+            "-c",
+            "maintenance.auto=false",
+            "-c",
+            "gc.auto=0",
+            "fetch",
+            "--quiet",
+            // None of the branches that the config maps to others.
+            "--refmap=",
+            "--no-tags",
+            "--no-prune",
+            "--no-prune-tags",
+            "--no-recurse-submodules",
+            "--no-write-fetch-head",
+            "--no-write-commit-graph",
+            "--end-of-options",
+            remote,
+            &refspec,
+        ]);
+        // An empty one is asked instead of a window with a password field.
+        command
+            .env("GIT_ASKPASS", "")
+            .env("SSH_ASKPASS_REQUIRE", "never")
+            .env("GCM_INTERACTIVE", "never");
+        if let Some(ssh) = self.ssh_that_never_asks()? {
+            command.env("GIT_SSH_COMMAND", ssh);
+        }
+        self.must(command, None).map(|_| ())
+    }
+
+    /// The SSH command you have git use, told to ask nothing. None for one
+    /// that isn't OpenSSH's, which may not know the option.
+    fn ssh_that_never_asks(&self) -> Result<Option<String>, String> {
+        if std::env::var_os("GIT_SSH").is_some() {
+            return Ok(None);
+        }
+        let yours = match std::env::var("GIT_SSH_COMMAND") {
+            Ok(command) => Some(command),
+            Err(_) => self.maybe(["config", "--get", "core.sshCommand"])?,
+        };
+        let ssh = yours.unwrap_or_else(|| "ssh".to_owned());
+        let program = ssh.split_whitespace().next().map(Path::new);
+        let open_ssh = program.and_then(Path::file_stem) == Some(OsStr::new("ssh"));
+        Ok(open_ssh.then(|| format!("{ssh} -o BatchMode=yes")))
     }
 
     /// How many commits HEAD has that no remote does.
@@ -691,19 +817,18 @@ fn why_not(err: RunError) -> String {
 
 /// Git's words for what went wrong, on one line.
 pub(crate) fn words(stderr: &str) -> String {
-    let said: String = stderr
-        .lines()
-        .next()
-        .unwrap_or_default()
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(MAX_WORDS)
-        .collect();
+    let said = plain(stderr.lines().next().unwrap_or_default());
     if said.is_empty() {
         "git failed".to_owned()
     } else {
         format!("git says: {said}")
     }
+}
+
+/// `text` from a repository or git, short enough to show.
+fn plain(text: &str) -> String {
+    let shown = text.chars().filter(|c| !c.is_control());
+    shown.take(MAX_WORDS).collect()
 }
 
 /// The names and values in what `git config --list -z` printed.
@@ -748,6 +873,21 @@ pub(super) fn helps(name: &str) -> bool {
         || within("credential.", &["helper"])
         || within("remote.", &[".vcs", ".uploadpack"])
         || matches!(name, "core.sshcommand" | "core.askpass" | "core.gitproxy")
+}
+
+/// Whether a setting of a repository's own has a fetch run a program, or
+/// has your sign-in go to the remote some other way than your own settings
+/// send it, as through a proxy that reads along.
+fn steers(name: &str) -> bool {
+    let within = |start: &str, but: &[&str]| {
+        name.starts_with(start) && !but.iter().any(|end| name.ends_with(end))
+    };
+    helps(name)
+        || within("http.", &[".postbuffer"])
+        || within("credential.", &[".username", ".usehttppath"])
+        || (name.starts_with("remote.") && name.contains(".proxy"))
+        || within("protocol.", &[])
+        || matches!(name, "core.alternaterefscommand" | "fetch.bundleuri")
 }
 
 /// Has git run nothing that an option or a variable can stop it from

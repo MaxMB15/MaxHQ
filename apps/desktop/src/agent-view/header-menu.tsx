@@ -2,13 +2,15 @@
 // Copyright (c) 2026 Max Boksem
 
 // The More menu at the end of the agent's header. It opens what
-// changed in the agent's checkout, opens its shell in the terminal panel, ends the agent's process, which keeps the
-// conversation, copies the ID the CLI resumes the session by, saves the
-// conversation as Markdown in a file you pick or copies it, opens the
-// agent's access sheet and who can reach it, links a PR when it has none,
-// since the PR chips' menu links the rest, moves it to another device,
-// shows what it uses of memory and CPU with their settings, and deletes an
-// agent MaxHQ holds.
+// changed in the agent's checkout, opens its shell in the terminal panel,
+// runs the project's commands where the header has no room for their
+// button, ends the agent's process, which keeps the conversation, copies the
+// ID the CLI resumes the session by, saves the conversation as Markdown in a
+// file you pick or copies it, opens the agent's access sheet and who can
+// reach it, says how its MCP servers do and lists them, links a PR when it
+// has none, since the PR chips' menu links the rest, moves it to another
+// device, shows what it uses of memory and CPU with their settings, and
+// deletes an agent MaxHQ holds.
 
 import {
 	Bot,
@@ -20,9 +22,11 @@ import {
 	FileDown,
 	GitPullRequest,
 	MonitorUp,
+	Plug,
 	Power,
 	SquareTerminal,
 	Trash2,
+	Unplug,
 	Users,
 } from "lucide-react";
 
@@ -35,9 +39,11 @@ import { copyLabel, CopyStatus, useCopy } from "@/components/copy-button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { agentRepoRef } from "@maxhq/shared/forge/sign-ins";
 import { keyHint, SHORTCUTS } from "@/layout/shortcuts";
+import { type RunLines, RunMenuItems } from "@/project-commands/run-menu";
 import { inApp } from "@/native/platform";
 import { canEnd, sessionIdName, STOP_AGENT } from "@maxhq/shared/agent-view/controls";
 import { viewNames } from "@maxhq/shared/agent-view/agent-tools";
+import { mcpLine } from "@maxhq/shared/agent-view/mcp";
 import type { Agent } from "@maxhq/shared/bindings";
 import { agentKind } from "@maxhq/shared/status/agent-kind";
 
@@ -205,6 +211,8 @@ export const AgentMenu = ({
 	agent,
 	onChanges,
 	onTerminal,
+	commands,
+	commandsFolded,
 	onEnd,
 	onAllow,
 	allowed,
@@ -214,6 +222,7 @@ export const AgentMenu = ({
 	onLink,
 	onMove,
 	moveOff,
+	onServers,
 	onDelete,
 	onFail,
 }: {
@@ -222,6 +231,10 @@ export const AgentMenu = ({
 	onChanges: () => void;
 	/** Opens the agent's shell in the terminal panel, while its device has terminals. */
 	onTerminal?: () => void;
+	/** The commands its project keeps, once they're known. */
+	commands: RunLines | null;
+	/** Whether the header has no room for their button, so they're here. */
+	commandsFolded: boolean;
 	onEnd: () => void;
 	/** Opens the access sheet, when the agent can hold a permission. */
 	onAllow?: () => void;
@@ -242,14 +255,17 @@ export const AgentMenu = ({
 	onMove?: () => void;
 	/** Why it can't move now, which turns the entry off. */
 	moveOff?: string | null;
+	/** Opens the list of its MCP servers. */
+	onServers: () => void;
 	/** Asks, then deletes the agent, when MaxHQ can. */
 	onDelete?: () => void;
-	/** Shows why a memory or CPU change didn't happen. */
+	/** Shows why a command didn't run, or a memory or CPU change didn't happen. */
 	onFail: (text: string) => void;
 }) => {
 	useI18n();
 	const id = agent.vendor_session_id;
 	const end = canEnd(agent);
+	const servers = mcpLine(agent);
 	// An agent in a GitLab project links merge requests.
 	const gitlab = useView((s) => agentRepoRef(s.view, agent.id)?.forge === "gitlab");
 
@@ -272,6 +288,12 @@ export const AgentMenu = ({
 							detail={translate("Work by hand where the agent works.")}
 							keys={keyHint(SHORTCUTS.terminal)}
 							onClick={onTerminal}
+						/>
+						<RunMenuItems
+							agent={agent.id}
+							kept={commands}
+							folded={commandsFolded}
+							onFail={onFail}
 						/>
 						<MenuSeparator />
 					</>
@@ -311,6 +333,18 @@ export const AgentMenu = ({
 						label={translate("Who can reach this agent")}
 						end={reachers}
 						onClick={onReachers}
+					/>
+				) : null}
+				{servers ? (
+					<MenuItem
+						icon={servers.trouble ? Unplug : Plug}
+						label={translate("MCP servers")}
+						detail={
+							<span className={servers.trouble ? "text-status-busy-text" : undefined}>
+								{servers.text}
+							</span>
+						}
+						onClick={onServers}
 					/>
 				) : null}
 				{onLink ? (

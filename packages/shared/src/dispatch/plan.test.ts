@@ -19,8 +19,10 @@ import {
 	itemPreview,
 	stepFiles,
 	outcomeLine,
+	planHold,
 	planSummary,
 	resultRows,
+	stepHold,
 	stepNeedsSwitch,
 } from "./plan";
 
@@ -168,6 +170,63 @@ describe("a plan in words", () => {
 		expect(planSummary(view, other)).toBe(
 			"2 items: a message to Reviewer and a task that runs every 15 min"
 		);
+	});
+
+	it("shows the whole command a task runs first, before you open the item", () => {
+		const command = `gh pr list | ${"grep -v draft | ".repeat(40)}grep .\u202e`;
+		const item: Plan["items"][number] = {
+			reason: "Reviews what's asked of you",
+			step: {
+				type: "schedule_task",
+				device: "dev-mac",
+				name: "Reviews",
+				prompt: "Review them",
+				trigger: { type: "every", minutes: 15 },
+				check: { command, minutes: 5 },
+				target: {
+					type: "task",
+					target: { type: "agent", device: "dev-mac", agent: "reviewer" },
+				},
+			},
+		};
+		const shown = command.replace("\u202e", "[U+202E]");
+		expect(itemPreview(item)).toBe(`Runs this command first: ${shown}\nReview them`);
+		expect(itemLines(view, { id: 1, items: [item] }, 0)).toContainEqual({
+			label: "Checks first",
+			value: shown,
+		});
+		// A phone runs no command without its switch.
+		expect(stepNeedsSwitch(item.step)).toBe(true);
+	});
+
+	it("names a task that runs once by its day", () => {
+		const at = new Date();
+		at.setDate(at.getDate() + 1);
+		at.setHours(18, 0, 0, 0);
+		const once: Plan = {
+			id: 1,
+			items: [
+				{
+					reason: "You asked",
+					step: {
+						type: "schedule_task",
+						device: "dev-mac",
+						name: "Ship",
+						prompt: "Ship it",
+						trigger: { type: "once", at: at.getTime(), zone: "UTC" },
+						target: {
+							type: "task",
+							target: { type: "agent", device: "dev-mac", agent: "reviewer" },
+						},
+					},
+				},
+			],
+		};
+		expect(planSummary(view, once)).toBe("1 item: a task that runs once tomorrow at 18:00");
+		expect(itemLines(view, once, 0)).toContainEqual({
+			label: "Runs",
+			value: "Once tomorrow at 18:00",
+		});
 	});
 
 	it("opens a started agent to all it is", () => {
@@ -481,11 +540,41 @@ describe("a step a phone needs the switch for", () => {
 		expect(
 			stepNeedsSwitch(admin({ action: "set_mode", agent: "reviewer", mode: "auto" }))
 		).toBe(true);
+	});
+
+	it("changes the device's settings or CLIs, or lets an agent do more", () => {
 		const settings = admin({
 			action: "change_settings",
-			changes: [{ field: "default_permission", value: "full_access" }],
+			changes: [{ field: "attachment_days", value: 1 }],
 		});
-		expect(stepNeedsSwitch(settings)).toBe(true);
+		const update = admin({ action: "update_tools", tools: [] });
+		const grant = admin({
+			action: "grant_permission",
+			agent: "reviewer",
+			devices: ["dev-mac"],
+			depth: 1,
+			tests: "ask",
+		});
+		const revoke = admin({ action: "revoke_permission", agent: "reviewer" });
+		expect([settings, update, grant, revoke].map(stepNeedsSwitch)).toEqual([
+			true,
+			true,
+			true,
+			false,
+		]);
+		// A permission is the Mac's to give, whatever the switch says.
+		expect([settings, grant, revoke].map((step) => stepHold(step, true))).toEqual([
+			null,
+			"mac",
+			null,
+		]);
+		const planOf = (...steps: PlanStep[]): Plan => ({
+			id: 1,
+			items: steps.map((step) => ({ reason: "You asked", step })),
+		});
+		expect(planHold(planOf(revoke, settings), false)).toBe("switch");
+		expect(planHold(planOf(revoke, settings), true)).toBeNull();
+		expect(planHold(planOf(settings, grant), false)).toBe("mac");
 	});
 
 	it("doesn't for a lower mode or none", () => {

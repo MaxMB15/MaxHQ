@@ -781,9 +781,11 @@ async fn an_action_done_on_a_named_computer_says_where_on_its_card_and_to_a_late
     .unwrap();
     let event = the_action(&h).await;
     let mut studio = Inbox {
-        client: h
-            .sessions
-            .app_client(ClientId::derive("studio"), Some("studio-mac".into())),
+        client: h.sessions.app_client(
+            ClientId::derive("studio"),
+            Some("studio-mac".into()),
+            PROTOCOL_VERSION,
+        ),
         kept: Vec::new(),
     };
     let key = IdempotencyKey::generate();

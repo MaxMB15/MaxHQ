@@ -60,6 +60,9 @@ export type BranchSuggestion = {
 	readonly current: boolean;
 };
 
+/** A name a field suggests, with what's going on there when it's a branch. */
+export type Suggestion = Pick<BranchSuggestion, "name"> & Partial<BranchSuggestion>;
+
 /** The repo's branches as `maxd` listed them. */
 export type RepoBranches = {
 	readonly branches: readonly string[];
@@ -126,10 +129,10 @@ export const branchSuggestions = (
  * name, ignoring case, or that have it with its spaces turned into dashes,
  * as a branch would. Nothing typed matches them all.
  */
-export const filterBranches = (
-	suggestions: readonly BranchSuggestion[],
+export const filterBranches = <T extends Suggestion>(
+	suggestions: readonly T[],
 	typed: string
-): BranchSuggestion[] => {
+): T[] => {
 	const query = typed.trim().toLowerCase();
 	if (query === "") return [...suggestions];
 	const dashed = query.replace(/\s+/g, "-");
@@ -176,7 +179,7 @@ export const folderClash = (
 };
 
 /** The tag on a suggestion: its PR, or that an agent works on it. */
-export const branchTag = (suggestion: BranchSuggestion): string | null => {
-	if (suggestion.pull !== null) return t("PR #{{value1}}", { value1: String(suggestion.pull) });
+export const branchTag = (suggestion: Suggestion): string | null => {
+	if (suggestion.pull != null) return t("PR #{{value1}}", { value1: String(suggestion.pull) });
 	return suggestion.current ? t("In use") : null;
 };

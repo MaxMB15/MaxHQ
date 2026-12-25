@@ -4,7 +4,8 @@
 //! Downloads from an agent's folders, or chosen files from a checkout, to
 //! a client: a manifest, then chunks as the client's credit allows.
 
-use std::path::PathBuf;
+use std::io;
+use std::path::{Component, Path, PathBuf};
 
 use maxhq_protocol::guest::HostToGuest;
 use maxhq_protocol::message::{EntryKind, ErrorCode, ManifestEntry};
@@ -32,13 +33,36 @@ pub(super) async fn local(
             return one_file(walk);
         }
         let roots = [place.cwd, place.attachments];
-        let found = disk::blocking(move || disk::resolve(&roots, &path)).await?;
+        let found = disk::blocking(move || {
+            disk::resolve(&roots, &path).map_err(|failure| {
+                if gone_from(&roots[1], &path) {
+                    Failure::new(ErrorCode::NotKept, None, "MaxHQ no longer keeps this file")
+                } else {
+                    failure
+                }
+            })
+        })
+        .await?;
         disk::walk(found).await
     };
     match walked.await {
         Ok(walk) => serve(task, walk).await,
         Err(failure) => Some(End::refused(failure)),
     }
+}
+
+/// Whether nothing is left at `path` in `attachments`, an agent's own
+/// folder. What its conversation names there was there once, and only old
+/// files are ever removed from it.
+fn gone_from(attachments: &Path, path: &str) -> bool {
+    let path = Path::new(path);
+    path.starts_with(attachments)
+        && path
+            .components()
+            .all(|part| !matches!(part, Component::ParentDir))
+        && path
+            .symlink_metadata()
+            .is_err_and(|err| err.kind() == io::ErrorKind::NotFound)
 }
 
 /// Checks a walk for Show anyway still holds one file the media cache

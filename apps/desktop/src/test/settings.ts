@@ -95,3 +95,12 @@ export const openProjectSettings = async (name: string): Promise<HTMLElement> =>
 	await within(dialog).findByRole("button", { name: "Back" });
 	return dialog;
 };
+
+/** Picks the option of a picker whose words have `text` in them. */
+export const choose = async (combobox: HTMLElement, text: string) => {
+	fireEvent.click(combobox);
+	const found = (await screen.findAllByRole("option")).find((o) => o.textContent?.includes(text));
+	if (!found) throw new Error(`No option "${text}"`);
+	fireEvent.pointerDown(found, { pointerType: "mouse" });
+	fireEvent.click(found);
+};

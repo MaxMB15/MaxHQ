@@ -9,8 +9,10 @@
 //! in, the task waits in Settings, where turning it on approves it.
 
 use maxhq_core::agents::mode_name;
+use maxhq_core::schedule;
 use maxhq_protocol::attention::{AnswerOutcome, AttentionAnswer, AttentionEvent, AttentionKind};
 use maxhq_protocol::ids::{AgentId, AttentionId, ClientId, IdempotencyKey};
+use maxhq_protocol::notify::NotifyAsk;
 use maxhq_protocol::tasks::{Days, Maker, Task, TaskTarget, Trigger, Weekday};
 use maxhq_protocol::timeline::{
     Consent, ConsentFact, ItemBody, ItemId, ItemStatus, Question, QuestionOption, TimelineEvent,
@@ -21,6 +23,7 @@ use tracing::warn;
 use super::super::folders::{answered, picked};
 use super::super::note_tools::device_name;
 use super::super::Manager;
+use super::{alerts, opens_hook};
 use crate::drive::codex::requests::visible;
 use crate::folder_trust::Card;
 
@@ -50,7 +53,12 @@ pub const YOURS_TO_TURN_ON: &str =
 /// each version of what it runs, since an answered event stays answered.
 fn card_id(task: &Task) -> Option<AttentionId> {
     let asked = task.approval_asked?;
-    let runs = serde_json::to_string(&(&task.prompt, &task.trigger, &task.target)).ok()?;
+    let runs = (&task.prompt, &task.trigger, &task.target);
+    let runs = match &task.check {
+        Some(check) => serde_json::to_string(&(runs, check)),
+        None => serde_json::to_string(&runs),
+    }
+    .ok()?;
     Some(AttentionId::derive(&format!(
         "task-approval:{}:{}:{runs}",
         task.id, asked.0
@@ -162,6 +170,11 @@ impl Manager {
             return AnswerOutcome::UnknownEvent;
         };
         let approve = pick == APPROVE;
+        // What takes a phone's switch elsewhere takes it here too: a command
+        // that runs, and a webhook that opens.
+        if approve && self.held_back(conn) && (!self.check_approved(&task) || opens_hook(&task)) {
+            return AnswerOutcome::UnknownEvent;
+        }
         let Some(card) = self.task_card(&task) else {
             return AnswerOutcome::UnknownEvent;
         };
@@ -176,7 +189,7 @@ impl Manager {
         );
         self.timeline_events(vec![(card.event.agent, TimelineEvent::Upsert { item })]);
         let settled = if approve {
-            self.approve_task(task)
+            self.approve_task(task).map(drop)
         } else {
             self.delete_task(task.id)
         };
@@ -186,12 +199,14 @@ impl Manager {
         AnswerOutcome::Accepted
     }
 
-    /// Turns on a task that waits.
-    fn approve_task(&mut self, mut task: Task) -> Result<(), String> {
+    /// Turns on a task that waits, and approves the check its card showed.
+    /// One whose folder moved since asks again.
+    fn approve_task(&mut self, mut task: Task) -> Result<Task, String> {
         task.enabled = true;
         task.approval_asked = None;
         task.next_run = self.next_due(&task);
-        self.keep_task(task)
+        let seen = task.check.clone();
+        self.keep_task(task, seen.as_ref())
     }
 
     /// The card for a task that waits, when the agent that made it has a
@@ -207,11 +222,23 @@ impl Manager {
         let name = visible(&task.name);
         let runs = runs(&task.trigger);
         let reaches = self.reaches(&task.target, feed);
-        let risk = format!(
+        let mut risk = format!(
             "{maker} made a task that runs by itself, with what this agent may do. It stays \
              off until you approve it."
         );
-        let mut facts = vec![("Task", name.clone()), ("Runs", runs), ("Reaches", reaches)];
+        let mut facts = vec![("Task", name.clone()), ("Runs", runs)];
+        if let Some(check) = &task.check {
+            risk.push_str(
+                " Before each run it runs a command as you, with everything you may do on this \
+                 device, and nobody watching. A script it names in that folder runs as it is \
+                 then, and agents there can change it.",
+            );
+            facts.push(("Checks first", lines(&check.command)));
+            if let Some(folder) = &check.folder {
+                facts.push(("Checks in", visible(folder)));
+            }
+        }
+        facts.push(("Reaches", reaches));
         if let TaskTarget::New { device, spec } = &task.target {
             facts.push(("Vendor", spec.vendor.name().to_owned()));
             facts.push(self.place_fact(&spec.place));
@@ -228,9 +255,16 @@ impl Manager {
             };
             facts.push(("Mode", mode));
         }
-        // The whole prompt, each line kept, since it's what runs.
-        let prompt = task.prompt.split('\n').map(visible).collect::<Vec<_>>();
-        facts.push(("Prompt", prompt.join("\n")));
+        let hears = match alerts(task) {
+            Some(NotifyAsk::NeedsOwner) => Some("You, only when an agent needs you"),
+            Some(NotifyAsk::Starter) => Some("The agent that made it, not you"),
+            Some(NotifyAsk::None) => Some("Nobody"),
+            Some(NotifyAsk::Owner) | None => None,
+        };
+        if let Some(hears) = hears {
+            facts.push(("Alerts", hears.to_owned()));
+        }
+        facts.push(("Prompt", lines(&task.prompt)));
         let mut text = risk.clone();
         text.push('\n');
         for (label, value) in &facts {
@@ -330,10 +364,20 @@ impl Manager {
     }
 }
 
-/// When a task runs, said for the card, such as "Every 15 minutes" or
-/// "Weekdays at 09:00, Europe/Amsterdam".
-fn runs(trigger: &Trigger) -> String {
+/// All of `text`, each line kept, since it's what runs.
+fn lines(text: &str) -> String {
+    let lines: Vec<String> = text.split('\n').map(visible).collect();
+    lines.join("\n")
+}
+
+/// When a task runs, said for the card, such as "Every 15 minutes",
+/// "Weekdays at 09:00, Europe/Amsterdam" or "Once, on Thursday, January 1,
+/// 2026 at 18:00, Europe/Amsterdam".
+pub(super) fn runs(trigger: &Trigger) -> String {
     match trigger {
+        Trigger::Once { at, zone, .. } => {
+            format!("Once, on {}", visible(&schedule::in_words(*at, zone)))
+        }
         Trigger::Every { minutes: 1 } => "Every minute".to_owned(),
         Trigger::Every { minutes: 60 } => "Every hour".to_owned(),
         Trigger::Every { minutes } if minutes % 60 == 0 => {
@@ -383,6 +427,7 @@ fn days_text(days: &Days) -> String {
 #[cfg(test)]
 mod tests {
     use maxhq_protocol::tasks::{TimeOfDay, Zone};
+    use maxhq_protocol::time::Timestamp;
 
     use super::*;
 
@@ -408,6 +453,15 @@ mod tests {
         assert_eq!(
             runs(&at(vec![Weekday::Thursday, Weekday::Monday])),
             "Mon, Thu at 09:05, Europe/Amsterdam"
+        );
+        let once = Trigger::Once {
+            at: Timestamp(1_768_410_000_000),
+            zone: Zone("Europe/Amsterdam".into()),
+            done: false,
+        };
+        assert_eq!(
+            runs(&once),
+            "Once, on Wednesday, January 14, 2026 at 18:00, Europe/Amsterdam"
         );
     }
 }

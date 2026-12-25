@@ -34,6 +34,7 @@ use std::time::Duration;
 use maxhq_core::fs::{write_atomic, Atomic};
 use maxhq_hold::pty::{self, controlling_tty, winsize, Master};
 use maxhq_hold::RunAs;
+use maxhq_os::proc::GroupExt;
 use maxhq_protocol::guest::MAX_SSH_KEYS;
 use ring::rand::{SecureRandom, SystemRandom};
 use russh::keys::ssh_key::private::Ed25519Keypair;
@@ -718,7 +719,8 @@ fn prepare(
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
-            new_session(&mut process);
+            // So a signal for the channel reaches everything it starts.
+            process.own_session();
             Io::Pipes
         }
     };
@@ -730,20 +732,6 @@ fn prepare(
         }
     }
     Ok((process, io))
-}
-
-/// Has the forked process lead a session of its own, so a signal for the
-/// channel reaches everything it starts.
-#[allow(unsafe_code)]
-fn new_session(process: &mut std::process::Command) {
-    // SAFETY: `setsid` is a plain system call, which is safe in a forked
-    // process.
-    unsafe {
-        process.pre_exec(|| {
-            rustix::process::setsid()?;
-            Ok(())
-        });
-    }
 }
 
 /// Runs a started process for `channel`: input from the client goes to

@@ -38,6 +38,7 @@ import {
 	setDenyOpensApp,
 } from "@maxhq/shared/push/push";
 import { SYNC_GRACE_MS } from "@maxhq/shared/status/reach";
+import { linkForDevice } from "@maxhq/shared/view/select";
 
 import type { Screens } from "../navigation";
 import { focusGate } from "../features/attention/run-gate-focus";
@@ -69,10 +70,11 @@ const READY_EVERY_MS = 100;
  * Opens the agent once the navigation is up, as after a cold start, Usage
  * for a push about an account, the inbox at a run gate's card for a push
  * about a run that waits for your review, the list of the agents a
- * device's restart cut off for that push, or a device's CLIs for a push
- * about an update of one.
+ * device's restart cut off for that push, a device's CLIs for a push about
+ * an update of one, its page for a push about a disk that runs short, or
+ * the PR for a push about new commits on it.
  */
-const openAgent = (target: PushTarget, tries = READY_TRIES) => {
+const openAgent = (services: Services, target: PushTarget, tries = READY_TRIES) => {
 	if (pushNavigation.isReady()) {
 		const opens = pushOpens(target);
 		switch (opens.screen) {
@@ -89,6 +91,15 @@ const openAgent = (target: PushTarget, tries = READY_TRIES) => {
 			case "Clis":
 				pushNavigation.navigate("SettingsPage", { page: "clis", device: opens.device });
 				break;
+			case "Device": {
+				const link = linkForDevice(services.view.getState().view, opens.device);
+				if (link) pushNavigation.navigate("Device", { link: link.id });
+				else pushNavigation.navigate("Devices");
+				break;
+			}
+			case "MergeWait":
+				pushNavigation.navigate("MergeWait", { wait: opens.wait });
+				break;
 			case "Agent": {
 				const { agent, attention } = opens;
 				pushNavigation.navigate("Agent", attention ? { agent, attention } : { agent });
@@ -96,7 +107,7 @@ const openAgent = (target: PushTarget, tries = READY_TRIES) => {
 			}
 		}
 	} else if (tries > 0) {
-		setTimeout(() => openAgent(target, tries - 1), READY_EVERY_MS);
+		setTimeout(() => openAgent(services, target, tries - 1), READY_EVERY_MS);
 	}
 };
 
@@ -140,7 +151,7 @@ const respond = async (services: Services, response: Notifications.NotificationR
 		const { actionIdentifier: action, userText } = response;
 		await withBackgroundTime(() => answerInPlace(services, target, action, userText));
 	} else {
-		openAgent(target);
+		openAgent(services, target);
 	}
 };
 

@@ -13,6 +13,7 @@
 
 mod channel;
 mod ends;
+mod mcp;
 mod prompts;
 mod release;
 mod replay;

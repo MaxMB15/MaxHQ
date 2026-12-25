@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { ChecksState, DeviceId, PullSnapshot, ReviewState } from "@maxhq/shared/bindings";
+import type { Note } from "@maxhq/shared/data/failure";
 import { appInstallUrl, githubAppOn } from "@maxhq/shared/pulls/app";
 import { checksLabel, PULL_STATE, pullStateKey, reviewLabel } from "@maxhq/shared/pulls/look";
 
@@ -137,7 +138,21 @@ export const UnknownChecksBanner = ({
 	);
 };
 
+/** How what you did to a PR went. */
+export const ActedNote = ({ note }: { note: Note | null }) =>
+	note ? (
+		<Text
+			style={[styles.acted, note.error && styles.actedError]}
+			accessibilityRole={note.error ? "alert" : undefined}
+			accessibilityLiveRegion="polite"
+		>
+			{note.text}
+		</Text>
+	) : null;
+
 const styles = StyleSheet.create({
+	acted: { color: color.readyText, fontSize: size.small },
+	actedError: { color: color.errorText },
 	size: { flexDirection: "row", gap: 4 },
 	sizeText: { fontFamily: font.mono, fontSize: size.pill },
 	out: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start" },

@@ -130,8 +130,17 @@ export const KeyRecorder = ({
 	);
 };
 
-/** What else a key does, each use as a tag of its own, since their names hold commas. */
-export const KeyConflicts = ({ uses }: { uses: readonly string[] }) => {
+/**
+ * What else a key does, each use as a tag of its own, since their names hold
+ * commas. The key takes it over, unless it `yields`.
+ */
+export const KeyConflicts = ({
+	uses,
+	yields = false,
+}: {
+	uses: readonly string[];
+	yields?: boolean;
+}) => {
 	useI18n();
 	if (uses.length === 0) return null;
 	return (
@@ -145,7 +154,9 @@ export const KeyConflicts = ({ uses }: { uses: readonly string[] }) => {
 					{what}
 				</span>
 			))}
-			{translate("This key takes it first.")}
+			{yields
+				? translate("That comes first, so pick another key.")
+				: translate("This key takes it first.")}
 		</span>
 	);
 };

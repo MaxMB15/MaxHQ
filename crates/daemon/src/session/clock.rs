@@ -45,7 +45,7 @@ pub use fake::FakeClock;
 
 #[cfg(test)]
 mod fake {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::time::Duration;
 
     use tokio::sync::watch;
@@ -55,7 +55,7 @@ mod fake {
     /// A clock that moves only when a test calls [`FakeClock::advance`].
     pub struct FakeClock {
         start: Instant,
-        wall: u64,
+        wall: AtomicU64,
         elapsed: watch::Sender<Duration>,
         broken: AtomicBool,
     }
@@ -65,7 +65,7 @@ mod fake {
         pub fn new() -> Self {
             Self {
                 start: Instant::now(),
-                wall: 1_800_000_000_000,
+                wall: AtomicU64::new(1_800_000_000_000),
                 elapsed: watch::Sender::new(Duration::ZERO),
                 broken: AtomicBool::new(false),
             }
@@ -88,6 +88,13 @@ mod fake {
             self.elapsed.send_modify(|elapsed| *elapsed += by);
         }
 
+        /// Sets the wall clock back, as a person or a time server does,
+        /// while timers go on.
+        pub fn set_back(&self, by: Duration) {
+            let by = u64::try_from(by.as_millis()).unwrap_or(u64::MAX);
+            self.wall.fetch_sub(by, Ordering::SeqCst);
+        }
+
         /// How many sleeps are waiting, so a test can move the clock once
         /// what it drives has gone to sleep.
         pub fn sleepers(&self) -> usize {
@@ -102,7 +109,7 @@ mod fake {
 
         fn wall(&self) -> Timestamp {
             let elapsed = u64::try_from(self.elapsed().as_millis()).unwrap_or(u64::MAX);
-            Timestamp(self.wall + elapsed)
+            Timestamp(self.wall.load(Ordering::SeqCst) + elapsed)
         }
 
         fn sleep_until(&self, at: Instant) -> BoxFuture<()> {

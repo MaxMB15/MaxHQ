@@ -261,6 +261,7 @@ A vendor's effort row shows once a login of it on the device lists levels.
 The Worktrees card, on a device's Files tab, is about the git worktrees MaxHQ makes for agents you start with In its own worktree. See [Projects and workspaces](projects.md).
 
 - Folder for worktrees: the folder that holds them all, ~/.maxhq/worktrees by default. Each worktree is in a folder for its project, named after its branch. Type another folder or click Browse…, then Save. Pick one outside your repositories. Worktrees made before stay where they are. Reset to default puts it back.
+- Fetch before making a worktree: on by default. A new worktree then starts from the remote's newest commit. Off, it starts from what was fetched last. See [what a worktree starts from](projects.md#give-an-agent-a-git-worktree-of-its-own).
 - Remove the worktree when an agent settles: off by default. On, settling an agent removes its worktree, but only when everything in it is committed and pushed and nothing else uses it. Its branch stays, and a message to the agent makes the worktree again.
 
 A device whose maxd is too old for these says so on the card. Update it first.
@@ -275,7 +276,7 @@ The Finished work card, on a device's Files tab, is about the git worktrees that
 - Clean up finished worktrees: Automatic and suggest by default. Automatic removes the ones that are certainly finished and suggests the rest. Suggest only removes nothing unless you say so. Off doesn't look.
 - Finished after: 3 days by default. Nothing in a worktree may have changed for that long.
 - Suggest clearing build folders after: 14 days by default, for worktrees that aren't finished.
-- Tell me from: 10 GB by default. The bell gets one notice a week at most. A disk with less than 20 GB free says so sooner.
+- Tell me from: 10 GB by default. The bell gets one notice a week at most. A disk that runs short of space says so by itself, see below.
 - Ready to go: how many worktrees could go and what they take. Show the list… opens them all, by where they stand.
 
 Nothing goes by itself until you've seen the first list and clicked Turn on… in it. Keep leaves a worktree alone from then on.
@@ -291,6 +292,19 @@ Merged branches lists branches whose every commit is in the remote's main branch
 Agents are asked to remove their own worktrees once their work is merged. One that can't says so with worktree_done, and the list shows it. That removes nothing, and no agent can remove a worktree through MaxHQ or change this card.
 
 A device whose maxd is too old for this says so on the card. Update it first.
+
+## When a disk runs short of space
+
+<!-- id: devices/low-disk -->
+
+A full disk stops builds, agents and MaxHQ itself, so each device watches the disk that holds MaxHQ's data and the ones its agents work on, and tells you before that. It says so twice at most:
+
+- Getting low: less than 20 GB is free, or less than 10% of a disk smaller than 200 GB. The next large build or system update may not fit.
+- Nearly out: less than 5 GB is free, or less than 3% of a disk smaller than 167 GB. Builds and agents fail soon.
+
+Each shows once in the bell, as a notification and as a push, with the Limit alerts. A disk that's nearly full also stays under Now in the bell, and on the badge, until there's room. Click the row or the notification to open Finished work, which lists the worktrees and build folders that can go. The device's own page says the same with a Show finished work button. On a Mac the number is the one the Finder shows.
+
+The notice goes once a quarter more than the limit is free, such as 25 GB. A disk that fills up again within a day shows in the bell without another alert. For containers, their device watches the storage they share. A device whose maxd is too old for this says nothing.
 
 ## Files saved for rewinding: what a device copies, where, and how to delete it
 
@@ -311,6 +325,23 @@ The copies are in the folder saves in MaxHQ's own data folder on that device, wh
 A repository whose own git settings include another file, name another work tree, or fetch files from a remote as needed is saved only once you've agreed to those settings, which showing the agent's changes asks for.
 
 A device whose maxd is too old for this says so on the card. Update it first.
+
+## Files in conversations: how long a device keeps them
+
+<!-- id: devices/attachments -->
+<!-- covers: settings/device/attachments -->
+
+The files you attach, and the pictures and visuals an agent shows, are copies in the folder attachments in MaxHQ's own data folder on the agent's device. The Files in conversations card, on a device's Files tab, sets how long they stay there once you're done with the agent.
+
+- Keep them for: 90 days by default, or 1 to 3,650 days with Custom…. Forever keeps them until you delete the agent, which always deletes its files.
+- An agent in your sidebar keeps its files, however old. The time counts for an agent that has been settled for a day, and for a terminal session that's gone, from when the last file was added.
+- All of an agent's files go together. They stay while a message still waits to go to the agent, while a fork of it is in your sidebar, and while a task or a note names one of them.
+- MaxHQ looks once a day, so a change here takes effect within a day.
+- Files that go are only set aside at first, and deleted two weeks later or more. Until then they come back within a day when you choose a longer time, when the agent is back in your sidebar or gets a new file, or when the device's clock turns out to have been wrong.
+- The conversation itself stays. A file that went says MaxHQ no longer keeps it. A message you wrote but never sent can't be sent with such a file, so attach it again.
+- Pictures an agent's tools gave back come back from the CLI's own history when you open the conversation, where the CLI still has one MaxHQ can read.
+
+Files in a container workspace are the container's own and go with it. A device whose maxd is too old for this keeps every file and says so on the card.
 
 ## Other agents: reading without a permission
 
@@ -390,7 +421,7 @@ The first two let agents continue after the limit. To change it for one agent, u
 <!-- id: devices/reset-notice -->
 <!-- covers: settings/device/resets -->
 
-Banked resets, under Advanced on a device's Agents tab, sets when the device tells you that a banked Codex reset of one of its accounts is about to expire. Notice before one expires picks Off, 1 hour, 1 day or 3 days before. It's 1 day by default.
+Banked resets, under Advanced on a device's Agents tab, sets when the device tells you that a banked Codex reset, or a Claude reset you noted, of one of its accounts is about to expire. Notice before one expires picks Off, 1 hour, 1 day or 3 days before. It's 1 day by default.
 
 The device's maxd sends the notice, so it comes while the app is closed: a row in the bell, a notification on the computer and a push to the phones that take usage limit pushes. Each reset gets one notice, even after a restart. The bell row opens Accounts in Settings, and the push opens Usage on the phone. To spend a reset, see [Getting started](getting-started.md).
 

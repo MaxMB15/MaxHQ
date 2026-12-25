@@ -12,6 +12,7 @@ import { useSettings } from "@/settings/store";
 import { noticesOf } from "@/sidebar/notices";
 import { openRunGateNow, resetRunGateOpen } from "@/sidebar/run-gate-store";
 import { gate, GATE_TITLE, withGates } from "@/sidebar/run-gate-testing";
+import type { LowDisk } from "@maxhq/shared/bindings";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import { NOW } from "@maxhq/shared/test/build";
 import { dismissNotice } from "@maxhq/shared/ui/inbox-notice";
@@ -360,5 +361,46 @@ describe("a device's restart", () => {
 
 		fireEvent.click(within(waiting).getByRole("button", { name: "Release checklist" }));
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	});
+});
+
+describe("a disk that runs short", () => {
+	const disk: LowDisk = {
+		at: null,
+		level: "full",
+		free: 3.2e9,
+		total: 494e9,
+		alerted_at: NOW - 60_000,
+	};
+
+	/** The mock source with `disk` on devbox. */
+	const source = () => {
+		const base = mockSource({ now: () => NOW, tick: false });
+		return Object.assign(base, {
+			snapshot: ((before) => async () => {
+				const snapshot = await before();
+				return {
+					...snapshot,
+					entities: snapshot.entities.map((entity) =>
+						entity.entity === "device" && entity.id === "dev-devbox"
+							? { ...entity, low_disks: [disk] }
+							: entity
+					),
+				};
+			})(base.snapshot),
+		});
+	};
+
+	it("stays in Now while it's nearly full and opens the device's finished work", async () => {
+		const bell = await renderBell(source());
+		fireEvent.click(bell);
+		const now = await screen.findByRole("region", { name: "Now" });
+		const row = within(now).getByRole("button", {
+			name: /Nearly out of disk space, with 3.2 GB free/,
+		});
+		expect(within(row).getByText("devbox")).toBeInTheDocument();
+		expect(within(row).getByText("Stays until there's room again")).toBeInTheDocument();
+		fireEvent.click(row);
+		expect(await screen.findByText("Settings open")).toBeInTheDocument();
 	});
 });

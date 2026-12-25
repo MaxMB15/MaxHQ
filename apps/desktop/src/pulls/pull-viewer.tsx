@@ -26,11 +26,11 @@ import { waitsInPane } from "@maxhq/shared/agent-access/away-ask";
 import { type ShownPull, shownPullOf } from "@maxhq/shared/ui/store";
 import { pullPage } from "@maxhq/shared/forge/forges";
 import { termsFor } from "@maxhq/shared/forge/terms";
+import { notesKey } from "@maxhq/shared/pulls/written";
 
 import { PullConversationTab } from "./conversation";
-import { notesKey } from "./line-notes";
 import { PullStateBadge, OutLink } from "./look";
-import { usePull } from "./queries";
+import { useMergeWaitReads, usePull } from "./queries";
 import { ReviewBar } from "./review-bar";
 import { PullSummaryTab } from "./summary";
 import { PullChecksTab, PullFilesTab } from "./tabs";
@@ -57,6 +57,7 @@ export const PullViewer = ({ shown }: { shown: ShownPull }) => {
 	const services = useServices();
 	const { key, device } = shown;
 	const pr = usePull(device, key);
+	useMergeWaitReads(key);
 	const pull = pr.data?.summary.pull;
 	const terms = termsFor(key);
 	const gitlab = key.forge === "gitlab";

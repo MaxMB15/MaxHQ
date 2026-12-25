@@ -3,8 +3,8 @@
 
 // The projects list: each project with its checkout's folder and the
 // devices that hold one, and Open, which shows the project's settings as
-// a view of their own. It lists your projects, so adding one by its folder
-// and the setting that lists every folder come last.
+// a view of their own. It lists your projects, so adding one by its folder,
+// cloning one and the setting that lists every folder come last.
 
 import { useServices, useViewOf } from "@/app/services";
 import type { EntityKind } from "@maxhq/shared/view/replica";
@@ -12,6 +12,7 @@ import { formatList, t as translate, useI18n } from "@maxhq/shared/i18n";
 import { projectRows } from "@maxhq/shared/settings/project";
 
 import { AddProject } from "../add-project";
+import { CloneRepository } from "../clone-repository";
 import { Row, SECONDARY, Section } from "../controls";
 import { EveryProjectRows } from "../every-device";
 import { showPlace } from "../store";
@@ -23,6 +24,7 @@ const KINDS: readonly EntityKind[] = ["project", "workspace", "device_link"];
 export const PROJECTS_TERMS: readonly string[] = [
 	"Open",
 	"Add a project",
+	"Clone a repository",
 	"List every folder an agent runs in",
 ];
 
@@ -69,6 +71,7 @@ export const ProjectsCard = () => {
 				</Row>
 			))}
 			<AddProject />
+			<CloneRepository />
 			<EveryProjectRows />
 		</Section>
 	);

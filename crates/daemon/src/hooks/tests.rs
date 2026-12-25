@@ -240,6 +240,8 @@ fn task(trigger: Trigger) -> Task {
         last_run: None,
         approval_asked: None,
         by_dispatcher: false,
+        check: None,
+        quiet: None,
     }
 }
 

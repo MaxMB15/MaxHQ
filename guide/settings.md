@@ -85,6 +85,7 @@ Four cards under Chat set how you type to agents, where files open, and what sho
 - Correct spelling automatically: lets macOS fix words, curl quotes and expand text replacements as you type. It needs Check spelling. Off a Mac it's grayed out: "Only on macOS, where the system fixes words as you type."
 - Suggest replies: on a Mac with macOS 26 and Apple Intelligence on, shows a likely answer after the cursor when an agent asks something. Tab takes it, and nothing is sent until you press Enter. The model is part of macOS, so nothing leaves your Mac. With Apple Intelligence off, or while macOS still downloads its model, the row says so, and suggestions start by themselves once it's there.
 - Wait before suggesting again: how long you stop typing before it suggests again, from 0.5 to 5 seconds.
+- Drafts of commit messages: who writes when you click Draft in a commit or a pull request. **Ask the first time** is the start. The model in macOS is free and private, the agent's own account uses its smallest model and counts toward your plan, and a model server you set up can write too. See [Commit, push and open a PR](agents-composer.md#commit-push-and-open-a-pr).
 - While an agent works, Enter: Queue waits until the agent finishes, then sends. Steer sends at once, and the agent reads it between steps. `⌘⏎` does the other one.
 - Open in, Editor, Default editor: the editor the Open in button and the buttons on file rows use. Pick Last used, Cursor, VS Code or None. Last used is the one you opened last. None hides those buttons. An editor your computer doesn't have says "not found".
 - Above the conversation, Conversation, Port prompts: offers to forward or open a port an agent starts listening on, at the top of its view. Off, ports still show in each agent's header. See [Ports and forwards](ports.md).
@@ -148,7 +149,7 @@ The Devices group has a device's settings, for the device you pick at the top. T
 
 - Overview: All devices, a table with each device's CPU and memory now, its agents and whether its CLIs are up to date. Click a name to go to that device. Under it, Status says how the device is connected, such as its Route and Since when, with Show device for its page, and how its Agent CLIs stand, with Show for theirs. Skill library is here too. Under Advanced is Connection.
 - Agents: New agents, Usage limits, Settling and, on a Mac or a Windows PC, Sessions outside MaxHQ. Under Advanced: Banked resets, Placement, Alerts and Claude setup-tokens.
-- Files: Worktrees, New checkouts, Finished work and Files saved for rewinding. Under Advanced is Pictures.
+- Files: Worktrees, New checkouts, Finished work, Files saved for rewinding and Files in conversations. Under Advanced is Pictures.
 - Resources: Idle agents, Memory, Sleep, Terminals and, on a device with Incus, New workspaces. Under Advanced is History.
 - Network: Network access, GitLab and GitLab containers. Under Advanced is Remembered addresses.
 - Test machines, on a device that can host them.
@@ -174,7 +175,7 @@ The Projects group lists your projects, each with its checkout's folder and the 
 <!-- id: settings/scheduled-tasks -->
 <!-- covers: settings/scheduled-tasks -->
 
-Scheduled tasks opens as a view of its own, from the left column. It lists a device's tasks: prompts a device sends to an agent on a timer, on a webhook or on GitHub or GitLab events. New task makes one.
+Scheduled tasks opens as a view of its own, from the left column. It lists a device's tasks: prompts a device sends to an agent once, on a timer, on a webhook or on GitHub or GitLab events. New task makes one.
 
 - With more than one device, the row at the top picks the device whose tasks show.
 - New task opens the form: a Name, the Prompt, When it runs (Every some minutes, At a time on chosen days, Webhook, GitHub events or GitLab events), and Where it goes (Sends to and Lives on).
@@ -275,7 +276,7 @@ The Phones group pairs a new phone with a code, and lists the phones that reach 
 - A device without the key a phone needs, APNs for an iPhone or Firebase for an Android phone, says so, since it can't push to that phone. Add the key file goes to the card that sends it.
 - Each paired phone shows the devices that let it in, with Remove.
 - New code: for the devices a phone hasn't signed in to over the network yet. Open MaxHQ on the phone within 10 minutes.
-- Let this phone do everything: off by default, and it asks first. Anyone holding the phone could then start agents that run commands on your devices, change settings, store or remove sign-ins, and copy files out. Adding keys or other phones still needs this computer.
+- Let this phone do everything: off by default, and it asks first. Anyone holding the phone could then start agents that run commands on your devices, change settings, store or remove sign-ins, copy files out, and cut off your other phones and devices. Adding keys or other phones still needs this computer.
 - Address for the phone: in each device's Connection card, under Advanced on its Overview tab, where a phone dials it, such as `devbox.example.net:22`. Left empty, the phone uses the one this computer uses.
 
 ## Keyboard shortcuts page

@@ -353,12 +353,15 @@ const Body = ({ agent, path }: { agent: AgentId; path: string }) => {
 			);
 		case "failed": {
 			const outside = media.refused === "outside";
+			const gone = media.refused === "gone";
 			// An older maxd says a bad path for one outside too, so the note
 			// to update it goes with any refused path.
-			const note = media.refused && !anyway ? blocked : null;
+			const note = media.refused && !gone && !anyway ? blocked : null;
 			const said = outside
 				? t("{{name}} is outside the agent's folders.", { name: name })
-				: t("Couldn't read {{name}}. {{reason}}", { name: name, reason: media.reason });
+				: gone
+					? media.reason
+					: t("Couldn't read {{name}}. {{reason}}", { name: name, reason: media.reason });
 			return (
 				<div className="grid h-full place-items-center px-8">
 					<div className="flex max-w-[48ch] flex-col items-center gap-3 text-center">
@@ -375,13 +378,17 @@ const Body = ({ agent, path }: { agent: AgentId; path: string }) => {
 									{t("Show anyway")}
 								</button>
 							) : null}
-							<button
-								type="button"
-								className={SECONDARY}
-								onClick={() => void loadMedia(source, agent, path, limit, anyway)}
-							>
-								{t("Try again")}
-							</button>
+							{gone ? null : (
+								<button
+									type="button"
+									className={SECONDARY}
+									onClick={() =>
+										void loadMedia(source, agent, path, limit, anyway)
+									}
+								>
+									{t("Try again")}
+								</button>
+							)}
 						</div>
 					</div>
 				</div>

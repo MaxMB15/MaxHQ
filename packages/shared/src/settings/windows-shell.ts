@@ -9,6 +9,7 @@
 // only, and a `maxd` from before WINDOWS_SHELL_SINCE picks on its own.
 
 import { type DeviceId, WINDOWS_SHELL_SINCE, type WindowsShell } from "../bindings";
+import { type CommandShell, shellOf } from "../changes/git-commands";
 import { t } from "../i18n";
 import type { Option } from "../new-agent/spec";
 import type { ViewState } from "../view/replica";
@@ -61,3 +62,10 @@ export const WINDOWS_SHELL_OPTIONS: readonly (Option & { readonly value: Windows
 /** `value` as a shell to pick, with anything unknown read as Automatic. */
 export const windowsShellOf = (value: string): WindowsShell =>
 	WINDOWS_SHELL_OPTIONS.find((option) => option.value === value)?.value ?? "auto";
+
+/** The shell a command for `device` is written for. */
+export const shellOn = (view: ViewState, device: DeviceId): CommandShell => {
+	const windows = view.tables.device.get(device)?.os === "windows";
+	const choice = view.tables.device_settings.get(device)?.windows_shell ?? "auto";
+	return shellOf(windows, windowsShellOf(choice));
+};

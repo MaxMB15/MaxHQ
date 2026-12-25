@@ -9,7 +9,8 @@
 
 import { useEffect, useState } from "react";
 
-import { useServices } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
+import { draftByPref } from "@/changes/draft-pref";
 import { setDefaultEditor, useDefaultEditor } from "@/agent-view/editor-prefs";
 import { useEditors } from "@/agent-view/open-in";
 import { type DefaultEditor, editorOptions, LAST_USED } from "@maxhq/shared/editor/open";
@@ -20,6 +21,7 @@ import { MODEL_MISSING } from "@/composer/suggestion";
 import { setTypingPrefs, useTypingPrefs } from "@/composer/typing-prefs";
 import { BUSY_SEND_WORDS, type BusySend } from "@maxhq/shared/composer/send";
 import type { ModelState } from "@maxhq/shared/bindings";
+import { draftByOptions, readDraftBy, writeDraftBy } from "@maxhq/shared/changes/drafting/writers";
 import { SUGGEST_PAUSE, type SuggestReplies } from "@maxhq/shared/editor/typing";
 
 import { Row, Section } from "./controls";
@@ -56,6 +58,7 @@ export const COMPOSER_TERMS: readonly string[] = [
 	"Correct spelling automatically",
 	"Suggest replies",
 	"Wait before suggesting again",
+	"Drafts of commit messages",
 	"Convert HEIC photos to JPEG",
 ];
 
@@ -231,6 +234,29 @@ const SuggestRows = ({
 	);
 };
 
+/** Who writes a draft when you click Draft in a commit or a pull request. */
+const DraftsRow = ({ computer }: { computer: boolean }) => {
+	const services = useServices();
+	const by = draftByPref.use(services);
+	const view = useSteadyView();
+	const options = draftByOptions(view, computer);
+	return (
+		<Row
+			title={translate("Drafts of commit messages")}
+			sub={translate(
+				"Who writes when you click Draft in a commit or a pull request. The model in macOS is free and private. An account uses its smallest model and counts toward your plan. You always read the text before it's used."
+			)}
+		>
+			<SettingPicker
+				label={translate("Drafts of commit messages")}
+				value={writeDraftBy(by)}
+				options={options.map(({ by, name }) => ({ value: writeDraftBy(by), label: name }))}
+				onChange={(value) => draftByPref.set(services, readDraftBy(value))}
+			/>
+		</Row>
+	);
+};
+
 /**
  * The Composer card: what Enter does while an agent works, Check spelling,
  * Correct spelling automatically, which needs it, and on a Mac the HEIC
@@ -309,6 +335,7 @@ export const ComposerSettings = () => {
 			{native.model && (
 				<SuggestRows model={native.model} choice={suggestReplies} pause={suggestPause} />
 			)}
+			<DraftsRow computer={native.model !== undefined} />
 			<HeicRow />
 		</Section>
 	);

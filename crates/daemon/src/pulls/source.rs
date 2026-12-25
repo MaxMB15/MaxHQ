@@ -17,7 +17,7 @@ use maxhq_core::pulls::cadence::Budget;
 use maxhq_core::pulls::watch;
 use maxhq_protocol::pulls::{
     ChecksState, MergeMethod, NewPull, PullCheck, PullComment, PullDetail, PullFile, PullKey,
-    PullSnapshot, PullWatch, ReviewAsk, ReviewLine,
+    PullSnapshot, PullState, PullWatch, ReviewAsk, ReviewLine,
 };
 use maxhq_protocol::time::Timestamp;
 
@@ -116,7 +116,8 @@ pub trait PullSource: Send + Sync {
 
     /// Has the forge merge a PR by itself as `user` once what it asks for
     /// is there, only while its head is still at `sha`, or stops that with
-    /// no `method`. A refusal says why in words.
+    /// no `method`. A refusal says why in words. The forge looks at `sha`
+    /// only now: [`super::waits`] sees to what's pushed later.
     fn auto_merge<'a>(
         &'a self,
         user: &'a UserToken,
@@ -125,6 +126,13 @@ pub trait PullSource: Send + Sync {
         method: Option<MergeMethod>,
         sha: &'a str,
     ) -> BoxFuture<'a, Result<(), ForgeError>>;
+
+    /// Where a PR's own merge stands, asked anew.
+    fn standing<'a>(
+        &'a self,
+        repo: &'a RepoRef,
+        number: u64,
+    ) -> BoxFuture<'a, Result<Standing, ForgeError>>;
 
     /// Comments on a PR as `user`, in `thread` or in its conversation. A
     /// refusal says why in words.
@@ -178,6 +186,19 @@ pub trait PullSource: Send + Sync {
     /// Drops what's cached for the repository's list and, given a number,
     /// for that PR, so the next read asks the forge.
     fn forget(&self, repo: &RepoRef, number: Option<u64>);
+}
+
+/// Where a PR that merges by itself stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Standing {
+    /// Its title.
+    pub title: String,
+    /// Whether it's open, merged or closed.
+    pub state: PullState,
+    /// The commit its branch is at.
+    pub head_sha: String,
+    /// Whether the forge still merges it by itself.
+    pub waits: bool,
 }
 
 /// A review to send.
@@ -425,6 +446,14 @@ impl PullSource for Forges {
         self.with(repo, |source| {
             source.auto_merge(user, repo, number, method, sha)
         })
+    }
+
+    fn standing<'a>(
+        &'a self,
+        repo: &'a RepoRef,
+        number: u64,
+    ) -> BoxFuture<'a, Result<Standing, ForgeError>> {
+        self.with(repo, |source| source.standing(repo, number))
     }
 
     fn comment<'a>(

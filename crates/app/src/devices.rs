@@ -2750,6 +2750,7 @@ fn action_targets(merge: &Merge, action: &ClientMessage) -> Result<Vec<Target>, 
         | ClientMessage::StartNow { agent, .. }
         | ClientMessage::RestartCli { agent, .. }
         | ClientMessage::ClearRunaway { agent, .. }
+        | ClientMessage::DismissMcp { agent, .. }
         | ClientMessage::FindGitItems { agent, .. }
         | ClientMessage::ExcerptAgent { agent, .. }
         | ClientMessage::FindInTimeline { agent, .. }
@@ -2774,6 +2775,7 @@ fn action_targets(merge: &Merge, action: &ClientMessage) -> Result<Vec<Target>, 
         } => agent_targets(merge, *agent),
         ClientMessage::CreateWorkspace { spec, .. } => device_targets(merge, spec.device),
         ClientMessage::CloneFolder { device, .. }
+        | ClientMessage::CloneUrl { device, .. }
         | ClientMessage::ListFolder { device, .. }
         | ClientMessage::MakeFolder { device, .. }
         | ClientMessage::Notices { device, .. }
@@ -2803,6 +2805,9 @@ fn action_targets(merge: &Merge, action: &ClientMessage) -> Result<Vec<Target>, 
         ClientMessage::UpdateDeviceSettings { device, .. }
         | ClientMessage::SetProjectWorktrees { device, .. }
         | ClientMessage::SetProjectSaving { device, .. }
+        | ClientMessage::SetProjectCommands { device, .. }
+        | ClientMessage::FindProjectCommands { device, .. }
+        | ClientMessage::SetProjectNotify { device, .. }
         | ClientMessage::ReadSavedFiles { device, .. }
         | ClientMessage::DeleteSavedFiles { device, .. } => device_targets(merge, *device),
         ClientMessage::RevokePhoneSession { session, .. } => {
@@ -2825,6 +2830,13 @@ fn action_targets(merge: &Merge, action: &ClientMessage) -> Result<Vec<Target>, 
         }
         // Only the device whose folder holds the login spends its resets.
         ClientMessage::UseResetCredit { account, .. } => {
+            match merge.store().get(&EntityKey::Account(*account)) {
+                Some(Entity::Account(found)) => device_targets(merge, found.device),
+                _ => Err(gone("This account")),
+            }
+        }
+        // Only the device that holds the account can run it.
+        ClientMessage::WriteDraft { account, .. } => {
             match merge.store().get(&EntityKey::Account(*account)) {
                 Some(Entity::Account(found)) => device_targets(merge, found.device),
                 _ => Err(gone("This account")),
@@ -3580,6 +3592,12 @@ pub(crate) mod tests {
                 ClientMessage::CleanUp { .. } => (
                     record.acts.pop_front().or(Some(ActionOutcome::CleanUp {
                         list: Box::default(),
+                    })),
+                    false,
+                ),
+                ClientMessage::WriteDraft { .. } => (
+                    record.acts.pop_front().or(Some(ActionOutcome::Drafted {
+                        text: String::new(),
                     })),
                     false,
                 ),
@@ -4686,6 +4704,10 @@ pub(crate) mod tests {
             checkout_folder: None,
             cli_updates: Default::default(),
             chatgpt_sessions: true,
+            attachment_days: 90,
+            reset_notes: Vec::new(),
+            fetch_worktrees: true,
+            notify: Default::default(),
         }
     }
 
@@ -4848,6 +4870,10 @@ pub(crate) mod tests {
                 checkout_folder: None,
                 cli_updates: Default::default(),
                 chatgpt_sessions: true,
+                attachment_days: 90,
+                reset_notes: Vec::new(),
+                fetch_worktrees: true,
+                notify: Default::default(),
             }),
         };
         act(settings("nl")).unwrap();
@@ -5014,6 +5040,8 @@ pub(crate) mod tests {
                 workflow_env_allowed: None,
                 worktrees: Default::default(),
                 save_large: false,
+                commands: Vec::new(),
+                notify: None,
             },
         })
         .unwrap();

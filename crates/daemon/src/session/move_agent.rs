@@ -879,6 +879,7 @@ impl Manager {
             brief: None,
             container: held.guest.map(|guest| self.workspace_name(guest)),
             unsaved: None,
+            notify: self.notify_taken_along(agent),
         })
     }
 
@@ -1049,6 +1050,7 @@ impl Manager {
             });
         }
         self.save(agent);
+        self.keep_notify(agent, arrival.departure.notify);
         self.publish(agent);
         for permission in &arrival.grants {
             if !is_task_copy(permission, from) {
@@ -1122,7 +1124,7 @@ impl Manager {
                 },
                 ..task
             };
-            if let Err(reason) = self.keep_task(moved) {
+            if let Err(reason) = self.keep_task(moved, None) {
                 warn!(%reason, task = %id, "couldn't point a task at the moved agent");
             }
         }

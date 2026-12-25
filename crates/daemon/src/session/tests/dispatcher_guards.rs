@@ -332,6 +332,7 @@ async fn turning_on_a_task_that_waits_for_you_asks_first() {
         key,
         task,
         enabled: true,
+        seen: None,
     });
     assert_eq!(reason(&tools.result(key).await), approval::YOURS_TO_TURN_ON);
     assert!(waits(&h));

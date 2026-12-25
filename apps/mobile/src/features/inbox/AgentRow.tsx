@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // One agent in the list: its dot, title, where it runs and how long ago it
-// last did something, with chips for its run, its memory and what it asks.
+// last did something, with chips for its run, its memory and what it asks,
+// and a mark when its notifications are turned down.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -10,6 +11,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { shallow } from "zustand/shallow";
 
 import type { Agent } from "@maxhq/shared/bindings";
+import { quietMark } from "@maxhq/shared/notices/quiet";
 import { agentLook } from "@maxhq/shared/status/activity";
 import { formatAgoShort } from "@maxhq/shared/status/format";
 import { toDoText, waitsOnAction } from "@maxhq/shared/actions/actions";
@@ -20,7 +22,7 @@ import { chipOf } from "@maxhq/shared/workflow/select";
 import { useView, useViewKept } from "../../services";
 import { color, radius, size } from "../../theme";
 import { ActivityDot } from "../../ui/Dot";
-import { CircleCheck } from "../../ui/glyphs";
+import { BellOff, CircleCheck } from "../../ui/glyphs";
 import { Pill } from "../../ui/Pill";
 import { type SwipeAction, SwipeRow } from "../../ui/SwipeRow";
 import { usePromptTones } from "../attention/prompt-prefs";
@@ -78,6 +80,7 @@ export const AgentRow = ({
 	// To do chip counts them, beside its spinner while it works on.
 	const toDo = toDoOf(view, agent, now).length;
 	const onAction = waitsOnAction(view, agent);
+	const quiet = quietMark(view, agent);
 	const tones = usePromptTones();
 	// A lead's latest run, as a chip that opens it, unless selecting.
 	const chip = picked === null ? chipOf(view, agent.id) : null;
@@ -104,6 +107,14 @@ export const AgentRow = ({
 					{rowSubtitle(agent.vendor, place, look, rowStatus(agent, now))}
 				</Text>
 			</View>
+			{quiet ? (
+				<BellOff
+					size={13}
+					strokeWidth={2}
+					color={color.subtleForeground}
+					accessibilityLabel={quiet.spoken}
+				/>
+			) : null}
 			{tag ? <MacTag name={tag} /> : null}
 			{chip ? <RowRunChip chip={chip} /> : null}
 			{usage ? <Pill label={usage.text} tone={usage.hot ? "warn" : "plain"} /> : null}

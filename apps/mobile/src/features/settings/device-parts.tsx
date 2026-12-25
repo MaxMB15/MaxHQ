@@ -59,8 +59,10 @@ export type Part =
 	| "moves"
 	| "checkouts"
 	| "repeatAlerts"
+	| "notify"
 	| "savedFiles"
-	| "projects";
+	| "projects"
+	| "attachments";
 
 /** One device's settings as you change them, with a note for each part. */
 export type DeviceSave = SharedSave<Part>;

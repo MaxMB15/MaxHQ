@@ -154,6 +154,8 @@ mod tests {
             read_at: None,
             restart: None,
             cli_update: None,
+            disk: None,
+            merge_wait: None,
         }
     }
 

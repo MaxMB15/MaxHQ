@@ -28,6 +28,7 @@ use std::time::Duration;
 use futures::stream::{self, BoxStream, StreamExt};
 use hyper::body::Bytes;
 use hyper::Method;
+use maxhq_os::disk::Room;
 use maxhq_os::fsmode;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -463,15 +464,19 @@ impl Incus {
         serde_json::from_value(envelope.metadata).map_err(|e| http::broken(e).into())
     }
 
-    /// The bytes free in a storage pool, or none when Incus doesn't say.
-    pub async fn pool_free(&self, pool: &str) -> Result<Option<u64>, IncusError> {
+    /// What a storage pool holds and has free, or none when Incus doesn't
+    /// say.
+    pub async fn pool_room(&self, pool: &str) -> Result<Option<Room>, IncusError> {
         let uri = format!("/1.0/storage-pools/{}/resources", http::escape(pool));
         let envelope = http::call(&self.socket, Method::GET, &uri, None).await?;
         let space = |what: &str| envelope.metadata["space"][what].as_u64();
         Ok(space("total")
             .filter(|total| *total > 0)
             .zip(space("used"))
-            .map(|(total, used)| total.saturating_sub(used)))
+            .map(|(total, used)| Room {
+                free: total.saturating_sub(used),
+                total,
+            }))
     }
 
     /// Every image on this device.

@@ -75,7 +75,8 @@ impl Manager {
                 false
             }
         };
-        let free = self.incus().pool_free(plan.pool()).await.ok().flatten();
+        let room = self.incus().pool_room(plan.pool()).await.ok().flatten();
+        let free = room.map(|room| room.free);
         Ok(WouldMake {
             name: plan.name().to_string(),
             workspace: plan.workspace(),

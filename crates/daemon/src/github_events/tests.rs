@@ -231,6 +231,8 @@ fn task(name: &str, repo: &str, events: &[&str]) -> Task {
         last_run: None,
         approval_asked: None,
         by_dispatcher: false,
+        check: None,
+        quiet: None,
     }
 }
 

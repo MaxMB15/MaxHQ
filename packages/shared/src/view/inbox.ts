@@ -98,12 +98,16 @@ export const apply = (inbox: Inbox, change: InboxChange, now: Timestamp): Inbox 
 			return { ...inbox, full_speed: change.on };
 		case "compact_at":
 			return { ...inbox, compact_at: change.tokens };
+		case "notify":
+			return { ...inbox, notify: change.level };
 		case "clear":
 			return clear(inbox, Math.min(change.through, now));
 		case "restore": {
+			// Which notifications you get isn't what an undo of a settle is about.
+			const { notify } = inbox;
 			const restored = isSnoozed(change.inbox, now)
-				? { ...change.inbox }
-				: { ...change.inbox, snoozed_until: null, snoozed_at: null };
+				? { ...change.inbox, notify }
+				: { ...change.inbox, notify, snoozed_until: null, snoozed_at: null };
 			// An undo puts back where the agent sat, not what the bell showed.
 			return inbox.cleared == null ? restored : clear(restored, inbox.cleared);
 		}

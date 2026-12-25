@@ -51,14 +51,18 @@ pub(super) fn after_marker(command: &str) -> String {
     format!("{PRINT_MARKER}{NO_PAGER}{command}")
 }
 
-/// Output held back until the marker.
-pub(super) struct Cutoff {
+/// Output held back until the marker, so what the shell's startup files
+/// printed doesn't pass for the command's.
+#[derive(Debug, Default)]
+pub struct Cutoff {
     held: Vec<u8>,
+    found: bool,
 }
 
 impl Cutoff {
+    /// One that waits for the marker.
     pub fn new() -> Self {
-        Self { held: Vec::new() }
+        Self::default()
     }
 
     /// Takes the next output. `None` while it waits for the marker. Then
@@ -72,9 +76,25 @@ impl Cutoff {
             .windows(MARKER.len())
             .position(|window| window == MARKER);
         if let Some(at) = found {
+            self.found = true;
             return Some(self.held.split_off(from + at + MARKER.len()));
         }
         (self.held.len() > HELD_CAP).then(|| std::mem::take(&mut self.held))
+    }
+
+    /// Whether the marker came, so what follows is the command's.
+    pub fn found(&self) -> bool {
+        self.found
+    }
+
+    /// Goes on waiting for the marker after `passed`, which went past the
+    /// cap, as its end may hold the marker's start.
+    pub fn after(passed: &[u8]) -> Self {
+        let from = passed.len().saturating_sub(MARKER.len() - 1);
+        Self {
+            held: passed[from..].to_vec(),
+            found: false,
+        }
     }
 
     /// All it held, for when the marker won't come.
@@ -161,6 +181,12 @@ mod tests {
         let all = cutoff.feed(b"!").expect("the wait is over past the cap");
         assert_eq!(all.len(), HELD_CAP + 1);
         assert!(all.ends_with(b"x!"));
+        // It's told apart from the marker, and a wait that goes on finds one
+        // that was cut in two there.
+        assert!(!cutoff.found());
+        let mut later = Cutoff::after(&[all.as_slice(), &MARKER[..5]].concat());
+        assert_eq!(later.feed(&MARKER[5..]), Some(Vec::new()));
+        assert!(later.found());
         // After it nothing is held, and a late marker passes like any byte.
         let (shown, over) = cut(&[&[b'y'; HELD_CAP + 1], MARKER, b"z"]);
         assert!(over);

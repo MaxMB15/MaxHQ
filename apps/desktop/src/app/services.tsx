@@ -29,6 +29,7 @@ import { watchEditorPrefs } from "@/agent-view/editor-prefs";
 import { stepsPref } from "@/agent-view/steps-pref";
 import { turnEditsPref } from "@/agent-view/turn-edits-pref";
 import { watchGitWork } from "@/changes/git-work";
+import { draftByPref } from "@/changes/draft-pref";
 import { oneColumnPref, whitespacePref } from "@/changes/look-prefs";
 import { watchReviews } from "@/changes/state";
 import { useComposerNative } from "@/composer/native";
@@ -41,13 +42,16 @@ import { watchPageLinks } from "@/native/page-links";
 import { watchRecent } from "@/palette/recent";
 import { portPrompts } from "@/ports/prompts-prefs";
 import { watchLinger } from "@/settings/linger-prefs";
+import { showDeviceCard } from "@/settings/store";
 import { noticesOf } from "@/sidebar/notices";
 import { loadShelves, watchShelves } from "@/sidebar/open-shelves";
 import { watchPrefs } from "@/sidebar/prefs";
 import { watchDictationKey } from "@/speech/keys";
 import { watchSpeech } from "@/speech/store";
 import { showRunGate } from "@/sidebar/run-gate-store";
+import { pullOfWait } from "@maxhq/shared/pulls/waits";
 import { showRestart } from "@/header/restart-list";
+import { lowDiskClicked } from "@maxhq/shared/notices/low-disk";
 import { restartClicked, restartOf } from "@maxhq/shared/notices/restart";
 import { watchAutoSettles } from "@maxhq/shared/ui/inbox-notice";
 import { watchHandOver } from "@maxhq/shared/workflow/hand-over";
@@ -107,10 +111,22 @@ export const ServicesProvider = ({
 					showRunGate(services, agent);
 					return;
 				}
-				// One about a device's restart names the device, so it opens
-				// the list of the agents the restart cut off.
+				// One about a merge that waited names the wait, so it opens
+				// the PR.
+				const wait = view.tables.merge_wait.get(agent);
+				if (wait) {
+					services.ui.getState().openPull(pullOfWait(wait));
+					return;
+				}
+				// One about a device names it: a low disk opens the device's
+				// finished work, and a restart the list of the agents it cut
+				// off.
 				const device = restartClicked(view, agent);
 				if (device !== null) {
+					if (lowDiskClicked(view, device)) {
+						showDeviceCard(services, device, "clean-up");
+						return;
+					}
 					const shown = restartOf(view, device);
 					if (shown) showRestart(services, shown);
 					return;
@@ -167,6 +183,7 @@ export const ServicesProvider = ({
 	useEffect(() => watchReviews(services), [services]);
 	useEffect(() => oneColumnPref.watch(services), [services]);
 	useEffect(() => whitespacePref.watch(services), [services]);
+	useEffect(() => draftByPref.watch(services), [services]);
 
 	useEffect(() => watchGitWork(services), [services]);
 

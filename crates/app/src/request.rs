@@ -21,6 +21,7 @@ use maxhq_protocol::context::InlineRef;
 use maxhq_protocol::conversations::ConversationSearch;
 use maxhq_protocol::cursor_rules::{CursorRuleCall, CursorRuleList};
 use maxhq_protocol::dispatch::ChatAct;
+use maxhq_protocol::drafts::DraftAsk;
 use maxhq_protocol::find::{AgentExcerpt, GitItemSearch, PathMatch};
 use maxhq_protocol::folders::FolderList;
 use maxhq_protocol::forge::Forge;
@@ -44,7 +45,9 @@ use maxhq_protocol::model::{
 };
 use maxhq_protocol::notes::{NoteId, NoteVersion, NoteVersionInfo, VersionHash};
 use maxhq_protocol::notices::NoticePage;
+use maxhq_protocol::notify::NotifyLevel;
 use maxhq_protocol::processes::{ProcessList, ProcessSignal};
+use maxhq_protocol::project_commands::ProjectCommand;
 use maxhq_protocol::pulls::{NewPull, PullAction, PullListState};
 use maxhq_protocol::rewind::{RewindPick, RewindPlan, RewoundFiles};
 use maxhq_protocol::run_gates::GateAnswer;
@@ -227,6 +230,11 @@ pub enum Request {
     /// Reads what changed in an agent's checkout, on the device the agent
     /// runs on. Null when the device's `maxd` is too old to.
     ReadChanges { agent: AgentId, ask: ChangesAsk },
+    /// Has a model write a draft of a commit message or a pull request's
+    /// text with one short run of an account, on the account's device, and
+    /// gives what it wrote. Fails with the reason when the run does. Null
+    /// when the device's `maxd` is too old to.
+    WriteDraft { account: AccountId, ask: DraftAsk },
     /// Starts a new agent that has `agent`'s conversation up to the end of
     /// `turn`, on the same device and in the same folder, and gives its ID.
     /// `agent` stays as it is. The turn has to have ended, and a message of
@@ -336,6 +344,9 @@ pub enum Request {
         #[specta(type = specta_typescript::Number)]
         start: u64,
     },
+    /// Dismisses the card about an agent's MCP servers that failed or need
+    /// a sign-in, for every agent on its account.
+    DismissMcp { agent: AgentId },
     /// One version of a project note from a device's copy, its head when
     /// `version` is none.
     ReadNote {
@@ -488,6 +499,22 @@ pub enum Request {
         project: ProjectId,
         large: bool,
     },
+    /// Changes the commands you keep for a project on a device, all of them
+    /// in order.
+    SetProjectCommands {
+        device: DeviceId,
+        project: ProjectId,
+        commands: Vec<ProjectCommand>,
+    },
+    /// Looks in a project's folder on a device for commands to offer.
+    FindProjectCommands { device: DeviceId, path: String },
+    /// Says which notifications of a project's agents on a device reach
+    /// you, or leaves it to the device's setting.
+    SetProjectNotify {
+        device: DeviceId,
+        project: ProjectId,
+        level: Option<NotifyLevel>,
+    },
     /// How much the files a device saved around its agents' turns take.
     ReadSavedFiles { device: DeviceId },
     /// Deletes every file a device saved around its agents' turns.
@@ -501,6 +528,15 @@ pub enum Request {
     /// Makes the project of a folder on a device yours. A `maxd` before
     /// protocol 121 refuses it.
     AddProjectFolder { device: DeviceId, path: String },
+    /// Clones the repository at `url` into a new folder `name` in `parent`
+    /// on a device, whose project becomes yours. A `maxd` before protocol
+    /// 133 refuses it.
+    CloneUrl {
+        device: DeviceId,
+        url: String,
+        parent: String,
+        name: String,
+    },
     /// Takes one "Always allow" command rule off a project on the device
     /// that keeps it.
     RemoveCommandRule {
@@ -1377,6 +1413,7 @@ pub enum Response {
     FindPaths(Vec<PathMatch>),
     CheckFiles(Option<Vec<String>>),
     ReadChanges(Option<ChangesRead>),
+    WriteDraft(Option<String>),
     ForkAgent(Option<AgentId>),
     ReadRewind(Option<Box<RewindPlan>>),
     RewindAgent(Option<Rewound>),
@@ -1394,6 +1431,7 @@ pub enum Response {
     StartNow(ActionOutcome),
     RestartCli(ActionOutcome),
     ClearRunaway(ActionOutcome),
+    DismissMcp(ActionOutcome),
     ReadNote(NoteVersion),
     SaveNote(SavedNote),
     NoteHistory(Vec<NoteVersionInfo>),
@@ -1430,11 +1468,15 @@ pub enum Response {
     SetProjectSettings(ActionOutcome),
     SetProjectWorktrees(ActionOutcome),
     SetProjectSaving(ActionOutcome),
+    SetProjectCommands(ActionOutcome),
+    FindProjectCommands(ActionOutcome),
+    SetProjectNotify(ActionOutcome),
     ReadSavedFiles(ActionOutcome),
     DeleteSavedFiles(ActionOutcome),
     SetProjectHidden(ActionOutcome),
     SetProjectOwn(ActionOutcome),
     AddProjectFolder(ActionOutcome),
+    CloneUrl(ActionOutcome),
     RemoveCommandRule(ActionOutcome),
     RemoveAllowedEdit(ActionOutcome),
     #[cfg(feature = "desktop")]
@@ -1649,6 +1691,7 @@ impl Request {
             Self::FindPaths { .. } => "find_paths",
             Self::CheckFiles { .. } => "check_files",
             Self::ReadChanges { .. } => "read_changes",
+            Self::WriteDraft { .. } => "write_draft",
             Self::ForkAgent { .. } => "fork_agent",
             Self::ReadRewind { .. } => "read_rewind",
             Self::RewindAgent { .. } => "rewind_agent",
@@ -1666,6 +1709,7 @@ impl Request {
             Self::StartNow { .. } => "start_now",
             Self::RestartCli { .. } => "restart_cli",
             Self::ClearRunaway { .. } => "clear_runaway",
+            Self::DismissMcp { .. } => "dismiss_mcp",
             Self::ReadNote { .. } => "read_note",
             Self::SaveNote { .. } => "save_note",
             Self::NoteHistory { .. } => "note_history",
@@ -1698,11 +1742,15 @@ impl Request {
             Self::SetProjectSettings { .. } => "set_project_settings",
             Self::SetProjectWorktrees { .. } => "set_project_worktrees",
             Self::SetProjectSaving { .. } => "set_project_saving",
+            Self::SetProjectCommands { .. } => "set_project_commands",
+            Self::FindProjectCommands { .. } => "find_project_commands",
+            Self::SetProjectNotify { .. } => "set_project_notify",
             Self::ReadSavedFiles { .. } => "read_saved_files",
             Self::DeleteSavedFiles { .. } => "delete_saved_files",
             Self::SetProjectHidden { .. } => "set_project_hidden",
             Self::SetProjectOwn { .. } => "set_project_own",
             Self::AddProjectFolder { .. } => "add_project_folder",
+            Self::CloneUrl { .. } => "clone_url",
             Self::RemoveCommandRule { .. } => "remove_command_rule",
             Self::RemoveAllowedEdit { .. } => "remove_allowed_edit",
             #[cfg(feature = "desktop")]
@@ -1917,6 +1965,7 @@ impl Response {
             Self::FindPaths(_) => "find_paths",
             Self::CheckFiles(_) => "check_files",
             Self::ReadChanges(_) => "read_changes",
+            Self::WriteDraft(_) => "write_draft",
             Self::ForkAgent(_) => "fork_agent",
             Self::ReadRewind(_) => "read_rewind",
             Self::RewindAgent(_) => "rewind_agent",
@@ -1934,6 +1983,7 @@ impl Response {
             Self::StartNow(_) => "start_now",
             Self::RestartCli(_) => "restart_cli",
             Self::ClearRunaway(_) => "clear_runaway",
+            Self::DismissMcp(_) => "dismiss_mcp",
             Self::ReadNote(_) => "read_note",
             Self::SaveNote(_) => "save_note",
             Self::NoteHistory(_) => "note_history",
@@ -1966,11 +2016,15 @@ impl Response {
             Self::SetProjectSettings(_) => "set_project_settings",
             Self::SetProjectWorktrees(_) => "set_project_worktrees",
             Self::SetProjectSaving(_) => "set_project_saving",
+            Self::SetProjectCommands(_) => "set_project_commands",
+            Self::FindProjectCommands(_) => "find_project_commands",
+            Self::SetProjectNotify(_) => "set_project_notify",
             Self::ReadSavedFiles(_) => "read_saved_files",
             Self::DeleteSavedFiles(_) => "delete_saved_files",
             Self::SetProjectHidden(_) => "set_project_hidden",
             Self::SetProjectOwn(_) => "set_project_own",
             Self::AddProjectFolder(_) => "add_project_folder",
+            Self::CloneUrl(_) => "clone_url",
             Self::RemoveCommandRule(_) => "remove_command_rule",
             Self::RemoveAllowedEdit(_) => "remove_allowed_edit",
             #[cfg(feature = "desktop")]
@@ -2377,6 +2431,14 @@ impl<C: Connector> App<C> {
                     Some(other) => return Err(lookup_failed(other)),
                 }
             }
+            Request::WriteDraft { account, ask } => {
+                let action = ClientMessage::WriteDraft { key, account, ask };
+                match devices.act_unless_old(action).await? {
+                    None => Response::WriteDraft(None),
+                    Some(ActionOutcome::Drafted { text }) => Response::WriteDraft(Some(text)),
+                    Some(other) => return Err(lookup_failed(other)),
+                }
+            }
             Request::FindGitItems {
                 agent,
                 query,
@@ -2487,6 +2549,10 @@ impl<C: Connector> App<C> {
                     start,
                 };
                 Response::ClearRunaway(devices.act(action).await?)
+            }
+            Request::DismissMcp { agent } => {
+                let action = ClientMessage::DismissMcp { key, agent };
+                Response::DismissMcp(devices.act(action).await?)
             }
             Request::ReadNote {
                 device,
@@ -2699,6 +2765,36 @@ impl<C: Connector> App<C> {
                 };
                 Response::SetProjectSaving(devices.act(action).await?)
             }
+            Request::SetProjectCommands {
+                device,
+                project,
+                commands,
+            } => {
+                let action = ClientMessage::SetProjectCommands {
+                    key,
+                    device,
+                    project,
+                    commands,
+                };
+                Response::SetProjectCommands(devices.act(action).await?)
+            }
+            Request::FindProjectCommands { device, path } => {
+                let action = ClientMessage::FindProjectCommands { key, device, path };
+                Response::FindProjectCommands(devices.act(action).await?)
+            }
+            Request::SetProjectNotify {
+                device,
+                project,
+                level,
+            } => {
+                let action = ClientMessage::SetProjectNotify {
+                    key,
+                    device,
+                    project,
+                    level,
+                };
+                Response::SetProjectNotify(devices.act(action).await?)
+            }
             Request::ReadSavedFiles { device } => {
                 let action = ClientMessage::ReadSavedFiles { key, device };
                 Response::ReadSavedFiles(devices.act(action).await?)
@@ -2720,6 +2816,21 @@ impl<C: Connector> App<C> {
                     what: ProjectToAdd::Folder { path },
                 };
                 Response::AddProjectFolder(devices.act(action).await?)
+            }
+            Request::CloneUrl {
+                device,
+                url,
+                parent,
+                name,
+            } => {
+                let action = ClientMessage::CloneUrl {
+                    key,
+                    device,
+                    url,
+                    parent,
+                    name,
+                };
+                Response::CloneUrl(devices.act(action).await?)
             }
             Request::RemoveCommandRule {
                 device,
@@ -4652,6 +4763,7 @@ mod tests {
             json!({"kind": "switch_agent", "agent": a, "ask": {"ask": "queue",
                 "change": {"change": "effort", "effort": "high"}}}),
             json!({"kind": "clear_runaway", "agent": a, "runaway": "leftover", "pid": 4242, "start": 1_700_000_000_u64}),
+            json!({"kind": "dismiss_mcp", "agent": a}),
             json!({"kind": "read_note", "device": mac, "project": project,
                 "note": NoteId::derive("n")}),
             json!({"kind": "save_note", "device": mac, "project": project,
@@ -4723,6 +4835,12 @@ mod tests {
             }),
             json!({"kind": "set_project_saving", "device": mac, "project": project,
                 "large": true}),
+            json!({"kind": "set_project_commands", "device": mac, "project": project,
+                "commands": [{"name": "Test", "command": "pnpm test"}]}),
+            json!({"kind": "find_project_commands", "device": mac,
+                "path": "/Users/me/example-app"}),
+            json!({"kind": "set_project_notify", "device": mac, "project": project,
+                "level": "needs_you"}),
             json!({"kind": "read_saved_files", "device": mac}),
             json!({"kind": "delete_saved_files", "device": mac}),
             json!({"kind": "set_project_settings", "settings": {
@@ -4735,6 +4853,9 @@ mod tests {
             json!({"kind": "set_project_hidden", "project": project, "hidden": true}),
             json!({"kind": "set_project_own", "project": project, "own": false}),
             json!({"kind": "add_project_folder", "device": mac, "path": "/Users/you/code/comet"}),
+            json!({"kind": "clone_url", "device": mac,
+                "url": "https://github.com/owner/comet.git", "parent": "~/code",
+                "name": "comet"}),
             json!({"kind": "remove_command_rule", "device": mac, "project": project,
                 "rule": {"command": "git show", "exact": false}}),
             json!({"kind": "remove_allowed_edit", "device": mac, "project": project,
@@ -4936,6 +5057,11 @@ mod tests {
             json!({"kind": "cursor_rules", "device": mac, "call": {"kind": "list"}}),
             json!({"kind": "clean_up", "device": mac, "call": {"kind": "list"}}),
             json!({"kind": "usage_days", "device": mac, "bounds": [0, 86_400_000]}),
+            json!({
+                "kind": "write_draft",
+                "account": AccountId::derive("personal"),
+                "ask": {"system": "Write a commit message.", "text": "menu.ts +2 -1", "model": null},
+            }),
         ]
         .into_iter()
         .chain(skill_requests(mac))
@@ -5939,7 +6065,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 207);
+        assert_eq!(kinds.len() + mac_only.len(), 213);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting
@@ -6133,6 +6259,50 @@ mod tests {
         assert_eq!(
             block_on(app.request(&caller, ask())),
             Ok(Response::UsageDays(UsageDayList::TooOld))
+        );
+    }
+
+    #[test]
+    fn a_draft_is_written_on_the_accounts_own_device() {
+        let (h, local, _) = two_devices();
+        let app = App::new(h.view.clone(), h.devices, FakeShell::default());
+        let caller = Caller {
+            window: "main".into(),
+            on_screen: true,
+        };
+        let personal = AccountId::derive("personal");
+        let ask = DraftAsk {
+            system: "Write a commit message.".into(),
+            text: "menu.ts +2 -1".into(),
+            model: Some("haiku".into()),
+        };
+        let write = |account| Request::WriteDraft {
+            account,
+            ask: ask.clone(),
+        };
+        h.fake.record().acts.push_back(ActionOutcome::Drafted {
+            text: "Keep the menu open".into(),
+        });
+        assert_eq!(
+            block_on(app.request(&caller, write(personal))),
+            Ok(Response::WriteDraft(Some("Keep the menu open".into())))
+        );
+        let calls = h.fake.calls();
+        let [(
+            link,
+            Call::Send(ClientMessage::WriteDraft {
+                account, ask: sent, ..
+            }),
+        )] = &calls[..]
+        else {
+            panic!("{calls:?}");
+        };
+        assert_eq!((*link, *account, sent), (local.id, personal, &ask));
+
+        h.fake.record().old.insert(local.id);
+        assert_eq!(
+            block_on(app.request(&caller, write(personal))),
+            Ok(Response::WriteDraft(None))
         );
     }
 

@@ -18,6 +18,9 @@
 //! one name everywhere.
 
 #![warn(missing_docs)]
+// A test writes all of a device's settings as one `json!`, which recurses
+// for each of them.
+#![cfg_attr(test, recursion_limit = "256")]
 
 pub mod acp;
 pub mod actions;
@@ -30,7 +33,9 @@ pub mod clis;
 pub mod context;
 pub mod conversations;
 pub mod cursor_rules;
+pub mod disks;
 pub mod dispatch;
+pub mod drafts;
 pub mod find;
 pub mod folders;
 pub mod forge;
@@ -44,14 +49,17 @@ pub mod limits;
 pub mod link;
 pub mod local_models;
 pub mod making;
+pub mod mcp;
 pub mod message;
 pub mod model;
 pub mod netaccess;
 pub mod notes;
 pub mod notices;
+pub mod notify;
 pub mod phones;
 pub mod pictures;
 pub mod processes;
+pub mod project_commands;
 pub mod pulls;
 mod raw;
 pub mod rewind;
@@ -100,7 +108,7 @@ pub use secret::Secret;
 
 /// Protocol version this build speaks. Bump it for any change a peer on the
 /// previous version can't read.
-pub const PROTOCOL_VERSION: u32 = 124;
+pub const PROTOCOL_VERSION: u32 = 133;
 
 /// Oldest protocol version this build still speaks.
 pub const OLDEST_PROTOCOL_VERSION: u32 = 20;

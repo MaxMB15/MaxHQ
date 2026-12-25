@@ -99,9 +99,8 @@ pub(crate) async fn prepare(
 /// out as it is. One the remote has is checked out tracking it, unless
 /// `base` says where a new one starts. Any other is made from `base`, or
 /// from `otherwise`, which is the remote's default branch when it's none.
-/// Only the guest looks for the branch on the remote itself: a fetch runs
-/// programs a repository's config names, and on the device nobody agreed
-/// to those.
+/// Only the guest looks for a branch on the remote that isn't here yet: on
+/// the device `crate::worktrees` has fetched what the worktree starts from.
 pub(crate) async fn add(
     git: &Git<'_>,
     path: &Path,

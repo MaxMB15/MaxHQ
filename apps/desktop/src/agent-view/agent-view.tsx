@@ -48,6 +48,7 @@ import { LoadingModel } from "./loading-model";
 import { OutsideBanner } from "./outside-banner";
 import { TimelineQuotes } from "./quotes";
 import { MakingBanner } from "./making-banner";
+import { McpCard } from "./mcp";
 import { MovedBanner, movedAway } from "./moved-banner";
 import { canResume, ResumeBanner } from "./resume-banner";
 import { RunawayCards } from "./runaway-card";
@@ -132,6 +133,7 @@ export const AgentView = ({
 								className="shrink-0 px-7 pb-2"
 							/>
 							<MakingBanner agent={agent.id} />
+							<McpCard agent={agent} />
 							{moved ? (
 								<MovedBanner agent={agent} />
 							) : canResume(agent) && !signIn ? (

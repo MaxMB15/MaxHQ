@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { Agent, AttentionEvent, OwnProject, Workspace } from "../bindings";
+import type { Agent, AgentNotify, AttentionEvent, OwnProject, Workspace } from "../bindings";
 import {
 	emptyChoices,
 	IN_WORKTREE,
@@ -110,6 +110,15 @@ describe("your projects", () => {
 		expect(others).toEqual([]);
 	});
 
+	it("leave out one that's only being cloned", () => {
+		const clone = { state: { state: "failed" as const, reason: "fatal: no" } };
+		const places = [
+			folder("w-comet", REPO, "p-comet"),
+			folder("w-lab", "/Users/you/lab", "p-lab", { clone }),
+		];
+		expect([...ownProjects(viewOf({ own: null, places }))]).toEqual(["p-comet"]);
+	});
+
 	it("take in a container MaxHQ made", () => {
 		const container = workspace({
 			id: "w-box",
@@ -164,15 +173,22 @@ describe("other places", () => {
 		expect(keys(others)).toEqual(["elsewhere"]);
 	});
 
-	it("add nothing to the badge for a turn that only finished", () => {
+	it("add nothing to the badge for a turn that only finished, unless you want them to", () => {
 		const done = { activity: { state: "done_unread" } } as const;
-		const view = viewOf({
-			agents: [
-				agent({ id: "here", workspace: "w-comet", ...done }),
-				agent({ id: "there", workspace: "w-lab", ...done }),
-			],
-		});
-		expect(badgeItems(view, NOW, BADGE_REASONS).map((i) => i.agent.id)).toEqual(["here"]);
+		// As their device settles it: every notification, unless it says less.
+		const counted = (notify?: AgentNotify) =>
+			badgeItems(
+				viewOf({
+					agents: [
+						agent({ id: "here", workspace: "w-comet", ...done }),
+						agent({ id: "there", workspace: "w-lab", notify, ...done }),
+					],
+				}),
+				NOW,
+				BADGE_REASONS
+			).map((item) => item.agent.id);
+		expect(counted({ level: "needs_you", by: "elsewhere" })).toEqual(["here"]);
+		expect(counted()).toEqual(["here", "there"]);
 	});
 
 	it("keep their busy agents off the Working shelf", () => {

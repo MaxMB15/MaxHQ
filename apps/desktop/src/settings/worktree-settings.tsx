@@ -3,8 +3,8 @@
 
 // The Worktrees card on a device's tab: the folder that holds the git
 // worktrees maxd makes for agents, saved with its own button since it's
-// typed, and whether settling an agent removes its worktree. Both have a
-// default to go back to.
+// typed, whether what a worktree starts from is fetched first, and whether
+// settling an agent removes its worktree. Each has a default to go back to.
 
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
@@ -18,6 +18,7 @@ import {
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 import type { SettingBlock } from "@maxhq/shared/settings/device-settings";
 import type { PartSave } from "@maxhq/shared/settings/use-device-save";
+import { FETCH_WORDS } from "@maxhq/shared/settings/fetch-worktrees";
 import { useWorktreesFolder } from "@maxhq/shared/settings/use-worktrees";
 
 import { FIELD, PRIMARY, Row, SECONDARY, Section, StatusNote } from "./controls";
@@ -27,6 +28,7 @@ import { deviceCardId } from "./store";
 export const worktreeTerms = (): [string, ...string[]] => [
 	translate("Worktrees"),
 	translate("Folder for worktrees"),
+	FETCH_WORDS.label,
 	translate("Remove the worktree when an agent settles"),
 ];
 
@@ -37,6 +39,7 @@ export const WorktreesCard = ({
 	shown,
 	why,
 	saver,
+	fetches,
 }: {
 	device: DeviceId;
 	/** The device's name, as the sidebar shows it. */
@@ -46,6 +49,13 @@ export const WorktreesCard = ({
 	/** Whether they can't change now, and why. */
 	why: SettingBlock;
 	saver: PartSave<"worktrees">;
+	/** Whether what they start from is fetched first, a setting of its own. */
+	fetches: {
+		readonly on: boolean;
+		/** Whether it can't change now, and why, as for a maxd from before it. */
+		readonly why: SettingBlock;
+		readonly saver: PartSave<"fetch_worktrees">;
+	};
 }) => {
 	useI18n();
 	const off = why.off;
@@ -97,6 +107,18 @@ export const WorktreesCard = ({
 					</button>
 				</div>
 			</form>
+			<Row
+				title={FETCH_WORDS.label}
+				sub={off ? FETCH_WORDS.sub : (fetches.why.reason ?? FETCH_WORDS.sub)}
+				note={fetches.saver.noteFor()}
+			>
+				<Switch
+					aria-label={FETCH_WORDS.label}
+					checked={fetches.why.reason === null && fetches.on}
+					disabled={fetches.why.off}
+					onCheckedChange={(on) => fetches.saver.save(on)}
+				/>
+			</Row>
 			<Row
 				title={translate("Remove the worktree when an agent settles")}
 				sub={translate(

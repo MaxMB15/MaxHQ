@@ -91,6 +91,7 @@ import { reachSummary } from "../devices/summary";
 import { Dispatcher } from "../dispatcher/Dispatcher";
 import { NewAgentPlus, newAgentAction } from "../new-agent/NewAgentPlus";
 import { openNewNote } from "../notes/NotesScreen";
+import { useLetsEach } from "../phone/everything";
 import { pullsEntryTitle } from "../pulls/pulls";
 import { SkillChanges } from "../skills/SkillChanges";
 import { NodeGlyph } from "../workflow/NodeGlyph";
@@ -102,8 +103,9 @@ import { FirstRun } from "./FirstRun";
 import { openInboxSheet, openSelectionSheet } from "./InboxSheet";
 import { noticesOf } from "./notices";
 import { useInboxPrefs } from "./prefs";
-import { openHiddenProjects, openProjectMenu } from "./ProjectMenu";
+import { openHiddenProjects, openProjectMenu, takeProjectOut } from "./ProjectMenu";
 import { pickSnooze } from "./SnoozeSheet";
+import { letsTakeOut } from "./take-out";
 import { tc } from "../macs/wording";
 import { AgentRow } from "./AgentRow";
 import { BAR, NoticeBar, SelectionBar } from "./Bars";
@@ -145,6 +147,7 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 	// Showing one Mac at a time, the list holds only that Mac's.
 	const macs = useMacs();
 	const view = useMacView(whole, macs);
+	const lets = useLetsEach();
 	const status = useView((s) => s.status);
 	const now = useNow(60_000);
 	const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
@@ -317,14 +320,27 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 				);
 			case "added": {
 				const { project, line } = item;
-				const own = (yours: boolean) => () => void setProjectOwn(notices, project, yours);
 				return (
 					<View style={styles.added}>
 						<Text style={styles.addedLine} numberOfLines={1}>
 							{line}
 						</Text>
-						<Button small label={t("Keep")} onPress={own(true)} />
-						<Button small label={t("Remove")} onPress={own(false)} />
+						<Button
+							small
+							label={t("Keep")}
+							onPress={() => void setProjectOwn(notices, project, true)}
+						/>
+						<Button
+							small
+							label={t("Remove")}
+							onPress={() =>
+								takeProjectOut(
+									services,
+									project,
+									letsTakeOut(whole, project.id, lets)
+								)
+							}
+						/>
 					</View>
 				);
 			}
@@ -369,6 +385,7 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 										navigation,
 										project,
 										item.hidden,
+										letsTakeOut(whole, project.id, lets),
 										item.other
 									)
 								}

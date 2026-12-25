@@ -20,18 +20,30 @@ import { cn } from "@/lib/utils";
 import { PlainBox } from "@/speech/plain-box";
 import { AGENT_FIELD, AgentPickers } from "@/new-agent/agent-pickers";
 import { Picker } from "@/new-agent/picker";
-import { ConfirmButton, Label, PRIMARY, SECONDARY, StatusNote } from "@/settings/controls";
+import {
+	ConfirmButton,
+	Label,
+	PRIMARY,
+	SECONDARY,
+	SEG,
+	SEG_ITEM,
+	StatusNote,
+} from "@/settings/controls";
 import { tourMark } from "@/tour/mark";
-import type { DeviceId, Task } from "@maxhq/shared/bindings";
+import { type DeviceId, MAX_CHECK_CHARS, type Task } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import {
-	promptFor,
+	kindPatch,
+	REPEATS,
+	sourceOf,
 	takesRequests,
+	TIMER_CHOICES,
 	toggled,
-	TRIGGER_KINDS,
-	type TriggerKind,
+	TRIGGER_SOURCES,
+	type TriggerSource,
 	WEEKDAYS,
 } from "@maxhq/shared/tasks/draft";
+import { checkHint, onceHint } from "@maxhq/shared/tasks/format";
 import {
 	gitlabHomeNote,
 	homeOptions,
@@ -54,6 +66,33 @@ import {
 	SignatureFields,
 	TextField,
 } from "./hook-fields";
+
+/** A row of choices, one of them on. */
+const Choice = <T extends string>({
+	label,
+	choices,
+	value,
+	onPick,
+}: {
+	label: string;
+	choices: readonly { readonly value: T; readonly label: string }[];
+	value: T;
+	onPick: (value: T) => void;
+}) => (
+	<div role="group" aria-label={label} className={SEG}>
+		{choices.map((choice) => (
+			<button
+				key={choice.value}
+				type="button"
+				aria-pressed={choice.value === value}
+				onClick={() => onPick(choice.value)}
+				className={SEG_ITEM}
+			>
+				{choice.label}
+			</button>
+		))}
+	</div>
+);
 
 const Form = ({
 	saved,
@@ -81,6 +120,8 @@ const Form = ({
 		setHome,
 		reach,
 		warning,
+		timerBlocked,
+		checkFolder,
 		freshBlocked,
 		repos,
 		projects,
@@ -169,13 +210,51 @@ const Form = ({
 			<Part title={t("When it runs")}>
 				<Picker
 					label={t("Runs")}
-					value={draft.kind}
-					options={TRIGGER_KINDS.map((t) => ({ value: t.kind, label: t.label }))}
-					onChange={(value) => {
-						const kind = value as TriggerKind;
-						edit({ kind, prompt: promptFor(kind, draft.prompt) });
-					}}
+					value={sourceOf(draft.kind)}
+					options={TRIGGER_SOURCES.map((s) => ({ value: s.kind, label: s.label }))}
+					onChange={(value) => edit(kindPatch(draft, value as TriggerSource))}
 				/>
+				{requests ? null : (
+					<div className="flex flex-wrap gap-2">
+						<Choice
+							label={t("How often")}
+							choices={TIMER_CHOICES}
+							value={draft.kind === "once" ? "once" : "repeat"}
+							onPick={(choice) => edit(kindPatch(draft, choice))}
+						/>
+						{draft.kind === "every" || draft.kind === "at" ? (
+							<Choice
+								label={t("Repeats")}
+								choices={REPEATS}
+								value={draft.kind}
+								onPick={(repeat) => edit(kindPatch(draft, repeat))}
+							/>
+						) : null}
+					</div>
+				)}
+				{draft.kind === "once" ? (
+					<>
+						<div className="flex flex-wrap items-end gap-3">
+							<TextField
+								label={t("Date")}
+								type="date"
+								value={draft.onceDay}
+								onChange={(onceDay) => edit({ onceDay })}
+								className="w-[150px]"
+							/>
+							<TextField
+								label={t("Time")}
+								type="time"
+								value={draft.onceTime}
+								onChange={(onceTime) => edit({ onceTime })}
+								className="w-[120px]"
+							/>
+						</div>
+						<span className="selectable text-[11.5px] text-muted-foreground">
+							{onceHint(draft, now)}
+						</span>
+					</>
+				) : null}
 				{draft.kind === "every" ? (
 					<TextField
 						label={t("Every, minutes")}
@@ -238,6 +317,54 @@ const Form = ({
 					/>
 				) : null}
 			</Part>
+
+			{requests ? null : (
+				<Part title={t("Before it runs")}>
+					<div className="flex flex-col gap-1">
+						<Tick
+							label={t("Check for work first")}
+							checked={draft.checks}
+							onChange={(checks) => edit({ checks })}
+						/>
+						<span className="text-[11.5px] text-muted-foreground">
+							{t(
+								"Runs a command on the task's device, and starts the agent only when there's something to do."
+							)}
+						</span>
+					</div>
+					{draft.checks ? (
+						<>
+							<label className="flex flex-col gap-1.5">
+								<Label>{t("Command")}</Label>
+								<textarea
+									aria-label={t("Command")}
+									value={draft.check}
+									onChange={(e) => edit({ check: e.target.value })}
+									placeholder='gh pr list --search "review-requested:@me" | grep .'
+									rows={2}
+									maxLength={MAX_CHECK_CHARS}
+									spellCheck={false}
+									autoCapitalize="off"
+									autoCorrect="off"
+									className={cn(
+										AGENT_FIELD,
+										"resize-none py-2 font-mono text-xs leading-normal"
+									)}
+								/>
+							</label>
+							<TextField
+								label={t("Stop it after, minutes")}
+								value={draft.checkMinutes}
+								onChange={(checkMinutes) => edit({ checkMinutes })}
+								className="w-[160px]"
+							/>
+							<span className="selectable text-[11.5px] text-muted-foreground">
+								{checkHint(checkFolder)}
+							</span>
+						</>
+					) : null}
+				</Part>
+			)}
 
 			{draft.kind === "hook" ? (
 				<Part title={t("Webhook")}>
@@ -314,9 +441,9 @@ const Form = ({
 						disabled={saved !== null}
 					/>
 				</div>
-				{warning ? (
+				{timerBlocked || warning ? (
 					<span className="selectable text-[11.5px] text-status-busy-text">
-						{warning}
+						{timerBlocked ?? warning}
 					</span>
 				) : null}
 				{draft.target === "agent" ? (
@@ -374,7 +501,7 @@ const Form = ({
 					type="submit"
 					className={PRIMARY}
 					title={commandReturnHint()}
-					disabled={busy}
+					disabled={busy || timerBlocked !== null}
 				>
 					{saved ? t("Save task") : t("Make task")}
 				</button>

@@ -527,6 +527,7 @@ async fn a_ticked_box_keeps_nothing_on_a_permission_an_agent_doesnt_hold() {
         level: 1,
         wake: false,
         container: None,
+        notify: Default::default(),
     };
     let (agent, session) = h
         .start_boxed_claude_under(Some("Plan it"), Some(origin))

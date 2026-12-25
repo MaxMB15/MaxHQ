@@ -7,7 +7,9 @@
 
 use std::time::Duration;
 
-use maxhq_protocol::model::{DeviceSettingChange, InboxChange};
+use maxhq_protocol::model::{
+    DeviceSettingChange, InboxChange, ResetNote, Usage, UsagePeriod, UsageSource, UsageWindow,
+};
 
 use super::*;
 use crate::session::recovery::LIMIT_MESSAGE;
@@ -600,4 +602,134 @@ async fn a_reset_that_changes_nothing_carries_on_nobody() {
     eventually("both carry-ons", || carry_ons(&h, server) == 2).await;
     tokio::time::sleep(QUIET).await;
     assert_eq!(all_carry_ons(&h), 2, "one each");
+}
+
+/// The Claude account's week read as `used` percent used, `at` this many
+/// milliseconds in.
+fn week_reads(h: &Harness, at: u64, used: f64) {
+    let usage = Usage {
+        checked_at: Timestamp(at),
+        source: UsageSource::ClaudeProbe,
+        windows: vec![UsageWindow {
+            scope: None,
+            name: None,
+            window_minutes: 10_080,
+            used_percent: used,
+            resets_at: Some(Timestamp(at + LIMIT.as_millis() as u64)),
+            period: UsagePeriod::Rolling,
+            spend: None,
+        }],
+        reset_credits: None,
+        reset_credit_expiry: None,
+    };
+    h.hub.set_usage(h.claude, usage);
+}
+
+#[tokio::test]
+async fn a_refilled_claude_limit_carries_on_a_waiting_agent_now() {
+    let mut h = Harness::new();
+    default_for(&mut h, Vendor::Claude, true).await;
+    let sessions = h.sessions.clone();
+    let watch = tokio::spawn(crate::usage::refill::watch(h.hub.clone(), move |account| {
+        sessions.reset_used(account);
+    }));
+    // The watch follows what comes after it starts.
+    tokio::task::yield_now().await;
+    let (agent, session) = h.start_claude(Some("Fix the build")).await;
+    doing(&h, agent, session, Activity::Busy).await;
+    week_reads(&h, 1_000, 100.0);
+    doing(&h, agent, session, limited(&h)).await;
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(h.count("limits lifted"), 0, "it's still used up");
+
+    // You used a reset, and the next check reads the week as free.
+    week_reads(&h, 2_000, 0.0);
+    h.logged("limits lifted").await;
+    doing(&h, agent, session, Activity::Idle).await;
+    eventually("the carry-on", || carry_ons(&h, session) == 1).await;
+
+    // The reset time and the check after it send no second.
+    reset(&h);
+    checked(&h);
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(carry_ons(&h, session), 1, "only once");
+    assert_eq!(h.count("limits lifted"), 1);
+    watch.abort();
+}
+
+#[tokio::test]
+async fn a_refilled_claude_limit_ends_the_wait_of_an_agent_with_its_switch_off() {
+    let mut h = Harness::new();
+    let (agent, session) = h.start_claude(Some("Fix the build")).await;
+    doing(&h, agent, session, Activity::Busy).await;
+    doing(&h, agent, session, limited(&h)).await;
+    h.sessions.reset_used(h.claude);
+    // A message you queued on it goes once the wait ends, so it ends now.
+    h.logged("limits lifted").await;
+    doing(&h, agent, session, Activity::Idle).await;
+    switch(&mut h, agent, true).await;
+    reset(&h);
+    checked(&h);
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(carry_ons(&h, session), 0, "its switch was off at the reset");
+}
+
+/// Notes `count` resets on the Claude account, until `expires_at`.
+async fn note_resets(h: &mut Harness, count: u32, expires_at: Option<Timestamp>) {
+    let note = ResetNote {
+        account: h.claude,
+        count,
+        expires_at,
+        refilled_at: None,
+    };
+    let outcome = h
+        .act(|key| ClientMessage::UpdateDeviceSettings {
+            key,
+            device: device().id,
+            changes: vec![DeviceSettingChange::ResetNotes { value: vec![note] }],
+        })
+        .await;
+    assert_eq!(outcome, ActionOutcome::Done);
+}
+
+/// The resets noted on the device now.
+fn noted(h: &Harness) -> Vec<ResetNote> {
+    match h.hub.get(&EntityKey::DeviceSettings(device().id)) {
+        Some(Entity::DeviceSettings(settings)) => settings.reset_notes,
+        _ => panic!("the device has settings"),
+    }
+}
+
+#[tokio::test]
+async fn a_refill_marks_the_resets_you_noted_once() {
+    let mut h = Harness::new();
+    note_resets(&mut h, 2, None).await;
+    assert_eq!(noted(&h)[0].refilled_at, None);
+
+    let refilled = h.clock.wall();
+    h.sessions.reset_used(h.claude);
+    eventually("the mark", || noted(&h)[0].refilled_at == Some(refilled)).await;
+    // A second refill before you answer asks nothing new.
+    h.clock.advance(Duration::from_secs(60));
+    h.sessions.reset_used(h.claude);
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(noted(&h)[0].refilled_at, Some(refilled));
+
+    // Your answer takes the mark off.
+    note_resets(&mut h, 1, None).await;
+    assert_eq!(noted(&h)[0].refilled_at, None);
+    assert_eq!(noted(&h)[0].count, 1);
+}
+
+#[tokio::test]
+async fn a_noted_reset_goes_at_its_date() {
+    let mut h = Harness::new();
+    let expires = Timestamp(h.clock.wall().0 + LIMIT.as_millis() as u64);
+    note_resets(&mut h, 1, Some(expires)).await;
+    assert_eq!(noted(&h).len(), 1);
+    reset(&h);
+    // Past its date a refill marks nothing, and the next save drops it.
+    h.sessions.reset_used(h.claude);
+    default_for(&mut h, Vendor::Claude, true).await;
+    assert_eq!(noted(&h), []);
 }

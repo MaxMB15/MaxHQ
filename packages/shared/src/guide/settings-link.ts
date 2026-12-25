@@ -101,6 +101,7 @@ const DEVICE_SPOTS = {
 	checkouts: "files",
 	"clean-up": "files",
 	"saved-files": "files",
+	attachments: "files",
 	pictures: "files",
 	idle: "resources",
 	"agent-memory": "resources",

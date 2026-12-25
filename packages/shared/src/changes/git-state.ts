@@ -6,11 +6,11 @@
 
 import type { AgentId, Changes } from "../bindings";
 import { t } from "../i18n";
-import { windowsShellOf } from "../settings/windows-shell";
-import { supportsTerminals } from "../terminal/select";
+import { shellOn } from "../settings/windows-shell";
+import { runnerOf } from "../terminal/runner";
 import type { ViewState } from "../view/replica";
-import { deviceName, linkForDevice } from "../view/select";
-import { type CommandShell, type PushTarget, shellOf } from "./git-commands";
+import { deviceName } from "../view/select";
+import type { CommandShell, PushTarget } from "./git-commands";
 
 type Branch = Pick<
 	Changes,
@@ -84,34 +84,33 @@ export type GitRunner =
  * lead's folder, where only the lead has a shell.
  */
 export const gitRunner = (view: ViewState, id: AgentId): GitRunner => {
-	let agent = view.tables.agent.get(id);
-	for (let up = agent; up; up = up.parent ? view.tables.agent.get(up.parent) : undefined)
-		agent = up;
-	const workspace = agent && view.tables.workspace.get(agent.workspace);
-	if (!agent || !workspace)
-		return { blocked: t("This agent isn't here. It may still be starting.") };
-	if (agent.control === "observed")
-		return { blocked: t("This agent is in a terminal, so commit and push there.") };
-	if (workspace.location.type === "container")
-		return {
-			blocked: t(
-				"MaxHQ runs no commands in containers yet. Ask the agent to commit and push."
-			),
-			agentCan: true,
-		};
-	const { device } = workspace;
-	if (!supportsTerminals(view, device)) {
-		const name = deviceName(view, device);
-		return linkForDevice(view, device)?.protocol == null
-			? { blocked: t("{{error_device}} isn't connected.", { error_device: name }) }
-			: {
-					blocked: t("Commit and Push need a newer maxd on {{device}}.", {
-						device: name,
-					}),
-					agentCan: true,
-				};
+	const runner = runnerOf(view, id);
+	switch (runner.blocked) {
+		case "gone":
+			return { blocked: t("This agent isn't here. It may still be starting.") };
+		case "terminal":
+			return { blocked: t("This agent is in a terminal, so commit and push there.") };
+		case "container":
+			return {
+				blocked: t(
+					"MaxHQ runs no commands in containers yet. Ask the agent to commit and push."
+				),
+				agentCan: true,
+			};
+		case "away":
+			return {
+				blocked: t("{{error_device}} isn't connected.", {
+					error_device: deviceName(view, runner.workspace.device),
+				}),
+			};
+		case "old":
+			return {
+				blocked: t("Commit and Push need a newer maxd on {{device}}.", {
+					device: deviceName(view, runner.workspace.device),
+				}),
+				agentCan: true,
+			};
+		case undefined:
+			return { agent: runner.agent.id, shell: shellOn(view, runner.workspace.device) };
 	}
-	const windows = view.tables.device.get(device)?.os === "windows";
-	const choice = windowsShellOf(view.tables.device_settings.get(device)?.windows_shell ?? "auto");
-	return { agent: agent.id, shell: shellOf(windows, choice) };
 };

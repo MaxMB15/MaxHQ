@@ -32,7 +32,10 @@ import { color, font, size } from "../../theme";
 import { BannerBar, BannerCard, BannerText } from "../../ui/BannerCard";
 import { Button } from "../../ui/Button";
 import { choose, confirm } from "../../ui/choose";
+import { useAgentDevice } from "../changes/use-changes";
+import { useLetsPhone } from "../phone/everything";
 import { continueTone } from "./compose";
+import { gatedOffer } from "./take-over";
 
 const Parts = ({ parts }: { parts: readonly NotePart[] }) => {
 	return parts.map((part, i) =>
@@ -120,7 +123,10 @@ export const OutsideBanner = ({ agent, device }: { agent: Agent; device: string 
 	const [state, continueHere] = useContinueHere(source, agent.id);
 	const [taken, takeOver] = useTakeOver(source, lead?.id ?? agent.id);
 	const note = outsideNote(agent, device, { link, now });
-	const offer = outsideOffer(agent, lead, note, protocol, link, device);
+	const lets = useLetsPhone(useAgentDevice(agent.id));
+	// Only the session itself can be left by hand, not a sub-agent of it.
+	const byHand = agent.parent === null ? MANUAL_NOTE : [];
+	const offer = gatedOffer(outsideOffer(agent, lead, note, protocol, link, device), lets, byHand);
 	if (offer.kind === "moved")
 		return (
 			<BannerBar>
@@ -144,12 +150,7 @@ export const OutsideBanner = ({ agent, device }: { agent: Agent; device: string 
 		);
 	};
 	// Why the button is off, or how to leave the terminal by hand.
-	const below =
-		offer.kind === "off"
-			? offer.why
-			: offer.kind === "take_over" && agent.parent === null
-				? MANUAL_NOTE
-				: null;
+	const below = offer.kind === "off" ? offer.why : offer.kind === "take_over" ? byHand : [];
 
 	return (
 		<BannerBar>
@@ -194,7 +195,7 @@ export const OutsideBanner = ({ agent, device }: { agent: Agent; device: string 
 								onPress={continueHere}
 							/>
 						)}
-						{below ? (
+						{below.length > 0 ? (
 							<Text style={styles.wait}>
 								<Parts parts={below} />
 							</Text>

@@ -17,6 +17,18 @@ pub fn own_group_tokio(command: &mut tokio::process::Command) -> &mut tokio::pro
     command.process_group(0)
 }
 
+#[allow(unsafe_code)]
+pub fn own_session(command: &mut std::process::Command) -> &mut std::process::Command {
+    // SAFETY: `setsid` is a plain system call, which is safe in a forked
+    // process.
+    unsafe {
+        command.pre_exec(|| {
+            rustix::process::setsid()?;
+            Ok(())
+        })
+    }
+}
+
 /// A process group needs nothing kept to reach it.
 #[derive(Debug)]
 pub struct Kept;

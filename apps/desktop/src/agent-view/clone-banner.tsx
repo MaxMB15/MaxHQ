@@ -2,21 +2,23 @@
 // Copyright (c) 2026 Max Boksem
 
 // Follows the behavior of MIT-licensed code listed in THIRD_PARTY_NOTICES: the
-// banner for a folder whose clone is still running, with Cancel, or that failed
-// or was canceled, with Retry and Remove, and for the files a copy couldn't
-// place there until you dismiss them. Agents can't start in the folder until
+// banner for a folder whose clone is still running, with Stop, or that failed
+// or was stopped, with what to do about it, Retry and Remove, and for the files
+// a copy couldn't place there until you dismiss them. Agents can't start in the folder until
 // the clone is done.
 
 import { Download, FileX } from "lucide-react";
 import { useCallback } from "react";
 
 import { useServices, useView } from "@/app/services";
-import type { WorkspaceId } from "@maxhq/shared/bindings";
+import { CopyField } from "@/components/copy-field";
+import type { Workspace, WorkspaceId } from "@maxhq/shared/bindings";
+import { clonePlace, cloneWording } from "@maxhq/shared/clone/words";
 import type { ActionResult, CloneState, PlaceFailure } from "@maxhq/shared/data/source";
 import { cn } from "@/lib/utils";
 import { sentence } from "@maxhq/shared/status/format";
 import { dismissMissed, missedTitle, useMissed } from "@maxhq/shared/workspaces/missed";
-import { cloneOf, cloneWording } from "@maxhq/shared/workspaces/state";
+import { cloneOf } from "@maxhq/shared/workspaces/state";
 
 import { useSend } from "@maxhq/shared/agent-view/answer";
 import { Spinner } from "./icons";
@@ -150,15 +152,16 @@ type CloneStep = {
 const notDone = ({ lost }: CloneStep): string => lost;
 
 /** The clone's state, with what you can do about it. */
-const Clone = ({ workspace, clone }: { workspace: WorkspaceId; clone: CloneState }) => {
+const Clone = ({ workspace, clone }: { workspace: Workspace; clone: CloneState }) => {
 	useI18n();
 	const { source } = useServices();
+	const view = useView((s) => s.view);
 	const [state, run] = useSend<CloneStep>(
-		useCallback(({ call }) => call(workspace), [workspace]),
+		useCallback(({ call }) => call(workspace.id), [workspace.id]),
 		notDone
 	);
 	const busy = state.state === "sending";
-	const { title, body } = cloneWording(clone);
+	const { title, body, command, said } = cloneWording(clone, clonePlace(view, workspace));
 
 	const spinner = busy ? (
 		<Spinner size={11} className="border-primary-foreground/30 border-t-primary-foreground" />
@@ -179,11 +182,11 @@ const Clone = ({ workspace, clone }: { workspace: WorkspaceId; clone: CloneState
 						onClick={() =>
 							run({
 								call: source.cancelClone,
-								lost: translate("Couldn't cancel the clone."),
+								lost: translate("Couldn't stop the clone."),
 							})
 						}
 					>
-						{translate("Cancel")}
+						{translate("Stop")}
 					</button>
 				) : (
 					<>
@@ -218,7 +221,20 @@ const Clone = ({ workspace, clone }: { workspace: WorkspaceId; clone: CloneState
 				)
 			}
 		>
-			<p className="text-[12px] leading-[1.45] text-muted-foreground">{body}</p>
+			<p className="selectable text-[12px] leading-[1.45] text-muted-foreground">{body}</p>
+			{command ? (
+				<CopyField
+					value={command}
+					label={translate("Command")}
+					copyLabel={translate("Copy command")}
+					className="my-1"
+				/>
+			) : null}
+			{said ? (
+				<p className="selectable font-mono text-[11px] leading-[1.45] break-words text-subtle-foreground">
+					{said}
+				</p>
+			) : null}
 			{clone.state === "cloning" ? (
 				<div className="mt-1">
 					<Bar label={translate("Clone")} percent={clone.percent} />
@@ -241,15 +257,13 @@ export const CloneBanner = ({
 }) => {
 	useI18n();
 	const { source } = useServices();
-	const clone = useView((s) => {
-		const found = s.view.tables.workspace.get(workspace);
-		return found ? cloneOf(found) : null;
-	});
+	const found = useView((s) => s.view.tables.workspace.get(workspace));
+	const clone = found ? cloneOf(found) : null;
 	const missed = useMissed(source, workspace);
 	if (!clone && missed.length === 0) return null;
 	return (
 		<div className={cn("flex flex-col gap-2", className)}>
-			{clone ? <Clone workspace={workspace} clone={clone} /> : null}
+			{found && clone ? <Clone workspace={found} clone={clone} /> : null}
 			{missed.length > 0 ? <Missed workspace={workspace} failed={missed} /> : null}
 		</div>
 	);

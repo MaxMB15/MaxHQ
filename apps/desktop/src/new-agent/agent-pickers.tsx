@@ -4,7 +4,7 @@
 // The pickers that say where a new agent runs and as what: the project or
 // a local folder, the workspace or device, the login, model, effort and
 // mode. The new agent form and a scheduled task's editor both start agents
-// from them; only the form offers the effort.
+// from them; only the form offers the effort and to clone a repository first.
 
 import type { PermissionMode } from "@maxhq/shared/bindings";
 import {
@@ -41,6 +41,8 @@ import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
 // The place picker's entry for a folder, which no project ID can match.
 const FOLDER = "*folder";
+/** Its entry for a repository no device has yet. */
+const CLONE = "*clone";
 
 /** The look of the form's text fields. */
 export const AGENT_FIELD =
@@ -54,6 +56,7 @@ export const AgentPickers = ({
 	now,
 	onPick,
 	effort,
+	clone,
 	children,
 }: {
 	view: ViewState;
@@ -63,6 +66,8 @@ export const AgentPickers = ({
 	onPick: (patch: Partial<Choices>) => void;
 	/** The effort levels and the one picked, for a form that offers them. */
 	effort?: { readonly options: readonly Option[]; readonly value: string };
+	/** Whether the fields that clone a repository show instead of the rest, for a form that has them. */
+	clone?: { readonly open: boolean; readonly show: (open: boolean) => void };
 	/** What shows between the pickers and the folder's field. */
 	children?: React.ReactNode;
 }) => {
@@ -88,20 +93,43 @@ export const AgentPickers = ({
 			label: translate("Use a local folder"),
 			detail: translate("On any connected device"),
 		},
+		...(clone
+			? [
+					{
+						value: CLONE,
+						label: translate("Clone a repository…"),
+						detail: translate("From GitHub, GitLab or any address"),
+					},
+				]
+			: []),
 	];
+	const cloning = clone?.open ?? false;
+	const place = (
+		<Picker
+			label={translate("Project")}
+			value={cloning ? CLONE : folder ? FOLDER : (r.project ?? "")}
+			options={places}
+			onChange={(value) => {
+				clone?.show(value === CLONE);
+				if (value === FOLDER) onPick({ place: "folder" });
+				else if (value !== CLONE)
+					onPick({ place: "project", project: value, workspace: null });
+			}}
+			// The address takes the focus once its fields show.
+			finalFocus={cloning ? () => false : undefined}
+		/>
+	);
+	if (cloning)
+		return (
+			<>
+				<div className="flex">{place}</div>
+				{children}
+			</>
+		);
 	return (
 		<>
 			<div className="flex flex-wrap gap-2">
-				<Picker
-					label={translate("Project")}
-					value={folder ? FOLDER : (r.project ?? "")}
-					options={places}
-					onChange={(value) =>
-						value === FOLDER
-							? onPick({ place: "folder" })
-							: onPick({ place: "project", project: value, workspace: null })
-					}
-				/>
+				{place}
 				{folder ? (
 					<Picker
 						label={translate("Device")}

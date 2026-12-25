@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// A field for a branch, or for what one starts from. It's free text, and
-// as you type it suggests the names that match, each with its PR or that
-// an agent works on it.
+// A field for a branch, for what one starts from, or for a repository to
+// clone. It's free text, and as you type it suggests the names that match, a
+// branch with its PR or that an agent works on it.
 
 import { Autocomplete } from "@base-ui/react/autocomplete";
 import { useMemo, useState } from "react";
 
 import { cn } from "@/lib/utils";
-import { type BranchSuggestion, branchTag, filterBranches } from "@maxhq/shared/new-agent/branch";
+import { type Suggestion, branchTag, filterBranches } from "@maxhq/shared/new-agent/branch";
 
 import { AGENT_FIELD } from "./agent-pickers";
 
@@ -23,16 +23,18 @@ export const SuggestField = ({
 	bad = false,
 	note = null,
 	disabled = false,
+	autoFocus = false,
 }: {
 	label: string;
 	value: string;
 	onChange: (value: string) => void;
-	suggestions: readonly BranchSuggestion[];
+	suggestions: readonly Suggestion[];
 	placeholder: string;
 	/** Whether it can't be used as it is, which the form says why. */
 	bad?: boolean;
 	note?: string | null;
 	disabled?: boolean;
+	autoFocus?: boolean;
 }) => {
 	const shown = useMemo(() => filterBranches(suggestions, value), [suggestions, value]);
 	// An open list hides the rest of the form from screen readers, so it
@@ -50,7 +52,7 @@ export const SuggestField = ({
 				onOpenChange={setOpen}
 				value={value}
 				onValueChange={(next) => onChange(next)}
-				itemToStringValue={(s: BranchSuggestion) => s.name}
+				itemToStringValue={(s: Suggestion) => s.name}
 				disabled={disabled}
 			>
 				<label className="flex flex-col gap-1.5">
@@ -59,6 +61,7 @@ export const SuggestField = ({
 					</span>
 					<Autocomplete.Input
 						placeholder={placeholder}
+						autoFocus={autoFocus}
 						spellCheck={false}
 						autoComplete="off"
 						aria-invalid={bad}
@@ -76,7 +79,7 @@ export const SuggestField = ({
 					>
 						<Autocomplete.Popup className="max-h-[min(280px,var(--available-height))] w-(--anchor-width) overflow-y-auto rounded-[10px] border border-input bg-popover p-[5px] text-foreground shadow-menu outline-none">
 							<Autocomplete.List className="flex flex-col">
-								{(s: BranchSuggestion) => {
+								{(s: Suggestion) => {
 									const tag = branchTag(s);
 									return (
 										<Autocomplete.Item

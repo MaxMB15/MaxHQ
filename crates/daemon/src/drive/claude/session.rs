@@ -42,6 +42,7 @@ use super::convo::{self, Convo, Ended};
 use super::limits;
 use super::tools;
 use super::wire::{self, clip, number, text};
+use crate::drive::mcp::Servers;
 use crate::drive::{
     slash, Action, ChildExit, Driver, Effects, HeldLine, JobDone, Keeper, Login, Place, ToolDone,
 };
@@ -92,6 +93,8 @@ pub struct ClaudeSession {
     pid: Option<u32>,
     /// The model the CLI reports.
     model: Option<String>,
+    /// The MCP servers the CLI is set up with.
+    mcp: Servers,
     /// A short name, from the first prompt.
     title: Option<String>,
     /// When the driver started.
@@ -198,6 +201,7 @@ impl ClaudeSession {
             session_id: None,
             pid: None,
             model: None,
+            mcp: Servers::default(),
             title: None,
             started_at: now,
             last_activity_at: now,
@@ -471,6 +475,7 @@ impl ClaudeSession {
         if let Some(mode) = text(line, "permissionMode").and_then(wire::mode_from) {
             self.effective = Some(mode);
         }
+        self.mcp.claude(line);
         if self.convo.turn.is_none() {
             // A turn the CLI starts itself, such as when a background task
             // ends, has no prompt of its own.
@@ -913,6 +918,8 @@ impl ClaudeSession {
             ended_with: None,
             cli: None,
             queued_switch: None,
+            mcp: self.mcp.shown(),
+            notify: None,
         }
     }
 
@@ -1010,7 +1017,9 @@ impl Driver for ClaudeSession {
             // the prompts it waits on.
             self.initialize(false, fx);
         }
-        if !fresh {
+        if fresh {
+            self.mcp.starts_over();
+        } else {
             // The CLI ran on while `maxd` was away, and read its tools
             // from a `maxd` that may have had fewer.
             self.tools_changed(fx);
@@ -1088,6 +1097,13 @@ impl Driver for ClaudeSession {
         }
     }
 
+    fn limits_lifted(&mut self, fx: &mut Effects) {
+        // A transcript still being read reports the limit again at its end.
+        if self.seeding.is_none() && !self.exited {
+            self.lift(fx);
+        }
+    }
+
     fn tool_done(&mut self, done: ToolDone, fx: &mut Effects) {
         if let Some(waiting) = &mut self.seeding {
             waiting.push(seed::Later::ToolDone(done));
@@ -1101,6 +1117,7 @@ impl Driver for ClaudeSession {
         if known.id == self.lead() {
             self.started_at = known.started_at;
             self.last_activity_at = known.last_activity_at;
+            self.mcp = Servers::known(known.mcp_servers());
         }
     }
 

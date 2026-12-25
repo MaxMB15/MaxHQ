@@ -10,21 +10,12 @@ import { FORK_WORDS } from "@maxhq/shared/agent-view/fork";
 import { REWIND_WORDS } from "@maxhq/shared/agent-view/rewind";
 import { t } from "@maxhq/shared/i18n";
 
-import type { Choice, SheetPage } from "../../ui/choose-sheet";
-import { NEEDS_SWITCH, switchLine } from "../phone/switch-line";
-
-// A page with one choice, which needs the phone's switch. Unless the agent's
-// device `lets` this phone do everything, it's grayed out and the footer
-// says where to turn that on.
-const gated = (title: string, choice: Choice, lets: boolean): SheetPage => ({
-	title,
-	sections: [{ choices: [lets ? choice : { ...choice, disabled: true, note: t(NEEDS_SWITCH) }] }],
-	...(lets ? {} : { footer: switchLine() }),
-});
+import type { SheetPage } from "../../ui/choose-sheet";
+import { gatedPage } from "../phone/switch-line";
 
 /** The reply's page. Starting an agent needs the phone's switch. */
 export const replySheet = (lets: boolean, onFork: () => void): SheetPage =>
-	gated(
+	gatedPage(
 		t("Reply"),
 		{ label: FORK_WORDS.label, icon: "fork", detail: FORK_WORDS.about, pick: onFork },
 		lets
@@ -39,7 +30,7 @@ export const messageSheet = (
 	lets: boolean,
 	onRewind: () => void
 ): SheetPage =>
-	gated(
+	gatedPage(
 		t("Your message"),
 		{
 			label: REWIND_WORDS.label,

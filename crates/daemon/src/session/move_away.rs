@@ -174,6 +174,8 @@ impl AwayMove {
             brief: said.brief,
             container: self.leaves.clone(),
             unsaved: None,
+            // Only its device says so, which is too little to turn it down.
+            notify: None,
         })
     }
 }

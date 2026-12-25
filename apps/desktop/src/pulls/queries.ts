@@ -16,6 +16,8 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 
+import { useEffect, useRef } from "react";
+
 import { useServices, useSteadyView } from "@/app/services";
 import type {
 	DeviceId,
@@ -40,6 +42,7 @@ import {
 	setAutoMerge,
 } from "@maxhq/shared/pulls/act";
 import { readOf } from "@maxhq/shared/pulls/read";
+import { mergeWaitOf } from "@maxhq/shared/pulls/waits";
 import { useGithubSignIn as useGithubSignInOn } from "@maxhq/shared/settings/github-sign-in";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
@@ -80,6 +83,18 @@ export const useBranches = (project: ProjectId | undefined) => {
 		queryFn: async () => readOf(await source.listBranches(project!), "branches"),
 		enabled: project !== undefined,
 	});
+};
+
+/** Reads a PR again once the device that watches its merge says what became of it. */
+export const useMergeWaitReads = (key: PullKey): void => {
+	const queries = useQueryClient();
+	const changed = mergeWaitOf(useSteadyView(), key)?.changed_at ?? null;
+	const read = useRef(changed);
+	useEffect(() => {
+		if (read.current === changed) return;
+		read.current = changed;
+		void dropPull(queries, key);
+	}, [queries, key, changed]);
 };
 
 // How often an open PR that shows is read again, so Merge knows of a check

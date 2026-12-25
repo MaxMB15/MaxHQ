@@ -88,6 +88,8 @@ describe("saveDraft", () => {
 			state: "refused",
 			reason: "No room",
 		});
+		// Such as a phone whose switch is off, which can't turn a webhook on.
+		expect(source.setHookOn).not.toHaveBeenCalled();
 		source.saveTask.mockRejectedValueOnce(new Error("gone"));
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 		expect(await saveDraft(source, view, hookDraft(), "mac", true, "t1")).toEqual({

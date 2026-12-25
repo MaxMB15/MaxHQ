@@ -209,6 +209,7 @@ export const ACTIONS: Case[] = [
 			start: 1_700_000,
 		},
 	],
+	["dismissMcp", (s) => s.dismissMcp("agent-1"), { kind: "dismiss_mcp", agent: "agent-1" }],
 	["deleteAgent", (s) => s.deleteAgent("agent-1"), { kind: "delete_agent", agent: "agent-1" }],
 	[
 		"deleteAgent",
@@ -327,6 +328,31 @@ export const ACTIONS: Case[] = [
 		{ kind: "set_project_saving", device: "dev-1", project: "project-1", large: true },
 	],
 	[
+		"setProjectCommands",
+		(s) => s.setProjectCommands("dev-1", "project-1", [{ name: "Test", command: "pnpm test" }]),
+		{
+			kind: "set_project_commands",
+			device: "dev-1",
+			project: "project-1",
+			commands: [{ name: "Test", command: "pnpm test" }],
+		},
+	],
+	[
+		"findProjectCommands",
+		(s) => s.findProjectCommands("dev-1", "/Users/me/example-app"),
+		{ kind: "find_project_commands", device: "dev-1", path: "/Users/me/example-app" },
+	],
+	[
+		"setProjectNotify",
+		(s) => s.setProjectNotify("dev-1", "project-1", "needs_you"),
+		{
+			kind: "set_project_notify",
+			device: "dev-1",
+			project: "project-1",
+			level: "needs_you",
+		},
+	],
+	[
 		"readSavedFiles",
 		(s) => s.readSavedFiles("dev-1"),
 		{ kind: "read_saved_files", device: "dev-1" },
@@ -355,6 +381,17 @@ export const ACTIONS: Case[] = [
 		"addProjectFolder",
 		(s) => s.addProjectFolder("dev-1", "/Users/you/code/comet"),
 		{ kind: "add_project_folder", device: "dev-1", path: "/Users/you/code/comet" },
+	],
+	[
+		"cloneUrl",
+		(s) => s.cloneUrl("dev-1", "https://github.com/owner/comet.git", "~/code", "comet"),
+		{
+			kind: "clone_url",
+			device: "dev-1",
+			url: "https://github.com/owner/comet.git",
+			parent: "~/code",
+			name: "comet",
+		},
 	],
 	[
 		"removeCommandRule",

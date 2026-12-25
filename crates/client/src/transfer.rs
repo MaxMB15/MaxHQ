@@ -753,10 +753,11 @@ impl Transfers {
             Ok(Fetched::Media(media)) => Ok(media),
             Ok(_) => unreachable!("media lands in the cache"),
             Err(TransferError::Failed {
-                code: code @ (ErrorCode::Outside | ErrorCode::BadPath),
+                code: code @ (ErrorCode::Outside | ErrorCode::NotKept | ErrorCode::BadPath),
                 message,
             }) => Ok(Media::Refused {
                 outside: code == ErrorCode::Outside,
+                gone: code == ErrorCode::NotKept,
                 message,
             }),
             Err(err) => Err(err),
