@@ -7,15 +7,14 @@
 // stands, with a bar while it downloads, and offers Install, Remove, Try
 // again or the licenses it waits on.
 
-import { t, useI18n } from "@maxhq/shared/i18n";
+import { useAction } from "@maxhq/shared/lib/use-action";
+import { useI18n } from "@maxhq/shared/i18n";
 
 import { useState } from "react";
 
 import { useServices } from "@/app/services";
 import { ConfirmButton, Row, SECONDARY, Section, StatusNote } from "@/settings/controls";
-import { failureOf, type Note } from "@/settings/result";
 import type { DeviceId, HelperTool, ToolKind, ToolPlace } from "@maxhq/shared/bindings";
-import type { ActionResult } from "@maxhq/shared/data/source";
 import { registryNames, registryOf } from "@maxhq/shared/hosts/registry";
 import {
 	HELPER_NAME,
@@ -59,26 +58,6 @@ export const ProgressBar = ({ progress, label }: { progress: InstallProgress; la
 	);
 };
 
-/** Sends one install or removal, with the note that says how it went. */
-const useSend = () => {
-	const [busy, setBusy] = useState(false);
-	const [note, setNote] = useState<Note | null>(null);
-	const send = async (what: string, call: () => Promise<ActionResult>) => {
-		setBusy(true);
-		setNote({ text: t("Sending"), error: false });
-		try {
-			const failure = failureOf(await call());
-			setNote(failure ? { text: failure, error: true } : null);
-		} catch (error) {
-			console.warn(`Couldn't ${what}`, error);
-			setNote({ text: t("Couldn't reach it. Try again."), error: true });
-		} finally {
-			setBusy(false);
-		}
-	};
-	return { busy, note, send };
-};
-
 const InstallRow = ({
 	device,
 	row,
@@ -93,12 +72,12 @@ const InstallRow = ({
 	const { t } = useI18n();
 
 	const { source } = useServices();
-	const { busy, note, send } = useSend();
+	const { busy, note, run } = useAction();
 	const { tool, name, status, progress } = row;
 	const install = () =>
-		void send(t("install the tool"), () => source.installTool(device, tool.place, tool.kind));
+		void run(t("Sending"), () => source.installTool(device, tool.place, tool.kind));
 	const remove = () =>
-		void send(t("remove the tool"), () => source.removeTool(device, tool.place, tool.kind));
+		void run(t("Sending"), () => source.removeTool(device, tool.place, tool.kind));
 	const state = tool.state.type;
 	const installed = state === "idle" && tool.version !== null;
 	const sub =
@@ -164,7 +143,7 @@ const MissingRow = ({
 	const { t } = useI18n();
 
 	const { source } = useServices();
-	const { busy, note, send } = useSend();
+	const { busy, note, run } = useAction();
 	const name = HELPER_NAME[tool];
 	const kind: ToolKind = { type: "helper", tool };
 	return (
@@ -175,9 +154,7 @@ const MissingRow = ({
 				className={SECONDARY}
 				aria-label={t("Install {{name}}", { name: name })}
 				disabled={!live || busy}
-				onClick={() =>
-					void send(t("install the tool"), () => source.installTool(device, HOST, kind))
-				}
+				onClick={() => void run(t("Sending"), () => source.installTool(device, HOST, kind))}
 			>
 				{t("Install")}
 			</button>

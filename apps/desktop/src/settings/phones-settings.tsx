@@ -17,6 +17,7 @@ import { useServices, useSteadyView } from "@/app/services";
 import { ConsentCard } from "@/components/consent-card";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
+import { useAction } from "@maxhq/shared/lib/use-action";
 import type { DeviceId, PhoneDevice, PhoneId, PhonePairing } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { awaitingSignIn, CODE_MINUTES } from "@maxhq/shared/settings/network-access";
@@ -33,9 +34,13 @@ import { formatDuration } from "@maxhq/shared/status/format";
 import { ConfirmButton, FIELD, PRIMARY, Row, SECONDARY, Section, StatusNote } from "./controls";
 import { DeviceTicks, useTicks } from "./login-parts";
 import { failureOf, type Note } from "./result";
-import { Pick } from "./snooze-presets";
+import { SettingPicker } from "./setting-picker";
 import { showPlace } from "./store";
 import { formatList, t as translate, useI18n } from "@maxhq/shared/i18n";
+
+// Scrolls what just opened into view, since it opens under the button and
+// can fall past the window's edge.
+const reveal = (opened: HTMLElement | null): void => opened?.scrollIntoView?.({ block: "nearest" });
 
 const PHONE_DEVICES = "phone-devices";
 
@@ -73,8 +78,7 @@ const AddPhone = ({ devices }: { devices: readonly PhoneDevice[] }) => {
 	const [ticked, setTicked] = useTicks(targets);
 	const [chosen, setChosen] = useState<DeviceId | null>(null);
 	const [pairing, setPairing] = useState<{ code: PhonePairing; from: number } | null>(null);
-	const [busy, setBusy] = useState(false);
-	const [note, setNote] = useState<Note | null>(null);
+	const { busy, note, run } = useAction();
 
 	const tickedList = reachable(devices).filter((d) => ticked.has(d));
 	const through =
@@ -90,28 +94,19 @@ const AddPhone = ({ devices }: { devices: readonly PhoneDevice[] }) => {
 
 	const show = async () => {
 		if (through === null) return;
-		setBusy(true);
-		setNote(null);
 		setPairing(null);
 		// The clock this render read, a second at most behind.
 		const from = now;
-		try {
-			const result = await source.beginPhonePair(
-				through,
-				tickedList.filter((d) => d !== through)
-			);
-			if (result.status === "ok") setPairing({ code: result.data, from });
-			else
-				setNote({
-					text: failureOf(result) ?? translate("Couldn't start pairing."),
-					error: true,
-				});
-		} catch (error) {
-			console.warn(translate("Couldn't start pairing"), error);
-			setNote({ text: translate("Couldn't start pairing. Try again."), error: true });
-		} finally {
-			setBusy(false);
-		}
+		const begun = await run(
+			null,
+			() =>
+				source.beginPhonePair(
+					through,
+					tickedList.filter((d) => d !== through)
+				),
+			{ failed: translate("Couldn't start pairing. Try again.") }
+		);
+		if (begun?.status === "ok") setPairing({ code: begun.data, from });
 	};
 
 	const name = (device: DeviceId) => devices.find((d) => d.device === device)?.name ?? device;
@@ -141,7 +136,7 @@ const AddPhone = ({ devices }: { devices: readonly PhoneDevice[] }) => {
 				{tickedList.length > 1 && through !== null ? (
 					<span className="flex items-center gap-2 text-[12.5px] text-foreground">
 						{translate("Pair through")}
-						<Pick
+						<SettingPicker
 							label={translate("Pair through")}
 							value={through}
 							options={tickedList.map((d) => ({ value: d, label: name(d) }))}
@@ -168,7 +163,7 @@ const AddPhone = ({ devices }: { devices: readonly PhoneDevice[] }) => {
 						<NoPushKey missing={withoutPushKey(view, paired)} />
 					</div>
 				) : pairing && !expired ? (
-					<div className="flex items-end gap-4">
+					<div ref={reveal} className="flex items-end gap-4">
 						<Code pairing={pairing.code} />
 						<span className="text-xs text-muted-foreground">
 							{translate(
@@ -282,73 +277,39 @@ const Phones = () => {
 			),
 		[view, phones]
 	);
-	const [busy, setBusy] = useState(false);
-	const [note, setNote] = useState<Note | null>(null);
+	const { busy, note, setNote, run } = useAction();
 	// The phone whose card asks before it may do everything.
 	const [asking, setAsking] = useState<PhoneId | null>(null);
 
-	const remove = async (phone: string) => {
-		setBusy(true);
-		setNote(null);
-		try {
-			const failure = failureOf(await source.removePhone(phone));
-			if (failure) setNote({ text: failure, error: true });
-		} catch (error) {
-			console.warn(translate("Couldn't remove a phone"), error);
-			setNote({ text: translate("Couldn't remove it. Try again."), error: true });
-		} finally {
-			setBusy(false);
-		}
-	};
+	const remove = (phone: string) =>
+		run(null, () => source.removePhone(phone), {
+			failed: translate("Couldn't remove it. Try again."),
+		});
 
 	const renew = async (phone: PhoneId) => {
-		setBusy(true);
-		setNote(null);
-		try {
-			const result = await source.renewPhoneCodes(phone);
-			if (result.status === "error") {
-				setNote({
-					text: failureOf(result) ?? translate("Couldn't make a new code."),
-					error: true,
-				});
-			} else if (result.data.length > 0) {
-				setNote({ text: noCode(result.data), error: true });
-			} else {
-				setNote({
-					text: translate("Open MaxHQ on the phone within {{minutes}} minutes.", {
-						minutes: CODE_MINUTES,
-					}),
-					error: false,
-				});
-			}
-		} catch (error) {
-			console.warn(translate("Couldn't make a new code for a phone"), error);
-			setNote({ text: translate("Couldn't make a new code. Try again."), error: true });
-		} finally {
-			setBusy(false);
-		}
+		const made = await run(null, () => source.renewPhoneCodes(phone), {
+			failed: translate("Couldn't make a new code. Try again."),
+		});
+		if (made?.status !== "ok") return;
+		setNote(
+			made.data.length > 0
+				? { text: noCode(made.data), error: true }
+				: {
+						text: translate("Open MaxHQ on the phone within {{minutes}} minutes.", {
+							minutes: CODE_MINUTES,
+						}),
+						error: false,
+					}
+		);
 	};
 
 	const setEverything = async (phone: PhoneId, everything: boolean) => {
-		setBusy(true);
-		setNote(null);
-		try {
-			const result = await source.setPhoneEverything(phone, everything);
-			if (result.status === "error") {
-				setNote({
-					text: failureOf(result) ?? translate("Couldn't change it."),
-					error: true,
-				});
-			} else if (result.data.length > 0) {
-				setNote({ text: unreached(result.data, everything), error: true });
-			}
-		} catch (error) {
-			console.warn(translate("Couldn't change what a phone may do"), error);
-			setNote({ text: translate("Couldn't change it. Try again."), error: true });
-		} finally {
-			setAsking(null);
-			setBusy(false);
-		}
+		const set = await run(null, () => source.setPhoneEverything(phone, everything), {
+			failed: translate("Couldn't change it. Try again."),
+		});
+		if (set?.status === "ok" && set.data.length > 0)
+			setNote({ text: unreached(set.data, everything), error: true });
+		setAsking(null);
 	};
 
 	return (
@@ -433,7 +394,7 @@ const Phones = () => {
 							/>
 						</Row>
 						{asking === phone.id ? (
-							<div className="border-t border-sidebar-border px-4 py-3">
+							<div ref={reveal} className="border-t border-sidebar-border px-4 py-3">
 								<ConsentCard
 									title={translate("Let {{name}} do everything?", {
 										name: phone.name,

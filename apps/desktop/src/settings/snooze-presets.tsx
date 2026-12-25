@@ -8,8 +8,7 @@
 // moved to @maxhq/shared/view/snooze, a plain text field stands in for the
 // number field, and the parts take MaxHQ's look.
 
-import { Select } from "@base-ui/react/select";
-import { Check, ChevronDown, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { type FocusEvent, type KeyboardEvent, useState } from "react";
 
 import { useServices } from "@/app/services";
@@ -39,10 +38,9 @@ import {
 } from "@maxhq/shared/view/snooze";
 
 import { FIELD, SECONDARY } from "./controls";
+import { NUMBER_FIELD } from "./number-field";
+import { type Choice, SettingPicker } from "./setting-picker";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
-
-/** One choice in a picker. */
-export type Choice<T extends string> = { readonly value: T; readonly label: string };
 
 const WHEN_LABELS: Record<SnoozeWhen, string> = {
 	after: "In",
@@ -67,89 +65,6 @@ const UNITS: readonly SnoozeUnit[] = ["minutes", "hours", "days"];
 const ONE_UNIT: Record<SnoozeUnit, string> = { minutes: "minute", hours: "hour", days: "day" };
 
 const formatTime = (date: Date): string => formatClock(date.getTime());
-
-// A small picker that shows only its pick, as the row reads like a sentence.
-// The default editor setting uses it too.
-export const Pick = <T extends string>({
-	label,
-	value,
-	options,
-	onChange,
-	className,
-}: {
-	label: string;
-	value: T;
-	options: readonly Choice<T>[];
-	onChange: (value: T) => void;
-	className?: string;
-}) => {
-	useI18n();
-	const shown = options.find((o) => o.value === value)?.label ?? "";
-	return (
-		<Select.Root
-			value={value}
-			onValueChange={(next) => {
-				const found = options.find((o) => o.value === next);
-				if (found) onChange(found.value);
-			}}
-		>
-			<Select.Trigger
-				// A combobox takes no name from its text, so it says both here.
-				aria-label={`${label}, ${shown}`}
-				className={cn(
-					"inline-flex h-7 min-w-0 items-center justify-between gap-1.5 rounded-[7px] border border-input bg-secondary pr-[7px] pl-2.5 text-xs outline-none",
-					"hover:border-hover-card-border focus-visible:border-primary focus-visible:shadow-focus",
-					"data-popup-open:border-primary data-popup-open:shadow-focus",
-					className
-				)}
-			>
-				<Select.Value className="min-w-0 truncate font-[550] text-foreground">
-					{() => shown}
-				</Select.Value>
-				<ChevronDown
-					aria-hidden
-					size={12}
-					strokeWidth={2.4}
-					className="text-muted-foreground"
-				/>
-			</Select.Trigger>
-			<Select.Portal>
-				<Select.Positioner
-					data-snooze-picker=""
-					sideOffset={6}
-					align="start"
-					alignItemWithTrigger={false}
-					className="z-[140] outline-none"
-				>
-					<Select.Popup className="max-h-[min(320px,var(--available-height))] min-w-[var(--anchor-width)] overflow-y-auto rounded-[10px] border border-input bg-popover p-[5px] text-foreground shadow-menu outline-none">
-						<Select.List className="flex flex-col">
-							{options.map((option) => (
-								<Select.Item
-									key={option.value}
-									value={option.value}
-									label={option.label}
-									className="flex cursor-default items-center gap-2.5 rounded-md px-2 py-[6px] text-[12.5px] outline-none select-none data-highlighted:bg-accent data-selected:bg-primary/12"
-								>
-									<Select.ItemText className="flex-1 truncate">
-										{option.label}
-									</Select.ItemText>
-									<Select.ItemIndicator>
-										<Check
-											aria-hidden
-											size={14}
-											strokeWidth={2.6}
-											className="text-primary"
-										/>
-									</Select.ItemIndicator>
-								</Select.Item>
-							))}
-						</Select.List>
-					</Select.Popup>
-				</Select.Positioner>
-			</Select.Portal>
-		</Select.Root>
-	);
-};
 
 const DurationFields = ({
 	minutes,
@@ -192,9 +107,9 @@ const DurationFields = ({
 				}}
 				spellCheck={false}
 				autoComplete="off"
-				className={cn(FIELD, "h-7 w-[64px] text-right tabular-nums")}
+				className={cn(NUMBER_FIELD, "h-7 w-[64px]")}
 			/>
-			<Pick
+			<SettingPicker
 				label={translate("Unit")}
 				value={unit}
 				options={UNITS.map((value) => ({
@@ -226,7 +141,7 @@ const PresetFields = ({
 	const [memory, setMemory] = useState<SnoozeKindMemory>({ minutes: 60, time: "09:00" });
 	return (
 		<span className="flex items-center gap-2">
-			<Pick
+			<SettingPicker
 				label={translate("When")}
 				value={snoozeWhenOf(preset)}
 				options={whenChoices()}
@@ -315,7 +230,7 @@ export const SnoozePresetsEditor = () => {
 		const next = e.relatedTarget;
 		if (list.contains(next)) return;
 		// A picker's options open outside the list, so moving into them isn't leaving it.
-		if (next instanceof Element && next.closest("[data-snooze-picker]")) return;
+		if (next instanceof Element && next.closest("[data-picker-list]")) return;
 		// Waits for the amount field's own blur to save first.
 		queueMicrotask(() => {
 			if (!list.contains(document.activeElement)) {

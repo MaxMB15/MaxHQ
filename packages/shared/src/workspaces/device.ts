@@ -10,6 +10,9 @@ import { formatNumber, t } from "../i18n";
 import type { DeviceId, Timestamp } from "../bindings";
 import type { ActionResult } from "../data/source";
 import { offersSnapshots } from "../hosts/snapshots";
+import { unsavedOf } from "../hosts/unsaved";
+import { isWorking } from "../status/activity";
+import { plural } from "../status/format";
 import { all, type ViewState } from "../view/replica";
 import { deviceName } from "../view/select";
 import {
@@ -93,3 +96,37 @@ export const showsSnapshots = (
 ): boolean =>
 	offersSnapshots(view, workspace.device) &&
 	actions.some((action) => action === "start" || action === "stop");
+
+/**
+ * What to ask before a workspace stops: which agents it cuts off and what
+ * isn't saved in it, or null when it cuts nothing off.
+ */
+export const stopQuestion = (
+	view: ViewState,
+	workspace: MadeWorkspace,
+	now: Timestamp
+): { readonly title: string; readonly detail: string; readonly action: string } | null => {
+	const working = all(view, "agent").filter(
+		(agent) => agent.workspace === workspace.id && isWorking(agent.activity)
+	).length;
+	const unsaved = unsavedOf(workspace, now);
+	if (working === 0 && !unsaved?.any) return null;
+	return {
+		title: t("Stop {{instance}}?", { instance: workspace.location.instance }),
+		detail: [
+			working > 0
+				? t("Working there now, and cut off mid-step: {{agents}}.", {
+						agents: plural(working, "agent"),
+					})
+				: null,
+			unsaved?.any
+				? t("Only in the container: {{work}}. It's there again once you start it.", {
+						work: unsaved.text,
+					})
+				: null,
+		]
+			.filter((line) => line !== null)
+			.join(" "),
+		action: t("Stop"),
+	};
+};

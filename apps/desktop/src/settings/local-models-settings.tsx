@@ -14,6 +14,7 @@ import { useState } from "react";
 import { useServices, useSteadyView } from "@/app/services";
 import { Switch } from "@/components/ui/switch";
 import { Picker } from "@/new-agent/picker";
+
 import type { DeviceId, KvCacheType } from "@maxhq/shared/bindings";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 import { type LocalSettings, localSettingsOf } from "@maxhq/shared/local-models/models";
@@ -32,14 +33,15 @@ import {
 } from "@maxhq/shared/local-models/settings-page";
 import { gpuLimitText, runtimeSupportText, tooSlowLabel } from "@maxhq/shared/local-models/wording";
 import { settingsWhy } from "@maxhq/shared/settings/device-settings";
+import { savePart, useDeviceSave } from "@maxhq/shared/settings/use-device-save";
 import type { ViewState } from "@maxhq/shared/view/replica";
 import { deviceName, linkForDevice } from "@maxhq/shared/view/select";
 
 import { Row, SECONDARY, Section } from "./controls";
-import { savePart, useDeviceSave } from "@maxhq/shared/settings/use-device-save";
-import { NumberField } from "./number-field";
 import { ModelsSection } from "./local-models-catalog";
 import { ServersSection } from "./local-models-servers";
+import { NumberField } from "./number-field";
+import { SettingPicker } from "./setting-picker";
 import { showPlace, useSettings } from "./store";
 
 /** The page's headings and labels, for the settings search. */
@@ -140,7 +142,7 @@ const DeviceBody = ({ device, view }: { device: DeviceId; view: ViewState }) => 
 					}
 					note={noteFor("local_models")}
 				>
-					<Picker
+					<SettingPicker
 						label={translate("Default model")}
 						value={defaultModelValue(settings)}
 						options={defaultModelOptions(view, device, settings)}
@@ -222,7 +224,7 @@ const DeviceBody = ({ device, view }: { device: DeviceId; view: ViewState }) => 
 							}
 							note={noteFor("local_models.kv_type")}
 						>
-							<Picker
+							<SettingPicker
 								label={translate("KV cache")}
 								value={settings.kv_type}
 								options={kvTypeOptions()}
@@ -242,7 +244,7 @@ const DeviceBody = ({ device, view }: { device: DeviceId; view: ViewState }) => 
 							}
 							note={noteFor("local_models.context")}
 						>
-							<Picker
+							<SettingPicker
 								label={translate("Context size")}
 								value={String(settings.context)}
 								options={contextOptions(settings.context)}

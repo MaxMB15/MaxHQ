@@ -27,6 +27,7 @@ import {
 import { t } from "../i18n";
 import type { Option } from "../new-agent/spec";
 import { plural } from "../status/format";
+import { presetOptions } from "../settings/presets";
 import { all, type ViewState } from "../view/replica";
 import { linkForDevice } from "../view/select";
 
@@ -77,23 +78,13 @@ export const TOKEN_DAY_PRESETS = [1, 2, 7] as const;
 /** Hours before a token ends that the next is made, to pick from. */
 export const ROTATE_HOUR_PRESETS = [1, 6, 12] as const;
 
-/** The presets with `current` among them, so a value set elsewhere shows. */
-const withCurrent = (
-	offered: readonly number[],
-	current: number,
-	text: (value: number) => string
-): Option[] =>
-	(offered.includes(current) ? [...offered] : [...offered, current])
-		.sort((a, b) => a - b)
-		.map((value) => ({ value: String(value), label: text(value) }));
-
 /** How long a token lasts. */
 export const tokenDayOptions = (current: number): Option[] =>
-	withCurrent(TOKEN_DAY_PRESETS, current, (days) => plural(days, "day"));
+	presetOptions(TOKEN_DAY_PRESETS, current, (days) => plural(days, "day"));
 
 /** How long before a token ends the next is made. */
 export const rotateHourOptions = (current: number): Option[] =>
-	withCurrent(ROTATE_HOUR_PRESETS, current, (hours) => plural(hours, "hour"));
+	presetOptions(ROTATE_HOUR_PRESETS, current, (hours) => plural(hours, "hour"));
 
 /** What a container's token may do, as the API switch picks. */
 export const scopesOf = (settings: ContainerTokenFields): string[] =>

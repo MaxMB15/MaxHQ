@@ -20,15 +20,15 @@ describe("auto-settle days", () => {
 	it("says why other text isn't days", () => {
 		expect(parseSettleDays("91")).toEqual({
 			ok: false,
-			reason: "91 isn't a number of days. Use 0 to 90.",
+			reason: "Type 0 to 90 days.",
 		});
 		expect(parseSettleDays("2.5")).toEqual({
 			ok: false,
-			reason: "2.5 isn't a number of days. Use 0 to 90.",
+			reason: "Type 0 to 90 days.",
 		});
 		expect(parseSettleDays("")).toEqual({
 			ok: false,
-			reason: "Nothing isn't a number of days. Use 0 to 90.",
+			reason: "Type 0 to 90 days.",
 		});
 	});
 

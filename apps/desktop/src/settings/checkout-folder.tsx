@@ -7,8 +7,10 @@
 
 import { cn } from "@/lib/utils";
 import { PathField } from "@/paths/path-field";
+
 import type { DeviceId } from "@maxhq/shared/bindings";
 import { useI18n } from "@maxhq/shared/i18n";
+import type { SettingBlock } from "@maxhq/shared/settings/device-settings";
 import { useCheckoutFolder } from "@maxhq/shared/settings/use-worktrees";
 
 import { FIELD, PRIMARY, SECONDARY, StatusNote } from "./controls";
@@ -24,13 +26,13 @@ export const CheckoutFolderRow = ({
 	device: DeviceId;
 	/** The folder the device keeps, or null for the default. */
 	kept: string | null;
-	/** Why it can't change now, such as the device being offline. */
-	why: string | null;
+	/** Whether they can't change now, and why. */
+	why: SettingBlock;
 	note: Note | null;
 	onSave: (folder: string | null) => void;
 }) => {
 	const { t } = useI18n();
-	const off = why !== null;
+	const off = why.off;
 	const field = useCheckoutFolder(kept, onSave);
 	return (
 		<form
@@ -55,7 +57,7 @@ export const CheckoutFolderRow = ({
 				className={cn(FIELD, "text-xs")}
 			/>
 			<p className="selectable text-xs text-muted-foreground">
-				{why ??
+				{why.reason ??
 					t(
 						"When a move makes a checkout of the agent's project here, it goes in this folder. The move's card names it, and nothing is made before you approve."
 					)}

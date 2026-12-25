@@ -10,26 +10,28 @@
 import { type Services, useServices, useSteadyView } from "@/app/services";
 import { requestConfirm } from "@/components/confirm";
 import { Switch } from "@/components/ui/switch";
-import { Picker } from "@/new-agent/picker";
+
 import type { DeviceId, ProjectId } from "@maxhq/shared/bindings";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 import { useNow } from "@maxhq/shared/lib/clock";
+import type { SettingBlock } from "@maxhq/shared/settings/device-settings";
 import {
 	deleteSavedQuestion,
 	SAVED_FILES_WORDS,
-	saveLargeHint,
 	type SavedFiles,
 	savedFilesHint,
 	savedFilesOf,
 	savedFilesRows,
 	savedSpaceText,
+	saveLargeHint,
 } from "@maxhq/shared/settings/saved-files";
+import type { PartSave } from "@maxhq/shared/settings/use-device-save";
 import { useProjectSaving, useSavedSpace } from "@maxhq/shared/settings/use-saved-files";
 import { deviceName } from "@maxhq/shared/view/select";
 import { isLive } from "@maxhq/shared/workspaces/state";
 
 import { Row, SECONDARY, Section } from "./controls";
-import type { PartSave } from "@maxhq/shared/settings/use-device-save";
+import { SettingPicker } from "./setting-picker";
 import { deviceCardId } from "./store";
 
 /** The card's heading and labels, for the settings search and the guide. */
@@ -85,12 +87,12 @@ export const SavedFilesCard = ({
 	/** The device's system. */
 	os: string | undefined;
 	shown: SavedFiles;
-	/** Why they can't change now, such as the device being offline. */
-	why: string | null;
+	/** Whether they can't change now, and why. */
+	why: SettingBlock;
 	saver: PartSave<"saved_files">;
 }) => {
 	useI18n();
-	const off = why !== null;
+	const off = why.off;
 	return (
 		<Section
 			title={SAVED_FILES_WORDS.title}
@@ -100,7 +102,7 @@ export const SavedFilesCard = ({
 		>
 			<Row
 				title={SAVED_FILES_WORDS.on}
-				sub={why ?? savedFilesHint(name, os)}
+				sub={why.reason ?? savedFilesHint(name, os)}
 				note={saver.noteFor("on")}
 			>
 				<Switch
@@ -113,7 +115,7 @@ export const SavedFilesCard = ({
 			<Row title={SAVED_FILES_WORDS.left} sub={SAVED_FILES_WORDS.leftSub} />
 			{savedFilesRows(shown).map((row) => (
 				<Row key={row.key} title={row.label} sub={row.sub} note={saver.noteFor(row.key)}>
-					<Picker
+					<SettingPicker
 						label={row.label}
 						value={String(shown[row.key])}
 						options={row.options}

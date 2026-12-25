@@ -191,6 +191,27 @@ describe("restart maxd", () => {
 	});
 });
 
+describe("a device's name", () => {
+	it("changes from the pencil beside it, and Esc keeps it", async () => {
+		const { source } = renderDevice("link-devbox");
+		const rename = vi.spyOn(source, "renameDevice");
+		fireEvent.click(await screen.findByRole("button", { name: "Rename devbox" }));
+		fireEvent.keyDown(screen.getByRole("textbox", { name: "Name of devbox" }), {
+			key: "Escape",
+		});
+		expect(rename).not.toHaveBeenCalled();
+
+		fireEvent.click(screen.getByRole("button", { name: "Rename devbox" }));
+		const field = screen.getByRole("textbox", { name: "Name of devbox" });
+		fireEvent.change(field, { target: { value: " build server " } });
+		fireEvent.keyDown(field, { key: "Enter" });
+		expect(rename).toHaveBeenCalledExactlyOnceWith("link-devbox", "build server");
+		expect(
+			await screen.findByRole("heading", { level: 1, name: "build server" })
+		).toBeInTheDocument();
+	});
+});
+
 describe("remove device", () => {
 	const remove = () => screen.findByRole("region", { name: "Remove devbox" });
 
@@ -441,6 +462,7 @@ describe("device routes", () => {
 		fireEvent.click(
 			within(await routes()).getByRole("button", { name: "Remove dev@devbox.lan" })
 		);
+		fireEvent.click(within(await routes()).getByRole("button", { name: "Remove route" }));
 		await waitFor(async () => expect(await hosts()).toEqual(["dev@devbox", "dev@100.64.0.9"]));
 	});
 
@@ -576,6 +598,14 @@ describe("the connection checks", () => {
 		);
 		return screen.findByRole("region", { name: "Connection checks" });
 	};
+
+	it("fold to one line while they all pass, and open under it", async () => {
+		const checks = await renderChecks({ state: "connected", since: NOW - 5 * MIN });
+		expect(await within(checks).findByText("Connected, all checks passed")).toBeInTheDocument();
+		expect(within(checks).queryByText("This Mac's network")).toBeNull();
+		fireEvent.click(within(checks).getByRole("button", { name: "Show checks" }));
+		expect(within(checks).getByText("This Mac's network")).toBeInTheDocument();
+	});
 
 	it("says why the last try failed while the next one runs, and nothing pings", async () => {
 		const checks = await renderChecks({

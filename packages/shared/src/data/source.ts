@@ -780,6 +780,8 @@ export type DataSource = HelperCalls & {
 	 * Mac or over SSH, so it works on one too old for anything else. Mac only.
 	 */
 	readonly restartMaxd: (link: LinkId) => Promise<CommandResult>;
+	/** Gives a device another name in the app. Its own name stays. */
+	readonly renameDevice: (link: LinkId, name: string) => Promise<CommandResult>;
 	/**
 	 * Forgets a device you added and closes its link. Every other device
 	 * takes out its key and cuts its link to it. This Mac stays. Mac only.

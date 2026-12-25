@@ -7,16 +7,14 @@
 // Terminal, where you type the sudo password. A NixOS host gets the change
 // to make instead.
 
+import { useAction } from "@maxhq/shared/lib/use-action";
 import { useI18n } from "@maxhq/shared/i18n";
-
-import { useState } from "react";
 
 import { useServices } from "@/app/services";
 import { CopyButton } from "@/components/copy-button";
 import { cn } from "@/lib/utils";
 import { openRootFix, opensTerminal } from "@/native/terminal";
 import { PRIMARY, Row, SECONDARY, Section, StatusNote } from "@/settings/controls";
-import { failureOf, type Note } from "@/settings/result";
 import type { DeviceId } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import {
@@ -113,16 +111,14 @@ const RootCommand = ({
 }) => {
 	const { t } = useI18n();
 
-	const [note, setNote] = useState<Note | null>(null);
+	const { note, setNote } = useAction();
 	const open = async () => {
 		setNote({ text: t("Opening Terminal"), error: false });
-		try {
-			const failure = await openRootFix(device, part.item);
-			setNote(failure ? { text: failure, error: true } : null);
-		} catch (error) {
+		const failure = await openRootFix(device, part.item).catch((error: unknown) => {
 			console.warn("Couldn't open Terminal", error);
-			setNote({ text: t("Couldn't open Terminal. Copy the command instead."), error: true });
-		}
+			return t("Couldn't open Terminal. Copy the command instead.");
+		});
+		setNote(failure ? { text: failure, error: true } : null);
 	};
 	return (
 		<div
@@ -181,27 +177,12 @@ export const DeviceSetup = ({
 
 	const { source } = useServices();
 	const now = useNow(60_000);
-	const [busy, setBusy] = useState(false);
-	const [note, setNote] = useState<Note | null>(null);
+	const { busy, note, run } = useAction();
 	if (!offersHostSpec(view, device)) return null;
 	const report = hostReportOf(view, device);
 	const groups = report ? hostGroups(view, report) : [];
 	const fixable = report ? fixableNow(report) : [];
 	const roots = rootParts(groups);
-
-	const run = async (what: string, call: () => ReturnType<typeof source.checkHost>) => {
-		setBusy(true);
-		setNote({ text: what, error: false });
-		try {
-			const failure = failureOf(await call());
-			setNote(failure ? { text: failure, error: true } : null);
-		} catch (error) {
-			console.warn("Couldn't reach the device for its host", error);
-			setNote({ text: t("Couldn't reach it. Try again."), error: true });
-		} finally {
-			setBusy(false);
-		}
-	};
 
 	return (
 		<Section

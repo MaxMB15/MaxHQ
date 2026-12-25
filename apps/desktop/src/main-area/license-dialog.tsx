@@ -5,12 +5,10 @@
 // Accept sends the text's SHA-256 as read, so a license that changed since
 // asks again rather than being accepted unseen.
 
+import { useAction } from "@maxhq/shared/lib/use-action";
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { useState } from "react";
-
 import { useServices } from "@/app/services";
-import { StatusNote } from "@/settings/controls";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -19,7 +17,7 @@ import {
 	DialogFooter,
 	DialogHeader,
 } from "@/components/ui/dialog";
-import { failureOf, type Note } from "@/settings/result";
+import { StatusNote } from "@/settings/controls";
 import type { DeviceId } from "@maxhq/shared/bindings";
 import { type LicenseAsk, pendingLicenses, toolName } from "@maxhq/shared/hosts/tools";
 import type { ViewState } from "@maxhq/shared/view/replica";
@@ -28,24 +26,10 @@ const License = ({ ask }: { ask: LicenseAsk }) => {
 	const { t } = useI18n();
 
 	const { source } = useServices();
-	const [busy, setBusy] = useState(false);
-	const [note, setNote] = useState<Note | null>(null);
+	const { busy, note, run } = useAction();
 	const { device, license, tool } = ask;
-	const accept = async () => {
-		setBusy(true);
-		setNote({ text: t("Sending"), error: false });
-		try {
-			const failure = failureOf(
-				await source.acceptLicense(device, license.id, license.text_sha256)
-			);
-			setNote(failure ? { text: failure, error: true } : null);
-		} catch (error) {
-			console.warn("Couldn't accept the license", error);
-			setNote({ text: t("Couldn't reach it. Try again."), error: true });
-		} finally {
-			setBusy(false);
-		}
-	};
+	const accept = () =>
+		run(t("Sending"), () => source.acceptLicense(device, license.id, license.text_sha256));
 	return (
 		<section aria-label={license.id} className="flex flex-col gap-1.5">
 			<h3 className="text-[12px] font-[600] text-foreground">

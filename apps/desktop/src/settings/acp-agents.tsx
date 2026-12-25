@@ -13,6 +13,7 @@ import { type FormEvent, useRef, useState } from "react";
 import { useServices } from "@/app/services";
 import { CopyIcon } from "@/components/copy-field";
 import { Switch } from "@/components/ui/switch";
+import { useAction } from "@maxhq/shared/lib/use-action";
 import type { AcpAgent, DeviceId } from "@maxhq/shared/bindings";
 import {
 	type AcpDraft,
@@ -223,8 +224,7 @@ const AgentForm = ({
 	const [draft, setDraft] = useState(initial);
 	// A new agent's ID, made once so a second Save changes the same one.
 	const [id] = useState(() => initial.id ?? crypto.randomUUID());
-	const [busy, setBusy] = useState(false);
-	const [note, setNote] = useState<Note | null>(null);
+	const { busy, note, setNote, run } = useAction();
 	// The value fields by row key. Only Save reads them.
 	const fields = useRef(new Map<string, HTMLInputElement>());
 	const change = (part: Partial<AcpDraft>) => setDraft((d) => ({ ...d, ...part }));
@@ -247,22 +247,15 @@ const AgentForm = ({
 		// save that fails asks for them again.
 		for (const field of fields.current.values()) field.value = "";
 		const values = plan.env.map((v) => v.value);
-		setBusy(true);
-		setNote({ text: translate("Saving and starting it once to check it"), error: false });
-		try {
-			const failure = failureOf(await source.setAcpAgent(device, plan.agent, plan.env));
-			if (failure) setNote({ text: sentence(scrubAll(failure, values)), error: true });
-			else onClose();
-		} catch (error) {
-			const reason = error instanceof Error ? error.message : String(error);
-			console.warn(translate("Couldn't save the ACP agent:"), scrubAll(reason, values));
-			setNote({
-				text: translate("Couldn't reach the device. Type the values again and save."),
-				error: true,
-			});
-		} finally {
-			setBusy(false);
-		}
+		const saved = await run(
+			translate("Saving and starting it once to check it"),
+			() => source.setAcpAgent(device, plan.agent, plan.env),
+			{
+				failed: translate("Couldn't reach the device. Type the values again and save."),
+				say: (reason) => sentence(scrubAll(reason, values)),
+			}
+		);
+		if (saved) onClose();
 	};
 
 	const off = !live || busy;

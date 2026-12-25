@@ -5,7 +5,7 @@
 // its feed in this app's memory. Each device's own memory settings are on
 // its tab, under Resources.
 
-import { Picker } from "@/new-agent/picker";
+import { SettingPicker } from "./setting-picker";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 import { LINGER_LABEL, lingerNote, lingerOptions } from "@maxhq/shared/settings/linger";
 
@@ -22,7 +22,7 @@ export const MemorySettingsSection = () => {
 	return (
 		<Section title={translate("Memory")}>
 			<Row title={translate(LINGER_LABEL)} sub={lingerNote()}>
-				<Picker
+				<SettingPicker
 					label={translate(LINGER_LABEL)}
 					value={String(minutes)}
 					options={lingerOptions(minutes)}

@@ -64,6 +64,7 @@ type RemoteCalls = Pick<
 	| "gitIdentity"
 	| "windDown"
 	| "restartMaxd"
+	| "renameDevice"
 	| "removeDevice"
 	| "startLocalMaxd"
 	| "uninstallLocalMaxd"
@@ -217,6 +218,7 @@ export const remoteCalls = (): RemoteCalls => ({
 	gitIdentity: async () => ({ name: null, email: null }),
 	windDown: done,
 	restartMaxd: async () => OK,
+	renameDevice: async () => OK,
 	removeDevice: async () => OK,
 	startLocalMaxd: async () => OK,
 	uninstallLocalMaxd: async () => OK,

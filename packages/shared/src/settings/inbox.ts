@@ -31,13 +31,7 @@ export const parseSettleDays = (
 	if (!(days >= 0 && days <= MAX_SETTLE_DAYS)) {
 		return {
 			ok: false,
-			reason: t(
-				"{{typed___________Nothing____typed}} isn't a number of days. Use 0 to {{MAX_SETTLE_DAYS}}.",
-				{
-					typed___________Nothing____typed: typed === "" ? "Nothing" : typed,
-					MAX_SETTLE_DAYS: MAX_SETTLE_DAYS,
-				}
-			),
+			reason: t("Type 0 to {{most}} days.", { most: MAX_SETTLE_DAYS }),
 		};
 	}
 	return { ok: true, days };

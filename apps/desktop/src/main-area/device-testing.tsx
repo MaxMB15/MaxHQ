@@ -8,6 +8,7 @@ import { render } from "@testing-library/react";
 import type { ComponentType } from "react";
 
 import { ServicesProvider, useSteadyView } from "@/app/services";
+import { ConfirmHost } from "@/components/confirm";
 import { mockSource } from "@/data/mock-source";
 import type { DeviceId } from "@maxhq/shared/bindings";
 import type { DataSource } from "@maxhq/shared/data/source";
@@ -39,6 +40,7 @@ export const renderSection = (
 		<FixedNow value={NOW}>
 			<ServicesProvider source={source} ui={createUiStore()}>
 				<Fed />
+				<ConfirmHost />
 			</ServicesProvider>
 		</FixedNow>
 	);

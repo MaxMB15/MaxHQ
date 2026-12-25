@@ -268,7 +268,11 @@ describe("workspace card", () => {
 		const stop = vi.spyOn(source, "stopWorkspace");
 		const start = vi.spyOn(source, "startWorkspace");
 		fireEvent.click(within(await card()).getByRole("button", { name: "Stop" }));
-		expect(stop).toHaveBeenCalledWith("ws-mhq-maxhq");
+		// An agent works there and some of its work isn't saved, so it asks.
+		const ask = await screen.findByRole("alertdialog", { name: "Stop mhq-maxhq?" });
+		expect(stop).not.toHaveBeenCalled();
+		fireEvent.click(within(ask).getByRole("button", { name: "Stop" }));
+		await waitFor(() => expect(stop).toHaveBeenCalledWith("ws-mhq-maxhq"));
 		await act(() => vi.advanceTimersByTimeAsync(700));
 		fireEvent.click(await within(await card()).findByRole("button", { name: "Start" }));
 		expect(start).toHaveBeenCalledWith("ws-mhq-maxhq");
@@ -287,18 +291,18 @@ describe("workspace card", () => {
 		fireEvent.click(within(group).getByRole("button", { name: "Delete" }));
 		expect(remove).not.toHaveBeenCalled();
 
-		const confirm = within(group).getByRole("group", { name: "Delete mhq-maxhq" });
+		const confirm = await screen.findByRole("alertdialog", { name: "Delete mhq-maxhq" });
 		fireEvent.click(within(confirm).getByRole("button", { name: "Delete" }));
-		expect(remove).toHaveBeenLastCalledWith("ws-mhq-maxhq", false);
+		await waitFor(() => expect(remove).toHaveBeenLastCalledWith("ws-mhq-maxhq", false));
 
-		const alert = await within(group).findByRole("alert");
-		expect(alert).toHaveTextContent("mhq-maxhq has 2 commits that aren't pushed.");
+		const alert = await screen.findByRole("alertdialog", {
+			name: "mhq-maxhq has 2 commits that aren't pushed.",
+		});
 		expect(alert).toHaveTextContent(
 			"Push it first to keep it. Deleting now throws that work away for good."
 		);
 		fireEvent.click(within(alert).getByRole("button", { name: "Discard and delete" }));
-		expect(remove).toHaveBeenLastCalledWith("ws-mhq-maxhq", true);
-		await waitFor(() => expect(within(group).queryByRole("alert")).not.toBeInTheDocument());
+		await waitFor(() => expect(remove).toHaveBeenLastCalledWith("ws-mhq-maxhq", true));
 		expect(remove).toHaveBeenCalledTimes(2);
 	});
 
@@ -307,8 +311,9 @@ describe("workspace card", () => {
 		const remove = vi.spyOn(source, "deleteWorkspace");
 		const group = await card();
 		fireEvent.click(within(group).getByRole("button", { name: "Delete" }));
-		fireEvent.click(within(group).getByRole("button", { name: "Keep it" }));
-		expect(within(group).queryByRole("group", { name: "Delete mhq-maxhq" })).toBeNull();
+		const ask = await screen.findByRole("alertdialog", { name: "Delete mhq-maxhq" });
+		fireEvent.click(within(ask).getByRole("button", { name: "Cancel" }));
+		await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 		expect(remove).not.toHaveBeenCalled();
 	});
 

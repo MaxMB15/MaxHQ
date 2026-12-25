@@ -131,7 +131,11 @@ export const firstChoices = (
 	live: (device: DeviceId) => boolean
 ): CopyChoices => {
 	const sources = copySources(view, project);
-	const from = sources.find((w) => w.id === pick.from) ?? sources[0];
+	// A copy to the device you're on starts at a checkout somewhere else.
+	const from =
+		sources.find((w) => w.id === pick.from) ??
+		sources.find((w) => w.device !== pick.device) ??
+		sources[0];
 	const device =
 		pick.device ??
 		targetChoices(view, live).find((o) => !o.disabled && o.value !== from?.device)?.value ??

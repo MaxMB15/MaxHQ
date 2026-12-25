@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { EFFORT_SINCE } from "@maxhq/shared/bindings";
 import { account, device, entities, link } from "@maxhq/shared/test/build";
 import { applySnapshot } from "@maxhq/shared/view/replica";
+import { settingsBlocks } from "@maxhq/shared/settings/device-settings";
 
 import { EffortDefaultRows } from "./effort-defaults";
 
@@ -39,8 +40,7 @@ const rows = (protocol: number, onSave = vi.fn(), claude: string | null = "max")
 		<EffortDefaultRows
 			view={view(protocol)}
 			device="mac"
-			name="Mac"
-			live
+			why={settingsBlocks(view(protocol), "mac", "Mac", true).effort}
 			shown={{ claude_effort: claude, codex_effort: null }}
 			noteFor={() => null}
 			onSave={onSave}

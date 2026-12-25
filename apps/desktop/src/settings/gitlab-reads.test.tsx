@@ -116,7 +116,9 @@ describe("the GitLab card on a device's tab", () => {
 		const field = within(gitlab).getByRole("textbox", { name: "Leave for you each minute" });
 		fireEvent.change(field, { target: { value: "500" } });
 		fireEvent.keyDown(field, { key: "Enter" });
-		expect(within(gitlab).getByRole("alert")).toHaveTextContent("Pick from 0 to 100.");
+		expect(within(gitlab).getByRole("alert")).toHaveTextContent(
+			"A whole number from 0 to 100."
+		);
 		fireEvent.change(field, { target: { value: "35" } });
 		fireEvent.keyDown(field, { key: "Enter" });
 		await waitFor(() =>

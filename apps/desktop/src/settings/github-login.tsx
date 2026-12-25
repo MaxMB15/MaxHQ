@@ -108,7 +108,7 @@ const Send = () => {
 					value={appId}
 					onChange={(e) => setAppId(e.target.value)}
 					inputMode="numeric"
-					placeholder={translate("From the top of the App's page")}
+					placeholder={translate("On the App's page")}
 					spellCheck={false}
 					autoComplete="off"
 					className={cn(FIELD, "w-[220px] font-mono text-xs")}

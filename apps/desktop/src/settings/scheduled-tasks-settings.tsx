@@ -132,7 +132,7 @@ const TaskRow = ({
 			{task.trigger.type === "hook" ? (
 				<ConfirmButton
 					label={translate("Rotate URL")}
-					question="The current URL stops working."
+					question={translate("The current URL stops working.")}
 					confirm={translate("Rotate")}
 					onConfirm={() => void actions.rotate(task, setUrl).then(answer)}
 				/>

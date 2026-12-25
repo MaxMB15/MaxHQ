@@ -6,20 +6,16 @@
 // note for the part that changed; and the rows the cards are built from, a
 // picker, a switch and a number field, each with its line under it.
 
-import { useI18n } from "@maxhq/shared/i18n";
-
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import type { DeviceId } from "@maxhq/shared/bindings";
-import { failureOf } from "@maxhq/shared/data/failure";
 import type { Option } from "@maxhq/shared/new-agent/spec";
+import type { SettingsWhy } from "@maxhq/shared/settings/device-settings";
 import {
-	type DeviceFields,
-	deviceSettingsOf,
-	sameDeviceFields,
-	type SettingsWhy,
-} from "@maxhq/shared/settings/device-settings";
+	type DeviceSave as SharedSave,
+	useDeviceSave as useSharedSave,
+} from "@maxhq/shared/settings/use-device-save";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
 import { useServices } from "../../services";
@@ -29,7 +25,7 @@ import { Input } from "../../ui/Field";
 import { CardBody, type Note, NoteLine, type SectionProps } from "../devices/section";
 import { Picker } from "../tasks/Picker";
 import { GatedToggle } from "../test-hosts/parts";
-import { draftOf, type Pending, shownFields, type Typed } from "./device-settings";
+import { draftOf, type Typed } from "./device-settings";
 
 /** The part of a device's settings a note belongs to. */
 export type Part =
@@ -51,7 +47,6 @@ export type Part =
 	| "workspace"
 	| "cursor"
 	| "awake"
-	| "library"
 	| "network"
 	| "tokens"
 	| "pictures"
@@ -65,43 +60,12 @@ export type Part =
 	| "repeatAlerts"
 	| "savedFiles";
 
-export type DeviceSave = {
-	/** The settings as the page shows them, with what you just picked. */
-	readonly shown: DeviceFields;
-	readonly save: (part: Part, change: Partial<DeviceFields>) => Promise<void>;
-	readonly noteFor: (part: Part) => Note | null;
-	readonly setNote: (part: Part, note: Note) => void;
-};
+/** One device's settings as you change them, with a note for each part. */
+export type DeviceSave = SharedSave<Part>;
 
 /** Saves `device`'s settings one part at a time. */
-export const useDeviceSave = (view: ViewState, device: DeviceId): DeviceSave => {
-	const { t } = useI18n();
-	const { source } = useServices();
-	const current = deviceSettingsOf(view, device);
-	const [pending, setPending] = useState<Pending | null>(null);
-	const [noted, setNoted] = useState<{ part: Part; note: Note } | null>(null);
-	const shown = shownFields(pending, current);
-	const setNote = (part: Part, note: Note) => setNoted({ part, note });
-	const save = async (part: Part, change: Partial<DeviceFields>) => {
-		const fields = { ...shown, ...change };
-		if (sameDeviceFields(fields, shown)) return;
-		setPending({ fields, from: current });
-		setNote(part, { text: t("Saving"), error: false });
-		try {
-			const failure = failureOf(await source.setDeviceSettings({ device, ...fields }));
-			if (failure) setPending(null);
-			setNote(
-				part,
-				failure ? { text: failure, error: true } : { text: t("Saved"), error: false }
-			);
-		} catch {
-			setPending(null);
-			setNote(part, { text: t("Couldn't save it. Try again."), error: true });
-		}
-	};
-	const noteFor = (part: Part) => (noted?.part === part ? noted.note : null);
-	return { shown, save, noteFor, setNote };
-};
+export const useDeviceSave = (view: ViewState, device: DeviceId): DeviceSave =>
+	useSharedSave<Part>(useServices().source, view, device);
 
 /** What each card of a device's settings takes. */
 export type CardProps = SectionProps & {

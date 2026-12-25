@@ -138,7 +138,7 @@ describe("the snooze options editor", () => {
 		expect(rows(editor).at(-1)).toBe("InminutesIn 30 minutes15:18");
 		// A picker's options open outside the list, and moving into them isn't leaving it.
 		const picker = document.createElement("div");
-		picker.dataset.snoozePicker = "";
+		picker.dataset.pickerList = "";
 		const choice = picker.appendChild(document.createElement("button"));
 		document.body.append(picker);
 		fireEvent.focusOut(add, { relatedTarget: choice });

@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { APNS_LOGIN_TERMS } from "@/settings/apns-login";
-import { deviceCards } from "@/settings/device-settings";
+import { deviceCards } from "@/settings/device/cards";
 import { FCM_LOGIN_TERMS } from "@/settings/fcm-login";
 import { LOGIN_STEPS } from "@/settings/login-steps";
 import { LOGIN_TERMS, ownViews, PAGE } from "@/settings/page/cards";

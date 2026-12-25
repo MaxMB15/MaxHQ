@@ -12,6 +12,7 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { minutesText } from "@maxhq/shared/settings/minutes";
+import { addTime, type Range, removeTime, timesToAdd } from "@maxhq/shared/settings/custom-number";
 
 import { color, radius, size } from "../../theme";
 import { Button } from "../../ui/Button";
@@ -19,7 +20,6 @@ import { choose } from "../../ui/choose";
 import { Close } from "../../ui/Icon";
 import { CardBody } from "../devices/section";
 import { CustomValue } from "./custom-value";
-import { addTime, type Range, removeTime, timesToAdd } from "./prompt-settings";
 
 export const TimeList = ({
 	label,

@@ -9,15 +9,7 @@
 
 import { t } from "@maxhq/shared/i18n";
 
-import {
-	type DeviceId,
-	type DeviceSettings,
-	FINISHED_MINUTES_MAX,
-	PIPELINE_DAYS_MAX,
-	RUN_GATE_EVERY_MAX,
-	RUN_GATE_EVERY_MIN,
-	type RunGateWatch,
-} from "@maxhq/shared/bindings";
+import type { DeviceId, DeviceSettings, RunGateWatch } from "@maxhq/shared/bindings";
 import type { Option } from "@maxhq/shared/new-agent/spec";
 import {
 	DEFAULT_RUN_GATE_SETTINGS,
@@ -36,21 +28,6 @@ import {
 import { deviceSettingsOf } from "@maxhq/shared/settings/device-settings";
 import type { ViewState } from "@maxhq/shared/view/replica";
 import { deviceName } from "@maxhq/shared/view/select";
-
-import type { Range } from "./prompt-settings";
-
-/** The seconds a typed time between checks may be, as maxd keeps them. */
-export const EVERY_RANGE: Range = {
-	unit: "seconds",
-	low: RUN_GATE_EVERY_MIN,
-	high: RUN_GATE_EVERY_MAX,
-};
-
-/** The minutes a typed time a finished run's card stays may be, as maxd keeps them. */
-export const FINISHED_RANGE: Range = { unit: "minutes", low: 0, high: FINISHED_MINUTES_MAX };
-
-/** The days a typed age limit for a GitLab pipeline may be, as maxd keeps them; 0 is Never. */
-export const PIPELINE_DAYS_RANGE: Range = { unit: "count", low: 0, high: PIPELINE_DAYS_MAX };
 
 /** The picker's value for no device picked. */
 export const AUTO = "auto";

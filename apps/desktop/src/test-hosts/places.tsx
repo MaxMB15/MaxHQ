@@ -7,47 +7,23 @@
 // detected or built, with the setup text, Build and Reset. The Mac's iOS
 // place adds the switch for its own Simulator.
 
-import { t, useI18n } from "@maxhq/shared/i18n";
-
-import { useState } from "react";
+import { useI18n } from "@maxhq/shared/i18n";
 
 import { useServices } from "@/app/services";
+import { requestConfirm } from "@/components/confirm";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
 import { ConfirmButton, SECONDARY, StatusNote } from "@/settings/controls";
 import { deviceSettingsOf } from "@maxhq/shared/settings/device-settings";
-import { failureOf, type Note } from "@/settings/result";
 import { Badge } from "@/tasks/activity";
 import type { DeviceId, TestHost, TestHostSettings } from "@maxhq/shared/bindings";
-import type { ActionResult } from "@maxhq/shared/data/source";
 import { useNow } from "@maxhq/shared/lib/clock";
+import { useAction } from "@maxhq/shared/lib/use-action";
 import { testHostsChange } from "@maxhq/shared/test-hosts/device";
 import { HOST_STATE, hostActions, hostLine, vmLine } from "@maxhq/shared/test-hosts/format";
-import { backendLabel, kindLabel } from "@maxhq/shared/test-hosts/hosts";
+import { backendLabel, kindLabel, leasesOn } from "@maxhq/shared/test-hosts/hosts";
 import { type Place, withKind } from "@maxhq/shared/test-hosts/place";
 import type { ViewState } from "@maxhq/shared/view/replica";
-
-/** A call's note and whether it's on its way, for one row's buttons. */
-export const useCall = () => {
-	const [note, setNote] = useState<Note | null>(null);
-	const [busy, setBusy] = useState(false);
-	const call = async (sending: string, action: () => Promise<ActionResult>) => {
-		setBusy(true);
-		setNote({ text: sending, error: false });
-		try {
-			const failure = failureOf(await action());
-			setNote(failure ? { text: failure, error: true } : null);
-			return failure === null;
-		} catch (error) {
-			console.warn(`Couldn't finish: ${sending}`, error);
-			setNote({ text: t("Couldn't reach it. Try again."), error: true });
-			return false;
-		} finally {
-			setBusy(false);
-		}
-	};
-	return { note, busy, call };
-};
 
 /** Saves a change to a device's test host settings, keeping the rest as it has them. */
 export const useSaveTestHosts = (view: ViewState) => {
@@ -69,7 +45,7 @@ export const CheckAgain = ({
 	const { t } = useI18n();
 
 	const { source } = useServices();
-	const { note, busy, call } = useCall();
+	const { note, busy, run } = useAction();
 	return (
 		<>
 			<StatusNote note={note} />
@@ -78,7 +54,7 @@ export const CheckAgain = ({
 				className={SECONDARY}
 				aria-label={t("Check {{name}} again", { name: name })}
 				disabled={!live || busy}
-				onClick={() => void call(t("Checking"), () => source.checkTestHosts(device))}
+				onClick={() => void run(t("Checking"), () => source.checkTestHosts(device))}
 			>
 				{t("Check again")}
 			</button>
@@ -91,11 +67,11 @@ const HostRow = ({ host, name, live }: { host: TestHost; name: string; live: boo
 
 	const { source } = useServices();
 	const now = useNow(60_000);
-	const { note, busy, call } = useCall();
+	const { note, busy, run } = useAction();
 	const can = hostActions(host);
 	const state = HOST_STATE[host.state];
 	const label = t("{{value1}} on {{name}}", { value1: backendLabel(host.backend), name: name });
-	const reset = () => void call(t("Resetting"), () => source.resetTestHost(host.device, host.id));
+	const reset = () => void run(t("Resetting"), () => source.resetTestHost(host.device, host.id));
 	return (
 		<div
 			role="group"
@@ -131,7 +107,7 @@ const HostRow = ({ host, name, live }: { host: TestHost; name: string; live: boo
 						aria-label={t("Build {{label}}", { label: label })}
 						disabled={!live || busy}
 						onClick={() =>
-							void call(t("Building"), () =>
+							void run(t("Building"), () =>
 								source.buildTestHost(host.device, host.id)
 							)
 						}
@@ -168,7 +144,7 @@ const MacHostSwitch = ({ place, view, live }: { place: Place; view: ViewState; l
 	const { t } = useI18n();
 
 	const save = useSaveTestHosts(view);
-	const { note, busy, call } = useCall();
+	const { note, busy, run } = useAction();
 	const on = deviceSettingsOf(view, place.device).test_hosts.mac_host ?? false;
 	return (
 		<div className="flex items-start gap-3 rounded-lg border border-sidebar-border bg-subpanel px-3 py-2">
@@ -189,7 +165,7 @@ const MacHostSwitch = ({ place, view, live }: { place: Place; view: ViewState; l
 					checked={on}
 					disabled={!live || busy}
 					onCheckedChange={(next) =>
-						void call(t("Saving"), () =>
+						void run(t("Saving"), () =>
 							save(place.device, (s) => ({ ...s, mac_host: next }))
 						)
 					}
@@ -216,9 +192,27 @@ export const PlaceBlock = ({
 }) => {
 	const { t } = useI18n();
 
+	const services = useServices();
 	const save = useSaveTestHosts(view);
-	const { note, busy, call } = useCall();
+	const { note, busy, run } = useAction();
 	const mac = view.tables.device.get(place.device)?.os === "macos";
+	const held = leasesOn(view, place.device).some((lease) => lease.kind === place.kind);
+	const tick = async (on: boolean) => {
+		if (!on && held) {
+			const sure = await requestConfirm(services, {
+				title: t("Stop offering {{kind}} on {{name}}?", {
+					kind: kindLabel(place.kind),
+					name: place.name,
+				}),
+				detail: t(
+					"An agent holds one now. It keeps it until its lease ends, and no agent gets another."
+				),
+				action: t("Stop offering it"),
+			});
+			if (!sure) return;
+		}
+		await run(t("Saving"), () => save(place.device, (s) => withKind(s, place.kind, on)));
+	};
 	return (
 		<div className="flex flex-col gap-2 border-t border-sidebar-border px-4 py-3 first:border-t-0">
 			<div className="flex items-center gap-3">
@@ -230,11 +224,7 @@ export const PlaceBlock = ({
 						})}
 						checked={place.ticked}
 						disabled={!live || busy}
-						onCheckedChange={(on) =>
-							void call(t("Saving"), () =>
-								save(place.device, (s) => withKind(s, place.kind, on))
-							)
-						}
+						onCheckedChange={(on) => void tick(on)}
 					/>
 					<span className="truncate">{title}</span>
 					{place.suggested ? (

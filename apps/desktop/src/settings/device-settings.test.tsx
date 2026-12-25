@@ -156,6 +156,31 @@ describe("device settings", () => {
 		).toBeInTheDocument();
 	});
 
+	it("asks before Full access becomes the default, naming what it risks", async () => {
+		const { source } = await renderDevice("link-mac");
+		const save = vi.spyOn(source, "setDeviceSettings");
+		await pick("Mac", "Full access");
+		const ask = await screen.findByRole("alertdialog", {
+			name: "Make Full access the default on Mac?",
+		});
+		expect(within(ask).getByText(/^New agents there never ask before/)).toBeInTheDocument();
+		fireEvent.click(within(ask).getByRole("button", { name: "Cancel" }));
+		await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+		expect(save).not.toHaveBeenCalled();
+
+		await pick("Mac", "Full access");
+		fireEvent.click(
+			within(await screen.findByRole("alertdialog")).getByRole("button", {
+				name: "Use Full access",
+			})
+		);
+		await waitFor(() =>
+			expect(save).toHaveBeenCalledWith(
+				expect.objectContaining({ device: "dev-mac", default_permission: "full_access" })
+			)
+		);
+	});
+
 	it("saves a new default mode on the device", async () => {
 		const { source } = await renderDevice("link-mac");
 		const save = vi.spyOn(source, "setDeviceSettings");
@@ -455,12 +480,14 @@ describe("device settings", () => {
 	it("can't change a device that isn't connected", async () => {
 		await renderDevice("link-devbox", "tailscale_off");
 		expect(await mode("devbox")).toBeDisabled();
-		// The default mode, both Compact at defaults, the guidance on replies,
-		// both usage limits, the reset notice, the placement, the room for
-		// moves and the folder for their checkouts each say it.
+		// The top of the tab says why once.
 		expect(
-			within(await section("devbox")).getAllByText("Connect to devbox to change it.")
-		).toHaveLength(10);
+			screen.getByText("These are its last settings. They can change once it's back.")
+		).toBeInTheDocument();
+		// Each row still says what it does.
+		expect(
+			within(await section("devbox")).getByText(/^New agents here start in this mode/)
+		).toBeInTheDocument();
 	});
 
 	it("shows the network and pool new workspaces get", async () => {
@@ -716,9 +743,7 @@ describe("device settings", () => {
 		fireEvent.blur(days);
 
 		expect(save).not.toHaveBeenCalled();
-		expect(
-			within(section).getByText("120 isn't a number of days. Use 0 to 90.")
-		).toBeInTheDocument();
+		expect(within(section).getByText("Type 0 to 90 days.")).toBeInTheDocument();
 		expect(days).toHaveValue("120");
 		expect(days).toBeInvalid();
 	});
@@ -905,9 +930,7 @@ describe("device settings", () => {
 		const section = await inbox("devbox");
 		expect(within(section).getByRole("textbox", { name: "Auto-settle after" })).toBeDisabled();
 		expect(within(section).getByRole("button", { name: "Waiting" })).toBeDisabled();
-		// Auto-settle, Snooze, the background commands, repeated alerts and
-		// the quiet runs each say so.
-		expect(within(section).getAllByText("Connect to devbox to change it.")).toHaveLength(5);
+		expect(within(section).queryByText("Connect to devbox to change it.")).toBeNull();
 	});
 
 	it("turns Cursor usage on from the Mac", async () => {
@@ -1078,7 +1101,7 @@ describe("keep awake", () => {
 		await renderDevice("link-devbox", "tailscale_off", mac);
 		expect(await keepAwake("devbox")).toBeDisabled();
 		const region = await sleep("devbox");
-		expect(within(region).getByText("Connect to devbox to change it.")).toBeInTheDocument();
+		expect(within(region).queryByText("Connect to devbox to change it.")).toBeNull();
 	});
 });
 
@@ -1211,7 +1234,7 @@ describe("usage limits", () => {
 		expect(await codex("devbox")).not.toBeChecked();
 		expect(
 			within(await limits("devbox")).getByText(
-				"An agent that a usage limit stops mid-turn gets a message to carry on once the limit resets. This is the default; turn it on or off for one agent from its menu in the sidebar."
+				"An agent that a usage limit stops mid-turn gets a message to carry on once the limit resets. This sets the default for agents here. Turn it on or off for one agent from its menu in the sidebar."
 			)
 		).toBeInTheDocument();
 	});
@@ -1263,8 +1286,8 @@ describe("usage limits", () => {
 		await renderDevice("link-devbox", "tailscale_off");
 		expect(await claude("devbox")).toHaveAttribute("aria-disabled", "true");
 		expect(
-			within(await limits("devbox")).getAllByText("Connect to devbox to change it.")
-		).toHaveLength(2);
+			within(await limits("devbox")).queryByText("Connect to devbox to change it.")
+		).toBeNull();
 	});
 });
 
@@ -1326,8 +1349,7 @@ describe("memory", () => {
 		expect(await items("devbox")).toBeDisabled();
 		expect(await history("devbox")).toBeDisabled();
 		const region = await memory("devbox");
-		// The two above, and the memory mode, the agent cap and the CPU cap.
-		expect(within(region).getAllByText("Connect to devbox to change it.")).toHaveLength(5);
+		expect(within(region).queryByText("Connect to devbox to change it.")).toBeNull();
 	});
 });
 
@@ -1723,7 +1745,7 @@ describe("other agents", () => {
 		).toBeInTheDocument();
 		expect(
 			within(await card()).getByText(
-				"If a device may be compromised, remove it under Devices, which cuts its link on every device."
+				"If a device may be compromised, remove it at the end of its page in the sidebar's Devices, which cuts its link on every device."
 			)
 		).toBeInTheDocument();
 	});
@@ -1998,6 +2020,7 @@ describe("device links", () => {
 		expect(await within(region).findByText("Linked")).toBeInTheDocument();
 
 		fireEvent.click(within(region).getByRole("button", { name: "Remove MacBook Pro" }));
+		fireEvent.click(within(region).getByRole("button", { name: "Remove link" }));
 		expect(await within(region).findByText("Off")).toBeInTheDocument();
 
 		fireEvent.click(await within(region).findByRole("button", { name: "Allow MacBook Pro" }));

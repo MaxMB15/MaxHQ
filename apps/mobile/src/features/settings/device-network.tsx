@@ -23,14 +23,13 @@ import {
 	DEFAULT_REMEMBERED,
 	daysInRange,
 	filledRemembered,
-	MAX_REMEMBER_DAYS,
-	MAX_REMEMBERED,
 	type Remembered,
 	REMEMBERED_WORDS,
 	rememberDaysOptions,
 	rememberedCountOptions,
 	rememberedIsDefault,
 } from "@maxhq/shared/settings/remembered-addresses";
+import { RANGES } from "@maxhq/shared/settings/custom-number";
 
 import { useServices } from "../../services";
 import { color, size } from "../../theme";
@@ -70,7 +69,7 @@ const PhoneSessionRow = ({ signed }: { signed: SignedIn }) => {
 
 export const NetworkCard = ({ view, device, name, lets, why, saver }: CardProps) => {
 	const { t } = useI18n();
-	const { shown, save, noteFor, setNote } = saver;
+	const { shown, save, noteFor, reject } = saver;
 	const access = view.tables.network_access.get(device);
 	if (!access) return null;
 	const off = isOff(why.offline, lets);
@@ -108,7 +107,7 @@ export const NetworkCard = ({ view, device, name, lets, why, saver }: CardProps)
 					const parsed = parsePort(text);
 					if (parsed.ok)
 						void save("network", { network: { ...shown.network, port: parsed.port } });
-					else setNote("network", { text: parsed.reason, error: true });
+					else reject("network", parsed.reason);
 				}}
 			/>
 			<PartNote note={noteFor("network")} />
@@ -142,7 +141,7 @@ export const RememberedCard = ({ view, device, name, lets, why, saver }: CardPro
 				sub={why.remembered ?? REMEMBERED_WORDS.keepForHint(name)}
 				value={remembered.days}
 				options={rememberDaysOptions(remembered.days)}
-				range={{ unit: "days", low: 1, high: MAX_REMEMBER_DAYS }}
+				range={RANGES.rememberedDays}
 				off={off}
 				note={noteFor("remembered")}
 				onSave={(days) => remember({ days: daysInRange(days) })}
@@ -152,7 +151,7 @@ export const RememberedCard = ({ view, device, name, lets, why, saver }: CardPro
 				sub={why.remembered ?? REMEMBERED_WORDS.keepAtMostHint(name)}
 				value={remembered.count}
 				options={rememberedCountOptions(remembered.count)}
-				range={{ unit: "count", low: 1, high: MAX_REMEMBERED }}
+				range={RANGES.rememberedCount}
 				off={off || remembered.days === 0}
 				onSave={(count) => remember({ count: countInRange(count) })}
 			/>

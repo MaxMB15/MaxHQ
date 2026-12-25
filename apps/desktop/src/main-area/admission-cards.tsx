@@ -14,15 +14,16 @@ import type { Admission, DeviceId } from "@maxhq/shared/bindings";
 import { admissionCard, openAdmissions } from "@maxhq/shared/ui/admission";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
-import { useAnswer } from "./device-identity";
+import { useAction } from "@maxhq/shared/lib/use-action";
 
 const AdmissionCard = ({ admission, view }: { admission: Admission; view: ViewState }) => {
 	const { t } = useI18n();
 
 	const { source } = useServices();
-	const { busy, note, run } = useAnswer();
+	const { busy, note, run } = useAction();
 	const card = admissionCard(view, admission);
-	const answer = (allow: boolean) => void run(() => source.answerAdmission(admission.id, allow));
+	const answer = (allow: boolean) =>
+		void run(null, () => source.answerAdmission(admission.id, allow));
 	return (
 		<ConsentCard
 			title={card.title}

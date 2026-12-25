@@ -8,16 +8,17 @@
 
 import type { DeviceId, WindowsShell } from "@maxhq/shared/bindings";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
+import type { SettingBlock } from "@maxhq/shared/settings/device-settings";
 import {
 	picksWindowsShell,
 	WINDOWS_SHELL_OPTIONS,
 	windowsShellOf,
 } from "@maxhq/shared/settings/windows-shell";
 import type { ViewState } from "@maxhq/shared/view/replica";
-import { Picker } from "@/new-agent/picker";
 
 import { Row } from "./controls";
 import type { Note } from "./result";
+import { SettingPicker } from "./setting-picker";
 
 /** What Settings search finds the row by, on a device that shows it. */
 export const windowsShellTerms = (): string[] => [translate("Shell for terminals")];
@@ -32,8 +33,8 @@ export const WindowsShellRow = ({
 }: {
 	view: ViewState;
 	device: DeviceId;
-	/** Why it can't change now, such as the device not answering, or null. */
-	why: string | null;
+	/** Whether they can't change now, and why. */
+	why: SettingBlock;
 	value: WindowsShell;
 	note: Note | null;
 	onSave: (shell: WindowsShell) => void;
@@ -44,20 +45,20 @@ export const WindowsShellRow = ({
 		<Row
 			title={translate("Shell for terminals")}
 			sub={
-				why ??
+				why.reason ??
 				translate(
 					"The shell that ! commands and new terminals start. A shell you pick that isn't installed falls back to the automatic order. Applies to terminals opened after the change."
 				)
 			}
 			note={note}
 		>
-			<Picker
+			<SettingPicker
 				label={translate("Shell for terminals")}
 				value={value}
 				options={WINDOWS_SHELL_OPTIONS}
 				wrapDetails
 				onChange={(picked) => onSave(windowsShellOf(picked))}
-				disabled={why !== null}
+				disabled={why.off}
 			/>
 		</Row>
 	);

@@ -432,3 +432,31 @@ export const settingsWhy = (
 		clis: tooOld(updatesClis(view, device), false),
 	};
 };
+
+/** What keeps a part from changing. */
+export type SettingBlock = {
+	/** Whether it can't change now. */
+	readonly off: boolean;
+	/** Why, unless it's only that the device doesn't answer, which its page says once. */
+	readonly reason: string | null;
+};
+
+/** Each part's block, by the same names as its reason. */
+export type SettingsBlocks = { readonly [Part in keyof SettingsWhy]: SettingBlock };
+
+/**
+ * What keeps each part of `device`'s settings from changing, for a page
+ * that says itself when the device doesn't answer.
+ */
+export const settingsBlocks = (
+	view: ViewState,
+	device: DeviceId,
+	name: string,
+	live: boolean
+): SettingsBlocks =>
+	Object.fromEntries(
+		Object.entries(settingsWhy(view, device, name, live)).map(([part, why]) => [
+			part,
+			{ off: why !== null, reason: live ? why : null },
+		])
+	) as SettingsBlocks;

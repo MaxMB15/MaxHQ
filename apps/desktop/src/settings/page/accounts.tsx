@@ -11,6 +11,8 @@ import { useServices, useViewOf } from "@/app/services";
 import { cn } from "@/lib/utils";
 import type { EntityKind } from "@maxhq/shared/view/replica";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
+import { useNow } from "@maxhq/shared/lib/clock";
+import { deviceLive } from "@maxhq/shared/test-hosts/place";
 import {
 	type AccountCell,
 	accountCellText,
@@ -58,6 +60,10 @@ export const AccountsCard = () => {
 	const view = useViewOf(KINDS);
 	const devices = accountDevices(view);
 	const rows = accountRows(view, devices);
+	const now = useNow(5000);
+	const live = new Set(
+		devices.flatMap(({ device }) => (deviceLive(view, device, now) ? [device] : []))
+	);
 	return (
 		<Section title={translate("Logins")}>
 			<div className="overflow-x-auto">
@@ -74,6 +80,11 @@ export const AccountsCard = () => {
 									className="px-4 py-1.5 font-[550]"
 								>
 									{device.name}
+									{live.has(device.device) ? null : (
+										<span className="ml-1.5 font-normal">
+											{translate("Offline")}
+										</span>
+									)}
 								</th>
 							))}
 							<th scope="col" className="px-4 py-1.5">
@@ -101,7 +112,12 @@ export const AccountsCard = () => {
 								{row.cells.map((cell, at) => (
 									<td
 										key={devices[at]!.device}
-										className={cn("px-4 py-2 whitespace-nowrap", CELL[cell])}
+										className={cn(
+											"px-4 py-2 whitespace-nowrap",
+											CELL[cell],
+											// What it last said, which may have changed since.
+											!live.has(devices[at]!.device) && "opacity-55"
+										)}
 									>
 										{accountCellText(cell)}
 										{row.notes[at] ? (

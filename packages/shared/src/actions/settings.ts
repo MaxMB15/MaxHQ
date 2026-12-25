@@ -20,6 +20,7 @@ import {
 import { t } from "../i18n";
 import type { Option } from "../new-agent/spec";
 import { minuteOptions, minutesText } from "../settings/minutes";
+import { presetOptions } from "../settings/presets";
 import type { ViewState } from "../view/replica";
 import { linkForDevice } from "../view/select";
 
@@ -131,49 +132,39 @@ export const secondsText = (seconds: number): string => {
 		: t("{{count, number}} second", { count: seconds });
 };
 
-/** The presets and a value set elsewhere, as options, in order. */
-const optionsOf = (
-	offered: readonly number[],
-	current: number,
-	text: (value: number) => string
-): Option[] =>
-	(offered.includes(current) ? [...offered] : [...offered, current])
-		.sort((a, b) => a - b)
-		.map((value) => ({ value: String(value), label: text(value) }));
-
 /** The waits before a fallback to pick from. */
 export const fallbackOptions = (current: number): Option[] =>
 	minuteOptions(FALLBACK_PRESETS, current);
 
 /** The reminders before a fallback to pick from, None first. */
 export const fallbackReminderOptions = (current: number): Option[] =>
-	optionsOf(FALLBACK_REMINDER_PRESETS, current, (minutes) =>
+	presetOptions(FALLBACK_REMINDER_PRESETS, current, (minutes) =>
 		minutes === 0 ? t("None") : minutesText(minutes)
 	);
 
 /** How long a required action stays open, Never first. */
 export const expiryOptions = (current: number): Option[] =>
-	optionsOf(EXPIRY_PRESETS, current, hoursText);
+	presetOptions(EXPIRY_PRESETS, current, hoursText);
 
 /** The holds to pick from. */
 export const holdOptions = (current: number): Option[] =>
-	optionsOf(HOLD_PRESETS, current, secondsText);
+	presetOptions(HOLD_PRESETS, current, secondsText);
 
 /** How long a secret's file lasts. */
 export const secretOptions = (current: number): Option[] =>
-	optionsOf(SECRET_PRESETS, current, hoursText);
+	presetOptions(SECRET_PRESETS, current, hoursText);
 
 /** How often a check looks. */
 export const checkOptions = (current: number): Option[] =>
-	optionsOf(CHECK_PRESETS, current, secondsText);
+	presetOptions(CHECK_PRESETS, current, secondsText);
 
 /** How many may be open. */
 export const maxOpenOptions = (current: number): Option[] =>
-	optionsOf(MAX_OPEN_PRESETS, current, (count) => String(count));
+	presetOptions(MAX_OPEN_PRESETS, current, (count) => String(count));
 
 /** How long a keyed action is remembered. */
 export const rememberOptions = (current: number): Option[] =>
-	optionsOf(REMEMBER_PRESETS, current, hoursText);
+	presetOptions(REMEMBER_PRESETS, current, hoursText);
 
 /** The labels and one-line hints for each setting, in the interface's language. */
 export const ACTION_SETTING_WORDS = {

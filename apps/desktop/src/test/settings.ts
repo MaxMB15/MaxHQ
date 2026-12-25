@@ -39,7 +39,7 @@ export const openDeviceTab = async (name: string): Promise<HTMLElement> => {
 /** Opens a view of its own from the left column, by its title. */
 export const openOwnView = async (name: string): Promise<HTMLElement> => {
 	const { dialog, nav } = await openSettingsWindow();
-	const views = within(nav).getByRole("group", { name: "Their own views" });
+	const views = within(nav).getByRole("group", { name: "More" });
 	fireEvent.click(within(views).getByRole("button", { name: new RegExp(`^${name}`) }));
 	await within(dialog).findByRole("button", { name: "Back" });
 	return dialog;

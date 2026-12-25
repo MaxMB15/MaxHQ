@@ -124,7 +124,9 @@ describe("the Prompts card", () => {
 		const field = within(needs).getByRole("textbox", { name: "Pulse a new action for" });
 		fireEvent.change(field, { target: { value: "2000" } });
 		fireEvent.keyDown(field, { key: "Enter" });
-		expect(within(needs).getByRole("alert")).toHaveTextContent("Pick from 0 to 1,440.");
+		expect(within(needs).getByRole("alert")).toHaveTextContent(
+			"A whole number from 0 to 1,440."
+		);
 		fireEvent.change(field, { target: { value: "45" } });
 		fireEvent.keyDown(field, { key: "Enter" });
 		expect(promptPrefs().pulseMinutes).toBe(45);

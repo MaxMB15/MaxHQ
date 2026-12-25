@@ -8,7 +8,7 @@ import { formatNumber, t, type LanguageChoice, useI18n } from "@maxhq/shared/i18
 import type { ThemeChoice } from "@maxhq/shared/theme/theme";
 
 import { Row, Section } from "./controls";
-import { type Choice, Pick as Picker } from "./snooze-presets";
+import { type Choice, SettingPicker } from "./setting-picker";
 
 const LANGUAGE_OPTIONS: readonly Choice<LanguageChoice>[] = [
 	{
@@ -81,24 +81,22 @@ export const AppearanceSettingsPage = () => {
 					"Light or dark. System follows the Mac's appearance as it changes through the day."
 				)}
 			>
-				<Picker
+				<SettingPicker
 					label={t("Theme")}
 					value={choice}
 					options={themes}
 					onChange={setThemeChoice}
-					className="w-[180px]"
 				/>
 			</Row>
 			<Row
 				title={t("Interface language")}
 				sub={t("System follows this device's language. Changes apply immediately.")}
 			>
-				<Picker
+				<SettingPicker
 					label={t("Language")}
 					value={languageChoice}
 					options={[{ value: "system", label: t("System") }, ...LANGUAGE_OPTIONS]}
 					onChange={setLanguageChoice}
-					className="w-[180px]"
 				/>
 			</Row>
 			<Row
@@ -112,12 +110,11 @@ export const AppearanceSettingsPage = () => {
 					}
 				)}
 			>
-				<Picker
+				<SettingPicker
 					label={t("Interface size")}
 					value={String(size)}
 					options={SIZE_OPTIONS}
 					onChange={(picked) => setInterfaceSize(Number(picked))}
-					className="w-[180px]"
 				/>
 			</Row>
 		</Section>

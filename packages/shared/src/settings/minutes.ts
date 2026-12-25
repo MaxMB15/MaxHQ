@@ -7,6 +7,7 @@
 import { t } from "../i18n";
 import type { Option } from "../new-agent/spec";
 import { plural } from "../status/format";
+import { presetOptions } from "./presets";
 
 /** The minutes in words, such as "15 minutes" or "2 hours", or "Never" for 0. */
 export const minutesText = (minutes: number): string => {
@@ -20,10 +21,5 @@ export const minutesText = (minutes: number): string => {
  * `offered` has it. One set elsewhere that isn't among them shows too, so
  * the pick never reads as nothing.
  */
-export const minuteOptions = (offered: readonly number[], current: number): Option[] => {
-	const never = offered[0] === 0 ? -1 : Infinity;
-	const rank = (minutes: number) => (minutes === 0 ? never : minutes);
-	return (offered.includes(current) ? [...offered] : [...offered, current])
-		.sort((a, b) => rank(a) - rank(b))
-		.map((minutes) => ({ value: String(minutes), label: minutesText(minutes) }));
-};
+export const minuteOptions = (offered: readonly number[], current: number): Option[] =>
+	presetOptions(offered, current, minutesText);

@@ -1048,6 +1048,11 @@ export const UNITS: Case[] = [
 	["usageOpened", (s) => s.usageOpened(), { kind: "usage_opened" }],
 	["refreshLinks", (s) => s.refreshLinks("link-1"), { kind: "refresh_links", link: "link-1" }],
 	["restartMaxd", (s) => s.restartMaxd("link-1"), { kind: "restart_maxd", link: "link-1" }],
+	[
+		"renameDevice",
+		(s) => s.renameDevice("link-1", "build server"),
+		{ kind: "rename_device", link: "link-1", name: "build server" },
+	],
 	["removeDevice", (s) => s.removeDevice("link-1"), { kind: "remove_device", link: "link-1" }],
 	["startLocalMaxd", (s) => s.startLocalMaxd(), { kind: "start_local_maxd" }],
 	["cancelSignIn", (s) => s.cancelSignIn(), { kind: "cancel_sign_in" }],

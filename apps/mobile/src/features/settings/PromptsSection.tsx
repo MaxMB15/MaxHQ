@@ -22,6 +22,16 @@ import {
 	swatchText,
 } from "@maxhq/shared/actions/settings";
 import { formatSpanShort } from "@maxhq/shared/status/format";
+import { LATER_PRESETS, MOST_LATER, RANGES } from "@maxhq/shared/settings/custom-number";
+import {
+	COLORS_RESET,
+	defaultColors,
+	defaultTiming,
+	hourOptions,
+	isCustomColor,
+	TIMING_RESET,
+	typedColor,
+} from "@maxhq/shared/settings/prompt-prefs";
 import { VENDOR_NAME } from "@maxhq/shared/status/usage";
 
 import { color, radius, size, tint } from "../../theme";
@@ -34,18 +44,6 @@ import { Buttons, CardBody } from "../devices/section";
 import { TextField } from "../tasks/fields";
 import { PresetRow } from "./custom-value";
 import { PickRow } from "./device-parts";
-import {
-	COLORS_RESET,
-	defaultColors,
-	defaultTiming,
-	hourOptions,
-	isCustomColor,
-	LATER_PRESETS,
-	MOST_LATER,
-	RANGES,
-	TIMING_RESET,
-	typedColor,
-} from "./prompt-settings";
 import { TimeList } from "./time-list";
 
 const MINUTE = 60_000;

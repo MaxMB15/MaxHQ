@@ -2,19 +2,22 @@
 // Copyright (c) 2026 Max Boksem
 
 // One device in the main area: how it's reached, the chain of checks from
-// this Mac to its agents with the one that stopped marked, its load, CLIs,
-// routes, ACP agents and links, and the agents it runs or last ran, with
-// the settled ones last. Its Settings button opens the device's tab in
+// this Mac to its agents with the one that stopped marked, the agents it
+// runs or last ran, with the settled ones last, then its load, workspaces,
+// CLIs, setup, leases, routes and links, and last the ways to restart or
+// remove it. Its Settings button opens the device's tab in
 // Settings. This Mac's page also starts and uninstalls its maxd.
 
+import { useAction } from "@maxhq/shared/lib/use-action";
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
-import { CircleCheck } from "lucide-react";
+import { CircleCheck, Pencil } from "lucide-react";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 
 import { openAgent } from "@/app/open-agent";
 import { useServices } from "@/app/services";
 import { CopyButton } from "@/components/copy-button";
+import { RenameInput } from "@/components/rename-input";
 import { ActivityDot, ConnectionDot } from "@/components/status/dots";
 import type {
 	Agent,
@@ -27,7 +30,7 @@ import type {
 import { useNow } from "@maxhq/shared/lib/clock";
 import { useComputerOnline } from "@/lib/online";
 import { cn } from "@/lib/utils";
-import { Picker } from "@/new-agent/picker";
+import { SettingPicker } from "@/settings/setting-picker";
 import { ConfirmButton, PRIMARY, Row, SECONDARY, Section, StatusNote } from "@/settings/controls";
 import { AcpAgents } from "@/settings/acp-agents";
 import { DeviceLinks } from "@/settings/device-links";
@@ -58,7 +61,7 @@ import { DeviceMoves } from "@/workspaces/device-moves";
 import { DeviceWorkspaces } from "@/workspaces/workspace-list";
 
 import { AdmissionCards } from "./admission-cards";
-import { DeviceIdentity, LinkClaimCard, useAnswer } from "./device-identity";
+import { DeviceIdentity, LinkClaimCard } from "./device-identity";
 import { DeviceInstalls } from "./device-installs";
 import { DeviceLoad } from "./device-load";
 import { DeviceRegistry } from "./device-registry";
@@ -194,6 +197,99 @@ const CheckRow = ({ check, first }: { check: Check; first: boolean }) => {
 	);
 };
 
+/**
+ * The checks from this Mac to the device's agents. While they all pass one
+ * line says so, and the list opens under it.
+ */
+const ConnectionChecks = ({ checks, live }: { checks: readonly Check[]; live: boolean }) => {
+	const { t } = useI18n();
+	const [open, setOpen] = useState(false);
+	const passed = live && checks.every((check) => check.state === "passed");
+	const list = (
+		<div role="list" className="flex flex-col">
+			{checks.map((check, i) => (
+				<CheckRow key={check.id} check={check} first={i === 0} />
+			))}
+		</div>
+	);
+	return (
+		<Section
+			title={passed ? t("Connection") : t("Where the connection stops")}
+			label={t("Connection checks")}
+			hint={passed ? undefined : t("Each check runs only if the one above passed")}
+		>
+			{passed ? (
+				<>
+					<Row title={t("Connected, all checks passed")}>
+						<button
+							type="button"
+							className={SECONDARY}
+							aria-expanded={open}
+							onClick={() => setOpen(!open)}
+						>
+							{open ? t("Hide checks") : t("Show checks")}
+						</button>
+					</Row>
+					{open ? <div className="border-t border-sidebar-border">{list}</div> : null}
+				</>
+			) : (
+				list
+			)}
+			{live ? null : (
+				<p className="border-t border-sidebar-border bg-subpanel px-4 py-2.5 text-xs text-muted-foreground">
+					{t("Try now runs every check again from the top.")}
+				</p>
+			)}
+		</Section>
+	);
+};
+
+/** The device's name, which a double-click or the pencil beside it changes. */
+const DeviceName = ({ link }: { link: DeviceLink }) => {
+	const { t } = useI18n();
+	const { source } = useServices();
+	const { note, run } = useAction();
+	const [renaming, setRenaming] = useState(false);
+	const rename = (draft: string) => {
+		setRenaming(false);
+		const name = draft.trim();
+		if (name !== "" && name !== link.name)
+			void run(t("Renaming"), () => source.renameDevice(link.id, name));
+	};
+	return (
+		<div className="flex items-center gap-1.5">
+			{renaming ? (
+				<RenameInput
+					title={link.name}
+					label={t("Name of {{name}}", { name: link.name })}
+					onCommit={rename}
+					onCancel={() => setRenaming(false)}
+					className="text-[22px] font-[650] tracking-[-0.015em]"
+				/>
+			) : (
+				<>
+					<h1
+						onDoubleClick={() => setRenaming(true)}
+						className="selectable truncate text-[22px] font-[650] tracking-[-0.015em] text-foreground-strong"
+					>
+						{link.name}
+					</h1>
+					<button
+						type="button"
+						aria-label={t("Rename {{name}}", { name: link.name })}
+						title={t("Rename")}
+						onClick={() => setRenaming(true)}
+						className="grid size-6 shrink-0 place-items-center rounded-[6px] text-muted-foreground hover:bg-secondary hover:text-foreground"
+					>
+						<Pencil aria-hidden size={13} strokeWidth={2} />
+					</button>
+				</>
+			)}
+			<StatusNote note={note} />
+		</div>
+	);
+};
+
 const button =
 	"inline-flex h-[30px] shrink-0 items-center rounded-[7px] px-3 text-[12.5px] disabled:opacity-60";
 
@@ -208,7 +304,7 @@ const StartHere = () => {
 	);
 };
 
-const Actions = ({ node }: { node: DeviceNode }) => {
+const Actions = ({ node, live }: { node: DeviceNode; live: boolean }) => {
 	const { t } = useI18n();
 
 	const services = useServices();
@@ -223,7 +319,7 @@ const Actions = ({ node }: { node: DeviceNode }) => {
 			<button
 				type="button"
 				onClick={() => void source.refreshLinks(node.link.id)}
-				className={start ? SECONDARY : PRIMARY}
+				className={start || live ? SECONDARY : PRIMARY}
 			>
 				{t("Try now")}
 			</button>
@@ -379,21 +475,7 @@ const WindDown = ({
 
 	const { source } = useServices();
 	const [minutes, setMinutes] = useState(DEFAULT_WIND_DOWN_MINUTES);
-	const [busy, setBusy] = useState(false);
-	const [note, setNote] = useState<Note | null>(null);
-	const start = async () => {
-		setBusy(true);
-		setNote({ text: t("Sending"), error: false });
-		try {
-			const failure = failureOf(await source.windDown(device, minutes * 60));
-			setNote(failure ? { text: failure, error: true } : null);
-		} catch (error) {
-			console.warn("Couldn't wind the device down", error);
-			setNote({ text: t("Couldn't reach it. Try again."), error: true });
-		} finally {
-			setBusy(false);
-		}
-	};
+	const { busy, note, run } = useAction();
 	return (
 		<Row
 			title={t("Wind down first")}
@@ -407,7 +489,7 @@ const WindDown = ({
 			}
 		>
 			<StatusNote note={note} />
-			<Picker
+			<SettingPicker
 				label={t("Window")}
 				value={String(minutes)}
 				options={WIND_DOWN_MINUTES.map((m) => ({
@@ -421,7 +503,7 @@ const WindDown = ({
 				type="button"
 				className={SECONDARY}
 				disabled={!live || busy || winding}
-				onClick={() => void start()}
+				onClick={() => void run(t("Sending"), () => source.windDown(device, minutes * 60))}
 			>
 				{t("Wind down for restart")}
 			</button>
@@ -529,7 +611,7 @@ const Restart = ({
 const RemoveDevice = ({ link, service }: { link: DeviceLink; service: MacService | null }) => {
 	const { t } = useI18n();
 	const { source } = useServices();
-	const { busy, note, run } = useAnswer();
+	const { busy, note, run } = useAction();
 	return (
 		<Section title={t("Remove")} label={t("Remove {{name}}", { name: link.name })}>
 			<Row
@@ -547,7 +629,7 @@ const RemoveDevice = ({ link, service }: { link: DeviceLink; service: MacService
 					})}
 					confirm={t("Remove")}
 					disabled={busy}
-					onConfirm={() => void run(() => source.removeDevice(link.id))}
+					onConfirm={() => void run(null, () => source.removeDevice(link.id))}
 				/>
 			</Row>
 			{service && isMacServer(service) ? (
@@ -595,9 +677,7 @@ export const DeviceDetail = ({ node, view }: { node: DeviceNode; view: ViewState
 			<div className="flex max-w-[760px] flex-col gap-[22px]">
 				<div className="flex items-start gap-4">
 					<div className="flex min-w-0 flex-1 flex-col gap-2">
-						<h1 className="truncate text-[22px] font-[650] tracking-[-0.015em] text-foreground-strong selectable">
-							{link.name}
-						</h1>
+						<DeviceName link={link} />
 						<p className={cn("text-[13px]", tone)}>
 							<span className="font-semibold">{connection.card.title}.</span>{" "}
 							<span className="selectable">{connection.card.body}</span>
@@ -618,7 +698,7 @@ export const DeviceDetail = ({ node, view }: { node: DeviceNode; view: ViewState
 							</p>
 						) : null}
 					</div>
-					<Actions node={node} />
+					<Actions node={node} live={live} />
 				</div>
 
 				{until !== null ? <WindingDown name={link.name} until={until} now={now} /> : null}
@@ -626,93 +706,7 @@ export const DeviceDetail = ({ node, view }: { node: DeviceNode; view: ViewState
 				<LinkClaimCard link={link} view={view} now={now} />
 				{link.device ? <AdmissionCards device={link.device} view={view} /> : null}
 
-				<section
-					aria-label={t("Connection checks")}
-					className="overflow-hidden rounded-[11px] border border-track bg-card"
-				>
-					<div className="flex items-baseline justify-between gap-3 border-b border-sidebar-border px-4 py-3">
-						<h2 className="text-[13.5px] font-[650] text-foreground">
-							{t("Where the connection stops")}
-						</h2>
-						<span className="text-[11.5px] text-muted-foreground">
-							{t("Each check runs only if the one above passed")}
-						</span>
-					</div>
-					<div role="list" className="flex flex-col">
-						{checks.map((check, i) => (
-							<CheckRow key={check.id} check={check} first={i === 0} />
-						))}
-					</div>
-					{!live ? (
-						<div className="flex items-center gap-2 border-t border-sidebar-border bg-subpanel px-4 py-2.5 text-xs text-muted-foreground">
-							<svg
-								aria-hidden
-								width={13}
-								height={13}
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="currentColor"
-								strokeWidth={2}
-								strokeLinecap="round"
-							>
-								<circle cx="12" cy="12" r="9" />
-								<path d="M12 7v5l3 2" />
-							</svg>
-							<span>{t("Try now runs every check again from the top.")}</span>
-						</div>
-					) : null}
-				</section>
-
-				{link.device ? (
-					<>
-						<DeviceLoad device={link.device} name={link.name} live={live} view={view} />
-						<DeviceSetup
-							device={link.device}
-							name={link.name}
-							live={live}
-							view={view}
-						/>
-						<DeviceWorkspaces device={link.device} />
-						<DeviceMoves
-							device={link.device}
-							name={link.name}
-							live={live}
-							view={view}
-						/>
-						<DeviceTools
-							device={link.device}
-							name={link.name}
-							live={live}
-							view={view}
-						/>
-						<DeviceInstalls
-							device={link.device}
-							name={link.name}
-							live={live}
-							view={view}
-						/>
-						<DeviceRegistry
-							device={link.device}
-							name={link.name}
-							live={live}
-							view={view}
-						/>
-						{offersTestHosts(view, link.device) ? (
-							<DeviceLeases device={link.device} name={link.name} view={view} />
-						) : null}
-						<DeviceRoutes link={link.id} view={view} />
-						<AcpAgents device={link.device} name={link.name} live={live} view={view} />
-						<DeviceLinks device={link.device} name={link.name} />
-					</>
-				) : null}
-				<DeviceIdentity link={link} view={view} />
-
-				<Restart link={link} live={live} winding={until !== null && until > now} />
-				{service ? <DeviceStart link={link} service={service} /> : null}
-				{link.route.type === "local" ? <LocalMaxd link={link} /> : null}
-				{link.route.type !== "local" ? (
-					<RemoveDevice link={link} service={service} />
-				) : null}
+				<ConnectionChecks checks={checks} live={live} />
 
 				<section
 					aria-label={t("Agents on {{name}}", { name: link.name })}
@@ -756,6 +750,57 @@ export const DeviceDetail = ({ node, view }: { node: DeviceNode; view: ViewState
 						</>
 					) : null}
 				</section>
+
+				{link.device ? (
+					<>
+						<DeviceLoad device={link.device} name={link.name} live={live} view={view} />
+						<DeviceWorkspaces device={link.device} />
+						<DeviceMoves
+							device={link.device}
+							name={link.name}
+							live={live}
+							view={view}
+						/>
+						<DeviceTools
+							device={link.device}
+							name={link.name}
+							live={live}
+							view={view}
+						/>
+						<DeviceInstalls
+							device={link.device}
+							name={link.name}
+							live={live}
+							view={view}
+						/>
+						<DeviceRegistry
+							device={link.device}
+							name={link.name}
+							live={live}
+							view={view}
+						/>
+						<AcpAgents device={link.device} name={link.name} live={live} view={view} />
+						<DeviceSetup
+							device={link.device}
+							name={link.name}
+							live={live}
+							view={view}
+						/>
+						{offersTestHosts(view, link.device) ? (
+							<DeviceLeases device={link.device} name={link.name} view={view} />
+						) : null}
+						<DeviceRoutes link={link.id} view={view} />
+						<DeviceLinks device={link.device} name={link.name} />
+					</>
+				) : null}
+				<DeviceIdentity link={link} view={view} />
+
+				<Restart link={link} live={live} winding={until !== null && until > now} />
+				{service ? <DeviceStart link={link} service={service} /> : null}
+				{link.route.type === "local" ? <LocalMaxd link={link} /> : null}
+				{link.route.type !== "local" ? (
+					<RemoveDevice link={link} service={service} />
+				) : null}
 			</div>
 		</div>
 	);
