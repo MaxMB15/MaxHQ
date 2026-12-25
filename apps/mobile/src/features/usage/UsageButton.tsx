@@ -81,8 +81,10 @@ const styles = StyleSheet.create({
 	meter: { flexDirection: "row", alignItems: "center", gap: 4 },
 	vendor: { width: 36, color: color.secondaryForeground, fontSize: 10, lineHeight: 12 },
 	bar: { width: 28, height: 3, borderRadius: 2 },
+	// "100 %" has a space in some languages, so the widest sets the button's width.
 	percent: {
-		width: 30,
+		flexGrow: 1,
+		minWidth: 30,
 		textAlign: "right",
 		color: color.secondaryForeground,
 		fontSize: 10,

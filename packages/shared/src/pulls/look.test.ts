@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { PullFile } from "../bindings";
+import { setLanguageChoice } from "../i18n";
 
 import { checksLabel, PULL_STATE, pullFileEdit, pullStateKey, reviewLabel } from "./look";
 
@@ -16,6 +17,17 @@ describe("pullStateKey", () => {
 			label: "Merged",
 			tone: "info",
 		});
+	});
+});
+
+describe("the state's words", () => {
+	it("say that one is open, and don't offer to open it", () => {
+		setLanguageChoice("de");
+		try {
+			expect(PULL_STATE.open.label).toBe("Offen");
+		} finally {
+			setLanguageChoice("en");
+		}
 	});
 });
 

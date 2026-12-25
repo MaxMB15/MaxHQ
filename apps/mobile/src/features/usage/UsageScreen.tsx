@@ -13,7 +13,14 @@
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+	ScrollView,
+	StyleSheet,
+	Text,
+	type TextStyle,
+	useWindowDimensions,
+	View,
+} from "react-native";
 
 import type { Timestamp } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -195,30 +202,59 @@ const CreditsSection = ({
 					</Text>
 				</View>
 				{credits.bars.map(({ window: w, text }) => (
-					<View
+					<Meter
 						key={w.label}
-						style={styles.window}
-						accessible
-						accessibilityLabel={[w.label, text].join(", ")}
-					>
-						<Text style={styles.windowLabel} numberOfLines={1}>
-							{w.label}
-						</Text>
-						{w.percent === null ? (
-							<View style={styles.bar} />
-						) : (
-							<Bar percent={w.percent} full={w.usedUp} style={styles.bar} />
-						)}
-						<Text style={[styles.percent, w.usedUp && styles.usedUp]}>
-							{w.percent === null ? "" : formatPercent(w.percent)}
-						</Text>
-						<Text style={[styles.reset, styles.creditsText]} numberOfLines={1}>
-							{text}
-						</Text>
-					</View>
+						window={w}
+						text={text}
+						spoken={[w.label, text].join(", ")}
+					/>
 				))}
 			</View>
 			{credits.stale ? <Text style={styles.note}>{credits.title}</Text> : null}
+		</View>
+	);
+};
+
+/**
+ * A window: its name and what's said about it, then its bar and how much is
+ * used. The words go on a line of their own when they don't fit beside the
+ * name, as with large text.
+ */
+const Meter = ({
+	window,
+	text,
+	textStyle,
+	spoken,
+}: {
+	window: Pick<WindowView, "label" | "percent" | "usedUp">;
+	text: string;
+	textStyle?: TextStyle | false;
+	/** What VoiceOver reads for it. */
+	spoken: string;
+}) => {
+	const { fontScale } = useWindowDimensions();
+	return (
+		<View style={styles.window} accessible accessibilityLabel={spoken}>
+			<View style={styles.words}>
+				<Text style={styles.windowLabel}>{window.label}</Text>
+				<Text style={[styles.reset, textStyle]}>{text}</Text>
+			</View>
+			{window.percent === null ? null : (
+				<View style={styles.gauge}>
+					<Bar percent={window.percent} full={window.usedUp} style={styles.bar} />
+					<Text
+						numberOfLines={1}
+						// Room for "100 %", so the bars end at one line.
+						style={[
+							styles.percent,
+							{ minWidth: 36 * fontScale },
+							window.usedUp && styles.usedUp,
+						]}
+					>
+						{formatPercent(window.percent)}
+					</Text>
+				</View>
+			)}
 		</View>
 	);
 };
@@ -237,22 +273,14 @@ const WindowRow = ({
 	const percent = window.percent === null ? "" : formatPercent(window.percent);
 	const reset = resetText(window, now);
 	return (
-		<View
-			style={styles.window}
-			accessible
-			accessibilityLabel={[window.label, percent && t("{{percent}} used", { percent }), reset]
+		<Meter
+			window={window}
+			text={reset}
+			textStyle={blocking && styles.busyText}
+			spoken={[window.label, percent && t("{{percent}} used", { percent }), reset]
 				.filter(Boolean)
 				.join(", ")}
-		>
-			<Text style={styles.windowLabel} numberOfLines={1}>
-				{window.label}
-			</Text>
-			<Bar percent={window.percent} full={window.usedUp} style={styles.bar} />
-			<Text style={[styles.percent, window.usedUp && styles.usedUp]}>{percent}</Text>
-			<Text style={[styles.reset, blocking && styles.busyText]} numberOfLines={1}>
-				{reset}
-			</Text>
-		</View>
+		/>
 	);
 };
 
@@ -264,24 +292,35 @@ const styles = StyleSheet.create({
 	account: { paddingHorizontal: 14, paddingVertical: 12, gap: 8 },
 	line: { borderTopColor: color.border, borderTopWidth: StyleSheet.hairlineWidth },
 	limited: { backgroundColor: tint(color.busy, 0.05) },
-	head: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: 8 },
-	name: { flexShrink: 1, color: color.foreground, fontSize: size.small, fontWeight: "600" },
+	head: {
+		flexDirection: "row",
+		flexWrap: "wrap",
+		alignItems: "baseline",
+		justifyContent: "space-between",
+		columnGap: 8,
+	},
+	name: { maxWidth: "100%", color: color.foreground, fontSize: size.small, fontWeight: "600" },
 	status: { color: color.mutedForeground, fontSize: size.tiny },
 	busyText: { color: color.busyText },
-	window: { flexDirection: "row", alignItems: "center", gap: 8 },
-	windowLabel: { width: 64, color: color.secondaryForeground, fontSize: size.tiny },
+	window: { gap: 4 },
+	words: {
+		flexDirection: "row",
+		flexWrap: "wrap",
+		justifyContent: "space-between",
+		columnGap: 8,
+	},
+	gauge: { flexDirection: "row", alignItems: "center", gap: 8 },
+	windowLabel: { color: color.secondaryForeground, fontSize: size.tiny },
 	bar: { flex: 1, height: 5, borderRadius: 3 },
 	percent: {
-		width: 36,
 		textAlign: "right",
 		color: color.secondaryForeground,
 		fontSize: size.tiny,
 		fontVariant: ["tabular-nums"],
 	},
 	usedUp: { color: color.busy },
-	reset: { width: 108, color: color.mutedForeground, fontSize: size.tiny },
+	reset: { color: color.mutedForeground, fontSize: size.tiny },
 	note: { color: color.mutedForeground, fontSize: size.pill },
 	credits: { gap: 8 },
 	stale: { opacity: 0.55 },
-	creditsText: { width: 128 },
 });
