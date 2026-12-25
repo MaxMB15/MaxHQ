@@ -10,7 +10,7 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { Archive, ArchiveRestore, NotebookPen, Pencil, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, MessagesSquare, NotebookPen, Pencil, Trash2 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
@@ -39,6 +39,8 @@ import {
 import type { DispatchFlow } from "@maxhq/shared/dispatch/flow";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { all } from "@maxhq/shared/view/replica";
+
+import { BarButton } from "./bar-button";
 
 /** Whether the panel lists the chats, and the chat saving to Notes. */
 export type ChatPanel = {
@@ -106,13 +108,11 @@ export const ChatButtons = ({
 	panel,
 	device,
 	current,
-	className,
 }: {
 	panel: ChatPanel;
 	device: DeviceId | null;
 	/** The chat you're in, if any. */
 	current: AgentId | undefined;
-	className: string;
 }) => {
 	const { t } = useI18n();
 
@@ -121,24 +121,20 @@ export const ChatButtons = ({
 	const saving = current !== undefined && panel.saving === current;
 	return (
 		<>
-			<button
-				type="button"
-				className={className}
+			<BarButton
+				icon={NotebookPen}
+				label={saving ? t("Saving to Notes") : t("Save to Notes")}
 				disabled={!current || saving}
 				onClick={() => {
 					if (current) panel.save(current);
 				}}
-			>
-				{saving ? t("Saving to Notes") : t("Save to Notes")}
-			</button>
-			<button
-				type="button"
-				className={className}
+			/>
+			<BarButton
+				icon={MessagesSquare}
+				label={t("Chats")}
 				aria-pressed={panel.listing}
 				onClick={() => panel.setListing(!panel.listing)}
-			>
-				{t("Chats")}
-			</button>
+			/>
 		</>
 	);
 };

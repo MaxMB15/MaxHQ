@@ -64,7 +64,8 @@ describe("the sidebar's runs that wait for your review", () => {
 		const card = screen.getByRole("region", { name: TITLE });
 		expect(card).toHaveTextContent("octo/app");
 		expect(card).toHaveTextContent("Release · release.yml · Run #58");
-		expect(card).toHaveTextContent("Started by octo");
+		const starter = within(card).getByText("Started by").nextElementSibling;
+		expect(starter).toHaveTextContent(/^octo$/);
 		expect(card).toHaveTextContent("v0.1.12 4f1c2a9 chore(release): v0.1.12");
 		expect(card).toHaveTextContent("macos-signing · reviewers: octo");
 		expect(card).toHaveTextContent("sign-macos, sign-fleet, sign-android +3 more");

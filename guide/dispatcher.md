@@ -138,7 +138,7 @@ The dispatcher keeps each topic in a chat of its own, so a follow-up builds on w
 ## Find, rename and archive chats
 <!-- id: dispatcher/chats-list -->
 
-The top bar of the dispatcher's panel has **Save to Notes**, **Chats**, **New conversation** and **Open as pane**.
+The top bar of the dispatcher's panel has **Save to Notes**, **Chats**, **New conversation** and **Open as pane**. In a narrow window each is an icon, with its name on hover.
 
 1. Click **Chats** for the list, grouped under **Today**, **This week**, **Earlier** and **Archived**.
 2. Type in **Search chats** to find one by its title or summary. The best fits show first, under **Matches**.

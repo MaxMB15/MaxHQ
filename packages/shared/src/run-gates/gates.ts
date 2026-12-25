@@ -103,7 +103,7 @@ export type RunGateCard = {
 	readonly file: string | null;
 	/** Such as "Run #58", or "Run #58, attempt 2". */
 	readonly run: string;
-	/** Such as "Started by octo", when the forge says who. */
+	/** Who started it, such as "octo", when the forge says. */
 	readonly startedBy: string | null;
 	/** The branch or tag, such as "v0.1.12". */
 	readonly ref: string | null;
@@ -227,7 +227,7 @@ export const runGateCard = (view: ViewState, gate: RunGate, now: Timestamp): Run
 		workflow,
 		file,
 		run,
-		startedBy: actor ? t("Started by {{actor}}", { actor }) : null,
+		startedBy: actor,
 		ref,
 		sha: gate.run.sha.slice(0, 7),
 		commitTitle: gate.run.title,

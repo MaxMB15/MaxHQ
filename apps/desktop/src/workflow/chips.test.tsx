@@ -50,6 +50,23 @@ const entry = (folded: boolean) => {
 };
 
 describe("the Workflows entry", () => {
+	it("pulses round for a run that needs you", () => {
+		render(
+			<WorkflowsEntry
+				project="Example"
+				runs={[run("Waiting run", { needs_you: true })]}
+				folded
+				showing={null}
+				onToggle={() => {}}
+				onOpen={() => {}}
+				entryMenu={null}
+				runMenu={() => null}
+			/>,
+			{ wrapper: Pinned }
+		);
+		expect(screen.getByRole("img")).toHaveClass("animate-needs-you", "rounded-full");
+	});
+
 	it("folds to one row with the count", () => {
 		const { onToggle } = entry(true);
 		const header = screen.getByRole("button", { expanded: false });

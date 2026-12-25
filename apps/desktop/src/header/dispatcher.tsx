@@ -14,7 +14,7 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { ListChecks } from "lucide-react";
+import { ListChecks, MessageSquarePlus, SquareArrowOutUpRight } from "lucide-react";
 import {
 	type KeyboardEvent,
 	useCallback,
@@ -68,12 +68,9 @@ import { linkForDevice, modelsOf } from "@maxhq/shared/view/select";
 
 import { useDispatcherPanel } from "./dispatcher-panel";
 import { useDispatcherAccount } from "./dispatcher-prefs";
+import { BarButton } from "./dispatcher/bar-button";
 import { ChatButtons, ChatsList, inDialog, MovedBar, useChatPanel } from "./dispatcher/chats";
 import { PlanView, Results } from "./dispatcher/plan";
-
-/** A quiet button in the panel's top bar. */
-const QUIET =
-	"h-[26px] rounded-[6px] px-2 text-[12px] text-secondary-foreground enabled:hover:bg-secondary disabled:opacity-50";
 
 const noSubAgents = () => {};
 
@@ -324,38 +321,29 @@ export const DispatchBox = () => {
 								if (!e.repeat && planRead()) confirmPlan();
 							}
 						}}
-						className="flex max-h-[min(560px,calc(100vh-96px))] flex-col overflow-hidden rounded-xl border border-input bg-card shadow-popup outline-none"
+						className="@container/bar flex max-h-[min(560px,calc(100vh-96px))] flex-col overflow-hidden rounded-xl border border-input bg-card shadow-popup outline-none"
 					>
 						<div className="flex shrink-0 items-center gap-1 border-b border-sidebar-border py-1.5 pr-2 pl-4">
 							<span className="mr-auto truncate text-[12px] text-muted-foreground">
 								{dispatcherTitle(account, servers)}
 							</span>
-							<ChatButtons
-								panel={chats}
-								device={mac}
-								current={talking?.id}
-								className={QUIET}
-							/>
-							<button
-								type="button"
-								className={QUIET}
+							<ChatButtons panel={chats} device={mac} current={talking?.id} />
+							<BarButton
+								icon={MessageSquarePlus}
+								label={t("New conversation")}
 								disabled={busy || talking === undefined}
 								onClick={newConversation}
-							>
-								{t("New conversation")}
-							</button>
-							<button
-								type="button"
-								className={QUIET}
+							/>
+							<BarButton
+								icon={SquareArrowOutUpRight}
+								label={t("Open as pane")}
 								disabled={talking === undefined}
 								onClick={() => {
 									if (!talking) return;
 									setOpen(false);
 									openAgent(services, talking.id);
 								}}
-							>
-								{t("Open as pane")}
-							</button>
+							/>
 						</div>
 						{chats.listing && mac ? (
 							<ChatsList

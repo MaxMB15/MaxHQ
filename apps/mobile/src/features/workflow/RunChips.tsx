@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// A lead's latest run as a chip, such as "pipeline 11/18", on its row in
-// the agent list and under the agent screen's header, as the desktop's.
-// Each opens the run's screen. Amber while the run waits on you.
+// A lead's latest run as a chip, "11/18" on its row in the agent list and
+// "pipeline 11/18" under the agent screen's header, as the desktop's. Each
+// opens the run's screen. Amber while the run waits on you.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -35,7 +35,8 @@ const slopOf = (height: number, width = TOUCH) => {
 };
 
 /**
- * The chip on an agent's row. A tap on it opens the run, and a tap on the
+ * The chip on an agent's row, with how far the run is and no name, which
+ * the row has no room for. A tap on it opens the run, and a tap on the
  * rest of the row opens the agent. VoiceOver reads the row as one, so the
  * row offers Open run as one of its actions instead.
  */
@@ -56,7 +57,7 @@ export const RowRunChip = ({ chip }: { chip: RunChip }) => {
 			]}
 		>
 			<Text numberOfLines={1} style={[styles.rowChipText, { color: look.text }]}>
-				{chip.text}
+				{chip.steps}
 			</Text>
 		</Pressable>
 	);
@@ -95,8 +96,7 @@ export const RunChipBar = ({ agent }: { agent: AgentId }) => {
 const styles = StyleSheet.create({
 	rowChip: {
 		height: 18,
-		maxWidth: 96,
-		flexShrink: 1,
+		flexShrink: 0,
 		justifyContent: "center",
 		paddingHorizontal: 5,
 		borderRadius: 4,

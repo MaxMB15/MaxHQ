@@ -167,7 +167,11 @@ export const PullViewer = ({ shown }: { shown: ShownPull }) => {
 							/>
 						</>
 					) : null}
-					<OutLink href={pullPage(key, pull)} className="ml-auto">
+					{/* The files have a page of their own there. */}
+					<OutLink
+						href={pullPage(key, pull, tab === "files" ? "files" : undefined)}
+						className="ml-auto"
+					>
 						{terms.open}
 					</OutLink>
 				</div>

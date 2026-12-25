@@ -60,6 +60,15 @@ describe("the agent list", () => {
 });
 
 describe("a project's header", () => {
+	it("keeps half of its room for the project's name beside a long device name", async () => {
+		renderApp();
+		await within(nav()).findByRole("region", { name: "AtlasMaps" });
+		const header = within(nav()).getByRole("button", { name: /^AtlasMaps/ });
+		const devices = within(header).getByText("devbox");
+		expect(devices).toHaveClass("max-w-1/2", "truncate");
+		expect(devices).not.toHaveClass("shrink-0");
+	});
+
 	it("opens the project's settings from its menu", async () => {
 		renderApp();
 		await within(nav()).findByRole("region", { name: "Mosaic" });
