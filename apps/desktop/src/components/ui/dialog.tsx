@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Max Boksem
+
+// Every dialog of the app: one box at one place, over a page it dims, also
+// when it opens from Settings or from another dialog. Escape and a click
+// beside it close it, or only Escape on an `alert`. Focus starts on a form's
+// first control, and without a form on the button that closes it, so Return
+// right after a question opens never says yes to what you haven't read. Return
+// in a field sends its `DialogForm`. Closing it gives focus back to what had it.
+
+import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog";
+import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
+import { X } from "lucide-react";
+import { type FormEvent, type ReactNode, useRef } from "react";
+
+import { Button, type ButtonProps, IconButton } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { t } from "@maxhq/shared/i18n";
+
+/** The dimmed page behind a dialog. */
+export const BACKDROP =
+	"fixed inset-0 z-[130] bg-scrim transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0";
+
+// What floats shares one layer, so whatever opened last is on top: a menu over
+// the dialog it's in, and a question over both.
+const BOX =
+	"fixed top-[12vh] left-1/2 z-[130] max-h-[calc(88vh-16px)] -translate-x-1/2 overflow-y-auto rounded-dialog border border-input bg-card p-5 shadow-popup outline-none";
+
+const WIDTH = {
+	/** A question, or a form of a field or two. */
+	sm: "w-[min(var(--container-dialog-sm),calc(100vw-32px))]",
+	/** A form. */
+	md: "w-[min(var(--container-dialog-md),calc(100vw-32px))]",
+	/** A list, or a form with a lot in it. */
+	lg: "w-[min(var(--container-dialog-lg),calc(100vw-32px))]",
+	/** A text or a diff to read. */
+	xl: "w-[min(var(--container-dialog-xl),calc(100vw-32px))]",
+} as const;
+
+/** The look of a dialog's box, for one that isn't a `Dialog`. */
+export const POPUP = cn(BOX, WIDTH.md);
+
+// Marks the buttons that close a dialog. `data-dialog-start` on something else
+// in it, such as a list to pick from, starts the focus there instead.
+const CLOSES = "data-dialog-close";
+
+const startsAt = (box: HTMLElement | null): HTMLElement | true =>
+	box?.querySelector<HTMLElement>("[data-dialog-start]") ??
+	(box?.querySelector("form")
+		? null
+		: box?.querySelector<HTMLElement>(`[${CLOSES}]:not(:disabled)`)) ??
+	true;
+
+/** A dialog, open while `open` is. */
+export const Dialog = ({
+	open,
+	onOpenChange,
+	onOpenChangeComplete,
+	alert = false,
+	size = "md",
+	className,
+	children,
+	...popup
+}: {
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	onOpenChangeComplete?: (open: boolean) => void;
+	/** Whether it asks something that a click beside it mustn't answer. */
+	alert?: boolean;
+	size?: keyof typeof WIDTH;
+	className?: string;
+	children: ReactNode;
+} & Pick<DialogPrimitive.Popup.Props, "aria-label" | "finalFocus" | "onKeyDown">) => {
+	const box = useRef<HTMLDivElement>(null);
+	const Root = alert ? AlertDialogPrimitive.Root : DialogPrimitive.Root;
+	return (
+		<Root
+			open={open}
+			onOpenChange={(next) => onOpenChange(next)}
+			onOpenChangeComplete={onOpenChangeComplete}
+		>
+			<DialogPrimitive.Portal>
+				{/* Forced, as one inside another dialog leaves it out otherwise. */}
+				<DialogPrimitive.Backdrop forceRender className={BACKDROP} />
+				<DialogPrimitive.Popup
+					ref={box}
+					initialFocus={() => startsAt(box.current)}
+					className={cn(BOX, WIDTH[size], className)}
+					{...popup}
+				>
+					{children}
+				</DialogPrimitive.Popup>
+			</DialogPrimitive.Portal>
+		</Root>
+	);
+};
+
+/** A dialog's title, which also names it for screen readers. */
+export const DialogTitle = (props: Omit<DialogPrimitive.Title.Props, "className">) => (
+	<DialogPrimitive.Title
+		className="text-title font-[650] wrap-anywhere text-foreground-strong"
+		{...props}
+	/>
+);
+
+/** A dialog's title with what it does, or what saying yes means, under it. */
+export const DialogHeader = ({
+	title,
+	description,
+	end,
+	closes = false,
+	children,
+}: {
+	title: ReactNode;
+	description?: ReactNode;
+	/** What stands across from the title, such as Refresh. */
+	end?: ReactNode;
+	/** Whether it has the ✕ of a dialog that's only for reading, which needs no footer. */
+	closes?: boolean;
+	children?: ReactNode;
+}) => (
+	<div className="flex items-start gap-2">
+		<div className="flex min-w-0 flex-1 flex-col gap-1">
+			<DialogTitle>{title}</DialogTitle>
+			{description ? (
+				<DialogPrimitive.Description className="text-control text-muted-foreground">
+					{description}
+				</DialogPrimitive.Description>
+			) : null}
+			{children}
+		</div>
+		{end}
+		{closes ? (
+			<DialogPrimitive.Close
+				{...{ [CLOSES]: "" }}
+				render={<IconButton icon={X} label={t("Close")} size="lg" className="-my-1" />}
+			/>
+		) : null}
+	</div>
+);
+
+/** What a dialog holds, from its header to its footer. */
+export const DialogBody = ({ children }: { children: ReactNode }) => (
+	<div className="flex flex-col gap-4">{children}</div>
+);
+
+/** The same, as a form that Return in a field sends. */
+export const DialogForm = ({
+	onSubmit,
+	children,
+	...props
+}: {
+	onSubmit: () => void;
+	children: ReactNode;
+	"aria-label"?: string;
+}) => (
+	<form
+		className="flex flex-col gap-4"
+		onSubmit={(event: FormEvent) => {
+			event.preventDefault();
+			// React hands it on to a form this dialog opened from.
+			event.stopPropagation();
+			onSubmit();
+		}}
+		{...props}
+	>
+		{children}
+	</form>
+);
+
+/**
+ * A dialog's buttons, Cancel first and the one that does its job last. They
+ * stay in sight at the bottom while a long dialog scrolls behind them. What
+ * sticks counts from inside the box's padding, which the row covers too.
+ */
+export const DialogFooter = ({ children }: { children: ReactNode }) => (
+	<div className="sticky -bottom-5 -mx-5 -mt-2 -mb-5 flex items-center justify-end gap-2 bg-card px-5 pt-2 pb-5">
+		{children}
+	</div>
+);
+
+/** A button that closes the dialog, such as Cancel. */
+export const DialogClose = ({ children, ...props }: ButtonProps) => (
+	<DialogPrimitive.Close {...{ [CLOSES]: "" }} render={<Button {...props} />}>
+		{children}
+	</DialogPrimitive.Close>
+);

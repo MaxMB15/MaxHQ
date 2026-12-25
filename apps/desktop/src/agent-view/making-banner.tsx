@@ -8,8 +8,8 @@
 import { HardDriveDownload, TriangleAlert } from "lucide-react";
 
 import { useServices, useSteadyView } from "@/app/services";
-import { SECONDARY } from "@/settings/controls";
 import { makingHome, makingLine } from "@maxhq/shared/agent-access/move-place";
+import { Button } from "@/components/ui/button";
 import { useSend } from "@maxhq/shared/agent-view/answer";
 import type { AgentId } from "@maxhq/shared/bindings";
 import { useI18n } from "@maxhq/shared/i18n";
@@ -62,14 +62,9 @@ export const MakingBanner = ({ agent }: { agent: AgentId }) => {
 						</div>
 					) : null}
 				</div>
-				<button
-					type="button"
-					className={SECONDARY}
-					disabled={state.state === "sending"}
-					onClick={() => send(line.key)}
-				>
+				<Button disabled={state.state === "sending"} onClick={() => send(line.key)}>
 					{line.ended ? t("Dismiss") : t("Stop")}
-				</button>
+				</Button>
 			</section>
 		</div>
 	);

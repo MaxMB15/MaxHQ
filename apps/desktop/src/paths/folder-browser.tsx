@@ -10,15 +10,16 @@
 // can too. What it does lives in @maxhq/shared/folders/browser; this draws
 // it.
 
-import { Dialog } from "@base-ui/react/dialog";
 import { ArrowUp, ChevronRight, File, Folder } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import { useServices, useSteadyView } from "@/app/services";
 import { Spinner } from "@/agent-view/icons";
+import { Button, IconButton } from "@/components/ui/button";
+import { Dialog, DialogBody, DialogClose, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { FIELD, PRIMARY, SECONDARY } from "@/settings/controls";
+import { FIELD } from "@/settings/controls";
 import { FolderAccessHint } from "@/settings/full-disk-access-settings";
 import type { DeviceId, FolderEntry } from "@maxhq/shared/bindings";
 import { crumbsOf, type FolderBrowser, useFolderBrowser } from "@maxhq/shared/folders/browser";
@@ -154,22 +155,19 @@ const Browser = ({
 	};
 
 	return (
-		<div className="flex min-h-0 flex-col gap-3">
-			<Dialog.Title className="text-[15px] font-[650] text-foreground-strong">
+		<DialogBody>
+			<DialogTitle>
 				{wants === "folder"
 					? translate("Choose a folder on {{device}}", { device: name })
 					: translate("Choose a file on {{device}}", { device: name })}
-			</Dialog.Title>
+			</DialogTitle>
 			<div className="flex min-w-0 items-center gap-1">
-				<button
-					type="button"
-					aria-label={translate("Up")}
+				<IconButton
+					icon={ArrowUp}
+					label={translate("Up")}
 					disabled={listing === null || listing.path === "/"}
 					onClick={browser.up}
-					className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent"
-				>
-					<ArrowUp aria-hidden className="size-3.5" />
-				</button>
+				/>
 				<nav
 					aria-label={translate("Folders above")}
 					className="flex min-w-0 flex-1 items-center overflow-x-auto font-mono text-xs whitespace-nowrap"
@@ -209,6 +207,7 @@ const Browser = ({
 			{naming ? <NewFolder browser={browser} onDone={() => setNaming(false)} /> : null}
 			<div
 				ref={list}
+				data-dialog-start
 				role="listbox"
 				tabIndex={0}
 				aria-label={translate("Folders")}
@@ -289,26 +288,19 @@ const Browser = ({
 					{chosen}
 				</span>
 				{wants === "folder" ? (
-					<button
-						type="button"
-						className={SECONDARY}
+					<Button
 						disabled={listing === null || !listing.exists || naming}
 						onClick={() => setNaming(true)}
 					>
 						{translate("New folder")}
-					</button>
+					</Button>
 				) : null}
-				<Dialog.Close className={SECONDARY}>{translate("Cancel")}</Dialog.Close>
-				<button
-					type="button"
-					className={PRIMARY}
-					disabled={chosen === null}
-					onClick={choose}
-				>
+				<DialogClose>{translate("Cancel")}</DialogClose>
+				<Button tone="primary" disabled={chosen === null} onClick={choose}>
 					{translate("Choose")}
-				</button>
+				</Button>
 			</div>
-		</div>
+		</DialogBody>
 	);
 };
 
@@ -332,25 +324,22 @@ export const FolderBrowserDialog = ({
 	onOpenChange: (open: boolean) => void;
 	onChoose: (path: string) => void;
 }) => (
-	<Dialog.Root open={open} onOpenChange={onOpenChange}>
-		<Dialog.Portal>
-			<Dialog.Backdrop className="fixed inset-0 z-[130] bg-scrim transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-			<Dialog.Popup
-				// Keys stay in the browser, not in a form it opened from.
-				onKeyDown={(e) => e.stopPropagation()}
-				className="fixed top-1/2 left-1/2 z-[131] max-h-[calc(100vh-64px)] w-[min(560px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-input bg-card p-5 shadow-popup outline-none"
-			>
-				<Browser
-					device={device}
-					start={start}
-					wants={wants}
-					onChoose={(path) => {
-						onChoose(path);
-						onOpenChange(false);
-					}}
-					onLeave={() => onOpenChange(false)}
-				/>
-			</Dialog.Popup>
-		</Dialog.Portal>
-	</Dialog.Root>
+	<Dialog
+		size="lg"
+		open={open}
+		onOpenChange={onOpenChange}
+		// Keys stay in the browser, not in a form it opened from.
+		onKeyDown={(e) => e.stopPropagation()}
+	>
+		<Browser
+			device={device}
+			start={start}
+			wants={wants}
+			onChoose={(path) => {
+				onChoose(path);
+				onOpenChange(false);
+			}}
+			onLeave={() => onOpenChange(false)}
+		/>
+	</Dialog>
 );

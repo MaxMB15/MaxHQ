@@ -17,6 +17,7 @@ import { useStore } from "zustand";
 
 import { type Services, useServices, useSteadyView } from "@/app/services";
 import { requestConfirm } from "@/components/confirm";
+import { Button } from "@/components/ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import type { AppInfo } from "@maxhq/shared/fleet/wire";
@@ -42,9 +43,6 @@ const TRIGGER =
 
 const LINK =
 	"relative shrink-0 cursor-pointer pr-3 pl-1.5 text-xs underline decoration-muted-foreground/60 underline-offset-3 hover:decoration-current";
-
-const SMALL =
-	"inline-flex h-6 items-center rounded-md border border-input bg-secondary px-2 text-[11.5px] text-foreground hover:bg-accent";
 
 /** What the app slot says: its version, or that it was built here. */
 export const appSlot = (info: AppInfo | null | undefined): string =>
@@ -139,9 +137,9 @@ const Plan = ({
 						</div>
 					))}
 					<div className="mt-1 flex justify-end">
-						<button type="button" className={SMALL} onClick={onStart}>
+						<Button size="sm" onClick={onStart}>
 							{t("Update everything")}
-						</button>
+						</Button>
 					</div>
 				</div>
 			</PopoverPopup>
@@ -244,12 +242,12 @@ const Running = ({
 					))}
 					{settled && failed ? (
 						<div className="mt-1 flex justify-end gap-1">
-							<button type="button" className={SMALL} onClick={onRetry}>
+							<Button size="sm" onClick={onRetry}>
 								{t("Retry")}
-							</button>
-							<button type="button" className={SMALL} onClick={onDismiss}>
+							</Button>
+							<Button size="sm" onClick={onDismiss}>
 								{t("Dismiss")}
-							</button>
+							</Button>
 						</div>
 					) : null}
 				</div>

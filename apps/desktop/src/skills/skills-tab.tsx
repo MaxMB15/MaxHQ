@@ -15,8 +15,9 @@ import { useState } from "react";
 
 import { useServices, useSteadyView } from "@/app/services";
 import { Switch } from "@/components/ui/switch";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { FIELD, PRIMARY, SECONDARY, Section, StatusNote } from "@/settings/controls";
+import { FIELD, Section, StatusNote } from "@/settings/controls";
 import { Badge } from "@/tasks/activity";
 import type {
 	AgentPlace,
@@ -72,8 +73,6 @@ import { BudgetMeter, SkillBadges, useSkillAction } from "./look";
 import { PackRow } from "./pack-row";
 import { ProposalViewer } from "./proposal-viewer";
 
-const SMALL = cn(SECONDARY, "h-[26px] px-2 text-xs");
-
 const OutsideBanner = ({ project }: { project: ProjectId }) => {
 	const { t } = useI18n();
 
@@ -128,9 +127,7 @@ const DriftBanner = ({ project }: { project: ProjectId }) => {
 							value3: deviceName(view, device),
 						})}
 					</p>
-					<button
-						type="button"
-						className={SECONDARY}
+					<Button
 						disabled={busy}
 						onClick={() =>
 							void run(t("Restoring"), t("Restored"), () =>
@@ -139,7 +136,7 @@ const DriftBanner = ({ project }: { project: ProjectId }) => {
 						}
 					>
 						{t("Restore")}
-					</button>
+					</Button>
 				</div>
 			))}
 			<StatusNote note={note} />
@@ -184,9 +181,7 @@ const Proposals = ({
 							})}
 						</span>
 					</div>
-					<button type="button" className={SECONDARY} onClick={() => onOpen(proposal.id)}>
-						{t("Review")}
-					</button>
+					<Button onClick={() => onOpen(proposal.id)}>{t("Review")}</Button>
 				</div>
 			))}
 		</Section>
@@ -247,10 +242,9 @@ const LibraryPicker = ({
 								</span>
 								<SkillBadges badges={skillBadges(item.skill, item.source)} />
 							</div>
-							<button
-								type="button"
+							<Button
+								size="md"
 								aria-label={t("Add {{name}}", { name: item.skill.name })}
-								className={SMALL}
 								disabled={busy || why !== null}
 								onClick={() =>
 									onAdd(
@@ -260,7 +254,7 @@ const LibraryPicker = ({
 								}
 							>
 								{t("Add")}
-							</button>
+							</Button>
 						</li>
 					);
 				})}
@@ -355,14 +349,13 @@ const Effective = ({
 			label={t("What each CLI sees")}
 			hint={
 				place ? (
-					<button
-						type="button"
-						className={SMALL}
+					<Button
+						size="md"
 						disabled={scan?.state === "scanning"}
 						onClick={() => void rescanSkills(source, device, place)}
 					>
 						{t("Rescan")}
-					</button>
+					</Button>
 				) : undefined
 			}
 		>
@@ -472,12 +465,11 @@ const OnDevice = ({
 										</span>
 										<span className="flex gap-1.5">
 											{update ? (
-												<button
-													type="button"
+												<Button
+													size="md"
 													aria-label={t("Update {{name}}", {
 														name: locked.name,
 													})}
-													className={SMALL}
 													disabled={busy}
 													onClick={() =>
 														save(
@@ -497,12 +489,11 @@ const OnDevice = ({
 													}
 												>
 													{t("Update")}
-												</button>
+												</Button>
 											) : null}
-											<button
-												type="button"
+											<Button
+												size="md"
 												aria-label={`${locked.pinned ? t("Unpin") : t("Pin")} ${locked.name}`}
-												className={SMALL}
 												disabled={busy}
 												onClick={() =>
 													save(
@@ -513,13 +504,12 @@ const OnDevice = ({
 												}
 											>
 												{locked.pinned ? t("Unpin") : t("Pin")}
-											</button>
-											<button
-												type="button"
+											</Button>
+											<Button
+												size="md"
 												aria-label={t("Remove {{name}}", {
 													name: locked.name,
 												})}
-												className={SMALL}
 												disabled={busy}
 												onClick={() =>
 													save(
@@ -530,7 +520,7 @@ const OnDevice = ({
 												}
 											>
 												{t("Remove")}
-											</button>
+											</Button>
 										</span>
 									</li>
 								);
@@ -548,9 +538,7 @@ const OnDevice = ({
 					<div className="flex flex-col gap-3 border-t border-sidebar-border px-3 py-3">
 						<div className="flex flex-wrap gap-2">
 							{hasUpdates(library, lock) ? (
-								<button
-									type="button"
-									className={SECONDARY}
+								<Button
 									disabled={busy}
 									onClick={() =>
 										save(
@@ -561,7 +549,7 @@ const OnDevice = ({
 									}
 								>
 									{t("Update all")}
-								</button>
+								</Button>
 							) : null}
 							{others.length > 0 ? (
 								<select
@@ -619,14 +607,13 @@ const OnDevice = ({
 									{t("Not in the checkouts yet")}
 								</span>
 							) : null}
-							<button
-								type="button"
-								className={PRIMARY}
+							<Button
+								tone="primary"
 								disabled={busy || !skills}
 								onClick={() => void apply()}
 							>
 								{t("Apply")}
-							</button>
+							</Button>
 						</div>
 					</div>
 				</Section>
@@ -677,15 +664,16 @@ export const ProjectSkillsTab = ({ project }: { project: ProjectId }) => {
 					{devices.length > 1 ? (
 						<div role="group" aria-label={t("Device")} className="flex gap-1">
 							{devices.map((d) => (
-								<button
+								<Button
+									tone="ghost"
+									size="md"
+									className="aria-pressed:bg-selected aria-pressed:text-foreground"
 									key={d}
-									type="button"
 									aria-pressed={d === device}
 									onClick={() => setPicked(d)}
-									className="h-[28px] rounded-[6px] px-2.5 text-[12.5px] text-secondary-foreground hover:bg-secondary aria-pressed:bg-selected aria-pressed:text-foreground"
 								>
 									{deviceName(view, d)}
-								</button>
+								</Button>
 							))}
 						</div>
 					) : null}

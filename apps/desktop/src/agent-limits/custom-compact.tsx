@@ -9,15 +9,21 @@
 import { useI18n } from "@maxhq/shared/i18n";
 import { compactAtField, compactAtHint, compactAtTyped } from "@maxhq/shared/settings/compact-at";
 
-import { Dialog } from "@base-ui/react/dialog";
 import { useEffect, useId, useState } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 import { type Services, useServices } from "@/app/services";
 import { cn } from "@/lib/utils";
-import { FIELD, Label, PRIMARY, SECONDARY } from "@/settings/controls";
-import { BACKDROP, POPUP } from "@/workspaces/new-workspace";
+import { Button } from "@/components/ui/button";
+import {
+	Dialog,
+	DialogClose,
+	DialogFooter,
+	DialogForm,
+	DialogHeader,
+} from "@/components/ui/dialog";
+import { FIELD, Label } from "@/settings/controls";
 
 /** What Custom… asks about. */
 export type CompactAtQuestion = {
@@ -70,23 +76,14 @@ const Form = ({ request }: { request: Request }) => {
 	const [text, setText] = useState(() => compactAtField(request.tokens));
 	const [wrong, setWrong] = useState(false);
 	return (
-		<form
-			className="flex flex-col gap-4"
-			onSubmit={(e) => {
-				e.preventDefault();
+		<DialogForm
+			onSubmit={() => {
 				const tokens = compactAtTyped(text);
 				if (tokens === null) setWrong(true);
 				else finish(services, tokens);
 			}}
 		>
-			<div className="flex flex-col gap-1">
-				<Dialog.Title className="text-[15px] font-[650] text-foreground-strong">
-					{request.title}
-				</Dialog.Title>
-				<Dialog.Description className="text-[12.5px] text-muted-foreground">
-					{request.detail}
-				</Dialog.Description>
-			</div>
+			<DialogHeader title={request.title} description={request.detail} />
 			<div className="flex flex-col gap-1.5">
 				<label htmlFor={`${id}-point`}>
 					<Label>{t("Tokens")}</Label>
@@ -123,15 +120,13 @@ const Form = ({ request }: { request: Request }) => {
 					{compactAtHint(wrong)}
 				</span>
 			</div>
-			<div className="flex items-center justify-end gap-2">
-				<button type="button" onClick={() => finish(services, null)} className={SECONDARY}>
-					{t("Cancel")}
-				</button>
-				<button type="submit" className={PRIMARY}>
+			<DialogFooter>
+				<DialogClose>{t("Cancel")}</DialogClose>
+				<Button tone="primary" type="submit">
 					{t("Save")}
-				</button>
-			</div>
-		</form>
+				</Button>
+			</DialogFooter>
+		</DialogForm>
 	);
 };
 
@@ -143,19 +138,15 @@ export const CompactAtHost = () => {
 	// A request left open when the host goes away answers as canceled.
 	useEffect(() => () => finish(services, null), [services]);
 	return (
-		<Dialog.Root
+		<Dialog
+			size="sm"
 			open={request !== null}
 			onOpenChange={(open) => {
 				if (!open) finish(services, null);
 			}}
 		>
-			<Dialog.Portal>
-				<Dialog.Backdrop className={BACKDROP} />
-				<Dialog.Popup className={cn(POPUP, "w-[min(380px,calc(100vw-32px))]")}>
-					{/* A fresh form each time, so it starts at the point it has now. */}
-					{request ? <Form request={request} /> : null}
-				</Dialog.Popup>
-			</Dialog.Portal>
-		</Dialog.Root>
+			{/* A fresh form each time, so it starts at the point it has now. */}
+			{request ? <Form request={request} /> : null}
+		</Dialog>
 	);
 };

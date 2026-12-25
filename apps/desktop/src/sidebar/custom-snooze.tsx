@@ -9,7 +9,6 @@
 
 import { t, useI18n } from "@maxhq/shared/i18n";
 
-import { Dialog } from "@base-ui/react/dialog";
 import { Settings2 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { useStore } from "zustand";
@@ -17,7 +16,15 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 
 import { type Services, useServices } from "@/app/services";
 import { cn } from "@/lib/utils";
-import { FIELD, Label, PRIMARY, SECONDARY } from "@/settings/controls";
+import { Button } from "@/components/ui/button";
+import {
+	Dialog,
+	DialogClose,
+	DialogFooter,
+	DialogForm,
+	DialogHeader,
+} from "@/components/ui/dialog";
+import { FIELD, Label } from "@/settings/controls";
 import { openSettings } from "@/settings/store";
 import type { Timestamp } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -117,10 +124,8 @@ const Form = () => {
 		mode === "date" ? { mode, date, time } : { mode, amount, unit };
 
 	return (
-		<form
-			className="flex flex-col gap-4"
-			onSubmit={(e) => {
-				e.preventDefault();
+		<DialogForm
+			onSubmit={() => {
 				const until = resolveCustomSnooze(input, new Date());
 				if (until === null) {
 					setError(
@@ -133,14 +138,10 @@ const Form = () => {
 				finish(services, until);
 			}}
 		>
-			<div className="flex flex-col gap-1">
-				<Dialog.Title className="text-[15px] font-[650] text-foreground-strong">
-					{t("Custom snooze")}
-				</Dialog.Title>
-				<Dialog.Description className="text-[12.5px] text-muted-foreground">
-					{t("Choose when snoozed agents return to your inbox.")}
-				</Dialog.Description>
-			</div>
+			<DialogHeader
+				title={t("Custom snooze")}
+				description={t("Choose when snoozed agents return to your inbox.")}
+			/>
 			<div
 				role="group"
 				aria-label={t("Schedule type")}
@@ -241,26 +242,24 @@ const Form = () => {
 					{error}
 				</p>
 			) : null}
-			<div className="flex items-center gap-2">
-				<button
-					type="button"
+			<DialogFooter>
+				<Button
+					tone="ghost"
+					className="mr-auto"
 					onClick={() => {
 						finish(services, null);
 						openSettings(services, { kind: "page", at: "sidebar" });
 					}}
-					className="mr-auto inline-flex h-[30px] items-center gap-1.5 rounded-[7px] px-2 text-[12.5px] text-muted-foreground hover:bg-secondary hover:text-secondary-foreground"
 				>
 					<Settings2 aria-hidden size={14} strokeWidth={1.8} />
 					{t("Edit snooze options")}
-				</button>
-				<button type="button" onClick={() => finish(services, null)} className={SECONDARY}>
-					{t("Cancel")}
-				</button>
-				<button type="submit" className={PRIMARY}>
+				</Button>
+				<DialogClose>{t("Cancel")}</DialogClose>
+				<Button tone="primary" type="submit">
 					{t("Snooze")}
-				</button>
-			</div>
-		</form>
+				</Button>
+			</DialogFooter>
+		</DialogForm>
 	);
 };
 
@@ -273,18 +272,14 @@ export const CustomSnoozeHost = () => {
 	// A request left open when the host goes away answers as canceled.
 	useEffect(() => () => finish(services, null), [services]);
 	return (
-		<Dialog.Root
+		<Dialog
+			size="sm"
 			open={request !== null}
 			onOpenChange={(open) => {
 				if (!open) finish(services, null);
 			}}
 		>
-			<Dialog.Portal>
-				<Dialog.Backdrop className="fixed inset-0 z-[120] bg-scrim transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-				<Dialog.Popup className="fixed top-[16vh] left-1/2 z-[121] w-[min(400px,calc(100vw-32px))] -translate-x-1/2 rounded-xl border border-input bg-card p-5 shadow-popup outline-none">
-					{request ? <Form /> : null}
-				</Dialog.Popup>
-			</Dialog.Portal>
-		</Dialog.Root>
+			{request ? <Form /> : null}
+		</Dialog>
 	);
 };

@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { type ReactElement, type ReactNode, useRef, useState } from "react";
 
+import { IconButton } from "@/components/ui/button";
 import { AgentLimitsItems } from "@/agent-limits/menu-items";
 import { CopyItem } from "@/agent-view/header-menu";
 import { type EditorChoice, OpenInItem, OpenInSetup } from "@/agent-view/open-in";
@@ -387,15 +388,12 @@ export const SelectionBar = () => {
 					<SelectionItems ids={[...picked]} />
 				</MenuPopup>
 			</Menu>
-			<button
-				type="button"
-				aria-label={t("Clear the selection")}
+			<IconButton
+				icon={X}
+				label={t("Clear the selection")}
 				title={t("Clear the selection (Esc)")}
 				onClick={clearPicked}
-				className="grid size-[22px] shrink-0 cursor-pointer place-items-center rounded-[5px] text-muted-foreground hover:bg-border hover:text-foreground"
-			>
-				<X aria-hidden size={12} strokeWidth={2.4} />
-			</button>
+			/>
 		</div>
 	);
 };

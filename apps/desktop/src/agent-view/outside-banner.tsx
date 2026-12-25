@@ -11,6 +11,7 @@
 import { CircleCheck, SquareTerminal } from "lucide-react";
 import { type ReactNode, useId } from "react";
 
+import { Button, buttonLook } from "@/components/ui/button";
 import { openAgent } from "@/app/open-agent";
 import { useServices, useView } from "@/app/services";
 import { requestAnswer } from "@/components/confirm";
@@ -51,17 +52,6 @@ const Parts = ({ parts, code }: { parts: readonly NotePart[]; code: string }) =>
 		)
 	);
 };
-
-const button =
-	"inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[12px] whitespace-nowrap";
-const PRIMARY = cn(
-	button,
-	"cursor-pointer bg-primary font-semibold text-primary-foreground shadow-lit hover:bg-primary/90 disabled:cursor-default disabled:opacity-60"
-);
-const SECONDARY = cn(
-	button,
-	"cursor-pointer border border-input bg-secondary text-foreground hover:bg-accent disabled:cursor-default disabled:opacity-60"
-);
 
 const RESUME: Record<Vendor, string> = {
 	claude: "--resume",
@@ -123,13 +113,9 @@ export const SessionMoved = ({ lead }: { lead: Agent }) => {
 			label={translate("Session continues in MaxHQ")}
 			title={title}
 			actions={
-				<button
-					type="button"
-					onClick={() => openAgent(services, lead.id)}
-					className={PRIMARY}
-				>
+				<Button tone="primary" size="md" onClick={() => openAgent(services, lead.id)}>
 					{translate("Open session")}
-				</button>
+				</Button>
 			}
 		>
 			<p className="text-[12px] leading-[1.45] text-muted-foreground">{body}</p>
@@ -148,13 +134,9 @@ export const SubAgentFinished = ({ lead }: { lead: Agent }) => {
 			title={title}
 			icon={<CircleCheck size={14} strokeWidth={2} />}
 			actions={
-				<button
-					type="button"
-					onClick={() => openAgent(services, lead.id)}
-					className={PRIMARY}
-				>
+				<Button tone="primary" size="md" onClick={() => openAgent(services, lead.id)}>
 					{translate("Open lead")}
-				</button>
+				</Button>
 			}
 		>
 			<p className="text-[12px] leading-[1.45] text-muted-foreground">{body}</p>
@@ -214,10 +196,7 @@ export const OutsideBanner = ({ agent }: { agent: Agent }) => {
 	};
 	const sending = (state: string) =>
 		state === "sending" ? (
-			<Spinner
-				size={11}
-				className="border-primary-foreground/30 border-t-primary-foreground"
-			/>
+			<Spinner size={11} className="border-current/30 border-t-current" />
 		) : null;
 
 	return (
@@ -237,55 +216,51 @@ export const OutsideBanner = ({ agent }: { agent: Agent }) => {
 								label={translate("Copy resume command")}
 								icon={false}
 								title={resume}
-								className={SECONDARY}
+								className={buttonLook({ size: "md" })}
 							/>
 						) : null}
 						{offer.kind === "taking" ? (
-							<button
-								type="button"
+							<Button
+								size="md"
 								disabled={taken.state === "sending"}
 								onClick={() => takeOver("cancel")}
-								className={SECONDARY}
 							>
 								{translate("Cancel")}
-							</button>
+							</Button>
 						) : offer.kind === "take_over" ? (
-							<button
-								type="button"
+							<Button
+								tone="primary"
+								size="md"
 								disabled={taken.state === "sending"}
 								onClick={ask}
-								className={PRIMARY}
 							>
 								{sending(taken.state)}
 								{translate("Take over")}
-							</button>
+							</Button>
 						) : offer.kind === "continue" ? (
-							<button
-								type="button"
+							<Button
+								tone="primary"
+								size="md"
 								disabled={
 									continued.state === "sending" || continued.state === "sent"
 								}
 								onClick={continueHere}
-								className={PRIMARY}
 							>
 								{sending(continued.state)}
 								{translate("Continue in MaxHQ")}
-							</button>
+							</Button>
 						) : (
 							<span className="group relative">
-								<button
-									type="button"
+								<Button
+									size="md"
 									aria-disabled="true"
 									aria-describedby={tip}
-									className={cn(
-										button,
-										"cursor-not-allowed border border-track bg-secondary font-semibold text-subtle-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-									)}
+									className="cursor-not-allowed text-muted-foreground hover:bg-secondary"
 								>
 									{offer.button === "take_over"
 										? translate("Take over")
 										: translate("Continue in MaxHQ")}
-								</button>
+								</Button>
 								<span
 									id={tip}
 									role="tooltip"

@@ -13,10 +13,17 @@
 // first. The Mac that runs MaxHQ moves the agent, and the new one opens once
 // it starts.
 
-import { Dialog } from "@base-ui/react/dialog";
 import { TriangleAlert } from "lucide-react";
 import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
+import {
+	Dialog,
+	DialogClose,
+	DialogFooter,
+	DialogForm,
+	DialogHeader,
+} from "@/components/ui/dialog";
 import { openAgent } from "@/app/open-agent";
 import { useServices, useSteadyView } from "@/app/services";
 import { cn } from "@/lib/utils";
@@ -24,7 +31,6 @@ import { AGENT_FIELD } from "@/new-agent/agent-pickers";
 import { Picker } from "@/new-agent/picker";
 import { ConsentFacts } from "@/components/consent-facts";
 import { PathField } from "@/paths/path-field";
-import { PRIMARY, SECONDARY } from "@/settings/controls";
 import { openSettings } from "@/settings/store";
 import { failureOf } from "@maxhq/shared/agent-view/answer";
 import { workGoes, workLines } from "@maxhq/shared/agent-access/move-work";
@@ -100,25 +106,15 @@ const Form = ({ agent, onDone }: { agent: Agent; onDone: () => void }) => {
 		error ?? form.problem ?? (look.state === "failed" ? look.reason : null) ?? lookWords(look);
 	const wrong = error !== null || (!form.problem && look.state === "failed");
 	return (
-		<form
-			className="flex flex-col gap-4"
-			onSubmit={(e) => {
-				e.preventDefault();
-				move();
-			}}
-		>
-			<div className="flex flex-col gap-1">
-				<Dialog.Title className="text-[15px] font-[650] text-foreground-strong">
-					{translate("Move {{title}} to another device", {
-						title: agent.title || translate("This agent"),
-					})}
-				</Dialog.Title>
-				<Dialog.Description className="text-[12.5px] text-muted-foreground">
-					{translate(
-						"A new agent takes over on the device you pick, under the same name."
-					)}
-				</Dialog.Description>
-			</div>
+		<DialogForm onSubmit={move}>
+			<DialogHeader
+				title={translate("Move {{title}} to another device", {
+					title: agent.title || translate("This agent"),
+				})}
+				description={translate(
+					"A new agent takes over on the device you pick, under the same name."
+				)}
+			/>
 			<div className="flex flex-wrap gap-2">
 				<Picker
 					label={translate("Device")}
@@ -263,25 +259,16 @@ const Form = ({ agent, onDone }: { agent: Agent; onDone: () => void }) => {
 					) : null}
 				</p>
 			) : null}
-			<div className="flex items-center justify-end gap-2">
-				<Dialog.Close className={SECONDARY}>
-					{busy ? translate("Close") : translate("Cancel")}
-				</Dialog.Close>
-				<button
-					type="submit"
-					className={PRIMARY}
-					disabled={busy || form.to === null || !ready}
-				>
+			<DialogFooter>
+				<DialogClose>{busy ? translate("Close") : translate("Cancel")}</DialogClose>
+				<Button tone="primary" type="submit" disabled={busy || form.to === null || !ready}>
 					{busy ? (
-						<Spinner
-							size={11}
-							className="border-primary-foreground/30 border-t-primary-foreground"
-						/>
+						<Spinner size={11} className="border-current/30 border-t-current" />
 					) : null}
 					{form.action}
-				</button>
-			</div>
-		</form>
+				</Button>
+			</DialogFooter>
+		</DialogForm>
 	);
 };
 
@@ -297,13 +284,8 @@ export const MoveDialog = ({
 }) => {
 	useI18n();
 	return (
-		<Dialog.Root open={open} onOpenChange={onOpenChange}>
-			<Dialog.Portal>
-				<Dialog.Backdrop className="fixed inset-0 z-[120] bg-scrim transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-				<Dialog.Popup className="fixed top-1/2 left-1/2 z-[121] max-h-[calc(100vh-64px)] w-[min(560px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-input bg-card p-5 shadow-popup outline-none">
-					<Form agent={agent} onDone={() => onOpenChange(false)} />
-				</Dialog.Popup>
-			</Dialog.Portal>
-		</Dialog.Root>
+		<Dialog size="lg" open={open} onOpenChange={onOpenChange}>
+			<Form agent={agent} onDone={() => onOpenChange(false)} />
+		</Dialog>
 	);
 };

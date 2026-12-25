@@ -11,14 +11,8 @@ import type { ReactNode } from "react";
 
 import type { ListeningPort } from "@maxhq/shared/bindings";
 import type { PortActions } from "@maxhq/shared/ports/actions";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-
-export const TEXT_BUTTON =
-	"inline-flex h-6 cursor-pointer items-center rounded-[5px] border border-input bg-secondary px-2 text-[11.5px] text-foreground outline-none hover:bg-hover-card focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-60";
-
-/** A text button with no border, for the quieter action beside one. */
-export const GHOST_TEXT_BUTTON =
-	"inline-flex h-6 cursor-pointer items-center rounded-[5px] px-2 text-[11.5px] text-secondary-foreground outline-none hover:bg-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
 
 /** Why a row's last action failed, across the whole row. */
 export const Failure = ({ text }: { text: string | null }) =>
@@ -100,34 +94,32 @@ export const ListeningRow = ({
 			<PortNumber port={port} />
 			<Process port={port} quiet={quiet} />
 			{remote && !forwards ? null : remote ? (
-				<button
-					type="button"
+				<Button
+					size="sm"
 					aria-label={t("Forward port {{port}}", { port: number })}
-					className={TEXT_BUTTON}
 					disabled={actions.busy(port.id)}
 					onClick={() => actions.forward(port)}
 				>
 					{t("Forward")}
-				</button>
+				</Button>
 			) : (
-				<button
-					type="button"
+				<Button
+					size="sm"
 					aria-label={t("Open localhost:{{port}} in the browser", { port: number })}
-					className={TEXT_BUTTON}
 					onClick={() => actions.open(port, port.port)}
 				>
 					{t("Open")}
-				</button>
+				</Button>
 			)}
 			{onDismiss ? (
-				<button
-					type="button"
+				<Button
+					tone="ghost"
+					size="sm"
 					aria-label={t("Dismiss port {{port}}", { port: number })}
-					className={GHOST_TEXT_BUTTON}
 					onClick={onDismiss}
 				>
 					{t("Dismiss")}
-				</button>
+				</Button>
 			) : null}
 			<Failure text={actions.failure(port.id)} />
 		</li>

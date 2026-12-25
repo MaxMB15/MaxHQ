@@ -7,9 +7,9 @@
 
 import { t, useI18n, formatNumber } from "@maxhq/shared/i18n";
 
+import { Button } from "@/components/ui/button";
 import { Spinner } from "@/agent-view/icons";
 import { useView } from "@/app/services";
-import { SECONDARY } from "@/settings/controls";
 import type { Timestamp } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 
@@ -54,14 +54,9 @@ export const ViewFailed = ({
 					{t("Couldn't load your agents. {{message}}", { message: message })}
 				</p>
 				<p>{retryNote(retryAt, now)}</p>
-				<button
-					type="button"
-					className={SECONDARY}
-					disabled={retryAt === null}
-					onClick={retry}
-				>
+				<Button disabled={retryAt === null} onClick={retry}>
 					{t("Retry")}
-				</button>
+				</Button>
 			</div>
 		</div>
 	);

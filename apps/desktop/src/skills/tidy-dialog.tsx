@@ -10,16 +10,21 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { Dialog } from "@base-ui/react/dialog";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { useServices, useView } from "@/app/services";
 import { ClippedValue, CopyIcon } from "@/components/copy-field";
+import { Button } from "@/components/ui/button";
+import {
+	Dialog,
+	DialogBody,
+	DialogClose,
+	DialogFooter,
+	DialogHeader,
+} from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
-import { cn } from "@/lib/utils";
-import { PRIMARY, SECONDARY, StatusNote } from "@/settings/controls";
-import { BACKDROP, POPUP, Title } from "@/workspaces/new-workspace";
+import { StatusNote } from "@/settings/controls";
 import type { DeviceId, GlobalsConflict, GlobalsJoin } from "@maxhq/shared/bindings";
 import { readOf } from "@maxhq/shared/pulls/read";
 import { globalsPlanEmpty as isEmpty } from "@maxhq/shared/skills/project";
@@ -154,8 +159,8 @@ const Body = ({ device, onDone }: { device: DeviceId; onDone: () => void }) => {
 		}
 	};
 	return (
-		<div className="flex flex-col gap-4">
-			<Title>{t("Tidy global skills on {{name}}", { name: name })}</Title>
+		<DialogBody>
+			<DialogHeader title={t("Tidy global skills on {{name}}", { name: name })} />
 			<p className="text-[12.5px] text-secondary-foreground">
 				{t(
 					"Your own global skills move into the library, so you pick them per project. The skills every agent gets stay global, as links MaxHQ keeps."
@@ -214,21 +219,20 @@ const Body = ({ device, onDone }: { device: DeviceId; onDone: () => void }) => {
 					</label>
 				</>
 			)}
-			<div className="flex items-center justify-end gap-2.5">
+			<DialogFooter>
 				<StatusNote note={note} className="mr-auto" />
-				<Dialog.Close className={SECONDARY}>{t("Cancel")}</Dialog.Close>
+				<DialogClose>{t("Cancel")}</DialogClose>
 				{plan.data && !isEmpty(plan.data) ? (
-					<button
-						type="button"
-						className={PRIMARY}
+					<Button
+						tone="primary"
 						disabled={!ticked || busy}
 						onClick={() => void apply(plan.data.hash)}
 					>
 						{t("Apply")}
-					</button>
+					</Button>
 				) : null}
-			</div>
-		</div>
+			</DialogFooter>
+		</DialogBody>
 	);
 };
 
@@ -245,13 +249,8 @@ export const TidyDialog = ({
 }) => {
 	useI18n();
 	return (
-		<Dialog.Root open={device !== null} onOpenChange={onOpenChange}>
-			<Dialog.Portal>
-				<Dialog.Backdrop className={BACKDROP} />
-				<Dialog.Popup className={cn(POPUP, "w-[min(600px,calc(100vw-32px))]")}>
-					{device ? <Body key={device} device={device} onDone={onDone} /> : null}
-				</Dialog.Popup>
-			</Dialog.Portal>
-		</Dialog.Root>
+		<Dialog size="lg" open={device !== null} onOpenChange={onOpenChange}>
+			{device ? <Body key={device} device={device} onDone={onDone} /> : null}
+		</Dialog>
 	);
 };

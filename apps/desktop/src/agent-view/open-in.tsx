@@ -18,7 +18,6 @@
 // them, so until your `~/.ssh/config` includes MaxHQ's, a pick first asks
 // whether the app may add that one line.
 
-import { Dialog } from "@base-ui/react/dialog";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	ChevronDown,
@@ -32,12 +31,18 @@ import { useMemo, useState } from "react";
 
 import { useServices, useSteadyView, useView } from "@/app/services";
 import { panesOf } from "@/layout/panes";
+import { Button, buttonLook, IconButton } from "@/components/ui/button";
+import {
+	Dialog,
+	DialogBody,
+	DialogClose,
+	DialogFooter,
+	DialogHeader,
+} from "@/components/ui/dialog";
 import { keyHint, SHORTCUTS } from "@/layout/shortcuts";
 import { useTerminalActions } from "@/terminal";
 import { CopyButton } from "@/components/copy-button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
-import { PRIMARY, SECONDARY } from "@/settings/controls";
-import { BACKDROP, POPUP, Title } from "@/workspaces/new-workspace";
 import type { AgentId, SshIncludeState, WorkspaceId } from "@maxhq/shared/bindings";
 import type { Editors } from "@maxhq/shared/data/source";
 import {
@@ -264,47 +269,49 @@ const SshSetupDialog = ({
 	};
 
 	return (
-		<div className="flex flex-col gap-3.5">
+		<DialogBody>
 			{reach.kind === "ask" ? (
 				<>
-					<Title>
-						{reach.target === "distro"
-							? translate("Let editors reach this WSL distro")
-							: translate("Let editors reach this container")}
-					</Title>
-					<Dialog.Description className="text-[12.5px] text-muted-foreground">
-						{reach.target === "distro"
-							? translate(
-									"MaxHQ adds one line at the top of your ~/.ssh/config so editors can reach WSL distros on other PCs, such as {{host}}. It changes nothing else.",
-									{ host: reach.host }
-								)
-							: translate(
-									"MaxHQ adds one line at the top of your ~/.ssh/config so editors can reach its containers, such as {{host}}. It changes nothing else.",
-									{ host: reach.host }
-								)}
-					</Dialog.Description>
+					<DialogHeader
+						title={
+							reach.target === "distro"
+								? translate("Let editors reach this WSL distro")
+								: translate("Let editors reach this container")
+						}
+						description={
+							reach.target === "distro"
+								? translate(
+										"MaxHQ adds one line at the top of your ~/.ssh/config so editors can reach WSL distros on other PCs, such as {{host}}. It changes nothing else.",
+										{ host: reach.host }
+									)
+								: translate(
+										"MaxHQ adds one line at the top of your ~/.ssh/config so editors can reach its containers, such as {{host}}. It changes nothing else.",
+										{ host: reach.host }
+									)
+						}
+					/>
 					<pre aria-label={translate("The line MaxHQ adds")} className={MONO}>
 						{reach.line}
 					</pre>
 				</>
 			) : (
 				<>
-					<Title>
-						{reach.target === "distro"
-							? translate("Add this WSL distro to your SSH config")
-							: translate("Add this container to your SSH config")}
-					</Title>
-					<Dialog.Description className="text-[12.5px] text-muted-foreground">
-						{translate(
+					<DialogHeader
+						title={
+							reach.target === "distro"
+								? translate("Add this WSL distro to your SSH config")
+								: translate("Add this container to your SSH config")
+						}
+						description={translate(
 							"Copy this entry into your ~/.ssh/config so {{label}} can reach {{host}}, then open it. Or let MaxHQ add its one line after all.",
 							{ label: editor.label, host: reach.host }
 						)}
-					</Dialog.Description>
+					/>
 					<pre aria-label={translate("The entry to copy")} className={MONO}>
 						{reach.block}
 					</pre>
 					<div className="flex justify-end">
-						<CopyButton text={reach.block} className={SECONDARY} />
+						<CopyButton text={reach.block} className={buttonLook()} />
 					</div>
 				</>
 			)}
@@ -313,48 +320,37 @@ const SshSetupDialog = ({
 					{failure}
 				</p>
 			) : null}
-			<div className="flex items-center justify-end gap-2">
-				<Dialog.Close className={SECONDARY}>{translate("Cancel")}</Dialog.Close>
+			<DialogFooter>
+				<DialogClose>{translate("Cancel")}</DialogClose>
 				{reach.kind === "ask" ? (
 					<>
-						<button
-							type="button"
-							className={SECONDARY}
-							disabled={busy !== null}
-							onClick={() => void setup(false)}
-						>
+						<Button disabled={busy !== null} onClick={() => void setup(false)}>
 							{translate("I'll add it myself")}
-						</button>
-						<button
-							type="button"
-							className={PRIMARY}
+						</Button>
+						<Button
+							tone="primary"
 							disabled={busy !== null}
 							onClick={() => void setup(true)}
 						>
 							{busy === "add"
 								? translate("Adding")
 								: translate("Add the line and open")}
-						</button>
+						</Button>
 					</>
 				) : (
 					<>
-						<button
-							type="button"
-							className={SECONDARY}
-							disabled={busy !== null}
-							onClick={() => void setup(true)}
-						>
+						<Button disabled={busy !== null} onClick={() => void setup(true)}>
 							{busy === "add"
 								? translate("Adding")
 								: translate("Let MaxHQ add the line")}
-						</button>
-						<button type="button" className={PRIMARY} onClick={openNow}>
+						</Button>
+						<Button tone="primary" onClick={openNow}>
 							{translate("Open in {{label}}", { label: editor.label })}
-						</button>
+						</Button>
 					</>
 				)}
-			</div>
-		</div>
+			</DialogFooter>
+		</DialogBody>
 	);
 };
 
@@ -375,19 +371,14 @@ const SshSetup = ({
 }) => {
 	useI18n();
 	return (
-		<Dialog.Root
+		<Dialog
 			open={asks(openIn.reach)}
 			onOpenChange={(next) => {
 				if (!next) onClose();
 			}}
 		>
-			<Dialog.Portal>
-				<Dialog.Backdrop className={BACKDROP} />
-				<Dialog.Popup className={POPUP}>
-					<SshSetupDialog openIn={openIn} pick={pick} onClose={onClose} report={report} />
-				</Dialog.Popup>
-			</Dialog.Portal>
-		</Dialog.Root>
+			<SshSetupDialog openIn={openIn} pick={pick} onClose={onClose} report={report} />
+		</Dialog>
 	);
 };
 
@@ -609,12 +600,14 @@ export const OpenInMenu = ({
 		<>
 			<Menu>
 				<MenuTrigger
-					aria-label={translate("More for {{name}}", { name: name })}
-					title={translate("More")}
-					className="grid size-6 shrink-0 place-items-center rounded-[5px] text-muted-foreground outline-none hover:bg-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-border data-popup-open:text-foreground"
-				>
-					<Ellipsis aria-hidden size={14} strokeWidth={2.2} />
-				</MenuTrigger>
+					render={
+						<IconButton
+							icon={Ellipsis}
+							label={translate("More for {{name}}", { name: name })}
+							title={translate("More")}
+						/>
+					}
+				/>
 				<MenuPopup align="end">
 					<EditorItems openIn={openIn} editors={openIn.editors} choose={choose} />
 				</MenuPopup>
