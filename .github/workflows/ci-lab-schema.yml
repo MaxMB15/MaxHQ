@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Max Boksem
+
+# Temporary: what the JSON Schema derive in crates/protocol costs. Never
+# merged.
+name: CI lab, schema
+on:
+  push:
+    branches: [ci/faster-checks]
+permissions:
+  contents: read
+concurrency:
+  group: ci-lab-schema
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+jobs:
+  schema:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/install-linux-deps
+      - uses: ./.github/actions/setup-rust
+      - name: Make the variants
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /opt/hostedtoolcache/CodeQL /usr/local/lib/android
+          for v in now without neither; do
+            git worktree add -q --detach "../$v" HEAD
+            mkdir -p "../$v/apps/desktop/dist"
+          done
+          python3 lab/variant.py ../without
+          python3 lab/variant.py ../neither
+          python3 lab/variant.py ../neither ts
+          cd ../without && cargo metadata --format-version 1 > /dev/null && git status --short | tail -5
+      - name: Measure
+        run: |
+          set -euo pipefail
+          run() { # variant, label, command...
+            local v=$1 label=$2; shift 2
+            (cd "../$v" && touch crates/protocol/src/lib.rs &&
+              /usr/bin/time -f "@@ $v $label %e s, %M KB" "$@" > "/tmp/$v.log" 2>&1) || { tail -40 "/tmp/$v.log"; echo "@@ $v $label FAILED"; return 0; }
+            grep "^@@" "/tmp/$v.log"
+          }
+          for v in now without; do run "$v" "cold, everything" cargo test --workspace --no-run; done
+          run neither "cold, protocol" cargo build -p maxhq-protocol
+          df -h / | tail -1
+          for round in 1 2 3; do
+            for v in now without neither; do run "$v" "protocol" cargo build -p maxhq-protocol; done
+          done
+          for round in 1 2 3; do
+            for v in now without; do run "$v" "maxd's program" cargo build -p maxd; done
+            for v in now without; do run "$v" "everything" cargo test --workspace --no-run; done
+          done
+          (cd ../without && cargo test -p maxhq-protocol 2>&1 | grep -E "^test result|error" | head)
