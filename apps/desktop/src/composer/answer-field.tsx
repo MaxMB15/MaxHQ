@@ -74,6 +74,11 @@ import { createGitPills, shownItems } from "@maxhq/shared/pills/git-pills";
 import { agentGitFinder, GitPillPreview, useGitHover } from "./git-pills";
 import { useIntake } from "./intake";
 import { useComposerNative } from "./native";
+import { DICTATES } from "@/speech/keys";
+import { MicButton } from "@/speech/mic-button";
+import { speechOf } from "@/speech/store";
+import { useDictating, useEditorTarget } from "@/speech/use-target";
+import { namesAround } from "@maxhq/shared/speech/names";
 import { type PaneFile, usePaneFiles } from "./pane-files";
 import { usePillMenu } from "./pill-menu";
 import { PILL_CLOCK_MS, PillsContext, type PillsContextValue } from "./pill-nodes";
@@ -186,6 +191,21 @@ export const AnswerField = (props: AnswerFieldProps) => {
 	const hover = useGitHover();
 	const editor = useRef<PromptEditorHandle>(null);
 	const frame = useRef<HTMLDivElement>(null);
+	// Only the bar sends by itself, when you set it to. A card allows or
+	// denies something, so its words wait for your Enter.
+	const spoken = useEditorTarget(() => editor.current?.view() ?? null, {
+		names: () => {
+			const { view: now } = services.view.getState();
+			const to = agent === null ? undefined : now.tables.agent.get(agent);
+			return to ? namesAround(now, to, []) : [];
+		},
+		...(look === "bar" && { send: () => props.onEnter() }),
+	});
+	// You're in the box you talk into, which opens the dispatcher's bar.
+	const dictating = useDictating(spoken);
+	useEffect(() => {
+		if (dictating) editor.current?.focus();
+	}, [dictating]);
 	/** What the field last told its owner, or was last given. */
 	const reported = useRef(value);
 	const [change, setChange] = useState<EditorChange>(() => ({
@@ -491,6 +511,7 @@ export const AnswerField = (props: AnswerFieldProps) => {
 			<div className={cn("flex min-w-0 flex-col gap-1", props.className)}>
 				<div
 					ref={frame}
+					{...DICTATES}
 					data-state={shut ? "collapsed" : "expanded"}
 					data-size={tall && !shut ? "tall" : "fit"}
 					style={style}
@@ -521,7 +542,10 @@ export const AnswerField = (props: AnswerFieldProps) => {
 							placeholder={placeholder}
 							menuAttributes={menu.attributes}
 							initial={initial}
-							onEnter={() => props.onEnter()}
+							onEnter={() => {
+								if (!speechOf(services).dictation.finishAndSend(spoken))
+									props.onEnter();
+							}}
 							onHistoryKey={() => false}
 							onAttach={files ? () => void intake.pick() : noFiles}
 							onPaste={paste}
@@ -570,6 +594,12 @@ export const AnswerField = (props: AnswerFieldProps) => {
 							/>
 						</span>
 					) : null}
+					{busy ? null : (
+						<MicButton
+							target={spoken}
+							className={cn("self-start", look === "bar" ? "mt-px mr-1" : "h-6")}
+						/>
+					)}
 					{props.trailing}
 					<GitPillPreview
 						store={gitPills}

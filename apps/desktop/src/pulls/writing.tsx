@@ -10,6 +10,7 @@ import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 
 import { cn } from "@/lib/utils";
+import { PlainBox } from "@/speech/plain-box";
 
 const texts = createStore<Readonly<Record<string, string>>>()(() => ({}));
 
@@ -67,19 +68,21 @@ export const Writing = ({
 	};
 	return (
 		<div className="flex flex-col gap-2" onKeyDown={onKeyDown}>
-			<textarea
-				ref={field}
-				rows={rows}
-				value={text}
-				readOnly={busy}
-				onChange={(event) => onText(event.target.value)}
-				aria-label={label}
-				placeholder={hint}
-				className={cn(
-					"block max-h-[40vh] w-full resize-y rounded-[7px] border border-border bg-background px-2.5 py-1.5 text-[12.5px] leading-[18px] text-foreground outline-none placeholder:text-subtle-foreground focus:border-primary focus:shadow-focus",
-					busy && "opacity-60"
-				)}
-			/>
+			<PlainBox>
+				<textarea
+					ref={field}
+					rows={rows}
+					value={text}
+					readOnly={busy}
+					onChange={(event) => onText(event.target.value)}
+					aria-label={label}
+					placeholder={hint}
+					className={cn(
+						"block max-h-[40vh] w-full resize-y rounded-[7px] border border-border bg-background px-2.5 py-1.5 text-[12.5px] leading-[18px] text-foreground outline-none placeholder:text-subtle-foreground focus:border-primary focus:shadow-focus",
+						busy && "opacity-60"
+					)}
+				/>
+			</PlainBox>
 			{children}
 		</div>
 	);

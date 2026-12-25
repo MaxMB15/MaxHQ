@@ -44,6 +44,8 @@ import { watchLinger } from "@/settings/linger-prefs";
 import { noticesOf } from "@/sidebar/notices";
 import { loadShelves, watchShelves } from "@/sidebar/open-shelves";
 import { watchPrefs } from "@/sidebar/prefs";
+import { watchDictationKey } from "@/speech/keys";
+import { watchSpeech } from "@/speech/store";
 import { showRunGate } from "@/sidebar/run-gate-store";
 import { showRestart } from "@/header/restart-list";
 import { restartClicked, restartOf } from "@maxhq/shared/notices/restart";
@@ -151,6 +153,10 @@ export const ServicesProvider = ({
 	useEffect(() => watchDocumentTyping(services, nativeSpelling), [services, nativeSpelling]);
 
 	useEffect(() => watchDispatcherPrefs(services), [services]);
+
+	useEffect(() => watchSpeech(services), [services]);
+
+	useEffect(() => watchDictationKey(services), [services]);
 
 	useEffect(() => watchShelves(services), [services]);
 

@@ -211,6 +211,22 @@ describe("dictating into a box", () => {
 		expect(second.target.send).toHaveBeenCalledOnce();
 	});
 
+	it("ends when its button goes out of sight, and leaves the focus where it is", async () => {
+		const { dictation, calls, tell, at, click } = setUp({ send: true });
+		const { target, text } = box("|");
+		const land = vi.spyOn(target, "land");
+		await click(target);
+		dictation.outOfSight(box("|").target);
+		expect(at()).toBe("listening");
+		dictation.outOfSight(target);
+		expect(at()).toBe("finishing");
+		expect(calls).toEqual(["start", "finish"]);
+		tell({ kind: "done", text: "Push it." });
+		expect(text()).toBe("Push it.|");
+		expect(land).toHaveBeenCalledWith("Push it.", false);
+		expect(target.send).not.toHaveBeenCalled();
+	});
+
 	it("asks for a model or for access, and records nothing", async () => {
 		const model = setUp({ started: "needs_model" });
 		const { target } = box("|");

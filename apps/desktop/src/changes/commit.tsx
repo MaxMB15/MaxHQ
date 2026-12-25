@@ -19,6 +19,7 @@ import { requestConfirm } from "@/components/confirm";
 import { Checkbox } from "@/components/ui/checkbox";
 import { carefulKeys } from "@/lib/careful-form";
 import { useFocusHandOff } from "@/lib/focus";
+import { PlainBox } from "@/speech/plain-box";
 import { cn } from "@/lib/utils";
 import { PullButton } from "@/pulls/chip";
 import { FIELD, PRIMARY, SECONDARY } from "@/settings/controls";
@@ -203,16 +204,18 @@ const CommitForm = ({
 	};
 	return (
 		<>
-			<textarea
-				ref={field}
-				rows={3}
-				value={message}
-				onChange={(event) => work.setMessage(agent, event.target.value)}
-				onKeyDown={onKeyDown}
-				aria-label={t("Commit message")}
-				placeholder={t("Commit message")}
-				className={AREA}
-			/>
+			<PlainBox>
+				<textarea
+					ref={field}
+					rows={3}
+					value={message}
+					onChange={(event) => work.setMessage(agent, event.target.value)}
+					onKeyDown={onKeyDown}
+					aria-label={t("Commit message")}
+					placeholder={t("Commit message")}
+					className={AREA}
+				/>
+			</PlainBox>
 			<div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
 				<label className="inline-flex items-center gap-2 text-[12px] text-foreground">
 					<Checkbox
@@ -347,15 +350,17 @@ const PullForm = ({
 				onChange={(event) => set({ title: event.target.value })}
 				className={FIELD}
 			/>
-			<textarea
-				aria-label={t("Description")}
-				placeholder={t("Description, in Markdown")}
-				rows={5}
-				value={draft.body}
-				maxLength={MAX_PULL_BODY}
-				onChange={(event) => set({ body: event.target.value })}
-				className={AREA}
-			/>
+			<PlainBox>
+				<textarea
+					aria-label={t("Description")}
+					placeholder={t("Description, in Markdown")}
+					rows={5}
+					value={draft.body}
+					maxLength={MAX_PULL_BODY}
+					onChange={(event) => set({ body: event.target.value })}
+					className={AREA}
+				/>
+			</PlainBox>
 			<div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
 				<label className="inline-flex items-center gap-2 text-[12px] text-foreground">
 					<Checkbox

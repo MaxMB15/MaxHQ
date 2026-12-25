@@ -261,6 +261,7 @@ export const SendButtons = ({
 	ready,
 	waiting,
 	stops,
+	mic,
 	folded,
 	onSend,
 	onStop,
@@ -272,6 +273,8 @@ export const SendButtons = ({
 	/** Why the message waits, while it waits for its files. */
 	waiting: string | null;
 	stops: boolean;
+	/** The microphone, which goes before the buttons. */
+	mic?: ReactNode;
 	folded: ReadonlySet<FooterStep>;
 	onSend: (mode: SendMode) => void;
 	onStop: () => void;
@@ -309,6 +312,7 @@ export const SendButtons = ({
 					{hint}
 				</span>
 			)}
+			{mic}
 			{stops && (
 				<Tooltip
 					content={translate("Stop this turn {{keyHint}}", {

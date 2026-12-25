@@ -40,8 +40,8 @@ export type DictationTarget = {
 	readonly around: () => readonly [before: string, after: string];
 	/** Names from what the box is about, such as its files and branch. */
 	readonly names: () => readonly string[];
-	/** Puts text in at the caret, as one step to undo. */
-	readonly land: (text: string) => void;
+	/** Puts text in at the caret, as one step to undo. With `focus`, the box gets the focus too. */
+	readonly land: (text: string, focus: boolean) => void;
 	/** Sends what the box holds, where a box sends. */
 	readonly send?: () => void;
 };
@@ -83,6 +83,8 @@ export type Dictation = {
 	readonly cancel: () => boolean;
 	/** Ends the recording in `target` and sends once its words are in. Says whether there was one. */
 	readonly finishAndSend: (target: DictationTarget) => boolean;
+	/** Ends the recording in `target`, whose microphone button you can't see any more. */
+	readonly outOfSight: (target: DictationTarget) => void;
 };
 
 /** The controller for one window. */
@@ -119,7 +121,8 @@ export const createDictation = ({
 		view.setState({ ...REST, stopped });
 		if (target === null) return;
 		const words = landing(...target.around(), text);
-		if (words !== "") target.land(words);
+		// You may be in another box by now.
+		if (words !== "") target.land(words, stopped !== "out_of_sight");
 		// Send, pressed while you spoke, also sends what was typed before.
 		// One that ended by itself waits for you, since you didn't end it.
 		if (sending || (settings().send && words !== "" && stopped === null)) target.send?.();
@@ -131,6 +134,14 @@ export const createDictation = ({
 		if (ask === "finish") host.finish().catch(fail);
 		if (ask === "cancel") before = Promise.allSettled([before, host.cancel()]);
 		return ask;
+	};
+
+	/** Ends the recording however its press began. */
+	const end = () => {
+		const { recording } = view.getState();
+		if (recording.at !== "listening") return;
+		view.setState({ recording: { ...recording, heldSince: null } });
+		step({ type: "press", now: now() });
 	};
 
 	const heard = (from: number) => (told: Heard) => {
@@ -218,11 +229,14 @@ export const createDictation = ({
 			const current = view.getState();
 			if (current.recording.at === "idle" || current.target !== target) return false;
 			sending = true;
-			if (current.recording.at === "listening") {
-				view.setState({ recording: { ...current.recording, heldSince: null } });
-				step({ type: "press", now: now() });
-			}
+			end();
 			return true;
+		},
+		outOfSight: (target) => {
+			const { recording, target: on } = view.getState();
+			if (on !== target || recording.at !== "listening") return;
+			view.setState({ stopped: "out_of_sight" });
+			end();
 		},
 	};
 };

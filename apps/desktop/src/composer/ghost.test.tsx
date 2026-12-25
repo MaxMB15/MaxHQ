@@ -31,6 +31,22 @@ import { TYPING_KEY } from "./typing-prefs";
 
 beforeAll(installBrowserFakes);
 
+const speech = vi.hoisted(() => ({ on: false }));
+vi.mock("@/native/speech", async (original) => {
+	const real = await original<typeof import("@/native/speech")>();
+	const { NO_SPEECH } = real;
+	const on = { ...NO_SPEECH, supported: true, prefs: { ...NO_SPEECH.prefs, on: true } };
+	return {
+		...real,
+		speechState: async () => (speech.on ? on : NO_SPEECH),
+		speechHost: {
+			start: async () => "listening",
+			finish: async () => undefined,
+			cancel: async () => undefined,
+		},
+	};
+});
+
 const REPLY = "All tests pass. Should I push the work to the dev branch?";
 const ANSWER = "yes, push the work to the dev branch";
 
@@ -156,6 +172,20 @@ describe("a suggested reply in the composer", () => {
 		press(textbox, "Enter");
 		expect(source.sendInput).not.toHaveBeenCalled();
 		expect(textIn(textbox)).toBe("");
+	});
+
+	it("steps aside while you dictate", async () => {
+		speech.on = true;
+		document.elementFromPoint = () => document.querySelector('[aria-pressed="true"]');
+		const { textbox } = await open();
+		expect(ghost(textbox)).toBe(ANSWER);
+		fireEvent.click(await screen.findByRole("button", { name: "Dictate" }), { detail: 0 });
+		await waitFor(() => expect(ghost(textbox)).toBeNull());
+		expect(press(textbox, "Tab")).toBe(true);
+		// Escape cancels the recording, and isn't the suggestion's.
+		press(textbox, "Escape");
+		await waitFor(() => expect(ghost(textbox)).toBe(ANSWER));
+		speech.on = false;
 	});
 
 	it("shows nothing while the agent works", async () => {

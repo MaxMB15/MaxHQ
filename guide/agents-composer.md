@@ -107,6 +107,34 @@ Under **Typing** on the same page, **Check spelling** underlines misspelled word
 
 With **Suggest replies** on, the composer shows a likely answer, dimmed, when an agent asks something. Tab takes all of it, the right arrow takes a word, and Escape hides it until the agent's next reply. Nothing is sent until you press Enter. It shows nothing when only you can know the answer. The first time it could help, a line in the composer offers to turn it on. It needs a Mac with macOS 26 and Apple Intelligence on.
 
+## Talk instead of typing
+
+<!-- id: agents-composer/speech -->
+<!-- covers: settings/speech -->
+
+On a Mac with Apple silicon, every box you write in has a microphone: the composer, the dispatcher, a new agent's prompt, answers, notes, line comments, commit messages, pull request comments and tasks. Click it to start and again to stop, or hold it while you talk. `⇧⌘L` does the same. Escape cancels and leaves the box as it was.
+
+- The first press asks which speech model to use. MaxHQ looks for one you already have, such as in the Hugging Face cache, and offers a download. You can also pick a file of your own, in the GGUF format.
+- While you talk, your words show dimmed and dotted, since they can still change. When you stop, they go in at the caret as normal text, and one undo takes them out.
+- Nothing is sent by itself. Send, pressed while you talk, waits for your words and then sends.
+- It all runs on your Mac. No audio is saved or sent anywhere.
+- The microphone is on only while you can see that it is. When the screen locks, the Mac sleeps, or the window or the button goes out of sight, MaxHQ stops listening. So does 15 seconds of silence, which you can change, and ten minutes of talking. What you said by then waits in the box and isn't sent.
+
+macOS asks once whether MaxHQ may use the microphone. If you said no, turn it on in System Settings, under Privacy & Security, Microphone.
+
+**Speech to text**, under **Chat** in Settings, has the rest:
+
+- **Microphone button** turns it all on or off.
+- **Speech model** shows the one in use, with **Change…**, and **Remove** for one MaxHQ downloaded.
+- **Microphone** picks which one to use, and **Key to dictate** changes the key.
+- **Language you speak** is there for a model that knows several.
+- **Words to get right** takes names it can't know. It already listens for your files, your branch and words developers say.
+- **Stop when nobody speaks** sets how long a silence ends it.
+- **Send when I stop** sends in the composer and the dispatcher once you stop it yourself. It's off to begin with.
+- **Free the memory** sets how long the model stays loaded after use. It takes about 1 GB.
+
+An Intel Mac has no speech to text: writing a sentence down would take longer there than saying it. Windows and Linux don't have it yet.
+
 ## Change or send a queued message
 
 <!-- id: agents-composer/queue -->

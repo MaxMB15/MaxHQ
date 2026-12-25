@@ -136,6 +136,11 @@ import { isOver, timelineFileOf } from "./file-drop";
 import { agentGitFinder, GitPillPreview, useGitHover } from "./git-pills";
 import { ImageNote } from "./image-note";
 import { useComposerNative } from "./native";
+import { DICTATES } from "@/speech/keys";
+import { MicButton } from "@/speech/mic-button";
+import { speechOf } from "@/speech/store";
+import { useDictating, useEditorTarget } from "@/speech/use-target";
+import { namesAround } from "@maxhq/shared/speech/names";
 import { copyOf, filePills, fragmentOf, newOrigin, type Placing, placeFragment } from "./fragment";
 import { useIntake } from "./intake";
 import { useOutputFill } from "./output-pill";
@@ -382,6 +387,24 @@ const ComposerBody = ({
 	const [excerptKeys, setExcerptKeys] = useState<readonly string[]>([]);
 	const editor = useRef<PromptEditorHandle>(null);
 	const box = useRef<HTMLDivElement>(null);
+	/** What the send you pressed while dictating does, once the words are in. */
+	const spokenMode = useRef<SendMode | null>(null);
+	const spoken = useEditorTarget(() => editor.current?.view() ?? null, {
+		names: () => {
+			const { items, order } = timeline.getState();
+			return namesAround(
+				services.view.getState().view,
+				agent,
+				order.flatMap((id) => items.get(id) ?? [])
+			);
+		},
+		send: () => {
+			const mode = spokenMode.current ?? sendModeFor(turn, busySend, false);
+			spokenMode.current = null;
+			void send(mode);
+		},
+	});
+	const dictating = useDictating(spoken);
 	const target: UploadTarget | null = remote ? { type: "agent", agent: agent.id } : null;
 	const context: StageContext = { source, device, native, target, agent: agent.id };
 	const placing: Placing = { attachments, gitPills, context, origin };
@@ -736,6 +759,11 @@ const ComposerBody = ({
 
 	const send = async (mode: SendMode) => {
 		if (sending || turn === "offline" || !editor.current) return;
+		// What you're still saying goes in first, and then it all goes.
+		if (speechOf(services).dictation.finishAndSend(spoken)) {
+			spokenMode.current = mode;
+			return;
+		}
 		if (isBlank({ segments: editor.current.segments(), gitItems: [] })) return;
 		// A maxd too old for note pills would drop them, so the message waits.
 		const blocked = notePillBlocked(services.view.getState().view, device);
@@ -1183,7 +1211,12 @@ const ComposerBody = ({
 		agent: agent.id,
 		timeline,
 		draft,
-		open: turn === "idle" && actions.length === 0 && shell.mode === "message" && !sending,
+		open:
+			turn === "idle" &&
+			actions.length === 0 &&
+			shell.mode === "message" &&
+			!sending &&
+			!dictating,
 		model: native.model,
 	});
 
@@ -1219,7 +1252,7 @@ const ComposerBody = ({
 	);
 
 	const hasContent = !isBlank({ segments: draft.segments, gitItems: [] });
-	const ready = hasContent && turn !== "offline" && !sending;
+	const ready = (hasContent || dictating) && turn !== "offline" && !sending;
 	const sends: Sends =
 		turn === "busy"
 			? "busy"
@@ -1260,6 +1293,7 @@ const ComposerBody = ({
 		ready,
 		waitingNote,
 		shell.mode,
+		dictating,
 	].join("|");
 
 	return (
@@ -1282,6 +1316,7 @@ const ComposerBody = ({
 				/>
 				<div
 					ref={box}
+					{...DICTATES}
 					data-shell={shell.mode === "message" ? undefined : shell.mode}
 					className="relative rounded-[10px] border border-input bg-subpanel focus-within:border-primary focus-within:shadow-focus"
 					onFocus={compaction.onUse}
@@ -1518,6 +1553,9 @@ const ComposerBody = ({
 										ready={ready}
 										waiting={waitingNote}
 										stops={canStop(turn)}
+										mic={
+											<MicButton target={spoken} hint={!folded.has("keys")} />
+										}
 										folded={folded}
 										onSend={(mode) => void send(mode)}
 										onStop={stop}

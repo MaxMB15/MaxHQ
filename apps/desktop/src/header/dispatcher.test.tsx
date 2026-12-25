@@ -17,7 +17,9 @@ import {
 	underlined,
 } from "@/composer/testing";
 import { DispatcherSettingsPage } from "@/settings/dispatcher-settings";
+import { NO_SPEECH, speechHost } from "@/native/speech";
 import { settingsOf } from "@/settings/store";
+import { speechOf } from "@/speech/store";
 import { focusOn, press, stopClock } from "@/test/keys";
 import { clearKept } from "@maxhq/shared/agent-view/kept";
 import { ANSWER_PILLS_SINCE, DISPATCHER_FILES_SINCE, type Entity } from "@maxhq/shared/bindings";
@@ -257,6 +259,19 @@ describe("the dispatch box", () => {
 });
 
 describe("the dispatch field", () => {
+	it("has a microphone while it's closed, and opens as you talk", async () => {
+		const { services, input } = await renderBox();
+		vi.spyOn(speechHost, "start").mockResolvedValue("listening");
+		const on = { ...NO_SPEECH, supported: true, prefs: { ...NO_SPEECH.prefs, on: true } };
+		act(() => speechOf(services).window.setState({ state: on }));
+		const box = input.closest<HTMLElement>(".answer-field")!;
+		expect(box.dataset.state).toBe("collapsed");
+		fireEvent.click(within(box).getByRole("button", { name: "Dictate" }), { detail: 0 });
+		await waitFor(() => expect(box.dataset.state).toBe("expanded"));
+		expect(document.activeElement).toBe(input);
+		act(() => void speechOf(services).dictation.cancel());
+	});
+
 	it("opens to the whole draft while focused and keeps to one line when not", async () => {
 		const { input } = await renderBox();
 		expect(fieldState(input)).toBe("collapsed");

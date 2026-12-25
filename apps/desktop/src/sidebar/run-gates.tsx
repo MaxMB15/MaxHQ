@@ -39,6 +39,7 @@ import { useApprovalPrefs } from "@/app/approval-prefs";
 import { useServices, useSteadyView } from "@/app/services";
 import { useAskFocus } from "@/lib/focus";
 import { cn } from "@/lib/utils";
+import { PlainBox } from "@/speech/plain-box";
 import type { GateAnswer, RunGate, RunReview, RunState, Timestamp } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import {
@@ -143,17 +144,19 @@ const Step = ({
 					<label htmlFor={field} className="text-muted-foreground">
 						{WORDS.comment}
 					</label>
-					<textarea
-						ref={first}
-						id={field}
-						value={comment}
-						maxLength={COMMENT_MAX}
-						rows={2}
-						placeholder={WORDS.commentPlaceholder}
-						disabled={answering.sending}
-						onChange={(event) => setComment(event.target.value)}
-						className="min-h-[44px] resize-y rounded-[5px] border border-input bg-background px-2 py-1 text-[11.5px] text-foreground outline-none focus:border-ring"
-					/>
+					<PlainBox>
+						<textarea
+							ref={first}
+							id={field}
+							value={comment}
+							maxLength={COMMENT_MAX}
+							rows={2}
+							placeholder={WORDS.commentPlaceholder}
+							disabled={answering.sending}
+							onChange={(event) => setComment(event.target.value)}
+							className="min-h-[44px] resize-y rounded-[5px] border border-input bg-background px-2 py-1 text-[11.5px] text-foreground outline-none focus:border-ring"
+						/>
+					</PlainBox>
 					<p className="text-[11px] text-muted-foreground">{WORDS.publicNote}</p>
 				</>
 			) : null}

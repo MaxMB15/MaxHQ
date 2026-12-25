@@ -269,6 +269,18 @@ export const formatRelativeTime = (
 		() => new Intl.RelativeTimeFormat(at, options)
 	).format(value, unit);
 };
+/** A language's own name in the interface language, such as "Dutch" for `nl`. */
+export const languageName = (code: string): string => {
+	const at = locale();
+	return (
+		formatter(
+			"language",
+			at,
+			undefined,
+			() => new Intl.DisplayNames([at], { type: "language" })
+		).of(code) ?? code
+	);
+};
 export const formatList = (values: readonly string[], options?: Intl.ListFormatOptions): string => {
 	const at = locale() === "en" ? "en-GB" : locale();
 	return formatter("list", at, options, () => new Intl.ListFormat(at, options)).format(values);

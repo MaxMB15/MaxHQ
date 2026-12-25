@@ -16,6 +16,7 @@ use super::*;
 use crate::files::{Bundled, Files};
 use crate::gguf::tests::header;
 use crate::helper::tests::script;
+use crate::pins::RECOMMENDED;
 use crate::service::{Setup, SpeechPrefs};
 use crate::testing::Scratch;
 
@@ -82,21 +83,27 @@ struct World {
     _dir: Scratch,
 }
 
-fn world(longest: Duration) -> World {
-    let dir = Scratch::new();
+/// Speech to text with a model and an engine in `dir`, neither of them
+/// real, and a helper that runs `helper`. Without `carried` the engine has
+/// to come from the network, where nothing answers.
+fn speech(dir: &Scratch, helper: &str, carried: bool) -> Arc<Speech> {
     let at = |name: &str| dir.path().join(name);
     let texts = [("general.architecture", "parakeet"), ("stt.variant", "x")];
     std::fs::write(at("model.gguf"), header(&texts, &["en"])).unwrap();
     std::fs::write(at("voice.gguf"), "voice").unwrap();
-    let speech = Speech::new(Setup {
+    let client = maxhq_fetch::builder("MaxHQ")
+        .proxy(reqwest::Proxy::all("http://127.0.0.1:9").unwrap())
+        .build()
+        .unwrap();
+    Speech::new(Setup {
         files: Files::new(
             at("speech"),
-            Some(Bundled {
+            carried.then(|| Bundled {
                 engine: dir.path().to_owned(),
                 voice: at("voice.gguf"),
             }),
         ),
-        helper: script(&dir, "exec cat >/dev/null"),
+        helper: script(dir, helper),
         here: true,
         prefs: SpeechPrefs {
             model: Some(at("model.gguf")),
@@ -104,9 +111,14 @@ fn world(longest: Duration) -> World {
         },
         save: Box::new(|_| Ok(())),
         changed: Arc::new(|_| {}),
-        client: maxhq_fetch::builder("MaxHQ").build().unwrap(),
+        client,
         runtime: tokio::runtime::Handle::current(),
-    });
+    })
+}
+
+fn world(longest: Duration) -> World {
+    let dir = Scratch::new();
+    let speech = speech(&dir, "exec cat >/dev/null", true);
     let room = Arc::new(Shared::default());
     let pace = Pace {
         look: Duration::from_millis(10),
@@ -232,4 +244,34 @@ async fn without_a_model_nothing_asks_for_the_microphone() {
     std::fs::remove_file(PathBuf::from(world._dir.path()).join("model.gguf")).unwrap();
     let started = world.press().await.unwrap();
     assert_eq!(started, Ok(DictationStart::NeedsModel));
+}
+
+/// An unoptimized build keeps every step of a future on the stack, and the
+/// app once ran out of it on Windows. Its workers have 8 MiB, so what
+/// outgrows an eighth of that ends this test and not the app.
+#[test]
+fn what_the_app_asks_fits_on_a_little_stack() {
+    let runtime = maxhq_os::rt::workers()
+        .thread_stack_size(1024 * 1024)
+        .build()
+        .unwrap();
+    let asked = async {
+        let world = world(PATIENCE);
+        let (recorder, tell) = (world.recorder.clone(), world.tell.clone());
+        recorder.start("main", Vec::new(), tell).await.unwrap();
+        recorder.finish().await;
+        recorder.speech.remove().await.unwrap();
+
+        // Each of these goes as far as it can without an engine.
+        let dir = Scratch::new();
+        let model = dir.path().join("model.gguf");
+        let from_the_network = speech(&dir, "exit 0", false);
+        assert!(from_the_network.download(RECOMMENDED).await.is_err());
+        assert!(from_the_network.ready().await.is_err());
+        assert!(from_the_network.use_file(model.clone()).await.is_err());
+        assert!(speech(&dir, "exit 0", true).use_file(model).await.is_err());
+        from_the_network.look(dir.path().to_owned()).await;
+    };
+    // Spawned, since `block_on` alone would run it on the test's thread.
+    runtime.block_on(async { tokio::spawn(asked).await.unwrap() });
 }

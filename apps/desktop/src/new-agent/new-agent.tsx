@@ -25,6 +25,7 @@ import { isYourKey } from "@/keys/bindings";
 import { DEFAULT_SHORTCUTS, keyHint, matches, type Shortcut, SHORTCUTS } from "@/layout/shortcuts";
 import { useFieldTyping } from "@/composer/typing-prefs";
 import { cn } from "@/lib/utils";
+import { PlainBox } from "@/speech/plain-box";
 import { LocalMaxdNotice } from "@/main-area/local-maxd";
 import { agreedMode } from "@/settings/auto-consent";
 import { sendFirstSettingsFor } from "@/settings/project";
@@ -206,15 +207,18 @@ const Form = ({
 			<div {...tourMark("start-agent")} className="flex flex-col gap-4">
 				<label className="flex flex-col gap-1.5">
 					<Label>{translate("First message")}</Label>
-					<textarea
-						ref={message}
-						value={choices.first}
-						onChange={(e) => pick({ first: e.target.value })}
-						{...typing}
-						placeholder={translate("Optional. What should it work on?")}
-						rows={4}
-						className={cn(AGENT_FIELD, "resize-none py-2 leading-normal")}
-					/>
+					<PlainBox>
+						<textarea
+							ref={message}
+							aria-label={translate("First message")}
+							value={choices.first}
+							onChange={(e) => pick({ first: e.target.value })}
+							{...typing}
+							placeholder={translate("Optional. What should it work on?")}
+							rows={4}
+							className={cn(AGENT_FIELD, "resize-none py-2 leading-normal")}
+						/>
+					</PlainBox>
 				</label>
 
 				<div className="flex items-center gap-2">
