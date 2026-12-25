@@ -83,6 +83,16 @@ impl HangWatch {
         }
     }
 
+    /// Whether the window answers, as far as the last question tells. A
+    /// question that has waited too long counts before the next step does.
+    pub fn answers(&self) -> bool {
+        let state = self.lock();
+        let late = state
+            .asked
+            .is_some_and(|(_, at)| at.elapsed() >= STOPPED_AFTER);
+        !state.stopped && !late
+    }
+
     /// What to do at `now`, a moment after the last step.
     pub fn step(&self, now: Instant) -> Step {
         let mut state = self.lock();
@@ -168,6 +178,26 @@ mod tests {
         watch.answered(0);
         assert_eq!(watch.step(start + STOPPED_AFTER * 4), Step::Note(false));
         assert_eq!(watch.step(start + STOPPED_AFTER * 4), Step::Ask(1));
+    }
+
+    #[test]
+    fn a_window_answers_until_a_question_waits_too_long() {
+        let watch = HangWatch::new(false);
+        watch.showing();
+        assert!(watch.answers());
+        let asked = Instant::now();
+        assert_eq!(watch.step(asked), Step::Ask(0));
+        assert!(watch.answers());
+        assert_eq!(watch.step(asked + STOPPED_AFTER), Step::Note(true));
+        assert!(!watch.answers());
+        watch.answered(0);
+        assert_eq!(watch.step(asked + STOPPED_AFTER * 2), Step::Note(false));
+        assert!(watch.answers());
+        // One asked long ago counts though nothing stepped since.
+        if let Some(long_ago) = Instant::now().checked_sub(STOPPED_AFTER) {
+            assert_eq!(watch.step(long_ago), Step::Ask(1));
+            assert!(!watch.answers());
+        }
     }
 
     #[test]

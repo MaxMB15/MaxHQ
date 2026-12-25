@@ -1,58 +1,40 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! A model file's download. It comes from Hugging Face at the commit the
-//! catalog pins, into a `.part` file beside where it goes, carries on from
-//! what's there with an HTTP Range request, and is checked against the
-//! catalog's SHA-256 before it's renamed into place. A file that doesn't
-//! match is deleted, so the next try starts clean.
+//! A model file's download: from Hugging Face at the commit the catalog
+//! pins, checked against the catalog's SHA-256 before it's put in place.
 
 use std::path::{Path, PathBuf};
 
 use maxhq_protocol::local_models::{CatalogFile, CatalogModel};
 
-use crate::tools::install::fetch::{self, Kind, Progress};
+use crate::tools::install::fetch::{self, Progress};
+
+pub use maxhq_fetch::{have, part, room, Wanted};
 
 /// Where model files come from.
 pub const HUGGING_FACE: &str = "https://huggingface.co";
 
-/// What a device keeps free beyond a download, so the disk never fills.
-pub const HEADROOM: u64 = 2 << 30;
-
-/// One file to fetch.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Wanted {
-    /// Where it comes from.
-    pub url: String,
-    /// Where it goes once checked.
-    pub path: PathBuf,
-    /// Its size in bytes.
-    pub size: u64,
-    /// Its SHA-256, in hex.
-    pub sha256: String,
+/// `file` of `model`, from `base` into `dir`.
+pub fn wanted(base: &str, dir: &Path, model: &CatalogModel, file: &CatalogFile) -> Wanted {
+    Wanted {
+        url: format!(
+            "{}/{}/resolve/{}/{}",
+            base.trim_end_matches('/'),
+            model.repo,
+            model.commit,
+            file.name
+        ),
+        path: path(dir, model, file),
+        size: file.bytes,
+        sha256: file.sha256.to_ascii_lowercase(),
+    }
 }
 
-impl Wanted {
-    /// `file` of `model`, from `base` into `dir`.
-    pub fn of(base: &str, dir: &Path, model: &CatalogModel, file: &CatalogFile) -> Self {
-        Self {
-            url: format!(
-                "{}/{}/resolve/{}/{}",
-                base.trim_end_matches('/'),
-                model.repo,
-                model.commit,
-                file.name
-            ),
-            path: path(dir, model, file),
-            size: file.bytes,
-            sha256: file.sha256.to_ascii_lowercase(),
-        }
-    }
-
-    /// The file it's written to until it's checked.
-    pub fn part(&self) -> PathBuf {
-        part(&self.path)
-    }
+/// Downloads `wanted` as maxd, carrying on from its `.part` file. Dropping
+/// the future pauses it.
+pub async fn fetch(wanted: &Wanted, progress: Progress<'_>) -> Result<(), String> {
+    maxhq_fetch::fetch(fetch::client(), wanted, progress).await
 }
 
 /// Where `file` of `model` goes: `<dir>/<org>/<repo>/<file>`.
@@ -64,65 +46,9 @@ pub fn path(dir: &Path, model: &CatalogModel, file: &CatalogFile) -> PathBuf {
     path.join(&file.name)
 }
 
-/// The `.part` file beside `path`.
-pub fn part(path: &Path) -> PathBuf {
-    let mut name = path.file_name().unwrap_or_default().to_owned();
-    name.push(".part");
-    path.with_file_name(name)
-}
-
 /// Whether a path piece stays where it's put.
 fn safe(piece: &str) -> bool {
     !piece.is_empty() && piece != "." && piece != ".." && !piece.contains('\\')
-}
-
-/// The bytes already in the `.part` file, or 0.
-pub fn have(wanted: &Wanted) -> u64 {
-    std::fs::metadata(wanted.part()).map_or(0, |meta| meta.len())
-}
-
-/// Whether the disk has room for the rest of a download and the headroom.
-pub fn room(free: u64, wanted: &Wanted, have: u64) -> Result<(), String> {
-    let needs = wanted.size.saturating_sub(have) + HEADROOM;
-    if free >= needs {
-        return Ok(());
-    }
-    Err(format!(
-        "There isn't room for it: it needs {} free and the disk has {}.",
-        gigabytes(needs),
-        gigabytes(free)
-    ))
-}
-
-fn gigabytes(bytes: u64) -> String {
-    format!("{:.1} GB", bytes as f64 / 1e9)
-}
-
-/// Downloads `wanted`, carrying on from its `.part` file, checks it and
-/// renames it into place. A file that doesn't match its checksum is
-/// deleted. Dropping the future pauses it.
-pub async fn fetch(wanted: &Wanted, progress: Progress<'_>) -> Result<(), String> {
-    if let Some(dir) = wanted.path.parent() {
-        tokio::fs::create_dir_all(dir)
-            .await
-            .map_err(|err| format!("couldn't make {}: {err}", dir.display()))?;
-    }
-    let part = wanted.part();
-    let got = fetch::resume(&wanted.url, &part, Some(wanted.size), Kind::Model, progress).await?;
-    if got.size != wanted.size || got.sha256 != wanted.sha256 {
-        let _ = tokio::fs::remove_file(&part).await;
-        return Err(if got.size == wanted.size {
-            "The download didn't match its checksum, so it was deleted. Try again.".to_owned()
-        } else {
-            format!(
-                "The download was {} bytes, not {}, so it was deleted. Try again.",
-                got.size, wanted.size
-            )
-        });
-    }
-    tokio::fs::rename(&part, &wanted.path)
-        .await
-        .map_err(|err| format!("couldn't put the model in place: {err}"))
 }
 
 #[cfg(test)]
@@ -154,7 +80,7 @@ mod tests {
     #[test]
     fn a_file_goes_under_its_repo_and_comes_from_the_pinned_commit() {
         let (model, file) = small(b"x");
-        let wanted = Wanted::of(HUGGING_FACE, Path::new("/models"), &model, &file);
+        let wanted = wanted(HUGGING_FACE, Path::new("/models"), &model, &file);
         assert_eq!(
             wanted.url,
             format!(
@@ -200,7 +126,7 @@ mod tests {
         let dir = Scratch::new();
         let body = body();
         let (model, file) = small(&body);
-        let wanted = Wanted::of(&fake.base, dir.path(), &model, &file);
+        let wanted = wanted(&fake.base, dir.path(), &model, &file);
         let route = format!("/{}/resolve/{}/{}", model.repo, model.commit, file.name);
         fake.route(
             &route,
@@ -232,7 +158,7 @@ mod tests {
         let body = body();
         let (model, mut file) = small(&body);
         file.sha256 = sha(b"something else");
-        let wanted = Wanted::of(&fake.base, dir.path(), &model, &file);
+        let wanted = wanted(&fake.base, dir.path(), &model, &file);
         let route = format!("/{}/resolve/{}/{}", model.repo, model.commit, file.name);
         fake.route(&route, Route::File { body, cut: None });
         let quiet = |_: u64, _: Option<u64>| {};
@@ -248,7 +174,7 @@ mod tests {
         let dir = Scratch::new();
         let body = body();
         let (model, file) = small(&body);
-        let wanted = Wanted::of(&fake.base, dir.path(), &model, &file);
+        let wanted = wanted(&fake.base, dir.path(), &model, &file);
         std::fs::create_dir_all(wanted.path.parent().unwrap()).unwrap();
         // Bytes that aren't the file's start, longer than the file: they
         // can't be resumed from.

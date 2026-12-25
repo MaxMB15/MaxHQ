@@ -70,6 +70,8 @@ cat >"$fresh" <<EOF
 	<string>15.0</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>$(plutil -extract NSMicrophoneUsageDescription raw -o - "$tauri/Info.plist")</string>
 </dict>
 </plist>
 EOF
@@ -90,6 +92,8 @@ inside="$contents/MacOS/$name"
 rm -f "$inside"
 cp -c "$binary" "$inside" 2>/dev/null || cp "$binary" "$inside"
 ln -sfn ../../../maxd "$contents/MacOS/maxd"
+# Speech to text works once `cargo build -p maxhq-speech` made its helper.
+ln -sfn ../../../maxhq-speech "$contents/MacOS/maxhq-speech"
 
 if ! codesign --force --sign - "$app" >/dev/null 2>&1; then
 	echo "dev-app.sh: couldn't sign $app, so notifications may not show" >&2
