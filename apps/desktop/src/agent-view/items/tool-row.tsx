@@ -86,7 +86,7 @@ export const ToolRow = ({
 			<span className="grid size-3.5 shrink-0 place-items-center" aria-hidden>
 				{running ? <Spinner size={12} /> : icon}
 			</span>
-			<span className="min-w-0 truncate text-secondary-foreground @min-[300px]/pane:shrink-0">
+			<span className="max-w-[45%] shrink-0 truncate text-secondary-foreground @min-[300px]/pane:max-w-none">
 				{verb}
 			</span>
 			{target}
