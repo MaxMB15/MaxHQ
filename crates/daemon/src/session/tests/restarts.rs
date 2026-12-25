@@ -771,6 +771,218 @@ async fn an_agent_in_a_stopped_container_is_not_accessible_until_it_starts_again
     assert_eq!(shown[from..], [Activity::NotAccessible, Activity::Starting]);
 }
 
+impl Harness {
+    /// An idle Claude agent in the container whose CLI stopped to free its
+    /// memory, with the container unreachable since.
+    async fn asleep_out_of_reach(&mut self, ws: WorkspaceId) -> (AgentId, SessionId) {
+        super::idle::release_after(self, 15).await;
+        let (agent, session) = self.start_boxed_claude(Some("Review it")).await;
+        let reviewed = ItemBody::UserMessage {
+            text: "Review it".into(),
+            attachments: Vec::new(),
+            refs: Vec::new(),
+            delivery: Delivery::Sent,
+        };
+        let reviewed = item(agent, "u1", ItemStatus::Completed, reviewed);
+        let say = Say {
+            agents: vec![self.reported(agent, Activity::Idle)],
+            timeline: vec![upsert(agent, reviewed)],
+            ..Say::default()
+        };
+        self.say_in(session, &say).await;
+        self.clock.advance(Duration::from_secs(16 * 60));
+        let guest = self.guest();
+        eventually("the stop", || guest.stops(session) == [STOP_GRACE]).await;
+        eventually("the agent asleep", || self.agent(agent).asleep).await;
+        self.fakes.places.down(ws, "the container didn't come up");
+        eventually("the agent showing as down", || {
+            matches!(self.agent(agent).link, AgentLink::Down { .. })
+        })
+        .await;
+        (agent, session)
+    }
+
+    /// Sends a message that waits for the container, and gives its key.
+    async fn send_out_of_reach(&mut self, agent: AgentId, text: &str) -> IdempotencyKey {
+        let key = IdempotencyKey::generate();
+        self.phone.send(ClientMessage::SendInput {
+            key,
+            agent,
+            input: UserInput {
+                text: text.into(),
+                attachments: Vec::new(),
+                refs: Vec::new(),
+            },
+            mode: SendMode::Queue,
+        });
+        eventually("the agent starting", || {
+            self.activity(agent) == Activity::Starting
+        })
+        .await;
+        key
+    }
+}
+
+/// How an agent you stopped shows.
+const BY_YOU: Activity = Activity::Paused {
+    reason: PauseReason::ByYou,
+};
+
+#[tokio::test]
+async fn an_agent_that_cant_start_without_its_container_stops_and_settles_at_once() {
+    let mut h = Harness::on(server());
+    let ws = h.container(None);
+    let (agent, first) = h.asleep_out_of_reach(ws).await;
+    let sent = h.send_out_of_reach(agent, "And the next one").await;
+
+    // Settling would lose the message, so it says what to do instead.
+    let settle = |key| ClientMessage::SetInbox {
+        key,
+        agent,
+        change: InboxChange::Settle,
+    };
+    let outcome = h.act(settle).await;
+    assert!(reason(&outcome).contains("stop the agent"), "{outcome:?}");
+    assert!(h.agent(agent).inbox.settled.is_none());
+
+    // The stop doesn't wait for the container, and the message comes back.
+    let outcome = h.act(|key| ClientMessage::StopAgent { key, agent }).await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    let outcome = h.phone.result(sent).await;
+    assert!(reason(&outcome).contains("was stopped"), "{outcome:?}");
+    assert_eq!(h.activity(agent), BY_YOU);
+    assert_eq!(h.act(settle).await, ActionOutcome::Done);
+    assert!(h.agent(agent).inbox.settled.is_some());
+
+    // Its CLI doesn't start once the container is back.
+    h.fakes.places.up(ws, "box-2");
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(h.guest().sessions(), [first]);
+    assert_eq!(h.activity(agent), BY_YOU);
+    assert!(h.db.holders::<HoldRecord>().unwrap().is_empty());
+
+    // A message still brings it back.
+    assert_eq!(h.send(agent, "go on").await, ActionOutcome::Done);
+    let resumed = h.moved(agent, first).await;
+    assert_eq!(sent_to(&h.guest(), resumed), ["go on"]);
+}
+
+#[tokio::test]
+async fn a_start_left_waiting_by_an_earlier_run_doesnt_hold_a_settle() {
+    let mut h = Harness::on(server());
+    let ws = h.container(None);
+    let (agent, first) = h.asleep_out_of_reach(ws).await;
+    h.send_out_of_reach(agent, "And the next one").await;
+
+    // Its holder notes no boot, as its container never came up for it.
+    let rows: Vec<HolderRow<HoldRecord>> = h.db.holders().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].record.boot, None);
+
+    // The message went with the run of `maxd` that had it.
+    h.restart().await;
+    eventually("the agent back", || {
+        h.hub.get(&EntityKey::Agent(agent)).is_some()
+    })
+    .await;
+    eventually("the agent starting again", || {
+        h.activity(agent) == Activity::Starting
+    })
+    .await;
+    let outcome = h
+        .act(|key| ClientMessage::SetInbox {
+            key,
+            agent,
+            change: InboxChange::Settle,
+        })
+        .await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    assert!(h.agent(agent).inbox.settled.is_some());
+    assert_eq!(h.activity(agent), BY_YOU);
+
+    h.fakes.places.up(ws, "box-2");
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(h.guest().sessions(), [first], "nothing starts it again");
+}
+
+#[tokio::test]
+async fn a_stop_of_a_working_agent_out_of_reach_holds_once_its_container_is_back() {
+    for boot in ["box-1", "box-2"] {
+        let mut h = Harness::on(server());
+        let ws = h.container(None);
+        let (agent, session) = h.start_boxed_claude(Some("Run the tests")).await;
+        let say = Say {
+            agents: vec![h.reported(agent, Activity::Busy)],
+            ..Say::default()
+        };
+        h.say_in(session, &say).await;
+        h.fakes.places.down(ws, "the guest link timed out");
+        eventually("the agent showing as down", || {
+            matches!(h.agent(agent).link, AgentLink::Down { .. })
+        })
+        .await;
+
+        // It may still work in there, so it settles only once you stop it.
+        let settle = |key| ClientMessage::SetInbox {
+            key,
+            agent,
+            change: InboxChange::Settle,
+        };
+        let outcome = h.act(settle).await;
+        assert!(reason(&outcome).contains("still working"), "{outcome:?}");
+        let outcome = h.act(|key| ClientMessage::StopAgent { key, agent }).await;
+        assert_eq!(outcome, ActionOutcome::Done);
+        assert_eq!(h.activity(agent), BY_YOU);
+        assert_eq!(h.act(settle).await, ActionOutcome::Done);
+
+        let guest = h.guest();
+        if boot == "box-1" {
+            // The CLI ran on, and stops as soon as it's reached.
+            h.fakes.places.up(ws, boot);
+            eventually("the stop", || guest.stops(session) == [STOP_GRACE]).await;
+        } else {
+            h.fakes.places.reboot(ws, boot);
+        }
+        tokio::time::sleep(QUIET).await;
+        assert_eq!(guest.sessions(), [session], "nothing starts it again");
+        assert_eq!(h.activity(agent), BY_YOU);
+        assert!(h.agent(agent).inbox.settled.is_some());
+    }
+}
+
+#[tokio::test]
+async fn a_stop_out_of_reach_survives_a_restart_of_maxd() {
+    let mut h = Harness::on(server());
+    let ws = h.container(None);
+    let (agent, session) = h.start_boxed_claude(Some("Run the tests")).await;
+    let say = Say {
+        agents: vec![h.reported(agent, Activity::Busy)],
+        ..Say::default()
+    };
+    h.say_in(session, &say).await;
+    h.fakes.places.down(ws, "the guest link timed out");
+    eventually("the agent showing as down", || {
+        matches!(h.agent(agent).link, AgentLink::Down { .. })
+    })
+    .await;
+    let outcome = h.act(|key| ClientMessage::StopAgent { key, agent }).await;
+    assert_eq!(outcome, ActionOutcome::Done);
+
+    h.restart().await;
+    eventually("the agent back", || {
+        h.hub.get(&EntityKey::Agent(agent)).is_some()
+    })
+    .await;
+    assert_eq!(h.activity(agent), BY_YOU);
+    let guest = h.guest();
+    assert!(guest.stops(session).is_empty());
+    h.fakes.places.up(ws, "box-1");
+    eventually("the stop", || guest.stops(session) == [STOP_GRACE]).await;
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(guest.sessions(), [session], "nothing starts it again");
+    assert_eq!(h.activity(agent), BY_YOU);
+}
+
 #[tokio::test]
 async fn a_restart_drops_the_agents_of_a_workspace_that_is_gone() {
     let mut h = Harness::on(server());
