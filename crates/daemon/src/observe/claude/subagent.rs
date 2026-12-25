@@ -29,6 +29,8 @@ pub struct Meta {
     pub parent_agent_id: Option<String>,
     /// The worktree it runs in, when it has its own.
     pub worktree_path: Option<String>,
+    /// Whether Claude Code made that worktree for it.
+    pub own_worktree: bool,
     /// Set once it ends.
     pub finished: bool,
     /// Set when you stopped it.
@@ -59,6 +61,7 @@ impl Meta {
             description: text("description"),
             parent_agent_id: text("parentAgentId"),
             worktree_path: text("worktreePath"),
+            own_worktree: value.get("spawnedWithWorktree") == Some(&Value::Bool(true)),
             finished: set("finished"),
             stopped_by_user: set("stoppedByUser"),
         })

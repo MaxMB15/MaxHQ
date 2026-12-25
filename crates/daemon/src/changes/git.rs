@@ -371,11 +371,26 @@ impl<'a> Git<'a> {
         Ok(all)
     }
 
-    /// Whether the repository's own config names a hook, or a file it includes
-    /// does. Git 2.54 runs that whatever the options say.
-    pub(crate) fn names_hooks(&self) -> Result<bool, String> {
+    /// Whether git would run a hook that the repository's own config names, or
+    /// a file it includes, though the options say to run none. Only 2.54 does.
+    pub(crate) fn runs_hooks(&self) -> Result<bool, String> {
         let all = self.own_settings(&["--includes"])?;
-        Ok(all.iter().any(|(name, _)| names_hook(name)))
+        if !all.iter().any(|(name, _)| names_hook(name)) {
+            return Ok(false);
+        }
+        // A test says in the repository which git it means.
+        #[cfg(test)]
+        if let Some((_, said)) = all.iter().find(|(name, _)| name == "maxhq.testgit") {
+            return Ok(version_in(said).is_none_or(|version| version == NAMED_HOOKS_RUN));
+        }
+        let version = self.version()?;
+        Ok(version.is_none_or(|version| version == NAMED_HOOKS_RUN))
+    }
+
+    /// Which git this is, by its first two numbers, when they read.
+    pub(crate) fn version(&self) -> Result<Option<(u32, u32)>, String> {
+        let said = self.maybe(["version"])?.unwrap_or_default();
+        Ok(said.strip_prefix("git version ").and_then(version_in))
     }
 
     /// Whether a filter in your own config, as Git LFS sets one up, runs as
@@ -882,6 +897,17 @@ fn settings(listed: &[u8]) -> Vec<(String, String)> {
             (name.to_owned(), value.to_owned())
         })
         .collect()
+}
+
+/// The one git that knows hooks named in a config and no way to turn all of an
+/// event's off.
+const NAMED_HOOKS_RUN: (u32, u32) = (2, 54);
+
+/// The first two numbers of a version such as `2.50.1 (Apple Git-155)`.
+fn version_in(said: &str) -> Option<(u32, u32)> {
+    let mut parts = said.split('.');
+    let mut number = || parts.next()?.trim().parse().ok();
+    Some((number()?, number()?))
 }
 
 /// Whether a setting has git run a program or read somewhere else during a

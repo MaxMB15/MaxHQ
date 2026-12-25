@@ -30,6 +30,7 @@ use maxhq_protocol::time::Timestamp;
 use super::around::{plain, unmerged, Around};
 use super::hold;
 use super::leftovers::{with_slashes, Leftovers, Loose};
+use super::maker::{Made, Makers};
 use crate::changes::git::{Git, Scratch};
 use crate::changes::programs_of;
 use crate::checkout::{Checkout, NotOpen};
@@ -67,6 +68,8 @@ pub(super) struct Said {
     pub(super) done: HashSet<PathBuf>,
     /// The worktrees MaxHQ made and has the record of, to make them again.
     pub(super) ours: HashSet<PathBuf>,
+    /// The worktrees whose agent was deleted without them.
+    pub(super) left: HashSet<PathBuf>,
     /// When a look last found something at work in a worktree. A program that
     /// runs leaves no trace in the files it reads.
     pub(super) used: HashMap<PathBuf, Timestamp>,
@@ -85,6 +88,8 @@ pub(super) struct Found {
     pub(super) ours: bool,
     /// Whether a process or an agent was found at work in it.
     pub(super) used: bool,
+    /// The sub-agent Claude Code made it for, by its own record.
+    pub(super) made: Option<Made>,
     /// Whether the lock on it can come off, since who took it is gone.
     pub(super) lock_left: bool,
 }
@@ -137,18 +142,13 @@ const NEEDS: (u32, u32) = (2, 36);
 /// That git is too old to list worktrees, as a sentence, when it is.
 pub(super) fn too_old(repo: &Repo) -> Option<String> {
     let git = Git::new(&repo.at, None, Instant::now() + WITHIN);
-    let said = git.maybe(["version"]).ok()??;
-    let version = said.strip_prefix("git version ")?;
-    old(version).then(|| {
-        let (major, minor) = NEEDS;
-        format!("Your git is {version}. MaxHQ needs {major}.{minor} or newer to look at worktrees.")
+    let (major, minor) = git.version().ok()??;
+    let (least, and) = NEEDS;
+    ((major, minor) < NEEDS).then(|| {
+        format!(
+            "Your git is {major}.{minor}. MaxHQ needs {least}.{and} or newer to look at worktrees."
+        )
     })
-}
-
-/// Whether the git that says its version is `version` is older than [`NEEDS`].
-fn old(version: &str) -> bool {
-    let mut parts = version.split('.').map(|part| part.parse::<u32>().ok());
-    (parts.next().flatten().zip(parts.next().flatten())).is_some_and(|version| version < NEEDS)
 }
 
 /// Looks at one worktree.
@@ -203,6 +203,8 @@ fn weight(reason: &CleanUpReason) -> CleanUpStanding {
         | Reason::LockLeft { .. }
         | Reason::NoRemote
         | Reason::NotOurs
+        | Reason::AgentDeleted
+        | Reason::SessionLately
         | Reason::Settled { .. } => Standing::Suggested,
     }
 }
@@ -252,6 +254,7 @@ impl<'a> Look<'a> {
                     changed_at: now,
                     bytes: None,
                     build_bytes: None,
+                    title: None,
                     clear_builds: false,
                     builds: Vec::new(),
                     said_done: said.done.contains(&one.path),
@@ -261,6 +264,7 @@ impl<'a> Look<'a> {
                 loose: Vec::new(),
                 ours: said.ours.contains(&one.path),
                 used,
+                made: None,
                 lock_left: false,
             },
         }
@@ -295,8 +299,24 @@ impl<'a> Look<'a> {
         self.found.row.builds = left.folders;
         self.found.builds = left.builds;
         self.found.loose = left.loose;
+        if said.left.contains(&self.one.path) {
+            self.reason(CleanUpReason::AgentDeleted);
+        }
         if !self.found.ours {
-            self.reason(CleanUpReason::NotOurs);
+            let made = around.makers.of(&self.one.repo, &self.one.path);
+            let idle = |made: &Made| {
+                let since = now.0.saturating_sub(made.last.0);
+                Duration::from_millis(since) >= days(said.settings.after_days)
+                    && !around.at_work.contains(&made.session)
+            };
+            match &made {
+                None => self.reason(CleanUpReason::NotOurs),
+                // It may still give its sub-agent more to do.
+                Some(made) if !idle(made) => self.reason(CleanUpReason::SessionLately),
+                Some(_) => {}
+            }
+            self.found.row.title = made.as_ref().and_then(|made| made.title.clone());
+            self.found.made = made;
             let settled = around.settled_in(&self.one.path);
             self.found.row.reasons.extend(settled);
         }
@@ -710,6 +730,8 @@ pub(super) fn lost(repo: &Path, path: &Path, copied: impl Fn(&str) -> bool) -> O
         processes: Ok(Vec::new()),
         agents: Ok(Vec::new()),
         pulls: Vec::new(),
+        makers: Makers::default(),
+        at_work: HashSet::new(),
     };
     let mut look = Look::new(&one, &around, &Said::default(), Timestamp::now());
     let found = look.open().and_then(|(git, checkout)| {
@@ -1019,17 +1041,6 @@ mod tests {
         // Git LFS keeps all of a file.
         told("a.txt filter=lfs\n");
         assert_eq!(filter("lfs"), Ok(()));
-    }
-
-    #[test]
-    fn a_git_that_cant_list_worktrees_is_told_by_its_version() {
-        for version in ["2.34.1", "2.35", "1.9.5"] {
-            assert!(old(version), "{version}");
-        }
-        // One whose version doesn't read may well be new enough.
-        for version in ["2.36.0", "2.50.1 (Apple Git-155)", "3.0", "next"] {
-            assert!(!old(version), "{version}");
-        }
     }
 
     #[test]

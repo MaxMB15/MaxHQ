@@ -8268,7 +8268,7 @@
           ]
         },
         {
-          "description": "MaxHQ didn't make it, so it has no record to make it again from.",
+          "description": "Neither MaxHQ made it, nor Claude Code for a sub-agent by its own\nrecord, so it may be there on purpose.",
           "type": "object",
           "properties": {
             "kind": {
@@ -8281,7 +8281,33 @@
           ]
         },
         {
-          "description": "An agent of MaxHQ's that you settled worked in it. Without the\nfolder it can't go on.",
+          "description": "Its agent was deleted without it, and you were told that it stays.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "agent_deleted"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "The Claude session whose sub-agent it was made for did something\nwithin the days of [`CleanUpSettings::after_days`], or still works.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "session_lately"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "An agent of MaxHQ's that you settled worked in it. It gets it back\nfor as long as it's held, and can't go on after that.",
           "type": "object",
           "properties": {
             "kind": {
@@ -8347,7 +8373,7 @@
       "description": "Where a worktree stands, from the freest to go to the one that's held\nback the most.",
       "oneOf": [
         {
-          "description": "Finished beyond doubt, and MaxHQ made it and can make it again, so it\nmay go by itself.",
+          "description": "Finished beyond doubt, and made by MaxHQ or by Claude Code for a\nsub-agent that's done, so it may go by itself.",
           "type": "string",
           "const": "certain"
         },
@@ -8499,6 +8525,14 @@
         "standing": {
           "description": "Where it stands.",
           "$ref": "#/$defs/CleanUpStanding"
+        },
+        "title": {
+          "description": "What the sub-agent it was made for was to do, in a few words.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         }
       },
       "required": [
@@ -8545,6 +8579,18 @@
           "description": "The commit it was on.",
           "type": "string"
         },
+        "counts_from": {
+          "description": "Since when the days of [`CleanUpSettings::hold_days`] count: when you\nremoved it, or when a notice named one that went by itself. None until\nthen, and for a deleted branch.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "held": {
           "description": "Whether its folder is held, whole, for\n[`CleanUpSettings::hold_days`]. A deleted branch has none.",
           "type": "boolean",
@@ -8578,6 +8624,14 @@
           "type": "boolean",
           "default": false
         },
+        "title": {
+          "description": "What the sub-agent it was made for was to do, in a few words.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
         "turned_up": {
           "description": "Files that turned up or changed in it after MaxHQ last looked and\nbefore it moved, at most [`MAX_CLEAN_UP_NAMES`].",
           "type": "array",
@@ -8585,6 +8639,14 @@
           "items": {
             "type": "string"
           }
+        },
+        "waits": {
+          "description": "Why it's still held though its days are over, as a sentence.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         }
       },
       "required": [

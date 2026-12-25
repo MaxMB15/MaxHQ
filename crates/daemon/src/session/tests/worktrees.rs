@@ -426,16 +426,16 @@ async fn deleting_an_agent_takes_its_worktree_only_when_asked_and_saved() {
     let left = h.start_in_tree(Vendor::Claude, "left", None).await;
     assert_eq!(h.delete(left, false).await, ActionOutcome::Done);
     assert!(h.tree("left").exists());
-    // You were told that it stays, so no clean-up takes it either.
-    let kept = |h: &Harness| -> Vec<String> {
+    // You were told that it stays, so nothing takes it by itself.
+    let left = |h: &Harness| -> Vec<String> {
         let db = h.db.lock();
-        let list = "SELECT id FROM clean_up WHERE kind = 'kept'";
+        let list = "SELECT id FROM clean_up WHERE kind = 'left'";
         let mut query = db.prepare(list).unwrap();
         let rows = query.query_map([], |row| row.get(0)).unwrap();
         rows.map(Result::unwrap).collect()
     };
-    assert_eq!(kept(&h).len(), 1);
-    assert!(Path::new(&kept(&h)[0]).ends_with("left"));
+    assert_eq!(left(&h).len(), 1);
+    assert!(Path::new(&left(&h)[0]).ends_with("left"));
 
     let unsaved = h.start_in_tree(Vendor::Claude, "unsaved", None).await;
     h.saved("unsaved", Some(true));
@@ -458,7 +458,7 @@ async fn deleting_an_agent_takes_its_worktree_only_when_asked_and_saved() {
     assert!(!h.tree("saved").exists());
     assert!(h.db.worktree(&h.tree("saved")).is_none());
     assert_ne!(git_in(&h.folder, &["branch", "--list", "saved"]), "");
-    assert_eq!(kept(&h).len(), 1, "you asked for the others to go");
+    assert_eq!(left(&h).len(), 1, "you asked for the others to go");
 }
 
 #[tokio::test]
@@ -568,6 +568,75 @@ async fn a_settled_agents_worktree_goes_and_a_message_brings_it_back() {
     assert!(h.tree("fix").join("a.txt").exists());
     h.setup_ends(agent, terminal, Some(0));
     eventually("another CLI", || h.holders.sessions().len() == 3).await;
+}
+
+#[tokio::test]
+async fn settling_leaves_a_worktree_you_were_told_would_stay() {
+    let mut h = Harness::with_repo(true).await;
+    let first = h.start_in_tree(Vendor::Claude, "shared", None).await;
+    h.saved("shared", Some(false));
+    let mut spec = h.spec(Vendor::Claude, None);
+    spec.place = AgentPlace::Folder {
+        path: h.tree("shared").display().to_string(),
+    };
+    let second = started(h.act(|key| ClientMessage::StartAgent { key, spec }).await);
+    eventually("its CLI", || h.holders.sessions().len() == 2).await;
+    h.idle(second).await;
+    assert_eq!(h.delete(first, false).await, ActionOutcome::Done);
+    h.settle(second).await;
+    eventually("the stop", || h.holders.exited(h.holders.last())).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(h.tree("shared").join("a.txt").exists());
+    assert!(hold::all(&h.db).is_empty());
+}
+
+#[tokio::test]
+async fn an_agent_gets_a_worktree_back_that_a_cli_made() {
+    let mut h = Harness::with_repo(true).await;
+    // You started it in one that some CLI had made.
+    let tree = h.folder.join(".claude/worktrees/feature");
+    let add = ["worktree", "add", "-q", "-b", "feature"];
+    git_in(&h.folder, &[&add[..], &[tree.to_str().unwrap()]].concat());
+    let mut spec = h.spec(Vendor::Claude, None);
+    spec.place = AgentPlace::Folder {
+        path: tree.display().to_string(),
+    };
+    let start = h.act(|key| ClientMessage::StartAgent { key, spec }).await;
+    let ActionOutcome::Started { agent } = start else {
+        panic!("it didn't start: {start:?}");
+    };
+    eventually("its CLI", || h.holders.sessions().len() == 1).await;
+    h.idle(agent).await;
+    h.settle(agent).await;
+    eventually("the stop", || h.holders.exited(h.holders.last())).await;
+    let mut taken = Err(String::new());
+    for _ in 0..100 {
+        taken = h.sessions.take(&tree).await;
+        if taken.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(taken, Ok(()));
+    let ask = hold::Ask {
+        repo: &h.folder,
+        path: &tree,
+        bytes: None,
+        by_itself: false,
+        half_made: false,
+        agents: vec![agent],
+        session: None,
+    };
+    hold::hold(&h.db, ask).await.unwrap();
+    h.sessions.give(&tree);
+
+    assert_eq!(h.send(agent, "One more").await, ActionOutcome::Done);
+    eventually("the new CLI", || h.holders.sessions().len() == 2).await;
+    assert_eq!(h.holders.launch(h.holders.last()).cwd, tree);
+    assert!(tree.join("a.txt").exists() && hold::all(&h.db).is_empty());
+    // It's still no worktree of MaxHQ's.
+    assert!(h.agent(agent).worktree.is_none());
+    assert!(h.db.worktrees().unwrap().is_empty());
 }
 
 #[tokio::test]

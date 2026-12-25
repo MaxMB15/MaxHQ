@@ -33,6 +33,7 @@ import {
 	sumText,
 	worktreeFacts,
 	worktreeLines,
+	worktreeName,
 	worktreesIn,
 	workText,
 } from "@maxhq/shared/clean-up/clean-up";
@@ -64,7 +65,7 @@ const WorktreeRow = ({
 	const { t } = useI18n();
 	const services = useServices();
 	const now = useNow(60_000);
-	const name = nameOf(one.path);
+	const name = worktreeName(one) ?? one.path;
 	const clear = async () => {
 		if (await requestConfirm(services, clearQuestion(one))) {
 			act({ kind: "clear_builds", paths: [one.path] });
@@ -156,7 +157,7 @@ const Removed = ({
 				</Row>
 			) : null}
 			{list.removed.map((one) => {
-				const name = one.path ? nameOf(one.path) : (one.branch ?? one.commit.slice(0, 8));
+				const name = worktreeName(one) ?? one.branch ?? one.commit.slice(0, 8);
 				return (
 					<Row key={one.id} title={name} sub={removedText(one, shown, now)}>
 						{one.stuck ? null : (

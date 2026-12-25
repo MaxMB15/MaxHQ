@@ -124,6 +124,7 @@ const after = (list: CleanUpList, call: CleanUpCall, now: number): CleanUpList =
 			...gone.map((one) => ({
 				id: `${one.path}@${one.commit}`,
 				at: now,
+				counts_from: now,
 				repo: one.repo,
 				path: one.path,
 				branch: one.branch,

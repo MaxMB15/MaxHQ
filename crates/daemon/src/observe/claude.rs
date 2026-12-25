@@ -12,7 +12,7 @@
 pub mod config;
 pub(crate) mod process;
 pub(crate) mod session;
-mod subagent;
+pub(crate) mod subagent;
 pub mod time;
 pub(crate) mod transcript;
 

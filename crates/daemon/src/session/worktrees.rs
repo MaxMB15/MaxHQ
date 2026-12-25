@@ -28,6 +28,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use maxhq_core::git::{find_checkout, main_checkout};
 use maxhq_protocol::ids::{AgentId, IdempotencyKey, SessionId, TerminalId, WorkspaceId};
 use maxhq_protocol::message::{ActionOutcome, AgentSpec};
 use maxhq_protocol::model::{Activity, PauseReason, Vendor, WorkspaceLocation};
@@ -46,7 +47,7 @@ use super::idem::Outcome;
 use super::move_work::Landed;
 use super::requests::default_branch;
 use super::{refused, Input, Manager};
-use crate::clean_up::hold;
+use crate::clean_up::{self, hold};
 use crate::drive::Message;
 use crate::hub::Hub;
 use crate::terminals::access::Opener;
@@ -572,11 +573,18 @@ impl Manager {
                 let workspace = self.held.get(&lead).map(|held| held.agent.workspace);
                 let setup = workspace
                     .filter(|_| !whole)
-                    .and_then(|workspace| self.setup_for(&again.record, workspace));
+                    .zip(again.record.as_ref())
+                    .and_then(|(workspace, record)| self.setup_for(record, workspace));
                 if let Some(held) = self.held.get_mut(&lead) {
-                    held.branch = Some(again.record.branch);
-                    if let Some(worktree) = &mut held.worktree {
-                        worktree.went = false;
+                    match again.record {
+                        Some(record) => {
+                            held.branch = Some(record.branch);
+                            if let Some(worktree) = &mut held.worktree {
+                                worktree.went = false;
+                            }
+                        }
+                        // MaxHQ only gave it back, and has no say over it.
+                        None => held.worktree = None,
                     }
                 }
                 if let Some(said) = again.said {
@@ -598,8 +606,8 @@ impl Manager {
     }
 
     /// Deletes a lead agent, and its worktree with `worktree` when nothing
-    /// would be lost with it. Without, the worktree stays for good, as you
-    /// were told, so no clean-up takes it. Returns the outcome, or none when
+    /// would be lost with it. Without, the worktree stays until you say so,
+    /// as you were told, whoever made it. Returns the outcome, or none when
     /// that comes once the worktree went or stayed.
     pub(super) fn deleted(
         &mut self,
@@ -607,11 +615,10 @@ impl Manager {
         lead: AgentId,
         worktree: bool,
     ) -> Option<ActionOutcome> {
-        let tree = self.made_here(lead);
-        if let Some(path) = tree.as_ref().filter(|path| !worktree && path.is_dir()) {
-            crate::clean_up::keep(&self.db, path);
+        let tree = worktree.then(|| self.made_here(lead)).flatten();
+        if !worktree && let Some(path) = self.checkout_of(lead) {
+            clean_up::leave(&self.db, &path);
         }
-        let tree = tree.filter(|_| worktree);
         let pids = self.pids_of(lead);
         // It has none once it's gone, so its terminals are asked to end now
         // and the removal waits until they have.
@@ -647,6 +654,11 @@ impl Manager {
         };
         if let Some(reason) = self.used(&path, Some(lead)) {
             info!(agent = %lead, reason, "the settled agent's worktree stays");
+            return;
+        }
+        let repo = self.db.worktree(&path).map(|record| record.repo);
+        if repo.is_none_or(|repo| clean_up::is_yours(&self.db, &repo, &path)) {
+            info!(agent = %lead, "the settled agent's worktree is yours to say");
             return;
         }
         // An agent started in another's worktree can come back to it too.
@@ -772,6 +784,14 @@ impl Manager {
             .ancestors()
             .find(|path| self.db.worktree(path).is_some())
             .map(Path::to_path_buf)
+    }
+
+    /// The worktree the agent runs in, whoever made it, while it's there.
+    fn checkout_of(&self, lead: AgentId) -> Option<PathBuf> {
+        let held = self.held.get(&lead).filter(|held| held.guest.is_none())?;
+        let root = find_checkout(&held.cwd)?.root;
+        // A main checkout has a folder there.
+        root.join(".git").is_file().then_some(root)
     }
 
     /// The worktree `maxd` made that the agent runs in, for an agent it
@@ -918,7 +938,7 @@ impl Manager {
         };
         let (folder, tx) = (held.cwd.clone(), self.tx.clone());
         tokio::spawn(async move {
-            let noted = crate::clean_up::done_with(folder, paths).await;
+            let noted = clean_up::done_with(folder, paths).await;
             super::tools::shown(&tx, reply, noted.map(crate::drive::ToolResult::Text));
         });
     }
@@ -947,7 +967,16 @@ impl Manager {
         }
         // One started in another's worktree can come back to it too.
         for lead in inside {
-            let shared = self.shared_worktree(lead);
+            // One that a CLI made comes back to it for as long as it's held.
+            let shared = self.shared_worktree(lead).or_else(|| {
+                Some(HeldWorktree {
+                    path: path.to_owned(),
+                    repo: main_checkout(path)?,
+                    setup: None,
+                    terminal: None,
+                    went: true,
+                })
+            });
             if let Some(held) = self.held.get_mut(&lead)
                 && held.worktree.is_none()
                 && shared.is_some()
@@ -964,6 +993,18 @@ impl Manager {
     /// there or not. An agent you wrote to meanwhile goes on.
     pub(super) fn give_folder(&mut self, path: &Path) {
         self.worktrees.busy.remove(path);
+        if !worktrees::went(path) {
+            // It stayed, so what a CLI made there is no worktree of MaxHQ's.
+            for lead in self.agents_in(path) {
+                if let Some(held) = self.held.get_mut(&lead)
+                    && held.worktree.as_ref().is_some_and(|one| one.went)
+                    && worktrees::record_at(&self.db, path).is_none()
+                {
+                    held.worktree = None;
+                    self.save(lead);
+                }
+            }
+        }
         let waiting: Vec<AgentId> = (self.held.values())
             .filter(|held| held.guest.is_none() && is_in(&held.cwd, path))
             .map(|held| held.agent.id)

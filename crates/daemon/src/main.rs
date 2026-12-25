@@ -971,7 +971,8 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
         let folders = Arc::new(sessions.clone());
         let clean_up = clean_up::CleanUp::new(hub.clone(), db.clone(), folders);
         clean_up::install(clean_up.clone());
-        spawn_task("the clean-up", clean_up.watch());
+        spawn_task("the clean-up", clean_up.clone().watch());
+        spawn_task("worktrees coming back", clean_up.put_back_for_sessions());
     }
     // The terminals a previous maxd left come back once the manager runs,
     // so it hears of the runs that ended meanwhile.

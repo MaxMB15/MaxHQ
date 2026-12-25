@@ -61,15 +61,18 @@ async fn work_in_a_virtual_environment_is_named() {
         ("experiment/.gitignore", "*\n"),
         ("experiment/bin/python", ""),
         ("experiment/lib/python3/site-packages/dep.py", ""),
+        ("experiment/lib/python3/site-packages/_virtualenv.py", "x\n"),
     ] {
         write_in(&tree, name, text);
     }
     // A package lists what it put elsewhere, with each file's size.
     let info = "experiment/lib/python3/site-packages/dep-1.0.dist-info";
-    let record = "dep.py,sha256=x,0\n../../../bin/dep,sha256=x,4\n\
+    let record = "dep.py,sha256=x,0\ndep-1.0.dist-info/RECORD,,\n\
+                  \"part,two.py\",sha256=x,1\n../../../bin/dep,sha256=x,4\n\
                   ../../../share/man/man1/dep.1,,\n";
     for (name, text) in [
         (format!("{info}/RECORD").as_str(), record),
+        ("experiment/lib/python3/site-packages/part,two.py", "2"),
         ("experiment/bin/dep", "run\n"),
         ("experiment/share/man/man1/dep.1", "a page\n"),
         ("experiment/bin/activate", "export VIRTUAL_ENV\n"),
@@ -87,6 +90,10 @@ async fn work_in_a_virtual_environment_is_named() {
         ("experiment/bin/dep", "changed\n"),
         ("experiment/bin/deploy.sh", "mine\n"),
         ("experiment/lib/helpers.py", "mine\n"),
+        ("experiment/lib/python/mine.py", "mine\n"),
+        ("experiment/lib/python3/notes.md", "mine\n"),
+        ("experiment/lib/python3/site-packages/dep.py", "patched\n"),
+        ("experiment/lib/python3/site-packages/module/a.py", "mine\n"),
         ("experiment/share/data.json", "mine\n"),
         ("experiment/src/dep/patched.py", "mine\n"),
     ];
@@ -95,7 +102,10 @@ async fn work_in_a_virtual_environment_is_named() {
     }
     rest(&tree);
     let reasons = bench.stays(&tree, CleanUpStanding::Suggested).await;
-    assert_eq!(reasons, [only_here(&mine.map(|(name, _)| name))]);
+    let (named, more) = mine.split_at(MAX_CLEAN_UP_NAMES);
+    let names = named.iter().map(|(name, _)| (*name).to_owned()).collect();
+    let more = u32::try_from(more.len()).unwrap();
+    assert_eq!(reasons, [Reason::IgnoredFiles { names, more }]);
 }
 
 #[tokio::test]
@@ -333,6 +343,7 @@ async fn what_turned_up_after_the_last_look_is_named_and_comes_back() {
         by_itself: true,
         half_made: false,
         agents: Vec::new(),
+        session: None,
     };
     let gone = hold::hold(bench.db(), ask).await.unwrap();
     bench.clean_up.name_new(&gone.id, found).await;

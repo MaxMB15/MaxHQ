@@ -25,6 +25,7 @@ import {
 	waitingText,
 	worktreeFacts,
 	worktreeLines,
+	worktreeName,
 	worktreesIn,
 	workText,
 } from "./clean-up";
@@ -61,7 +62,10 @@ describe("a device's clean-up list", () => {
 	it("says why a worktree stands where it does", () => {
 		const suggested = worktreesIn(sampleCleanUp(NOW), "suggested");
 		expect(suggested.map(worktreeLines)).toEqual([
-			["Merged into origin/main", "MaxHQ didn't make it, so it waits for you"],
+			[
+				"Merged into origin/main",
+				"MaxHQ can't tell who made it and why, so it waits for you",
+			],
 			["Merged into origin/main", "Only here: .env.local"],
 		]);
 		// Its commits are safe elsewhere, but nothing merged them.
@@ -76,6 +80,8 @@ describe("a device's clean-up list", () => {
 			// A number that names something has no thousands separator.
 			[{ kind: "pull_open", number: 1234 }, "#1234 is still open"],
 			[{ kind: "locked", reason: "" }, "Locked in git"],
+			[{ kind: "agent_deleted" }, "Its agent was deleted without it"],
+			[{ kind: "session_lately" }, "The Claude session that made it was at work lately"],
 			[
 				{ kind: "unchecked", what: "processes", reason: "the list misses process 7" },
 				"Couldn't check what's running: the list misses process 7",
@@ -95,6 +101,13 @@ describe("a device's clean-up list", () => {
 		);
 		expect(worktreeFacts({ ...one, build_bytes: 0 }, NOW)).toMatch(/^18\.4 GB, last used /);
 		expect(worktreeFacts({ ...one, bytes: null }, NOW)).toMatch(/^last used /);
+	});
+
+	it("calls a sub-agent's worktree by what it was to do", () => {
+		const one = sampleWorktree("agent-a1b2c3d4e5f607182", {}, NOW);
+		expect(worktreeName(one)).toBe("agent-a1b2c3d4e5f607182");
+		expect(worktreeName({ ...one, title: "Check the invoices" })).toBe("Check the invoices");
+		expect(worktreeName({ path: null })).toBeNull();
 	});
 
 	it("sums what's ready to go, and says when there's nothing", () => {
@@ -126,6 +139,7 @@ describe("a device's clean-up list", () => {
 		expect(question.detail).toContain("5 a day at most");
 		expect(question.detail).toContain("nothing used it for 3 days");
 		expect(question.detail).toContain("MaxHQ keeps it for 30 days");
+		expect(question.detail).toContain("or Claude Code for a sub-agent");
 		expect(question.detail).toContain("The rest always waits for you");
 	});
 
@@ -146,6 +160,7 @@ describe("a device's clean-up list", () => {
 		const gone = (change: Partial<CleanedUp>): CleanedUp => ({
 			id: "one",
 			at: NOW - 3 * day,
+			counts_from: NOW - 3 * day,
 			repo: "/work/app",
 			path: "/work/app-fix",
 			branch: "fix",
@@ -160,7 +175,13 @@ describe("a device's clean-up list", () => {
 		const text = (change: Partial<CleanedUp>, settings = shown) =>
 			removedText(gone(change), settings, NOW);
 		expect(text({})).toBe("Removed 3 d ago, 2 GB, deleted for good in 11 days");
-		expect(text({ at: NOW - 20 * day })).toContain("deleted for good soon");
+		expect(text({ counts_from: NOW - 20 * day })).toContain("deleted for good soon");
+		// The days of one that went by itself start with the bell's notice.
+		const itself = { by_itself: true, at: NOW - 20 * day };
+		expect(text({ ...itself, counts_from: NOW })).toContain("deleted for good in 14 days");
+		expect(text({ ...itself, counts_from: null })).toBe("Went by itself 20 d ago, 2 GB");
+		const waits = "Its repository isn't there.";
+		expect(text({ waits })).toBe(`Removed 3 d ago, 2 GB. It's still here: ${waits}`);
 		// Turned off, it deletes nothing.
 		expect(text({}, { ...shown, mode: "off" })).toBe("Removed 3 d ago, 2 GB");
 		expect(text({ taken: true })).toContain("Something else is in its place now.");

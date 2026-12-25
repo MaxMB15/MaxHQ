@@ -55,6 +55,12 @@ export const cleansUp = (view: ViewState, device: DeviceId): boolean => {
 	return protocol !== null && protocol >= CLEAN_UP_SINCE;
 };
 
+/** What a worktree is called: what its sub-agent was to do, or its folder. */
+export const worktreeName = (one: {
+	readonly path: string | null;
+	readonly title?: string | null;
+}): string | null => one.title ?? (one.path === null ? null : nameOf(one.path));
+
 /** Whether you can have MaxHQ remove the worktree. */
 export const removable = (one: CleanUpWorktree): boolean =>
 	!one.kept && (one.standing === "certain" || one.standing === "suggested");
@@ -79,7 +85,7 @@ export const groupWords = (
 				hint: itself
 					? t("These go by themselves, a few a day. Their branches stay.")
 					: t(
-							"MaxHQ made these and can make them again, and nothing in them would be lost. Their branches stay."
+							"MaxHQ made these, or Claude Code for a sub-agent that's done, and nothing in them would be lost. Their branches stay."
 						),
 			};
 		case "suggested":
@@ -183,9 +189,13 @@ export const reasonText = (reason: CleanUpReason): string => {
 		case "no_remote":
 			return t("No remote has its main branch, so its commits are only on this device");
 		case "not_ours":
-			return t("MaxHQ didn't make it, so it waits for you");
+			return t("MaxHQ can't tell who made it and why, so it waits for you");
+		case "agent_deleted":
+			return t("Its agent was deleted without it");
+		case "session_lately":
+			return t("The Claude session that made it was at work lately");
 		case "settled":
-			return t("The settled agent {{title}} can't go on without it", {
+			return t("The settled agent {{title}} gets it back only while MaxHQ keeps it", {
 				title: reason.title,
 			});
 	}
@@ -270,7 +280,7 @@ const lostWith = (worktrees: readonly CleanUpWorktree[]): string[] =>
 	worktrees.flatMap((one) =>
 		one.reasons.flatMap((reason) =>
 			reason.kind === "ignored_files"
-				? [`${nameOf(one.path)}: ${lostText(reason.names, reason.more)}`]
+				? [`${worktreeName(one)}: ${lostText(reason.names, reason.more)}`]
 				: []
 		)
 	);
@@ -330,7 +340,7 @@ export const confirmCall = (list: CleanUpList): CleanUpCall | null =>
 export const confirmQuestion = (list: CleanUpList, shown: CleanUp) => ({
 	title: t("Let finished worktrees go by themselves?"),
 	detail: t(
-		"Under Finished now: {{worktrees}}. They go from today, {{most, number}} a day at most, the ones left alone the longest first. So does any other worktree that MaxHQ made, once its work is merged, nothing in it would be lost and nothing used it for {{days}}. The bell names each one, and MaxHQ keeps it for {{kept}}, so you can bring it back. The rest always waits for you, and build folders are cleared only when you say so.",
+		"Under Finished now: {{worktrees}}. They go from today, {{most, number}} a day at most, the ones left alone the longest first. So does any other worktree that MaxHQ made, or Claude Code for a sub-agent, once its work is merged, nothing in it would be lost and nothing used it for {{days}}. The bell names each one, and MaxHQ keeps it for {{kept}}. You can bring it back, and it comes back by itself when its agent or session goes on. The rest always waits for you, and build folders are cleared only when you say so.",
 		{
 			worktrees: sumText(worktreesIn(list, "certain").filter(removable)),
 			most: CLEAN_UP_A_DAY,
@@ -343,7 +353,7 @@ export const confirmQuestion = (list: CleanUpList, shown: CleanUp) => ({
 
 /** What to ask before a worktree's build folders are deleted, which nothing brings back. */
 export const clearQuestion = (one: CleanUpWorktree) => ({
-	title: t("Clear the build folders of {{name}}?", { name: nameOf(one.path) }),
+	title: t("Clear the build folders of {{name}}?", { name: worktreeName(one) }),
 	detail: t(
 		"MaxHQ deletes them now, and nothing brings them back. An install and a build make most of what's in them again. What you or an agent changed or kept there is gone, such as a package patched by hand or a result. Everything else in the worktree stays."
 	),
@@ -376,9 +386,11 @@ export const removedText = (one: CleanedUp, shown: CleanUp, now: Timestamp): str
 			names: listInWords(one.turned_up),
 		});
 	if (one.taken) return t("{{gone}}. Something else is in its place now.", { gone });
-	// Turned off, a device deletes nothing by itself.
-	if (shown.mode === "off") return gone;
-	const left = Math.ceil((one.at + shown.hold_days * DAY - now) / DAY);
+	if (one.waits) return t("{{gone}}. It's still here: {{reason}}", { gone, reason: one.waits });
+	// Turned off, a device deletes nothing by itself, nor before the bell
+	// named what went without you asking.
+	if (shown.mode === "off" || !one.counts_from) return gone;
+	const left = Math.ceil((one.counts_from + shown.hold_days * DAY - now) / DAY);
 	return left > 0
 		? t("{{gone}}, deleted for good in {{days}}", { gone, days: plural(left, "day") })
 		: t("{{gone}}, deleted for good soon", { gone });

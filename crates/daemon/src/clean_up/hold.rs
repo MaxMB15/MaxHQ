@@ -40,6 +40,7 @@ use maxhq_transfer::folder_bytes;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
+use super::leftovers::later;
 use super::rows::Rows;
 use super::sentence;
 use crate::changes::git::Git;
@@ -96,12 +97,13 @@ pub(super) struct Removal {
     /// since another agent may have had the same folder since.
     #[serde(default)]
     pub(super) agents: Vec<AgentId>,
+    /// The Claude session whose sub-agent it was made for. It comes back once
+    /// that does something again.
+    #[serde(default)]
+    pub(super) session: Option<String>,
     /// Where it's being put back, from before it moves until it's done.
     #[serde(default)]
     pub(super) to: Option<PathBuf>,
-    /// When the bell said that it went by itself, which its days count from.
-    #[serde(default)]
-    pub(super) told_at: Option<Timestamp>,
     /// How long `maxd` had run, in milliseconds, when its days were first
     /// seen to be over.
     #[serde(default)]
@@ -120,6 +122,9 @@ pub(crate) struct Ask<'a> {
     pub(crate) half_made: bool,
     /// The agents that come back to it.
     pub(crate) agents: Vec<AgentId>,
+    /// The Claude session whose sub-agent it was made for, and what that was
+    /// to do.
+    pub(crate) session: Option<(String, Option<String>)>,
 }
 
 /// The holding place of the device `db` is for.
@@ -140,16 +145,21 @@ pub(crate) async fn hold(db: &Db, ask: Ask<'_>) -> Result<CleanedUp, String> {
     blocking(move || can_move(&at, &to)).await??;
     let branch = branch_of(ask.path).await.map_err(sentence)?;
     let commit = commit_of(ask.path).await.map_err(sentence)?;
+    let (session, title) = ask.session.unzip();
+    let at = Timestamp::now();
     let removal = Removal {
         shown: CleanedUp {
             id: uuid::Uuid::now_v7().to_string(),
-            at: Timestamp::now(),
+            at,
+            counts_from: (!ask.by_itself || ask.half_made).then_some(at),
+            waits: None,
             repo: ask.repo.display().to_string(),
             path: Some(ask.path.display().to_string()),
             branch,
             commit,
             bytes: ask.bytes,
             by_itself: ask.by_itself,
+            title: title.flatten(),
             held: true,
             taken: false,
             stuck: None,
@@ -158,8 +168,8 @@ pub(crate) async fn hold(db: &Db, ask: Ask<'_>) -> Result<CleanedUp, String> {
         going: false,
         half_made: ask.half_made,
         agents: ask.agents,
+        session,
         to: None,
-        told_at: None,
         due_at: None,
     };
     let folder = root.join(&removal.shown.id);
@@ -246,7 +256,7 @@ fn can_move(path: &Path, root: &Path) -> Result<(), String> {
         None => {}
     }
     let git = Git::new(path, None, Instant::now() + WITHIN);
-    if git.names_hooks().map_err(sentence)? {
+    if git.runs_hooks().map_err(sentence)? {
         return Err(HOOKED.to_owned());
     }
     Ok(())
@@ -282,13 +292,13 @@ fn inside(top: &Path) -> io::Result<Option<Inside>> {
 /// The folder of the first repository or disk somewhere in the folder or file
 /// at `top`, which may hold work whatever `top` is, and when anything looked at
 /// in there last changed.
-pub(super) fn holds_more(top: &Path) -> io::Result<(Option<PathBuf>, SystemTime)> {
-    let mut newest = top.symlink_metadata()?.modified()?;
+pub(super) fn holds_more(top: &Path) -> io::Result<(Option<PathBuf>, Option<SystemTime>)> {
+    let mut newest = later(None, top.symlink_metadata()?.modified()?);
     let found = find(top, |_, entry| {
         let meta = entry.metadata()?;
         // A new link changes the folder it's in.
         if !meta.is_symlink() {
-            newest = newest.max(meta.modified()?);
+            newest = later(newest, meta.modified()?);
         }
         Ok(entry.file_name() == ".git")
     })?;
@@ -416,13 +426,13 @@ async fn repair(repo: &Path, path: &Path) {
 /// repository now, as a sentence. Its settings may name a hook since the look
 /// that let a worktree go, and git 2.54 runs that whatever the options say. In
 /// one that git can't read it runs nothing at all.
-pub(super) async fn hooked(checkouts: &[&Path]) -> Result<(), String> {
+pub(crate) async fn hooked(checkouts: &[&Path]) -> Result<(), String> {
     for one in checkouts.iter().filter(|one| one.is_dir()) {
         let at = one.to_path_buf();
         let names = blocking(move || {
             let git = Git::new(&at, None, Instant::now() + WITHIN);
             let reads = git.maybe(["rev-parse", "--git-dir"])?.is_some();
-            Ok::<_, String>(reads && git.names_hooks()?)
+            Ok::<_, String>(reads && git.runs_hooks()?)
         });
         if names.await?.map_err(sentence)? {
             return Err(HOOKED.to_owned());
@@ -848,10 +858,10 @@ fn read_mark(folder: &Path) -> Option<Removal> {
 pub(crate) const DAYS: u16 = 14;
 
 /// The worktrees that may be deleted for good, by their IDs: held for `days`
-/// since you knew, seen to be that at two looks with [`SURE`] between them, and still known
-/// to git, so they could have come back whole until now. `ran` is how long
-/// `maxd` has run in all, in milliseconds. One that nothing ever ran in needs
-/// no way back.
+/// since you knew, seen to be that at two looks with [`SURE`] between them,
+/// and still known to git, so they could have come back whole until now. `ran`
+/// is how long `maxd` has run in all, in milliseconds. One that nothing ever
+/// ran in needs no way back.
 pub(crate) async fn due(db: &Db, days: u16, ran: u64) -> Vec<String> {
     let _turn = TURN.lock().await;
     let before = u64::from(days) * 24 * 60 * 60 * 1_000;
@@ -867,14 +877,10 @@ pub(crate) async fn due(db: &Db, days: u16, ran: u64) -> Vec<String> {
             found.push(one.shown.id);
             continue;
         }
-        // You knew when you removed it, or once the bell said so.
-        let knew = match tells(&one) {
-            true => one.told_at,
-            false => Some(one.shown.at),
-        };
-        let over = knew.is_some_and(|knew| knew.0 <= before);
+        let over = (one.shown.counts_from).is_some_and(|from| from.0 <= before);
         let since = one.due_at.filter(|at| over && *at <= ran);
-        if since != one.due_at || (over && since.is_none()) {
+        let waited = !over && one.shown.waits.take().is_some();
+        if waited || since != one.due_at || (over && since.is_none()) {
             one.due_at = over.then_some(ran);
             if let Err(err) = rows.removing(&one) {
                 warn!(%err, "couldn't note that a held worktree's days are over");
@@ -888,26 +894,48 @@ pub(crate) async fn due(db: &Db, days: u16, ran: u64) -> Vec<String> {
             found.push(one.shown.id);
             continue;
         };
-        let known =
-            one.half_made || matches!(knows(Path::new(&one.shown.repo), &tree).await, Ok(true));
-        if known {
-            found.push(one.shown.id);
-        }
+        let why = match knows(Path::new(&one.shown.repo), &tree).await {
+            Ok(known) if known || one.half_made => {
+                found.push(one.shown.id);
+                continue;
+            }
+            Ok(_) => "Its repository isn't there or doesn't know it any more, so it goes only \
+                      when you delete it."
+                .to_owned(),
+            Err(reason) => sentence(reason),
+        };
+        note_wait(&rows, one, why);
     }
     found
 }
 
-/// Whether the bell names this one: it went by itself, and wasn't one whose
-/// making stopped halfway, which you never saw.
-fn tells(one: &Removal) -> bool {
-    one.shown.held && one.shown.by_itself && !one.half_made
+/// Notes why a worktree whose days are over is still held, for the list.
+fn note_wait(rows: &Rows, mut one: Removal, why: String) {
+    let why = Some(why);
+    if one.shown.waits == why {
+        return;
+    }
+    one.shown.waits = why;
+    if let Err(err) = rows.removing(&one) {
+        warn!(%err, "couldn't note why a held worktree stays");
+    }
+}
+
+/// The same for the one called `id`, unless its deletion began: then it's
+/// stuck.
+pub(super) async fn waits(db: &Db, id: &str, why: String) {
+    let _turn = TURN.lock().await;
+    let rows = Rows(db.clone());
+    if let Some(one) = rows.removal(id).filter(|one| !one.going) {
+        note_wait(&rows, one, why);
+    }
 }
 
 /// The worktrees that went by themselves and that the bell hasn't named yet,
 /// oldest first.
 pub(super) fn untold(rows: &Rows) -> Vec<CleanedUp> {
     let mut all = rows.removals().unwrap_or_default();
-    all.retain(|one| tells(one) && !one.going && one.told_at.is_none());
+    all.retain(|one| one.shown.held && !one.going && one.shown.counts_from.is_none());
     all.into_iter().rev().map(|one| one.shown).collect()
 }
 
@@ -917,7 +945,7 @@ pub(super) async fn told(db: &Db, named: &[CleanedUp], at: Timestamp) {
     let rows = Rows(db.clone());
     for id in named.iter().map(|one| &one.id) {
         if let Some(mut removal) = rows.removal(id).filter(|one| !one.going) {
-            removal.told_at = Some(at);
+            removal.shown.counts_from = Some(at);
             if let Err(err) = rows.removing(&removal) {
                 warn!(%err, "couldn't note that you were told of a held worktree");
             }
@@ -1047,8 +1075,12 @@ fn from_marks(rows: &Rows, root: &Path) {
         if rows.removal(&id).is_some() || folder_for(root, &removal).as_ref() != Ok(&folder) {
             continue;
         }
-        removal.shown.at = Timestamp::now();
-        (removal.to, removal.told_at, removal.due_at) = (None, None, None);
+        let now = Timestamp::now();
+        // The bell names one that went by itself again, which starts them.
+        let knew = !removal.shown.by_itself || removal.half_made;
+        removal.shown.at = now;
+        removal.shown.counts_from = knew.then_some(now);
+        (removal.to, removal.due_at) = (None, None);
         match rows.removing(&removal) {
             Ok(()) => info!(id, "found a held worktree that no row named"),
             Err(err) => warn!(%err, id, "couldn't note a held worktree that was found"),
@@ -1079,7 +1111,13 @@ pub(crate) async fn go_on(db: &Db) {
         let Some(mut removal) = rows.removal(id) else {
             continue;
         };
-        let missing = matches!(there(&root.join(id).join(TREE)), Ok(false));
+        let (repo, tree) = (PathBuf::from(&removal.shown.repo), root.join(id).join(TREE));
+        let back = removal.to.clone().unwrap_or_default();
+        if let Err(reason) = hooked(&[&repo, &tree, &back]).await {
+            info!(reason, id, "a held worktree stays as it is");
+            continue;
+        }
+        let missing = matches!(there(&tree), Ok(false));
         let has_git = |at: &Path| matches!(there(&at.join(".git")), Ok(true));
         if let Some(to) = removal.to.take() {
             if missing && has_git(&to) {
@@ -1104,7 +1142,6 @@ pub(crate) async fn go_on(db: &Db) {
                 .is_some_and(|path| has_git(Path::new(path)))
         {
             // It never moved.
-            let repo = PathBuf::from(&removal.shown.repo);
             undo(db, &repo, id, &root.join(id)).await;
         }
     }

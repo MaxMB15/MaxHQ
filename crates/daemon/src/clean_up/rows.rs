@@ -29,6 +29,7 @@ const MAX_BRANCHES: usize = 200;
 const REMOVED: &str = "removed";
 const KEPT: &str = "kept";
 const DONE: &str = "done";
+const LEFT: &str = "left";
 const USED: &str = "used";
 const SIZE: &str = "size";
 const STATE: &str = "state";
@@ -51,9 +52,12 @@ pub(super) struct State {
     /// When the last notice went out.
     #[serde(default)]
     pub(super) told_at: Option<Timestamp>,
-    /// When worktrees last went by themselves.
+    /// When the day began in which worktrees last went by themselves.
     #[serde(default)]
     pub(super) went_at: Option<Timestamp>,
+    /// How many of that day's are used up. Once its round is over all are.
+    #[serde(default)]
+    pub(super) went: usize,
     /// How long `maxd` had run in all at the last look, in milliseconds.
     #[serde(default)]
     pub(super) ran: u64,
@@ -197,6 +201,15 @@ impl Rows {
         self.folders(DONE)
     }
 
+    /// Notes that the agent of the worktree at `path` was deleted without it.
+    pub(super) fn leave(&self, path: &Path, now: Timestamp) -> Result<(), RecordError> {
+        self.put(LEFT, &path.to_string_lossy(), &now)
+    }
+
+    pub(super) fn left(&self) -> rusqlite::Result<HashSet<PathBuf>> {
+        self.folders(LEFT)
+    }
+
     /// Notes that something worked in the worktree at `path`.
     pub(super) fn used(&self, path: &Path, now: Timestamp) {
         if let Err(err) = self.put(USED, &path.to_string_lossy(), &now) {
@@ -231,6 +244,7 @@ impl Rows {
         if whole {
             self.drop(DONE, &id);
             self.drop(KEPT, &id);
+            self.drop(LEFT, &id);
             self.drop(USED, &id);
         }
     }
