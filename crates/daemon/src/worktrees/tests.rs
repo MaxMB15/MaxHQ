@@ -10,6 +10,7 @@ mod start;
 use std::fs;
 
 use maxhq_core::fs_ext::symlink;
+use maxhq_core::git::head_branch;
 
 use super::*;
 use crate::changes::tests::Repo;
@@ -55,9 +56,11 @@ impl Bench {
         repo.git(&["init", "-q", "--bare", remote.to_str().unwrap()]);
         repo.git(&["remote", "add", "origin", remote.to_str().unwrap()]);
         repo.git(&["push", "-q", "-u", "origin", "main"]);
+        let db = Db::open_in_memory().unwrap();
+        db.hold_in(repo.temp.path().join(hold::DIR));
         Self {
             root: repo.root.with_file_name("worktrees"),
-            db: Db::open_in_memory().unwrap(),
+            db,
             repo,
         }
     }
@@ -87,16 +90,41 @@ impl Bench {
     }
 
     async fn remove(&self, tree: &Tree) -> Removed {
-        remove(&self.db, Arc::new(AllSaved), &tree.path, &[], true).await
+        self.settle(tree, agent("worker")).await
     }
 
-    /// How many worktrees git lists besides the main checkout.
+    /// Removes a worktree that `agent` comes back to.
+    async fn settle(&self, tree: &Tree, agent: AgentId) -> Removed {
+        let saved = Arc::new(AllSaved);
+        remove(&self.db, saved, &tree.path, &[], vec![agent]).await
+    }
+
+    /// How many worktrees git lists besides the main checkout and those in
+    /// the holding place.
     fn listed(&self) -> usize {
+        self.places().filter(|held| !held).count() - 1
+    }
+
+    /// Deletes what's held for good, as when its days are over.
+    async fn let_go(&self) {
+        for id in hold::all(&self.db) {
+            hold::let_go(&self.db, &id).await.unwrap();
+        }
+        assert_eq!(self.held(), 0);
+    }
+
+    /// How many worktrees are held.
+    fn held(&self) -> usize {
+        self.places().filter(|held| *held).count()
+    }
+
+    /// Whether each worktree git lists is held.
+    fn places(&self) -> impl Iterator<Item = bool> {
         let list = self.repo.git(&["worktree", "list", "--porcelain"]);
-        list.lines()
-            .filter(|line| line.starts_with("worktree "))
-            .count()
-            - 1
+        let trees = list.lines().filter(|line| line.starts_with("worktree "));
+        let place = format!("/{}/", hold::DIR);
+        let held: Vec<bool> = trees.map(|line| line.contains(&place)).collect();
+        held.into_iter()
     }
 
     fn has_branch(&self, branch: &str) -> bool {
@@ -113,6 +141,10 @@ impl Bench {
         assert_eq!(self.listed(), 0);
         assert_eq!(self.db.worktrees().unwrap(), []);
     }
+}
+
+fn agent(name: &str) -> AgentId {
+    AgentId::derive(name)
 }
 
 fn kept(removed: Removed) -> String {
@@ -460,7 +492,15 @@ mod planted {
         assert_eq!(bench.remove(&tree).await, Removed::Gone);
         let (program, ran) = plant(&bench, "late");
         bench.repo.git(&["config", "filter.x.smudge", &program]);
-        let err = again(&bench.db, &tree.path, &ProjectWorktrees::default())
+        // One that's held only moves back, which runs nothing.
+        let kept_along = ProjectWorktrees::default();
+        let back = again(&bench.db, &tree.path, &kept_along, agent("worker"))
+            .await
+            .unwrap();
+        assert!(back.whole && !ran.exists());
+        assert_eq!(bench.remove(&tree).await, Removed::Gone);
+        bench.let_go().await;
+        let err = again(&bench.db, &tree.path, &kept_along, agent("worker"))
             .await
             .unwrap_err();
         assert!(err.contains(&program), "{err}");
@@ -482,10 +522,17 @@ async fn a_saved_worktree_goes_and_its_branch_stays() {
     fsmode::set_mode(&skills, 0o555).unwrap();
     fs::write(bench.repo.root.join(".git/info/exclude"), ".maxhq/\n").unwrap();
 
-    let removed = remove(&bench.db, Arc::new(Real), &tree.path, &[], true).await;
+    let removed = remove(
+        &bench.db,
+        Arc::new(Real),
+        &tree.path,
+        &[],
+        vec![agent("worker")],
+    )
+    .await;
     assert_eq!(removed, Removed::Gone);
     assert!(!tree.path.exists());
-    assert_eq!(bench.listed(), 0);
+    assert_eq!((bench.listed(), bench.held()), (0, 1));
     assert!(bench.has_branch("done"));
     assert!(
         !bench.root.join("My-app").exists(),
@@ -501,16 +548,26 @@ async fn a_saved_worktree_goes_and_its_branch_stays() {
 async fn anything_unsaved_or_unknown_keeps_it() {
     let bench = Bench::new();
     let tree = bench.made(bench.ask("work")).await;
-    let real = || remove(&bench.db, Arc::new(Real), &tree.path, &[], true);
+    let real = || {
+        remove(
+            &bench.db,
+            Arc::new(Real),
+            &tree.path,
+            &[],
+            vec![agent("worker")],
+        )
+    };
 
     fs::write(tree.path.join("new.txt"), "x").unwrap();
     assert_eq!(
         kept(real().await),
         "It has changes or commits that aren't pushed."
     );
-    // Git looks again itself, should the check have missed something.
-    assert!(kept(bench.remove(&tree).await).contains("git failed"));
-    assert!(tree.path.join("new.txt").exists());
+    // The clean-up's own proof sees it too, should the first one miss it.
+    assert_eq!(
+        kept(bench.remove(&tree).await),
+        "It has changes that aren't committed."
+    );
 
     // Commits on a branch that follows nothing may be pushed elsewhere.
     crate::changes::tests::git_in(&tree.path, &["add", "-A"]);
@@ -535,10 +592,7 @@ async fn what_git_doesnt_see_keeps_it_too() {
     finished(&bench.db, &tree.path, &mut tree.record);
 
     fs::write(tree.path.join(".env"), "TOKEN=2\n").unwrap();
-    assert_eq!(
-        kept(bench.remove(&tree).await),
-        ".env changed since it was copied in."
-    );
+    assert_eq!(kept(bench.remove(&tree).await), ".env is only in it.");
     fs::remove_file(tree.path.join(".env")).unwrap();
 
     let proposal = tree.path.join(".maxhq/proposals/better");
@@ -551,7 +605,14 @@ async fn what_git_doesnt_see_keeps_it_too() {
 
     // This process runs on, as a CLI that won't end does.
     let pid = std::process::id();
-    let busy = remove(&bench.db, Arc::new(AllSaved), &tree.path, &[pid], true).await;
+    let busy = remove(
+        &bench.db,
+        Arc::new(AllSaved),
+        &tree.path,
+        &[pid],
+        vec![agent("worker")],
+    )
+    .await;
     assert_eq!(kept(busy), "The agent's process is still running there.");
 
     let on = head_branch(&tree.path).unwrap();
@@ -573,7 +634,7 @@ async fn a_worktree_you_made_yourself_never_goes() {
         "-b",
         "yours",
     ]);
-    let removed = remove(&bench.db, Arc::new(AllSaved), &path, &[], false).await;
+    let removed = remove(&bench.db, Arc::new(AllSaved), &path, &[], Vec::new()).await;
     assert_eq!(kept(removed), "MaxHQ didn't make it.");
     assert!(path.join("a.txt").exists());
 }
@@ -592,29 +653,66 @@ async fn one_that_went_is_made_again_on_the_branch_it_was_on_last() {
 
     repo.write(".env", "TOKEN=1\n");
     let kept = ProjectWorktrees::default();
-    let (record, missed) = again(&bench.db, &tree.path, &kept).await.unwrap();
+    let back = again(&bench.db, &tree.path, &kept, agent("worker"))
+        .await
+        .unwrap();
+    assert!(back.whole, "it's still held");
+    assert_eq!(head_branch(&tree.path).as_deref(), Some("second"));
+    assert!(!tree.path.join(".env").exists(), "it's just as it was");
+    assert_eq!(bench.held(), 0);
+
+    assert_eq!(bench.remove(&tree).await, Removed::Gone);
+    bench.let_go().await;
+    let Again {
+        record,
+        whole,
+        missed,
+        ..
+    } = again(&bench.db, &tree.path, &kept, agent("worker"))
+        .await
+        .unwrap();
     assert_eq!(record.branch, "second");
-    assert!(!record.making && missed.is_empty());
+    assert!(!whole && !record.making && missed.is_empty());
     assert_eq!(head_branch(&tree.path).as_deref(), Some("second"));
     assert!(tree.path.join(".env").exists());
 
     // One whose folder you removed by hand comes back as well.
     fs::remove_dir_all(&tree.path).unwrap();
-    again(&bench.db, &tree.path, &kept).await.unwrap();
+    again(&bench.db, &tree.path, &kept, agent("worker"))
+        .await
+        .unwrap();
     assert!(tree.path.join("a.txt").exists());
 
-    // A branch that's elsewhere now says so, and can be tried again.
+    // A branch that's elsewhere now says so.
     assert_eq!(bench.remove(&tree).await, Removed::Gone);
     repo.git(&["switch", "-q", "second"]);
-    let err = again(&bench.db, &tree.path, &kept).await.unwrap_err();
+    let back = again(&bench.db, &tree.path, &kept, agent("worker"))
+        .await
+        .unwrap();
+    assert!(back.said.unwrap().contains("second"));
+    assert_eq!(head_branch(&tree.path), None);
+    repo.git(&["switch", "-q", "main"]);
+    crate::changes::tests::git_in(&tree.path, &["switch", "-q", "second"]);
+
+    // One that has to be made again can be tried another time.
+    assert_eq!(bench.remove(&tree).await, Removed::Gone);
+    bench.let_go().await;
+    repo.git(&["switch", "-q", "second"]);
+    let err = again(&bench.db, &tree.path, &kept, agent("worker"))
+        .await
+        .unwrap_err();
     assert!(err.contains("second"), "{err}");
     assert!(!tree.path.exists());
     repo.git(&["switch", "-q", "main"]);
-    again(&bench.db, &tree.path, &kept).await.unwrap();
+    again(&bench.db, &tree.path, &kept, agent("worker"))
+        .await
+        .unwrap();
 
     // A disk that isn't there isn't made up for.
     fs::rename(&bench.root, bench.root.with_file_name("away")).unwrap();
-    let err = again(&bench.db, &tree.path, &kept).await.unwrap_err();
+    let err = again(&bench.db, &tree.path, &kept, agent("worker"))
+        .await
+        .unwrap_err();
     assert!(err.contains("isn't there"), "{err}");
     assert!(!bench.root.exists());
 }
@@ -623,6 +721,7 @@ async fn one_that_went_is_made_again_on_the_branch_it_was_on_last() {
 async fn a_start_after_a_stop_clears_only_what_was_half_made() {
     let bench = Bench::new();
     let half = bench.made(bench.ask("half")).await;
+    fs::write(half.path.join("mine.txt"), "mine").unwrap();
     let mut whole = bench.made(bench.ask("whole")).await;
     finished(&bench.db, &whole.path, &mut whole.record);
     let mut gone = bench.made(bench.ask("gone")).await;
@@ -635,9 +734,210 @@ async fn a_start_after_a_stop_clears_only_what_was_half_made() {
     let used = settled.path.clone();
     clean_up(&bench.db, |path| path == used).await;
     assert!(!half.path.exists());
+    // Only a record says that nobody worked in it, so what's in it is held.
+    let held: Vec<PathBuf> = fs::read_dir(bench.db.holding().unwrap())
+        .unwrap()
+        .map(|entry| entry.unwrap().path().join("tree/mine.txt"))
+        .collect();
+    assert_eq!(held.iter().filter(|mine| mine.exists()).count(), 1);
+    assert_eq!(
+        hold::held_from(&bench.db, &half.path, agent("worker")),
+        None
+    );
     assert!(whole.path.join("a.txt").exists());
     let rows = bench.db.worktrees().unwrap();
     let left: Vec<&Path> = rows.iter().map(|(path, _)| path.as_path()).collect();
     assert_eq!(left, [settled.path.as_path(), whole.path.as_path()]);
     assert!(bench.has_branch("half"), "a branch never goes");
+}
+
+#[tokio::test]
+async fn an_agents_worktree_stays_when_the_word_that_it_was_made_got_lost() {
+    let bench = Bench::new();
+    let tree = bench.made(bench.ask("work")).await;
+    assert!(bench.db.worktree(&tree.path).unwrap().making);
+    fs::write(tree.path.join("a.txt"), "hours of work\n").unwrap();
+    clean_up(&bench.db, |path| path == tree.path).await;
+    let text = fs::read_to_string(tree.path.join("a.txt")).unwrap();
+    assert_eq!(text, "hours of work\n");
+    assert!(!bench.db.worktree(&tree.path).unwrap().making);
+}
+
+#[tokio::test]
+async fn a_start_that_fails_never_deletes_what_is_in_its_folder() {
+    let bench = Bench::new();
+    let tree = bench.made(bench.ask("work")).await;
+    fs::write(tree.path.join("new.txt"), "x").unwrap();
+    discard(&bench.db, &tree.path, &tree.record).await;
+    bench.nothing_left();
+    assert_eq!(bench.held(), 1);
+
+    // On a device with no place to hold it, it stays where it is.
+    let tree = bench.made(bench.ask("more")).await;
+    fs::write(tree.path.join("new.txt"), "x").unwrap();
+    let nowhere = Db::open_in_memory().unwrap();
+    discard(&nowhere, &tree.path, &tree.record).await;
+    assert!(tree.path.join("new.txt").exists());
+    // What isn't a worktree is nobody's to clear.
+    let other = bench.repo.temp.path().join("other");
+    fs::create_dir(&other).unwrap();
+    fs::write(other.join("photo.jpg"), "mine").unwrap();
+    discard(&bench.db, &other, &tree.record).await;
+    assert!(other.join("photo.jpg").exists());
+}
+
+#[tokio::test]
+async fn an_agent_gets_its_own_worktree_back_and_nobody_elses() {
+    let bench = Bench::new();
+    let kept = ProjectWorktrees::default();
+    let mut first = bench.made(bench.ask("fix")).await;
+    finished(&bench.db, &first.path, &mut first.record);
+    // Something that comes back with it and doesn't keep it.
+    fs::write(bench.repo.root.join(".git/info/exclude"), ".maxhq/\n").unwrap();
+    let whose = first.path.join(".maxhq/skills/whose.md");
+    let mark = |text: &str| {
+        fs::create_dir_all(whose.parent().unwrap()).unwrap();
+        fs::write(&whose, text).unwrap();
+    };
+    mark("the first's\n");
+    assert_eq!(bench.settle(&first, agent("one")).await, Removed::Gone);
+    // Another starts on the same branch, and so in the same folder.
+    let mut second = bench.made(bench.ask("fix")).await;
+    assert_eq!(second.path, first.path);
+    finished(&bench.db, &second.path, &mut second.record);
+    let there = again(&bench.db, &first.path, &kept, agent("one")).await;
+    assert!(there.unwrap_err().contains("another worktree"));
+    mark("the second's\n");
+    assert_eq!(bench.settle(&second, agent("two")).await, Removed::Gone);
+
+    let report = || fs::read_to_string(&whose).unwrap();
+    let back = again(&bench.db, &first.path, &kept, agent("one")).await;
+    assert!(back.unwrap().whole);
+    assert_eq!(report(), "the first's\n");
+    assert_eq!(bench.settle(&first, agent("one")).await, Removed::Gone);
+    let back = again(&bench.db, &first.path, &kept, agent("two")).await;
+    assert!(back.unwrap().whole);
+    assert_eq!(report(), "the second's\n");
+    // One that had none there gets a new one.
+    assert_eq!(bench.settle(&second, agent("two")).await, Removed::Gone);
+    let back = again(&bench.db, &first.path, &kept, agent("three")).await;
+    assert!(!back.unwrap().whole);
+}
+
+#[tokio::test]
+async fn what_made_its_folder_again_is_put_aside() {
+    let bench = Bench::new();
+    let kept = ProjectWorktrees::default();
+    let mut tree = bench.made(bench.ask("fix")).await;
+    finished(&bench.db, &tree.path, &mut tree.record);
+    assert!(!went(&tree.path));
+    assert_eq!(bench.remove(&tree).await, Removed::Gone);
+    // As a dev server does that writes by its folder's full path.
+    fs::create_dir_all(tree.path.join(".next/cache")).unwrap();
+    fs::write(tree.path.join(".next/cache/x"), "x").unwrap();
+    assert!(went(&tree.path), "there's no worktree in it");
+    let back = again(&bench.db, &tree.path, &kept, agent("worker")).await;
+    let back = back.unwrap();
+    let aside = tree.path.with_file_name("fix-left");
+    assert!(back.whole && back.said.unwrap().contains(aside.to_str().unwrap()));
+    assert!(tree.path.join("a.txt").exists() && aside.join(".next/cache/x").exists());
+
+    // Also when it has to be made again, and an empty one just goes.
+    assert_eq!(bench.remove(&tree).await, Removed::Gone);
+    bench.let_go().await;
+    fs::create_dir_all(&tree.path).unwrap();
+    let back = again(&bench.db, &tree.path, &kept, agent("worker")).await;
+    let back = back.unwrap();
+    assert!(!back.whole && back.said.is_none());
+    assert!(tree.path.join("a.txt").exists());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn what_runs_in_it_keeps_an_agents_worktree() {
+    let bench = Bench::new();
+    let mut tree = bench.made(bench.ask("fix")).await;
+    finished(&bench.db, &tree.path, &mut tree.record);
+    let mut shell = std::process::Command::new("sleep")
+        .arg("60")
+        .current_dir(&tree.path)
+        .spawn()
+        .unwrap();
+    let why = kept(bench.remove(&tree).await);
+    shell.kill().unwrap();
+    shell.wait().unwrap();
+    assert_eq!(why, "sleep runs in it.");
+    assert!(tree.path.join("a.txt").exists());
+    assert_eq!(bench.remove(&tree).await, Removed::Gone);
+}
+
+#[tokio::test]
+async fn what_only_it_has_keeps_an_agents_worktree_though_it_is_pushed() {
+    use crate::changes::tests::git_in;
+
+    let bench = Bench::new();
+    let repo = &bench.repo;
+    repo.write(".gitignore", "docs/\n.env\n");
+    repo.commit("ignore");
+    repo.git(&["push", "-q"]);
+    let stays = async |name: &str, change: &dyn Fn(&Path)| {
+        let mut tree = bench.made(bench.ask(name)).await;
+        finished(&bench.db, &tree.path, &mut tree.record);
+        change(&tree.path);
+        let why = kept(bench.remove(&tree).await);
+        assert!(tree.path.join("a.txt").exists());
+        assert_eq!(bench.held(), 0);
+        why
+    };
+    let report = |tree: &Path| {
+        fs::create_dir(tree.join("docs")).unwrap();
+        fs::write(tree.join("docs/report.md"), "mine\n").unwrap();
+    };
+    assert_eq!(
+        stays("ignored", &report).await,
+        "docs/report.md is only in it."
+    );
+    let hidden = |tree: &Path| {
+        git_in(tree, &["update-index", "--skip-worktree", "a.txt"]);
+        fs::write(tree.join("a.txt"), "hidden\n").unwrap();
+    };
+    let changes = "It has changes that aren't committed.";
+    assert_eq!(stays("hidden", &hidden).await, changes);
+    let detached = |tree: &Path| {
+        git_in(tree, &["checkout", "-q", "--detach"]);
+        git_in(tree, &["commit", "-q", "--allow-empty", "-m", "a try"]);
+        git_in(tree, &["checkout", "-q", "detached"]);
+    };
+    let commits = "It has commits that are on no branch.";
+    assert_eq!(stays("detached", &detached).await, commits);
+    let clone = |tree: &Path| {
+        fs::create_dir_all(tree.join("docs/dep")).unwrap();
+        git_in(&tree.join("docs/dep"), &["init", "-q"]);
+    };
+    let inside = "Another repository is in docs/dep/.";
+    assert_eq!(stays("clone", &clone).await, inside);
+}
+
+#[tokio::test]
+async fn a_worktree_is_found_by_any_way_to_its_folder() {
+    let bench = Bench::new();
+    let way = bench.repo.temp.path().join("way");
+    fs::create_dir(&bench.root).unwrap();
+    symlink(&bench.root, &way).unwrap();
+    let mut ask = bench.ask("linked");
+    ask.root = way.to_string_lossy().into_owned();
+    let mut tree = bench.made(ask).await;
+    finished(&bench.db, &tree.path, &mut tree.record);
+    // The clean-up has the folder's real path, and the record this one.
+    let real = bench.root.join("My-app/linked");
+    assert_ne!(tree.path, real);
+    assert!(is_in(&tree.path.join("web"), &real) && is_in(&real, &tree.path));
+    let (at, record) = record_at(&bench.db, &real).unwrap();
+    assert_eq!((at, record.branch.as_str()), (tree.path.clone(), "linked"));
+    let saved = Arc::new(AllSaved);
+    let removed = remove(&bench.db, saved, &real, &[], vec![agent("worker")]).await;
+    assert_eq!(removed, Removed::Gone);
+    let kept_along = ProjectWorktrees::default();
+    let back = again(&bench.db, &tree.path, &kept_along, agent("worker")).await;
+    assert!(back.unwrap().whole && real.join("a.txt").exists());
 }

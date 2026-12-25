@@ -262,7 +262,7 @@ The Worktrees card, on a device's Files tab, is about the git worktrees MaxHQ ma
 
 - Folder for worktrees: the folder that holds them all, ~/.maxhq/worktrees by default. Each worktree is in a folder for its project, named after its branch. Type another folder or click Browse…, then Save. Pick one outside your repositories. Worktrees made before stay where they are. Reset to default puts it back.
 - Fetch before making a worktree: on by default. A new worktree then starts from the remote's newest commit. Off, it starts from what was fetched last. See [what a worktree starts from](projects.md#give-an-agent-a-git-worktree-of-its-own).
-- Remove the worktree when an agent settles: off by default. On, settling an agent removes its worktree, but only when everything in it is committed and pushed and nothing else uses it. Its branch stays, and a message to the agent makes the worktree again.
+- Remove the worktree when an agent settles: off by default. On, settling an agent removes its worktree, but only when everything in it is committed and pushed and nothing else uses it, such as a terminal or a dev server. MaxHQ keeps it for some days before it's deleted for good, see [Finished work](#finished-work-how-a-device-cleans-up-old-worktrees-branches-and-build-folders). A message to the agent brings it back as it was. After those days the message makes it again from its branch, which stays.
 
 A device whose maxd is too old for these says so on the card. Update it first.
 
@@ -273,19 +273,27 @@ A device whose maxd is too old for these says so on the card. Update it first.
 
 The Finished work card, on a device's Files tab, is about the git worktrees that pile up in the repositories you use there, whoever made them: agents, their CLIs or you. MaxHQ looks at them every six hours and when you open the list, and says which ones are finished.
 
-- Clean up finished worktrees: Automatic and suggest by default. Automatic removes the ones that are certainly finished and suggests the rest. Suggest only removes nothing unless you say so. Off doesn't look.
+- Clean up finished worktrees: Suggest only by default. MaxHQ says which ones you can remove, and removes nothing unless you say so. Off doesn't look.
 - Finished after: 3 days by default. Nothing in a worktree may have changed for that long.
 - Suggest clearing build folders after: 14 days by default, for worktrees that aren't finished.
+- Keep removed worktrees for: 14 days by default. After that they're deleted for good.
 - Tell me from: 10 GB by default. The bell gets one notice a week at most. A disk that runs short of space says so by itself, see below.
 - Ready to go: how many worktrees could go and what they take. Show the list… opens them all, by where they stand.
+- Removed, and still here: shows when MaxHQ keeps worktrees that were removed, with what they take. Delete now… deletes them for good, to free the disk.
 
-Nothing goes by itself until you've seen the first list and clicked Turn on… in it. Keep leaves a worktree alone from then on.
+Nothing goes by itself. Keep leaves a worktree alone from then on.
 
-A worktree is under Finished when all of this holds: it's in a folder that a tool makes worktrees in, its commits are in the remote's main branch, everything in it is committed, it has no ignored files that are nowhere else, such as a .env you changed, nothing is stashed on its branch, git hasn't locked it, no process or agent works in it, and nothing in it changed for the days you set. One that's finished but fails the first of these, was squashed, or has files that would be lost is under Finished, up to you, with the reason. Under Look first are the ones with work that isn't committed or merged, also when another branch on the remote carries their commits on, and the ones MaxHQ can't tell about. It never removes those.
+A worktree is under Finished when all of this holds: MaxHQ made it and has the record to make it again, its commits are in the remote's main branch and none it ever had is left on no branch, everything in it is committed, every file git doesn't have is one a package manager or a build makes again or that the main checkout has too, byte for byte, nothing is stashed on its branch, git hasn't locked it, no process or agent works in it, and nothing in it changed for the days you set. A finished one that fails any of this without losing work, such as one an agent's CLI made or one with a .env of its own, is under Finished, up to you, with the reason. Under Look first are the ones with work that isn't committed or merged, also when another branch on the remote carries their commits on, and the ones MaxHQ can't tell about. It never removes those.
 
-When MaxHQ can't check what runs in a worktree or which agents work in it, such as right after a start, the worktree counts as in use and says so. Right before a worktree goes, MaxHQ looks at it again, and it stays when anything changed. Its branch stays too. Removed lately lists what went for 90 days, and Bring back makes a worktree again on its branch. Ignored files don't come back, which is why the question before a removal names them.
+When MaxHQ can't check what runs in a worktree or which agents work in it, such as right after a start, the worktree counts as in use and says so. Right before a worktree goes, MaxHQ looks at it again, and it stays when anything changed. No agent and no terminal can start in it while it goes. Its branch stays too.
 
-Clear build folders removes only what a build made, such as node_modules and the parts of a target folder that cargo wrote. Other files in there stay. With Automatic, the build folders of finished worktrees that wait for you are cleared too.
+Removing a worktree deletes nothing at first, whether you did it, or an agent settled or was deleted with its worktree. The whole folder moves out of the way, into MaxHQ's own data folder, with changed and ignored files in it. Bring back, under Removed lately in the list, puts it back as it was, on its branch. When something else is in its place by then, Put beside it gives it another name. When its branch moved on meanwhile, it comes back at its own commit without a branch, and MaxHQ says so. Files that turned up in it after MaxHQ last looked are named there. When its repository doesn't know it any more, such as one you cloned again, it comes back as a plain folder with its files.
+
+After the days you set the folder is deleted for good. MaxHQ makes sure of that at two looks, with a day between them in which it ran, so a wrong clock deletes nothing. It doesn't delete anything while the clean-up is off, nor a worktree that its repository doesn't know any more. Only then is its disk space free. Meanwhile git lists it as a locked worktree in that folder, and the commits that only it had are under refs/maxhq/kept in its repository. Leave them there. A git push --mirror from that repository sends those commits along, so bring the worktree back or delete it first.
+
+MaxHQ can't move a worktree that's on another disk than its data folder, that has a disk mounted or another worktree in it, that has submodules, or whose repository's settings name a hook. That one stays where it is, and the list says why. Remove it yourself with git worktree remove.
+
+Clear build folders removes only what a tool makes again where it makes it: node_modules beside a package.json, and the parts of a target folder beside a Cargo.toml that cargo wrote. Other files in there stay, and so does a folder with a repository or another disk in it. These are gone at once. A package in node_modules that you patched by hand looks like any other, so keep such changes as a patch in the repository.
 
 Merged branches lists branches whose every commit is in the remote's main branch and that no worktree has checked out. Delete… removes their names here, not on the remote.
 

@@ -10,8 +10,8 @@
 //! [`crate::ClientMessage::CleanUp`]. Only you can: an agent's tools may say
 //! that a worktree is done with, which the list shows and nothing more.
 //!
-//! A removal goes through git, leaves the branch, and is written down with
-//! its commit, so [`CleanUpCall::BringBack`] makes the worktree again.
+//! A removal deletes nothing at first. The worktree's whole folder is held in
+//! MaxHQ's own for some days, and [`CleanUpCall::BringBack`] puts it back.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -45,6 +45,11 @@ pub enum CleanUpMode {
     Off,
 }
 
+/// Whether anything may go by itself. While this is off, a device only
+/// suggests, whatever its settings say, and no client offers the rest. Run
+/// `pnpm bindings` after a change.
+pub const CLEAN_UP_BY_ITSELF: bool = false;
+
 /// When a device cleans up after finished work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CleanUpSettings {
@@ -60,6 +65,10 @@ pub struct CleanUpSettings {
     /// [`CLEAN_UP_DAYS`].
     #[serde(default = "build_days")]
     pub build_days: u16,
+    /// How many days a worktree that went is held before it's deleted for
+    /// good, within [`CLEAN_UP_DAYS`]. Off deletes none.
+    #[serde(default = "hold_days")]
+    pub hold_days: u16,
     /// How many gigabytes there have to be to clean up before a notice says
     /// so, within [`CLEAN_UP_NOTICE_GB`].
     #[serde(default = "notice_gb")]
@@ -72,6 +81,7 @@ impl Default for CleanUpSettings {
             mode: CleanUpMode::default(),
             after_days: after_days(),
             build_days: build_days(),
+            hold_days: hold_days(),
             notice_gb: notice_gb(),
         }
     }
@@ -92,6 +102,7 @@ impl CleanUpSettings {
             mode: self.mode,
             after_days: days(self.after_days),
             build_days: days(self.build_days),
+            hold_days: days(self.hold_days),
             notice_gb: (self.notice_gb).clamp(CLEAN_UP_NOTICE_GB.0, CLEAN_UP_NOTICE_GB.1),
         }
     }
@@ -102,6 +113,10 @@ const fn after_days() -> u16 {
 }
 
 const fn build_days() -> u16 {
+    14
+}
+
+const fn hold_days() -> u16 {
     14
 }
 
@@ -153,10 +168,20 @@ pub enum CleanUpCall {
         /// Whether to leave it alone.
         keep: bool,
     },
-    /// Makes a removed worktree again on its branch, or a deleted branch.
+    /// Puts a held worktree back with everything in it, or makes a deleted
+    /// branch again.
     BringBack {
         /// The removal, by [`CleanedUp::id`].
         id: String,
+        /// Puts it beside its old place, under another name, since something
+        /// else is there now.
+        #[serde(default)]
+        beside: bool,
+    },
+    /// Deletes held worktrees for good, now.
+    DeleteNow {
+        /// The removals, by [`CleanedUp::id`].
+        ids: Vec<String>,
     },
 }
 
@@ -279,7 +304,8 @@ pub struct CleanUpWorktree {
 )]
 #[serde(rename_all = "snake_case")]
 pub enum CleanUpStanding {
-    /// Finished beyond doubt and made by a tool, so it may go by itself.
+    /// Finished beyond doubt, and MaxHQ made it and can make it again, so it
+    /// may go by itself.
     Certain,
     /// Finished, and yours to say.
     Suggested,
@@ -388,8 +414,8 @@ pub enum CleanUpReason {
         /// Why, as a sentence.
         reason: String,
     },
-    /// It holds files git ignores that no build made and the main checkout
-    /// doesn't have as well. They'd go with it.
+    /// It holds files git doesn't have that nothing makes again and the main
+    /// checkout doesn't have as well. They go with it.
     IgnoredFiles {
         /// Their names, at most [`MAX_CLEAN_UP_NAMES`].
         names: Vec<String>,
@@ -417,8 +443,14 @@ pub enum CleanUpReason {
     },
     /// The repository has no remote, so its commits are only here.
     NoRemote,
-    /// No tool's own folder holds it, so you may have made it yourself.
-    ByHand,
+    /// MaxHQ didn't make it, so it has no record to make it again from.
+    NotOurs,
+    /// An agent of MaxHQ's that you settled worked in it. Without the
+    /// folder it can't go on.
+    Settled {
+        /// The agent's title.
+        title: String,
+    },
 }
 
 /// A check of what uses a worktree.
@@ -469,6 +501,21 @@ pub struct CleanedUp {
     pub bytes: Option<u64>,
     /// Whether it went by itself.
     pub by_itself: bool,
+    /// Whether its folder is held, whole, for
+    /// [`CleanUpSettings::hold_days`]. A deleted branch has none.
+    #[serde(default)]
+    pub held: bool,
+    /// Whether something else is where it was, so it can only go beside it.
+    #[serde(default)]
+    pub taken: bool,
+    /// Why it couldn't be deleted for good, as a sentence. Part of it may be
+    /// gone, so it can't come back, and the rest still takes disk.
+    #[serde(default)]
+    pub stuck: Option<String>,
+    /// Files that turned up or changed in it after MaxHQ last looked and
+    /// before it moved, at most [`MAX_CLEAN_UP_NAMES`].
+    #[serde(default)]
+    pub turned_up: Vec<String>,
 }
 
 /// A worktree or branch that stayed.
@@ -540,7 +587,7 @@ mod tests {
             worktrees: vec![CleanUpPick {
                 path: "/code/app-wt/fix".into(),
                 commit: "c0ffee".into(),
-                reasons: vec![CleanUpReason::ByHand],
+                reasons: vec![CleanUpReason::NotOurs],
             }],
         });
         for message in [ask(CleanUpCall::List), remove] {
@@ -560,7 +607,11 @@ mod tests {
             looked_at: Timestamp(1),
         };
         assert!(confirm.changes());
-        assert!(CleanUpCall::BringBack { id: "a".into() }.changes());
+        assert!(CleanUpCall::BringBack {
+            id: "a".into(),
+            beside: false
+        }
+        .changes());
     }
 
     #[test]
@@ -575,7 +626,7 @@ mod tests {
                 landed: Some(CleanUpLanded::Same {
                     into: "origin/main".into(),
                 }),
-                reasons: vec![CleanUpReason::ByHand],
+                reasons: vec![CleanUpReason::NotOurs],
                 changed_at: Timestamp(1),
                 bytes: Some(5),
                 build_bytes: None,
@@ -592,7 +643,7 @@ mod tests {
         assert_eq!(sent["status"], "clean_up");
         let row = &sent["list"]["worktrees"][0];
         assert_eq!(row["standing"], "suggested");
-        assert_eq!(row["reasons"], json!([{"kind": "by_hand"}]));
+        assert_eq!(row["reasons"], json!([{"kind": "not_ours"}]));
         assert_eq!(
             row["landed"],
             json!({"kind": "same", "into": "origin/main"})

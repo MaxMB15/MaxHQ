@@ -1,28 +1,83 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! The files git ignores in a worktree: which of them a build made, which
-//! the main checkout has as well, and which would be lost with it.
+//! The files in a worktree that git doesn't have: which of them a package
+//! manager or a build makes again, which the main checkout has as well, and
+//! which would be lost with it.
 //!
-//! A build folder isn't taken at its name. Agents keep notes, pictures and
-//! whole checkouts in `target/`, beside what cargo made there, so only the
-//! parts that carry cargo's own marks count as a build's.
+//! Git is asked for every file it doesn't track, by no ignore rule at all.
+//! So a rule in the repository, in `.git/info/exclude` or in someone's own
+//! config can't hide one. A folder counts as made again only where its tool
+//! makes it, by its exact name and with the tool's own mark: `node_modules`
+//! beside a `package.json`, cargo's parts of a `target` beside a
+//! `Cargo.toml`, the caches in [`CACHES`], and what a virtual environment
+//! installed. A name such as `build` or `dist` says nothing, since people
+//! keep signing keys and reports there, and so does a mark in a folder of
+//! another name, since people tag their own folders to keep them out of
+//! backups. A repository or another disk anywhere in such a folder may hold
+//! work, so then none of it counts. Any other file is compared with the main
+//! checkout's, byte by byte, and one that differs counts as work.
 
+use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
+use maxhq_os::fsmode;
 use maxhq_protocol::clean_up::{CleanUpReason, MAX_CLEAN_UP_NAMES};
 use maxhq_transfer::folder_bytes;
 
+use super::hold;
 use crate::changes::git::Git;
 use crate::worktrees::there;
 
-/// The most ignored files and folders looked at in one worktree.
-const MAX_ENTRIES: usize = 20_000;
+/// The most files looked at in one worktree, besides what's made again.
+const MAX_FILES: usize = 50_000;
 
-/// The largest file compared with the main checkout's.
-const MAX_COMPARED: u64 = 4 * 1024 * 1024;
+/// How far down a folder is looked through.
+const MAX_DEPTH: usize = 32;
+
+/// The most bytes read to compare files. The rest count as different.
+const MAX_READ: u64 = 4 * 1024 * 1024 * 1024;
+
+/// What a `CACHEDIR.TAG` starts with, by which a tool says that everything
+/// beside it is a cache.
+const CACHE_TAG: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
+
+/// The folders a tool fills again, each with the file it marks them with. The
+/// first three have a cache's tag, `Pods` is CocoaPods' and `.build` the
+/// Swift package manager's.
+const CACHES: [(&str, &str); 5] = [
+    (".pytest_cache", CACHE_MARK),
+    (".mypy_cache", CACHE_MARK),
+    (".ruff_cache", CACHE_MARK),
+    ("Pods", "Manifest.lock"),
+    (".build", "workspace-state.json"),
+];
+
+const CACHE_MARK: &str = "CACHEDIR.TAG";
+
+/// What a virtual environment has of its own at its top. Anything else in one
+/// was put there, or is a package's source that may be edited in place.
+const VENV: [&str; 10] = [
+    "bin",
+    "include",
+    "lib",
+    "lib64",
+    "share",
+    "Scripts",
+    "pyvenv.cfg",
+    ".gitignore",
+    ".lock",
+    CACHE_MARK,
+];
+
+/// The folder MaxHQ puts the project's skills in, from a worktree's top.
+const SKILLS: &str = ".maxhq/skills";
+
+/// What Finder's `.DS_Store` starts with. It holds where icons are.
+const FINDER: &[u8] = b"\0\0\0\x01Bud1";
 
 /// What cargo keeps at the top of a target folder, besides its profiles.
 const CARGO_TOP: [&str; 5] = [
@@ -33,216 +88,382 @@ const CARGO_TOP: [&str; 5] = [
     ".cargo-lock",
 ];
 
-/// What a cargo profile's folder, such as `debug`, holds.
-const CARGO_PROFILE: [&str; 3] = [".fingerprint", "deps", "incremental"];
-
-/// Folders a tool makes again by itself, whatever is in them.
-const MADE_AGAIN: [&str; 24] = [
-    "node_modules",
-    "dist",
+/// The folders and files cargo keeps in a profile's folder, such as `debug`.
+/// What it built is beside them.
+const CARGO_PROFILE: [&str; 8] = [
+    ".fingerprint",
     "build",
-    "out",
-    "coverage",
-    "test-results",
-    "playwright-report",
-    ".next",
-    ".turbo",
-    ".vite",
-    ".expo",
-    ".gradle",
-    ".kotlin",
-    ".build",
-    ".swiftpm",
-    ".cache",
-    ".venv",
-    "Pods",
-    "DerivedData",
-    "__pycache__",
-    ".pytest_cache",
-    ".mypy_cache",
-    ".ruff_cache",
-    ".stryker-tmp",
+    "deps",
+    "examples",
+    "incremental",
+    ".cargo-lock",
+    ".cargo-artifact-lock",
+    ".cargo-build-lock",
 ];
 
-/// Of those, the ones a tool fetches repositories of others into, so finding
-/// one there says nothing. The rest is searched for one.
-const FETCHED_INTO: [&str; 6] = [
-    "node_modules",
-    ".build",
-    ".swiftpm",
-    ".gradle",
-    "Pods",
-    "DerivedData",
+/// What the files cargo and the compiler write there end in.
+const COMPILED: [&str; 12] = [
+    "d", "rlib", "rmeta", "a", "so", "dylib", "dll", "lib", "exe", "pdb", "wasm", "dwp",
 ];
 
-/// Of those, the ones large enough to clear on their own.
-const CLEARED: [&str; 5] = ["node_modules", ".next", ".turbo", ".gradle", "DerivedData"];
+/// A file that git doesn't have and nothing makes again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Loose {
+    /// Where it is, from the worktree's top.
+    pub(super) path: String,
+    pub(super) bytes: u64,
+    /// When it last changed, so a later look can tell that it did.
+    pub(super) changed: Option<SystemTime>,
+    /// Whether the main checkout has the same.
+    pub(super) twin: bool,
+}
 
-/// How far down an unknown folder is searched for a repository, and for
-/// what the main checkout doesn't have.
-const MAX_DEPTH: usize = 16;
-
-/// The most of its files and folders looked at.
-const MAX_WALKED: usize = 50_000;
-
-/// What the ignored files of a worktree came to.
+/// What git doesn't have in a worktree.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Leftovers {
-    /// The parts a build made that can go on their own.
+    /// The parts made again that are large enough to clear on their own.
     pub(super) builds: Vec<PathBuf>,
-    /// The files and folders that would be lost, from the worktree's top.
-    pub(super) lost: Vec<String>,
+    /// The files nothing makes again, by path.
+    pub(super) loose: Vec<Loose>,
     /// The folders that hold a repository of their own, which may have
     /// commits nobody else has.
-    pub(super) holds: Vec<String>,
+    holds: Vec<String>,
+}
+
+/// Something to look at: where it is, where the main checkout has its own,
+/// and its name from the worktree's top.
+struct Item {
+    path: PathBuf,
+    main: PathBuf,
+    name: String,
+    depth: usize,
 }
 
 impl Leftovers {
     /// Reads them in the worktree at `tree`, whose main checkout is `repo`.
-    /// This blocks.
+    /// What can't be read or is too much to look through is an error. This
+    /// blocks.
     pub(super) fn read(git: &Git<'_>, tree: &Path, repo: &Path) -> Result<Self, String> {
         let listed = git.surely([
             "ls-files",
             "--others",
-            "--ignored",
-            "--exclude-standard",
             "--directory",
             "--no-empty-directory",
             "-z",
         ])?;
-        let mut found = Self::default();
-        let names = listed
-            .split(|&byte| byte == 0)
-            .filter(|name| !name.is_empty());
-        for (at, name) in names.enumerate() {
-            if at == MAX_ENTRIES {
-                return Err("it has too many ignored files to look at".to_owned());
-            }
+        let mut left = Vec::new();
+        for name in listed.split(|&byte| byte == 0) {
             let name = std::str::from_utf8(name)
-                .map_err(|_| "an ignored file's name can't be read".to_owned())?
+                .map_err(|_| "the name of a file in it can't be read".to_owned())?
                 .trim_end_matches('/');
-            found
-                .take(&tree.join(name), &repo.join(name), name)
-                .map_err(|err| format!("{name} couldn't be read: {err}"))?;
+            if !name.is_empty() {
+                left.push(Item {
+                    path: tree.join(name),
+                    main: repo.join(name),
+                    name: name.to_owned(),
+                    depth: 0,
+                });
+            }
         }
+        let mut found = Self::default();
+        let mut seen = 0;
+        let mut budget = MAX_READ;
+        while let Some(item) = left.pop() {
+            seen += 1;
+            if seen > MAX_FILES || item.depth > MAX_DEPTH {
+                return Err("it has too many files git doesn't know to look at them all".to_owned());
+            }
+            found
+                .take(&item, &mut left, &mut budget)
+                .map_err(|err| format!("{} couldn't be read: {err}", item.name))?;
+        }
+        found.loose.sort_by(|a, b| a.path.cmp(&b.path));
+        found.holds.sort_unstable();
         Ok(found)
     }
 
-    /// Takes in the ignored file or folder at `path`, called `name` from the
-    /// worktree's top. The main checkout has its own at `main`, if any.
-    fn take(&mut self, path: &Path, main: &Path, name: &str) -> io::Result<()> {
-        let meta = match path.symlink_metadata() {
+    /// Takes in one file or folder, and puts what's in a folder that isn't
+    /// made again on `left`.
+    fn take(&mut self, item: &Item, left: &mut Vec<Item>, budget: &mut u64) -> io::Result<()> {
+        let meta = match item.path.symlink_metadata() {
             Ok(meta) => meta,
             Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(err) => return Err(err),
         };
-        // Only the link goes, and what it points at stays.
+        let last = item.path.file_name().and_then(|name| name.to_str());
         if meta.is_symlink() {
+            let points = fs::read_link(&item.path)?;
+            // An install often shares the main checkout's packages this way,
+            // and MaxHQ puts its skills where each CLI looks.
+            let shares = last == Some("node_modules") && beside(&item.path, "package.json")?;
+            let to = points.to_string_lossy().replace('\\', "/");
+            let skill = to.contains(&format!("{SKILLS}/"));
+            if !shares && !skill {
+                let twin = fs::read_link(&item.main).is_ok_and(|main| main == points);
+                self.loose.push(item.loose(&meta, twin));
+            }
             return Ok(());
         }
         if !meta.is_dir() {
-            if !made_again(name) && !same(path, main) {
-                self.lost.push(name.to_owned());
+            if !made_file(&item.path, &meta)? {
+                let twin = meta.is_file() && same(&item.path, &item.main, &meta, budget)?;
+                self.loose.push(item.loose(&meta, twin));
             }
             return Ok(());
         }
-        let last = name.rsplit('/').next().unwrap_or(name);
-        if is_target(path, last) {
-            let parts = cargo_parts(path)?;
-            self.builds.extend(parts.made);
-            for rest in parts.rest {
-                self.unknown(
-                    &path.join(&rest),
-                    &main.join(&rest),
-                    format!("{name}/{rest}"),
-                )?;
-            }
-        } else if name.split('/').any(|part| MADE_AGAIN.contains(&part)) {
-            if !FETCHED_INTO.contains(&last) && matches!(walk(path, main)?, Walk::Repository) {
-                self.holds.push(format!("{name}/"));
-            } else if CLEARED.contains(&last) {
-                self.builds.push(path.to_owned());
-            }
-        } else {
-            self.unknown(path, main, name.to_owned())?;
+        // Another repository in here may hold work of its own.
+        if there(&item.path.join(".git"))? {
+            self.holds.push(format!("{}/", item.name));
+            return Ok(());
         }
-        Ok(())
-    }
-
-    /// Takes in something no tool is known to make. What the main checkout
-    /// has too, a build made in both.
-    fn unknown(&mut self, path: &Path, main: &Path, name: String) -> io::Result<()> {
-        if path.symlink_metadata()?.is_dir() {
-            match walk(path, main)? {
-                Walk::Repository => self.holds.push(format!("{name}/")),
-                Walk::InBoth => {}
-                Walk::More => self.lost.push(format!("{name}/")),
+        let (made, inside) = made_again(&item.path, &item.name)?;
+        for part in made {
+            // Taken whole, so nobody else looks through it.
+            if let Some(more) = hold::holds_more(&part)? {
+                let more = more.strip_prefix(&item.path).unwrap_or(&more);
+                let more = with_slashes(&more.to_string_lossy());
+                self.holds.push(format!("{}/{more}/", item.name));
+            } else if matches!(last, Some("node_modules" | "target")) {
+                self.builds.push(part);
             }
-        } else if !same(path, main) {
-            self.lost.push(name);
+        }
+        for name in inside {
+            let shown = name
+                .to_str()
+                .ok_or_else(|| io::Error::other("a name in it can't be read"))?;
+            left.push(Item {
+                path: item.path.join(&name),
+                main: item.main.join(&name),
+                name: format!("{}/{}", item.name, with_slashes(shown)),
+                depth: item.depth + 1,
+            });
         }
         Ok(())
     }
 
     /// The reasons these files give to look before the worktree goes.
     pub(super) fn reasons(&self) -> Vec<CleanUpReason> {
-        let first = |names: &[String]| -> Vec<String> {
-            names.iter().take(MAX_CLEAN_UP_NAMES).cloned().collect()
-        };
+        let lost: Vec<&Loose> = self.loose.iter().filter(|one| !one.twin).collect();
         let holds = (!self.holds.is_empty()).then(|| CleanUpReason::Holds {
-            names: first(&self.holds),
+            names: (self.holds.iter())
+                .take(MAX_CLEAN_UP_NAMES)
+                .cloned()
+                .collect(),
         });
-        let lost = (!self.lost.is_empty()).then(|| CleanUpReason::IgnoredFiles {
-            names: first(&self.lost),
-            more: u32::try_from(self.lost.len().saturating_sub(MAX_CLEAN_UP_NAMES))
-                .unwrap_or(u32::MAX),
+        let named = (!lost.is_empty()).then(|| CleanUpReason::IgnoredFiles {
+            names: (lost.iter())
+                .take(MAX_CLEAN_UP_NAMES)
+                .map(|one| one.path.clone())
+                .collect(),
+            more: u32::try_from(lost.len().saturating_sub(MAX_CLEAN_UP_NAMES)).unwrap_or(u32::MAX),
         });
-        holds.into_iter().chain(lost).collect()
+        holds.into_iter().chain(named).collect()
     }
 }
 
-/// What's in a folder that no tool is known to make.
-enum Walk {
-    /// A repository of its own.
-    Repository,
-    /// Nothing the same folder in the main checkout doesn't have by name.
-    InBoth,
-    /// Something it doesn't have.
-    More,
+impl Item {
+    fn loose(&self, meta: &fs::Metadata, twin: bool) -> Loose {
+        Loose {
+            path: self.name.clone(),
+            bytes: if meta.is_file() { meta.len() } else { 0 },
+            changed: meta.modified().ok(),
+            twin,
+        }
+    }
 }
 
-/// Walks the folder at `path` beside the main checkout's at `main`, without
-/// following a link. A part that can't be read, or that's too deep or too
-/// much to look through, is an error, since a repository may be in it.
-fn walk(path: &Path, main: &Path) -> io::Result<Walk> {
-    let too_much = || io::Error::other("there's too much in it to look through");
-    let mut left = vec![(path.to_owned(), main.to_owned(), 0)];
-    let mut walked = 0;
-    let mut more = !main.is_dir();
-    while let Some((dir, beside, depth)) = left.pop() {
-        if there(&dir.join(".git"))? {
-            return Ok(Walk::Repository);
+/// `path` as it's shown on every system. Windows takes a slash too.
+pub(super) fn with_slashes(path: &str) -> String {
+    if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.to_owned()
+    }
+}
+
+/// The parts of the folder at `dir`, called `name` from the worktree's top,
+/// that are made again, and the names of the rest.
+fn made_again(dir: &Path, name: &str) -> io::Result<(Vec<PathBuf>, Vec<OsString>)> {
+    let all = names_in(dir)?;
+    let last = dir.file_name().and_then(|name| name.to_str()).unwrap_or("");
+    // By the names as the disk has them: a Mac's takes `manifest.lock` for
+    // `Manifest.lock`.
+    let has = |wanted: &str| {
+        all.iter().any(|name| name == wanted)
+            && (dir.join(wanted).symlink_metadata()).is_ok_and(|meta| meta.is_file())
+    };
+    let tagged = || -> io::Result<bool> {
+        Ok(has(CACHE_MARK) && starts_with(&dir.join(CACHE_MARK), CACHE_TAG)?)
+    };
+    let whole = |dir: &Path| (vec![dir.to_path_buf()], Vec::new());
+    if (last == "node_modules" && beside(dir, "package.json")?) || name == SKILLS {
+        return Ok(whole(dir));
+    }
+    if last == "target" && beside(dir, "Cargo.toml")? && tagged()? {
+        return cargo_parts(dir);
+    }
+    if has("pyvenv.cfg") {
+        let own = |name: &OsString| VENV.iter().any(|one| name == *one);
+        let (own, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(own);
+        return Ok((own.into_iter().map(|name| dir.join(name)).collect(), rest));
+    }
+    if let Some((_, mark)) = CACHES.iter().find(|(cache, _)| *cache == last) {
+        let marked = if *mark == CACHE_MARK {
+            tagged()?
+        } else {
+            has(mark)
+        };
+        if marked {
+            return Ok(whole(dir));
         }
-        for entry in fs::read_dir(&dir)? {
-            let entry = entry?;
-            walked += 1;
-            if walked > MAX_WALKED {
-                return Err(too_much());
+    }
+    Ok((Vec::new(), all))
+}
+
+/// Whether a file called `name` is beside the one at `path`.
+fn beside(path: &Path, name: &str) -> io::Result<bool> {
+    let Some(dir) = path.parent() else {
+        return Ok(false);
+    };
+    Ok(names_in(dir)?.iter().any(|one| one == name) && dir.join(name).is_file())
+}
+
+/// Whether the file at `path` is made again, by what it holds: Finder's
+/// notes, and Python's compiled modules that have their source.
+fn made_file(path: &Path, meta: &fs::Metadata) -> io::Result<bool> {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return Ok(false);
+    };
+    if !meta.is_file() {
+        return Ok(false);
+    }
+    if name == ".DS_Store" {
+        return starts_with(path, FINDER);
+    }
+    // `__pycache__/app.cpython-312.pyc` stands for `app.py` beside it.
+    let folder = path.parent().filter(|dir| dir.ends_with("__pycache__"));
+    let module = name
+        .strip_suffix(".pyc")
+        .and_then(|stem| stem.split('.').next());
+    Ok((folder.and_then(Path::parent))
+        .zip(module)
+        .is_some_and(|(dir, module)| dir.join(format!("{module}.py")).is_file()))
+}
+
+fn starts_with(path: &Path, start: &[u8]) -> io::Result<bool> {
+    let mut read = Vec::new();
+    fs::File::open(path)?
+        .take(start.len() as u64)
+        .read_to_end(&mut read)?;
+    Ok(read == start)
+}
+
+fn names_in(dir: &Path) -> io::Result<Vec<OsString>> {
+    fs::read_dir(dir)?
+        .map(|entry| Ok(entry?.file_name()))
+        .collect()
+}
+
+/// Whether the main checkout's file at `main` holds what the one at `path`
+/// does. One it doesn't have, or that's past `budget` to read, doesn't.
+fn same(path: &Path, main: &Path, meta: &fs::Metadata, budget: &mut u64) -> io::Result<bool> {
+    let Ok(other) = main.symlink_metadata() else {
+        return Ok(false);
+    };
+    if !other.is_file() || other.len() != meta.len() || meta.len() > *budget {
+        return Ok(false);
+    }
+    *budget -= meta.len();
+    let mut one = fs::File::open(path)?;
+    let Ok(mut two) = fs::File::open(main) else {
+        return Ok(false);
+    };
+    // The main checkout may only have a link that leads here.
+    if fsmode::file_id(&one)? == fsmode::file_id(&two)? {
+        return Ok(false);
+    }
+    let (mut a, mut b) = (vec![0; 64 * 1024], vec![0; 64 * 1024]);
+    loop {
+        let read = one.read(&mut a)?;
+        if read == 0 {
+            // The other may have grown since its length was read.
+            return Ok(two.read(&mut b)? == 0);
+        }
+        if two.read_exact(&mut b[..read]).is_err() || a[..read] != b[..read] {
+            return Ok(false);
+        }
+    }
+}
+
+/// Tells cargo's own parts of the folder at `target` from the names of the
+/// rest.
+fn cargo_parts(target: &Path) -> io::Result<(Vec<PathBuf>, Vec<OsString>)> {
+    let (mut made, mut rest) = (Vec::new(), Vec::new());
+    let mut profile = |dir: &Path, named: &Path, rest: &mut Vec<OsString>| -> io::Result<()> {
+        let (parts, others) = profile_parts(dir)?;
+        made.extend(parts);
+        rest.extend(others.into_iter().map(|other| named.join(other).into()));
+        Ok(())
+    };
+    for name in names_in(target)? {
+        let path = target.join(&name);
+        if !path.symlink_metadata()?.is_dir() {
+            if !CARGO_TOP.iter().any(|top| name == **top) {
+                rest.push(name);
             }
-            let twin = beside.join(entry.file_name());
-            more |= twin.symlink_metadata().is_err();
-            if entry.file_type()?.is_dir() {
-                if depth == MAX_DEPTH {
-                    return Err(too_much());
-                }
-                left.push((entry.path(), twin, depth + 1));
+            continue;
+        }
+        if is_profile(&path) {
+            profile(&path, Path::new(&name), &mut rest)?;
+            continue;
+        }
+        // A platform's folder, such as `aarch64-apple-darwin`, holds profiles
+        // of its own.
+        let inside = names_in(&path)?;
+        if !inside.iter().any(|one| is_profile(&path.join(one))) {
+            rest.push(name);
+            continue;
+        }
+        for one in inside {
+            let named = Path::new(&name).join(&one);
+            if is_profile(&path.join(&one)) {
+                profile(&path.join(&one), &named, &mut rest)?;
+            } else if !CARGO_TOP.iter().any(|top| one == **top) {
+                rest.push(named.into());
             }
         }
     }
-    Ok(if more { Walk::More } else { Walk::InBoth })
+    Ok((made, rest))
 }
 
-/// Clears `builds`, the parts a build made in the worktree at `tree`, and
+/// Whether `dir` is a profile's folder, such as `debug`, by what cargo keeps
+/// in one.
+fn is_profile(dir: &Path) -> bool {
+    dir.join(".cargo-lock").is_file() && dir.join(".fingerprint").is_dir()
+}
+
+/// The parts of a profile's folder that cargo made, and the names of the
+/// others.
+fn profile_parts(dir: &Path) -> io::Result<(Vec<PathBuf>, Vec<OsString>)> {
+    let (mut made, mut rest) = (Vec::new(), Vec::new());
+    for name in names_in(dir)? {
+        let path = dir.join(&name);
+        let known = CARGO_PROFILE.iter().any(|one| name == **one);
+        let ends = path.extension().and_then(|end| end.to_str());
+        // A program `app` has its `app.d` beside it.
+        let built = !path.symlink_metadata()?.is_dir()
+            && (ends.is_some_and(|end| COMPILED.contains(&end))
+                || (ends.is_none() && path.with_extension("d").is_file()));
+        if known || built {
+            made.push(path);
+        } else {
+            rest.push(name);
+        }
+    }
+    Ok((made, rest))
+}
+
+/// Clears `builds`, the parts made again in the worktree at `tree`, and
 /// gives the bytes they took. The worktree keeps the time it last changed,
 /// since clearing it isn't work in it.
 pub(super) fn clear(tree: &Path, builds: &[PathBuf]) -> Result<u64, String> {
@@ -268,102 +489,6 @@ pub(super) fn clear(tree: &Path, builds: &[PathBuf]) -> Result<u64, String> {
     failed.map_or(Ok(bytes), Err)
 }
 
-/// Whether the folder at `path` called `name` is one cargo builds in.
-fn is_target(path: &Path, name: &str) -> bool {
-    name == "target"
-        || (path.join("CACHEDIR.TAG").is_file() && path.join(".rustc_info.json").is_file())
-}
-
-/// Whether a tool makes the file at `name` again by itself.
-fn made_again(name: &str) -> bool {
-    let mut parts = name.rsplit('/');
-    let last = parts.next().unwrap_or(name);
-    matches!(last, ".DS_Store" | ".eslintcache" | "next-env.d.ts")
-        || [".tsbuildinfo", ".pyc"]
-            .iter()
-            .any(|end| last.ends_with(end))
-        || parts.any(|part| MADE_AGAIN.contains(&part))
-}
-
-/// Whether the file at `one` holds what the one at `other` does. One that's
-/// too large or can't be read doesn't.
-fn same(one: &Path, other: &Path) -> bool {
-    let read = |path: &Path| -> io::Result<Vec<u8>> {
-        let meta = path.symlink_metadata()?;
-        if !meta.is_file() || meta.len() > MAX_COMPARED {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        let mut bytes = Vec::new();
-        fs::File::open(path)?
-            .take(MAX_COMPARED + 1)
-            .read_to_end(&mut bytes)?;
-        Ok(bytes)
-    };
-    matches!((read(one), read(other)), (Ok(one), Ok(other)) if one == other)
-}
-
-/// A target folder's parts.
-struct CargoParts {
-    /// The ones cargo made.
-    made: Vec<PathBuf>,
-    /// The names of the others.
-    rest: Vec<String>,
-}
-
-/// Tells cargo's own parts of the folder at `target` from the rest.
-fn cargo_parts(target: &Path) -> io::Result<CargoParts> {
-    let mut parts = CargoParts {
-        made: Vec::new(),
-        rest: Vec::new(),
-    };
-    for entry in fs::read_dir(target)? {
-        let entry = entry?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let path = entry.path();
-        let kind = entry.file_type()?;
-        let cargos = if kind.is_dir() {
-            is_profile(&path) || is_platform(&path)? || is_empty(&path)?
-        } else {
-            kind.is_file() && (CARGO_TOP.contains(&name.as_str()) || name == ".DS_Store")
-        };
-        if cargos {
-            parts.made.push(path);
-        } else {
-            parts.rest.push(name);
-        }
-    }
-    parts.rest.sort_unstable();
-    Ok(parts)
-}
-
-/// Whether `dir` is a profile's folder, such as `debug`, by what cargo keeps
-/// in one.
-fn is_profile(dir: &Path) -> bool {
-    CARGO_PROFILE.iter().any(|name| dir.join(name).is_dir()) && dir.join(".cargo-lock").is_file()
-}
-
-/// Whether `dir` is a platform's folder, such as `aarch64-apple-darwin`,
-/// which holds nothing but profiles.
-fn is_platform(dir: &Path) -> io::Result<bool> {
-    let mut any = false;
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        if entry.file_type()?.is_dir() {
-            if !is_profile(&entry.path()) {
-                return Ok(false);
-            }
-            any = true;
-        } else if !CARGO_TOP.iter().any(|name| entry.file_name() == **name) {
-            return Ok(false);
-        }
-    }
-    Ok(any)
-}
-
-fn is_empty(dir: &Path) -> io::Result<bool> {
-    Ok(fs::read_dir(dir)?.next().is_none())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -371,16 +496,26 @@ mod tests {
 
     fn profile(dir: &Path) {
         fs::create_dir_all(dir.join(".fingerprint/app-1")).unwrap();
-        fs::write(dir.join(".cargo-lock"), "").unwrap();
-        fs::write(dir.join("app"), "a program").unwrap();
+        fs::create_dir_all(dir.join("deps")).unwrap();
+        for (name, text) in [
+            (".cargo-lock", ""),
+            ("app", "a program"),
+            ("app.d", "app: a.rs"),
+        ] {
+            fs::write(dir.join(name), text).unwrap();
+        }
     }
 
-    fn names(mut paths: Vec<PathBuf>) -> Vec<String> {
-        paths.sort();
-        paths
-            .iter()
-            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
-            .collect()
+    fn sorted<T: AsRef<Path>>(paths: Vec<T>, from: &Path) -> Vec<String> {
+        let mut names: Vec<String> = (paths.iter())
+            .map(|path| {
+                let path = path.as_ref();
+                let path = path.strip_prefix(from).unwrap_or(path);
+                path.to_string_lossy().replace('\\', "/")
+            })
+            .collect();
+        names.sort();
+        names
     }
 
     #[test]
@@ -388,27 +523,106 @@ mod tests {
         let temp = TempDir::new();
         let target = temp.path().join("target");
         profile(&target.join("debug"));
-        profile(&target.join("aarch64-apple-darwin/release"));
-        fs::write(target.join("CACHEDIR.TAG"), "Signature").unwrap();
-        // What people and agents put there.
+        profile(&target.join("wasm32-unknown-unknown/release"));
+        fs::write(target.join("CACHEDIR.TAG"), CACHE_TAG).unwrap();
+        // What people and agents put there, also right beside a program.
         fs::create_dir_all(target.join("notes")).unwrap();
-        fs::write(target.join("notes/plan.md"), "keep me").unwrap();
         fs::write(target.join("lint.log"), "keep me").unwrap();
+        fs::write(target.join("debug/report.md"), "keep me").unwrap();
+        fs::create_dir_all(target.join("wasm32-unknown-unknown/shots")).unwrap();
         // One that only looks like a profile by its name.
         fs::create_dir_all(target.join("release")).unwrap();
-        fs::write(target.join("release/report.pdf"), "keep me").unwrap();
-        // A platform's folder with something else in it isn't only cargo's.
-        profile(&target.join("x86_64-unknown-linux-gnu/debug"));
-        fs::create_dir_all(target.join("x86_64-unknown-linux-gnu/shots")).unwrap();
 
-        let parts = cargo_parts(&target).unwrap();
+        let (made, rest) = cargo_parts(&target).unwrap();
+        let of = |dir: &str| {
+            [".cargo-lock", ".fingerprint", "app", "app.d", "deps"]
+                .map(|name| format!("{dir}/{name}"))
+        };
         assert_eq!(
-            names(parts.made),
-            ["CACHEDIR.TAG", "aarch64-apple-darwin", "debug"]
+            sorted(made, &target),
+            [of("debug"), of("wasm32-unknown-unknown/release")].concat()
         );
         assert_eq!(
-            parts.rest,
-            ["lint.log", "notes", "release", "x86_64-unknown-linux-gnu"]
+            sorted(rest, &target),
+            [
+                "debug/report.md",
+                "lint.log",
+                "notes",
+                "release",
+                "wasm32-unknown-unknown/shots"
+            ]
         );
+    }
+
+    /// What's made again in a folder called `name`, beside the file `beside`,
+    /// with the file `mark` in it and one that's somebody's.
+    fn made(name: &str, beside: &str, mark: &str, text: &[u8]) -> Vec<String> {
+        let temp = TempDir::new();
+        let dir = temp.path().join(name);
+        fs::create_dir_all(&dir).unwrap();
+        for (at, text) in [(beside, &b""[..]), (&format!("{name}/{mark}"), text)] {
+            if !at.is_empty() && !at.ends_with('/') {
+                fs::write(temp.path().join(at), text).unwrap();
+            }
+        }
+        fs::write(dir.join("mine.md"), "mine").unwrap();
+        let (made, _) = made_again(&dir, name).unwrap();
+        sorted(made, temp.path())
+    }
+
+    #[test]
+    fn a_folder_is_made_again_only_by_its_name_its_place_and_its_mark() {
+        assert_eq!(
+            made("node_modules", "package.json", "", b""),
+            ["node_modules"]
+        );
+        assert_eq!(
+            made(".mypy_cache", "", "CACHEDIR.TAG", CACHE_TAG),
+            [".mypy_cache"]
+        );
+        assert_eq!(made("Pods", "", "Manifest.lock", b""), ["Pods"]);
+        let none = Vec::<String>::new();
+        for (name, beside, mark, text) in [
+            // Out of its place, and with none of its marks.
+            ("node_modules", "", "", &b""[..]),
+            ("target", "", "CACHEDIR.TAG", CACHE_TAG),
+            ("target", "Cargo.toml", "CACHEDIR.TAG", b"mine"),
+            ("Pods", "", "", b""),
+            // A tag people put in their own to keep it out of backups, and a
+            // file that only a Mac takes for the other.
+            ("data", "", "CACHEDIR.TAG", CACHE_TAG),
+            ("plans", "", "Manifest.lock", b""),
+            ("Pods", "", "manifest.lock", b""),
+            ("build", "", "", b""),
+            (".venv", "", "", b""),
+        ] {
+            assert_eq!(
+                made(name, beside, mark, text),
+                none,
+                "{name} {beside} {mark}"
+            );
+        }
+    }
+
+    #[test]
+    fn files_are_the_same_only_byte_by_byte() {
+        let temp = TempDir::new();
+        let file = |name: &str, bytes: &[u8]| {
+            let path = temp.path().join(name);
+            fs::write(&path, bytes).unwrap();
+            path
+        };
+        let long = vec![7u8; 200_000];
+        let mut other = long.clone();
+        other[199_999] = 8;
+        let one = file("one", &long);
+        let is_same = |two: &Path, mut budget: u64| {
+            same(&one, two, &one.metadata().unwrap(), &mut budget).unwrap()
+        };
+        assert!(is_same(&file("two", &long), MAX_READ));
+        assert!(!is_same(&file("three", &other), MAX_READ));
+        assert!(!is_same(&file("four", &long[1..]), MAX_READ));
+        assert!(!is_same(&temp.path().join("gone"), MAX_READ));
+        assert!(!is_same(&file("five", &long), 10), "past what's read");
     }
 }

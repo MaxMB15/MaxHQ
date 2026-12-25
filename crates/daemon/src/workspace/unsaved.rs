@@ -53,7 +53,7 @@ g -c core.quotePath=false ls-files --stage -- :/ | grep '^160000 ' | while read 
   case "$path" in '"'*) exit 4; esac
   [ ! -e "$path/.git" ] || exit 4
 done || exit 4
-out=$(GIT_OPTIONAL_LOCKS=0 g status --porcelain --ignore-submodules=dirty --no-renames) || exit 4
+out=$(GIT_OPTIONAL_LOCKS=0 g status --porcelain --untracked-files=normal --ignore-submodules=dirty --no-renames) || exit 4
 [ -z "$out" ] || printf 'changes\t%s\n' "$1"
 n=$(g rev-list --count HEAD --not --remotes) || exit 4
 branch=$(g rev-parse --abbrev-ref HEAD) || exit 4

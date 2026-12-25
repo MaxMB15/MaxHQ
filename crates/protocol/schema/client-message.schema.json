@@ -11700,9 +11700,14 @@
           ]
         },
         {
-          "description": "Makes a removed worktree again on its branch, or a deleted branch.",
+          "description": "Puts a held worktree back with everything in it, or makes a deleted\nbranch again.",
           "type": "object",
           "properties": {
+            "beside": {
+              "description": "Puts it beside its old place, under another name, since something\nelse is there now.",
+              "type": "boolean",
+              "default": false
+            },
             "id": {
               "description": "The removal, by [`CleanedUp::id`].",
               "type": "string"
@@ -11715,6 +11720,27 @@
           "required": [
             "kind",
             "id"
+          ]
+        },
+        {
+          "description": "Deletes held worktrees for good, now.",
+          "type": "object",
+          "properties": {
+            "ids": {
+              "description": "The removals, by [`CleanedUp::id`].",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "delete_now"
+            }
+          },
+          "required": [
+            "kind",
+            "ids"
           ]
         }
       ]
@@ -12211,7 +12237,7 @@
           ]
         },
         {
-          "description": "It holds files git ignores that no build made and the main checkout\ndoesn't have as well. They'd go with it.",
+          "description": "It holds files git doesn't have that nothing makes again and the main\ncheckout doesn't have as well. They go with it.",
           "type": "object",
           "properties": {
             "kind": {
@@ -12323,16 +12349,34 @@
           ]
         },
         {
-          "description": "No tool's own folder holds it, so you may have made it yourself.",
+          "description": "MaxHQ didn't make it, so it has no record to make it again from.",
           "type": "object",
           "properties": {
             "kind": {
               "type": "string",
-              "const": "by_hand"
+              "const": "not_ours"
             }
           },
           "required": [
             "kind"
+          ]
+        },
+        {
+          "description": "An agent of MaxHQ's that you settled worked in it. Without the\nfolder it can't go on.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "settled"
+            },
+            "title": {
+              "description": "The agent's title.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "title"
           ]
         }
       ]
@@ -12351,6 +12395,14 @@
         },
         "build_days": {
           "description": "How many days nothing in a worktree that isn't finished may have\nchanged before clearing its build folders is suggested, within\n[`CLEAN_UP_DAYS`].",
+          "type": "integer",
+          "format": "uint16",
+          "default": 14,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "hold_days": {
+          "description": "How many days a worktree that went is held before it's deleted for\ngood, within [`CLEAN_UP_DAYS`]. Off deletes none.",
           "type": "integer",
           "format": "uint16",
           "default": 14,
@@ -12376,7 +12428,7 @@
       "description": "Where a worktree stands, from the freest to go to the one that's held\nback the most.",
       "oneOf": [
         {
-          "description": "Finished beyond doubt and made by a tool, so it may go by itself.",
+          "description": "Finished beyond doubt, and MaxHQ made it and can make it again, so it\nmay go by itself.",
           "type": "string",
           "const": "certain"
         },
@@ -12566,6 +12618,11 @@
           "description": "The commit it was on.",
           "type": "string"
         },
+        "held": {
+          "description": "Whether its folder is held, whole, for\n[`CleanUpSettings::hold_days`]. A deleted branch has none.",
+          "type": "boolean",
+          "default": false
+        },
         "id": {
           "description": "Names it for [`CleanUpCall::BringBack`].",
           "type": "string"
@@ -12580,6 +12637,27 @@
         "repo": {
           "description": "The repository's main folder.",
           "type": "string"
+        },
+        "stuck": {
+          "description": "Why it couldn't be deleted for good, as a sentence. Part of it may be\ngone, so it can't come back, and the rest still takes disk.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "taken": {
+          "description": "Whether something else is where it was, so it can only go beside it.",
+          "type": "boolean",
+          "default": false
+        },
+        "turned_up": {
+          "description": "Files that turned up or changed in it after MaxHQ last looked and\nbefore it moved, at most [`MAX_CLEAN_UP_NAMES`].",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [

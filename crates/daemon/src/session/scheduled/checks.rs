@@ -83,7 +83,10 @@ impl Manager {
         let Some(check) = found.check.clone() else {
             return self.go(task);
         };
-        let cwd = match self.check_folder(found) {
+        // A worktree that's being removed gets nothing new started in it.
+        let cwd = match (self.check_folder(found))
+            .and_then(|cwd| self.going(&cwd).map_or(Ok(cwd), Err))
+        {
             Ok(cwd) => cwd,
             Err(reason) => return self.end_run(task, RunOutcome::Failed, Some(reason.into())),
         };

@@ -10,7 +10,12 @@ import { describe, expect, it, vi } from "vitest";
 import App from "@/App";
 import { mockSource } from "@/data/mock-source";
 import { openDeviceTab } from "@/test/settings";
-import { CLEAN_UP_DEFAULTS, CLEAN_UP_SINCE, type Entity } from "@maxhq/shared/bindings";
+import {
+	CLEAN_UP_BY_ITSELF,
+	CLEAN_UP_DEFAULTS,
+	CLEAN_UP_SINCE,
+	type Entity,
+} from "@maxhq/shared/bindings";
 import type { DataSource } from "@maxhq/shared/data/source";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import { NOW } from "@maxhq/shared/test/build";
@@ -75,23 +80,97 @@ describe("a device's finished work", () => {
 		await waitFor(() => expect(calls()).toHaveLength(1));
 		expect(await list.findByRole("button", { name: "Bring back billing" })).toBeInTheDocument();
 		expect(box("login-timeout")).toBeNull();
+
+		// They're still there, and only a second yes deletes them.
+		expect(list.getByText("3 worktrees, about 28.4 GB still here")).toBeInTheDocument();
+		fireEvent.click(list.getByRole("button", { name: "Delete now…" }));
+		const last = within(await screen.findByRole("alertdialog", { name: /for good\?$/ }));
+		expect(calls()).toHaveLength(1);
+		fireEvent.click(last.getByRole("button", { name: "Delete" }));
+		await waitFor(() => expect(calls().at(-1)).toMatchObject({ kind: "delete_now" }));
+		await waitFor(() =>
+			expect(list.queryByRole("button", { name: "Bring back billing" })).toBeNull()
+		);
 	});
 
-	it("lets worktrees go by themselves only after you agreed to the first list", async () => {
-		const { list, calls } = await openList();
-		fireEvent.click(list.getByRole("button", { name: "Turn on…" }));
-		const ask = within(
-			await screen.findByRole("alertdialog", {
-				name: "Let finished worktrees go by themselves?",
-			})
-		);
-		expect(calls()).toEqual([]);
-		fireEvent.click(ask.getByRole("button", { name: "Turn on" }));
-		await waitFor(() => expect(calls()).toMatchObject([{ kind: "confirm" }]));
-		await waitFor(() =>
-			expect(list.queryByRole("button", { name: "Turn on…" })).not.toBeInTheDocument()
-		);
+	it("still shows what it holds, with a way to free the disk, when it's turned off", async () => {
+		const { card, calls } = await openCard((source) => {
+			const removed = {
+				id: "one",
+				at: NOW,
+				repo: "/work/app",
+				path: "/work/app-fix",
+				branch: "fix",
+				commit: "abc",
+				bytes: 2_000_000_000,
+				by_itself: true,
+				held: true,
+				taken: false,
+			};
+			const list = {
+				looked_at: null,
+				working: null,
+				confirmed: false,
+				free: null,
+				worktrees: [],
+				branches: [],
+				removed: [removed],
+				stayed: [],
+			};
+			return {
+				...source,
+				cleanUp: async () => ({ status: "ok", data: { status: "listed", list } }),
+				snapshot: async () => {
+					const snapshot = await source.snapshot();
+					const entities = snapshot.entities.map((e): Entity =>
+						e.entity === "device_settings"
+							? { ...e, clean_up: { ...CLEAN_UP_DEFAULTS, mode: "off" } }
+							: e
+					);
+					return { ...snapshot, entities };
+				},
+			};
+		});
+		expect(await card.findByText(/^1 worktree, about 2 GB\. Bring one back/)).toBeVisible();
+		fireEvent.click(card.getByRole("button", { name: "Delete now…" }));
+		const ask = within(await screen.findByRole("alertdialog", { name: /for good\?$/ }));
+		fireEvent.click(ask.getByRole("button", { name: "Delete" }));
+		await waitFor(() => expect(calls()).toEqual([{ kind: "delete_now", ids: ["one"] }]));
 	});
+
+	it.skipIf(CLEAN_UP_BY_ITSELF)(
+		"offers nothing automatic while that's switched off",
+		async () => {
+			const { card, list } = await openList();
+			expect(list.queryByRole("button", { name: "Turn on…" })).toBeNull();
+			expect(list.queryByText(/go by themselves/)).toBeNull();
+			fireEvent.click(list.getByRole("button", { name: "Done" }));
+			const mode = card.getByRole("combobox", { name: /^Clean up finished worktrees/ });
+			expect(mode).toHaveTextContent("Suggest only");
+			fireEvent.click(mode);
+			expect(await screen.findByRole("option", { name: "Off" })).toBeInTheDocument();
+			expect(screen.queryByRole("option", { name: /Automatic/ })).toBeNull();
+		}
+	);
+
+	it.runIf(CLEAN_UP_BY_ITSELF)(
+		"lets worktrees go by themselves only after you agreed",
+		async () => {
+			const { list, calls } = await openList();
+			fireEvent.click(list.getByRole("button", { name: "Turn on…" }));
+			const ask = within(
+				await screen.findByRole("alertdialog", {
+					name: "Let finished worktrees go by themselves?",
+				})
+			);
+			expect(calls()).toEqual([]);
+			fireEvent.click(ask.getByRole("button", { name: "Turn on" }));
+			await waitFor(() => expect(calls()).toMatchObject([{ kind: "confirm" }]));
+			await waitFor(() =>
+				expect(list.queryByRole("button", { name: "Turn on…" })).not.toBeInTheDocument()
+			);
+		}
+	);
 
 	it("keeps a worktree you say to keep", async () => {
 		const { list, calls } = await openList();

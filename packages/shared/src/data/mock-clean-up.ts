@@ -67,7 +67,7 @@ export const sampleCleanUp = (now = Date.now()): CleanUpList => {
 				{ bytes: 9_100_000_000, build_bytes: 8_800_000_000 },
 				now
 			),
-			with_("export-csv", "suggested", [{ kind: "by_hand" }], {
+			with_("export-csv", "suggested", [{ kind: "not_ours" }], {
 				path: "/Users/robin/code/example-app-export",
 				bytes: 6_300_000_000,
 				build_bytes: 6_000_000_000,
@@ -129,6 +129,8 @@ const after = (list: CleanUpList, call: CleanUpCall, now: number): CleanUpList =
 				commit: one.commit,
 				bytes: one.bytes,
 				by_itself,
+				held: true,
+				taken: false,
 			})),
 			...list.removed,
 		],
@@ -166,6 +168,11 @@ const after = (list: CleanUpList, call: CleanUpCall, now: number): CleanUpList =
 							}
 						: one
 				),
+			};
+		case "delete_now":
+			return {
+				...list,
+				removed: list.removed.filter((one) => !call.ids.includes(one.id)),
 			};
 		case "delete_branches":
 			return { ...list, branches: list.branches.filter((one) => one.repo !== call.repo) };

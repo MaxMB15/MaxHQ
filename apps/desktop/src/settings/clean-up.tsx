@@ -10,14 +10,14 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useServices } from "@/app/services";
 import type { DeviceId } from "@maxhq/shared/bindings";
-import { waitingText, workText } from "@maxhq/shared/clean-up/clean-up";
+import { heldIn, sumText, waitingText, workText } from "@maxhq/shared/clean-up/clean-up";
 import { type CleanUp, cleanUpRows, filledCleanUp } from "@maxhq/shared/clean-up/settings";
 import { useCleanUp } from "@maxhq/shared/clean-up/use-clean-up";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 import type { SettingBlock } from "@maxhq/shared/settings/device-settings";
 import type { PartSave } from "@maxhq/shared/settings/use-device-save";
 
-import { CleanUpList } from "./clean-up-list";
+import { CleanUpList, DeleteHeld } from "./clean-up-list";
 import { Row, Section } from "./controls";
 import { SettingPicker } from "./setting-picker";
 import { deviceCardId } from "./store";
@@ -27,6 +27,7 @@ export const cleanUpTerms = (): [string, ...string[]] => [
 	translate("Finished work"),
 	...cleanUpRows(filledCleanUp(undefined)).map((row) => row.label),
 	translate("Ready to go"),
+	translate("Removed, and still here"),
 ];
 
 /** What the device found, and the button that opens the list. */
@@ -44,21 +45,51 @@ const FoundNow = ({
 	const { t } = useI18n();
 	const { source } = useServices();
 	const [open, setOpen] = useState(false);
+	// Turned off, a device still says what it holds.
 	const look = useCleanUp(source, device, !off);
 	const { list, error } = look;
+	const idle = shown.mode === "off";
+	const held = list ? heldIn(list) : [];
 	return (
-		<Row
-			title={t("Ready to go")}
-			sub={
-				error ??
-				(list ? (workText(list.working) ?? waitingText(list)) : off ? null : t("Looking"))
-			}
-		>
-			<Button disabled={off || !list} onClick={() => setOpen(true)}>
-				{t("Show the list…")}
-			</Button>
-			<CleanUpList name={name} shown={shown} look={look} open={open} onOpenChange={setOpen} />
-		</Row>
+		<>
+			<Row
+				title={t("Ready to go")}
+				sub={
+					error ??
+					(off || (idle && !list?.looked_at)
+						? null
+						: list
+							? (workText(list.working) ?? waitingText(list))
+							: t("Looking"))
+				}
+			>
+				<Button disabled={off || !list} onClick={() => setOpen(true)}>
+					{t("Show the list…")}
+				</Button>
+				<CleanUpList
+					name={name}
+					shown={shown}
+					look={look}
+					open={open}
+					onOpenChange={setOpen}
+				/>
+			</Row>
+			{list && held.length > 0 ? (
+				<Row
+					title={t("Removed, and still here")}
+					sub={t(
+						"{{worktrees}}. Bring one back from the list, or delete them now to free the disk.",
+						{ worktrees: sumText(held) }
+					)}
+				>
+					<DeleteHeld
+						list={list}
+						busy={look.busy || list.working !== null}
+						act={(call) => void look.act(call)}
+					/>
+				</Row>
+			) : null}
+		</>
 	);
 };
 
@@ -102,7 +133,7 @@ export const CleanUpCard = ({
 					/>
 				</Row>
 			))}
-			<FoundNow device={device} name={name} shown={shown} off={off || shown.mode === "off"} />
+			<FoundNow device={device} name={name} shown={shown} off={off} />
 		</Section>
 	);
 };

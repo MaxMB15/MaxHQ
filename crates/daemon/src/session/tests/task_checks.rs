@@ -20,6 +20,7 @@ use tokio::sync::{oneshot, Notify};
 
 use super::tasks::{approval_pick, hourly, task, MINUTE};
 use super::*;
+use crate::clean_up::Folders;
 use crate::session::scheduled::{approval, checks::APPROVE_FIRST};
 use crate::tasks::check::{Ask, Checks};
 
@@ -703,6 +704,26 @@ async fn a_check_whose_folder_moved_waits_for_you_again() {
         matches!(&outcome, ActionOutcome::TaskSaved { task, .. } if task.enabled),
         "{outcome:?}"
     );
+}
+
+#[tokio::test]
+async fn a_check_doesnt_start_in_a_folder_a_clean_up_has() {
+    let mut h = Harness::new();
+    let target = h.new_target();
+    let saved = h.save(checked(task("PRs", hourly(), target), "make")).await;
+    let folder = h.folder.clone();
+    h.sessions.take(&folder).await.unwrap();
+    assert_eq!(h.run_now(saved.id).await, ActionOutcome::Done);
+    h.run_where(saved.id, "the refusal", |run| {
+        (run.error.as_deref()).is_some_and(|error| error.contains("being removed"))
+    })
+    .await;
+    let checks = h.fakes.task_checks.clone();
+    assert!(checks.asked().is_empty());
+
+    h.sessions.give(&folder);
+    assert_eq!(h.run_now(saved.id).await, ActionOutcome::Done);
+    eventually("the check", || checks.asked().len() == 1).await;
 }
 
 #[tokio::test]

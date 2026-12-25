@@ -40,6 +40,7 @@ use super::{large, reason, ENV, LARGE, PACK, ROOM};
 use crate::changes::git::{Git, Scratch};
 use crate::changes::inside;
 use crate::changes::snapshot::{read_still, Difference, Name, State};
+use crate::clean_up::hold;
 use crate::db::Db;
 use crate::guest::worktree::{self, check_name, WORKTREES};
 use crate::worktrees::{self, Came, LandedBranch, Record, Tree};
@@ -340,8 +341,11 @@ fn known(git: &Git<'_>, history: &[String]) -> Result<Vec<String>, String> {
     }
     let mut list = there.join("\n").into_bytes();
     list.push(b'\n');
-    // What's reachable from these and from nothing that's named.
-    let command = git.command(["rev-list", "--stdin", "--not", "--all"]);
+    // What's reachable from these and from nothing that's named. What only a
+    // held worktree keeps isn't here for anyone to work on, and goes some day.
+    let held = format!("--exclude={}/*", hold::KEPT_REFS);
+    let others = ["--not", &held, "--single-worktree", "--all"];
+    let command = git.command(["rev-list", "--stdin"].iter().chain(&others));
     let loose = git.must(command, Some(list))?;
     let loose = String::from_utf8_lossy(&loose);
     let loose: HashSet<&str> = loose.lines().collect();
