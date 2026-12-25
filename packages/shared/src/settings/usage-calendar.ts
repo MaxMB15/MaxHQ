@@ -347,11 +347,19 @@ const LEFT_OUT: Record<LeftOutWhy, (names: string) => string> = {
 	failed: (names) => t("Couldn't count: {{names}}.", { names }),
 };
 
+/** How many devices a sentence names before it counts the rest. */
+const NAMED = 3;
+
 /** The small note on the devices left out, one sentence for each reason. */
 export const leftOutText = (left: readonly LeftOut[]): string =>
 	(Object.keys(LEFT_OUT) as LeftOutWhy[])
 		.flatMap((why) => {
 			const names = left.filter((l) => l.why === why).map((l) => l.name);
-			return names.length > 0 ? [LEFT_OUT[why](formatList(names))] : [];
+			const more = names.length - NAMED;
+			const said =
+				more > 1
+					? [...names.slice(0, NAMED), t("{{count, number}} more", { count: more })]
+					: names;
+			return names.length > 0 ? [LEFT_OUT[why](formatList(said))] : [];
 		})
 		.join(" ");
