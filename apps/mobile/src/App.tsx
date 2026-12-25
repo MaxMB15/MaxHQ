@@ -64,8 +64,8 @@ import {
 	fileScreenId,
 	leaseScreenId,
 	inSheet,
-	isSheet,
 	noteScreenId,
+	presentationOf,
 	pullScreenId,
 	runScreenId,
 	type Screens,
@@ -185,7 +185,7 @@ const Main = () => {
 					<Stack.Navigator
 						screenOptions={({ route }) => ({
 							...SCREEN,
-							presentation: isSheet(route.name) ? "modal" : "card",
+							...presentationOf(route.name),
 						})}
 						screenLayout={({ route, navigation, children }) => (
 							<InSheet value={inSheet(navigation.getState().routes, route)}>

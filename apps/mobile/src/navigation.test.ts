@@ -9,9 +9,18 @@ import {
 	inSheet,
 	isSheet,
 	noteScreenId,
+	presentationOf,
 	pullScreenId,
 	runScreenId,
 } from "./navigation";
+
+describe("presentationOf", () => {
+	it("leaves it out for what isn't a sheet, which then opens over one", () => {
+		expect(presentationOf("TaskEditor")).toEqual({ presentation: "modal" });
+		// Even "card" would put it under the sheet.
+		expect(presentationOf("Agent")).not.toHaveProperty("presentation");
+	});
+});
 
 describe("inSheet", () => {
 	const inbox = { key: "Inbox-1", name: "Inbox" };
