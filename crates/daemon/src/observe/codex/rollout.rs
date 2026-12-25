@@ -11,7 +11,7 @@ use std::io::{self, BufRead, BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use maxhq_core::context;
+use maxhq_core::{context, line};
 use maxhq_protocol::model::{Activity, ContextUsage};
 use maxhq_protocol::time::Timestamp;
 use ruzstd::decoding::StreamingDecoder;
@@ -433,7 +433,7 @@ impl Rollout {
     /// shows them and without their context block.
     fn prompt(&mut self, text: &str) {
         if self.first_prompt.is_none() {
-            self.first_prompt = title(&context::readable(text));
+            self.first_prompt = line::first(&context::readable(text), TITLE_CHARS);
         }
     }
 
@@ -481,20 +481,6 @@ fn error_kind(error: &Value) -> Option<&str> {
         Value::Object(fields) if fields.len() == 1 => fields.keys().next().map(String::as_str),
         _ => None,
     }
-}
-
-/// A title from the first line of a prompt.
-fn title(prompt: &str) -> Option<String> {
-    let line = prompt
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())?;
-    let mut title: String = line.chars().take(TITLE_CHARS).collect();
-    if line.chars().nth(TITLE_CHARS).is_some() {
-        title.truncate(title.trim_end().len());
-        title.push('…');
-    }
-    Some(title)
 }
 
 /// The time at the start of a rollout line, without parsing the rest.
@@ -572,7 +558,7 @@ mod tests {
         assert_eq!(meta.started_at, Some(at("2026-10-24T13:12:03.100Z")));
         assert_eq!(
             rollout.first_prompt.as_deref(),
-            Some("Add a dark mode toggle to the settings page, and keep the li…")
+            Some("Add a dark mode toggle to the settings page, and keep the…")
         );
         assert_eq!(
             rollout.context,
@@ -753,19 +739,6 @@ mod tests {
         let meta = rollout.meta.unwrap();
         assert_eq!(meta.cwd.as_deref(), Some(Path::new("/srv/app")));
         assert_eq!(meta.started_at, Some(at("2026-01-02T03:04:05Z")));
-    }
-
-    #[test]
-    fn titles_take_the_first_line() {
-        assert_eq!(
-            title("\n  Fix the build  \nthen test"),
-            Some("Fix the build".into())
-        );
-        assert_eq!(title(" \n "), None);
-        let long = "word ".repeat(30);
-        let cut = title(&long).unwrap();
-        assert!(cut.ends_with("word…"), "{cut}");
-        assert!(cut.chars().count() <= TITLE_CHARS + 1);
     }
 
     #[test]

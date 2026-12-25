@@ -51,17 +51,18 @@ async fn a_held_agents_name_stands_over_its_clis_title_through_a_restart() {
 async fn an_outside_agents_name_stands_over_its_observers_title_through_a_restart() {
     let mut h = Harness::new();
     let agent = h.outside("outside", Activity::Idle);
+    let cut = format!("{}…", "x".repeat(79));
     let long = "x".repeat(100);
     assert_eq!(rename(&mut h, agent, &long).await, ActionOutcome::Done);
-    assert_eq!(h.agent(agent).title, "x".repeat(80), "a long name is cut");
+    assert_eq!(h.agent(agent).title, cut, "a long name is cut");
 
     // The observer reports it again.
     h.outside("outside", Activity::Busy);
-    assert_eq!(h.agent(agent).title, "x".repeat(80));
+    assert_eq!(h.agent(agent).title, cut);
 
     h.restart().await;
     h.outside("outside", Activity::Idle);
-    assert_eq!(h.agent(agent).title, "x".repeat(80));
+    assert_eq!(h.agent(agent).title, cut);
 
     assert_eq!(rename(&mut h, agent, "").await, ActionOutcome::Done);
     assert_eq!(h.agent(agent).title, "Outside");

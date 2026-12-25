@@ -15,7 +15,7 @@
 //! notice under the task's call, replaced by each newer line and dropped
 //! when the task ends, since the transcript keeps none of it.
 
-use maxhq_core::names;
+use maxhq_core::{line, names};
 use maxhq_protocol::ids::AgentId;
 use maxhq_protocol::model::{Activity, Agent, AgentLink, Control, Vendor};
 use maxhq_protocol::time::Timestamp;
@@ -128,7 +128,8 @@ impl ClaudeSession {
             let title = text(line, "description")
                 .filter(|title| !title.trim().is_empty())
                 .or_else(|| text(line, "subagent_type"))
-                .map_or_else(|| "Sub-agent".to_owned(), |title| clip(title, TITLE_CHARS));
+                .and_then(|title| line::first(title, TITLE_CHARS))
+                .unwrap_or_else(|| "Sub-agent".to_owned());
             self.convo.subs.insert(call.to_owned(), agent);
             self.convo.book.update(&convo::item_id(call), |item| {
                 if let ItemBody::Subagent { subagent, .. } = &mut item.body {

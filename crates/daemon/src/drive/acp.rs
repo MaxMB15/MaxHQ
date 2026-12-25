@@ -1747,16 +1747,7 @@ fn choices(option: &Value, current: Option<&str>) -> Vec<ModelChoice> {
 
 /// A title from the first line of a prompt.
 fn title_of(prompt: &str) -> Option<String> {
-    let line = prompt
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())?;
-    let mut title: String = line.chars().take(TITLE_CHARS).collect();
-    if line.chars().nth(TITLE_CHARS).is_some() {
-        title.truncate(title.trim_end().len());
-        title.push('…');
-    }
-    Some(title)
+    maxhq_core::line::first(prompt, TITLE_CHARS)
 }
 
 /// Why the CLI `name` ended, for the agent's link.

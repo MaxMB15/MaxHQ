@@ -733,7 +733,7 @@ fn start_answers_started_once_the_thread_is_up() {
     assert_eq!(shown.workspace, place().workspace);
     assert_eq!(
         shown.title,
-        "maxhq test: What single color fills the attached image? Repl…"
+        "maxhq test: What single color fills the attached image?…"
     );
     let permission = shown.permission.unwrap();
     assert_eq!(permission.requested, PermissionMode::Ask);

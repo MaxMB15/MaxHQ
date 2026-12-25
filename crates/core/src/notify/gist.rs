@@ -11,6 +11,8 @@
 //! A heading of a single word, such as "Summary", says less than the
 //! sentence under it, so that sentence wins when there is one.
 
+use crate::line::cut;
+
 /// The most characters a reply's line has, which fits a notification's
 /// body on a Mac and on a phone's lock screen.
 pub const LINE_CHARS: usize = 140;
@@ -259,24 +261,6 @@ fn abbreviation(before: &str) -> bool {
         lower.as_str(),
         "e.g" | "i.e" | "vs" | "etc" | "cf" | "approx"
     ) || (word.chars().count() == 1 && word.chars().all(char::is_uppercase))
-}
-
-/// `text` cut to `max` characters at a word's end, with an ellipsis when
-/// it's cut.
-fn cut(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
-        return text.to_owned();
-    }
-    let kept: String = text.chars().take(max.saturating_sub(1)).collect();
-    let at_word_end = text
-        .chars()
-        .nth(max.saturating_sub(1))
-        .is_some_and(char::is_whitespace);
-    let kept = match kept.rfind(char::is_whitespace) {
-        Some(space) if !at_word_end && space > kept.len() / 2 => &kept[..space],
-        _ => kept.as_str(),
-    };
-    format!("{}…", kept.trim_end_matches([' ', ',', ';', ':']))
 }
 
 #[cfg(test)]

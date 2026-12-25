@@ -20,7 +20,7 @@ use super::ends::Ends;
 use super::{ClaudeSession, TITLE_CHARS};
 use crate::drive::claude::convo::Convo;
 use crate::drive::claude::history;
-use crate::drive::claude::wire::{clip, text};
+use crate::drive::claude::wire::text;
 use crate::drive::{Action, ChildExit, Effects, HeldLine, Job, JobDone, ToolDone};
 use crate::observe::claude::transcript::LastTurn;
 
@@ -167,10 +167,8 @@ impl ClaudeSession {
         if self.title.is_none() {
             let mut items = older.iter().chain(self.convo.book.items());
             self.title = items.find_map(|item| match &item.body {
-                ItemBody::UserMessage { text, .. }
-                    if item.agent == self.lead() && !text.trim().is_empty() =>
-                {
-                    Some(clip(text.trim(), TITLE_CHARS))
+                ItemBody::UserMessage { text, .. } if item.agent == self.lead() => {
+                    maxhq_core::line::first(text, TITLE_CHARS)
                 }
                 _ => None,
             });

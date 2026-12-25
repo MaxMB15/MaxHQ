@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use maxhq_core::agents::needs_switch;
 use maxhq_core::tools::admin::AgentRoom;
-use maxhq_core::{context, names, pill_text};
+use maxhq_core::{context, line, names, pill_text};
 use maxhq_protocol::attention::{AnswerOutcome, AttentionAnswer, AttentionKind};
 use maxhq_protocol::context::InlineRef;
 use maxhq_protocol::guest::Worktree;
@@ -2429,11 +2429,7 @@ fn page_size(limit: u32) -> usize {
 fn title(spec: &AgentSpec, name: impl Fn(&AttachmentId) -> Option<String>) -> String {
     let first = || {
         spec.first.as_ref().and_then(|first| {
-            context::plain(&first.text, &first.refs, name)
-                .lines()
-                .map(str::trim)
-                .find(|line| !line.is_empty())
-                .map(clip_title)
+            line::first(&context::plain(&first.text, &first.refs, name), TITLE_CHARS)
         })
     };
     asked_title(spec)
@@ -2481,5 +2477,5 @@ pub(super) fn given_title(title: &str) -> Option<String> {
 
 /// A title cut to [`TITLE_CHARS`].
 pub(super) fn clip_title(title: &str) -> String {
-    title.chars().take(TITLE_CHARS).collect()
+    line::cut(title, TITLE_CHARS)
 }
