@@ -4011,22 +4011,6 @@ pub(crate) mod tests {
         sender: FakeSender,
     }
 
-    impl Harness {
-        /// Sends a report the view may keep to itself, as it does a forged one,
-        /// so nothing changes to wait on. A change to the link's own line comes
-        /// after it on the same channel and shows it has passed.
-        pub(crate) fn report_quiet(&self, link: LinkId, event: LinkEvent) {
-            let events = self.fake.record().events[&link].clone();
-            block_on(events.send(event)).unwrap();
-            let mut line = self
-                .view
-                .read(|merge| merge.link(link).cloned())
-                .expect("the link is in the view");
-            line.via.push("after the report".into());
-            self.report(link, LinkEvent::Link(Box::new(line)));
-        }
-    }
-
     /// Starts the devices in `registry` over fake links.
     pub(crate) fn harness(registry: Registry, maxd: Option<PathBuf>) -> Harness {
         let (view, emitted, sender) = recording();
@@ -4042,19 +4026,23 @@ pub(crate) mod tests {
     }
 
     impl Harness {
-        /// Has a link report `event`, and waits until the view shows it.
+        /// Has a link report `event`, and waits until the app has taken it in
+        /// and sent out what it changed. Other changes may go out meanwhile,
+        /// such as the links the app adds as it starts.
         pub(crate) fn report(&self, link: LinkId, event: LinkEvent) {
-            let before = self.emitted.lock().unwrap().len();
             let events = self.fake.record().events[&link].clone();
             block_on(events.send(event)).unwrap();
-            let start = Instant::now();
-            while self.emitted.lock().unwrap().len() == before {
-                assert!(
-                    start.elapsed() < Duration::from_secs(5),
-                    "the report never reached the view"
-                );
-                std::thread::sleep(Duration::from_millis(2));
-            }
+            // A link's events are taken one at a time, so this one is done
+            // once an empty one behind it has left the channel.
+            block_on(events.send(LinkEvent::Changed(Vec::new()))).unwrap();
+            wait_until("the report was never taken in", || {
+                events.capacity() == events.max_capacity()
+            });
+            let seq = self.view.read(|merge| merge.store().seq());
+            wait_until("what the report changed never went out", || {
+                let emitted = self.emitted.lock().unwrap();
+                emitted.last().map_or(Seq(0), |delta| delta.seq) >= seq
+            });
         }
 
         /// Connects this machine's link and has it report `entities`.
@@ -6664,7 +6652,7 @@ pub(crate) mod tests {
             let change = Change::Upsert {
                 value: Entity::PhoneBook(forged),
             };
-            h.report_quiet(link, LinkEvent::Changed(vec![change]));
+            h.report(link, LinkEvent::Changed(vec![change]));
         }
         assert_eq!(
             h.fake.record().opened.len(),
@@ -6682,7 +6670,7 @@ pub(crate) mod tests {
         let change = Change::Upsert {
             value: Entity::PhoneBook(real.clone()),
         };
-        h.report_quiet(devbox, LinkEvent::Changed(vec![change]));
+        h.report(devbox, LinkEvent::Changed(vec![change]));
         let start = Instant::now();
         while h.devices.registry().phone_books().unwrap() != [real.clone()] {
             assert!(
@@ -6798,7 +6786,7 @@ pub(crate) mod tests {
         // Work Mac can't speak for Home Mac's book.
         let mut forged = home.clone();
         forged.devices[1] = entry("devbox", &["evil.example"]);
-        h.report_quiet(link("Work Mac"), book_change(forged));
+        h.report(link("Work Mac"), book_change(forged));
         assert_eq!(
             h.devices.registry().phone_books().unwrap(),
             [home.clone(), work.clone()]
@@ -6812,11 +6800,11 @@ pub(crate) mod tests {
         // Each Mac's newer book takes the place of its own alone.
         let mut newer_home = home.clone();
         newer_home.devices[1].name = "devbox at home".into();
-        h.report_quiet(link("Home Mac"), book_change(newer_home.clone()));
+        h.report(link("Home Mac"), book_change(newer_home.clone()));
         books_become(&h, &[newer_home.clone(), work.clone()]);
         let mut newer_work = work.clone();
         newer_work.devices.push(entry("ci-box", &["ci-box.local"]));
-        h.report_quiet(link("Work Mac"), book_change(newer_work.clone()));
+        h.report(link("Work Mac"), book_change(newer_work.clone()));
         books_become(&h, &[newer_home, newer_work]);
         let start = Instant::now();
         while !h
