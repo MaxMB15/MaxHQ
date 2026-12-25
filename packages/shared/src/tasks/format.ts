@@ -39,6 +39,7 @@ import {
 	listInWords,
 	sameDay,
 	showHidden,
+	withPeriod,
 } from "../status/format";
 import {
 	COALESCE_SECS,
@@ -227,7 +228,7 @@ export const waitLine = (rules: HookRules, what: "request" | "event"): string | 
 
 const waited = (line: string, rules: HookRules, what: "request" | "event"): string => {
 	const wait = waitLine(rules, what);
-	return wait ? `${line}. ${wait}` : line;
+	return wait ? `${withPeriod(line)} ${wait}` : line;
 };
 
 /** How long until a time, such as "in 5m", or how long ago it was. */

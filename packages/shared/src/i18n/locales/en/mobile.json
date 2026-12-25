@@ -24,7 +24,6 @@
 	"Android can't show PDFs here. Save it to open it in another app.": "Android can't show PDFs here. Save it to open it in another app.",
 	"Answered: {{answers}}": "Answered: {{answers}}",
 	"Approving also reaches {{name}}, which holds the library.": "Approving also reaches {{name}}, which holds the library.",
-	"Ask anything, or describe a task": "Ask anything, or describe a task",
 	"Ask from the bar on the home screen. The dispatcher runs on the Mac, and nothing it plans runs until you confirm.": "Ask from the bar on the home screen. The dispatcher runs on the Mac, and nothing it plans runs until you confirm.",
 	"Ask from the bar on the home screen. The dispatcher runs on the Mac, and nothing it plans runs until you confirm._windows": "Ask from the bar on the home screen. The dispatcher runs on the PC, and nothing it plans runs until you confirm.",
 	"Ask from the bar on the home screen. The dispatcher runs on the Mac, and nothing it plans runs until you confirm._linux": "Ask from the bar on the home screen. The dispatcher runs on the computer, and nothing it plans runs until you confirm.",
@@ -742,5 +741,6 @@
 	"Leave without saving": "Leave without saving",
 	"Only the Mac gives an agent a permission. Confirm this plan there.": "Only the Mac gives an agent a permission. Confirm this plan there.",
 	"Only the Mac gives an agent a permission. Confirm this plan there._windows": "Only the PC gives an agent a permission. Confirm this plan there.",
-	"Only the Mac gives an agent a permission. Confirm this plan there._linux": "Only the computer gives an agent a permission. Confirm this plan there."
+	"Only the Mac gives an agent a permission. Confirm this plan there._linux": "Only the computer gives an agent a permission. Confirm this plan there.",
+	"Question or task": "Question or task"
 }

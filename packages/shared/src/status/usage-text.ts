@@ -55,6 +55,7 @@ export const accountStatus = (view: ViewState, plan: Subscription): string => {
 		const waiting = waitingOnAccount(view, plan.account, logins);
 		return waiting > 0
 			? t("At limit, {{plural_waiting___agent}} waiting", {
+					count: waiting,
 					plural_waiting___agent: plural(waiting, "agent"),
 				})
 			: t("At limit");

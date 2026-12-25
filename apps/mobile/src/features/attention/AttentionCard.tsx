@@ -42,6 +42,7 @@ import { VENDOR_NAME } from "@maxhq/shared/status/usage";
 
 import { color, font, radius, size, tint } from "../../theme";
 import { Button } from "../../ui/Button";
+import { CodeWords } from "../../ui/CodeWords";
 import { ActivityDot } from "../../ui/Dot";
 import { AttachedField, Input } from "../../ui/Field";
 import { StillCard } from "../../ui/StillCard";
@@ -148,6 +149,7 @@ export const AttentionCard = ({
 				? t("On {{device}}.", { device: place })
 				: null;
 
+	const words = prompt.permission ? <CodeWords text={prompt.title} /> : prompt.title;
 	return (
 		<StillCard
 			style={[
@@ -174,7 +176,7 @@ export const AttentionCard = ({
 						<ActivityDot look="needs_input" surface={color.card} decorative />
 					) : null}
 					<Text style={styles.title} numberOfLines={inbox ? 1 : 2}>
-						{title ?? prompt.title}
+						{title ?? words}
 					</Text>
 					{tag}
 					{waits ? (
@@ -183,7 +185,7 @@ export const AttentionCard = ({
 				</View>
 				{prompt.reason ? <Why text={prompt.reason} /> : null}
 				{inbox && prompt.detail === null ? (
-					<Text style={styles.summary}>{prompt.title}</Text>
+					<Text style={styles.summary}>{words}</Text>
 				) : null}
 				{inbox && prompt.detail === null && prompt.clipped && onOpen ? (
 					<Text style={styles.where}>{t("Open for the full request.")}</Text>

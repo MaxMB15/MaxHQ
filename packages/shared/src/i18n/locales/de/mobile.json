@@ -24,7 +24,6 @@
 	"Android can't show PDFs here. Save it to open it in another app.": "Android kann hier keine PDFs anzeigen. Speichere die Datei, um sie in einer anderen App zu öffnen.",
 	"Answered: {{answers}}": "Beantwortet: {{answers}}",
 	"Approving also reaches {{name}}, which holds the library.": "Eine Genehmigung erreicht auch {{name}}, wo die Bibliothek liegt.",
-	"Ask anything, or describe a task": "Stelle eine Frage oder beschreibe eine Aufgabe",
 	"Ask from the bar on the home screen. The dispatcher runs on the Mac, and nothing it plans runs until you confirm.": "Stelle deine Anfrage über die Leiste auf dem Startbildschirm. Der Dispatcher läuft auf dem Mac und führt seine Pläne erst nach deiner Bestätigung aus.",
 	"Ask from the bar on the home screen. The dispatcher runs on the Mac, and nothing it plans runs until you confirm._windows": "Stelle deine Anfrage über die Leiste auf dem Startbildschirm. Der Dispatcher läuft auf dem PC und führt seine Pläne erst nach deiner Bestätigung aus.",
 	"Ask from the bar on the home screen. The dispatcher runs on the Mac, and nothing it plans runs until you confirm._linux": "Stelle deine Anfrage über die Leiste auf dem Startbildschirm. Der Dispatcher läuft auf dem Computer und führt seine Pläne erst nach deiner Bestätigung aus.",
@@ -742,5 +741,6 @@
 	"Leave without saving": "Ohne Speichern gehen",
 	"Only the Mac gives an agent a permission. Confirm this plan there.": "Nur der Mac gibt einem Agenten eine Berechtigung. Bestätige diesen Plan dort.",
 	"Only the Mac gives an agent a permission. Confirm this plan there._windows": "Nur der PC gibt einem Agenten eine Berechtigung. Bestätige diesen Plan dort.",
-	"Only the Mac gives an agent a permission. Confirm this plan there._linux": "Nur der Computer gibt einem Agenten eine Berechtigung. Bestätige diesen Plan dort."
+	"Only the Mac gives an agent a permission. Confirm this plan there._linux": "Nur der Computer gibt einem Agenten eine Berechtigung. Bestätige diesen Plan dort.",
+	"Question or task": "Frage oder Aufgabe"
 }

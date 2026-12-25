@@ -17,6 +17,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Agent } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { localZone } from "@maxhq/shared/tasks/draft";
+import { withPeriod } from "@maxhq/shared/status/format";
 import {
 	checkLine,
 	checkTitle,
@@ -56,8 +57,9 @@ const Automation = ({ homed: { task, home } }: { homed: HomedTask }) => {
 					<Text style={styles.name} numberOfLines={1}>
 						{task.name}
 					</Text>
-					<Text style={styles.when} numberOfLines={1}>
-						{scheduleLine(task.trigger, now, localZone())}. {nextRunLine(task, now)}
+					<Text style={styles.when} numberOfLines={2}>
+						{withPeriod(scheduleLine(task.trigger, now, localZone()))}{" "}
+						{nextRunLine(task, now)}
 					</Text>
 				</Pressable>
 				<Button

@@ -273,7 +273,7 @@ export const PullSummaryTab = ({
 				<p className="text-[12.5px] text-muted-foreground">{t("No description.")}</p>
 			)}
 			<section
-				aria-label={t("Merging")}
+				aria-label={t("Merging", { context: "section" })}
 				className="flex flex-col gap-3 border-t border-sidebar-border pt-3"
 			>
 				<dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[12px]">

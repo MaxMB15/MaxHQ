@@ -19,6 +19,7 @@ import {
 	listInWords,
 	showHidden,
 	sentence,
+	withPeriod,
 	spokenAgo,
 	tryText,
 } from "./format";
@@ -146,5 +147,12 @@ describe("format", () => {
 		]);
 		setLanguageChoice("es");
 		expect(tries()).toEqual(["Primer intento", "2.º intento", "3.º intento", "7.º intento"]);
+	});
+});
+
+describe("withPeriod", () => {
+	it("ends a line with one period, also after an abbreviation that has its own", () => {
+		expect(withPeriod("Every 15 min")).toBe("Every 15 min.");
+		expect(withPeriod("Alle 15 Min.")).toBe("Alle 15 Min.");
 	});
 });

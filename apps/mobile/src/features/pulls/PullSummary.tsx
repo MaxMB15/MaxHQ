@@ -252,7 +252,7 @@ export const PullSummaryTab = ({
 				<Reviews reviews={pr.reviews} />
 			</Section>
 			{mergeWords ? (
-				<Section title={t("Merging")}>
+				<Section title={t("Merging", { context: "section" })}>
 					<Text
 						style={[
 							styles.quiet,

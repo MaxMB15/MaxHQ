@@ -4,14 +4,15 @@
 // A labeled date or time field with the phone's own picker, on the
 // phone's clock: on iOS the compact picker, which opens its calendar or
 // clock in place and names months and days in MaxHQ's language with the
-// phone's region; on Android a box with the value in MaxHQ's language that
+// phone's region, and shows the 24-hour clock MaxHQ writes; on Android a box with the value in MaxHQ's language that
 // opens the system's dialog, which Android draws in the phone's language.
 //
 // The compact picker takes more width than it draws, by an amount that
 // depends on the language, and draws at the right end of it. So on iOS it
 // stands at the right of its label's line, where that doesn't show.
 
-import { formatDate, regionalLocale, useI18n } from "@maxhq/shared/i18n";
+import { clockLocale, formatDate, regionalLocale, useI18n } from "@maxhq/shared/i18n";
+import { formatClock } from "@maxhq/shared/status/format";
 
 import DateTimePicker, { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
 import { useLocales } from "expo-localization";
@@ -49,7 +50,7 @@ export const DateTimeField = ({
 				value={value}
 				mode={mode}
 				display="compact"
-				locale={regionalLocale(language, region)}
+				locale={mode === "time" ? clockLocale(language) : regionalLocale(language, region)}
 				minimumDate={minimumDate}
 				themeVariant="dark"
 				accentColor={color.primary}
@@ -63,6 +64,7 @@ export const DateTimeField = ({
 					DateTimePickerAndroid.open({
 						value,
 						mode,
+						is24Hour: true,
 						minimumDate,
 						onValueChange: (_, picked) => onChange(picked),
 					})
@@ -70,12 +72,9 @@ export const DateTimeField = ({
 				style={({ pressed }) => [styles.box, pressed && styles.pressed]}
 			>
 				<Text style={styles.value}>
-					{formatDate(
-						value,
-						mode === "date"
-							? { day: "numeric", month: "short", year: "numeric" }
-							: { hour: "numeric", minute: "2-digit" }
-					)}
+					{mode === "date"
+						? formatDate(value, { day: "numeric", month: "short", year: "numeric" })
+						: formatClock(value.getTime())}
 				</Text>
 			</Pressable>
 		);
