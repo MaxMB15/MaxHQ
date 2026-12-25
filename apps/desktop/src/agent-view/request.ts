@@ -6,11 +6,13 @@
 // action", ⌘J, the bell and a notification's click ask for it. The agent's
 // list scrolls to the card and focuses it, so Enter answers an approval or
 // does an action and 1 to 9 pick a question's options. A list that isn't
-// mounted yet takes the ask when it mounts, if that's soon.
+// mounted yet takes the ask when it mounts, if that's soon. The card only
+// takes the focus while you've done nothing since, such as type.
 
 import type { AgentId, AttentionId, ItemId, TimelineItem } from "@maxhq/shared/bindings";
 import type { TimelineState } from "@maxhq/shared/timeline/apply";
 
+import { actedSince, goOnPurpose } from "@/lib/meant-keys";
 import { isOpen } from "@maxhq/shared/agent-view/format";
 import { ASK_MS, createAsks } from "./asks";
 import { bringIntoView, type JumpTarget, seekItem } from "./jump";
@@ -33,8 +35,17 @@ export type RequestAsk = {
 
 const requests = createAsks<AttentionId | null>();
 
-/** Asks the agent's list to go to the request it waits on, and tells it. */
-export const askForRequest = requests.ask;
+/**
+ * Asks the agent's list to show the request it waits on, as you land on its
+ * pane. The card then leaves your keys alone for a moment.
+ */
+export const showRequest = requests.ask;
+
+/** Asks the same because you go to the request yourself, so its keys answer at once. */
+export const askForRequest: typeof showRequest = (agent, attention) => {
+	goOnPurpose();
+	showRequest(agent, attention);
+};
 
 /** Takes the agent's ask, unless there's none or it's gone stale. */
 export const takeRequest = (agent: AgentId): RequestAsk | null => {
@@ -76,10 +87,11 @@ export const waitingItem = (
 
 /**
  * Scrolls the list to the card waiting on you and focuses it, once the
- * timeline has it. A card that already shows stays where it is. Gives up
- * after `ASK_MS`. Returns the call that stops it.
+ * timeline has it. A card that already shows stays where it is. When you
+ * pressed a key or clicked since `at`, when this was asked, the focus stays
+ * where you are. Gives up after `ASK_MS`. Returns the call that stops it.
  */
-export const goToRequest = (target: JumpTarget, attention: AttentionId | null): (() => void) => {
+export const goToRequest = (target: JumpTarget, { attention, at }: RequestAsk): (() => void) => {
 	const { timeline, scroller } = target;
 	let stopSeek: (() => void) | null = null;
 	let done = false;
@@ -95,7 +107,9 @@ export const goToRequest = (target: JumpTarget, attention: AttentionId | null): 
 		if (!card) return;
 		bringIntoView(scroller, card.getBoundingClientRect());
 		// After a shortcut that opened the pane hands the focus to its composer.
-		setTimeout(() => card.focus({ preventScroll: true }), 0);
+		setTimeout(() => {
+			if (!actedSince(at)) card.focus({ preventScroll: true });
+		}, 0);
 	};
 	const check = () => {
 		if (done || stopSeek) return;

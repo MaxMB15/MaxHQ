@@ -24,6 +24,7 @@ import {
 	DialogHeader,
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
+import { commandReturnHint } from "@/changes/keys";
 import { cn } from "@/lib/utils";
 import { ConfirmButton, Label, SEG, SEG_ITEM } from "@/settings/controls";
 import type {
@@ -395,7 +396,7 @@ const Form = ({
 				</span>
 			) : null}
 			<DialogClose disabled={busy}>{t("Cancel")}</DialogClose>
-			<Button tone="primary" type="submit" disabled={busy}>
+			<Button tone="primary" type="submit" title={commandReturnHint()} disabled={busy}>
 				{held ? t("Save") : t("Allow")}
 			</Button>
 		</DialogFooter>
@@ -409,7 +410,7 @@ const Form = ({
 
 	if (!takes) {
 		return (
-			<DialogForm onSubmit={save}>
+			<DialogForm careful onSubmit={save}>
 				<DialogHeader
 					title={t("Allow to run agents")}
 					description={t(
@@ -436,7 +437,7 @@ const Form = ({
 	};
 
 	return (
-		<DialogForm onSubmit={save}>
+		<DialogForm careful onSubmit={save}>
 			<DialogHeader
 				title={t("Agent access")}
 				description={[holder.name, holder.detail].filter(Boolean).join(" · ")}

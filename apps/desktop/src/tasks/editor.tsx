@@ -12,8 +12,10 @@ import { Dialog } from "@base-ui/react/dialog";
 
 import { Tick } from "@/agent-tools/scope-fields";
 import { useServices, useSteadyView } from "@/app/services";
+import { commandReturnHint } from "@/changes/keys";
 import { Switch } from "@/components/ui/switch";
 import { useFieldTyping } from "@/composer/typing-prefs";
+import { carefulKeys } from "@/lib/careful-form";
 import { cn } from "@/lib/utils";
 import { AGENT_FIELD, AgentPickers } from "@/new-agent/agent-pickers";
 import { Picker } from "@/new-agent/picker";
@@ -124,6 +126,8 @@ const Form = ({
 				e.preventDefault();
 				void save();
 			}}
+			// It can put a webhook on the internet.
+			onKeyDown={carefulKeys}
 		>
 			<div className="flex flex-col gap-1">
 				<Dialog.Title className="text-[15px] font-[650] text-foreground-strong">
@@ -361,7 +365,12 @@ const Form = ({
 				<Dialog.Close className={SECONDARY} disabled={busy}>
 					{t("Cancel")}
 				</Dialog.Close>
-				<button type="submit" className={PRIMARY} disabled={busy}>
+				<button
+					type="submit"
+					className={PRIMARY}
+					title={commandReturnHint()}
+					disabled={busy}
+				>
 					{saved ? t("Save task") : t("Make task")}
 				</button>
 			</div>

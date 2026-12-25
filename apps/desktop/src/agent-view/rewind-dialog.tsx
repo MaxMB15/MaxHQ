@@ -18,6 +18,8 @@ import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 import { type Services, useServices, useView } from "@/app/services";
+import { commandReturnHint } from "@/changes/keys";
+import { carefulKeys } from "@/lib/careful-form";
 import { cn } from "@/lib/utils";
 import { PRIMARY, SECONDARY } from "@/settings/controls";
 import { BACKDROP, POPUP } from "@/workspaces/new-workspace";
@@ -203,6 +205,7 @@ const Plan = ({ asked, plan, onDone }: { asked: Asked; plan: RewindPlan; onDone:
 				event.preventDefault();
 				if (!working) void go();
 			}}
+			onKeyDown={carefulKeys}
 		>
 			<div className="flex flex-col gap-1.5">
 				<Title>{REWIND_DIALOG_WORDS.title}</Title>
@@ -227,7 +230,12 @@ const Plan = ({ asked, plan, onDone }: { asked: Asked; plan: RewindPlan; onDone:
 				<Dialog.Close className={SECONDARY} disabled={working}>
 					{t("Cancel")}
 				</Dialog.Close>
-				<button type="submit" className={PRIMARY} aria-busy={working || undefined}>
+				<button
+					type="submit"
+					className={PRIMARY}
+					title={commandReturnHint()}
+					aria-busy={working || undefined}
+				>
 					{working ? (
 						<Spinner
 							size={11}

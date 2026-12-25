@@ -9,7 +9,9 @@
 // another way to do it, such as Stop now, shows that beside Cancel. One
 // that opens an address shows it in full, and one about a repository's own
 // git settings lists them. One that can take something along has a box to
-// tick, and asks through `requestTicked`. One lives with each window.
+// tick, and asks through `requestTicked`. A question asked while one is open
+// waits its turn, and comes a moment after it as a new dialog. One lives with
+// each window.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -28,6 +30,7 @@ import {
 	DialogHeader,
 } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
+import { lately, SETTLE_MS } from "@/lib/meant-keys";
 
 /** What a confirmation asks. */
 export type Question = {
@@ -59,6 +62,10 @@ export type Answer = "action" | "other" | "alternative" | null;
 type Request = Question & { readonly resolve: (answer: Answer) => void };
 type RequestState = {
 	readonly request: Request | null;
+	/** The questions that wait for it, in turn. */
+	readonly next: readonly Request[];
+	/** When the last one closed. */
+	readonly closedAt: number;
 	/** Whether the question's box is ticked. */
 	readonly ticked: boolean;
 };
@@ -68,22 +75,37 @@ const stores = new WeakMap<Services, StoreApi<RequestState>>();
 const requestsOf = (services: Services): StoreApi<RequestState> => {
 	let store = stores.get(services);
 	if (!store) {
-		store = createStore<RequestState>(() => ({ request: null, ticked: false }));
+		store = createStore<RequestState>(() => ({
+			request: null,
+			next: [],
+			closedAt: -Infinity,
+			ticked: false,
+		}));
 		stores.set(services, store);
 	}
 	return store;
 };
 
+// Shows the next question once none is open. Its buttons sit where the last
+// one's did, so it comes a moment later, out of reach of a second click.
+const showNext = (store: StoreApi<RequestState>): void => {
+	const { request, next, closedAt } = store.getState();
+	const [first, ...rest] = next;
+	if (request !== null || !first) return;
+	if (lately(closedAt)) return void setTimeout(showNext, SETTLE_MS, store);
+	store.setState({ request: first, next: rest, ticked: false });
+};
+
 /**
- * Asks the question in the window's confirmation. Resolves with the button
- * you pressed. A new question closes the one before.
+ * Asks the question in the window's confirmation, once the ones before it are
+ * answered. Resolves with the button you pressed.
  */
 export const requestAnswer = (services: Services, question: Question): Promise<Answer> => {
 	const store = requestsOf(services);
-	store.getState().request?.resolve(null);
-	return new Promise((resolve) =>
-		store.setState({ request: { ...question, resolve }, ticked: false })
-	);
+	return new Promise((resolve) => {
+		store.setState(({ next }) => ({ next: [...next, { ...question, resolve }] }));
+		showNext(store);
+	});
 };
 
 /** Asks the question, and resolves with whether you said yes. */
@@ -101,14 +123,26 @@ export const requestTicked = async (
 };
 
 /** Whether a question waits for an answer now. */
-export const asking = (services: Services): boolean =>
-	requestsOf(services).getState().request !== null;
+export const asking = (services: Services): boolean => {
+	const { request, next } = requestsOf(services).getState();
+	return request !== null || next.length > 0;
+};
 
 const answer = (services: Services, pressed: Answer) => {
 	const store = requestsOf(services);
-	const request = store.getState().request;
-	store.setState({ request: null });
-	request?.resolve(pressed);
+	const { request } = store.getState();
+	if (!request) return;
+	store.setState({ request: null, closedAt: Date.now() });
+	request.resolve(pressed);
+	showNext(store);
+};
+
+// Answers no to every question, the ones that wait their turn too.
+const answerNone = (services: Services) => {
+	const store = requestsOf(services);
+	const { request, next } = store.getState();
+	store.setState({ request: null, next: [] });
+	for (const { resolve } of request ? [request, ...next] : next) resolve(null);
 };
 
 /** The confirmation, shown while a question waits for an answer. */
@@ -119,8 +153,8 @@ export const ConfirmHost = () => {
 	const store = requestsOf(services);
 	const request = useStore(store, (s) => s.request);
 	const ticked = useStore(store, (s) => s.ticked);
-	// A question left open when the host goes away answers no.
-	useEffect(() => () => answer(services, null), [services]);
+	// What's left to ask when the host goes away gets a no.
+	useEffect(() => () => answerNone(services), [services]);
 	return (
 		<Dialog
 			alert

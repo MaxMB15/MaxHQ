@@ -29,6 +29,7 @@ import { AnswerField, type AnswerFieldHandle } from "@/composer/answer-field";
 import { useTimeline } from "@/agent-view/use-timeline";
 import { openAgent } from "@/app/open-agent";
 import { useServices, useView } from "@/app/services";
+import { useMeantKeys, useSettled } from "@/lib/meant-keys";
 import { cn } from "@/lib/utils";
 import { PRIMARY, SECONDARY } from "@/settings/controls";
 import { openSettings } from "@/settings/store";
@@ -381,6 +382,10 @@ export const DispatchBox = () => {
 
 	const dismissPlan = () => void dismiss(flow, mac, plan);
 
+	// A plan that shows up as you press a key isn't what the key was for.
+	const planRead = useSettled(open ? plan?.id : null);
+	const { guard } = useMeantKeys<HTMLElement>();
+
 	const newConversation = () => {
 		startOver(flow);
 		chats.setListing(false);
@@ -402,8 +407,10 @@ export const DispatchBox = () => {
 		// The field's menu takes its own Escape.
 		if (e.key !== "Escape" || !open || e.defaultPrevented) return;
 		e.preventDefault();
-		if (plan) dismissPlan();
-		else {
+		if (e.repeat) return;
+		if (plan) {
+			if (planRead()) dismissPlan();
+		} else {
 			setOpen(false);
 			input.current?.blur();
 		}
@@ -415,7 +422,7 @@ export const DispatchBox = () => {
 		setOpen(true);
 		const action = enterAction(text, plan !== null);
 		if (action === "send") send();
-		else if (action === "confirm") confirmPlan();
+		else if (action === "confirm" && planRead()) confirmPlan();
 	};
 
 	// The field stays open while the panel is, so the panel holds still
@@ -454,11 +461,12 @@ export const DispatchBox = () => {
 					<section
 						aria-label={t("Dispatcher")}
 						tabIndex={-1}
+						{...guard}
 						onKeyDown={(e) => {
 							// Enter on the panel itself, not on a field or button in it.
 							if (e.key === "Enter" && e.target === e.currentTarget && plan) {
 								e.preventDefault();
-								confirmPlan();
+								if (!e.repeat && planRead()) confirmPlan();
 							}
 						}}
 						className="flex max-h-[min(560px,calc(100vh-96px))] flex-col overflow-hidden rounded-xl border border-input bg-card shadow-popup outline-none"
