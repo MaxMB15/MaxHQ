@@ -303,6 +303,17 @@ describe("the PR viewer", () => {
 		expect(within(panel).getByRole("button", { name: "Squash and merge" })).toBeDisabled();
 	});
 
+	it("links to its page on GitHub once, and to its files there from Files", async () => {
+		renderApp();
+		const panel = await openPull(141);
+		const links = () => within(panel).getAllByRole("link", { name: "Open on GitHub" });
+		expect(links()[0]!.getAttribute("href")).toMatch(/\/pull\/141$/);
+		tab(panel, "Files");
+		await within(panel).findByRole("list", { name: "Files" });
+		expect(links()).toHaveLength(1);
+		expect(links()[0]!.getAttribute("href")).toMatch(/\/pull\/141\/files$/);
+	});
+
 	it("pages through the files", async () => {
 		renderApp();
 		const panel = await openPull(145);

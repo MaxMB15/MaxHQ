@@ -166,7 +166,7 @@ describe("runGateCard", () => {
 		expect(card.project).toBeNull();
 		expect(card.file).toBe("release.yml");
 		expect(card.run).toBe("Run #58");
-		expect(card.startedBy).toBe("Started by octo");
+		expect(card.startedBy).toBe("octo");
 		expect(card.sha).toBe("4f1c2a9");
 		expect(card.jobs).toEqual(["sign-macos", "sign-fleet", "sign-android"]);
 		expect(card.moreJobs).toBe(3);

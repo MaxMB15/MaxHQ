@@ -16,7 +16,6 @@ import { useView } from "@/app/services";
 import { cn } from "@/lib/utils";
 import { SECONDARY, StatusNote } from "@/settings/controls";
 import type { PullCheck, PullFile } from "@maxhq/shared/bindings";
-import { termsFor } from "@maxhq/shared/forge/terms";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { pullSignIn, reviewerAt } from "@maxhq/shared/pulls/devices";
 import { CHECK_GROUPS, CHECK_STATE, checksLabel, FILE_STATUS } from "@maxhq/shared/pulls/look";
@@ -28,7 +27,7 @@ import { useActing } from "./acting";
 import { FileLine } from "./file-line";
 import { useFileNotes } from "./line-notes";
 import { ChecksMark, OutLink, UnknownChecksBanner } from "./look";
-import { AddToMessage, Quiet, SMALL, Status, useReaders, useShownPage } from "./parts";
+import { AddToMessage, Quiet, SMALL, Status, useReaders } from "./parts";
 import { usePull, usePullChecks, usePullFiles, useRerunChecks } from "./queries";
 
 /**
@@ -98,12 +97,10 @@ export const PullFilesTab = ({ shown }: { shown: ShownPull }) => {
 	const mayReview = useView((s) => reviewerAt(s.view, now, shown.key) !== null);
 	const pull = usePull(shown.device, shown.key).data?.summary.pull;
 	const sha = mayReview && pull?.state === "open" ? pull.head_sha : null;
-	const page = useShownPage(shown, "files");
 	const listed = files.data?.pages.flatMap((page) => page.files);
 	const gitlab = shown.key.forge === "gitlab";
 	return (
 		<div className="flex flex-col gap-3">
-			<OutLink href={page}>{termsFor(shown.key).open}</OutLink>
 			{!listed ? (
 				<Status error={files.error} what="files" />
 			) : listed.length === 0 ? (

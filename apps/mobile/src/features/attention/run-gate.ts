@@ -39,6 +39,9 @@ export const gateFacts = (card: RunGateCard): GateFact[] => {
 
 /** The line under the title: the project and repository, and who started the run. */
 export const gateWhere = (card: RunGateCard): string =>
-	[card.project ? `${card.project} · ${card.repo}` : card.repo, card.startedBy]
+	[
+		card.project ? `${card.project} · ${card.repo}` : card.repo,
+		card.startedBy ? t("Started by {{actor}}", { actor: card.startedBy }) : null,
+	]
 		.filter(Boolean)
 		.join(" · ");

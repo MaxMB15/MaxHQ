@@ -146,6 +146,19 @@ describe("the dispatch box", () => {
 		expect(shown.getByRole("button", { name: "Open as pane" })).toBeEnabled();
 	});
 
+	it("keeps its buttons on one line, as icons named on hover where it's narrow", async () => {
+		const { input } = await renderBox();
+		ask(input, REQUEST);
+		const shown = await panel();
+		for (const name of ["Save to Notes", "Chats", "New conversation", "Open as pane"]) {
+			const button = shown.getByRole("button", { name });
+			expect(button).toHaveAttribute("title", name);
+			expect(button).toHaveClass("shrink-0", "whitespace-nowrap");
+			expect(within(button).getByText(name)).toHaveClass("@max-[40rem]/bar:sr-only");
+			expect(button.querySelector("svg")).toHaveClass("hidden", "@max-[40rem]/bar:block");
+		}
+	});
+
 	it("shows the plan in one line and opens an item to its filters and wait", async () => {
 		const { input } = await renderBox();
 		const plan = await planInComet(input);

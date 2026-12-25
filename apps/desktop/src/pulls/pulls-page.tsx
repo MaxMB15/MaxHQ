@@ -198,7 +198,8 @@ const PullList = ({
 	);
 	const listed = { value1: state === "open" ? t("Open") : t("Closed") };
 	return (
-		<div className="@container flex flex-col gap-3">
+		// In a wider window a row's marks would be too far from its title to follow.
+		<div className="@container flex max-w-[1100px] flex-col gap-3">
 			{failure === null ? null : (
 				<p role="alert" className="px-1 text-[12.5px] text-status-error-text">
 					{failure}
@@ -286,7 +287,8 @@ export const PullsPage = ({ project }: { project: ProjectId }) => {
 						</h1>
 					</div>
 				</div>
-				<div className="flex items-center gap-2">
+				{/* As wide as the list, whose rows reach 4px past the header at each side. */}
+				<div className="flex max-w-[1092px] items-center gap-2">
 					<Tabs.List className="flex flex-1 gap-1">
 						<Tabs.Tab value="open" className={TAB}>
 							{t("Open")}

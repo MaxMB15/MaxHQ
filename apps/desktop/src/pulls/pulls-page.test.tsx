@@ -206,6 +206,15 @@ describe("the Pulls page", () => {
 		expect(await numbers("Open pull requests")).toEqual(["145", "142", "141", "143", "144"]);
 	});
 
+	it("keeps a row's marks near its title in a wide window, and the sort over them", async () => {
+		renderApp();
+		await openPage();
+		const list = await screen.findByRole("list", { name: "Open pull requests" });
+		expect(list.parentElement).toHaveClass("max-w-[1100px]");
+		const sort = screen.getByRole("button", { name: /^Sort: / });
+		expect(sort.parentElement).toHaveClass("max-w-[1092px]");
+	});
+
 	it("shows the closed PRs on their tab", async () => {
 		renderApp();
 		await openPage();

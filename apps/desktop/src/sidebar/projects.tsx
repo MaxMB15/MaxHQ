@@ -128,7 +128,7 @@ const GroupView = ({
 			>
 				<Chevron closed={!open} />
 				<span className="min-w-0 flex-1 truncate text-terminal">{group.name}</span>
-				<span className="shrink-0 truncate text-[11px] font-normal">
+				<span className="max-w-1/2 truncate text-[11px] font-normal">
 					{group.devices.join(", ")}
 				</span>
 			</button>

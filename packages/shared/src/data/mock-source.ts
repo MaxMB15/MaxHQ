@@ -50,6 +50,7 @@ import {
 	TurnId,
 } from "../bindings";
 import type { Entity } from "../fleet/wire";
+import { promptLine } from "../agent-view/prompt-jump";
 import { apply, inboxOf, isSnoozed } from "../view/inbox";
 import { tickedFor } from "../settings/cli-updates";
 import { networkReady } from "../settings/network-access";
@@ -1018,7 +1019,8 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 			control: "held",
 			pid: null,
 			link: { state: "live" },
-			title: spec.title ?? spec.first?.text.split("\n")[0]?.slice(0, 60) ?? "New agent",
+			// Cut as maxd cuts one.
+			title: spec.title ?? (promptLine(spec.first?.text ?? "", 60) || "New agent"),
 			activity: { state: "starting" },
 			context: null,
 			started_at: at,

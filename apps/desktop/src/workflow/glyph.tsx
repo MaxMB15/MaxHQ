@@ -189,7 +189,8 @@ export const NodeGlyph = ({
 				"shrink-0 overflow-visible",
 				GLYPH_COLOR[glyph.color],
 				glyph.dim && "opacity-60",
-				glyph.motion === "pulse" && "animate-needs-you",
+				// The pulse is a shadow, which takes the shape of the box.
+				glyph.motion === "pulse" && "animate-needs-you rounded-full",
 				className
 			)}
 			style={style}

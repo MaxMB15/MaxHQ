@@ -17,7 +17,7 @@ import { MENU_ITEM, MENU_POPUP } from "@/composer";
 import { cn } from "@/lib/utils";
 import { SECONDARY } from "@/settings/controls";
 import type { Agent } from "@maxhq/shared/bindings";
-import { pullPage, type PullPage } from "@maxhq/shared/forge/forges";
+import { pullPage } from "@maxhq/shared/forge/forges";
 import type { SnippetPill } from "@maxhq/shared/pills/draft";
 import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
 import { pullReaders } from "@maxhq/shared/pulls/to-agent";
@@ -29,12 +29,12 @@ import { usePull } from "./queries";
 export const SMALL = "h-[22px] px-2 text-[11.5px]";
 
 /**
- * The shown PR's page on its forge, or a part of it: the page maxd read
- * once the PR itself is read, else the one its key names.
+ * The shown PR's page on its forge: the page maxd read once the PR itself
+ * is read, else the one its key names.
  */
-export const useShownPage = (shown: ShownPull, page?: PullPage): string => {
+export const useShownPage = (shown: ShownPull): string => {
 	const pr = usePull(shown.device, shown.key);
-	return pullPage(shown.key, pr.data?.summary.pull, page);
+	return pullPage(shown.key, pr.data?.summary.pull);
 };
 
 /** A tab's loading line, or its failure in words. */

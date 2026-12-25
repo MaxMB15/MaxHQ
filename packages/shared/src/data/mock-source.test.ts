@@ -521,6 +521,26 @@ describe("mock source moves", () => {
 });
 
 describe("mock source renames", () => {
+	it("cuts a title it takes from a long first message, and says so", async () => {
+		const mock = source();
+		await mock.startAgent({
+			vendor: "claude",
+			account: "acct-claude-mac",
+			place: { type: "folder", path: "/Users/me/code/app" },
+			model: null,
+			permission: null,
+			title: null,
+			first: {
+				text: "Change the heading in index.html from Hello to Welcome. Change nothing else.\nThanks",
+			},
+			branch: null,
+		} as unknown as Parameters<typeof mock.startAgent>[0]);
+		const titles = [...applySnapshot(await mock.snapshot()).tables.agent.values()].map(
+			(agent) => agent.title
+		);
+		expect(titles).toContain("Change the heading in index.html from Hello to Welcome. Cha…");
+	});
+
 	it("names an agent from a terminal too, and a blank name brings back its title", async () => {
 		const mock = source();
 		const title = async () =>
