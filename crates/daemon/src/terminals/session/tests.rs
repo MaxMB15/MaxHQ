@@ -53,16 +53,37 @@ fn holds(dir: &Path) -> maxhq_hold::Terminals {
     .with_linger(Duration::from_secs(5))
 }
 
+/// Makes the script of a `!` run again for `shell`, since each shell has
+/// words of its own before the command.
+fn script_for(launch: &mut TermLaunch, shell: &Path) {
+    let args = |shell: &Path, command: &str| {
+        let (terminal, cwd) = (launch.terminal, launch.cwd.clone());
+        TermLaunch::run_in(terminal, shell.into(), cwd, command, 80, 24).args
+    };
+    let script = |args: &[OsString]| args.last().and_then(|arg| Some(arg.to_str()?.to_owned()));
+    let before = script(&args(&launch.program, ""));
+    let whole = script(&launch.args);
+    if let (Some(before), Some(whole)) = (before, whole)
+        && let Some(command) = whole.strip_prefix(&before)
+    {
+        launch.args = args(shell, command);
+    }
+}
+
 /// Gives every shell `shell` and a home of its own, so no shell reads the
 /// files of whoever runs the tests. A session gets `session` when set.
 fn hook(home: &Path, shell: &str, session: Option<&str>) -> LaunchHook {
     let home = home.to_owned();
     let (shell, session) = (PathBuf::from(shell), session.map(PathBuf::from));
     Arc::new(move |launch: &mut TermLaunch| {
-        launch.program = match (&session, launch.run) {
+        let program = match (&session, launch.run) {
             (Some(session), false) => session.clone(),
             _ => shell.clone(),
         };
+        if launch.run {
+            script_for(launch, &program);
+        }
+        launch.program = program;
         let at = |name: &str| home.join(name).into_os_string();
         let set: [(&str, OsString); 13] = [
             ("HOME", home.clone().into_os_string()),

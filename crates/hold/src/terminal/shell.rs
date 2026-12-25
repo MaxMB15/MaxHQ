@@ -187,8 +187,38 @@ fn run_args_for(shell: Option<Shell>, command: &str, failed: u8) -> Vec<OsString
             powershell_run(command, failed).into(),
         ];
     }
-    vec!["-ilc".into(), marker::after_marker(command).into()]
+    let quietly = match shell {
+        Some(Shell::Bash | Shell::GitBash) => BASH_ENDS_QUIETLY,
+        Some(Shell::Zsh) => ZSH_ENDS_QUIETLY,
+        // fish says nothing as it ends, and has no logout file.
+        Some(Shell::Fish | Shell::PowerShell) | None => "",
+    };
+    let script = marker::after_marker(&format!("{quietly}{command}"));
+    vec!["-ilc".into(), script.into()]
 }
+
+/// What bash gets before a run's command, so nothing of its own follows
+/// what the command printed. An interactive login bash says "logout", in
+/// the user's language, when `exit` ends it, and then runs
+/// `~/.bash_logout`. Its `logout` does the same without the word.
+///
+/// - `exit` alone keeps the code of the command before it.
+/// - A subshell has no `logout`, nor has a script that got this function
+///   from a startup file with `set -a`.
+/// - bash 5 runs an EXIT trap of the command's with its output still sent
+///   where `logout`'s goes, so then the logout file may print too.
+/// - `set +x` keeps this out of a trace the command asked for.
+const BASH_ENDS_QUIETLY: &str = concat!(
+    r#"function exit { { set +x -- "${@-$?}"; } 2>/dev/null; "#,
+    r#"if ((BASH_SUBSHELL)) || ! shopt -q login_shell; then builtin exit "$@"; "#,
+    r#"elif [[ $(trap -p EXIT) ]]; then builtin logout "$@"; "#,
+    r#"else builtin logout "$@" >/dev/null; fi; }; "#
+);
+
+/// The same for zsh, which says nothing but runs `~/.zlogout` at every end.
+/// The startup files ran by now, so this turns off only that one. A shell
+/// that isn't zsh after all says nothing about it.
+const ZSH_ENDS_QUIETLY: &str = "unsetopt rcs 2>/dev/null; ";
 
 /// The script for a PowerShell run: the marker, no pager and `command`,
 /// as [`marker::after_marker`] gives a POSIX shell, then an exit with the
@@ -596,11 +626,17 @@ mod tests {
         assert_eq!(start_args_for(Some(Shell::Bash)), args(&["-l"]));
         assert_eq!(start_args_for(Some(Shell::GitBash)), args(&["-l", "-i"]));
         assert_eq!(start_args_for(Some(Shell::PowerShell)), args(&["-NoLogo"]));
-        let posix = marker::after_marker("ls");
-        assert_eq!(
-            run_args_for(Some(Shell::GitBash), "ls", 1),
-            args(&["-ilc", &posix])
-        );
+        // Each shell that says something as it ends is told not to first.
+        for (shell, quietly) in [
+            (Some(Shell::Bash), BASH_ENDS_QUIETLY),
+            (Some(Shell::GitBash), BASH_ENDS_QUIETLY),
+            (Some(Shell::Zsh), ZSH_ENDS_QUIETLY),
+            (Some(Shell::Fish), ""),
+            (None, ""),
+        ] {
+            let script = marker::after_marker(&format!("{quietly}ls"));
+            assert_eq!(run_args_for(shell, "ls", 1), args(&["-ilc", &script]));
+        }
         let run = powershell_run("git log # all of it", 1);
         assert_eq!(
             run_args_for(Some(Shell::PowerShell), "git log # all of it", 1),
