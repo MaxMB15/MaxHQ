@@ -7,6 +7,7 @@ import type { DayUsage, Timestamp } from "../bindings";
 import { mockUsageDays, noUsageDays } from "../data/mock-usage-days";
 import { DEVBOX, MAC } from "../data/mock-view";
 import type { Ask } from "../data/request-source";
+import { i18n } from "../i18n";
 import { device, entities, link, NOW } from "../test/build";
 import { applySnapshot } from "../view/replica";
 
@@ -16,6 +17,7 @@ import {
 	calendarDays,
 	countUsage,
 	dayBounds,
+	dayByKey,
 	dayText,
 	KEEP_MS,
 	keptUsage,
@@ -232,15 +234,61 @@ describe("the usage calendar", () => {
 		const usage = days.map((_, i) => (i >= days.length - 2 ? used(42, 7) : used(0, 0)));
 		const calendar = buildCalendar(days, usage);
 		const today = calendar.weeks.at(-1)?.[2];
-		expect(today && dayText(today)).toBe("Dec 2: 42 turns, 7 agents");
+		expect(today && dayText(today)).toBe("42 turns on Wednesday, December 2, 2026 · 7 agents");
 		const first = calendar.weeks[0]?.[0];
-		expect(first && dayText(first)).toMatch(/: no turns$/);
+		expect(first && dayText(first)).toBe("No turns on Monday, December 1, 2025");
 		expect(dayText({ date: new Date(2026, 0, 5), turns: 1, agents: 1, level: 1 })).toBe(
-			"Jan 5: 1 turn, 1 agent"
+			"1 turn on Monday, January 5, 2026 · 1 agent"
 		);
 		expect(summaryText(calendar)).toBe(
 			"84 turns in the last year · Longest streak: 2 days · Current streak: 2 days"
 		);
+	});
+
+	it("says a day the way each language writes its date", async () => {
+		const busy = { date: new Date(2026, 11, 24), turns: 12, agents: 1, level: 4 } as const;
+		const quiet = { ...busy, turns: 0, agents: 0, level: 0 } as const;
+		const said: Record<string, readonly [string, string]> = {
+			en: [
+				"12 turns on Thursday, December 24, 2026 · 1 agent",
+				"No turns on Thursday, December 24, 2026",
+			],
+			nl: [
+				"12 beurten op donderdag 24 december 2026 · 1 agent",
+				"Geen beurten op donderdag 24 december 2026",
+			],
+			de: [
+				"12 Züge am Donnerstag, 24. Dezember 2026 · 1 Agent",
+				"Keine Züge am Donnerstag, 24. Dezember 2026",
+			],
+			fr: [
+				"12 tours le jeudi 24 décembre 2026 · 1 agent",
+				"Aucun tour le jeudi 24 décembre 2026",
+			],
+			es: [
+				"12 turnos el jueves, 24 de diciembre de 2026 · 1 agente",
+				"Ningún turno el jueves, 24 de diciembre de 2026",
+			],
+		};
+		try {
+			for (const [language, texts] of Object.entries(said)) {
+				await i18n.changeLanguage(language);
+				expect([dayText(busy), dayText(quiet)]).toEqual(texts);
+			}
+		} finally {
+			await i18n.changeLanguage("en");
+		}
+	});
+
+	it("goes from day to day by key, and stays where there's no day", () => {
+		const count = 370;
+		const from = (index: number) => (key: string) => dayByKey(key, index, count);
+		const arrows = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
+		expect(arrows.map(from(100))).toEqual([99, 101, 93, 107]);
+		// Out of a week's first and last day the arrows go on in the next week.
+		expect(arrows.map(from(0))).toEqual([0, 1, 0, 7]);
+		expect(arrows.map(from(369))).toEqual([368, 369, 362, 369]);
+		expect(["Home", "End", "a", "Tab"].map(from(100))).toEqual([0, 369, null, null]);
 	});
 
 	it("lists each linked device, this Mac first, with whether it's connected", () => {

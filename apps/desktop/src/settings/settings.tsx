@@ -66,10 +66,12 @@ export const SettingsButton = () => {
 			</button>
 			<Dialog.Portal>
 				<Dialog.Backdrop className="fixed inset-0 z-[120] bg-scrim transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
+				{/* Centered by its margins, since a transform by half its size can
+				    land between two of the screen's pixels and blur what's inside. */}
 				<Dialog.Popup
 					ref={popup}
 					aria-label={translate("Settings")}
-					className="fixed top-1/2 left-1/2 z-[121] h-[min(720px,calc(100vh-64px))] w-[min(980px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-xl border border-input bg-card shadow-popup outline-none"
+					className="fixed inset-0 z-[121] m-auto h-[min(720px,calc(100vh-64px))] w-[min(980px,calc(100vw-32px))] overflow-hidden rounded-xl border border-input bg-card shadow-popup outline-none"
 				>
 					<SettingsWindow />
 				</Dialog.Popup>

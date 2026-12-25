@@ -17,6 +17,7 @@ import { watchBindings } from "./keys/bindings";
 import * as native from "./native";
 import { watchContextMenu, watchReloadKeys } from "./native/context-guard";
 import { appOs } from "./native/platform";
+import { watchDevicePixel } from "./native/zoom";
 import { watchRawClipboard } from "./raw-clipboard/actions";
 import { watchClipboardPrefs } from "./raw-clipboard/prefs";
 import "./styles/globals.css";
@@ -39,6 +40,7 @@ watchContextMenu();
 watchReloadKeys();
 watchWindowScroll();
 watchBindings();
+watchDevicePixel();
 watchInterfaceSize();
 // Before anything else listens for keys, so the raw text keys come first.
 watchClipboardPrefs();

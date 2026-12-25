@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Shell } from "@/App";
@@ -53,15 +53,17 @@ const openSettings = async (answer: Answer = today) => {
 	return { source, dialog, nav, calendar };
 };
 
+// The names of two squares. The tests find them by label, since a role query
+// over 371 squares is slow in jsdom.
+const BUSY = "42 turns on Sunday, October 25, 2026 · 7 agents";
+const QUIET = "No turns on Saturday, October 24, 2026";
+
 describe("the usage calendar", () => {
-	it("shows the year at the top of Settings, with each day's turns on hover", async () => {
+	it("shows the year at the top of Settings, each day with its turns", async () => {
 		const { source, calendar } = await openSettings();
 
-		// Titles, not roles: a role query over 371 squares is slow in jsdom.
-		const square = await within(calendar).findByTitle("Oct 25: 42 turns, 7 agents");
-		expect(square).toHaveAttribute("role", "img");
-		expect(square).toHaveAccessibleName("Oct 25: 42 turns, 7 agents");
-		expect(within(calendar).getByTitle("Oct 24: no turns")).toBeInTheDocument();
+		expect(await within(calendar).findByLabelText(BUSY)).toHaveAttribute("role", "gridcell");
+		expect(within(calendar).getByLabelText(QUIET)).toBeInTheDocument();
 		expect(
 			within(calendar).getByText(
 				"42 turns in the last year · Longest streak: 1 day · Current streak: 1 day"
@@ -78,10 +80,60 @@ describe("the usage calendar", () => {
 		expect(bounds?.at(-2)).toBe(new Date(NOW).setHours(0, 0, 0, 0));
 	});
 
+	it("says a day over its square as you point, and draws none of the squares for it", async () => {
+		const { calendar } = await openSettings();
+		const busy = await within(calendar).findByLabelText(BUSY);
+		const quiet = within(calendar).getByLabelText(QUIET);
+		expect(busy).not.toHaveAttribute("title");
+		const formats: { format: unknown } = Intl.DateTimeFormat.prototype;
+		const dates = vi.spyOn(formats, "format", "get");
+
+		fireEvent.pointerOver(busy);
+		expect(await screen.findByText(BUSY)).toBeInTheDocument();
+		fireEvent.pointerOver(quiet);
+		expect(await screen.findByText(QUIET)).toBeInTheDocument();
+		expect(screen.queryByText(BUSY)).toBeNull();
+		// A name between the squares isn't a day.
+		fireEvent.pointerOver(within(calendar).getByText("Wed"));
+		await waitFor(() => expect(screen.queryByText(QUIET)).toBeNull());
+		fireEvent.pointerOver(busy);
+		expect(await screen.findByText(BUSY)).toBeInTheDocument();
+		fireEvent.pointerLeave(busy.closest('[role="grid"]')!);
+		await waitFor(() => expect(screen.queryByText(BUSY)).toBeNull());
+
+		// Drawing the squares once would write a date for each.
+		const squares = calendar.querySelectorAll("[data-day]").length;
+		expect(dates.mock.calls.length).toBeLessThan(squares);
+		dates.mockRestore();
+	});
+
+	it("is one stop for Tab, with today first, and goes from day to day by arrow", async () => {
+		const { dialog, calendar } = await openSettings();
+		const busy = await within(calendar).findByLabelText(BUSY);
+		const quiet = within(calendar).getByLabelText(QUIET);
+		const stops = () => [...calendar.querySelectorAll('[tabindex="0"]')];
+		expect(stops()).toEqual([busy]);
+
+		act(() => busy.focus());
+		expect(await screen.findByText(BUSY)).toBeInTheDocument();
+		expect(fireEvent.keyDown(busy, { key: "ArrowUp" })).toBe(false);
+		expect(quiet).toHaveFocus();
+		expect(stops()).toEqual([quiet]);
+		expect(await screen.findByText(QUIET)).toBeInTheDocument();
+		fireEvent.keyDown(quiet, { key: "ArrowLeft" });
+		expect(document.activeElement).toHaveAccessibleName(
+			"No turns on Saturday, October 17, 2026"
+		);
+
+		// Esc closes Settings, as it does without a tooltip.
+		fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+		await waitFor(() => expect(dialog).not.toBeInTheDocument());
+	});
+
 	it("names the months over the weeks and every other weekday", async () => {
 		const { calendar } = await openSettings();
 
-		await within(calendar).findByTitle(/^Oct 25:/);
+		await within(calendar).findByLabelText(BUSY);
 		for (const name of ["Nov", "Jan", "Oct", "Mon", "Wed", "Fri", "Less", "More"])
 			expect(within(calendar).getByText(name)).toBeInTheDocument();
 	});
@@ -89,14 +141,12 @@ describe("the usage calendar", () => {
 	it("keeps the count when Settings opens again soon after", async () => {
 		const { source, dialog, calendar } = await openSettings();
 
-		await within(calendar).findByTitle(/^Oct 25:/);
+		await within(calendar).findByLabelText(BUSY);
 		fireEvent.keyDown(dialog, { key: "Escape" });
 		await waitFor(() => expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull());
 		const again = await openSettingsWindow();
 		const reopened = within(again.dialog).getByRole("region", { name: "Activity" });
-		expect(
-			await within(reopened).findByTitle("Oct 25: 42 turns, 7 agents")
-		).toBeInTheDocument();
+		expect(await within(reopened).findByLabelText(BUSY)).toBeInTheDocument();
 		expect(source.usageDays).toHaveBeenCalledTimes(2);
 	});
 

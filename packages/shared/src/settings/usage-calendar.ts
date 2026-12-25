@@ -242,6 +242,8 @@ export type MonthLabel = { readonly week: number; readonly date: Date };
 
 /** What the calendar shows. */
 export type UsageCalendar = {
+	/** Every day through today, oldest first. */
+	readonly days: readonly CalendarDay[];
 	/** Each week's seven days from the first day of the week, null past today. */
 	readonly weeks: readonly (readonly (CalendarDay | null)[])[];
 	readonly months: readonly MonthLabel[];
@@ -272,6 +274,7 @@ export const buildCalendar = (days: readonly Date[], usage: readonly DayUsage[])
 		return date && date.getDate() <= WEEK ? [{ week: w, date }] : [];
 	});
 	return {
+		days: squares,
 		weeks,
 		months,
 		weekdays: days.slice(0, WEEK),
@@ -281,21 +284,49 @@ export const buildCalendar = (days: readonly Date[], usage: readonly DayUsage[])
 };
 
 /**
+ * The day a key goes to from the one at `index` of `count`, or null for a key
+ * that doesn't move. The arrows go a day up or down a week and a week to
+ * either side, and stay where there's no such day. Home is the first day and
+ * End is today.
+ */
+export const dayByKey = (key: string, index: number, count: number): number | null => {
+	const go = (to: number) => (to >= 0 && to < count ? to : index);
+	switch (key) {
+		case "ArrowUp":
+			return go(index - 1);
+		case "ArrowDown":
+			return go(index + 1);
+		case "ArrowLeft":
+			return go(index - WEEK);
+		case "ArrowRight":
+			return go(index + WEEK);
+		case "Home":
+			return go(0);
+		case "End":
+			return go(count - 1);
+		default:
+			return null;
+	}
+};
+
+/**
  * How a square names its day. Make one for the whole calendar and pass it
  * to `dayText`: making a formatter takes far longer than using one.
  */
 export const dayFormat = (): Intl.DateTimeFormat =>
-	dateFormatter({ month: "short", day: "numeric" });
+	dateFormatter({ weekday: "long", month: "long", day: "numeric", year: "numeric" });
 
-/** What a square says when you hover or tap it, such as "Dec 1: 42 turns, 7 agents". */
+/**
+ * What a square says when you point at it or tap it, such as "42 turns on
+ * Tuesday, December 1, 2026 · 7 agents".
+ */
 export const dayText = (day: CalendarDay, format = dayFormat()): string => {
 	const date = format.format(day.date);
-	if (day.turns === 0) return t("{{date}}: no turns", { date });
-	return t("{{date}}: {{turns}}, {{agents}}", {
-		date,
-		turns: t("{{count, number}} turn", { count: day.turns }),
-		agents: t("{{count, number}} agent", { count: day.agents }),
-	});
+	if (day.turns === 0) return t("No turns on {{date}}", { date });
+	return [
+		t("{{count, number}} turns on {{date}}", { count: day.turns, date }),
+		t("{{count, number}} agent", { count: day.agents }),
+	].join(" · ");
 };
 
 /** The line under the calendar: the year's turns and the streaks. */
