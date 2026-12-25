@@ -101,6 +101,8 @@ export const HIDDEN = [
 	{ from: "apps/desktop/src/data/tauri-commands.ts", crates: ["maxhq-desktop"] },
 	// The Tauri crate's dev runner test runs this script.
 	{ from: "apps/desktop/scripts/dev-app.sh", crates: ["maxhq-desktop"] },
+	// The speech engine's test reads which engine is pinned.
+	{ from: "crates/speech/src/pins.json", tests: ["scripts/release/speech-engine.test.mjs"] },
 	// maxhq-mobile checks its push sealing against maxd's vectors.
 	{ from: "crates/daemon/fixtures/push-vectors.json", crates: ["maxhq-mobile"] },
 	// The shared branch name test reads the cases maxd checks.

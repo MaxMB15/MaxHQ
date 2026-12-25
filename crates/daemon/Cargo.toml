@@ -23,6 +23,7 @@ jiff.workspace = true
 # openssh can't run.
 maxhq-client = { workspace = true, features = ["system-ssh", "tailscale"] }
 maxhq-core.workspace = true
+maxhq-fetch.workspace = true
 maxhq-hold.workspace = true
 maxhq-os.workspace = true
 maxhq-protocol.workspace = true

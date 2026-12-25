@@ -85,6 +85,12 @@ if [ "$designated" != "anchor apple generic and identifier com.maxagenthq.maxhq 
   its designated requirement names more than its identifier and team: $designated"
 fi
 
+# Without it, macOS refuses the microphone to the app without asking you.
+if ! codesign -d --entitlements - "$app" 2>/dev/null | grep -q com.apple.security.device.audio-input; then
+	problems="$problems
+  it lacks the entitlement for the microphone, so speech to text can't work"
+fi
+
 if [ -n "$dmg" ]; then
 	codesign --verify --strict --verbose=2 "$dmg"
 	dmg_team=$(team_of "$dmg")

@@ -22,8 +22,10 @@ tauri-build = { version = "2.7", features = [] }
 [dependencies]
 maxhq-app = { workspace = true, features = ["desktop"] }
 maxhq-core = { workspace = true }
+maxhq-fetch = { workspace = true }
 maxhq-os = { workspace = true }
 maxhq-protocol = { workspace = true }
+maxhq-speech = { workspace = true }
 maxhq-system-model = { workspace = true }
 # Fetches the fleet's signature from the release, as fleet_signature.rs
 # says. Both are already in the build through the updater plugin.
@@ -42,6 +44,11 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
+
+# The microphone, and the system's audio library with it, only where speech
+# to text works.
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+maxhq-speech = { workspace = true, features = ["mic"] }
 
 # Notifications on macOS go through UNUserNotificationCenter directly, so a
 # click can say which agent it was for. The composer's spell check, menu,
@@ -71,13 +78,23 @@ objc2-app-kit = { workspace = true, features = [
     "NSWindow",
     "NSWorkspace",
 ] }
-objc2-core-foundation = { workspace = true, features = ["std", "CFCGTypes"] }
+objc2-core-foundation = { workspace = true, features = [
+    "std",
+    "CFCGTypes",
+    "CFDictionary",
+    "CFNumber",
+    "CFString",
+] }
 objc2-core-graphics = { workspace = true, features = [
     "std",
     "CGBitmapContext",
     "CGColorSpace",
     "CGContext",
+    "CGDirectDisplay",
+    "CGDisplayConfiguration",
     "CGImage",
+    "CGSession",
+    "libc",
 ] }
 objc2-foundation = { workspace = true }
 objc2-quick-look-thumbnailing = { workspace = true, features = [

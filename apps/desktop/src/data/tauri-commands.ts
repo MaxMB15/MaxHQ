@@ -4,7 +4,7 @@
 import { invoke as __TAURI_INVOKE, Channel } from "@tauri-apps/api/core";
 import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
-import type { ActionOutcome, AgentId, AppUpdate, AppUpdateChanged, AttachmentPickerLabels, ClipboardEdit, CommandError, CopiedProject, CopyTarget, DeviceId, Downloaded, FleetProgress, FocusAgent, FullDiskAccess, KeyHome, KeyHomeState, LinkId, MediaFile, MissingDictionary, Misspelling, ModelState, ModelTurn, NativeError, NotificationAccess, NotificationPrefs, OpenAsked, PathInfo, Request, Response, RunKey, SampleFolder, SavedExport, SetupProgress, SetupSecret, SpellingChoice, SpellingMenuLabels, TimelineMessage, TransferProgress, UpdatePrefs, UpdateStatus, UploadTarget, ViewChanged, WebviewPoint, WorkflowMessage, WorkspaceId } from "@maxhq/shared/bindings";
+import type { ActionOutcome, AgentId, AppUpdate, AppUpdateChanged, AttachmentPickerLabels, ClipboardEdit, CommandError, CopiedProject, CopyTarget, DeviceId, DictationEvent, DictationStart, Downloaded, FleetProgress, FocusAgent, FullDiskAccess, KeyHome, KeyHomeState, LinkId, MediaFile, MicrophoneAccess, MissingDictionary, Misspelling, ModelState, ModelTurn, NativeError, NotificationAccess, NotificationPrefs, OpenAsked, PathInfo, Request, Response, RunKey, SampleFolder, SavedExport, SetupProgress, SetupSecret, SpeechChanged, SpeechChoices, SpeechPrefs, SpeechState, SpellingChoice, SpellingMenuLabels, TimelineMessage, TransferProgress, UpdatePrefs, UpdateStatus, UploadTarget, ViewChanged, WebviewPoint, WorkflowMessage, WorkspaceId } from "@maxhq/shared/bindings";
 
 /** Commands */
 export const commands = {
@@ -240,6 +240,53 @@ export const commands = {
 	screenOn: () => __TAURI_INVOKE<boolean | null>("screen_on"),
 	/**  Turns the sun on or off. It lasts across restarts. */
 	setScreenOn: (on: boolean) => typedError<null, NativeError>(__TAURI_INVOKE("set_screen_on", { on })),
+	/**  How speech to text stands. */
+	speechState: () => __TAURI_INVOKE<SpeechState>("speech_state"),
+	/**
+	 *  Looks for speech models on this computer, and lists the ones MaxHQ can
+	 *  download. Only the dialog calls it, when it opens.
+	 */
+	speechChoices: () => typedError<SpeechChoices, NativeError>(__TAURI_INVOKE("speech_choices")),
+	/**  Uses a model [`speech_choices`] found. It stays where it is. */
+	useFoundSpeechModel: (path: string) => typedError<null, NativeError>(__TAURI_INVOKE("use_found_speech_model", { path })),
+	/**
+	 *  Asks for a model file and uses it. Resolves with whether you picked
+	 *  one.
+	 */
+	pickSpeechModel: (title: string) => typedError<boolean, NativeError>(__TAURI_INVOKE("pick_speech_model", { title })),
+	/**
+	 *  Downloads a model of the catalog and uses it. It resolves once the
+	 *  download is done, paused or failed, and [`SpeechChanged`] follows it.
+	 */
+	downloadSpeechModel: (model: string) => typedError<null, NativeError>(__TAURI_INVOKE("download_speech_model", { model })),
+	/**  Pauses the download. What came is kept. */
+	pauseSpeechDownload: () => __TAURI_INVOKE<void>("pause_speech_download"),
+	/**  Stops using the model and deletes what MaxHQ downloaded. */
+	removeSpeechModel: () => typedError<null, NativeError>(__TAURI_INVOKE("remove_speech_model")),
+	/**
+	 *  Changes the settings. The model stays the one that was picked, whatever
+	 *  the page sends.
+	 */
+	setSpeechPrefs: (prefs: SpeechPrefs) => typedError<null, NativeError>(__TAURI_INVOKE("set_speech_prefs", { prefs })),
+	/**
+	 *  The names of this computer's microphones, the system's own choice
+	 *  first.
+	 */
+	microphones: () => typedError<string[], NativeError>(__TAURI_INVOKE("microphones")),
+	/**  Whether the system lets MaxHQ use the microphone. */
+	microphoneAccess: () => __TAURI_INVOKE<MicrophoneAccess>("microphone_access"),
+	/**  Opens the system's settings for the microphone. */
+	openMicrophoneSettings: () => typedError<null, NativeError>(__TAURI_INVOKE("open_microphone_settings")),
+	/**
+	 *  Starts a recording in this window that wants `words` right. `channel`
+	 *  hears about it until it's over. The first one asks the system for the
+	 *  microphone.
+	 */
+	startDictation: (words: string[], channel: Channel<DictationEvent>) => typedError<DictationStart, NativeError>(__TAURI_INVOKE("start_dictation", { words, channel })),
+	/**  Ends the recording. Its text comes through its channel. */
+	finishDictation: () => typedError<null, NativeError>(__TAURI_INVOKE("finish_dictation")),
+	/**  Forgets the recording, also while it waits for the microphone. */
+	cancelDictation: () => __TAURI_INVOKE<void>("cancel_dictation"),
 	/**
 	 *  Whether this computer may have a model of its own. It loads nothing, so
 	 *  it's fine to ask before you turned suggestions on.
@@ -275,6 +322,7 @@ export const events = {
 	appUpdateChanged: makeEvent<AppUpdateChanged, AppUpdateChanged>("app-update-changed"),
 	focusAgent: makeEvent<FocusAgent, FocusAgent>("focus-agent"),
 	openAsked: makeEvent<OpenAsked, OpenAsked>("open-asked"),
+	speechChanged: makeEvent<SpeechChanged, SpeechChanged>("speech-changed"),
 	viewChanged: makeEvent<ViewChanged, ViewChanged>("view-changed"),
 };
 
