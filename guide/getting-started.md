@@ -37,7 +37,7 @@ To make the sidebar wider or narrower, drag its edge, or give the edge focus and
 <!-- id: getting-started/command-palette -->
 <!-- covers: shortcut/open-the-command-palette -->
 
-Press ⌘K to open the command palette over the window. It finds your agents on every device, what was said in their conversations, projects, notes, devices and settings, and runs commands.
+Press ⌘K to open the command palette over the window. It finds your agents on every device, what was said in their conversations, projects, notes, devices and settings, and runs commands, such as Split right, Change the model and Commit its changes.
 
 1. Type part of what you're after. An agent matches on its title, project, device and branch, and settled agents show up too.
 2. Move through the list with the Up and Down arrows.
@@ -46,7 +46,7 @@ Press ⌘K to open the command palette over the window. It finds your agents on 
 Before you type, it lists **Needs you**, then **Opened last**, then the **Commands** used most. Type `>` first to see only commands, such as `> settle`.
 
 - Picking a project opens the New agent form for it. Picking a device opens its page, and a setting opens Settings at its card.
-- Commands such as **Settle**, **Pin**, **Snooze**, **Rename**, **Fork from here**, **Edit from your last message** and **Move to…** act on the agent you're looking at, and its name is next to them. A command that can't run now isn't in the list.
+- Commands such as **Settle**, **Pin**, **Snooze**, **Rename**, **Go to a file**, **Fork from here**, **Edit from your last message** and **Move to…** act on the agent you're looking at, and its name is next to them. A command that can't run now isn't in the list.
 - Nothing in the palette stops or deletes an agent. Those stay in the agent's own menus.
 
 **Conversations** comes last and shows up a moment after you type three letters or more. It lists the messages that hold your words, yours and the agents', with the words marked.

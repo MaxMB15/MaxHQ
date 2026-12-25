@@ -11,12 +11,12 @@ How MaxHQ tells you an agent needs you: the bell in the title bar, alerts from y
 
 <!-- id: notifications/bell -->
 
-The bell in the title bar counts the agents that need you, the same ones the badge on MaxHQ's icon counts. Click it to see them, and the notifications before them.
+The bell in the title bar counts what's under Now, as the badge on MaxHQ's icon does: the agents that need you, and the ones that finished or failed. Click it to see them, and the notifications before them. The first one has the focus, and `↑` and `↓` move between them.
 
 - Now lists the agents that need you, each with why, such as "Asking you a question", "Asks you to do something" or "Reported an error". An agent waiting on you "Stays until you answer it", and one that failed "Stays until it runs again". Click a row to open the agent at its prompt or the action it asked of you.
 - Now also has a row for each agent process that runs away with memory or CPU, saying what the agent's card says, such as "Release notes left vite running". Each counts on the badge until the process ends or someone clears it, on any device. See [Devices and links](devices.md).
 - Earlier lists past notifications from every connected device, newest first. Unread ones have a dot. Show more loads the next 20. An agent you deleted reads "This agent is gone".
-- Mark all as read marks every notification read, and Clear forgets the ones under Earlier.
+- Mark all as read marks every notification read, and Clear forgets the ones under Earlier. Both take the rows out of Now, and Undo puts them back for five seconds.
 - Notification settings opens Settings › Notifications.
 
 Opening an agent anywhere marks its notifications read. Turn off Show the badge and the bell shows no count, but a click still opens it. ⌘J still opens the next agent waiting on you.
