@@ -17,6 +17,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use maxhq_core::xml;
+use maxhq_os::net;
 use maxhq_protocol::ids::{DeviceId, IdempotencyKey, SignInId};
 use maxhq_protocol::local_models::ModelAction;
 use maxhq_protocol::message::ActionOutcome;
@@ -364,15 +365,15 @@ impl Listeners {
     }
 
     /// The next connection to either.
-    async fn accept(&self) -> std::io::Result<TcpStream> {
-        let accepted = match &self.v6 {
-            None => self.v4.accept().await,
+    async fn accept(&self) -> TcpStream {
+        let (stream, _) = match &self.v6 {
+            None => net::accept(&self.v4).await,
             Some(v6) => tokio::select! {
-                accepted = self.v4.accept() => accepted,
-                accepted = v6.accept() => accepted,
+                accepted = net::accept(&self.v4) => accepted,
+                accepted = net::accept(v6) => accepted,
             },
         };
-        accepted.map(|(stream, _)| stream)
+        stream
     }
 }
 
@@ -524,10 +525,8 @@ async fn wait(
     let mut reading = JoinSet::new();
     loop {
         tokio::select! {
-            accepted = listeners.accept() => {
-                if let Ok(stream) = accepted {
-                    reading.spawn(read_target(stream));
-                }
+            stream = listeners.accept() => {
+                reading.spawn(read_target(stream));
             }
             Some(read) = reading.join_next() => {
                 let Ok((stream, Some(target))) = read else {

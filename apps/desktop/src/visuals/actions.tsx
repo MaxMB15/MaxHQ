@@ -14,6 +14,7 @@ import { t, useI18n } from "@maxhq/shared/i18n";
 import { AppWindow, Code, Ellipsis, FileDown, type LucideIcon, RotateCw } from "lucide-react";
 import { Fragment, type MouseEvent } from "react";
 
+import { IconButton } from "@/components/ui/button";
 import { type MenuEntry, useComposerNative } from "@/composer/native";
 import {
 	Menu,
@@ -23,7 +24,6 @@ import {
 	MenuSubmenu,
 	MenuTrigger,
 } from "@/components/ui/menu";
-import { cn } from "@/lib/utils";
 import { saveExport } from "@/native/files";
 import { inApp } from "@/native/platform";
 import type { Visual } from "@maxhq/shared/visuals/fence";
@@ -134,14 +134,8 @@ export const VisualMenu = ({
 	return (
 		<Menu>
 			<MenuTrigger
-				aria-label={t("More")}
-				className={cn(
-					"grid size-[22px] shrink-0 place-items-center rounded-[5px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent data-popup-open:text-foreground",
-					className
-				)}
-			>
-				<Ellipsis aria-hidden size={14} strokeWidth={2.2} />
-			</MenuTrigger>
+				render={<IconButton icon={Ellipsis} label={t("More")} className={className} />}
+			/>
 			<MenuPopup align="end" width="sm">
 				<MenuItems actions={actions} />
 			</MenuPopup>

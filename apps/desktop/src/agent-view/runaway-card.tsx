@@ -21,10 +21,7 @@ import { useNow } from "@maxhq/shared/lib/clock";
 
 import { useServices, useView } from "@/app/services";
 import { confirmAndStop } from "@/agent-limits/stop";
-import { cn } from "@/lib/utils";
-
-const BUTTON =
-	"inline-flex h-7 shrink-0 cursor-pointer items-center rounded-md px-2.5 text-[12px] font-semibold whitespace-nowrap disabled:cursor-default disabled:opacity-60";
+import { Button } from "@/components/ui/button";
 
 const Card = ({
 	agent,
@@ -74,31 +71,24 @@ const Card = ({
 					</p>
 				) : null}
 			</div>
-			<button
-				type="button"
+			<Button
+				tone="primary"
+				size="md"
 				disabled={busy}
 				aria-label={stopQuestion(agent.title, process).action}
 				onClick={() => act(() => confirmAndStop(services, agent, process))}
-				className={cn(
-					BUTTON,
-					"bg-primary text-primary-foreground shadow-lit hover:bg-primary/90"
-				)}
 			>
 				{translate("Stop")}
-			</button>
-			<button
-				type="button"
+			</Button>
+			<Button
+				size="md"
 				disabled={busy}
 				onClick={() =>
 					act(() => letProcessRunFor(services.source, agent.id, runaway.process))
 				}
-				className={cn(
-					BUTTON,
-					"border border-input font-medium text-secondary-foreground hover:bg-accent"
-				)}
 			>
 				{translate("Let it run")}
-			</button>
+			</Button>
 		</section>
 	);
 };

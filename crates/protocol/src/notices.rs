@@ -11,6 +11,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use crate::clis::CliUpdateNotice;
 use crate::ids::{AgentId, DeviceId};
 use crate::model::DeviceRestart;
 use crate::time::Timestamp;
@@ -65,6 +66,12 @@ pub enum NoticeKind {
     /// [`crate::message::RESTART_NOTICES_SINCE`]; an older client gets none
     /// from the log.
     Restart,
+    /// An update of an agent CLI brought new models, or an automatic one
+    /// failed. It's about no agent: the title names the CLI and the device,
+    /// the summary says what happened, and [`Notice::cli_update`] holds the
+    /// details. Since [`crate::message::CLI_UPDATES_SINCE`]; an older client
+    /// gets none from the log.
+    CliUpdate,
 }
 
 /// One alert a device raised.
@@ -95,6 +102,11 @@ pub struct Notice {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub restart: Option<DeviceRestart>,
+    /// Which CLI updated to what, for a [`NoticeKind::CliUpdate`], so its
+    /// row can say it in your language. None for any other notice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub cli_update: Option<CliUpdateNotice>,
 }
 
 /// What [`crate::ClientMessage::Notices`] asks of a device's log.
@@ -193,6 +205,7 @@ mod tests {
                     at: Timestamp(1_000),
                     read_at: None,
                     restart: None,
+                    cli_update: None,
                 }],
                 total: 3,
                 unread: 1,
@@ -236,6 +249,7 @@ mod tests {
             at: Timestamp(2_000),
             read_at: None,
             restart: None,
+            cli_update: None,
         };
         let wire = serde_json::to_value(&notice).unwrap();
         assert_eq!(wire["agent"], json!(null));
@@ -263,10 +277,56 @@ mod tests {
             at: Timestamp(3_000),
             read_at: None,
             restart: Some(restart),
+            cli_update: None,
         };
         let wire = serde_json::to_value(&notice).unwrap();
         assert_eq!(wire["kind"], json!("restart"));
         assert_eq!(wire["restart"]["resumed"], json!([AGENT]));
+        assert_eq!(serde_json::from_value::<Notice>(wire).unwrap(), notice);
+    }
+    #[test]
+    fn a_cli_update_notice_names_the_version_and_its_models() {
+        let mut notice = Notice {
+            id: 10,
+            device: DEVICE.parse().unwrap(),
+            agent: None,
+            kind: NoticeKind::CliUpdate,
+            title: "Claude on studio-mac".into(),
+            project: None,
+            summary: Some("Updated to 2.1.358, with Opus 5.6.".into()),
+            at: Timestamp(4_000),
+            read_at: None,
+            restart: None,
+            cli_update: Some(CliUpdateNotice {
+                tool: crate::model::Tool::Claude,
+                version: "2.1.358".into(),
+                new_models: vec!["Opus 5.6".into()],
+                failed: None,
+            }),
+        };
+        let wire = serde_json::to_value(&notice).unwrap();
+        assert_eq!(wire["kind"], json!("cli_update"));
+        assert_eq!(
+            wire["cli_update"],
+            json!({ "tool": "claude", "version": "2.1.358", "new_models": ["Opus 5.6"] })
+        );
+        assert_eq!(serde_json::from_value::<Notice>(wire).unwrap(), notice);
+
+        notice.cli_update = Some(CliUpdateNotice {
+            tool: crate::model::Tool::Codex,
+            version: "0.180.0".into(),
+            new_models: Vec::new(),
+            failed: Some("The download didn't match its checksum".into()),
+        });
+        let wire = serde_json::to_value(&notice).unwrap();
+        assert_eq!(
+            wire["cli_update"],
+            json!({
+                "tool": "codex",
+                "version": "0.180.0",
+                "failed": "The download didn't match its checksum",
+            })
+        );
         assert_eq!(serde_json::from_value::<Notice>(wire).unwrap(), notice);
     }
 }

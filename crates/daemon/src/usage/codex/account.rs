@@ -82,6 +82,7 @@ pub fn initial(home: &Home, hub: &Hub) -> Account {
         origin: None,
         model_server: None,
         reset_notice: None,
+        models_version: None,
     }
 }
 
@@ -415,6 +416,7 @@ fn login(read: &Value) -> Result<(Option<String>, Option<String>), Error> {
 mod tests {
     use super::super::app_server::tests::FakeHome;
     use super::*;
+    use crate::testing::settles;
     use maxhq_protocol::ids::{BootId, DeviceId};
     use maxhq_protocol::model::{Device, Usage, UsageSource};
     use maxhq_protocol::state::EntityKey;
@@ -496,23 +498,14 @@ mod tests {
     /// The account entity once a check has worked or failed.
     async fn account_in(hub: &Hub, home: &Home) -> Option<Account> {
         let id = home.account(hub.device().id);
-        for _ in 0..200 {
-            let found = hub
-                .snapshot()
-                .entities
-                .into_iter()
-                .find_map(|entity| match entity {
-                    Entity::Account(account) if account.id == id => Some(account),
-                    _ => None,
-                });
-            if let Some(account) = found
-                && (account.usage.is_some() || account.usage_failure.is_some())
-            {
-                return Some(account);
+        let checked = || match hub.get(&EntityKey::Account(id)) {
+            Some(Entity::Account(account)) => {
+                (account.usage.is_some() || account.usage_failure.is_some()).then_some(account)
             }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-        None
+            _ => None,
+        };
+        settles(|| checked().is_some()).await;
+        checked()
     }
 
     #[tokio::test]
@@ -570,21 +563,11 @@ mod tests {
                 .count()
         };
         hub.send(Command::RefreshUsage(None));
-        for _ in 0..200 {
-            if sent("account/rateLimits/read") >= 2 {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
+        settles(|| sent("account/rateLimits/read") >= 2).await;
         assert_eq!(sent("account/rateLimits/read"), 2);
         assert_eq!(sent("model/list"), 2, "a check doesn't list them again");
         assert_eq!(sent("initialize"), 2, "each check starts its own");
-        for _ in 0..200 {
-            if fake.stops() >= 2 {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
+        settles(|| fake.stops() >= 2).await;
         assert_eq!(fake.stops(), 2, "each check stops its app-server");
         task.abort();
     }
@@ -618,13 +601,8 @@ mod tests {
                 .iter()
                 .any(|request| request["method"] == method)
         };
-        for _ in 0..200 {
-            if read("account/rateLimits/read") {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-        assert!(read("account/rateLimits/read"), "a refresh always reads");
+        let read_again = settles(|| read("account/rateLimits/read")).await;
+        assert!(read_again, "a refresh always reads");
         task.abort();
     }
 
@@ -668,12 +646,7 @@ mod tests {
     /// The rate-limit reads once `checks` checks have stopped their
     /// app-servers, after a little longer so a read too many shows.
     async fn reads(fake: &FakeHome, checks: usize) -> Vec<bool> {
-        for _ in 0..200 {
-            if fake.stops() >= checks {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
+        settles(|| fake.stops() >= checks).await;
         tokio::time::sleep(Duration::from_millis(150)).await;
         limit_reads(fake)
     }

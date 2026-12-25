@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use maxhq_hold::{
     ChildState, ConnectError, Connection, Detach, Dirs, Ended, Ensured, Event, Events, Exit, Found,
-    Framing, Holds, Launch, Limits, Line, Secret, SpawnError, WriteError, WriteOutcome,
+    Framing, Holds, Launch, Limits, Line, Proven, Secret, SpawnError, WriteError, WriteOutcome,
 };
 use maxhq_protocol::ids::SessionId;
 use serde_json::{json, Value};
@@ -730,6 +730,39 @@ pub(crate) async fn a_killed_holder_ends_with_an_unknown_exit(ctx: Ctx) {
     let again = holds.connect(session, None).await.unwrap();
     assert_eq!(again.hello.child, ChildState::Exited(exit));
     assert_eq!(again.hello.last_seq, 1);
+}
+
+pub(crate) async fn a_running_holder_proves_itself_once(ctx: Ctx) {
+    let holds = ctx.holds();
+    let mut proven = Proven::default();
+    assert!(holds.running(&mut proven).await.unwrap().is_empty());
+    let (one, first) = ctx.start(Framing::ClaudeStreamJson).await;
+    let (two, second) = ctx.start(Framing::JsonRpc).await;
+    let mut both = vec![
+        (one, first.hello.holder_pid),
+        (two, second.hello.holder_pid),
+    ];
+    both.sort();
+    assert_eq!(holds.running(&mut proven).await.unwrap(), both);
+
+    // Without its key a holder turns every hello away, so one that was
+    // asked again wouldn't be found.
+    for (session, _) in &both {
+        fs::remove_file(ctx.session_dir(*session).join("holder.key")).unwrap();
+    }
+    assert_eq!(holds.running(&mut proven).await.unwrap(), both);
+    let asked = holds.running(&mut Proven::default()).await.unwrap();
+    assert!(asked.is_empty(), "a caller that knows neither asks them");
+
+    // One that ends is no longer listed.
+    let gone = second.hello.holder_pid;
+    crate::imp::kill(gone);
+    eventually("the holder going", || !maxhq_os::proc::alive(gone)).await;
+    assert_eq!(
+        holds.running(&mut proven).await.unwrap(),
+        [(one, first.hello.holder_pid)]
+    );
+    first.writer.stop(Duration::from_secs(5)).await.unwrap();
 }
 
 pub(crate) async fn a_running_session_cant_be_forgotten(ctx: Ctx) {

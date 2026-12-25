@@ -12,11 +12,12 @@ import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 import { Plus, X } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { Button, buttonLook, IconButton } from "@/components/ui/button";
 import { Group as TickGroup, Tick } from "@/agent-tools/scope-fields";
 import { CopyButton } from "@/components/copy-button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Picker } from "@/new-agent/picker";
-import { FIELD, Label, SECONDARY } from "@/settings/controls";
+import { FIELD, Label } from "@/settings/controls";
 import { cn } from "@/lib/utils";
 import type { DeviceTasks } from "@maxhq/shared/bindings";
 import {
@@ -117,7 +118,7 @@ export const HookUrl = ({ url }: { url: string }) => {
 				>
 					{url}
 				</code>
-				<CopyButton text={url} label={t("Copy URL")} className={SECONDARY} />
+				<CopyButton text={url} label={t("Copy URL")} className={buttonLook()} />
 			</div>
 			<Hint>{t("Copy it now. MaxHQ shows it only once, and Rotate makes a new one.")}</Hint>
 		</div>
@@ -169,7 +170,7 @@ export const AddressNote = ({
 								<CopyButton
 									text={step.command}
 									label={t("Copy command")}
-									className={SECONDARY}
+									className={buttonLook()}
 								/>
 							</span>
 						) : null}
@@ -306,14 +307,12 @@ const FilterRow = ({
 					className={cn(FIELD, "min-w-0 flex-1 font-mono text-xs")}
 				/>
 			)}
-			<button
-				type="button"
-				aria-label={t("Remove filter {{value1}}", { value1: formatNumber(index + 1) })}
+			<IconButton
+				icon={X}
+				label={t("Remove filter {{value1}}", { value1: formatNumber(index + 1) })}
 				onClick={onRemove}
-				className="grid size-[30px] shrink-0 place-items-center rounded-[7px] text-secondary-foreground hover:bg-secondary"
-			>
-				<X aria-hidden size={14} />
-			</button>
+				size="lg"
+			/>
 		</div>
 	);
 };
@@ -344,13 +343,9 @@ export const PromptFields = ({ draft, edit }: { draft: TaskDraft; edit: Edit }) 
 							"Free text, such as a title or a comment, comes framed as untrusted data, but it can still try to steer the agent. The safe default leaves it out until you allow each field."
 						)}
 					</span>
-					<button
-						type="button"
-						className={cn(SECONDARY, "self-start")}
-						onClick={() => edit({ fields: [] })}
-					>
+					<Button className="self-start" onClick={() => edit({ fields: [] })}>
 						{t("Use the safe default")}
-					</button>
+					</Button>
 				</div>
 			) : null}
 			{used.length === 0 ? (
@@ -419,15 +414,14 @@ export const RulesFields = ({ draft, edit }: { draft: TaskDraft; edit: Edit }) =
 						/>
 					))
 				)}
-				<button
-					type="button"
-					className={cn(SECONDARY, "self-start")}
+				<Button
+					className="self-start"
 					disabled={draft.filters.length >= MAX_FILTERS}
 					onClick={() => edit({ filters: [...draft.filters, emptyFilter()] })}
 				>
 					<Plus aria-hidden size={13} />
 					{t("Add filter")}
-				</button>
+				</Button>
 			</div>
 			<div className="grid grid-cols-2 gap-3">
 				<TextField

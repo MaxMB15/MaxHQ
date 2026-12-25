@@ -101,6 +101,10 @@ const NOT_FOR_RUN_GATES: &str = "Only the MaxHQ app and phones that proved their
 const NOT_FOR_FORKS: &str = "Only the MaxHQ app and phones that proved their keys may fork an \
                              agent on this device.";
 
+/// The refusal for queuing a switch from anything but the app or a phone.
+const NOT_FOR_SWITCHES: &str = "Only the MaxHQ app and phones that proved their keys may queue a \
+                                switch of an agent on this device.";
+
 /// The refusal for taking an agent back from anything but the app or a
 /// phone.
 const NOT_FOR_REWINDS: &str = "Only the MaxHQ app and phones that proved their keys may take an \
@@ -906,6 +910,7 @@ impl Connection {
                     | ClientMessage::InstallUpdate { .. }
                     | ClientMessage::InstallTool { .. }
                     | ClientMessage::UpdateTools { .. }
+                    | ClientMessage::RollBackTool { .. }
                     | ClientMessage::RemoveTool { .. }
                     | ClientMessage::UploadBegin {
                         source: UploadSource::DevicePath { .. },
@@ -1592,6 +1597,8 @@ impl Connection {
             // Updates, tools, load and diagnostics belong to the fleet.
             message @ (ClientMessage::InstallUpdate { key, .. }
             | ClientMessage::UpdateTools { key, .. }
+            | ClientMessage::CheckTools { key }
+            | ClientMessage::RollBackTool { key, .. }
             | ClientMessage::InstallTool { key, .. }
             | ClientMessage::RemoveTool { key, .. }
             | ClientMessage::AcceptLicense { key, .. }
@@ -1605,6 +1612,12 @@ impl Connection {
             // one. A phone needs its switch on, as the gate above says.
             message @ ClientMessage::ForkAgent { .. } if self.terminal_caller().is_none() => {
                 self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_FORKS)
+                    .await
+            }
+            // Nor do they queue a switch, or an agent could pick what it
+            // runs on itself.
+            message @ ClientMessage::SwitchAgent { .. } if self.terminal_caller().is_none() => {
+                self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_SWITCHES)
                     .await
             }
             // Nor do they take an agent back to a message, or look what that
@@ -1636,6 +1649,7 @@ impl Connection {
             | ClientMessage::SetPermission { .. }
             | ClientMessage::SetModel { .. }
             | ClientMessage::SetEffort { .. }
+            | ClientMessage::SwitchAgent { .. }
             | ClientMessage::StopAgent { .. }
             | ClientMessage::DeleteAgent { .. }
             | ClientMessage::RenameAgent { .. }
@@ -2359,6 +2373,7 @@ pub(crate) mod tests {
         Activity, Agent, AgentLink, Control, Device, Vendor, Workspace, WorkspaceLocation,
     };
     use maxhq_protocol::state::{Change, Entity, EntityKey, Replica};
+    use maxhq_protocol::switching::{SwitchAsk, SwitchChange};
     use maxhq_protocol::time::Timestamp;
     use maxhq_protocol::timeline::TimelineUpdate;
     use maxhq_protocol::usage_days::DayUsage;
@@ -2425,6 +2440,8 @@ pub(crate) mod tests {
             update: None,
             worktree: None,
             ended_with: None,
+            cli: None,
+            queued_switch: None,
         })
     }
 
@@ -3775,7 +3792,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn only_the_app_and_proven_phones_may_fork_an_agent_or_take_one_back() {
+    async fn only_the_app_and_proven_phones_may_fork_switch_or_take_back_an_agent() {
         let served = serve();
         let key = IdempotencyKey::derive;
         let agent = AgentId::derive("nobody");
@@ -3810,6 +3827,13 @@ pub(crate) mod tests {
                 key: key("open"),
                 agent,
                 marker: maxhq_protocol::timeline::ItemId("maxhq-rewind-1".into()),
+            },
+            ClientMessage::SwitchAgent {
+                key: key("switch"),
+                agent,
+                ask: SwitchAsk::Queue {
+                    change: SwitchChange::Restart { on: true },
+                },
             },
         ];
 
@@ -4426,6 +4450,13 @@ pub(crate) mod tests {
                     tool: Tool::Claude,
                     place: ToolPlace::Host,
                 }],
+            },
+            ClientMessage::RollBackTool {
+                key: key("roll-back-tool"),
+                target: ToolTarget {
+                    tool: Tool::Claude,
+                    place: ToolPlace::Host,
+                },
             },
             ClientMessage::RemoveTool {
                 key: key("remove"),

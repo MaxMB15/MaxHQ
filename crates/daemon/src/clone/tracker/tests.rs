@@ -16,7 +16,7 @@ use super::*;
 use crate::testing::TempDir;
 
 /// How long a test waits for anything before failing.
-const WAIT: Duration = Duration::from_secs(10);
+const WAIT: Duration = crate::testing::PROGRAM_WITHIN;
 
 /// What the sink heard.
 #[derive(Clone, Debug, PartialEq)]

@@ -140,6 +140,18 @@ pub async fn handle(message: ClientMessage) -> ActionOutcome {
                 None => refused("This maxd can't update agent CLIs."),
             }
         }
+        ClientMessage::CheckTools { .. } => {
+            match FLEET.get().and_then(|running| running.fleet.tools.as_ref()) {
+                Some(owned) => owned.check_now().await,
+                None => refused("This maxd can't check its agent CLIs."),
+            }
+        }
+        ClientMessage::RollBackTool { target, .. } => {
+            match FLEET.get().and_then(|running| running.fleet.tools.as_ref()) {
+                Some(owned) => owned.roll_back(target).await,
+                None => refused("This maxd can't roll agent CLIs back."),
+            }
+        }
         ClientMessage::InstallTool {
             place,
             tool: ToolKind::Acp { id },

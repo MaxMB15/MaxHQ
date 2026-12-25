@@ -1,0 +1,841 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Max Boksem
+
+//! A switch that waits for an agent's turn to end: another model, one of
+//! another account's, another effort level, or a restart of its CLI. It's
+//! kept with the agent, so a restart of `maxd` doesn't lose it.
+//!
+//! Every message that would start a turn waits behind it, so none runs on
+//! what the agent leaves. Those the CLI already had in its own queue are
+//! taken back first. Once the turn is over the switch is made, on a new CLI
+//! when the one that runs is too old for the model, and then the messages
+//! go. One that fails says so on the timeline and keeps them waiting, until
+//! you try again, pick something else or take the switch back.
+
+use std::collections::HashMap;
+
+use maxhq_protocol::ids::{AccountId, AgentId, IdempotencyKey, SessionId};
+use maxhq_protocol::message::{ActionOutcome, SendMode};
+use maxhq_protocol::model::{Activity, ModelChoice};
+use maxhq_protocol::state::{Entity, EntityKey};
+use maxhq_protocol::switching::{QueuedSwitch, SwitchAsk, SwitchChange, SwitchStage};
+use maxhq_protocol::timeline::{ItemId, TimelineEvent, TimelineItem};
+use serde::{Deserialize, Serialize};
+use tracing::{info, warn};
+use uuid::Uuid;
+
+use super::held::{internal_key, is_busy, After, Internal, Target, Written};
+use super::recovery::switched_message;
+use super::requests::{Ask, MOVING, OUTSIDE};
+use super::vendors::{takes_effort, takes_model_mid_turn};
+use super::{is_queued, refused, Manager};
+use crate::drive::{Action, ActionKey, Message};
+
+/// What the ID of a message starts with that waits for a switch.
+const FOR_SWITCH: &str = "maxhq-switch-";
+
+/// The refusal for a sub-agent, which has no switch of its own.
+const SUB_AGENT: &str = "A sub-agent runs on what the agent that started it does.";
+/// The refusal for making a switch now when none is queued.
+const NONE_QUEUED: &str = "No switch is queued for that agent.";
+
+/// A switch queued for an agent, as `maxd` keeps it. Each part goes once
+/// it's made.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Switch {
+    /// The model it runs next.
+    model: Option<Pick>,
+    /// The effort level it runs at next.
+    effort: Option<String>,
+    /// Whether you asked for a new CLI.
+    restart: bool,
+    /// Whether you asked for it now, so nothing the CLI left running holds
+    /// it up.
+    now: bool,
+    /// What tells the agent to go on, after a switch that cut its turn off.
+    go_on: Option<String>,
+    /// Why it failed, until you do something about it.
+    failed: Option<String>,
+}
+
+/// A model picked for later.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Pick {
+    /// Its ID in its account's list.
+    id: String,
+    /// What the list called it then. The same ID can name an older model on
+    /// an older CLI.
+    label: Option<String>,
+    /// Its account, when that isn't the agent's.
+    account: Option<AccountId>,
+}
+
+impl Switch {
+    /// Whether there's nothing left to make.
+    fn is_empty(&self) -> bool {
+        self.model.is_none() && self.effort.is_none() && !self.restart
+    }
+
+    /// Whether it's still to be made, and didn't fail.
+    pub(super) fn is_pending(&self) -> bool {
+        self.failed.is_none()
+    }
+
+    /// The account it moves the agent to, if it does.
+    fn account(&self) -> Option<AccountId> {
+        self.model.as_ref()?.account
+    }
+
+    /// What it's for, in a line about it.
+    fn name(&self) -> String {
+        match (&self.model, &self.effort) {
+            (Some(pick), _) => match &pick.label {
+                Some(label) => format!("switch to {label}"),
+                None if pick.id.is_empty() => "switch accounts".to_owned(),
+                None => format!("switch to {}", pick.id),
+            },
+            (None, Some(effort)) => format!("change the effort level to {effort}"),
+            (None, None) => "restart the CLI".to_owned(),
+        }
+    }
+}
+
+/// A message being taken back from an agent's CLI.
+struct Pull {
+    lead: AgentId,
+    /// The holder whose CLI has it.
+    session: SessionId,
+    /// The message, as it was queued.
+    item: TimelineItem,
+    /// The action that takes it back, until the CLI answers it. One the CLI
+    /// kept stays here without it, since the CLI still runs it.
+    key: Option<IdempotencyKey>,
+}
+
+/// What the manager keeps of queued switches beside the agents themselves.
+#[derive(Default)]
+pub(super) struct Switches {
+    /// The agents with one, and where each stood when clients last saw it.
+    leads: HashMap<AgentId, Option<SwitchStage>>,
+    /// The changes sent to a CLI that it hasn't answered.
+    making: HashMap<IdempotencyKey, (AgentId, After)>,
+    /// The messages being taken back.
+    pulls: Vec<Pull>,
+}
+
+impl Switches {
+    /// Forgets an agent that's gone.
+    pub(super) fn forget(&mut self, lead: AgentId) {
+        self.leads.remove(&lead);
+        self.making.retain(|_, (agent, _)| *agent != lead);
+        self.pulls.retain(|pull| pull.lead != lead);
+    }
+
+    fn is_making(&self, lead: AgentId) -> bool {
+        self.making.values().any(|(agent, _)| *agent == lead)
+    }
+
+    fn is_pulling(&self, lead: AgentId) -> bool {
+        self.pulls
+            .iter()
+            .any(|pull| pull.lead == lead && pull.key.is_some())
+    }
+}
+
+/// Whether a message waits for a switch, by its ID.
+pub(super) fn waits_for_switch(item: &ItemId) -> bool {
+    item.0.starts_with(FOR_SWITCH)
+}
+
+impl Manager {
+    /// Takes up the switches the held agents had before a restart.
+    pub(super) fn restore_switches(&mut self) {
+        self.switches.leads = (self.held.iter())
+            .filter(|(_, held)| held.switch.is_some())
+            .map(|(lead, _)| (*lead, None))
+            .collect();
+    }
+
+    /// Queues a switch for an agent, takes it back, or makes it now.
+    pub(super) fn switch_agent(&mut self, agent: AgentId, ask: SwitchAsk) -> ActionOutcome {
+        match ask {
+            SwitchAsk::Queue { change } => self.queue_switch(agent, change),
+            SwitchAsk::Cancel => match self.switches_of(agent) {
+                Ok(lead) => self.cancel_switch(lead),
+                Err(outcome) => *outcome,
+            },
+            SwitchAsk::Now { go_on } => match self.switches_of(agent) {
+                Ok(lead) => self.switch_now(lead, go_on),
+                Err(outcome) => *outcome,
+            },
+        }
+    }
+
+    /// The lead agent `agent` is, when a switch can be queued for it.
+    fn switches_of(&self, agent: AgentId) -> Result<AgentId, Box<ActionOutcome>> {
+        let lead = self.lead_of(agent);
+        if !self.held.contains_key(&lead) {
+            return Err(Box::new(
+                if self.hub.get(&EntityKey::Agent(agent)).is_some() {
+                    refused(OUTSIDE)
+                } else {
+                    ActionOutcome::UnknownAgent
+                },
+            ));
+        }
+        if lead != agent {
+            return Err(Box::new(refused(SUB_AGENT)));
+        }
+        if self.has_left(lead) {
+            return Err(Box::new(refused(MOVING)));
+        }
+        Ok(lead)
+    }
+
+    /// Whether a change of `agent`'s model or effort level goes by way of
+    /// its switch: it has one already, or its CLI is too old to know
+    /// `model`, and needs a restart first.
+    pub(super) fn takes_as_switch(&self, agent: AgentId, model: Option<&str>) -> bool {
+        self.held.get(&agent).is_some_and(|held| {
+            held.switch.is_some()
+                || model.is_some_and(|model| {
+                    let label = self.label_of(held.account, model);
+                    self.cli_is_old(agent, model, label.as_deref())
+                })
+        })
+    }
+
+    /// Adds a change to an agent's switch. It's made once the agent's turn
+    /// ends, or on the next pass when none runs.
+    pub(super) fn queue_switch(&mut self, agent: AgentId, change: SwitchChange) -> ActionOutcome {
+        let lead = match self.switches_of(agent) {
+            Ok(lead) => lead,
+            Err(outcome) => return *outcome,
+        };
+        let Some(held) = self.held.get(&lead) else {
+            return ActionOutcome::UnknownAgent;
+        };
+        let mut switch = held.switch.clone().unwrap_or_default();
+        match change {
+            SwitchChange::Model { model: None, .. } => switch.model = None,
+            SwitchChange::Model {
+                model: Some(id),
+                account,
+            } => {
+                let account = account.filter(|account| *account != held.account);
+                if let Some(account) = account
+                    && let Err(reason) = self.account_to(lead, account)
+                {
+                    return refused(reason);
+                }
+                let on = account.unwrap_or(held.account);
+                // A level the new model doesn't take comes down to one it does.
+                if let (Some(level), Some(choice)) = (&switch.effort, self.listed(on, &id))
+                    && !choice.efforts.is_empty()
+                {
+                    switch.effort = choice.fit_effort(level);
+                }
+                let label = self.label_of(on, &id);
+                switch.model = Some(Pick { id, label, account });
+            }
+            SwitchChange::Effort { effort } => {
+                if effort.is_some() && !takes_effort(held.vendor()) {
+                    return refused(format!(
+                        "{} agents have no effort level to set.",
+                        held.vendor().name()
+                    ));
+                }
+                switch.effort = effort;
+            }
+            SwitchChange::Restart { on } => switch.restart = on,
+        }
+        if switch.is_empty() {
+            return self.cancel_switch(lead);
+        }
+        switch.failed = None;
+        info!(%lead, what = %switch.name(), "a switch waits for the agent's turn to end");
+        self.set_switch(lead, switch);
+        self.switches.leads.entry(lead).or_default();
+        self.pull_back(lead);
+        self.publish(lead);
+        ActionOutcome::Done
+    }
+
+    /// Takes an agent's switch back. What waited behind it goes to the agent
+    /// as it is.
+    fn cancel_switch(&mut self, lead: AgentId) -> ActionOutcome {
+        if self
+            .held
+            .get(&lead)
+            .is_some_and(|held| held.switch.is_some())
+        {
+            info!(%lead, "the agent's queued switch was taken back");
+            self.end_switch(lead);
+            self.send_held(lead);
+        }
+        ActionOutcome::Done
+    }
+
+    /// Makes an agent's switch now. A turn that runs stops first, unless
+    /// its CLI takes the change partway through, and with `go_on` the agent
+    /// carries on with it afterwards.
+    fn switch_now(&mut self, lead: AgentId, go_on: bool) -> ActionOutcome {
+        let Some(held) = self.held.get(&lead) else {
+            return ActionOutcome::UnknownAgent;
+        };
+        let Some(mut switch) = held.switch.clone() else {
+            return refused(NONE_QUEUED);
+        };
+        let working = is_busy(&held.agent.activity);
+        let waiting = matches!(held.agent.activity, Activity::Waiting { .. });
+        switch.failed = None;
+        switch.now = true;
+        if (working || waiting || self.mid_turn(lead)) && self.stops_turn(lead, &switch) {
+            if go_on && (working || waiting) {
+                switch.go_on = Some(switched_message(&self.cut(lead).items));
+            }
+            if let Err(refusal) = self.stop_turn(lead) {
+                return *refusal;
+            }
+        }
+        info!(%lead, what = %switch.name(), "switching the agent now, as you asked");
+        self.set_switch(lead, switch);
+        self.publish(lead);
+        ActionOutcome::Done
+    }
+
+    /// Stops an agent's turn as Stop does, with all that Stop ends.
+    fn stop_turn(&mut self, lead: AgentId) -> Result<(), Box<ActionOutcome>> {
+        let key = internal_key();
+        self.internal.insert(key, Internal::Plain);
+        match self.route(key, lead, Ask::Interrupt) {
+            None => Ok(()),
+            Some(refusal) => {
+                self.internal.remove(&key);
+                Err(Box::new(refusal))
+            }
+        }
+    }
+
+    /// Stores what an agent switches to.
+    fn set_switch(&mut self, lead: AgentId, switch: Switch) {
+        if let Some(held) = self.held.get_mut(&lead) {
+            held.switch = Some(switch);
+        }
+        self.save(lead);
+    }
+
+    /// An agent's switch as clients see it.
+    pub(super) fn shown_switch(&self, lead: AgentId) -> Option<QueuedSwitch> {
+        let switch = self.held.get(&lead)?.switch.as_ref()?;
+        let model = switch.model.as_ref();
+        Some(QueuedSwitch {
+            model: model.map(|pick| pick.id.clone()),
+            model_label: model.and_then(|pick| pick.label.clone()),
+            account: switch.account(),
+            effort: switch.effort.clone(),
+            restart: switch.restart,
+            stops_turn: self.stops_turn(lead, switch),
+            stage: self
+                .switch_waits(lead, switch)
+                .unwrap_or(SwitchStage::Applying),
+        })
+    }
+
+    /// Why an agent whose switch failed shows an error: messages wait for
+    /// it, and nothing moves until you do something.
+    pub(super) fn stuck_on_switch(&self, lead: AgentId) -> Option<String> {
+        let switch = self.held.get(&lead)?.switch.as_ref()?;
+        let failed = switch.failed.as_ref()?;
+        (switch.go_on.is_some() || self.has_queued(lead)).then(|| failed.clone())
+    }
+
+    /// Whether making the switch now would stop the turn that runs.
+    fn stops_turn(&self, lead: AgentId, switch: &Switch) -> bool {
+        let live = switch.effort.is_none()
+            && switch.account().is_none()
+            && !self.restarts_first(lead, switch)
+            && self
+                .held
+                .get(&lead)
+                .is_some_and(|held| takes_model_mid_turn(held.vendor()));
+        !live
+    }
+
+    /// Whether the switch needs a new CLI before anything else: you asked
+    /// for one, or the one that runs is too old to know the model. The new
+    /// one goes on with the same session.
+    fn restarts_first(&self, lead: AgentId, switch: &Switch) -> bool {
+        switch.restart || self.outdated(lead, switch)
+    }
+
+    /// Whether the agent's CLI is too old to know the model it switches to.
+    fn outdated(&self, lead: AgentId, switch: &Switch) -> bool {
+        switch
+            .model
+            .as_ref()
+            .filter(|pick| pick.account.is_none())
+            .is_some_and(|pick| self.cli_is_old(lead, &pick.id, pick.label.as_deref()))
+    }
+
+    /// Whether the CLI that runs an agent gives way to a new one before it
+    /// changes to `model`: it doesn't list the model. One that lists nothing
+    /// can't tell, so it does when a newer one is installed.
+    fn cli_is_old(&self, lead: AgentId, model: &str, label: Option<&str>) -> bool {
+        if self.cli_models(lead).is_empty() {
+            return self
+                .held
+                .get(&lead)
+                .and_then(|held| held.agent.cli.as_ref())
+                .is_some_and(|cli| cli.newer.is_some());
+        }
+        self.cli_lacks(lead, model, label)
+    }
+
+    /// Whether the CLI that runs an agent lists models, and not one its
+    /// account has under the name the account has it. An older CLI may know
+    /// the ID for an older model.
+    fn cli_lacks(&self, lead: AgentId, model: &str, label: Option<&str>) -> bool {
+        let own = self.cli_models(lead);
+        let known = |label| {
+            own.iter()
+                .any(|choice| choice.id == model && choice.label == label)
+        };
+        !own.is_empty() && label.is_some_and(|label| !known(label))
+    }
+
+    /// The models the CLI that runs an agent lists, or none when it doesn't
+    /// say or none runs.
+    fn cli_models(&self, lead: AgentId) -> &[ModelChoice] {
+        self.cli_of(lead)
+            .and_then(|session| self.holds.get(&session))
+            .map_or(&[], |hold| &hold.models)
+    }
+
+    /// The holder of the CLI that runs an agent, if one does. A Codex
+    /// agent's thread has to be loaded on its app-server too.
+    fn cli_of(&self, lead: AgentId) -> Option<SessionId> {
+        let held = self.held.get(&lead)?;
+        let runs = held.paused.is_none() && (held.own_process() || !held.adopt);
+        self.session_of(held).filter(|_| runs)
+    }
+
+    /// The model `id` in `account`'s list.
+    fn listed(&self, account: AccountId, id: &str) -> Option<ModelChoice> {
+        match self.hub.get(&EntityKey::Account(account)) {
+            Some(Entity::Account(account)) => {
+                account.models.into_iter().find(|choice| choice.id == id)
+            }
+            _ => None,
+        }
+    }
+
+    /// What `account`'s list calls the model `id`.
+    fn label_of(&self, account: AccountId, id: &str) -> Option<String> {
+        self.listed(account, id).map(|choice| choice.label)
+    }
+
+    /// Where an agent's switch stands, or none once nothing holds it up.
+    fn switch_waits(&self, lead: AgentId, switch: &Switch) -> Option<SwitchStage> {
+        if let Some(reason) = &switch.failed {
+            let reason = reason.clone();
+            return Some(SwitchStage::Failed { reason });
+        }
+        if self.switches.is_making(lead) {
+            return Some(SwitchStage::Applying);
+        }
+        let held = self.held.get(&lead)?;
+        // A message on its way starts a turn, and one being taken back may
+        // have started one.
+        if self.switches.is_pulling(lead)
+            || self.winding.is_some()
+            || self.loading.waits(lead)
+            || self.adopting.contains_key(&lead)
+            || self.files_saved.holds_back(lead)
+        {
+            return Some(SwitchStage::Turn);
+        }
+        // With no CLI running, the next one starts on what it switches to.
+        let session = self.session_of(held).filter(|_| held.paused.is_none())?;
+        // One that starts, stops or is out of reach says little yet.
+        let hold = self.holds.get(&session)?;
+        let settled = hold.writer.is_some()
+            && hold.reaching.is_none()
+            && !hold.stopping
+            && held.guest.is_none_or(|guest| self.link_up(guest));
+        let through = switch.now && !self.stops_turn(lead, switch);
+        if !settled || (is_busy(&held.agent.activity) && !through) {
+            return Some(SwitchStage::Turn);
+        }
+        self.cli_of(lead)?;
+        let restarts = self.restarts_first(lead, switch);
+        if switch.account().is_none() && !restarts {
+            return None;
+        }
+        if self.mid_turn(lead) {
+            return Some(SwitchStage::Work);
+        }
+        if switch.account().is_some() {
+            return None;
+        }
+        if !switch.now && self.holds_work(lead, session) {
+            return Some(SwitchStage::Work);
+        }
+        let shared = !held.own_process() && self.outdated(lead, switch);
+        (shared && !self.server_idle(held.server_key(), session)).then_some(SwitchStage::Others)
+    }
+
+    /// Makes each switch nothing holds up any more, and shows the others
+    /// where they stand.
+    pub(super) async fn switches_due(&mut self) {
+        let leads: Vec<AgentId> = self.switches.leads.keys().copied().collect();
+        for lead in leads {
+            let Some(switch) = self.held.get(&lead).and_then(|held| held.switch.clone()) else {
+                self.switches.leads.remove(&lead);
+                continue;
+            };
+            let stage = self.switch_waits(lead, &switch);
+            let ready = stage.is_none();
+            if let Some(shown) = self.switches.leads.get_mut(&lead)
+                && *shown != stage
+            {
+                *shown = stage;
+                self.publish(lead);
+            }
+            if ready {
+                self.make_switch(lead, switch).await;
+            }
+        }
+    }
+
+    /// Makes an agent's switch, between its turns. A move to another account
+    /// is done at once. The rest goes to the CLI, after its restart when it
+    /// needs one, and is done once the CLI took it.
+    async fn make_switch(&mut self, lead: AgentId, switch: Switch) {
+        info!(%lead, what = %switch.name(), "making the agent's queued switch");
+        if let Some(Pick {
+            id,
+            account: Some(account),
+            ..
+        }) = switch.model
+        {
+            match self.move_vendor(lead, account, id) {
+                Ok(running) => {
+                    if let Some(effort) = switch.effort
+                        && let Some(held) = self.held.get_mut(&lead)
+                        && takes_effort(held.vendor())
+                    {
+                        held.effort = Some(effort);
+                    }
+                    self.end_switch(lead);
+                    if running {
+                        self.revive(lead);
+                    } else {
+                        self.send_held(lead);
+                    }
+                }
+                Err(reason) => self.switch_failed(lead, &reason),
+            }
+            return;
+        }
+        let mut changes = Vec::new();
+        if let Some(pick) = &switch.model {
+            changes.push(After::Model(pick.id.clone()));
+        }
+        if switch.effort.is_some() {
+            changes.push(After::Effort(switch.effort.clone()));
+        }
+        let Some(session) = self.cli_of(lead) else {
+            for change in changes {
+                self.record_after(lead, change);
+            }
+            self.end_switch(lead);
+            self.send_held(lead);
+            return;
+        };
+        if self.restarts_first(lead, &switch) {
+            self.restart_first(lead, session, self.outdated(lead, &switch))
+                .await;
+            // What waits goes once the new CLI is up, as after any restart.
+            if changes.is_empty() {
+                self.end_switch(lead);
+                if self.held.get(&lead).is_some_and(|held| !held.own_process()) {
+                    self.send_held(lead);
+                }
+                return;
+            }
+        }
+        for change in changes {
+            let key = internal_key();
+            let action = match change.clone() {
+                After::Model(model) => Action::SetModel {
+                    key,
+                    agent: lead,
+                    model,
+                },
+                After::Effort(effort) => Action::SetEffort {
+                    key,
+                    agent: lead,
+                    effort,
+                },
+                _ => continue,
+            };
+            self.internal.insert(key, Internal::Switch);
+            self.switches.making.insert(key, (lead, change));
+            self.work.push_back((Target::Agent(lead), action));
+        }
+    }
+
+    /// Starts a new CLI for an agent on the same session. Codex agents share
+    /// one, so for a model it's too `old` to know, it restarts whole, and
+    /// otherwise only this agent's part of it does.
+    async fn restart_first(&mut self, lead: AgentId, session: SessionId, old: bool) {
+        info!(%lead, %session, old, "restarting the agent's CLI for its queued switch");
+        if let Some(held) = self.held.get_mut(&lead)
+            && let Some(switch) = &mut held.switch
+        {
+            switch.restart = false;
+        }
+        match self.held.get(&lead) {
+            Some(held) if old && !held.own_process() => {
+                self.release_server(held.server_key(), session);
+            }
+            _ => self.restart_in_place(lead, session).await,
+        }
+    }
+
+    /// A CLI answered a change a switch asked for. The switch is made once
+    /// it took them all. A change that lands after the switch was taken back
+    /// still counts, since the CLI runs on it.
+    pub(super) fn switch_answered(&mut self, key: IdempotencyKey, outcome: &ActionOutcome) {
+        let Some((lead, change)) = self.switches.making.remove(&key) else {
+            return;
+        };
+        if let ActionOutcome::Refused { reason } = outcome {
+            let reason = reason.clone();
+            return self.switch_failed(lead, &reason);
+        }
+        self.record_after(lead, change.clone());
+        let Some(switch) = self.held.get(&lead).and_then(|held| held.switch.clone()) else {
+            return;
+        };
+        let made = |pick: &Pick| After::Model(pick.id.clone()) == change;
+        if let Some(pick) = switch.model.as_ref().filter(|pick| made(pick))
+            && self.cli_lacks(lead, &pick.id, pick.label.as_deref())
+        {
+            let label = pick.label.as_deref().unwrap_or(&pick.id);
+            let reason = format!(
+                "the CLI installed where this agent runs doesn't have {label} yet. Update it, \
+                 then try again"
+            );
+            return self.switch_failed(lead, &reason);
+        }
+        let Some(left) = self
+            .held
+            .get_mut(&lead)
+            .and_then(|held| held.switch.as_mut())
+        else {
+            return;
+        };
+        left.model = left.model.take().filter(|pick| !made(pick));
+        if After::Effort(left.effort.clone()) == change {
+            left.effort = None;
+        }
+        // One you added meanwhile is made on the next pass.
+        if left.is_empty() && !self.switches.is_making(lead) {
+            self.end_switch(lead);
+            self.send_held(lead);
+        } else {
+            self.save(lead);
+        }
+    }
+
+    /// An agent's switch was made or taken back. An agent whose turn it cut
+    /// off is owed the message to go on.
+    fn end_switch(&mut self, lead: AgentId) {
+        if let Some(held) = self.held.get_mut(&lead)
+            && let Some(switch) = held.switch.take()
+            && switch.go_on.is_some()
+        {
+            held.owed = switch.go_on;
+        }
+        self.save(lead);
+        self.publish(lead);
+    }
+
+    /// An agent's switch didn't work. It says so, and what waits behind it
+    /// goes on waiting.
+    fn switch_failed(&mut self, lead: AgentId, reason: &str) {
+        let Some(switch) = self
+            .held
+            .get_mut(&lead)
+            .and_then(|held| held.switch.as_mut())
+        else {
+            return;
+        };
+        let what = switch.name();
+        switch.failed = Some(reason.to_owned());
+        switch.now = false;
+        let reason = reason.trim_end_matches('.');
+        let mut said = format!("MaxHQ couldn't {what}: {reason}.");
+        if self.has_queued(lead) {
+            said.push_str(" The messages you queued wait until you try again or cancel.");
+        }
+        self.notice(lead, &said);
+        self.save(lead);
+        self.publish(lead);
+    }
+
+    /// Sends an agent what waited behind its switch, starting its CLI for it
+    /// when none runs.
+    fn send_held(&mut self, lead: AgentId) {
+        let waits = self.held.get(&lead).is_some_and(|held| {
+            held.paused.is_none() && (held.owed.is_some() || self.has_queued(lead))
+        });
+        if waits {
+            self.revive(lead);
+        }
+        self.fresh_due(lead);
+    }
+
+    /// `action`, unless it's a message that has to wait behind the agent's
+    /// switch. It then shows as queued, and goes once the switch is made or
+    /// taken back. One that steers a turn joins it as ever, and one you send
+    /// now stops the turn, so the switch is made, and goes first.
+    pub(super) fn behind_switch(&mut self, lead: AgentId, action: Action) -> Option<Action> {
+        let Some(held) = self.held.get(&lead).filter(|held| held.switch.is_some()) else {
+            return Some(action);
+        };
+        let working = is_busy(&held.agent.activity);
+        let key = action.key();
+        let (text, refs, attachments, mode) = match action {
+            Action::Send {
+                agent,
+                text,
+                refs,
+                attachments,
+                mode,
+                ..
+            } if agent == lead && !(working && mode == SendMode::Steer) => {
+                (text, refs, attachments, mode)
+            }
+            action => return Some(action),
+        };
+        // What the agent is still owed goes with the rest, once it can.
+        if matches!(self.internal.get(&key), Some(Internal::Owed(_))) {
+            self.result(key, refused("it waits for a switch"), Written::default());
+            return None;
+        }
+        let message = Message {
+            text,
+            refs,
+            attachments,
+        };
+        let item = self.queued_item(lead, &message, FOR_SWITCH);
+        let first = working && mode == SendMode::Interrupt;
+        self.line_behind(lead, item, first);
+        if first && let Err(refusal) = self.stop_turn(lead) {
+            warn!(%lead, ?refusal, "couldn't stop the turn for a message");
+        }
+        self.result(key, ActionOutcome::Done, Written::default());
+        None
+    }
+
+    /// Puts a message among those that wait behind an agent's switch: ahead
+    /// of the ones you sent after it, or `first` of all. They go in the
+    /// order the timeline has them, so the ones after it move down.
+    fn line_behind(&mut self, lead: AgentId, item: TimelineItem, first: bool) {
+        let after: Vec<TimelineItem> = self
+            .timelines
+            .get(&lead)
+            .map(|timeline| {
+                timeline
+                    .kept()
+                    .filter(|other| is_queued(other) && waits_for_switch(&other.id))
+                    .skip_while(|other| !first && other.started_at <= item.started_at)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        let gone = after.iter().map(|other| TimelineEvent::Remove {
+            id: other.id.clone(),
+        });
+        let mut events: Vec<TimelineEvent> = gone.collect();
+        events.push(TimelineEvent::Upsert { item });
+        events.extend(after.into_iter().map(|mut item| {
+            item.ordinal = 0;
+            TimelineEvent::Upsert { item }
+        }));
+        self.timeline_events(events.into_iter().map(|event| (lead, event)).collect());
+    }
+
+    /// Takes back the messages an agent's CLI has queued, since it would run
+    /// the first the moment the turn ends, before the switch.
+    fn pull_back(&mut self, lead: AgentId) {
+        // Without a CLI they're all here still.
+        let Some(session) = self.cli_of(lead) else {
+            return;
+        };
+        let queued: Vec<TimelineItem> = self
+            .timelines
+            .get(&lead)
+            .map(|timeline| timeline.kept().filter(|item| is_queued(item)).cloned())
+            .into_iter()
+            .flatten()
+            .filter(|item| {
+                !waits_for_switch(&item.id)
+                    && !self.memory.waits(lead, &item.id)
+                    && !self.cli_keeps(lead, &item.id)
+            })
+            .collect();
+        for item in queued {
+            let key = internal_key();
+            self.internal.insert(key, Internal::PullBack);
+            let action = Action::CancelQueued {
+                key,
+                agent: lead,
+                item: item.id.clone(),
+            };
+            self.switches.pulls.push(Pull {
+                lead,
+                session,
+                item,
+                key: Some(key),
+            });
+            self.work.push_back((Target::Agent(lead), action));
+        }
+    }
+
+    /// A CLI gave a queued message back, or kept it: it already runs it, or
+    /// the CLI ended first.
+    pub(super) fn pulled_back(&mut self, key: IdempotencyKey, back: bool) {
+        let Some(at) = (self.switches.pulls.iter()).position(|pull| pull.key == Some(key)) else {
+            return;
+        };
+        if !back {
+            self.switches.pulls[at].key = None;
+            return;
+        }
+        let Pull { lead, mut item, .. } = self.switches.pulls.remove(at);
+        let id = item.id;
+        item.id = ItemId(format!("{FOR_SWITCH}{}", Uuid::now_v7()));
+        item.ordinal = 0;
+        self.timeline_events(vec![(lead, TimelineEvent::Remove { id })]);
+        self.line_behind(lead, item, false);
+        // The switch was made or taken back meanwhile.
+        if (self.held.get(&lead)).is_some_and(|held| held.switch.is_none()) {
+            self.send_held(lead);
+        }
+    }
+
+    /// Whether an agent's CLI still has a queued message that was to be
+    /// taken back, so it mustn't be sent again.
+    pub(super) fn cli_keeps(&self, lead: AgentId, item: &ItemId) -> bool {
+        let session = self.held.get(&lead).and_then(|held| self.session_of(held));
+        self.switches
+            .pulls
+            .iter()
+            .any(|pull| pull.lead == lead && pull.item.id == *item && session == Some(pull.session))
+    }
+}

@@ -8,12 +8,18 @@
 import { useI18n } from "@maxhq/shared/i18n";
 import { useNow } from "@maxhq/shared/lib/clock";
 
-import { Dialog } from "@base-ui/react/dialog";
-import { type FormEvent, useId, useState } from "react";
+import { useId, useState } from "react";
 
+import { Button } from "@/components/ui/button";
+import {
+	Dialog,
+	DialogClose,
+	DialogFooter,
+	DialogForm,
+	DialogHeader,
+} from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { FIELD, Label, PRIMARY, SECONDARY, SEG, SEG_ITEM } from "@/settings/controls";
-import { BACKDROP, POPUP } from "@/workspaces/new-workspace";
+import { FIELD, Label, SEG, SEG_ITEM } from "@/settings/controls";
 import {
 	allowForLabel,
 	durationLabel,
@@ -38,22 +44,19 @@ const Form = ({
 	const [draft, setDraft] = useState<TimeLimitDraft>(() => timeLimitDraft());
 	const parsed = timeLimitFrom(draft);
 	const preset = presetOf(draft);
-	const submit = (e: FormEvent) => {
-		e.preventDefault();
+	const submit = () => {
 		if ("ok" in parsed) onConfirm(parsed.ok);
 	};
 	return (
-		<form className="flex flex-col gap-4" onSubmit={submit}>
-			<div className="flex flex-col gap-1">
-				<Dialog.Title className="text-[15px] font-[650] text-foreground-strong">
-					{t("Time limit")}
-				</Dialog.Title>
-				<Dialog.Description className="text-[12.5px] text-muted-foreground">
-					{what === null
+		<DialogForm onSubmit={submit}>
+			<DialogHeader
+				title={t("Time limit")}
+				description={
+					what === null
 						? t("It asks you again once the time is up.")
-						: t("{{what}}. It asks you again once the time is up.", { what })}
-				</Dialog.Description>
-			</div>
+						: t("{{what}}. It asks you again once the time is up.", { what })
+				}
+			/>
 			<div role="group" aria-label={t("Quick picks")} className={SEG}>
 				{TIME_LIMIT_PRESETS.map((minutes) => (
 					<button
@@ -102,13 +105,13 @@ const Form = ({
 					{parsed.error}
 				</p>
 			)}
-			<div className="flex items-center justify-end gap-2">
-				<Dialog.Close className={SECONDARY}>{t("Cancel")}</Dialog.Close>
-				<button type="submit" className={PRIMARY} disabled={!("ok" in parsed)}>
+			<DialogFooter>
+				<DialogClose>{t("Cancel")}</DialogClose>
+				<Button tone="primary" type="submit" disabled={!("ok" in parsed)}>
 					{"ok" in parsed ? allowForLabel(parsed.ok) : t("Allow")}
-				</button>
-			</div>
-		</form>
+				</Button>
+			</DialogFooter>
+		</DialogForm>
 	);
 };
 
@@ -128,12 +131,7 @@ export const TimeLimitDialog = ({
 	what?: string | null;
 	onConfirm: (minutes: number) => void;
 }) => (
-	<Dialog.Root open={open} onOpenChange={onOpenChange}>
-		<Dialog.Portal>
-			<Dialog.Backdrop className={BACKDROP} />
-			<Dialog.Popup className={cn(POPUP, "w-[min(400px,calc(100vw-32px))]")}>
-				<Form what={what} onConfirm={onConfirm} />
-			</Dialog.Popup>
-		</Dialog.Portal>
-	</Dialog.Root>
+	<Dialog size="sm" open={open} onOpenChange={onOpenChange}>
+		<Form what={what} onConfirm={onConfirm} />
+	</Dialog>
 );

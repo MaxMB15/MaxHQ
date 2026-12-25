@@ -16,7 +16,7 @@ use maxhq_protocol::state::{Change, EntityKey};
 
 use super::*;
 use crate::incus::fake;
-use crate::testing::TempDir;
+use crate::testing::{TempDir, PROGRAM_WITHIN};
 use crate::workspace::Rig;
 
 /// The remote of the project agents move with.
@@ -117,7 +117,8 @@ impl Maker {
 
     /// Asks for the place until it's there, or it's refused.
     async fn made(&self, key: IdempotencyKey, order: &MakeOrder) -> Result<(), String> {
-        for _ in 0..1500 {
+        let until = Instant::now() + PROGRAM_WITHIN;
+        while Instant::now() < until {
             match self.makes.make(key, order.clone()).await {
                 ActionOutcome::MakeStands {
                     stands: MakeStands::Made,
@@ -142,7 +143,8 @@ impl Maker {
 
     /// Waits until it's at `step`.
     async fn until_step(&self, key: IdempotencyKey, wanted: &str) {
-        for _ in 0..1000 {
+        let until = Instant::now() + PROGRAM_WITHIN;
+        while Instant::now() < until {
             if let Some(MakeStands::Making { step, .. }) = self.makes.working(key)
                 && step.contains(wanted)
             {

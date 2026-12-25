@@ -322,6 +322,8 @@ pub(crate) fn agent_titled(activity: Activity, title: &str) -> Change {
             update: None,
             worktree: None,
             ended_with: None,
+            cli: None,
+            queued_switch: None,
         }),
     }
 }

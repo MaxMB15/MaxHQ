@@ -7,6 +7,7 @@
 
 import { MonitorDown, MonitorUp } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import { openAgent } from "@/app/open-agent";
 import { useServices, useSteadyView } from "@/app/services";
 import { movedBanner } from "@maxhq/shared/agent-view/move-agent";
@@ -45,13 +46,9 @@ export const MovedBanner = ({ agent }: { agent: Agent }) => {
 					</p>
 				</div>
 				{other ? (
-					<button
-						type="button"
-						onClick={() => openAgent(services, other)}
-						className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-primary px-2.5 text-[12px] font-semibold whitespace-nowrap text-primary-foreground shadow-lit hover:bg-primary/90"
-					>
+					<Button tone="primary" size="md" onClick={() => openAgent(services, other)}>
 						{translate("Open")}
-					</button>
+					</Button>
 				) : null}
 			</section>
 		</div>

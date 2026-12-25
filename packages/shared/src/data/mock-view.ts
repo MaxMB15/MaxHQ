@@ -576,6 +576,8 @@ const agents = (now: Timestamp): Agent[] => {
 			control: "held",
 			activity: { state: "needs_input", attention: "att-release" },
 			pid: 50_877,
+			// It started before the last update of Claude Code.
+			cli: { version: "2.1.352", newer: "2.1.358" },
 			context: { used_tokens: 41_000, window_tokens: 200_000 },
 			last_activity_at: now - 2 * MIN,
 		}),
@@ -585,6 +587,7 @@ const agents = (now: Timestamp): Agent[] => {
 			control: "held",
 			activity: { state: "needs_input", attention: "att-notes-read" },
 			pid: 50_934,
+			cli: { version: "2.1.358" },
 			context: { used_tokens: 23_000, window_tokens: 200_000 },
 			last_activity_at: now - MIN,
 		}),

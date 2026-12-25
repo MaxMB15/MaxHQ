@@ -3,7 +3,7 @@
 
 use maxhq_protocol::attention::AttentionKind;
 use maxhq_protocol::ids::{ProjectId, WorkspaceId};
-use maxhq_protocol::model::{Activity, Project, Workspace, WorkspaceLocation};
+use maxhq_protocol::model::{Activity, Project, Tool, Workspace, WorkspaceLocation};
 
 use super::*;
 use crate::push::tests::{agent_id, agent_titled, prompt};
@@ -59,6 +59,7 @@ fn raised(agent: AgentId, at: u64, kind: NoticeKind) -> Raised {
             project: None,
             summary: None,
             restart: None,
+            cli_update: None,
         },
     }
 }
@@ -327,5 +328,41 @@ fn a_restart_notice_lists_its_agents_replaces_an_earlier_one_and_an_older_client
 
     let older = page(&conn, device(), 20, RESTART_NOTICES_SINCE - 1).unwrap();
     assert_eq!(older.total, 1);
+    assert_eq!(older.notices[0].kind, NoticeKind::Finished);
+}
+
+#[test]
+fn an_update_of_a_cli_is_logged_and_older_clients_get_none() {
+    let db = Db::open_in_memory().unwrap();
+    let conn = db.lock();
+    record(&conn, &raised(agent_id(), 1, NoticeKind::Finished)).unwrap();
+    let update = CliUpdateNotice {
+        tool: Tool::Claude,
+        version: "2.1.358".into(),
+        new_models: vec!["Opus 5.6".into()],
+        failed: None,
+    };
+    record(
+        &conn,
+        &Raised::cli_update(
+            "Claude on studio-mac",
+            "Updated to 2.1.358, with Opus 5.6.",
+            update.clone(),
+            Timestamp(2),
+        ),
+    )
+    .unwrap();
+
+    let now = page(&conn, device(), 20, NOW).unwrap();
+    assert_eq!((now.total, now.unread), (2, 2));
+    let notice = &now.notices[0];
+    assert_eq!(notice.kind, NoticeKind::CliUpdate);
+    assert_eq!(notice.agent, None);
+    assert_eq!(notice.title, "Claude on studio-mac");
+    assert_eq!(notice.cli_update.as_ref(), Some(&update));
+    assert_eq!(now.notices[1].cli_update, None);
+
+    let older = page(&conn, device(), 20, CLI_UPDATES_SINCE - 1).unwrap();
+    assert_eq!((older.total, older.unread), (1, 1));
     assert_eq!(older.notices[0].kind, NoticeKind::Finished);
 }

@@ -5,12 +5,14 @@
 // model on sheet pages, and its effort level on a slider in a small dialog.
 // The More sheet opens them, and so do the composer's `/permissions`,
 // `/model` and `/effort`, so both change the agent the same way and say
-// why in a banner when a change fails.
+// why in a banner when a change fails. A model or level picked while a turn
+// runs waits for its end, and the pill over the composer opens its page.
 
 import { useState } from "react";
 
 import { agentDevice } from "@maxhq/shared/agent-view/move-agent";
-import type { Agent } from "@maxhq/shared/bindings";
+import { pickEffort, pickModel } from "@maxhq/shared/agent-view/switching";
+import type { Agent, SwitchAsk } from "@maxhq/shared/bindings";
 import type { ActionResult } from "@maxhq/shared/data/source";
 import { AUTO_QUESTION } from "@maxhq/shared/settings/auto-mode";
 import type { ViewState } from "@maxhq/shared/view/replica";
@@ -54,9 +56,15 @@ export const useControlPages = (agent: Agent) => {
 			device !== null && lets(device)
 		);
 	};
+	/** Makes the agent's queued switch now, or takes it back. */
+	const switchNow = (ask: SwitchAsk) =>
+		run("switch the agent", () => source.switchAgent(agent.id, ask));
 	const modelPage = (view: ViewState, now: Agent): SheetPage =>
-		modelSheet(view, now, (model, to) =>
-			run("change the model", () => source.setModel(now.id, model, to))
+		modelSheet(
+			view,
+			now,
+			(model, to) => run("change the model", () => pickModel(source, view, now, model, to)),
+			switchNow
 		);
 
 	// The pages read the view as it is when you open them, so they list what's there now.
@@ -71,12 +79,14 @@ export const useControlPages = (agent: Agent) => {
 	const effortDialog = (
 		<EffortDialog
 			pick={effortOpen ? effortPick(services.view.getState().view, agent) : null}
-			onPick={(level) =>
-				run("change the effort level", () => source.setEffort(agent.id, level))
-			}
+			onPick={(level) => {
+				const { view } = services.view.getState();
+				const now = view.tables.agent.get(agent.id) ?? agent;
+				run("change the effort level", () => pickEffort(source, view, now, level));
+			}}
 			close={() => setEffortOpen(false)}
 		/>
 	);
 
-	return { run, permissionPage, modelPage, open, effortDialog };
+	return { run, permissionPage, modelPage, open, effortDialog, switchNow };
 };

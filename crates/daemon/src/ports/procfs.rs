@@ -27,7 +27,7 @@ use maxhq_protocol::guest::{GuestPort, WatchedHolder};
 use maxhq_protocol::processes::AgentProcess;
 
 use super::processes::{oldest_first, Seen};
-use super::{merge, port_numbers, process, Found, Scanner};
+use super::{merge, port_numbers, process, Found, Polled, Scanner};
 use crate::diagnostics::mask::masked_args;
 
 /// The state `/proc/net/tcp` gives a listening socket.
@@ -59,6 +59,14 @@ struct Stat {
     /// Whether it has ended and only waits for its parent to reap it, as a
     /// command's shell does under a parent that never waits.
     ended: bool,
+}
+
+/// Every process on the device, from one read of `/proc`.
+#[derive(Default)]
+struct Table {
+    stats: HashMap<u32, Stat>,
+    /// Each process's children, ended ones too.
+    children: HashMap<u32, Vec<u32>>,
 }
 
 /// What turns `stat`'s ticks and pages into time and bytes.
@@ -158,6 +166,16 @@ impl Procfs {
             .collect()
     }
 
+    /// Reads what one look at the system needs.
+    fn table(&self) -> Table {
+        let stats = self.stats();
+        let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+        for (pid, stat) in &stats {
+            children.entry(stat.ppid).or_default().push(*pid);
+        }
+        Table { stats, children }
+    }
+
     fn stats(&self) -> HashMap<u32, Stat> {
         let Ok(entries) = fs::read_dir(&self.root) else {
             return HashMap::new();
@@ -173,19 +191,42 @@ impl Procfs {
 
     /// The processes under `holder`, as of `clock`.
     fn processes_at(&mut self, holder: &WatchedHolder, clock: &Clock) -> Vec<AgentProcess> {
-        let table = self.stats();
-        let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
-        for (pid, stat) in &table {
-            children.entry(stat.ppid).or_default().push(*pid);
+        let table = self.table();
+        let tree = self.tree(&table, holder);
+        let sockets = self.listening();
+        if !sockets.is_empty() {
+            self.map_owners(&sockets, &table.stats, &tree);
         }
+        self.listed(&table, &sockets, &tree, holder, clock)
+    }
+
+    /// What `holders` run and listen on, as of `clock`.
+    fn poll_at(&mut self, holders: &[WatchedHolder], clock: &Clock) -> Polled {
+        let sockets = self.listening();
+        let table = self.table();
+        // This finds each socket's process too, for the lists.
+        let ports = self.ports(&table, &sockets, holders);
+        let processes = holders
+            .iter()
+            .map(|holder| {
+                let tree = self.tree(&table, holder);
+                let listed = self.listed(&table, &sockets, &tree, holder, clock);
+                (holder.session, listed)
+            })
+            .collect();
+        Polled { ports, processes }
+    }
+
+    /// The processes still running under `holder`, by pid.
+    fn tree(&self, table: &Table, holder: &WatchedHolder) -> Vec<u32> {
         let mut tree: Vec<u32> = Vec::new();
         let mut seen: HashSet<u32> = HashSet::from([holder.pid]);
         let mut queue = VecDeque::from([holder.pid]);
         while let Some(pid) = queue.pop_front() {
-            for child in children.get(&pid).into_iter().flatten() {
+            for child in table.children.get(&pid).into_iter().flatten() {
                 if tree.len() < MAX_TREE
                     && *child != self.own
-                    && !table[child].ended
+                    && !table.stats[child].ended
                     && seen.insert(*child)
                 {
                     tree.push(*child);
@@ -194,20 +235,29 @@ impl Procfs {
             }
         }
         tree.sort_unstable();
+        tree
+    }
+
+    /// The processes in `holder`'s `tree` as they show, with the ports of
+    /// the sockets whose process is known.
+    fn listed(
+        &self,
+        table: &Table,
+        sockets: &[Socket],
+        tree: &[u32],
+        holder: &WatchedHolder,
+        clock: &Clock,
+    ) -> Vec<AgentProcess> {
         // The holder's oldest child is its CLI, as in a scan.
         let cli = tree
             .iter()
-            .filter(|pid| table[pid].ppid == holder.pid)
-            .min_by_key(|pid| (table[pid].start, **pid))
+            .filter(|pid| table.stats[pid].ppid == holder.pid)
+            .min_by_key(|pid| (table.stats[pid].start, **pid))
             .copied();
-        let sockets = self.listening();
-        if !sockets.is_empty() {
-            self.map_owners(&sockets, &table, &tree);
-        }
         let processes = tree
             .iter()
             .map(|pid| {
-                let stat = &table[pid];
+                let stat = &table.stats[pid];
                 let owned = sockets
                     .iter()
                     .filter(|socket| self.owners.get(&socket.inode) == Some(pid))
@@ -272,14 +322,20 @@ impl Procfs {
     }
 }
 
-impl Scanner for Procfs {
-    fn scan(&mut self, holders: &[WatchedHolder]) -> Vec<GuestPort> {
-        let sockets = self.listening();
+impl Procfs {
+    /// The ports of `sockets`, each with its process and the holder it runs
+    /// under.
+    fn ports(
+        &mut self,
+        table: &Table,
+        sockets: &[Socket],
+        holders: &[WatchedHolder],
+    ) -> Vec<GuestPort> {
         if sockets.is_empty() {
             self.owners.clear();
             return Vec::new();
         }
-        let table = self.stats();
+        let table = &table.stats;
         let by_pid: HashMap<u32, &WatchedHolder> =
             holders.iter().map(|holder| (holder.pid, holder)).collect();
         let under = |pid: u32| -> Option<&WatchedHolder> {
@@ -315,7 +371,7 @@ impl Scanner for Procfs {
             .filter(|pid| self.everything || under(*pid).is_some())
             .collect();
         candidates.sort_unstable();
-        self.map_owners(&sockets, &table, &candidates);
+        self.map_owners(sockets, table, &candidates);
 
         let mut found = Vec::new();
         for socket in sockets {
@@ -336,9 +392,26 @@ impl Scanner for Procfs {
         }
         merge(found)
     }
+}
+
+impl Scanner for Procfs {
+    fn scan(&mut self, holders: &[WatchedHolder]) -> Vec<GuestPort> {
+        let sockets = self.listening();
+        // With nothing listening there's no need to read a process.
+        let table = if sockets.is_empty() {
+            Table::default()
+        } else {
+            self.table()
+        };
+        self.ports(&table, &sockets, holders)
+    }
 
     fn processes(&mut self, holder: &WatchedHolder) -> Vec<AgentProcess> {
         self.processes_at(holder, &Clock::now())
+    }
+
+    fn poll(&mut self, holders: &[WatchedHolder]) -> Polled {
+        self.poll_at(holders, &Clock::now())
     }
 }
 
@@ -640,6 +713,40 @@ mod tests {
         assert_eq!(vite.name, "node (vite)");
         assert_eq!(vite.command, "node vite --port 5173");
         assert_eq!(ports[1].session, Some(SessionId::derive("s")));
+    }
+
+    #[test]
+    fn a_poll_finds_what_the_scan_and_the_running_list_do() {
+        let clock = Clock {
+            now_ms: 10_000,
+            hz: 100,
+            page: 4096,
+        };
+        let f = fixture();
+        // Another holder, with a server of its own.
+        f.process(54, 1, 90, "maxd-hold", &["maxd", "hold"], &[]);
+        f.process(55, 54, 100, "claude", &["claude"], &[]);
+        f.process(56, 55, 250, "node", &["node", "api.js"], &[1009]);
+        let other = WatchedHolder {
+            session: SessionId::derive("o"),
+            agent: Some(AgentId::derive("b")),
+            pid: 54,
+        };
+        let holders = [holder(), other];
+        let polled = f.scanner(false).poll_at(&holders, &clock);
+        assert_eq!(polled.ports, f.scanner(false).scan(&holders));
+        assert_eq!(polled.ports.len(), 3);
+        for holder in &holders {
+            assert_eq!(
+                polled.processes[&holder.session],
+                f.scanner(false).processes_at(holder, &clock)
+            );
+        }
+        assert_eq!(
+            polled.processes[&holders[1].session][1].ports,
+            [9000],
+            "each list has its ports"
+        );
     }
 
     #[test]

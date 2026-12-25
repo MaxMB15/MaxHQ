@@ -120,6 +120,7 @@ const fakeSource = (extra: Entity[]) => {
 		setPermission: async () => DONE,
 		setModel: async () => DONE,
 		setEffort: async () => DONE,
+		switchAgent: async () => DONE,
 		stopAgent: async () => DONE,
 		setInbox: async (agents) => agents.map(() => DONE),
 		continueHere: async () => DONE,

@@ -20,10 +20,10 @@
 //! and stopping it.
 
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use maxhq_core::fs::{write_atomic, Atomic};
 use maxhq_os::proc::{self, Stop};
 use serde::{Deserialize, Serialize};
 
@@ -175,26 +175,10 @@ fn endpoint(state: &Path, file: &DaemonFile) -> Result<Endpoint, String> {
     })
     .map_err(|err| err.to_string())?;
     if fs::read_to_string(&config).ok().as_deref() != Some(text.as_str()) {
-        write_private(&config, &text)
+        write_atomic(&config, text.as_bytes(), Atomic::PRIVATE)
             .map_err(|err| format!("couldn't write agent-device's config: {err}"))?;
     }
     Ok(Endpoint { base_url, config })
-}
-
-/// Writes `text` to `path` through a file only its owner can read, then
-/// moves it into place.
-fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
-    let temporary = path.with_extension(format!("{}.new", uuid::Uuid::now_v7().simple()));
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    let written = maxhq_os::fsmode::set_open_mode(&mut options, 0o600)
-        .open(&temporary)
-        .and_then(|mut file| file.write_all(text.as_bytes()))
-        .and_then(|()| fs::rename(&temporary, path));
-    if written.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    written
 }
 
 /// The daemon `state`'s daemon file names, when a release other than

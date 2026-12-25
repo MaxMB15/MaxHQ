@@ -190,7 +190,7 @@ describe("agent header", () => {
 	};
 
 	it("picks the model for an agent MaxHQ holds", async () => {
-		const agent = held();
+		const agent = held({ activity: { state: "idle" } });
 		const { source } = show(agent, undefined, MODELS);
 		const setModel = vi.spyOn(source, "setModel");
 		const menu = await openMenu("Model: Opus 4.8");
@@ -200,7 +200,7 @@ describe("agent header", () => {
 	});
 
 	it("moves an agent MaxHQ holds to another vendor signed in on its device", async () => {
-		const agent = held();
+		const agent = held({ activity: { state: "idle" } });
 		const { source } = show(agent, undefined, MODELS);
 		const setModel = vi.spyOn(source, "setModel");
 		const menu = await openMenu("Model: Opus 4.8");
@@ -226,7 +226,7 @@ describe("agent header", () => {
 	});
 
 	it("says why the model didn't change, until you dismiss it", async () => {
-		const agent = held();
+		const agent = held({ activity: { state: "idle" } });
 		const { source } = show(agent, undefined, MODELS);
 		vi.spyOn(source, "setModel").mockResolvedValueOnce({
 			status: "error",
@@ -443,9 +443,10 @@ describe("memory and CPU", () => {
 		expect(
 			within(menu).getByRole("menuitemcheckbox", { name: /^Keep loaded/ })
 		).toHaveTextContent("MaxHQ doesn't stop or restart this agent's CLI to free memory.");
-		// Restart CLI now is here too, as in the sidebar's menu.
+		// Restarting the CLI is here too, as in the sidebar's menu. The agent
+		// works, so that waits for its turn to end.
 		expect(
-			within(menu).getByRole("menuitem", { name: /^Restart CLI now/ })
+			within(menu).getByRole("menuitem", { name: /^Restart CLI after this turn/ })
 		).toBeInTheDocument();
 
 		fireEvent.click(full);

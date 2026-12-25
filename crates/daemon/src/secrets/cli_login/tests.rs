@@ -26,7 +26,7 @@ use crate::drive::{Framing, Launch};
 use crate::hub::{Command, Hub};
 use crate::secrets::login_account;
 use crate::secrets::testing::hub;
-use crate::testing::TempDir;
+use crate::testing::{settles, TempDir, PROGRAM_WITHIN};
 
 /// Claude Code's link, with placeholders for its query values.
 const CLAUDE_LINK: &str = "https://claude.com/cai/oauth/authorize?code=true&client_id=CLIENT&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&scope=SCOPES&code_challenge=CHALLENGE&code_challenge_method=S256&state=STATE";
@@ -49,12 +49,12 @@ const CURSOR_REFUSAL: &str = "Login failed or timed out. Please try again.";
 /// The code a fake Claude Code takes.
 const GOOD_CODE: &str = "test-code-good#STATE";
 
-/// Limits short enough for a test, and long enough for a busy machine.
+/// Limits a test only reaches when something hangs.
 const QUICK: Limits = Limits {
-    link: Duration::from_secs(10),
-    code: Duration::from_secs(10),
-    round: Duration::from_secs(60),
-    keep: Duration::from_secs(60),
+    link: PROGRAM_WITHIN,
+    code: PROGRAM_WITHIN,
+    round: Duration::from_secs(5 * 60),
+    keep: Duration::from_secs(5 * 60),
 };
 
 /// What `claude auth login` prints with no terminal, up to its prompt,
@@ -178,13 +178,22 @@ fn fresh(limits: Limits) -> (Rounds, Hub) {
 }
 
 /// A fake CLI that runs `body` in `dir`, with `says` in a file there for
-/// it to print, and the launch that starts it under a config folder.
+/// it to print, and the launch that starts it under a config folder. It ran
+/// once already, for nothing, so a short limit counts none of the time macOS
+/// takes to check a new script.
 fn cli(dir: &Path, says: &str, body: &str) -> Launch {
     fs::write(dir.join("says"), says).unwrap();
     fs::write(dir.join("refusal"), format!("{CLAUDE_REFUSAL}\n")).unwrap();
     let program = dir.join("cli");
-    fs::write(&program, format!("#!/bin/sh\n{body}\n")).unwrap();
+    let first = "[ -n \"$FIRST_RUN\" ] && exit 0";
+    fs::write(&program, format!("#!/bin/sh\n{first}\n{body}\n")).unwrap();
     fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let ran = maxhq_os::proc::retry_busy_blocking(|| {
+        std::process::Command::new(&program)
+            .env("FIRST_RUN", "1")
+            .status()
+    });
+    assert!(ran.unwrap().success());
     Launch {
         program,
         args: vec!["auth".into(), "login".into()],
@@ -252,15 +261,9 @@ fn refusal(reason: &str) -> ActionOutcome {
     }
 }
 
-/// Waits until `check` holds, for at most 10 seconds.
-async fn eventually(what: &str, mut check: impl FnMut() -> bool) {
-    for _ in 0..500 {
-        if check() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    panic!("{what} never happened");
+/// Waits until `check` holds.
+async fn eventually(what: &str, check: impl FnMut() -> bool) {
+    assert!(settles(check).await, "{what} never happened");
 }
 
 /// Whether anything of the process group a fake CLI wrote first in its
@@ -406,7 +409,7 @@ async fn a_cursor_sign_in_that_failed_says_what_cursor_said() {
 #[tokio::test]
 async fn a_cursor_sign_in_past_its_time_or_canceled_stops_its_cli() {
     let dir = TempDir::new();
-    // Long enough for macOS to check a new script under load first.
+    // Long enough for the CLI to give its link first on a busy machine.
     let quick = Limits {
         round: Duration::from_secs(5),
         ..QUICK
@@ -470,7 +473,7 @@ async fn a_cli_that_gives_no_link_is_refused_with_what_it_said() {
 #[tokio::test]
 async fn a_round_past_its_time_stops_its_cli() {
     let dir = TempDir::new();
-    // Long enough for macOS to check a new script under load first.
+    // Long enough for the CLI to give its link first on a busy machine.
     let quick = Limits {
         round: Duration::from_secs(5),
         ..QUICK

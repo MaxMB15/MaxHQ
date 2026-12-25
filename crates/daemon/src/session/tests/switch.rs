@@ -359,6 +359,7 @@ async fn a_move_the_agent_cant_make_is_refused() {
         origin: None,
         model_server: None,
         reset_notice: None,
+        models_version: None,
     }));
     let outcome = h.pick(agent, elsewhere, "").await;
     assert_eq!(reason(&outcome), "that account isn't on the agent's device");
@@ -462,6 +463,7 @@ impl Harness {
             origin: None,
             model_server: Some(maxhq_protocol::ids::ModelServerId::derive("server")),
             reset_notice: None,
+            models_version: None,
         }));
         self.fakes.credentials.set_model_server(
             id,

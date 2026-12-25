@@ -109,6 +109,7 @@ import type {
 	SourceKind,
 	SourceTrust,
 	SshIncludeState,
+	SwitchAsk,
 	Task,
 	TakeOverMode,
 	TaskDelivery,
@@ -438,6 +439,12 @@ export type DataSource = HelperCalls & {
 	 * its next message. Null goes back to the vendor's default.
 	 */
 	readonly setEffort: (agent: AgentId, effort: string | null) => Promise<ActionResult>;
+	/**
+	 * Queues a change of a lead agent's model, effort level or CLI for when
+	 * its turn ends, takes it back, or makes it now. The agent shows it as
+	 * `queued_switch`. Since QUEUED_SWITCH_SINCE.
+	 */
+	readonly switchAgent: (agent: AgentId, ask: SwitchAsk) => Promise<ActionResult>;
 	/** Ends an agent's process. Its conversation stays. */
 	readonly stopAgent: (agent: AgentId) => Promise<ActionResult>;
 	/**
@@ -991,6 +998,10 @@ export type DataSource = HelperCalls & {
 	) => Promise<DiagnosticsResult>;
 	/** Updates agent CLIs on a device, on the host or in its workspaces. */
 	readonly updateTools: (device: DeviceId, tools: ToolTarget[]) => Promise<ActionResult>;
+	/** Looks up the newest version of a device's agent CLIs now. */
+	readonly checkTools: (device: DeviceId) => Promise<ActionResult>;
+	/** Puts an agent CLI back on the version before its last update, and keeps the newer one out. */
+	readonly rollBackTool: (device: DeviceId, target: ToolTarget) => Promise<ActionResult>;
 	/**
 	 * Brings each device's `maxd` up to the app's build, one at a time, and
 	 * its CLIs too when `tools` is set. `unsigned` says you agreed to send a

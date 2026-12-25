@@ -12,6 +12,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::Instant;
 
+use maxhq_os::proc::{self, Group, GroupExt, Stop};
 use thiserror::Error;
 
 /// The most bytes kept of what a program says went wrong.
@@ -43,7 +44,8 @@ pub enum RunError {
 }
 
 /// Runs `command` until it ends, prints more than `limit` bytes or is
-/// still going at `until`. `input` goes to its stdin. This blocks.
+/// still going at `until`. `input` goes to its stdin. When it's stopped, so
+/// is what it started, as the `ssh` of a `git fetch`. This blocks.
 pub fn run(
     mut command: Command,
     input: Option<Vec<u8>>,
@@ -65,7 +67,7 @@ pub fn run_from(
         .stdin(from)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    finish(command.spawn()?, limit, until)
+    finish(start(command)?, limit, until)
 }
 
 /// [`run`], with what it prints written to `to`, for output too big to
@@ -79,23 +81,23 @@ pub fn run_into(
     until: Instant,
 ) -> Result<Ran, RunError> {
     command.stdout(to.try_clone()?);
-    let mut child = spawn(command, Some(input))?;
-    let stderr = reading(child.stderr.take(), MAX_STDERR);
+    let mut running = spawn(command, Some(input))?;
+    let stderr = reading(running.child.stderr.take(), MAX_STDERR);
     let mut over = false;
     let ok = loop {
         over |= to.metadata()?.len() > limit;
         if over {
-            stop(&mut child);
+            running.stop();
             break false;
         }
-        match child.try_wait()? {
+        match running.child.try_wait()? {
             // The last of it may have come after the look above.
             Some(status) => {
                 over = to.metadata()?.len() > limit;
                 break status.success() && !over;
             }
             None if Instant::now() >= until => {
-                stop(&mut child);
+                running.stop();
                 return Err(RunError::TooLong);
             }
             None => thread::sleep(std::time::Duration::from_millis(5)),
@@ -110,44 +112,69 @@ pub fn run_into(
     })
 }
 
+/// A program that runs, in a group of its own with what it starts.
+struct Running {
+    child: Child,
+    _group: Group,
+}
+
+impl Running {
+    /// Ends the whole group, then waits for the program itself.
+    fn stop(&mut self) {
+        let _ = proc::stop_group(self.child.id(), Stop::Hard);
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Starts `command` in a group of its own.
+fn start(mut command: Command) -> std::io::Result<Running> {
+    let child = command.own_group().spawn()?;
+    let group = proc::adopt(child.id())?;
+    Ok(Running {
+        child,
+        _group: group,
+    })
+}
+
 /// Starts `command` with `input` going to its stdin.
-fn spawn(mut command: Command, input: Option<Vec<u8>>) -> std::io::Result<Child> {
-    let mut child = command
+fn spawn(mut command: Command, input: Option<Vec<u8>>) -> std::io::Result<Running> {
+    command
         .stdin(if input.is_some() {
             Stdio::piped()
         } else {
             Stdio::null()
         })
-        .stderr(Stdio::piped())
-        .spawn()?;
-    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        .stderr(Stdio::piped());
+    let mut running = start(command)?;
+    if let (Some(input), Some(mut stdin)) = (input, running.child.stdin.take()) {
         // A program that ends before it reads everything closes the pipe,
         // and its exit says what went wrong.
         thread::spawn(move || stdin.write_all(&input));
     }
-    Ok(child)
+    Ok(running)
 }
 
 /// Reads what a program that runs prints, up to `limit`, until it ends.
-fn finish(mut child: Child, limit: usize, until: Instant) -> Result<Ran, RunError> {
-    let stdout = reading(child.stdout.take(), limit as u64 + 1);
-    let stderr = reading(child.stderr.take(), MAX_STDERR);
+fn finish(mut running: Running, limit: usize, until: Instant) -> Result<Ran, RunError> {
+    let stdout = reading(running.child.stdout.take(), limit as u64 + 1);
+    let stderr = reading(running.child.stderr.take(), MAX_STDERR);
     let Ok(mut stdout) = stdout.recv_timeout(left(until)) else {
-        stop(&mut child);
+        running.stop();
         return Err(RunError::TooLong);
     };
     let over = stdout.len() > limit;
     if over {
         stdout.truncate(limit);
-        stop(&mut child);
+        running.stop();
     }
     // It closed its output, so it's ending. One that closes it and runs on
     // still has to stop at the deadline.
     let ok = loop {
-        match child.try_wait()? {
+        match running.child.try_wait()? {
             Some(status) => break status.success() && !over,
             None if Instant::now() >= until => {
-                stop(&mut child);
+                running.stop();
                 return Err(RunError::TooLong);
             }
             None => thread::sleep(std::time::Duration::from_millis(2)),
@@ -164,11 +191,6 @@ fn finish(mut child: Child, limit: usize, until: Instant) -> Result<Ran, RunErro
 
 fn left(until: Instant) -> std::time::Duration {
     until.saturating_duration_since(Instant::now())
-}
-
-fn stop(child: &mut Child) {
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 /// Reads up to `limit` bytes of `from` on a thread, since a pipe can't be
@@ -265,5 +287,21 @@ mod tests {
             Err(RunError::TooLong)
         ));
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_program_is_stopped_with_what_it_started() {
+        // It names what it started, then prints until it's stopped.
+        let script = "sleep 60 >/dev/null 2>&1 & echo $!; while :; do echo yes; done";
+        let ran = sh(script, None, 100, 20_000).unwrap();
+        assert!(ran.over);
+        let said = String::from_utf8(ran.stdout).unwrap();
+        let pid: u32 = said.lines().next().unwrap().parse().unwrap();
+        // The system takes a moment to clear a process away.
+        let until = Instant::now() + Duration::from_secs(10);
+        while proc::alive(pid) {
+            assert!(Instant::now() < until, "what it started still runs");
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 }

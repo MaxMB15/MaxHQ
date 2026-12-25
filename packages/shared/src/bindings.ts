@@ -22,6 +22,10 @@ export const CLEAR_RUNAWAY_SINCE = 79 as const;
 
 export const CLI_LOGIN_SINCE = 35 as const;
 
+export const CLI_UPDATES_SINCE = 117 as const;
+
+export const CLI_UPDATE_DEFAULTS = {"claude":"automatic","codex":"automatic","restart_idle_minutes":10} as const;
+
 export const CLOUD_SERVERS_SINCE = 65 as const;
 
 export const CONTAINER_TOKENS_SINCE = 110 as const;
@@ -110,7 +114,9 @@ export const PIPELINE_DAYS_DEFAULT = 7 as const;
 
 export const PIPELINE_DAYS_MAX = 365 as const;
 
-export const PROTOCOL_VERSION = 116 as const;
+export const PROTOCOL_VERSION = 118 as const;
+
+export const QUEUED_SWITCH_SINCE = 118 as const;
 
 export const READ_RUNS_SINCE = 100 as const;
 
@@ -304,6 +310,12 @@ export type Account = {
 	 *  [`crate::message::RESET_NOTICE_SINCE`].
 	 */
 	reset_notice?: ResetNotice | null,
+	/**
+	 *  The version of the CLI that listed `models`. Unset when it didn't
+	 *  say, and from a `maxd` from before
+	 *  [`crate::message::CLI_UPDATES_SINCE`].
+	 */
+	models_version?: string | null,
 };
 
 /**  A vendor login on a device. */
@@ -1602,6 +1614,19 @@ export type Agent = {
 	 *  [`crate::message::TURN_ENDS_SINCE`].
 	 */
 	ended_with?: string | null,
+	/**
+	 *  The version its CLI runs, and the newer one it moves to when it
+	 *  starts again. Unset while no CLI runs, for sub-agents, for a CLI
+	 *  that doesn't say, and from a `maxd` from before
+	 *  [`crate::message::CLI_UPDATES_SINCE`].
+	 */
+	cli?: AgentCli | null,
+	/**
+	 *  The change that waits for its turn to end, such as another model.
+	 *  Unset for sub-agents, and from a `maxd` from before
+	 *  [`crate::message::QUEUED_SWITCH_SINCE`].
+	 */
+	queued_switch?: QueuedSwitch | null,
 };
 
 /**  An agent on a device, such as the one a moved agent became. */
@@ -1610,6 +1635,17 @@ export type AgentAt = {
 	device: DeviceId,
 	/**  The agent. */
 	agent: AgentId,
+};
+
+/**  The CLI an agent runs on. */
+export type AgentCli = {
+	/**  The version it reported when it started. */
+	version: string,
+	/**
+	 *  The version installed where the agent runs, when that's newer. The
+	 *  agent moves to it once its CLI starts again.
+	 */
+	newer?: string | null,
 };
 
 /**
@@ -3273,6 +3309,57 @@ export type CliLoginState =
 /**  Why, for a person to read. */
 message: string };
 
+/**  How a device updates one agent CLI. */
+export type CliUpdateMode = 
+/**  It installs each new version by itself. */
+"automatic" | 
+/**
+ *  It shows when a new version is out, and installs it when you press
+ *  Update.
+ */
+"ask" | 
+/**  MaxHQ doesn't update it. */
+"off";
+
+/**
+ *  What a [`crate::notices::NoticeKind::CliUpdate`] is about: an update
+ *  that brought new models, or an automatic one that failed.
+ */
+export type CliUpdateNotice = {
+	/**  The CLI. */
+	tool: Tool,
+	/**  The version it updated to, or tried to. */
+	version: string,
+	/**  The names of the models the update brought, newest first. */
+	new_models?: string[],
+	/**  Why the update failed, or none when it went through. */
+	failed?: string | null,
+};
+
+/**
+ *  How a device keeps its agent CLIs current, on the device itself and in
+ *  the container workspaces MaxHQ made there. Cursor's has no mode, since
+ *  it updates itself.
+ */
+export type CliUpdates = {
+	/**  How Claude Code updates. */
+	claude?: CliUpdateMode,
+	/**  How the Codex CLI updates. */
+	codex?: CliUpdateMode,
+	/**
+	 *  Minutes an agent whose CLI runs an older version than the device has
+	 *  sits idle before `maxd` stops that CLI, so its next message starts
+	 *  the new one, or 0 to leave it until you restart it. An agent with a
+	 *  turn, a prompt or a job of its own running keeps its CLI.
+	 */
+	restart_idle_minutes?: number,
+	/**
+	 *  The versions you rolled back from, at most one for each CLI, which
+	 *  automatic updates leave out. The next version installs as usual.
+	 */
+	skipped?: SkippedVersion[],
+};
+
 /**  The first message a client sends. */
 export type ClientHello = {
 	/**  The versions the client speaks. */
@@ -3547,6 +3634,19 @@ agent: AgentId;
  *  on to the CLI.
  */
 effort?: string | null }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; ask?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; comment?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; forge?: never; fork?: never; forward?: never; fresh?: never; from?: never; gate?: never; granted?: never; hashes?: never; hidden?: never; holder?: never; holder_device?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; large?: never; lead?: never; lease?: never; license?: never; limit?: never; local_port?: never; lock?: never; mac?: never; make?: never; making?: never; marker?: never; message?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; pull?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; removed?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; setup?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; target_device?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; turn?: never; unsigned?: never; until?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; work?: never; workspace?: never; worktree?: never; worktrees?: never } | 
+/**
+ *  Queues a change of a lead agent's model, effort level or CLI for when
+ *  its turn ends, takes one back, or makes it now. `maxd` keeps it as
+ *  [`crate::model::Agent::queued_switch`]. Only the app and phones may
+ *  ask. Since [`QUEUED_SWITCH_SINCE`].
+ */
+({ type: "switch_agent"; 
+/**  Makes a resend after a dropped connection safe. */
+key: IdempotencyKey; 
+/**  The agent to change. */
+agent: AgentId; 
+/**  What to do. */
+ask: SwitchAsk }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; comment?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; forge?: never; fork?: never; forward?: never; fresh?: never; from?: never; gate?: never; granted?: never; hashes?: never; hidden?: never; holder?: never; holder_device?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; large?: never; lead?: never; lease?: never; license?: never; limit?: never; local_port?: never; lock?: never; mac?: never; make?: never; making?: never; marker?: never; message?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; pull?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; removed?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; setup?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; target_device?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; turn?: never; unsigned?: never; until?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; work?: never; workspace?: never; worktree?: never; worktrees?: never } | 
 /**  Ends an agent's process. The conversation stays and can be resumed. */
 ({ type: "stop_agent"; 
 /**  Makes a resend after a dropped connection safe. */
@@ -4430,6 +4530,29 @@ unsigned?: boolean }) & { account?: never; action?: never; address?: never; admi
 key: IdempotencyKey; 
 /**  The CLIs to update. */
 tools: ToolTarget[] }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agent?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; ask?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; comment?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; forge?: never; fork?: never; forward?: never; fresh?: never; from?: never; gate?: never; granted?: never; hashes?: never; hidden?: never; holder?: never; holder_device?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; large?: never; lead?: never; lease?: never; license?: never; limit?: never; local_port?: never; lock?: never; mac?: never; make?: never; making?: never; marker?: never; message?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; pull?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; removed?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; setup?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; target_device?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; transfer?: never; tree?: never; trust?: never; turn?: never; unsigned?: never; until?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; work?: never; workspace?: never; worktree?: never; worktrees?: never } | 
+/**
+ *  Looks up the latest version of each agent CLI now, rather than at
+ *  the next regular check, and what's installed. Both show in
+ *  [`crate::state::DeviceTools`]. The outcome is
+ *  [`ActionOutcome::Done`] once it looked, or a refusal. Since
+ *  [`CLI_UPDATES_SINCE`].
+ */
+({ type: "check_tools"; 
+/**  Matches the result. */
+key: IdempotencyKey }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agent?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; ask?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; comment?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; forge?: never; fork?: never; forward?: never; fresh?: never; from?: never; gate?: never; granted?: never; hashes?: never; hidden?: never; holder?: never; holder_device?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; large?: never; lead?: never; lease?: never; license?: never; limit?: never; local_port?: never; lock?: never; mac?: never; make?: never; making?: never; marker?: never; message?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; pull?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; removed?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; setup?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; target_device?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; turn?: never; unsigned?: never; until?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; work?: never; workspace?: never; worktree?: never; worktrees?: never } | 
+/**
+ *  Puts an agent CLI back on [`crate::state::ToolInfo::previous`], and
+ *  has automatic updates leave out the version it was on, as
+ *  [`crate::clis::CliUpdates::skipped`] says. Its progress shows in
+ *  [`crate::state::DeviceTools`]. The outcome is
+ *  [`ActionOutcome::Done`] once it started, or a refusal. Since
+ *  [`CLI_UPDATES_SINCE`].
+ */
+({ type: "roll_back_tool"; 
+/**  Matches the result. */
+key: IdempotencyKey; 
+/**  The CLI to put back. */
+target: ToolTarget }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agent?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; ask?: never; at?: never; attachment?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; comment?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; forge?: never; fork?: never; forward?: never; fresh?: never; from?: never; gate?: never; granted?: never; hashes?: never; hidden?: never; holder?: never; holder_device?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; large?: never; lead?: never; lease?: never; license?: never; limit?: never; local_port?: never; lock?: never; mac?: never; make?: never; making?: never; marker?: never; message?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; pull?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; removed?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; setup?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target_device?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; turn?: never; unsigned?: never; until?: never; version?: never; versions?: never; window_end?: never; window_secs?: never; work?: never; workspace?: never; worktree?: never; worktrees?: never } | 
 /**
  *  Reads the device's free CPU and memory. The outcome is
  *  [`ActionOutcome::Load`].
@@ -7153,7 +7276,11 @@ value: SavedFilesSettings } |
 /**  See [`DeviceSettings::checkout_folder`]. */
 { field: "checkout_folder"; 
 /**  What it becomes. */
-value: string | null };
+value: string | null } | 
+/**  See [`DeviceSettings::cli_updates`]. */
+{ field: "cli_updates"; 
+/**  What they become. */
+value: CliUpdates };
 
 /**  Settings `maxd` keeps for its device. */
 export type DeviceSettings = {
@@ -7209,8 +7336,10 @@ export type DeviceSettings = {
 	placement?: Placement,
 	/**
 	 *  The CLIs on the device itself that MaxHQ may update. Empty means you
-	 *  update them yourself. CLIs in container workspaces MaxHQ made update
-	 *  on their own.
+	 *  update them yourself. A `maxd` from
+	 *  [`crate::message::CLI_UPDATES_SINCE`] on lists each whose mode in
+	 *  [`DeviceSettings::cli_updates`] isn't off, for clients from before
+	 *  the modes.
 	 */
 	tool_updates?: Tool[],
 	/**
@@ -7448,6 +7577,14 @@ export type DeviceSettings = {
 	 *  out, and makes none.
 	 */
 	checkout_folder?: string | null,
+	/**
+	 *  Whether each agent CLI updates by itself, the versions it leaves
+	 *  out, and when an idle agent on an old one moves to the new. A `maxd`
+	 *  from before [`crate::message::CLI_UPDATES_SINCE`] leaves it out and
+	 *  updates none by itself, though it reads as the defaults here. Its
+	 *  [`DeviceSettings::tool_updates`] say which it may update.
+	 */
+	cli_updates?: CliUpdates,
 };
 
 /**  The tasks a device holds, and whether its webhooks can be reached. */
@@ -11847,6 +11984,11 @@ export type Notice = {
 	 *  row opens the list of them. None for any other notice.
 	 */
 	restart?: DeviceRestart | null,
+	/**
+	 *  Which CLI updated to what, for a [`NoticeKind::CliUpdate`], so its
+	 *  row can say it in your language. None for any other notice.
+	 */
+	cli_update?: CliUpdateNotice | null,
 };
 
 /**  What [`crate::ClientMessage::Notices`] asks of a device's log. */
@@ -11924,7 +12066,15 @@ export type NoticeKind =
  *  [`crate::message::RESTART_NOTICES_SINCE`]; an older client gets none
  *  from the log.
  */
-"restart";
+"restart" | 
+/**
+ *  An update of an agent CLI brought new models, or an automatic one
+ *  failed. It's about no agent: the title names the CLI and the device,
+ *  the summary says what happened, and [`Notice::cli_update`] holds the
+ *  details. Since [`crate::message::CLI_UPDATES_SINCE`]; an older client
+ *  gets none from the log.
+ */
+"cli_update";
 
 /**  How much a notice matters. */
 export type NoticeLevel = 
@@ -13675,6 +13825,40 @@ export type QuestionOption = {
 	description: string | null,
 };
 
+/**
+ *  What waits for an agent's turn to end, as
+ *  [`crate::model::Agent::queued_switch`] shows it. Each part is left out
+ *  when it doesn't change.
+ */
+export type QueuedSwitch = {
+	/**
+	 *  The model it runs next, as a [`crate::model::ModelChoice::id`]. An
+	 *  empty one is the default of the account it moves to.
+	 */
+	model?: string | null,
+	/**
+	 *  What the account's list called that model when you picked it. The
+	 *  same ID can name a newer model once the CLI is updated.
+	 */
+	model_label?: string | null,
+	/**  The account it moves to, when the model is another account's. */
+	account?: AccountId | null,
+	/**  The effort level it runs at next. */
+	effort?: string | null,
+	/**
+	 *  Whether you asked for its CLI to restart. A restart that the model
+	 *  needs, since the CLI that runs is too old to know it, isn't one.
+	 */
+	restart?: boolean,
+	/**
+	 *  Whether [`SwitchAsk::Now`] would stop the turn that runs. A CLI that
+	 *  takes a new model partway through a turn goes on with it.
+	 */
+	stops_turn?: boolean,
+	/**  Where it is. */
+	stage: SwitchStage,
+};
+
 /**  What kind of item a quote is from. */
 export type QuoteSource = 
 /**  An agent's reply. */
@@ -13950,6 +14134,11 @@ export type Request =
  *  its next message. None goes back to the vendor's default.
  */
 { kind: "set_effort"; agent: AgentId; effort?: string | null } | 
+/**
+ *  Queues a change of an agent's model, effort level or CLI for when
+ *  its turn ends, takes one back, or makes it now.
+ */
+{ kind: "switch_agent"; agent: AgentId; ask: SwitchAsk } | 
 /**  Ends an agent's process. Its conversation stays. */
 { kind: "stop_agent"; agent: AgentId } | 
 /**
@@ -14428,6 +14617,13 @@ host?: string | null; number: number } |
 { kind: "read_diagnostics"; device: DeviceId; window_secs: number; bucket_secs: number } | 
 /**  Updates some of a device's agent CLIs. */
 { kind: "update_tools"; device: DeviceId; tools: ToolTarget[] } | 
+/**  Looks up the latest version of a device's agent CLIs now. */
+{ kind: "check_tools"; device: DeviceId } | 
+/**
+ *  Puts one of a device's agent CLIs back on the version before its
+ *  last update.
+ */
+{ kind: "roll_back_tool"; device: DeviceId; target: ToolTarget } | 
 /**  Answers a setup that waits for your OK on a host key. */
 { kind: "confirm_host_key"; setup: string; ok: boolean } | 
 /**  Sets the hosts a device is reached at, in the order to try them. */
@@ -14834,11 +15030,11 @@ export type ResetNotice = {
  *  The answer to a [`Request`], of the same kind. A request that only
  *  does something answers with its kind alone.
  */
-export type Response = { kind: "app_info"; value: AppInfo } | { kind: "view_snapshot"; value: Snapshot } | { kind: "mark_seen" } | { kind: "set_shown" } | { kind: "refresh_usage" } | { kind: "usage_opened" } | { kind: "use_reset_credit"; value: ActionOutcome } | { kind: "refresh_links" } | { kind: "add_device"; value: LinkId } | { kind: "rename_device" } | { kind: "remove_device" } | { kind: "start_local_maxd" } | { kind: "uninstall_local_maxd" } | { kind: "restart_maxd" } | { kind: "close_timeline" } | { kind: "load_older" } | { kind: "close_workflow" } | { kind: "node_detail"; value: NodeDetail } | { kind: "start_agent"; value: ActionOutcome } | { kind: "send_input"; value: ActionOutcome } | { kind: "cancel_queued"; value: ActionOutcome } | { kind: "interrupt"; value: ActionOutcome } | { kind: "set_permission"; value: ActionOutcome } | { kind: "set_model"; value: ActionOutcome } | { kind: "set_effort"; value: ActionOutcome } | { kind: "stop_agent"; value: ActionOutcome } | { kind: "delete_agent"; value: ActionOutcome } | { kind: "rename_agent"; value: ActionOutcome } | { kind: "set_inbox"; value: ActionReply[] } | { kind: "continue_here"; value: ActionOutcome } | { kind: "take_over"; value: ActionOutcome } | { kind: "find_paths"; value: PathMatch[] } | { kind: "check_files"; value?: string[] | null } | { kind: "read_changes"; value?: ChangesRead | null } | { kind: "fork_agent"; value?: AgentId | null } | { kind: "read_rewind"; value?: RewindPlan | null } | { kind: "rewind_agent"; value?: Rewound | null } | { kind: "finish_rewind"; value?: Rewound | null } | { kind: "undo_rewind"; value?: Rewound | null } | { kind: "open_rewound"; value?: AgentId | null } | { kind: "find_git_items"; value: GitItemSearch } | { kind: "excerpt_agent"; value: AgentExcerpt } | { kind: "find_in_timeline"; value: TimelineFind } | { kind: "search_conversations"; value?: ConversationSearch | null } | { kind: "list_processes"; value: ProcessList } | { kind: "signal_process"; value: ActionOutcome } | { kind: "stop_process"; value: ActionOutcome } | { kind: "let_process_run"; value: ActionOutcome } | { kind: "start_now"; value: ActionOutcome } | { kind: "restart_cli"; value: ActionOutcome } | { kind: "clear_runaway"; value: ActionOutcome } | { kind: "read_note"; value: NoteVersion } | { kind: "save_note"; value: SavedNote } | { kind: "note_history"; value: NoteVersionInfo[] } | { kind: "answer"; value: ActionOutcome } | { kind: "action_later"; value: ActionOutcome } | { kind: "stage_offered"; value: ActionReply[] } | { kind: "stage_found"; value: ActionReply[] } | { kind: "stage_pasted"; value: ActionOutcome } | { kind: "cancel_transfer" } | { kind: "open_forward"; value: OpenedForward } | { kind: "close_forward" } | { kind: "open_localhost" } | { kind: "set_device_settings"; value: ActionOutcome } | { kind: "create_workspace"; value: ActionOutcome } | { kind: "start_workspace"; value: ActionOutcome } | { kind: "stop_workspace"; value: ActionOutcome } | { kind: "delete_workspace"; value: ActionOutcome } | { kind: "ssh_include"; value: {
+export type Response = { kind: "app_info"; value: AppInfo } | { kind: "view_snapshot"; value: Snapshot } | { kind: "mark_seen" } | { kind: "set_shown" } | { kind: "refresh_usage" } | { kind: "usage_opened" } | { kind: "use_reset_credit"; value: ActionOutcome } | { kind: "refresh_links" } | { kind: "add_device"; value: LinkId } | { kind: "rename_device" } | { kind: "remove_device" } | { kind: "start_local_maxd" } | { kind: "uninstall_local_maxd" } | { kind: "restart_maxd" } | { kind: "close_timeline" } | { kind: "load_older" } | { kind: "close_workflow" } | { kind: "node_detail"; value: NodeDetail } | { kind: "start_agent"; value: ActionOutcome } | { kind: "send_input"; value: ActionOutcome } | { kind: "cancel_queued"; value: ActionOutcome } | { kind: "interrupt"; value: ActionOutcome } | { kind: "set_permission"; value: ActionOutcome } | { kind: "set_model"; value: ActionOutcome } | { kind: "set_effort"; value: ActionOutcome } | { kind: "switch_agent"; value: ActionOutcome } | { kind: "stop_agent"; value: ActionOutcome } | { kind: "delete_agent"; value: ActionOutcome } | { kind: "rename_agent"; value: ActionOutcome } | { kind: "set_inbox"; value: ActionReply[] } | { kind: "continue_here"; value: ActionOutcome } | { kind: "take_over"; value: ActionOutcome } | { kind: "find_paths"; value: PathMatch[] } | { kind: "check_files"; value?: string[] | null } | { kind: "read_changes"; value?: ChangesRead | null } | { kind: "fork_agent"; value?: AgentId | null } | { kind: "read_rewind"; value?: RewindPlan | null } | { kind: "rewind_agent"; value?: Rewound | null } | { kind: "finish_rewind"; value?: Rewound | null } | { kind: "undo_rewind"; value?: Rewound | null } | { kind: "open_rewound"; value?: AgentId | null } | { kind: "find_git_items"; value: GitItemSearch } | { kind: "excerpt_agent"; value: AgentExcerpt } | { kind: "find_in_timeline"; value: TimelineFind } | { kind: "search_conversations"; value?: ConversationSearch | null } | { kind: "list_processes"; value: ProcessList } | { kind: "signal_process"; value: ActionOutcome } | { kind: "stop_process"; value: ActionOutcome } | { kind: "let_process_run"; value: ActionOutcome } | { kind: "start_now"; value: ActionOutcome } | { kind: "restart_cli"; value: ActionOutcome } | { kind: "clear_runaway"; value: ActionOutcome } | { kind: "read_note"; value: NoteVersion } | { kind: "save_note"; value: SavedNote } | { kind: "note_history"; value: NoteVersionInfo[] } | { kind: "answer"; value: ActionOutcome } | { kind: "action_later"; value: ActionOutcome } | { kind: "stage_offered"; value: ActionReply[] } | { kind: "stage_found"; value: ActionReply[] } | { kind: "stage_pasted"; value: ActionOutcome } | { kind: "cancel_transfer" } | { kind: "open_forward"; value: OpenedForward } | { kind: "close_forward" } | { kind: "open_localhost" } | { kind: "set_device_settings"; value: ActionOutcome } | { kind: "create_workspace"; value: ActionOutcome } | { kind: "start_workspace"; value: ActionOutcome } | { kind: "stop_workspace"; value: ActionOutcome } | { kind: "delete_workspace"; value: ActionOutcome } | { kind: "ssh_include"; value: {
 	state: SshIncludeState,
 } } | { kind: "setup_ssh_include"; value: {
 	state: SshIncludeState,
-} } | { kind: "list_ignored_files"; value: IgnoredFiles } | { kind: "clone_cancel"; value: ActionOutcome } | { kind: "clone_retry"; value: ActionOutcome } | { kind: "clone_remove"; value: ActionOutcome } | { kind: "list_editors"; value: Editors } | { kind: "open_in_editor" } | { kind: "set_project_settings"; value: ActionOutcome } | { kind: "set_project_worktrees"; value: ActionOutcome } | { kind: "set_project_saving"; value: ActionOutcome } | { kind: "read_saved_files"; value: ActionOutcome } | { kind: "delete_saved_files"; value: ActionOutcome } | { kind: "set_project_hidden"; value: ActionOutcome } | { kind: "remove_command_rule"; value: ActionOutcome } | { kind: "remove_allowed_edit"; value: ActionOutcome } | { kind: "git_identity"; value: GitIdentity } | { kind: "wind_down"; value: ActionOutcome } | { kind: "store_claude_token"; value: ActionReply[] } | { kind: "store_cursor_key"; value: ActionReply[] } | { kind: "sign_in_chatgpt"; value: ActionOutcome } | { kind: "sign_in_openrouter"; value: ActionOutcome } | { kind: "cancel_sign_in" } | { kind: "set_github_app"; value: ActionReply[] } | { kind: "check_github_app"; value: ActionOutcome } | { kind: "set_apns_key"; value: ActionReply[] } | { kind: "set_fcm_key"; value: ActionReply[] } | { kind: "forget_credential"; value: ActionOutcome } | { kind: "set_acp_agent"; value: ActionOutcome } | { kind: "delete_acp_agent"; value: ActionOutcome } | { kind: "list_pulls"; value: ActionOutcome } | { kind: "list_branches"; value: ActionOutcome } | { kind: "get_pull"; value: ActionOutcome } | { kind: "pull_files"; value: ActionOutcome } | { kind: "pull_comments"; value: ActionOutcome } | { kind: "pull_checks"; value: ActionOutcome } | { kind: "pull_action"; value: ActionOutcome } | { kind: "open_pull"; value?: OpenedPull | null } | { kind: "answer_run_gate"; value: ActionOutcome } | { kind: "pulls_due"; value: ActionOutcome } | { kind: "link_pull"; value: ActionOutcome } | { kind: "unlink_pull"; value: ActionOutcome } | { kind: "begin_github_sign_in"; value: ActionOutcome } | { kind: "cancel_github_sign_in"; value: ActionOutcome } | { kind: "check_github_sign_in"; value: ActionOutcome } | { kind: "begin_forge_sign_in"; value: ActionOutcome } | { kind: "cancel_forge_sign_in"; value: ActionOutcome } | { kind: "check_forge_sign_in"; value: ActionOutcome } | { kind: "set_forge_token"; value: ActionOutcome } | { kind: "forget_forge_sign_in"; value: ActionOutcome } | { kind: "set_forge_project_token"; value: ActionOutcome } | { kind: "begin_cli_login"; value: ActionOutcome } | { kind: "finish_cli_login"; value: ActionOutcome } | { kind: "check_cli_login"; value: ActionOutcome } | { kind: "cancel_cli_login"; value: ActionOutcome } | { kind: "read_load"; value: DeviceLoad[] } | { kind: "read_diagnostics"; value: ActionOutcome } | { kind: "update_tools"; value: ActionOutcome } | { kind: "confirm_host_key" } | { kind: "set_routes" } | { kind: "answer_link_claim" } | { kind: "ask_link_claim_again" } | { kind: "forget_link_identity" } | { kind: "link_claim_details"; value: LinkClaimDetails } | { kind: "list_setup_hosts"; value: SetupHost[] } | { kind: "list_permissions"; value: Permission[] } | { kind: "grant_permission"; value: ActionOutcome } | { kind: "revoke_permission"; value: ActionOutcome } | { kind: "grant_control"; value: ActionOutcome } | { kind: "take_back_control"; value: ActionOutcome } | { kind: "take_back_move"; value: ActionOutcome } | { kind: "mint_key"; value: ActionOutcome } | { kind: "list_keys"; value: AccessKey[] } | { kind: "list_device_links"; value: PeerLink[] } | { kind: "set_device_link" } | { kind: "list_phone_devices"; value: PhoneDevice[] } | { kind: "begin_phone_pair"; value: PhonePairing } | { kind: "remove_phone" } | 
+} } | { kind: "list_ignored_files"; value: IgnoredFiles } | { kind: "clone_cancel"; value: ActionOutcome } | { kind: "clone_retry"; value: ActionOutcome } | { kind: "clone_remove"; value: ActionOutcome } | { kind: "list_editors"; value: Editors } | { kind: "open_in_editor" } | { kind: "set_project_settings"; value: ActionOutcome } | { kind: "set_project_worktrees"; value: ActionOutcome } | { kind: "set_project_saving"; value: ActionOutcome } | { kind: "read_saved_files"; value: ActionOutcome } | { kind: "delete_saved_files"; value: ActionOutcome } | { kind: "set_project_hidden"; value: ActionOutcome } | { kind: "remove_command_rule"; value: ActionOutcome } | { kind: "remove_allowed_edit"; value: ActionOutcome } | { kind: "git_identity"; value: GitIdentity } | { kind: "wind_down"; value: ActionOutcome } | { kind: "store_claude_token"; value: ActionReply[] } | { kind: "store_cursor_key"; value: ActionReply[] } | { kind: "sign_in_chatgpt"; value: ActionOutcome } | { kind: "sign_in_openrouter"; value: ActionOutcome } | { kind: "cancel_sign_in" } | { kind: "set_github_app"; value: ActionReply[] } | { kind: "check_github_app"; value: ActionOutcome } | { kind: "set_apns_key"; value: ActionReply[] } | { kind: "set_fcm_key"; value: ActionReply[] } | { kind: "forget_credential"; value: ActionOutcome } | { kind: "set_acp_agent"; value: ActionOutcome } | { kind: "delete_acp_agent"; value: ActionOutcome } | { kind: "list_pulls"; value: ActionOutcome } | { kind: "list_branches"; value: ActionOutcome } | { kind: "get_pull"; value: ActionOutcome } | { kind: "pull_files"; value: ActionOutcome } | { kind: "pull_comments"; value: ActionOutcome } | { kind: "pull_checks"; value: ActionOutcome } | { kind: "pull_action"; value: ActionOutcome } | { kind: "open_pull"; value?: OpenedPull | null } | { kind: "answer_run_gate"; value: ActionOutcome } | { kind: "pulls_due"; value: ActionOutcome } | { kind: "link_pull"; value: ActionOutcome } | { kind: "unlink_pull"; value: ActionOutcome } | { kind: "begin_github_sign_in"; value: ActionOutcome } | { kind: "cancel_github_sign_in"; value: ActionOutcome } | { kind: "check_github_sign_in"; value: ActionOutcome } | { kind: "begin_forge_sign_in"; value: ActionOutcome } | { kind: "cancel_forge_sign_in"; value: ActionOutcome } | { kind: "check_forge_sign_in"; value: ActionOutcome } | { kind: "set_forge_token"; value: ActionOutcome } | { kind: "forget_forge_sign_in"; value: ActionOutcome } | { kind: "set_forge_project_token"; value: ActionOutcome } | { kind: "begin_cli_login"; value: ActionOutcome } | { kind: "finish_cli_login"; value: ActionOutcome } | { kind: "check_cli_login"; value: ActionOutcome } | { kind: "cancel_cli_login"; value: ActionOutcome } | { kind: "read_load"; value: DeviceLoad[] } | { kind: "read_diagnostics"; value: ActionOutcome } | { kind: "update_tools"; value: ActionOutcome } | { kind: "check_tools"; value: ActionOutcome } | { kind: "roll_back_tool"; value: ActionOutcome } | { kind: "confirm_host_key" } | { kind: "set_routes" } | { kind: "answer_link_claim" } | { kind: "ask_link_claim_again" } | { kind: "forget_link_identity" } | { kind: "link_claim_details"; value: LinkClaimDetails } | { kind: "list_setup_hosts"; value: SetupHost[] } | { kind: "list_permissions"; value: Permission[] } | { kind: "grant_permission"; value: ActionOutcome } | { kind: "revoke_permission"; value: ActionOutcome } | { kind: "grant_control"; value: ActionOutcome } | { kind: "take_back_control"; value: ActionOutcome } | { kind: "take_back_move"; value: ActionOutcome } | { kind: "mint_key"; value: ActionOutcome } | { kind: "list_keys"; value: AccessKey[] } | { kind: "list_device_links"; value: PeerLink[] } | { kind: "set_device_link" } | { kind: "list_phone_devices"; value: PhoneDevice[] } | { kind: "begin_phone_pair"; value: PhonePairing } | { kind: "remove_phone" } | 
 /**  The devices that didn't take the switch, by name. */
 { kind: "set_phone_everything"; value: string[] } | 
 /**  The devices that didn't get a new code, by name. */
@@ -16591,6 +16787,14 @@ export type SkillSource = {
 /**  A git repo or local folder the skill library takes skills from. */
 export type SkillSourceId = string;
 
+/**  A version of a CLI that automatic updates leave out. */
+export type SkippedVersion = {
+	/**  The CLI. */
+	tool: Tool,
+	/**  The version, as [`crate::state::ToolInfo::version`] gives it. */
+	version: string,
+};
+
 /**  One slash command. */
 export type SlashCommand = {
 	/**  Its name without the slash, such as `compact`. */
@@ -16798,6 +17002,82 @@ export type SshIncludeState =
 
 /**  One connection through a forward. */
 export type StreamId = string;
+
+/**  What to do with an agent's queued switch. */
+export type SwitchAsk = 
+/**
+ *  Adds a change to it, made once the turn ends, or at once when none
+ *  runs.
+ */
+{ ask: "queue"; 
+/**  The change. */
+change: SwitchChange } | 
+/**
+ *  Takes it back. The messages that waited for it go to the agent as it
+ *  is.
+ */
+{ ask: "cancel" } | 
+/**
+ *  Makes it now, or tries one that failed again. It stops the turn when
+ *  [`QueuedSwitch::stops_turn`] says so, and ends what the agent left
+ *  running when it needs a new CLI.
+ */
+{ ask: "now"; 
+/**  Whether the agent then goes on with the turn this stopped. */
+go_on: boolean };
+
+/**  One change to queue. */
+export type SwitchChange = 
+/**  Another model, in place of one already queued. */
+{ change: "model"; 
+/**
+ *  A [`crate::model::ModelChoice::id`] from the agent's account, or
+ *  from `account` when it's set. None keeps the model it runs,
+ *  which takes back the one queued.
+ */
+model?: string | null; 
+/**
+ *  Another account on the agent's device, such as one of another
+ *  vendor. The agent moves to it with its conversation, as with
+ *  [`crate::ClientMessage::SetModel`].
+ */
+account?: AccountId | null } | 
+/**  Another effort level, in place of one already queued. */
+{ change: "effort"; 
+/**
+ *  One of [`crate::model::ModelChoice::efforts`]. None keeps the
+ *  level it runs at, which takes back the one queued.
+ */
+effort?: string | null } | 
+/**  A restart of its CLI, on the same session. */
+{ change: "restart"; 
+/**  Whether it restarts. False takes a restart back. */
+on: boolean };
+
+/**  Where a [`QueuedSwitch`] is. */
+export type SwitchStage = 
+/**  It waits for the turn that runs to end. */
+{ stage: "turn" } | 
+/**
+ *  The turn ended. It needs a new CLI, and waits for what the agent
+ *  left running, such as a sub-agent or a dev server, which would end
+ *  with the old one.
+ */
+{ stage: "work" } | 
+/**
+ *  The turn ended. It needs a new Codex app-server, and waits for the
+ *  account's other agents on that one to finish their turns.
+ */
+{ stage: "others" } | 
+/**  `maxd` is making the change. */
+{ stage: "applying" } | 
+/**
+ *  It didn't work. The agent's messages wait until you try again, pick
+ *  something else or take the change back.
+ */
+{ stage: "failed"; 
+/**  Why, for showing you. */
+reason: string };
 
 /**  When [`ClientMessage::TakeOver`] stops the terminal's CLI. */
 export type TakeOverMode = 
@@ -17454,6 +17734,14 @@ export type ToolCall = {
 	arguments: unknown,
 };
 
+/**  Another copy of a CLI on a device. */
+export type ToolCopy = {
+	/**  The binary's path. */
+	path: string,
+	/**  Its version, when it answered. */
+	version: string | null,
+};
+
 /**  One image in a tool's answer. */
 export type ToolImage = {
 	/**  Its type, such as `image/png`. */
@@ -17482,6 +17770,20 @@ export type ToolInfo = {
 	update: ToolUpdate,
 	/**  What it's doing now. */
 	state: ToolState,
+	/**
+	 *  The version it had before MaxHQ last updated it, which
+	 *  [`crate::message::ClientMessage::RollBackTool`] puts back. None
+	 *  when MaxHQ can't, and from a `maxd` from before
+	 *  [`crate::message::CLI_UPDATES_SINCE`], as the two below.
+	 */
+	previous?: string | null,
+	/**
+	 *  The other copies of an agent CLI on the `PATH` `maxd` searches.
+	 *  `path` comes before them there, so agents run that one.
+	 */
+	others?: ToolCopy[],
+	/**  When `maxd` last looked `latest` up, or none before it has. */
+	checked_at?: Timestamp | null,
 };
 
 /**  Which tool a [`ToolInfo`] is. */
@@ -17562,7 +17864,10 @@ pending: PendingLicense[] } |
 /**  Why. */
 reason: string };
 
-/**  One CLI in one place, for [`ClientMessage::UpdateTools`]. */
+/**
+ *  One CLI in one place, for [`ClientMessage::UpdateTools`] and
+ *  [`ClientMessage::RollBackTool`].
+ */
 export type ToolTarget = {
 	/**  Which CLI. */
 	tool: Tool,
@@ -17574,9 +17879,12 @@ export type ToolTarget = {
 export type ToolUpdate = 
 /**  MaxHQ installed it, so it updates it. */
 { type: "auto" } | 
-/**  You ticked it for MaxHQ to update. */
+/**  Its mode in [`crate::clis::CliUpdates`] lets MaxHQ update it. */
 { type: "allowed" } | 
-/**  MaxHQ could update it once you tick it. */
+/**
+ *  MaxHQ could update it, but its mode is
+ *  [`crate::clis::CliUpdateMode::Off`].
+ */
 { type: "needs_tick" } | 
 /**  MaxHQ can't update it. Run the command yourself. */
 { type: "manual"; 

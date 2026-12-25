@@ -19,6 +19,7 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 
 import {
 	type AgentId,
+	type AttentionKind,
 	type DeviceId,
 	type DeviceRestart,
 	INBOX_CLEAR_SINCE,
@@ -42,6 +43,8 @@ import {
 import type { ViewState } from "../view/replica";
 import { attentionOf, deviceName, linkForDevice } from "../view/select";
 
+import { TOOL_NAME } from "../fleet/update-view";
+import { cliUpdateText } from "./cli-update";
 import type { NoticeCalls } from "./requests";
 import { restartText } from "./restart";
 
@@ -81,7 +84,8 @@ export type InboxRow = {
 	/**
 	 * What the notice under Earlier was about, so a row about no agent
 	 * opens the right place: Accounts for a reset, the run's card for a
-	 * run that waits for your review, the list of agents for a restart.
+	 * run that waits for your review, the list of agents for a restart, the
+	 * CLIs for one's update.
 	 */
 	readonly kind?: NoticeKind;
 	/** The device that logged it, for a row under Earlier. */
@@ -106,6 +110,7 @@ export const NOTICE_TEXT: Record<NoticeKind, () => string> = {
 	action_fell_back: () => t("Went with the fallback"),
 	run_gate: () => t("A run waits for your review"),
 	restart: () => t("Restarted while agents were busy"),
+	cli_update: () => t("An agent CLI updated"),
 };
 
 /**
@@ -131,10 +136,20 @@ const noticeText = (notice: Notice): string => {
 			return notice.restart
 				? restartText(notice.restart.resumed.length, notice.restart.stopped.length)
 				: title || NOTICE_TEXT.restart();
+		case "cli_update":
+			return notice.cli_update
+				? cliUpdateText(notice.cli_update)
+				: title || NOTICE_TEXT.cli_update();
 		default:
 			return title || NOTICE_TEXT[notice.kind]();
 	}
 };
+
+/** The kind of notice a prompt logs, by what it asks. */
+export const promptNotice = (kind: AttentionKind | undefined): NoticeKind =>
+	kind === "permission" || kind === "question" || kind === "error" || kind === "action"
+		? kind
+		: "input";
 
 /**
  * The kind of notice the device logged when the agent began to count, or
@@ -147,10 +162,7 @@ const noticeKindOf = (view: ViewState, item: BadgeItem): NoticeKind | null => {
 	if (agent.activity.state === "error") return null;
 	// One at work counts for an action it asked of you.
 	if (agent.activity.state !== "needs_input" && item.toDo.length > 0) return "action";
-	const kind = attentionOf(view, agent)?.kind;
-	return kind === "permission" || kind === "question" || kind === "error" || kind === "action"
-		? kind
-		: "input";
+	return promptNotice(attentionOf(view, agent)?.kind);
 };
 
 /** What a Now row says it wants, in the words its activity card uses. */
@@ -278,7 +290,8 @@ export const earlierRows = (
 		.map((notice) => ({
 			key: `${notice.device}-${notice.id}`,
 			agent: notice.agent,
-			title: notice.title,
+			// The place names the device an update's logged title does.
+			title: notice.cli_update ? TOOL_NAME[notice.cli_update.tool] : notice.title,
 			// A restart names its device in its title already.
 			place: notice.kind === "restart" ? "" : placeOf(view, notice.project, notice.device),
 			what: noticeText(notice),

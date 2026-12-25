@@ -407,6 +407,9 @@ impl Tools {
                             ToolUpdate::Never
                         },
                         state: ToolState::Idle,
+                        previous: None,
+                        others: Vec::new(),
+                        checked_at: None,
                     });
                 }
             }
@@ -462,6 +465,9 @@ impl Tools {
             method: resolved.method.to_owned(),
             update,
             state: ToolState::Idle,
+            previous: None,
+            others: Vec::new(),
+            checked_at: None,
         })
     }
 
@@ -596,6 +602,9 @@ impl Tools {
                         method: MAXHQ_METHOD.to_owned(),
                         update: ToolUpdate::Never,
                         state: state.clone(),
+                        previous: None,
+                        others: Vec::new(),
+                        checked_at: None,
                     });
                 }
             }
@@ -677,6 +686,20 @@ impl Tools {
             tokio::spawn(async move { tools.run_job(job).await });
         }
         ActionOutcome::Done
+    }
+
+    /// Looks up each CLI's latest version and what's installed, now.
+    pub async fn check_now(self: &Arc<Self>) -> ActionOutcome {
+        refused("This maxd can't check for new versions on request yet.".to_owned())
+    }
+
+    /// Starts putting `target` back on the version it had before MaxHQ last
+    /// updated it, and has automatic updates leave out the one it's on.
+    pub async fn roll_back(self: &Arc<Self>, target: ToolTarget) -> ActionOutcome {
+        refused(format!(
+            "This maxd can't roll {} back yet.",
+            defs::def(target.tool).binary
+        ))
     }
 
     /// Starts installing `kind` in `place`, at `version` or the latest. A
@@ -1134,6 +1157,9 @@ fn helper(
         method: MAXHQ_METHOD.to_owned(),
         update: ToolUpdate::Never,
         state: ToolState::Idle,
+        previous: None,
+        others: Vec::new(),
+        checked_at: None,
     }
 }
 

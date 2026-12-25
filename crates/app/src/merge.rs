@@ -898,6 +898,8 @@ pub(crate) mod tests {
             update: None,
             worktree: None,
             ended_with: None,
+            cli: None,
+            queued_switch: None,
         })
     }
 

@@ -11,15 +11,15 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { Dialog } from "@base-ui/react/dialog";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { useServices, useSteadyView } from "@/app/services";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogBody, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { FileRow } from "@/pulls/tabs";
-import { DANGER, FIELD, Label, PRIMARY, SECONDARY, StatusNote } from "@/settings/controls";
-import { BACKDROP, POPUP, Title } from "@/workspaces/new-workspace";
+import { FIELD, Label, StatusNote } from "@/settings/controls";
 import type { ProposalAction, ProposalDiff, SkillProposal } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { readOf } from "@maxhq/shared/pulls/read";
@@ -114,8 +114,8 @@ const Body = ({
 		if (await run(t("Sending"), done, send)) onDone();
 	};
 	return (
-		<div className="flex flex-col gap-4">
-			<Title>{proposalTitle(view, proposal)}</Title>
+		<DialogBody>
+			<DialogHeader closes title={proposalTitle(view, proposal)} />
 			<div className="flex flex-col gap-1">
 				<span className="flex items-center gap-2">
 					<span className="selectable font-mono text-[13px] text-foreground">
@@ -169,34 +169,23 @@ const Body = ({
 				</label>
 			) : null}
 			{refusal ? <p className="selectable text-xs text-muted-foreground">{refusal}</p> : null}
-			<div className="flex items-center justify-end gap-2.5">
+			<DialogFooter>
 				<StatusNote note={note} className="mr-auto" />
-				<button
-					type="button"
-					className={DANGER}
-					disabled={busy}
-					onClick={() => void answer("reject", false)}
-				>
+				<Button tone="danger" disabled={busy} onClick={() => void answer("reject", false)}>
 					{t("Reject")}
-				</button>
-				<button
-					type="button"
-					className={SECONDARY}
-					disabled={cantYet}
-					onClick={() => void answer("approve", true)}
-				>
+				</Button>
+				<Button disabled={cantYet} onClick={() => void answer("approve", true)}>
 					{t("Approve and push")}
-				</button>
-				<button
-					type="button"
-					className={PRIMARY}
+				</Button>
+				<Button
+					tone="primary"
 					disabled={cantYet}
 					onClick={() => void answer("approve", false)}
 				>
 					{t("Approve")}
-				</button>
-			</div>
-		</div>
+				</Button>
+			</DialogFooter>
+		</DialogBody>
 	);
 };
 
@@ -216,15 +205,10 @@ export const ProposalViewer = ({
 }) => {
 	useI18n();
 	return (
-		<Dialog.Root open={proposal !== null} onOpenChange={onOpenChange}>
-			<Dialog.Portal>
-				<Dialog.Backdrop className={BACKDROP} />
-				<Dialog.Popup className={cn(POPUP, "w-[min(760px,calc(100vw-32px))]")}>
-					{proposal ? (
-						<Body key={proposal.id} proposal={proposal} diff={diff} onDone={onDone} />
-					) : null}
-				</Dialog.Popup>
-			</Dialog.Portal>
-		</Dialog.Root>
+		<Dialog size="xl" open={proposal !== null} onOpenChange={onOpenChange}>
+			{proposal ? (
+				<Body key={proposal.id} proposal={proposal} diff={diff} onDone={onDone} />
+			) : null}
+		</Dialog>
 	);
 };

@@ -17,12 +17,12 @@ import type {
 	SetupProgress,
 	SetupStep,
 	ToolInfo,
-	ToolTarget,
 	UseBucket,
 } from "../fleet/wire";
 import { startCommand } from "../status/mac-service";
+import { isTarget, mockClis, withSkipped } from "./mock-clis";
 import { DEVBOX, MAC, MHQ_WORKSPACE } from "./mock-view";
-import type { CommandResult, DataSource } from "./source";
+import type { ActionResult, CommandResult, DataSource } from "./source";
 
 /** What the fleet calls need from the sample source. */
 export type FleetContext = {
@@ -38,6 +38,7 @@ export type FleetContext = {
 const GIB = 1024 ** 3;
 
 const OK: CommandResult = { status: "ok", data: null };
+const DONE: ActionResult = { status: "ok", data: { status: "done" } };
 
 const failed = (message: string) => ({
 	status: "error" as const,
@@ -71,133 +72,61 @@ const helper = (
 	state,
 });
 
-/**
- * The agent CLIs on each device. The Mac's Claude Code is yours, so MaxHQ
- * only shows its command. devbox's host CLIs wait for a tick in settings,
- * and the workspace MaxHQ made updates its own.
- */
-export const mockTools = (): Entity[] => [
-	{
-		entity: "device_tools",
-		device: MAC,
-		tools: [
-			{
-				kind: { type: "agent", tool: "claude" },
-				place: HOST,
-				path: "/Users/dev/.local/bin/claude",
-				version: "2.1.40",
-				latest: "2.1.42",
-				owner: "user",
-				method: "native",
-				update: { type: "manual", command: "claude update" },
-				state: { type: "idle" },
-			},
-			{
-				kind: { type: "agent", tool: "codex" },
-				place: HOST,
-				path: "/opt/homebrew/bin/codex",
-				version: "0.52.0",
-				latest: "0.52.0",
-				owner: "user",
-				method: "brew",
-				update: { type: "manual", command: "brew upgrade codex" },
-				state: { type: "idle" },
-			},
-			{
-				kind: { type: "agent", tool: "cursor" },
-				place: HOST,
-				path: "/Users/dev/.local/bin/agent",
-				version: "2026.10.22-27dcf5f",
-				latest: null,
-				owner: "user",
-				method: "native",
-				update: { type: "never" },
-				state: { type: "idle" },
-			},
-			helper("node", HOST, "22.11.0", { type: "idle" }),
-			helper("jdk", HOST, null, {
-				type: "running",
-				message: "Downloading",
-				phase: "downloading",
-				bytes_done: 120_000_000,
-				bytes_total: 190_000_000,
-			}),
-			helper("android_sdk", HOST, null, {
-				type: "licenses",
-				pending: [
-					{
-						id: "android-sdk-license",
-						text: "Terms and conditions for the Android Software Development Kit.",
-						text_sha256:
-							"0d6f4b8e2c1a9f7d5b3e1c0a8f6d4b2e0c9a7f5d3b1e9c7a5f3d1b0e8c6a4f2d",
-					},
-				],
-			}),
-			{
-				...helper("node", HOST, "1.8.2", { type: "idle" }),
-				kind: { type: "acp", id: "goose" },
-				path: "/Users/dev/.local/share/maxhq/tools/goose/1.8.2/goose",
-				latest: "1.9.0",
-			},
-		],
-	},
-	{
-		entity: "device_tools",
-		device: DEVBOX,
-		tools: [
-			{
-				kind: { type: "agent", tool: "claude" },
-				place: HOST,
-				path: "/home/dev/.local/bin/claude",
-				version: "2.1.38",
-				latest: "2.1.42",
-				owner: "user",
-				method: "native",
-				update: { type: "needs_tick" },
-				state: { type: "idle" },
-			},
-			{
-				kind: { type: "agent", tool: "claude" },
-				place: { type: "workspace", workspace: MHQ_WORKSPACE },
-				path: "/home/agent/.local/bin/claude",
-				version: "2.1.41",
-				latest: "2.1.42",
-				owner: "max_hq",
-				method: "native",
-				update: { type: "auto" },
-				state: { type: "idle" },
-			},
-			{
-				kind: { type: "agent", tool: "codex" },
-				place: { type: "workspace", workspace: MHQ_WORKSPACE },
-				path: "/home/agent/.local/bin/codex",
-				version: "0.52.0",
-				latest: "0.52.0",
-				owner: "max_hq",
-				method: "npm",
-				update: { type: "auto" },
-				state: { type: "idle" },
-			},
-			helper("gh", HOST, "2.63.0", { type: "idle" }),
-			helper("uv", HOST, null, {
-				type: "failed",
-				reason: "The download's checksum didn't match",
-			}),
-			helper("node", { type: "workspace", workspace: MHQ_WORKSPACE }, null, {
-				type: "running",
-				message: "Checking the download",
-				phase: "verifying",
-			}),
-		],
-	},
-];
-
-const samePlace = (a: ToolInfo, b: ToolTarget) =>
-	a.kind.type === "agent" &&
-	a.kind.tool === b.tool &&
-	a.place.type === b.place.type &&
-	(a.place.type === "host" ||
-		(b.place.type === "workspace" && a.place.workspace === b.place.workspace));
+/** The agent CLIs on each device, and what MaxHQ installed there. */
+export const mockTools = (now: Timestamp): Entity[] => {
+	const clis = mockClis(now);
+	return [
+		{
+			entity: "device_tools",
+			device: MAC,
+			tools: [
+				...clis[MAC]!,
+				helper("node", HOST, "22.11.0", { type: "idle" }),
+				helper("jdk", HOST, null, {
+					type: "running",
+					message: "Downloading",
+					phase: "downloading",
+					bytes_done: 120_000_000,
+					bytes_total: 190_000_000,
+				}),
+				helper("android_sdk", HOST, null, {
+					type: "licenses",
+					pending: [
+						{
+							id: "android-sdk-license",
+							text: "Terms and conditions for the Android Software Development Kit.",
+							text_sha256:
+								"0d6f4b8e2c1a9f7d5b3e1c0a8f6d4b2e0c9a7f5d3b1e9c7a5f3d1b0e8c6a4f2d",
+						},
+					],
+				}),
+				{
+					...helper("node", HOST, "1.8.2", { type: "idle" }),
+					kind: { type: "acp", id: "goose" },
+					path: "/Users/dev/.local/share/maxhq/tools/goose/1.8.2/goose",
+					latest: "1.9.0",
+				},
+			],
+		},
+		{
+			entity: "device_tools",
+			device: DEVBOX,
+			tools: [
+				...clis[DEVBOX]!,
+				helper("gh", HOST, "2.63.0", { type: "idle" }),
+				helper("uv", HOST, null, {
+					type: "failed",
+					reason: "The download's checksum didn't match",
+				}),
+				helper("node", { type: "workspace", workspace: MHQ_WORKSPACE }, null, {
+					type: "running",
+					message: "Checking the download",
+					phase: "verifying",
+				}),
+			],
+		},
+	];
+};
 
 /** The hosts the Add device wizard offers. */
 const SETUP_HOSTS: readonly SetupHost[] = [
@@ -241,6 +170,8 @@ export const mockFleet = (
 	| "readLoad"
 	| "readDiagnostics"
 	| "updateTools"
+	| "checkTools"
+	| "rollBackTool"
 	| "updateFleet"
 	| "setupDevice"
 	| "confirmHostKey"
@@ -256,6 +187,42 @@ export const mockFleet = (
 		return link?.entity === "device_link" && link.state.state === "connected";
 	};
 	const known = (device: DeviceId) => all().some((e) => e.entity === "device" && e.id === device);
+	/** Why a call can't reach the device, or null when it can. */
+	const reach = (device: DeviceId) =>
+		!known(device)
+			? {
+					status: "error" as const,
+					error: { kind: "not_found" as const, what: `device ${device}` },
+				}
+			: !connected(device)
+				? { status: "error" as const, error: { kind: "not_connected" as const, device } }
+				: null;
+	const toolsOf = (device: DeviceId): readonly ToolInfo[] =>
+		all().flatMap((e) => (e.entity === "device_tools" && e.device === device ? e.tools : []));
+	const editTools = (device: DeviceId, edit: (tool: ToolInfo) => ToolInfo) =>
+		change((base) =>
+			base.map((e) =>
+				e.entity === "device_tools" && e.device === device
+					? { ...e, tools: e.tools.map(edit) }
+					: e
+			)
+		);
+	/** Runs an update or a roll back of the tools `picks` names, which ends as `end` has it. */
+	const runTools = async (
+		device: DeviceId,
+		picks: (tool: ToolInfo) => boolean,
+		end: (tool: ToolInfo) => ToolInfo
+	): Promise<ActionResult> => {
+		editTools(device, (tool) =>
+			picks(tool) ? { ...tool, state: { type: "running", message: "Downloading" } } : tool
+		);
+		void pause(stepMs * 2).then(() =>
+			editTools(device, (tool) =>
+				picks(tool) ? { ...end(tool), state: { type: "idle" } } : tool
+			)
+		);
+		return DONE;
+	};
 	// The setups waiting for their host key, by ID.
 	const asking = new Map<string, (ok: boolean) => void>();
 	const hosts = SETUP_HOSTS.map((h) => ({ ...h }));
@@ -506,37 +473,57 @@ export const mockFleet = (
 			});
 		},
 		readDiagnostics: async (device, windowSecs, bucketSecs) => {
-			if (!known(device)) {
-				return { status: "error", error: { kind: "not_found", what: `device ${device}` } };
-			}
-			if (!connected(device))
-				return { status: "error", error: { kind: "not_connected", device } };
-			return { status: "ok", data: diagnostics(device, windowSecs, bucketSecs) };
-		},
-		updateTools: async (device, tools) => {
-			if (!known(device)) {
-				return { status: "error", error: { kind: "not_found", what: `device ${device}` } };
-			}
-			if (!connected(device))
-				return { status: "error", error: { kind: "not_connected", device } };
-			const setTools = (edit: (tool: ToolInfo) => ToolInfo) =>
-				change((base) =>
-					base.map((e) =>
-						e.entity === "device_tools" && e.device === device
-							? {
-									...e,
-									tools: e.tools.map((t) =>
-										tools.some((x) => samePlace(t, x)) ? edit(t) : t
-									),
-								}
-							: e
-					)
-				);
-			setTools((t) => ({ ...t, state: { type: "running", message: "Downloading" } }));
-			void pause(stepMs * 2).then(() =>
-				setTools((t) => ({ ...t, version: t.latest ?? t.version, state: { type: "idle" } }))
+			return (
+				reach(device) ?? {
+					status: "ok",
+					data: diagnostics(device, windowSecs, bucketSecs),
+				}
 			);
-			return { status: "ok", data: { status: "done" } };
+		},
+		updateTools: async (device, tools) =>
+			reach(device) ??
+			runTools(
+				device,
+				(tool) => tools.some((target) => isTarget(tool, target)),
+				(tool) => ({
+					...tool,
+					version: tool.latest ?? tool.version,
+					previous: tool.version,
+				})
+			),
+		checkTools: async (device) => {
+			const lost = reach(device);
+			if (lost) return lost;
+			await pause(stepMs);
+			const at = now();
+			editTools(device, (tool) =>
+				tool.checked_at == null ? tool : { ...tool, checked_at: at }
+			);
+			return DONE;
+		},
+		rollBackTool: async (device, target) => {
+			const lost = reach(device);
+			if (lost) return lost;
+			const tool = toolsOf(device).find((other) => isTarget(other, target));
+			if (!tool?.previous || !tool.version) {
+				return {
+					status: "ok",
+					data: { status: "refused", reason: "There's no version to go back to." },
+				};
+			}
+			const { version } = tool;
+			change((base) =>
+				base.map((e) =>
+					e.entity === "device_settings" && e.device === device
+						? { ...e, cli_updates: withSkipped(e.cli_updates, target.tool, version) }
+						: e
+				)
+			);
+			return runTools(
+				device,
+				(other) => isTarget(other, target),
+				(other) => ({ ...other, version: other.previous ?? other.version, previous: null })
+			);
 		},
 		updateFleet: async (devices, tools, _unsigned, onProgress) => {
 			for (const device of devices) onProgress({ device, status: { status: "waiting" } });

@@ -62,14 +62,15 @@ pub(crate) fn token() -> TokenReply {
     }
 }
 
-/// Waits for `future`, failing the test after ten seconds.
+/// Waits for `future`, failing the test after a minute, which only something
+/// that hangs takes on a busy machine.
 pub(crate) async fn within<T>(future: impl Future<Output = T>) -> T {
-    tokio::time::timeout(Duration::from_secs(10), future)
+    tokio::time::timeout(Duration::from_secs(60), future)
         .await
-        .expect("the test waited more than ten seconds")
+        .expect("the test waited more than a minute")
 }
 
-/// Waits until `check` holds, failing the test after ten seconds.
+/// Waits until `check` holds, failing the test after a minute.
 pub(crate) async fn eventually(mut check: impl FnMut() -> bool) {
     within(async {
         while !check() {

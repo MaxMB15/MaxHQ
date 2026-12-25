@@ -9,11 +9,13 @@ import { mockSource } from "@/data/mock-source";
 import { type RowContext, RowProvider } from "@maxhq/shared/agent-view/context";
 import type { DataSource } from "@maxhq/shared/data/source";
 import type { TimelineItem, TimelineUpdate } from "@maxhq/shared/bindings";
-import { NOW } from "@maxhq/shared/test/build";
+import { agent, entities, NOW } from "@maxhq/shared/test/build";
 import { timelineItem, wentBack } from "@maxhq/shared/timeline/build";
 import { openTimeline, type Timeline } from "@maxhq/shared/timeline/store";
 
+import { type JumpTarget, seekItem } from "./jump";
 import { askForRequest, clearRequests } from "./request";
+import { STEPS_KEY } from "./steps-pref";
 import { clearSnapshots, TimelineList } from "./timeline-list";
 
 const ROW = 100;
@@ -101,6 +103,7 @@ afterEach(() => {
 	watching.clear();
 	clearSnapshots();
 	clearRequests();
+	target = null;
 });
 
 const say = (n: number): TimelineItem =>
@@ -116,11 +119,24 @@ const reset = (count: number, hasOlder: boolean, seq = 1): TimelineUpdate => ({
 	has_older: hasOlder,
 });
 
-const openList = () => {
+// What a jump goes through, as the list last gave it.
+let target: JumpTarget | null = null;
+const setTarget = (next: JumpTarget | null) => {
+	target = next;
+};
+
+// Without `busy`, the view has no such agent, as with a sub-agent that finished.
+const openList = (busy = false) => {
 	let push: (update: TimelineUpdate) => void = () => {};
 	const loadOlder = vi.fn(async () => ({ status: "ok" as const, data: null }));
+	const mock = mockSource({ tick: false });
 	const source = {
-		...mockSource({ tick: false }),
+		...mock,
+		snapshot: async () => {
+			const view = await mock.snapshot();
+			const agents = busy ? [agent({ id: "a1", activity: { state: "busy" } })] : [];
+			return { ...view, entities: [...view.entities, ...entities({ agents })] };
+		},
 		openTimeline: async (
 			_agent: string,
 			onUpdate: (update: TimelineUpdate, live: boolean) => void
@@ -153,6 +169,7 @@ const openList = () => {
 						startedAt={NOW}
 						ended={false}
 						endedAt={null}
+						onTarget={setTarget}
 					/>
 				</RowProvider>
 			</ServicesProvider>,
@@ -324,6 +341,20 @@ describe("timeline list", () => {
 		expect(screen.getByRole("button", { name: "Jump to latest" })).toBeInTheDocument();
 	});
 
+	it("is back where you left it when its pane hides right after a scroll", async () => {
+		const { scroller } = await showList();
+		scrollUp(scroller, 3000);
+		const place = scroller.scrollTop;
+
+		hide(scroller);
+		// Past the moment the virtualizer reads where the scroll came to rest.
+		await act(() => new Promise<void>((done) => setTimeout(done, 200)));
+		showAgain(scroller);
+
+		expect(scroller.scrollTop).toBe(place);
+		expect(rowsInView(scroller)).not.toHaveLength(0);
+	});
+
 	it("keeps your place above where the agent is taken back, and calls nothing there new", async () => {
 		const { scroller, push } = await showList(true);
 		push({
@@ -338,7 +369,7 @@ describe("timeline list", () => {
 		const shown = () =>
 			rowsInView(scroller).map((row) => [row.textContent, row.style.transform]);
 		const before = shown();
-		expect(before[0]?.[0]).toMatch(/^Message 9/);
+		expect(before[0]?.[0]).toMatch(/Message 9/);
 
 		// It goes back to message 1150, so maxd sends the 200 before it anew.
 		const kept = Array.from({ length: 199 }, (_, n) => ({
@@ -692,5 +723,144 @@ describe("prompt steps", () => {
 		expect(screen.getByRole("button", { name: "Jump to latest" })).toBeInTheDocument();
 		expect(screen.queryByRole("navigation", { name: "Your prompts" })).toBeNull();
 		expect(screen.queryByRole("button", { name: "Earlier prompt" })).toBeNull();
+	});
+});
+
+describe("a finished turn's steps", () => {
+	// Ten turns of twenty rows: your message, seventeen steps, the answer and
+	// how long it took.
+	const turn = (n: number, ended = true): TimelineItem[] => {
+		const head = { turn: `t${n}` };
+		const at = (row: number) => ({ ...head, id: `t${n}-${row}`, ordinal: 1000 + n * 20 + row });
+		return [
+			timelineItem(
+				{
+					kind: "user_message",
+					text: `Prompt ${n}`,
+					attachments: [],
+					refs: [],
+					delivery: "sent",
+				},
+				at(0)
+			),
+			...Array.from({ length: 17 }, (_, i) =>
+				timelineItem(
+					{ kind: "search", query: `query ${n}-${i + 1}`, scope: null, matches: 1 },
+					at(i + 1)
+				)
+			),
+			timelineItem(
+				{ kind: "assistant_message", text: `Answer ${n}`, streaming: false },
+				at(18)
+			),
+			...(ended
+				? [
+						timelineItem(
+							{
+								kind: "turn_summary",
+								duration_ms: 360_000,
+								context_tokens: 64_000,
+							},
+							at(19)
+						),
+					]
+				: []),
+		];
+	};
+	const TURNS = Array.from({ length: 10 }, (_, n) => n);
+
+	const showTurns = async (items: TimelineItem[]) => {
+		localStorage.setItem(STEPS_KEY, "messages");
+		const { mount, push } = openList(true);
+		mount();
+		await act(async () => {});
+		push({ type: "reset", seq: 1, items, has_older: false });
+		const scroller = screen.getByRole("region", { name: "Conversation" });
+		await waitFor(() => expect(atEnd(scroller)).toBe(true));
+		return { scroller, push };
+	};
+	const folds = () => screen.getAllByRole("button", { name: /^Worked for 6 min · 17 steps/ });
+	const topOf = (element: Element) => {
+		const row = element.closest<HTMLElement>("[data-index]")!;
+		return Number(/translate3d\(0(?:px)?, ([\d.]+)px/.exec(row.style.transform)?.[1]);
+	};
+
+	afterEach(() => localStorage.clear());
+
+	it("fold into one line, which a click opens in place and closes again", async () => {
+		const { scroller } = await showTurns(TURNS.flatMap((n) => turn(n)));
+		// Your message, the line, the answer and its end, for each turn.
+		expect(scroller.scrollHeight).toBeLessThan(5 * 10 * ROW);
+		expect(screen.queryByText("query 9-1")).toBeNull();
+		expect(screen.getByText("Answer 9")).toBeInTheDocument();
+		// The line says how long, so the end of the turn doesn't too.
+		expect(screen.getAllByText("64k tokens of context").length).toBeGreaterThan(0);
+
+		const line = folds().at(-1)!;
+		expect(line).toHaveAttribute("aria-expanded", "false");
+		const place = topOf(line) - scroller.scrollTop;
+		fireEvent.click(line);
+		await settle();
+		expect(folds().at(-1)).toHaveAttribute("aria-expanded", "true");
+		expect(screen.getByText("query 9-1")).toBeInTheDocument();
+		expect(topOf(folds().at(-1)!) - scroller.scrollTop).toBe(place);
+
+		fireEvent.click(folds().at(-1)!);
+		await settle();
+		expect(screen.queryByText("query 9-1")).toBeNull();
+	});
+
+	it("open for a jump to one of them", async () => {
+		const { scroller } = await showTurns(TURNS.flatMap((n) => turn(n)));
+		const missed = vi.fn();
+		const found = await new Promise<HTMLElement>((shown) => {
+			seekItem(target!, "t4-9", shown, missed);
+		});
+		expect(found).toHaveTextContent("query 4-9");
+		expect(scroller.contains(found)).toBe(true);
+		expect(missed).not.toHaveBeenCalled();
+		// Only the turn it's in is open.
+		expect(folds().filter((fold) => fold.ariaExpanded === "true")).toHaveLength(1);
+	});
+
+	it("keep the end in view as they fold", async () => {
+		const { scroller, push } = await showTurns([
+			...TURNS.slice(0, 9).flatMap((n) => turn(n)),
+			...turn(9, false),
+		]);
+		expect(screen.getByText("query 9-17")).toBeInTheDocument();
+		push({
+			type: "events",
+			seq: 2,
+			events: [{ type: "upsert", item: turn(9).at(-1)! }],
+		});
+		await settle();
+		expect(screen.queryByText("query 9-17")).toBeNull();
+		expect(screen.getByText("Answer 9")).toBeInTheDocument();
+		expect(atEnd(scroller)).toBe(true);
+		expect(following()).toBe(true);
+	});
+
+	it("wait to fold until you're back at the end while you read them", async () => {
+		const { scroller, push } = await showTurns([
+			...TURNS.slice(0, 9).flatMap((n) => turn(n)),
+			...turn(9, false),
+		]);
+		scrollUp(scroller, 500);
+		const place = scroller.scrollTop;
+		const before = rowsInView(scroller).map((row) => row.textContent);
+		push({
+			type: "events",
+			seq: 2,
+			events: [{ type: "upsert", item: turn(9).at(-1)! }],
+		});
+		await settle();
+		expect(scroller.scrollTop).toBe(place);
+		expect(rowsInView(scroller).map((row) => row.textContent)).toEqual(before);
+
+		fireEvent.click(screen.getByRole("button", { name: /new item|Jump to latest/ }));
+		await waitFor(() => expect(screen.queryByText("query 9-17")).toBeNull());
+		await settle();
+		expect(atEnd(scroller)).toBe(true);
 	});
 });

@@ -138,7 +138,9 @@ impl AgentDevice {
             install::ensure(&self.config.tools, &self.config.npm, VERSION).await?
         };
         if let Some(running) = install::running().await {
-            install::prune(&self.config.tools, VERSION, &running);
+            let tools = self.config.tools.clone();
+            let prune = move || install::prune(&tools, VERSION, &running);
+            let _ = tokio::task::spawn_blocking(prune).await;
         }
         *lock(&self.entry) = Some(paths.entry.clone());
         Ok(paths.entry)

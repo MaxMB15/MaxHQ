@@ -20,6 +20,7 @@ use std::time::Duration;
 use maxhq_protocol::guest::{GuestPort, Pace, WatchedHolder, MAX_PORTS};
 use maxhq_protocol::ids::{AgentId, PortId, SessionId, WorkspaceId};
 use maxhq_protocol::model::{BindAddress, ListeningPort};
+use maxhq_protocol::processes::AgentProcess;
 use maxhq_protocol::state::{Change, Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
 use tokio::sync::watch;
@@ -362,9 +363,11 @@ async fn run_with(
                 holders.iter().map(|local| local.holder.clone()).collect();
             let scanner = scanner.clone();
             match tokio::task::spawn_blocking(move || {
-                let mut scanner = scanner.lock().unwrap_or_else(PoisonError::into_inner);
-                let found = scanner.scan(&all);
-                (found, jobs_of(&mut **scanner, &all))
+                let polled = scanner
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .poll(&all);
+                (polled.ports, jobs_of(&polled.processes, &all))
             })
             .await
             {
@@ -422,14 +425,14 @@ async fn run_with(
 
 /// What each holder of one agent runs besides its CLI. A holder shared by
 /// several agents, as Codex's is, can't say whose a job is, so it has none.
-fn jobs_of(scanner: &mut dyn Scanner, holders: &[WatchedHolder]) -> Jobs {
+fn jobs_of(processes: &HashMap<SessionId, Vec<AgentProcess>>, holders: &[WatchedHolder]) -> Jobs {
     holders
         .iter()
         .filter(|holder| holder.agent.is_some())
         .filter_map(|holder| {
             Some((
                 holder.session,
-                processes::running(&scanner.processes(holder))?,
+                processes::running(processes.get(&holder.session)?)?,
             ))
         })
         .collect()
@@ -642,6 +645,8 @@ mod tests {
                 update: None,
                 worktree: None,
                 ended_with: None,
+                cli: None,
+                queued_switch: None,
             }),
         }]);
         ports.report(world.container, vec![cli, port(3000, Some("a"))]);

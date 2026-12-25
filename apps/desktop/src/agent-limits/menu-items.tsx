@@ -286,7 +286,7 @@ export const AgentLimitsItems = ({
 	const options = memoryLimitOptions(inbox.memory_limit);
 	const current = options.find((option) => option.value === limit);
 	const processes = (found.usage?.top ?? []).slice(0, MENU_PROCESSES);
-	const restarting = restartCli(found);
+	const restarting = restartCli(view, found);
 	const full = fullSpeedDetail();
 	const keep = keepLoadedDetail();
 	return (
@@ -363,7 +363,7 @@ export const AgentLimitsItems = ({
 			<Menu.Item
 				disabled={restarting.off !== null}
 				onClick={() => {
-					void restartCliFor(services.source, agent).then((why) => {
+					void restartCliFor(services.source, agent, restarting.ask).then((why) => {
 						if (why) onFail(why);
 					});
 				}}

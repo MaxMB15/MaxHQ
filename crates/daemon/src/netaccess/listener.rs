@@ -58,10 +58,6 @@ const READ_FOR: Duration = Duration::from_secs(10);
 /// How much of `maxd`'s bytes one WebSocket message carries at most.
 const CHUNK: usize = 64 * 1024;
 
-/// How long the listener waits after it couldn't take a connection, which
-/// can last, such as while `maxd` is out of files.
-const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
-
 /// How many connections a listener holds at once.
 #[derive(Clone, Copy, Debug)]
 pub struct Caps {
@@ -313,14 +309,7 @@ async fn serve(
         let Ok(permit) = unproven.clone().acquire_owned().await else {
             return;
         };
-        let (stream, from) = match listener.accept().await {
-            Ok(accepted) => accepted,
-            Err(err) => {
-                debug!(%err, "a network connection failed");
-                tokio::time::sleep(ACCEPT_PAUSE).await;
-                continue;
-            }
-        };
+        let (stream, from) = maxhq_os::net::accept(&listener).await;
         let Some(seat) = seats.take(from.ip().to_canonical(), caps.per_address) else {
             debug!(%from, "an address holds too many network connections");
             continue;

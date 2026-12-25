@@ -13,17 +13,9 @@ import { useState } from "react";
 
 import { useServices, useSteadyView, useView } from "@/app/services";
 import { CopyIcon } from "@/components/copy-field";
+import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import {
-	ConfirmButton,
-	FIELD,
-	Label,
-	PRIMARY,
-	Row,
-	SECONDARY,
-	Section,
-	StatusNote,
-} from "@/settings/controls";
+import { ConfirmButton, FIELD, Label, Row, Section, StatusNote } from "@/settings/controls";
 import { PathField } from "@/paths/path-field";
 import { Badge } from "@/tasks/activity";
 import type { DeviceId, SkillLibrary, SkillSource } from "@maxhq/shared/bindings";
@@ -82,9 +74,7 @@ const SourceBlock = ({ library, source }: { library: SkillLibrary; source: Skill
 				</div>
 				<div className="flex shrink-0 items-center gap-2.5">
 					{source.unpushed ? (
-						<button
-							type="button"
-							className={SECONDARY}
+						<Button
 							disabled={busy}
 							onClick={() =>
 								void run(t("Pushing"), t("Pushed"), () =>
@@ -93,11 +83,9 @@ const SourceBlock = ({ library, source }: { library: SkillLibrary; source: Skill
 							}
 						>
 							{t("Push")}
-						</button>
+						</Button>
 					) : null}
-					<button
-						type="button"
-						className={SECONDARY}
+					<Button
 						disabled={busy}
 						onClick={() =>
 							void run(t("Fetching"), t("Fetched"), () =>
@@ -106,7 +94,7 @@ const SourceBlock = ({ library, source }: { library: SkillLibrary; source: Skill
 						}
 					>
 						{t("Fetch")}
-					</button>
+					</Button>
 					<ConfirmButton
 						label={t("Remove")}
 						question={t("Remove {{name}}?", { name: source.name })}
@@ -225,9 +213,9 @@ const AddSource = ({ library }: { library: SkillLibrary }) => {
 				) : (
 					<StatusNote note={note} className="mr-auto" />
 				)}
-				<button type="submit" className={PRIMARY} disabled={!plan.ok || busy}>
+				<Button tone="primary" type="submit" disabled={!plan.ok || busy}>
 					{t("Add source")}
-				</button>
+				</Button>
 			</div>
 		</form>
 	);
@@ -260,18 +248,11 @@ const DeviceTidy = ({ device, onTidy }: { device: DeviceId; onTidy: () => void }
 			sub={note ? <StatusNote note={note} /> : undefined}
 		>
 			{plan.data?.undo ? (
-				<button
-					type="button"
-					className={SECONDARY}
-					disabled={busy}
-					onClick={() => void undo()}
-				>
+				<Button disabled={busy} onClick={() => void undo()}>
 					{t("Undo")}
-				</button>
+				</Button>
 			) : null}
-			<button type="button" className={SECONDARY} onClick={onTidy}>
-				{t("Tidy global skills")}
-			</button>
+			<Button onClick={onTidy}>{t("Tidy global skills")}</Button>
 		</Row>
 	);
 };

@@ -1560,7 +1560,8 @@ impl Manager {
     }
 
     /// Sends a revived agent what it still needs: the continue message a
-    /// crash left it owing, then the messages that were queued. A Codex
+    /// crash left it owing, then the messages that were queued. While a
+    /// switch waits they wait behind it. A Codex
     /// thread with nothing to send is adopted, so its timeline follows the
     /// app-server again.
     pub(super) fn follow_up(&mut self, lead: AgentId) {
@@ -1582,7 +1583,8 @@ impl Manager {
             return;
         };
         let mut sent = false;
-        if let Some(text) = held.owed.clone() {
+        let switching = held.switch.is_some();
+        if let Some(text) = held.owed.clone().filter(|_| !switching) {
             let key = internal_key();
             self.internal.insert(key, Internal::Owed(lead));
             self.work.push_back((
@@ -1598,15 +1600,16 @@ impl Manager {
             ));
             sent = true;
         }
-        sent |= self.requeue(lead);
+        sent |= !switching && self.requeue(lead);
         if adopt && !sent {
             self.adopt_now(lead);
         }
     }
 
     /// Sends the messages a dead CLI had queued again, since they died
-    /// with it. Returns whether it sent any. A container's agent gets only
-    /// the ones whose files could be in its container.
+    /// with it, and those that waited behind a switch. Returns whether it
+    /// sent any. A container's agent gets only the ones whose files could
+    /// be in its container.
     fn requeue(&mut self, lead: AgentId) -> bool {
         let guest = self
             .held
@@ -1627,6 +1630,7 @@ impl Manager {
                         }
                     )
                     && !self.memory.waits(lead, &item.id)
+                    && !self.cli_keeps(lead, &item.id)
             })
             .cloned()
             .collect();
@@ -1837,6 +1841,7 @@ impl Manager {
         self.restore_restricted();
         self.restore_env_cards();
         self.restore_task_cards();
+        self.restore_switches();
         // Each timeline is read off the loop, a few at a time, so a long
         // one doesn't sit in memory beside every other. Holders wait for
         // their agents' timelines, so a CLI that died while `maxd` was down

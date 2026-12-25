@@ -29,6 +29,7 @@ const actionsOf = (over: Partial<Agent> = {}) => {
 		interrupt: vi.fn(done),
 		setPermission: vi.fn(done),
 		setModel: vi.fn(done),
+		switchAgent: vi.fn(done),
 	};
 	const services = { source, view, ui: createUiStore() } as unknown as Services;
 	const list = agentActions(services, {
@@ -66,7 +67,7 @@ describe("what you can do with an agent", () => {
 	});
 
 	it("lists the models of the accounts it can move to, each with its account", () => {
-		const { byId, source } = actionsOf();
+		const { byId, source } = actionsOf({ activity: { state: "idle" } });
 		const other = byId("model")?.choices?.find((choice) => choice.detail !== undefined);
 		other?.run();
 		expect(source.setModel).toHaveBeenCalledWith(
@@ -74,6 +75,19 @@ describe("what you can do with an agent", () => {
 			expect.any(String),
 			expect.any(String)
 		);
+	});
+
+	it("queues another model while a turn runs, and says when it switches", () => {
+		const { byId, source } = actionsOf();
+		expect(byId("model")?.detail).toBe("After this turn");
+		byId("model")
+			?.choices?.find((choice) => choice.detail !== undefined)
+			?.run();
+		expect(source.setModel).not.toHaveBeenCalled();
+		expect(source.switchAgent).toHaveBeenCalledWith("agent-release", {
+			ask: "queue",
+			change: { change: "model", model: expect.any(String), account: expect.any(String) },
+		});
 	});
 
 	it("leaves out what a session in a terminal can't do", () => {

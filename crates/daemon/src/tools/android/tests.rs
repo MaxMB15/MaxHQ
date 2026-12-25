@@ -294,7 +294,7 @@ fn published(tools: &Tools) -> DeviceTools {
 
 /// Waits until the host's SDK entry passes `done`, and gives it.
 async fn until(tools: &Tools, done: impl Fn(&ToolInfo) -> bool) -> ToolInfo {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    let deadline = tokio::time::Instant::now() + crate::testing::PROGRAM_WITHIN;
     loop {
         let found = published(tools);
         if let Some(info) = found.tools.iter().find(|info| info.kind == SDK)
@@ -439,7 +439,7 @@ async fn the_sdk_waits_on_each_license_and_says_yes_only_to_those_accepted() {
 
     // Removing the SDK takes its packages too.
     assert_eq!(tools.remove(SDK, ToolPlace::Host), ActionOutcome::Done);
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    let deadline = tokio::time::Instant::now() + crate::testing::PROGRAM_WITHIN;
     while Path::new(&root).exists() || published(&tools).tools.iter().any(|info| info.kind == SDK) {
         assert!(tokio::time::Instant::now() < deadline, "{root} stayed");
         tokio::time::sleep(Duration::from_millis(10)).await;

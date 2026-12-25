@@ -13,7 +13,8 @@
 //! The newest items stay in memory, as many as the device's settings
 //! say, and so does every item that may still change. The others go to
 //! disk, where a page, a find or a read reaches them, up to the settings'
-//! byte limit. See [`Limits`].
+//! byte limit. See [`Limits`]. A timeline no client has open keeps only
+//! its last few in memory.
 
 mod spill;
 
@@ -44,6 +45,10 @@ pub const KEEP_EVENTS: usize = 4096;
 /// The most bytes of events, as JSON, each timeline keeps for catch-up.
 /// The newest event stays whatever its size.
 pub const KEEP_EVENT_BYTES: usize = 4 << 20;
+
+/// How many of its newest items a timeline no client has open keeps in
+/// memory, enough for what looks at an agent's last words.
+const REST_ITEMS: usize = 16;
 
 /// The most items one reset or page holds.
 pub const MAX_PAGE: usize = 4096;
@@ -555,11 +560,21 @@ impl Timeline {
     }
 
     /// Forgets the events kept for clients catching up, for a timeline no
-    /// client has open. A client that opens it again gets a reset.
+    /// client has open, and has it [`rest`](Self::rest). A client that opens
+    /// it again gets a reset.
     pub fn forget_events(&mut self) {
         self.floor = self.seq;
         self.events = VecDeque::new();
         self.event_bytes = 0;
+        self.rest();
+    }
+
+    /// Puts all but the newest [`REST_ITEMS`] items on disk, for a timeline
+    /// no client has open. Most agents are ones you come back to now and
+    /// then, and together their items are most of what `maxd` holds in
+    /// memory. A reset reads the items it needs back.
+    pub fn rest(&mut self) {
+        self.spill(self.limits.items.min(REST_ITEMS));
     }
 
     /// The newest `limit` items, oldest first, and whether older ones exist.
@@ -661,17 +676,21 @@ impl Timeline {
         }
     }
 
-    /// Puts on disk the items in memory that won't change, all but the
-    /// newest the limits keep, once enough have built up to be worth it.
+    /// Puts older items on disk once enough have built up to be worth it.
     fn trim(&mut self) {
+        let keep = self.limits.items.max(1);
+        if self.kept.len() >= self.looked.max(keep) + keep / 2 {
+            self.spill(keep);
+        }
+    }
+
+    /// Puts on disk the items in memory that won't change, all but the
+    /// newest `keep`.
+    fn spill(&mut self, keep: usize) {
         let Some(disk) = &mut self.disk else {
             return;
         };
-        let keep = self.limits.items.max(1);
-        if self.kept.len() < self.looked.max(keep) + keep / 2 {
-            return;
-        }
-        let Some(&newest) = self.items.keys().nth_back(keep - 1) else {
+        let Some(&newest) = self.items.keys().nth_back(keep.max(1) - 1) else {
             return;
         };
         let out: Vec<(u64, &TimelineItem)> = self
@@ -1292,6 +1311,44 @@ pub(crate) mod tests {
             .unwrap()
             .count();
         assert_eq!(files, 0, "the files have no names");
+    }
+
+    #[test]
+    fn a_timeline_no_client_has_open_keeps_only_its_last_items_in_memory() {
+        let dir = crate::testing::TempDir::new();
+        let mut timeline = spilling(&dir);
+        timeline.apply(upsert(message("running", "", ItemStatus::Running)));
+        for item in numbered(300) {
+            timeline.apply(upsert(item));
+        }
+        assert_eq!(timeline.kept().count(), 301, "too few to spill yet");
+        let before = timeline.seq();
+        timeline.forget_events();
+        assert_eq!(timeline.kept().count(), REST_ITEMS + 1, "one may change");
+        assert_eq!(timeline.seq(), before, "nothing changed for a client");
+        assert_eq!(timeline.since(before), Some(Vec::new()));
+
+        // Opening it again shows the same as before.
+        let TimelineUpdate::Reset {
+            items, has_older, ..
+        } = timeline.open(Some(Seq(1)), 200)
+        else {
+            panic!("the events are gone, so it's a reset");
+        };
+        assert_eq!(texts(&items), numbers(300)[100..]);
+        assert!(has_older);
+
+        // What comes next stays in memory as for any timeline.
+        for n in 300..400 {
+            timeline.apply(upsert(message(
+                &n.to_string(),
+                &n.to_string(),
+                ItemStatus::Completed,
+            )));
+        }
+        assert_eq!(timeline.kept().count(), REST_ITEMS + 101);
+        let all: Vec<TimelineItem> = timeline.items().map(Cow::into_owned).collect();
+        assert_eq!(texts(&all[1..]), numbers(400));
     }
 
     #[test]

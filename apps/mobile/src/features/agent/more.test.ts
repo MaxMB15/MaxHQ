@@ -10,7 +10,9 @@ import {
 	EFFORT_SINCE,
 	type Entity,
 	type ListeningPort,
+	type SwitchAsk,
 } from "@maxhq/shared/bindings";
+import { switchLook } from "@maxhq/shared/agent-view/switching";
 import type { ActionResult } from "@maxhq/shared/data/source";
 import { keptConsent } from "@maxhq/shared/settings/auto-mode";
 import { pullLink } from "@maxhq/shared/test/pulls";
@@ -46,6 +48,7 @@ import {
 	pickPermission,
 	runControl,
 	stopQuestion,
+	switchSheet,
 } from "./more";
 
 // A Claude agent MaxHQ holds, with a Codex login on the same Mac to move to.
@@ -411,7 +414,12 @@ describe("the More sheet", () => {
 	it("lists the account's models, then the plans to move to as a group that opens their models", () => {
 		const { view, agent: target } = controls();
 		const picked: [string, string | undefined][] = [];
-		const page = modelSheet(view, target, (model, to) => picked.push([model, to]));
+		const page = modelSheet(
+			view,
+			target,
+			(model, to) => picked.push([model, to]),
+			() => {}
+		);
 		expect(page.title).toBe("Model");
 		expect(page.subtitle).toBe("Runs Opus on Claude Max.");
 		expect(page.sections.map((s) => [s.title, s.choices.map(line)])).toEqual([
@@ -433,6 +441,58 @@ describe("the More sheet", () => {
 			["sonnet", undefined],
 			["", "codex"],
 		]);
+	});
+
+	it("marks a model picked for later, and offers what you can do about it", () => {
+		const { view, agent: target } = controls();
+		const waiting = {
+			...target,
+			activity: { state: "busy" as const },
+			queued_switch: {
+				model: "sonnet",
+				model_label: "Sonnet",
+				stops_turn: true,
+				stage: { stage: "turn" as const },
+			},
+		};
+		const picked: string[] = [];
+		const asked: SwitchAsk[] = [];
+		const page = modelSheet(
+			view,
+			waiting,
+			(model) => picked.push(model),
+			(ask) => asked.push(ask)
+		);
+		const [first, models] = page.sections;
+		expect(models!.choices.map(line)).toEqual(["Sonnet [After this turn]", "Opus, checked"]);
+		// The model it runs now takes the other one back.
+		models!.choices[1]!.pick?.();
+		expect(picked).toEqual(["opus"]);
+
+		expect(first!.title).toBe("Sonnet after this turn");
+		expect(first!.choices.map((choice) => choice.label)).toEqual([
+			"Switch now, then continue",
+			"Switch now",
+			"Don't switch",
+		]);
+		first!.choices[0]!.pick?.();
+		expect(asked).toEqual([{ ask: "now", go_on: true }]);
+
+		const pill = switchSheet(switchLook(view, waiting)!, (ask) => asked.push(ask));
+		expect([pill.title, pill.sections[0]!.choices.length]).toEqual([
+			"Sonnet after this turn",
+			3,
+		]);
+	});
+
+	it("shows the level picked for later on the effort slider", () => {
+		const { view, agent: target } = atEffort(EFFORT_SINCE);
+		const pick = effortPick(view, {
+			...target,
+			queued_switch: { effort: "low", stage: { stage: "turn" } },
+		});
+		expect(pick.current).toBe("low");
+		expect(pick.message).toBe("Runs at High, then at Low after this turn.");
 	});
 
 	it("asks before Stop agent in the desktop's words, under a stop sign", () => {

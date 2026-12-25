@@ -6,12 +6,13 @@
 
 import { t, formatNumber } from "../i18n";
 
-import type { AttachmentRef, ItemStatus, TimelineItem } from "../bindings";
-import { formatDuration, formatTokens, plural } from "../status/format";
+import type { AttachmentRef, ItemStatus, TimelineItem, Timestamp } from "../bindings";
+import { formatClock, formatDuration, formatTokens, plural } from "../status/format";
 import { localAgentLabel } from "../local-models/wording";
 import { kindName, type AgentKind } from "../status/agent-kind";
 import { artifactLine } from "./artifact-line";
 import { nameOf } from "../folders/path";
+import type { Fold } from "../timeline/folds";
 
 /** Whether an item's status means it's still going. */
 export const isOpen = (status: ItemStatus): boolean =>
@@ -48,6 +49,16 @@ export const tookOf = (item: Pick<TimelineItem, "started_at" | "completed_at">):
 	item.started_at !== null && item.completed_at !== null
 		? item.completed_at - item.started_at
 		: null;
+
+/**
+ * Who said something and when, such as "Claude, 12:52", for a screen reader,
+ * which can't tell by the side of the column. `agent` is what the agent goes
+ * by, and null stands for you.
+ */
+export const saidBy = (agent: string | null, at: Timestamp | null): string => {
+	const who = agent ?? t("You");
+	return at === null ? who : t("{{who}}, {{clock}}", { who, clock: formatClock(at) });
+};
 
 /** What an agent's files say with no message of their own, such as "Sent you 2 files". */
 export const sentFilesLine = (count: number): string =>
@@ -133,14 +144,20 @@ export const TOOL_KINDS: ReadonlySet<TimelineItem["kind"]> = new Set([
 
 type Kind = TimelineItem["kind"];
 
+/** What a row shows: an item of a kind, or the line a finished turn's steps fold into. */
+export type RowKind = Kind | "fold";
+
+const isTool = (kind: RowKind): boolean => kind !== "fold" && TOOL_KINDS.has(kind);
+
 /**
- * The space above an item, in pixels, from its kind and the kind before it.
+ * The space above a row, in pixels, from its kind and the kind before it.
  * Tool steps sit tight together, a reply further from what came before it.
  */
-export const gapAbove = (kind: Kind, before: Kind | null): number => {
+export const gapAbove = (kind: RowKind, before: RowKind | null): number => {
 	if (before === null) return 0;
-	if (TOOL_KINDS.has(kind) && TOOL_KINDS.has(before)) return 1;
-	if (TOOL_KINDS.has(kind) && before === "reasoning") return 2;
+	if (isTool(kind) && isTool(before)) return 1;
+	if (isTool(kind) && before === "reasoning") return 2;
+	if ((isTool(kind) || kind === "reasoning") && before === "fold") return 2;
 	if (before === "user_message") return 14;
 	return 10;
 };
@@ -243,11 +260,38 @@ export const forkNote = (gone: boolean): string =>
 export const placeLabel = (index: number, count: number): string =>
 	t("{{at}} / {{total}}", { at: index + 1, total: count });
 
-/** The line that ends a turn, such as "Worked for 1 min 20 s, 64k tokens of context". */
-export const turnSummaryText = (item: Extract<TimelineItem, { kind: "turn_summary" }>): string => {
+/** How long a turn took, such as "Worked for 6 min". */
+const workedFor = (ms: number): string =>
+	t("Worked for {{duration}}", { duration: formatDuration(ms) });
+
+/**
+ * What the line a finished turn's steps fold into says, such as "Worked for
+ * 6 min · 24 steps", and apart from that how many of them failed.
+ */
+export const foldWords = (
+	fold: Pick<Fold, "steps" | "failed" | "took">
+): { readonly line: string; readonly failed: string | null } => {
+	const steps = plural(fold.steps, "step");
+	return {
+		line:
+			fold.took === null
+				? steps
+				: t("{{worked}} · {{steps}}", { worked: workedFor(fold.took), steps }),
+		failed: fold.failed > 0 ? t("{{count, number}} failed", { count: fold.failed }) : null,
+	};
+};
+
+/**
+ * The line that ends a turn, such as "Worked for 1 min 20 s, 64k tokens of
+ * context". With `told`, the line its steps folded into already says how
+ * long, so this leaves that out, and is empty when it has nothing else.
+ */
+export const turnSummaryText = (
+	item: Extract<TimelineItem, { kind: "turn_summary" }>,
+	told = false
+): string => {
 	const parts: string[] = [];
-	if (item.duration_ms !== null)
-		parts.push(t("Worked for {{duration}}", { duration: formatDuration(item.duration_ms) }));
+	if (item.duration_ms !== null && !told) parts.push(workedFor(item.duration_ms));
 	if (item.context_tokens !== null)
 		parts.push(
 			t("{{number}} tokens of context", {
@@ -255,5 +299,5 @@ export const turnSummaryText = (item: Extract<TimelineItem, { kind: "turn_summar
 				number: formatTokens(item.context_tokens),
 			})
 		);
-	return parts.length > 0 ? parts.join(", ") : t("Turn ended");
+	return parts.length > 0 ? parts.join(", ") : told ? "" : t("Turn ended");
 };

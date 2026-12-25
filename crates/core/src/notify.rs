@@ -1158,6 +1158,8 @@ mod tests {
             update: None,
             worktree: None,
             ended_with: None,
+            cli: None,
+            queued_switch: None,
         }
     }
 
@@ -2375,6 +2377,7 @@ mod tests {
                 acp: None,
                 model_server: None,
                 reset_notice: notice,
+                models_version: None,
             }),
         }
     }

@@ -562,7 +562,12 @@ async fn a_daemon_that_cant_start_says_why() {
     let fixture = Fixture::new(&[("NO_DAEMON", "1")]).await;
     let err = fixture
         .device()
-        .run(&ios(), "a", &args(&["home"]), Duration::from_secs(5))
+        .run(
+            &ios(),
+            "a",
+            &args(&["home"]),
+            crate::testing::PROGRAM_WITHIN,
+        )
         .await
         .unwrap_err();
     assert_eq!(
@@ -820,7 +825,7 @@ async fn logs_with_ps(
     command.extend(args(words));
     let ran = fixture
         .device()
-        .run(&ios(), "a", &command, Duration::from_secs(5))
+        .run(&ios(), "a", &command, crate::testing::PROGRAM_WITHIN)
         .await;
     (fixture, ran)
 }
@@ -912,7 +917,7 @@ async fn a_host_where_agent_device_needs_no_ps_streams_logs() {
             &ios(),
             "a",
             &args(&["logs", "start"]),
-            Duration::from_secs(5),
+            crate::testing::PROGRAM_WITHIN,
         )
         .await;
     assert_eq!(ran.unwrap().exit_code, Some(0));

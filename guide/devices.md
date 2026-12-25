@@ -421,7 +421,7 @@ maxd watches the processes each agent starts. When one runs away, a card above t
 
 An agent's row in the sidebar shows a usage chip once it keeps more than one core busy for a minute, such as 180% CPU. Otherwise the chip shows its memory once that passes 1 GB or keeps growing, with an arrow while it grows. Point at the chip for both readings. Most rows show none.
 
-The agent's menu, in the sidebar or under More in its header, shows what it uses now, split into its CLI and the tools it started, and lists its busiest processes, each with Stop. Then come Full speed, Memory limit, Compact at, Keep loaded and Restart CLI now, which restarts the CLI on the same session between turns.
+The agent's menu, in the sidebar or under More in its header, shows what it uses now, split into its CLI and the tools it started, and lists its busiest processes, each with Stop. Then come Full speed, Memory limit, Compact at, Keep loaded and Restart CLI now, which restarts the CLI on the same session between turns. While the agent works it reads Restart CLI after this turn, and waits for the turn to end.
 
 ## Terminals: shell integration
 

@@ -3610,6 +3610,7 @@ dependencies = [
  "ring",
  "rusqlite",
  "rusqlite_migration",
+ "semver",
  "serde",
  "serde_json",
  "serde_norway",
@@ -3712,6 +3713,7 @@ dependencies = [
  "subtle",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
  "windows-sys 0.61.2",
 ]
 

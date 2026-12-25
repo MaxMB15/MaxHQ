@@ -77,6 +77,12 @@ impl Backoff {
         max: Duration::from_secs(60),
         reset_after: Duration::from_secs(60),
     };
+
+    /// The pause that follows one of `pause`, when the program crashed
+    /// again.
+    pub fn after(self, pause: Duration) -> Duration {
+        (pause * 2).min(self.max)
+    }
 }
 
 /// How long a second launcher waits for the `maxd` it asked to restart to
@@ -156,7 +162,7 @@ pub fn supervise(plan: &Plan) -> io::Result<()> {
                     ),
                 );
                 std::thread::sleep(wait);
-                pause = (wait * 2).min(plan.backoff.max);
+                pause = plan.backoff.after(wait);
             }
         }
     }

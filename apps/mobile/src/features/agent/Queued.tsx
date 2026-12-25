@@ -39,6 +39,7 @@ const Bubble = ({
 	message,
 	now,
 	busy,
+	waits,
 	worktree,
 	onSteer,
 	onEdit,
@@ -46,6 +47,8 @@ const Bubble = ({
 }: {
 	message: QueuedMessage;
 	now: Now;
+	/** What it says it waits for, such as the turn's end. */
+	waits: string;
 	/** What it says when it waits for the agent's worktree. */
 	worktree: string | null;
 	busy: boolean;
@@ -89,7 +92,7 @@ const Bubble = ({
 					<Text style={styles.meta}>{t("{{count}} attachments", { count: files })}</Text>
 				) : null}
 			</View>
-			<Text style={styles.meta}>{worktree ?? queuedText(message)}</Text>
+			<Text style={styles.meta}>{worktree ?? waits}</Text>
 			<View style={styles.row}>
 				{now !== null && worktree === null ? (
 					<Button
@@ -124,7 +127,7 @@ export const QueuedList = ({
 	/** The messages an action is under way for. */
 	pending: ReadonlySet<string>;
 	/** The agent they're for. */
-	agent: Pick<Agent, "usage" | "worktree">;
+	agent: Pick<Agent, "usage" | "worktree" | "queued_switch">;
 	onSteer: (message: QueuedMessage) => void;
 	onEdit: (message: QueuedMessage) => void;
 	onRemove: (message: QueuedMessage) => void;
@@ -171,6 +174,7 @@ export const QueuedList = ({
 					message={message}
 					now={now}
 					busy={pending.has(message.id)}
+					waits={queuedText(message, agent)}
 					worktree={waitsForWorktree(message, agent) ? worktreeWaitText(agent) : null}
 					onSteer={() => onSteer(message)}
 					onEdit={() => onEdit(message)}

@@ -91,16 +91,23 @@ const TurnLine = ({ edits, text }: { edits: TurnEdits | null; text?: string }) =
 	);
 };
 
-/** The line that ends a turn. */
+/**
+ * The line that ends a turn. With `told`, the line its steps folded into
+ * already says how long it took, and nothing shows when that was all.
+ */
 export const TurnSummaryRow = ({
 	item,
+	told,
 }: {
 	item: Extract<TimelineItem, { kind: "turn_summary" }>;
+	told?: boolean;
 }) => {
 	useI18n();
 	const edits = useTurnEdits(item.id);
+	const text = turnSummaryText(item, told);
+	if (!edits && text === "") return null;
 	// Keyed, so what's open is read for the turn once its edits are in.
-	return <TurnLine key={edits?.key ?? ""} edits={edits} text={turnSummaryText(item)} />;
+	return <TurnLine key={edits?.key ?? ""} edits={edits} text={text} />;
 };
 
 const OwnLine = ({ edits }: { edits: TurnEdits }) => (

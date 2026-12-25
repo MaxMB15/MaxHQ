@@ -3,7 +3,13 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { AGENT_LIMITS_SINCE, type Agent, type ProcessUse, type UsageProcess } from "../bindings";
+import {
+	AGENT_LIMITS_SINCE,
+	type Agent,
+	type ProcessUse,
+	QUEUED_SWITCH_SINCE,
+	type UsageProcess,
+} from "../bindings";
 import type { ActionResult } from "../data/source";
 import { setLanguageChoice } from "../i18n";
 import { agent, device, entities, link, workspace } from "../test/build";
@@ -194,8 +200,8 @@ describe("letProcessRunFor and startNowFor", () => {
 
 describe("queuedText", () => {
 	it("says what a queued message waits for", () => {
-		expect(queuedText({ id: "maxhq-memory-1f2e" })).toBe("Waits for memory");
-		expect(queuedText({ id: "queued-1" })).toBe("Queued, sends when this turn ends");
+		expect(queuedText({ id: "maxhq-memory-1f2e" }, {})).toBe("Waits for memory");
+		expect(queuedText({ id: "queued-1" }, {})).toBe("Queued, sends when this turn ends");
 	});
 });
 
@@ -345,24 +351,45 @@ describe("clearRunawaysFor", () => {
 });
 
 describe("restartCli", () => {
-	const held = { id: "a", control: "held", session: "s1" } as const;
+	const held = { id: "a", control: "held", session: "s1", workspace: "w-new" } as const;
+	const offers = (over: Partial<Agent> = {}) => restartCli(view, agent({ ...held, ...over }));
+	const busy = { state: "busy" } as const;
 
 	it("restarts a held CLI between turns", () => {
-		expect(restartCli(agent({ ...held })).off).toBeNull();
-		expect(restartCli(agent({ ...held })).label).toBe("Restart CLI now");
+		expect(offers()).toMatchObject({ label: "Restart CLI now", off: null, ask: null });
 	});
 
-	it("waits out a turn, a prompt and a CLI that isn't running", () => {
-		expect(restartCli(agent({ ...held, activity: { state: "busy" } as never })).off).toBe(
-			"Not while a turn runs."
-		);
-		expect(
-			restartCli(agent({ ...held, activity: { state: "needs_input" } as never })).off
-		).toBe("Not while a turn runs.");
-		expect(restartCli(agent({ ...held, session: null })).off).toBe("Its CLI isn't running.");
-		expect(restartCli(agent({ ...held, asleep: true })).off).toBe("Its CLI isn't running.");
-		expect(restartCli(agent({ ...held, link: { state: "down" } as never })).off).toBe(
-			"Its CLI isn't running."
+	it("needs a CLI that runs", () => {
+		for (const over of [
+			{ session: null },
+			{ asleep: true },
+			{ link: { state: "down" } as never },
+		])
+			expect(offers(over).off).toBe("Its CLI isn't running.");
+	});
+
+	it("waits out a turn and a prompt, or is off where maxd can't", () => {
+		for (const activity of [busy, { state: "needs_input" } as never])
+			expect(offers({ activity }).off).toBe("Not while a turn runs.");
+		const queues = applySnapshot({
+			seq: 1,
+			entities: entities({
+				devices: [device({ id: "dev-new" })],
+				links: [link({ id: "new", protocol: QUEUED_SWITCH_SINCE })],
+				workspaces: [workspace({ id: "w-new", device: "dev-new" })],
+			}),
+		});
+		expect(restartCli(queues, agent({ ...held, activity: busy }))).toMatchObject({
+			label: "Restart CLI after this turn",
+			off: null,
+			ask: { ask: "queue", change: { change: "restart", on: true } },
+		});
+		const queued_switch = { restart: true, stage: { stage: "turn" } } as const;
+		expect(restartCli(queues, agent({ ...held, activity: busy, queued_switch }))).toMatchObject(
+			{
+				label: "Don't restart CLI after this turn",
+				ask: { ask: "queue", change: { change: "restart", on: false } },
+			}
 		);
 	});
 });
@@ -370,11 +397,16 @@ describe("restartCli", () => {
 describe("restartCliFor", () => {
 	it("restarts the agent's CLI in place and names what failed", async () => {
 		const restartCli = vi.fn(async () => DONE);
-		await expect(restartCliFor({ restartCli }, "a")).resolves.toBeNull();
+		const switchAgent = vi.fn(async () => DONE);
+		await expect(restartCliFor({ restartCli, switchAgent }, "a", null)).resolves.toBeNull();
 		expect(restartCli).toHaveBeenCalledWith("a");
+		const ask = { ask: "queue", change: { change: "restart", on: true } } as const;
+		await expect(restartCliFor({ restartCli, switchAgent }, "a", ask)).resolves.toBeNull();
+		expect(switchAgent).toHaveBeenCalledWith("a", ask);
 		await expect(
 			restartCliFor(
 				{
+					switchAgent,
 					restartCli: async () => ({
 						status: "ok",
 						data: {
@@ -383,28 +415,33 @@ describe("restartCliFor", () => {
 						},
 					}),
 				},
-				"a"
+				"a",
+				null
 			)
 		).resolves.toBe("Couldn't restart its CLI. Not while a turn runs. Try again once it ends.");
 		await expect(
 			restartCliFor(
 				{
+					switchAgent,
 					restartCli: async () => ({
 						status: "error",
 						error: { kind: "not_connected", device: "dev-mac" },
 					}),
 				},
-				"a"
+				"a",
+				null
 			)
 		).resolves.toBe("Couldn't restart its CLI. The device isn't connected, so nothing changed");
 		await expect(
 			restartCliFor(
 				{
+					switchAgent,
 					restartCli: async () => {
 						throw new Error("socket closed");
 					},
 				},
-				"a"
+				"a",
+				null
 			)
 		).resolves.toBe("Couldn't restart its CLI. socket closed");
 	});

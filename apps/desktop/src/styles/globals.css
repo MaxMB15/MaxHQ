@@ -527,14 +527,30 @@
 /* The sizes the parts in components/ui share, so a menu, a dialog and a button
    take theirs from here and not from the view that draws them. */
 @theme {
+	--text-title: 15px;
 	--text-control: 12.5px;
+	--text-control-md: 12px;
+	--text-control-sm: 11.5px;
 	--text-detail: 11px;
 
+	--radius-chip: 5px;
+	--radius-control: 7px;
 	--radius-panel: 10px;
+	--radius-dialog: 12px;
+
+	/* A button's height. */
+	--spacing-control-sm: 22px;
+	--spacing-control-md: 26px;
+	--spacing-control-lg: 30px;
 
 	--container-menu-sm: 220px;
 	--container-menu-md: 260px;
 	--container-menu-lg: 300px;
+
+	--container-dialog-sm: 420px;
+	--container-dialog-md: 520px;
+	--container-dialog-lg: 600px;
+	--container-dialog-xl: 760px;
 
 	/* An icon beside a control's words. */
 	--spacing-icon: 13px;

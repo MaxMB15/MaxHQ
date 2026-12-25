@@ -56,7 +56,7 @@ use crate::pending::{self, Claim, Pending};
 use crate::secret::{self, Piped, Secret, Zeroed, PIPE_CAP};
 use crate::socket::{self, Socket};
 use crate::stderr::StderrLog;
-use crate::tree::{self, Sig, Tree};
+use crate::tree::{self, Reaper, Sig, Tree};
 use crate::wire::{self, Failure, FromHolder, ToHolder};
 use crate::{sys, user};
 use crate::{ChildState, Exit, Framing, Limits, WriteOutcome};
@@ -122,8 +122,22 @@ pub(crate) const HELLO_WAIT: Duration = Duration::from_secs(10);
 /// CLI has gone isn't recorded.
 pub(crate) const DRAIN_WAIT: Duration = Duration::from_secs(2);
 
-/// How often the holder checks for the CLI's exit besides SIGCHLD.
-pub(crate) const REAP_TICK: Duration = Duration::from_millis(200);
+/// How often the holder checks for the CLI's exit besides SIGCHLD, which
+/// says so at once. A holder lives as long as its agent, mostly with
+/// nothing to do, so it seldom looks.
+pub(crate) const REAP_LOOK: Duration = Duration::from_secs(5);
+
+/// How often the holder checks whether the output of a CLI that exited is
+/// in.
+pub(crate) const DRAIN_TICK: Duration = Duration::from_millis(200);
+
+/// Waits for what wakes the `reaper`, or until `pause` went by.
+pub(crate) async fn reap_due(reaper: &mut Reaper, pause: Duration) {
+    tokio::select! {
+        () = reaper.next() => {}
+        () = tokio::time::sleep(pause) => {}
+    }
+}
 
 /// The grace a SIGTERM or SIGINT to the holder gives the CLI.
 pub(crate) const QUIT_GRACE: Duration = Duration::from_secs(2);
@@ -724,16 +738,16 @@ impl Holder {
 
     async fn reap_loop(self: Arc<Self>) {
         let mut reaper = self.tree.reaper();
-        let mut tick = tokio::time::interval(REAP_TICK);
+        // The CLI may have exited before anything watched for it.
+        let mut pause = Duration::ZERO;
         let mut drain_until = None;
         loop {
-            tokio::select! {
-                () = reaper.next() => {}
-                _ = tick.tick() => {}
-            }
+            reap_due(&mut reaper, pause).await;
+            pause = REAP_LOOK;
             if !self.reap() || self.exited() {
                 continue;
             }
+            pause = DRAIN_TICK;
             let drained = {
                 let state = self.lock();
                 state.out_done && state.err_done

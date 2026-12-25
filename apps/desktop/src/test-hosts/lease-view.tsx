@@ -8,11 +8,11 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { Dialog } from "@base-ui/react/dialog";
 import { useEffect, useState } from "react";
 
 import { useServices, useSteadyView, useView } from "@/app/services";
-import { ConfirmButton, SECONDARY, StatusNote } from "@/settings/controls";
+import { ConfirmButton, StatusNote } from "@/settings/controls";
+import { Dialog, DialogBody, DialogHeader } from "@/components/ui/dialog";
 import { failureOf } from "@/settings/result";
 import type { LeaseId, TestLease } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -127,13 +127,8 @@ const Body = ({ lease }: { lease: TestLease }) => {
 	const now = useNow(30_000);
 	const { note, busy, call } = useCall();
 	return (
-		<>
-			<div className="flex items-center gap-3">
-				<Dialog.Title className="min-w-0 flex-1 truncate text-[15px] font-[650] text-foreground-strong">
-					{t("{{value2}} lease", { value2: kindLabel(lease.kind) })}
-				</Dialog.Title>
-				<Dialog.Close className={SECONDARY}>{t("Close")}</Dialog.Close>
-			</div>
+		<DialogBody>
+			<DialogHeader closes title={t("{{value2}} lease", { value2: kindLabel(lease.kind) })} />
 			<p className="text-[12.5px] text-secondary-foreground">{leaseHeld(view, lease, now)}</p>
 			<Screen lease={lease} />
 			<Commands lease={lease} />
@@ -149,7 +144,7 @@ const Body = ({ lease }: { lease: TestLease }) => {
 					}
 				/>
 			</div>
-		</>
+		</DialogBody>
 	);
 };
 
@@ -159,36 +154,28 @@ export const LeaseView = ({ lease, onClose }: { lease: LeaseId | null; onClose: 
 
 	const found = useView((s) => (lease ? s.view.tables.test_lease.get(lease) : undefined));
 	return (
-		<Dialog.Root
+		<Dialog
+			size="lg"
 			open={lease !== null}
 			onOpenChange={(next) => {
 				if (!next) onClose();
 			}}
 		>
-			<Dialog.Portal>
-				<Dialog.Backdrop className="fixed inset-0 z-[120] bg-scrim transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-				<Dialog.Popup className="fixed top-1/2 left-1/2 z-[121] flex max-h-[calc(100vh-64px)] w-[min(600px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto rounded-xl border border-input bg-card p-5 shadow-popup outline-none">
-					{found && found.state !== "ended" ? (
-						<Body lease={found} />
-					) : (
-						<>
-							<div className="flex items-center gap-3">
-								<Dialog.Title className="min-w-0 flex-1 truncate text-[15px] font-[650] text-foreground-strong">
-									{found
-										? t("{{value1}} lease", { value1: kindLabel(found.kind) })
-										: t("Lease")}
-								</Dialog.Title>
-								<Dialog.Close className={SECONDARY}>{t("Close")}</Dialog.Close>
-							</div>
-							<p className="text-[12.5px] text-muted-foreground">
-								{t("This lease has ended.{{value2}}", {
-									value2: found?.ended ? ` ${LEASE_END[found.ended]}` : "",
-								})}
-							</p>
-						</>
-					)}
-				</Dialog.Popup>
-			</Dialog.Portal>
-		</Dialog.Root>
+			{found && found.state !== "ended" ? (
+				<Body lease={found} />
+			) : (
+				<DialogHeader
+					closes
+					title={
+						found
+							? t("{{value1}} lease", { value1: kindLabel(found.kind) })
+							: t("Lease")
+					}
+					description={t("This lease has ended.{{value2}}", {
+						value2: found?.ended ? ` ${LEASE_END[found.ended]}` : "",
+					})}
+				/>
+			)}
+		</Dialog>
 	);
 };

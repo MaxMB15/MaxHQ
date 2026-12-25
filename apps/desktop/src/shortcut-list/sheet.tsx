@@ -8,12 +8,12 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { Dialog } from "@base-ui/react/dialog";
-import { RotateCcw, X } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 import { type KeyboardEvent } from "react";
 
 import { useServices } from "@/app/services";
 import { useTypingPrefs } from "@/composer/typing-prefs";
+import { Dialog, DialogHeader } from "@/components/ui/dialog";
 import { useRawKeys, useUsualForms } from "@/raw-clipboard/prefs";
 import { resetBindings, setBinding, useBindings } from "@/keys/bindings";
 import { KeyConflicts, KeyRecorder } from "@/keys/recorder";
@@ -25,8 +25,6 @@ import {
 	SHORTCUTS,
 } from "@/layout/shortcuts";
 import { shortcutConflicts } from "@/raw-clipboard/conflicts";
-import { cn } from "@/lib/utils";
-import { BACKDROP, POPUP } from "@/workspaces/new-workspace";
 
 import { SHORTCUT_GROUPS, type ShortcutRow, shortcutRows } from "./rows";
 import { closeShortcutList, useShortcutList } from "./store";
@@ -194,45 +192,28 @@ export const ShortcutSheet = () => {
 		closeShortcutList(services);
 	};
 	return (
-		<Dialog.Root
+		<Dialog
+			size="lg"
 			open={open}
 			onOpenChange={(next) => {
 				if (!next) closeShortcutList(services);
 			}}
+			onKeyDown={onKeyDown}
+			className="flex flex-col gap-4 overflow-hidden p-0"
 		>
-			<Dialog.Portal>
-				<Dialog.Backdrop className={BACKDROP} />
-				<Dialog.Popup
-					onKeyDown={onKeyDown}
-					className={cn(
-						POPUP,
-						"flex max-h-[76vh] w-[min(560px,calc(100vw-32px))] flex-col gap-4 p-0"
+			<div className="px-5 pt-5">
+				<DialogHeader
+					closes
+					title={t("Keyboard shortcuts")}
+					description={t(
+						"{{value1}} opens and closes this list. Projects only marks a key that works only in projects mode.",
+						{ value1: keyHint(SHORTCUTS.shortcuts) }
 					)}
-				>
-					<div className="flex items-start justify-between gap-4 px-5 pt-5">
-						<div className="flex flex-col gap-1">
-							<Dialog.Title className="text-[15px] font-[650] text-foreground-strong">
-								{t("Keyboard shortcuts")}
-							</Dialog.Title>
-							<Dialog.Description className="text-[12.5px] text-muted-foreground">
-								{t(
-									"{{value1}} opens and closes this list. Projects only marks a key that works only in projects mode.",
-									{ value1: keyHint(SHORTCUTS.shortcuts) }
-								)}
-							</Dialog.Description>
-						</div>
-						<Dialog.Close
-							aria-label={t("Close")}
-							className="grid size-[28px] shrink-0 place-items-center rounded-[7px] text-secondary-foreground hover:bg-secondary"
-						>
-							<X aria-hidden size={15} strokeWidth={2} />
-						</Dialog.Close>
-					</div>
-					<div className="min-h-0 overflow-y-auto px-5 pb-5">
-						<ShortcutList />
-					</div>
-				</Dialog.Popup>
-			</Dialog.Portal>
-		</Dialog.Root>
+				/>
+			</div>
+			<div className="min-h-0 overflow-y-auto px-5 pb-5">
+				<ShortcutList />
+			</div>
+		</Dialog>
 	);
 };

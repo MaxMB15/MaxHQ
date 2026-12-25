@@ -291,6 +291,9 @@ fn info(update: ToolUpdate, version: &str, latest: &str, state: ToolState) -> To
         method: "native".into(),
         update,
         state,
+        previous: None,
+        others: Vec::new(),
+        checked_at: None,
     }
 }
 
@@ -299,6 +302,8 @@ fn only_allowed_tools_that_are_behind_update() {
     let tools = [
         info(ToolUpdate::Allowed, "1.0.0", "1.1.0", ToolState::Idle),
         info(ToolUpdate::Auto, "1.0.0", "1.0.0", ToolState::Idle),
+        // The registry can lag behind what's installed.
+        info(ToolUpdate::Auto, "1.1.0", "1.0.0", ToolState::Idle),
         info(ToolUpdate::NeedsTick, "1.0.0", "1.1.0", ToolState::Idle),
         info(ToolUpdate::Never, "1.0.0", "1.1.0", ToolState::Idle),
         info(
@@ -323,7 +328,7 @@ fn only_allowed_tools_that_are_behind_update() {
             ..info(ToolUpdate::Auto, "22.0.0", "22.1.0", ToolState::Idle)
         },
     ];
-    assert_eq!(tools_to_update(&tools, &[]), [claude_on_host()]);
+    assert_eq!(tools_to_update(&tools, None), [claude_on_host()]);
 }
 
 #[test]
@@ -334,8 +339,46 @@ fn a_ticked_cli_waiting_for_its_tick_updates() {
         "1.1.0",
         ToolState::Idle,
     )];
-    assert_eq!(tools_to_update(&tools, &[Tool::Claude]), [claude_on_host()]);
-    assert!(tools_to_update(&tools, &[Tool::Codex]).is_empty());
+    let ticked = |tool| settings(vec![tool]);
+    assert_eq!(
+        tools_to_update(&tools, Some(&ticked(Tool::Claude))),
+        [claude_on_host()]
+    );
+    assert!(tools_to_update(&tools, Some(&ticked(Tool::Codex))).is_empty());
+}
+
+#[test]
+fn a_version_you_rolled_back_from_stays_out() {
+    let mut settings = settings(vec![Tool::Claude]);
+    settings.cli_updates.skip(Tool::Claude, "1.1.0".into());
+    let behind = |latest| [info(ToolUpdate::Allowed, "1.0.0", latest, ToolState::Idle)];
+    assert!(tools_to_update(&behind("1.1.0"), Some(&settings)).is_empty());
+    assert_eq!(
+        tools_to_update(&behind("1.2.0"), Some(&settings)),
+        [claude_on_host()],
+        "the next one installs"
+    );
+}
+
+#[test]
+fn a_cli_whose_updates_are_off_stays_put_in_workspaces_too() {
+    let tools = [info(ToolUpdate::Auto, "1.0.0", "1.1.0", ToolState::Idle)];
+    let mut settings = settings(Vec::new());
+    assert_eq!(tools_to_update(&tools, Some(&settings)), [claude_on_host()]);
+    settings.cli_updates.claude = CliUpdateMode::Off;
+    assert!(tools_to_update(&tools, Some(&settings)).is_empty());
+}
+
+/// A device's settings with these CLIs ticked.
+fn settings(tool_updates: Vec<Tool>) -> DeviceSettings {
+    serde_json::from_value(serde_json::json!({
+        "device": DeviceId::derive("devbox"),
+        "default_permission": "ask",
+        "workspace_network": null,
+        "workspace_pool": null,
+        "tool_updates": tool_updates,
+    }))
+    .unwrap()
 }
 
 /// Devices that answer as told, and remember what they were asked.

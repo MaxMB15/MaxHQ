@@ -10,15 +10,22 @@
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 import { useNow } from "@maxhq/shared/lib/clock";
 
-import { Dialog } from "@base-ui/react/dialog";
 import { Plus, TriangleAlert, X } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { useState } from "react";
 
 import { useServices, useSteadyView } from "@/app/services";
 import { Popover, PopoverPopup, PopoverTrigger } from "@/components/ui/popover";
+import { Button, buttonLook, IconButton } from "@/components/ui/button";
+import {
+	Dialog,
+	DialogClose,
+	DialogFooter,
+	DialogForm,
+	DialogHeader,
+} from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { ConfirmButton, Label, PRIMARY, SECONDARY, SEG, SEG_ITEM } from "@/settings/controls";
+import { ConfirmButton, Label, SEG, SEG_ITEM } from "@/settings/controls";
 import type {
 	AccessLevel,
 	Actor,
@@ -198,7 +205,7 @@ const AddPick = ({
 	const choices = open ? pickChoices(view, holder, draft.picks) : [];
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
-			<PopoverTrigger className={cn(SECONDARY, "w-fit")}>
+			<PopoverTrigger className={cn(buttonLook(), "w-fit")}>
 				<Plus className="size-3.5" aria-hidden />
 				{t("Add agents or a project")}
 			</PopoverTrigger>
@@ -255,14 +262,12 @@ const TimedRights = ({
 			<ul className="flex flex-col gap-1.5">
 				{rows.map((row) => (
 					<ReachRow key={row.key} title={row.title} detail={row.detail}>
-						<button
-							type="button"
+						<Button
 							aria-label={t("Remove {{name}}", { name: row.title })}
 							onClick={() => onChange({ timed: dropTimed(draft.timed, row.right) })}
-							className={SECONDARY}
 						>
 							{t("Remove")}
-						</button>
+						</Button>
 					</ReachRow>
 				))}
 			</ul>
@@ -270,7 +275,6 @@ const TimedRights = ({
 	);
 };
 
-const TITLE = "text-[15px] font-[650] text-foreground-strong";
 const HINT = "text-[11.5px] text-muted-foreground";
 
 const Form = ({
@@ -372,7 +376,7 @@ const Form = ({
 	);
 
 	const buttons = (
-		<div className="flex items-center gap-2">
+		<DialogFooter>
 			{held ? (
 				<span className="mr-auto">
 					<ConfirmButton
@@ -390,13 +394,11 @@ const Form = ({
 					/>
 				</span>
 			) : null}
-			<Dialog.Close className={SECONDARY} disabled={busy}>
-				{t("Cancel")}
-			</Dialog.Close>
-			<button type="submit" className={PRIMARY} disabled={busy}>
+			<DialogClose disabled={busy}>{t("Cancel")}</DialogClose>
+			<Button tone="primary" type="submit" disabled={busy}>
 				{held ? t("Save") : t("Allow")}
-			</button>
-		</div>
+			</Button>
+		</DialogFooter>
 	);
 
 	const alert = error ? (
@@ -405,27 +407,20 @@ const Form = ({
 		</p>
 	) : null;
 
-	const submit = (e: FormEvent) => {
-		e.preventDefault();
-		save();
-	};
-
 	if (!takes) {
 		return (
-			<form className="flex flex-col gap-4" onSubmit={submit}>
-				<div className="flex flex-col gap-1">
-					<Dialog.Title className={TITLE}>{t("Allow to run agents")}</Dialog.Title>
-					<Dialog.Description className="text-[12.5px] text-muted-foreground">
-						{t(
-							"{{value2}} can start, message and stop agents within these bounds. Depth counts the levels of agents below it.",
-							{ value2: holder.name }
-						)}
-					</Dialog.Description>
-				</div>
+			<DialogForm onSubmit={save}>
+				<DialogHeader
+					title={t("Allow to run agents")}
+					description={t(
+						"{{value2}} can start, message and stop agents within these bounds. Depth counts the levels of agents below it.",
+						{ value2: holder.name }
+					)}
+				/>
 				{fields(true)}
 				{alert}
 				{buttons}
-			</form>
+			</DialogForm>
 		);
 	}
 
@@ -441,13 +436,11 @@ const Form = ({
 	};
 
 	return (
-		<form className="flex flex-col gap-4" onSubmit={submit}>
-			<div className="flex flex-col gap-1">
-				<Dialog.Title className={TITLE}>{t("Agent access")}</Dialog.Title>
-				<Dialog.Description className="text-[12.5px] text-muted-foreground">
-					{[holder.name, holder.detail].filter(Boolean).join(" · ")}
-				</Dialog.Description>
-			</div>
+		<DialogForm onSubmit={save}>
+			<DialogHeader
+				title={t("Agent access")}
+				description={[holder.name, holder.detail].filter(Boolean).join(" · ")}
+			/>
 
 			<h3 className={SECTION_HEADING}>{t("Other agents")}</h3>
 
@@ -522,9 +515,7 @@ const Form = ({
 								})}
 							>
 								{holderAgent !== null && target.type === "agent" ? (
-									<button
-										type="button"
-										className={SECONDARY}
+									<Button
 										disabled={busy}
 										onClick={() =>
 											void act(
@@ -540,7 +531,7 @@ const Form = ({
 										}
 									>
 										{t("Take back")}
-									</button>
+									</Button>
 								) : null}
 							</ReachRow>
 						);
@@ -564,18 +555,15 @@ const Form = ({
 												})
 											}
 										/>
-										<button
-											type="button"
-											aria-label={t("Remove {{name}}", { name: row.title })}
+										<IconButton
+											icon={X}
+											label={t("Remove {{name}}", { name: row.title })}
 											onClick={() =>
 												editReach({
 													picks: dropPick(reach.picks, pick.target),
 												})
 											}
-											className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-										>
-											<X className="size-3.5" aria-hidden />
-										</button>
+										/>
 									</ReachRow>
 								);
 							})
@@ -641,7 +629,7 @@ const Form = ({
 
 			{alert}
 			{buttons}
-		</form>
+		</DialogForm>
 	);
 };
 
@@ -674,31 +662,21 @@ export const AccessSheet = ({
 			? t("Agent access")
 			: t("Allow to run agents");
 	return (
-		<Dialog.Root open={open} onOpenChange={onOpenChange}>
-			<Dialog.Portal>
-				<Dialog.Backdrop className="fixed inset-0 z-[120] bg-scrim transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-				<Dialog.Popup
-					aria-label={title}
-					className="fixed top-1/2 left-1/2 z-[121] max-h-[calc(100vh-64px)] w-[min(560px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-input bg-card p-5 shadow-popup outline-none"
-				>
-					{ready && defaults.data ? (
-						<Form
-							holder={holder}
-							held={held}
-							defaults={defaults.data}
-							onDone={() => onOpenChange(false)}
-						/>
-					) : failed ? (
-						<p role="alert" className="text-[12.5px] text-status-error-text">
-							{t("Couldn't read the permissions. Try again.")}
-						</p>
-					) : (
-						<p className="text-[12.5px] text-muted-foreground">
-							{t("Reading permissions")}
-						</p>
-					)}
-				</Dialog.Popup>
-			</Dialog.Portal>
-		</Dialog.Root>
+		<Dialog size="lg" open={open} onOpenChange={onOpenChange} aria-label={title}>
+			{ready && defaults.data ? (
+				<Form
+					holder={holder}
+					held={held}
+					defaults={defaults.data}
+					onDone={() => onOpenChange(false)}
+				/>
+			) : failed ? (
+				<p role="alert" className="text-[12.5px] text-status-error-text">
+					{t("Couldn't read the permissions. Try again.")}
+				</p>
+			) : (
+				<p className="text-[12.5px] text-muted-foreground">{t("Reading permissions")}</p>
+			)}
+		</Dialog>
 	);
 };

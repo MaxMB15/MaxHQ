@@ -6,7 +6,8 @@
 // them and buzzes once. One that isn't on screen also drops a banner from
 // the top that opens it: the agent's own screen, the list and the
 // dispatcher's open sheet show theirs. What was waiting when the app came
-// back, or came in with a device as it reconnected, stays quiet.
+// back, or came in with a device as it reconnected, stays quiet. A screen
+// reader hears of it from Announcer.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -90,7 +91,6 @@ const Banner = ({
 				onPress={show}
 				accessibilityRole="button"
 				accessibilityLabel={t("{{title}} needs you: {{body}}. Open it.", { title, body })}
-				accessibilityLiveRegion="assertive"
 			>
 				<ActivityDot look="needs_input" surface={color.card} decorative />
 				<View style={styles.text}>

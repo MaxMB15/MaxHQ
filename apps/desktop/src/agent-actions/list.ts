@@ -46,6 +46,7 @@ import {
 import { FORK_WORDS } from "@maxhq/shared/agent-view/fork";
 import { canMove, moveBlocked } from "@maxhq/shared/agent-view/move-agent";
 import { REWIND_WORDS } from "@maxhq/shared/agent-view/rewind";
+import { keepsSwitch, pickModel, turnRuns } from "@maxhq/shared/agent-view/switching";
 import type { Agent, Timestamp, TurnId } from "@maxhq/shared/bindings";
 import { canStop, turnOf } from "@maxhq/shared/composer/send";
 import type { ActionResult } from "@maxhq/shared/data/source";
@@ -368,21 +369,24 @@ const modelAction = (
 		id: "model",
 		group: "turn",
 		label: t("Change the model"),
-		detail: t("The next message runs on it."),
+		detail:
+			keepsSwitch(view, agent) && turnRuns(agent)
+				? t("After this turn")
+				: t("The next message runs on it."),
 		on: agent.title,
 		choices: [
 			...models.map(({ id, label }) => ({
 				id,
 				label,
 				current: id === own,
-				run: () => call(services.source.setModel(agent.id, id)),
+				run: () => call(pickModel(services.source, view, agent, id)),
 			})),
 			...moves.flatMap((move) =>
 				moveModels(move).map(({ id, label }) => ({
 					id: `${move.account.id}:${id}`,
 					label,
 					detail: accountName(move.account, view.tables.model_server),
-					run: () => call(services.source.setModel(agent.id, id, move.account.id)),
+					run: () => call(pickModel(services.source, view, agent, id, move.account.id)),
 				}))
 			),
 		],

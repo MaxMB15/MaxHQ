@@ -25,6 +25,7 @@ import { useStore } from "zustand";
 
 import type { DataSource } from "@maxhq/shared/data/source";
 import { watchEditorPrefs } from "@/agent-view/editor-prefs";
+import { stepsPref } from "@/agent-view/steps-pref";
 import { turnEditsPref } from "@/agent-view/turn-edits-pref";
 import { watchGitWork } from "@/changes/git-work";
 import { oneColumnPref } from "@/changes/look-prefs";
@@ -138,6 +139,8 @@ export const ServicesProvider = ({
 	useEffect(() => portPrompts.watch(services), [services]);
 
 	useEffect(() => turnEditsPref.watch(services), [services]);
+
+	useEffect(() => stepsPref.watch(services), [services]);
 
 	useEffect(() => watchLinger(), []);
 

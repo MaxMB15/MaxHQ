@@ -267,6 +267,8 @@ impl AcpSession {
             update: None,
             worktree: None,
             ended_with: None,
+            cli: None,
+            queued_switch: None,
         }
     }
 }

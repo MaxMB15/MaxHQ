@@ -155,6 +155,7 @@ export const fakeSource = (initial: {
 		setPermission: vi.fn<DataSource["setPermission"]>(async () => DONE),
 		setModel: vi.fn<DataSource["setModel"]>(async () => DONE),
 		setEffort: vi.fn<DataSource["setEffort"]>(async () => DONE),
+		switchAgent: vi.fn<DataSource["switchAgent"]>(async () => DONE),
 		stopAgent: async () => DONE,
 		setInbox: async (agents) => agents.map(() => DONE),
 		continueHere: async () => DONE,

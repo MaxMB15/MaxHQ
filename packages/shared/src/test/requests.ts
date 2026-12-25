@@ -194,6 +194,11 @@ export const ACTIONS: Case[] = [
 	["startNow", (s) => s.startNow("agent-1"), { kind: "start_now", agent: "agent-1" }],
 	["restartCli", (s) => s.restartCli("agent-1"), { kind: "restart_cli", agent: "agent-1" }],
 	[
+		"switchAgent",
+		(s) => s.switchAgent("agent-1", { ask: "now", go_on: true }),
+		{ kind: "switch_agent", agent: "agent-1", ask: { ask: "now", go_on: true } },
+	],
+	[
 		"clearRunaway",
 		(s) => s.clearRunaway("agent-1", "leftover", 4242, 1_700_000),
 		{

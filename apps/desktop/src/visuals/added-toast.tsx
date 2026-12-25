@@ -6,6 +6,7 @@
 // that can't, since the block changed since, says so in its place. It
 // draws in a root of its own on the page, so it shows whatever opened it.
 
+import { Button } from "@/components/ui/button";
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { useSyncExternalStore } from "react";
@@ -61,9 +62,6 @@ export const showAdded = (next: Added | string): void => {
 /** Hides the toast, as its time running out does. */
 export const hideAdded = (): void => set(null);
 
-const BUTTON =
-	"h-[24px] shrink-0 rounded-[5px] px-2 text-[12px] font-[550] text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring";
-
 const AddedToast = () => {
 	const { t } = useI18n();
 	const now = useSyncExternalStore(subscribe, () => showing);
@@ -82,19 +80,19 @@ const AddedToast = () => {
 							<span className="min-w-0 truncate rounded-[5px] border border-(--pill-note-border) bg-(--pill-note-bg) px-1.5 text-(--pill-note-text)">
 								{now.added.note}
 							</span>
-							<button
-								type="button"
-								className={BUTTON}
+							<Button
+								tone="ghost"
+								size="sm"
 								onClick={() => {
 									hideAdded();
 									now.added.open();
 								}}
 							>
 								{t("Open")}
-							</button>
-							<button
-								type="button"
-								className={BUTTON}
+							</Button>
+							<Button
+								tone="ghost"
+								size="sm"
 								onClick={() => {
 									hideAdded();
 									void now.added.undo().then((why) => {
@@ -103,7 +101,7 @@ const AddedToast = () => {
 								}}
 							>
 								{t("Undo")}
-							</button>
+							</Button>
 						</>
 					)}
 				</div>

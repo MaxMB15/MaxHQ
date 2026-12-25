@@ -19,13 +19,14 @@ import { type ReactNode, useEffect, useId, useState } from "react";
 
 import { useServices, useSteadyView } from "@/app/services";
 import { Spinner } from "@/agent-view/icons";
+import { Button } from "@/components/ui/button";
 import type { Agent, ListeningPort } from "@maxhq/shared/bindings";
 import { cn } from "@/lib/utils";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { deviceName } from "@maxhq/shared/view/select";
 
 import { type PortActions, usePortActions } from "./actions";
-import { GHOST_TEXT_BUTTON, ListeningRow } from "./parts";
+import { ListeningRow } from "./parts";
 import { portPrompts } from "./prompts-prefs";
 import {
 	type ClosedForward,
@@ -47,16 +48,6 @@ import {
 	usePorts,
 	watchClosed,
 } from "@maxhq/shared/ports/store";
-
-const BUTTON =
-	"inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-[12px] whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-60";
-
-const PRIMARY = cn(
-	BUTTON,
-	"bg-primary font-semibold text-primary-foreground shadow-lit hover:bg-primary/90"
-);
-
-const GHOST = cn(BUTTON, "text-secondary-foreground hover:bg-border hover:text-foreground");
 
 const CHIP =
 	"inline-flex h-5 cursor-pointer items-center rounded-[5px] border border-track bg-secondary px-1.5 font-mono text-[11px] text-secondary-foreground tabular-nums outline-none hover:border-input hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
@@ -109,9 +100,7 @@ const Card = ({
 
 const Busy = ({ shown }: { shown: boolean }) => {
 	useI18n();
-	return shown ? (
-		<Spinner size={11} className="border-primary-foreground/30 border-t-primary-foreground" />
-	) : null;
+	return shown ? <Spinner size={11} className="border-current/30 border-t-current" /> : null;
 };
 
 /** What one card needs to say where its port is. */
@@ -149,19 +138,19 @@ const LocalCard = ({
 			}
 			failure={actions.failure(port.id)}
 		>
-			<button
-				type="button"
-				className={PRIMARY}
+			<Button
+				tone="primary"
+				size="md"
 				disabled={actions.busy(port.id)}
 				onClick={() => actions.open(port, port.port)}
 			>
 				{t("Open localhost:{{port}}", {
 					port: formatNumber(port.port, { useGrouping: false }),
 				})}
-			</button>
-			<button type="button" className={GHOST} onClick={() => dismissPort(port.id)}>
+			</Button>
+			<Button tone="ghost" size="md" onClick={() => dismissPort(port.id)}>
 				{t("Dismiss")}
-			</button>
+			</Button>
 		</Card>
 	);
 };
@@ -194,18 +183,13 @@ const OfferCard = ({
 			}
 			failure={actions.failure(port.id)}
 		>
-			<button
-				type="button"
-				className={PRIMARY}
-				disabled={busy}
-				onClick={() => actions.forward(port)}
-			>
+			<Button tone="primary" size="md" disabled={busy} onClick={() => actions.forward(port)}>
 				<Busy shown={busy} />
 				{t("Forward")}
-			</button>
-			<button type="button" className={GHOST} onClick={() => dismissPort(port.id)}>
+			</Button>
+			<Button tone="ghost" size="md" onClick={() => dismissPort(port.id)}>
 				{t("Dismiss")}
-			</button>
+			</Button>
 		</Card>
 	);
 };
@@ -261,9 +245,9 @@ const Strip = ({
 			)}
 			<span className="flex-1" />
 			{remote ? (
-				<button
-					type="button"
-					className={GHOST_TEXT_BUTTON}
+				<Button
+					tone="ghost"
+					size="sm"
 					onClick={() =>
 						every
 							.filter((port) => !actions.busy(port.id))
@@ -271,20 +255,20 @@ const Strip = ({
 					}
 				>
 					{t("Forward all")}
-				</button>
+				</Button>
 			) : null}
-			<button
-				type="button"
-				className={GHOST_TEXT_BUTTON}
+			<Button
+				tone="ghost"
+				size="sm"
 				onClick={() => dismissPorts(every.map((port) => port.id))}
 			>
 				{t("Dismiss all")}
-			</button>
-			<button
-				type="button"
+			</Button>
+			<Button
+				tone="ghost"
+				size="sm"
 				aria-expanded={listed}
 				aria-controls={list}
-				className={cn(GHOST_TEXT_BUTTON, "gap-1")}
 				onClick={() => onList(!listed)}
 			>
 				{listed ? t("Hide") : t("Show all")}
@@ -293,7 +277,7 @@ const Strip = ({
 				) : (
 					<ChevronDown aria-hidden size={11} strokeWidth={2.2} />
 				)}
-			</button>
+			</Button>
 		</div>
 	);
 };

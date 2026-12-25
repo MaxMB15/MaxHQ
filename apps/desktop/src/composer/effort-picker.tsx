@@ -5,7 +5,8 @@
 // Codex agent whose model lists effort levels. Its button names the level
 // the agent runs at and opens a slider over the levels, with the one the
 // model runs at when told none marked. A change applies from the agent's
-// next message. In a narrow footer it folds to its icon.
+// next message, and one picked while a turn runs waits for its end, which
+// the slider says. In a narrow footer it folds to its icon.
 
 import { ChevronDown, Gauge } from "lucide-react";
 import { useRef, useState } from "react";
@@ -25,6 +26,7 @@ export const EffortPicker = ({
 	effort,
 	model,
 	choices,
+	queued = null,
 	folded = false,
 	opens,
 	onPick,
@@ -32,6 +34,8 @@ export const EffortPicker = ({
 	effort: string | null;
 	model: string | null;
 	choices: readonly ModelChoice[];
+	/** The level picked for when the turn ends, or null. */
+	queued?: string | null;
 	folded?: boolean;
 	opens?: PickerOpen;
 	onPick: (effort: string) => void;
@@ -69,12 +73,12 @@ export const EffortPicker = ({
 				className={`${MENU_POPUP} w-auto`}
 			>
 				<PopoverTitle className={`${GROUP_LABEL} block leading-normal font-normal`}>
-					{translate("Effort")}
+					{queued === null ? translate("Effort") : translate("Effort after this turn")}
 				</PopoverTitle>
 				<StepSlider
 					label={translate("Effort")}
 					stops={levels}
-					value={level}
+					value={queued ?? level}
 					onPick={onPick}
 					onDone={() => setOpen(false)}
 					thumbRef={thumb}

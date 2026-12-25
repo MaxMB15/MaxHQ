@@ -4,7 +4,8 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
-use maxhq_protocol::model::{DeviceSettings, Tool};
+use maxhq_protocol::clis::{CliUpdateMode, CliUpdates};
+use maxhq_protocol::model::{DeviceSettingChange, Tool};
 
 use super::*;
 use crate::testing::TempDir;
@@ -71,19 +72,25 @@ fn published(tools: &Tools) -> DeviceTools {
     }
 }
 
-fn tick(tools: &Tools, tool: Tool) {
+/// Sets how Claude Code updates on the device.
+fn set_mode(tools: &Tools, claude: CliUpdateMode) {
+    let mut settings = crate::hub::default_settings(tools.hub.device());
+    settings.change(DeviceSettingChange::CliUpdates {
+        value: CliUpdates {
+            claude,
+            ..CliUpdates::default()
+        },
+    });
     tools.hub.apply([Change::Upsert {
-        value: Entity::DeviceSettings(DeviceSettings {
-            tool_updates: vec![tool],
-            ..crate::hub::default_settings(tools.hub.device())
-        }),
+        value: Entity::DeviceSettings(settings),
     }]);
 }
 
 #[tokio::test]
-async fn the_device_s_cli_is_found_and_waits_for_a_tick() {
+async fn the_device_s_cli_is_found_and_stays_put_while_its_updates_are_off() {
     let (_dir, search) = home();
     let tools = tools(search);
+    set_mode(&tools, CliUpdateMode::Off);
     tools.check_latest().await;
     tools.scan().await;
 
@@ -110,10 +117,10 @@ async fn the_device_s_cli_is_found_and_waits_for_a_tick() {
 }
 
 #[tokio::test]
-async fn a_ticked_cli_updates_and_shows_its_new_version() {
+async fn a_cli_updates_and_shows_its_new_version() {
     let (_dir, search) = home();
     let tools = tools(search);
-    tick(&tools, Tool::Claude);
+    set_mode(&tools, CliUpdateMode::Ask);
     tools.check_latest().await;
     tools.scan().await;
     assert_eq!(published(&tools).tools[0].update, ToolUpdate::Allowed);
@@ -123,7 +130,7 @@ async fn a_ticked_cli_updates_and_shows_its_new_version() {
         place: ToolPlace::Host,
     };
     assert_eq!(tools.update(vec![target]).await, ActionOutcome::Done);
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let deadline = tokio::time::Instant::now() + crate::testing::PROGRAM_WITHIN;
     loop {
         let claude = published(&tools).tools[0].clone();
         if claude.version.as_deref() == Some("2.2.0") {
@@ -140,19 +147,20 @@ async fn a_ticked_cli_updates_and_shows_its_new_version() {
 }
 
 #[tokio::test]
-async fn a_tick_lets_a_cli_update_without_a_scan() {
+async fn a_new_mode_lets_a_cli_update_without_a_scan() {
     let (_dir, search) = home();
     let tools = tools(search);
+    set_mode(&tools, CliUpdateMode::Off);
     tools.follow_ticks();
     tools.scan().await;
     assert_eq!(published(&tools).tools[0].update, ToolUpdate::NeedsTick);
 
-    tick(&tools, Tool::Claude);
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    set_mode(&tools, CliUpdateMode::Ask);
+    let deadline = tokio::time::Instant::now() + crate::testing::PROGRAM_WITHIN;
     while published(&tools).tools[0].update != ToolUpdate::Allowed {
         assert!(
             tokio::time::Instant::now() < deadline,
-            "the tick wasn't followed"
+            "the mode wasn't followed"
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -240,7 +248,7 @@ impl install::Installer for Asked {
 
 /// Waits until the published entry for `kind` on the host passes `done`.
 async fn until(tools: &Tools, kind: &ToolKind, done: impl Fn(Option<&ToolInfo>) -> bool) {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let deadline = tokio::time::Instant::now() + crate::testing::PROGRAM_WITHIN;
     loop {
         let found = published(tools);
         if done(found.tools.iter().find(|info| info.kind == *kind)) {

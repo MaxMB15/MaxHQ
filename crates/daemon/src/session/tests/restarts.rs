@@ -2522,3 +2522,43 @@ async fn a_restart_logs_one_notice_for_the_bell_and_names_the_device_for_its_pus
         Some("Restarted while an agent was busy. It carries on.")
     );
 }
+
+#[tokio::test]
+async fn a_held_agent_lives_through_a_crash_of_the_manager() {
+    let mut h = Harness::new();
+    let (agent, session) = h.start_claude(None).await;
+    assert_eq!(h.send(agent, "before").await, ActionOutcome::Done);
+
+    // A bug the next message runs into.
+    h.clock.set_broken(true);
+    let input = UserInput {
+        text: "crash".into(),
+        attachments: Vec::new(),
+        refs: Vec::new(),
+    };
+    h.phone.send(ClientMessage::SendInput {
+        key: IdempotencyKey::generate(),
+        agent,
+        input,
+        mode: SendMode::Queue,
+    });
+    let crashed = tokio::time::timeout(WAIT, crate::vital::crashed()).await;
+    assert_eq!(crashed, Ok(super::super::NAME));
+    // `maxd` still winds down, though the manager can't.
+    h.stop().await;
+
+    // The next `maxd` finds the same CLI in the same holder.
+    h.clock.set_broken(false);
+    h.boot();
+    eventually("the agent coming back", || {
+        h.holder_of(agent) == Some(session)
+    })
+    .await;
+    assert_eq!(h.send(agent, "after").await, ActionOutcome::Done);
+    eventually("the message reaching the CLI", || {
+        h.sent(session).last().is_some_and(|text| text == "after")
+    })
+    .await;
+    assert_eq!(h.holders.sessions(), [session], "no other CLI started");
+    assert!(h.holders.stops(session).is_empty());
+}

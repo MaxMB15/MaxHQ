@@ -172,6 +172,18 @@ export const isWorking = (activity: Activity): boolean =>
 	activity.state === "waiting" ||
 	activity.state === "starting";
 
+/**
+ * Whether the agent's last turn is over, for a CLI whose timeline doesn't
+ * say. An agent out of reach may still be in one.
+ */
+export const isResting = (activity: Activity): boolean =>
+	activity.state === "done_unread" ||
+	activity.state === "idle" ||
+	activity.state === "idle_cache_warm" ||
+	activity.state === "waiting" ||
+	activity.state === "paused" ||
+	activity.state === "error";
+
 /** Why an agent stopped with an error, as a sentence such as "Exited with status 1.". */
 export const errorReason = (reason: string): string => `${sentence(reason)}.`;
 

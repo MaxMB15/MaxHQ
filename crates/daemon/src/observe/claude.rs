@@ -30,7 +30,7 @@ use tokio::time::MissedTickBehavior;
 
 use crate::hub::{FirstPass, Hub};
 use config::ConfigDir;
-use process::Processes;
+use process::{Lookups, Processes};
 use session::{Session, Status};
 use subagent::{Metas, Subagent};
 use transcript::{LastTurn, Tail};
@@ -54,25 +54,24 @@ pub async fn run(hub: Hub, mut first: FirstPass) {
         return;
     }
     let device = hub.device().id;
-    let mut observer = Some(Observer::new(device, configs.clone()));
+    let fresh = || (Observer::new(device, configs.clone()), Live::new(&hub));
+    let mut last = Some(fresh());
     let mut owned = HashSet::new();
     let mut tick = tokio::time::interval(EVERY);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
         tick.tick().await;
-        let mut current = observer
-            .take()
-            .unwrap_or_else(|| Observer::new(device, configs.clone()));
-        let handle = hub.clone();
-        // A pass reads files and runs `ps`, so it runs off the async threads.
+        let (mut observer, mut world) = last.take().unwrap_or_else(fresh);
+        // A pass reads files and may run `ps`, so it runs off the async
+        // threads.
         let pass = tokio::task::spawn_blocking(move || {
-            let entities = current.observe(Timestamp::now(), &mut Live(&handle));
-            (current, entities)
+            let entities = observer.observe(Timestamp::now(), &mut world);
+            (observer, world, entities)
         })
         .await;
         match pass {
-            Ok((current, entities)) => {
-                observer = Some(current);
+            Ok((observer, world, entities)) => {
+                last = Some((observer, world));
                 publish(&hub, &mut owned, entities);
                 first.done();
             }
@@ -96,7 +95,7 @@ fn publish(hub: &Hub, owned: &mut HashSet<EntityKey>, entities: Vec<Entity>) {
 /// for it.
 pub trait World {
     /// Which of `pids` run, and since when.
-    fn processes(&self, pids: &[u32]) -> Processes;
+    fn processes(&mut self, pids: &[u32]) -> Processes;
     /// Whether `maxd` started `pid` itself. The usage probe is a `claude`
     /// process, and it writes a session file like any other while it runs.
     fn started_here(&self, pid: u32) -> bool;
@@ -105,11 +104,23 @@ pub trait World {
 }
 
 /// The real world: `ps`, the usage probe and the hub.
-struct Live<'a>(&'a Hub);
+struct Live {
+    hub: Hub,
+    lookups: Lookups,
+}
 
-impl World for Live<'_> {
-    fn processes(&self, pids: &[u32]) -> Processes {
-        Processes::lookup(pids)
+impl Live {
+    fn new(hub: &Hub) -> Self {
+        Self {
+            hub: hub.clone(),
+            lookups: Lookups::default(),
+        }
+    }
+}
+
+impl World for Live {
+    fn processes(&mut self, pids: &[u32]) -> Processes {
+        self.lookups.look(pids)
     }
 
     fn started_here(&self, pid: u32) -> bool {
@@ -117,7 +128,7 @@ impl World for Live<'_> {
     }
 
     fn locate(&mut self, folder: &Path) -> WorkspaceId {
-        self.0.locate_folder(folder)
+        self.hub.locate_folder(folder)
     }
 }
 
@@ -315,6 +326,8 @@ impl Observer {
             update: None,
             worktree: None,
             ended_with: None,
+            cli: None,
+            queued_switch: None,
         }));
         if let Some(event) = attention {
             out.push(Entity::Attention(event));
@@ -399,6 +412,8 @@ impl Observer {
             update: None,
             worktree: None,
             ended_with: None,
+            cli: None,
+            queued_switch: None,
         }
     }
 }
@@ -615,7 +630,7 @@ pub(crate) mod tests {
     }
 
     impl World for Fake {
-        fn processes(&self, pids: &[u32]) -> Processes {
+        fn processes(&mut self, pids: &[u32]) -> Processes {
             let table: String = pids
                 .iter()
                 .filter_map(|pid| Some(format!("{pid} {}\n", self.running.get(pid)?)))
@@ -950,6 +965,8 @@ pub(crate) mod tests {
             update: None,
             worktree: None,
             ended_with: None,
+            cli: None,
+            queued_switch: None,
         };
         hub.apply([Change::Upsert {
             value: Entity::Agent(elsewhere),
@@ -1088,12 +1105,13 @@ pub(crate) mod tests {
         let configs = config::config_dirs();
         println!("config folders: {}", configs.len());
         let mut observer = Observer::new(device(), configs);
+        let mut live = Live::new(&hub);
         let mut owned = HashSet::new();
         // The first pass reads each transcript, and later ones only what
         // was added.
         for pass in 1..=3 {
             let started = Instant::now();
-            let entities = observer.observe(Timestamp::now(), &mut Live(&hub));
+            let entities = observer.observe(Timestamp::now(), &mut live);
             println!("pass {pass} took {:?}", started.elapsed());
             publish(&hub, &mut owned, entities);
         }

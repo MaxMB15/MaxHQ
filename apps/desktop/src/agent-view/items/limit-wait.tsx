@@ -9,13 +9,13 @@ import { Clock } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useStore } from "zustand";
 
+import { Button } from "@/components/ui/button";
 import { openAgent } from "@/app/open-agent";
 import { useServices, useSteadyView } from "@/app/services";
 import { waitingMessages } from "@/composer";
 import type { ActionResult } from "@maxhq/shared/data/source";
 import type { Account, AgentId, TimelineItem } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
-import { cn } from "@/lib/utils";
 import { startFailure } from "@maxhq/shared/new-agent/spec";
 import { agreedMode } from "@/settings/auto-consent";
 import { sendFirstSettingsFor } from "@/settings/project";
@@ -37,9 +37,6 @@ import type { ItemOf } from "./types";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
 const NONE_HIDDEN: ReadonlySet<string> = new Set();
-
-const BUTTON =
-	"inline-flex h-[26px] shrink-0 cursor-pointer items-center rounded-md px-2.5 text-[12px] whitespace-nowrap disabled:cursor-default disabled:opacity-50";
 
 const Actions = ({
 	agent,
@@ -136,31 +133,20 @@ const Actions = ({
 		<div className="flex flex-col gap-1.5">
 			<div className="flex flex-wrap items-center gap-1.5">
 				{target ? (
-					<button
-						type="button"
-						disabled={busy}
-						onClick={() => void move()}
-						className={cn(
-							BUTTON,
-							"border border-input bg-secondary text-foreground hover:bg-accent"
-						)}
-					>
+					<Button size="md" disabled={busy} onClick={() => void move()}>
 						{translate("Move to ")}
 						{accountName(target)}
-					</button>
+					</Button>
 				) : null}
 				{drop ? (
-					<button
-						type="button"
+					<Button
+						tone="ghost"
+						size="md"
 						disabled={busy}
 						onClick={() => void dontResume()}
-						className={cn(
-							BUTTON,
-							"text-secondary-foreground hover:bg-border hover:text-foreground"
-						)}
 					>
 						{translate("Don't resume")}
-					</button>
+					</Button>
 				) : null}
 				{target && room ? (
 					<span className="ml-auto text-[11.5px] text-muted-foreground tabular-nums">

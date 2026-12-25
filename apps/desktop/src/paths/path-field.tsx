@@ -14,11 +14,11 @@ import { type KeyboardEvent, useEffect, useId, useState } from "react";
 
 import { useServices, useSteadyView } from "@/app/services";
 import { Tooltip } from "@/components/ui/tooltip";
+import { Button, buttonLook } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useDropTarget } from "@/native/drop";
 import { describePaths, type PathInfo, pickPath } from "@/native/files";
 import { inApp } from "@/native/platform";
-import { SECONDARY } from "@/settings/controls";
 import type { DeviceId } from "@maxhq/shared/bindings";
 import { startOf } from "@maxhq/shared/folders/browser";
 import {
@@ -56,8 +56,6 @@ const DROP_OK = "border-dashed border-primary bg-primary/10";
 
 /** The field while a drop from this Mac is over another device's field, or after one. */
 const DROP_BAD = "border-dashed border-status-error bg-status-error/5";
-
-const SMALL = cn(SECONDARY, "h-[26px] px-2.5 text-[12px]");
 
 /** A drop, and the device's field it landed on. */
 type Landed = { readonly device: DeviceId; readonly dropped: Dropped };
@@ -351,7 +349,7 @@ export const PathField = ({
 						</div>
 					) : null}
 				</div>
-				{browseButton(translate("Browse…"), cn(SECONDARY, "h-8 shrink-0"))}
+				{browseButton(translate("Browse…"), cn(buttonLook(), "h-8"))}
 			</div>
 			{line ? (
 				<p
@@ -367,11 +365,14 @@ export const PathField = ({
 			{outcome?.kind === "elsewhere" && !over ? (
 				<div className="flex flex-wrap items-center gap-2">
 					{twinPath ? (
-						<button type="button" className={SMALL} onClick={() => put(twinPath)}>
+						<Button size="md" onClick={() => put(twinPath)}>
 							{translate("Use that")}
-						</button>
+						</Button>
 					) : null}
-					{browseButton(translate("Browse {{device}}…", { device: name }), SMALL)}
+					{browseButton(
+						translate("Browse {{device}}…", { device: name }),
+						buttonLook({ size: "md" })
+					)}
 				</div>
 			) : null}
 			{browsing && device !== null ? (

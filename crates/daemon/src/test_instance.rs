@@ -20,12 +20,13 @@
 
 use std::ffi::OsString;
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use maxhq_core::fs::{write_atomic, Atomic};
 use maxhq_core::pair_code::PairCode;
 use maxhq_core::paths;
 use maxhq_protocol::message::ActionOutcome;
@@ -144,7 +145,7 @@ pub async fn write_code_when_listening(
 ) -> Result<(), String> {
     let state = listening(&hub).await?;
     let code = code(&hub, &phones, &state)?;
-    write_private(&data.join(CODE_FILE), &code)
+    write_atomic(&data.join(CODE_FILE), code.as_bytes(), Atomic::PRIVATE)
         .map_err(|err| format!("couldn't write the pairing code: {err}"))
 }
 
@@ -220,29 +221,13 @@ fn code(hub: &Hub, phones: &Phones, state: &NetworkAccess) -> Result<Zeroizing<S
     .encode()
 }
 
-/// Writes `text` to `path` through a file only its owner can read, then
-/// moves it into place, so a reader never sees half of it.
-fn write_private(path: &Path, text: &str) -> io::Result<()> {
-    let temporary = path.with_extension(format!("{}.new", uuid::Uuid::now_v7().simple()));
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    let written = maxhq_os::fsmode::set_open_mode(&mut options, 0o600)
-        .open(&temporary)
-        .and_then(|mut file| file.write_all(text.as_bytes()))
-        .and_then(|()| fs::rename(&temporary, path));
-    if written.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    written
-}
-
 /// How often [`start`] looks for the code.
 #[cfg(unix)]
 const POLL: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// The most of a stopped instance's log an error quotes.
 #[cfg(unix)]
-const LOG_TAIL: u64 = 2048;
+const LOG_TAIL: usize = 2048;
 
 /// A test instance [`start`] ran. Stopping or dropping it ends it and
 /// clears its folder away.
@@ -331,15 +316,7 @@ pub async fn start(
 /// The end of the log at `path`, on a line of its own, or nothing.
 #[cfg(unix)]
 fn tail(path: &Path) -> String {
-    use std::io::{Read, Seek, SeekFrom};
-    let Ok(mut file) = fs::File::open(path) else {
-        return String::new();
-    };
-    let length = file.metadata().map_or(0, |meta| meta.len());
-    let _ = file.seek(SeekFrom::Start(length.saturating_sub(LOG_TAIL)));
-    let mut bytes = Vec::new();
-    let _ = file.read_to_end(&mut bytes);
-    let text = String::from_utf8_lossy(&bytes);
+    let text = maxhq_core::fs::read_tail(path, LOG_TAIL).unwrap_or_default();
     match text.trim() {
         "" => String::new(),
         text => format!("\n{text}"),

@@ -12,6 +12,7 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { useState } from "react";
 
 import { CompactAtHost } from "@/agent-limits/custom-compact";
+import { Announcer } from "@/app/announcer";
 import { ServicesProvider, useUi, useView } from "@/app/services";
 import { StatusBar } from "@/app/status-bar";
 import { RewindHost } from "@/agent-view/rewind-dialog";
@@ -90,6 +91,7 @@ export const Shell = () => {
 				</main>
 			</div>
 			<StatusBar />
+			<Announcer />
 			<NewAgent />
 			<NewTaskHost />
 			<ShortcutSheet />
