@@ -23,6 +23,7 @@ use super::{
     command_error, find_program, remove, task, wait_unloaded, Manager, Runner, ServiceError, Setup,
     GONE_PAUSE, GONE_TRIES, UNIT,
 };
+use crate::clean_up::hold;
 use crate::hooks::{FUNNEL_PORT, FUNNEL_PREFIX};
 use crate::incus::MANAGED_KEY;
 use crate::leases::{emulator, incus as test_linux, mac_host};
@@ -664,7 +665,8 @@ impl Steps<'_> {
         }
     }
 
-    /// Deletes the data folder, all but the app's SSH files.
+    /// Deletes the data folder, all but the app's SSH files and the worktrees
+    /// that are held, which may have work in them that's nowhere else.
     fn delete_data_folder(&mut self, data: &Path) {
         let entries = match fs::read_dir(data) {
             Ok(entries) => entries,
@@ -675,11 +677,21 @@ impl Steps<'_> {
                 return;
             }
         };
-        let (mut deleted, mut kept, mut failed) = (false, false, false);
+        let (mut deleted, mut failed) = (false, false);
+        let mut kept = Vec::new();
         for entry in entries {
             let path = match entry {
                 Ok(entry) if entry.file_name() == APP_SSH => {
-                    kept = true;
+                    let ssh = entry.path();
+                    kept.push(format!("{}, which the MaxHQ app uses", ssh.display()));
+                    continue;
+                }
+                Ok(entry) if entry.file_name() == hold::DIR && !is_empty(&entry.path()) => {
+                    kept.push(format!(
+                        "{}, which has the worktrees that were removed lately. The held.json \
+                         beside each says where it was",
+                        entry.path().display()
+                    ));
                     continue;
                 }
                 Ok(entry) => entry.path(),
@@ -699,12 +711,12 @@ impl Steps<'_> {
                 }
             }
         }
-        if kept {
+        if !kept.is_empty() {
             if deleted && !failed {
                 self.tell(format!(
-                    "Deleted maxd's data in {}, but kept {}, which the MaxHQ app uses.",
+                    "Deleted maxd's data in {}, but kept {}.",
                     data.display(),
-                    data.join(APP_SSH).display()
+                    kept.join(", and ")
                 ));
             }
             return;
@@ -738,6 +750,11 @@ impl Steps<'_> {
                 .push(format!("couldn't stop the maxd service: {err}")),
         }
     }
+}
+
+/// Whether nothing is in the folder at `path`, for sure.
+fn is_empty(path: &Path) -> bool {
+    fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_none())
 }
 
 /// Deletes a file or a whole folder. A link is removed, not followed. Gives

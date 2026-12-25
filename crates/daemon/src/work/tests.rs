@@ -12,6 +12,7 @@ use maxhq_protocol::work::{BranchRenamed, MoveWork, WorkLanding, WorkLook, WorkW
 
 use super::*;
 use crate::changes::tests::{git_in, real, Repo};
+use crate::clean_up::hold;
 use crate::testing::TempDir;
 
 /// Two devices with a checkout of one project each, both cloned from one
@@ -74,6 +75,7 @@ impl Ends {
         let to = clone(&remote, to);
         let work = |repo: &Repo| repo.root.with_file_name("moving");
         let db = Db::open_in_memory().unwrap();
+        db.hold_in(to.temp.path().join(hold::DIR));
         let (leaving, landing) = (work(&from), work(&to));
         // The remote goes with the first repository, and nothing may need it
         // from here on.
@@ -200,7 +202,14 @@ impl Ends {
         let left: Vec<PathBuf> = files(&self.trees()).into_keys().collect();
         assert_eq!(left, Vec::<PathBuf>::new());
         let listed = self.to.git(&["worktree", "list", "--porcelain"]);
-        assert_eq!(listed.matches("worktree ").count(), 1, "{listed}");
+        // What it held it deletes later.
+        let held = format!("/{}/", hold::DIR);
+        let trees = listed.lines().filter(|line| line.starts_with("worktree "));
+        assert_eq!(
+            trees.filter(|line| !line.contains(&held)).count(),
+            1,
+            "{listed}"
+        );
         assert_eq!(self.db.worktrees().unwrap(), []);
     }
 

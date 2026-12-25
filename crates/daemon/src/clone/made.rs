@@ -21,6 +21,7 @@ use maxhq_core::bounded;
 use maxhq_protocol::ids::IdempotencyKey;
 use serde::{Deserialize, Serialize};
 
+use crate::clean_up::hold;
 use crate::guest::worktree;
 
 /// The note's name in `.git`.
@@ -161,8 +162,9 @@ pub fn used(folder: &Path) -> Option<String> {
         Ok(_) => return Some("Its commits, branches or settings changed since.".to_owned()),
         Err(reason) => return Some(format!("Git can't say what's in it: {reason}")),
     }
-    let trees = fs::read_dir(folder.join(".git").join("worktrees"));
-    if trees.is_ok_and(|mut trees| trees.next().is_some()) {
+    // Work that landed in one and that no agent got is held, and is still
+    // on the device it came from.
+    if !hold::only_half_made(&folder.join(".git")) {
         return Some("It has worktrees.".to_owned());
     }
     let all = [
@@ -207,6 +209,10 @@ fn state(checkout: &Path) -> Result<String, String> {
         checkout,
         &["for-each-ref", "--format=%(refname) %(objectname)"],
     )?;
+    // These go with the worktrees that are held, which count apart.
+    let kept = format!("{}/", hold::KEPT_REFS);
+    let refs = refs.lines().filter(|line| !line.starts_with(&kept));
+    let refs = refs.collect::<Vec<_>>().join("\n");
     let parts = [&config[..], &head[..], refs.as_bytes()];
     let all: Vec<u8> = parts
         .iter()

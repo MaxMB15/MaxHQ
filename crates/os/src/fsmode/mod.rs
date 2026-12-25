@@ -104,6 +104,12 @@ pub struct FileId {
     file: u128,
 }
 
+/// Whether what's at `one` is on the same disk as what's at `other`, so a
+/// folder can move from one to the other in a single step.
+pub fn same_volume(one: &Path, other: &Path) -> io::Result<bool> {
+    Ok(imp::id_at(one)?.volume == imp::id_at(other)?.volume)
+}
+
 /// The ID of the open `file`. A file put in its place under the same name
 /// has another.
 pub fn file_id(file: &File) -> io::Result<FileId> {

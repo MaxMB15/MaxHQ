@@ -5,6 +5,12 @@
 //! only reads, and runs none of the programs a repository's config names.
 //! Whatever it can't tell counts against a worktree being finished, so a
 //! git that fails or a file that can't be read never makes one go.
+//!
+//! [`look`] is the one place that decides whether anything in a worktree
+//! would be lost. The list is made with it, and it's asked again right before
+//! a removal. Its answer is what it couldn't prove: no reason means that every
+//! file is git's or made again or in the main checkout too, that every commit
+//! is on a branch, and that nothing uses it.
 
 use std::collections::HashSet;
 use std::io;
@@ -21,12 +27,13 @@ use maxhq_protocol::clean_up::{
 use maxhq_protocol::pulls::PullState;
 use maxhq_protocol::time::Timestamp;
 
-use super::around::{plain, unmerged, Around, Checked};
-use super::leftovers::Leftovers;
+use super::around::{plain, unmerged, Around};
+use super::hold;
+use super::leftovers::{with_slashes, Leftovers, Loose};
 use crate::changes::git::{Git, Scratch};
 use crate::changes::programs_of;
 use crate::checkout::{Checkout, NotOpen};
-use crate::worktrees::there;
+use crate::worktrees::{there, HIDE_NOTHING};
 
 /// How long looking at one worktree may take.
 const WITHIN: Duration = Duration::from_secs(120);
@@ -42,8 +49,10 @@ const DAY: u64 = 24 * 60 * 60 * 1_000;
 pub(super) struct Listed {
     /// Its folder, with no links in the path.
     pub(super) path: PathBuf,
-    /// The repository's main folder.
+    /// The repository's main folder, or a bare one's own.
     pub(super) repo: PathBuf,
+    /// Whether the repository has no main checkout.
+    pub(super) bare: bool,
     /// Why it's locked, when it is.
     pub(super) locked: Option<String>,
 }
@@ -56,6 +65,8 @@ pub(super) struct Said {
     pub(super) kept: HashSet<PathBuf>,
     /// The worktrees agents said they're done with.
     pub(super) done: HashSet<PathBuf>,
+    /// The worktrees MaxHQ made and has the record of, to make them again.
+    pub(super) ours: HashSet<PathBuf>,
     pub(super) settings: CleanUpSettings,
 }
 
@@ -65,14 +76,28 @@ pub(super) struct Found {
     pub(super) row: CleanUpWorktree,
     /// The parts a build made.
     pub(super) builds: Vec<PathBuf>,
+    /// The files git doesn't have and nothing makes again.
+    pub(super) loose: Vec<Loose>,
+    /// Whether MaxHQ made it.
+    pub(super) ours: bool,
     /// Whether the lock on it can come off, since who took it is gone.
     pub(super) lock_left: bool,
 }
 
-/// The worktrees of the repository at `repo` whose folders are there,
-/// without its main checkout. This blocks, as all of this does.
-pub(super) fn listed(repo: &Path) -> Result<Vec<Listed>, String> {
-    let git = Git::new(repo, None, Instant::now() + WITHIN);
+/// A repository to look at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Repo {
+    /// A checkout of it, to run git in.
+    pub(super) at: PathBuf,
+    /// Its main folder, or a bare one's own.
+    pub(super) folder: PathBuf,
+    pub(super) bare: bool,
+}
+
+/// The worktrees of `repo` whose folders are there, without its main
+/// checkout. This blocks, as all of this does.
+pub(super) fn listed(repo: &Repo) -> Result<Vec<Listed>, String> {
+    let git = Git::new(&repo.at, None, Instant::now() + WITHIN);
     let printed = git.surely(["worktree", "list", "--porcelain", "-z"])?;
     let mut found: Vec<Listed> = Vec::new();
     for line in printed.split(|&byte| byte == 0) {
@@ -82,7 +107,8 @@ pub(super) fn listed(repo: &Path) -> Result<Vec<Listed>, String> {
         if let Some(path) = line.strip_prefix("worktree ") {
             found.push(Listed {
                 path: PathBuf::from(path),
-                repo: repo.to_owned(),
+                repo: repo.folder.clone(),
+                bare: repo.bare,
                 locked: None,
             });
         } else if let (Some(reason), Some(last)) = (line.strip_prefix("locked"), found.last_mut()) {
@@ -100,38 +126,10 @@ pub(super) fn listed(repo: &Path) -> Result<Vec<Listed>, String> {
         .collect())
 }
 
-/// Looks at one worktree. `all` are the folders of every worktree known, or
-/// why they couldn't all be listed.
-pub(super) fn look(
-    one: &Listed,
-    all: &Checked<Vec<PathBuf>>,
-    around: &Around,
-    said: &Said,
-    now: Timestamp,
-) -> Found {
-    let mut look = Look {
-        one,
-        found: Found {
-            row: CleanUpWorktree {
-                path: one.path.display().to_string(),
-                repo: one.repo.display().to_string(),
-                branch: None,
-                commit: String::new(),
-                standing: CleanUpStanding::LookFirst,
-                landed: None,
-                reasons: around.uses(&one.path),
-                changed_at: now,
-                bytes: None,
-                build_bytes: None,
-                clear_builds: false,
-                said_done: said.done.contains(&one.path),
-                kept: said.kept.contains(&one.path) || said.kept.contains(&one.repo),
-            },
-            builds: Vec::new(),
-            lock_left: false,
-        },
-    };
-    if let Err(reason) = look.all(all, around, said, now) {
+/// Looks at one worktree.
+pub(super) fn look(one: &Listed, around: &Around, said: &Said, now: Timestamp) -> Found {
+    let mut look = Look::new(one, around, said, now);
+    if let Err(reason) = look.all(around, said, now) {
         look.reason(CleanUpReason::Unknown { reason });
     }
     let mut found = look.found;
@@ -176,7 +174,8 @@ fn weight(reason: &CleanUpReason) -> CleanUpStanding {
         | Reason::Stashed
         | Reason::LockLeft { .. }
         | Reason::NoRemote
-        | Reason::ByHand => Standing::Suggested,
+        | Reason::NotOurs
+        | Reason::Settled { .. } => Standing::Suggested,
     }
 }
 
@@ -205,32 +204,87 @@ struct Look<'a> {
     found: Found,
 }
 
-impl Look<'_> {
+impl<'a> Look<'a> {
+    fn new(one: &'a Listed, around: &Around, said: &Said, now: Timestamp) -> Self {
+        Self {
+            one,
+            found: Found {
+                row: CleanUpWorktree {
+                    path: one.path.display().to_string(),
+                    repo: one.repo.display().to_string(),
+                    branch: None,
+                    commit: String::new(),
+                    standing: CleanUpStanding::LookFirst,
+                    landed: None,
+                    reasons: around.uses(&one.path),
+                    changed_at: now,
+                    bytes: None,
+                    build_bytes: None,
+                    clear_builds: false,
+                    said_done: said.done.contains(&one.path),
+                    kept: said.kept.contains(&one.path) || said.kept.contains(&one.repo),
+                },
+                builds: Vec::new(),
+                loose: Vec::new(),
+                ours: said.ours.contains(&one.path),
+                lock_left: false,
+            },
+        }
+    }
+
     fn reason(&mut self, reason: CleanUpReason) {
         self.found.row.reasons.push(reason);
     }
 
     /// Fills in the row, or says why it couldn't.
-    fn all(
-        &mut self,
-        all: &Checked<Vec<PathBuf>>,
-        around: &Around,
-        said: &Said,
-        now: Timestamp,
-    ) -> Result<(), String> {
-        let path = &self.one.path;
+    fn all(&mut self, around: &Around, said: &Said, now: Timestamp) -> Result<(), String> {
         self.lock();
+        let (git, checkout) = self.open()?;
+        let branch = git.branch()?;
+        let commit = git.commit("HEAD")?.ok_or("it has no commits yet")?;
+        self.found.row.branch.clone_from(&branch);
+        self.found.row.commit.clone_from(&commit);
+        self.changed(&git, said, now)?;
+        let reasons = &self.found.row.reasons;
+        if (reasons.iter()).any(|reason| weight(reason) == CleanUpStanding::InUse) {
+            // What's in use stays whatever else there is to say.
+            return Ok(());
+        }
+        let left = self.own(&git, &checkout, branch.as_deref())?;
+        self.landed(&git, around, branch.as_deref(), &commit)?;
+        self.found.builds = left.builds;
+        self.found.loose = left.loose;
+        if !self.found.ours {
+            self.reason(CleanUpReason::NotOurs);
+            let settled = around.settled_in(&self.one.path);
+            self.found.row.reasons.extend(settled);
+        }
+        Ok(())
+    }
+
+    /// Git and the checkout in its folder, once that's known to be this
+    /// worktree and git to run nothing and hide nothing there.
+    fn open(&self) -> Result<(Git<'static>, Checkout), String> {
+        let path = &self.one.path;
         // A process is matched by the folder's real path.
         if fs_ext::canonicalize(path).ok().as_ref() != Some(path) {
             return Err("its folder can't be read".to_owned());
         }
+        if self.one.bare {
+            // It has nothing to compare with.
+            return Err("its repository is a bare one".to_owned());
+        }
         let until = Instant::now() + WITHIN;
         let git = Git::new(path, None, until);
         // The settings come first, since every later call goes by them. A
-        // filter is one more thing git runs, also as it removes a worktree.
+        // filter is one more thing git runs.
         if programs_of(&git, false)?.is_some() {
             return Err("git would run programs its repository's settings name".to_owned());
         }
+        rewrites(&git)?;
+        let git = (HIDE_NOTHING.iter()).fold(git.without_filters()?, |git, (name, value)| {
+            git.with(name, value)
+        });
         let checkout = Checkout::open(path, |_| false, until).map_err(|err| match err {
             NotOpen::NoCheckout => "it isn't a checkout any more".to_owned(),
             NotOpen::NeedsYes(_) => "its repository's git settings wait for your yes".to_owned(),
@@ -242,41 +296,39 @@ impl Look<'_> {
         if checkout.root() != path.as_path() || !same {
             return Err("another repository is in its folder now".to_owned());
         }
-        let head = checkout.head()?;
-        let commit = head.commit.ok_or("it has no commits yet")?;
-        self.found.row.branch.clone_from(&head.branch);
-        self.found.row.commit.clone_from(&commit);
-        self.changed(&git, said, now)?;
-        if self
-            .found
-            .row
-            .reasons
-            .iter()
-            .any(|reason| weight(reason) == CleanUpStanding::InUse)
-        {
-            // What's in use stays whatever else there is to say.
-            return Ok(());
-        }
-        if checkout.under_way()?.is_some() {
+        Ok((git, checkout))
+    }
+
+    /// What only this worktree has, whether or not its work is finished, and
+    /// what git doesn't have in it.
+    fn own(
+        &mut self,
+        git: &Git<'_>,
+        checkout: &Checkout,
+        branch: Option<&str>,
+    ) -> Result<Leftovers, String> {
+        // Refs of its own, as a bisect has, go with it.
+        let own = [
+            "for-each-ref",
+            "refs/bisect",
+            "refs/worktree",
+            "refs/rewritten",
+        ];
+        if checkout.under_way()?.is_some() || !git.surely(own)?.is_empty() {
             self.reason(CleanUpReason::UnderWay);
         }
-        self.files(&git)?;
-        let all = all.as_ref().map_err(Clone::clone)?;
-        self.inside(&git, all)?;
-        self.landed(&git, around, head.branch.as_deref(), &commit)?;
-        let left = Leftovers::read(&git, path, &self.one.repo)?;
-        self.found.row.reasons.extend(left.reasons());
-        // A build folder that another worktree was put in isn't only a
-        // build's.
-        let free = |part: &PathBuf| {
-            !all.iter()
-                .any(|other| other != path && other.starts_with(part))
-        };
-        self.found.builds = left.builds.into_iter().filter(free).collect();
-        if !around.by_tool(&self.one.repo, path) {
-            self.reason(CleanUpReason::ByHand);
+        if there(&checkout.repository().join("info/grafts")).unwrap_or(true) {
+            return Err("its repository has commits that stand in for others".to_owned());
         }
-        Ok(())
+        self.files(git)?;
+        self.inside(git)?;
+        let commits = left_behind(git, branch)?;
+        if commits > 0 {
+            self.reason(CleanUpReason::NoBranch { commits });
+        }
+        let left = Leftovers::read(git, &self.one.path, &self.one.repo)?;
+        self.found.row.reasons.extend(left.reasons());
+        Ok(left)
     }
 
     /// Whether a lock holds it. A CLI locks a worktree with its own process
@@ -311,9 +363,14 @@ impl Look<'_> {
                 last = last.max(when(place).map_err(failed)?);
             }
         }
-        // A merge or the like that's under way shows by files in here.
         if let Some(own) = head.parent() {
+            // A merge or the like that's under way shows by files in here.
             std::fs::read_dir(own).map_err(failed)?;
+            // Git may keep its refs and their logs in tables instead.
+            let tables = own.join("reftable/tables.list");
+            if there(&tables).map_err(failed)? {
+                last = last.max(when(&tables).map_err(failed)?);
+            }
         }
         let last = last
             .duration_since(SystemTime::UNIX_EPOCH)
@@ -336,6 +393,7 @@ impl Look<'_> {
             "--porcelain",
             "-z",
             "--no-renames",
+            "--untracked-files=normal",
             "--ignore-submodules=dirty",
         ];
         let printed = git.surely(status)?;
@@ -350,15 +408,12 @@ impl Look<'_> {
     }
 
     /// The checkouts inside it, and the files git doesn't look at.
-    fn inside(&mut self, git: &Git<'_>, all: &[PathBuf]) -> Result<(), String> {
+    fn inside(&mut self, git: &Git<'_>) -> Result<(), String> {
         let path = &self.one.path;
         let failed = |err: io::Error| format!("a file in it couldn't be looked at: {err}");
-        let mut names: Vec<String> = (all.iter())
-            .filter(|other| *other != path)
-            .filter_map(|other| other.strip_prefix(path).ok())
-            .map(|inside| format!("{}/", inside.display()))
-            .collect();
+        let mut names: Vec<String> = Vec::new();
         let mut hidden = 0u32;
+        let mut folders: HashSet<PathBuf> = HashSet::new();
         // `H 100644 <hash> 0<tab><path>`: a small letter for a file that's
         // assumed unchanged, an S for one that's skipped, and mode 160000
         // for a submodule.
@@ -371,17 +426,38 @@ impl Look<'_> {
             let Some((about, name)) = tab.map(|at| (&entry[..at], &entry[at + 1..])) else {
                 return Err("git listed its files in a way MaxHQ can't read".to_owned());
             };
-            let name = String::from_utf8_lossy(name);
-            let place = path.join(&*name);
+            let name = std::str::from_utf8(name)
+                .map_err(|_| "the name of a file in it can't be read".to_owned())?;
+            let place = path.join(name);
             let skips = (about.first()).is_some_and(|tag| tag.is_ascii_lowercase() || *tag == b'S');
             if skips && there(&place).map_err(failed)? {
                 hidden += 1;
             }
-            let submodule = about.get(2..8) == Some(&b"160000"[..]);
-            if submodule && there(&place.join(".git")).map_err(failed)? {
-                names.push(format!("{name}/"));
+            if about.get(2..8) == Some(&b"160000"[..]) {
+                // Git says nothing of what's in a submodule's folder, and one
+                // that was never set up is empty.
+                let empty = match std::fs::read_dir(&place) {
+                    Ok(mut inside) => inside.next().is_none(),
+                    Err(_) => !there(&place).map_err(failed)?,
+                };
+                if !empty {
+                    names.push(format!("{name}/"));
+                }
+            }
+            let above = Path::new(name).ancestors().skip(1);
+            for folder in above.take_while(|one| !one.as_os_str().is_empty()) {
+                if !folders.insert(folder.to_owned()) {
+                    break;
+                }
             }
         }
+        // Git never names a repository inside a folder whose files it has.
+        for folder in &folders {
+            if there(&path.join(folder).join(".git")).map_err(failed)? {
+                names.push(format!("{}/", with_slashes(&folder.to_string_lossy())));
+            }
+        }
+        names.sort_unstable();
         if hidden > 0 {
             self.reason(CleanUpReason::Hidden { files: hidden });
         }
@@ -452,22 +528,13 @@ impl Look<'_> {
             let commits = count(git, commit, not)?;
             self.reason(CleanUpReason::NotMerged { commits });
         }
-        match branch {
-            None => {
-                let named = ["--not", "--branches", "--remotes", "--tags"];
-                let commits = count(git, commit, named.map(str::to_owned))?;
-                if commits > 0 {
-                    self.reason(CleanUpReason::NoBranch { commits });
-                }
+        if let Some(branch) = branch {
+            // The newest one says how its branch ended.
+            if let Some(reason) = pulls.first().and_then(|pull| unmerged(pull)) {
+                self.reason(reason);
             }
-            Some(branch) => {
-                // The newest one says how its branch ended.
-                if let Some(reason) = pulls.first().and_then(|pull| unmerged(pull)) {
-                    self.reason(reason);
-                }
-                if stashed(git, branch)? {
-                    self.reason(CleanUpReason::Stashed);
-                }
+            if stashed(git, branch)? {
+                self.reason(CleanUpReason::Stashed);
             }
         }
         Ok(())
@@ -476,16 +543,7 @@ impl Look<'_> {
     /// Whether HEAD was ever on another commit in this worktree. One that
     /// wasn't had nothing committed in it.
     fn moved(&self, git: &Git<'_>) -> Result<bool, String> {
-        let log = git.own_paths(&["logs/HEAD"])?;
-        let Some(text) = log
-            .first()
-            .and_then(|log| std::fs::read_to_string(log).ok())
-        else {
-            return Ok(true);
-        };
-        let mut commits = text.lines().filter_map(|line| line.split(' ').nth(1));
-        let first = commits.next();
-        Ok(first.is_none() || commits.any(|commit| Some(commit) != first))
+        Ok(hold::logged(git, "HEAD")?.len() != 1)
     }
 }
 
@@ -518,6 +576,155 @@ fn count(
     printed
         .parse()
         .map_err(|_| "git couldn't count its commits".to_owned())
+}
+
+/// How many commits were made here that no branch, remote or tag has, such as
+/// ones made on a detached HEAD that went on elsewhere since. Only what's the
+/// worktree's own names those. The log of its branch stays, so what that
+/// names isn't lost.
+fn left_behind(git: &Git<'_>, branch: Option<&str>) -> Result<u32, String> {
+    if hold::logged(git, "HEAD")?.is_empty() {
+        return Err("git keeps no log of where it was".to_owned());
+    }
+    let mut asked = hold::own_commits(git)?;
+    if let Some(branch) = branch {
+        for commit in hold::logged(git, &format!("refs/heads/{branch}"))? {
+            asked.insert(format!("^{commit}"));
+        }
+    }
+    let list = [
+        "rev-list",
+        "--count",
+        "--ignore-missing",
+        "--stdin",
+        "--not",
+        "--branches",
+        "--remotes",
+        "--tags",
+    ];
+    let asked: String = asked.iter().map(|one| format!("{one}\n")).collect();
+    let printed = git.must(git.command(list), Some(asked.into_bytes()))?;
+    let count = String::from_utf8_lossy(&printed);
+    (count.trim().parse()).map_err(|_| "git couldn't count its commits".to_owned())
+}
+
+/// The files in the held worktree at `tree` that weren't there or were
+/// different when it was `found`, at most as many as a list names.
+pub(super) fn new_in(tree: &Path, found: &Found) -> Result<Vec<String>, String> {
+    let git = Git::new(tree, None, Instant::now() + WITHIN);
+    let git = (HIDE_NOTHING.iter()).fold(git.without_filters()?, |git, (name, value)| {
+        git.with(name, value)
+    });
+    let left = Leftovers::read(&git, tree, Path::new(&found.row.repo))?;
+    let mut new: Vec<String> = (left.loose.into_iter())
+        .filter(|one| !found.loose.contains(one))
+        .map(|one| one.path)
+        .collect();
+    let changed = ["diff", "--name-only", "-z", "--no-ext-diff", "HEAD", "--"];
+    let changed = git.must(git.command(changed), None)?;
+    let changed = String::from_utf8_lossy(&changed);
+    // One that goes has nothing that isn't committed.
+    new.extend(
+        changed
+            .split('\0')
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned),
+    );
+    new.truncate(MAX_CLEAN_UP_NAMES);
+    Ok(new)
+}
+
+/// Why something would be lost with the worktree at `path` of the repository
+/// at `repo` if it went now, whether or not its work is finished, as a
+/// sentence. None when nothing would. `copied` says that a file is as MaxHQ
+/// put it there. This blocks.
+pub(super) fn lost(repo: &Path, path: &Path, copied: impl Fn(&str) -> bool) -> Option<String> {
+    let one = Listed {
+        path: plain(path.to_owned()),
+        repo: plain(repo.to_owned()),
+        bare: false,
+        locked: None,
+    };
+    // Who works in it is for the one that asks.
+    let around = Around {
+        processes: Ok(Vec::new()),
+        agents: Ok(Vec::new()),
+        pulls: Vec::new(),
+    };
+    let mut look = Look::new(&one, &around, &Said::default(), Timestamp::now());
+    let found = look.open().and_then(|(git, checkout)| {
+        let branch = git.branch()?;
+        look.own(&git, &checkout, branch.as_deref())
+    });
+    let left = match found {
+        Ok(left) => left,
+        Err(reason) => return Some(format!("MaxHQ couldn't tell: {reason}.")),
+    };
+    (look.found.row.reasons.iter()).find_map(|reason| match reason {
+        CleanUpReason::IgnoredFiles { .. } => (left.loose.iter())
+            .find(|one| !one.twin && !copied(&one.path))
+            .map(|one| format!("{} is only in it.", one.path)),
+        reason => Some(said_of(reason)),
+    })
+}
+
+/// A reason to keep a worktree, as a sentence.
+fn said_of(reason: &CleanUpReason) -> String {
+    use CleanUpReason as Reason;
+    match reason {
+        Reason::Process { name, .. } => format!("{name} runs in it."),
+        Reason::Unchecked { reason, .. } => {
+            format!("MaxHQ couldn't check whether anything uses it: {reason}.")
+        }
+        Reason::Changed { .. } | Reason::Hidden { .. } => {
+            "It has changes that aren't committed.".to_owned()
+        }
+        Reason::UnderWay => "A merge or rebase in it isn't finished.".to_owned(),
+        Reason::NoBranch { .. } => "It has commits that are on no branch.".to_owned(),
+        Reason::Holds { names } => {
+            let first = names.first().map_or("it", String::as_str);
+            format!("Another repository is in {first}.")
+        }
+        _ => "It isn't finished.".to_owned(),
+    }
+}
+
+/// Makes sure that git has each file as it is on disk. A filter in your own
+/// config, such as one that strips the results out of notebooks, has git call
+/// a file unchanged though it holds more than git does. Git LFS keeps all of
+/// a file, so it's fine.
+fn rewrites(git: &Git<'_>) -> Result<(), String> {
+    let settings = git.surely(["config", "--list", "-z", "--name-only"])?;
+    let settings = String::from_utf8_lossy(&settings).into_owned();
+    let filters: HashSet<&str> = (settings.split('\0'))
+        .filter_map(|name| name.strip_prefix("filter."))
+        .filter_map(|rest| {
+            rest.strip_suffix(".clean")
+                .or(rest.strip_suffix(".process"))
+        })
+        .filter(|name| *name != "lfs")
+        .collect();
+    if filters.is_empty() {
+        return Ok(());
+    }
+    let files = git.surely(["ls-files", "-z"])?;
+    let told = git.must(
+        git.command(["check-attr", "-z", "--stdin", "filter"]),
+        Some(files),
+    )?;
+    // Each file is its path, the attribute and its value.
+    let told: Vec<&[u8]> = told.split(|&byte| byte == 0).collect();
+    let found = told.as_chunks::<3>().0.iter().find_map(|one| {
+        let value = std::str::from_utf8(one[2]).ok()?;
+        filters.contains(value).then(|| (one[0], value))
+    });
+    match found {
+        None => Ok(()),
+        Some((path, filter)) => Err(format!(
+            "git keeps {} without all that's in it, by the filter {filter}",
+            String::from_utf8_lossy(path)
+        )),
+    }
 }
 
 /// The process that took a lock, as Claude Code's reason names it:
@@ -670,8 +877,9 @@ pub(super) fn merged_branches(
             continue;
         };
         let merged = format!("--merged={at}");
-        let format =
-            "--format=%(objectname) %(committerdate:unix) %(worktreepath)%00%(refname:lstrip=2)";
+        // One that only stands for another branch has none of its own.
+        let format = "--format=%(if)%(symref)%(then)%(else)%(objectname) \
+             %(committerdate:unix) %(worktreepath)%00%(refname:lstrip=2)%(end)";
         for line in git.lines(["for-each-ref", &merged, format, "refs/heads"])? {
             let Some((about, name)) = line.split_once('\0') else {
                 continue;
@@ -708,7 +916,7 @@ mod tests {
         let carried = CleanUpLanded::Carried {
             by: "origin/next".into(),
         };
-        let by_hand = CleanUpReason::ByHand;
+        let not_ours = CleanUpReason::NotOurs;
         let changed = CleanUpReason::Changed { files: 1 };
         for (landed, reasons, stands) in [
             (Some(&merged), vec![], CleanUpStanding::Certain),
@@ -717,12 +925,12 @@ mod tests {
             (Some(&carried), vec![], CleanUpStanding::LookFirst),
             (
                 Some(&merged),
-                vec![by_hand.clone()],
+                vec![not_ours.clone()],
                 CleanUpStanding::Suggested,
             ),
             (
                 Some(&merged),
-                vec![by_hand, changed.clone()],
+                vec![not_ours, changed.clone()],
                 CleanUpStanding::LookFirst,
             ),
             (
@@ -733,6 +941,24 @@ mod tests {
         ] {
             assert_eq!(standing(landed, &reasons), stands, "{landed:?} {reasons:?}");
         }
+    }
+
+    #[test]
+    fn a_filter_that_leaves_things_out_is_told_by_the_files_it_has() {
+        let repo = crate::changes::tests::Repo::new();
+        let filter = |name: &str| {
+            let git = Git::new(&repo.root, None, Instant::now() + WITHIN);
+            rewrites(&git.with(&format!("filter.{name}.clean"), "strip-results"))
+        };
+        assert_eq!(filter("strip"), Ok(()), "no file has it");
+        let told = |attributes: &str| {
+            std::fs::write(repo.root.join(".git/info/attributes"), attributes).unwrap();
+        };
+        told("a.txt filter=strip\n");
+        assert!(filter("strip").unwrap_err().contains("a.txt"));
+        // Git LFS keeps all of a file.
+        told("a.txt filter=lfs\n");
+        assert_eq!(filter("lfs"), Ok(()));
     }
 
     #[test]

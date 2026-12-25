@@ -46,11 +46,12 @@ use super::idem::Outcome;
 use super::move_work::Landed;
 use super::requests::default_branch;
 use super::{refused, Input, Manager};
+use crate::clean_up::hold;
 use crate::drive::Message;
 use crate::hub::Hub;
 use crate::terminals::access::Opener;
 use crate::terminals::OpenRequest;
-use crate::worktrees::{self, Made, Record, Removed, Tree};
+use crate::worktrees::{self, is_in, Again, Made, Record, Removed, Tree};
 
 /// The refusal for a container, whose agents have one each already.
 const IN_GUEST: &str = "An agent in a container has a worktree of its own already.";
@@ -84,6 +85,9 @@ pub struct HeldWorktree {
     pub setup: Option<WorktreeSetup>,
     /// The terminal the setup command runs in, once it's open.
     pub terminal: Option<TerminalId>,
+    /// Set once MaxHQ removed it, until the agent has it back.
+    #[serde(default)]
+    pub went: bool,
 }
 
 /// What the manager keeps of the worktrees while work on them runs.
@@ -115,12 +119,11 @@ pub(super) enum Later {
         start: Box<TreeStart>,
         made: Result<(Made, Option<WorkspaceId>), String>,
     },
-    /// An agent's worktree was made again, with the files that couldn't
-    /// come along, or wasn't.
+    /// An agent's worktree is there again, or isn't.
     Again {
         lead: AgentId,
         path: PathBuf,
-        made: Result<(Record, Vec<String>), String>,
+        made: Result<Again, String>,
     },
     /// A worktree was removed or stayed. `key` is the delete that waits
     /// for it, or none for one a settle asked for.
@@ -287,6 +290,7 @@ impl Manager {
             repo: record.repo.clone(),
             setup: None,
             terminal: None,
+            went: false,
         });
         if vendor == Vendor::Codex {
             // Its thread starts with the first thing it's asked, as one
@@ -476,22 +480,22 @@ impl Manager {
     /// up, removed or made again.
     pub(super) fn awaits_worktree(&self, lead: AgentId) -> bool {
         self.setting_up(lead)
-            || self.held.get(&lead).is_some_and(|held| {
-                held.guest.is_none()
-                    && self
-                        .worktrees
-                        .busy
-                        .iter()
-                        .any(|path| held.cwd.starts_with(path))
-            })
+            || self
+                .held
+                .get(&lead)
+                .is_some_and(|held| held.guest.is_none() && self.going(&held.cwd).is_some())
     }
 
-    /// Whether the agent's worktree went and can be made again.
+    /// Whether the agent's worktree went and can come back.
     pub(super) fn worktree_went(&self, lead: AgentId) -> bool {
-        self.held
-            .get(&lead)
-            .and_then(|held| held.worktree.as_ref())
-            .is_some_and(|worktree| !worktree.path.exists())
+        let held = self.held.get(&lead);
+        let Some(worktree) = held.and_then(|held| held.worktree.as_ref()) else {
+            return false;
+        };
+        // While its own is still held, one in that folder is another agent's.
+        // Otherwise you brought it back yourself.
+        worktrees::went(&worktree.path)
+            || (worktree.went && hold::held_from(&self.db, &worktree.path, lead).is_some())
     }
 
     /// Whether a start of the agent's CLI has to wait. One whose worktree
@@ -546,33 +550,39 @@ impl Manager {
         let kept = self.worktrees_kept(lead);
         let (db, tx) = (self.db.clone(), self.tx.clone());
         tokio::spawn(async move {
-            let made = worktrees::again(&db, &path, &kept).await;
+            let made = worktrees::again(&db, &path, &kept, lead).await;
             let later = Later::Again { lead, path, made };
             let _ = tx.send(Input::Worktree(Box::new(later)));
         });
     }
 
-    /// An agent's worktree was made again, or wasn't. Its setup command
-    /// runs again too, since what it made went with the folder.
-    fn made_again(
-        &mut self,
-        lead: AgentId,
-        path: &Path,
-        made: Result<(Record, Vec<String>), String>,
-    ) {
+    /// An agent's worktree is there again, or isn't. The setup command runs
+    /// in one that was made again, since what it made went with the folder,
+    /// and not in one that came back whole, where it could undo the agent's
+    /// own changes.
+    fn made_again(&mut self, lead: AgentId, path: &Path, made: Result<Again, String>) {
         self.worktrees.busy.remove(path);
         if !self.held.contains_key(&lead) {
             return;
         }
         match made {
-            Ok((record, missed)) => {
-                info!(agent = %lead, path = %path.display(), "made the agent's worktree again");
+            Ok(again) => {
+                let whole = again.whole;
+                info!(agent = %lead, path = %path.display(), whole, "the agent's worktree is back");
                 let workspace = self.held.get(&lead).map(|held| held.agent.workspace);
-                let setup = workspace.and_then(|workspace| self.setup_for(&record, workspace));
+                let setup = workspace
+                    .filter(|_| !whole)
+                    .and_then(|workspace| self.setup_for(&again.record, workspace));
                 if let Some(held) = self.held.get_mut(&lead) {
-                    held.branch = Some(record.branch);
+                    held.branch = Some(again.record.branch);
+                    if let Some(worktree) = &mut held.worktree {
+                        worktree.went = false;
+                    }
                 }
-                self.tree_there(lead, &missed, setup);
+                if let Some(said) = again.said {
+                    self.notice(lead, &said);
+                }
+                self.tree_there(lead, &again.missed, setup);
             }
             Err(reason) => {
                 // Its messages stay queued, and another one tries again.
@@ -658,7 +668,7 @@ impl Manager {
         self.worktrees.busy.insert(path.clone());
         let (db, unsaved, tx) = (self.db.clone(), self.unsaved.clone(), self.tx.clone());
         let hub = self.hub.clone();
-        let again = key.is_none();
+        let agents = self.agents_in(&path);
         tokio::spawn(async move {
             let ended = async {
                 while has_terminal(&hub, lead) {
@@ -666,7 +676,7 @@ impl Manager {
                 }
             };
             let removed = match tokio::time::timeout(worktrees::END_WITHIN, ended).await {
-                Ok(()) => worktrees::remove(&db, unsaved, &path, &pids, again).await,
+                Ok(()) => worktrees::remove(&db, unsaved, &path, &pids, agents).await,
                 Err(_) => Removed::Kept(TERMINAL.to_owned()),
             };
             let later = Later::Removed { key, path, removed };
@@ -678,15 +688,16 @@ impl Manager {
     /// goes on, in the one that's there or in one made again.
     fn worktree_removed(&mut self, key: Option<IdempotencyKey>, path: &Path, removed: Removed) {
         self.worktrees.busy.remove(path);
-        let inside: Vec<AgentId> = self
-            .held
-            .values()
-            .filter(|held| held.guest.is_none() && held.cwd.starts_with(path))
-            .map(|held| held.agent.id)
-            .collect();
+        let inside = self.agents_in(path);
         let outcome = match removed {
             Removed::Gone => {
                 info!(path = %path.display(), "removed an agent's worktree");
+                for lead in &inside {
+                    if let Some(worktree) = self.worktree_of(*lead) {
+                        worktree.went = true;
+                    }
+                    self.save(*lead);
+                }
                 // Its record stays while an agent can come back to it.
                 if inside.is_empty() {
                     if let Err(err) = self.db.remove_worktree(path) {
@@ -714,22 +725,28 @@ impl Manager {
         }
     }
 
+    /// The agents that run in the worktree at `path`, working or not.
+    fn agents_in(&self, path: &Path) -> Vec<AgentId> {
+        (self.held.values())
+            .filter(|held| held.guest.is_none() && is_in(&held.cwd, path))
+            .map(|held| held.agent.id)
+            .collect()
+    }
+
     /// Why something else uses the worktree at `path`, or none. `lead` is
     /// the agent it would go with. Any other agent in it counts, working or
     /// not, since it can come back.
     fn used(&self, path: &Path, lead: Option<AgentId>) -> Option<String> {
-        if self.worktrees.busy.contains(path) {
+        if self.going(path).is_some() {
             return Some("MaxHQ is already working on it.".to_owned());
         }
         let held = self.held.values().any(|held| {
-            Some(held.agent.id) != lead && held.guest.is_none() && held.cwd.starts_with(path)
+            Some(held.agent.id) != lead && held.guest.is_none() && is_in(&held.cwd, path)
         });
         let outside = self.hub.leads().iter().any(|agent| {
             let here = || match self.hub.get(&EntityKey::Workspace(agent.workspace)) {
                 Some(Entity::Workspace(workspace)) => match workspace.location {
-                    WorkspaceLocation::Folder { path: folder } => {
-                        Path::new(&folder).starts_with(path)
-                    }
+                    WorkspaceLocation::Folder { path: folder } => is_in(Path::new(&folder), path),
                     WorkspaceLocation::Container { .. } => false,
                 },
                 _ => false,
@@ -762,6 +779,7 @@ impl Manager {
             repo,
             setup: None,
             terminal: None,
+            went: false,
         })
     }
 
@@ -783,7 +801,7 @@ impl Manager {
     /// removed or made again.
     pub(super) fn going(&self, cwd: &Path) -> Option<&'static str> {
         (self.worktrees.busy.iter())
-            .any(|path| cwd.starts_with(path))
+            .any(|path| is_in(cwd, path))
             .then_some(GOING)
     }
 
@@ -898,6 +916,57 @@ impl Manager {
             let noted = crate::clean_up::done_with(folder, paths).await;
             super::tools::shown(&tx, reply, noted.map(crate::drive::ToolResult::Text));
         });
+    }
+
+    /// Reserves the worktree at `path` for a clean-up, as for a removal of
+    /// the manager's own: nothing starts in it, and messages to its agents
+    /// wait. Says why not when an agent works in it or could any moment.
+    pub(super) fn take_folder(&mut self, path: &Path) -> Result<(), String> {
+        let taken = |busy: &PathBuf| is_in(busy, path) || is_in(path, busy);
+        if self.worktrees.busy.iter().any(taken) {
+            return Err("MaxHQ is already working on it.".to_owned());
+        }
+        let inside: Vec<AgentId> = (self.held.values())
+            .filter(|held| held.guest.is_none() && is_in(&held.cwd, path))
+            .map(|held| held.agent.id)
+            .collect();
+        for lead in &inside {
+            let rests = self.hub.inbox(*lead).settled.is_some()
+                && !self.has_queued(*lead)
+                && !self.setting_up(*lead)
+                && self.pids_of(*lead).is_empty()
+                && !has_terminal(&self.hub, *lead);
+            if !rests {
+                return Err("An agent works in it.".to_owned());
+            }
+        }
+        // One started in another's worktree can come back to it too.
+        for lead in inside {
+            let shared = self.shared_worktree(lead);
+            if let Some(held) = self.held.get_mut(&lead)
+                && held.worktree.is_none()
+                && shared.is_some()
+            {
+                held.worktree = shared;
+                self.save(lead);
+            }
+        }
+        self.worktrees.busy.insert(path.to_owned());
+        Ok(())
+    }
+
+    /// Gives back a worktree that a clean-up reserved, whether it's still
+    /// there or not. An agent you wrote to meanwhile goes on.
+    pub(super) fn give_folder(&mut self, path: &Path) {
+        self.worktrees.busy.remove(path);
+        let waiting: Vec<AgentId> = (self.held.values())
+            .filter(|held| held.guest.is_none() && is_in(&held.cwd, path))
+            .map(|held| held.agent.id)
+            .filter(|lead| self.has_queued(*lead))
+            .collect();
+        for lead in waiting {
+            self.worktree_ready(lead);
+        }
     }
 
     /// The name of the project a workspace belongs to.

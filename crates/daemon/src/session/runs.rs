@@ -114,6 +114,10 @@ impl Manager {
         if held.guest.is_some() {
             return Err(IN_GUEST);
         }
+        // One that opened now would lose its folder, or keep it from going.
+        if let Some(why) = self.going(&held.cwd) {
+            return Err(why);
+        }
         if self.worktree_went(agent) {
             return Err(super::worktrees::WENT);
         }

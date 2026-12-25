@@ -870,8 +870,10 @@
         "Clean up finished worktrees",
         "Finished after",
         "Suggest clearing build folders after",
+        "Keep removed worktrees for",
         "Tell me from",
-        "Ready to go"
+        "Ready to go",
+        "Removed, and still here"
       ],
       "title": "Finished work"
     },

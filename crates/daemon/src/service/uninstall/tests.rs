@@ -273,6 +273,38 @@ fn fill(setup: &Setup) {
 }
 
 #[test]
+fn delete_data_keeps_the_worktrees_that_were_removed_lately() {
+    let dir = TempDir::new();
+    let setup = setup(&dir, Manager::Launchd);
+    install(&setup, &mut Fake::default()).unwrap();
+    let data = setup.data.clone().unwrap();
+    let work = data.join(hold::DIR).join("one/tree/work.txt");
+    let delete = || {
+        write(&data.join("maxd.db"), "sessions");
+        let (result, said) = run(
+            &setup,
+            quick(true),
+            &Clis::default(),
+            &mut Fake::default().fail("pgrep", ""),
+            &mut FakeHolders::default(),
+        );
+        result.unwrap();
+        said.join("\n")
+    };
+    write(&work, "nowhere else");
+    let said = delete();
+    assert!(
+        said.contains("but kept") && said.contains("held.json"),
+        "{said}"
+    );
+    assert!(work.exists() && !data.join("maxd.db").exists());
+    // An empty one goes with the rest.
+    fs::remove_dir_all(data.join(hold::DIR).join("one")).unwrap();
+    delete();
+    assert!(!data.exists());
+}
+
+#[test]
 fn delete_data_deletes_maxds_data_but_not_the_apps() {
     let dir = TempDir::new();
     let setup = setup(&dir, Manager::Launchd);

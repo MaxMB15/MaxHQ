@@ -15,6 +15,7 @@ use maxhq_protocol::worktrees::{NewWorktree, ProjectWorktrees, WorktreeSettings,
 use super::fork::{fork, two_turns};
 use super::*;
 use crate::changes::tests::git_in;
+use crate::clean_up::{hold, Folders};
 use crate::session::holders::Checkout;
 use crate::terminals::RunNote;
 
@@ -533,17 +534,47 @@ async fn a_settled_agents_worktree_goes_and_a_message_brings_it_back() {
     assert!(h.db.worktree(&h.tree("fix")).is_some());
     assert!(h.agent(agent).inbox.settled.is_some());
 
+    // It's whole, so the setup command would only undo the agent's changes.
     assert_eq!(h.send(agent, "One more").await, ActionOutcome::Done);
-    let terminal = h.setup_opens(agent, 1).await;
+    eventually("the new CLI", || h.holders.sessions().len() == 2).await;
     assert!(h.tree("fix").join("a.txt").exists());
     assert!(h.agent(agent).inbox.settled.is_none());
-    h.setup_ends(agent, terminal, Some(0));
-    eventually("the new CLI", || h.holders.sessions().len() == 2).await;
     let session = h.holders.last();
     eventually("the message", || h.sent(session) == ["One more"]).await;
     let launch = h.holders.launch(session);
     assert_eq!(launch.args[0], "--resume");
     assert_eq!(launch.cwd, h.tree("fix"));
+
+    // Once it's deleted for good, it's made again with its setup.
+    h.idle(agent).await;
+    h.settle(agent).await;
+    eventually("the worktree going again", || !h.tree("fix").exists()).await;
+    for id in hold::all(&h.db) {
+        hold::let_go(&h.db, &id).await.unwrap();
+    }
+    assert_eq!(h.send(agent, "And more").await, ActionOutcome::Done);
+    let terminal = h.setup_opens(agent, 1).await;
+    assert!(h.tree("fix").join("a.txt").exists());
+    h.setup_ends(agent, terminal, Some(0));
+    eventually("another CLI", || h.holders.sessions().len() == 3).await;
+}
+
+#[tokio::test]
+async fn a_worktree_you_brought_back_yourself_is_the_agents_again() {
+    let mut h = Harness::with_repo(true).await;
+    let agent = h.start_in_tree(Vendor::Claude, "fix", None).await;
+    h.saved("fix", Some(false));
+    eventually("its CLI", || h.holders.sessions().len() == 1).await;
+    h.idle(agent).await;
+    h.settle(agent).await;
+    eventually("the worktree going", || !h.tree("fix").exists()).await;
+    let held = hold::all(&h.db).remove(0);
+    hold::put_back(&h.db, &held, &h.tree("fix")).await.unwrap();
+    // Nothing has to be made again, so a message starts it there at once.
+    assert_eq!(h.send(agent, "One more").await, ActionOutcome::Done);
+    eventually("the new CLI", || h.holders.sessions().len() == 2).await;
+    assert_eq!(h.holders.launch(h.holders.last()).cwd, h.tree("fix"));
+    assert!(hold::all(&h.db).is_empty());
 }
 
 #[tokio::test]
@@ -615,4 +646,58 @@ async fn a_task_that_starts_agents_in_worktrees_is_refused() {
     ));
     let outcome = h.act(|key| ClientMessage::SaveTask { key, task }).await;
     assert!(reason(&outcome).contains("worktree of its own"));
+}
+
+#[tokio::test]
+async fn a_clean_up_gets_a_worktree_only_when_no_agent_could_start_in_it() {
+    let mut h = Harness::with_repo(false).await;
+    let agent = h.start_in_tree(Vendor::Claude, "fix", None).await;
+    eventually("its CLI", || h.holders.sessions().len() == 1).await;
+    h.idle(agent).await;
+    let tree = h.tree("fix");
+    assert!(h.sessions.take(&tree).await.is_err(), "it isn't settled");
+    h.settle(agent).await;
+    eventually("the stop", || h.holders.exited(h.holders.last())).await;
+    let mut taken = h.sessions.take(&tree).await;
+    for _ in 0..100 {
+        if taken.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        taken = h.sessions.take(&tree).await;
+    }
+    assert_eq!(taken, Ok(()));
+    assert!(h.sessions.take(&tree).await.is_err(), "it has it already");
+    assert!(h.sessions.take(&tree.join("web")).await.is_err());
+
+    // No terminal opens in it, and neither does one for a `!` command.
+    let key = IdempotencyKey::generate();
+    h.phone.client.open_terminal(
+        ClientMessage::TerminalOpen {
+            key,
+            agent,
+            kind: TerminalKind::Shell,
+            cols: 80,
+            rows: 24,
+        },
+        crate::terminals::access::Opener::App,
+    );
+    assert!(reason(&h.phone.result(key).await).contains("being removed"));
+
+    // A message waits for it, and a new agent can't start there.
+    assert_eq!(h.send(agent, "One more").await, ActionOutcome::Done);
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(h.holders.sessions().len(), 1, "it started while it went");
+    let mut spec = h.spec(Vendor::Claude, None);
+    spec.place = AgentPlace::Folder {
+        path: tree.display().to_string(),
+    };
+    let start = h.act(|key| ClientMessage::StartAgent { key, spec }).await;
+    assert!(matches!(start, ActionOutcome::Refused { .. }), "{start:?}");
+
+    // It goes, as git takes it, and the agent comes back to a new one.
+    git_in(&h.folder, &["worktree", "remove", tree.to_str().unwrap()]);
+    h.sessions.give(&tree);
+    eventually("the new CLI", || h.holders.sessions().len() == 2).await;
+    assert!(tree.join("a.txt").exists());
 }

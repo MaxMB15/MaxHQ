@@ -26,7 +26,9 @@ export const CHECK_MINUTES = 5 as const;
 
 export const CLAUDE_RESETS_SINCE = 127 as const;
 
-export const CLEAN_UP_DEFAULTS = {"after_days":3,"build_days":14,"mode":"automatic","notice_gb":10} as const;
+export const CLEAN_UP_BY_ITSELF = false as const;
+
+export const CLEAN_UP_DEFAULTS = {"after_days":3,"build_days":14,"hold_days":14,"mode":"automatic","notice_gb":10} as const;
 
 export const CLEAN_UP_SINCE = 122 as const;
 
@@ -3543,10 +3545,22 @@ branches: MergedBranch[] } |
 path: string; 
 /**  Whether to leave it alone. */
 keep: boolean } | 
-/**  Makes a removed worktree again on its branch, or a deleted branch. */
+/**
+ *  Puts a held worktree back with everything in it, or makes a deleted
+ *  branch again.
+ */
 { kind: "bring_back"; 
 /**  The removal, by [`CleanedUp::id`]. */
-id: string };
+id: string; 
+/**
+ *  Puts it beside its old place, under another name, since something
+ *  else is there now.
+ */
+beside?: boolean } | 
+/**  Deletes held worktrees for good, now. */
+{ kind: "delete_now"; 
+/**  The removals, by [`CleanedUp::id`]. */
+ids: string[] };
 
 /**  A check of what uses a worktree. */
 export type CleanUpCheck = 
@@ -3695,8 +3709,8 @@ names: string[] } |
 /**  Why, as a sentence. */
 reason: string } | 
 /**
- *  It holds files git ignores that no build made and the main checkout
- *  doesn't have as well. They'd go with it.
+ *  It holds files git doesn't have that nothing makes again and the main
+ *  checkout doesn't have as well. They go with it.
  */
 { kind: "ignored_files"; 
 /**  Their names, at most [`MAX_CLEAN_UP_NAMES`]. */
@@ -3719,8 +3733,15 @@ number: number } |
 reason: string } | 
 /**  The repository has no remote, so its commits are only here. */
 { kind: "no_remote" } | 
-/**  No tool's own folder holds it, so you may have made it yourself. */
-{ kind: "by_hand" };
+/**  MaxHQ didn't make it, so it has no record to make it again from. */
+{ kind: "not_ours" } | 
+/**
+ *  An agent of MaxHQ's that you settled worked in it. Without the
+ *  folder it can't go on.
+ */
+{ kind: "settled"; 
+/**  The agent's title. */
+title: string };
 
 /**  When a device cleans up after finished work. */
 export type CleanUpSettings = {
@@ -3738,6 +3759,11 @@ export type CleanUpSettings = {
 	 */
 	build_days?: number,
 	/**
+	 *  How many days a worktree that went is held before it's deleted for
+	 *  good, within [`CLEAN_UP_DAYS`]. Off deletes none.
+	 */
+	hold_days?: number,
+	/**
 	 *  How many gigabytes there have to be to clean up before a notice says
 	 *  so, within [`CLEAN_UP_NOTICE_GB`].
 	 */
@@ -3749,7 +3775,10 @@ export type CleanUpSettings = {
  *  back the most.
  */
 export type CleanUpStanding = 
-/**  Finished beyond doubt and made by a tool, so it may go by itself. */
+/**
+ *  Finished beyond doubt, and MaxHQ made it and can make it again, so it
+ *  may go by itself.
+ */
 "certain" | 
 /**  Finished, and yours to say. */
 "suggested" | 
@@ -3827,6 +3856,23 @@ export type CleanedUp = {
 	bytes: number | null,
 	/**  Whether it went by itself. */
 	by_itself: boolean,
+	/**
+	 *  Whether its folder is held, whole, for
+	 *  [`CleanUpSettings::hold_days`]. A deleted branch has none.
+	 */
+	held?: boolean,
+	/**  Whether something else is where it was, so it can only go beside it. */
+	taken?: boolean,
+	/**
+	 *  Why it couldn't be deleted for good, as a sentence. Part of it may be
+	 *  gone, so it can't come back, and the rest still takes disk.
+	 */
+	stuck?: string | null,
+	/**
+	 *  Files that turned up or changed in it after MaxHQ last looked and
+	 *  before it moved, at most [`MAX_CLEAN_UP_NAMES`].
+	 */
+	turned_up?: string[],
 };
 
 /**  What keeps an idle agent's CLI running past its time. */

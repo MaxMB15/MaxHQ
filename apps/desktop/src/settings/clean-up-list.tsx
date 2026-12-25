@@ -4,8 +4,9 @@
 // The list of what a device could clean up after finished work: each
 // worktree with where it stands, why, and what it takes. What's finished
 // has a box to tick and one button removes them all, after a question that
-// names every file that would go for good. The first time it also offers to
-// let what's certain go by itself.
+// names every file that's nowhere else. What went is held for some days, and
+// can come back or be deleted for good. The first time it also offers to let
+// what's certain go by itself.
 
 import { useState } from "react";
 
@@ -20,7 +21,10 @@ import {
 	CLEAN_UP_GROUPS,
 	confirmCall,
 	confirmQuestion,
+	deleteCall,
+	deleteQuestion,
 	groupWords,
+	heldIn,
 	picksOf,
 	removable,
 	removedText,
@@ -32,7 +36,7 @@ import {
 	workText,
 } from "@maxhq/shared/clean-up/clean-up";
 import { nameOf } from "@maxhq/shared/folders/path";
-import type { CleanUp } from "@maxhq/shared/clean-up/settings";
+import { type CleanUp, modeNow } from "@maxhq/shared/clean-up/settings";
 import type { CleanUpLook } from "@maxhq/shared/clean-up/use-clean-up";
 import { useI18n } from "@maxhq/shared/i18n";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -101,24 +105,69 @@ const WorktreeRow = ({
 	);
 };
 
+/** The button that deletes what a device holds for good, after a question. */
+export const DeleteHeld = ({ list, busy, act }: { list: Found; busy: boolean; act: Act }) => {
+	const { t } = useI18n();
+	const services = useServices();
+	const held = heldIn(list);
+	const ask = async () => {
+		if (await requestConfirm(services, deleteQuestion(held))) act(deleteCall(held));
+	};
+	return (
+		<Button disabled={busy || held.length === 0} onClick={() => void ask()}>
+			{t("Delete now…")}
+		</Button>
+	);
+};
+
 /** What was removed lately, each with a way back. */
-const Removed = ({ list, busy, act }: { list: Found; busy: boolean; act: Act }) => {
+const Removed = ({
+	list,
+	shown,
+	busy,
+	act,
+}: {
+	list: Found;
+	shown: CleanUp;
+	busy: boolean;
+	act: Act;
+}) => {
 	const { t } = useI18n();
 	const now = useNow(60_000);
 	if (list.removed.length === 0) return null;
+	const held = heldIn(list);
 	return (
-		<Part title={t("Removed lately")} hint={t("Kept for 90 days")}>
+		<Part
+			title={t("Removed lately")}
+			hint={t("Bringing a worktree back also brings the files git ignores.")}
+		>
+			{held.length > 0 ? (
+				<Row
+					title={t("{{worktrees}} still here", { worktrees: sumText(held) })}
+					sub={t("Their disk space is free once they're deleted for good.")}
+				>
+					<DeleteHeld list={list} busy={busy} act={act} />
+				</Row>
+			) : null}
 			{list.removed.map((one) => {
 				const name = one.path ? nameOf(one.path) : (one.branch ?? one.commit.slice(0, 8));
 				return (
-					<Row key={one.id} title={name} sub={removedText(one, now)}>
-						<Button
-							disabled={busy}
-							aria-label={t("Bring back {{name}}", { name })}
-							onClick={() => act({ kind: "bring_back", id: one.id })}
-						>
-							{t("Bring back")}
-						</Button>
+					<Row key={one.id} title={name} sub={removedText(one, shown, now)}>
+						{one.stuck ? null : (
+							<Button
+								disabled={busy}
+								aria-label={
+									one.taken
+										? t("Put {{name}} beside it", { name })
+										: t("Bring back {{name}}", { name })
+								}
+								onClick={() =>
+									act({ kind: "bring_back", id: one.id, beside: one.taken })
+								}
+							>
+								{one.taken ? t("Put beside it") : t("Bring back")}
+							</Button>
+						)}
 					</Row>
 				);
 			})}
@@ -179,20 +228,21 @@ const Body = ({ list, look, shown }: { list: Found; look: CleanUpLook; shown: Cl
 	const working = workText(list.working);
 	const busy = look.busy || working !== null;
 	const act: Act = (call) => void look.act(call);
-	const itself = shown.mode === "automatic" && list.confirmed;
+	const automatic = modeNow(shown) === "automatic";
+	const itself = automatic && list.confirmed;
 	const isTicked = (one: CleanUpWorktree): boolean =>
 		removable(one) && (picked.get(one.path) ?? one.standing === "certain");
 	const ticked = list.worktrees.filter(isTicked);
 
 	const remove = async () => {
-		if (await requestConfirm(services, removeQuestion(ticked))) {
+		if (await requestConfirm(services, removeQuestion(ticked, shown.hold_days))) {
 			act({ kind: "remove", worktrees: picksOf(ticked) });
 		}
 	};
 	const confirm = async () => {
 		// The yes is to the list the question was about, whatever comes after.
 		const yes = confirmCall(list);
-		if (yes && (await requestConfirm(services, confirmQuestion(list, shown.after_days)))) {
+		if (yes && (await requestConfirm(services, confirmQuestion(list, shown)))) {
 			act(yes);
 		}
 	};
@@ -209,7 +259,10 @@ const Body = ({ list, look, shown }: { list: Found; look: CleanUpLook; shown: Cl
 						? null
 						: ` · ${t("{{size}} free", { size: formatSize(list.free) })}`}
 				</p>
-				<Button disabled={busy} onClick={() => act({ kind: "look_again" })}>
+				<Button
+					disabled={busy || shown.mode === "off"}
+					onClick={() => act({ kind: "look_again" })}
+				>
 					{t("Look again")}
 				</Button>
 			</div>
@@ -218,7 +271,7 @@ const Body = ({ list, look, shown }: { list: Found; look: CleanUpLook; shown: Cl
 					{look.error}
 				</p>
 			) : null}
-			{shown.mode === "automatic" && !list.confirmed && list.looked_at !== null ? (
+			{automatic && !list.confirmed && list.looked_at !== null ? (
 				<div className="mx-4 mb-3 flex items-center gap-4 rounded-[9px] border border-primary/40 bg-primary/8 px-3.5 py-2.5">
 					<p className="selectable min-w-0 flex-1 text-xs text-secondary-foreground">
 						{t(
@@ -267,7 +320,7 @@ const Body = ({ list, look, shown }: { list: Found; look: CleanUpLook; shown: Cl
 					);
 				})}
 				<Branches list={list} busy={busy} act={act} />
-				<Removed list={list} busy={busy} act={act} />
+				<Removed list={list} shown={shown} busy={busy} act={act} />
 			</div>
 			<footer className="flex items-center justify-end gap-2.5 border-t border-sidebar-border px-4 py-3">
 				<span className="mr-auto text-xs text-muted-foreground">

@@ -54,6 +54,39 @@ const SAFE: &[&str] = &[
     "core.bigFileThreshold=32m",
     "-c",
     "advice.addEmbeddedRepo=false",
+    // With it, every log checks signatures, by a program that the config
+    // names too.
+    "-c",
+    "log.showSignature=false",
+];
+
+/// The events git has hooks for. Since 2.54 a config can name hooks as well,
+/// which `core.hooksPath` doesn't stop.
+pub(crate) const HOOKS: [&str; 24] = [
+    "applypatch-msg",
+    "pre-applypatch",
+    "post-applypatch",
+    "pre-commit",
+    "pre-merge-commit",
+    "prepare-commit-msg",
+    "commit-msg",
+    "post-commit",
+    "pre-rebase",
+    "post-checkout",
+    "post-merge",
+    "pre-push",
+    "pre-receive",
+    "update",
+    "proc-receive",
+    "post-receive",
+    "post-update",
+    "reference-transaction",
+    "push-to-checkout",
+    "pre-auto-gc",
+    "post-rewrite",
+    "sendemail-validate",
+    "fsmonitor-watchman",
+    "post-index-change",
 ];
 
 /// Options on every diff: no external diff, no text converter, nothing run
@@ -336,6 +369,16 @@ impl<'a> Git<'a> {
             all.extend(list("--worktree")?);
         }
         Ok(all)
+    }
+
+    /// Whether the repository's own config names a hook, which git 2.54 runs
+    /// whatever the options say.
+    pub(crate) fn names_hooks(&self) -> Result<bool, String> {
+        let settings = self.settings_that_run(false)?;
+        Ok(settings.iter().any(|one| {
+            let name = one.split(" = ").next().unwrap_or(one);
+            names_hook(name)
+        }))
     }
 
     /// Whether a filter in your own config, as Git LFS sets one up, runs as
@@ -855,6 +898,12 @@ fn runs(name: &str) -> bool {
         || name == "extensions.partialclone"
         || name.ends_with(".promisor")
         || name.ends_with(".partialclonefilter")
+        || names_hook(name)
+}
+
+/// Whether a setting names the program of a hook.
+fn names_hook(name: &str) -> bool {
+    name.starts_with("hook.") && name.ends_with(".command")
 }
 
 /// Whether a setting has git run a program as it writes a file.
@@ -894,6 +943,11 @@ fn steers(name: &str) -> bool {
 /// running, whatever the repository's config says.
 pub(super) fn keep_safe(command: &mut Command) {
     command.args(SAFE).env("GIT_NO_LAZY_FETCH", "1");
+    for event in HOOKS {
+        // Every hook of the event, since 2.55. In 2.54 each has a switch of
+        // its own, so there a hook's name asks for your yes: see `runs`.
+        command.arg("-c").arg(format!("hook.{event}.enabled=false"));
+    }
 }
 
 /// A folder of our own for one read, with a copy of the checkout's index
