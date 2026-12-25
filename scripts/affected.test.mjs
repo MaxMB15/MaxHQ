@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	realpathSync,
@@ -352,18 +353,36 @@ test("docs only run formatting", () => {
 	assert.equal(summary(result, workspace), "checks: formatting only, nothing to build or test");
 });
 
-test("the names of a Rust module's own tests come from its path", () => {
-	assert.deepEqual(rustTestsBeside("src/session/saves.rs"), [
+test("the filters for a Rust file pick only the tests beside it", (t) => {
+	const { dir } = scratch(t);
+	const own = "fn a() {}\n#[cfg(test)]\nmod tests;\n";
+	const files = {
+		"src/lib.rs": own,
+		"src/tests.rs": "",
+		"src/plain.rs": "fn a() {}\n",
+		"src/worktrees/mod.rs": own,
+		"src/session/saves.rs": own,
+		"src/session/idle.rs": "fn a() {}\n",
+		"src/session/tests/saves.rs": "",
+		"src/session/tests/idle/mod.rs": "",
+		"build.rs": own,
+	};
+	for (const [file, text] of Object.entries(files)) {
+		mkdirSync(join(dir, dirname(file)), { recursive: true });
+		writeFileSync(join(dir, file), text);
+	}
+	const beside = (inner) => rustTestsBeside(inner, dir);
+	assert.deepEqual(beside("src/session/saves.rs"), [
 		"session::saves::tests::",
 		"session::tests::saves::",
 	]);
-	assert.deepEqual(rustTestsBeside("src/worktrees/mod.rs"), ["worktrees::tests::"]);
-	assert.deepEqual(rustTestsBeside("src/session/tests/move_work.rs"), [
-		"session::tests::move_work::",
-	]);
-	assert.deepEqual(rustTestsBeside("src/lib.rs"), ["tests::"]);
-	for (const path of ["build.rs", "Cargo.toml", "tests/cli.rs", "fixtures/a.json"])
-		assert.deepEqual(rustTestsBeside(path), [], path);
+	assert.deepEqual(beside("src/session/idle.rs"), ["session::tests::idle::"]);
+	assert.deepEqual(beside("src/worktrees/mod.rs"), ["worktrees::tests::"]);
+	assert.deepEqual(beside("src/session/tests/saves.rs"), ["session::tests::saves::"]);
+	// `tests::` would pick every test of the crate, and no filter all of them.
+	for (const root of ["src/lib.rs", "src/tests.rs"]) assert.deepEqual(beside(root), [], root);
+	for (const none of ["src/plain.rs", "src/gone.rs", "build.rs", "Cargo.toml"])
+		assert.deepEqual(beside(none), [], none);
 });
 
 test("a commit checks what it touches, and the tests beside it", () => {
@@ -372,7 +391,7 @@ test("a commit checks what it touches, and the tests beside it", () => {
 	const protocol = beside("crates/protocol/src/model.rs", "crates/daemon/src/worktrees/mod.rs");
 	assert.deepEqual(protocol.rust, ["maxhq-protocol", "maxd"].sort(order));
 	// maxd's tests take minutes to build, so they wait too.
-	assert.deepEqual(protocol.rustTests, ["model::tests::"]);
+	assert.deepEqual(protocol.rustTests, { "maxhq-protocol": ["model::tests::"] });
 	assert.deepEqual(protocol.ts, {});
 	assert.deepEqual(protocol.builds, []);
 
@@ -427,6 +446,40 @@ test("a commit's commands run the tests beside it by name", () => {
 	// No tests sit beside a manifest.
 	assert.deepEqual(run("crates/core/Cargo.toml"), [clippy("maxhq-core")]);
 	assert.deepEqual(run("crates/daemon/src/worktrees/mod.rs"), [clippy("maxd")]);
+});
+
+test("a commit in several crates runs each one's own tests, and none of maxd's", () => {
+	const tests = (...paths) =>
+		commands(near(paths, workspace), root).filter(([, args]) => args[0] === "test");
+	const test = (name, ...filters) => [
+		"cargo",
+		["test", "-p", name, "--locked", "--", ...filters],
+	];
+	assert.deepEqual(
+		tests(
+			"crates/daemon/src/worktrees/mod.rs",
+			"crates/core/src/paths.rs",
+			"crates/core/src/notify.rs",
+			"crates/protocol/src/model.rs"
+		).sort(),
+		[
+			test("maxhq-core", "notify::tests::", "paths::tests::"),
+			test("maxhq-protocol", "model::tests::"),
+		]
+	);
+	// The root of a crate names all of its tests, so CI runs them.
+	assert.deepEqual(tests("crates/core/src/lib.rs", "crates/daemon/src/main.rs"), []);
+
+	// Whatever file changes, a command names one crate, never maxd, and
+	// filters that name a module.
+	for (const file of tracked.filter((path) => path.endsWith(".rs")))
+		for (const [, args] of tests(file)) {
+			const [, , name, , , ...filters] = args;
+			assert.notEqual(name, "maxd", file);
+			assert.equal(args.filter((arg) => arg === "-p").length, 1, file);
+			assert.ok(filters.length > 0, `${file} runs every test of ${name}`);
+			for (const filter of filters) assert.match(filter, /^\w+::.*\w::$/, file);
+		}
 });
 
 test("a commit says what it leaves to CI", () => {
@@ -705,7 +758,7 @@ test("the command line prints the plan", () => {
 
 	const commit = run("--near", "crates/core/src/paths.rs");
 	assert.equal(commit.status, 0, commit.stderr);
-	assert.deepEqual(JSON.parse(commit.stdout).rustTests, ["paths::tests::"]);
+	assert.deepEqual(JSON.parse(commit.stdout).rustTests, { "maxhq-core": ["paths::tests::"] });
 	assert.equal(run("--plan").status, 2);
 });
 

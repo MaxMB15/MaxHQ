@@ -487,17 +487,27 @@ const testsBeside = (path, root) => {
 /**
  * Which of its crate's tests sit beside a Rust file, as filters for cargo
  * test: the module's own, and the ones named after it in the tests of the
- * module it's in. `inner` is the path in the crate, such as
- * src/session/saves.rs. Empty for a file no module comes from.
+ * module it's in. `inner` is the path in the crate's folder `dir`, such as
+ * src/session/saves.rs. Empty when there are none, and for the crate's root:
+ * a filter picks every test whose name holds it, and `tests::` is in all.
  */
-export const rustTestsBeside = (inner) => {
-	if (!/^src\/.*\.rs$/.test(inner)) return [];
+export const rustTestsBeside = (inner, dir) => {
+	const file = resolve(dir, inner);
+	if (!/^src\/.*\.rs$/.test(inner) || !existsSync(file)) return [];
 	const names = inner.slice("src/".length, -".rs".length).split("/");
 	if (["mod", "lib", "main"].includes(names.at(-1))) names.pop();
+	if (names.length === 0 || names.join() === "tests") return [];
 	if (names.includes("tests")) return [`${names.join("::")}::`];
-	const own = [...names, "tests", ""].join("::");
-	if (names.length < 2) return [own];
-	return [own, [...names.slice(0, -1), "tests", names.at(-1), ""].join("::")];
+	const [parent, name] = [names.slice(0, -1), names.at(-1)];
+	const beside = [`${name}.rs`, `${name}/mod.rs`].map((test) =>
+		resolve(dir, "src", ...parent, "tests", test)
+	);
+	return [
+		...(/\bmod tests\b/.test(readFileSync(file, "utf8")) ? [[...names, "tests"]] : []),
+		...(parent.length > 0 && beside.some((at) => existsSync(at))
+			? [[...parent, "tests", name]]
+			: []),
+	].map((path) => `${path.join("::")}::`);
 };
 
 /**
@@ -514,14 +524,16 @@ export const near = (paths, workspace) => {
 	};
 	const reached = affected(paths.filter(typed), workspace).ts;
 	const crates = new Set();
-	const rustTests = new Set();
+	const rustTests = new Map();
 	const tests = new Set();
 	for (const path of paths) {
 		const crate = owner(workspace.crates, path);
 		if (crate) {
 			crates.add(crate.name);
 			if (crate.name === OWN_JOB.crate) continue;
-			for (const one of rustTestsBeside(path.slice(crate.dir.length + 1))) rustTests.add(one);
+			const inner = path.slice(crate.dir.length + 1);
+			for (const one of rustTestsBeside(inner, resolve(workspace.root, crate.dir)))
+				rustTests.set(crate.name, new Set([...(rustTests.get(crate.name) ?? []), one]));
 		} else if (path.startsWith(".githooks/")) for (const file of HOOK_TESTS) tests.add(file);
 		else for (const file of testsBeside(path, workspace.root)) tests.add(file);
 	}
@@ -540,7 +552,9 @@ export const near = (paths, workspace) => {
 		full: false,
 		reason: "",
 		rust,
-		rustTests: [...rustTests].sort(),
+		rustTests: Object.fromEntries(
+			[...rustTests].map(([name, filters]) => [name, [...filters].sort()])
+		),
 		ts,
 		scripts,
 		builds: [],
@@ -746,11 +760,11 @@ export const commands = (plan, root = ROOT, shard = undefined) => {
 			"cargo",
 			["clippy", ...picked, "--all-targets", "--locked", "--", "-D", "warnings"],
 		]);
-		// The filters pick tests in any of the crates, so a module that two
-		// of them have runs in both.
-		const only = plan.near ? ["--", ...plan.rustTests] : [];
-		if (only.length !== 1) steps.push(["cargo", ["test", ...picked, "--locked", ...only]]);
+		if (!plan.near) steps.push(["cargo", ["test", ...picked, "--locked"]]);
 	}
+	// Each crate on its own: a filter would pick tests of another crate too.
+	for (const [name, filters] of Object.entries(plan.rustTests ?? {}))
+		steps.push(["cargo", ["test", "-p", name, "--locked", "--", ...filters]]);
 	return steps;
 };
 
