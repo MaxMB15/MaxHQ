@@ -122,7 +122,7 @@ const show = (cards: Shown, scroller: HTMLElement | null = null) => {
 	const source = mockSource({ tick: false });
 	const tree = (shown: Shown) => (
 		<ServicesProvider source={source}>
-			<ConversationCards stays={null} scroller={scroller} {...shown}>
+			<ConversationCards scroller={scroller} {...shown}>
 				<Conversation />
 			</ConversationCards>
 		</ServicesProvider>
@@ -190,6 +190,18 @@ describe("cards over the conversation", () => {
 		);
 		expect(folded).not.toHaveClass("invisible");
 		expect(covered()).toBe("0 and 240");
+	});
+
+	it("folds the ones that ask too where they'd take more than half", () => {
+		show({
+			stays: <Card name="May it move?" tall={50} />,
+			asks: <Card name="Too much memory" tall={260} />,
+			folds: <Card name="Clone failed" />,
+		});
+		expect(
+			screen.getByRole("button", { name: "2 Too much memory · Clone failed" })
+		).toBeInTheDocument();
+		expect(covered()).toBe("0 and 80");
 	});
 
 	it("folds all but a question of their own while something that waits on you shows", () => {

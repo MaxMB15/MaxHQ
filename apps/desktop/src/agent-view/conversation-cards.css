@@ -24,25 +24,30 @@
 	border-radius: 10px;
 }
 
-/* In a narrow pane a card has no room for its icon, and its buttons go under
-   its words instead of squeezing them into a column. A card is the row of
-   both itself, and a port prompt has the row in it. */
+/* A card is a row: an icon, its words and its buttons. A port prompt has the
+   row in it. The buttons go under the words rather than squeeze them into a
+   column, however long a language makes them, and in a narrow pane they
+   always do, and the icon goes. */
 [data-end] {
 	container-type: inline-size;
 }
 
-@container (max-width: 520px) {
-	[data-card]:has(> div > h3),
-	[data-card] > section {
-		flex-wrap: wrap;
-		row-gap: 8px;
-	}
+:is([data-card], [data-card] > section):has(> [aria-hidden] + div) {
+	flex-wrap: wrap;
+	row-gap: 8px;
+}
 
-	:is([data-card]:has(> div > h3), [data-card] > section) > [aria-hidden] {
+:is([data-card], [data-card] > section) > [aria-hidden] + div {
+	flex-basis: 240px;
+	overflow-wrap: anywhere;
+}
+
+@container (max-width: 520px) {
+	:is([data-card], [data-card] > section) > [aria-hidden]:has(+ div) {
 		display: none;
 	}
 
-	:is([data-card], [data-card] > section) > div:has(> h3, > p) {
+	:is([data-card], [data-card] > section) > [aria-hidden] + div {
 		flex-basis: 100%;
 	}
 

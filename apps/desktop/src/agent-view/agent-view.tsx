@@ -166,15 +166,17 @@ export const AgentView = ({
 					scroller={scroller}
 					top={<PortOffers agent={agent} />}
 					stays={
+						<RowProvider value={row}>
+							<AwayAskCard agent={agent.id} />
+						</RowProvider>
+					}
+					asks={
 						<>
-							<RowProvider value={row}>
-								<AwayAskCard agent={agent.id} />
-							</RowProvider>
 							{observed ? <OutsideBanner agent={agent} /> : null}
 							{signIn && !moved ? <ResumeBanner agent={agent} /> : null}
+							<RunawayCards agent={agent} />
 						</>
 					}
-					asks={<RunawayCards agent={agent} />}
 					folds={
 						<>
 							<CloneBanner
