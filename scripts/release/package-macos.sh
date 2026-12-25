@@ -10,11 +10,13 @@
 #
 #   sh scripts/release/package-macos.sh [build|assemble|all|maxd] [options]
 #
-# build      cargo build of maxd and maxd-vm, then `tauri build --bundles app`.
+# build      cargo build of maxd and maxd-vm, the library that runs macOS's own
+#            model (crates/system-model), then `tauri build --bundles app`.
 #            It never sees a signing key or Apple secret.
 # assemble   puts the binaries in the app and signs everything, in this order:
-#            codesign maxd and maxd-vm, add the Linux maxd and SHA256SUMS to
-#            Resources, write and sign maxd-release.json, codesign the app,
+#            codesign maxd, maxd-vm and the model's library, add the Linux
+#            maxd and SHA256SUMS to Resources, write and sign
+#            maxd-release.json, codesign the app,
 #            notarize and staple it, make the DMG (signed, notarized and
 #            stapled), then the updater archive and its .sig, and last
 #            this CPU's maxd on its own (mac-maxd.sh): the same bytes as in
@@ -56,6 +58,8 @@
 #   MAXHQ_UNSIGNED_UPDATES=1: skip both update-key signatures, for a local
 #     build without the key. Update everything then asks before it sends
 #     this bundle's maxd to other devices.
+#   MAXHQ_MODEL_XCODE: the Xcode that builds the model's library, when it
+#     isn't the one in use (see crates/system-model/build-model.sh).
 #   CARGO_TARGET_DIR: as cargo reads it. Default target/.
 
 set -eu
@@ -118,6 +122,7 @@ x86_64)
 esac
 
 app=$target_dir/release/bundle/macos/MaxHQ.app
+model_library=$target_dir/release/libmaxhq_system_model.dylib
 
 # Runs a build command in the checkout. No signing key or Apple secret
 # reaches it, since a build runs every package's scripts. Tauri would sign
@@ -132,6 +137,9 @@ without_keys() {
 build() {
 	note "Building maxd, maxd-vm and MaxHQ.app"
 	without_keys cargo build --release --locked -p maxd -p maxhq-vm
+	without_keys sh crates/system-model/build-model.sh "$model_library"
+	otool -L "$model_library" | grep -q FoundationModels.framework ||
+		warn "this Xcode has no macOS 26 SDK, so the app can't suggest replies"
 	# The updater archive is made in assemble, after the app is signed.
 	# updater-config.mjs checks the updater's endpoint and key.
 	config=$(node "$RELEASE/updater-config.mjs") || exit 1
@@ -231,6 +239,7 @@ assemble() {
 	for bin in maxd maxd-vm; do
 		[ -f "$target_dir/release/$bin" ] || die "$target_dir/release/$bin doesn't exist; run the build phase first"
 	done
+	[ -f "$model_library" ] || die "$model_library doesn't exist; run the build phase first"
 	ready_to_sign
 	macos=$app/Contents/MacOS
 	resources=$app/Contents/Resources
@@ -242,6 +251,12 @@ assemble() {
 	install -m 0755 "$target_dir/release/maxd-vm" "$macos/maxd-vm"
 	sign_code com.maxagenthq.maxd-vm \
 		--entitlements "$ROOT/crates/vm/maxd-vm.entitlements" "$macos/maxd-vm"
+	# The app opens it when suggested replies are on. The hardened runtime
+	# takes it only with the app's own team, so not in an ad hoc build.
+	mkdir -p "$app/Contents/Frameworks"
+	install -m 0755 "$model_library" "$app/Contents/Frameworks/libmaxhq_system_model.dylib"
+	sign_code com.maxagenthq.maxhq-system-model \
+		"$app/Contents/Frameworks/libmaxhq_system_model.dylib"
 
 	set -- "maxd-$mac_target=$macos/maxd"
 	rm -f "$resources"/maxd-*-unknown-linux-musl "$resources/SHA256SUMS"

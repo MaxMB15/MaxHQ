@@ -58,9 +58,17 @@ macos=$app/Contents/MacOS
 resources=$app/Contents/Resources
 manifest=$resources/maxd-release.json
 
-for f in "$macos/maxhq-desktop" "$macos/maxd" "$macos/maxd-vm" "$manifest"; do
+model_library=$app/Contents/Frameworks/libmaxhq_system_model.dylib
+
+for f in "$macos/maxhq-desktop" "$macos/maxd" "$macos/maxd-vm" "$model_library" "$manifest"; do
 	[ -f "$f" ] || fail "${f#"$app"/} is missing"
 done
+# An Xcode from before macOS 26 builds it without the framework, and then
+# the app can't suggest replies. That's fine for a local build only.
+if [ "$require_sig" = 1 ] && [ -f "$model_library" ] &&
+	! otool -L "$model_library" | grep -q FoundationModels.framework; then
+	fail "the model's library has no FoundationModels; build it with MAXHQ_MODEL_XCODE set"
+fi
 if [ "$require_sig" = 1 ] && [ ! -s "$manifest.sig" ]; then
 	fail "Contents/Resources/maxd-release.json.sig is missing"
 fi

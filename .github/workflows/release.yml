@@ -290,6 +290,10 @@ jobs:
           MAXHQ_UPDATE_PUBKEY: ${{ needs.prepare-release.outputs.next-pubkey }}
           # Where maxd refreshes its model catalog, written in at build time.
           MAXHQ_CATALOG_URL: https://github.com/${{ github.repository }}/releases/latest/download/model-catalog.json
+          # Suggested replies use the model in macOS 26, whose framework only
+          # a newer Xcode has. Its library builds with that one, and the app
+          # keeps the image's own Xcode and so its look.
+          MAXHQ_MODEL_XCODE: /Applications/Xcode_26.3.app/Contents/Developer
         run: sh scripts/release/package-macos.sh build
 
       # sign-macos runs nothing from the build, so maxd runs here.
@@ -301,7 +305,8 @@ jobs:
       - name: Pack the build
         run: |
           COPYFILE_DISABLE=1 tar -cf macos-build.tar -C target \
-            release/bundle/macos/MaxHQ.app release/maxd release/maxd-vm
+            release/bundle/macos/MaxHQ.app release/maxd release/maxd-vm \
+            release/libmaxhq_system_model.dylib
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -376,14 +381,15 @@ jobs:
           path: ${{ runner.temp }}/download
 
       # Outside the checkout, so nothing in the build can replace a script
-      # this job runs. Only the three paths are taken, and tar refuses names
+      # this job runs. Only the four paths are taken, and tar refuses names
       # with .. in them and writes through no symlink.
       - name: Unpack the build
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/build/target"
           tar -xf "$RUNNER_TEMP/download/macos-build.tar" -C "$RUNNER_TEMP/build/target" \
-            release/bundle/macos/MaxHQ.app release/maxd release/maxd-vm
+            release/bundle/macos/MaxHQ.app release/maxd release/maxd-vm \
+            release/libmaxhq_system_model.dylib
           rm -rf "$RUNNER_TEMP/download"
 
       - name: Download the Linux maxd
