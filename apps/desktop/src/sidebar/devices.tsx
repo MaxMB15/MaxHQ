@@ -9,12 +9,15 @@
 
 import { t, useI18n, formatNumber } from "@maxhq/shared/i18n";
 
-import {} from "react";
+import { useState } from "react";
 
-import { useUi, useView } from "@/app/services";
+import { useServices, useUi, useView } from "@/app/services";
+import { RenameInput } from "@/components/rename-input";
+import { RightClickMenu } from "@/components/ui/menu";
 import { ConnectionDot } from "@/components/status/dots";
 import { DeviceConnectionDot } from "@/components/status/agent-dots";
 import type { LinkId, Timestamp, Workspace } from "@maxhq/shared/bindings";
+import { flash } from "@/lib/flash";
 import { cn } from "@/lib/utils";
 import { unsavedOf } from "@maxhq/shared/hosts/unsaved";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -24,6 +27,7 @@ import { heldLabel } from "@maxhq/shared/ui/link-claim";
 import { type DeviceGroup, type DeviceNode, deviceGroups } from "@maxhq/shared/view/select";
 
 import { ROW_CLOCK_MS } from "./clock";
+import { DeviceMenuItems, renameDevice } from "./device-menu";
 
 /** What a device row says on its right, and in which tone. */
 export type DeviceRowStatus = {
@@ -115,6 +119,18 @@ export const UnsavedBadge = ({ workspace, now }: { workspace: Workspace; now: Ti
 	);
 };
 
+/**
+ * Brings the card a device's page has for a workspace into view and marks
+ * it: its own, or for a container MaxHQ didn't make, the one that moves it.
+ */
+const showWorkspace = ({ location }: Workspace): void => {
+	if (location.type !== "container") return;
+	const card = document.querySelector(`[data-instance="${CSS.escape(location.instance)}"]`);
+	if (!card) return;
+	card.scrollIntoView({ block: "center" });
+	flash(card);
+};
+
 const DeviceRow = ({
 	node,
 	now,
@@ -126,46 +142,83 @@ const DeviceRow = ({
 }) => {
 	const { t } = useI18n();
 
+	const services = useServices();
 	const selectLink = useUi((s) => s.selectLink);
+	const [renaming, setRenaming] = useState(false);
 	const status = deviceRowStatus(node);
-	return (
-		<>
-			<button
-				type="button"
-				aria-current={selected ? "true" : undefined}
-				onClick={() => selectLink(node.link.id)}
+	const row = (
+		<button
+			type="button"
+			aria-current={selected ? "true" : undefined}
+			onClick={() => selectLink(node.link.id)}
+			className={cn(
+				"flex h-[30px] w-full shrink-0 items-center gap-2 rounded-md px-2 text-left",
+				selected
+					? "bg-selected shadow-[inset_0_0_0_1px_var(--selected-ring)]"
+					: "hover:bg-accent"
+			)}
+		>
+			<DeviceConnectionDot ctx={node.ctx} />
+			<span
 				className={cn(
-					"flex h-[30px] w-full shrink-0 items-center gap-2 rounded-md px-2 text-left",
-					selected
-						? "bg-selected shadow-[inset_0_0_0_1px_var(--selected-ring)]"
-						: "hover:bg-accent"
+					"min-w-0 flex-1 truncate text-[12.5px]",
+					selected ? "text-foreground-strong" : "text-foreground"
 				)}
 			>
-				<DeviceConnectionDot ctx={node.ctx} />
-				<span
-					className={cn(
-						"min-w-0 flex-1 truncate text-[12.5px]",
-						selected ? "text-foreground-strong" : "text-foreground"
-					)}
-				>
-					{node.link.name}
-				</span>
-				{node.worst && node.look === "live" ? (
-					<ConnectionDot
-						look={node.worst}
-						size={6}
-						label={t("Worst agent: {{value1}}", {
-							value1: CONNECTION_LABEL[node.worst].toLowerCase(),
-						})}
-					/>
-				) : null}
-				<span className={cn("shrink-0 text-[11px]", TONE[status.tone])}>{status.text}</span>
-			</button>
+				{node.link.name}
+			</span>
+			{node.worst && node.look === "live" ? (
+				<ConnectionDot
+					look={node.worst}
+					size={6}
+					label={t("Worst agent: {{value1}}", {
+						value1: CONNECTION_LABEL[node.worst].toLowerCase(),
+					})}
+				/>
+			) : null}
+			<span className={cn("shrink-0 text-[11px]", TONE[status.tone])}>{status.text}</span>
+		</button>
+	);
+	return (
+		<>
+			{/* The menu stays while the name is a field: one that goes as you press Rename
+			    gives the focus back to what had it before, and the field would close. */}
+			<RightClickMenu
+				items={<DeviceMenuItems link={node.link} onRename={() => setRenaming(true)} />}
+			>
+				{renaming ? (
+					<div className="flex h-[30px] shrink-0 items-center gap-2 rounded-md px-2">
+						<DeviceConnectionDot ctx={node.ctx} />
+						{/* A right-click in the field is the field's own. */}
+						<span
+							className="flex min-w-0 flex-1"
+							onContextMenu={(event) => event.stopPropagation()}
+						>
+							<RenameInput
+								title={node.link.name}
+								label={t("Name of {{name}}", { name: node.link.name })}
+								onCommit={(draft) => {
+									setRenaming(false);
+									renameDevice(services, node.link, draft);
+								}}
+								onCancel={() => setRenaming(false)}
+								className="text-[12.5px]"
+							/>
+						</span>
+					</div>
+				) : (
+					row
+				)}
+			</RightClickMenu>
 			{node.workspaces.map((ws) => (
 				<button
 					key={ws.workspace.id}
 					type="button"
-					onClick={() => selectLink(node.link.id)}
+					onClick={() => {
+						selectLink(node.link.id);
+						// The page draws first, then goes to the workspace on it.
+						requestAnimationFrame(() => showWorkspace(ws.workspace));
+					}}
 					className="flex h-6 shrink-0 items-center gap-2 rounded-md pr-2 pl-[26px] text-left text-xs text-secondary-foreground hover:bg-accent"
 				>
 					<ConnectionDot look={ws.worst ?? node.look} size={8} decorative />

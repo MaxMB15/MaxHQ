@@ -10,6 +10,7 @@ import { t } from "../i18n";
 import type { DeviceId } from "../bindings";
 import type { Option } from "../new-agent/spec";
 import type { ViewState } from "../view/replica";
+import { presetOptions } from "./presets";
 
 /** The items each agent keeps in memory, unless a device says otherwise. */
 export const DEFAULT_MEMORY_ITEMS = 256;
@@ -45,21 +46,12 @@ export const historyText = (mib: number): string => {
 
 // The values offered, and one set elsewhere that isn't among them, so the
 // pick never reads as nothing.
-const picks = (offered: readonly number[], current: number): number[] =>
-	offered.includes(current) ? [...offered] : [...offered, current];
-
 /** The counts to pick from, fewest first. */
 export const memoryItemsOptions = (current: number): Option[] =>
-	picks(MEMORY_ITEMS, current)
-		.sort((a, b) => a - b)
-		.map((items) => ({ value: String(items), label: memoryItemsText(items) }));
+	presetOptions(MEMORY_ITEMS, current, memoryItemsText);
 
 /** The sizes to pick from, smallest first, then No limit with what it risks. */
 export const historyOptions = (current: number): Option[] =>
-	picks(HISTORY_MIB, current)
-		.sort((a, b) => (a || Infinity) - (b || Infinity))
-		.map((mib) => ({
-			value: String(mib),
-			label: historyText(mib),
-			...(mib === 0 ? { detail: NO_LIMIT_WARNING, warn: true } : {}),
-		}));
+	presetOptions(HISTORY_MIB, current, historyText).map((option) =>
+		option.value === "0" ? { ...option, detail: NO_LIMIT_WARNING, warn: true } : option
+	);

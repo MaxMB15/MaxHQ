@@ -26,7 +26,7 @@ import {
 } from "@maxhq/shared/test-hosts/format";
 import { kindLabel } from "@maxhq/shared/test-hosts/hosts";
 
-import { useCall } from "./places";
+import { useAction } from "@maxhq/shared/lib/use-action";
 
 /** How often an open lease view takes the screen again. */
 export const SCREEN_EVERY = LEASE_SCREEN_EVERY;
@@ -67,7 +67,7 @@ const Screen = ({ lease }: { lease: TestLease }) => {
 				{screen ? (
 					<img
 						src={screen.src}
-						alt={`${kindLabel(lease.kind)} screen`}
+						alt={t("{{value}} screen", { value: kindLabel(lease.kind) })}
 						className="max-h-[420px] max-w-full object-contain"
 					/>
 				) : (
@@ -125,7 +125,7 @@ const Body = ({ lease }: { lease: TestLease }) => {
 	const view = useSteadyView();
 	const { source } = useServices();
 	const now = useNow(30_000);
-	const { note, busy, call } = useCall();
+	const { note, busy, run } = useAction();
 	return (
 		<DialogBody>
 			<DialogHeader closes title={t("{{value2}} lease", { value2: kindLabel(lease.kind) })} />
@@ -140,7 +140,7 @@ const Body = ({ lease }: { lease: TestLease }) => {
 					confirm={t("End lease")}
 					disabled={busy}
 					onConfirm={() =>
-						void call(t("Ending"), () => source.endLease(lease.device, lease.id))
+						void run(t("Ending"), () => source.endLease(lease.device, lease.id))
 					}
 				/>
 			</div>

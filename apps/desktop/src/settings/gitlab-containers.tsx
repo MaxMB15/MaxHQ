@@ -16,6 +16,7 @@ import { useState } from "react";
 import { useServices, useSteadyView } from "@/app/services";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
+
 import type { DeviceId } from "@maxhq/shared/bindings";
 import {
 	CONTAINER_TOKEN_LIMITS,
@@ -32,32 +33,15 @@ import {
 import { hostOf, hostProblem } from "@maxhq/shared/forge/host-setup";
 import { gitlabSignIns } from "@maxhq/shared/forge/sign-ins";
 import { formatDate, t as translate, useI18n } from "@maxhq/shared/i18n";
+import type { SettingBlock } from "@maxhq/shared/settings/device-settings";
 import { forgetNote } from "@maxhq/shared/settings/login-parts";
+import type { PartSave } from "@maxhq/shared/settings/use-device-save";
 
 import { ConfirmButton, FIELD, Label, Row, Section, StatusNote } from "./controls";
 import { SecretField, SendFooter, useSecretSend } from "./login-parts";
-import { type Custom, PresetPick, ResetRow } from "./prompts-settings";
+import { PresetPick, ResetRow } from "./preset-pick";
 import type { Note } from "./result";
-import type { PartSave } from "@maxhq/shared/settings/use-device-save";
 import { deviceCardId } from "./store";
-
-/** Days typed after Custom… for how long a token lasts. */
-const days = (most: number): Custom => ({
-	get unit() {
-		return translate("days");
-	},
-	least: 1,
-	most,
-});
-
-/** Hours typed after Custom… for how long before a token ends the next is made. */
-const hours = (most: number): Custom => ({
-	get unit() {
-		return translate("hours");
-	},
-	least: 1,
-	most,
-});
 
 /** The card's headings and labels, for the settings search and the guide. */
 export const gitlabContainersTerms = (): string[] => [
@@ -241,13 +225,13 @@ export const GitlabContainersCard = ({
 	name: string;
 	/** The device's container token settings, with the defaults filled in. */
 	shown: ContainerTokenFields;
-	/** Why they can't change now, such as the device being offline. */
-	why: string | null;
+	/** Whether they can't change now, and why. */
+	why: SettingBlock;
 	saver: PartSave<"gitlab_containers">;
 }) => {
 	useI18n();
 	const view = useSteadyView();
-	const off = why !== null;
+	const off = why.off;
 	const save = <Key extends keyof ContainerTokenFields>(
 		key: Key,
 		value: ContainerTokenFields[Key]
@@ -261,14 +245,14 @@ export const GitlabContainersCard = ({
 			hint={WORDS.hint}
 		>
 			<p className="selectable px-4 pb-2.5 text-xs text-muted-foreground">
-				{why ?? WORDS.groupHint}
+				{why.reason ?? WORDS.groupHint}
 			</p>
 			<Row title={WORDS.days} sub={WORDS.daysHint} note={saver.noteFor("token_days")}>
 				<PresetPick
 					label={WORDS.days}
 					value={shown.token_days}
 					options={tokenDayOptions(shown.token_days)}
-					custom={days(CONTAINER_TOKEN_LIMITS.days)}
+					range={{ unit: "days", low: 1, high: CONTAINER_TOKEN_LIMITS.days }}
 					onPick={(value) => save("token_days", value)}
 					disabled={off}
 				/>
@@ -278,7 +262,7 @@ export const GitlabContainersCard = ({
 					label={WORDS.rotate}
 					value={shown.rotate_hours}
 					options={rotateHourOptions(shown.rotate_hours)}
-					custom={hours(CONTAINER_TOKEN_LIMITS.hours)}
+					range={{ unit: "hours", low: 1, high: CONTAINER_TOKEN_LIMITS.hours }}
 					onPick={(value) => save("rotate_hours", value)}
 					disabled={off}
 				/>

@@ -6,6 +6,7 @@
 // this Mac's page. That page starts it and uninstalls it, with or without
 // MaxHQ's data on this Mac. A new Mac gets going without Terminal.
 
+import { useAction } from "@maxhq/shared/lib/use-action";
 import { t, useI18n } from "@maxhq/shared/i18n";
 
 import { useState } from "react";
@@ -22,7 +23,7 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { PRIMARY, Row, Section, StatusNote } from "@/settings/controls";
-import { failureOf, type Note } from "@/settings/result";
+import type { Note } from "@/settings/result";
 import type { DeviceId, DeviceLink } from "@maxhq/shared/bindings";
 import { sentence } from "@maxhq/shared/status/format";
 import { all } from "@maxhq/shared/view/replica";
@@ -34,20 +35,11 @@ export const useLocalLink = (): DeviceLink | undefined =>
 /** Starts this Mac's maxd: whether it's on it, what it last said, and the call. */
 export const useStartMaxd = () => {
 	const { source } = useServices();
-	const [busy, setBusy] = useState(false);
-	const [note, setNote] = useState<Note | null>(null);
+	const { busy, note, run } = useAction();
 	const start = async () => {
-		setBusy(true);
-		setNote({ text: t("Starting"), error: false });
-		try {
-			const failure = failureOf(await source.startLocalMaxd());
-			setNote(failure ? { text: failure, error: true } : null);
-		} catch (error) {
-			console.warn("Couldn't start maxd", error);
-			setNote({ text: t("Couldn't start maxd. Try again."), error: true });
-		} finally {
-			setBusy(false);
-		}
+		await run(t("Starting"), () => source.startLocalMaxd(), {
+			failed: t("Couldn't start maxd. Try again."),
+		});
 	};
 	return { busy, note, start };
 };
@@ -150,10 +142,9 @@ const UninstallMaxd = () => {
 	const { source } = useServices();
 	const [open, setOpen] = useState(false);
 	const [wipe, setWipe] = useState(false);
-	const [busy, setBusy] = useState(false);
+	const { busy, note, setNote, run } = useAction();
 	// Once the app's data is gone the app quits, so nothing more happens here.
 	const [quitting, setQuitting] = useState(false);
-	const [note, setNote] = useState<Note | null>(null);
 	const [result, setResult] = useState<Note | null>(null);
 	const stuck = busy || quitting;
 	const show = () => {
@@ -164,25 +155,16 @@ const UninstallMaxd = () => {
 	};
 	const uninstall = async () => {
 		const deleting = wipe;
-		setBusy(true);
-		setNote({ text: t("Uninstalling"), error: false });
-		try {
-			const failure = failureOf(await source.uninstallLocalMaxd(deleting));
-			if (failure) {
-				setNote({ text: failure, error: true });
-			} else if (deleting) {
-				setQuitting(true);
-				setNote({ text: t("Done. MaxHQ is quitting."), error: false });
-			} else {
-				setOpen(false);
-				setNote(null);
-				setResult(done());
-			}
-		} catch (error) {
-			console.warn("Couldn't uninstall maxd", error);
-			setNote({ text: t("Couldn't uninstall maxd. Try again."), error: true });
-		} finally {
-			setBusy(false);
+		const gone = await run(t("Uninstalling"), () => source.uninstallLocalMaxd(deleting), {
+			failed: t("Couldn't uninstall maxd. Try again."),
+		});
+		if (!gone) return;
+		if (deleting) {
+			setQuitting(true);
+			setNote({ text: t("Done. MaxHQ is quitting."), error: false });
+		} else {
+			setOpen(false);
+			setResult(done());
 		}
 	};
 	return (

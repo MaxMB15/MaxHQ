@@ -8,8 +8,6 @@
 
 import { t, useI18n } from "@maxhq/shared/i18n";
 
-import { useState } from "react";
-
 import { useServices } from "@/app/services";
 import type { DeviceId, Move, Timestamp } from "@maxhq/shared/bindings";
 import type { ActionResult } from "@maxhq/shared/data/source";
@@ -27,9 +25,10 @@ import {
 	type StepStatus,
 } from "@maxhq/shared/hosts/moves";
 import { useNow } from "@maxhq/shared/lib/clock";
+import { requestConfirm } from "@/components/confirm";
 import { cn } from "@/lib/utils";
-import { DANGER, PRIMARY, Row, SECONDARY, Section, StatusNote } from "@/settings/controls";
-import { failureOf, type Note } from "@/settings/result";
+import { PRIMARY, Row, SECONDARY, Section, StatusNote } from "@/settings/controls";
+import { useAction } from "@maxhq/shared/lib/use-action";
 import { sentence } from "@maxhq/shared/status/format";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
@@ -41,24 +40,14 @@ const STATUS_TONE: Record<StepStatus, string> = {
 	todo: "border-[1.5px] border-dashed border-status-off",
 };
 
-/** Sends one call and puts the device's answer in the note. */
-const useCall = () => {
-	const [busy, setBusy] = useState(false);
-	const [note, setNote] = useState<Note | null>(null);
-	const send = async (call: () => Promise<ActionResult>) => {
-		setBusy(true);
-		setNote({ text: t("Sending"), error: false });
-		try {
-			const failure = failureOf(await call());
-			setNote(failure ? { text: sentence(failure), error: true } : null);
-		} catch (error) {
-			console.warn("Couldn't reach the device for a move", error);
-			setNote({ text: t("Couldn't reach the device. Try again."), error: true });
-		} finally {
-			setBusy(false);
-		}
+/** Sends one step to the device, whose answer goes in the note as a sentence. */
+const useSend = () => {
+	const { busy, note, run } = useAction();
+	return {
+		busy,
+		note,
+		send: (call: () => Promise<ActionResult>) => run(t("Sending"), call, { say: sentence }),
 	};
-	return { busy, note, send };
 };
 
 const MoveCard = ({
@@ -74,12 +63,21 @@ const MoveCard = ({
 }) => {
 	const { t } = useI18n();
 
-	const { source } = useServices();
-	const { busy, note, send } = useCall();
-	const [retiring, setRetiring] = useState(false);
+	const services = useServices();
+	const { source } = services;
+	const { busy, note, send } = useSend();
 	const steps = moveSteps(move);
 	const actions = moveActions(move);
 	const line = moveNote(move, now);
+
+	const retire = async () => {
+		const sure = await requestConfirm(services, {
+			title: t("Delete {{source}} and its move snapshot for good?", { source: move.source }),
+			detail: retireLoses(view, move, now),
+			action: t("Delete {{source}}", { source: move.source }),
+		});
+		if (sure) await send(() => source.retireMove(move.id));
+	};
 
 	const press = (action: MoveAction) => {
 		switch (action.kind) {
@@ -88,13 +86,14 @@ const MoveCard = ({
 			case "move_back":
 				return void send(() => source.moveBack(move.id));
 			case "retire":
-				return setRetiring(true);
+				return void retire();
 		}
 	};
 
 	return (
 		<div
 			role="group"
+			data-instance={move.source}
 			aria-label={t("Move of {{source}}", { source: move.source })}
 			className="flex flex-col gap-2 border-t border-sidebar-border px-4 py-3 first:border-t-0"
 		>
@@ -108,19 +107,17 @@ const MoveCard = ({
 				</span>
 				<span className="flex-1" />
 				<StatusNote note={note} />
-				{!retiring
-					? actions.map((action) => (
-							<button
-								key={`${action.kind}-${action.kind === "run" ? action.step : ""}`}
-								type="button"
-								className={action.kind === "retire" ? SECONDARY : PRIMARY}
-								disabled={!live || busy}
-								onClick={() => press(action)}
-							>
-								{action.label}
-							</button>
-						))
-					: null}
+				{actions.map((action) => (
+					<button
+						key={`${action.kind}-${action.kind === "run" ? action.step : ""}`}
+						type="button"
+						className={action.kind === "retire" ? SECONDARY : PRIMARY}
+						disabled={!live || busy}
+						onClick={() => press(action)}
+					>
+						{action.label}
+					</button>
+				))}
 			</div>
 
 			{line ? <p className="text-xs text-secondary-foreground">{line}</p> : null}
@@ -182,43 +179,6 @@ const MoveCard = ({
 					{t("Connect to the device to go on.")}
 				</p>
 			) : null}
-
-			{retiring ? (
-				<div
-					role="alert"
-					aria-label={t("Retire {{source}}", { source: move.source })}
-					className="flex flex-col gap-2 rounded-lg border border-status-error/45 bg-status-error/10 px-3 py-2.5"
-				>
-					<span className="text-xs font-[600] text-status-error-text">
-						{t("Delete {{source}} and its move snapshot for good?", {
-							source: move.source,
-						})}
-					</span>
-					<span className="text-xs text-secondary-foreground">
-						{retireLoses(view, move, now)}
-					</span>
-					<div className="flex items-center justify-end gap-2">
-						<button
-							type="button"
-							className={SECONDARY}
-							onClick={() => setRetiring(false)}
-						>
-							{t("Keep it")}
-						</button>
-						<button
-							type="button"
-							className={DANGER}
-							disabled={!live || busy}
-							onClick={() => {
-								setRetiring(false);
-								void send(() => source.retireMove(move.id));
-							}}
-						>
-							{t("Delete {{source}}", { source: move.source })}
-						</button>
-					</div>
-				</div>
-			) : null}
 		</div>
 	);
 };
@@ -235,25 +195,27 @@ const MovableRow = ({
 	const { t } = useI18n();
 
 	const { source } = useServices();
-	const { busy, note, send } = useCall();
+	const { busy, note, send } = useSend();
 	return (
-		<Row
-			title={<span className="font-mono">{instance}</span>}
-			sub={t(
-				"Made outside MaxHQ. Moving copies it first, and the original keeps running until you switch."
-			)}
-		>
-			<StatusNote note={note} />
-			<button
-				type="button"
-				className={SECONDARY}
-				aria-label={t("Move {{instance}} into MaxHQ", { instance: instance })}
-				disabled={!live || busy}
-				onClick={() => void send(() => source.planMove(device, instance))}
+		<div data-instance={instance} className="border-t border-sidebar-border first:border-t-0">
+			<Row
+				title={<span className="font-mono">{instance}</span>}
+				sub={t(
+					"Made outside MaxHQ. Moving copies it first, and the original keeps running until you switch."
+				)}
 			>
-				{t("Move into MaxHQ")}
-			</button>
-		</Row>
+				<StatusNote note={note} />
+				<button
+					type="button"
+					className={SECONDARY}
+					aria-label={t("Move {{instance}} into MaxHQ", { instance: instance })}
+					disabled={!live || busy}
+					onClick={() => void send(() => source.planMove(device, instance))}
+				>
+					{t("Move into MaxHQ")}
+				</button>
+			</Row>
+		</div>
 	);
 };
 

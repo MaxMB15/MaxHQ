@@ -29,6 +29,7 @@ import {
 import { VENDOR_NAME } from "@maxhq/shared/status/usage";
 import { kindLabel, TEST_KINDS } from "@maxhq/shared/test-hosts/hosts";
 import { all } from "@maxhq/shared/view/replica";
+import { deviceName } from "@maxhq/shared/view/select";
 
 const toggle = <T,>(list: readonly T[], item: T, on: boolean, same: (a: T, b: T) => boolean) =>
 	on ? [...list, item] : list.filter((x) => !same(x, item));
@@ -193,7 +194,7 @@ export const LimitFields = ({
 			{expiry ? (
 				<NumberField
 					label={t("Expires after")}
-					unit="days"
+					unit={t("days")}
 					value={limits.days}
 					onChange={(days) => set({ days })}
 				/>
@@ -227,7 +228,7 @@ export const ScopeFields = ({
 				{devices.map((d) => (
 					<Tick
 						key={d.id}
-						label={d.name}
+						label={deviceName(view, d.id)}
 						checked={draft.devices.includes(d.id)}
 						onChange={(on) =>
 							set({ devices: toggle(draft.devices, d.id, on, (a, b) => a === b) })

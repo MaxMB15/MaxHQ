@@ -5,13 +5,13 @@
 // with how it would install and whether it's in, and Install or Update.
 // A binary the registry gives no checksum for asks once before it goes.
 
+import { useAction } from "@maxhq/shared/lib/use-action";
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { useState } from "react";
 
 import { useServices } from "@/app/services";
 import { DANGER, FIELD, Row, SECONDARY, Section, StatusNote } from "@/settings/controls";
-import { failureOf, type Note } from "@/settings/result";
 import type { DeviceId } from "@maxhq/shared/bindings";
 import {
 	registryOf,
@@ -26,33 +26,22 @@ const AgentRow = ({ device, row, live }: { device: DeviceId; row: RegistryRow; l
 	const { t } = useI18n();
 
 	const { source } = useServices();
-	const [busy, setBusy] = useState(false);
 	const [asking, setAsking] = useState(false);
-	const [note, setNote] = useState<Note | null>(null);
+	const { busy, note, run } = useAction();
 	const { agent } = row;
 	const verb = row.update ? t("Update") : t("Install");
 
-	const install = async (confirmUnchecked: boolean) => {
+	const install = (confirmUnchecked: boolean) => {
 		setAsking(false);
-		setBusy(true);
-		setNote({ text: t("Sending"), error: false });
-		try {
-			const failure = failureOf(
-				await source.installAcpAgent(
-					device,
-					agent.id,
-					agent.version,
-					{ type: "host" },
-					confirmUnchecked
-				)
-			);
-			setNote(failure ? { text: failure, error: true } : null);
-		} catch (error) {
-			console.warn("Couldn't install the agent", error);
-			setNote({ text: t("Couldn't reach it. Try again."), error: true });
-		} finally {
-			setBusy(false);
-		}
+		void run(t("Sending"), () =>
+			source.installAcpAgent(
+				device,
+				agent.id,
+				agent.version,
+				{ type: "host" },
+				confirmUnchecked
+			)
+		);
 	};
 
 	const offers = row.installable && (agent.installed === null || row.update);
@@ -82,7 +71,7 @@ const AgentRow = ({ device, row, live }: { device: DeviceId; row: RegistryRow; l
 						type="button"
 						className={DANGER}
 						disabled={!live || busy}
-						onClick={() => void install(true)}
+						onClick={() => install(true)}
 					>
 						{t("Install anyway")}
 					</button>
@@ -93,7 +82,7 @@ const AgentRow = ({ device, row, live }: { device: DeviceId; row: RegistryRow; l
 					className={SECONDARY}
 					aria-label={`${verb} ${agent.name}`}
 					disabled={!live || busy}
-					onClick={() => (row.needsConfirm ? setAsking(true) : void install(false))}
+					onClick={() => (row.needsConfirm ? setAsking(true) : install(false))}
 				>
 					{verb}
 				</button>

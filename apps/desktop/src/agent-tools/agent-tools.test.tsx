@@ -477,6 +477,7 @@ describe("the agent tools settings", () => {
 		const source = renderApp();
 		const keys = await openAgentTools();
 		await keys.findByText("slack-bot");
+		fireEvent.click(keys.getByRole("button", { name: "New access key…" }));
 		fireEvent.change(keys.getByRole("textbox", { name: "Key name" }), {
 			target: { value: "ci bot" },
 		});

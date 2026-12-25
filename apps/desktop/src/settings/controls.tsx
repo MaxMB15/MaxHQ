@@ -230,12 +230,15 @@ export const ConfirmButton = ({
 	confirm,
 	onConfirm,
 	disabled,
+	name,
 }: {
 	label: string;
 	question: string;
 	confirm: string;
 	onConfirm: () => void;
 	disabled?: boolean;
+	/** What a screen reader hears for the button, when its label alone doesn't say what it's about. */
+	name?: string;
 }) => {
 	useI18n();
 	const [asking, setAsking] = useState(false);
@@ -247,6 +250,7 @@ export const ConfirmButton = ({
 				ref={button}
 				type="button"
 				className={SECONDARY}
+				aria-label={name}
 				disabled={disabled}
 				onClick={() => setAsking(true)}
 			>

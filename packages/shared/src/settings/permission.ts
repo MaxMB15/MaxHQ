@@ -176,3 +176,12 @@ export const movedMode = (
 	const [lower, higher] = moveBounds(view, device, vendor, ran);
 	return runnable(vendor, chosen ? narrower(chosen, higher) : lower);
 };
+
+/** The question before Full access becomes the mode new agents on a device start in. */
+export const fullAccessQuestion = (name: string) => ({
+	title: t("Make Full access the default on {{name}}?", { name }),
+	detail: t(
+		"New agents there never ask before they change files, run commands or use the network, so nothing stops a wrong step. Use it on a device with nothing on it you'd miss, or start agents in a workspace container."
+	),
+	action: t("Use Full access"),
+});

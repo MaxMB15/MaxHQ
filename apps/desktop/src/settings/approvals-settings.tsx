@@ -24,14 +24,8 @@ import { type ReactNode, useState } from "react";
 import { DEFAULT_APPROVAL_PREFS, setApprovalPrefs, useApprovalPrefs } from "@/app/approval-prefs";
 import { useServices, useViewOf } from "@/app/services";
 import { Switch } from "@/components/ui/switch";
-import { Picker } from "@/new-agent/picker";
+
 import type { DeviceId, ManualJobs, RunGateWatch } from "@maxhq/shared/bindings";
-import {
-	FINISHED_MINUTES_MAX,
-	PIPELINE_DAYS_MAX,
-	RUN_GATE_EVERY_MAX,
-	RUN_GATE_EVERY_MIN,
-} from "@maxhq/shared/bindings";
 import { formatList, t as translate, useI18n } from "@maxhq/shared/i18n";
 import type { Option } from "@maxhq/shared/new-agent/spec";
 import {
@@ -71,13 +65,15 @@ import {
 	withGitlabDefaults,
 	withMuted,
 } from "@maxhq/shared/run-gates/settings";
+import { RANGES } from "@maxhq/shared/settings/custom-number";
 import { deviceSettingsOf } from "@maxhq/shared/settings/device-settings";
 import { all, type EntityKind, type ViewState } from "@maxhq/shared/view/replica";
 import { deviceName, linkForDevice } from "@maxhq/shared/view/select";
 
 import { Part, Row, Section } from "./controls";
-import { type Custom, minutes, PresetPick, ResetRow, seconds } from "./prompts-settings";
+import { PresetPick, ResetRow } from "./preset-pick";
 import { failureOf, type Note } from "./result";
+import { SettingPicker } from "./setting-picker";
 
 /** The card's headings and labels, as their keys, for the settings search and the guide. */
 export const APPROVALS_TERMS: readonly string[] = [
@@ -100,17 +96,6 @@ export const APPROVALS_TERMS: readonly string[] = [
 	"Reset to default",
 ];
 
-/** A custom number of days. */
-const days = (least: number, most: number): Custom => ({
-	get unit() {
-		return translate("days");
-	},
-	least,
-	most,
-});
-
-// What the card reads from the view: the devices, how they're reached,
-// their settings, how each one's watch stands and who holds a sign-in.
 const KINDS: readonly EntityKind[] = [
 	"device",
 	"device_link",
@@ -297,7 +282,7 @@ export const ApprovalsSettings = () => {
 			<p className="px-4 pb-2 text-[12px] text-muted-foreground">{W.groupHint}</p>
 			<Part title={W.device}>
 				<Row title={W.device} sub={W.deviceHint}>
-					<Picker
+					<SettingPicker
 						label={W.device}
 						value={pick}
 						options={options}
@@ -347,7 +332,7 @@ export const ApprovalsSettings = () => {
 						label={W.every}
 						value={fields.every_seconds}
 						options={everyOptions(fields.every_seconds)}
-						custom={seconds(RUN_GATE_EVERY_MIN, RUN_GATE_EVERY_MAX)}
+						range={RANGES.gateEvery}
 						onPick={(every) =>
 							onTarget((kept) => ({ ...kept, every_seconds: everyInRange(every) }))
 						}
@@ -441,7 +426,7 @@ export const ApprovalsSettings = () => {
 							: []
 					)}
 					<Row title={W.manualJobs} sub={W.manualJobsHint}>
-						<Picker
+						<SettingPicker
 							label={W.manualJobs}
 							value={gitlabFields.manual_jobs}
 							options={manualJobOptions()}
@@ -456,7 +441,7 @@ export const ApprovalsSettings = () => {
 							label={W.pipelineDays}
 							value={gitlabFields.pipeline_days}
 							options={pipelineDayOptions(gitlabFields.pipeline_days)}
-							custom={days(0, PIPELINE_DAYS_MAX)}
+							range={RANGES.pipelineDays}
 							onPick={(picked) =>
 								onGitlab((kept) => ({
 									...kept,
@@ -512,7 +497,7 @@ export const ApprovalsSettings = () => {
 						label={W.finished}
 						value={fields.finished_minutes}
 						options={finishedOptions(fields.finished_minutes)}
-						custom={minutes(0, FINISHED_MINUTES_MAX)}
+						range={RANGES.gateFinished}
 						onPick={(kept) =>
 							onTarget((each) => ({
 								...each,

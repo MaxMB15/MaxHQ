@@ -158,7 +158,7 @@ Settings is one page of groups. Click a group in the left column to scroll to it
 - **Permissions**: what agents may do to each other, and access keys for outside tools.
 - **Projects**: each project's defaults and skills.
 
-**Skills**, **Scheduled tasks**, **Local models** and **Keyboard shortcuts** open as views of their own, under **Their own views**.
+**Skills**, **Scheduled tasks**, **Local models** and **Keyboard shortcuts** open as views of their own, under **More**.
 
 Type in **Search settings**, or press ⌘F, to show only the cards that match. A match on a device's tab lists the device, and picking it opens that tab at the card. **Settings** on a device's page opens its tab too.
 

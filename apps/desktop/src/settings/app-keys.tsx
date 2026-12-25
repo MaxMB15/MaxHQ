@@ -10,9 +10,10 @@
 // and lists the devices still on the old one.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
 
 import { useServices, useViewOf } from "@/app/services";
+import type { ActionResult, CommandResult } from "@maxhq/shared/data/source";
+import { useAction } from "@maxhq/shared/lib/use-action";
 import type { AppKey, AppKeyState, DeviceId } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import {
@@ -29,8 +30,7 @@ import { deviceLive } from "@maxhq/shared/test-hosts/place";
 import type { EntityKind, ViewState } from "@maxhq/shared/view/replica";
 
 import { AppKeyHomeRow } from "./app-key-home";
-import { ConfirmButton, Part, Row, Section, StatusNote } from "./controls";
-import { failureOf, type Note } from "./result";
+import { ConfirmButton, Part, Row, Section } from "./controls";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
 const APP_KEY = "app-key";
@@ -80,8 +80,7 @@ const DeviceKeys = ({
 	const { source } = useServices();
 	const queries = useQueryClient();
 	const now = useNow(60_000);
-	const [busy, setBusy] = useState(false);
-	const [note, setNote] = useState<{ key: string; note: Note } | null>(null);
+	const { busy, noteAt, run } = useAction();
 	// Whether the device's `maxd` answers, so it can take a removal.
 	const live = deviceLive(view, device, now);
 	const here = isThisMac(view, device) && state !== null;
@@ -91,28 +90,12 @@ const DeviceKeys = ({
 	const first = firstKeyNote(view, device, state);
 	if (rows.length === 0 && refusal === null && !here) return null;
 
-	const act = async (key: string, what: string, run: () => Promise<string | null>) => {
-		setBusy(true);
-		setNote(null);
-		try {
-			const failure = await run();
-			if (failure) setNote({ key, note: { text: failure, error: true } });
-		} catch (error) {
-			console.warn(translate("Couldn't {{what}}", { what: what }), error);
-			setNote({ key, note: { text: translate("Couldn't do it. Try again."), error: true } });
-		} finally {
-			setBusy(false);
-			await queries.invalidateQueries({ queryKey: [APP_KEY] });
-		}
+	const act = async (at: string, call: () => Promise<ActionResult | CommandResult>) => {
+		await run(null, call, { at });
+		await queries.invalidateQueries({ queryKey: [APP_KEY] });
 	};
-	const remove = (key: AppKey) =>
-		act(key.id, translate("remove an app key"), async () =>
-			failureOf(await source.removeAppKey(device, key.public_key))
-		);
-	const rotate = () =>
-		act("rotate", translate("make a new app key"), async () =>
-			failureOf(await source.rotateAppKey())
-		);
+	const remove = (key: AppKey) => act(key.id, () => source.removeAppKey(device, key.public_key));
+	const rotate = () => act("rotate", () => source.rotateAppKey());
 	const kept = state && here ? keyStateNote(state) : null;
 
 	return (
@@ -124,8 +107,12 @@ const DeviceKeys = ({
 				<Row title={<span className="selectable">{first.text}</span>} />
 			) : null}
 			{rows.map(({ key, own, sub }) => (
-				<Row key={key.id} title={<span className="selectable">{key.label}</span>} sub={sub}>
-					<StatusNote note={note?.key === key.id ? note.note : null} />
+				<Row
+					key={key.id}
+					title={<span className="selectable">{key.label}</span>}
+					sub={sub}
+					note={noteAt(key.id)}
+				>
 					{own ? null : (
 						<ConfirmButton
 							label={translate("Remove")}
@@ -138,11 +125,14 @@ const DeviceKeys = ({
 				</Row>
 			))}
 			{state && here ? (
-				<Row title={translate("This Mac's app key")} sub={rotationNote(view, state)}>
-					<StatusNote note={note?.key === "rotate" ? note.note : null} />
+				<Row
+					title={translate("This Mac's app key")}
+					sub={rotationNote(view, state)}
+					note={noteAt("rotate")}
+				>
 					<ConfirmButton
 						label={translate("Make a new app key")}
-						question="Move every device to a new key?"
+						question={translate("Move every device to a new key?")}
 						confirm={translate("Make it")}
 						disabled={busy || state.previous !== null}
 						onConfirm={() => void rotate()}

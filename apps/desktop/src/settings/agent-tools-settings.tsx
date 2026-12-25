@@ -28,6 +28,7 @@ import { CopyButton } from "@/components/copy-button";
 import { CopyIcon } from "@/components/copy-field";
 import { cn } from "@/lib/utils";
 import { Picker } from "@/new-agent/picker";
+import { useAction } from "@maxhq/shared/lib/use-action";
 import { type AgentDefaults, DEPTH, type PermissionId } from "@maxhq/shared/bindings";
 import {
 	type GrantRow,
@@ -60,7 +61,6 @@ import {
 	Section,
 	StatusNote,
 } from "./controls";
-import { failureOf, type Note } from "./result";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
 const DefaultsForm = ({ saved }: { saved: AgentDefaults }) => {
@@ -69,28 +69,20 @@ const DefaultsForm = ({ saved }: { saved: AgentDefaults }) => {
 	const refresh = useRefreshAgentTools();
 	const [depth, setDepth] = useState(String(saved.depth));
 	const [limits, setLimits] = useState(() => limitsDraft(saved.limits, Date.now()));
-	const [note, setNote] = useState<Note | null>(null);
+	const { note, setNote, run } = useAction();
 
 	const save = async () => {
 		const parsedDepth = depthFrom(depth);
 		if ("error" in parsedDepth) return setNote({ text: parsedDepth.error, error: true });
 		const parsed = limitsFrom(limits, Date.now());
 		if ("error" in parsed) return setNote({ text: parsed.error, error: true });
-		setNote({ text: translate("Saving"), error: false });
-		try {
-			// A default has no expiry, since it would date from the save.
-			const next = { depth: parsedDepth.ok, limits: { ...parsed.ok, expires_at: null } };
-			const failure = failureOf(await source.setAgentDefaults(next));
-			await refresh();
-			setNote(
-				failure
-					? { text: failure, error: true }
-					: { text: translate("Saved"), error: false }
-			);
-		} catch (error) {
-			console.warn(translate("Couldn't save the agent tools defaults"), error);
-			setNote({ text: translate("Couldn't save it. Try again."), error: true });
-		}
+		// A default has no expiry, since it would date from the save.
+		const next = { depth: parsedDepth.ok, limits: { ...parsed.ok, expires_at: null } };
+		await run(translate("Saving"), () => source.setAgentDefaults(next), {
+			done: translate("Saved"),
+			failed: translate("Couldn't save it. Try again."),
+		});
+		await refresh();
 	};
 
 	return (
@@ -124,16 +116,12 @@ const DefaultsForm = ({ saved }: { saved: AgentDefaults }) => {
 const useRevoke = (permission: PermissionId) => {
 	const { source } = useServices();
 	const refresh = useRefreshAgentTools();
-	const [note, setNote] = useState<Note | null>(null);
+	const { note, run } = useAction();
 	const revoke = async () => {
-		try {
-			const failure = failureOf(await source.revokePermission(permission));
-			if (failure) setNote({ text: failure, error: true });
-			await refresh();
-		} catch (error) {
-			console.warn(translate("Couldn't revoke the permission"), error);
-			setNote({ text: translate("Couldn't revoke it. Try again."), error: true });
-		}
+		await run(null, () => source.revokePermission(permission), {
+			failed: translate("Couldn't revoke it. Try again."),
+		});
+		await refresh();
 	};
 	return { note, revoke };
 };
@@ -192,8 +180,7 @@ const MintForm = ({ defaults }: { defaults: AgentDefaults }) => {
 			Date.now()
 		)
 	);
-	const [note, setNote] = useState<Note | null>(null);
-	const [busy, setBusy] = useState(false);
+	const { busy, note, setNote, run } = useAction();
 
 	const mint = async () => {
 		const nameError = keyNameError(name);
@@ -207,31 +194,23 @@ const MintForm = ({ defaults }: { defaults: AgentDefaults }) => {
 			Date.now()
 		);
 		if ("error" in parsed) return setNote({ text: parsed.error, error: true });
-		setBusy(true);
-		setNote({ text: translate("Making the key"), error: false });
-		try {
-			const result = await source.mintKey(device, name.trim(), parsed.ok);
-			// A key can be made even when a device missed its permission, so
-			// the list is read again either way.
-			await refresh();
-			const failure = failureOf(result);
-			if (failure) {
-				setNote({ text: failure, error: true });
-			} else if (result.status === "ok" && result.data?.status === "key_minted") {
-				setNote({
-					text: translate("Made {{value1}}. Its file is {{path}}", {
-						value1: name.trim(),
-						path: result.data.path,
-					}),
-					error: false,
-				});
-				setName("");
-			}
-		} catch (error) {
-			console.warn(translate("Couldn't make the key"), error);
-			setNote({ text: translate("Couldn't make the key. Try again."), error: true });
-		} finally {
-			setBusy(false);
+		const made = await run(
+			translate("Making the key"),
+			() => source.mintKey(device, name.trim(), parsed.ok),
+			{ failed: translate("Couldn't make the key. Try again.") }
+		);
+		// A key can be made even when a device missed its permission, so the
+		// list is read again either way.
+		await refresh();
+		if (made?.status === "ok" && made.data?.status === "key_minted") {
+			setNote({
+				text: translate("Made {{value1}}. Its file is {{path}}", {
+					value1: name.trim(),
+					path: made.data.path,
+				}),
+				error: false,
+			});
+			setName("");
 		}
 	};
 
@@ -471,6 +450,7 @@ export const AccessKeysCard = () => {
 	const now = useNow(60_000);
 	const defaults = useAgentDefaults();
 	const keys = useKeys();
+	const [adding, setAdding] = useState(false);
 	const permissions = usePermissions();
 	const held = permissions.data?.status === "ok" ? permissions.data.data : null;
 	const listed =
@@ -493,7 +473,15 @@ export const AccessKeysCard = () => {
 			) : (
 				listed.map((row) => <KeyRow key={row.id} row={row} />)
 			)}
-			{defaults.data ? <MintForm defaults={defaults.data} /> : null}
+			{adding && defaults.data ? (
+				<MintForm defaults={defaults.data} />
+			) : (
+				<Row title={translate("Let another tool run agents")}>
+					<button type="button" className={SECONDARY} onClick={() => setAdding(true)}>
+						{translate("New access key…")}
+					</button>
+				</Row>
+			)}
 		</Section>
 	);
 };

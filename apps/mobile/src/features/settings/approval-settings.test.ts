@@ -7,13 +7,11 @@ import type { Entity, RunGateSettings, RunGateWatch } from "@maxhq/shared/bindin
 import { DEFAULT_RUN_GATE_SETTINGS, withMuted } from "@maxhq/shared/run-gates/settings";
 import { device, entities, link, NOW } from "@maxhq/shared/test/build";
 import { applySnapshot } from "@maxhq/shared/view/replica";
+import { RANGES } from "@maxhq/shared/settings/custom-number";
 
 import {
 	allDefault,
 	AUTO,
-	EVERY_RANGE,
-	FINISHED_RANGE,
-	PIPELINE_DAYS_RANGE,
 	pickOptions,
 	resetChanges,
 	savedSettings,
@@ -140,8 +138,8 @@ describe("the Approvals page", () => {
 	});
 
 	it("takes a typed time in the range maxd keeps", () => {
-		expect(EVERY_RANGE).toEqual({ unit: "seconds", low: 15, high: 3600 });
-		expect(FINISHED_RANGE).toEqual({ unit: "minutes", low: 0, high: 10080 });
-		expect(PIPELINE_DAYS_RANGE).toEqual({ unit: "count", low: 0, high: 365 });
+		expect(RANGES.gateEvery).toEqual({ unit: "seconds", low: 15, high: 3600 });
+		expect(RANGES.gateFinished).toEqual({ unit: "minutes", low: 0, high: 10080 });
+		expect(RANGES.pipelineDays).toEqual({ unit: "days", low: 0, high: 365 });
 	});
 });

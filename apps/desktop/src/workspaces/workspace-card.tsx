@@ -4,8 +4,9 @@
 // One container workspace MaxHQ made: its dot and state, the guest and
 // egress lines, its unsaved work, a bar while it's being made, Start, Stop
 // and Delete, its snapshots, and a More menu that opens it in an editor.
-// Delete asks once, and when the device refuses because of unpushed work it
-// says so and takes a second click to throw that work away.
+// Stop asks when it cuts an agent off or leaves unsaved work inside. Delete
+// always asks, and once more when the device refuses because of unpushed
+// work, before it throws that work away.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -13,17 +14,23 @@ import { useState } from "react";
 
 import { OpenInMenu } from "@/agent-view/open-in";
 import { useServices, useSteadyView } from "@/app/services";
+import { requestConfirm } from "@/components/confirm";
 import { ConnectionDot } from "@/components/status/dots";
+import { useAction } from "@maxhq/shared/lib/use-action";
 import type { ActionResult } from "@maxhq/shared/data/source";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { cn } from "@/lib/utils";
-import { DANGER, SECONDARY, StatusNote } from "@/settings/controls";
-import { failureOf, type Note } from "@/settings/result";
+import { SECONDARY, StatusNote } from "@/settings/controls";
 import { unsavedOf } from "@maxhq/shared/hosts/unsaved";
 import { sentence } from "@maxhq/shared/status/format";
 import { deviceName } from "@maxhq/shared/view/select";
 
-import { bootLine, deleteRefusal, showsSnapshots } from "@maxhq/shared/workspaces/device";
+import {
+	bootLine,
+	deleteRefusal,
+	showsSnapshots,
+	stopQuestion,
+} from "@maxhq/shared/workspaces/device";
 import {
 	ACTION_LABEL,
 	ACTION_NOTE,
@@ -42,13 +49,6 @@ import {
 
 import { WorkspaceSnapshots } from "./workspace-snapshots";
 
-// Where the delete stands: not asked, asked once, or refused for work
-// that isn't pushed, with the device's reason.
-type Deleting =
-	| { readonly step: "idle" }
-	| { readonly step: "confirm" }
-	| { readonly step: "unpushed"; readonly reason: string };
-
 /** A workspace MaxHQ made, with what you can do to it. */
 export const WorkspaceCard = ({
 	workspace,
@@ -63,12 +63,11 @@ export const WorkspaceCard = ({
 }) => {
 	const { t } = useI18n();
 
-	const { source } = useServices();
+	const services = useServices();
+	const { source } = services;
 	const view = useSteadyView();
 	const now = useNow(5000);
-	const [busy, setBusy] = useState(false);
-	const [note, setNote] = useState<Note | null>(null);
-	const [deleting, setDeleting] = useState<Deleting>({ step: "idle" });
+	const { busy, note, setNote, run: send } = useAction();
 	const [showSnapshots, setShowSnapshots] = useState(false);
 
 	const { managed, location } = workspace;
@@ -83,26 +82,42 @@ export const WorkspaceCard = ({
 	const unsaved = unsavedOf(workspace, now);
 	const snapshots = showsSnapshots(view, workspace, actions);
 
-	const run = async (action: WorkspaceAction, call: () => Promise<ActionResult>) => {
-		setBusy(true);
-		setNote({ text: ACTION_NOTE[action], error: false });
-		try {
-			const result = await call();
-			const refused = action === "delete" ? deleteRefusal(result) : null;
-			if (refused !== null) {
-				setDeleting({ step: "unpushed", reason: refused });
-				setNote(null);
-				return;
-			}
-			const failure = failureOf(result);
-			setNote(failure ? { text: sentence(failure), error: true } : null);
-			setDeleting({ step: "idle" });
-		} catch (error) {
-			console.warn(`Couldn't ${action} the workspace`, error);
-			setNote({ text: t("Couldn't reach the device. Try again."), error: true });
-		} finally {
-			setBusy(false);
-		}
+	const run = (action: WorkspaceAction, call: () => Promise<ActionResult>) =>
+		send(ACTION_NOTE[action], call, {
+			failed: t("Couldn't reach the device. Try again."),
+			say: sentence,
+		});
+
+	const stop = async () => {
+		const question = stopQuestion(view, workspace, now);
+		if (question && !(await requestConfirm(services, question))) return;
+		await run("stop", () => source.stopWorkspace(workspace.id));
+	};
+
+	const remove = async (discard: boolean) => {
+		const seen: { refused: string | null } = { refused: null };
+		await run("delete", async () => {
+			const result = await source.deleteWorkspace(workspace.id, discard);
+			seen.refused = deleteRefusal(result);
+			return result;
+		});
+		if (seen.refused === null) return;
+		setNote(null);
+		const discards = await requestConfirm(services, {
+			title: `${sentence(seen.refused)}.`,
+			detail: t("Push it first to keep it. Deleting now throws that work away for good."),
+			action: t("Discard and delete"),
+		});
+		if (discards) await remove(true);
+	};
+
+	const askRemove = async () => {
+		const sure = await requestConfirm(services, {
+			title: t("Delete {{instance}}", { instance: location.instance }),
+			detail: t("The container and everything in it go, and so do its agents."),
+			action: t("Delete"),
+		});
+		if (sure) await remove(false);
 	};
 
 	const press = (action: WorkspaceAction) => {
@@ -110,9 +125,9 @@ export const WorkspaceCard = ({
 			case "start":
 				return void run("start", () => source.startWorkspace(workspace.id));
 			case "stop":
-				return void run("stop", () => source.stopWorkspace(workspace.id));
+				return void stop();
 			case "delete":
-				return setDeleting({ step: "confirm" });
+				return void askRemove();
 		}
 	};
 
@@ -126,6 +141,7 @@ export const WorkspaceCard = ({
 	return (
 		<div
 			role="group"
+			data-instance={location.instance}
 			aria-label={t("Workspace {{instance}}", { instance: location.instance })}
 			className="flex flex-col gap-2 border-t border-sidebar-border px-4 py-3 first:border-t-0"
 		>
@@ -147,19 +163,17 @@ export const WorkspaceCard = ({
 				) : null}
 				<span className="flex-1" />
 				<StatusNote note={note} />
-				{deleting.step === "idle"
-					? actions.map((action) => (
-							<button
-								key={action}
-								type="button"
-								className={SECONDARY}
-								disabled={busy}
-								onClick={() => press(action)}
-							>
-								{ACTION_LABEL[action]}
-							</button>
-						))
-					: null}
+				{actions.map((action) => (
+					<button
+						key={action}
+						type="button"
+						className={SECONDARY}
+						disabled={busy}
+						onClick={() => press(action)}
+					>
+						{ACTION_LABEL[action]}
+					</button>
+				))}
 				{snapshots ? (
 					<button
 						type="button"
@@ -231,75 +245,6 @@ export const WorkspaceCard = ({
 				<p className="pl-[18px] text-xs text-muted-foreground">
 					{t("Connect to {{where}} to start, stop or delete it.", { where: where })}
 				</p>
-			) : null}
-
-			{deleting.step === "confirm" ? (
-				<div
-					role="group"
-					aria-label={t("Delete {{instance}}", { instance: location.instance })}
-					className="ml-[18px] flex flex-wrap items-center gap-2 rounded-lg border border-input bg-subpanel px-3 py-2"
-				>
-					<span className="min-w-0 flex-1 text-xs text-secondary-foreground">
-						{t(
-							"Delete {{instance}}? The container and everything in it go, and so do its agents.",
-							{ instance: location.instance }
-						)}
-					</span>
-					<button
-						type="button"
-						className={SECONDARY}
-						disabled={busy}
-						onClick={() => setDeleting({ step: "idle" })}
-					>
-						{t("Keep it")}
-					</button>
-					<button
-						type="button"
-						className={DANGER}
-						disabled={busy}
-						onClick={() =>
-							void run("delete", () => source.deleteWorkspace(workspace.id, false))
-						}
-					>
-						{t("Delete")}
-					</button>
-				</div>
-			) : null}
-
-			{deleting.step === "unpushed" ? (
-				<div
-					role="alert"
-					className="ml-[18px] flex flex-col gap-2 rounded-lg border border-status-error/45 bg-status-error/10 px-3 py-2.5"
-				>
-					<span className="selectable text-xs font-[600] text-status-error-text">
-						{`${sentence(deleting.reason)}.`}
-					</span>
-					<span className="text-xs text-secondary-foreground">
-						{t(
-							"Push it first to keep it. Deleting now throws that work away for good."
-						)}
-					</span>
-					<div className="flex items-center justify-end gap-2">
-						<button
-							type="button"
-							className={SECONDARY}
-							disabled={busy}
-							onClick={() => setDeleting({ step: "idle" })}
-						>
-							{t("Keep it")}
-						</button>
-						<button
-							type="button"
-							className={DANGER}
-							disabled={busy}
-							onClick={() =>
-								void run("delete", () => source.deleteWorkspace(workspace.id, true))
-							}
-						>
-							{t("Discard and delete")}
-						</button>
-					</div>
-				</div>
 			) : null}
 		</div>
 	);

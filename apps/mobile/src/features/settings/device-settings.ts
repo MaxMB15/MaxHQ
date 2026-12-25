@@ -12,19 +12,11 @@ import {
 	type DeviceFields,
 	keepsAwake,
 	readsCursorUsage,
-	sameDeviceFields,
 	type SettingsWhy,
 } from "@maxhq/shared/settings/device-settings";
 import { knowsMissingAccess, MISSING_ACCESS } from "@maxhq/shared/settings/missing-access";
 import { offersSkills } from "@maxhq/shared/skills/library";
 import type { ViewState } from "@maxhq/shared/view/replica";
-
-/** What you just picked, and the settings the device had then. */
-export type Pending = { readonly fields: DeviceFields; readonly from: DeviceFields };
-
-/** What you just picked, until the view moves on from what it had then. */
-export const shownFields = (pending: Pending | null, current: DeviceFields): DeviceFields =>
-	pending && sameDeviceFields(pending.from, current) ? pending.fields : current;
 
 /** What you typed in a number field, and the value it held when you started. */
 export type Typed = { readonly text: string; readonly from: number };

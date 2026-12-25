@@ -10,6 +10,12 @@ import { cn } from "@/lib/utils";
 
 import { FIELD } from "./controls";
 
+/** The look of a field for a number, with a red edge while what's in it can't be saved. */
+export const NUMBER_FIELD = cn(
+	FIELD,
+	"text-right tabular-nums aria-invalid:border-status-error aria-invalid:focus:border-status-error"
+);
+
 /**
  * A number field. What you type stays here until you leave the field or
  * press Enter, so a half-typed number never reaches the device. What can't
@@ -63,11 +69,7 @@ export const NumberField = ({
 				spellCheck={false}
 				autoComplete="off"
 				disabled={disabled}
-				className={cn(
-					FIELD,
-					"w-[64px] text-right tabular-nums",
-					"aria-invalid:border-status-error aria-invalid:focus:border-status-error"
-				)}
+				className={cn(NUMBER_FIELD, "w-[64px]")}
 			/>
 			{unit}
 		</span>

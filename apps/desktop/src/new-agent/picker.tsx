@@ -290,6 +290,9 @@ export const Picker = ({
 			</Select.Trigger>
 			<Select.Portal>
 				<Select.Positioner
+					// For a part that closes or sorts once the focus leaves it: the list
+					// opens outside it, and still belongs to it.
+					data-picker-list=""
 					sideOffset={6}
 					align="start"
 					alignItemWithTrigger={false}

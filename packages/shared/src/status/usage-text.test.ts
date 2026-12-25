@@ -149,7 +149,7 @@ describe("usage details", () => {
 	it("points Cursor at the device setting before its first reading", () => {
 		const cursor = account({ id: "c", vendor: "cursor", usage: null, usage_failure: null });
 		expect(usageFailureNote(cursor, NOW)).toBe(
-			"Turn on Cursor usage in a Mac's device settings to see this month here."
+			"Turn on Cursor usage in Settings, Accounts to see this month here."
 		);
 		expect(usageFailureNote({ ...cursor, usage_failure: { at: NOW, reason: "x" } }, NOW)).toBe(
 			"Couldn't check usage. X."

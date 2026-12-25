@@ -703,7 +703,7 @@ An agent allowed to run agents can also set up work that starts later on its own
 - **Delete a scheduled task** removes one.
 - **Run a scheduled task now** starts one at once.
 
-You can see and change scheduled tasks in Settings, under **Their own views**, in **Scheduled tasks**.
+You can see and change scheduled tasks in Settings, under **More**, in **Scheduled tasks**.
 
 ## Let an agent work with pull requests
 

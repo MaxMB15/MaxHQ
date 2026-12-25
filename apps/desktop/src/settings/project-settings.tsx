@@ -16,6 +16,7 @@ import { useState } from "react";
 import { useServices, useSteadyView, useView } from "@/app/services";
 import { CopyIcon } from "@/components/copy-field";
 import { Switch } from "@/components/ui/switch";
+import { useAction } from "@maxhq/shared/lib/use-action";
 import { editWords } from "@maxhq/shared/agent-view/edit-kinds";
 import type { CommandRule, DeviceId, EditKind, ProjectId } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -47,7 +48,6 @@ import {
 	shownDraft,
 } from "./project";
 import { PROJECT_WORKTREE_TERMS, ProjectWorktrees } from "./project-worktrees";
-import { failureOf, type Note } from "./result";
 import { ProjectSavedFiles } from "./saved-files";
 import type { ProjectTab } from "./store";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
@@ -68,23 +68,12 @@ const CommandRules = ({
 	useI18n();
 	const { source } = useServices();
 	const rules = useView((s) => commandRulesOn(s.view, project, device));
-	const [note, setNote] = useState<Note | null>(null);
-	const [busy, setBusy] = useState(false);
+	const { busy, note, run } = useAction();
 
-	const remove = async (rule: CommandRule) => {
-		if (busy) return;
-		setBusy(true);
-		setNote(null);
-		try {
-			const failure = failureOf(await source.removeCommandRule(device, project, rule));
-			if (failure) setNote({ text: failure, error: true });
-		} catch (error) {
-			console.warn(translate("Couldn't remove the command rule"), error);
-			setNote({ text: translate("Couldn't remove it. Try again."), error: true });
-		} finally {
-			setBusy(false);
-		}
-	};
+	const remove = (rule: CommandRule) =>
+		run(null, () => source.removeCommandRule(device, project, rule), {
+			failed: translate("Couldn't remove it. Try again."),
+		});
 
 	return (
 		<div className="flex flex-col gap-2 px-4 pt-1.5 pb-3">
@@ -159,23 +148,12 @@ const AllowedEdits = ({
 	useI18n();
 	const { source } = useServices();
 	const kinds = useView((s) => allowedEditsOn(s.view, project, device));
-	const [note, setNote] = useState<Note | null>(null);
-	const [busy, setBusy] = useState(false);
+	const { busy, note, run } = useAction();
 
-	const turnOff = async (kind: EditKind) => {
-		if (busy) return;
-		setBusy(true);
-		setNote(null);
-		try {
-			const failure = failureOf(await source.removeAllowedEdit(device, project, kind));
-			if (failure) setNote({ text: failure, error: true });
-		} catch (error) {
-			console.warn(translate("Couldn't turn off the kind of file"), error);
-			setNote({ text: translate("Couldn't turn it off. Try again."), error: true });
-		} finally {
-			setBusy(false);
-		}
-	};
+	const turnOff = (kind: EditKind) =>
+		run(null, () => source.removeAllowedEdit(device, project, kind), {
+			failed: translate("Couldn't turn it off. Try again."),
+		});
 
 	return (
 		<div className="flex flex-col gap-2 border-t border-sidebar-border px-4 py-3">
@@ -274,8 +252,7 @@ const OnDevice = ({ project, device }: { project: ProjectId; device: DeviceId })
 	const start = first ? draftOf(first) : current;
 	// What you typed, kept until the device reports something new.
 	const [edit, setEdit] = useState<ProjectEdit | null>(null);
-	const [note, setNote] = useState<Note | null>(null);
-	const [busy, setBusy] = useState(false);
+	const { busy, note, setNote, run } = useAction();
 	const draft = shownDraft(edit, current, start);
 	const fromGit =
 		suggested !== null && draft.name === suggested.name && draft.email === suggested.email;
@@ -291,21 +268,10 @@ const OnDevice = ({ project, device }: { project: ProjectId; device: DeviceId })
 
 	const save = async () => {
 		if (!plan.ok || !changed || busy) return;
-		setBusy(true);
-		setNote({ text: translate("Saving"), error: false });
-		try {
-			const failure = failureOf(await source.setProjectSettings(plan.settings));
-			setNote(
-				failure
-					? { text: failure, error: true }
-					: { text: translate("Saved"), error: false }
-			);
-		} catch (error) {
-			console.warn(translate("Couldn't save the project settings"), error);
-			setNote({ text: translate("Couldn't save it. Try again."), error: true });
-		} finally {
-			setBusy(false);
-		}
+		await run(translate("Saving"), () => source.setProjectSettings(plan.settings), {
+			done: translate("Saved"),
+			failed: translate("Couldn't save it. Try again."),
+		});
 	};
 
 	return (

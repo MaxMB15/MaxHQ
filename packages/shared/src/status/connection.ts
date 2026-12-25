@@ -171,7 +171,7 @@ const PHONE_NETWORK: Record<PhoneNetwork, { state: CheckState; detail: string }>
 	},
 };
 
-const NETWORK_DETAIL: Record<NetworkState, { state: CheckState; detail: string }> = {
+const NETWORK_DETAIL: Record<NetworkState, { state: CheckState; detail: string; hint?: string }> = {
 	up: {
 		state: "passed",
 		get detail() {
@@ -189,11 +189,17 @@ const NETWORK_DETAIL: Record<NetworkState, { state: CheckState; detail: string }
 		get detail() {
 			return t("Tailscale is off on this Mac");
 		},
+		get hint() {
+			return t("Open Tailscale and connect, then try again.");
+		},
 	},
 	needs_login: {
 		state: "failed",
 		get detail() {
 			return t("Tailscale wants you to log in again");
+		},
+		get hint() {
+			return t("Open Tailscale and log in, then try again.");
 		},
 	},
 	needs_approval: {
@@ -206,6 +212,9 @@ const NETWORK_DETAIL: Record<NetworkState, { state: CheckState; detail: string }
 		state: "failed",
 		get detail() {
 			return t("Tailscale isn't running on this Mac");
+		},
+		get hint() {
+			return t("Start the Tailscale app, then try again.");
 		},
 	},
 	unknown: {
@@ -369,9 +378,10 @@ export const linkChecks = (ctx: LinkContext, now: Timestamp): Check[] => {
 						network_kind_client_version: network.kind.client_version,
 					})
 				: reading.detail;
-		checks.push(
-			check("tailnet", t("Tailnet"), t("Tailscale on this Mac"), reading.state, version)
-		);
+		checks.push({
+			...check("tailnet", t("Tailnet"), t("Tailscale on this Mac"), reading.state, version),
+			...(reading.hint === undefined ? {} : { hint: reading.hint }),
+		});
 
 		const peer = link.peer;
 		let peerState: CheckState = "unknown";

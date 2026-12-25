@@ -27,13 +27,13 @@ import {
 	rememberOptions,
 	secretOptions,
 } from "@maxhq/shared/actions/settings";
+import { MOST_REMINDERS, RANGES } from "@maxhq/shared/settings/custom-number";
 
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { Buttons, CardBody } from "../devices/section";
 import { PresetRow } from "./custom-value";
 import { type CardProps, isOff, PartNote } from "./device-parts";
-import { MOST_REMINDERS, RANGES } from "./prompt-settings";
 import { TimeList } from "./time-list";
 
 /** The pickers after the reminders, in the desktop's order. */

@@ -58,3 +58,13 @@ export const splitDetail = (detail: string): [string, string | undefined] => {
  */
 export const WIND_DOWN_MINUTES: readonly number[] = [2, 5, 10, 20, 30, 60];
 export const DEFAULT_WIND_DOWN_MINUTES = 20;
+
+/** The question before MaxHQ forgets a device you added. */
+export const removeDeviceQuestion = (name: string) => ({
+	title: t("Remove {{name}} and cut its link on every device?", { name }),
+	detail: t(
+		"Your other devices stop what {{name}} started on them. Nothing on {{name}} is deleted.",
+		{ name }
+	),
+	action: t("Remove device"),
+});

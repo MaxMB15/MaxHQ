@@ -17,7 +17,7 @@ Click the gear at the top of the window, or press `⌘,` (`Ctrl+,` off a Mac). S
 At the top, Activity shows a year of agent turns on all your devices as a grid of days, with the total and your streaks. Point at a day to see its date and turns, or go there with Tab and the arrow keys. The phone's settings start with it too, and a tap says the day.
 
 - The left column lists the groups: General, Chat and agents, Notifications, Accounts, Devices and phones, Permissions and Projects. Click one to scroll the page to it. The group you're in is marked as you scroll.
-- Under Their own views are Skills, Scheduled tasks, Local models and Keyboard shortcuts. Skills, Scheduled tasks and Local models open in place of the page, with Back at the top. Keyboard shortcuts shows its list over any view.
+- Under More are Skills, Scheduled tasks, Local models and Keyboard shortcuts. Skills, Scheduled tasks and Local models open in place of the page, with Back at the top. Keyboard shortcuts shows its list over any view.
 - A login's Manage and a project's Open also open a view in place of the page. Back, or Esc, returns to the page where you were. A second Esc closes Settings.
 - Type in Search settings, or press `⌘F` while Settings is open, to show only the cards whose titles or labels have your words. Each match is marked, groups with no match hide, and the left column lists the matches under their groups.
 - A match on a device's tab lists the device's name. Pick it to open that device's tab at the card. Enter opens the first match.
@@ -259,7 +259,7 @@ The Phones card, on the Phones tab under Devices and phones, pairs a new phone w
 <!-- id: settings/shortcuts -->
 <!-- covers: settings/shortcuts -->
 
-Keyboard shortcuts, under Their own views, shows every key MaxHQ listens for over any view. Show keyboard shortcuts, `⌘/`, shows the same list. Press a shortcut's key there to give it another.
+Keyboard shortcuts, under More, shows every key MaxHQ listens for over any view. Show keyboard shortcuts, `⌘/`, shows the same list. Press a shortcut's key there to give it another.
 
 The list has groups: General, Agents, Sidebar, Inbox, Panes, Find, Composer and Notes, and Other for a key that has no words yet. Keys marked Projects only work only in projects mode. Every key is on [Keyboard shortcuts](shortcuts.md).
 

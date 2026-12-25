@@ -403,6 +403,7 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 		ask({ kind: "remove_allowed_edit", device, project, edit: kind }),
 	windDown: (device, windowSecs) => ask({ kind: "wind_down", device, window_secs: windowSecs }),
 	restartMaxd: (link) => ask({ kind: "restart_maxd", link }),
+	renameDevice: (link, name) => ask({ kind: "rename_device", link, name }),
 	removeDevice: (link) => ask({ kind: "remove_device", link }),
 	startLocalMaxd: () => ask({ kind: "start_local_maxd" }),
 	uninstallLocalMaxd: (deleteData) =>

@@ -13,12 +13,6 @@ import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import type { Option } from "@maxhq/shared/new-agent/spec";
-
-import { color, size } from "../../theme";
-import { Button } from "../../ui/Button";
-import { CardBody, type Note } from "../devices/section";
-import { TextField } from "../tasks/fields";
-import { PickRow } from "./device-parts";
 import {
 	CUSTOM,
 	type Range,
@@ -26,8 +20,13 @@ import {
 	typedWhole,
 	unitLabel,
 	withCustom,
-} from "./prompt-settings";
+} from "@maxhq/shared/settings/custom-number";
 
+import { color, size } from "../../theme";
+import { Button } from "../../ui/Button";
+import { CardBody, type Note } from "../devices/section";
+import { TextField } from "../tasks/fields";
+import { PickRow } from "./device-parts";
 /** The field Custom… opens. */
 export const CustomValue = ({
 	range,
@@ -48,7 +47,7 @@ export const CustomValue = ({
 	const [text, setText] = useState(() => String(value));
 	const [wrong, setWrong] = useState(false);
 	const save = () => {
-		const typed = typedWhole(text, range);
+		const typed = typedWhole(text, range, value);
 		if (typed === null) setWrong(true);
 		else onSave(typed);
 	};

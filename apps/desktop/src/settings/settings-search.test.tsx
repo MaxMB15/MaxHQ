@@ -54,7 +54,7 @@ describe("the settings page", () => {
 			"Permissions",
 			"Projects",
 		]);
-		const views = within(nav).getByRole("group", { name: "Their own views" });
+		const views = within(nav).getByRole("group", { name: "More" });
 		expect(
 			within(views)
 				.getAllByRole("button")
@@ -158,7 +158,7 @@ describe("what selects in the settings", () => {
 	// The keyboard shortcuts show over any view, so they have no page.
 	it("holds on the views of their own", async () => {
 		const { nav, dialog } = await openSettings();
-		const views = within(nav).getByRole("group", { name: "Their own views" });
+		const views = within(nav).getByRole("group", { name: "More" });
 		for (const name of ["Skills", "Scheduled tasks", "Local models"]) {
 			const open = within(views).getByRole("button", { name: new RegExp(`^${name}`) });
 			await visit(dialog, open, name);
@@ -171,15 +171,13 @@ describe("the settings search", () => {
 		const { nav, dialog, field } = await openSettings();
 		search(field, "split");
 		expect(groupButtons(nav)).toEqual([]);
-		const views = within(nav).getByRole("group", { name: "Their own views" });
+		const views = within(nav).getByRole("group", { name: "More" });
 		const [hit, ...rest] = within(views).getAllByRole("button");
 		expect(rest).toEqual([]);
 		expect(hit).toHaveTextContent(/^Keyboard shortcutsSplit down$/);
 		expect(marks(hit!)).toEqual(["Split"]);
 		// The page leads there too.
-		expect(
-			within(dialog).getByRole("heading", { level: 2, name: "Their own views" })
-		).toBeVisible();
+		expect(within(dialog).getByRole("heading", { level: 2, name: "More" })).toBeVisible();
 		expect(within(dialog).queryByRole("region", { name: "Appearance" })).toBeNull();
 	});
 

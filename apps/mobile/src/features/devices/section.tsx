@@ -7,13 +7,12 @@
 // keeps that line.
 
 import * as Clipboard from "expo-clipboard";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import type { DeviceId } from "@maxhq/shared/bindings";
-import { failureOf } from "@maxhq/shared/data/failure";
-import type { ActionResult, CommandResult } from "@maxhq/shared/data/source";
 import { copyLabel, useCopyWith } from "@maxhq/shared/lib/copy";
+import type { Note } from "@maxhq/shared/data/failure";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
 import { color, size } from "../../theme";
@@ -28,8 +27,8 @@ export type SectionProps = {
 	readonly view: ViewState;
 };
 
-/** A short line under an action: how it went, or why it didn't. */
-export type Note = { readonly text: string; readonly error: boolean };
+export { useAction } from "@maxhq/shared/lib/use-action";
+export type { Note } from "@maxhq/shared/data/failure";
 
 /** A card's text and buttons, padded as its rows are. */
 export const CardBody = ({ children, first }: { children: ReactNode; first?: boolean }) => (
@@ -58,50 +57,6 @@ export const CopyTextButton = ({ label, text }: { label: string; text: string })
 export const Muted = ({ children }: { children: ReactNode }) => (
 	<Text style={styles.muted}>{children}</Text>
 );
-
-/**
- * Runs one action at a time. `run` shows `pending` while it waits, then
- * why it failed, or `done` when it went through, and gives the result back
- * when it went through, or null.
- */
-export const useAction = () => {
-	const [busy, setBusy] = useState(false);
-	const [note, setNote] = useState<Note | null>(null);
-	const alive = useRef(true);
-	useEffect(() => {
-		alive.current = true;
-		return () => {
-			alive.current = false;
-		};
-	}, []);
-	const run = async <R extends ActionResult | CommandResult>(
-		pending: string | null,
-		call: () => Promise<R>,
-		done?: string | null
-	): Promise<R | null> => {
-		setBusy(true);
-		setNote(pending ? { text: pending, error: false } : null);
-		try {
-			const result = await call();
-			const why = failureOf(result);
-			if (alive.current)
-				setNote(
-					why ? { text: why, error: true } : done ? { text: done, error: false } : null
-				);
-			return why === null ? result : null;
-		} catch (error) {
-			if (alive.current)
-				setNote({
-					text: error instanceof Error ? error.message : String(error),
-					error: true,
-				});
-			return null;
-		} finally {
-			if (alive.current) setBusy(false);
-		}
-	};
-	return { busy, note, setNote, run };
-};
 
 const styles = StyleSheet.create({
 	body: { paddingHorizontal: 14, paddingVertical: 12, gap: 8 },

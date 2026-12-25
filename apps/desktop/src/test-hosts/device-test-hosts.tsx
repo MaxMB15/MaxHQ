@@ -12,11 +12,12 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { useState } from "react";
 
 import { useServices } from "@/app/services";
-import { Picker } from "@/new-agent/picker";
+import { SettingPicker } from "@/settings/setting-picker";
 import { ConfirmButton, Row, SECONDARY, Section, StatusNote } from "@/settings/controls";
 import { deviceCardId } from "@/settings/store";
 import type { DeviceId, LeaseId, TestHostSettings, TestLease } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
+import { useAction } from "@maxhq/shared/lib/use-action";
 import {
 	LEASE_LIMITS,
 	type LeaseLimit,
@@ -31,7 +32,7 @@ import { placesOn } from "@maxhq/shared/test-hosts/place";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
 import { LeaseView } from "./lease-view";
-import { CheckAgain, PlaceBlock, useCall, useSaveTestHosts } from "./places";
+import { CheckAgain, PlaceBlock, useSaveTestHosts } from "./places";
 
 type Limit = LeaseLimit | "max_vms";
 
@@ -49,17 +50,17 @@ const Limits = ({
 	const { t } = useI18n();
 
 	const save = useSaveTestHosts(view);
-	const { note, busy, call } = useCall();
+	const { note, busy, run } = useAction();
 	const kept = testHostSettingsOf(view, device);
 	const change = (key: Limit, value: number) =>
-		void call(t("Saving"), () =>
+		void run(t("Saving"), () =>
 			save(device, (s): TestHostSettings => ({ ...s, [key]: value }))
 		);
 	return (
 		<>
 			{LEASE_LIMITS.map((limit) => (
 				<Row key={limit.key} title={limit.title} sub={limit.sub}>
-					<Picker
+					<SettingPicker
 						label={limit.title}
 						value={String(kept[limit.key])}
 						options={minuteChoices(limit.choices, kept[limit.key]).map((m) => ({
@@ -76,7 +77,7 @@ const Limits = ({
 					title={t("macOS VMs at once")}
 					sub={t("Apple lets a Mac run 2. Each takes its memory while it runs.")}
 				>
-					<Picker
+					<SettingPicker
 						label={t("macOS VMs at once")}
 						value={String(kept.max_vms)}
 						options={VM_CHOICES.map((n) => ({ value: String(n), label: String(n) }))}
@@ -107,7 +108,7 @@ const LeaseRow = ({
 
 	const { source } = useServices();
 	const now = useNow(30_000);
-	const { note, busy, call } = useCall();
+	const { note, busy, run } = useAction();
 	const title = leaseTitle(view, lease);
 	return (
 		<Row title={title} sub={leaseSub(view, lease, now)}>
@@ -126,7 +127,7 @@ const LeaseRow = ({
 				confirm={t("End lease")}
 				disabled={busy}
 				onConfirm={() =>
-					void call(t("Ending"), () => source.endLease(lease.device, lease.id))
+					void run(t("Ending"), () => source.endLease(lease.device, lease.id))
 				}
 			/>
 		</Row>

@@ -77,7 +77,7 @@ describe("the Local models page in the settings", () => {
 		await screen.findAllByRole("button", { name: /devbox/ });
 		const { dialog, nav } = await openSettingsWindow();
 		const field = within(nav).getByRole("searchbox", { name: "Search settings" });
-		const views = () => within(within(nav).getByRole("group", { name: "Their own views" }));
+		const views = () => within(within(nav).getByRole("group", { name: "More" }));
 		for (const words of ["ollama", "llama.cpp", "GPU", "KV cache"]) {
 			fireEvent.change(field, { target: { value: words } });
 			expect(views().getByRole("button", { name: /^Local models/ }), words).toBeVisible();

@@ -6,7 +6,9 @@
 // Default shows the vendor's own number.
 
 import { Switch } from "@/components/ui/switch";
+
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
+import type { SettingBlock } from "@maxhq/shared/settings/device-settings";
 import {
 	fitDetail,
 	limitFrom,
@@ -20,7 +22,6 @@ import {
 	sizeCapOptions,
 	withLimit,
 } from "@maxhq/shared/settings/pictures";
-
 import type { PartSave } from "@maxhq/shared/settings/use-device-save";
 
 import { Row } from "./controls";
@@ -44,24 +45,24 @@ export const PictureRows = ({
 	saver,
 }: {
 	pictures: Pictures;
-	/** Why they can't change now, or null when they can. */
-	why: string | null;
+	/** Whether they can't change now, and why. */
+	why: SettingBlock;
 	saver: PartSave<"pictures">;
 }) => {
 	useI18n();
 	// The limits do nothing while fitting is off.
-	const off = why !== null || !pictures.fit;
+	const off = why.off || !pictures.fit;
 	return (
 		<>
 			<Row
 				title={translate("Fit pictures for agents")}
-				sub={why ?? fitDetail()}
+				sub={why.reason ?? fitDetail()}
 				note={saver.noteFor("fit")}
 			>
 				<Switch
 					aria-label={translate("Fit pictures for agents")}
 					checked={pictures.fit}
-					disabled={why !== null}
+					disabled={why.off}
 					onCheckedChange={(fit) => saver.save({ ...pictures, fit }, "fit")}
 				/>
 			</Row>

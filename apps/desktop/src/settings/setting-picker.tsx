@@ -6,7 +6,6 @@
 
 import type { ComponentProps } from "react";
 
-import { cn } from "@/lib/utils";
 import { Picker } from "@/new-agent/picker";
 import type { Option } from "@maxhq/shared/new-agent/spec";
 
@@ -17,7 +16,7 @@ export type Choice<T extends string> = Option & { readonly value: T };
 export const SettingPicker = <T extends string>({
 	options,
 	onChange,
-	className,
+	className = "max-w-[280px] min-w-[180px]",
 	...rest
 }: Omit<ComponentProps<typeof Picker>, "value" | "options" | "onChange" | "valueOnly"> & {
 	value: T;
@@ -32,6 +31,6 @@ export const SettingPicker = <T extends string>({
 			const found = options.find((option) => option.value === next);
 			if (found) onChange(found.value);
 		}}
-		className={cn("w-[180px]", className)}
+		className={className}
 	/>
 );

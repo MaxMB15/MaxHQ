@@ -48,10 +48,10 @@ import {
 	ClaudeArtifactsCard,
 	CURSOR_USAGE_TERMS,
 	CursorUsageCard,
-	deviceCards,
 	OTHER_AGENTS_TERMS,
 	OtherAgentsCard,
-} from "../device-settings";
+} from "../every-device";
+import { deviceCards } from "../device/cards";
 import { DISPATCHER_TERMS, DispatcherSettingsPage } from "../dispatcher-settings";
 import { DOCK_BADGE_TERMS, DockBadgeSection } from "../dock-badge-settings";
 import { FULL_DISK_ACCESS_TERMS, FullDiskAccessSection } from "../full-disk-access-settings";

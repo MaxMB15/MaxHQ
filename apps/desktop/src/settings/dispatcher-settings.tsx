@@ -17,7 +17,7 @@ import type { EntityKind } from "@maxhq/shared/view/replica";
 
 import { Row, Section } from "./controls";
 import { NoSandboxNote } from "./no-sandbox-note";
-import { type Choice, Pick as Picker } from "./snooze-presets";
+import { type Choice, SettingPicker } from "./setting-picker";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
 /** The card's headings and labels, for the settings search. */
@@ -63,12 +63,11 @@ export const DispatcherSettingsPage = () => {
 				)}
 			>
 				{account ? (
-					<Picker
+					<SettingPicker
 						label={translate("Runs as")}
 						value={account.id}
 						options={options}
 						onChange={(id) => setDispatcherAccount(services, id)}
-						className="w-[220px]"
 					/>
 				) : (
 					<span className="text-[12px] text-muted-foreground">

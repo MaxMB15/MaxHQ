@@ -9,32 +9,33 @@
 // agents that use the most, with how their memory splits or that it keeps
 // growing.
 
-import type { AgentLimits, DeviceId } from "@maxhq/shared/bindings";
-import { t as translate, useI18n } from "@maxhq/shared/i18n";
-import {
-	coreCapOptions,
-	memoryCapDetail,
-	memoryCapFrom,
-	memoryCapOptions,
-	memoryModeDetail,
-	MEMORY_MODES,
-	memoryModeLabel,
-} from "@maxhq/shared/agent-limits/settings";
+import { useViewOf } from "@/app/services";
+import { cn } from "@/lib/utils";
+
 import {
 	deviceLimitsOf,
 	pressurePill,
 	topAgents,
 	usageOnDevice,
 } from "@maxhq/shared/agent-limits/device-usage";
+import {
+	coreCapOptions,
+	MEMORY_MODES,
+	memoryCapDetail,
+	memoryCapFrom,
+	memoryCapOptions,
+	memoryModeDetail,
+	memoryModeLabel,
+} from "@maxhq/shared/agent-limits/settings";
 import { type BarSegment, formatGb, GIB, memoryBar } from "@maxhq/shared/agent-limits/usage";
+import type { AgentLimits, DeviceId } from "@maxhq/shared/bindings";
+import { t as translate, useI18n } from "@maxhq/shared/i18n";
+import type { SettingBlock } from "@maxhq/shared/settings/device-settings";
+import type { PartSave } from "@maxhq/shared/settings/use-device-save";
 import type { EntityKind } from "@maxhq/shared/view/replica";
 
-import { useViewOf } from "@/app/services";
-import { Picker } from "@/new-agent/picker";
-import { cn } from "@/lib/utils";
-
 import { Row, SEG, SEG_ITEM } from "./controls";
-import type { PartSave } from "@maxhq/shared/settings/use-device-save";
+import { SettingPicker } from "./setting-picker";
 
 /** The rows that set the agents' limits on a device. */
 export const AgentLimitRows = ({
@@ -50,8 +51,8 @@ export const AgentLimitRows = ({
 	name: string;
 	os: string | undefined;
 	limits: Required<AgentLimits>;
-	/** Why they can't change now, or null when they can. */
-	why: string | null;
+	/** Whether they can't change now, and why. */
+	why: SettingBlock;
 	/** Why the device can't hold a cap, as its `maxd` says. */
 	capsUnavailable: string | null;
 	/** How many cores the device has, as its `maxd` says, or null when it doesn't. */
@@ -63,7 +64,7 @@ export const AgentLimitRows = ({
 		<>
 			<Row
 				title={translate("When {{name}} runs short of memory", { name })}
-				sub={why ?? memoryModeDetail(limits.memory_mode)}
+				sub={why.reason ?? memoryModeDetail(limits.memory_mode)}
 				note={saver.noteFor("memory_mode")}
 			>
 				<div role="group" aria-label={translate("Memory mode")} className={SEG}>
@@ -72,7 +73,7 @@ export const AgentLimitRows = ({
 							key={mode}
 							type="button"
 							aria-pressed={limits.memory_mode === mode}
-							disabled={why !== null}
+							disabled={why.off}
 							className={cn(SEG_ITEM, "disabled:cursor-default disabled:opacity-60")}
 							onClick={() =>
 								saver.save({ ...limits, memory_mode: mode }, "memory_mode")
@@ -85,10 +86,10 @@ export const AgentLimitRows = ({
 			</Row>
 			<Row
 				title={translate("Also cap agents at")}
-				sub={why ?? memoryCapDetail()}
+				sub={why.reason ?? memoryCapDetail()}
 				note={saver.noteFor("memory_cap_gib")}
 			>
-				<Picker
+				<SettingPicker
 					label={translate("Also cap agents at")}
 					value={String(limits.memory_cap_gib ?? 0)}
 					options={memoryCapOptions(limits.memory_cap_gib)}
@@ -98,14 +99,14 @@ export const AgentLimitRows = ({
 							"memory_cap_gib"
 						)
 					}
-					disabled={why !== null}
+					disabled={why.off}
 				/>
 			</Row>
 			{os === "linux" ? (
 				<Row
 					title={translate("Also cap agents' CPU at")}
 					sub={
-						why ??
+						why.reason ??
 						(capsUnavailable ? (
 							<span className="text-status-busy-text">{capsUnavailable}</span>
 						) : (
@@ -117,7 +118,7 @@ export const AgentLimitRows = ({
 					}
 					note={saver.noteFor("cores")}
 				>
-					<Picker
+					<SettingPicker
 						label={translate("Also cap agents' CPU at")}
 						value={String(limits.cores ?? 0)}
 						options={coreCapOptions(limits.cores, cores)}
@@ -131,7 +132,7 @@ export const AgentLimitRows = ({
 								"cores"
 							);
 						}}
-						disabled={why !== null}
+						disabled={why.off}
 					/>
 				</Row>
 			) : null}

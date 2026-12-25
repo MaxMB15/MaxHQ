@@ -32,6 +32,7 @@ import { useServices, useView } from "@/app/services";
 import { CopyIcon } from "@/components/copy-field";
 import { Marked } from "@/components/marked";
 import { holdsCommand, keyHint, SHORTCUTS } from "@/layout/shortcuts";
+import { flash } from "@/lib/flash";
 import { cn } from "@/lib/utils";
 import { onMac } from "@/native/platform";
 import { togglePalette } from "@/palette/store";
@@ -103,15 +104,6 @@ const rowFor = (card: Element, setting: string | null): HTMLElement | null =>
 		: ([...card.querySelectorAll<HTMLElement>("[data-setting]")].find(
 				(row) => row.dataset.setting === setting
 			) ?? null);
-
-// Lights a row up for a moment, so the eye finds it.
-const flash = (row: HTMLElement): void => {
-	const lit = "color-mix(in srgb, var(--primary) 18%, transparent)";
-	row.animate?.([{ backgroundColor: lit }, { backgroundColor: "transparent" }], {
-		duration: 1600,
-		easing: "ease-in",
-	});
-};
 
 // The view while you search, and nothing otherwise, so the page doesn't
 // render again for every change while you aren't searching.
@@ -195,7 +187,7 @@ const ViewsLabel = () => {
 	useI18n();
 	return (
 		<span className="mx-2.5 mt-4 mb-1 text-[11px] font-[600] tracking-[0.04em] text-muted-foreground uppercase">
-			{translate("Their own views")}
+			{translate("More")}
 		</span>
 	);
 };
@@ -207,7 +199,7 @@ const OwnViewLinks = () => {
 	const services = useServices();
 	const detail = useSettings((s) => s.detail);
 	return (
-		<div role="group" aria-label={translate("Their own views")} className="flex flex-col">
+		<div role="group" aria-label={translate("More")} className="flex flex-col">
 			<ViewsLabel />
 			{ownViews().map((own) => {
 				const on = detail?.kind === own.kind;
@@ -234,11 +226,7 @@ const OwnViewLinks = () => {
 							<kbd className="rounded-[4px] border border-input px-[5px] font-mono text-[11px] text-secondary-foreground">
 								{keyHint(SHORTCUTS.shortcuts)}
 							</kbd>
-						) : (
-							<span aria-hidden className="text-muted-foreground">
-								↗
-							</span>
-						)}
+						) : null}
 					</button>
 				);
 			})}
@@ -307,11 +295,7 @@ const Nav = ({
 			)}
 			{!results ? <OwnViewLinks /> : null}
 			{views.length > 0 ? (
-				<div
-					role="group"
-					aria-label={translate("Their own views")}
-					className="flex flex-col"
-				>
+				<div role="group" aria-label={translate("More")} className="flex flex-col">
 					<ViewsLabel />
 					{views.map((hit) => (
 						<HitItem key={hit.key} hit={hit} />
@@ -396,7 +380,7 @@ const ViewHits = ({ hits }: { hits: readonly Hit[] }) => {
 	useI18n();
 	const services = useServices();
 	return (
-		<Section title={translate("Their own views")}>
+		<Section title={translate("More")}>
 			{hits.map((hit) => (
 				<Row key={hit.key} title={<Marked spans={hit.found.title} />}>
 					<button
@@ -520,7 +504,7 @@ const Page = memo(function Page({
 				{views.length > 0 ? (
 					<GroupSection
 						group="views"
-						label={translate("Their own views")}
+						label={translate("More")}
 						hint={translate("Views that open in place of the page")}
 					>
 						<ViewHits hits={views} />

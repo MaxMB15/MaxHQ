@@ -9,16 +9,18 @@
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { PathField } from "@/paths/path-field";
+
 import {
 	DEFAULT_WORKTREES_FOLDER,
 	type DeviceId,
 	type WorktreeSettings,
 } from "@maxhq/shared/bindings";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
+import type { SettingBlock } from "@maxhq/shared/settings/device-settings";
+import type { PartSave } from "@maxhq/shared/settings/use-device-save";
 import { useWorktreesFolder } from "@maxhq/shared/settings/use-worktrees";
 
 import { FIELD, PRIMARY, Row, SECONDARY, Section, StatusNote } from "./controls";
-import type { PartSave } from "@maxhq/shared/settings/use-device-save";
 import { deviceCardId } from "./store";
 
 /** The card's headings and labels, for the settings search and the guide. */
@@ -41,12 +43,12 @@ export const WorktreesCard = ({
 	name: string;
 	/** The device's settings for worktrees, with the defaults filled in. */
 	shown: Required<WorktreeSettings>;
-	/** Why they can't change now, such as the device being offline. */
-	why: string | null;
+	/** Whether they can't change now, and why. */
+	why: SettingBlock;
 	saver: PartSave<"worktrees">;
 }) => {
 	useI18n();
-	const off = why !== null;
+	const off = why.off;
 	const field = useWorktreesFolder(shown, (next) => saver.save(next, "folder"));
 	return (
 		<Section
@@ -75,7 +77,7 @@ export const WorktreesCard = ({
 					className={cn(FIELD, "text-xs")}
 				/>
 				<p className="selectable text-xs text-muted-foreground">
-					{why ??
+					{why.reason ??
 						translate(
 							"Agents you start in their own worktree get a folder in here, under their project and named after their branch. Ones made before stay where they are. Pick a folder outside your repositories."
 						)}

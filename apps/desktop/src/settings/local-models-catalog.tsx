@@ -8,11 +8,11 @@
 // buttons download, pause, resume, load, unload or delete the file through
 // the device's `maxd`, and Delete asks first, naming the space it frees.
 
-import { useState } from "react";
-
 import { useServices } from "@/app/services";
+import { requestConfirm } from "@/components/confirm";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/tasks/activity";
+import { useAction } from "@maxhq/shared/lib/use-action";
 import type { DeviceId, ModelAction, ModelScore } from "@maxhq/shared/bindings";
 import { formatNumber, t as translate, useI18n } from "@maxhq/shared/i18n";
 import { localModelsOf } from "@maxhq/shared/local-models/models";
@@ -32,13 +32,13 @@ import {
 	fitDetail,
 	fitLabel,
 	formatFileSize,
+	formatMemory,
 	scoreSourceText,
 	speedText,
 } from "@maxhq/shared/local-models/wording";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
 import { ConfirmButton, PRIMARY, SECONDARY, Section, StatusNote } from "./controls";
-import { failureOf, type Note } from "./result";
 
 /**
  * Sends model actions to a device's `maxd`, one at a time, with a note that
@@ -46,24 +46,9 @@ import { failureOf, type Note } from "./result";
  */
 export const useModelAction = (device: DeviceId) => {
 	const { source } = useServices();
-	const [busy, setBusy] = useState(false);
-	const [note, setNote] = useState<Note | null>(null);
-	const send = async (action: ModelAction): Promise<boolean> => {
-		if (busy) return false;
-		setBusy(true);
-		setNote(null);
-		try {
-			const failure = failureOf(await source.modelAction(device, action));
-			if (failure) setNote({ text: failure, error: true });
-			return failure === null;
-		} catch (error) {
-			console.warn(translate("Couldn't change the local models"), error);
-			setNote({ text: translate("Couldn't do it. Try again."), error: true });
-			return false;
-		} finally {
-			setBusy(false);
-		}
-	};
+	const { busy, note, run } = useAction();
+	const send = async (action: ModelAction): Promise<boolean> =>
+		!busy && (await run(null, () => source.modelAction(device, action))) !== null;
 	return { busy, note, send };
 };
 
@@ -100,13 +85,31 @@ const ModelRow = ({
 	disabled: string | null;
 }) => {
 	useI18n();
+	const services = useServices();
 	const { busy, note, send } = useModelAction(device);
 	const shown = modelRow(view, device, row);
 	const estimate = row.estimate;
 	const scores = row.model.scores.filter((s) => s.value !== null);
-	const act = (button: RowButton) => {
+	const large = estimate?.fit === "too_large" ? estimate : null;
+	const act = async (button: RowButton) => {
 		const action = rowModelAction(row, shown, button);
-		if (action) void send(action);
+		if (!action) return;
+		if (button === "download" && large) {
+			const anyway = await requestConfirm(services, {
+				title: translate("Download {{model}} anyway?", { model: row.model.name }),
+				detail: translate(
+					"It needs about {{need}} of memory, and models here may use {{budget}}, so it probably won't load. The download takes {{size}} of disk.",
+					{
+						need: formatMemory(large.need),
+						budget: formatMemory(large.budget),
+						size: formatFileSize(row.file.bytes),
+					}
+				),
+				action: translate("Download"),
+			});
+			if (!anyway) return;
+		}
+		await send(action);
 	};
 	const off = disabled !== null || busy || shown.busy;
 
@@ -135,16 +138,16 @@ const ModelRow = ({
 								label={rowButtonLabel(button)}
 								question={deleteQuestion(row)}
 								confirm={rowButtonLabel(button)}
-								onConfirm={() => act(button)}
+								onConfirm={() => void act(button)}
 								disabled={off}
 							/>
 						) : (
 							<button
 								key={button}
 								type="button"
-								className={button === "download" ? PRIMARY : SECONDARY}
+								className={button === "download" && !large ? PRIMARY : SECONDARY}
 								disabled={off}
-								onClick={() => act(button)}
+								onClick={() => void act(button)}
 							>
 								{rowButtonLabel(button)}
 							</button>

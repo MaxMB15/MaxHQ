@@ -199,7 +199,7 @@ export const LOGIN_STEPS: Record<LoginPage, LoginSteps> = {
 				),
 				t("Under Webhook, untick Active."),
 				t(
-					'Under Repository permissions, set Contents, Issues and Pull requests to "Read and write". Set Actions to "Read-only", so MaxHQ sees runs that wait for your review, and Deployments to "Read and write", so a later version can approve or reject them as you. Metadata becomes "Read-only" on its own. Leave every other repository, organization and account permission at "No access".'
+					'Under Repository permissions, set Contents, Issues and Pull requests to "Read and write". Set Actions to "Read-only", so MaxHQ sees runs that wait for your review, and Deployments to "Read and write", so you can approve or reject them from MaxHQ. Metadata becomes "Read-only" on its own. Leave every other repository, organization and account permission at "No access".'
 				),
 				t(
 					'Under "Where can this GitHub App be installed?", choose "Only on this account".'

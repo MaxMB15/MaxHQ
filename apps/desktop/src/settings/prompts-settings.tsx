@@ -11,27 +11,24 @@
 // device picked at the top of that part. Each group has its own Reset to
 // default, and every timing has its presets and a Custom… value.
 
-import { Menu } from "@base-ui/react/menu";
-import { ClipboardCheck, MessageCircleQuestionMark, Plus, X } from "lucide-react";
-import { type KeyboardEvent, useId, useRef, useState } from "react";
+import { ClipboardCheck, MessageCircleQuestionMark, Plus } from "lucide-react";
+import { useId, useState } from "react";
 
-import { usePromptPrefs, setPromptPrefs } from "@/app/prompt-prefs";
+import { ACCENT, PrimaryButton, WaitingCard } from "@/agent-view/items/card";
+import { setPromptPrefs, usePromptPrefs } from "@/app/prompt-prefs";
 import { useServices, useViewOf } from "@/app/services";
 import { useTheme } from "@/app/theme";
 import { themeStyle } from "@/app/theme-tokens";
-import { ACCENT, PrimaryButton, WaitingCard } from "@/agent-view/items/card";
 import { Switch } from "@/components/ui/switch";
-import { MENU_ITEM, MENU_POPUP } from "@/composer/pickers";
 import { cn } from "@/lib/utils";
-import { Picker } from "@/new-agent/picker";
+
 import { ACTION_WORDS } from "@maxhq/shared/actions/actions";
-import { type PromptSlot, PROMPT_SLOTS } from "@maxhq/shared/actions/colors";
+import { PROMPT_SLOTS, type PromptSlot } from "@maxhq/shared/actions/colors";
 import {
 	ACTION_SETTING_WORDS,
 	type ActionFields,
 	checkOptions,
 	DEFAULT_ACTION_SETTINGS,
-	DEFAULT_PROMPT_PREFS,
 	expiryOptions,
 	fallbackOptions,
 	fallbackReminderOptions,
@@ -42,28 +39,40 @@ import {
 	PROMPT_PREF_WORDS,
 	PROMPT_SWATCHES,
 	type PromptColor,
-	type PromptPrefs,
 	promptColorIn,
+	type PromptPrefs,
 	pulseOptions,
-	REMINDER_PRESETS,
 	rememberOptions,
+	REMINDER_PRESETS,
 	secretOptions,
 	swatchText,
 } from "@maxhq/shared/actions/settings";
 import type { DeviceId } from "@maxhq/shared/bindings";
-import type { EntityKind, ViewState } from "@maxhq/shared/view/replica";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 import { useNow } from "@maxhq/shared/lib/clock";
-import type { Option } from "@maxhq/shared/new-agent/spec";
 import { accountDevices } from "@maxhq/shared/settings/accounts";
+import {
+	LATER_PRESETS,
+	MOST_LATER,
+	MOST_REMINDERS,
+	RANGES,
+} from "@maxhq/shared/settings/custom-number";
 import { settingsWhy } from "@maxhq/shared/settings/device-settings";
-import { minutesText } from "@maxhq/shared/settings/minutes";
+import {
+	COLORS_RESET,
+	defaultColors,
+	defaultTiming,
+	hourOptions,
+	TIMING_RESET,
+} from "@maxhq/shared/settings/prompt-prefs";
 import { savePart, useDeviceSave } from "@maxhq/shared/settings/use-device-save";
 import { deviceLive } from "@maxhq/shared/test-hosts/place";
 import type { Theme } from "@maxhq/shared/theme/theme";
+import type { EntityKind, ViewState } from "@maxhq/shared/view/replica";
 
-import { FIELD, Part, Row, SECONDARY, SEG, SEG_ITEM, Section, StatusNote } from "./controls";
-import type { Note } from "./result";
+import { Part, Row, Section, SEG, SEG_ITEM } from "./controls";
+import { MinutesList, PresetPick, ResetRow } from "./preset-pick";
+import { SettingPicker } from "./setting-picker";
 
 /** The card's headings and labels, as their keys, for the settings search and the guide. */
 export const PROMPTS_TERMS: readonly string[] = [
@@ -93,45 +102,6 @@ export const PROMPTS_TERMS: readonly string[] = [
 // What the timings read from the view: the devices, how they're reached,
 // and their settings.
 const KINDS: readonly EntityKind[] = ["device", "device_link", "device_settings"];
-
-/** The value a picker's Custom… entry has, which no preset uses. */
-const CUSTOM = "custom";
-
-/** The times Later and the reminders offer to add, in minutes. */
-const LATER_PRESETS = [5, 10, 15, 30, 60, 120, 180, 240, 480] as const;
-
-/** The most Later times this Mac keeps, as the stored picks read back. */
-const MAX_LATER = 6;
-
-/** The most reminders a device keeps. */
-const MAX_REMINDERS = 8;
-
-/** The longest custom time to add to a list, in minutes: a week. */
-const WEEK_MINUTES = 7 * 24 * 60;
-
-// The reset button of a group, quieter than the controls it resets.
-const RESET = cn(SECONDARY, "h-7 px-2.5 text-[12px]");
-
-/** A footer under a group with its Reset to default, and how a save went. */
-export const ResetRow = ({
-	onReset,
-	disabled,
-	note,
-}: {
-	onReset: () => void;
-	disabled: boolean;
-	note?: Note | null;
-}) => {
-	useI18n();
-	return (
-		<div className="flex items-center justify-end gap-2.5 border-t border-sidebar-border px-4 py-2.5">
-			<StatusNote note={note ?? null} />
-			<button type="button" className={RESET} disabled={disabled} onClick={onReset}>
-				{ACTION_SETTING_WORDS.reset}
-			</button>
-		</div>
-	);
-};
 
 // Colors.
 
@@ -262,9 +232,6 @@ const ColorsPart = ({ prefs }: { prefs: PromptPrefs }) => {
 		},
 		action: { title: PROMPT_PREF_WORDS.actionColor, hint: PROMPT_PREF_WORDS.actionColorHint },
 	};
-	const kept =
-		prefs.question === DEFAULT_PROMPT_PREFS.question &&
-		prefs.action === DEFAULT_PROMPT_PREFS.action;
 	return (
 		<Part title={translate("Colors")} hint={translate("Green and orange by default")}>
 			{PROMPT_SLOTS.map((slot) => (
@@ -288,14 +255,8 @@ const ColorsPart = ({ prefs }: { prefs: PromptPrefs }) => {
 				<PreviewPane theme="dark" />
 			</div>
 			<ResetRow
-				disabled={kept}
-				onReset={() =>
-					setPromptPrefs({
-						...prefs,
-						question: DEFAULT_PROMPT_PREFS.question,
-						action: DEFAULT_PROMPT_PREFS.action,
-					})
-				}
+				disabled={defaultColors(prefs)}
+				onReset={() => setPromptPrefs({ ...prefs, ...COLORS_RESET })}
 			/>
 		</Part>
 	);
@@ -303,313 +264,9 @@ const ColorsPart = ({ prefs }: { prefs: PromptPrefs }) => {
 
 // Times.
 
-/** How a custom time is typed: its unit, and the least and most it takes. */
-export type Custom = { readonly unit: string; readonly least: number; readonly most: number };
-
-export const minutes = (least: number, most: number): Custom => ({
-	get unit() {
-		return translate("minutes");
-	},
-	least,
-	most,
-});
-
-const hours = (least: number, most: number): Custom => ({
-	get unit() {
-		return translate("hours");
-	},
-	least,
-	most,
-});
-
-export const seconds = (least: number, most: number): Custom => ({
-	get unit() {
-		return translate("seconds");
-	},
-	least,
-	most,
-});
-
-/** A whole number typed for a custom time, or why it isn't one. */
-const typedNumber = (
-	text: string,
-	custom: Custom
-): { ok: true; value: number } | { ok: false; reason: string } => {
-	const value = Number(text.trim());
-	if (!text.trim() || !Number.isInteger(value))
-		return { ok: false, reason: translate("Type a whole number.") };
-	if (value < custom.least || value > custom.most)
-		return {
-			ok: false,
-			reason: translate("Pick from {{least, number}} to {{most, number}}.", {
-				least: custom.least,
-				most: custom.most,
-			}),
-		};
-	return { ok: true, value };
-};
-
-/**
- * Whether a field for a custom value shows in place of the list it was
- * picked from, and who has the focus around that. A list that closes gives
- * the focus back to its button, and with the button gone to whatever had it
- * before, such as the composer behind the window. So it keeps out of the
- * way once `start` ran, and the field takes the focus as it shows. After the
- * field the button takes it back.
- */
-const useTyping = () => {
-	const [typing, setTyping] = useState(false);
-	const [typed, setTyped] = useState(false);
-	const started = useRef(false);
-	return {
-		typing,
-		start: () => {
-			started.current = true;
-			setTyping(true);
-		},
-		stop: () => {
-			started.current = false;
-			setTyping(false);
-			setTyped(true);
-		},
-		/** For the list, which asks as it closes. */
-		finalFocus: () => !started.current,
-		/** For the list's button. */
-		autoFocus: typed,
-	};
-};
-
-/** A number typed in place of a picker, for Custom…. Enter keeps it and Esc leaves it. */
-const CustomNumber = ({
-	label,
-	start,
-	custom,
-	onDone,
-	onCancel,
-}: {
-	label: string;
-	start: number;
-	custom: Custom;
-	onDone: (value: number) => void;
-	onCancel: () => void;
-}) => {
-	useI18n();
-	const [text, setText] = useState(String(start));
-	const [wrong, setWrong] = useState<string | null>(null);
-	const commit = () => {
-		const typed = typedNumber(text, custom);
-		if (typed.ok) onDone(typed.value);
-		else setWrong(typed.reason);
-	};
-	return (
-		<span className="flex items-center gap-2 text-xs text-muted-foreground">
-			{wrong ? (
-				<span role="alert" className="text-[11.5px] text-status-error-text">
-					{wrong}
-				</span>
-			) : null}
-			<input
-				aria-label={label}
-				autoFocus
-				inputMode="numeric"
-				value={text}
-				spellCheck={false}
-				autoComplete="off"
-				onChange={(event) => {
-					setText(event.target.value);
-					setWrong(null);
-				}}
-				onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
-					if (event.key === "Enter") {
-						event.preventDefault();
-						commit();
-					} else if (event.key === "Escape") {
-						event.preventDefault();
-						event.stopPropagation();
-						onCancel();
-					}
-				}}
-				className={cn(FIELD, "h-7 w-[72px] text-right tabular-nums")}
-			/>
-			{custom.unit}
-			<button type="button" className={RESET} onClick={commit}>
-				{translate("OK")}
-			</button>
-		</span>
-	);
-};
-
-/** A picker of presets with Custom… after them, which turns it into a field. */
-export const PresetPick = ({
-	label,
-	value,
-	options,
-	custom,
-	onPick,
-	disabled = false,
-}: {
-	label: string;
-	value: number;
-	options: readonly Option[];
-	custom: Custom;
-	onPick: (value: number) => void;
-	disabled?: boolean;
-}) => {
-	useI18n();
-	const { typing, start, stop, finalFocus, autoFocus } = useTyping();
-	if (typing && !disabled) {
-		return (
-			<CustomNumber
-				label={label}
-				start={value}
-				custom={custom}
-				onDone={(typed) => {
-					stop();
-					onPick(typed);
-				}}
-				onCancel={stop}
-			/>
-		);
-	}
-	return (
-		<Picker
-			label={label}
-			value={String(value)}
-			options={[...options, { value: CUSTOM, label: PROMPT_PREF_WORDS.custom }]}
-			onChange={(picked) => {
-				if (picked === CUSTOM) start();
-				else onPick(Number(picked));
-			}}
-			finalFocus={finalFocus}
-			autoFocus={autoFocus}
-			disabled={disabled}
-		/>
-	);
-};
-
-/**
- * Times in minutes as chips, each with its ×, and Add with the presets not
- * there yet and Custom…. `keepOne` keeps the last chip, for a list that
- * can't be empty.
- */
-const MinutesList = ({
-	label,
-	values,
-	presets,
-	most,
-	keepOne = false,
-	onChange,
-	disabled = false,
-}: {
-	label: string;
-	values: readonly number[];
-	presets: readonly number[];
-	/** How many it holds at most. */
-	most: number;
-	keepOne?: boolean;
-	onChange: (values: number[]) => void;
-	disabled?: boolean;
-}) => {
-	useI18n();
-	const { typing, start, stop, finalFocus, autoFocus } = useTyping();
-	const add = (value: number) => onChange([...new Set([...values, value])].sort((a, b) => a - b));
-	const left = presets.filter((preset) => !values.includes(preset));
-	return (
-		<div
-			role="group"
-			aria-label={label}
-			className="flex flex-wrap items-center justify-end gap-1.5"
-		>
-			{values.length === 0 ? (
-				<span className="text-[12px] text-muted-foreground">{translate("None")}</span>
-			) : null}
-			{values.map((value) => (
-				<span
-					key={value}
-					className="inline-flex h-6 items-center gap-1 rounded-full border border-input bg-secondary pr-1 pl-2.5 text-[12px] text-foreground"
-				>
-					{minutesText(value)}
-					<button
-						type="button"
-						aria-label={translate("Remove {{time}}", { time: minutesText(value) })}
-						disabled={disabled || (keepOne && values.length === 1)}
-						onClick={() => onChange(values.filter((each) => each !== value))}
-						className="grid size-4 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-default disabled:opacity-40"
-					>
-						<X aria-hidden size={10} strokeWidth={2.6} />
-					</button>
-				</span>
-			))}
-			{typing && !disabled ? (
-				<CustomNumber
-					label={label}
-					start={values[values.length - 1] ?? 30}
-					custom={minutes(1, WEEK_MINUTES)}
-					onDone={(typed) => {
-						stop();
-						add(typed);
-					}}
-					onCancel={stop}
-				/>
-			) : values.length < most ? (
-				<Menu.Root>
-					<Menu.Trigger
-						autoFocus={autoFocus}
-						disabled={disabled}
-						className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border border-dashed border-input px-2.5 text-[12px] text-secondary-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-60"
-					>
-						<Plus aria-hidden size={11} strokeWidth={2.4} />
-						{translate("Add")}
-					</Menu.Trigger>
-					<Menu.Portal>
-						<Menu.Positioner
-							side="bottom"
-							align="end"
-							sideOffset={6}
-							className="z-[140]"
-						>
-							<Menu.Popup
-								finalFocus={finalFocus}
-								className={cn(MENU_POPUP, "w-auto min-w-[160px] text-[12.5px]")}
-							>
-								{left.map((preset) => (
-									<Menu.Item
-										key={preset}
-										className={MENU_ITEM}
-										label={minutesText(preset)}
-										onClick={() => add(preset)}
-									>
-										{minutesText(preset)}
-									</Menu.Item>
-								))}
-								<Menu.Item
-									className={MENU_ITEM}
-									label={PROMPT_PREF_WORDS.custom}
-									onClick={start}
-								>
-									{PROMPT_PREF_WORDS.custom}
-								</Menu.Item>
-							</Menu.Popup>
-						</Menu.Positioner>
-					</Menu.Portal>
-				</Menu.Root>
-			) : null}
-		</div>
-	);
-};
-
-const HOURS: readonly Option[] = Array.from({ length: 24 }, (_, hour) => ({
-	value: String(hour),
-	label: `${String(hour).padStart(2, "0")}:00`,
-}));
-
 /** How a new action's row pulses and what Later offers, on this Mac. */
 const NeedsYouPart = ({ prefs }: { prefs: PromptPrefs }) => {
 	useI18n();
-	const kept =
-		prefs.pulseMinutes === DEFAULT_PROMPT_PREFS.pulseMinutes &&
-		prefs.morningHour === DEFAULT_PROMPT_PREFS.morningHour &&
-		prefs.laterMinutes.join() === DEFAULT_PROMPT_PREFS.laterMinutes.join();
 	return (
 		<Part title={translate("Needs you")}>
 			<Row title={PROMPT_PREF_WORDS.pulse} sub={PROMPT_PREF_WORDS.pulseHint}>
@@ -617,7 +274,7 @@ const NeedsYouPart = ({ prefs }: { prefs: PromptPrefs }) => {
 					label={PROMPT_PREF_WORDS.pulse}
 					value={prefs.pulseMinutes}
 					options={pulseOptions(prefs.pulseMinutes)}
-					custom={minutes(0, 24 * 60)}
+					range={RANGES.pulse}
 					onPick={(pulseMinutes) => setPromptPrefs({ ...prefs, pulseMinutes })}
 				/>
 			</Row>
@@ -626,29 +283,23 @@ const NeedsYouPart = ({ prefs }: { prefs: PromptPrefs }) => {
 					label={PROMPT_PREF_WORDS.later}
 					values={prefs.laterMinutes}
 					presets={LATER_PRESETS}
-					most={MAX_LATER}
+					range={RANGES.later}
+					most={MOST_LATER}
 					keepOne
 					onChange={(laterMinutes) => setPromptPrefs({ ...prefs, laterMinutes })}
 				/>
 			</Row>
 			<Row title={PROMPT_PREF_WORDS.morning}>
-				<Picker
+				<SettingPicker
 					label={PROMPT_PREF_WORDS.morning}
 					value={String(prefs.morningHour)}
-					options={HOURS}
+					options={hourOptions()}
 					onChange={(hour) => setPromptPrefs({ ...prefs, morningHour: Number(hour) })}
 				/>
 			</Row>
 			<ResetRow
-				disabled={kept}
-				onReset={() =>
-					setPromptPrefs({
-						...prefs,
-						pulseMinutes: DEFAULT_PROMPT_PREFS.pulseMinutes,
-						laterMinutes: DEFAULT_PROMPT_PREFS.laterMinutes,
-						morningHour: DEFAULT_PROMPT_PREFS.morningHour,
-					})
-				}
+				disabled={defaultTiming(prefs)}
+				onReset={() => setPromptPrefs({ ...prefs, ...TIMING_RESET })}
 			/>
 		</Part>
 	);
@@ -687,7 +338,8 @@ const TimingRows = ({
 					label={W.reminders}
 					values={shown.reminders}
 					presets={REMINDER_PRESETS}
-					most={MAX_REMINDERS}
+					range={RANGES.reminder}
+					most={MOST_REMINDERS}
 					onChange={(reminders) => save("reminders", reminders)}
 					disabled={off}
 				/>
@@ -705,7 +357,7 @@ const TimingRows = ({
 					label={W.fallback}
 					value={shown.fallback_minutes}
 					options={fallbackOptions(shown.fallback_minutes)}
-					custom={minutes(1, 1440)}
+					range={RANGES.fallback}
 					onPick={(fallback_minutes) => save("fallback_minutes", fallback_minutes)}
 					disabled={off}
 				/>
@@ -719,7 +371,7 @@ const TimingRows = ({
 					label={W.fallbackReminder}
 					value={shown.fallback_reminder_minutes}
 					options={fallbackReminderOptions(shown.fallback_reminder_minutes)}
-					custom={minutes(0, 1440)}
+					range={RANGES.fallbackReminder}
 					onPick={(fallback_reminder_minutes) =>
 						save("fallback_reminder_minutes", fallback_reminder_minutes)
 					}
@@ -731,7 +383,7 @@ const TimingRows = ({
 					label={W.expiry}
 					value={shown.expiry_hours}
 					options={expiryOptions(shown.expiry_hours)}
-					custom={hours(0, 24 * 365)}
+					range={RANGES.expiry}
 					onPick={(expiry_hours) => save("expiry_hours", expiry_hours)}
 					disabled={off}
 				/>
@@ -741,7 +393,7 @@ const TimingRows = ({
 					label={W.hold}
 					value={shown.hold_seconds}
 					options={holdOptions(shown.hold_seconds)}
-					custom={seconds(0, 300)}
+					range={RANGES.hold}
 					onPick={(hold_seconds) => save("hold_seconds", hold_seconds)}
 					disabled={off}
 				/>
@@ -751,7 +403,7 @@ const TimingRows = ({
 					label={W.secret}
 					value={shown.secret_hours}
 					options={secretOptions(shown.secret_hours)}
-					custom={hours(1, 24 * 30)}
+					range={RANGES.secret}
 					onPick={(secret_hours) => save("secret_hours", secret_hours)}
 					disabled={off}
 				/>
@@ -761,7 +413,7 @@ const TimingRows = ({
 					label={W.check}
 					value={shown.check_seconds}
 					options={checkOptions(shown.check_seconds)}
-					custom={seconds(2, 300)}
+					range={RANGES.check}
 					onPick={(check_seconds) => save("check_seconds", check_seconds)}
 					disabled={off}
 				/>
@@ -771,7 +423,7 @@ const TimingRows = ({
 					label={W.maxOpen}
 					value={shown.max_open}
 					options={maxOpenOptions(shown.max_open)}
-					custom={{ unit: "", least: 1, most: 10 }}
+					range={RANGES.maxOpen}
 					onPick={(max_open) => save("max_open", max_open)}
 					disabled={off}
 				/>
@@ -781,7 +433,7 @@ const TimingRows = ({
 					label={W.remember}
 					value={shown.remember_hours}
 					options={rememberOptions(shown.remember_hours)}
-					custom={hours(1, 24 * 30)}
+					range={RANGES.remember}
 					onPick={(remember_hours) => save("remember_hours", remember_hours)}
 					disabled={off}
 				/>

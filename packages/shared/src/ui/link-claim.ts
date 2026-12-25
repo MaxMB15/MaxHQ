@@ -171,10 +171,15 @@ export const FORGET_IDENTITY = "Forget this device's identity";
 
 /** The line by the forget button. */
 export const forgetNote = (link: string, device: string): string =>
-	t("{{link}} reaches {{device}}. If you forget that, MaxHQ asks you at its next hello ", {
-		link: link,
-		device: device,
-	}) + t("when another link knows the device it names.");
+	link === device
+		? t(
+				"MaxHQ knows this link by the device it reached first. Forget that after you reinstall or replace {{link}}, and MaxHQ asks which device it is.",
+				{ link }
+			)
+		: t(
+				"MaxHQ knows {{link}} as {{device}}. Forget that after you reinstall or replace it, and MaxHQ asks which device it is.",
+				{ link, device }
+			);
 
 /** A held link's dot alone, or undefined when it isn't held. */
 export const heldLook = (link: DeviceLink): ConnectionLook | undefined =>

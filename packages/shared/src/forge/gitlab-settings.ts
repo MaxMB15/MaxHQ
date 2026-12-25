@@ -22,6 +22,7 @@ import {
 import { t } from "../i18n";
 import type { Option } from "../new-agent/spec";
 import { minuteOptions } from "../settings/minutes";
+import { presetOptions } from "../settings/presets";
 import type { ViewState } from "../view/replica";
 import { linkForDevice } from "../view/select";
 
@@ -108,16 +109,6 @@ export const BACKSTOP_PRESETS = [5, 15, 30, 60] as const;
 export const requestsText = (requests: number): string =>
 	requests === 0 ? t("None") : t("{{count, number}} request", { count: requests });
 
-/** The presets and a value set elsewhere, as options, in order. */
-const optionsOf = (
-	offered: readonly number[],
-	current: number,
-	text: (value: number) => string
-): Option[] =>
-	(offered.includes(current) ? [...offered] : [...offered, current])
-		.sort((a, b) => a - b)
-		.map((value) => ({ value: String(value), label: text(value) }));
-
 /** How often a project's open list is read. */
 export const listOptions = (current: number): Option[] => minuteOptions(LIST_PRESETS, current);
 
@@ -136,11 +127,11 @@ export const backstopOptions = (current: number): Option[] =>
 
 /** How much of each hour is left for you. */
 export const reserveHourOptions = (current: number): Option[] =>
-	optionsOf(RESERVE_HOUR_PRESETS, current, requestsText);
+	presetOptions(RESERVE_HOUR_PRESETS, current, requestsText);
 
 /** How much of each minute is left for you. */
 export const reserveMinuteOptions = (current: number): Option[] =>
-	optionsOf(RESERVE_MINUTE_PRESETS, current, requestsText);
+	presetOptions(RESERVE_MINUTE_PRESETS, current, requestsText);
 
 /** The labels and one-line hints for each setting, in the interface's language. */
 export const GITLAB_SETTING_WORDS = {

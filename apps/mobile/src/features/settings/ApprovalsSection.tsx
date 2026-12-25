@@ -51,6 +51,7 @@ import {
 	withMuted,
 } from "@maxhq/shared/run-gates/settings";
 import { deviceName } from "@maxhq/shared/view/select";
+import { RANGES } from "@maxhq/shared/settings/custom-number";
 
 import { useServices, useView } from "../../services";
 import { color, size } from "../../theme";
@@ -62,10 +63,7 @@ import { GatedToggle } from "../test-hosts/parts";
 import {
 	allDefault,
 	AUTO,
-	EVERY_RANGE,
-	FINISHED_RANGE,
 	pickOptions,
-	PIPELINE_DAYS_RANGE,
 	resetChanges,
 	savedSettings,
 	targetDevice,
@@ -176,7 +174,7 @@ export const ApprovalsSection = () => {
 					sub={RUN_GATE_SETTING_WORDS.everyHint}
 					value={fields.every_seconds}
 					options={everyOptions(fields.every_seconds)}
-					range={EVERY_RANGE}
+					range={RANGES.gateEvery}
 					off={targetOff}
 					onSave={(seconds) => save({ ...fields, every_seconds: everyInRange(seconds) })}
 				/>
@@ -226,7 +224,7 @@ export const ApprovalsSection = () => {
 					sub={RUN_GATE_SETTING_WORDS.finishedHint}
 					value={fields.finished_minutes}
 					options={finishedOptions(fields.finished_minutes)}
-					range={FINISHED_RANGE}
+					range={RANGES.gateFinished}
 					off={targetOff}
 					onSave={(minutes) =>
 						save({ ...fields, finished_minutes: finishedInRange(minutes) })
@@ -318,7 +316,7 @@ export const ApprovalsSection = () => {
 								sub={RUN_GATE_SETTING_WORDS.pipelineDaysHint}
 								value={gitlabFields.pipeline_days}
 								options={pipelineDayOptions(gitlabFields.pipeline_days)}
-								range={PIPELINE_DAYS_RANGE}
+								range={RANGES.pipelineDays}
 								off={gitlabOff}
 								onSave={(days) =>
 									saveGitlab((kept) => ({

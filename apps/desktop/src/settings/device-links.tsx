@@ -6,14 +6,14 @@
 // it again. A device that waits hears once it's back.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
 
 import { useServices } from "@/app/services";
+import { useAction } from "@maxhq/shared/lib/use-action";
 import type { DeviceId, PeerLink } from "@maxhq/shared/bindings";
 import { linkAction, linkSub } from "@maxhq/shared/settings/device-links";
 
-import { Row, SECONDARY, Section, StatusNote } from "./controls";
-import { failureOf, type Note } from "./result";
+import { ConfirmButton, Row, SECONDARY, Section } from "./controls";
+import { failureOf } from "./result";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
 const LINKS = "device-links";
@@ -27,29 +27,17 @@ export const DeviceLinks = ({ device, name }: { device: DeviceId; name: string }
 		queryKey: [LINKS, device],
 		queryFn: () => source.listDeviceLinks(device),
 	});
-	const [busy, setBusy] = useState<DeviceId | null>(null);
-	const [note, setNote] = useState<{ peer: DeviceId; note: Note } | null>(null);
+	const { busy, noteAt, run } = useAction();
 	const result = links.data;
 	if (!result || (result.status === "ok" && result.data.length === 0)) return null;
 
 	const press = async (link: PeerLink) => {
-		const { on } = linkAction(link);
-		setBusy(link.peer);
-		setNote(null);
-		try {
-			const failure = failureOf(await source.setDeviceLink(device, link.peer, on));
-			if (failure) setNote({ peer: link.peer, note: { text: failure, error: true } });
-		} catch (error) {
-			console.warn(translate("Couldn't change a device link"), error);
-			setNote({
-				peer: link.peer,
-				note: { text: translate("Couldn't change it. Try again."), error: true },
-			});
-		} finally {
-			setBusy(null);
-			// Both devices' lists change.
-			await queries.invalidateQueries({ queryKey: [LINKS] });
-		}
+		await run(null, () => source.setDeviceLink(device, link.peer, linkAction(link).on), {
+			at: link.peer,
+			failed: translate("Couldn't change it. Try again."),
+		});
+		// Both devices' lists change.
+		await queries.invalidateQueries({ queryKey: [LINKS] });
 	};
 
 	return (
@@ -66,17 +54,30 @@ export const DeviceLinks = ({ device, name }: { device: DeviceId; name: string }
 						key={link.peer}
 						title={<span className="selectable">{link.name}</span>}
 						sub={linkSub(link)}
+						note={noteAt(link.peer)}
 					>
-						<StatusNote note={note?.peer === link.peer ? note.note : null} />
-						<button
-							type="button"
-							className={SECONDARY}
-							aria-label={`${linkAction(link).label} ${link.name}`}
-							disabled={busy !== null}
-							onClick={() => void press(link)}
-						>
-							{linkAction(link).label}
-						</button>
+						{linkAction(link).on ? (
+							<button
+								type="button"
+								className={SECONDARY}
+								aria-label={`${linkAction(link).label} ${link.name}`}
+								disabled={busy}
+								onClick={() => void press(link)}
+							>
+								{linkAction(link).label}
+							</button>
+						) : (
+							<ConfirmButton
+								label={linkAction(link).label}
+								name={`${linkAction(link).label} ${link.name}`}
+								question={translate(
+									"Agents on the two can't reach each other then."
+								)}
+								confirm={translate("Remove link")}
+								disabled={busy}
+								onConfirm={() => void press(link)}
+							/>
+						)}
 					</Row>
 				))
 			)}

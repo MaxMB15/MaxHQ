@@ -22,6 +22,7 @@ import { t } from "../i18n";
 import type { Option } from "../new-agent/spec";
 import { plural } from "../status/format";
 import type { ViewState } from "../view/replica";
+import { presetOptions } from "./presets";
 
 /** The setting with every value filled in. */
 export type Remembered = { readonly days: number; readonly count: number };
@@ -77,28 +78,13 @@ export const rememberDaysText = (days: number): string =>
 /** The count in words, such as "8 addresses". */
 export const rememberedCountText = (count: number): string => plural(count, "address", "addresses");
 
-/**
- * The options from `offered` with `current` among them, so a value set
- * elsewhere still shows, in `offered`'s order with 0 kept last.
- */
-const withCurrent = (
-	offered: readonly number[],
-	current: number,
-	text: (value: number) => string
-): Option[] => {
-	const rank = (value: number) => (value === 0 ? Infinity : value);
-	return (offered.includes(current) ? [...offered] : [...offered, current])
-		.sort((a, b) => rank(a) - rank(b))
-		.map((value) => ({ value: String(value), label: text(value) }));
-};
-
 /** The days to pick from, Off last. */
 export const rememberDaysOptions = (current: number): Option[] =>
-	withCurrent(REMEMBER_DAYS, current, rememberDaysText);
+	presetOptions(REMEMBER_DAYS, current, rememberDaysText);
 
 /** The counts to pick from. */
 export const rememberedCountOptions = (current: number): Option[] =>
-	withCurrent(REMEMBERED_COUNTS, current, rememberedCountText);
+	presetOptions(REMEMBERED_COUNTS, current, rememberedCountText);
 
 /** The card's words, for the settings pages, their search and the guide. */
 export const REMEMBERED_WORDS = {

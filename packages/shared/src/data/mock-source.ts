@@ -2155,6 +2155,11 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 			retry(link);
 			return OK;
 		},
+		renameDevice: async (link, name) => {
+			if (!has("device_link", link)) return notFound(`device ${link}`);
+			update((e) => (e.entity === "device_link" && e.id === link ? { ...e, name } : e));
+			return OK;
+		},
 		// The app forgets the device, and its link leaves the view. This Mac stays.
 		removeDevice: async (link) => {
 			const e = current.get(`device_link:${link}`);

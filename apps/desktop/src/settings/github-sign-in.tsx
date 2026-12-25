@@ -31,7 +31,7 @@ import { deviceName } from "@maxhq/shared/view/select";
 import { PRIMARY, Row, SECONDARY, Section, StatusNote } from "./controls";
 import { type ForgetWords, Forget } from "./login-parts";
 import { heldOf } from "./logins";
-import { Pick } from "./snooze-presets";
+import { SettingPicker } from "./setting-picker";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
 export { appSettingsUrl, defaultHolder };
@@ -221,7 +221,7 @@ const SignInFlow = () => {
 				}
 			/>
 			{devices.length > 1 && holder ? (
-				<Pick
+				<SettingPicker
 					label={translate("Device")}
 					value={holder}
 					options={devices.map((d) => ({ value: d.device, label: d.name }))}

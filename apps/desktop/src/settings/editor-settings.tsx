@@ -21,7 +21,7 @@ import { BUSY_SEND_WORDS, type BusySend } from "@maxhq/shared/composer/send";
 
 import { Row, Section } from "./controls";
 import { HeicRow } from "./heic-setting";
-import { type Choice, Pick as Picker } from "./snooze-presets";
+import { type Choice, SettingPicker } from "./setting-picker";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
 // The picker's values: "last", "none", or "editor:" and an editor's id.
@@ -73,15 +73,14 @@ export const OpenInSettings = () => {
 			<Row
 				title={translate("Default editor")}
 				sub={translate(
-					"Which editor the Open in button and the buttons on file rows use. Last used is the one you opened last, and so is a set editor this Mac doesn't have. None hides those buttons."
+					"Which editor the Open in button and the buttons on file rows use. If this Mac doesn't have the one you pick, they use the last one you opened. None hides the buttons."
 				)}
 			>
-				<Picker
+				<SettingPicker
 					label={translate("Default editor")}
 					value={valueOf(fixed)}
 					options={options}
 					onChange={(value) => setDefaultEditor(services, choiceOf(value))}
-					className="w-[180px]"
 				/>
 			</Row>
 		</Section>
@@ -146,7 +145,7 @@ export const ComposerSettings = () => {
 				title={translate("While an agent works, Enter")}
 				sub={`${BUSY_SEND_WORDS[busySend].line} ${otherKey(busySend)}`}
 			>
-				<Picker
+				<SettingPicker
 					label={translate("While an agent works, Enter")}
 					value={busySend}
 					options={(["queue", "steer"] as const).map((value) => ({
@@ -154,7 +153,6 @@ export const ComposerSettings = () => {
 						label: BUSY_SEND_WORDS[value].label,
 					}))}
 					onChange={(value) => setTypingPrefs(services, { busySend: value })}
-					className="w-[180px]"
 				/>
 			</Row>
 			<Row

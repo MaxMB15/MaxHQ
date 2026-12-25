@@ -27,6 +27,7 @@ import { useServices, useView } from "@/app/services";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/tasks/activity";
+import { useAction } from "@maxhq/shared/lib/use-action";
 import type { DeviceId, ModelServer } from "@maxhq/shared/bindings";
 import type { ActionResult } from "@maxhq/shared/data/source";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
@@ -76,7 +77,7 @@ import {
 	useSignInAgain,
 } from "./local-models-openrouter";
 import { SecretField } from "./login-parts";
-import { failureOf, type Note, scrub } from "./result";
+import { type Note, scrub } from "./result";
 
 /** A server's last test, in red when it failed. */
 const ProbeLine = ({ server }: { server: Pick<ModelServer, "probe" | "cloud"> }) => {
@@ -263,8 +264,7 @@ const AddServerForm = ({
 	const [url, setUrl] = useState(preset?.url ?? "");
 	const [typed, setTyped] = useState(false);
 	const [found, setFound] = useState<ProbeFindings | null>(null);
-	const [busy, setBusy] = useState(false);
-	const [note, setNote] = useState<Note | null>(null);
+	const { busy, note, run: act } = useAction();
 	const [cloud, setCloud] = useState(false);
 	const [cloudTouched, setCloudTouched] = useState(false);
 	const cloudSwitch = useView((s) => takesCloudServers(s.view, device)) && !preset;
@@ -275,30 +275,9 @@ const AddServerForm = ({
 	const problem = serverUrlProblem(url);
 	const ready = canAddServer(url) && !busy && (!preset || typed);
 
-	/** Sends one action, and says why it failed. */
-	const run = async (
-		send: () => Promise<ActionResult>,
-		secret: string
-	): Promise<ActionResult | null> => {
-		setBusy(true);
-		setNote(null);
-		try {
-			const result = await send();
-			const failure = failureOf(result);
-			if (failure) {
-				setNote({ text: scrub(failure, secret), error: true });
-				return null;
-			}
-			return result;
-		} catch (error) {
-			const reason = error instanceof Error ? error.message : String(error);
-			console.warn(translate("Couldn't change the servers:"), scrub(reason, secret));
-			setNote({ text: translate("Couldn't do it. Try again."), error: true });
-			return null;
-		} finally {
-			setBusy(false);
-		}
-	};
+	/** Sends one action. The reason it failed shows without the secret. */
+	const run = (send: () => Promise<ActionResult>, secret: string) =>
+		act(null, send, { say: (reason) => scrub(reason, secret) });
 
 	/** Tests the URL with the token typed, which stays in its field for Add. */
 	const test = async () => {

@@ -27,7 +27,6 @@ import type {
 	PermissionMode,
 	UnmarkedWork,
 } from "@maxhq/shared/bindings";
-import { failureOf } from "@maxhq/shared/data/failure";
 import type { KeepAwake, Placement } from "@maxhq/shared/fleet/wire";
 import { wordingFor } from "@maxhq/shared/lib/os";
 import { modeOptions } from "@maxhq/shared/new-agent/spec";
@@ -46,7 +45,6 @@ import { moveLimitRows, moveLimitsHint } from "@maxhq/shared/settings/move-limit
 import { resetNoticeOptions } from "@maxhq/shared/settings/reset-notice";
 import {
 	DEFAULT_REPEAT_MINUTES,
-	MAX_REPEAT_MINUTES,
 	REPEAT_ALERT_WORDS,
 	repeatAlertOptions,
 	repeatInRange,
@@ -54,7 +52,6 @@ import {
 import { UNMARKED_WORK_OPTIONS, unmarkedWorkHint } from "@maxhq/shared/settings/unmarked-work";
 import {
 	DEFAULT_QUIET_MINUTES,
-	MAX_QUIET_MINUTES,
 	quietInRange,
 	WORKFLOW_QUIET_WORDS,
 	workflowQuietOptions,
@@ -70,6 +67,7 @@ import { skillLibrary } from "@maxhq/shared/skills/library";
 import { deviceName } from "@maxhq/shared/view/select";
 
 import { useCheckoutFolder } from "@maxhq/shared/settings/use-worktrees";
+import { RANGES } from "@maxhq/shared/settings/custom-number";
 
 import { useServices } from "../../services";
 import { font, size } from "../../theme";
@@ -77,7 +75,7 @@ import { Card } from "../../ui/Card";
 import { confirm } from "../../ui/choose";
 import { autoConsent } from "../agent/auto-consent";
 import { Button } from "../../ui/Button";
-import { Buttons, CardBody, Muted } from "../devices/section";
+import { Buttons, CardBody, Muted, useAction } from "../devices/section";
 import { PresetRow } from "./custom-value";
 import { CompactAtRows, EffortRows } from "./device-effort";
 import { missingAccessRow } from "./device-settings";
@@ -177,7 +175,7 @@ export const GuidanceCard = ({ view, device, lets, why, saver }: CardProps) => {
 
 export const InboxCard = ({ lets, why, saver }: CardProps) => {
 	const { t } = useI18n();
-	const { shown, save, noteFor, setNote } = saver;
+	const { shown, save, noteFor, reject } = saver;
 	const off = isOff(why.inbox, lets);
 	return (
 		<Card title={t("Inbox")} note={t("Idle agents settle after 5 days by default")}>
@@ -195,7 +193,7 @@ export const InboxCard = ({ lets, why, saver }: CardProps) => {
 				onCommit={(text) => {
 					const parsed = parseSettleDays(text);
 					if (parsed.ok) void save("inbox", { auto_settle_days: parsed.days });
-					else setNote("inbox", { text: parsed.reason, error: true });
+					else reject("inbox", parsed.reason);
 				}}
 			/>
 			<SwitchRow
@@ -251,7 +249,7 @@ export const RepeatAlertsCard = ({ lets, why, saver }: CardProps) => {
 				sub={why.repeatAlerts ?? REPEAT_ALERT_WORDS.quietHint}
 				value={shown.repeat_alert_minutes}
 				options={repeatAlertOptions(shown.repeat_alert_minutes)}
-				range={{ unit: "minutes", low: 1, high: MAX_REPEAT_MINUTES }}
+				range={RANGES.repeatAlert}
 				off={off}
 				note={noteFor("repeatAlerts")}
 				onSave={pick}
@@ -288,7 +286,7 @@ export const WorkflowQuietCard = ({ lets, why, saver }: CardProps) => {
 				sub={why.workflowQuiet ?? WORKFLOW_QUIET_WORDS.quietHint}
 				value={shown.workflow_quiet_minutes}
 				options={workflowQuietOptions(shown.workflow_quiet_minutes)}
-				range={{ unit: "minutes", low: 1, high: MAX_QUIET_MINUTES }}
+				range={RANGES.workflowQuiet}
 				off={off}
 				note={noteFor("workflowQuiet")}
 				onSave={pick}
@@ -319,7 +317,7 @@ export const LimitsCard = ({ lets, why, saver }: CardProps) => {
 				sub={
 					why.limits ??
 					t(
-						"An agent that a usage limit stops mid-turn gets a message to carry on once the limit resets. This is the default; turn it on or off for one agent from its menu in the sidebar."
+						"An agent that a usage limit stops mid-turn gets a message to carry on once the limit resets. This sets the default for agents here. Turn it on or off for one agent from its menu in the sidebar."
 					)
 				}
 				value={shown.continue_claude_at_limit}
@@ -719,24 +717,17 @@ export const WorkspacesCard = ({ view, device, lets, why, saver }: CardProps) =>
 };
 
 /** Whether the device holds the skill library. Turning it on moves the library here. */
-export const LibraryCard = ({ view, device, name, live, lets, why, saver }: CardProps) => {
+export const LibraryCard = ({ view, device, name, live, lets, why }: CardProps) => {
 	const { t } = useI18n();
 	const { source } = useServices();
-	const { noteFor, setNote } = saver;
+	const { note, run } = useAction();
 	const holder = skillLibrary(view)?.device ?? null;
 	const here = holder === device;
-	const move = async () => {
-		setNote("library", { text: t("Moving"), error: false });
-		try {
-			const failure = failureOf(await source.moveSkillLibrary(device));
-			setNote(
-				"library",
-				failure ? { text: failure, error: true } : { text: t("Moved"), error: false }
-			);
-		} catch {
-			setNote("library", { text: t("Couldn't move it. Try again."), error: true });
-		}
-	};
+	const move = () =>
+		run(t("Moving"), () => source.moveSkillLibrary(device), {
+			done: t("Moved"),
+			failed: t("Couldn't move it. Try again."),
+		});
 	return (
 		<Card title={t("Skill library")} note={t("One device holds it at a time")}>
 			<SwitchRow
@@ -764,7 +755,7 @@ export const LibraryCard = ({ view, device, name, live, lets, why, saver }: Card
 					if (on) void move();
 				}}
 			/>
-			<PartNote note={noteFor("library")} />
+			<PartNote note={note} />
 		</Card>
 	);
 };

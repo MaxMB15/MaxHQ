@@ -7,13 +7,13 @@
 // lists its PC's SSH hosts, since that's the hop that changes between
 // networks; a distro on this PC has no routes to pick.
 
+import { useAction } from "@maxhq/shared/lib/use-action";
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { type FormEvent, useState } from "react";
 
 import { useServices } from "@/app/services";
-import { FIELD, Row, SECONDARY, Section, StatusNote } from "@/settings/controls";
-import { failureOf, type Note } from "@/settings/result";
+import { ConfirmButton, FIELD, Row, SECONDARY, Section, StatusNote } from "@/settings/controls";
 import type { LinkId, Route } from "@maxhq/shared/bindings";
 import { linkRoutes } from "@maxhq/shared/status/routes";
 import type { ViewState } from "@maxhq/shared/view/replica";
@@ -24,8 +24,7 @@ export const DeviceRoutes = ({ link, view }: { link: LinkId; view: ViewState }) 
 
 	const { source } = useServices();
 	const [draft, setDraft] = useState("");
-	const [busy, setBusy] = useState(false);
-	const [note, setNote] = useState<Note | null>(null);
+	const { busy, note, setNote, run } = useAction();
 	const found = view.tables.device_link.get(link);
 	if (!found || hostOf(found.route) === null) return null;
 	const routes = linkRoutes(found).flatMap((r) => {
@@ -38,21 +37,8 @@ export const DeviceRoutes = ({ link, view }: { link: LinkId; view: ViewState }) 
 			? t("The PC's SSH hosts, which MaxHQ tries from the top")
 			: t("MaxHQ tries them from the top");
 
-	const save = async (next: string[]) => {
-		setBusy(true);
-		setNote({ text: t("Saving"), error: false });
-		try {
-			const failure = failureOf(await source.setRoutes(link, next));
-			setNote(failure ? { text: failure, error: true } : null);
-			return failure === null;
-		} catch (error) {
-			console.warn("Couldn't save the routes", error);
-			setNote({ text: t("Couldn't reach it. Try again."), error: true });
-			return false;
-		} finally {
-			setBusy(false);
-		}
-	};
+	const save = async (next: string[]): Promise<boolean> =>
+		(await run(t("Saving"), () => source.setRoutes(link, next))) !== null;
 
 	const move = (from: number, to: number) => {
 		const next = [...hosts];
@@ -86,13 +72,16 @@ export const DeviceRoutes = ({ link, view }: { link: LinkId; view: ViewState }) 
 					>
 						<Row
 							title={<code className="selectable font-mono">{route.host}</code>}
-							sub={route.good ? undefined : i === 0 ? t("Tried first") : undefined}
+							sub={
+								route.good ? (
+									<span className="text-status-ready-text">
+										{t("Worked last on this network")}
+									</span>
+								) : i === 0 ? (
+									t("Tried first")
+								) : undefined
+							}
 						>
-							{route.good ? (
-								<span className="inline-flex h-5 items-center rounded-[5px] border border-status-ready/40 bg-status-ready/10 px-[7px] text-[11.5px] text-status-ready">
-									{t("Worked last on this network")}
-								</span>
-							) : null}
 							<button
 								type="button"
 								className={SECONDARY}
@@ -111,15 +100,14 @@ export const DeviceRoutes = ({ link, view }: { link: LinkId; view: ViewState }) 
 							>
 								{t("Down")}
 							</button>
-							<button
-								type="button"
-								className={SECONDARY}
-								aria-label={t("Remove {{host}}", { host: route.host })}
+							<ConfirmButton
+								label={t("Remove")}
+								name={t("Remove {{host}}", { host: route.host })}
+								question={t("Remove this route?")}
+								confirm={t("Remove route")}
 								disabled={busy || routes.length === 1}
-								onClick={() => void save(hosts.filter((h) => h !== route.host))}
-							>
-								{t("Remove")}
-							</button>
+								onConfirm={() => void save(hosts.filter((h) => h !== route.host))}
+							/>
 						</Row>
 					</li>
 				))}

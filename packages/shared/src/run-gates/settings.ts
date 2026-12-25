@@ -38,6 +38,7 @@ import {
 } from "../bindings";
 import type { Option } from "../new-agent/spec";
 import { minutesText } from "../settings/minutes";
+import { presetOptions } from "../settings/presets";
 import { all, type ViewState } from "../view/replica";
 import { deviceName, linkForDevice } from "../view/select";
 
@@ -155,12 +156,7 @@ export const everyText = (seconds: number): string =>
 
 /** The times between looks to pick from, with one set elsewhere among them. */
 export const everyOptions = (current: number): Option[] =>
-	(EVERY_PRESETS.includes(current as (typeof EVERY_PRESETS)[number])
-		? [...EVERY_PRESETS]
-		: [...EVERY_PRESETS, current]
-	)
-		.sort((a, b) => a - b)
-		.map((seconds) => ({ value: String(seconds), label: everyText(seconds) }));
+	presetOptions(EVERY_PRESETS, current, everyText);
 
 /** A time between looks brought into the range maxd keeps, in whole seconds. */
 export const everyInRange = (seconds: number): number =>
@@ -175,12 +171,7 @@ export const finishedText = (minutes: number): string =>
 
 /** The times a finished run's card stays to pick from, with one set elsewhere among them. */
 export const finishedOptions = (current: number): Option[] =>
-	(FINISHED_PRESETS.includes(current as (typeof FINISHED_PRESETS)[number])
-		? [...FINISHED_PRESETS]
-		: [...FINISHED_PRESETS, current]
-	)
-		.sort((a, b) => a - b)
-		.map((minutes) => ({ value: String(minutes), label: finishedText(minutes) }));
+	presetOptions(FINISHED_PRESETS, current, finishedText);
 
 /** A finished run's time on its card brought into the range maxd keeps, in whole minutes. */
 export const finishedInRange = (minutes: number): number =>
@@ -194,16 +185,8 @@ export const pipelineDaysText = (days: number): string =>
 	days === 0 ? t("Never") : t("{{count, number}} day", { count: days });
 
 /** The age limits to pick from, with one set elsewhere among them, Never last. */
-export const pipelineDayOptions = (current: number): Option[] => {
-	const offered: number[] = PIPELINE_DAY_PRESETS.includes(
-		current as (typeof PIPELINE_DAY_PRESETS)[number]
-	)
-		? [...PIPELINE_DAY_PRESETS]
-		: [...PIPELINE_DAY_PRESETS, current];
-	return offered
-		.sort((a, b) => (a === 0 ? 1 : b === 0 ? -1 : a - b))
-		.map((days) => ({ value: String(days), label: pipelineDaysText(days) }));
-};
+export const pipelineDayOptions = (current: number): Option[] =>
+	presetOptions(PIPELINE_DAY_PRESETS, current, pipelineDaysText);
 
 /** An age limit brought into the range maxd keeps, in whole days. */
 export const pipelineDaysInRange = (days: number): number =>

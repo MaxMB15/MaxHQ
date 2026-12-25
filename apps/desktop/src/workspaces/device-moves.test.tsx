@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { renderSection } from "@/main-area/device-testing";
@@ -62,12 +62,14 @@ describe("the move cards", () => {
 		const retire = vi.spyOn(source, "retireMove");
 		fireEvent.click(charlie.getByRole("button", { name: "Retire now" }));
 		expect(retire).not.toHaveBeenCalled();
-		const ask = charlie.getByRole("alert", { name: "Retire ws-charlie" });
+		const ask = await screen.findByRole("alertdialog", {
+			name: "Delete ws-charlie and its move snapshot for good?",
+		});
 		expect(
 			within(ask).getByText(/^MaxHQ can't read unsaved work in ws-charlie/)
 		).toBeInTheDocument();
 		fireEvent.click(within(ask).getByRole("button", { name: "Delete ws-charlie" }));
-		expect(retire).toHaveBeenCalledWith("move-charlie");
+		await waitFor(() => expect(retire).toHaveBeenCalledWith("move-charlie"));
 	});
 
 	it("offers to move a container MaxHQ didn't make and isn't moving", async () => {

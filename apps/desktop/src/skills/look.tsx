@@ -5,11 +5,9 @@
 // CLI's listing, and the hook that runs a skills request and says how it
 // went under the buttons.
 
-import { t, useI18n, formatNumber } from "@maxhq/shared/i18n";
+import { useAction } from "@maxhq/shared/lib/use-action";
+import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
-import { useState } from "react";
-
-import { failureOf, type Note } from "@/settings/result";
 import { Badge } from "@/tasks/activity";
 import { cn } from "@/lib/utils";
 import type { ActionResult } from "@maxhq/shared/data/source";
@@ -73,27 +71,15 @@ export const BudgetMeter = ({ budget }: { budget: Budget }) => {
  * went. `run` says whether the request went through.
  */
 export const useSkillAction = () => {
-	const [note, setNote] = useState<Note | null>(null);
-	const [busy, setBusy] = useState(false);
-	const run = async (
-		doing: string,
-		done: string,
-		action: () => Promise<ActionResult>
-	): Promise<boolean> => {
-		if (busy) return false;
-		setBusy(true);
-		setNote({ text: doing, error: false });
-		try {
-			const failure = failureOf(await action());
-			setNote(failure ? { text: failure, error: true } : { text: done, error: false });
-			return failure === null;
-		} catch (error) {
-			console.warn("A skills request failed", error);
-			setNote({ text: t("Couldn't reach the device. Try again."), error: true });
-			return false;
-		} finally {
-			setBusy(false);
-		}
+	const { note, busy, run, setNote } = useAction();
+	return {
+		note,
+		busy,
+		run: async (
+			doing: string,
+			done: string,
+			action: () => Promise<ActionResult>
+		): Promise<boolean> => !busy && (await run(doing, action, done)) !== null,
+		setNote,
 	};
-	return { note, busy, run, setNote };
 };

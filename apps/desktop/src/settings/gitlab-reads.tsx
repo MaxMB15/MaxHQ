@@ -26,20 +26,16 @@ import {
 	reserveMinuteOptions,
 } from "@maxhq/shared/forge/gitlab-settings";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
+import type { Range } from "@maxhq/shared/settings/custom-number";
+import type { SettingBlock } from "@maxhq/shared/settings/device-settings";
+import type { PartSave } from "@maxhq/shared/settings/use-device-save";
 
 import { Row, Section } from "./controls";
-import { type Custom, minutes, PresetPick, ResetRow } from "./prompts-settings";
-import type { PartSave } from "@maxhq/shared/settings/use-device-save";
+import { PresetPick, ResetRow } from "./preset-pick";
 import { deviceCardId } from "./store";
 
-/** A number of requests typed for Custom…, from none up to `most`. */
-const requests = (most: number): Custom => ({
-	get unit() {
-		return translate("requests");
-	},
-	least: 0,
-	most,
-});
+/** What a typed wait between reads may be. */
+const WAIT: Range = { unit: "minutes", low: 1, high: GITLAB_LIMITS.minutes };
 
 /** The card's headings and labels, for the settings search and the guide. */
 export const gitlabReadsTerms = (): string[] => [
@@ -68,15 +64,14 @@ export const GitlabReadsCard = ({
 	events: boolean;
 	/** The device's settings for GitLab, with the defaults filled in. */
 	shown: GitlabFields;
-	/** Why they can't change now, such as the device being offline. */
-	why: string | null;
+	/** Whether they can't change now, and why. */
+	why: SettingBlock;
 	saver: PartSave<"gitlab">;
 }) => {
 	useI18n();
-	const off = why !== null;
+	const off = why.off;
 	const save = <Key extends keyof GitlabFields>(key: Key, value: GitlabFields[Key]) =>
 		saver.save({ ...shown, [key]: value }, key);
-	const wait = minutes(1, GITLAB_LIMITS.minutes);
 	return (
 		<Section
 			title={WORDS.group}
@@ -85,14 +80,14 @@ export const GitlabReadsCard = ({
 			hint={translate("Every 2 to 10 minutes by default")}
 		>
 			<p className="selectable px-4 pb-2.5 text-xs text-muted-foreground">
-				{why ?? WORDS.groupHint}
+				{why.reason ?? WORDS.groupHint}
 			</p>
 			<Row title={WORDS.list} sub={WORDS.listHint} note={saver.noteFor("list_minutes")}>
 				<PresetPick
 					label={WORDS.list}
 					value={shown.list_minutes}
 					options={listOptions(shown.list_minutes)}
-					custom={wait}
+					range={WAIT}
 					onPick={(value) => save("list_minutes", value)}
 					disabled={off}
 				/>
@@ -102,7 +97,7 @@ export const GitlabReadsCard = ({
 					label={WORDS.active}
 					value={shown.active_minutes}
 					options={activeOptions(shown.active_minutes)}
-					custom={wait}
+					range={WAIT}
 					onPick={(value) => save("active_minutes", value)}
 					disabled={off}
 				/>
@@ -112,7 +107,7 @@ export const GitlabReadsCard = ({
 					label={WORDS.quiet}
 					value={shown.quiet_minutes}
 					options={quietOptions(shown.quiet_minutes)}
-					custom={wait}
+					range={WAIT}
 					onPick={(value) => save("quiet_minutes", value)}
 					disabled={off}
 				/>
@@ -126,7 +121,7 @@ export const GitlabReadsCard = ({
 					label={WORDS.reserveHour}
 					value={shown.reserve_hour}
 					options={reserveHourOptions(shown.reserve_hour)}
-					custom={requests(GITLAB_LIMITS.reserveHour)}
+					range={{ unit: "requests", low: 0, high: GITLAB_LIMITS.reserveHour }}
 					onPick={(value) => save("reserve_hour", value)}
 					disabled={off}
 				/>
@@ -140,7 +135,7 @@ export const GitlabReadsCard = ({
 					label={WORDS.reserveMinute}
 					value={shown.reserve_minute}
 					options={reserveMinuteOptions(shown.reserve_minute)}
-					custom={requests(GITLAB_LIMITS.reserveMinute)}
+					range={{ unit: "requests", low: 0, high: GITLAB_LIMITS.reserveMinute }}
 					onPick={(value) => save("reserve_minute", value)}
 					disabled={off}
 				/>
@@ -156,7 +151,7 @@ export const GitlabReadsCard = ({
 							label={WORDS.events}
 							value={shown.events_minutes}
 							options={eventsOptions(shown.events_minutes)}
-							custom={wait}
+							range={WAIT}
 							onPick={(value) => save("events_minutes", value)}
 							disabled={off}
 						/>
@@ -170,7 +165,7 @@ export const GitlabReadsCard = ({
 							label={WORDS.backstop}
 							value={shown.backstop_minutes}
 							options={backstopOptions(shown.backstop_minutes)}
-							custom={wait}
+							range={WAIT}
 							onPick={(value) => save("backstop_minutes", value)}
 							disabled={off}
 						/>
