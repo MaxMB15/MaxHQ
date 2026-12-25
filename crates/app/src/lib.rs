@@ -257,6 +257,32 @@ pub(crate) mod tests {
         shared().block_on(future)
     }
 
+    /// The most stack an unoptimized build may take to answer the webview.
+    /// It takes about 560 KiB on a Mac with Apple silicon. A worker has
+    /// [`maxhq_os::rt::WORKER_STACK`], which Tauri and tokio use some of.
+    const LITTLE_STACK: usize = 1024 * 1024;
+
+    /// Runs the future `answer` gives on a thread with [`LITTLE_STACK`]. One
+    /// that needs more ends the test run, and names `what`. For each thing
+    /// the webview awaits, since a debug build of the app once ran out.
+    pub(crate) fn block_on_little<F: Future>(
+        what: &str,
+        answer: impl FnOnce() -> F + Send,
+    ) -> F::Output
+    where
+        F::Output: Send,
+    {
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .name(what.to_owned())
+                .stack_size(LITTLE_STACK)
+                .spawn_scoped(scope, || block_on(answer()))
+                .expect("a thread starts")
+                .join()
+                .expect("the answer comes")
+        })
+    }
+
     /// A shell that keeps what it was asked to open: the browser's pages,
     /// then the links and editors. On the desktop it also names the app's
     /// data folders and counts the times it was asked to quit.
