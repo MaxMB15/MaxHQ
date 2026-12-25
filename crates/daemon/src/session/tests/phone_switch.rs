@@ -3,7 +3,9 @@
 
 //! A phone whose switch is off can't put an agent in Auto or Full access
 //! by any route: a plan it confirms, a plan's answer, the dispatcher acting
-//! on its words, or an undo. Lower modes keep working, and the Mac can.
+//! on its words, or an undo. Nor can it change this device's settings that
+//! way, or any phone give an agent a permission. Lower modes keep working,
+//! and the Mac can.
 
 use base64::engine::general_purpose::STANDARD;
 use maxhq_protocol::dispatch::PlanOutcome;
@@ -11,12 +13,30 @@ use serde_json::json;
 
 use super::dispatcher::ASKS_FIRST;
 use super::*;
-use crate::phones::PHONE_CANT;
+use crate::phones::{PHONE_CANT, PHONE_CANT_GRANT};
 use crate::session::dispatcher_admin::PHONE_ASKED;
 
 /// A phone the Mac never turned the switch on for.
 fn switched_off() -> PhoneId {
     PhoneId::derive("switched off")
+}
+
+/// A phone the Mac turned the switch on for. Every test shares one phone
+/// store, so each has a key of its own, made from `seed`.
+fn switched_on(seed: u8) -> PhoneId {
+    let ssh_public = crate::phones::openssh_for_tests(&[seed; 32]);
+    let id = PhoneId::derive(&ssh_public);
+    let phones = crate::phones::for_tests();
+    let added = phones.add(id, "iPhone", &ssh_public, &STANDARD.encode([8u8; 32]));
+    assert!(
+        matches!(
+            added,
+            ActionOutcome::Done | ActionOutcome::PhoneAdded { .. }
+        ),
+        "{added:?}"
+    );
+    assert_eq!(phones.set_everything(id, true), ActionOutcome::Done);
+    id
 }
 
 impl Harness {
@@ -130,21 +150,7 @@ async fn a_phone_whose_switch_is_on_confirms_a_plan_into_auto() {
     let talk = h.dispatch("Tidy my agents").await;
     let plan = h.suggest_mode(talk, "m1", agent, "auto").await;
 
-    // Every test shares one phone store, so this phone's key is its own.
-    let ssh_public = crate::phones::openssh_for_tests(&[150; 32]);
-    let id = PhoneId::derive(&ssh_public);
-    let phones = crate::phones::for_tests();
-    let added = phones.add(id, "iPhone", &ssh_public, &STANDARD.encode([8u8; 32]));
-    assert!(
-        matches!(
-            added,
-            ActionOutcome::Done | ActionOutcome::PhoneAdded { .. }
-        ),
-        "{added:?}"
-    );
-    assert_eq!(phones.set_everything(id, true), ActionOutcome::Done);
-
-    let mut phone = Inbox::from_phone(&h.sessions, id);
+    let mut phone = Inbox::from_phone(&h.sessions, switched_on(150));
     assert_eq!(
         confirm(&mut phone, plan).await,
         ActionOutcome::PlanRan {
@@ -229,6 +235,97 @@ async fn a_phone_whose_switch_is_off_cant_undo_back_into_auto() {
 
     assert_eq!(h.undo(action).await, ActionOutcome::Done);
     eventually("Auto", || h.mode_of(agent) == Some(PermissionMode::Auto)).await;
+}
+
+#[tokio::test]
+async fn a_phone_whose_switch_is_off_cant_change_settings_through_the_dispatcher() {
+    let mut h = Harness::with_dispatcher().await;
+    let was = h.settings_now();
+    let change = |field: &str, value: u16| {
+        let changes = json!([{"field": field, "value": value}]);
+        json!({"action": "settings", "changes": changes, "asked": true})
+    };
+
+    // Asked from the phone, one that's otherwise made at once waits too.
+    let mac = h.on_phone(switched_off());
+    let (dispatcher, session) = h.dispatch("Settle after 3 days").await;
+    let mut phone = std::mem::replace(&mut h.phone, mac);
+    let settle = change("auto_settle_days", 3);
+    let answer = h
+        .call(session, dispatcher, "s1", "manage_device", settle)
+        .await;
+    assert_eq!(answer, Ok(ASKS_FIRST.into()));
+    let plan = h.dispatcher().plan.expect("the plan");
+    assert_eq!(plan.items[0].reason, PHONE_ASKED);
+
+    // Fewer days let go of files, and the phone can confirm neither.
+    let days = change("attachment_days", 1);
+    let answer = h
+        .call(session, dispatcher, "s2", "manage_device", days)
+        .await;
+    assert_eq!(answer, Ok(ASKS_FIRST.into()));
+    let plan = h.dispatcher().plan.expect("the plan").id;
+    assert_eq!(reason(&confirm(&mut phone, plan).await), PHONE_CANT);
+    assert_eq!(h.settings_now(), was);
+
+    // The Mac can.
+    let outcome = h.act(|key| ClientMessage::ConfirmPlan { key, plan }).await;
+    assert_eq!(
+        outcome,
+        ActionOutcome::PlanRan {
+            results: vec![PlanOutcome::Done; 2]
+        }
+    );
+    let now = h.settings_now();
+    assert_eq!((now.auto_settle_days, now.attachment_days), (3, 1));
+}
+
+#[tokio::test]
+async fn a_phone_whose_switch_is_off_cant_undo_a_setting() {
+    let mut h = Harness::with_dispatcher().await;
+    let was = h.settings_now().auto_settle_days;
+    let (dispatcher, session) = h.dispatch("Settle after 3 days").await;
+    let changes = json!([{"field": "auto_settle_days", "value": 3}]);
+    let settle = json!({"action": "settings", "changes": changes, "asked": true});
+    h.call(session, dispatcher, "s1", "manage_device", settle)
+        .await
+        .expect("it changed the setting");
+    assert_eq!(h.settings_now().auto_settle_days, 3);
+    let [action] = h.dispatcher().undo[..] else {
+        panic!("no undo");
+    };
+
+    let mut phone = Inbox::from_phone(&h.sessions, switched_off());
+    let key = IdempotencyKey::generate();
+    phone.send(ClientMessage::UndoDispatcherAction { key, action });
+    assert_eq!(reason(&phone.result(key).await), PHONE_CANT);
+    assert_eq!(h.settings_now().auto_settle_days, 3);
+    assert_eq!(h.undo(action).await, ActionOutcome::Done);
+    assert_eq!(h.settings_now().auto_settle_days, was);
+}
+
+#[tokio::test]
+async fn no_phone_gives_an_agent_a_permission_through_the_dispatcher() {
+    let mut h = Harness::with_dispatcher().await;
+    let agent = h.careful_agent().await;
+    let (dispatcher, session) = h.dispatch("Let my agent run agents").await;
+    let grant = json!({"action": "grant", "agent": agent.to_string(), "asked": true});
+    let answer = h
+        .call(session, dispatcher, "g1", "manage_permission", grant)
+        .await;
+    assert_eq!(answer, Ok(ASKS_FIRST.into()));
+    let plan = h.dispatcher().plan.expect("the plan").id;
+    for phone in [switched_off(), switched_on(151)] {
+        let mut phone = Inbox::from_phone(&h.sessions, phone);
+        assert_eq!(reason(&confirm(&mut phone, plan).await), PHONE_CANT_GRANT);
+    }
+    let outcome = h.act(|key| ClientMessage::ConfirmPlan { key, plan }).await;
+    assert_eq!(
+        outcome,
+        ActionOutcome::PlanRan {
+            results: vec![PlanOutcome::Done]
+        }
+    );
 }
 
 #[tokio::test]

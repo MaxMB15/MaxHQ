@@ -20,8 +20,9 @@ import {
 	deliveryFacts,
 	deliveryLabel,
 	deliveryTone,
-	RUN_CAUSE,
 	RUN_OUTCOME,
+	runLine,
+	runNote,
 	runTone,
 } from "@maxhq/shared/tasks/format";
 import { taskById } from "@maxhq/shared/tasks/place";
@@ -69,14 +70,15 @@ const RunRow = ({
 	onAgent: (agent: AgentId) => void;
 }) => {
 	const { t } = useI18n();
+	const note = runNote(run);
 	return (
 		<View style={[styles.row, !first && styles.divider]}>
 			<Badge tone={runTone(run.outcome)} label={RUN_OUTCOME[run.outcome]} />
 			<View style={styles.text}>
-				<Text style={styles.line}>
-					{RUN_CAUSE[run.cause]}, {formatWhen(run.started, now)}
-				</Text>
-				{run.error ? <Text style={styles.error}>{run.error}</Text> : null}
+				<Text style={styles.line}>{runLine(run, now)}</Text>
+				{note ? (
+					<Text style={note.error ? styles.error : styles.muted}>{note.text}</Text>
+				) : null}
 			</View>
 			{run.agent ? (
 				agent ? (

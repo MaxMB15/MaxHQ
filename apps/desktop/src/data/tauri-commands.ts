@@ -304,6 +304,15 @@ export const commands = {
 	suggestReply: (run: number, turns: ModelTurn[]) => typedError<string | null, NativeError>(__TAURI_INVOKE("suggest_reply", { run, turns })),
 	/**  Stops a run, since you typed on. */
 	stopSuggesting: (run: number) => __TAURI_INVOKE<void>("stop_suggesting", { run }),
+	/**
+	 *  Writes a draft you clicked for, in one sentence. `run` is a number of the
+	 *  page's own to stop it by, and `again` counts the drafts before it, so each
+	 *  one is another. It runs in Low Power Mode too, since it's one run you
+	 *  asked for.
+	 */
+	draftText: (run: number, turns: ModelTurn[], again: number) => typedError<string | null, NativeError>(__TAURI_INVOKE("draft_text", { run, turns, again })),
+	/**  Stops a draft, since you typed. */
+	stopDraft: (run: number) => __TAURI_INVOKE<void>("stop_draft", { run }),
 	/**  This app's version, where its update stands and your settings for it. */
 	appUpdate: () => __TAURI_INVOKE<AppUpdate>("app_update"),
 	/**  Looks for a newer version now, whatever the setting says. */

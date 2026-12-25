@@ -12,8 +12,10 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::clis::CliUpdateNotice;
+use crate::disks::LowDisk;
 use crate::ids::{AgentId, DeviceId};
 use crate::model::DeviceRestart;
+use crate::pulls::MergeWait;
 use crate::time::Timestamp;
 
 /// The most notices a device keeps. A new one past it drops the oldest.
@@ -77,6 +79,19 @@ pub enum NoticeKind {
     /// summary says what. Since [`crate::message::CLEAN_UP_SINCE`]; an older
     /// client gets none from the log.
     CleanUp,
+    /// A disk of the device runs short of room. It's about no agent: the
+    /// title names the device, the summary says how much is left, and
+    /// [`Notice::disk`] holds the details. A disk has one at a time, which
+    /// goes once there's room again. Since
+    /// [`crate::message::LOW_DISKS_SINCE`]; an older client gets none from
+    /// the log.
+    LowDisk,
+    /// New commits arrived on a PR you had its forge merge by itself, so it
+    /// waits for another yes. It's about no agent: the title names the PR,
+    /// the summary says what happened, and [`Notice::merge_wait`] holds the
+    /// details. Since [`crate::message::MERGE_WAIT_SINCE`]; an older client
+    /// gets none from the log.
+    MergeWait,
 }
 
 /// One alert a device raised.
@@ -112,6 +127,18 @@ pub struct Notice {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub cli_update: Option<CliUpdateNotice>,
+    /// The disk and how short of room it was then, for a
+    /// [`NoticeKind::LowDisk`], so its row can say it in your language.
+    /// None for any other notice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub disk: Option<LowDisk>,
+    /// The PR that waits for another yes, for a [`NoticeKind::MergeWait`],
+    /// so its row can say it in your language and open the PR. None for any
+    /// other notice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub merge_wait: Option<MergeWait>,
 }
 
 /// What [`crate::ClientMessage::Notices`] asks of a device's log.
@@ -211,6 +238,8 @@ mod tests {
                     read_at: None,
                     restart: None,
                     cli_update: None,
+                    disk: None,
+                    merge_wait: None,
                 }],
                 total: 3,
                 unread: 1,
@@ -255,6 +284,8 @@ mod tests {
             read_at: None,
             restart: None,
             cli_update: None,
+            disk: None,
+            merge_wait: None,
         };
         let wire = serde_json::to_value(&notice).unwrap();
         assert_eq!(wire["agent"], json!(null));
@@ -283,6 +314,8 @@ mod tests {
             read_at: None,
             restart: Some(restart),
             cli_update: None,
+            disk: None,
+            merge_wait: None,
         };
         let wire = serde_json::to_value(&notice).unwrap();
         assert_eq!(wire["kind"], json!("restart"));
@@ -308,6 +341,8 @@ mod tests {
                 new_models: vec!["Opus 5.6".into()],
                 failed: None,
             }),
+            disk: None,
+            merge_wait: None,
         };
         let wire = serde_json::to_value(&notice).unwrap();
         assert_eq!(wire["kind"], json!("cli_update"));

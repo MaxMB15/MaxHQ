@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! Scheduled tasks: what starts or messages an agent on a timer, on a
+//! Scheduled tasks: what starts or messages an agent once, on a timer, on a
 //! webhook request or on new GitHub events. Every path into a run goes
 //! through [`Tasks::fire`].
 
@@ -14,7 +14,8 @@ use maxhq_protocol::tasks::Task;
 use maxhq_protocol::time::Timestamp;
 use tokio::sync::watch;
 
-mod store;
+pub mod check;
+pub mod store;
 pub mod targets;
 
 /// What `maxd` says to a task request before scheduled tasks are built.

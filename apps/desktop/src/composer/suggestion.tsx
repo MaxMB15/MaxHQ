@@ -30,6 +30,7 @@ const NO_MODEL: SuggestionModel = {
 	state: async () => "none",
 	openSettings: async () => {},
 	run: () => ({ answer: Promise.resolve(null), stop: () => {} }),
+	draft: () => ({ answer: Promise.resolve(null), stop: () => {} }),
 };
 
 /** A composer's suggestion as it stands. */

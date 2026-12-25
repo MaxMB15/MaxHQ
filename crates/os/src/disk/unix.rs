@@ -4,10 +4,13 @@
 use std::ffi::CString;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+
+use super::Room;
 
 #[allow(unsafe_code)]
-pub fn free_space(dir: &Path) -> io::Result<u64> {
+pub fn room(dir: &Path) -> io::Result<Room> {
     let path = CString::new(dir.as_os_str().as_bytes())
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "the path holds a NUL"))?;
     let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
@@ -23,6 +26,28 @@ pub fn free_space(dir: &Path) -> io::Result<u64> {
         clippy::useless_conversion,
         reason = "the field types differ by platform"
     )]
-    let (avail, block) = (u64::from(stat.f_bavail), u64::from(stat.f_frsize));
-    Ok(avail.saturating_mul(block.max(1)))
+    let (avail, blocks, block) = (
+        u64::from(stat.f_bavail),
+        u64::from(stat.f_blocks),
+        u64::from(stat.f_frsize).max(1),
+    );
+    Ok(Room {
+        free: avail.saturating_mul(block),
+        total: blocks.saturating_mul(block),
+    })
+}
+
+/// The last folder above `dir` on the same file system.
+pub fn top(dir: &Path) -> io::Result<PathBuf> {
+    let dir = dir.canonicalize()?;
+    let on = dir.metadata()?.dev();
+    let top = dir
+        .ancestors()
+        .take_while(|above| above.metadata().is_ok_and(|meta| meta.dev() == on))
+        .last();
+    Ok(top.unwrap_or(&dir).to_owned())
+}
+
+pub fn id(dir: &Path) -> io::Result<u64> {
+    dir.metadata().map(|meta| meta.dev())
 }

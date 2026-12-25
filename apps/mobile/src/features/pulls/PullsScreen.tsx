@@ -41,7 +41,7 @@ import { ArrowUpDown, ChevronDown } from "../../ui/glyphs";
 import { Header } from "../../ui/Header";
 import { usePullToRefresh } from "../../ui/Refresh";
 import { ChecksMark, PullSize, ReviewMark, UnknownChecksBanner } from "./look";
-import { pullId, pullMark, pullProjects, pullWords } from "./pulls";
+import { pullId, pullMark, pullProjects, pullRoute, pullWords } from "./pulls";
 import { usePullDrops, useRead } from "./read";
 import { Tabs } from "./Tabs";
 
@@ -208,13 +208,7 @@ export const PullsScreen = ({ navigation, route }: ScreenProps<"Pulls">) => {
 
 	const [onOpen] = useState(
 		() => (row: PullSummary, device: DeviceId) =>
-			navigation.navigate("Pull", {
-				device,
-				repo: row.key.repo,
-				number: row.key.number,
-				...(row.key.host ? { host: row.key.host } : {}),
-				...(row.key.forge ? { forge: row.key.forge } : {}),
-			})
+			navigation.navigate("Pull", pullRoute({ key: row.key, device }))
 	);
 	const [onAgent] = useState(() => (agent: AgentId) => navigation.navigate("Agent", { agent }));
 	const pickProject = () =>

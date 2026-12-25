@@ -35,6 +35,7 @@ import {
 	type LinkId,
 	type LinkState,
 	type LoginKind,
+	type McpServer,
 	type MoveTo,
 	type MoveWork,
 	type NewPlace,
@@ -49,12 +50,14 @@ import {
 	type WorkspaceState,
 	TurnId,
 } from "../bindings";
+import { remoteKey } from "../clone/address";
 import type { Entity } from "../fleet/wire";
 import { promptLine } from "../agent-view/prompt-jump";
 import { apply, inboxOf, isSnoozed } from "../view/inbox";
 import { tickedFor } from "../settings/cli-updates";
 import { networkReady } from "../settings/network-access";
 import { workGoes } from "../agent-access/move-work";
+import { mcpInTrouble } from "../agent-view/mcp";
 import { narrower } from "../settings/permission";
 import { idOf, keyOf as entityKey } from "../view/replica";
 import { givenName } from "../ui/rename-agent";
@@ -107,7 +110,7 @@ import type {
 	TransferProgress,
 } from "./source";
 
-import { leftAfterRuns, readMockChanges } from "./mock-changes";
+import { leftAfterRuns, mockDraft, readMockChanges } from "./mock-changes";
 import { searchMockConversations } from "./mock-conversations";
 import { checkMockFiles, findMockGitItems, findMockPaths } from "./mock-find";
 import {
@@ -117,6 +120,7 @@ import {
 	mockTrustAsk,
 	mockWorktree,
 } from "./mock-worktrees";
+import { MOCK_FOUND } from "./mock-project-commands";
 import { mockAgents } from "./mock-agents";
 import { mockAppKeyEntities, mockAppKeys } from "./mock-app-keys";
 import { mockClaims } from "./mock-claims";
@@ -304,6 +308,7 @@ const SETTINGS: Entity[] = [
 		workflow_quiet_minutes: 60,
 		agent_guidance: true,
 		chatgpt_sessions: true,
+		fetch_worktrees: true,
 		remembered_addresses: { days: 30, count: 8 },
 		repeat_alert_minutes: 10,
 		local_models: {
@@ -347,6 +352,7 @@ const SETTINGS: Entity[] = [
 		workflow_quiet_minutes: 60,
 		agent_guidance: true,
 		chatgpt_sessions: true,
+		fetch_worktrees: true,
 		remembered_addresses: { days: 30, count: 8 },
 		repeat_alert_minutes: 10,
 		local_models: {
@@ -430,6 +436,9 @@ const keyOf = (e: Entity) => `${e.entity}:${idOf(e)}`;
 const sendable = (e: Entity) => e as Change extends { value: infer V } ? V : never;
 
 const nameOf = (path: string) => path.split("/").pop() ?? path;
+
+const workspacePath = (e: Extract<Entity, { entity: "workspace" }>) =>
+	e.location.type === "folder" ? e.location.path : null;
 
 const escapeXml = (text: string) =>
 	text.replace(/[&<>"]/g, (c) => `&${{ "&": "amp", "<": "lt", ">": "gt", '"': "quot" }[c]};`);
@@ -613,8 +622,28 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 			});
 		}
 	);
+	// The sample servers in trouble of one agent, changed.
+	const troubled = (agent: AgentId, to: (server: McpServer) => McpServer) =>
+		update((e) =>
+			e.entity === "agent" && e.id === agent && e.mcp
+				? {
+						...e,
+						mcp: {
+							servers: e.mcp.servers?.map((server) =>
+								mcpInTrouble(server) ? to(server) : server
+							),
+						},
+					}
+				: e
+		);
 	const limitCalls: LimitCalls = {
 		...limits,
+		restartCli: async (agent) => {
+			const result = await limits.restartCli(agent);
+			if (result.status === "ok" && result.data.status === "done")
+				troubled(agent, (server) => ({ ...server, state: "starting", why: null }));
+			return result;
+		},
 		startNow: async (agent) => {
 			if (setups?.skip(agent)) return DONE;
 			const result = await limits.startNow(agent);
@@ -647,7 +676,9 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 			...base,
 			...(first ? [] : skills.entities(scenario)),
 			...(clis ? mockCliStates(scenarioAt) : []),
-			...(signedIn ? [mockGithubUser(MAC, MOCK_GITHUB_LOGIN, scenarioAt)] : []),
+			...(signedIn
+				? [mockGithubUser(MAC, MOCK_GITHUB_LOGIN, scenarioAt), ...pulls.waits(MAC)]
+				: []),
 		];
 		const view = applyScenario(entities, fleet, scenarioAt).map((e): Entity => {
 			if (e.entity !== "device_link") return e;
@@ -891,7 +922,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 	const changeProject = (
 		device: DeviceId,
 		project: ProjectId,
-		change: Partial<Pick<ProjectSettings, "worktrees" | "save_large">>
+		change: Partial<Pick<ProjectSettings, "worktrees" | "save_large" | "commands" | "notify">>
 	): ActionResult => {
 		const kept = base.find(
 			(e) => e.entity === "project_settings" && e.device === device && e.project === project
@@ -1499,13 +1530,18 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 	};
 	const setClone = (id: WorkspaceId, clone: CloneProgress | null) =>
 		update((e) => (e.entity === "workspace" && e.id === id ? { ...e, clone } : e));
+	/** What a clone from an address comes to, once it's over. */
+	const addressed = new Map<WorkspaceId, () => CloneState | null>();
 	const runClone = (id: WorkspaceId) => {
 		const round = nextRound(id);
-		const step = (state: CloneState | null) => () => {
-			if (rounds.get(id) === round) setClone(id, state && { state });
+		const step = (state: () => CloneState | null) => () => {
+			if (rounds.get(id) !== round) return;
+			const now = state();
+			setClone(id, now && { state: now });
 		};
 		setClone(id, { state: CLONE_START });
-		later([...CLONE_STEPS.map((state) => step(state)), step(null)]);
+		const end = addressed.get(id) ?? (() => null);
+		later([...CLONE_STEPS.map((state) => step(() => state)), step(end)]);
 	};
 	const cloneOf = (id: WorkspaceId) => {
 		const e = current.get(`workspace:${id}`);
@@ -1622,9 +1658,88 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		if (!clone) return missing(`clone ${id}`);
 		if (clone.state === "cloning") return refused("Cancel the clone before you remove it");
 		rounds.delete(id);
+		const project = projectOf(id);
 		base = base.filter((e) => !(e.entity === "workspace" && e.id === id));
+		// A project only the clone brought goes with it.
+		if (
+			addressed.delete(id) &&
+			!base.some((e) => e.entity === "workspace" && e.project === project)
+		)
+			base = base.filter((e) => !(e.entity === "project" && e.id === project));
 		commit();
 		return DONE;
+	};
+
+	const projectOf = (id: WorkspaceId): ProjectId | null => {
+		const e = current.get(`workspace:${id}`);
+		return e?.entity === "workspace" ? e.project : null;
+	};
+
+	const makeOwn = (device: DeviceId, project: ProjectId) =>
+		update((e) =>
+			e.entity === "hidden_projects" && e.device === device && e.own
+				? {
+						...e,
+						own: [
+							...e.own.filter((one) => one.project !== project),
+							{ project, at: now() },
+						],
+					}
+				: e
+		);
+
+	// The sample has no network, so the address alone says how it goes: one
+	// with "private" in it needs a sign-in, and one with "missing" isn't there.
+	const cloneUrl = async (device: DeviceId, url: string, parent: string, name: string) => {
+		if (!has("device", device)) return missing(`device ${device}`);
+		const key = remoteKey(url);
+		if (key === null) return refused("That isn't an address git can clone from.");
+		const path = `${parent.replace(/^~/u, "/Users/me")}/${name}`;
+		if (
+			[...current.values()].some((e) => e.entity === "workspace" && workspacePath(e) === path)
+		)
+			return refused("Destination path already exists and is not empty.");
+		const known = [...current.values()].find(
+			(e) => e.entity === "project" && remoteKey(e.repo) === key
+		);
+		const project = known ? idOf(known) : `proj-${key}`;
+		cloned += 1;
+		const id = `ws-cloned-${cloned}`;
+		base = [
+			...base,
+			...(known
+				? []
+				: [
+						{
+							entity: "project" as const,
+							id: project,
+							name: nameOf(key),
+							repo: url,
+							default_vendor: null,
+							default_account: null,
+							default_workspace: null,
+						},
+					]),
+			{ entity: "workspace", id, project, device, location: { type: "folder", path } },
+		];
+		addressed.set(id, () => {
+			if (key.includes("private"))
+				return {
+					state: "failed",
+					reason: `fatal: could not read Username for 'https://${key.split("/")[0]}': terminal prompts disabled`,
+					why: "sign_in",
+				};
+			if (key.includes("missing"))
+				return {
+					state: "failed",
+					reason: `remote: Repository not found. fatal: repository '${url}/' not found`,
+					why: "not_found",
+				};
+			makeOwn(device, project);
+			return null;
+		});
+		runClone(id);
+		return { status: "ok" as const, data: { status: "created" as const, workspace: id } };
 	};
 
 	// Logins and keys a device holds. The sample keeps no secret, the same
@@ -1989,6 +2104,9 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		readChanges: async (agent, ask) =>
 			sampleAgent.changes(agent, ask) ??
 			readMockChanges(ask, agent, leftAfterRuns(current.values(), agent)),
+		// A moment to think, as a model takes.
+		writeDraft: (_account, ask) =>
+			new Promise((done) => setTimeout(() => done(mockDraft(ask)), 1200)),
 		forkAgent,
 		readRewind,
 		rewindAgent,
@@ -2017,6 +2135,10 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 			return DONE;
 		},
 		...limitCalls,
+		dismissMcp: async (agent) => {
+			troubled(agent, (server) => ({ ...server, dismissed: true }));
+			return DONE;
+		},
 		deleteAgent,
 		moveAgent,
 		lookAtMove,
@@ -2159,6 +2281,20 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 			if (!has("project", project)) return missing(`project ${project}`);
 			return changeProject(device, project, { save_large: large });
 		},
+		setProjectCommands: async (device, project, commands) => {
+			if (!has("device", device)) return missing(`device ${device}`);
+			if (!has("project", project)) return missing(`project ${project}`);
+			return changeProject(device, project, { commands: [...commands] });
+		},
+		findProjectCommands: async (device) =>
+			has("device", device)
+				? { status: "ok", data: { status: "commands_found", found: MOCK_FOUND } }
+				: missing(`device ${device}`),
+		setProjectNotify: async (device, project, level) => {
+			if (!has("device", device)) return missing(`device ${device}`);
+			if (!has("project", project)) return missing(`project ${project}`);
+			return changeProject(device, project, { notify: level });
+		},
 		readSavedFiles: async (device) =>
 			has("device", device)
 				? { status: "ok", data: { status: "saved_files", space: saved.of(device) } }
@@ -2231,19 +2367,10 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 					},
 				];
 			}
-			update((e) =>
-				e.entity === "hidden_projects" && e.device === device && e.own
-					? {
-							...e,
-							own: [
-								...e.own.filter((one) => one.project !== project),
-								{ project, at: now() },
-							],
-						}
-					: e
-			);
+			makeOwn(device, project);
 			return { status: "ok", data: { status: "created", workspace } };
 		},
+		cloneUrl,
 		// The list goes once its last rule and kind of file do, the way maxd drops it.
 		removeCommandRule: async (device, project, rule) => {
 			if (!has("device", device)) return missing(`device ${device}`);

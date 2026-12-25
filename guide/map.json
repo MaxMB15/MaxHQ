@@ -93,6 +93,7 @@
         "Correct spelling automatically",
         "Suggest replies",
         "Wait before suggesting again",
+        "Drafts of commit messages",
         "Convert HEIC photos to JPEG"
       ],
       "title": "Composer"
@@ -435,6 +436,7 @@
       "terms": [
         "Open",
         "Add a project",
+        "Clone a repository",
         "List every folder an agent runs in"
       ],
       "title": "Projects"
@@ -558,6 +560,8 @@
         "New task",
         "Prompt",
         "When it runs",
+        "Once",
+        "Check for work first",
         "Webhook",
         "Rotate URL",
         "Requests it takes",
@@ -697,6 +701,13 @@
         "Commit author",
         "Allowed commands",
         "Hooks, CI and task files",
+        "Commands",
+        "Name",
+        "Command",
+        "Keeps running",
+        "Key",
+        "Add a command",
+        "Found for this project",
         "Worktrees",
         "Ignored files that come along",
         "Take them along when an agent moves",
@@ -815,6 +826,10 @@
       "id": "settings/device/alerts",
       "link": "maxhq://device/{device}/alerts",
       "terms": [
+        "Which agents notify you",
+        "Agents notify you about",
+        "Sessions outside your projects",
+        "Agents may start quiet agents",
         "Repeated alerts",
         "Skip an alert that repeats within",
         "Workflow runs",
@@ -835,6 +850,7 @@
       "link": "maxhq://device/{device}/worktrees",
       "terms": [
         "Folder for worktrees",
+        "Fetch before making a worktree",
         "Remove the worktree when an agent settles"
       ],
       "title": "Worktrees"
@@ -872,6 +888,14 @@
         "Delete everything saved"
       ],
       "title": "Files saved for rewinding"
+    },
+    {
+      "id": "settings/device/attachments",
+      "link": "maxhq://device/{device}/attachments",
+      "terms": [
+        "Keep them for"
+      ],
+      "title": "Files in conversations"
     },
     {
       "id": "settings/device/pictures",
@@ -1636,7 +1660,7 @@
     },
     {
       "agents": true,
-      "description": "Makes a scheduled task, which runs a prompt with nobody watching: on a timer, when a webhook gets a request or when a GitHub repository has new events.",
+      "description": "Makes a scheduled task, which runs a prompt with nobody watching: once, on a timer, when a webhook gets a request or when a GitHub repository has new events.",
       "dispatcher": true,
       "id": "tool/schedule_task",
       "link": "maxhq://settings/permissions",

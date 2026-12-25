@@ -7,11 +7,12 @@
 // with weekdays where 0 is Sunday, a schedule sent as JSON text, the search
 // a week ahead for the next fixed time, the 10 minutes before a fixed time
 // counts as missed, and the webhook's filter and dedupe limits. MaxHQ adds a
-// time zone to each fixed time and GitHub events as a trigger.
+// time zone to each fixed time, a task that runs once and GitHub events as a
+// trigger.
 
 //! When a scheduled task runs. This reads a schedule from the tool's JSON,
-//! checks a trigger and finds its next run. It does no I/O of its own:
-//! jiff reads the time zone database.
+//! checks a trigger, finds its next run and says how late one is. It does
+//! no I/O of its own: jiff reads the time zone database.
 
 use jiff::civil;
 use jiff::tz::{AmbiguousOffset, TimeZone};
@@ -35,6 +36,19 @@ pub const MIN_EVERY_MS: u64 = 60_000;
 /// milliseconds.
 pub const MISSED_AFTER_MS: u64 = 10 * 60_000;
 
+/// How late a task that runs once may run before it counts as missed, in
+/// milliseconds. Longer than a fixed time's, which comes again tomorrow:
+/// one set for 09:00 still runs when the laptop opens that afternoon, and
+/// not on a day it wasn't meant for.
+pub const ONCE_MISSED_AFTER_MS: u64 = 12 * 60 * 60_000;
+
+/// How late a run starts before it says so, in milliseconds. The timer
+/// itself can be half a minute late.
+const LATE_AFTER_MS: u64 = 60_000;
+
+/// What a time to run once that has passed reads.
+pub const PASSED: &str = "That time has passed. Give it a new time.";
+
 /// The most filters a webhook or GitHub events trigger takes.
 pub const MAX_FILTERS: usize = 16;
 
@@ -57,6 +71,14 @@ const MAX_WAIT_SECS: u32 = 24 * 60 * 60;
     deny_unknown_fields
 )]
 enum Shape {
+    Once {
+        #[serde(default)]
+        at: Option<String>,
+        #[serde(default)]
+        in_minutes: Option<u32>,
+        #[serde(default)]
+        time_zone: Option<String>,
+    },
     Interval {
         every_ms: u64,
     },
@@ -123,8 +145,9 @@ struct FilterShape {
 }
 
 /// Reads a schedule from the tool's JSON, as an object or as JSON text,
-/// and checks it. A fixed time with no `timeZone` takes `zone`.
-pub fn parse(schedule: &Value, zone: &Zone) -> Result<Trigger, String> {
+/// and checks it. A time with no `timeZone` takes `zone`, and `now` is what
+/// a time to run once counts from.
+pub fn parse(schedule: &Value, zone: &Zone, now: Timestamp) -> Result<Trigger, String> {
     let read;
     let schedule = match schedule {
         Value::String(text) => {
@@ -144,6 +167,18 @@ pub fn parse(schedule: &Value, zone: &Zone) -> Result<Trigger, String> {
     let shape: Shape = serde_json::from_value(schedule.clone())
         .map_err(|err| format!("`schedule` isn't one MaxHQ takes: {err}."))?;
     let trigger = match shape {
+        Shape::Once {
+            at,
+            in_minutes,
+            time_zone,
+        } => {
+            let zone = time_zone.map_or_else(|| zone.clone(), Zone);
+            Trigger::Once {
+                at: moment(at.as_deref(), in_minutes, &zone, now)?,
+                zone,
+                done: false,
+            }
+        }
         Shape::Interval { every_ms } => {
             if every_ms < MIN_EVERY_MS {
                 return Err(format!("`everyMs` must be at least {MIN_EVERY_MS}."));
@@ -213,9 +248,82 @@ pub fn parse(schedule: &Value, zone: &Zone) -> Result<Trigger, String> {
     Ok(trigger)
 }
 
+/// The moment a task runs once, from a date and time, a time of day, which
+/// is the next time the clocks show it, or minutes from `now`.
+fn moment(
+    at: Option<&str>,
+    in_minutes: Option<u32>,
+    zone: &Zone,
+    now: Timestamp,
+) -> Result<Timestamp, String> {
+    let tz = known_zone(zone)?;
+    let moment = match (at.map(str::trim), in_minutes) {
+        (None, Some(minutes)) => Timestamp(now.0.saturating_add(u64::from(minutes) * MIN_EVERY_MS)),
+        (Some(at), None) => {
+            if let Some(time) = time_of_day_from(at) {
+                let next = Trigger::At {
+                    time,
+                    days: maxhq_protocol::tasks::Days::default(),
+                    zone: zone.clone(),
+                };
+                next_run(&next, now).ok_or(ONCE_AT)?
+            } else {
+                // One with an offset is a moment already.
+                let at = match at.parse::<jiff::Timestamp>() {
+                    Ok(at) => at,
+                    Err(_) => {
+                        let at = at.parse::<civil::DateTime>().map_err(|_| ONCE_AT)?;
+                        first_valid(&tz, at).ok_or(ONCE_AT)?
+                    }
+                };
+                Timestamp(u64::try_from(at.as_millisecond()).map_err(|_| ONCE_AT)?)
+            }
+        }
+        _ => return Err("Give a task that runs once an `at` or `inMinutes`.".into()),
+    };
+    if moment <= now {
+        return Err(format!(
+            "That time has passed. It's now {}.",
+            in_words(now, zone)
+        ));
+    }
+    Ok(moment)
+}
+
+/// What an `at` the tool can't read says.
+const ONCE_AT: &str = "`at` must be a date and time such as 2026-01-31T18:00, or a time of day \
+                       such as 18:00.";
+
+/// A moment as `zone`'s clocks show it, such as "Thursday, January 1, 2026
+/// at 18:00, Europe/Amsterdam". A zone that's gone reads as UTC.
+pub fn in_words(at: Timestamp, zone: &Zone) -> String {
+    let known = TimeZone::get(&zone.0).ok();
+    let name = known.as_ref().map_or("UTC", |_| zone.0.as_str());
+    let shown = i64::try_from(at.0)
+        .ok()
+        .and_then(|ms| jiff::Timestamp::from_millisecond(ms).ok())
+        .map(|at| at.to_zoned(known.unwrap_or(TimeZone::UTC)));
+    match shown {
+        Some(at) => format!("{}, {name}", at.strftime("%A, %B %-d, %Y at %H:%M")),
+        None => name.to_owned(),
+    }
+}
+
+/// `zone`'s rules, or why there are none.
+fn known_zone(zone: &Zone) -> Result<TimeZone, String> {
+    TimeZone::get(&zone.0).map_err(|_| format!("{:?} isn't a time zone MaxHQ knows.", zone.0))
+}
+
 /// Checks a trigger, from the tool or the app.
 pub fn validate(trigger: &Trigger) -> Result<(), String> {
     match trigger {
+        Trigger::Once { at, zone, .. } => {
+            known_zone(zone)?;
+            let ms = i64::try_from(at.0).ok();
+            if ms.is_none_or(|ms| jiff::Timestamp::from_millisecond(ms).is_err()) {
+                return Err("Pick a date and time.".into());
+            }
+        }
         Trigger::Every { minutes } => {
             if *minutes == 0 {
                 return Err("A task runs at most once a minute.".into());
@@ -225,9 +333,7 @@ pub fn validate(trigger: &Trigger) -> Result<(), String> {
             if time.hour > 23 || time.minute > 59 {
                 return Err("The time must be from 00:00 to 23:59.".into());
             }
-            if TimeZone::get(&zone.0).is_err() {
-                return Err(format!("{:?} isn't a time zone MaxHQ knows.", zone.0));
-            }
+            known_zone(zone)?;
         }
         Trigger::Hook(hook) => {
             if let Some(signature) = &hook.signature
@@ -290,9 +396,11 @@ fn is_gitlab_project(host: &str, project: &str) -> bool {
 /// forge's events or a time zone that's gone. An interval counts elapsed
 /// time, so it doesn't move with daylight saving. A fixed time in a gap
 /// runs at the first minute after it, and one in a fold runs the first
-/// time.
+/// time. A task that runs once is due at its moment until that came, also
+/// when `after` is past it: the device slept through it.
 pub fn next_run(trigger: &Trigger, after: Timestamp) -> Option<Timestamp> {
     match trigger {
+        Trigger::Once { at, done, .. } => (!done).then_some(*at),
         Trigger::Every { minutes } => Some(Timestamp(
             after.0.saturating_add(u64::from(*minutes) * MIN_EVERY_MS),
         )),
@@ -314,9 +422,28 @@ pub fn next_run(trigger: &Trigger, after: Timestamp) -> Option<Timestamp> {
     }
 }
 
-/// Whether a fixed time due at `due` is too late to run at `now`.
-pub fn is_missed(due: Timestamp, now: Timestamp) -> bool {
-    now.0.saturating_sub(due.0) > MISSED_AFTER_MS
+/// Whether a run due at `due` is too late to start at `now`. An interval's
+/// never is: it counts on from now.
+pub fn is_missed(trigger: &Trigger, due: Timestamp, now: Timestamp) -> bool {
+    let limit = match trigger {
+        Trigger::Once { .. } => ONCE_MISSED_AFTER_MS,
+        Trigger::At { .. } => MISSED_AFTER_MS,
+        _ => return false,
+    };
+    now.0.saturating_sub(due.0) > limit
+}
+
+/// When a run that starts at `now` was due, if it's late enough to say so.
+/// An interval's run isn't late: no clock named its time.
+pub fn late(trigger: &Trigger, due: Timestamp, now: Timestamp) -> Option<Timestamp> {
+    let timed = matches!(trigger, Trigger::Once { .. } | Trigger::At { .. });
+    (timed && now.0.saturating_sub(due.0) > LATE_AFTER_MS).then_some(due)
+}
+
+/// Whether turning on a task that runs once would only have it come due
+/// late, or never.
+pub fn has_passed(trigger: &Trigger, now: Timestamp) -> bool {
+    matches!(trigger, Trigger::Once { at, done, .. } if *done || *at <= now)
 }
 
 /// The instant a civil time names in `tz`: the first valid one after a
@@ -503,6 +630,13 @@ mod tests {
 
     fn zone() -> Zone {
         Zone("Europe/Amsterdam".into())
+    }
+
+    /// Wednesday 2026-01-14, 13:00 in Amsterdam.
+    const NOW: &str = "2026-01-14T12:00:00Z";
+
+    fn parse(schedule: &Value, zone: &Zone) -> Result<Trigger, String> {
+        super::parse(schedule, zone, at(NOW))
     }
 
     fn at(text: &str) -> Timestamp {
@@ -806,10 +940,130 @@ mod tests {
     }
 
     #[test]
-    fn a_fixed_time_is_missed_after_ten_minutes() {
+    fn a_fixed_time_is_missed_after_ten_minutes_and_a_one_time_task_after_twelve_hours() {
         let due = Timestamp(1_000_000);
-        assert!(!is_missed(due, Timestamp(due.0 + MISSED_AFTER_MS)));
-        assert!(is_missed(due, Timestamp(due.0 + MISSED_AFTER_MS + 1)));
-        assert!(!is_missed(due, Timestamp(due.0 - 1)));
+        for (trigger, limit) in [
+            (daily(9, 0, vec![]), MISSED_AFTER_MS),
+            (once("2026-01-14T17:00:00Z"), ONCE_MISSED_AFTER_MS),
+        ] {
+            assert!(!is_missed(&trigger, due, Timestamp(due.0 + limit)));
+            assert!(is_missed(&trigger, due, Timestamp(due.0 + limit + 1)));
+            // The clock went back since.
+            assert!(!is_missed(&trigger, due, Timestamp(due.0 - 1)));
+            assert_eq!(late(&trigger, due, Timestamp(due.0 + 60_000)), None);
+            assert_eq!(late(&trigger, due, Timestamp(due.0 + 60_001)), Some(due));
+        }
+        let every = Trigger::Every { minutes: 5 };
+        assert!(!is_missed(&every, due, Timestamp(u64::MAX)));
+        assert_eq!(late(&every, due, Timestamp(u64::MAX)), None);
+    }
+
+    /// A task that runs once, at a moment that hasn't come.
+    fn once(text: &str) -> Trigger {
+        Trigger::Once {
+            at: at(text),
+            zone: zone(),
+            done: false,
+        }
+    }
+
+    #[test]
+    fn a_one_time_schedule_takes_a_date_a_time_of_day_or_minutes() {
+        for (schedule, moment) in [
+            // Six in the evening is still to come today, and nine is
+            // tomorrow's.
+            (json!({"at": "18:00"}), "2026-01-14T17:00:00Z"),
+            (json!({"at": "9:00"}), "2026-01-15T08:00:00Z"),
+            (json!({"at": "2026-01-15T09:00"}), "2026-01-15T08:00:00Z"),
+            (json!({"at": "2026-07-01 09:00:00"}), "2026-07-01T07:00:00Z"),
+            (
+                json!({"at": "2026-01-15T09:00+05:00"}),
+                "2026-01-15T04:00:00Z",
+            ),
+            (
+                json!({"at": "2026-01-15T09:00:00Z"}),
+                "2026-01-15T09:00:00Z",
+            ),
+            (json!({"inMinutes": 90}), "2026-01-14T13:30:00Z"),
+        ] {
+            let mut schedule = schedule;
+            schedule["type"] = "once".into();
+            assert_eq!(parse(&schedule, &zone()), Ok(once(moment)), "{schedule}");
+        }
+        let own = json!({"type": "once", "at": "2026-01-15T09:00", "timeZone": "America/New_York"});
+        assert_eq!(
+            parse(&own, &zone()),
+            Ok(Trigger::Once {
+                at: at("2026-01-15T14:00:00Z"),
+                zone: Zone("America/New_York".into()),
+                done: false,
+            })
+        );
+    }
+
+    #[test]
+    fn a_one_time_schedule_in_the_gap_runs_at_its_end_and_one_in_the_fold_the_first_time() {
+        for (local, moment) in [
+            // 02:30 doesn't exist on 2026-03-29, and comes twice on
+            // 2026-10-25, first at +02:00.
+            ("2026-03-29T02:30", "2026-03-29T01:00:00Z"),
+            ("2026-10-25T02:30", "2026-10-25T00:30:00Z"),
+        ] {
+            let schedule = json!({"type": "once", "at": local});
+            assert_eq!(parse(&schedule, &zone()), Ok(once(moment)));
+        }
+    }
+
+    #[test]
+    fn a_bad_one_time_schedule_says_what_is_wrong() {
+        for (schedule, says) in [
+            (json!({"type": "once"}), "`at` or `inMinutes`"),
+            (
+                json!({"type": "once", "at": "18:00", "inMinutes": 5}),
+                "`at` or `inMinutes`",
+            ),
+            (
+                json!({"type": "once", "at": "tomorrow"}),
+                "2026-01-31T18:00",
+            ),
+            (json!({"type": "once", "inMinutes": 0}), "has passed"),
+            (
+                json!({"type": "once", "at": "2026-01-14T12:59"}),
+                "It's now Wednesday, January 14, 2026 at 13:00, Europe/Amsterdam",
+            ),
+            (
+                json!({"type": "once", "at": "18:00", "timeZone": "Mars/Base"}),
+                "time zone",
+            ),
+        ] {
+            let err = parse(&schedule, &zone()).expect_err("it's refused");
+            assert!(err.contains(says), "{schedule}: {err}");
+        }
+        let beyond = Trigger::Once {
+            at: Timestamp(u64::MAX),
+            zone: zone(),
+            done: false,
+        };
+        assert!(validate(&beyond).is_err());
+    }
+
+    #[test]
+    fn a_one_time_task_is_due_until_its_time_came() {
+        let moment = "2026-01-14T17:00:00Z";
+        for now in ["2026-01-14T12:00:00Z", "2026-01-14T18:00:00Z"] {
+            assert_eq!(next_run(&once(moment), at(now)), Some(at(moment)));
+        }
+        let mut done = once(moment);
+        assert!(!has_passed(&done, at("2026-01-14T16:59:59Z")));
+        assert!(has_passed(&done, at(moment)));
+        if let Trigger::Once { done, .. } = &mut done {
+            *done = true;
+        }
+        assert_eq!(next_run(&done, at("2026-01-14T12:00:00Z")), None);
+        assert!(has_passed(&done, at("2026-01-14T12:00:00Z")));
+        assert!(!has_passed(
+            &Trigger::Every { minutes: 1 },
+            Timestamp(u64::MAX)
+        ));
     }
 }

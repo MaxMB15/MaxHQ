@@ -365,6 +365,7 @@ impl Manager {
             held.fork = Some(key);
             held.worktree = fork.worktree;
         }
+        self.keep_notify(id, self.notify_taken_along(fork.from));
         let mut items = fork.items;
         for item in &mut items {
             item.agent = id;

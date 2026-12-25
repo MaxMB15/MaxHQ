@@ -16,17 +16,22 @@ use std::time::{Duration, Instant};
 use maxhq_core::agents::{self as rules, Ask, Caller, Refusal, Turn};
 use maxhq_core::forge::RepoRef;
 use maxhq_core::schedule;
+use maxhq_core::task_check;
+use maxhq_core::tools::admin;
 use maxhq_core::tools::agents::{Message, Start, WAIT};
+use maxhq_core::tools::commands::Printed;
 use maxhq_core::tools::tasks::{Aim, Named, NewAgent, Schedule};
 use maxhq_core::tools::Call;
 use maxhq_protocol::agents::{AccessLevel, Actor, AgentOrigin, Permission, ToolCall};
+use maxhq_protocol::dispatch::{AdminAction, PlanStep};
 use maxhq_protocol::ids::{AgentId, DeviceId, IdempotencyKey, TaskId};
 use maxhq_protocol::message::{ActionOutcome, AgentPlace, AgentSpec, ClientMessage, SendMode};
 use maxhq_protocol::model::Activity;
+use maxhq_protocol::notify::NotifyAsk;
 use maxhq_protocol::state::{Change, Entity};
 use maxhq_protocol::tasks::{
-    DeviceTasks, Hook, Maker, Run, RunCause, RunOutcome, RunSummary, Task, TaskProblem, TaskTarget,
-    TaskWebhook, Trigger, Zone,
+    DeviceTasks, Hook, Maker, Run, RunCause, RunOutcome, RunSummary, Task, TaskCheck, TaskProblem,
+    TaskTarget, TaskWebhook, Trigger, Zone,
 };
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::Secret;
@@ -41,9 +46,13 @@ use crate::db::Db;
 use crate::github_events::pollers::Problems;
 use crate::github_events::HookStates;
 use crate::hooks::{Hooks, Reach};
+use crate::phones::PHONE_CANT;
+use crate::tasks::check::Checks;
+use crate::tasks::store::KEEP_RUNS;
 use crate::tasks::{Fire, FireError};
 
 pub(super) mod approval;
+pub(super) mod checks;
 
 /// The longest the loop sleeps between looks at the wall clock.
 const TICK: Duration = Duration::from_secs(30);
@@ -51,7 +60,7 @@ const TICK: Duration = Duration::from_secs(30);
 /// How many runs of a task may wait for the one going.
 pub(super) const MAX_QUEUED: usize = 20;
 
-/// What a timer run more than ten minutes late reads in the run log.
+/// What a timer run too late to start reads in the run log.
 const MISSED: &str = "Missed: the device was asleep or off";
 
 /// What a timer run reads when the task's last run still goes.
@@ -82,15 +91,31 @@ pub(super) struct Book {
     webhooks: HookStates,
     /// The tasks, for the webhook listener and the GitHub poller.
     watch: watch::Sender<Arc<[Task]>>,
+    /// What runs the tasks' checks.
+    checks: Arc<dyn Checks>,
+    /// The check you approved for each task: the command, how long it may
+    /// take and its folder. A run whose check isn't this one is refused, so
+    /// whatever changed the task, only what you read runs.
+    approved: HashMap<TaskId, TaskCheck>,
 }
 
 impl Book {
     /// The stored tasks.
-    pub(super) fn load(db: &Db, hooks: Arc<dyn Hooks>, funnel: watch::Receiver<Reach>) -> Self {
-        let tasks = db.tasks().unwrap_or_else(|err| {
+    pub(super) fn load(
+        db: &Db,
+        hooks: Arc<dyn Hooks>,
+        funnel: watch::Receiver<Reach>,
+        checks: Arc<dyn Checks>,
+    ) -> Self {
+        let stored = db.tasks().unwrap_or_else(|err| {
             warn!(%err, "couldn't read the stored tasks");
             Vec::new()
         });
+        let approved = stored
+            .iter()
+            .filter_map(|(task, check)| Some((task.id, check.clone()?)))
+            .collect();
+        let tasks: Vec<Task> = stored.into_iter().map(|(task, _)| task).collect();
         let state = funnel.borrow().clone();
         Self {
             watch: watch::Sender::new(Arc::from(tasks.clone())),
@@ -102,6 +127,8 @@ impl Book {
             funnel_changes: Some(funnel),
             problems: Problems::new(),
             webhooks: HookStates::new(),
+            checks,
+            approved,
         }
     }
 
@@ -118,6 +145,8 @@ struct Queued {
     cause: RunCause,
     delivery: Option<String>,
     prompt: String,
+    /// When its timer was due.
+    due: Option<Timestamp>,
 }
 
 /// A run in progress.
@@ -134,6 +163,10 @@ struct Active {
     waiting: bool,
     /// Whether the run's turn was seen working.
     seen: bool,
+    /// Stops the run's check once it goes, while one runs.
+    checking: Option<oneshot::Sender<()>>,
+    /// The check that found work, and what it printed.
+    found: Option<(TaskCheck, Printed)>,
 }
 
 /// What reaches the loop for scheduled tasks.
@@ -162,6 +195,8 @@ pub(super) enum Later {
     Problems(Problems),
     /// How the GitHub webhooks stand changed.
     Webhooks(HookStates),
+    /// The check of a run ended.
+    Checked(checks::Checked),
     /// A fire for another device's target looked at its link.
     Reached {
         task: TaskId,
@@ -237,6 +272,7 @@ impl Manager {
                     let _ = tx.send(Input::Tasks(Box::new(later)));
                 });
             }
+            Later::Checked(checked) => self.task_checked(checked),
             Later::Reached {
                 task,
                 fire,
@@ -252,7 +288,7 @@ impl Manager {
             }
             Later::Rotated { key, task, url } => {
                 let outcome = match url {
-                    Ok(url) => self.saved(*task, Some(url)),
+                    Ok(url) => self.saved(*task, Some(url), None),
                     Err(reason) => refused(format!("couldn't make the webhook's URL: {reason}")),
                 };
                 self.finish(key, Outcome::Action(outcome));
@@ -294,14 +330,29 @@ impl Manager {
             }
         }
         let outcome = match message {
-            ClientMessage::SaveTask { task, .. } => match self.save_task(key, *task) {
-                Some(outcome) => outcome,
-                None => return,
-            },
-            ClientMessage::SetTaskEnabled { task, enabled, .. } => {
-                let yours = self.clients.get(&conn).is_some_and(|viewer| viewer.person)
-                    || self.confirmed_change(key);
-                self.set_task_enabled(task, enabled, yours)
+            ClientMessage::SaveTask { mut task, .. } => {
+                if !self.shows_checks(conn) {
+                    self.keep_check(&mut task);
+                }
+                self.pin_check(&mut task);
+                let approves = self.approves_checks(conn, key);
+                if task.enabled && !approves && !self.check_approved(&task) {
+                    refused(self.cant_approve(conn))
+                } else {
+                    match self.save_task(key, *task, approves) {
+                        Some(outcome) => outcome,
+                        None => return,
+                    }
+                }
+            }
+            ClientMessage::SetTaskEnabled {
+                task,
+                enabled,
+                seen,
+                ..
+            } => {
+                let seen = seen.filter(|_| self.approves_checks(conn, key));
+                self.set_task_enabled((conn, key), task, enabled, seen)
             }
             ClientMessage::DeleteTask { task, .. } => match self.delete_task(task) {
                 Ok(()) => ActionOutcome::Done,
@@ -312,7 +363,14 @@ impl Manager {
                 Err(err) => refused(fire_text(&err)),
             },
             ClientMessage::ListRuns { task, .. } => match self.db.runs(task) {
-                Ok(runs) => ActionOutcome::Runs { runs },
+                Ok(mut runs) => {
+                    if let Some(viewer) = self.clients.get(&conn) {
+                        for run in &mut runs {
+                            run.for_protocol(viewer.protocol);
+                        }
+                    }
+                    ActionOutcome::Runs { runs }
+                }
                 Err(err) => refused(format!("couldn't read the task's runs: {err}")),
             },
             _ => return,
@@ -324,8 +382,14 @@ impl Manager {
     /// webhook's URL is made. A task keeps who made it, whether the
     /// dispatcher saved it at once, and its last run. One the user made
     /// gets a permission of its own, scoped to its target; one an agent
-    /// made keeps that agent's.
-    fn save_task(&mut self, key: IdempotencyKey, mut task: Task) -> Option<ActionOutcome> {
+    /// made keeps that agent's. A save that `approves` checks approves the
+    /// one it holds.
+    fn save_task(
+        &mut self,
+        key: IdempotencyKey,
+        mut task: Task,
+        approves: bool,
+    ) -> Option<ActionOutcome> {
         // A run starts its agent through the agent tools, which name no
         // worktree, so it would start in the shared checkout.
         if matches!(&task.target, TaskTarget::New { spec, .. } if spec.worktree.is_some()) {
@@ -341,6 +405,12 @@ impl Manager {
             return Some(refused(reason));
         }
         let existing = self.tasks.tasks.get(&task.id);
+        keep_done(&mut task, existing);
+        let waited = existing.is_some_and(|old| old.approval_asked.is_some());
+        if task.enabled && !waited && schedule::has_passed(&task.trigger, self.clock.wall()) {
+            return Some(refused(schedule::PASSED));
+        }
+        task.quiet = existing.and_then(|old| old.quiet);
         task.made_by = existing.map_or(Maker::User, |old| old.made_by);
         task.by_dispatcher =
             existing.map_or_else(|| self.dispatcher_saves(key), |old| old.by_dispatcher);
@@ -358,9 +428,13 @@ impl Manager {
         if let Trigger::Hook(hook) = &mut task.trigger {
             keep_hook_state(hook, old_hook.as_ref());
         }
+        if let Err(reason) = self.check_fits(&task) {
+            return Some(refused(reason));
+        }
         task.next_run = self.next_due(&task);
         if !matches!(task.trigger, Trigger::Hook(_)) || old_hook.is_some() {
-            return Some(self.saved(task, None));
+            let seen = task.check.clone().filter(|_| approves);
+            return Some(self.saved(task, None, seen.as_ref()));
         }
         let hooks = self.tasks.hooks.clone();
         let tx = self.tx.clone();
@@ -376,26 +450,53 @@ impl Manager {
         None
     }
 
-    /// Turns a task on or off. Only `yours`, a change you made or
-    /// confirmed, turns on one that waits for you or that an agent made.
-    fn set_task_enabled(&mut self, id: TaskId, enabled: bool, yours: bool) -> ActionOutcome {
+    /// Turns a task on or off, for the change `key` from `conn`. Only a
+    /// change you made or confirmed turns on one that waits for you or that
+    /// an agent made, and one whose check you didn't approve only when it's
+    /// the check you've `seen`. A task that runs once doesn't come back on
+    /// after its time, unless it waited for you through it: then it runs
+    /// late, as after a sleep.
+    fn set_task_enabled(
+        &mut self,
+        (conn, key): (u64, IdempotencyKey),
+        id: TaskId,
+        enabled: bool,
+        seen: Option<TaskCheck>,
+    ) -> ActionOutcome {
         let Some(task) = self.tasks.tasks.get(&id) else {
             return refused("This device doesn't hold that task.");
         };
+        let yours = self.clients.get(&conn).is_some_and(|viewer| viewer.person)
+            || self.confirmed_change(key);
         if enabled && !yours && self.only_you_turn_on(id) {
             return refused(approval::YOURS_TO_TURN_ON);
+        }
+        if enabled && self.held_back(conn) && opens_hook(task) {
+            return refused(PHONE_CANT);
+        }
+        if enabled && seen != task.check && !self.check_approved(task) {
+            return refused(self.cant_approve(conn));
+        }
+        let waited = task.approval_asked.is_some();
+        if enabled && !waited && schedule::has_passed(&task.trigger, self.clock.wall()) {
+            return refused(schedule::PASSED);
         }
         let mut task = task.clone();
         task.enabled = enabled;
         // Turning it on approves it, and off declines to for now.
         task.approval_asked = None;
         task.next_run = self.next_due(&task);
-        self.saved(task, None)
+        self.saved(task, None, seen.as_ref())
     }
 
-    fn saved(&mut self, task: Task, hook_url: Option<Secret>) -> ActionOutcome {
-        match self.keep_task(task.clone()) {
-            Ok(()) => ActionOutcome::TaskSaved {
+    fn saved(
+        &mut self,
+        task: Task,
+        hook_url: Option<Secret>,
+        seen: Option<&TaskCheck>,
+    ) -> ActionOutcome {
+        match self.keep_task(task, seen) {
+            Ok(task) => ActionOutcome::TaskSaved {
                 task: Box::new(task),
                 hook_url,
             },
@@ -404,28 +505,54 @@ impl Manager {
     }
 
     /// Stores a task, with the permission of one the user made, and
-    /// publishes the change.
-    pub(super) fn keep_task(&mut self, task: Task) -> Result<(), String> {
+    /// publishes the change. Gives the task as it's kept.
+    pub(super) fn keep_task(
+        &mut self,
+        task: Task,
+        seen: Option<&TaskCheck>,
+    ) -> Result<Task, String> {
         if task.made_by == Maker::User
             && let ActionOutcome::Refused { reason } =
                 self.grant(maxhq_core::agents::task_permission(&task, self.device))
         {
             return Err(reason);
         }
-        self.store_task(task)
+        self.store_task(task, seen)
     }
 
     /// Stores a task and publishes the change, and asks you to approve it
     /// when it starts to wait for you, or waits for a new version of
-    /// itself.
-    fn store_task(&mut self, task: Task) -> Result<(), String> {
+    /// itself. `seen` is a check you approve with this. Every change to a
+    /// task comes through here, so one whose check is another than you
+    /// approved, in its folder too, waits for you whatever changed it.
+    fn store_task(&mut self, mut task: Task, seen: Option<&TaskCheck>) -> Result<Task, String> {
+        self.pin_check(&mut task);
+        let approved = task.check.clone().filter(|check| {
+            seen == Some(check) || self.tasks.approved.get(&task.id) == Some(check)
+        });
+        if task.enabled && approved != task.check {
+            task.enabled = false;
+            task.next_run = None;
+            task.approval_asked = Some(self.clock.wall());
+        }
         self.db
-            .put_task(&task)
+            .put_task(&task, approved.as_ref())
             .map_err(|err| format!("couldn't store the task: {err}"))?;
+        match approved {
+            Some(check) => self.tasks.approved.insert(task.id, check),
+            None => self.tasks.approved.remove(&task.id),
+        };
         let before = self.tasks.tasks.insert(task.id, task.clone());
         self.sync_task_card(before.as_ref(), &task);
+        if let Some(before) = &before {
+            if before.enabled && !task.enabled {
+                self.stop_check(task.id, checks::PAUSED);
+            } else if !same_runs(before, &task) {
+                self.stop_check(task.id, checks::CHANGED);
+            }
+        }
         self.publish_tasks();
-        Ok(())
+        Ok(task)
     }
 
     /// Applies the webhook service's `edit` to a task's hook, and stores
@@ -445,7 +572,28 @@ impl Manager {
             return Err("That task has no webhook.".to_owned());
         };
         edit(hook);
-        self.store_task(task)
+        self.store_task(task, None).map(drop)
+    }
+
+    /// Whether a step of the dispatcher's takes a phone's switch: one that
+    /// says so by itself, or one that turns on a task whose webhook was left
+    /// on. A task on another device may have one, which this one can't see.
+    pub(super) fn takes_switch(&self, step: &PlanStep) -> bool {
+        if admin::needs_switch(step) {
+            return true;
+        }
+        let PlanStep::Admin {
+            device,
+            action:
+                AdminAction::SetTask {
+                    task,
+                    enabled: true,
+                },
+        } = step
+        else {
+            return false;
+        };
+        *device != self.device || self.tasks.tasks.get(task).is_some_and(opens_hook)
     }
 
     /// Forgets a task, its runs and its webhook, and the permission of
@@ -456,6 +604,7 @@ impl Manager {
             .map_err(|err| format!("couldn't remove the task: {err}"))?;
         self.tasks.active.remove(&task);
         self.tasks.queued.remove(&task);
+        self.tasks.approved.remove(&task);
         if let Some(old) = self.tasks.tasks.remove(&task) {
             self.withdraw_task_card(&old);
             if old.made_by == Maker::User {
@@ -480,15 +629,27 @@ impl Manager {
     }
 
     /// Queues a run of a task, or says why it didn't. A timer fire while
-    /// a run goes is skipped, and a fire already queued or going is taken
-    /// as done.
+    /// a run goes is skipped, since another comes, unless the task runs
+    /// once. A fire already queued or going is taken as done.
     fn fire_task(&mut self, task: TaskId, fire: Fire) -> Result<(), FireError> {
         let Some(found) = self.tasks.tasks.get(&task) else {
             return Err(FireError::Gone);
         };
-        if !found.enabled && !matches!(fire, Fire::Now(_)) {
+        // A timer fires only a task that was on as it came due, and by now a
+        // task that runs once is done.
+        if !found.enabled && !matches!(fire, Fire::Now(_) | Fire::Timer(_)) {
             return Err(FireError::Off);
         }
+        // Run now would skip the look at the command an approval is.
+        let waits = found.check.is_some() && found.approval_asked.is_some();
+        if waits || !self.check_approved(found) {
+            return Err(FireError::Failed(checks::APPROVE_FIRST.to_owned()));
+        }
+        let comes_again = !matches!(found.trigger, Trigger::Once { .. });
+        let due = match fire {
+            Fire::Timer(due) => Some(due),
+            _ => None,
+        };
         let (id, cause, delivery, prompt) = match fire {
             Fire::Timer(due) => (
                 due.0.to_string(),
@@ -526,7 +687,7 @@ impl Manager {
         if going.is_some_and(|run| run.id == id) || queue.iter().any(|queued| queued.id == id) {
             return Ok(());
         }
-        if cause == RunCause::Timer && (going.is_some() || !queue.is_empty()) {
+        if cause == RunCause::Timer && comes_again && (going.is_some() || !queue.is_empty()) {
             let now = self.clock.wall();
             self.log_run(&id, ended(task, cause, now, RunOutcome::Missed, SKIPPED));
             return Ok(());
@@ -539,6 +700,7 @@ impl Manager {
             cause,
             delivery,
             prompt,
+            due,
         });
         self.begin_next(task);
         Ok(())
@@ -557,41 +719,56 @@ impl Manager {
         else {
             return;
         };
-        let Some(target) = self
-            .tasks
-            .tasks
-            .get(&task)
-            .map(|found| found.target.clone())
-        else {
+        let Some(found) = self.tasks.tasks.get(&task) else {
             return;
         };
-        let (agent, waiting) = match target {
+        let now = self.clock.wall();
+        let run = Run {
+            task,
+            cause: queued.cause,
+            started: now,
+            ended: None,
+            outcome: RunOutcome::Running,
+            agent: None,
+            delivery: queued.delivery,
+            error: None,
+            due: (queued.due).and_then(|due| schedule::late(&found.trigger, due, now)),
+            checks: None,
+        };
+        let active = Active {
+            action: request_key(Actor::Task { task }, &queued.id),
+            id: queued.id,
+            run,
+            prompt: Some(queued.prompt),
+            waiting: false,
+            seen: false,
+            checking: None,
+            found: None,
+        };
+        self.tasks.active.insert(task, active);
+        self.begin_run(task);
+    }
+
+    /// Sends a run off, once its check found work or it has none.
+    fn go(&mut self, task: TaskId) {
+        let Some(found) = self.tasks.tasks.get(&task) else {
+            return;
+        };
+        let (agent, waiting) = match found.target {
             TaskTarget::Agent { agent, .. } => (
                 Some(agent),
                 matches!(self.turn_of(agent), Turn::Working | Turn::NeedsInput),
             ),
             TaskTarget::New { .. } => (None, false),
         };
-        let run = Run {
-            task,
-            cause: queued.cause,
-            started: self.clock.wall(),
-            ended: None,
-            outcome: RunOutcome::Running,
-            agent,
-            delivery: queued.delivery,
-            error: None,
+        let Some(active) = self.tasks.active.get_mut(&task) else {
+            return;
         };
-        self.store_run(&queued.id, &run);
-        let active = Active {
-            action: request_key(Actor::Task { task }, &queued.id),
-            id: queued.id,
-            run,
-            prompt: Some(queued.prompt),
-            waiting,
-            seen: false,
-        };
-        self.tasks.active.insert(task, active);
+        active.run.agent = agent;
+        active.waiting = waiting;
+        active.seen = false;
+        let (id, run) = (active.id.clone(), active.run.clone());
+        self.store_run(&id, &run);
         self.send_run(task);
     }
 
@@ -606,11 +783,15 @@ impl Manager {
         let Some(prompt) = active.prompt.take() else {
             return;
         };
+        let due = active.run.due.map(|due| (due, &found.trigger));
+        let checked = active.found.take();
+        let checked = checked.as_ref().map(|(check, printed)| (check, printed));
+        let prompt = task_check::prompt(&prompt, due, checked);
         let request_id = active.id.clone();
         // A run stays in the container its maker ran in, as the maker would.
-        let (level, container) = match found.made_by {
-            Maker::User => (0, None),
-            Maker::Tools { origin } => (origin.level, origin.container),
+        let (level, container, notify) = match found.made_by {
+            Maker::User => (0, None, NotifyAsk::Owner),
+            Maker::Tools { origin } => (origin.level, origin.container, origin.notify),
         };
         let caller = Calling {
             actor: Actor::Task { task },
@@ -649,6 +830,7 @@ impl Manager {
                 wait: false,
                 timeout: WAIT,
                 wake: false,
+                notify,
             }),
         };
         // A call for another device goes over the line as these arguments.
@@ -804,11 +986,9 @@ impl Manager {
         let Some(found) = self.tasks.tasks.get_mut(&task) else {
             return;
         };
-        found.last_run = Some(RunSummary {
-            at: run.started,
-            outcome: run.outcome,
-        });
-        if let Err(err) = self.db.put_task(found) {
+        found.last_run = Some(summary(&run));
+        found.quiet = None;
+        if let Err(err) = self.db.put_task(found, self.tasks.approved.get(&task)) {
             warn!(%err, %task, "couldn't store a task's last run");
         }
         self.publish_tasks();
@@ -822,11 +1002,10 @@ impl Manager {
         if run.outcome == RunOutcome::Running
             && let Some(found) = self.tasks.tasks.get_mut(&run.task)
         {
-            found.last_run = Some(RunSummary {
-                at: run.started,
-                outcome: run.outcome,
-            });
-            if let Err(err) = self.db.put_task(found) {
+            found.last_run = Some(summary(run));
+            found.quiet = None;
+            let approved = self.tasks.approved.get(&run.task);
+            if let Err(err) = self.db.put_task(found, approved) {
                 warn!(%err, task = %run.task, "couldn't store a task's last run");
             }
             self.publish_tasks();
@@ -835,7 +1014,7 @@ impl Manager {
 
     /// Picks up the runs a previous `maxd` left going. One that has its
     /// agent follows it. One without finds the agent its start made, or
-    /// sends the start again with the same key.
+    /// begins again with the same key, its check first.
     fn resume_runs(&mut self) {
         let mut open = self.db.open_runs().unwrap_or_else(|err| {
             warn!(%err, "couldn't read the task runs in progress");
@@ -881,7 +1060,11 @@ impl Manager {
                 }
             };
             let queued = run.agent.is_some_and(|agent| self.has_queued(agent));
-            self.store_run(&id, &run);
+            // One without its agent is at its check still, so it's no run to
+            // show yet, and it's stored as it is.
+            if run.agent.is_some() {
+                self.store_run(&id, &run);
+            }
             let active = Active {
                 action: request_key(by, &id),
                 id,
@@ -889,13 +1072,51 @@ impl Manager {
                 prompt,
                 waiting: queued,
                 seen: !queued,
+                checking: None,
+                found: None,
             };
             self.tasks.active.insert(task, active);
             if self.tasks.active[&task].prompt.is_some() {
-                self.send_run(task);
+                self.begin_run(task);
             } else {
                 self.follow(task, None);
             }
+        }
+        self.log_lost();
+    }
+
+    /// Logs as missed the run of each task that runs once whose time came
+    /// while another run of it went, as the wait for that one ended with the
+    /// `maxd` before. It doesn't start now, so it can't run twice.
+    fn log_lost(&mut self) {
+        let done: Vec<(TaskId, Timestamp)> = (self.tasks.tasks.values())
+            .filter_map(|task| match task.trigger {
+                Trigger::Once { at, done: true, .. } => Some((task.id, at)),
+                _ => None,
+            })
+            .collect();
+        for (task, at) in done {
+            let Ok(runs) = self.db.runs(task) else {
+                continue;
+            };
+            // A line of quiet checks starts before it.
+            let ran = runs.iter().any(|run| {
+                run.cause == RunCause::Timer
+                    && (run.started >= at || run.ended.is_some_and(|ended| ended >= at))
+            });
+            // With a full history it may be one of those that went.
+            if ran || runs.len() >= KEEP_RUNS {
+                continue;
+            }
+            let mut run = ended(
+                task,
+                RunCause::Timer,
+                self.clock.wall(),
+                RunOutcome::Missed,
+                LOST,
+            );
+            run.started = at;
+            self.log_run(&at.0.to_string(), run);
         }
     }
 
@@ -914,8 +1135,10 @@ impl Manager {
     }
 
     /// Fires the tasks that are due. An `Every` task that's overdue fires
-    /// once, and an `At` run more than ten minutes late is logged as
-    /// missed. Each moves on to its next time after now.
+    /// once, and a run at a set time that's too late to start is logged as
+    /// missed. Each moves on to its next time after now, and a task that
+    /// runs once is done: that's stored before anything starts, so neither
+    /// a restart nor a clock set back has it run again.
     pub(super) fn task_timers(&mut self) {
         let wall = self.clock.wall();
         let due: Vec<(TaskId, Timestamp)> = self
@@ -930,12 +1153,28 @@ impl Manager {
             let Some(found) = self.tasks.tasks.get_mut(&task) else {
                 continue;
             };
-            found.next_run = schedule::next_run(&found.trigger, wall);
-            let missed =
-                matches!(found.trigger, Trigger::At { .. }) && schedule::is_missed(at, wall);
-            if let Err(err) = self.db.put_task(found) {
-                warn!(%err, %task, "couldn't store a task's next run");
+            let mut next = found.clone();
+            let mut at = at;
+            if let Trigger::Once {
+                at: moment, done, ..
+            } = &mut next.trigger
+            {
+                at = *moment;
+                *done = true;
+                next.enabled = false;
             }
+            next.next_run = schedule::next_run(&next.trigger, wall);
+            let missed = schedule::is_missed(&next.trigger, at, wall);
+            if let Err(err) = self.db.put_task(&next, self.tasks.approved.get(&task)) {
+                warn!(%err, %task, "couldn't store a task's next run");
+                if next.trigger.is_done() {
+                    // It could run twice, so it waits for a store that works.
+                    let tick = u64::try_from(TICK.as_millis()).unwrap_or(u64::MAX);
+                    found.next_run = Some(Timestamp(wall.0.saturating_add(tick)));
+                    continue;
+                }
+            }
+            *found = next;
             let id = at.0.to_string();
             if missed {
                 let mut run = ended(task, RunCause::Timer, wall, RunOutcome::Missed, MISSED);
@@ -959,7 +1198,8 @@ impl Manager {
     /// poller.
     pub(super) fn publish_tasks(&self) {
         let mut tasks: Vec<Task> = self.tasks.tasks.values().cloned().collect();
-        tasks.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+        // By name, with the ones that ran once and are done at the end.
+        tasks.sort_by_cached_key(|task| (task.trigger.is_done(), task.name.clone(), task.id));
         self.tasks.watch.send_replace(Arc::from(tasks.clone()));
         let problems = tasks.iter().filter_map(|task| self.problem(task)).collect();
         let webhooks = tasks.iter().filter_map(|task| self.webhook(task)).collect();
@@ -1019,11 +1259,18 @@ impl Manager {
             None => None,
         };
         let trigger = match &asked.schedule {
-            Some(shape) => schedule::parse(shape, &Zone(system_zone()))?,
+            Some(shape) => schedule::parse(shape, &Zone(system_zone()), self.clock.wall())?,
             None => existing
                 .as_ref()
                 .map(|old| old.trigger.clone())
                 .ok_or(NO_SCHEDULE)?,
+        };
+        let check = match asked.check {
+            Some(check) => Some(check).filter(|check| !check.command.is_empty()),
+            // One kept from a schedule that had a timer goes with it.
+            None => (existing.as_ref())
+                .and_then(|old| old.check.clone())
+                .filter(|_| trigger.is_timer()),
         };
         let prompt = asked
             .prompt
@@ -1042,7 +1289,7 @@ impl Manager {
             },
             |old| old.id,
         );
-        let made_by = existing.as_ref().map_or(
+        let mut made_by = existing.as_ref().map_or(
             Maker::Tools {
                 origin: AgentOrigin {
                     permission: permission.id,
@@ -1051,10 +1298,14 @@ impl Manager {
                     level: caller.level,
                     wake: false,
                     container: caller.container.map(|(_, workspace)| workspace),
+                    notify: self.notify_passed_on(caller, NotifyAsk::default()),
                 },
             },
             |old| old.made_by,
         );
+        if let (Maker::Tools { origin }, Some(asked)) = (&mut made_by, asked.notify) {
+            origin.notify = self.notify_passed_on(caller, asked);
+        }
         let mut task = Task {
             id,
             name: asked
@@ -1071,18 +1322,30 @@ impl Manager {
             last_run: existing.as_ref().and_then(|old| old.last_run),
             approval_asked: None,
             by_dispatcher: false,
+            check,
+            quiet: existing.as_ref().and_then(|old| old.quiet),
         };
+        self.check_fits(&task)?;
+        self.pin_check(&mut task);
         // An agent's task runs once you approve it: one it makes, turns on
         // or changes in what it runs waits, off, until you do. Renaming one
         // you approved, or turning it off, doesn't ask.
+        // A new time turns one that ran once back on.
         let wants_on = asked.enabled.unwrap_or_else(|| {
-            existing
-                .as_ref()
-                .is_none_or(|old| old.enabled || old.approval_asked.is_some())
+            existing.as_ref().is_none_or(|old| {
+                old.enabled
+                    || old.approval_asked.is_some()
+                    || (old.trigger.is_done() && !task.trigger.is_done())
+            })
         });
-        let same = existing.as_ref().is_some_and(|old| {
-            old.prompt == task.prompt && old.trigger == task.trigger && old.target == task.target
-        });
+        if wants_on && schedule::has_passed(&task.trigger, self.clock.wall()) {
+            return Err(schedule::PASSED.into());
+        }
+        // A command that comes in with the task off would never be shown.
+        if !wants_on && proposes_command(existing.as_ref(), &task) {
+            return Err(checks::ASK_ON.into());
+        }
+        let same = existing.as_ref().is_some_and(|old| same_runs(old, &task));
         let waited = existing.as_ref().and_then(|old| old.approval_asked);
         let approved = existing
             .as_ref()
@@ -1099,13 +1362,14 @@ impl Manager {
             });
         }
         task.next_run = self.next_due(&task);
-        self.keep_task(task.clone())?;
+        let task = self.keep_task(task, None)?;
         let waits = task.approval_asked.is_some();
         let mut answer = json!({
             "task": task.id,
             "name": task.name,
             "enabled": task.enabled,
             "waits_for_approval": waits,
+            "runs": approval::runs(&task.trigger),
             "next_run": task.next_run,
         });
         let mut notes = Vec::new();
@@ -1158,6 +1422,9 @@ impl Manager {
         // Only a task you approved and left on runs at an agent's word.
         if found.approval_asked.is_some() {
             return Err(approval::STILL_WAITS.into());
+        }
+        if found.trigger.is_done() {
+            return Err(schedule::PASSED.into());
         }
         if !found.enabled {
             return Err(approval::OFF.into());
@@ -1410,6 +1677,65 @@ fn ended(task: TaskId, cause: RunCause, at: Timestamp, outcome: RunOutcome, erro
         agent: None,
         delivery: None,
         error: Some(error.to_owned()),
+        due: None,
+        checks: None,
+    }
+}
+
+/// A run as the task list shows it.
+fn summary(run: &Run) -> RunSummary {
+    RunSummary {
+        at: run.started,
+        outcome: run.outcome,
+        due: run.due,
+    }
+}
+
+/// Whether two versions of a task run the same: what sets it off, what it
+/// checks, what it sends and where, and who hears of the agents it starts.
+fn same_runs(one: &Task, other: &Task) -> bool {
+    one.prompt == other.prompt
+        && one.trigger == other.trigger
+        && one.target == other.target
+        && one.check == other.check
+        && alerts(one) == alerts(other)
+}
+
+/// Who hears of the agents that a task an agent made starts, when it starts
+/// new ones.
+fn alerts(task: &Task) -> Option<NotifyAsk> {
+    match (&task.target, task.made_by) {
+        (TaskTarget::New { .. }, Maker::Tools { origin }) => Some(origin.notify),
+        _ => None,
+    }
+}
+
+/// Whether a change to a task brings a command its check didn't run before.
+fn proposes_command(old: Option<&Task>, new: &Task) -> bool {
+    let runs = |task: &Task| (task.check.as_ref()).map(|it| (it.command.clone(), it.minutes));
+    runs(new).is_some_and(|new| old.and_then(runs) != Some(new))
+}
+
+/// Whether turning a task on opens a webhook that was left on when the task
+/// was paused. A phone whose switch is off can't, as it can't turn one on.
+fn opens_hook(task: &Task) -> bool {
+    !task.enabled && matches!(&task.trigger, Trigger::Hook(hook) if hook.on)
+}
+
+/// Keeps what `maxd` sets on a saved task that runs once: that it's done,
+/// and so off, while its time is the one that came. Another time turns a
+/// task that was done back on.
+fn keep_done(task: &mut Task, old: Option<&Task>) {
+    let Trigger::Once { at, done, .. } = &mut task.trigger else {
+        return;
+    };
+    let came = old.and_then(|old| match old.trigger {
+        Trigger::Once { at, done: true, .. } => Some(at),
+        _ => None,
+    });
+    *done = came == Some(*at);
+    if came.is_some() {
+        task.enabled = !*done;
     }
 }
 

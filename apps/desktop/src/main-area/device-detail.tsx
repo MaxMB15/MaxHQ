@@ -65,6 +65,7 @@ import { AdmissionCards } from "./admission-cards";
 import { DeviceIdentity, LinkClaimCard } from "./device-identity";
 import { DeviceInstalls } from "./device-installs";
 import { DeviceLoad } from "./device-load";
+import { LowDisks } from "./low-disks";
 import { DeviceRegistry } from "./device-registry";
 import { DeviceRoutes } from "./device-routes";
 import { DeviceSetup } from "./device-setup";
@@ -702,6 +703,9 @@ export const DeviceDetail = ({ node, view }: { node: DeviceNode; view: ViewState
 				</div>
 
 				{until !== null ? <WindingDown name={link.name} until={until} now={now} /> : null}
+				{link.device ? (
+					<LowDisks device={link.device} disks={node.ctx.device?.low_disks ?? []} />
+				) : null}
 
 				<LinkClaimCard link={link} view={view} now={now} />
 				{link.device ? <AdmissionCards device={link.device} view={view} /> : null}

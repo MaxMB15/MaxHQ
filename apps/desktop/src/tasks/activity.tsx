@@ -24,8 +24,9 @@ import {
 	deliveryFacts,
 	deliveryLabel,
 	deliveryTone,
-	RUN_CAUSE,
 	RUN_OUTCOME,
+	runLine,
+	runNote,
 	runTone,
 	type Tone,
 } from "@maxhq/shared/tasks/format";
@@ -78,15 +79,21 @@ const RunRow = ({ run, onLeave }: { run: Run; onLeave: () => void }) => {
 	const services = useServices();
 	const now = useNow(60_000);
 	const agent = useView((s) => (run.agent ? s.view.tables.agent.get(run.agent) : undefined));
+	const note = runNote(run);
 	return (
 		<li className="flex items-center gap-3 border-t border-sidebar-border py-2.5 first:border-t-0">
 			<Badge tone={runTone(run.outcome)}>{RUN_OUTCOME[run.outcome]}</Badge>
 			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-				<span className="text-[12.5px] text-foreground">
-					{RUN_CAUSE[run.cause]}, {formatWhen(run.started, now)}
-				</span>
-				{run.error ? (
-					<span className="selectable text-xs text-status-error-text">{run.error}</span>
+				<span className="text-[12.5px] text-foreground">{runLine(run, now)}</span>
+				{note ? (
+					<span
+						className={cn(
+							"selectable text-xs",
+							note.error ? "text-status-error-text" : "text-muted-foreground"
+						)}
+					>
+						{note.text}
+					</span>
 				) : null}
 			</div>
 			{run.agent ? (

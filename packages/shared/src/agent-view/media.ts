@@ -23,6 +23,7 @@ import { createStore } from "zustand/vanilla";
 
 import type { AgentId, TransferId } from "../bindings";
 import type { DataSource, MediaResult } from "../data/source";
+import { t } from "../i18n";
 import { errorText } from "../timeline/store";
 
 /** The largest picture fetched when it scrolls into view. */
@@ -53,10 +54,12 @@ export type MediaState =
 			readonly reason: string;
 			/**
 			 * Set when the device refused the path: "outside" when it's outside
-			 * the agent's folders, "path" when it's bad some other way. A
-			 * `maxd` from before Show anyway says "path" for both.
+			 * the agent's folders, "gone" when the device had the file and no
+			 * longer keeps it, so trying again can't help, and "path" when it's
+			 * bad some other way. A `maxd` from before Show anyway says "path"
+			 * for all of them.
 			 */
-			readonly refused?: "outside" | "path";
+			readonly refused?: "outside" | "gone" | "path";
 	  };
 
 const store = createStore<{ media: ReadonlyMap<string, MediaState> }>(() => ({
@@ -215,13 +218,17 @@ export const loadMedia = async (
 	} else if (result.data.kind === "refused") {
 		put(key, {
 			state: "failed",
-			reason: sentence(result.data.message),
-			refused: result.data.outside ? "outside" : "path",
+			reason: result.data.gone ? noLongerKept() : sentence(result.data.message),
+			refused: result.data.outside ? "outside" : result.data.gone ? "gone" : "path",
 		});
 	} else {
 		put(key, { state: "large", size: result.data.size });
 	}
 };
+
+// What a file says once its device has let go of it.
+const noLongerKept = (): string =>
+	t("MaxHQ no longer keeps this file. Its device's settings say how long it does.");
 
 // A device's message as a sentence: capitalized, with a period.
 const sentence = (message: string): string => {

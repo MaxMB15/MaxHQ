@@ -892,6 +892,7 @@ async fn a_standing_yes_covers_one_agent_and_not_those_it_starts() {
         level: 1,
         wake: true,
         container: None,
+        notify: Default::default(),
     };
     mac.grant(
         maxhq_protocol::agents::Actor::Agent { agent: old },

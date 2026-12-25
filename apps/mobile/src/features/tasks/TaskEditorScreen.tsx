@@ -3,9 +3,9 @@
 
 // The sheet that makes or edits a scheduled task, as the desktop's: its
 // name and prompt, what makes it run, the agent it reaches and the device
-// it lives on. An At task's time and days show on the phone's clock, and
-// the hint under them says when it runs in its own zone when that's
-// another; a pick goes back to the task's zone. A new webhook's URL shows
+// it lives on. A task that repeats at set times shows its time and days on
+// the phone's clock, and the hint under them says when it runs in its own
+// zone when that's another; a pick goes back to the task's zone. A new webhook's URL shows
 // once, after the save, and a signing secret goes to the device on its own
 // call, never into the task. Saving needs the Mac's switch for this phone
 // on the task's device, so Save stays in view, off, until the Mac turns it
@@ -17,21 +17,25 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { type ReactNode, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 
-import type { DeviceId, Task, Weekday } from "@maxhq/shared/bindings";
+import { type DeviceId, MAX_CHECK_CHARS, type Task, type Weekday } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
-import { dateAtTime, timeOfDay } from "@maxhq/shared/lib/zoned-time";
+import { dateAtTime, dayOf, timeOfDay } from "@maxhq/shared/lib/zoned-time";
 import {
 	type DayTime,
+	kindPatch,
 	localZone,
+	onceMoment,
 	onClock,
-	promptFor,
+	REPEATS,
+	sourceOf,
 	takesRequests,
+	TIMER_CHOICES,
 	toggled,
-	TRIGGER_KINDS,
-	type TriggerKind,
+	TRIGGER_SOURCES,
+	type TriggerSource,
 	WEEKDAYS,
 } from "@maxhq/shared/tasks/draft";
-import { zoneHint } from "@maxhq/shared/tasks/format";
+import { checkHint, onceHint, zoneHint } from "@maxhq/shared/tasks/format";
 import {
 	gitlabHomeNote,
 	homeOptions,
@@ -53,6 +57,7 @@ import { DateTimeField } from "../../ui/DateTimeField";
 import { Header } from "../../ui/Header";
 import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
+import { Tabs } from "../pulls/Tabs";
 import { AgentPickers } from "./AgentPickers";
 import { Chips, Hint, Part, TextField, Tick } from "./fields";
 import { AddressNote, HookUrl } from "./hook";
@@ -100,6 +105,8 @@ const Form = ({
 		setHome,
 		reach,
 		warning,
+		timerBlocked,
+		checkFolder,
 		freshBlocked,
 		repos,
 		projects,
@@ -146,6 +153,11 @@ const Form = ({
 
 	const requests = takesRequests(draft.kind);
 
+	// A task that runs once keeps a moment, which the pickers show here.
+	const once = new Date(onceMoment(draft) ?? now);
+	const setOnce = (picked: Date) =>
+		edit({ onceDay: dayOf(picked, draft.zone), onceTime: timeOfDay(picked, draft.zone) });
+
 	return (
 		<>
 			{header(saved ? t("Edit task") : t("New scheduled task"))}
@@ -191,13 +203,45 @@ const Form = ({
 				<Part title={t("When it runs")}>
 					<Picker
 						label={t("Runs")}
-						value={draft.kind}
-						options={TRIGGER_KINDS.map((k) => ({ value: k.kind, label: k.label }))}
-						onChange={(value) => {
-							const kind = value as TriggerKind;
-							edit({ kind, prompt: promptFor(kind, draft.prompt) });
-						}}
+						value={sourceOf(draft.kind)}
+						options={TRIGGER_SOURCES.map((s) => ({ value: s.kind, label: s.label }))}
+						onChange={(value) => edit(kindPatch(draft, value as TriggerSource))}
 					/>
+					{requests ? null : (
+						<Tabs
+							tabs={TIMER_CHOICES}
+							value={draft.kind === "once" ? "once" : "repeat"}
+							onChange={(choice) => edit(kindPatch(draft, choice))}
+						/>
+					)}
+					{draft.kind === "once" ? (
+						<>
+							<View style={styles.moment}>
+								<DateTimeField
+									label={t("Date")}
+									mode="date"
+									value={once}
+									// A picker shows no day before its first, such as the one it ran on.
+									minimumDate={once.getTime() < now ? undefined : new Date(now)}
+									onChange={setOnce}
+								/>
+								<DateTimeField
+									label={t("Time")}
+									mode="time"
+									value={once}
+									onChange={setOnce}
+								/>
+							</View>
+							<Hint>{onceHint(draft, now)}</Hint>
+						</>
+					) : null}
+					{draft.kind === "every" || draft.kind === "at" ? (
+						<Tabs
+							tabs={REPEATS}
+							value={draft.kind}
+							onChange={(repeat) => edit(kindPatch(draft, repeat))}
+						/>
+					) : null}
 					{draft.kind === "every" ? (
 						<TextField
 							label={t("Every, minutes")}
@@ -246,6 +290,39 @@ const Form = ({
 						/>
 					) : null}
 				</Part>
+
+				{requests ? null : (
+					<Part title={t("Before it runs")}>
+						<Tick
+							label={t("Check for work first")}
+							note={t(
+								"Runs a command on the task's device, and starts the agent only when there's something to do."
+							)}
+							value={draft.checks}
+							onChange={(checks) => edit({ checks })}
+						/>
+						{draft.checks ? (
+							<>
+								<TextField
+									label={t("Command")}
+									value={draft.check}
+									onChange={(check) => edit({ check })}
+									placeholder='gh pr list --search "review-requested:@me" | grep .'
+									mono
+									lines={2}
+									maxLength={MAX_CHECK_CHARS}
+								/>
+								<TextField
+									label={t("Stop it after, minutes")}
+									value={draft.checkMinutes}
+									onChange={(checkMinutes) => edit({ checkMinutes })}
+									keyboardType="number-pad"
+								/>
+								<Hint>{checkHint(checkFolder)}</Hint>
+							</>
+						) : null}
+					</Part>
+				)}
 
 				{draft.kind === "hook" ? (
 					<Part title={t("Webhook")}>
@@ -305,7 +382,7 @@ const Form = ({
 						onChange={setHome}
 						disabled={saved !== null}
 					/>
-					{warning ? <Hint warn>{warning}</Hint> : null}
+					{timerBlocked || warning ? <Hint warn>{timerBlocked ?? warning}</Hint> : null}
 					{/* One that's on still shows, so it can go off. */}
 					{draft.target === "agent" && (freshBlocked === null || draft.fresh) ? (
 						<Tick
@@ -364,7 +441,7 @@ const Form = ({
 						<Button
 							label={saved ? t("Save task") : t("Make task")}
 							tone="primary"
-							disabled={busy || blocked}
+							disabled={busy || blocked || timerBlocked !== null}
 							onPress={() => void save()}
 						/>
 					</View>
@@ -419,6 +496,7 @@ export const TaskEditorScreen = ({ navigation, route }: ScreenProps<"TaskEditor"
 const styles = StyleSheet.create({
 	screen: { flex: 1, backgroundColor: color.background },
 	content: { padding: 14, gap: 14, paddingBottom: 40 },
+	moment: { flexDirection: "row", flexWrap: "wrap", gap: 18 },
 	rotate: { flexDirection: "row", alignItems: "center", gap: 12 },
 	grow: { flex: 1 },
 	onMac: { color: color.mutedForeground, fontSize: size.meta, fontWeight: "600" },

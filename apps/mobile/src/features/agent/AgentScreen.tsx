@@ -18,8 +18,9 @@
 // second line opens the agent's details. Ports the agent's processes listen
 // on stack at the top of the feed, and the ones this phone forwards show as
 // chips under the header. Over the composer sit the clone, moved and resume
-// banners and the setup command of the agent's worktree, as on the desktop,
-// and what the agents it started wait on you for.
+// banners, a line about MCP servers that don't work and the setup command of
+// the agent's worktree, as on the desktop, and what the agents it started
+// wait on you for.
 // Whatever sits over and under the feed gives way to it, so a prompt always
 // shows what its buttons approve, and folds away while the keyboard is up.
 // Hidden under other screens for a while, it lets its feed go and loads it
@@ -94,6 +95,7 @@ import { useFeedItem, useFoldedFeed } from "./FoldedFeed";
 import { PlaceLine, SkillsChip } from "./HeaderLine";
 import { Latest } from "./Latest";
 import { MakingBanner } from "./MakingBanner";
+import { McpNote } from "./McpNote";
 import { MovedBanner } from "./MovedBanner";
 import { Divider } from "./Notices";
 import { feedScroll, missingAgent, type OpenedFor, opensAtEnd } from "./opening";
@@ -469,6 +471,10 @@ const AgentBody = ({
 					<MakingBanner agent={agent.id} />
 					{observed ? null : <ResumeBanner agent={agent} />}
 					{observed ? null : <RunawayCard agent={agent} />}
+					<McpNote
+						agent={agent}
+						onOpen={() => navigation.navigate("McpServers", { agent: agent.id })}
+					/>
 					<WorktreeSetup
 						agent={agent}
 						timeline={timeline.store}

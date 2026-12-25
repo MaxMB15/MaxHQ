@@ -7,28 +7,33 @@
 // editor's form; it turns into a `Task` and back. MaxHQ saves the whole task,
 // so there is no "only send changed filters" step, the target is an agent
 // or a new agent's spec instead of a project and model, GitHub and GitLab
-// events join the triggers and take the same rules, and the daily cap and the
-// free text a prompt may hold are new.
+// events join the triggers and take the same rules, and the daily cap, the
+// free text a prompt may hold, a run at one moment and the check before a run
+// are new.
 
 import { t } from "../i18n";
 
 import {
 	type AgentId,
+	CHECK_MINUTES,
 	type DeviceId,
 	type Filter,
 	type FilterTest,
 	GITLAB_STRUCTURAL_KEYS,
 	type HookRules,
+	MAX_CHECK_MINUTES,
 	type PermissionMode,
 	STRUCTURAL_KEYS,
 	STRUCTURAL_SUFFIXES,
 	type Task,
+	type TaskCheck,
 	type TaskId,
 	type TaskTarget,
+	type Timestamp,
 	type Trigger,
 	type Weekday,
 } from "../bindings";
-import { clockGap, parseTime } from "../lib/zoned-time";
+import { clockGap, dayOf, momentOn, parseTime, timeOfDay } from "../lib/zoned-time";
 import {
 	type Choices,
 	emptyChoices,
@@ -353,18 +358,18 @@ const parseLimit = (text: string, min: number, max: number): number | null | und
 /** What makes the draft's task run. */
 export type TriggerKind = Trigger["type"];
 
-/** The trigger picker's choices, in its order. */
-export const TRIGGER_KINDS: readonly { readonly kind: TriggerKind; readonly label: string }[] = [
+/** What sets a task off, as the picker offers it: a timer, or something from outside. */
+export type TriggerSource = "timer" | Exclude<TriggerKind, "once" | "every" | "at">;
+
+/** The picker's choices, in its order. */
+export const TRIGGER_SOURCES: readonly {
+	readonly kind: TriggerSource;
+	readonly label: string;
+}[] = [
 	{
-		kind: "every",
+		kind: "timer",
 		get label() {
-			return t("Every");
-		},
-	},
-	{
-		kind: "at",
-		get label() {
-			return t("At");
+			return t("On a timer");
 		},
 	},
 	{
@@ -387,9 +392,76 @@ export const TRIGGER_KINDS: readonly { readonly kind: TriggerKind; readonly labe
 	},
 ];
 
+/** Whether a timer runs a task once or again and again, as the editor asks first. */
+export type TimerChoice = "once" | "repeat";
+
+/** The two, as the switch under the picker shows them. */
+export const TIMER_CHOICES: readonly { readonly value: TimerChoice; readonly label: string }[] = [
+	{
+		value: "once",
+		get label() {
+			return t("Once");
+		},
+	},
+	{
+		value: "repeat",
+		get label() {
+			return t("Repeat");
+		},
+	},
+];
+
+/** How a task that repeats does. */
+export type RepeatKind = "every" | "at";
+
+/** The ways to repeat, as the switch under "Repeat" shows them. */
+export const REPEATS: readonly { readonly value: RepeatKind; readonly label: string }[] = [
+	{
+		value: "every",
+		get label() {
+			return t("Every few minutes");
+		},
+	},
+	{
+		value: "at",
+		get label() {
+			return t("At set times");
+		},
+	},
+];
+
 /** Whether a task of `kind` takes requests, a webhook's or a forge's events. */
 export const takesRequests = (kind: TriggerKind): boolean =>
 	kind === "hook" || kind === "github_events" || kind === "gitlab_events";
+
+/** The picker's choice for a task of `kind`. */
+export const sourceOf = (kind: TriggerKind): TriggerSource =>
+	kind === "once" || kind === "every" || kind === "at" ? "timer" : kind;
+
+/** The kind a task repeats as until you pick: the one it was saved with, or every few minutes. */
+const repeatOf = (draft: TaskDraft): RepeatKind =>
+	draft.saved?.trigger.type === "at" ? "at" : "every";
+
+/**
+ * The change to the draft that picking what sets it off makes. A timer
+ * starts out repeating. A webhook or a forge's events bring a prompt of
+ * their own, and a time you pick anew is on this device's clock.
+ */
+export const kindPatch = (
+	draft: TaskDraft,
+	picked: TriggerSource | TimerChoice | RepeatKind
+): Pick<TaskDraft, "kind" | "prompt" | "zone"> => {
+	const saved = draft.saved?.trigger;
+	const repeats = draft.kind === "every" || draft.kind === "at";
+	const fits = repeats || (picked === "timer" && draft.kind === "once");
+	const kind: TriggerKind =
+		picked !== "repeat" && picked !== "timer" ? picked : fits ? draft.kind : repeatOf(draft);
+	return {
+		kind,
+		prompt: promptFor(kind, draft.prompt),
+		zone: kind === "at" && saved?.type === "at" ? saved.zone : localZone(),
+	};
+};
 
 /** `set` with `item` in it, or without it when `on` is false, such as a day or an event. */
 export const toggled = <T>(set: ReadonlySet<T>, item: T, on: boolean): Set<T> => {
@@ -407,7 +479,17 @@ export type TaskDraft = {
 	readonly prompt: string;
 	readonly kind: TriggerKind;
 	readonly minutes: string;
-	/** "HH:MM". */
+	/** The day a task that runs once does, "YYYY-MM-DD" in `zone`. */
+	readonly onceDay: string;
+	/** Its time, "HH:MM" in `zone`. */
+	readonly onceTime: string;
+	/** Whether a command runs before each run, to see if there's work. */
+	readonly checks: boolean;
+	/** That command. */
+	readonly check: string;
+	/** How long it may take. */
+	readonly checkMinutes: string;
+	/** "HH:MM", for a task that repeats at set times. */
 	readonly time: string;
 	/** None and all seven both mean every day. */
 	readonly days: ReadonlySet<Weekday>;
@@ -497,13 +579,31 @@ export const onClock = (at: DayTime, from: string, to: string, now: Date): DayTi
 	};
 };
 
-/** A blank draft, with the defaults: every 15 minutes, or 09:00 on workdays. */
+/** A moment as the draft's day and time fields hold it. */
+const onceFields = (at: Date, zone: string): Pick<TaskDraft, "onceDay" | "onceTime"> => ({
+	onceDay: dayOf(at, zone),
+	onceTime: timeOfDay(at, zone),
+});
+
+const HOUR = 3_600_000;
+
+/** The next whole hour that's at least half an hour away. */
+const nextHour = (): Date => new Date(Math.ceil((Date.now() + HOUR / 2) / HOUR) * HOUR);
+
+/**
+ * A blank draft, with the defaults: every 15 minutes, 09:00 on workdays, or
+ * once at the next whole hour.
+ */
 export const emptyDraft = (zone: string = localZone()): TaskDraft => ({
 	saved: null,
 	name: "",
 	prompt: "",
 	kind: "every",
 	minutes: "15",
+	...onceFields(nextHour(), zone),
+	checks: false,
+	check: "",
+	checkMinutes: String(CHECK_MINUTES),
 	time: "09:00",
 	days: new Set(WORKDAYS),
 	zone,
@@ -632,6 +732,10 @@ export const taskToDraft = (view: ViewState, task: Task, zone: string = localZon
 		prompt: task.prompt,
 		kind: trigger.type,
 		minutes: trigger.type === "every" ? String(trigger.minutes) : "15",
+		...(trigger.type === "once" ? onceFields(new Date(trigger.at), zone) : {}),
+		checks: task.check != null,
+		check: task.check?.command ?? "",
+		checkMinutes: String(task.check?.minutes ?? CHECK_MINUTES),
 		time:
 			trigger.type === "at"
 				? `${pad(trigger.time.hour)}:${pad(trigger.time.minute)}`
@@ -783,8 +887,44 @@ const rulesFrom = (draft: TaskDraft): HookRules => {
 	};
 };
 
-const triggerFrom = (draft: TaskDraft): Trigger | string => {
+/** The moment the draft's day and time name, or null when they name none. */
+export const onceMoment = (draft: TaskDraft): Timestamp | null =>
+	momentOn(draft.onceDay, draft.onceTime, draft.zone)?.getTime() ?? null;
+
+/** Whether two moments show the same day and minute. */
+const sameMinute = (a: Timestamp, b: Timestamp) =>
+	Math.floor(a / 60_000) === Math.floor(b / 60_000);
+
+/**
+ * Whether the draft is of a task that ran once and still names the time it
+ * ran, so saving it leaves it done.
+ */
+export const staysDone = (draft: TaskDraft): boolean => {
+	const saved = draft.saved?.trigger;
+	const moment = onceMoment(draft);
+	return (
+		draft.kind === "once" &&
+		saved?.type === "once" &&
+		saved.done === true &&
+		moment !== null &&
+		sameMinute(moment, saved.at)
+	);
+};
+
+const triggerFrom = (draft: TaskDraft, now: Timestamp): Trigger | string => {
 	switch (draft.kind) {
+		case "once": {
+			const at = onceMoment(draft);
+			if (at === null)
+				return parseTime(draft.onceTime) && draft.onceDay
+					? t("The clock skips that time that day. Pick another.")
+					: t("Pick a date and a time.");
+			const saved = draft.saved?.trigger;
+			// One you leave as it was keeps its seconds, and that it's done.
+			if (saved?.type === "once" && sameMinute(at, saved.at)) return saved;
+			if (at <= now) return t("That time has passed. Pick a later one.");
+			return { type: "once", at, zone: draft.zone };
+		}
 		case "every": {
 			const minutes = parseLimit(draft.minutes, 1, Number.MAX_SAFE_INTEGER);
 			return minutes ? { type: "every", minutes } : t("Run it every 1 minute or more.");
@@ -844,6 +984,17 @@ const triggerFrom = (draft: TaskDraft): Trigger | string => {
 	}
 };
 
+/** The check the draft gives, none, or why it can't be saved. */
+const checkFrom = (draft: TaskDraft): TaskCheck | null | string => {
+	if (!draft.checks || takesRequests(draft.kind)) return null;
+	const command = draft.check.trim();
+	if (!command) return t("Write the command that looks for work.");
+	const minutes = parseLimit(draft.checkMinutes, 1, MAX_CHECK_MINUTES);
+	if (!minutes)
+		return t("The check may take 1 to {{minutes}} minutes.", { minutes: MAX_CHECK_MINUTES });
+	return { command, minutes };
+};
+
 /** Where a draft's runs go, or why it can't be saved yet. */
 export const targetFrom = (view: ViewState, draft: TaskDraft): TaskTarget | string => {
 	if (draft.target === "agent") {
@@ -872,14 +1023,21 @@ export type DraftResult =
  * that `maxd` replaces with one scoped to its target, and you as its
  * maker; an edit keeps what `maxd` set.
  */
-export const taskFromDraft = (view: ViewState, draft: TaskDraft, id: TaskId): DraftResult => {
+export const taskFromDraft = (
+	view: ViewState,
+	draft: TaskDraft,
+	id: TaskId,
+	now: Timestamp = Date.now()
+): DraftResult => {
 	const name = draft.name.trim();
 	if (!name) return { ok: false, reason: t("Give it a name.") };
 	if (!draft.prompt.trim()) return { ok: false, reason: t("Write the prompt it sends.") };
 	const errors = rulesErrors(draft);
 	if (errors[0]) return { ok: false, reason: errors[0] };
-	const trigger = triggerFrom(draft);
+	const trigger = triggerFrom(draft, now);
 	if (typeof trigger === "string") return { ok: false, reason: trigger };
+	const check = checkFrom(draft);
+	if (typeof check === "string") return { ok: false, reason: check };
 	const target = targetFrom(view, draft);
 	if (typeof target === "string") return { ok: false, reason: target };
 	const saved = draft.saved;
@@ -896,6 +1054,7 @@ export const taskFromDraft = (view: ViewState, draft: TaskDraft, id: TaskId): Dr
 			made_by: saved?.made_by ?? { type: "user" },
 			next_run: saved?.next_run ?? null,
 			last_run: saved?.last_run ?? null,
+			...(check ? { check } : {}),
 		},
 	};
 };

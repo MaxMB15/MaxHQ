@@ -21,6 +21,7 @@ use crate::context::InlineRef;
 use crate::conversations::ConversationSearch;
 use crate::cursor_rules::{CursorRuleCall, CursorRules};
 use crate::dispatch::{ChatAct, PlanOutcome};
+use crate::drafts::DraftAsk;
 use crate::find::{AgentExcerpt, GitItemSearch, PathMatch};
 use crate::folders::FolderListing;
 use crate::forge::Forge;
@@ -42,8 +43,10 @@ use crate::model::{
 };
 use crate::notes::{NoteId, NoteVersion, NoteVersionInfo, VersionHash};
 use crate::notices::{NoticeCall, NoticePage};
+use crate::notify::NotifyLevel;
 use crate::phones::{PhoneBookEntry, PhoneMac, PushService, PushToken};
 use crate::processes::{ProcessList, ProcessSignal};
+use crate::project_commands::{FoundCommand, ProjectCommand};
 use crate::pulls::{
     ChecksState, NewPull, PullAction, PullCheck, PullComment, PullDetail, PullFile, PullKey,
     PullListState, PullSummary,
@@ -56,7 +59,7 @@ use crate::skills::{
 };
 use crate::state::{Delta, Seq, Snapshot, ToolKind, ToolPlace};
 use crate::switching::SwitchAsk;
-use crate::tasks::{HookAddress, Run, Task, TaskDelivery, TaskTarget, Trigger};
+use crate::tasks::{HookAddress, Run, Task, TaskCheck, TaskDelivery};
 use crate::terminal::TerminalKind;
 use crate::time::Timestamp;
 use crate::timeline::{AttachmentRef, FindAt, ItemId, TimelineFind, TimelineUpdate, TurnId};
@@ -792,6 +795,32 @@ pub enum ClientMessage {
         /// Whether it saves them however many files there are.
         large: bool,
     },
+    /// Changes the commands a project keeps on the device, in
+    /// [`ProjectSettings::commands`]. They run as you, so only the app and a
+    /// phone whose switch is on may send this. Since
+    /// [`PROJECT_COMMANDS_SINCE`].
+    SetProjectCommands {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The device that keeps them.
+        device: DeviceId,
+        /// The project.
+        project: ProjectId,
+        /// All of them, in order.
+        commands: Vec<ProjectCommand>,
+    },
+    /// Says which notifications of a project's agents on the device reach
+    /// you, in [`ProjectSettings::notify`]. Since [`QUIET_AGENTS_SINCE`].
+    SetProjectNotify {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The device that keeps it.
+        device: DeviceId,
+        /// The project.
+        project: ProjectId,
+        /// What reaches you, or none for the device's setting.
+        level: Option<NotifyLevel>,
+    },
     /// Asks how much the files a device saved around its agents' turns take.
     /// The outcome is [`ActionOutcome::SavedFiles`]. A resend looks again.
     /// Since [`SAVED_FILES_SINCE`].
@@ -1205,6 +1234,16 @@ pub enum ClientMessage {
         #[specta(type = specta_typescript::Number)]
         start: u64,
     },
+    /// Dismisses the card about the agent's MCP servers that failed or need
+    /// a sign-in. `maxd` keeps it for every agent on the same account, and
+    /// sends it as [`crate::mcp::McpServer::dismissed`], until the server
+    /// connects for one of them. Since [`MCP_STATUS_SINCE`].
+    DismissMcp {
+        /// Matches the result.
+        key: IdempotencyKey,
+        /// The agent whose card it is.
+        agent: AgentId,
+    },
     /// Reads one version of a project note from the device's copy, its
     /// head when `version` is none. The outcome is
     /// [`ActionOutcome::NoteRead`]. A resend reads again.
@@ -1381,6 +1420,26 @@ pub enum ClientMessage {
         /// The device to clone it on.
         device: DeviceId,
         /// The folder to clone into, as an absolute path on the device.
+        parent: String,
+        /// The new folder's name.
+        name: String,
+    },
+    /// Clones the repository at an address into a new folder on a device's
+    /// host, for one no device has yet. Its project becomes yours once the
+    /// clone is done. Nothing in the repository runs, and the device takes
+    /// only an https or ssh address with no sign-in in it. The outcome is
+    /// [`ActionOutcome::Created`], as for [`ClientMessage::CloneFolder`], and
+    /// the same messages stop, retry and remove it. Since
+    /// [`CLONE_URL_SINCE`].
+    CloneUrl {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The device to clone it on.
+        device: DeviceId,
+        /// Where git clones from.
+        url: String,
+        /// The folder to clone into, as an absolute path on the device or
+        /// one from home, such as `~/code`.
         parent: String,
         /// The new folder's name.
         name: String,
@@ -1628,6 +1687,11 @@ pub enum ClientMessage {
         task: TaskId,
         /// Whether it runs.
         enabled: bool,
+        /// The check your app showed as you turned it on, which approves
+        /// that one and no other. Since [`TASK_ONCE_SINCE`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        seen: Option<TaskCheck>,
     },
     /// Removes a task. A run in progress goes on.
     DeleteTask {
@@ -2875,6 +2939,17 @@ pub enum ClientMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         filter: Option<String>,
     },
+    /// Looks for commands to offer in the files at the top of a project's
+    /// folder. It runs none and saves none. The outcome is
+    /// [`ActionOutcome::CommandsFound`]. Since [`PROJECT_COMMANDS_SINCE`].
+    FindProjectCommands {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The device the folder is on.
+        device: DeviceId,
+        /// The folder's absolute path.
+        path: String,
+    },
     /// Makes one folder on a device, for the folder browser's New folder.
     /// Its parent must be there already. A resend under the same key gets
     /// the first answer, so a folder made before the connection dropped
@@ -3024,6 +3099,21 @@ pub enum ClientMessage {
         account: AccountId,
     },
 
+    /// Has a model write a draft of a commit message or a pull request's
+    /// text, with one short run of an account on the device it goes to. The
+    /// run counts toward the account's plan, or runs on its model server.
+    /// The outcome is [`ActionOutcome::Drafted`]. Only the app and phones
+    /// may send it: peer links and agents' tools are refused. A resend
+    /// after a dropped connection writes again. Since [`WRITE_DRAFT_SINCE`].
+    WriteDraft {
+        /// Matches the result.
+        key: IdempotencyKey,
+        /// The account that writes it.
+        account: AccountId,
+        /// What to write, and from what.
+        ask: DraftAsk,
+    },
+
     // Local models.
     /// Acts on the device's local models: probes, adds, tests or removes a
     /// server URL, downloads, pauses, resumes or deletes a model file, or
@@ -3077,6 +3167,7 @@ impl ClientMessage {
             Self::RestartCli { .. } => RESTART_CLI_SINCE,
             Self::CheckTools { .. } | Self::RollBackTool { .. } => CLI_UPDATES_SINCE,
             Self::ClearRunaway { .. } => CLEAR_RUNAWAY_SINCE,
+            Self::DismissMcp { .. } => MCP_STATUS_SINCE,
             Self::UpdateDeviceSettings { changes, .. } => changes
                 .iter()
                 .map(DeviceSettingChange::since)
@@ -3113,6 +3204,11 @@ impl ClientMessage {
                 ..
             } => COMPACT_AT_SINCE,
             Self::SetInbox {
+                change: InboxChange::Notify { .. },
+                ..
+            }
+            | Self::SetProjectNotify { .. } => QUIET_AGENTS_SINCE,
+            Self::SetInbox {
                 change:
                     InboxChange::MemoryLimit { .. }
                     | InboxChange::KeepLoaded { .. }
@@ -3138,16 +3234,7 @@ impl ClientMessage {
             }
             Self::SendInput { input, .. } => input.since(),
             Self::StartAgent { spec, .. } => spec.since(),
-            Self::SaveTask { task, .. } => {
-                let target = match &task.target {
-                    TaskTarget::New { spec, .. } => spec.since(),
-                    TaskTarget::Agent { .. } => OLDEST_PROTOCOL_VERSION,
-                };
-                match task.trigger {
-                    Trigger::GitlabEvents { .. } => target.max(GITLAB_EVENTS_SINCE),
-                    _ => target,
-                }
-            }
+            Self::SaveTask { task, .. } => task.since(),
             Self::DeleteAgent { worktree: true, .. } | Self::SetProjectWorktrees { .. } => {
                 WORKTREES_SINCE
             }
@@ -3180,6 +3267,7 @@ impl ClientMessage {
             Self::CleanUp { .. } => CLEAN_UP_SINCE,
             Self::UsageDays { .. } => USAGE_DAYS_SINCE,
             Self::UseResetCredit { .. } => RESET_CREDITS_SINCE,
+            Self::WriteDraft { .. } => WRITE_DRAFT_SINCE,
             Self::UsageOpened {} => RESET_EXPIRY_SINCE,
             Self::ActOnChat { .. } => DISPATCHER_CHATS_SINCE,
             Self::ModelAction {
@@ -3210,8 +3298,12 @@ impl ClientMessage {
             Self::SetProjectSaving { .. }
             | Self::ReadSavedFiles { .. }
             | Self::DeleteSavedFiles { .. } => SAVED_FILES_SINCE,
+            Self::SetProjectCommands { .. } | Self::FindProjectCommands { .. } => {
+                PROJECT_COMMANDS_SINCE
+            }
             Self::CheckFiles { .. } => CHECK_FILES_SINCE,
             Self::AddProject { .. } | Self::RemoveProject { .. } => OWN_PROJECTS_SINCE,
+            Self::CloneUrl { .. } => CLONE_URL_SINCE,
             Self::OpenPull { .. } => OPEN_PULL_SINCE,
             Self::ForkAgent { .. } => FORK_SINCE,
             Self::RewindAgent { files: Some(_), .. }
@@ -3284,6 +3376,8 @@ impl ClientMessage {
             | Self::SetProjectSettings { key, .. }
             | Self::SetProjectWorktrees { key, .. }
             | Self::SetProjectSaving { key, .. }
+            | Self::SetProjectCommands { key, .. }
+            | Self::SetProjectNotify { key, .. }
             | Self::ReadSavedFiles { key, .. }
             | Self::DeleteSavedFiles { key, .. }
             | Self::WindDown { key, .. }
@@ -3309,6 +3403,7 @@ impl ClientMessage {
             | Self::StartNow { key, .. }
             | Self::RestartCli { key, .. }
             | Self::ClearRunaway { key, .. }
+            | Self::DismissMcp { key, .. }
             | Self::ReadNote { key, .. }
             | Self::SaveNote { key, .. }
             | Self::NoteHistory { key, .. }
@@ -3323,6 +3418,7 @@ impl ClientMessage {
             | Self::FetchSkillTree { key, .. }
             | Self::PlaceStaged { key, .. }
             | Self::CloneFolder { key, .. }
+            | Self::CloneUrl { key, .. }
             | Self::CloneCancel { key, .. }
             | Self::CloneRetry { key, .. }
             | Self::CloneRemove { key, .. }
@@ -3447,6 +3543,7 @@ impl ClientMessage {
             | Self::TerminalMove { key, .. }
             | Self::ListFolder { key, .. }
             | Self::MakeFolder { key, .. }
+            | Self::FindProjectCommands { key, .. }
             | Self::SessionRun { key, .. }
             | Self::SessionShare { key, .. }
             | Self::SessionCd { key, .. }
@@ -3456,6 +3553,7 @@ impl ClientMessage {
             | Self::CleanUp { key, .. }
             | Self::UsageDays { key, .. }
             | Self::UseResetCredit { key, .. }
+            | Self::WriteDraft { key, .. }
             | Self::ModelAction { key, .. }
             | Self::ActionLater { key, .. } => Some(*key),
             Self::Hello(_)
@@ -4503,6 +4601,12 @@ pub const CLEAN_UP_SINCE: u32 = 122;
 /// and says the device needs an update. Since protocol 123.
 pub const PULL_ACTS_SINCE: u32 = 123;
 
+/// The first protocol whose `maxd` watches a PR that merges by itself, as a
+/// [`crate::pulls::MergeWait`], and keeps
+/// [`crate::notices::NoticeKind::MergeWait`] notices. An older client skips
+/// the first and gets none of the second from the log. Since protocol 133.
+pub const MERGE_WAIT_SINCE: u32 = 133;
+
 /// The first protocol whose reads of a checkout can show one commit by
 /// itself and leave whitespace out of the patches:
 /// [`crate::changes::ChangesOf::Commit`],
@@ -4512,6 +4616,73 @@ pub const PULL_ACTS_SINCE: u32 = 123;
 /// answer lists commits rather than by the device's protocol. Since protocol
 /// 124.
 pub const CHANGES_LOOKS_SINCE: u32 = 124;
+
+/// The first protocol whose `maxd` lets go of the files in the
+/// conversations of agents that left the sidebar, after the days
+/// [`crate::model::DeviceSettings::attachment_days`] says. It refuses a
+/// download of one with [`ErrorCode::NotKept`], which a client from before
+/// this gets as [`ErrorCode::BadPath`]. An older `maxd` keeps them all.
+pub const ATTACHMENT_DAYS_SINCE: u32 = 125;
+
+/// The first version whose `maxd` keeps the resets you noted on Claude
+/// accounts, [`crate::model::DeviceSettings::reset_notes`], and lets an
+/// account's waiting agents go on as soon as a reading shows its limit was
+/// refilled. An older one ignores the change and leaves its agents waiting
+/// for the reset time. Since protocol 127.
+pub const CLAUDE_RESETS_SINCE: u32 = 127;
+
+/// The first protocol whose `maxd` says when a disk runs short of room, on
+/// [`crate::model::Device::low_disks`] and in
+/// [`crate::notices::NoticeKind::LowDisk`] notices. Since protocol 128.
+pub const LOW_DISKS_SINCE: u32 = 128;
+
+/// The first protocol whose `maxd` fetches the branch a new worktree starts
+/// from, unless [`crate::model::DeviceSettings::fetch_worktrees`] is off.
+/// It came with [`LOW_DISKS_SINCE`].
+pub const FETCHED_WORKTREES_SINCE: u32 = LOW_DISKS_SINCE;
+
+/// The first protocol whose `maxd` writes drafts with
+/// [`ClientMessage::WriteDraft`] and marks the files that look like they
+/// hold a secret with [`crate::changes::ChangedFile::secret`]. The app asks
+/// an older one nothing and says the device needs an update.
+pub const WRITE_DRAFT_SINCE: u32 = 130;
+
+/// The first protocol whose `maxd` says which MCP servers an agent's CLI is
+/// set up with and whether each one works, as
+/// [`crate::model::Agent::mcp`], and takes [`ClientMessage::DismissMcp`].
+/// An older one says nothing about them, and the app then shows nothing.
+/// Since protocol 131.
+pub const MCP_STATUS_SINCE: u32 = 131;
+
+/// The first protocol whose `maxd` keeps the commands you save for a
+/// project, in [`ProjectSettings::commands`], and takes
+/// [`ClientMessage::SetProjectCommands`] and
+/// [`ClientMessage::FindProjectCommands`]. The app offers no way to save one
+/// on an older `maxd`. Running one needs only the terminals it had.
+pub const PROJECT_COMMANDS_SINCE: u32 = 132;
+
+/// The first protocol whose `maxd` clones a repository from its address,
+/// with [`ClientMessage::CloneUrl`], and says what kept a clone from working,
+/// in [`crate::model::CloneState::Failed`]. The app offers it only on devices
+/// that take it. Since protocol 133.
+pub const CLONE_URL_SINCE: u32 = 133;
+
+/// The first protocol whose `maxd` runs a task once, as
+/// [`crate::tasks::Trigger::Once`], and runs a task's
+/// [`crate::tasks::TaskCheck`] before each run on its timer. An older
+/// client gets no one-time task, no plan that makes one or has a check, and
+/// checks that found nothing as a run that says so. The app saves neither
+/// kind of task to an older `maxd`. Since protocol 129.
+pub const TASK_ONCE_SINCE: u32 = 129;
+
+/// The first protocol whose `maxd` settles who hears each agent, shown as
+/// [`crate::model::Agent::notify`]. It takes [`InboxChange::Notify`],
+/// [`ClientMessage::SetProjectNotify`] and
+/// [`crate::model::DeviceSettings::notify`], and an agent it starts may ask
+/// for its own agents' notifications with
+/// [`crate::agents::AgentOrigin::notify`]. An older one passes every
+/// notification on. Since protocol 126.
+pub const QUIET_AGENTS_SINCE: u32 = 126;
 
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -5142,6 +5313,13 @@ pub enum ActionOutcome {
         listing: FolderListing,
     },
 
+    /// The commands a project's folder offers, for
+    /// [`ClientMessage::FindProjectCommands`].
+    CommandsFound {
+        /// The ones worth a button.
+        found: Vec<FoundCommand>,
+    },
+
     /// A page of the notification log, for [`ClientMessage::Notices`].
     Notices {
         /// The page.
@@ -5174,6 +5352,13 @@ pub enum ActionOutcome {
     ResetCredit {
         /// What Codex answered.
         outcome: ResetCreditOutcome,
+    },
+
+    /// The text a [`ClientMessage::WriteDraft`] asked for, as the model
+    /// wrote it. Since [`WRITE_DRAFT_SINCE`].
+    Drafted {
+        /// The text.
+        text: String,
     },
 
     // Local models.
@@ -5452,6 +5637,10 @@ pub enum ErrorCode {
     /// [`ErrorCode::BadPath`] instead to a client from before
     /// [`SHOW_ANYWAY_SINCE`].
     Outside,
+    /// The file was in an agent's conversation and is no longer kept. A
+    /// `maxd` sends [`ErrorCode::BadPath`] instead to a client from before
+    /// [`ATTACHMENT_DAYS_SINCE`].
+    NotKept,
     /// The device can't reach where it would go, such as a stopped
     /// container.
     Unreachable,
@@ -5876,6 +6065,18 @@ mod tests {
     }
 
     #[test]
+    fn dismissing_an_mcp_card_skips_an_older_maxd() {
+        let dismiss = ClientMessage::DismissMcp {
+            key: key(),
+            agent: agent(),
+        };
+        assert_eq!(round_trip(&dismiss)["type"], "dismiss_mcp");
+        assert_eq!(dismiss.since(), MCP_STATUS_SINCE);
+        assert!(!dismiss.reaches(Some(MCP_STATUS_SINCE - 1)));
+        assert_eq!(dismiss.action_key(), Some(key()));
+    }
+
+    #[test]
     fn a_message_with_a_visual_pill_skips_an_older_maxd() {
         let visual = InlineRef::Visual {
             attachment: "0199a7c2-0000-7000-8000-00000000000a".parse().unwrap(),
@@ -5955,7 +6156,7 @@ mod tests {
     #[test]
     fn a_gitlab_events_task_is_saved_only_to_a_maxd_that_runs_it() {
         use crate::ids::{PermissionId, TaskId};
-        use crate::tasks::{HookRules, Maker};
+        use crate::tasks::{HookRules, Maker, TaskTarget, Trigger};
         let save = |trigger| ClientMessage::SaveTask {
             key: key(),
             task: Box::new(Task {
@@ -5975,6 +6176,8 @@ mod tests {
                 last_run: None,
                 approval_asked: None,
                 by_dispatcher: false,
+                check: None,
+                quiet: None,
             }),
         };
         let gitlab = save(Trigger::GitlabEvents {
@@ -5985,9 +6188,16 @@ mod tests {
         });
         assert_eq!(gitlab.since(), GITLAB_EVENTS_SINCE);
         assert!(!gitlab.reaches(Some(GITLAB_EVENTS_SINCE - 1)));
+        let once = save(Trigger::Once {
+            at: Timestamp(1),
+            zone: crate::tasks::Zone("UTC".into()),
+            done: false,
+        });
+        assert_eq!(once.since(), TASK_ONCE_SINCE);
+        assert!(!once.reaches(Some(TASK_ONCE_SINCE - 1)));
         let timer = save(Trigger::Every { minutes: 5 });
         assert_eq!(timer.since(), OLDEST_PROTOCOL_VERSION);
-        const { assert!(GITLAB_EVENTS_SINCE <= crate::PROTOCOL_VERSION) };
+        const { assert!(TASK_ONCE_SINCE <= crate::PROTOCOL_VERSION) };
     }
 
     #[test]
@@ -6351,6 +6561,7 @@ mod tests {
                     key: key(),
                     task: "0199a7c2-0000-7000-8000-000000000042".parse().unwrap(),
                     enabled: false,
+                    seen: None,
                 },
             ),
             (
@@ -6420,6 +6631,10 @@ mod tests {
                         checkout_folder: None,
                         cli_updates: Default::default(),
                         chatgpt_sessions: true,
+                        attachment_days: 90,
+                        reset_notes: Vec::new(),
+                        fetch_worktrees: true,
+                        notify: Default::default(),
                     }),
                 },
             ),
@@ -6546,6 +6761,82 @@ mod tests {
         ] {
             assert_eq!(round_trip(&outcome)["status"], status);
         }
+    }
+
+    #[test]
+    fn a_projects_commands_survive_a_round_trip_and_need_their_protocol() {
+        use crate::project_commands::CommandKey;
+
+        let test = ProjectCommand {
+            name: "Test".into(),
+            command: "pnpm test".into(),
+            keeps_running: false,
+            key: None,
+        };
+        let dev = ProjectCommand {
+            name: "Dev".into(),
+            command: "pnpm dev".into(),
+            keeps_running: true,
+            key: Some(CommandKey {
+                code: "KeyD".into(),
+                control: true,
+                alt: true,
+                shift: false,
+                meta: false,
+            }),
+        };
+        let set = ClientMessage::SetProjectCommands {
+            key: key(),
+            device: DeviceId::derive("d"),
+            project: ProjectId::derive("p"),
+            commands: vec![test, dev],
+        };
+        assert_eq!(set.since(), PROJECT_COMMANDS_SINCE);
+        assert_eq!(set.action_key(), Some(key()));
+        assert!(!set.reaches(Some(PROJECT_COMMANDS_SINCE - 1)));
+        let sent = round_trip(&set);
+        assert_eq!(sent["type"], "set_project_commands");
+        assert_eq!(
+            sent["commands"],
+            json!([
+                { "name": "Test", "command": "pnpm test" },
+                {
+                    "name": "Dev",
+                    "command": "pnpm dev",
+                    "keeps_running": true,
+                    "key": {
+                        "code": "KeyD",
+                        "control": true,
+                        "alt": true,
+                        "shift": false,
+                        "meta": false,
+                    },
+                },
+            ])
+        );
+
+        let find = ClientMessage::FindProjectCommands {
+            key: key(),
+            device: DeviceId::derive("d"),
+            path: "/Users/me/example-app".into(),
+        };
+        assert_eq!(find.since(), PROJECT_COMMANDS_SINCE);
+        assert_eq!(find.action_key(), Some(key()));
+        assert_eq!(round_trip(&find)["type"], "find_project_commands");
+        let found = ActionOutcome::CommandsFound {
+            found: vec![FoundCommand {
+                command: ProjectCommand {
+                    name: "Test".into(),
+                    command: "pnpm test".into(),
+                    keeps_running: false,
+                    key: None,
+                },
+                from: "package.json".into(),
+                runs: Some("vitest run".into()),
+                more: false,
+            }],
+        };
+        assert_eq!(round_trip(&found)["status"], "commands_found");
     }
 
     #[test]
@@ -6908,6 +7199,7 @@ mod tests {
                             binary: false,
                             untracked: false,
                             conflict: false,
+                            secret: false,
                             stamp: Some("18a3-40".into()),
                         }],
                         files_total: 1,
@@ -7334,6 +7626,8 @@ mod tests {
                         workflow_env_allowed: None,
                         worktrees: Default::default(),
                         save_large: false,
+                        commands: Vec::new(),
+                        notify: None,
                     },
                 },
             ),
@@ -7566,6 +7860,16 @@ mod tests {
                 },
             ),
             (
+                "clone_url",
+                ClientMessage::CloneUrl {
+                    key: key(),
+                    device,
+                    url: "https://github.com/owner/name.git".into(),
+                    parent: "~/src".into(),
+                    name: "name".into(),
+                },
+            ),
+            (
                 "clone_cancel",
                 ClientMessage::CloneCancel {
                     key: key(),
@@ -7755,6 +8059,7 @@ mod tests {
             (ErrorCode::HashMismatch, "hash_mismatch"),
             (ErrorCode::BadPath, "bad_path"),
             (ErrorCode::Outside, "outside"),
+            (ErrorCode::NotKept, "not_kept"),
             (ErrorCode::Unreachable, "unreachable"),
         ];
         for (code, name) in codes {
@@ -8141,6 +8446,7 @@ mod tests {
             key: key(),
             task: "0199a7c2-0000-7000-8000-000000000042".parse().unwrap(),
             enabled: true,
+            seen: None,
         };
         assert_eq!(round_trip(&switch)["enabled"], true);
         let change = ClientMessage::UpdateDeviceSettings {
@@ -8262,6 +8568,10 @@ mod tests {
             checkout_folder: None,
             cli_updates: Default::default(),
             chatgpt_sessions: true,
+            attachment_days: 90,
+            reset_notes: Vec::new(),
+            fetch_worktrees: true,
+            notify: Default::default(),
         };
         assert_eq!(old.changes_from(Some(&old)), []);
         let new = DeviceSettings {
@@ -8603,6 +8913,7 @@ mod tests {
                                 events: vec!["pull_request".into()],
                                 rules,
                             }),
+                            check: None,
                             target: PlanTarget::Item { item: 0 },
                         },
                     },

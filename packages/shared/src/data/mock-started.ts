@@ -4,7 +4,8 @@
 // Sample agents the release checklist started through the agent tools,
 // under the permission it holds, and the calls in its timeline that
 // started them and waited on them. One runs on Codex on devbox and one on
-// Claude on this Mac, so the sidebar nests both under their caller.
+// Claude on this Mac, so the sidebar nests both under their caller. The one
+// on this Mac is quiet: its notifications go to the checklist.
 //
 // The launch agent on this Mac started six more, one of them through
 // another. Most are done, one works and one asks before it pushes a tag, so
@@ -115,7 +116,8 @@ const started = (now: Timestamp): Agent[] => [
 		context: { used_tokens: 31_000, window_tokens: 200_000 },
 		started_at: now - 8 * MIN,
 		last_activity_at: now - 5000,
-		origin,
+		origin: { ...origin, notify: "starter" },
+		notify: { level: "nothing", by: "starter" },
 	},
 	onMac(now, LAUNCH, "Prepare the launch", { state: "idle" }, 40, null),
 	onMac(now, "agent-launch-post", "Write the launch post", { state: "done_unread" }, 36),

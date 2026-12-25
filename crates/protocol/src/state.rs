@@ -22,8 +22,9 @@ use crate::frame::MAX_FRAME_LEN;
 use crate::hosts::{AcpRegistry, HostReport, Move, PendingLicense};
 use crate::ids::{
     AccountId, AcpAgentId, AdmissionId, AgentId, AppKeyId, AttentionId, CredentialId, DeviceId,
-    ForwardId, LeaseId, LinkId, ModelServerId, MoveId, NetworkId, PhoneId, PhoneSessionId, PortId,
-    ProjectId, RunGateId, SkillProposalId, TerminalId, TestHostId, WorkflowRunId, WorkspaceId,
+    ForwardId, LeaseId, LinkId, MergeWaitId, ModelServerId, MoveId, NetworkId, PhoneId,
+    PhoneSessionId, PortId, ProjectId, RunGateId, SkillProposalId, TerminalId, TestHostId,
+    WorkflowRunId, WorkspaceId,
 };
 use crate::leases::{TestHost, TestLease};
 use crate::link::{DeviceLink, Network};
@@ -35,6 +36,7 @@ use crate::model::{
 use crate::netaccess::{NetworkAccess, PhoneSession};
 use crate::notes::ProjectNotes;
 use crate::phones::{Phone, PhoneBook};
+use crate::pulls::MergeWait;
 use crate::run_gates::{RunGate, RunGateWatch, RunReview};
 use crate::skills::{ProjectSkills, SkillLibrary, SkillProposal};
 use crate::slash::AgentCommands;
@@ -174,6 +176,9 @@ pub enum Entity {
     /// A gate you answered from MaxHQ and how its run goes on, in the
     /// gate's place. Since [`crate::message::RUN_GATE_ANSWERS_SINCE`].
     RunReview(RunReview),
+    /// A PR you had its forge merge by itself, and what became of that.
+    /// Since [`crate::message::MERGE_WAIT_SINCE`].
+    MergeWait(MergeWait),
 }
 
 /// Names one entity, for removal and lookup.
@@ -306,6 +311,8 @@ pub enum EntityKey {
     RunGateWatch(DeviceId),
     /// A review of a run gate, named by the gate.
     RunReview(RunGateId),
+    /// A PR you had its forge merge by itself.
+    MergeWait(MergeWaitId),
 }
 
 impl Entity {
@@ -371,6 +378,7 @@ impl Entity {
             Self::RunGate(gate) => EntityKey::RunGate(gate.id),
             Self::RunGateWatch(watch) => EntityKey::RunGateWatch(watch.device),
             Self::RunReview(review) => EntityKey::RunReview(review.id),
+            Self::MergeWait(wait) => EntityKey::MergeWait(wait.id),
         }
     }
 
@@ -382,6 +390,7 @@ impl Entity {
             Self::Phone(phone) => phone.for_protocol(protocol),
             Self::Attention(event) => event.for_protocol(protocol),
             Self::DeviceTasks(tasks) => tasks.for_protocol(protocol),
+            Self::Dispatcher(dispatcher) => dispatcher.for_protocol(protocol),
             _ => {}
         }
     }
@@ -1077,6 +1086,7 @@ mod tests {
             target: None,
             wsl: None,
             mac_service: None,
+            low_disks: Vec::new(),
             limits: None,
         }
     }
@@ -1326,10 +1336,18 @@ mod tests {
             checkout_folder: None,
             cli_updates: Default::default(),
             chatgpt_sessions: true,
+            attachment_days: 90,
+            reset_notes: Vec::new(),
+            fetch_worktrees: true,
+            notify: Default::default(),
         });
         assert_eq!(settings.key(), EntityKey::DeviceSettings(id));
+        let mut sent = serde_json::to_value(&settings).unwrap();
+        // The macro below takes no more fields than it has.
+        let fetches = sent.as_object_mut().unwrap().remove("fetch_worktrees");
+        assert_eq!(fetches, Some(json!(true)));
         assert_eq!(
-            serde_json::to_value(&settings).unwrap(),
+            sent,
             json!({
                 "entity": "device_settings",
                 "device": "0199a7c2-0000-7000-8000-000000000001",
@@ -1371,6 +1389,7 @@ mod tests {
                 "chatgpt_sessions": true,
                 "remembered_addresses": { "days": 30, "count": 8 },
                 "repeat_alert_minutes": 10,
+                "attachment_days": 90,
                 "local_models": {
                     "idle_unload_minutes": 15,
                     "kv_type": "f16",
@@ -1394,8 +1413,10 @@ mod tests {
             .remove("workflow_quiet_minutes");
         old.as_object_mut().unwrap().remove("agent_guidance");
         old.as_object_mut().unwrap().remove("chatgpt_sessions");
+        old.as_object_mut().unwrap().remove("fetch_worktrees");
         old.as_object_mut().unwrap().remove("remembered_addresses");
         old.as_object_mut().unwrap().remove("repeat_alert_minutes");
+        old.as_object_mut().unwrap().remove("attachment_days");
         assert_eq!(serde_json::from_value::<Entity>(old).unwrap(), settings);
     }
 
@@ -1719,6 +1740,8 @@ mod tests {
                     workflow_env_allowed: None,
                     worktrees: Default::default(),
                     save_large: false,
+                    commands: Vec::new(),
+                    notify: None,
                 }),
             ),
             (

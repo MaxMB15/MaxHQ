@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Max Boksem
 
 //! Runs `claude` to learn who a config folder's login is, how much of its
-//! limits it has used and which models the CLI has for it. Each run is a
-//! short child process that `maxd` starts, reads and waits for. None of
-//! them sends a prompt, and none of them touches a running session.
+//! limits it has used and which models the CLI has for it, and to write a
+//! draft you asked for. Each run is a short child process that `maxd`
+//! starts, reads and waits for. Only a draft's sends a prompt, and none of
+//! them touches a running session.
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -14,8 +15,10 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use maxhq_os::fsmode;
+use maxhq_protocol::drafts::DraftAsk;
 use maxhq_protocol::model::{Usage, UsageSource};
 use maxhq_protocol::time::Timestamp;
+use serde::Deserialize;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
@@ -51,6 +54,40 @@ const PROBE_ARGS: [&str; 11] = [
     "--settings",
     r#"{"disableAllHooks":true}"#,
 ];
+
+/// A draft's flags. It has no tools, so nothing the text says can make it
+/// do anything, and the rest is as the probe's: no transcript, no hooks, no
+/// MCP servers and no project's settings.
+const DRAFT_ARGS: [&str; 11] = [
+    "-p",
+    "--output-format",
+    "json",
+    "--tools",
+    "",
+    "--setting-sources",
+    "user",
+    "--strict-mcp-config",
+    "--no-session-persistence",
+    "--settings",
+    r#"{"disableAllHooks":true}"#,
+];
+
+/// What a draft's environment adds to the probe's. In safe mode `claude`
+/// leaves out the user's own `CLAUDE.md`, skills and plugins, so the model
+/// reads what was sent and nothing else. Without a title it doesn't ask the
+/// model twice more what to call a session nobody will see. Thinking costs
+/// more than it helps in a text this short, and an older `claude` goes by
+/// its token count.
+const DRAFT_ENV: [(&str, &str); 5] = [
+    ("CLAUDE_CODE_SAFE_MODE", "1"),
+    ("CLAUDE_CODE_DISABLE_TERMINAL_TITLE", "1"),
+    ("CLAUDE_CODE_DISABLE_THINKING", "1"),
+    ("MAX_THINKING_TOKENS", "0"),
+    ("DISABLE_AUTOUPDATER", "1"),
+];
+
+/// Claude Code's name for its smallest model.
+const SMALLEST: &str = "haiku";
 
 /// What the probe's environment adds, so `claude` never reaches for an
 /// IDE or a claude.ai MCP server. `Cli::command` names the app running it,
@@ -193,6 +230,47 @@ impl Cli {
         let program = claude_here()?;
         let folder = maxhq_core::paths::data_dir()?.join(PROBE_FOLDER);
         Some(Self::new(program, TIMEOUT, folder))
+    }
+
+    /// The same `claude`, stopping each run after `timeout`.
+    pub fn within(self, timeout: Duration) -> Self {
+        Self { timeout, ..self }
+    }
+
+    /// Has a model write what `ask` says, on the plan of the login in
+    /// `config`.
+    pub async fn write(&self, config: &ConfigDir, ask: &DraftAsk) -> Result<String, String> {
+        let mut command = self.command(config);
+        private_folder(&self.folder)?;
+        let model = ask.model.as_deref().unwrap_or(SMALLEST);
+        command
+            .args(DRAFT_ARGS)
+            .arg(format!("--model={model}"))
+            .arg(format!("--system-prompt={}", ask.system))
+            .envs(PROBE_ENV)
+            .envs(DRAFT_ENV)
+            .current_dir(&self.folder)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let mut child = command
+            .spawn()
+            .map_err(|error| format!("Couldn't start claude: {error}"))?;
+        let _running = child.id().map(Registered::new);
+        let stdin = child.stdin.take();
+        let run = async {
+            if let Some(mut stdin) = stdin {
+                // One that stopped before it read this says why itself.
+                let _ = stdin.write_all(ask.text.as_bytes()).await;
+            }
+            child.wait_with_output().await
+        };
+        // Dropping the child on a timeout stops it.
+        let output = tokio::time::timeout(self.timeout, run)
+            .await
+            .map_err(|_| "Claude Code took too long.".to_owned())?
+            .map_err(|error| format!("Couldn't read what claude wrote: {error}"))?;
+        parse_draft(&output.stdout)
     }
 
     /// Who the login in `config` is.
@@ -358,6 +436,30 @@ fn private_folder(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// The text in what `claude -p --output-format json` prints, or why there's
+/// none, such as a limit it reached.
+fn parse_draft(stdout: &[u8]) -> Result<String, String> {
+    #[derive(Deserialize)]
+    struct Printed {
+        #[serde(default)]
+        is_error: bool,
+        #[serde(default)]
+        result: String,
+    }
+    let start = stdout.iter().position(|&byte| byte == b'{');
+    let Some(Printed { is_error, result }) =
+        start.and_then(|start| serde_json::from_slice(&stdout[start..]).ok())
+    else {
+        return Err("Claude Code stopped without an answer.".to_owned());
+    };
+    let text = result.trim();
+    match (is_error, text.is_empty()) {
+        (false, false) => Ok(text.to_owned()),
+        (true, false) => Err(shorten(&format!("Claude Code says: {text}"))),
+        (_, true) => Err("Claude Code wrote nothing.".to_owned()),
+    }
+}
+
 /// Reads what `claude auth status --json` prints. It exits 1 when logged
 /// out, so only the JSON says how things stand.
 pub fn parse_auth(stdout: &[u8]) -> Result<Auth, String> {
@@ -434,6 +536,10 @@ pub fn read_reply(line: &str, now: Timestamp) -> Option<Result<Usage, String>> {
         checked_at: now,
         source: UsageSource::ClaudeProbe,
         windows,
+        // The reply has a field for the resets the login holds,
+        // `cedar_ember`, but it has been null in every version so far, so
+        // its shape isn't known. A count read from it belongs here, and
+        // every client then shows it as it shows Codex's.
         reset_credits: None,
         reset_credit_expiry: None,
     }))
@@ -578,6 +684,64 @@ cat > /dev/null
         assert_eq!(parse_auth(&logged_out), Ok(Auth::LoggedOut));
         assert!(parse_auth(b"").is_err());
         assert!(parse_auth(br#"{"email":"max@example.com"}"#).is_err());
+    }
+
+    /// A stand-in that writes a draft the way `claude -p` does, once it was
+    /// started as a draft is. It repeats the last line it read.
+    pub(crate) const DRAFTS: &str = r#"
+[ -n "$CLAUDE_CONFIG_DIR" ] || exit 4
+[ "$MAX_THINKING_TOKENS$CLAUDE_CODE_DISABLE_THINKING" = 01 ] || exit 9
+[ "$CLAUDE_CODE_SAFE_MODE$CLAUDE_CODE_DISABLE_TERMINAL_TITLE" = 11 ] || exit 10
+case "$*" in *"--tools  --setting-sources user"*) ;; *) exit 5 ;; esac
+case " $* " in *" --no-session-persistence "*) ;; *) exit 5 ;; esac
+case " $* " in *" --model=haiku --system-prompt=Write a commit message. "*) ;; *) exit 7 ;; esac
+[ "$(basename "$PWD")" = probe-folder ] || exit 8
+last=$(tail -n 1)
+printf '{"type":"result","subtype":"success","is_error":false,"result":"Keep %s"}\n' "$last"
+"#;
+
+    fn ask(text: &str) -> DraftAsk {
+        DraftAsk {
+            system: "Write a commit message.".into(),
+            text: text.into(),
+            model: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_draft_runs_the_smallest_model_with_no_tools_and_no_session() {
+        let dir = scratch();
+        let cli = fake_claude(&dir.join("bin"), "cli/auth-status.json", DRAFTS);
+        let text = cli
+            .write(&config(&dir), &ask("The change:\nthe menu open\n"))
+            .await;
+        assert_eq!(text, Ok("Keep the menu open".to_owned()));
+    }
+
+    #[tokio::test]
+    async fn a_draft_that_fails_says_why() {
+        let dir = scratch();
+        let says = |line: &str| format!("cat > /dev/null\necho '{line}'\nexit 1");
+        for (script, reason) in [
+            (
+                says(
+                    r#"{"type":"result","is_error":true,"result":"You have hit your weekly limit"}"#,
+                ),
+                "Claude Code says: You have hit your weekly limit",
+            ),
+            (
+                says(r#"{"type":"result","is_error":false,"result":""}"#),
+                "Claude Code wrote nothing.",
+            ),
+            (
+                "exit 1".to_owned(),
+                "Claude Code stopped without an answer.",
+            ),
+        ] {
+            let cli = fake_claude(&dir.join("bin"), "cli/auth-status.json", &script);
+            let failed = cli.write(&config(&dir), &ask("The change")).await;
+            assert_eq!(failed, Err(reason.to_owned()));
+        }
     }
 
     #[test]

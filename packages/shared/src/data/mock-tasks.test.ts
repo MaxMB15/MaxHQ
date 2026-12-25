@@ -140,7 +140,7 @@ describe("the sample tasks", () => {
 		});
 		expect(await calls.rotateHookToken("task-morning")).toMatchObject({ status: "error" });
 		await calls.deleteTask("task-triage");
-		expect(on(DEVBOX)!.tasks.map((t) => t.id)).toEqual(["task-reviews"]);
+		expect(on(DEVBOX)!.tasks.map((t) => t.id)).toEqual(["task-requests", "task-reviews"]);
 		expect(await calls.listRuns("task-triage")).toMatchObject({
 			status: "error",
 			error: { kind: "not_found" },

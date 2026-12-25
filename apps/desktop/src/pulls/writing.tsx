@@ -1,24 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Where you write what goes out under your name: a reply or a review. The
-// text stays until it's sent, so looking at another tab, PR or agent in
-// between loses nothing. Quitting MaxHQ does.
+// Where you write what goes out under your name: a reply or a review.
 
 import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
-import { useStore } from "zustand";
-import { createStore } from "zustand/vanilla";
 
 import { cn } from "@/lib/utils";
 import { PlainBox } from "@/speech/plain-box";
-
-const texts = createStore<Readonly<Record<string, string>>>()(() => ({}));
-
-/** The text kept under `key`, and a setter for it. */
-export const useWritten = (key: string): readonly [string, (text: string) => void] => [
-	useStore(texts, (all) => all[key] ?? ""),
-	(text) => texts.setState({ [key]: text }),
-];
 
 /**
  * The field, focused as it opens, with its buttons under it as `children`.

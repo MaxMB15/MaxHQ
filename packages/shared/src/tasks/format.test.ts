@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
-import type { Task, TaskDelivery, Weekday } from "../bindings";
+import type { Run, Task, TaskDelivery, Weekday } from "../bindings";
+import { setLanguageChoice } from "../i18n";
+import "../i18n/every-language";
 import { MIN, NOW } from "../test/build";
+import { emptyDraft, localZone } from "./draft";
 import {
 	addressHint,
 	addressNote,
+	checkLine,
+	checkTitle,
 	deliveryFacts,
 	deliveryLabel,
 	deliveryTone,
@@ -19,8 +24,13 @@ import {
 	makerLine,
 	needsSecret,
 	nextRunLine,
+	onceHint,
 	ownAddressHint,
+	quietLine,
 	relativeLine,
+	runLine,
+	runNote,
+	scheduleLine,
 	triggerLine,
 	waitLine,
 	webhookLine,
@@ -52,6 +62,131 @@ const task = (over: Partial<Task>): Task => ({
 
 const at = (days: Weekday[]) =>
 	({ type: "at", time: { hour: 9, minute: 5 }, days, zone: "Europe/Amsterdam" }) as const;
+
+describe("a task that runs once", () => {
+	afterEach(() => setLanguageChoice("en"));
+	// A Tuesday noon, on this machine's clock.
+	const now = new Date(2026, 11, 22, 12).getTime();
+	const on = (day: number, hour = 18, month = 11, year = 2026) =>
+		({ type: "once", at: new Date(year, month, day, hour).getTime(), zone: "UTC" }) as const;
+
+	it("says the day as you'd say it", () => {
+		const says = (trigger: ReturnType<typeof on>) => scheduleLine(trigger, now);
+		expect(says(on(22))).toBe("Runs once today at 18:00");
+		expect(says(on(23, 9))).toBe("Runs once tomorrow at 09:00");
+		expect(says(on(24))).toBe("Runs once on Thursday at 18:00");
+		expect(says(on(31))).toBe("Runs once on December 31 at 18:00");
+		expect(says(on(2, 18, 0, 2027))).toBe("Runs once on January 2, 2027 at 18:00");
+		// The words after "Runs", as a plan lists them.
+		expect(triggerLine(on(24), undefined, now)).toBe("Once on Thursday at 18:00");
+	});
+
+	it.each([
+		[
+			"nl",
+			"Wordt eenmalig op donderdag om 18:00 uitgevoerd",
+			"vandaag om 18:00",
+			"31 december",
+		],
+		["de", "Wird einmalig am Donnerstag um 18:00 ausgeführt", "heute um 18:00", "31. Dezember"],
+		["fr", "S'exécute une fois jeudi à 18:00", "aujourd'hui à 18:00", "le 31 décembre à"],
+		[
+			"es",
+			"Se ejecuta una vez el jueves a las 18:00",
+			"hoy a las 18:00",
+			"el 31 de diciembre a",
+		],
+	] as const)("reads right in %s", (language, thursday, today, date) => {
+		setLanguageChoice(language);
+		expect(scheduleLine(on(24), now)).toBe(thursday);
+		expect(scheduleLine(on(22), now)).toContain(today);
+		expect(scheduleLine(on(31), now)).toContain(date);
+	});
+
+	it("says it's done, and how late it ran", () => {
+		const done = task({
+			enabled: false,
+			trigger: { ...on(22, 9), done: true },
+			last_run: { at: now - 5 * MIN, outcome: "done", due: now - 185 * MIN },
+		});
+		expect(scheduleLine(done.trigger, now)).toBe("Once today at 09:00");
+		expect(nextRunLine(done, now)).toBe("Done");
+		expect(lastRunLine(done.last_run, now)).toBe("Ran 5 min ago, 3 h late");
+	});
+
+	it("hints at when it runs, or why it won't", () => {
+		const draft = {
+			...emptyDraft(),
+			kind: "once",
+			onceDay: "2026-12-24",
+			onceTime: "18:00",
+		} as const;
+		expect(onceHint(draft, now)).toBe(`Runs once on Thursday at 18:00, in ${localZone()}.`);
+		expect(onceHint(draft, on(25).at)).toBe("That time has passed. Pick a later one.");
+		expect(onceHint({ ...draft, onceDay: "" }, now)).toBe("Pick a date and a time.");
+		const saved = task({ trigger: { ...on(24), done: true } });
+		expect(onceHint({ ...draft, saved }, on(25).at)).toBe(
+			"Its time came. Pick another to run it again."
+		);
+	});
+});
+
+describe("checks that found nothing", () => {
+	const now = new Date(2026, 11, 22, 12).getTime();
+	const nine = new Date(2026, 11, 22, 9).getTime();
+	const run = (over: Partial<Run>): Run => ({
+		task: "t",
+		cause: "timer",
+		started: nine,
+		ended: now,
+		outcome: "nothing",
+		agent: null,
+		delivery: null,
+		error: null,
+		...over,
+	});
+
+	it("fold into one line", () => {
+		expect(quietLine({ since: nine, times: 12 }, now)).toBe(
+			"Checked 12 times since 09:00, nothing to do"
+		);
+		expect(quietLine({ since: nine, times: 1 }, now)).toBe("Checked at 09:00, nothing to do");
+		expect(runLine(run({ checks: 12 }), now)).toBe(
+			"Checked 12 times since 09:00, nothing to do"
+		);
+		expect(runNote(run({}))).toBeNull();
+	});
+
+	it("say what the last one printed, which isn't an error of the task", () => {
+		expect(runNote(run({ error: "gh: not signed in" }))).toEqual({
+			text: "The last one printed: gh: not signed in",
+			error: false,
+		});
+		expect(runNote(run({ outcome: "failed", error: "The check ended with exit 2." }))).toEqual({
+			text: "The check ended with exit 2.",
+			error: true,
+		});
+	});
+
+	it("leave other runs as they read", () => {
+		expect(runLine(run({ outcome: "done" }), now)).toBe("On time, 09:00");
+		const late = run({ outcome: "done", due: nine - 180 * MIN });
+		expect(runLine(late, now)).toBe("3 h late, 09:00");
+	});
+
+	it("show the whole command, with nothing in it hidden", () => {
+		const check = { command: "gh pr list\u202e | grep .", minutes: 5 };
+		expect(checkLine({ check })).toBe("gh pr list[U+202E] | grep .");
+		expect(checkLine({})).toBeNull();
+	});
+
+	it("say which folder it runs in, once the device said", () => {
+		const check = { command: "make", minutes: 5 };
+		expect(checkTitle({ check })).toBe("Checks first");
+		const placed = { check: { ...check, folder: "/srv/app\u202e" } };
+		expect(checkTitle(placed)).toBe("Checks first in /srv/app[U+202E]");
+	});
+});
 
 describe("what makes a task run", () => {
 	it("says the interval in minutes or hours", () => {

@@ -4,11 +4,13 @@
 // Which prompts are new while the app is open, so the phone can buzz and
 // show a banner for one. A prompt is new when an agent starts waiting on
 // it after its device has synced. What was already waiting when the app
-// opened, or came back with a device after a reconnect, stays quiet.
+// opened, or came back with a device after a reconnect, stays quiet, and so
+// is one of an agent whose alerts don't reach you.
 
 import { t } from "../i18n";
 
 import type { Agent, AgentId, AttentionEvent, AttentionId, Timestamp } from "../bindings";
+import { alertsFor } from "../notices/quiet";
 import { askTitle, showHidden } from "../status/format";
 import { agentSynced } from "../status/reach";
 import { all, type ViewState } from "../view/replica";
@@ -32,19 +34,25 @@ export const waitingPrompts = (view: ViewState): ReadonlySet<AttentionId> =>
 /**
  * The prompts new since `known`, oldest first, and the prompts known
  * after. One whose device hasn't synced is part of what the device sends
- * as its link comes up, so it becomes known without counting as new.
+ * as its link comes up, so it becomes known without counting as new. One of
+ * an agent whose alerts don't reach you arrives only for `front`, the agent
+ * whose conversation you're in.
  */
 export const newPrompts = (
 	known: ReadonlySet<AttentionId>,
 	view: ViewState,
-	now: Timestamp
+	now: Timestamp,
+	front: AgentId | null = null
 ): { readonly arrived: Arrival[]; readonly known: ReadonlySet<AttentionId> } => {
 	const arrived = all(view, "agent")
 		.flatMap((agent): Arrival[] => {
 			if (agent.activity.state !== "needs_input") return [];
 			const { attention } = agent.activity;
 			if (known.has(attention) || !agentSynced(view, agent.id, now)) return [];
-			return [{ agent, attention, event: view.tables.attention.get(attention) }];
+			const event = view.tables.attention.get(attention);
+			const kind = event?.kind === "error" ? "error" : "needs_input";
+			const heard = agent.id === front || alertsFor(view, agent, kind);
+			return heard ? [{ agent, attention, event }] : [];
 		})
 		.sort(
 			(a, b) =>

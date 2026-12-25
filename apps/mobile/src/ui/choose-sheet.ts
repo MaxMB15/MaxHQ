@@ -37,6 +37,7 @@ export type SheetIcon =
 	| "permission"
 	| "prompts"
 	| "rename"
+	| "run"
 	| "running"
 	| "share"
 	| "stop"

@@ -20,7 +20,15 @@ import type { ViewState } from "../view/replica";
 
 import { saveDraft, taskActions } from "./actions";
 import { draftOn, taskChoices, type TaskDraft, taskModeNote, taskToDraft } from "./draft";
-import { draftHome, freshBlock, githubRepos, gitlabProjects, sleepWarning } from "./place";
+import {
+	checkFolder,
+	draftHome,
+	freshBlock,
+	githubRepos,
+	gitlabProjects,
+	sleepWarning,
+	timerBlock,
+} from "./place";
 import type { TaskForm, UnsavedTasks } from "./unsaved";
 
 /** What the editor opens on, and what it needs. */
@@ -80,7 +88,10 @@ export const useTaskEditor = ({ source, view, saved, on, onDone, unsaved }: Task
 		setNote(null);
 	};
 
+	const timerBlocked = timerBlock(view, draft, home);
+
 	const save = async () => {
+		if (timerBlocked) return setNote({ text: timerBlocked, error: true });
 		setBusy(true);
 		setNote({ text: t("Saving"), error: false });
 		try {
@@ -139,6 +150,10 @@ export const useTaskEditor = ({ source, view, saved, on, onDone, unsaved }: Task
 		reach: home ? view.tables.device_tasks.get(home) : undefined,
 		/** Why it may not run on time there. */
 		warning: sleepWarning(view, draft.kind, home),
+		/** Why the home can't run it once or check first, if it can't. */
+		timerBlocked,
+		/** The folder its check runs in, when that's known. */
+		checkFolder: checkFolder(view, draft),
 		/** Why the runs can't start the agent fresh, if they can't. */
 		freshBlocked: draft.target === "agent" ? freshBlock(view, draft.agent, home) : null,
 		/** The repositories and projects a forge's events can come from. */

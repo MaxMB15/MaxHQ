@@ -27,6 +27,7 @@ import { onMac } from "@/native/platform";
 import { finderFor, inTerminal } from "@/agent-view/find/registry";
 import { focusActivePane } from "@/agent-view/pane-focus";
 import { togglePalette } from "@/palette/store";
+import { commandForKey } from "@/project-commands/actions";
 import { toggleShortcutList } from "@/shortcut-list/store";
 import { canUndoInbox, settleAndMoveOn, togglePinChosen, undoInbox } from "@/sidebar/commands";
 import { openChosenChanges } from "@/changes/open";
@@ -294,7 +295,9 @@ const commandFor = (services: Services, e: Press): (() => boolean) | null => {
 	if (matches(e, SHORTCUTS.splitDown)) return once(() => splitPane(services, "below"));
 	if (matches(e, SHORTCUTS.maximize)) return once(() => toggleMaximized(api.activeGroup));
 	if (matches(e, SHORTCUTS.close)) return once(() => closePane(api));
-	return null;
+	// Last, so a command's key never takes one of the app's.
+	const command = commandForKey(services, e);
+	return command && once(stay(command));
 };
 
 /**

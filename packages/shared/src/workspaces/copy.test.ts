@@ -207,7 +207,7 @@ describe("clones", () => {
 		expect(cloneLabel({ state: "failed", reason: "repository not found" })).toBe(
 			"Clone failed: Repository not found"
 		);
-		expect(cloneLabel({ state: "canceled" })).toBe("Clone canceled");
+		expect(cloneLabel({ state: "canceled" })).toBe("Clone stopped");
 		expect(cloneLabel(null)).toBeNull();
 	});
 

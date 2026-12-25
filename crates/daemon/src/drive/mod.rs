@@ -42,6 +42,7 @@ pub mod codex;
 pub mod commands;
 pub mod cursor;
 pub mod local;
+pub mod mcp;
 pub mod pictures;
 pub mod programs;
 pub mod slash;
@@ -767,9 +768,9 @@ pub trait Driver: Send + 'static {
     fn skills_changed(&mut self, cwds: &[String], fx: &mut Effects) {
         let _ = (cwds, fx);
     }
-    /// A banked reset lifted the account's usage limit before its reset
-    /// time. A CLI that waits out a limit by reading it reads it again
-    /// now, so its waits end; the others find out on their own.
+    /// A reset you used lifted the account's usage limit before its reset
+    /// time. A driver that waits out a limit ends its waits now, reading the
+    /// limit again first when its CLI can; the others find out on their own.
     fn limits_lifted(&mut self, fx: &mut Effects) {
         let _ = fx;
     }
@@ -810,6 +811,12 @@ pub trait Driver: Send + 'static {
     #[cfg(test)]
     fn can_release(&self, agent: AgentId) -> bool {
         self.keeper(agent).is_none()
+    }
+    /// You asked `agent`'s CLI to start over, and this one holds several
+    /// sessions, so it lets go of that one next. What it said about the
+    /// agent's MCP servers no longer counts.
+    fn starts_over(&mut self, agent: AgentId) {
+        let _ = agent;
     }
     /// Lets `agent`'s session go on a CLI that holds several, so it keeps
     /// nothing for it. A CLI with one session stops instead.

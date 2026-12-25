@@ -32,6 +32,7 @@ Press `⌘/`, Show keyboard shortcuts, to see the list over any view. Settings h
 - The arrow beside a key you changed brings its own back, and Reset all brings back every one.
 - Your keys are kept on this computer. The menus, the tooltips and the command palette show them at once.
 - Enter, Esc, the arrows, the numbers and the keys the composer types with stay as they are. The raw text keys have their own card in Settings, Keyboard.
+- A command you save for a project can have a key too, set in the project's settings. It works for the agent you're looking at, and any key of MaxHQ's own comes first. See [Projects and workspaces](projects.md).
 
 ## General
 

@@ -33,6 +33,20 @@ describe("pushOpens", () => {
 		});
 	});
 
+	it("opens the device whose disk runs short", () => {
+		expect(pushOpens(target("low-disk:device-1"))).toEqual({
+			screen: "Device",
+			device: "device-1",
+		});
+	});
+
+	it("opens the PR that new commits arrived on", () => {
+		expect(pushOpens(target("merge-wait:wait-1"))).toEqual({
+			screen: "MergeWait",
+			wait: "wait-1",
+		});
+	});
+
 	it("opens Usage for an account, and the agent at its prompt otherwise", () => {
 		expect(pushOpens(target("account:acct-1"))).toEqual({ screen: "Usage" });
 		expect(pushOpens(target("agent-1", "e-1"))).toEqual({

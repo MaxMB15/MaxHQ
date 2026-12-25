@@ -40,7 +40,9 @@ pub struct NewWorktree {
     pub branch: Option<String>,
     /// What a branch that's made starts from: a branch, a tag or a commit.
     /// None for the branch the folder's own left last, as
-    /// [`crate::changes::Changes::base`] names it.
+    /// [`crate::changes::Changes::base`] names it. A branch the remote has
+    /// too is fetched first, and starts from the newer of the two, or from
+    /// the one here while it has commits the remote lacks.
     pub base: Option<String>,
     /// The token of the settings you agreed to, from
     /// [`crate::message::ActionOutcome::WorktreeNeedsTrust`].

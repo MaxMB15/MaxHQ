@@ -11,7 +11,7 @@ import { t } from "../i18n";
 import type { Account, AgentId, TimelineItem, Timestamp } from "../bindings";
 import { failureFrom } from "../data/failure";
 import type { ActionResult, DataSource } from "../data/source";
-import { formatClock, formatDuration } from "../status/format";
+import { formatClock, formatDuration, formatFullWhen } from "../status/format";
 import { accountName, blockingWindow, windowNoun } from "../status/usage";
 
 /** What a wait that has ended says. */
@@ -30,6 +30,14 @@ export const limitWaitTitle = (resets: Timestamp | null): string =>
 			})
 		: t("Waiting for usage limit reset");
 
+/** The limit an account waits at, such as "its weekly limit". */
+const limitOf = (account: Account | undefined): string => {
+	const blocking = account ? blockingWindow(account) : undefined;
+	return blocking
+		? t("its {{value1}} limit", { value1: windowNoun(blocking.minutes).replace(" window", "") })
+		: t("its limit");
+};
+
 /** What a wait still going on says happens next. */
 export const limitWaitBody = (
 	account: Account | undefined,
@@ -38,10 +46,7 @@ export const limitWaitBody = (
 	now: Timestamp
 ): string => {
 	const name = account ? accountName(account) : t("The account");
-	const blocking = account ? blockingWindow(account) : undefined;
-	const limit = blocking
-		? t("its {{value1}} limit", { value1: windowNoun(blocking.minutes).replace(" window", "") })
-		: t("its limit");
+	const limit = limitOf(account);
 	if (!resumes)
 		return t("{{name}} is at {{limit}}. Send a message once it resets to carry on.", {
 			name: name,
@@ -62,6 +67,41 @@ export const limitWaitBody = (
 				"{{name}} is at {{limit}}. This agent continues on its own once it resets, and nothing is lost meanwhile.",
 				{ name: name, limit: limit }
 			);
+};
+
+/**
+ * What a wait says for a plan whose limit you can refill with a reset.
+ * `goesOn` is whether the agent's device lets it go on as soon as you do.
+ */
+export const resetWaitText = (
+	account: Account,
+	resumes: boolean,
+	resets: Timestamp | null,
+	goesOn: boolean
+): { readonly title: string; readonly body: string } => {
+	const title = t("{{name}} is at {{limit}}", {
+		name: accountName(account),
+		limit: limitOf(account),
+	});
+	if (!resumes)
+		return {
+			title,
+			body: t("Send a message once it resets, or after you use a reset, to carry on."),
+		};
+	const when = resets !== null ? formatFullWhen(resets) : null;
+	if (when === null)
+		return {
+			title,
+			body: goesOn
+				? t("It goes on by itself once it resets, or right after you use a reset.")
+				: t("It goes on by itself once it resets."),
+		};
+	return {
+		title,
+		body: goesOn
+			? t("It goes on by itself on {{when}}, or right after you use a reset.", { when })
+			: t("It goes on by itself on {{when}}.", { when }),
+	};
 };
 
 /** Takes back the waiting messages one at a time, and says why one stayed. */

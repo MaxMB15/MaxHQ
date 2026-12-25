@@ -54,12 +54,16 @@ type RemoteCalls = Pick<
 	| "setProjectSettings"
 	| "setProjectWorktrees"
 	| "setProjectSaving"
+	| "setProjectCommands"
+	| "findProjectCommands"
+	| "setProjectNotify"
 	| "readSavedFiles"
 	| "deleteSavedFiles"
 	| "setProjectHidden"
 	| "setProjectOwn"
 	| "cleanUp"
 	| "addProjectFolder"
+	| "cloneUrl"
 	| "removeCommandRule"
 	| "removeAllowedEdit"
 	| "useResetCredit"
@@ -98,12 +102,14 @@ type RemoteCalls = Pick<
 	| "startNow"
 	| "restartCli"
 	| "clearRunaway"
+	| "dismissMcp"
 	| "readNote"
 	| "saveNote"
 	| "noteHistory"
 	| "findPaths"
 	| "checkFiles"
 	| "readChanges"
+	| "writeDraft"
 	| "forkAgent"
 	| "readRewind"
 	| "rewindAgent"
@@ -205,11 +211,15 @@ export const remoteCalls = (): RemoteCalls => ({
 	setProjectSettings: done,
 	setProjectWorktrees: done,
 	setProjectSaving: done,
+	setProjectCommands: done,
+	findProjectCommands: done,
+	setProjectNotify: done,
 	readSavedFiles: done,
 	deleteSavedFiles: done,
 	setProjectHidden: done,
 	setProjectOwn: done,
 	addProjectFolder: done,
+	cloneUrl: done,
 	removeCommandRule: done,
 	removeAllowedEdit: done,
 	useResetCredit: async () => ({
@@ -257,12 +267,14 @@ export const remoteCalls = (): RemoteCalls => ({
 	startNow: done,
 	restartCli: done,
 	clearRunaway: done,
+	dismissMcp: done,
 	readNote: async () => ({ status: "error", error: { kind: "failed", message: "No notes" } }),
 	saveNote: async () => ({ status: "error", error: { kind: "failed", message: "No notes" } }),
 	noteHistory: async () => ({ status: "ok", data: [] }),
 	findPaths: async () => [],
 	checkFiles: async () => [],
 	readChanges: async () => ({ kind: "no_checkout" }),
+	writeDraft: async () => null,
 	forkAgent: async () => "agent-fork",
 	readRewind: async () => null,
 	rewindAgent: async () => ({ files: null }),

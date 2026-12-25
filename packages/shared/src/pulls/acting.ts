@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// How something you did to a PR went, as the note its tab shows.
+// How something you did to a PR went, as the note its tab shows on every
+// client.
 
 import { useState } from "react";
 
-import type { Note } from "@/settings/result";
-import type { PullActed } from "@maxhq/shared/pulls/act";
-import { type Acted, actedNote } from "@maxhq/shared/pulls/review";
+import type { Note } from "../data/failure";
+
+import type { PullActed } from "./act";
+import { type Acted, actedNote } from "./review";
 
 /** The note of the last thing you did, and a call that follows the next one to its end. */
 export const useActing = () => {

@@ -3,10 +3,10 @@
 
 //! Talks to `codex app-server`, which speaks JSON lines on stdio with no
 //! `jsonrpc` field. Only the methods in [`Method`] can be sent, so nothing
-//! here can change the account or start a turn. Every one only reads but
-//! [`Method::UseResetCredit`], which spends a banked reset, and only
-//! [`super::reset`] sends it, for an explicit click in the app after you
-//! confirm.
+//! here can change the account. Every one only reads, but for two things
+//! you ask for: [`Method::UseResetCredit`] spends a banked reset, and only
+//! [`super::reset`] sends it, after you confirm. [`Method::StartThread`] and
+//! [`Method::StartTurn`] write a draft, and only [`super::draft`] sends them.
 
 use std::io;
 use std::path::Path;
@@ -29,7 +29,7 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 const STOP_GRACE: Duration = Duration::from_secs(2);
 
 /// The requests `maxd` sends. Every one only reads but
-/// [`Method::UseResetCredit`].
+/// [`Method::UseResetCredit`] and the two that write a draft.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
     /// Starts the exchange.
@@ -43,6 +43,13 @@ pub enum Method {
     /// Spends one banked reset, which can't be undone. Sent only by
     /// [`super::reset`], when the app asks after you confirm.
     UseResetCredit,
+    /// Reads the config a thread would run with. Sent only by
+    /// [`super::draft`].
+    ReadConfig,
+    /// Starts a thread that keeps nothing. Sent only by [`super::draft`].
+    StartThread,
+    /// Gives that thread its one turn. Sent only by [`super::draft`].
+    StartTurn,
 }
 
 impl Method {
@@ -54,6 +61,9 @@ impl Method {
             Self::ReadRateLimits => "account/rateLimits/read",
             Self::ListModels => "model/list",
             Self::UseResetCredit => "account/rateLimitResetCredit/consume",
+            Self::ReadConfig => "config/read",
+            Self::StartThread => "thread/start",
+            Self::StartTurn => "turn/start",
         }
     }
 }
@@ -115,6 +125,16 @@ impl AppServer {
     /// Starts `program app-server` for the login in `home` and completes
     /// the opening exchange.
     pub async fn start(program: &Path, home: &Path) -> Result<Self, Error> {
+        Self::start_as(program, home, false).await
+    }
+
+    /// [`Self::start`], for requests with fields Codex still calls
+    /// experimental. It refuses those from anyone who didn't ask for them.
+    pub async fn start_experimental(program: &Path, home: &Path) -> Result<Self, Error> {
+        Self::start_as(program, home, true).await
+    }
+
+    async fn start_as(program: &Path, home: &Path, experimental: bool) -> Result<Self, Error> {
         let mut child = crate::drive::programs::command(program)
             .arg("app-server")
             .env("CODEX_HOME", home)
@@ -140,7 +160,7 @@ impl AppServer {
                 "title": "MaxHQ",
                 "version": env!("CARGO_PKG_VERSION"),
             },
-            "capabilities": { "experimentalApi": false },
+            "capabilities": { "experimentalApi": experimental },
         });
         let hello = server.call(Method::Initialize, params).await?;
         server.version = hello["userAgent"]
@@ -244,8 +264,9 @@ pub mod tests {
     /// answering the rate limits. It answers a reset from `consume.json`,
     /// but quits instead once when `drop-consume` is there, which it
     /// removes, and every time with `drop-every-consume`, and waits while
-    /// `hold` is there. Once its input closes it adds a line to `stops.log`
-    /// and exits.
+    /// `hold` is there. It answers `config/read` from `config.json`, and a
+    /// turn with the messages in `turn.jsonl`.
+    /// Once its input closes it adds a line to `stops.log` and exits.
     const FAKE: &str = r#"#!/bin/sh
 while IFS= read -r line; do
   printf '%s\n' "$line" >> "$CODEX_HOME/requests.log"
@@ -273,6 +294,13 @@ while IFS= read -r line; do
       if [ -e "$CODEX_HOME/drop-every-consume" ]; then exit 0; fi
       while [ -e "$CODEX_HOME/hold" ]; do sleep 0.05; done
       printf '{"id":%s,"result":%s}\n' "$id" "$(cat "$CODEX_HOME/consume.json")" ;;
+    *'"method":"config/read"'*)
+      printf '{"id":%s,"result":%s}\n' "$id" "$(cat "$CODEX_HOME/config.json")" ;;
+    *'"method":"thread/start"'*)
+      printf '{"id":%s,"result":{"thread":{"id":"t-1","ephemeral":true}}}\n' "$id" ;;
+    *'"method":"turn/start"'*)
+      printf '{"id":%s,"result":{"turn":{"id":"u-1","status":"inProgress"}}}\n' "$id"
+      cat "$CODEX_HOME/turn.jsonl" ;;
   esac
 done
 echo stopped >> "$CODEX_HOME/stops.log"
@@ -307,6 +335,7 @@ echo stopped >> "$CODEX_HOME/stops.log"
             let limits: Value =
                 serde_json::from_str(include_str!("fixtures/rate_limits.json")).unwrap();
             fake.write("limits.json", &limits);
+            fake.write("config.json", &json!({ "config": {} }));
             fake.write("models.json", &json!({
                 "data": [
                     { "id": "gpt-6.1-sol", "model": "gpt-6.1-sol", "displayName": "GPT-6.1 Sol", "isDefault": true },

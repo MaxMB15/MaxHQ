@@ -203,6 +203,11 @@ impl GithubPulls for Secrets {
         })
     }
 
+    fn doubt(&self, repo: &RepoRef, number: u64) {
+        let path = format!("/repos/{}/{}/pulls/{number}", repo.owner(), repo.name());
+        lock(&self.inner.github.cache_reads).doubt(&path);
+    }
+
     fn settings<'a>(
         &'a self,
         repo: &'a RepoRef,

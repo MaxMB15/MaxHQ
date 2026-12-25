@@ -6,6 +6,7 @@
 // you typed as a number, and the lists of times you add to and take from.
 
 import {
+	ATTACHMENT_MAX_DAYS,
 	FINISHED_MINUTES_MAX,
 	PIPELINE_DAYS_MAX,
 	REMEMBER_DAYS_MAX,
@@ -53,6 +54,7 @@ export const RANGES = {
 	rememberedCount: { unit: "addresses", low: 1, high: REMEMBERED_ADDRESSES_MAX },
 	gateEvery: { unit: "seconds", low: RUN_GATE_EVERY_MIN, high: RUN_GATE_EVERY_MAX },
 	gateFinished: { unit: "minutes", low: 0, high: FINISHED_MINUTES_MAX },
+	attachmentDays: { unit: "days", low: 1, high: ATTACHMENT_MAX_DAYS },
 	restartIdle: { unit: "minutes", low: 1, high: MAX_RESTART_IDLE_MINUTES },
 	pipelineDays: { unit: "days", low: 0, high: PIPELINE_DAYS_MAX },
 } as const satisfies Record<string, Range>;

@@ -27,10 +27,10 @@ use maxhq_protocol::ids::{
 use maxhq_protocol::local_models::ModelAction;
 use maxhq_protocol::message::{
     ActionOutcome, AttachmentSource, Capabilities, ClientHello, ErrorCode, ProjectToAdd,
-    ServerHello, UploadSource,
+    ServerHello, TakeOverMode, UploadSource,
 };
 use maxhq_protocol::model::PermissionMode;
-use maxhq_protocol::state::{Delta, Seq};
+use maxhq_protocol::state::{Delta, Entity, EntityKey, Seq};
 use maxhq_protocol::terminal::TerminalKind;
 use maxhq_protocol::{ClientMessage, ProtocolRange, ServerMessage, PROTOCOL_VERSION};
 use maxhq_wire::{Queue, Sender};
@@ -101,6 +101,11 @@ const NOT_FOR_CURSOR_RULES: &str = "Only the MaxHQ app and phones that proved th
 /// the app or a proven phone.
 const NOT_FOR_USAGE_DAYS: &str = "Only the MaxHQ app and phones that proved their keys may \
                                   count this device's turns.";
+
+/// The refusal for a draft from a connection that isn't the app or a
+/// proven phone.
+const NOT_FOR_DRAFTS: &str = "Only the MaxHQ app and phones that proved their keys may have \
+                              an account write a draft.";
 
 /// The refusal for a run's review from a connection that isn't the app or
 /// a proven phone.
@@ -840,7 +845,10 @@ impl Connection {
         // turn ahead of the memory line, copy files out, download models,
         // build or reset a test host, or change hosts, snapshots, moves,
         // skills, the skill library or its sources, or Cursor's saved rules,
-        // or remove a worktree or say which may go by themselves.
+        // or remove a worktree or say which may go by themselves, or stop a
+        // terminal's CLI to take its session over, ask every agent to wind
+        // down, open a webhook, take a project out of yours, or cut another
+        // phone or a linked device off.
         // Nor, as `terminals::access` says, run a `!` command, type into a
         // terminal or watch a shell. The phone asks the dispatcher, answers
         // and steers agents that already run. Unless the Mac turned the
@@ -868,10 +876,13 @@ impl Connection {
                     // Its setup command runs as you.
                     | ClientMessage::SetProjectWorktrees { .. }
                     | ClientMessage::SetProjectSaving { .. }
+                    // Its buttons run as you.
+                    | ClientMessage::SetProjectCommands { .. }
                     | ClientMessage::DeleteSavedFiles { .. }
                     | ClientMessage::CreateWorkspace { .. }
                     | ClientMessage::DeleteWorkspace { .. }
                     | ClientMessage::CloneFolder { .. }
+                    | ClientMessage::CloneUrl { .. }
                     | ClientMessage::CloneRetry { .. }
                     | ClientMessage::CloneRemove { .. }
                     | ClientMessage::PlaceStaged { .. }
@@ -882,6 +893,7 @@ impl Connection {
                         what: ProjectToAdd::Folder { .. },
                         ..
                     }
+                    | ClientMessage::FindProjectCommands { .. }
                     | ClientMessage::GuestSshOpen { .. }
                     | ClientMessage::TerminalOpen {
                         kind: TerminalKind::Shell,
@@ -896,7 +908,20 @@ impl Connection {
                     | ClientMessage::FetchFiles { .. }
                     | ClientMessage::ApplyHost { .. }
                     | ClientMessage::RestoreSnapshot { .. }
+                    // Retiring deletes the container it came from, and so
+                    // does the last step.
                     | ClientMessage::RunMoveStep { .. }
+                    | ClientMessage::MoveBack { .. }
+                    | ClientMessage::RetireMove { .. }
+                    // Not a canceled wait, which leaves the terminal alone.
+                    | ClientMessage::TakeOver {
+                        mode: TakeOverMode::AfterTurn | TakeOverMode::Now,
+                        ..
+                    }
+                    | ClientMessage::WindDown { .. }
+                    // Off only closes one.
+                    | ClientMessage::SetHookOn { on: true, .. }
+                    | ClientMessage::RemoveProject { .. }
                     | ClientMessage::BuildTestHost { .. }
                     | ClientMessage::ResetTestHost { .. }
                     | ClientMessage::SkillsApply { .. }
@@ -967,7 +992,8 @@ impl Connection {
                             | ModelAction::FinishOpenRouterSignIn { .. },
                         ..
                     }
-            ) || matches!(&message, ClientMessage::CleanUp { call, .. } if call.changes()))
+            ) || matches!(&message, ClientMessage::CleanUp { call, .. } if call.changes())
+                || self.cuts_off_another(&message))
             && !self.may_do_everything()
         {
             return self
@@ -1527,7 +1553,16 @@ impl Connection {
                 self.answer_when(key, tokio::spawn(make));
                 Ok(())
             }
-            message @ (ClientMessage::ListFolder { .. } | ClientMessage::MakeFolder { .. }) => {
+            ClientMessage::FindProjectCommands { key, device, path }
+                if self.terminal_caller().is_some() =>
+            {
+                let find = crate::folders::find_commands(self.hub.device().id, device, path);
+                self.answer_when(key, tokio::spawn(find));
+                Ok(())
+            }
+            message @ (ClientMessage::ListFolder { .. }
+            | ClientMessage::MakeFolder { .. }
+            | ClientMessage::FindProjectCommands { .. }) => {
                 self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_FOLDERS)
                     .await
             }
@@ -1549,7 +1584,21 @@ impl Connection {
                 self.answer_when(key, tokio::spawn(async move { removed }));
                 Ok(())
             }
-            message @ (ClientMessage::AddProject { .. } | ClientMessage::RemoveProject { .. }) => {
+            // So is which repository's code comes onto this device.
+            ClientMessage::CloneUrl {
+                key,
+                device,
+                url,
+                parent,
+                name,
+            } if self.terminal_caller().is_some() => {
+                let clone = crate::clone::from_address(device, url, parent, name);
+                self.answer_when(key, tokio::spawn(clone));
+                Ok(())
+            }
+            message @ (ClientMessage::AddProject { .. }
+            | ClientMessage::RemoveProject { .. }
+            | ClientMessage::CloneUrl { .. }) => {
                 self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_PROJECTS)
                     .await
             }
@@ -1600,6 +1649,18 @@ impl Connection {
             }
             message @ ClientMessage::UsageDays { .. } => {
                 self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_USAGE_DAYS)
+                    .await
+            }
+            // A draft is a run on your plan, so only the app or a phone
+            // that proved its key asks for one, as with a message to an
+            // agent, and never agents' tools or a link from another device.
+            ClientMessage::WriteDraft { key, account, ask } if self.terminal_caller().is_some() => {
+                let write = crate::drafts::write(self.hub.clone(), account, ask);
+                self.answer_when(key, tokio::spawn(write));
+                Ok(())
+            }
+            message @ ClientMessage::WriteDraft { .. } => {
+                self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_DRAFTS)
                     .await
             }
             // A reset can't be undone, so only the app spends one, for a
@@ -1738,6 +1799,7 @@ impl Connection {
             | ClientMessage::StartNow { .. }
             | ClientMessage::RestartCli { .. }
             | ClientMessage::ClearRunaway { .. }
+            | ClientMessage::DismissMcp { .. }
             | ClientMessage::FindGitItems { .. }
             | ClientMessage::ExcerptAgent { .. }
             | ClientMessage::FindInTimeline { .. }
@@ -1902,6 +1964,26 @@ impl Connection {
                 large,
             } => {
                 let set = workspace::set_project_saving(device, project, large);
+                self.answer_when(key, tokio::spawn(set));
+                Ok(())
+            }
+            ClientMessage::SetProjectCommands {
+                key,
+                device,
+                project,
+                commands,
+            } => {
+                let set = workspace::set_project_commands(device, project, commands);
+                self.answer_when(key, tokio::spawn(set));
+                Ok(())
+            }
+            ClientMessage::SetProjectNotify {
+                key,
+                device,
+                project,
+                level,
+            } => {
+                let set = workspace::set_project_notify(device, project, level);
                 self.answer_when(key, tokio::spawn(set));
                 Ok(())
             }
@@ -2170,6 +2252,22 @@ impl Connection {
         self.phone.is_some_and(crate::phones::lets)
     }
 
+    /// Whether `message` ends the access of another phone or a linked
+    /// device. A phone may still end its own.
+    fn cuts_off_another(&self, message: &ClientMessage) -> bool {
+        match message {
+            ClientMessage::RevokePeer { .. } => true,
+            ClientMessage::RemovePhone { phone, .. } => self.phone != Some(*phone),
+            ClientMessage::RevokePhoneSession { session, .. } => {
+                match self.hub.get(&EntityKey::PhoneSession(*session)) {
+                    Some(Entity::PhoneSession(session)) => self.phone != Some(session.phone),
+                    _ => true,
+                }
+            }
+            _ => false,
+        }
+    }
+
     /// Agrees a protocol version, or turns the client away.
     async fn hello(&mut self, hello: ClientHello) -> Result<(), ConnError> {
         let ours = ProtocolRange::OURS;
@@ -2191,10 +2289,10 @@ impl Connection {
         self.mcp = hello.role == ClientRole::Mcp;
         self.client = Some(match self.phone {
             _ if self.mcp => self.sessions.tool_client(hello.client_id),
-            Some(phone) => self.sessions.phone_client(hello.client_id, phone),
+            Some(phone) => self.sessions.phone_client(hello.client_id, phone, version),
             None => self
                 .sessions
-                .app_client(hello.client_id, hello.device_name.clone()),
+                .app_client(hello.client_id, hello.device_name.clone(), version),
         });
         let to_client = tunnel::Queue::spawn(ToClient(self.wire.clone()));
         self.link = Some(self.tunnels.attach(hello.client_id, Arc::new(to_client)));
@@ -2433,7 +2531,7 @@ pub(crate) mod tests {
     use maxhq_protocol::model::{
         Activity, Agent, AgentLink, Control, Device, Vendor, Workspace, WorkspaceLocation,
     };
-    use maxhq_protocol::state::{Change, Entity, EntityKey, Replica};
+    use maxhq_protocol::state::{Change, Replica};
     use maxhq_protocol::switching::{SwitchAsk, SwitchChange};
     use maxhq_protocol::time::Timestamp;
     use maxhq_protocol::timeline::TimelineUpdate;
@@ -2462,6 +2560,7 @@ pub(crate) mod tests {
                 target: None,
                 wsl: None,
                 mac_service: None,
+                low_disks: Vec::new(),
                 limits: None,
             },
             HashMap::new(),
@@ -2503,6 +2602,8 @@ pub(crate) mod tests {
             ended_with: None,
             cli: None,
             queued_switch: None,
+            mcp: None,
+            notify: None,
         })
     }
 
@@ -3575,7 +3676,17 @@ pub(crate) mod tests {
         hello.role = ClientRole::Mcp;
         tools.send(&ClientMessage::Hello(hello)).await;
         assert!(matches!(tools.recv().await, ServerMessage::Hello(_)));
-        for message in [&list, &make] {
+        let find = ClientMessage::FindProjectCommands {
+            key: IdempotencyKey::derive("find"),
+            device: me,
+            path: dir.path().display().to_string(),
+        };
+        fs::write(
+            dir.path().join("package.json"),
+            r#"{"scripts": {"test": "vitest run"}}"#,
+        )
+        .unwrap();
+        for message in [&list, &make, &find] {
             tools.send(message).await;
             assert!(matches!(
                 tools.recv().await,
@@ -3609,6 +3720,18 @@ pub(crate) mod tests {
             }
         ));
         assert!(dir.path().join("new").is_dir());
+        app.send(&find).await;
+        match app.recv().await {
+            ServerMessage::ActionResult {
+                outcome: ActionOutcome::CommandsFound { found },
+                ..
+            } => {
+                assert_eq!(found.len(), 1);
+                assert_eq!(found[0].command.command, "npm run test");
+                assert_eq!(found[0].runs.as_deref(), Some("vitest run"));
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     // The rules on this device come from the real home folder, so this test
@@ -3703,6 +3826,36 @@ pub(crate) mod tests {
             ),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn agents_tools_may_not_have_an_account_write_a_draft() {
+        let served = serve();
+        let mut tools = TestClient::connect(&served.socket).await;
+        let ClientMessage::Hello(mut hello) = hello(ProtocolRange::OURS) else {
+            unreachable!()
+        };
+        hello.role = ClientRole::Mcp;
+        tools.send(&ClientMessage::Hello(hello)).await;
+        assert!(matches!(tools.recv().await, ServerMessage::Hello(_)));
+        tools
+            .send(&ClientMessage::WriteDraft {
+                key: IdempotencyKey::generate(),
+                account: maxhq_protocol::ids::AccountId::derive("claude"),
+                ask: maxhq_protocol::drafts::DraftAsk {
+                    system: "Write a commit message.".into(),
+                    text: "menu.ts +2 -1".into(),
+                    model: None,
+                },
+            })
+            .await;
+        assert!(matches!(
+            tools.recv().await,
+            ServerMessage::Error {
+                code: ErrorCode::NotAllowed,
+                ..
+            }
+        ));
     }
 
     #[tokio::test]
@@ -4075,13 +4228,14 @@ pub(crate) mod tests {
         use maxhq_protocol::hosts::MoveStep;
         use maxhq_protocol::ids::{
             AccountId, AcpAgentId, AdmissionId, AttachmentId, CredentialId, ForwardId, KeyId,
-            ModelServerId, MoveId, PermissionId, PortId, SignInId, SkillProposalId, SkillSourceId,
-            StreamId, TaskId, TestHostId,
+            ModelServerId, MoveId, PermissionId, PhoneSessionId, PortId, SignInId, SkillProposalId,
+            SkillSourceId, StreamId, TaskId, TestHostId,
         };
         use maxhq_protocol::message::{AgentPlace, AgentSpec, ToolTarget, UpdateKind};
         use maxhq_protocol::model::{
             DeviceSettingChange, PermissionMode, Tool, Vendor, WorkspaceSpec,
         };
+        use maxhq_protocol::netaccess::PhoneSession;
         use maxhq_protocol::processes::ProcessSignal;
         use maxhq_protocol::secret::Secret;
         use maxhq_protocol::skills::{ProposalAction, SkillLock, SourceKind, SourceTrust};
@@ -4173,6 +4327,36 @@ pub(crate) mod tests {
             origin: None,
         };
         let workspace = WorkspaceId::derive("workspace");
+        // Two phones signed in over the network: this one, and another.
+        let other = PhoneId::derive("other");
+        let signed_in = [phone, other].map(|phone| {
+            let id = PhoneSessionId::generate();
+            served.hub.apply([Change::Upsert {
+                value: Entity::PhoneSession(PhoneSession {
+                    id,
+                    device: me,
+                    phone,
+                    created: Timestamp(0),
+                    expires: Timestamp(1),
+                    last_used: None,
+                }),
+            }]);
+            id
+        });
+        let take_over = |mode| ClientMessage::TakeOver {
+            key: IdempotencyKey::generate(),
+            agent: AgentId::derive("a"),
+            mode,
+        };
+        let hook_on = |on| ClientMessage::SetHookOn {
+            key: IdempotencyKey::generate(),
+            task: TaskId::derive("task"),
+            on,
+        };
+        let revoke = |session| ClientMessage::RevokePhoneSession {
+            key: IdempotencyKey::generate(),
+            session,
+        };
         let denied = [
             ClientMessage::StartAgent {
                 key: key("start"),
@@ -4232,6 +4416,8 @@ pub(crate) mod tests {
                     last_run: None,
                     approval_asked: None,
                     by_dispatcher: false,
+                    check: None,
+                    quiet: None,
                 }),
             },
             ClientMessage::SetDeviceSettings {
@@ -4273,6 +4459,13 @@ pub(crate) mod tests {
                 parent: "/home/dev/src".into(),
                 name: "stolen".into(),
             },
+            ClientMessage::CloneUrl {
+                key: key("clone-url"),
+                device: me,
+                url: "https://github.com/owner/name.git".into(),
+                parent: "/home/dev/src".into(),
+                name: "stolen".into(),
+            },
             ClientMessage::CloneRetry {
                 key: key("clone-retry"),
                 workspace,
@@ -4299,6 +4492,11 @@ pub(crate) mod tests {
                 key: key("make-folder"),
                 device: me,
                 path: dir.path().join("stolen").display().to_string(),
+            },
+            ClientMessage::FindProjectCommands {
+                key: key("find-commands"),
+                device: me,
+                path: dir.path().display().to_string(),
             },
             ClientMessage::GuestSshOpen {
                 stream: StreamId::generate(),
@@ -4364,6 +4562,38 @@ pub(crate) mod tests {
                 key: key("move"),
                 moving: MoveId::derive("move"),
                 step: MoveStep::Retire,
+            },
+            ClientMessage::MoveBack {
+                key: key("move-back"),
+                moving: MoveId::derive("move"),
+            },
+            ClientMessage::RetireMove {
+                key: key("move-retire"),
+                moving: MoveId::derive("move"),
+            },
+            // Both stop the terminal's CLI.
+            take_over(TakeOverMode::AfterTurn),
+            take_over(TakeOverMode::Now),
+            ClientMessage::WindDown {
+                key: key("wind-down"),
+                window_secs: 60,
+            },
+            hook_on(true),
+            ClientMessage::RemoveProject {
+                key: key("remove-project"),
+                device: me,
+                project: ProjectId::derive("project"),
+            },
+            ClientMessage::RemovePhone {
+                key: key("remove-other"),
+                phone: other,
+            },
+            revoke(signed_in[1]),
+            // One it doesn't know may be another's.
+            revoke(PhoneSessionId::derive("gone")),
+            ClientMessage::RevokePeer {
+                key: key("revoke-peer"),
+                device: DeviceId::derive("devbox"),
             },
             ClientMessage::BuildTestHost {
                 key: key("test-host-build"),
@@ -4663,6 +4893,13 @@ pub(crate) mod tests {
                 project: maxhq_protocol::ids::ProjectId::derive("p"),
                 large: true,
             },
+            // A command a project keeps runs as you.
+            ClientMessage::SetProjectCommands {
+                key: key("project-commands"),
+                device: DeviceId::derive("d"),
+                project: maxhq_protocol::ids::ProjectId::derive("p"),
+                commands: Vec::new(),
+            },
             ClientMessage::DeleteSavedFiles {
                 key: key("delete-saved-files"),
                 device: DeviceId::derive("d"),
@@ -4885,6 +5122,20 @@ pub(crate) mod tests {
             },
             // It may open a PR, as it may merge one.
             open_pull(key("open-pull")),
+            // It may stop waiting to take a session over, continue one whose
+            // terminal ended, close a webhook, plan a container's move, and
+            // sign itself out.
+            take_over(TakeOverMode::Cancel),
+            ClientMessage::ContinueHere {
+                key: key("continue"),
+                agent: AgentId::derive("a"),
+            },
+            hook_on(false),
+            ClientMessage::PlanMove {
+                key: key("plan-move"),
+                instance: "devbox".into(),
+            },
+            revoke(signed_in[0]),
             // And count turns for the usage calendar.
             ClientMessage::UsageDays {
                 key: key("usage-days"),
@@ -5061,6 +5312,17 @@ pub(crate) mod tests {
                 ..
             }
         ));
+
+        // It may also remove itself, which closes its connection.
+        let leave = ClientMessage::RemovePhone {
+            key: key("leave"),
+            phone,
+        };
+        own.send(&leave).await;
+        while let Some(answer) = timeout(WAIT, own.try_recv()).await.unwrap() {
+            assert!(!refused_with(&leave, &answer, PHONE_CANT), "{answer:?}");
+        }
+        assert!(!phones.knows(phone));
     }
 
     #[tokio::test]

@@ -301,7 +301,8 @@ pub(crate) fn agent_titled(activity: Activity, title: &str) -> Change {
             permission: None,
             session: None,
             vendor_session_id: None,
-            control: Control::Observed,
+            // One MaxHQ runs, as a session outside your projects pushes less.
+            control: Control::Held,
             pid: None,
             link: AgentLink::Live,
             title: title.into(),
@@ -325,6 +326,8 @@ pub(crate) fn agent_titled(activity: Activity, title: &str) -> Change {
             ended_with: None,
             cli: None,
             queued_switch: None,
+            mcp: None,
+            notify: None,
         }),
     }
 }

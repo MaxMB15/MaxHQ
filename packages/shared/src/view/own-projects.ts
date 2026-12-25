@@ -8,7 +8,7 @@
 // device that keeps no list, as an older `maxd` or one set to list every
 // folder, has all of its projects as yours, as does a container MaxHQ made.
 
-import type { Actor, Agent, Project, ProjectId, Timestamp, Workspace } from "../bindings";
+import type { Actor, Agent, DeviceId, Project, ProjectId, Timestamp, Workspace } from "../bindings";
 
 import { all, type ViewState } from "./replica";
 
@@ -18,6 +18,12 @@ const listing = (view: ViewState): ReadonlySet<string> =>
 
 /** Whether a device keeps your projects, so one can be added or taken out. */
 export const keepsProjects = (view: ViewState): boolean => listing(view).size > 0;
+
+/** The devices that name `project` as yours, which taking it out changes. */
+export const namedBy = (view: ViewState, project: ProjectId): DeviceId[] =>
+	all(view, "hidden_projects")
+		.filter((list) => list.own?.some((one) => one.project === project))
+		.map((list) => list.device);
 
 /** The projects that are yours. One no folder is in, as with only notes left, is too. */
 export const ownProjects = (view: ViewState): ReadonlySet<ProjectId> => {
@@ -29,6 +35,8 @@ export const ownProjects = (view: ViewState): ReadonlySet<ProjectId> => {
 	for (const workspace of view.tables.workspace.values()) {
 		if (workspace.project === null) continue;
 		somewhere.add(workspace.project);
+		// One that's still being cloned is yours once it's there.
+		if (workspace.clone) continue;
 		if (workspace.managed || !lists.has(workspace.device)) own.add(workspace.project);
 	}
 	for (const project of view.tables.project.keys()) {

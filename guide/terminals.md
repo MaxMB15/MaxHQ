@@ -97,6 +97,8 @@ Type !! at the start of the composer to run a command the agent doesn't see. The
 
 Use it for commands that print secrets or long output the agent doesn't need.
 
+For a command you run often, such as a dev server, save it for the project and run it from Run ▾ in the agent's header. See [Projects and workspaces](projects.md).
+
 ## Let the agent follow a command that still runs
 <!-- id: terminals/follow -->
 <!-- covers: tool/read_command -->

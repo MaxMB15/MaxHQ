@@ -152,7 +152,9 @@ When the agent waits on an approval or a question, the composer reads "Queue a m
 
 <!-- id: agents-composer/queued-switch -->
 
-Pick another model or effort level while a turn runs, and the switch waits for the turn to end. A pill above the composer says so, such as "Opus 5.6 after this turn". A model of another account, which moves the agent there, waits the same way.
+Pick another model or effort level while a turn runs, and the switch waits for the turn to end. A pill above the composer says so, such as "Opus 5.6 after this turn".
+
+A model of another account, which moves the agent there, waits the same way.
 
 1. Pick the model in the composer's footer or the agent's header. Pick again to replace it.
 2. Queue what the agent does next as usual. It says "Queued, sends after the switch", and goes once the agent runs the new model. With nothing queued, the agent waits on the new model.
@@ -427,8 +429,8 @@ To change the options, open Settings, then **Chat**, and in the **Sidebar** card
 When an account hits its usage limit, MaxHQ can resume the agent once the limit resets. This works for Claude Code and Codex agents MaxHQ holds, not Cursor or terminal sessions.
 
 1. Right-click the agent and turn on **Continue after the limit**.
-2. When the limit hits, the agent shows "Waiting for usage limit reset" with the time it resumes.
-3. To go on now with another account, pick **Move to** that account. **Don't resume** cancels the wait.
+2. When the limit hits, a card says so, with when the agent goes on.
+3. To go on now with another account, pick **Move to** that account. On a Claude plan, **Use a reset…** opens Claude's Usage page. **Don't resume** cancels the wait.
 
 Each device sets the default per vendor under **Usage limits** on its **Agents** tab in Settings. It's off by default. **Snooze at the limit** there snoozes agents that stop at a limit until it resets.
 
@@ -681,7 +683,7 @@ A diff over 1,000 lines waits behind a button, and one over 512 KB isn't shown.
 
 Click **Commit** at the top of an agent's **Changes** pane to commit its work yourself, without asking the agent.
 
-1. Type the **Commit message**. It stays there until you commit, through a restart too.
+1. Type the **Commit message**, or click **Draft** to have one written. It stays there until you commit, through a restart too.
 2. Untick the files you want to leave out. They stay as they are. A file in conflict can't be ticked until you resolve it.
 3. Click **Commit**, or press ⌘⏎. **Commit and push** pushes too, once the commit worked.
 
@@ -694,6 +696,24 @@ A commit takes each ticked file as it is on disk, whatever is staged. The comman
 Esc closes either form and keeps what you wrote.
 
 An agent that runs in a terminal or in a container can't commit this way. Commit in that terminal. In a container, **Ask the agent to commit** puts that in your message.
+
+### Have the text drafted
+
+**Draft** in the message field writes a commit message from the ticked files. In the pull request form **Draft text** writes the title and the description from the branch's commits. A file with changes that aren't committed stays out of it. You always read it first: nothing is committed or opened until you click the button that does it.
+
+The first click asks who should write, and MaxHQ keeps your answer:
+
+- **The model in macOS**: free, and nothing leaves your Mac. It goes by what the agent said when it finished, since it can't tell what a change is for from the code alone. If the agent hasn't said anything yet, it says so and writes nothing. It writes one line. It needs Apple silicon, macOS 26 and Apple Intelligence.
+- **The agent's own account**: one short run of the smallest model of the account the agent works on, Claude Code or Codex. It counts toward your plan. An agent on a model server uses that server.
+- **A model server** you set up. A cloud service costs credits.
+
+To change it later, open Settings and pick one under **Drafts of commit messages** in the **Composer** card.
+
+- **Undo**, or ⌘Z, brings back what you had typed. **Try again** writes another. Typing stops a draft that's on its way.
+- The model reads the names of the files, the lines that say most, the branch's name, the repository's last subjects and the end of the agent's last reply. A file that looks like it holds a secret, such as `.env` or a key, gives only its name. A password, key or token anywhere else is hidden before the model reads it.
+- It follows the prefixes and the language of your last commits. Lines that credit a tool or a model, and sign-offs, are taken out.
+
+On the phone you type the text yourself for now.
 
 ## Fold the steps of a finished turn
 
@@ -753,7 +773,7 @@ MaxHQ gives each agent a few tools of its own. These need no permission.
 - **Show a visual** shows a web page, such as a chart, diagram or mockup.
 - **Read an agent** reads another agent's conversation, such as one you attached to your message as a pill. While the device's **Other agents** card allows reading, as it does by default, it reads any agent **List agents** names.
 
-Claude Code and Cursor see these tools in an MCP server named maxhq, and a Cursor agent in a container has none. Codex sees them with a maxhq_ prefix, such as maxhq_open_file. Agents also read a short text on when to use them and how to write a reply you can click. **Replies** in a device's **New agents** card turns that off. See [Devices and links](devices.md).
+Claude Code and Cursor see these tools in an MCP server named maxhq, and a Cursor agent in a container has none. Codex sees them with a maxhq_ prefix, such as maxhq_open_file. When that server fails, or another MCP server of the agent does, a card in its conversation says so. See [Troubleshooting](troubleshooting.md). Agents also read a short text on when to use them and how to write a reply you can click. **Replies** in a device's **New agents** card turns that off. See [Devices and links](devices.md).
 
 ## Let an agent run other agents
 
@@ -785,7 +805,7 @@ Settings, then **Permissions**, sets what new permissions allow, such as how dee
 
 An agent allowed to run agents can also set up work that starts later on its own.
 
-- **Schedule a task** runs a prompt with nobody watching: on a timer, when a webhook gets a request, or when a GitHub repository has new events.
+- **Schedule a task** runs a prompt with nobody watching: once, on a timer, when a webhook gets a request, or when a GitHub repository has new events. It can propose a command that runs first, so an agent starts only when there's work. You read the exact command on the task's card, and nothing runs before you approve it.
 - **List scheduled tasks** shows the ones there are.
 - **Delete a scheduled task** removes one.
 - **Run a scheduled task now** starts one at once.

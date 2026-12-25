@@ -43,6 +43,7 @@ const NEW_SETTINGS = {
 	workflow_quiet_minutes: 60,
 	agent_guidance: true,
 	chatgpt_sessions: true,
+	fetch_worktrees: true,
 	remembered_addresses: { days: 30, count: 8 },
 	repeat_alert_minutes: 10,
 	claude_compact_at: 200_000,
@@ -236,13 +237,16 @@ describe("settingsWhy", () => {
 			gitlab: offline,
 			workflowQuiet: offline,
 			worktrees: offline,
+			fetchWorktrees: offline,
 			guidance: offline,
 			remembered: offline,
 			moves: offline,
 			repeatAlerts: offline,
 			chatgpt: offline,
+			notify: offline,
 			containerTokens: offline,
 			savedFiles: offline,
+			attachments: offline,
 			checkouts: offline,
 			clis: offline,
 			cleanUp: offline,
@@ -273,13 +277,16 @@ describe("settingsWhy", () => {
 			gitlab: null,
 			workflowQuiet: null,
 			worktrees: null,
+			fetchWorktrees: null,
 			guidance: null,
 			remembered: null,
 			moves: null,
 			repeatAlerts: null,
 			chatgpt: null,
+			notify: null,
 			containerTokens: null,
 			savedFiles: null,
+			attachments: null,
 			checkouts: null,
 			clis: null,
 			cleanUp: null,
@@ -293,7 +300,9 @@ describe("settingsWhy", () => {
 		expect(why.inbox).toBe("oldbox's maxd is too old for these. Update it first.");
 		expect(why.memory).toBe("oldbox's maxd is too old for these. Update it first.");
 		expect(why.moves).toBe("oldbox's maxd is too old for these. Update it first.");
+		expect(why.fetchWorktrees).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.savedFiles).toBe("oldbox's maxd is too old for these. Update it first.");
+		expect(why.attachments).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.limits).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.workflowQuiet).toBe("oldbox's maxd is too old for this. Update it first.");
 		expect(why.guidance).toBe("oldbox's maxd is too old for this. Update it first.");

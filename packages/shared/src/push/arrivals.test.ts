@@ -64,6 +64,17 @@ describe("newPrompts", () => {
 		).toEqual([]);
 	});
 
+	it("is quiet for an agent whose alerts don't reach you, and for its sub-agents", () => {
+		const start = view([agent({ id: "a1" }), agent({ id: "a2" })]);
+		const known = waitingPrompts(start);
+		const quiet = { notify: { level: "nothing", by: "starter" } } as const;
+		const asked = view([waiting("a1", "e1", quiet), waiting("a2", "e2", { parent: "a1" })]);
+		expect(newPrompts(known, asked, NOW).arrived).toEqual([]);
+		const turnedDown = { notify: { level: "needs_you", by: "you" } } as const;
+		const loud = view([waiting("a1", "e1", turnedDown)]);
+		expect(newPrompts(known, loud, NOW).arrived).toHaveLength(1);
+	});
+
 	it("puts several in the order they were asked", () => {
 		const both = view([waiting("a2", "e2"), waiting("a1", "e1")], NOW - SYNC_GRACE_MS);
 		const { arrived } = newPrompts(new Set(), both, NOW);

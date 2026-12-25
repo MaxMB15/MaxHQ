@@ -14,6 +14,7 @@ use maxhq_protocol::agents::MoveTo;
 use maxhq_protocol::ids::{AccountId, AgentId, DeviceId, WorkspaceId};
 use maxhq_protocol::message::{AgentPlace, SendMode};
 use maxhq_protocol::model::{PermissionMode, Vendor};
+use maxhq_protocol::notify::NotifyAsk;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Map, Value};
 
@@ -52,6 +53,15 @@ pub(super) const REQUEST_ID: &str =
 const DEVICE: &str = "The device's id, as list_targets gives it. Leave it out for the device \
      you're on.";
 
+/// What a `notify` argument says.
+pub(super) const NOTIFY: &str =
+    "Who gets its notifications. owner, the default, is the user, as their settings say. With \
+     starter each one comes to you instead, as a message with its kind, title and text just as \
+     the user would have seen it. With none nobody gets them. Either way the user still sees \
+     the agent in MaxHQ, can turn its notifications on, and is the only one who answers its \
+     prompts, which show under Needs you without a notification: you hear when it waits on \
+     one, so tell the user when that matters. The agents it starts get no louder than it is.";
+
 /// Start an agent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Start {
@@ -81,6 +91,8 @@ pub struct Start {
     pub timeout: u64,
     /// Whether the caller hears each time the agent finishes a turn.
     pub wake: bool,
+    /// Who hears its notifications.
+    pub notify: NotifyAsk,
 }
 
 /// Send an agent a message.
@@ -140,6 +152,9 @@ impl Start {
         args.insert("wait".into(), json!(self.wait));
         args.insert("timeout_seconds".into(), json!(self.timeout));
         args.insert("wake".into(), json!(self.wake));
+        if !self.notify.is_owner() {
+            args.insert("notify".into(), json!(self.notify));
+        }
         Value::Object(args)
     }
 }
@@ -310,8 +325,9 @@ pub(super) fn description(tool: Tool) -> &'static str {
              a turn; read what it said with read_agent. Set `wake` to false to skip those \
              messages. Set `wait` to true to wait for its first turn to end instead, up to \
              `timeout_seconds`. Add `context_from` with another agent's id to give the new \
-             agent a brief of that conversation. Only works once the user allows you to run \
-             other agents."
+             agent a brief of that conversation. The user gets its notifications unless \
+             `notify` says otherwise: use `starter` for a test or helper agent. Only works \
+             once the user allows you to run other agents."
         }
         Tool::SendAgent => {
             "Sends a message to a MaxHQ agent. `queue` waits for its turn to end, `steer` \
@@ -399,6 +415,7 @@ pub(super) fn input_schema(tool: Tool) -> Value {
                 "wait": {"type": "boolean", "description": "Wait for the agent's first turn to end. False when left out."},
                 "timeout_seconds": timeout(WAIT),
                 "wake": {"type": "boolean", "description": "Get a message each time the agent finishes a turn. True when left out, unless `wait` is set."},
+                "notify": {"type": "string", "enum": ["owner", "starter", "none"], "description": NOTIFY},
             }),
             json!(["request_id", "task", "vendor"]),
         ),
@@ -485,6 +502,7 @@ pub(super) fn parse(tool: Tool, arguments: &Value) -> Result<Call, String> {
                 wait,
                 timeout: timeout(&args)?,
                 wake: flag(&args, "wake")?.unwrap_or(!wait),
+                notify: notify(&args)?.unwrap_or_default(),
             })
         }
         Tool::SendAgent => Call::SendAgent(Message {
@@ -631,6 +649,11 @@ pub(super) fn named<T: DeserializeOwned>(
         .transpose()
 }
 
+/// Who hears an agent's notifications, if the call says.
+pub(super) fn notify(args: &Map<String, Value>) -> Result<Option<NotifyAsk>, String> {
+    named(args, "notify").map_err(|_| "`notify` must be owner, starter or none.".to_owned())
+}
+
 /// A true or false argument.
 pub(super) fn flag(args: &Map<String, Value>, name: &str) -> Result<Option<bool>, String> {
     match args.get(name) {
@@ -684,6 +707,7 @@ mod tests {
             wait: false,
             timeout: WAIT,
             wake: false,
+            notify: NotifyAsk::Starter,
         };
         assert_eq!(
             Tool::StartAgent.parse(&start.arguments()),
@@ -730,6 +754,7 @@ mod tests {
         assert_eq!(start.vendor, Vendor::Codex);
         assert_eq!(start.mode, Some(PermissionMode::AcceptEdits));
         assert!(start.wake && !start.wait);
+        assert_eq!(start.notify, NotifyAsk::Owner);
         assert_eq!(start.timeout, WAIT);
         assert_eq!(
             start.place,

@@ -23,7 +23,6 @@ use maxhq_protocol::ids::{AgentId, IdempotencyKey};
 use maxhq_protocol::limits::{AgentLimits, AgentUsage, DeviceLimits, MemoryWait, RunawayKind};
 use maxhq_protocol::message::{ActionOutcome, SendMode};
 use maxhq_protocol::model::{DeviceSettingChange, InboxChange, PauseReason};
-use maxhq_protocol::state::{Change, Entity, EntityKey};
 use maxhq_protocol::timeline::{
     Delivery, ItemBody, ItemId, ItemStatus, TimelineEvent, TimelineItem,
 };
@@ -626,17 +625,11 @@ impl Manager {
     /// Puts the device's memory on this device's record, when it moved far
     /// enough from what the record has.
     fn show_device(&self, limits: DeviceLimits) {
-        let mut device = match self.hub.get(&EntityKey::Device(self.device)) {
-            Some(Entity::Device(device)) => device,
-            _ => self.hub.device().clone(),
-        };
-        if !measure::device_moved(device.limits.as_ref(), &limits) {
-            return;
-        }
-        device.limits = Some(limits);
-        self.hub.apply([Change::Upsert {
-            value: Entity::Device(device),
-        }]);
+        self.hub.change_device(|device| {
+            if measure::device_moved(device.limits.as_ref(), &limits) {
+                device.limits = Some(limits);
+            }
+        });
     }
 }
 

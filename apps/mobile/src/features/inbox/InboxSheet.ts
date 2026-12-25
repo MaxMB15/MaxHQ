@@ -23,6 +23,7 @@ import type { Services } from "../../services";
 import { type Choice, choose } from "../../ui/choose";
 import { confirmDelete } from "../agent/delete";
 import type { RenameDialog } from "../agent/more";
+import { notifyChoice } from "../notify/notify-choice";
 import { noticesOf } from "./notices";
 import { pickSnooze } from "./SnoozeSheet";
 
@@ -64,6 +65,16 @@ const changeChoice = (services: Services, entry: InboxSheetEntry): Choice | null
 				label: entry.label,
 				pick: () => pickSnooze(notices, entry.agents, entry.untilLimit),
 			};
+		case "notify": {
+			const { menu } = entry;
+			return notifyChoice(
+				menu,
+				(level) =>
+					void changeInbox(notices, [
+						{ agents: menu.agents, change: { change: "notify", level } },
+					])
+			);
+		}
 		default:
 			return null;
 	}

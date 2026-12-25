@@ -2,10 +2,10 @@
 // Copyright (c) 2026 Max Boksem
 
 // Over the composer while an agent's folder is still cloning, with how far
-// git has got and Cancel, or once the clone failed or was canceled, with
-// Remove and Retry, as the desktop has it. Agents can't start in the folder
-// until the clone is done. Remove and Retry need the phone's switch on the
-// folder's device; Cancel doesn't, since it only stops work. Below that, the
+// git has got and Stop, or once the clone failed or was stopped, with what to
+// do about it, Remove and Retry, as the desktop has it. Agents can't start in the
+// folder until the clone is done. Remove and Retry need the phone's switch on the
+// folder's device; Stop doesn't, since it only stops work. Below that, the
 // files a project copy couldn't place in the folder, until you dismiss them,
 // which needs no switch, since it only forgets them on this phone.
 
@@ -15,11 +15,12 @@ import { useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { failureOf, type SendState } from "@maxhq/shared/agent-view/answer";
-import type { WorkspaceId } from "@maxhq/shared/bindings";
+import type { Workspace, WorkspaceId } from "@maxhq/shared/bindings";
+import { clonePlace, cloneWording } from "@maxhq/shared/clone/words";
 import type { ActionResult, CloneState, PlaceFailure } from "@maxhq/shared/data/source";
 import { sentence } from "@maxhq/shared/status/format";
 import { dismissMissed, missedTitle, useMissed } from "@maxhq/shared/workspaces/missed";
-import { cloneOf, cloneWording } from "@maxhq/shared/workspaces/state";
+import { cloneOf } from "@maxhq/shared/workspaces/state";
 
 import { useServices, useView } from "../../services";
 import { color, font, size } from "../../theme";
@@ -28,19 +29,19 @@ import { Button } from "../../ui/Button";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
 
 /** The clone's state, with what you can do about it. */
-const Clone = ({ workspace, clone }: { workspace: WorkspaceId; clone: CloneState }) => {
+const Clone = ({ workspace, clone }: { workspace: Workspace; clone: CloneState }) => {
 	const { t } = useI18n();
 
 	const { source } = useServices();
 	const [state, setState] = useState<SendState>({ state: "idle" });
-	const device = useView((s) => s.view.tables.workspace.get(workspace)?.device ?? null);
-	const lets = useLetsPhone(device);
-	const { title, body } = cloneWording(clone);
+	const view = useView((s) => s.view);
+	const lets = useLetsPhone(workspace.device);
+	const { title, body, command, said } = cloneWording(clone, clonePlace(view, workspace));
 	const busy = state.state === "sending";
 
 	const run = (action: (id: WorkspaceId) => Promise<ActionResult>, fallback: string) => {
 		setState({ state: "sending" });
-		action(workspace).then(
+		action(workspace.id).then(
 			(result) => {
 				const failure = failureOf(result);
 				setState(failure ? { state: "failed", message: failure } : { state: "idle" });
@@ -63,10 +64,10 @@ const Clone = ({ workspace, clone }: { workspace: WorkspaceId; clone: CloneState
 			actions={
 				clone.state === "cloning" ? (
 					<Button
-						label={t("Cancel")}
+						label={t("Stop")}
 						small
 						disabled={busy}
-						onPress={() => run(source.cancelClone, t("Couldn't cancel the clone."))}
+						onPress={() => run(source.cancelClone, t("Couldn't stop the clone."))}
 					/>
 				) : (
 					<>
@@ -90,6 +91,12 @@ const Clone = ({ workspace, clone }: { workspace: WorkspaceId; clone: CloneState
 			}
 			foot={clone.state !== "cloning" && !lets ? <NeedsSwitch /> : null}
 		>
+			{command ? (
+				<Text selectable style={styles.command}>
+					{command}
+				</Text>
+			) : null}
+			{said ? <BannerText>{said}</BannerText> : null}
 			{clone.state === "cloning" ? (
 				<View
 					accessible
@@ -156,15 +163,13 @@ const Missed = ({
  */
 export const CloneBanner = ({ workspace }: { workspace: WorkspaceId }) => {
 	const { source } = useServices();
-	const clone = useView((s) => {
-		const found = s.view.tables.workspace.get(workspace);
-		return found ? cloneOf(found) : null;
-	});
+	const found = useView((s) => s.view.tables.workspace.get(workspace));
+	const clone = found ? cloneOf(found) : null;
 	const missed = useMissed(source, workspace);
 	if (!clone && missed.length === 0) return null;
 	return (
 		<BannerBar>
-			{clone ? <Clone workspace={workspace} clone={clone} /> : null}
+			{found && clone ? <Clone workspace={found} clone={clone} /> : null}
 			{missed.length > 0 ? <Missed workspace={workspace} failed={missed} /> : null}
 		</BannerBar>
 	);
@@ -180,6 +185,7 @@ const styles = StyleSheet.create({
 	},
 	fill: { height: 4, borderRadius: 2, backgroundColor: color.connecting },
 	unknown: { opacity: 0.5 },
+	command: { color: color.foreground, fontFamily: font.mono, fontSize: size.meta },
 	// About four files show, as on the desktop, and the rest scroll.
 	list: { maxHeight: 112, flexGrow: 0 },
 	missed: { gap: 1, paddingVertical: 3 },

@@ -33,6 +33,7 @@ use maxhq_core::forge::{Forge, RepoRef};
 use maxhq_core::fs_ext;
 use maxhq_core::git::{find_checkout, main_checkout, normalize_remote, Checkout};
 use maxhq_core::names;
+use maxhq_core::notify::audience;
 use maxhq_core::store::Store;
 use maxhq_protocol::clis::CliUpdates;
 use maxhq_protocol::ids::{AccountId, AgentId, InstanceId, ProjectId, WorkspaceId};
@@ -42,6 +43,7 @@ use maxhq_protocol::model::{
     WorkspaceLocation, DEFAULT_CHAT_GAP_MINUTES, DEFAULT_HISTORY_MIB, DEFAULT_IDLE_RELEASE_MINUTES,
     DEFAULT_MEMORY_ITEMS, DEFAULT_RESET_NOTICE_HOURS,
 };
+use maxhq_protocol::notify::{AgentNotify, NotifyLevel, StarterNote};
 use maxhq_protocol::pulls::{PullKey, PullLink};
 use maxhq_protocol::slash::{AgentCommands, SlashCommand};
 use maxhq_protocol::state::{Change, Delta, Entity, EntityKey, Seq, Snapshot};
@@ -51,6 +53,7 @@ use tokio::sync::{broadcast, mpsc};
 
 use crate::db::Db;
 use crate::model_lists::ModelList;
+use crate::observe::hush;
 
 /// How many deltas the hub keeps for clients that reconnect.
 pub const KEEP_DELTAS: usize = 4096;
@@ -90,6 +93,16 @@ pub struct Moved {
     pub to: Activity,
     /// Its last activity, as reported with the change.
     pub at: Timestamp,
+}
+
+/// A notification for the agent that started the one it's about, which
+/// asked to hear it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StarterAlert {
+    /// The agent it's about.
+    pub agent: AgentId,
+    /// The notification, as you would have seen it.
+    pub note: StarterNote,
 }
 
 /// An observer's promise to say once it has reported everything it
@@ -138,6 +151,9 @@ struct State {
     /// The worktrees made for agents here, each with the folder that stands
     /// for its project.
     worktrees: HashMap<PathBuf, String>,
+    /// The projects only a clone from an address brought here, until one is
+    /// done.
+    only_cloned: HashSet<ProjectId>,
     /// Agents the session manager holds.
     held: HashSet<AgentId>,
     /// Agents you deleted, which observers never bring back.
@@ -183,6 +199,15 @@ struct State {
     /// Where each lead agent's change of activity goes, once the session
     /// manager watches.
     moves: Option<mpsc::UnboundedSender<Moved>>,
+    /// Where notifications for the agents that started others go, once the
+    /// session manager watches.
+    starters: Option<mpsc::UnboundedSender<StarterAlert>>,
+    /// The agents whose last prompt didn't get to the agent that started
+    /// them, on another device.
+    unreached: HashSet<AgentId>,
+    /// Whether every agent MaxHQ holds is back since `maxd` started. Before
+    /// that, one that's missing may only not be back yet.
+    restored: bool,
     /// How many observers have yet to report everything they watch. None
     /// when no observer runs, and then no agent is known to be gone.
     first_passes: Option<usize>,
@@ -266,6 +291,7 @@ impl Hub {
                     reported: HashMap::new(),
                     folders: HashMap::new(),
                     worktrees: HashMap::new(),
+                    only_cloned: HashSet::new(),
                     held: HashSet::new(),
                     deleted: HashSet::new(),
                     ended_subs: HashMap::new(),
@@ -282,6 +308,9 @@ impl Hub {
                     pulls: HashMap::new(),
                     names: HashMap::new(),
                     moves: None,
+                    starters: None,
+                    unreached: HashSet::new(),
+                    restored: false,
                     first_passes: None,
                 }),
                 deltas,
@@ -348,7 +377,23 @@ impl Hub {
                 kept.push(state.rewrite(change));
             }
         }
-        let changes = kept;
+        self.apply_settled(&mut state, kept);
+    }
+
+    /// Applies changes to the store, and settles who hears each agent anew
+    /// when they have a say in it.
+    fn apply_settled(&self, state: &mut State, changes: Vec<Change>) {
+        let settles = changes.iter().any(|change| state.settles_notify(change));
+        let delta = state.store.apply(changes);
+        self.publish(delta);
+        if settles {
+            self.settle(state);
+        }
+    }
+
+    /// Settles who hears each agent anew.
+    fn settle(&self, state: &mut State) {
+        let changes = state.settle_notify();
         let delta = state.store.apply(changes);
         self.publish(delta);
     }
@@ -372,6 +417,7 @@ impl Hub {
                         key: EntityKey::Agent(agent),
                     } => {
                         state.held.remove(agent);
+                        state.unreached.remove(agent);
                     }
                     _ => {}
                 }
@@ -391,8 +437,7 @@ impl Hub {
             })
             .collect();
         changes.extend(gone);
-        let delta = state.store.apply(changes);
-        self.publish(delta);
+        self.apply_settled(&mut state, changes);
     }
 
     /// Makes the entities `scope` selects exactly `entities`, removing the
@@ -523,7 +568,7 @@ impl Hub {
         state.updates.insert(agent, mark.clone());
         let current = state.store.get(&EntityKey::Agent(agent)).cloned();
         if let Some(Entity::Agent(mut current)) = current {
-            current.update = Some(mark);
+            current.update = Some(Box::new(mark));
             let delta = state.store.apply([Change::Upsert {
                 value: Entity::Agent(current),
             }]);
@@ -749,7 +794,11 @@ impl Hub {
 
     /// Shows a folder whose clone finished as the checkout it now is.
     pub fn cloned(&self, folder: &Path) -> WorkspaceId {
-        self.locate(folder, true)
+        let workspace = self.locate(folder, true);
+        if let Some(project) = self.project_of(workspace) {
+            self.lock().only_cloned.remove(&project);
+        }
+        workspace
     }
 
     fn locate(&self, folder: &Path, cloned: bool) -> WorkspaceId {
@@ -887,39 +936,83 @@ impl Hub {
     }
 
     /// Shows a folder MaxHQ is cloning a project into, and how the clone
-    /// goes.
-    pub fn show_clone(&self, folder: &Path, project: ProjectId, clone: CloneProgress) {
+    /// goes. `address` names a project nothing here may have shown yet.
+    pub fn show_clone(
+        &self,
+        folder: &Path,
+        project: ProjectId,
+        address: Option<&str>,
+        clone: CloneProgress,
+    ) {
         let device = self.inner.device.id;
         let key = folder.to_string_lossy().into_owned();
-        // A folder cloned again shows as a checkout again once it's done.
-        self.lock().folders.remove(&key);
+        let new = {
+            let mut state = self.lock();
+            // A folder cloned again shows as a checkout again once it's done.
+            state.folders.remove(&key);
+            let known = state.store.get(&EntityKey::Project(project)).is_some();
+            let new = address.filter(|_| !known);
+            if new.is_some() {
+                state.only_cloned.insert(project);
+            }
+            new
+        };
+        let shown = new.map(|address| {
+            let (forge, web_url) = forge_of(Some(address));
+            Entity::Project(Project {
+                id: project,
+                name: names::project(device, "", Some(address)).name,
+                repo: Some(address.to_owned()),
+                default_vendor: None,
+                default_account: None,
+                default_workspace: None,
+                forge,
+                web_url,
+            })
+        });
         let location = WorkspaceLocation::Folder { path: key };
-        self.apply([Change::Upsert {
-            value: Entity::Workspace(Workspace {
-                id: names::workspace(device, &location),
-                project: Some(project),
-                device,
-                location,
-                managed: None,
-                clone: Some(clone),
-                main: None,
-            }),
-        }]);
+        let workspace = Entity::Workspace(Workspace {
+            id: names::workspace(device, &location),
+            project: Some(project),
+            device,
+            location,
+            managed: None,
+            clone: Some(clone),
+            main: None,
+        });
+        let shown = shown.into_iter().chain([workspace]);
+        self.apply(shown.map(|value| Change::Upsert { value }));
     }
 
-    /// Stops showing a folder whose clone was removed. A folder that isn't
-    /// being cloned stays.
+    /// Stops showing a folder whose clone was removed, and its project when
+    /// only that clone brought it here. A folder that isn't being cloned
+    /// stays.
     pub fn forget_clone(&self, folder: &Path) {
         let location = WorkspaceLocation::Folder {
             path: folder.to_string_lossy().into_owned(),
         };
         let key = EntityKey::Workspace(names::workspace(self.inner.device.id, &location));
         let mut state = self.lock();
-        if is_cloning(state.store.get(&key)) {
-            state.folders.remove(folder.to_string_lossy().as_ref());
-            let delta = state.store.apply([Change::Remove { key }]);
-            self.publish(delta);
+        let project = match state.store.get(&key) {
+            Some(Entity::Workspace(found)) if found.clone.is_some() => found.project,
+            _ => return,
+        };
+        state.folders.remove(folder.to_string_lossy().as_ref());
+        let mut gone = vec![Change::Remove { key }];
+        if let Some(project) = project
+            && state.only_cloned.contains(&project)
+            && !state.store.entities().any(|entity| {
+                matches!(entity, Entity::Workspace(other)
+                    if other.project == Some(project) && EntityKey::Workspace(other.id) != key)
+            })
+        {
+            state.only_cloned.remove(&project);
+            gone.push(Change::Remove {
+                key: EntityKey::Project(project),
+            });
         }
+        let delta = state.store.apply(gone);
+        self.publish(delta);
     }
 
     /// Stops showing a worktree that was removed for good, unless an agent
@@ -1022,11 +1115,17 @@ impl Hub {
         if let Some(Entity::Agent(mut current)) = current
             && current.inbox != inbox
         {
+            let picked = current.inbox.notify != inbox.notify;
             current.inbox = inbox;
+            current.notify = state.notify_of(&current);
             let delta = state.store.apply([Change::Upsert {
                 value: Entity::Agent(current),
             }]);
             self.publish(delta);
+            // Whether you hear it decides whether those it started are heard.
+            if picked {
+                self.settle(&mut state);
+            }
         }
     }
 
@@ -1133,6 +1232,55 @@ impl Hub {
         rx
     }
 
+    /// The notifications for agents that started others from now on. A
+    /// second watcher replaces the first.
+    pub fn watch_starters(&self) -> mpsc::UnboundedReceiver<StarterAlert> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        self.lock().starters = Some(tx);
+        rx
+    }
+
+    /// Hands a notification to the session manager, for the agent that
+    /// started the one it's about.
+    pub fn tell_starter(&self, alert: StarterAlert) {
+        let mut state = self.lock();
+        if (state.starters.as_ref()).is_some_and(|starters| starters.send(alert).is_err()) {
+            state.starters = None;
+        }
+    }
+
+    /// Notes whether what waits on you with an agent got to the agent that
+    /// started it, on another device. If it didn't, it comes to you.
+    pub fn starter_reached(&self, agent: AgentId, reached: bool) {
+        let mut state = self.lock();
+        let changed = if reached {
+            state.unreached.remove(&agent)
+        } else {
+            state.unreached.insert(agent)
+        };
+        if changed {
+            self.settle(&mut state);
+        }
+    }
+
+    /// Whether what the agent hears gets to you, as
+    /// [`audience::passes_on`] tells.
+    pub fn passes_on(&self, agent: AgentId) -> bool {
+        let state = self.lock();
+        match state.store.get(&EntityKey::Agent(agent)) {
+            Some(Entity::Agent(agent)) => audience::passes_on(agent, &state.store),
+            _ => false,
+        }
+    }
+
+    /// Says that every agent MaxHQ holds is back, so one that's missing is
+    /// gone from now on.
+    pub fn agents_restored(&self) {
+        let mut state = self.lock();
+        state.restored = true;
+        self.settle(&mut state);
+    }
+
     /// The agent with its activity as last reported, before the
     /// done-unread rule.
     pub fn reported(&self, agent: AgentId) -> Option<Agent> {
@@ -1166,6 +1314,24 @@ impl Hub {
         });
         if !changed.is_empty() {
             self.apply(changed);
+        }
+    }
+
+    /// Changes this device's own record, if `change` makes it another one.
+    pub fn change_device(&self, change: impl FnOnce(&mut Device)) {
+        let mut state = self.lock();
+        let key = EntityKey::Device(self.inner.device.id);
+        let was = match state.store.get(&key) {
+            Some(Entity::Device(device)) => device.clone(),
+            _ => self.inner.device.clone(),
+        };
+        let mut device = was.clone();
+        change(&mut device);
+        if device != was {
+            let delta = state.store.apply([Change::Upsert {
+                value: Entity::Device(device),
+            }]);
+            self.publish(delta);
         }
     }
 
@@ -1305,6 +1471,10 @@ pub fn default_settings(device: &Device) -> DeviceSettings {
         checkout_folder: None,
         cli_updates,
         chatgpt_sessions: true,
+        attachment_days: maxhq_protocol::model::DEFAULT_ATTACHMENT_DAYS,
+        reset_notes: Vec::new(),
+        fetch_worktrees: true,
+        notify: Default::default(),
     }
 }
 
@@ -1484,8 +1654,9 @@ impl State {
                 let mut agent = self.done_unread(agent);
                 agent.inbox = self.inboxes.get(&agent.id).cloned().unwrap_or_default();
                 agent.taking_over = self.taking_over.contains(&agent.id);
-                agent.update = self.updates.get(&agent.id).cloned();
+                agent.update = self.updates.get(&agent.id).cloned().map(Box::new);
                 agent.pulls = self.pulls.get(&agent.id).cloned().unwrap_or_default();
+                agent.notify = self.notify_of(&agent);
                 if let Some(named) = self.names.get_mut(&agent.id) {
                     named.reported = Some(std::mem::replace(&mut agent.title, named.name.clone()));
                 }
@@ -1500,6 +1671,86 @@ impl State {
             },
             change => change,
         }
+    }
+
+    /// Which of the agent's notifications reach you now, with what settled
+    /// it, or none when they all do.
+    fn notify_of(&self, agent: &Agent) -> Option<AgentNotify> {
+        audience::settled(agent, &self.store, self.hushed(agent), self.unheard(agent))
+    }
+
+    /// Whether nobody hears what waits on you with an agent that was started
+    /// as quiet.
+    fn unheard(&self, agent: &Agent) -> bool {
+        let quiet = agent
+            .origin
+            .is_some_and(|origin| origin.notify.level() == NotifyLevel::Nothing);
+        quiet
+            && (self.unreached.contains(&agent.id)
+                || (self.restored && !audience::heard(agent, &self.store)))
+    }
+
+    /// Whether the change, not applied yet, may settle anew which agents
+    /// reach you: a device's or a project's setting, which projects are
+    /// yours, who made which task, or an agent that hears others no more or
+    /// again.
+    fn settles_notify(&self, change: &Change) -> bool {
+        let heard = |agent: &AgentId| match self.store.get(&EntityKey::Agent(*agent)) {
+            Some(Entity::Agent(agent)) => agent.parent.is_none() && audience::hears(agent),
+            _ => false,
+        };
+        match change {
+            Change::Upsert { value } => match value {
+                Entity::DeviceSettings(_)
+                | Entity::ProjectSettings(_)
+                | Entity::HiddenProjects(_)
+                | Entity::DeviceTasks(_) => true,
+                Entity::Agent(agent) => {
+                    agent.parent.is_none() && audience::hears(agent) != heard(&agent.id)
+                }
+                _ => false,
+            },
+            Change::Remove {
+                key: EntityKey::Agent(agent),
+            } => heard(agent),
+            Change::Remove { .. } => false,
+        }
+    }
+
+    /// Whether the program that started a terminal session asked for quiet.
+    /// It's read once for each process, and a session that ended keeps it.
+    fn hushed(&self, agent: &Agent) -> bool {
+        if agent.control != Control::Observed || agent.parent.is_some() {
+            return false;
+        }
+        let known = match self.store.get(&EntityKey::Agent(agent.id)) {
+            Some(Entity::Agent(known)) => Some(known),
+            _ => None,
+        };
+        let said = |agent: &Agent| agent.notify.is_some_and(|notify| notify.hushed);
+        match (agent.pid, known) {
+            (Some(pid), Some(known)) if known.pid == Some(pid) => said(known),
+            (Some(pid), _) => hush::asked_for(pid),
+            (None, known) => said(agent) || known.is_some_and(said),
+        }
+    }
+
+    /// The agents whose notifications a changed setting settles anew.
+    fn settle_notify(&self) -> Vec<Change> {
+        (self.store.entities())
+            .filter_map(|entity| {
+                let Entity::Agent(agent) = entity else {
+                    return None;
+                };
+                let notify = self.notify_of(agent);
+                (notify != agent.notify).then(|| Change::Upsert {
+                    value: Entity::Agent(Agent {
+                        notify,
+                        ..agent.clone()
+                    }),
+                })
+            })
+            .collect()
     }
 
     /// The agent with its activity as last reported.
@@ -1631,6 +1882,7 @@ fn forge_of(repo: Option<&str>) -> (Option<Forge>, Option<String>) {
 mod tests {
     use super::*;
     use crate::testing::TempDir;
+    use maxhq_protocol::notify::NotifyBy;
 
     #[test]
     fn a_project_names_its_forge_once_its_host_is_known() {
@@ -1696,6 +1948,7 @@ mod tests {
                 target: None,
                 wsl: None,
                 mac_service: None,
+                low_disks: Vec::new(),
                 limits: None,
             },
             HashMap::new(),
@@ -1737,6 +1990,8 @@ mod tests {
             ended_with: None,
             cli: None,
             queued_switch: None,
+            mcp: None,
+            notify: None,
         })
     }
 
@@ -2534,6 +2789,97 @@ mod tests {
         let third = hub();
         third.remember_ended(db);
         assert!(shown(&third).is_empty());
+    }
+
+    /// What the hub settled for the one agent it shows.
+    fn notify(hub: &Hub) -> Option<(NotifyLevel, NotifyBy)> {
+        let shown = shown(hub).remove(0);
+        shown.notify.map(|notify| (notify.level, notify.by))
+    }
+
+    /// The folder [`agent`] runs in, which is in no project of yours.
+    fn folder(hub: &Hub) -> Change {
+        Change::Upsert {
+            value: Entity::Workspace(Workspace {
+                id: WorkspaceId::derive("w"),
+                project: Some(ProjectId::derive("scratch")),
+                device: hub.device().id,
+                location: WorkspaceLocation::Folder {
+                    path: "/scratch".into(),
+                },
+                managed: None,
+                clone: None,
+                main: None,
+            }),
+        }
+    }
+
+    #[test]
+    fn a_changed_setting_settles_every_agent_anew() {
+        let hub = hub();
+        hub.apply([folder(&hub)]);
+        sessions(&hub, vec![agent(Activity::Busy, 2)]);
+        assert_eq!(
+            notify(&hub),
+            None,
+            "the device lists no projects of yours yet"
+        );
+        hub.apply([Change::Upsert {
+            value: Entity::HiddenProjects(maxhq_protocol::model::HiddenProjects {
+                device: hub.device().id,
+                projects: Vec::new(),
+                own: Some(Vec::new()),
+            }),
+        }]);
+        let elsewhere = Some((NotifyLevel::NeedsYou, NotifyBy::Elsewhere));
+        assert_eq!(notify(&hub), elsewhere);
+
+        let mut settings = default_settings(hub.device());
+        settings.notify.agents = NotifyLevel::Nothing;
+        hub.apply([Change::Upsert {
+            value: Entity::DeviceSettings(settings),
+        }]);
+        assert_eq!(
+            notify(&hub),
+            Some((NotifyLevel::Nothing, NotifyBy::Device)),
+            "without waiting for the next report"
+        );
+
+        // Your pick for the agent is over all of it, until you clear it.
+        let picked = Inbox {
+            notify: Some(NotifyLevel::Everything),
+            ..Inbox::default()
+        };
+        hub.set_inbox(AgentId::derive("a"), picked);
+        assert_eq!(notify(&hub), None);
+        hub.set_inbox(AgentId::derive("a"), Inbox::default());
+        assert_eq!(notify(&hub), Some((NotifyLevel::Nothing, NotifyBy::Device)));
+    }
+
+    #[test]
+    fn a_session_a_program_wanted_quiet_stays_quiet_once_it_ended() {
+        let db = Db::open_in_memory().unwrap();
+        let first = hub();
+        first.remember_ended(db.clone());
+        let Entity::Agent(mut hushed) = agent(Activity::Busy, 2) else {
+            unreachable!()
+        };
+        // As the variable in its environment would have it, which a test
+        // can't give a process it doesn't start.
+        hushed.pid = None;
+        hushed.notify = Some(AgentNotify {
+            level: NotifyLevel::Nothing,
+            by: NotifyBy::Program,
+            hushed: true,
+        });
+        let quiet = Some((NotifyLevel::Nothing, NotifyBy::Program));
+        sessions(&first, vec![Entity::Agent(hushed)]);
+        assert_eq!(notify(&first), quiet);
+        sessions(&first, Vec::new());
+        assert_eq!(notify(&first), quiet, "it ended");
+        let second = hub();
+        second.remember_ended(db);
+        assert_eq!(notify(&second), quiet, "after a restart");
     }
 
     #[test]

@@ -652,6 +652,8 @@ async fn the_settings_say_whether_how_much_and_for_how_long() {
         workflow_env_allowed: None,
         worktrees: Default::default(),
         save_large: true,
+        commands: Vec::new(),
+        notify: None,
     }));
     assert_eq!(h.send(agent, "three").await, ActionOutcome::Done);
     h.begins(session, agent, "three").await;

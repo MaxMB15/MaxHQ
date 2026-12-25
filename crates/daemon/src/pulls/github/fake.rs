@@ -157,6 +157,8 @@ impl GithubPulls for FakePulls {
         })
     }
 
+    fn doubt(&self, _: &RepoRef, _: u64) {}
+
     fn settings<'a>(
         &'a self,
         repo: &'a RepoRef,

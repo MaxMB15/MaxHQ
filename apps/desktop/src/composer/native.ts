@@ -10,6 +10,7 @@
 import { createContext, useContext } from "react";
 
 import { baseName } from "@maxhq/shared/folders/path";
+import type { RunDraft } from "@maxhq/shared/changes/drafting/write";
 import type { RunModel } from "@maxhq/shared/suggest/suggester";
 
 import type {
@@ -104,6 +105,8 @@ export type SuggestionModel = {
 	/** Opens the system's settings page that turns it on. */
 	readonly openSettings: () => Promise<void>;
 	readonly run: RunModel;
+	/** Writes a draft you clicked for, apart from the suggestions. */
+	readonly draft: RunDraft;
 };
 
 const IMAGE = /\.(png|jpe?g|gif|webp|heic|tiff?|bmp)$/i;

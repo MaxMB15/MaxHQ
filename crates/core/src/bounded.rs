@@ -21,6 +21,9 @@ use thiserror::Error;
 /// The most bytes kept of what a program says went wrong.
 const MAX_STDERR: u64 = 8 * 1024;
 
+/// How long a program that was asked to stop gets to clean up after itself.
+const ENDS_WITHIN: Duration = Duration::from_millis(250);
+
 /// What a program that ended, or said too much, printed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ran {
@@ -122,8 +125,16 @@ struct Running {
 }
 
 impl Running {
-    /// Ends the whole group, then waits for the program itself.
+    /// Ends the whole group, then waits for the program itself. It's asked
+    /// first, so a `git fetch` takes its lock and the half of a pack it has
+    /// with it.
     fn stop(&mut self) {
+        let asked = Instant::now();
+        if proc::stop_group(self.child.id(), Stop::Soft).is_ok() {
+            while asked.elapsed() < ENDS_WITHIN && matches!(self.child.try_wait(), Ok(None)) {
+                thread::sleep(Duration::from_millis(2));
+            }
+        }
         let _ = proc::stop_group(self.child.id(), Stop::Hard);
         let _ = self.child.kill();
         let _ = self.child.wait();

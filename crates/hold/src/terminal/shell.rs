@@ -169,15 +169,22 @@ fn start_args_for(shell: Option<Shell>) -> Vec<OsString> {
 
 /// How a `!` run of `command` in `program` starts.
 pub(super) fn run_args(program: &Path, command: &str) -> Vec<OsString> {
-    run_args_for(Shell::of(program), command)
+    run_args_for(Shell::of(program), command, 1)
 }
 
-fn run_args_for(shell: Option<Shell>, command: &str) -> Vec<OsString> {
+/// How `command` starts in `program` outside a terminal, as
+/// [`super::command_args`] says.
+pub(super) fn command_args(program: &Path, command: &str) -> Vec<OsString> {
+    run_args_for(Shell::of(program), command, 2)
+}
+
+/// `failed` is what PowerShell ends with after a failure of its own.
+fn run_args_for(shell: Option<Shell>, command: &str, failed: u8) -> Vec<OsString> {
     if shell == Some(Shell::PowerShell) {
         return vec![
             "-NoLogo".into(),
             "-Command".into(),
-            powershell_run(command).into(),
+            powershell_run(command, failed).into(),
         ];
     }
     vec!["-ilc".into(), marker::after_marker(command).into()]
@@ -185,16 +192,16 @@ fn run_args_for(shell: Option<Shell>, command: &str) -> Vec<OsString> {
 
 /// The script for a PowerShell run: the marker, no pager and `command`,
 /// as [`marker::after_marker`] gives a POSIX shell, then an exit with the
-/// code of the program that failed, or 1 for a failure of PowerShell's
-/// own. PowerShell would exit with 1 for either. The code starts at 0, so
+/// code of the program that failed, or `failed` for a failure of
+/// PowerShell's own. PowerShell would exit with 1 for either. The code starts at 0, so
 /// one a profile left doesn't count. The exit goes on a line of its own,
 /// so a comment at the end of `command` can't take it in.
-fn powershell_run(command: &str) -> String {
+fn powershell_run(command: &str, failed: u8) -> String {
     let body = String::from_utf8_lossy(&marker::MARKER[2..marker::MARKER.len() - 1]);
     format!(
         "[Console]::Write([char]27 + ']{body}' + [char]7); $global:LASTEXITCODE = 0; \
          $env:PAGER = 'cat'; $env:GIT_PAGER = 'cat'; {command}\n\
-         if (-not $?) {{ if ($LASTEXITCODE) {{ exit $LASTEXITCODE }} else {{ exit 1 }} }}"
+         if (-not $?) {{ if ($LASTEXITCODE) {{ exit $LASTEXITCODE }} else {{ exit {failed} }} }}"
     )
 }
 
@@ -591,12 +598,12 @@ mod tests {
         assert_eq!(start_args_for(Some(Shell::PowerShell)), args(&["-NoLogo"]));
         let posix = marker::after_marker("ls");
         assert_eq!(
-            run_args_for(Some(Shell::GitBash), "ls"),
+            run_args_for(Some(Shell::GitBash), "ls", 1),
             args(&["-ilc", &posix])
         );
-        let run = powershell_run("git log # all of it");
+        let run = powershell_run("git log # all of it", 1);
         assert_eq!(
-            run_args_for(Some(Shell::PowerShell), "git log # all of it"),
+            run_args_for(Some(Shell::PowerShell), "git log # all of it", 1),
             args(&["-NoLogo", "-Command", &run])
         );
         let (first, exit) = run.split_once('\n').unwrap();
@@ -607,6 +614,9 @@ mod tests {
              git log # all of it"
         );
         assert!(exit.starts_with("if (-not $?)"), "{exit}");
+        assert!(exit.ends_with("else { exit 1 } }"), "{exit}");
+        // A command MaxHQ runs by itself says so when PowerShell failed.
+        assert!(powershell_run("Get-Nothing", 2).ends_with("else { exit 2 } }"));
 
         let dir = scratch("windows");
         let folder = write_files(&dir).unwrap();

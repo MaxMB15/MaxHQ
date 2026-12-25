@@ -634,6 +634,7 @@ pub(super) async fn land(
         path,
         record,
         missed,
+        said: None,
     };
     Ok((tree, state, place))
 }

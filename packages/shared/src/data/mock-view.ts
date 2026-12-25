@@ -611,10 +611,22 @@ const agents = (now: Timestamp): Agent[] => {
 		onMac({
 			id: "agent-open-file",
 			title: "Show the release plan",
+			control: "held",
+			session: "session-open-file",
 			activity: { state: "busy" },
 			pid: 50_418,
 			context: { used_tokens: 12_000, window_tokens: 200_000 },
 			last_activity_at: now - 3000,
+			// One server you never signed in to, and one whose program is gone.
+			mcp: {
+				servers: [
+					{ name: "maxhq", state: "connected", own: "maxhq" },
+					{ name: "plugin:docs:docs", state: "needs_sign_in" },
+					{ name: "tickets", state: "connected" },
+					{ name: "release-db", state: "failed" },
+					{ name: "calendar", state: "off" },
+				],
+			},
 		}),
 		onMac({
 			id: "agent-sidebar-sort",

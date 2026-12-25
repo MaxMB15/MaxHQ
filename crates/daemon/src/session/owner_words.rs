@@ -120,7 +120,7 @@ impl Manager {
     }
 
     /// Whether you last sent to `agent` from a phone whose switch is off,
-    /// so a step to Auto or Full access waits for the Mac's confirm.
+    /// so a step that needs it waits for the Mac's confirm.
     pub(super) fn phone_asked(&self, agent: AgentId) -> bool {
         self.owner_words.phoned(self.lead_of(agent))
     }

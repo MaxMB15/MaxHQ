@@ -44,6 +44,8 @@ pub enum Media {
         /// can still fetch. A `maxd` from before Show anyway says a bad
         /// path for that too.
         outside: bool,
+        /// Whether the device once had the file and no longer keeps it.
+        gone: bool,
         /// Why, for a person to read.
         message: String,
     },

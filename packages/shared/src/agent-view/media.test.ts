@@ -351,4 +351,19 @@ describe("media", () => {
 		await first;
 		expect(mediaState(AGENT, PATH)).toMatchObject({ refused: "path", reason: "No such file." });
 	});
+
+	it("says a file is no longer kept, in the app's own words", async () => {
+		const { source, last } = fetches();
+		const first = loadMedia(source, AGENT, PATH, PICTURE_LIMIT);
+		last().finish({
+			status: "ok",
+			data: { kind: "refused", outside: false, gone: true, message: "from the device" },
+		});
+		await first;
+		expect(mediaState(AGENT, PATH)).toEqual({
+			state: "failed",
+			reason: "MaxHQ no longer keeps this file. Its device's settings say how long it does.",
+			refused: "gone",
+		});
+	});
 });

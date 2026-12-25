@@ -14,6 +14,8 @@
 //! failed. Notes, changed files, branches, merging and approving go
 //! through REST.
 
+mod review;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -22,9 +24,8 @@ use maxhq_core::forge::RepoRef;
 use maxhq_core::pulls::cadence::Budget;
 use maxhq_protocol::pulls::{
     AutoMerge, CheckRerun, CheckState, ChecksState, MergeMethod, Mergeable, NewPull, PullCheck,
-    PullComment, PullDetail, PullFile, PullFileStatus, PullKey, PullReview, PullSide, PullSnapshot,
-    PullSpot, PullState, PullSummary, PullThread, ReviewAsk, ReviewLine, ReviewState,
-    ReviewVerdict,
+    PullComment, PullDetail, PullFile, PullFileStatus, PullKey, PullReview, PullSnapshot,
+    PullState, PullSummary, PullThread, ReviewAsk, ReviewState, ReviewVerdict,
 };
 use maxhq_protocol::time::Timestamp;
 use reqwest::Method;
@@ -35,7 +36,7 @@ use super::github::{
     MOVED_APPROVE, MOVED_MERGE, MOVED_RERUN, MOVED_REVIEW, NOTHING_FAILED, NOT_OPEN, NO_THREAD,
 };
 use super::open::{self, encoded, sent_title, Found, Opened, Opening};
-use super::source::{Branches, Listed, PullSource, ReadPull, ReviewOf};
+use super::source::{Branches, Listed, PullSource, ReadPull, ReviewOf, Standing};
 use crate::forge::{gitlab_open, ForgeError};
 use crate::observe::claude::time::parse_iso8601;
 use crate::secrets::{GitlabError, UserToken};
@@ -66,19 +67,9 @@ const NO_RIGHTS_RERUN: &str =
     "You need the Developer role or more on this project to run its jobs again.";
 /// Why GitLab won't merge an MR by itself.
 const NO_AUTO_MERGE: &str = "GitLab won't set this MR to merge by itself. Its pipeline may have nothing left to run, or it may be a draft.";
-/// Why an approval GitLab turned down didn't happen.
-const NO_APPROVE: &str = "GitLab didn't let you approve this MR. You may have approved it already, or the project doesn't let you.";
 
 /// Why GitLab turned down a comment, a thread's end or a review.
 const NO_RESOLVE: &str = "You need the Developer role or more on this project, or to have opened the MR, to resolve its threads.";
-const NOT_A_REVIEWER: &str = "GitLab takes a request for changes only from a reviewer of the MR. Add yourself as one there first.";
-const NO_REQUESTS: &str = "This GitLab is too old to ask for changes from here. Ask on its page.";
-const LINE_GONE: &str = "One of the lines you commented on isn't in the MR's diff anymore. Reload its files, then send your review again.";
-
-/// Asks for changes on an MR.
-const REQUEST_CHANGES: &str = "mutation($path: ID!, $iid: String!) { mergeRequestRequestChanges(input: {projectPath: $path, iid: $iid}) { errors } }";
-/// The most pages of a diff read to place a review's comments.
-const PLACED_PAGES: u32 = 20;
 
 /// The open MRs of a project, newest change first.
 const LIST: &str = "query($path: ID!) { project(fullPath: $path) { mergeRequests(state: opened, sort: UPDATED_DESC, first: 50) { nodes { iid title draft webUrl updatedAt sourceBranch targetBranch diffHeadSha author { username } sourceProject { fullPath } detailedMergeStatus approved approvedBy { nodes { username } } reviewers { nodes { username mergeRequestInteraction { reviewState } } } headPipeline { status } diffStatsSummary { additions deletions } } } } }";
@@ -242,136 +233,6 @@ where
             project_id(repo)
         );
         self.0.send(user, repo, method, path, body).await
-    }
-
-    /// Where each of `lines` sits in the MR's diff, as GitLab names a place.
-    async fn places(
-        &self,
-        user: &UserToken,
-        repo: &RepoRef,
-        number: u64,
-        lines: &[ReviewLine],
-    ) -> Result<Vec<Value>, ForgeError> {
-        if lines.is_empty() {
-            return Ok(Vec::new());
-        }
-        let mr = self
-            .on_mr(user, repo, number, Method::GET, "", Value::Null)
-            .await?;
-        let mut files: Vec<Value> = Vec::new();
-        for page in 1..=PLACED_PAGES {
-            let path = diffs_path(repo, number, page);
-            let read = self.0.get(repo, path, DETAIL_FRESH).await?;
-            files.extend(list(&read).iter().cloned());
-            let found = |line: &ReviewLine| files.iter().any(|file| is_file(file, &line.path));
-            if list(&read).len() < FILES_PAGE || lines.iter().all(found) {
-                break;
-            }
-        }
-        let place = |line: &ReviewLine| {
-            let file = files.iter().find(|file| is_file(file, &line.path))?;
-            let (old, new) = line_numbers(file["diff"].as_str()?, line.end)?;
-            let mut place = json!({
-                "position_type": "text",
-                "base_sha": mr["diff_refs"]["base_sha"],
-                "start_sha": mr["diff_refs"]["start_sha"],
-                "head_sha": mr["diff_refs"]["head_sha"],
-                "old_path": file["old_path"],
-                "new_path": file["new_path"],
-            });
-            if let Some(old) = old {
-                place["old_line"] = json!(old);
-            }
-            if let Some(new) = new {
-                place["new_line"] = json!(new);
-            }
-            Some(place)
-        };
-        lines
-            .iter()
-            .map(|line| place(line).ok_or_else(|| said(LINE_GONE)))
-            .collect()
-    }
-
-    /// Writes `notes` as drafts only you see, and gives their IDs. Where
-    /// GitLab refuses one, the ones before it go again.
-    async fn draft(
-        &self,
-        user: &UserToken,
-        repo: &RepoRef,
-        number: u64,
-        notes: Vec<Value>,
-    ) -> Result<Vec<u64>, ForgeError> {
-        let mut drafts = Vec::new();
-        for note in notes {
-            let made = self
-                .on_mr(user, repo, number, Method::POST, "/draft_notes", note)
-                .await
-                .and_then(|draft| draft["id"].as_u64().ok_or(GitlabError::BadReply));
-            match made {
-                Ok(id) => drafts.push(id),
-                Err(err) => {
-                    self.drop_drafts(user, repo, number, &drafts).await;
-                    return Err(err.into());
-                }
-            }
-        }
-        Ok(drafts)
-    }
-
-    /// Takes back drafts nobody saw. One that stays is yours to delete on
-    /// GitLab.
-    async fn drop_drafts(&self, user: &UserToken, repo: &RepoRef, number: u64, drafts: &[u64]) {
-        for id in drafts {
-            let path = format!("/draft_notes/{id}");
-            let _ = self
-                .on_mr(user, repo, number, Method::DELETE, &path, Value::Null)
-                .await;
-        }
-    }
-
-    /// Says what a review says of the MR itself.
-    async fn give_verdict(
-        &self,
-        user: &UserToken,
-        repo: &RepoRef,
-        number: u64,
-        verdict: ReviewAsk,
-        sha: &str,
-    ) -> Result<(), ForgeError> {
-        match verdict {
-            ReviewAsk::Comment => Ok(()),
-            ReviewAsk::Approve => {
-                let body = json!({ "sha": sha });
-                match self
-                    .on_mr(user, repo, number, Method::POST, "/approve", body)
-                    .await
-                {
-                    Err(GitlabError::Refused { status: 409, .. }) => Err(said(MOVED_APPROVE)),
-                    Err(GitlabError::Refused {
-                        status: 401 | 403, ..
-                    }) => Err(said(NO_APPROVE)),
-                    done => Ok(done.map(drop)?),
-                }
-            }
-            ReviewAsk::RequestChanges => {
-                let variables = json!({ "path": repo.path(), "iid": number.to_string() });
-                let asked = self.0.mutate(user, repo, REQUEST_CHANGES, variables).await;
-                let reply = match asked {
-                    Err(GitlabError::Refused { message, .. })
-                        if message.contains("doesn't exist") =>
-                    {
-                        return Err(said(NO_REQUESTS));
-                    }
-                    asked => asked?,
-                };
-                match reply["mergeRequestRequestChanges"]["errors"][0].as_str() {
-                    Some(why) if why.contains("eviewer") => Err(said(NOT_A_REVIEWER)),
-                    Some(why) => Err(said(&format!("GitLab refused: {why}"))),
-                    None => Ok(()),
-                }
-            }
-        }
     }
 
     /// Merges an MR as `body` asks, now or once its pipeline passes.
@@ -611,6 +472,22 @@ where
         })
     }
 
+    fn standing<'a>(
+        &'a self,
+        repo: &'a RepoRef,
+        number: u64,
+    ) -> BoxFuture<'a, Result<Standing, ForgeError>> {
+        Box::pin(async move {
+            let node = self.one(repo, number, Duration::ZERO).await?;
+            Ok(Standing {
+                title: node["title"].as_str().unwrap_or_default().to_owned(),
+                state: state(&node),
+                head_sha: node["diffHeadSha"].as_str().unwrap_or_default().to_owned(),
+                waits: node["autoMergeEnabled"] == true,
+            })
+        })
+    }
+
     fn comment<'a>(
         &'a self,
         user: &'a UserToken,
@@ -680,34 +557,13 @@ where
                     _ => MOVED_REVIEW,
                 }));
             }
-            // GitLab has no one request for all of it. So each comment is a
-            // draft first, which only you see, then comes the verdict, and
-            // only then the comments go out. A refusal on the way leaves
-            // nothing behind.
-            let places = self.places(user, repo, number, review.lines).await?;
-            let mut notes: Vec<Value> = review
-                .lines
-                .iter()
-                .zip(places)
-                .map(|(line, place)| json!({ "note": line.body, "position": place }))
-                .collect();
-            if !review.body.trim().is_empty() {
-                notes.push(json!({ "note": review.body }));
-            }
-            let drafts = self.draft(user, repo, number, notes).await?;
-            if let Err(err) = self
-                .give_verdict(user, repo, number, review.verdict, sha)
+            let approved = nodes(&node["approvedBy"]).iter().any(|by| {
+                by["username"]
+                    .as_str()
+                    .is_some_and(|by| by.eq_ignore_ascii_case(&user.login))
+            });
+            self.send_review(user, repo, number, review, sha, approved)
                 .await
-            {
-                self.drop_drafts(user, repo, number, &drafts).await;
-                return Err(err);
-            }
-            for id in drafts {
-                let path = format!("/draft_notes/{id}/publish");
-                self.on_mr(user, repo, number, Method::PUT, &path, Value::Null)
-                    .await?;
-            }
-            Ok(())
         })
     }
 
@@ -991,11 +847,6 @@ fn diffs_path(repo: &RepoRef, number: u64, page: u32) -> String {
     )
 }
 
-/// Whether a changed file is at `path`, which one that's gone had before.
-fn is_file(file: &Value, path: &str) -> bool {
-    file["new_path"] == path || file["old_path"] == path
-}
-
 /// Where a thread is under its MR. GitLab's IDs are hex, and nothing else
 /// goes in a path.
 fn thread_path(id: &str) -> Result<String, ForgeError> {
@@ -1003,39 +854,6 @@ fn thread_path(id: &str) -> Result<String, ForgeError> {
         return Err(said(NO_THREAD));
     }
     Ok(format!("/discussions/{id}"))
-}
-
-/// The numbers the line at `spot` has in the file before and after, as
-/// GitLab names a line of a diff: a line that's in both by both.
-fn line_numbers(patch: &str, spot: PullSpot) -> Option<(Option<u32>, Option<u32>)> {
-    let start = |part: &str| part.split([',', ' ']).next()?.parse::<u32>().ok();
-    let mut at: Option<(u32, u32)> = None;
-    for text in patch.lines() {
-        if let Some(hunk) = text.strip_prefix("@@ -") {
-            let (before, after) = hunk.split_once(" +")?;
-            at = Some((start(before)?, start(after)?));
-            continue;
-        }
-        let Some((old, new)) = at.as_mut() else {
-            continue;
-        };
-        let here = match text.as_bytes().first() {
-            Some(b'\\') => continue,
-            Some(b'+') => (None, Some(*new)),
-            Some(b'-') => (Some(*old), None),
-            _ => (Some(*old), Some(*new)),
-        };
-        let found = match spot.side {
-            PullSide::Old => here.0,
-            PullSide::New => here.1,
-        };
-        if found == Some(spot.line) {
-            return Some(here);
-        }
-        *old += u32::from(here.0.is_some());
-        *new += u32::from(here.1.is_some());
-    }
-    None
 }
 
 /// The comments of a thread, each with the thread, without GitLab's own

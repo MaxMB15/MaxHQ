@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import App from "@/App";
 import { mockSource } from "@/data/mock-source";
-import { deviceCard, openDeviceTab, settingsCard } from "@/test/settings";
+import { choose, deviceCard, openDeviceTab, settingsCard } from "@/test/settings";
 import type { DataSource } from "@maxhq/shared/data/source";
 import {
 	ACCESS_ASK_SINCE,
@@ -15,6 +15,7 @@ import {
 	type Entity,
 	FCM_SINCE,
 	type NetworkAccess,
+	NOTIFY_DEFAULTS,
 	PICTURE_SETTINGS_SINCE,
 	CLEAN_UP_DEFAULTS,
 	SAVED_FILES_DEFAULTS,
@@ -112,14 +113,6 @@ const mode = async (name: string) =>
 	within(await section(name)).getByRole("combobox", { name: /^Mode,/ });
 
 const workspace = (name: string) => deviceCard("Resources", `Workspace settings for ${name}`);
-
-const choose = async (combobox: HTMLElement, text: string) => {
-	fireEvent.click(combobox);
-	const found = (await screen.findAllByRole("option")).find((o) => o.textContent?.includes(text));
-	if (!found) throw new Error(`No option "${text}"`);
-	fireEvent.pointerDown(found, { pointerType: "mouse" });
-	fireEvent.click(found);
-};
 
 const pick = async (name: string, text: string) => choose(await mode(name), text);
 
@@ -230,13 +223,17 @@ describe("device settings", () => {
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
 			chatgpt_sessions: true,
+			fetch_worktrees: true,
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
 			repeat_alert_minutes: 10,
+			notify: NOTIFY_DEFAULTS,
 			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			saved_files: SAVED_FILES_DEFAULTS,
+			attachment_days: 90,
 			clean_up: CLEAN_UP_DEFAULTS,
 			checkout_folder: null,
+			reset_notes: [],
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -294,13 +291,17 @@ describe("device settings", () => {
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
 			chatgpt_sessions: true,
+			fetch_worktrees: true,
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
 			repeat_alert_minutes: 10,
+			notify: NOTIFY_DEFAULTS,
 			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			saved_files: SAVED_FILES_DEFAULTS,
+			attachment_days: 90,
 			clean_up: CLEAN_UP_DEFAULTS,
 			checkout_folder: null,
+			reset_notes: [],
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],
@@ -382,13 +383,17 @@ describe("device settings", () => {
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
 			chatgpt_sessions: true,
+			fetch_worktrees: true,
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
 			repeat_alert_minutes: 10,
+			notify: NOTIFY_DEFAULTS,
 			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			saved_files: SAVED_FILES_DEFAULTS,
+			attachment_days: 90,
 			clean_up: CLEAN_UP_DEFAULTS,
 			checkout_folder: null,
+			reset_notes: [],
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -560,13 +565,17 @@ describe("device settings", () => {
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
 			chatgpt_sessions: true,
+			fetch_worktrees: true,
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
 			repeat_alert_minutes: 10,
+			notify: NOTIFY_DEFAULTS,
 			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			saved_files: SAVED_FILES_DEFAULTS,
+			attachment_days: 90,
 			clean_up: CLEAN_UP_DEFAULTS,
 			checkout_folder: null,
+			reset_notes: [],
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -629,13 +638,17 @@ describe("device settings", () => {
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
 			chatgpt_sessions: true,
+			fetch_worktrees: true,
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
 			repeat_alert_minutes: 10,
+			notify: NOTIFY_DEFAULTS,
 			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			saved_files: SAVED_FILES_DEFAULTS,
+			attachment_days: 90,
 			clean_up: CLEAN_UP_DEFAULTS,
 			checkout_folder: null,
+			reset_notes: [],
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -711,13 +724,17 @@ describe("device settings", () => {
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
 			chatgpt_sessions: true,
+			fetch_worktrees: true,
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
 			repeat_alert_minutes: 10,
+			notify: NOTIFY_DEFAULTS,
 			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			saved_files: SAVED_FILES_DEFAULTS,
+			attachment_days: 90,
 			clean_up: CLEAN_UP_DEFAULTS,
 			checkout_folder: null,
+			reset_notes: [],
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[DEVBOX],
@@ -908,13 +925,17 @@ describe("device settings", () => {
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
 			chatgpt_sessions: true,
+			fetch_worktrees: true,
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
 			repeat_alert_minutes: 10,
+			notify: NOTIFY_DEFAULTS,
 			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			saved_files: SAVED_FILES_DEFAULTS,
+			attachment_days: 90,
 			clean_up: CLEAN_UP_DEFAULTS,
 			checkout_folder: null,
+			reset_notes: [],
 			skill_library: null,
 			network: {},
 			local_models: LOCAL_MODELS[MAC],

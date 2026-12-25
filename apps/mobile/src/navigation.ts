@@ -10,6 +10,7 @@ import type {
 	Forge,
 	LeaseId,
 	LinkId,
+	MergeWaitId,
 	NoteId,
 	ProjectId,
 	SkillProposalId,
@@ -64,6 +65,8 @@ export type Screens = {
 		/** The forge, GitHub where it's left out. */
 		readonly forge?: Forge;
 	};
+	/** The PR of a merge that waited, which a push about new commits opens. */
+	MergeWait: { readonly wait: MergeWaitId };
 	/** Every device's scheduled tasks. */
 	Tasks: undefined;
 	/** A task's runs and the requests its webhook took. */
@@ -111,6 +114,8 @@ export type Screens = {
 	Running: { readonly agent: AgentId };
 	/** An agent's memory and CPU: its busiest processes with Stop, and its own limits. */
 	AgentLimits: { readonly agent: AgentId };
+	/** The MCP servers an agent's CLI is set up with, and how each one does. */
+	McpServers: { readonly agent: AgentId };
 	/** A lead agent's sub-agents and its context window. */
 	SubAgents: { readonly agent: AgentId };
 	/** What an agent's grant reaches, and who can reach the agent. */

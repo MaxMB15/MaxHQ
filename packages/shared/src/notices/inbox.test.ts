@@ -243,7 +243,7 @@ describe("the Earlier list", () => {
 		expect(rows.map(({ agent, what, gone, place }) => ({ agent, what, gone, place }))).toEqual([
 			{
 				agent: null,
-				what: "A banked Codex reset expires soon",
+				what: "A banked reset expires soon",
 				gone: false,
 				place: "Home Mac",
 			},
@@ -275,7 +275,7 @@ describe("the Earlier list", () => {
 		);
 		expect(rows.map(({ kind, what }) => ({ kind, what }))).toEqual([
 			{ kind: "run_gate", what: "A run waits for your review" },
-			{ kind: "reset_expiring", what: "A banked Codex reset expires soon" },
+			{ kind: "reset_expiring", what: "A banked reset expires soon" },
 		]);
 	});
 

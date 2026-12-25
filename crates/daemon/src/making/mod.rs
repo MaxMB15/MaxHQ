@@ -47,7 +47,7 @@ use tokio::task::JoinHandle;
 use tracing::{info, warn};
 
 use crate::clone::made::{self, ForMove, Sent};
-use crate::clone::Tracker;
+use crate::clone::{For, Tracker};
 use crate::db::Db;
 use crate::hub::Hub;
 use crate::work::{next, take_part};
@@ -541,7 +541,7 @@ impl Makes {
             url,
             parent.to_string_lossy().into_owned(),
             name.to_string_lossy().into_owned(),
-            Some(ForMove {
+            For::Move(ForMove {
                 key: made.key,
                 sent,
             }),
@@ -559,7 +559,7 @@ impl Makes {
                         percent,
                     };
                 }
-                Some(CloneState::Failed { reason }) => return Err(reason),
+                Some(CloneState::Failed { reason, .. }) => return Err(reason),
                 Some(CloneState::Canceled) => return Err("The clone was canceled.".to_owned()),
                 None => break,
             }

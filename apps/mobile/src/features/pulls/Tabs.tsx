@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // A row of tabs drawn as the Mac switch's segments, each an equal share of
-// the width: Open and Closed on the Pulls screen, a PR's four parts, and a
-// task's requests and runs.
+// the width: Open and Closed on the Pulls screen, a PR's four parts, a
+// task's requests and runs, and whether it runs once or repeats.
 
 import { Pressable, StyleSheet, Text, View } from "react-native";
 

@@ -188,6 +188,8 @@ pub fn report(
         ended_with: None,
         cli: None,
         queued_switch: None,
+        mcp: None,
+        notify: None,
     };
     Some(Report {
         project,

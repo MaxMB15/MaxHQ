@@ -46,6 +46,7 @@ import {
 	chipActions,
 	pullId,
 	pullMark,
+	pullRoute,
 	pullsTitle,
 	pullWords,
 } from "./pulls";
@@ -97,24 +98,14 @@ export const PullButton = ({
 	const link = linked ?? shownPulls(agent).find((one) => samePull(one.key, pull));
 	const look = STATE_LOOK[link ? chipState(link) : "unread"];
 	const checks = link ? chipChecks(link) : null;
-	const { repo, number, host, forge } = pull;
 	return (
 		<Pressable
 			accessibilityRole="button"
-			accessibilityLabel={link ? chipLabel(link) : termsFor(pull).numbered(number)}
+			accessibilityLabel={link ? chipLabel(link) : termsFor(pull).numbered(pull.number)}
 			accessibilityState={{ disabled: !device }}
 			disabled={!device}
 			hitSlop={SLOP}
-			onPress={() =>
-				device &&
-				navigation.navigate("Pull", {
-					device,
-					repo,
-					number,
-					...(host ? { host } : {}),
-					...(forge ? { forge } : {}),
-				})
-			}
+			onPress={() => device && navigation.navigate("Pull", pullRoute({ key: pull, device }))}
 			style={({ pressed }) => [
 				styles.body,
 				{ backgroundColor: look.box, borderColor: look.border },

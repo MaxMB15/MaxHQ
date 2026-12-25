@@ -90,7 +90,8 @@ export const formatClock = (at: Timestamp): string => {
 	return formatDate(at, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 };
 
-const sameDay = (a: Timestamp, b: Timestamp) => {
+/** Whether two times are on the same day here. */
+export const sameDay = (a: Timestamp, b: Timestamp): boolean => {
 	const x = new Date(a);
 	const y = new Date(b);
 	return (

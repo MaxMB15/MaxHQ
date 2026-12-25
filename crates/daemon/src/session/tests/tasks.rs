@@ -47,7 +47,7 @@ impl crate::hooks::Hooks for FakeHooks {
     }
 }
 
-const MINUTE: Duration = Duration::from_secs(60);
+pub(super) const MINUTE: Duration = Duration::from_secs(60);
 
 /// A task the user made, every hour unless `trigger` says otherwise.
 pub(super) fn task(name: &str, trigger: Trigger, target: TaskTarget) -> Task {
@@ -64,6 +64,8 @@ pub(super) fn task(name: &str, trigger: Trigger, target: TaskTarget) -> Task {
         last_run: None,
         approval_asked: None,
         by_dispatcher: false,
+        check: None,
+        quiet: None,
     }
 }
 
@@ -91,7 +93,7 @@ fn hook(delivery: &str) -> Fire {
 impl Harness {
     /// An idle Claude agent for tasks to reach. Gives it, its holder
     /// and a target for it.
-    async fn idle_target(&mut self) -> (AgentId, SessionId, TaskTarget) {
+    pub(super) async fn idle_target(&mut self) -> (AgentId, SessionId, TaskTarget) {
         let (agent, session) = self.start_claude(None).await;
         self.moves(session, agent, Activity::Idle).await;
         let target = TaskTarget::Agent {
@@ -103,7 +105,7 @@ impl Harness {
     }
 
     /// A target that starts a Claude agent in the project folder.
-    fn new_target(&self) -> TaskTarget {
+    pub(super) fn new_target(&self) -> TaskTarget {
         TaskTarget::New {
             device: self.host.id,
             spec: Box::new(self.spec(Vendor::Claude, None)),
@@ -131,7 +133,7 @@ impl Harness {
         }
     }
 
-    async fn save_answer(&mut self, task: Task) -> ActionOutcome {
+    pub(super) async fn save_answer(&mut self, task: Task) -> ActionOutcome {
         let task = Box::new(task);
         self.act(|key| ClientMessage::SaveTask { key, task }).await
     }
@@ -775,6 +777,8 @@ async fn a_restart_starts_a_run_that_never_began_and_fails_a_lost_webhook_run() 
         agent: None,
         delivery: None,
         error: None,
+        due: None,
+        checks: None,
     };
     h.db.put_run("now:lost", &open(timer.id, RunCause::Now))
         .unwrap();
@@ -919,7 +923,7 @@ async fn an_agent_cannot_schedule_more_than_its_permission_allows() {
 }
 
 /// An answer to a task's card.
-fn approval_pick(key: IdempotencyKey, event: AttentionId, label: &str) -> ClientMessage {
+pub(super) fn approval_pick(key: IdempotencyKey, event: AttentionId, label: &str) -> ClientMessage {
     ClientMessage::Answer {
         idempotency_key: key,
         event,
@@ -944,7 +948,7 @@ fn hourly_ask(key: &str, prompt: &str) -> Value {
 
 impl Harness {
     /// The task cards open now.
-    fn task_cards(&self) -> Vec<AttentionEvent> {
+    pub(super) fn task_cards(&self) -> Vec<AttentionEvent> {
         self.hub
             .snapshot()
             .entities
@@ -959,7 +963,7 @@ impl Harness {
     }
 
     /// Waits for the one task card there should be.
-    async fn task_card(&self) -> AttentionEvent {
+    pub(super) async fn task_card(&self) -> AttentionEvent {
         eventually("a task card", || !self.task_cards().is_empty()).await;
         let cards = self.task_cards();
         assert_eq!(cards.len(), 1, "{cards:#?}");
@@ -967,17 +971,21 @@ impl Harness {
     }
 
     /// Answers a task's card as a person.
-    async fn answer_task(&mut self, event: AttentionId, label: &str) -> AnswerOutcome {
+    pub(super) async fn answer_task(&mut self, event: AttentionId, label: &str) -> AnswerOutcome {
         let key = IdempotencyKey::generate();
         self.phone.send(approval_pick(key, event, label));
         self.phone.answered(key).await
     }
 
     /// The question a task's card shows in `agent`'s timeline.
-    async fn task_question(&mut self, agent: AgentId) -> Question {
-        let items = match self.open(agent, None, 200).await {
-            TimelineUpdate::Reset { items, .. } => items,
-            other => panic!("expected a reset, got {other:?}"),
+    pub(super) async fn task_question(&mut self, agent: AgentId) -> Question {
+        let mut update = self.open(agent, None, 200).await;
+        // One that was open already sends what changed since first.
+        let items = loop {
+            match update {
+                TimelineUpdate::Reset { items, .. } => break items,
+                _ => update = self.phone.timeline(agent).await,
+            }
         };
         items
             .iter()
@@ -1001,7 +1009,7 @@ impl Harness {
     }
 
     /// `lead` asks for a task, and gives its ID and what the tool said.
-    async fn ask_task(
+    pub(super) async fn ask_task(
         &self,
         (lead, session): (AgentId, SessionId),
         key: &str,
@@ -1015,6 +1023,35 @@ impl Harness {
         let id = serde_json::from_value(answer["task"].clone()).unwrap();
         (id, answer)
     }
+}
+
+#[tokio::test]
+async fn an_agent_that_quiets_a_task_you_approved_asks_and_the_card_says_who_hears() {
+    let mut h = Harness::new();
+    let (lead, session) = h.start_claude(Some("Lead")).await;
+    h.allow(lead, vec![Vendor::Claude]).await;
+    let caller = (lead, session);
+    let mut asked = hourly_ask("s1", "Check the build");
+    asked["target"] = json!({"type": "new_like_current"});
+    let (id, _) = h.ask_task(caller, "s1", asked).await;
+    let hears = |question: Question| {
+        let facts = question.consent.expect("it's a consent card").facts;
+        let fact = facts.into_iter().find(|fact| fact.label == "Alerts");
+        fact.map(|fact| fact.value)
+    };
+    assert_eq!(hears(h.task_question(lead).await), None);
+    let card = h.task_card().await;
+    h.answer_task(card.id, approval::APPROVE).await;
+    assert!(h.published_task(id).unwrap().enabled);
+
+    let quiet = json!({"request_id": "e1", "task": id, "notify": "none"});
+    let (_, answer) = h.ask_task(caller, "e1", quiet).await;
+    assert_eq!(answer["waits_for_approval"], true);
+    assert!(!h.published_task(id).unwrap().enabled);
+    assert_eq!(
+        hears(h.task_question(lead).await).as_deref(),
+        Some("Nobody")
+    );
 }
 
 #[tokio::test]
@@ -1133,6 +1170,7 @@ async fn an_agent_cant_turn_on_a_task_you_turned_off_and_your_switch_approves() 
             key,
             task: id,
             enabled: true,
+            seen: None,
         })
         .await;
     assert!(matches!(on, ActionOutcome::TaskSaved { .. }), "{on:?}");
@@ -1147,6 +1185,7 @@ async fn an_agent_cant_turn_on_a_task_you_turned_off_and_your_switch_approves() 
         key,
         task: id,
         enabled: false,
+        seen: None,
     })
     .await;
     let run = json!({"request_id": "r1", "task": id});
@@ -1373,6 +1412,7 @@ async fn a_switch_changes_only_the_tasks_switch() {
             key,
             task: kept.id,
             enabled: false,
+            seen: None,
         })
         .await;
     let ActionOutcome::TaskSaved {
@@ -1397,6 +1437,7 @@ async fn a_switch_changes_only_the_tasks_switch() {
             key,
             task: kept.id,
             enabled: true,
+            seen: None,
         })
         .await;
     let ActionOutcome::TaskSaved { task: on, .. } = answer else {
@@ -1416,6 +1457,7 @@ async fn a_switch_is_refused_for_a_task_this_device_doesnt_hold() {
             key,
             task: TaskId::derive("not held"),
             enabled: true,
+            seen: None,
         })
         .await;
     assert!(

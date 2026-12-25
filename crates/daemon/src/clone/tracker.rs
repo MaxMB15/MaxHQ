@@ -8,10 +8,17 @@
 // isn't kept for a while, since the folder's workspace shows it from then
 // on.
 
-//! Runs `git clone` into folders on this device, one clone per folder,
-//! and says how each one goes. A clone that fails or is canceled stays,
-//! to be retried or removed. Canceling and removing stop git and take
-//! away the partial checkout, but only one that holds git's `.git`.
+//! Runs `git clone` for folders on this device, one clone per folder, and
+//! says how each one goes. Git clones into a folder of MaxHQ's own beside the
+//! place, and only a finished clone moves there. So whatever a clone that
+//! failed or was stopped left is MaxHQ's to take away, and nothing that comes
+//! to the place meanwhile is ever touched. A clone that fails or is canceled
+//! stays, to be retried or removed.
+//!
+//! A repository cloned from its address alone may be a stranger's, so
+//! nothing in it or named by it runs. `maxhq_core::clone_url` says which
+//! addresses reach git, and [`Tracker::git_clone`] and
+//! [`Tracker::check_out`] what's off while it runs.
 
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
@@ -20,12 +27,15 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use maxhq_core::clone_progress::{self, Lines};
-use maxhq_core::names;
+use maxhq_core::{clone_problem, clone_url, names};
 use maxhq_protocol::ids::{DeviceId, ProjectId, WorkspaceId};
-use maxhq_protocol::model::{CloneProgress, CloneStage, CloneState, WorkspaceLocation};
+use maxhq_protocol::model::{
+    CloneProblem, CloneProgress, CloneStage, CloneState, WorkspaceLocation,
+};
+use serde::{Deserialize, Serialize};
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 use tokio::sync::oneshot;
@@ -33,6 +43,8 @@ use tokio::task::JoinHandle;
 use tracing::warn;
 
 use super::made::{self, ForMove};
+use crate::changes;
+use crate::worktrees::blocking;
 
 /// How long git may say nothing before the clone shows as stalled. Git
 /// prints nothing while a transfer waits on the network, and the kernel
@@ -51,10 +63,23 @@ const NOT_CLONED: &str = "The repository could not be cloned.";
 /// What a request about a folder that isn't being cloned is told.
 const UNKNOWN: &str = "That folder isn't being cloned.";
 
-/// How often a partial checkout's removal is tried again, while the git
-/// that was stopped still closes its files.
-const REMOVE_TRIES: u32 = 5;
-const REMOVE_PAUSE: Duration = Duration::from_millis(200);
+/// What a clone says that `maxd` stopped in the middle of.
+const CUT_OFF: &str = "maxd stopped before the clone was done.";
+
+/// What git may use to reach an address someone gave. A redirect can't leave
+/// these either.
+const ADDRESS_PROTOCOLS: &str = "https:ssh";
+
+/// The filter whose files come along with a clone from an address, when your
+/// own git settings have it. Every other one stays off.
+const LARGE_FILES: &str = "lfs";
+
+/// How long git may take to read a new clone's settings.
+const LOOK_WITHIN: Duration = Duration::from_secs(60);
+
+/// How often a folder's removal or move is tried again, and how long after.
+const TRIES: u32 = 5;
+const PAUSE: Duration = Duration::from_millis(200);
 
 /// Where a clone's news goes.
 pub trait Sink: Send + Sync + 'static {
@@ -64,6 +89,33 @@ pub trait Sink: Send + Sync + 'static {
     fn done(&self, clone: &Spec);
     /// The clone was removed, along with its partial checkout.
     fn removed(&self, clone: &Spec);
+    /// Git runs for the clone from now on, or no longer does. This may
+    /// write to the disk, so it's called off the loop.
+    fn runs(&self, _left: Left, _now: bool) {}
+}
+
+/// What a clone is for, which says how careful it is and how it ends.
+#[derive(Clone, Debug)]
+pub enum For {
+    /// A checkout of a project this device knows.
+    Project,
+    /// The checkout of a repository from its address alone, which nobody
+    /// here has seen.
+    Address,
+    /// A checkout for an agent that moves here.
+    Move(ForMove),
+}
+
+/// What's kept of a clone while git runs, so that a `maxd` that stops in the
+/// middle of one takes away what it left at its next start.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Left {
+    project: ProjectId,
+    folder: PathBuf,
+    /// The address, for a clone from that alone, which can start again. A
+    /// project's own may hold a sign-in, so it isn't kept.
+    address: Option<String>,
+    above: Vec<PathBuf>,
 }
 
 /// One clone, which a retry runs again.
@@ -78,11 +130,11 @@ pub struct Spec {
     /// What git clones from. It may carry credentials, so it's never
     /// shown.
     url: String,
-    /// Whether the folder was there, empty, before the clone, so taking
-    /// a partial checkout away leaves it.
-    existed: bool,
-    /// Set for a clone a move makes.
-    made: Option<ForMove>,
+    /// The folders above it that weren't there before, the deepest first,
+    /// which go again with a clone that comes to nothing.
+    above: Vec<PathBuf>,
+    /// What it's for.
+    what: For,
 }
 
 impl Spec {
@@ -94,18 +146,36 @@ impl Spec {
             project,
             folder,
             url: String::new(),
-            existed: false,
-            made: None,
+            above: Vec::new(),
+            what: For::Project,
         }
     }
 
-    /// The folder git clones into: the checkout's own, or for a move one
-    /// beside it.
-    fn into(&self) -> PathBuf {
-        match &self.made {
-            Some(made) => made::staging(&self.folder, made.key),
-            None => self.folder.clone(),
+    /// The address of a clone from that alone, which holds no sign-in.
+    pub fn address(&self) -> Option<&str> {
+        matches!(self.what, For::Address).then_some(&self.url)
+    }
+
+    /// The folder git clones into, beside the checkout's own.
+    fn staged(&self) -> PathBuf {
+        match &self.what {
+            For::Move(made) => made::staging(&self.folder, made.key),
+            For::Project | For::Address => {
+                let name = format!(".maxhq-clone-{}", self.workspace);
+                self.folder.with_file_name(name)
+            }
         }
+    }
+
+    /// What's kept of it while it runs, or none for a move, which keeps its
+    /// own.
+    fn left(&self) -> Option<Left> {
+        (!matches!(self.what, For::Move(_))).then(|| Left {
+            project: self.project,
+            folder: self.folder.clone(),
+            address: self.address().map(str::to_owned),
+            above: self.above.clone(),
+        })
     }
 }
 
@@ -136,8 +206,18 @@ struct Run {
 /// How one run of git ended.
 enum Ended {
     Cloned,
-    Failed(String),
+    Failed {
+        reason: String,
+        why: Option<CloneProblem>,
+    },
     Stopped,
+}
+
+/// A run that failed for `reason`, which says itself what that means.
+fn failed(reason: impl Into<String>) -> Ended {
+    let reason = reason.into();
+    let why = clone_problem::problem(&reason);
+    Ended::Failed { reason, why }
 }
 
 impl Tracker {
@@ -171,18 +251,19 @@ impl Tracker {
 
     /// Starts cloning `url` into a new folder `name` in `parent`, for
     /// `project`. The answer is the folder's workspace, and the clone goes
-    /// on after it. `made` is set for a move's.
+    /// on after it.
     pub async fn start(
         self: &Arc<Self>,
         project: ProjectId,
         url: String,
         parent: String,
         name: String,
-        made: Option<ForMove>,
+        what: For,
     ) -> Result<WorkspaceId, String> {
         let _turn = self.actions.lock().await;
         let tracker = self.clone();
         let claim = move || {
+            let above = missing(Path::new(parent.trim()));
             let folder = destination(&parent, &name)?;
             let location = WorkspaceLocation::Folder {
                 path: folder.to_string_lossy().into_owned(),
@@ -193,22 +274,21 @@ impl Tracker {
             }
             // A move's never goes in a folder that's there, not even an
             // empty one.
-            let existed = match &made {
-                Some(made) => {
-                    made::free(&folder)?;
-                    made::clear(&folder, made.key)?;
-                    false
-                }
-                None => check_destination(&folder)?,
-            };
-            Ok(Spec {
+            if let For::Move(_) = what {
+                made::free(&folder)?;
+            } else {
+                check_destination(&folder)?;
+            }
+            let spec = Spec {
                 workspace,
                 project,
                 folder,
                 url,
-                existed,
-                made,
-            })
+                above,
+                what,
+            };
+            clear(&spec.staged())?;
+            Ok(spec)
         };
         let spec = tokio::task::spawn_blocking(claim)
             .await
@@ -226,6 +306,45 @@ impl Tracker {
         );
         self.launch(workspace);
         Ok(workspace)
+    }
+
+    /// Takes away what a clone left that `maxd` stopped in the middle of, and
+    /// shows one from an address as failed, so you can start it again.
+    pub async fn cut_off(self: &Arc<Self>, left: Left) {
+        let _turn = self.actions.lock().await;
+        let location = WorkspaceLocation::Folder {
+            path: left.folder.to_string_lossy().into_owned(),
+        };
+        let spec = Spec {
+            workspace: names::workspace(self.device, &location),
+            project: left.project,
+            folder: left.folder,
+            what: left.address.as_ref().map_or(For::Project, |_| For::Address),
+            url: left.address.unwrap_or_default(),
+            above: left.above,
+        };
+        if self.lock().contains_key(&spec.workspace) {
+            return;
+        }
+        // It was in its place already, and only the end wasn't noted.
+        if spec.folder.join(".git").is_dir() {
+            self.sink.done(&spec);
+            return;
+        }
+        if let Err(reason) = discard_off_loop(spec.clone()).await {
+            warn!(folder = %spec.folder.display(), "couldn't take a cut off clone away: {reason}");
+        }
+        if spec.address().is_none() {
+            return;
+        }
+        let state = CloneState::Failed {
+            reason: CUT_OFF.to_owned(),
+            why: None,
+        };
+        self.sink.show(&spec, progress(&state));
+        let run = None;
+        self.lock()
+            .insert(spec.workspace, Entry { spec, state, run });
     }
 
     /// Stops a running clone and takes its partial checkout away.
@@ -316,12 +435,14 @@ impl Tracker {
         entry.run = Some(Run { stop, task });
     }
 
-    async fn run(self: Arc<Self>, spec: Spec, stopped: oneshot::Receiver<()>) {
+    async fn run(self: Arc<Self>, spec: Spec, mut stopped: oneshot::Receiver<()>) {
         let workspace = spec.workspace;
-        let ended = match self.git_clone(&spec, stopped).await {
+        self.note(&spec, true).await;
+        let ended = match self.git_clone(&spec, &mut stopped).await {
             Ended::Cloned => landed(&spec).await,
             ended => ended,
         };
+        self.note(&spec, false).await;
         match ended {
             Ended::Cloned => {
                 // It's no longer a clone before the sink hears, so a late
@@ -330,9 +451,13 @@ impl Tracker {
                     self.sink.done(&spec);
                 }
             }
-            Ended::Failed(reason) => {
+            Ended::Failed { reason, why } => {
+                // Nothing of it is left by the time it shows.
+                if let Err(reason) = discard_off_loop(spec).await {
+                    warn!(%workspace, "couldn't take a failed clone away: {reason}");
+                }
                 let reason = clamp(&reason, REASON_CHARS);
-                self.update(workspace, |_| Some(CloneState::Failed { reason }));
+                self.update(workspace, |_| Some(CloneState::Failed { reason, why }));
                 if let Some(entry) = self.lock().get_mut(&workspace) {
                     entry.run = None;
                 }
@@ -341,32 +466,48 @@ impl Tracker {
         }
     }
 
-    /// Runs `git clone --progress` in the folder's parent, passing on its
+    /// Tells the sink whether git runs for a clone.
+    async fn note(&self, spec: &Spec, now: bool) {
+        if let Some(left) = spec.left() {
+            let sink = self.sink.clone();
+            let _ = blocking(move || sink.runs(left, now)).await;
+        }
+    }
+
+    /// Runs `git clone --progress` beside the folder, passing on its
     /// progress, until it ends or `stopped` fires.
-    async fn git_clone(&self, spec: &Spec, mut stopped: oneshot::Receiver<()>) -> Ended {
-        let into = spec.into();
+    async fn git_clone(&self, spec: &Spec, stopped: &mut oneshot::Receiver<()>) -> Ended {
+        let into = spec.staged();
         let (Some(parent), Some(name)) = (into.parent(), into.file_name()) else {
-            return Ended::Failed(NOT_CLONED.to_owned());
+            return failed(NOT_CLONED);
         };
+        // The folders above went with a clone that's tried again.
+        if let Err(err) = fs::create_dir_all(parent) {
+            return failed(format!("Couldn't make {}: {err}", parent.display()));
+        }
         let mut git = Command::new(&self.git);
         git.current_dir(parent)
-            .args(["clone", "--progress", "--"])
-            .arg(normalize_url(&spec.url))
-            .arg(name)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            // Progress shows at once on a pipe, and a prompt for a
-            // password, with no terminal to answer it, is refused.
-            .env("GIT_PROGRESS_DELAY", "0")
-            .env("GIT_TERMINAL_PROMPT", "0")
+            // A hook comes from your own template or settings, and what it
+            // runs may read what the repository holds. A submodule is one
+            // more address, which nobody was shown.
+            .args(["-c", "core.hooksPath=/dev/null", "clone", "--progress"])
+            .arg("--no-recurse-submodules");
+        if spec.address().is_some() {
+            // Its files are written after, once the filters are off. Your
+            // system's settings count, since a Mac's name the keychain that
+            // holds your sign-in.
+            git.arg("--no-checkout")
+                .env("GIT_ALLOW_PROTOCOL", ADDRESS_PROTOCOLS);
+        } else {
             // A repository's own config sets this URL, and one like `evil::x`
             // runs `git-remote-evil` from the PATH. A project whose remote
             // is a folder on this device clones over `file`.
-            .env("GIT_ALLOW_PROTOCOL", "http:https:ssh:git:file")
-            .env("LC_ALL", "C")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
+            git.env("GIT_ALLOW_PROTOCOL", "http:https:ssh:git:file")
+                .env("GIT_CONFIG_NOSYSTEM", "1");
+        }
+        git.arg("--")
+            .arg(normalize_url(&spec.url))
+            .arg(name)
             // A git hook sets these, and they would point the clone at the
             // repo running the hook.
             .env_remove("GIT_DIR")
@@ -374,15 +515,65 @@ impl Tracker {
             .env_remove("GIT_WORK_TREE");
         // Tests clone as whoever runs them, so their own config stays out.
         #[cfg(test)]
-        git.env("GIT_CONFIG_GLOBAL", "/dev/null");
+        git.env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1");
+        match self.follow(spec.workspace, git, stopped).await {
+            Ended::Cloned if spec.address().is_some() => self.check_out(spec, stopped).await,
+            ended => ended,
+        }
+    }
+
+    /// Writes the files of a clone from an address. The repository's
+    /// `.gitattributes` says which filter each file goes through, and your own
+    /// git settings which program that is. So a stranger picks what runs on
+    /// what they wrote, and only Git LFS does.
+    async fn check_out(&self, spec: &Spec, stopped: &mut oneshot::Receiver<()>) -> Ended {
+        let into = spec.staged();
+        let ready = blocking(move || {
+            let git = changes::git::Git::new(&into, None, Instant::now() + LOOK_WITHIN);
+            // One with no commits yet has no files.
+            if git.commit("HEAD")?.is_none() {
+                return Ok(None);
+            }
+            let git = git.without_filters_but(&[LARGE_FILES])?;
+            let checkout = ["checkout", "--progress", "--force"];
+            Ok(Some(git.command(
+                checkout.iter().chain(&["--no-recurse-submodules"]),
+            )))
+        });
+        let mut git = match ready.await {
+            Ok(Ok(Some(git))) => Command::from(git),
+            Ok(Ok(None)) => return Ended::Cloned,
+            Ok(Err(reason)) | Err(reason) => return failed(reason),
+        };
+        git.env("GIT_ALLOW_PROTOCOL", ADDRESS_PROTOCOLS);
+        self.follow(spec.workspace, git, stopped).await
+    }
+
+    /// Runs git and passes on the progress it says, until it ends or
+    /// `stopped` fires.
+    async fn follow(
+        &self,
+        workspace: WorkspaceId,
+        mut git: Command,
+        stopped: &mut oneshot::Receiver<()>,
+    ) -> Ended {
+        git.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            // Progress shows at once on a pipe, and a prompt for a
+            // password, with no terminal to answer it, is refused.
+            .env("GIT_PROGRESS_DELAY", "0")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("LC_ALL", "C");
         let mut child = match crate::tools::retry_busy(|| std::future::ready(git.spawn())).await {
             Ok(child) => child,
-            Err(err) => return Ended::Failed(format!("Couldn't run git: {err}")),
+            Err(err) => return failed(format!("Couldn't run git: {err}")),
         };
         let Some(mut stderr) = child.stderr.take() else {
-            return Ended::Failed(NOT_CLONED.to_owned());
+            return failed(NOT_CLONED);
         };
-        let workspace = spec.workspace;
         let mut lines = Lines::default();
         let mut tail = Tail::default();
         let mut stalled = false;
@@ -400,7 +591,7 @@ impl Tracker {
         };
         loop {
             let read = tokio::select! {
-                _ = &mut stopped => return Ended::Stopped,
+                _ = &mut *stopped => return Ended::Stopped,
                 read = tokio::time::timeout(self.stall_after, stderr.read(&mut chunk)) => read,
             };
             match read {
@@ -421,12 +612,15 @@ impl Tracker {
         }
         lines.finish(|line| heard(line, &mut tail));
         let status = tokio::select! {
-            _ = &mut stopped => return Ended::Stopped,
+            _ = &mut *stopped => return Ended::Stopped,
             status = child.wait() => status,
         };
         match status {
             Ok(status) if status.success() => Ended::Cloned,
-            _ => Ended::Failed(tail.reason()),
+            _ => Ended::Failed {
+                reason: tail.reason(),
+                why: tail.why,
+            },
         }
     }
 
@@ -464,17 +658,31 @@ impl Tracker {
     }
 }
 
-/// Moves a move's finished clone to its place. Any other is there already.
+/// Moves a finished clone to its place.
 async fn landed(spec: &Spec) -> Ended {
-    let Some(made) = spec.made.clone() else {
-        return Ended::Cloned;
+    let spec = spec.clone();
+    let land = move || match &spec.what {
+        For::Move(made) => made::land(&spec.staged(), &spec.folder, made),
+        For::Project | For::Address => place(&spec.staged(), &spec.folder),
     };
-    let (into, folder) = (spec.into(), spec.folder.clone());
-    match tokio::task::spawn_blocking(move || made::land(&into, &folder, &made)).await {
+    match blocking(land).await {
         Ok(Ok(())) => Ended::Cloned,
-        Ok(Err(reason)) => Ended::Failed(reason),
-        Err(_) => Ended::Failed(NOT_CLONED.to_owned()),
+        Ok(Err(reason)) => failed(reason),
+        Err(_) => failed(NOT_CLONED),
     }
+}
+
+/// Moves a finished clone to `folder`, which still has to be free or an
+/// empty folder. Neither step takes anything with files in it away, so what
+/// comes there in between stays.
+fn place(cloned: &Path, folder: &Path) -> Result<(), String> {
+    let moved = match check_destination(folder)? {
+        true => fs::remove_dir(folder),
+        false => Ok(()),
+    };
+    moved
+        .and_then(|()| retried(|| fs::rename(cloned, folder)))
+        .map_err(|err| format!("Couldn't make {}: {err}", folder.display()))
 }
 
 /// Stops a run and waits for its git to go.
@@ -497,6 +705,15 @@ fn progress(state: &CloneState) -> CloneProgress {
     }
 }
 
+/// The folders of `parent` that aren't there yet, the deepest first.
+fn missing(parent: &Path) -> Vec<PathBuf> {
+    parent
+        .ancestors()
+        .take_while(|folder| !made::taken(folder))
+        .map(Path::to_path_buf)
+        .collect()
+}
+
 /// The folder to clone into: `name` in `parent`, which is made if it isn't
 /// there, with links in `parent` resolved so the folder has the path
 /// agents report for it.
@@ -517,8 +734,14 @@ fn destination(parent: &str, name: &str) -> Result<PathBuf, String> {
         (parts.next(), parts.next()),
         (Some(Component::Normal(part)), None) if part == name
     );
-    if !named || name.contains('\0') {
+    // What's cloned into git's own folder would be the config of the
+    // repository around it.
+    let gits_own = |part: Component<'_>| matches!(part, Component::Normal(part) if clone_url::is_gits_own(&part.to_string_lossy()));
+    if !named || name.contains('\0') || clone_url::is_gits_own(name) {
         return Err(format!("{name:?} can't be a folder's name."));
+    }
+    if parent.components().any(gits_own) {
+        return Err("Choose a folder that isn't git's own.".to_owned());
     }
     fs::create_dir_all(parent)
         .map_err(|err| format!("Couldn't make {}: {err}", parent.display()))?;
@@ -554,65 +777,71 @@ async fn discard_off_loop(spec: Spec) -> Result<(), String> {
         .unwrap_or_else(|_| Err("The partial clone could not be removed.".to_owned()))
 }
 
-/// Takes a partial checkout away. Only a folder holding `.git` goes, since
-/// anything else in it came from somewhere other than the clone. A folder
-/// that was there before the clone stays, empty.
+/// Takes a partial checkout away, and the folders above that were made for
+/// it, while nothing else came in them.
 fn discard(spec: &Spec) -> Result<(), String> {
-    if let Some(made) = &spec.made {
-        return made::clear(&spec.folder, made.key);
-    }
-    let folder = &spec.folder;
-    let names: Vec<OsString> = match fs::read_dir(folder) {
-        Ok(entries) => entries.flatten().map(|entry| entry.file_name()).collect(),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Vec::new(),
-        Err(_) => return Err("The clone destination could not be inspected.".to_owned()),
-    };
-    if !names.is_empty() && !names.iter().any(|name| name == ".git") {
-        return Err("Destination path contains files that are not from the clone.".to_owned());
-    }
-    let mut tries = 0;
-    loop {
-        let removed = match maxhq_transfer::remove_tree(folder) {
-            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
-            removed => removed,
-        };
-        let made = removed.and_then(|()| match spec.existed {
-            true => fs::create_dir(folder),
-            false => Ok(()),
-        });
-        match made {
-            Ok(()) => return Ok(()),
-            Err(_) if tries < REMOVE_TRIES => {
-                tries += 1;
-                std::thread::sleep(REMOVE_PAUSE);
-            }
-            Err(_) => return Err("The partial clone could not be removed.".to_owned()),
+    clear(&spec.staged())?;
+    for folder in &spec.above {
+        if fs::remove_dir(folder).is_err() {
+            break;
         }
     }
+    Ok(())
 }
 
-/// The last lines git said that aren't progress, for a failure's reason.
+/// Takes the folder a clone goes into away, if it's there.
+fn clear(into: &Path) -> Result<(), String> {
+    let gone = || match maxhq_transfer::remove_tree(into) {
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+        removed => removed,
+    };
+    retried(gone).map_err(|_| "The partial clone could not be removed.".to_owned())
+}
+
+/// Does `work` again a few times while it fails, as it does while the git
+/// that was stopped still closes its files, or on Windows while a scanner
+/// reads the new ones.
+fn retried(work: impl Fn() -> io::Result<()>) -> io::Result<()> {
+    let mut done = work();
+    for _ in 0..TRIES {
+        if done.is_ok() {
+            break;
+        }
+        std::thread::sleep(PAUSE);
+        done = work();
+    }
+    done
+}
+
+/// The last lines git said that aren't progress, for a failure's reason, and
+/// what the first line that says so means.
 #[derive(Default)]
-struct Tail(VecDeque<String>);
+struct Tail {
+    lines: VecDeque<String>,
+    why: Option<CloneProblem>,
+}
 
 impl Tail {
     fn push(&mut self, line: &str) {
+        // Some of it is the server's own words, so no control characters.
+        let line: String = line.chars().filter(|c| !c.is_control()).collect();
         let line = line.trim();
         if line.is_empty() || line.starts_with("Cloning into") {
             return;
         }
+        self.why = self.why.or_else(|| clone_problem::problem(line));
         // Git echoes the remote in some failures, and this is shown.
-        if self.0.len() == TAIL_LINES {
-            self.0.pop_front();
+        if self.lines.len() == TAIL_LINES {
+            self.lines.pop_front();
         }
-        self.0.push_back(redact(line));
+        self.lines.push_back(redact(line));
     }
 
     fn reason(&self) -> String {
-        if self.0.is_empty() {
+        if self.lines.is_empty() {
             return NOT_CLONED.to_owned();
         }
-        Vec::from_iter(self.0.iter().map(String::as_str)).join(" ")
+        Vec::from_iter(self.lines.iter().map(String::as_str)).join(" ")
     }
 }
 

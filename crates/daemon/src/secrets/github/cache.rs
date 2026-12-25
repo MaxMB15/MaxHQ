@@ -128,6 +128,16 @@ impl Cache {
         value
     }
 
+    /// Has the next read of the reply at `path`, in lowercase, ask GitHub,
+    /// with its ETag, however it was read.
+    pub(in crate::secrets) fn doubt(&mut self, path: &str) {
+        for (key, entry) in &mut self.entries {
+            if path_of(key).eq_ignore_ascii_case(path) {
+                entry.ttl = Duration::ZERO;
+            }
+        }
+    }
+
     fn remove(&mut self, key: &str) {
         if let Some(entry) = self.entries.remove(key) {
             self.bytes -= entry.size;

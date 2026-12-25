@@ -654,6 +654,8 @@ async fn a_projects_own_days_count_and_a_run_that_ends_is_looked_at_at_once() {
         workflow_env_allowed: None,
         worktrees: Default::default(),
         save_large: false,
+        commands: Vec::new(),
+        notify: None,
     }));
 
     h.clock.advance(DAY + SWEEP_EVERY);
@@ -763,6 +765,10 @@ async fn an_agent_waiting_for_its_limit_snoozes_until_the_reset_when_the_device_
         checkout_folder: None,
         cli_updates: Default::default(),
         chatgpt_sessions: true,
+        attachment_days: 90,
+        reset_notes: Vec::new(),
+        fetch_worktrees: true,
+        notify: Default::default(),
     };
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {
@@ -1013,6 +1019,7 @@ fn by(caller: AgentId, device: DeviceId) -> AgentOrigin {
         level: 1,
         wake: false,
         container: None,
+        notify: Default::default(),
     }
 }
 

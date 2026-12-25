@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // The short lines the devices list and its button show: how many devices
-// are live, connecting or not working, and how many agents each runs.
+// are live, connecting or not working, and how many agents each runs. Then
+// whether a device can be asked to wind down.
 
 import { t } from "@maxhq/shared/i18n";
 
@@ -48,4 +49,18 @@ export const agentSummary = (
 				count: asking,
 			})
 		: t("{{count}} agents", { count: agents.length });
+};
+
+/**
+ * Whether Wind down for restart can go to a device now. It's off while the
+ * device isn't connected or winds down already, and needs the phone's switch
+ * unless the device `lets` this phone, as it cuts into every agent's work.
+ */
+export const windDownStep = (
+	live: boolean,
+	winding: boolean,
+	lets: boolean
+): "ready" | "off" | "needs_switch" => {
+	if (!live || winding) return "off";
+	return lets ? "ready" : "needs_switch";
 };

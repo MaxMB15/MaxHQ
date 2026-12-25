@@ -18,6 +18,7 @@ use serde_json::Value;
 
 use super::kept::Kept;
 use super::{items, Seen};
+use crate::drive::mcp::Servers;
 use crate::drive::{Message, Place, Staged};
 
 /// The most lines kept for a thread while it resumes.
@@ -157,6 +158,8 @@ pub struct Thread {
     pub place: Option<Place>,
     /// The model it runs.
     pub model: Option<String>,
+    /// The MCP servers Codex loads for it.
+    pub mcp: Servers,
     /// A model you picked that hasn't reached Codex yet.
     pub wanted_model: Option<String>,
     /// The effort level you picked, or none for the model's default. Each
@@ -238,6 +241,7 @@ impl Thread {
             parent: None,
             place: None,
             model: None,
+            mcp: Servers::default(),
             wanted_model: None,
             effort: None,
             compact_at: None,

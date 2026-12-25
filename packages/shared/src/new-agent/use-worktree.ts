@@ -118,9 +118,10 @@ export type WorktreeSources = {
  * What the Branch and Starts from fields suggest and how they show. Once
  * the branch turns out to be there, it picks an empty start: nothing new
  * starts, and sending a start for a branch that only the remote has would
- * make another under its name. So does one the checkout never fetched,
- * since `maxd` doesn't fetch, and the list comes from the forge, which
- * can't tell. `onPick` keeps its identity.
+ * make another under its name. So does one the checkout never fetched:
+ * `maxd` fetches what a worktree starts from, not a branch it hasn't heard
+ * of, and the list comes from the forge, which can't tell. `onPick` keeps
+ * its identity.
  */
 export const useWorktreeFields = (
 	view: ViewState,

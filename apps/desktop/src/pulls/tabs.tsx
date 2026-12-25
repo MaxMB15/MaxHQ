@@ -17,13 +17,13 @@ import { cn } from "@/lib/utils";
 import { SECONDARY, StatusNote } from "@/settings/controls";
 import type { PullCheck, PullFile } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
+import { useActing } from "@maxhq/shared/pulls/acting";
 import { pullSignIn, reviewerAt } from "@maxhq/shared/pulls/devices";
 import { CHECK_GROUPS, CHECK_STATE, checksLabel, FILE_STATUS } from "@maxhq/shared/pulls/look";
 import { checksSnippet } from "@maxhq/shared/pulls/to-agent";
 import { appSettingsUrl, appSlugOn } from "@maxhq/shared/settings/github-sign-in";
 import type { ShownPull } from "@maxhq/shared/ui/store";
 
-import { useActing } from "./acting";
 import { FileLine } from "./file-line";
 import { useFileNotes } from "./line-notes";
 import { ChecksMark, OutLink, UnknownChecksBanner } from "./look";

@@ -3,17 +3,17 @@
 
 // A PR's Summary tab, as on the desktop: its description, how its checks
 // stand, each reviewer's latest verdict, whether it merges cleanly, and
-// Merge and Approve as you,
-// through your sign-in on the PR's forge: your GitHub sign-in, or a
-// device's sign-in to the merge request's GitLab host. Each action is
-// disabled with its reason on a line under the buttons, and the merge
-// method is picked from a sheet. Merge always asks first, since a phone
-// gets more stray taps than a mouse and a merge can't be undone, and it
-// names a check that failed or a reviewer who asked for changes; Approve
-// doesn't ask. With no sign-in, with the device holding it
-// offline, or with a GitLab sign-in that only reads, the two become one
-// button that opens the PR on its forge. A merge or an approval drops what
-// was read of every PR, so it reads again.
+// Merge and Approve as you, through your sign-in on the PR's forge: your
+// GitHub sign-in, or a device's sign-in to the merge request's GitLab host.
+// Each action is disabled with its reason on a line under the buttons, and
+// the merge method is picked from a sheet. Merge always asks first, since a
+// phone gets more stray taps than a mouse and a merge can't be undone, and
+// it names a check that failed or a reviewer who asked for changes. While
+// only checks stand in the way it has the forge merge these commits once
+// they pass, which you can turn off, so that doesn't ask, and neither does
+// Approve. With no sign-in, with the device holding it offline, or with a
+// GitLab sign-in that only reads, the two become one button that opens the
+// PR on its forge.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -26,27 +26,28 @@ import {
 	approvePull,
 	approveUnavailableReason,
 	mergePull,
-	type PullActed,
+	setAutoMerge,
 } from "@maxhq/shared/pulls/act";
-import { checksLine, mergeConcerns, mergeQuestion } from "@maxhq/shared/pulls/concerns";
+import { checksLine, mergeOffer, mergeQuestion } from "@maxhq/shared/pulls/concerns";
 import { pullSignIn } from "@maxhq/shared/pulls/devices";
 import {
 	allowedMergeMethods,
 	MERGE_METHODS,
 	mergeUnavailableReason,
 } from "@maxhq/shared/pulls/merge";
-import { actedNote, latestVerdicts, mergeability, VERDICT } from "@maxhq/shared/pulls/review";
+import { latestVerdicts, mergeability, VERDICT } from "@maxhq/shared/pulls/review";
+import { autoMergeNow, forTheseCommits } from "@maxhq/shared/pulls/waits";
 import { pullPage } from "@maxhq/shared/forge/forges";
 import { termsFor } from "@maxhq/shared/forge/terms";
 
-import { useServices, useSteadyView } from "../../services";
+import { useSteadyView } from "../../services";
 import { color, size } from "../../theme";
 import { Button } from "../../ui/Button";
 import { choose, confirm } from "../../ui/choose";
 import { ChevronDown } from "../../ui/glyphs";
 import { MarkdownText } from "../../ui/MarkdownText";
-import { ChecksMark, openOut } from "./look";
-import { dropPulls } from "./read";
+import { usePullAct } from "./act";
+import { ActedNote, ChecksMark, openOut } from "./look";
 
 const Section = ({ title, children }: { title: string; children: ReactNode }) => (
 	<View style={styles.section} accessibilityLabel={title}>
@@ -85,18 +86,14 @@ const Reviews = ({ reviews }: { reviews: readonly PullReview[] }) => {
 	);
 };
 
-type Note = { readonly text: string; readonly error: boolean };
-
 const Actions = ({ pr }: { pr: PullDetail }) => {
 	const { t } = useI18n();
 
-	const services = useServices();
 	const view = useSteadyView();
 	const now = useNow(5000);
 	const signIn = pullSignIn(view, now, pr.summary.key);
-	const [busy, setBusy] = useState<"merge" | "approve" | null>(null);
+	const { note, busy, act } = usePullAct<"merge" | "approve" | "wait">();
 	const [picked, setPicked] = useState<MergeMethod | null>(null);
-	const [note, setNote] = useState<Note | null>(null);
 
 	const methods = allowedMergeMethods(pr);
 	const method = picked && methods.includes(picked) ? picked : methods[0];
@@ -104,44 +101,40 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 	const approveWhy = approveUnavailableReason(pr, signIn);
 	const at = { key: pr.summary.key, headSha: pr.summary.pull.head_sha };
 
-	const run = (act: "merge" | "approve", doing: () => Promise<PullActed>) => {
-		setNote(null);
-		setBusy(act);
-		doing()
-			.then(
-				(acted) => setNote(actedNote(act, acted)),
-				(error: unknown) =>
-					setNote({
-						text: error instanceof Error ? error.message : String(error),
-						error: true,
-					})
-			)
-			.finally(() => {
-				setBusy(null);
-				dropPulls();
-			});
-	};
-	const merge = () => {
+	const offer = mergeOffer(pr);
+	const auto = autoMergeNow(view, pr, now);
+	const waits = offer.kind === "wait";
+
+	const mergeNow = () => {
 		if (!method) return;
 		const question = mergeQuestion(pr, method);
-		confirm(question, question.action, () =>
-			run("merge", () =>
-				mergePull(services.source, services.view.getState().view, Date.now(), at, method)
-			)
+		confirm(
+			question,
+			question.action,
+			() =>
+				void act(
+					"merge",
+					(source, view, now) => mergePull(source, view, now, at, method),
+					"merge"
+				)
 		);
 	};
+	const setWaiting = (to: MergeMethod | null) =>
+		void act("wait", (source, view, now) => setAutoMerge(source, view, now, at, to));
+	const merge = () => (waits && method ? setWaiting(method) : mergeNow());
 	const approve = () =>
-		run("approve", () =>
-			approvePull(services.source, services.view.getState().view, Date.now(), at)
-		);
+		void act("approve", (source, view, now) => approvePull(source, view, now, at), "approve");
 	const pickMethod = () =>
 		choose(
 			t("Merge method"),
-			methods.map((one) => ({
-				label: MERGE_METHODS[one].title,
-				disabled: one === method,
-				pick: () => setPicked(one),
-			})),
+			[
+				...methods.map((one) => ({
+					label: MERGE_METHODS[one].title,
+					disabled: one === method,
+					pick: () => setPicked(one),
+				})),
+				...(waits ? [{ label: t("Merge now instead…"), pick: mergeNow }] : []),
+			],
 			method ? MERGE_METHODS[method].description : undefined
 		);
 
@@ -163,16 +156,38 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 	const reasons = [...new Set([mergeWhy, approveWhy].filter((why) => why !== null))];
 	return (
 		<View style={styles.actions}>
+			{auto.on !== null ? (
+				<View style={styles.auto}>
+					<Text style={styles.autoText}>
+						{t("Auto-merge")}: {auto.on}
+						{auto.these ? ` ${forTheseCommits(pr.summary.key)}` : ""}
+					</Text>
+					<Button
+						small
+						label={t("Turn off")}
+						disabled={busy !== null}
+						onPress={() => setWaiting(null)}
+					/>
+				</View>
+			) : null}
+			{auto.note !== null ? (
+				<Text style={[styles.note, styles.stopped]} accessibilityLiveRegion="polite">
+					{auto.note}
+				</Text>
+			) : null}
 			<View style={styles.row}>
 				<Button
+					whole
 					label={
 						busy === "merge"
 							? t("Merging")
-							: method
-								? MERGE_METHODS[method].title
-								: t("Merge")
+							: waits
+								? t("Merge these commits when checks pass")
+								: method
+									? MERGE_METHODS[method].title
+									: t("Merge")
 					}
-					tone={mergeConcerns(pr).length > 0 ? "secondary" : "primary"}
+					tone={offer.kind === "ask" || auto.on !== null ? "secondary" : "primary"}
 					grow={1}
 					disabled={mergeWhy !== null || busy !== null || !method}
 					onPress={merge}
@@ -193,20 +208,18 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 					onPress={approve}
 				/>
 			</View>
+			{waits && mergeWhy === null ? (
+				<Text style={styles.why}>{forTheseCommits(pr.summary.key)}</Text>
+			) : null}
+			{offer.kind === "ask" && offer.cantWait !== null && mergeWhy === null ? (
+				<Text style={styles.why}>{offer.cantWait}</Text>
+			) : null}
 			{reasons.map((why) => (
 				<Text key={why} style={styles.why}>
 					{why}
 				</Text>
 			))}
-			{note ? (
-				<Text
-					style={[styles.note, note.error && styles.error]}
-					accessibilityRole={note.error ? "alert" : undefined}
-					accessibilityLiveRegion="polite"
-				>
-					{note.text}
-				</Text>
-			) : null}
+			<ActedNote note={note} />
 		</View>
 	);
 };
@@ -270,5 +283,8 @@ const styles = StyleSheet.create({
 	actions: { gap: 8 },
 	row: { flexDirection: "row", gap: 8 },
 	why: { color: color.mutedForeground, fontSize: size.tiny },
-	note: { color: color.readyText, fontSize: size.small },
+	note: { fontSize: size.small },
+	stopped: { color: color.busyText },
+	auto: { flexDirection: "row", alignItems: "center", gap: 10 },
+	autoText: { flex: 1, color: color.foreground, fontSize: size.small },
 });

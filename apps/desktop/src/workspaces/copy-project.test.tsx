@@ -242,7 +242,7 @@ describe("copy to another device", () => {
 		]);
 		const banner = await within(dialog).findByRole("region", { name: "Clone" });
 		expect(banner).toHaveTextContent("Cloning: receiving objects, 42%");
-		fireEvent.click(within(banner).getByRole("button", { name: "Cancel" }));
+		fireEvent.click(within(banner).getByRole("button", { name: "Stop" }));
 		expect(fake.source.cancelClone).toHaveBeenCalledWith("ws-new");
 
 		// The clone is done, so the files go.
@@ -371,7 +371,7 @@ const showBanner = (clone: CloneState | null) => {
 };
 
 describe("clone banner", () => {
-	it("says a clone stalled and cancels it", async () => {
+	it("says a clone stalled and stops it", async () => {
 		const fake = showBanner({
 			state: "cloning",
 			stage: "receiving",
@@ -385,7 +385,7 @@ describe("clone banner", () => {
 			"aria-valuenow",
 			"64"
 		);
-		fireEvent.click(within(banner).getByRole("button", { name: "Cancel" }));
+		fireEvent.click(within(banner).getByRole("button", { name: "Stop" }));
 		expect(fake.source.cancelClone).toHaveBeenCalledWith("ws-clone");
 	});
 
@@ -398,7 +398,7 @@ describe("clone banner", () => {
 		const banner = await screen.findByRole("region", { name: "Clone" });
 		expect(banner).toHaveTextContent("Clone failed");
 		expect(banner).toHaveTextContent("Repository not found.");
-		expect(within(banner).queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+		expect(within(banner).queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
 
 		fireEvent.click(within(banner).getByRole("button", { name: "Retry" }));
 		expect(fake.source.retryClone).toHaveBeenCalledWith("ws-clone");

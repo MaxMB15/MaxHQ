@@ -8,6 +8,7 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use maxhq_core::mask::mask_text;
 use maxhq_os::memory::{self, Pressure};
 use maxhq_system_model::{ModelState, ModelTurn};
 use tauri::State;
@@ -43,6 +44,14 @@ impl Suggesting {
         self.now().take_if(|(now, _)| *now == run);
     }
 }
+
+/// The run that writes a draft of a commit message or a pull request. It's
+/// apart from the suggestions, which come by themselves and would stop it.
+#[derive(Default)]
+pub struct Drafting(Suggesting);
+
+/// The most tokens a draft takes: one sentence.
+const DRAFT_TOKENS: u16 = 60;
 
 /// The System Settings page with the Apple Intelligence switch.
 #[cfg(target_os = "macos")]
@@ -90,7 +99,7 @@ pub async fn suggest_reply(
         return Ok(None);
     }
     Ok(tokio::select! {
-        text = maxhq_system_model::reply(&turns, TOKENS) => text,
+        text = maxhq_system_model::reply(&turns, TOKENS, 0) => text,
         _ = stopped => None,
     })
 }
@@ -100,6 +109,45 @@ pub async fn suggest_reply(
 #[specta::specta]
 pub fn stop_suggesting(suggesting: State<'_, Suggesting>, run: u32) {
     suggesting.stop(run);
+}
+
+/// The conversation with its secrets masked. The model runs on this Mac, but
+/// what it writes goes into a commit.
+fn masked(turns: Vec<ModelTurn>) -> Vec<ModelTurn> {
+    turns
+        .into_iter()
+        .map(|turn| ModelTurn {
+            content: mask_text(&turn.content).into_owned(),
+            ..turn
+        })
+        .collect()
+}
+
+/// Writes a draft you clicked for, in one sentence. `run` is a number of the
+/// page's own to stop it by, and `again` counts the drafts before it, so each
+/// one is another. It runs in Low Power Mode too, since it's one run you
+/// asked for.
+#[tauri::command]
+#[specta::specta]
+pub async fn draft_text(
+    drafting: State<'_, Drafting>,
+    run: u32,
+    turns: Vec<ModelTurn>,
+    again: u32,
+) -> Result<Option<String>, NativeError> {
+    let stopped = drafting.0.start(run);
+    let turns = masked(turns);
+    Ok(tokio::select! {
+        text = maxhq_system_model::reply(&turns, DRAFT_TOKENS, again) => text,
+        _ = stopped => None,
+    })
+}
+
+/// Stops a draft, since you typed.
+#[tauri::command]
+#[specta::specta]
+pub fn stop_draft(drafting: State<'_, Drafting>, run: u32) {
+    drafting.0.stop(run);
 }
 
 /// Whether the Mac is in Low Power Mode.
@@ -127,6 +175,18 @@ mod tests {
         let mut second = suggesting.start(2);
         assert_eq!(first.try_recv(), Err(TryRecvError::Closed));
         assert_eq!(second.try_recv(), Err(TryRecvError::Empty));
+    }
+
+    #[test]
+    fn a_draft_reads_no_secret_the_agent_said() {
+        let turns = masked(vec![ModelTurn {
+            role: maxhq_system_model::ModelRole::User,
+            content: "Done. The key is API_KEY=abc123def456ghi789, and it works.".into(),
+        }]);
+        assert_eq!(
+            turns[0].content,
+            "Done. The key is API_KEY=[hidden], and it works."
+        );
     }
 
     #[test]

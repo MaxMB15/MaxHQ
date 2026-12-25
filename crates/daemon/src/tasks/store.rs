@@ -5,17 +5,30 @@
 //! the key of the fire that made them.
 
 use maxhq_protocol::ids::TaskId;
-use maxhq_protocol::tasks::{Run, RunOutcome, Task};
+use maxhq_protocol::tasks::{Run, RunOutcome, Task, TaskCheck};
 use rusqlite::params;
+use serde::Deserialize;
+use serde_json::json;
 
 use crate::db::{Db, RecordError};
 
 /// How many runs each task keeps.
 pub const KEEP_RUNS: usize = 50;
 
+/// The row of a task with a check. It has a shape of its own because 1.0.0
+/// would read the task without its check, and start an agent each time. It
+/// skips a row it can't read, and leaves it for the `maxd` that can.
+#[derive(Deserialize)]
+struct Checked {
+    checked: Task,
+    /// The check you approved, which is kept apart from the task's own.
+    approved: Option<TaskCheck>,
+}
+
 impl Db {
-    /// Every stored task. A row that doesn't parse is skipped.
-    pub fn tasks(&self) -> rusqlite::Result<Vec<Task>> {
+    /// Every stored task, with the check you approved for it. A row that
+    /// doesn't parse is skipped.
+    pub fn tasks(&self) -> rusqlite::Result<Vec<(Task, Option<TaskCheck>)>> {
         let conn = self.lock();
         let mut query = conn.prepare("SELECT id, record FROM tasks")?;
         let rows = query.query_map([], |row| {
@@ -24,7 +37,10 @@ impl Db {
         let mut found = Vec::new();
         for row in rows {
             let (id, record) = row?;
-            match serde_json::from_str(&record) {
+            let read = serde_json::from_str(&record)
+                .map(|Checked { checked, approved }| (checked, approved))
+                .or_else(|_| serde_json::from_str(&record).map(|task| (task, None)));
+            match read {
                 Ok(task) => found.push(task),
                 Err(_) => tracing::warn!(id, "skipping a task that doesn't parse"),
             }
@@ -32,9 +48,12 @@ impl Db {
         Ok(found)
     }
 
-    /// Stores a task, over the one with its id.
-    pub fn put_task(&self, task: &Task) -> Result<(), RecordError> {
-        let record = serde_json::to_string(task)?;
+    /// Stores a task, over the one with its id, with the check you approved.
+    pub fn put_task(&self, task: &Task, approved: Option<&TaskCheck>) -> Result<(), RecordError> {
+        let record = match &task.check {
+            Some(_) => json!({ "checked": task, "approved": approved }).to_string(),
+            None => serde_json::to_string(task)?,
+        };
         self.lock().execute(
             "INSERT INTO tasks (id, record) VALUES (?1, ?2)
              ON CONFLICT (id) DO UPDATE SET record = excluded.record",
@@ -75,6 +94,15 @@ impl Db {
             params![task, KEEP_RUNS as i64],
         )?;
         Ok(())
+    }
+
+    /// Stores a run under `key`, in the place of the one under `old`.
+    pub fn move_run(&self, old: &str, key: &str, run: &Run) -> Result<(), RecordError> {
+        self.lock().execute(
+            "DELETE FROM task_runs WHERE task = ?1 AND fire_key = ?2",
+            params![run.task.to_string(), old],
+        )?;
+        self.put_run(key, run)
     }
 
     /// A task's runs, newest first.
@@ -119,7 +147,8 @@ impl Db {
 
 #[cfg(test)]
 mod tests {
-    use maxhq_protocol::tasks::RunCause;
+    use maxhq_protocol::ids::{AgentId, DeviceId, PermissionId};
+    use maxhq_protocol::tasks::{Maker, RunCause, TaskTarget, Trigger};
     use maxhq_protocol::time::Timestamp;
 
     use super::*;
@@ -134,7 +163,59 @@ mod tests {
             agent: None,
             delivery: None,
             error: None,
+            due: None,
+            checks: None,
         }
+    }
+
+    #[test]
+    fn a_task_with_a_check_is_kept_where_1_0_0_doesnt_read_it() {
+        let db = Db::open_in_memory().expect("the db opens");
+        let id = TaskId::derive("a");
+        let check = TaskCheck {
+            command: "gh pr list".into(),
+            minutes: 5,
+            folder: Some("/work".into()),
+        };
+        let plain = Task {
+            id,
+            name: "PRs".into(),
+            prompt: "Review them".into(),
+            trigger: Trigger::Every { minutes: 5 },
+            target: TaskTarget::Agent {
+                device: DeviceId::derive("mac"),
+                agent: AgentId::derive("a"),
+                fresh: false,
+            },
+            enabled: true,
+            permission: PermissionId::derive("p"),
+            made_by: Maker::User,
+            next_run: None,
+            last_run: None,
+            approval_asked: None,
+            by_dispatcher: false,
+            check: None,
+            quiet: None,
+        };
+        // It reads a task's record as this, less the fields it doesn't know.
+        let reads = || {
+            let sql = "SELECT record FROM tasks";
+            let record: String = db.lock().query_row(sql, [], |row| row.get(0)).unwrap();
+            serde_json::from_str::<Task>(&record).ok()
+        };
+        let checked = Task {
+            check: Some(check.clone()),
+            ..plain.clone()
+        };
+        for approved in [None, Some(check)] {
+            db.put_task(&checked, approved.as_ref()).unwrap();
+            assert_eq!(db.tasks().unwrap(), [(checked.clone(), approved)]);
+            assert_eq!(reads(), None);
+        }
+        // Without its check it's one that 1.0.0 may run.
+        db.put_task(&plain, None).unwrap();
+        assert_eq!(db.tasks().unwrap(), [(plain.clone(), None)]);
+        assert_eq!(reads(), Some(plain));
     }
 
     #[test]
@@ -155,6 +236,13 @@ mod tests {
         let open = db.open_runs().expect("it reads");
         assert_eq!(open.len(), 1);
         assert_eq!(open[0].0, "x");
+
+        db.move_run("59", "quiet:9", &run(task, 9, RunOutcome::Nothing))
+            .expect("it stores");
+        let runs = db.runs(task).expect("it reads");
+        assert_eq!(runs.len(), KEEP_RUNS);
+        assert_eq!(runs[0].started, Timestamp(58));
+        assert_eq!(runs[KEEP_RUNS - 1].outcome, RunOutcome::Nothing);
 
         db.remove_task(task).expect("it removes");
         assert!(db.runs(task).expect("it reads").is_empty());

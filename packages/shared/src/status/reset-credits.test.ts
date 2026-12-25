@@ -83,10 +83,10 @@ describe("banked resets", () => {
 		expect(resetCreditsLine(codex(null))).toBeUndefined();
 		expect(resetCreditsLine(codex(null, { usage: null }))).toBeUndefined();
 		expect(resetCredits(codex(null, { usage: null }))).toBeNull();
-		// Only Codex banks resets.
-		const claude = codex(3, { vendor: "claude", label: "Claude" });
-		expect(resetCredits(claude)).toBeNull();
-		expect(resetCreditsLine(claude)).toBeUndefined();
+		// Only Codex and Claude have resets.
+		const cursor = codex(3, { vendor: "cursor", label: "Cursor" });
+		expect(resetCredits(cursor)).toBeNull();
+		expect(resetCreditsLine(cursor)).toBeUndefined();
 	});
 
 	it("shows Use reset only with a reset banked and a maxd that can spend it", () => {
@@ -186,12 +186,12 @@ describe("when banked resets expire", () => {
 		expect(resetExpiryLine(listed(2, []), NOW)).toBeUndefined();
 		expect(resetExpiryLine(listed(0, [NOW + DAY]), NOW)).toBeUndefined();
 		expect(resetExpiry(listed(0, [NOW + DAY]), NOW)).toBeNull();
-		const claude = codex(2, {
-			vendor: "claude",
-			label: "Claude",
+		const cursor = codex(2, {
+			vendor: "cursor",
+			label: "Cursor",
 			usage: { ...usage(2), reset_credit_expiry: [NOW + DAY] },
 		});
-		expect(resetExpiryLine(claude, NOW)).toBeUndefined();
+		expect(resetExpiryLine(cursor, NOW)).toBeUndefined();
 	});
 
 	it("writes the date in the interface language", () => {
@@ -243,6 +243,24 @@ describe("a spend's line", () => {
 			text: "The device gave an answer MaxHQ doesn't know. Check the count before trying again.",
 			tone: "failed",
 		});
+	});
+});
+
+describe("a count from Claude", () => {
+	it("would show the way Codex's does, with no way to spend one here", () => {
+		const claude = account({ id: "acct-claude", usage: usage(2) });
+		expect(resetCredits(claude)).toBe(2);
+		expect(resetCreditsLine(claude)).toBe("2 resets banked");
+		const view = applySnapshot({
+			seq: 1,
+			entities: entities({
+				accounts: [claude],
+				links: [link({ id: "l", device: claude.device, protocol: RESET_CREDITS_SINCE })],
+			}),
+		});
+		expect(canUseReset(view, claude)).toBe(false);
+		// Nothing has reported one yet.
+		expect(resetCredits({ ...claude, usage: usage(null) })).toBeNull();
 	});
 });
 

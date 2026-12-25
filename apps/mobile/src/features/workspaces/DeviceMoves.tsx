@@ -4,8 +4,9 @@
 // The moves of a device's old containers into ones MaxHQ runs, as the
 // desktop shows them: a row for each move with its steps, each saying what
 // it changes and waiting for you, and a Move into MaxHQ button for each
-// container MaxHQ didn't make and isn't moving. Running a step needs the
-// Mac's switch for this phone; planning, moving back and retiring don't.
+// container MaxHQ didn't make and isn't moving. Running a step, moving back
+// and retiring need the Mac's switch for this phone, since the last of them
+// deletes the old container. Planning doesn't.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -120,8 +121,6 @@ const MoveRow = memo(function MoveRow({
 				);
 		}
 	};
-	const runs = actions.some((action) => action.kind === "run");
-
 	return (
 		<CardBody>
 			<View
@@ -151,7 +150,7 @@ const MoveRow = memo(function MoveRow({
 							label={action.label}
 							tone={action.kind === "retire" ? "danger" : "primary"}
 							small
-							disabled={!live || busy || (action.kind === "run" && !lets)}
+							disabled={!live || busy || !lets}
 							onPress={() => press(action)}
 						/>
 					))}
@@ -161,7 +160,7 @@ const MoveRow = memo(function MoveRow({
 			{!live && actions.length > 0 ? (
 				<Muted>{t("Connect to the device to go on.")}</Muted>
 			) : null}
-			{runs && !lets ? <NeedsSwitch /> : null}
+			{actions.length > 0 && !lets ? <NeedsSwitch /> : null}
 		</CardBody>
 	);
 });

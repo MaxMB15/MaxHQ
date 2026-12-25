@@ -1358,6 +1358,49 @@ describe("limit wait card", () => {
 		expect(screen.queryByRole("button", { name: "Don't resume" })).not.toBeInTheDocument();
 	});
 
+	it("offers Claude's resets on a Claude plan, and says when it goes on", async () => {
+		const resets = NOW + 3 * 24 * 60 * MIN;
+		const card = (autoResume: boolean) =>
+			step(
+				"wait",
+				{
+					kind: "limit_wait",
+					account: "acct-claude-mac",
+					resets_at: resets,
+					auto_resume: autoResume,
+				},
+				3,
+				"running"
+			);
+		const source = mockSource({ now: () => NOW, tick: false });
+		const items = [...HISTORY, card(true), QUEUED];
+		const { rerender } = show(
+			items[3]!,
+			{ agent: "agent-hdr", vendor: "claude", timeline: storeOf(items), readOnly: false },
+			source
+		);
+		const link = await screen.findByRole("link", { name: "Use a reset…" });
+		expect(link).toHaveAttribute("href", "https://claude.ai/settings/usage");
+		expect(screen.getByRole("heading", { name: "Claude Max is at its limit" })).toBeVisible();
+		expect(
+			screen.getByText(
+				"It goes on by itself on Wednesday, October 28 at 14:48, or right after you use a reset."
+			)
+		).toBeInTheDocument();
+		rerender(card(false));
+		expect(
+			screen.getByText(
+				"Send a message once it resets, or after you use a reset, to carry on."
+			)
+		).toBeInTheDocument();
+	});
+
+	it("offers no Claude reset on a Codex plan", async () => {
+		setup([...HISTORY, wait(), QUEUED]);
+		expect(await screen.findByRole("button", { name: "Move to Claude Max" })).toBeVisible();
+		expect(screen.queryByRole("link", { name: "Use a reset…" })).toBeNull();
+	});
+
 	it("offers nothing for a session in a terminal", async () => {
 		setup([...HISTORY, wait(), QUEUED], true);
 		expect(await screen.findByText(/^Codex Pro is at its 5-hour limit\./)).toBeInTheDocument();

@@ -43,6 +43,7 @@ mod jobs;
 mod limits;
 mod loading;
 mod lookups;
+mod mcp;
 mod move_agent;
 mod move_away;
 mod move_boxed;
@@ -79,6 +80,7 @@ mod runs;
 mod saves;
 mod scheduled;
 mod skills;
+mod starters;
 mod switch;
 mod take_over;
 mod timeline;
@@ -118,6 +120,7 @@ use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{
     AttachmentRef, Delivery, ItemBody, ItemId, ItemStatus, NoticeLevel, TimelineEvent, TimelineItem,
 };
+use maxhq_protocol::PROTOCOL_VERSION;
 use tokio::sync::{mpsc, oneshot};
 use tracing::warn;
 use uuid::Uuid;
@@ -226,6 +229,8 @@ pub struct Config {
     /// What looks for the result of an action an agent asked you to do,
     /// such as a phone on USB.
     pub checks: Arc<dyn actions::Checker>,
+    /// What runs the command a scheduled task checks with before a run.
+    pub task_checks: Arc<dyn crate::tasks::check::Checks>,
     /// What reads this device's free memory, CPUs and disk, for an agent
     /// that moves here.
     pub gauge: Arc<dyn move_room::Gauge>,
@@ -309,6 +314,7 @@ pub fn for_tests(hub: Hub, db: Db, attachments: PathBuf) -> Sessions {
         terminals,
         notes,
         checks: Arc::new(actions::SystemChecker),
+        task_checks: Arc::new(crate::tasks::check::SystemChecks),
         gauge: Arc::new(SystemGauge),
         saves,
         makes,
@@ -342,25 +348,26 @@ impl Sessions {
     /// hello as `by` and named no computer, as tests stand in for the app.
     #[cfg(test)]
     pub fn client(&self, by: ClientId) -> Client {
-        self.join(by, true, None, None)
+        self.join(by, true, None, None, PROTOCOL_VERSION)
     }
 
-    /// A new client for the app's connection, which runs on the computer
-    /// called `name`, so an answer it sends can be named on other screens.
-    pub fn app_client(&self, by: ClientId, name: Option<String>) -> Client {
-        self.join(by, true, None, name)
+    /// A new client for the app's connection, which speaks `protocol` and
+    /// runs on the computer called `name`, so an answer it sends can be
+    /// named on other screens.
+    pub fn app_client(&self, by: ClientId, name: Option<String>, protocol: u32) -> Client {
+        self.join(by, true, None, name, protocol)
     }
 
     /// A new client for a connection that only carries an agent's tool
     /// calls, so no person is behind what it sends.
     pub fn tool_client(&self, by: ClientId) -> Client {
-        self.join(by, false, None, None)
+        self.join(by, false, None, None, PROTOCOL_VERSION)
     }
 
-    /// A new client for a phone's connection. Its switch decides what the
-    /// manager does for it.
-    pub fn phone_client(&self, by: ClientId, phone: PhoneId) -> Client {
-        self.join(by, true, Some(phone), None)
+    /// A new client for a phone's connection, which speaks `protocol`. Its
+    /// switch decides what the manager does for it.
+    pub fn phone_client(&self, by: ClientId, phone: PhoneId, protocol: u32) -> Client {
+        self.join(by, true, Some(phone), None, protocol)
     }
 
     fn join(
@@ -369,6 +376,7 @@ impl Sessions {
         person: bool,
         phone: Option<PhoneId>,
         name: Option<String>,
+        protocol: u32,
     ) -> Client {
         let conn = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::channel(CLIENT_BACKLOG);
@@ -378,6 +386,7 @@ impl Sessions {
             person,
             phone,
             name,
+            protocol,
             tx,
         });
         Client {
@@ -407,8 +416,8 @@ impl Sessions {
         let _ = self.tx.send(Input::LocalRun(account));
     }
 
-    /// Lets the agents a usage limit held on this Codex account carry on
-    /// now, after a banked reset you used there landed.
+    /// Lets the agents a usage limit held on this Codex or Claude account
+    /// carry on now, after a reset you used there landed.
     pub fn reset_used(&self, account: AccountId) {
         let _ = self.tx.send(Input::ResetUsed(account));
     }
@@ -632,6 +641,8 @@ enum Input {
         phone: Option<PhoneId>,
         /// What the app's computer is called, as its hello said.
         name: Option<String>,
+        /// The protocol the client agreed, for what it can show.
+        protocol: u32,
         tx: mpsc::Sender<ServerMessage>,
     },
     /// A connection sent a message.
@@ -728,6 +739,8 @@ enum Input {
     },
     /// A lead agent's activity changed.
     Moved(hub::Moved),
+    /// The agent that started another one hears its notification.
+    Starter(hub::StarterAlert),
     /// The CLI of an agent MaxHQ takes over stopped in the terminal, or
     /// didn't.
     TakenOver {
@@ -797,7 +810,7 @@ enum Input {
     SignedIn(AccountId),
     /// A local model account's server changed what it shows its agents.
     LocalRun(AccountId),
-    /// A banked reset you used landed on this Codex account, so the
+    /// A reset you used landed on this Codex or Claude account, so the
     /// agents its limit held carry on now.
     ResetUsed(AccountId),
     /// The skills in these checkouts changed.
@@ -940,6 +953,8 @@ struct Manager {
     command_rules: command_rules::Rules,
     /// Each project's remembered kinds of file.
     allowed_edits: command_rules::Edits,
+    /// The cards about MCP servers you dismissed.
+    dismissed_mcp: mcp::Dismissed,
     /// Each lead agent held.
     held: HashMap<AgentId, Held>,
     /// Each held sub-agent's lead.
@@ -1072,6 +1087,8 @@ struct Manager {
     switches: queued_switch::Switches,
     /// What leads wait on among the agents they started.
     children: children::Children,
+    /// The wakes that wait for the notification of the same turn.
+    starters: starters::Starters,
     /// When to store what's dirty.
     flush_at: Option<Instant>,
     /// When to read outside histories next.
@@ -1093,7 +1110,9 @@ impl Manager {
         );
         let agent_tools =
             agent_tools::AgentTools::load(&config.db, config.peers, config.leases, config.keys);
-        let tasks = scheduled::Book::load(&config.db, config.hooks, config.funnel);
+        let tasks =
+            scheduled::Book::load(&config.db, config.hooks, config.funnel, config.task_checks);
+        let dismissed_mcp = mcp::Dismissed::load(&config.db);
         let works = Works::new(
             config.attachments.with_file_name("moving"),
             config.db.clone(),
@@ -1147,6 +1166,7 @@ impl Manager {
             holds: HashMap::new(),
             command_rules: command_rules::Rules::new(),
             allowed_edits: command_rules::Edits::new(),
+            dismissed_mcp,
             held: HashMap::new(),
             parents: HashMap::new(),
             subs: HashMap::new(),
@@ -1203,6 +1223,7 @@ impl Manager {
             memory: agent_limits::Memory::default(),
             switches: queued_switch::Switches::default(),
             children: children::Children::default(),
+            starters: starters::Starters::default(),
             flush_at: None,
             next_poll: None,
         }
@@ -1217,6 +1238,15 @@ impl Manager {
         tokio::spawn(async move {
             while let Some(moved) = moves.recv().await {
                 if tx.send(Input::Moved(moved)).is_err() {
+                    return;
+                }
+            }
+        });
+        let mut alerts = self.hub.watch_starters();
+        let tx = self.tx.clone();
+        tokio::spawn(async move {
+            while let Some(alert) = alerts.recv().await {
+                if tx.send(Input::Starter(alert)).is_err() {
                     return;
                 }
             }
@@ -1248,6 +1278,7 @@ impl Manager {
         self.load_turn_saves();
         self.load_actions();
         self.start_tasks();
+        self.hub.agents_restored();
         self.wakes_owed();
         self.restore_makings();
         self.restore_own_moves();
@@ -1330,6 +1361,7 @@ impl Manager {
             .chain(self.agent_tools.deadline())
             .chain(self.right_deadline())
             .chain(self.children.deadline())
+            .chain(self.starters.deadline())
             .chain(self.reading_deadline())
             .chain(self.moves.deadline())
             .chain(self.carry_deadline())
@@ -1390,6 +1422,7 @@ impl Manager {
         self.inbox_timers();
         self.settle_waits();
         self.replies_due();
+        self.wakes_due();
         self.readings_due();
         self.task_timers();
         self.send_due();
@@ -1414,9 +1447,11 @@ impl Manager {
                 person,
                 phone,
                 name,
+                protocol,
                 tx,
             } => {
                 let mut viewer = Viewer::new(by, person, phone, tx);
+                viewer.protocol = protocol;
                 viewer.name = name
                     .map(|name| name.trim().to_owned())
                     .filter(|name| !name.is_empty());
@@ -1509,6 +1544,7 @@ impl Manager {
                     self.finish(key, Outcome::Action(outcome));
                 }
             }
+            Input::Starter(alert) => self.starter_alert(alert),
             Input::Moved(moved) => {
                 self.count_turn(&moved);
                 self.agent_moved(moved.agent, moved.from.as_ref(), &moved.to);
@@ -1841,6 +1877,9 @@ impl Manager {
         }
         agent.effort.clone_from(&held.effort);
         agent.queued_switch = self.shown_switch(lead).map(Box::new);
+        if let Some(mcp) = &mut agent.mcp {
+            self.show_mcp(lead, held.account, &mut mcp.servers);
+        }
         if let Some(title) = &held.title {
             agent.title.clone_from(title);
         }
@@ -2084,6 +2123,8 @@ impl Manager {
             ended_with: None,
             cli: None,
             queued_switch: None,
+            mcp: None,
+            notify: None,
         }
     }
 

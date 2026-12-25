@@ -704,6 +704,7 @@ fn claim(entity: &Entity) -> Claim {
         Entity::RunGate(gate) => Claim::Device(gate.device),
         Entity::RunGateWatch(watch) => Claim::Device(watch.device),
         Entity::RunReview(review) => Claim::Device(review.device),
+        Entity::MergeWait(wait) => Claim::Device(wait.device),
         // A guest's agents and ports come through its host, under the host's
         // ID, so these hang from a workspace that host reports.
         Entity::Agent(agent) => Claim::Through(
@@ -901,6 +902,8 @@ pub(crate) mod tests {
             ended_with: None,
             cli: None,
             queued_switch: None,
+            mcp: None,
+            notify: None,
         })
     }
 
@@ -1387,6 +1390,7 @@ pub(crate) mod tests {
             target: None,
             wsl: None,
             mac_service: None,
+            low_disks: Vec::new(),
             limits: None,
         })
     }

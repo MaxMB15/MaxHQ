@@ -222,7 +222,11 @@ const DeviceImage = ({
 					kind="image"
 					alt={label}
 					detail={media.reason}
-					onRetry={() => void loadMedia(source, agent, path, FULL_LIMIT)}
+					onRetry={
+						media.refused === "gone"
+							? undefined
+							: () => void loadMedia(source, agent, path, FULL_LIMIT)
+					}
 				/>
 			);
 		case "large":
@@ -324,7 +328,11 @@ export const DeviceVideo = ({
 				kind="video"
 				alt={label}
 				detail={media.reason}
-				onRetry={() => void loadMedia(source, agent, path, FULL_LIMIT)}
+				onRetry={
+					media.refused === "gone"
+						? undefined
+						: () => void loadMedia(source, agent, path, FULL_LIMIT)
+				}
 			/>
 		);
 	}

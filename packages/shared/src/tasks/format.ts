@@ -6,10 +6,11 @@
 // the relative time label, the outcome badges and the webhook delivery label. The
 // words a task shows in lists: what makes it run, when it runs next, how
 // its last run went and what came of each request. GitHub and GitLab events, the hold
-// and the runs' own outcomes are new, as are the webhook address words and
-// how a forge's events task hears of events.
+// and the runs' own outcomes are new, as are the webhook address words, how
+// a forge's events task hears of events, a run at one moment and the checks
+// that found nothing.
 
-import { formatNumber, t } from "../i18n";
+import { formatDate, formatNumber, t } from "../i18n";
 
 import type {
 	DeliveryOutcome,
@@ -17,6 +18,8 @@ import type {
 	FunnelState,
 	HookAddress,
 	HookRules,
+	QuietChecks,
+	Run,
 	RunCause,
 	RunOutcome,
 	RunSummary,
@@ -28,21 +31,65 @@ import type {
 	Weekday,
 } from "../bindings";
 import { parseTime } from "../lib/zoned-time";
-import { formatAgo, listInWords } from "../status/format";
+import {
+	formatAgo,
+	formatClock,
+	formatDuration,
+	formatWhen,
+	listInWords,
+	sameDay,
+	showHidden,
+} from "../status/format";
 import {
 	COALESCE_SECS,
 	type EventSource,
+	localZone,
 	MAX_WAIT_SECS,
+	onceMoment,
 	type PromptField,
+	staysDone,
+	type TaskDraft,
 	WEEKDAYS,
 } from "./draft";
 
 const MINUTE = 60_000;
 const pad = (n: number) => String(n).padStart(2, "0");
 
-/** What makes a task run, such as "Every 15 min" or "Weekdays at 09:00". */
-export const triggerLine = (trigger: Trigger, zone?: string): string => {
+const DAY = 24 * 60 * MINUTE;
+
+/**
+ * A moment in words that go after "once", such as "today at 18:00", "on
+ * Thursday at 18:00" or, further off, "on January 31 at 18:00", with the
+ * year when it's another. It's on the clock you're looking at.
+ */
+export const momentLine = (at: Timestamp, now: Timestamp): string => {
+	const time = formatClock(at);
+	if (sameDay(at, now)) return t("today at {{time}}", { time });
+	if (sameDay(at, now + DAY)) return t("tomorrow at {{time}}", { time });
+	if (sameDay(at, now - DAY)) return t("yesterday at {{time}}", { time });
+	// Past the next six days a weekday could be either week's.
+	if (at > now && at - now < 6 * DAY)
+		return t("on {{day}} at {{time}}", { day: formatDate(at, { weekday: "long" }), time });
+	const sameYear = new Date(at).getFullYear() === new Date(now).getFullYear();
+	return t("on {{date}} at {{time}}", {
+		date: formatDate(at, {
+			day: "numeric",
+			month: "long",
+			...(sameYear ? {} : { year: "numeric" }),
+		}),
+		time,
+	});
+};
+
+/** What makes a task run, such as "Every 15 min", "Weekdays at 09:00" or "Once today at 18:00". */
+export const triggerLine = (
+	trigger: Trigger,
+	zone?: string,
+	now: Timestamp = Date.now()
+): string => {
 	switch (trigger.type) {
+		case "once":
+			return t("Once {{when}}", { when: momentLine(trigger.at, now) });
 		case "every":
 			return trigger.minutes % 60 === 0
 				? trigger.minutes === 60
@@ -94,6 +141,42 @@ export const triggerLine = (trigger: Trigger, zone?: string): string => {
 			);
 	}
 };
+
+/**
+ * What makes a task run, as its own row says it: "Runs once on Thursday at
+ * 18:00" for one that will, and `triggerLine` for any other.
+ */
+export const scheduleLine = (trigger: Trigger, now: Timestamp, zone?: string): string =>
+	trigger.type === "once" && !trigger.done
+		? t("Runs once {{when}}", { when: momentLine(trigger.at, now) })
+		: triggerLine(trigger, zone, now);
+
+/**
+ * The hint under the date and time of a task that runs once: when that is,
+ * in words, or that it ran already and takes another time.
+ */
+export const onceHint = (draft: TaskDraft, now: Timestamp): string => {
+	const at = onceMoment(draft);
+	if (staysDone(draft)) return t("Its time came. Pick another to run it again.");
+	if (at === null) return t("Pick a date and a time.");
+	if (at <= now) return t("That time has passed. Pick a later one.");
+	return t("Runs once {{when}}, in {{zone}}.", { when: momentLine(at, now), zone: localZone() });
+};
+
+/** The hint under a check's command: what its exit says, and where and as whom it runs. */
+export const checkHint = (folder: string | null): string =>
+	[
+		t(
+			"Exit 0 starts the agent, with what the command printed. Exit 1 means nothing to do. Any other exit fails the run."
+		),
+		folder
+			? t("It runs as you, in {{folder}}.", { folder })
+			: t("It runs as you, in the folder the agent works in."),
+	].join(" ");
+
+/** Whether a task runs once and its time came. */
+export const isDone = (task: Task): boolean =>
+	task.trigger.type === "once" && task.trigger.done === true;
 
 /** A GitLab project in words: its path, and its host when that isn't gitlab.com. */
 export const gitlabProjectLine = (host: string, project: string): string =>
@@ -167,6 +250,7 @@ export const makerLine = (task: Task): string | null => {
 /** When a task runs next, or why it waits, such as "Next run in 5m" or "Paused". */
 export const nextRunLine = (task: Task, now: Timestamp): string => {
 	if (task.approval_asked) return t("Waits for your approval");
+	if (isDone(task)) return t("Done");
 	if (!task.enabled) return t("Paused");
 	switch (task.trigger.type) {
 		case "hook":
@@ -228,6 +312,9 @@ export const RUN_OUTCOME: Record<RunOutcome, string> = {
 	get missed() {
 		return t("Missed");
 	},
+	get nothing() {
+		return t("Nothing to do");
+	},
 };
 
 /** A run's tone, for its badge. */
@@ -245,11 +332,59 @@ export const runTone = (outcome: RunOutcome): Tone =>
 					? "warn"
 					: "plain";
 
-/** How the last run went, such as "Ran 5 min ago", or "No runs yet". */
+/** How late a run started, such as "3 h late", to the minute. */
+const lateLine = (due: Timestamp, started: Timestamp): string =>
+	t("{{duration}} late", {
+		duration: formatDuration(Math.floor((started - due) / MINUTE) * MINUTE),
+	});
+
+/** How the last run went, such as "Ran 5 min ago" or "Ran 5 min ago, 3 h late", or "No runs yet". */
 export const lastRunLine = (last: RunSummary | null, now: Timestamp): string => {
 	if (!last) return t("No runs yet");
-	if (last.outcome === "running") return t("Running now");
-	return `${RUN_OUTCOME[last.outcome]} ${formatAgo(last.at, now)}`;
+	const line =
+		last.outcome === "running"
+			? t("Running now")
+			: `${RUN_OUTCOME[last.outcome]} ${formatAgo(last.at, now)}`;
+	return last.due != null ? `${line}, ${lateLine(last.due, last.at)}` : line;
+};
+
+/** Checks in a row that found nothing, such as "Checked 12 times since 09:00, nothing to do". */
+export const quietLine = (
+	{ since, times }: Pick<QuietChecks, "since" | "times">,
+	now: Timestamp
+): string =>
+	times > 1
+		? t("Checked {{times, number}} times since {{since}}, nothing to do", {
+				times,
+				since: formatWhen(since, now),
+			})
+		: t("Checked at {{since}}, nothing to do", { since: formatWhen(since, now) });
+
+/** A task's check as you should read it: the whole command, with nothing in it hidden. */
+export const checkLine = (task: Pick<Task, "check">): string | null =>
+	task.check ? showHidden(task.check.command) : null;
+
+/** What stands before a task's check: the folder it runs in, once its device said. */
+export const checkTitle = (task: Pick<Task, "check">): string =>
+	task.check?.folder
+		? t("Checks first in {{folder}}", { folder: showHidden(task.check.folder) })
+		: t("Checks first");
+
+/** A run in the history: what set it off and when, or the checks it stands for. */
+export const runLine = (run: Run, now: Timestamp): string =>
+	run.outcome === "nothing"
+		? quietLine({ since: run.started, times: run.checks ?? 1 }, now)
+		: `${run.due != null ? lateLine(run.due, run.started) : RUN_CAUSE[run.cause]}, ${formatWhen(run.started, now)}`;
+
+/**
+ * What a run adds to that: why it failed, or the last thing the checks
+ * that found nothing printed, which can say that they've been failing.
+ */
+export const runNote = (run: Run): { readonly text: string; readonly error: boolean } | null => {
+	if (!run.error) return null;
+	return run.outcome === "nothing"
+		? { text: t("The last one printed: {{line}}", { line: run.error }), error: false }
+		: { text: run.error, error: true };
 };
 
 /** What made a run happen. */

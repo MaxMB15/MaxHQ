@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use maxhq_protocol::ids::{BootId, DeviceId};
 use maxhq_protocol::model::Device;
+use maxhq_protocol::state::{Entity, EntityKey};
 
 use super::super::plist;
 use super::super::tests::Fake;
@@ -113,6 +114,7 @@ fn what_it_learns_goes_on_the_device() {
         target: None,
         wsl: None,
         mac_service,
+        low_disks: Vec::new(),
         limits: None,
     };
     let service = MacService {

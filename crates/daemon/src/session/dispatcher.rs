@@ -18,7 +18,7 @@ use maxhq_core::tools::admin;
 use maxhq_core::tools::dispatch::{Aim, Repo, Start, Step, Submit, MAX_ITEMS};
 use maxhq_core::tools::tasks::NewAgent;
 use maxhq_core::tools::Call;
-use maxhq_core::{context, schedule, the_device, this_device};
+use maxhq_core::{context, schedule, task_check, the_device, this_device};
 use maxhq_protocol::dispatch::{Dispatcher, Plan, PlanItem, PlanOutcome, PlanStep, PlanTarget};
 use maxhq_protocol::ids::{AccountId, AgentId, DeviceId, IdempotencyKey, SessionId, TaskId};
 use maxhq_protocol::ids::{ProjectId, WorkspaceId};
@@ -43,7 +43,6 @@ use super::scheduled::system_zone;
 use super::{refused, Input, Manager};
 use crate::drive::{ToolCall, ToolResult};
 use crate::hub::Hub;
-use crate::phones::PHONE_CANT;
 use crate::pulls::source::{Listed, PullSource};
 
 /// The dispatcher's folder, in `maxd`'s data directory.
@@ -220,6 +219,7 @@ pub(super) fn plan_message(
             name,
             prompt,
             trigger,
+            check,
             target,
             ..
         } => {
@@ -248,6 +248,8 @@ pub(super) fn plan_message(
                 last_run: None,
                 approval_asked: None,
                 by_dispatcher: false,
+                check,
+                quiet: None,
             };
             let message = ClientMessage::SaveTask {
                 key,
@@ -450,7 +452,7 @@ impl Manager {
     }
 
     /// Runs the plan shown, unless an agent or the dispatcher itself asks,
-    /// or a phone whose switch is off asks for Auto or Full access in it.
+    /// or a phone that may not have all of it done.
     fn confirm_plan(&mut self, conn: u64, key: IdempotencyKey, plan: u32) -> Option<ActionOutcome> {
         if conn == NO_CONN || self.agent_tools.signed_in(conn) {
             return Some(refused("Only you can confirm a plan, in MaxHQ."));
@@ -458,16 +460,10 @@ impl Manager {
         if self.dispatcher.run.is_some() {
             return Some(refused("A plan is still running."));
         }
-        if self.held_back(conn)
-            && self.dispatcher.plan.as_ref().is_some_and(|shown| {
-                shown.id == plan
-                    && shown
-                        .items
-                        .iter()
-                        .any(|item| admin::needs_switch(&item.step))
-            })
-        {
-            return Some(refused(PHONE_CANT));
+        let shown = self.dispatcher.plan.as_ref().filter(|p| p.id == plan);
+        let steps = shown.iter().flat_map(|p| &p.items).map(|item| &item.step);
+        if let Some(reason) = self.kept_from_phone(conn, steps) {
+            return Some(refused(reason));
         }
         let Some(plan) = self.dispatcher.plan.take_if(|shown| shown.id == plan) else {
             return Some(refused("That plan isn't the one shown any more."));
@@ -483,6 +479,13 @@ impl Manager {
         });
         self.next_item();
         None
+    }
+
+    /// Whether the request under `key` saves a task of a plan you confirmed,
+    /// which showed you all of it.
+    pub(super) fn planned_save(&self, key: IdempotencyKey) -> bool {
+        let waiting = (self.dispatcher.run.as_ref()).and_then(|run| run.waiting.as_ref());
+        waiting.is_some_and(|(waits, what)| *waits == key && matches!(what, Waited::Save(_)))
     }
 
     /// Drops the plan shown.
@@ -812,12 +815,21 @@ impl Manager {
                 name,
                 prompt,
                 schedule,
+                check,
                 target,
             } => PlanStep::ScheduleTask {
                 device: self.plan_device(device)?,
                 name,
                 prompt,
-                trigger: Box::new(schedule::parse(&schedule, &Zone(system_zone()))?),
+                trigger: {
+                    let zone = Zone(system_zone());
+                    let trigger = schedule::parse(&schedule, &zone, self.clock.wall())?;
+                    if let Some(check) = &check {
+                        task_check::validate(check, &trigger)?;
+                    }
+                    Box::new(trigger)
+                },
+                check,
                 target: match target {
                     Aim::Agent { device, agent } => PlanTarget::Task {
                         target: TaskTarget::Agent {

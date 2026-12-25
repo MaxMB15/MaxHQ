@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// A Codex account's banked rate-limit resets. The usage popover and the
-// phone's Usage card say how many are banked under the account, and when
-// the next one expires once maxd has listed them. On the desktop, Use reset
-// spends one, which can't be undone, so it asks first and shows only where
-// the account's device has a maxd that knows the request. Codex makes the
-// request with its own sign-in on that device.
+// An account's banked rate-limit resets. Only Codex reports them: Claude
+// Code's usage reply has a field for its own that has always been empty, and
+// should a device ever read a count from it, it shows here the same way.
+// Until then a Claude account's are the ones you noted, in `claude-reset`.
+//
+// The usage popover and the phone's Usage card say how many are banked
+// under the account, and when the next one expires once maxd has listed
+// them. On the desktop, Use reset spends one, which can't be undone, so it
+// asks first and shows only where the account's device has a maxd that knows
+// the request. Codex makes the request with its own sign-in on that device.
 
 import { createStore } from "zustand/vanilla";
 
@@ -46,9 +50,11 @@ export const resetCreditCalls = (ask: Ask): ResetCreditCalls => ({
 	usageOpened: () => ask({ kind: "usage_opened" }),
 });
 
-/** How many resets a Codex account has banked, or null when nothing said. */
+/** How many resets a Codex or Claude account has banked, or null when nothing said. */
 export const resetCredits = (account: Account): number | null =>
-	account.vendor === "codex" ? (account.usage?.reset_credits ?? null) : null;
+	account.vendor === "codex" || account.vendor === "claude"
+		? (account.usage?.reset_credits ?? null)
+		: null;
 
 /** The quiet line under a Codex account, such as "2 resets banked", or none at 0. */
 export const resetCreditsLine = (account: Account): string | undefined => {
@@ -148,7 +154,7 @@ export const resetExpiryLine = (account: Account, now: Timestamp): ResetExpiryLi
 		parts.push(t("{{count, number}} never expires", { count: never }));
 	}
 	if (parts.length === 0) return undefined;
-	if (listed < count) {
+	if (listed < count && account.vendor === "codex") {
 		parts.push(
 			t("Codex gave dates for {{listed, number}} of {{total, number}}", {
 				listed,
@@ -166,7 +172,7 @@ export const resetExpiryLine = (account: Account, now: Timestamp): ResetExpiryLi
  */
 export const canUseReset = (view: ViewState, account: Account): boolean => {
 	const count = resetCredits(account);
-	if (count === null || count <= 0) return false;
+	if (account.vendor !== "codex" || count === null || count <= 0) return false;
 	if ((account.login ?? "config_dir") !== "config_dir") return false;
 	const protocol = linkForDevice(view, account.device)?.protocol ?? null;
 	return protocol !== null && protocol >= RESET_CREDITS_SINCE;

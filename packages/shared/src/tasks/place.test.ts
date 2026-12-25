@@ -3,15 +3,16 @@
 
 import { describe, expect, it } from "vitest";
 
-import { type Entity, FRESH_SESSIONS_SINCE } from "../bindings";
+import { type Entity, FRESH_SESSIONS_SINCE, TASK_ONCE_SINCE } from "../bindings";
 import { mockTasks } from "../data/mock-tasks";
 import { DEVBOX, MAC, mockEntities } from "../data/mock-view";
 import { NOW } from "../test/build";
 import { applySnapshot } from "../view/replica";
-import { emptyDraft } from "./draft";
+import { emptyDraft, taskToDraft } from "./draft";
 import {
 	agentOptions,
 	alwaysOn,
+	checkFolder,
 	defaultHome,
 	deviceTasks,
 	draftHome,
@@ -30,6 +31,7 @@ import {
 	taskById,
 	taskDevices,
 	tasksTargeting,
+	timerBlock,
 } from "./place";
 
 const tasks = mockTasks({ now: () => NOW }).entities();
@@ -57,6 +59,8 @@ describe("the devices that run tasks", () => {
 		const byDevice = Object.fromEntries(deviceTasks(view).map((d) => [d.device, d]));
 		expect(byDevice[MAC]!.tasks.map((t) => t.id)).toEqual([
 			"task-morning",
+			"task-beta",
+			"task-notes",
 			"task-checklist",
 			"task-deploy",
 		]);
@@ -117,6 +121,51 @@ describe("a new task's home", () => {
 		expect(
 			draftHome(view, { ...draft, kind: "github_events", repo: "Example-User/MaxHQ" })
 		).toBe(DEVBOX);
+	});
+
+	it("says why a device can't run a task once or check first", () => {
+		const outdated = viewWith((e) =>
+			e.entity === "device_link" && e.device === MAC
+				? { ...e, protocol: TASK_ONCE_SINCE - 1 }
+				: e
+		);
+		const draft = {
+			...emptyDraft("Europe/Amsterdam"),
+			target: "agent",
+			agent: "agent-release",
+		} as const;
+		const once = { ...draft, kind: "once" } as const;
+		const checks = { ...draft, checks: true, check: "true" };
+		expect(timerBlock(view, once, MAC)).toBeNull();
+		expect(timerBlock(outdated, once, MAC)).toBe(
+			"Mac runs an older maxd that can't run a task once. Update it to make one there."
+		);
+		expect(timerBlock(outdated, checks, MAC)).toBe(
+			"Mac runs an older maxd that can't check for work first. Update it to turn this on."
+		);
+		expect(timerBlock(outdated, draft, MAC)).toBeNull();
+		// A webhook's task keeps the box as it was, and takes no check.
+		expect(timerBlock(outdated, { ...checks, kind: "hook" }, MAC)).toBeNull();
+
+		expect(timerBlock(view, checks, MAC)).toBeNull();
+		// An agent that's there may work in a worktree of its own.
+		expect(checkFolder(view, checks)).toBeNull();
+		const requests = taskById(view, "task-requests")!.task;
+		expect(checkFolder(view, taskToDraft(view, requests))).toBe("/home/me/code/example-app");
+		expect(timerBlock(view, checks, DEVBOX)).toBe(
+			"The check runs in the folder the agent works in, so the task must live on Mac, where its agent is."
+		);
+		const boxed = viewWith((e) =>
+			e.entity === "workspace" && e.device === MAC
+				? { ...e, location: { type: "container", instance: "box", path: "/work" } }
+				: e
+		);
+		expect(timerBlock(boxed, checks, MAC)).toBe("A check can't run in a container yet.");
+	});
+
+	it("says one that runs once runs late after a sleep", () => {
+		expect(sleepWarning(view, "once", MAC)).toMatch(/runs late, or counts as missed after 12/);
+		expect(sleepWarning(view, "once", DEVBOX)).toBeNull();
 	});
 
 	it("warns when a timed task lives on a Mac", () => {

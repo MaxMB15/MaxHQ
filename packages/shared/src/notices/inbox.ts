@@ -44,7 +44,10 @@ import type { ViewState } from "../view/replica";
 import { attentionOf, deviceName, linkForDevice } from "../view/select";
 
 import { TOOL_NAME } from "../fleet/update-view";
+import { mergeWaitText, pullOfWait } from "../pulls/waits";
+import type { ShownPull } from "../ui/store";
 import { cliUpdateText } from "./cli-update";
+import { lowDiskText, showsInNow } from "./low-disk";
 import type { NoticeCalls } from "./requests";
 import { restartText } from "./restart";
 
@@ -85,13 +88,16 @@ export type InboxRow = {
 	 * What the notice under Earlier was about, so a row about no agent
 	 * opens the right place: Accounts for a reset, the run's card for a
 	 * run that waits for your review, the list of agents for a restart, the
-	 * CLIs for one's update, the clean-up list for finished work.
+	 * CLIs for one's update, the clean-up list for finished work or a disk
+	 * that runs short, the PR for a merge that waits.
 	 */
 	readonly kind?: NoticeKind;
 	/** The device that logged it, for a row under Earlier. */
 	readonly device?: DeviceId;
 	/** The agents a restart cut off, for a restart's row. */
 	readonly restart?: DeviceRestart | null;
+	/** The PR a merge wait's row opens. */
+	readonly pull?: ShownPull | null;
 };
 
 /** What each kind of notice says happened. */
@@ -103,7 +109,7 @@ export const NOTICE_TEXT: Record<NoticeKind, () => string> = {
 	finished: () => t("Finished its turn"),
 	limit: () => t("Hit a usage limit"),
 	resumed: () => t("Waited for the usage limit to reset"),
-	reset_expiring: () => t("A banked Codex reset expires soon"),
+	reset_expiring: () => t("A banked reset expires soon"),
 	update: () => t("Posted an update"),
 	action: () => t("Asks you to do something"),
 	action_expired: () => t("An action closed after nobody did it"),
@@ -112,6 +118,8 @@ export const NOTICE_TEXT: Record<NoticeKind, () => string> = {
 	restart: () => t("Restarted while agents were busy"),
 	cli_update: () => t("An agent CLI updated"),
 	clean_up: () => t("Finished work to clean up"),
+	low_disk: () => t("Getting low on disk space"),
+	merge_wait: () => t("New commits arrived on a PR that merges by itself"),
 };
 
 /**
@@ -141,6 +149,14 @@ const noticeText = (notice: Notice): string => {
 			return notice.cli_update
 				? cliUpdateText(notice.cli_update)
 				: title || NOTICE_TEXT.cli_update();
+		case "low_disk":
+			return notice.disk ? lowDiskText(notice.disk) : title || NOTICE_TEXT.low_disk();
+		case "merge_wait":
+			return (
+				(notice.merge_wait && mergeWaitText(notice.merge_wait)) ||
+				title ||
+				NOTICE_TEXT.merge_wait()
+			);
 		default:
 			return title || NOTICE_TEXT[notice.kind]();
 	}
@@ -288,13 +304,24 @@ export const earlierRows = (
 	);
 	return notices
 		.filter((notice) => !live(notice))
+		.filter((notice) => !notice.disk || !showsInNow(view, notice.device, notice.disk))
 		.map((notice) => ({
 			key: noticeKey(notice),
 			agent: notice.agent,
-			// The place names the device an update's logged title does.
-			title: notice.cli_update ? TOOL_NAME[notice.cli_update.tool] : notice.title,
-			// A restart names its device in its title already.
-			place: notice.kind === "restart" ? "" : placeOf(view, notice.project, notice.device),
+			// The place names the device an update's logged title does, and a
+			// low disk's title is the device alone.
+			title: notice.cli_update
+				? TOOL_NAME[notice.cli_update.tool]
+				: notice.disk
+					? deviceName(view, notice.device)
+					: notice.title,
+			// A restart and a low disk name their device in the title already.
+			place:
+				notice.kind === "restart"
+					? ""
+					: notice.kind === "low_disk"
+						? (notice.disk?.at ?? "")
+						: placeOf(view, notice.project, notice.device),
 			what: noticeText(notice),
 			at: notice.at,
 			unread: notice.read_at === null,
@@ -304,6 +331,7 @@ export const earlierRows = (
 			kind: notice.kind,
 			device: notice.device,
 			restart: notice.restart ?? null,
+			pull: notice.merge_wait ? pullOfWait(notice.merge_wait) : null,
 		}));
 };
 

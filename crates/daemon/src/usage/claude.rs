@@ -7,14 +7,15 @@
 //! is logged in, then takes the usage Claude Code cached in the login's
 //! state file when that's under an hour old, and runs the usage probe when
 //! it isn't. Checks run every 5 minutes and whenever a client sends
-//! `RefreshUsage`.
+//! `RefreshUsage`, which always runs the probe, so a limit you just refilled
+//! shows at once.
 //!
 //! The probe also lists the CLI's models, so a new one shows before any
 //! agent starts. The first check runs it for that, and so does the first
 //! after another version of the CLI is installed.
 
 mod cache;
-mod cli;
+pub(crate) mod cli;
 mod windows;
 
 use std::time::Duration;
@@ -60,7 +61,12 @@ pub async fn run(hub: Hub) {
         let wanted = tokio::select! {
             _ = tick.tick() => Some(None),
             command = commands.recv(), if listening => match command {
-                Ok(Command::RefreshUsage(account)) => Some(account),
+                Ok(Command::RefreshUsage(account)) => {
+                    for login in &mut logins {
+                        login.asked |= account.is_none_or(|id| id == login.account.id);
+                    }
+                    Some(account)
+                }
                 Ok(Command::CliChanged(Tool::Claude)) => {
                     for login in &mut logins {
                         login.listed = false;
@@ -102,6 +108,9 @@ struct Login {
     account: Account,
     /// Whether the CLI installed now was asked for its models.
     listed: bool,
+    /// Whether you asked for the next check, so it doesn't take the reading
+    /// Claude Code cached.
+    asked: bool,
 }
 
 impl Login {
@@ -130,6 +139,7 @@ impl Login {
             config,
             account,
             listed: false,
+            asked: false,
         }
     }
 
@@ -155,8 +165,10 @@ impl Login {
 
     /// The usage of this login: the cached reading when it's fresh, and the
     /// probe's otherwise. The probe runs for the models too, until it
-    /// answered once.
+    /// answered once, and for a check you asked for, which falls back on
+    /// the cached reading only when the probe can't answer.
     async fn read(&mut self, claude: Option<&Cli>, now: Timestamp) -> Probed {
+        let asked = std::mem::take(&mut self.asked);
         if let Some(claude) = claude {
             match claude.auth_status(&self.config).await {
                 Ok(Auth::LoggedIn(identity)) => self.identify(identity),
@@ -173,7 +185,7 @@ impl Login {
         let cached = state.and_then(|state| cache::cached(&state, now));
         let claude = match (claude, cached.is_some()) {
             (Some(claude), false) => claude,
-            (Some(claude), true) if !self.listed => claude,
+            (Some(claude), true) if asked || !self.listed => claude,
             _ => {
                 return Probed {
                     usage: cached.ok_or_else(|| "claude not found".to_owned()),
@@ -351,6 +363,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_check_you_asked_for_runs_the_probe() {
+        let (dir, mut login) = folder(FRESH);
+        let answers = fake_claude(&dir.join("bin"), "cli/auth-status.json", ANSWERS);
+        login.asked = true;
+        login.check(Some(&answers), Timestamp::now()).await;
+        let probed = login.account.usage.clone().expect("a reading");
+        assert_eq!(probed.source, UsageSource::ClaudeProbe);
+
+        // Only that check, so the next takes the cache, whose older reading
+        // changes nothing.
+        let fails = fake_claude(&dir.join("fails"), "cli/auth-status.json", FAILS);
+        login.check(Some(&fails), Timestamp::now()).await;
+        assert_eq!(login.account.usage, Some(probed));
+        assert_eq!(login.account.usage_failure, None);
+    }
+
+    #[tokio::test]
+    async fn a_check_you_asked_for_falls_back_on_the_cache() {
+        let (dir, mut login) = folder(FRESH);
+        let fails = fake_claude(&dir.join("fails"), "cli/auth-status.json", FAILS);
+        for claude in [Some(&fails), None] {
+            login.asked = true;
+            login.check(claude, Timestamp::now()).await;
+            let usage = login.account.usage.take().expect("a reading");
+            assert_eq!(usage.source, UsageSource::ClaudeCache);
+        }
+    }
+
+    #[tokio::test]
     async fn a_failed_probe_keeps_the_last_good_reading() {
         let (dir, mut login) = folder(STALE);
         let good = reading(Timestamp::now().0 - 60_000);
@@ -484,6 +525,7 @@ mod tests {
                 target: None,
                 wsl: None,
                 mac_service: None,
+                low_disks: Vec::new(),
                 limits: None,
             },
             HashMap::new(),

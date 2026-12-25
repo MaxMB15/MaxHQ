@@ -998,6 +998,8 @@ fn agent_on(account: AccountId, name: &str, activity: Activity, model: Option<&s
         ended_with: None,
         cli: None,
         queued_switch: None,
+        mcp: None,
+        notify: None,
     }
 }
 

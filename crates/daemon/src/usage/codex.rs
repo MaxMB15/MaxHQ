@@ -9,6 +9,7 @@
 
 pub(crate) mod account;
 mod app_server;
+pub(crate) mod draft;
 pub mod limits;
 pub mod models;
 pub(crate) mod reset;

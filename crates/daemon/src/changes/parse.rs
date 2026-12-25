@@ -68,6 +68,7 @@ pub(super) fn files(stdout: &[u8]) -> Vec<ChangedFile> {
                 binary: false,
                 untracked: false,
                 conflict: false,
+                secret: false,
                 stamp: None,
             });
         } else if !field.is_empty() {

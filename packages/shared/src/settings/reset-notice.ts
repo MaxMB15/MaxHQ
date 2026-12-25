@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// How long before a banked Codex reset expires the device's `maxd` sends a
-// notice: a row in the bell, a notification on the computer and a push to
-// the phones that take usage limit pushes. The device that reads the
-// account's usage sends it, so it comes while the app is closed. A `maxd`
-// from before this setting doesn't report it and sends none.
+// How long before a banked Codex reset, or a Claude reset you noted, expires
+// the device's `maxd` sends a notice: a row in the bell, a notification on
+// the computer and a push to the phones that take usage limit pushes. The
+// device that reads the account's usage sends it, so it comes while the app
+// is closed. A `maxd` from before this setting doesn't report it and sends
+// none.
 
 import type { DeviceId } from "../bindings";
 import { t } from "../i18n";

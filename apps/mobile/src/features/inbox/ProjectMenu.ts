@@ -7,15 +7,19 @@
 // reaches it or its merge requests where its device is signed in to its
 // GitLab, its workflow runs while it has any, the scheduled tasks, its
 // skills, a copy to another device, hiding or showing it, taking it out of
-// your projects, and its settings. A place that isn't yours offers first to
-// become so, and to be ignored.
-// Hiding needs no switch: it only changes what the lists show.
+// your projects, which of its agents' notifications reach you, and its
+// settings. A place that isn't yours offers first to become so, and to be
+// ignored.
+// Hiding needs no switch: it only changes what the lists show. Taking a
+// project out of yours does, on each device that names it.
 
 import { t } from "@maxhq/shared/i18n";
 
 import type { Project } from "@maxhq/shared/bindings";
+import { pickProjectNotify, projectNotify } from "@maxhq/shared/notices/quiet";
 import { pullsReach } from "@maxhq/shared/pulls/app";
 import { setProjectHidden, setProjectOwn, showProject } from "@maxhq/shared/ui/hide-project";
+import { showFailure } from "@maxhq/shared/ui/inbox-notice";
 import { notesEntry, remoteNotesReach } from "@maxhq/shared/view/notes";
 import { keepsProjects } from "@maxhq/shared/view/own-projects";
 import { canHideProjects } from "@maxhq/shared/view/select";
@@ -23,22 +27,31 @@ import { projectRuns } from "@maxhq/shared/workflow/select";
 
 import type { ScreenProps } from "../../navigation";
 import type { Services } from "../../services";
-import { type Choice, choose } from "../../ui/choose";
+import { type Choice, choose, showSheet } from "../../ui/choose";
 import { openNewNote } from "../notes/NotesScreen";
+import { gatedChoice, gatedPage, switchLine } from "../phone/switch-line";
+import { notifyChoice } from "../notify/notify-choice";
 import { projectPullsTitle } from "../pulls/pulls";
 import { noticesOf } from "./notices";
 
 type Navigation = ScreenProps<"Inbox">["navigation"];
 
+const takeOut = (services: Services, project: Project) => ({
+	label: t("Move to Other places"),
+	pick: () => void setProjectOwn(noticesOf(services), project, false),
+});
+
 /**
  * The menu's entries, top to bottom; `hidden` is whether you hid the
- * project, and `other` whether it's one of the other places.
+ * project, `lets` whether this phone may take it out of yours, and `other`
+ * whether it's one of the other places.
  */
 export const projectMenu = (
 	services: Services,
 	navigation: Navigation,
 	project: Project,
 	hidden: boolean,
+	lets: boolean,
 	other = false
 ): Choice[] => {
 	const { view } = services.view.getState();
@@ -93,10 +106,21 @@ export const projectMenu = (
 		});
 	}
 	if (!other && keepsProjects(view)) {
-		choices.push({
-			label: t("Move to Other places"),
-			pick: () => void setProjectOwn(noticesOf(services), project, false),
-		});
+		choices.push(gatedChoice(takeOut(services, project), lets));
+	}
+	const notify = projectNotify(view, id);
+	if (notify) {
+		choices.push(
+			notifyChoice(
+				notify,
+				(level) =>
+					void pickProjectNotify(services.source, id, notify.devices, level).then(
+						(failure) => {
+							if (failure !== null) showFailure(noticesOf(services), failure);
+						}
+					)
+			)
+		);
 	}
 	choices.push({
 		label: t("Project settings…"),
@@ -111,8 +135,26 @@ export const openProjectMenu = (
 	navigation: Navigation,
 	project: Project,
 	hidden: boolean,
+	lets: boolean,
 	other = false
-): void => choose(project.name, projectMenu(services, navigation, project, hidden, other));
+): void => {
+	const choices = projectMenu(services, navigation, project, hidden, lets, other);
+	showSheet({
+		title: project.name,
+		sections: [{ choices }],
+		...(choices.some((choice) => choice.disabled) ? { footer: switchLine() } : {}),
+	});
+};
+
+/**
+ * Takes the project out of yours, or, unless this phone may (`lets`), says
+ * in the sheet where to turn its switch on.
+ */
+export const takeProjectOut = (services: Services, project: Project, lets: boolean): void => {
+	const choice = takeOut(services, project);
+	if (lets) choice.pick();
+	else showSheet(gatedPage(project.name, choice, lets));
+};
 
 /** Opens the hidden projects, each with a way to show it again. */
 export const openHiddenProjects = (services: Services, projects: readonly Project[]): void =>

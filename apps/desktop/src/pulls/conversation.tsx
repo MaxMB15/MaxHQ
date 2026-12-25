@@ -18,18 +18,18 @@ import { cn } from "@/lib/utils";
 import { PRIMARY, SECONDARY, StatusNote } from "@/settings/controls";
 import type { Agent, PullComment } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
+import { useActing } from "@maxhq/shared/pulls/acting";
+import { replyKey, useWritten } from "@maxhq/shared/pulls/written";
 import { reviewerAt } from "@maxhq/shared/pulls/devices";
 import { type CommentThread, threadsOf } from "@maxhq/shared/pulls/threads";
 import { commentSnippet } from "@maxhq/shared/pulls/to-agent";
 import { formatWhen } from "@maxhq/shared/status/format";
 import type { ShownPull } from "@maxhq/shared/ui/store";
 
-import { useActing } from "./acting";
-import { notesKey } from "./line-notes";
 import { OutLink } from "./look";
 import { AddToMessage, Quiet, SMALL, Status, useReaders, useShownPage } from "./parts";
 import { useCommentOnPull, usePull, usePullComments, useResolveThread } from "./queries";
-import { useWritten, Writing } from "./writing";
+import { Writing } from "./writing";
 
 /** The box a reply is written in. */
 const Reply = ({
@@ -180,7 +180,7 @@ const Thread = ({
 					))}
 					{!acts ? null : replying ? (
 						<Reply
-							textKey={`${notesKey(shown.key)}/${id}`}
+							textKey={replyKey(shown.key, id)}
 							busy={reply.isPending}
 							onSend={(body) =>
 								follow(reply.mutateAsync({ pull: at, thread: id, body }))

@@ -43,6 +43,7 @@ use crate::testing::TempDir;
 
 mod channel;
 mod fork;
+mod mcp;
 mod release;
 
 const THREAD: &str = "01a17276-be5d-7bb1-8561-9ac24632a961";

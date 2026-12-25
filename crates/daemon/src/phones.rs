@@ -59,6 +59,12 @@ pub const PHONE_CANT: &str = concat!(
     maxhq_core::the_computer!(),
     "'s Settings, under Phones."
 );
+/// The refusal for a plan that gives an agent a permission, to any phone.
+pub const PHONE_CANT_GRANT: &str = concat!(
+    "A phone can't give an agent a permission. Confirm this plan on ",
+    maxhq_core::the_computer!(),
+    "."
+);
 /// How long a one-time pairing key works.
 pub const PAIR_WITHIN: Duration = Duration::from_secs(10 * 60);
 /// The refusal for a pairing that no longer waits.

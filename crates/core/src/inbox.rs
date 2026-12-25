@@ -57,9 +57,13 @@ pub fn apply(inbox: &Inbox, change: &InboxChange, now: Timestamp) -> Inbox {
         InboxChange::KeepLoaded { on } => next.keep_loaded = *on,
         InboxChange::FullSpeed { on } => next.full_speed = *on,
         InboxChange::CompactAt { tokens } => next.compact_at = *tokens,
+        InboxChange::Notify { level } => next.notify = *level,
         InboxChange::Restore { inbox } => {
-            let cleared = next.cleared;
+            let (cleared, notify) = (next.cleared, next.notify);
             next = inbox.clone();
+            // An undo of a settle isn't about its notifications, and a
+            // client from before them would leave your pick out.
+            next.notify = notify;
             if !is_snoozed(&next, now) {
                 next.snoozed_until = None;
                 next.snoozed_at = None;
@@ -117,6 +121,16 @@ pub fn on_message(inbox: &mut Inbox) {
 /// ended, even before `maxd` clears it.
 pub fn is_snoozed(inbox: &Inbox, now: Timestamp) -> bool {
     inbox.snoozed_until.is_some_and(|until| until > now)
+}
+
+/// Whether the agent with this inbox has left the sidebar's lists: it has
+/// been settled for a day, the time after which the sidebar folds an idle
+/// agent away as older. Until then you may still be about to bring it back,
+/// and a settled agent you snoozed comes back by itself.
+pub fn has_left(inbox: &Inbox, now: Timestamp) -> bool {
+    let settled = inbox.settled.as_ref();
+    settled.is_some_and(|settled| now.0.saturating_sub(settled.at.0) > DAY_MS)
+        && !is_snoozed(inbox, now)
 }
 
 /// Whether an agent that turns to this activity wakes from its snooze
@@ -271,6 +285,8 @@ mod tests {
             ended_with: None,
             cli: None,
             queued_switch: None,
+            mcp: None,
+            notify: None,
         }
     }
 
@@ -282,6 +298,26 @@ mod tests {
             }),
             ..Inbox::default()
         }
+    }
+
+    #[test]
+    fn an_agent_leaves_the_sidebar_a_day_after_it_settled() {
+        let settled = |days| Inbox {
+            settled: Some(Settled {
+                at: at(days),
+                by: Settler::You,
+            }),
+            ..Inbox::default()
+        };
+        assert!(!has_left(&Inbox::default(), NOW));
+        assert!(!has_left(&settled(0), NOW));
+        assert!(!has_left(&settled(1), NOW));
+        assert!(has_left(&settled(2), NOW));
+        let snoozed = Inbox {
+            snoozed_until: Some(NOW.after(std::time::Duration::from_secs(60))),
+            ..settled(2)
+        };
+        assert!(!has_left(&snoozed, NOW));
     }
 
     #[test]
@@ -548,6 +584,8 @@ mod tests {
             last_run: None,
             approval_asked: None,
             by_dispatcher: false,
+            check: None,
+            quiet: None,
         };
         let (mac, devbox) = (DeviceId::derive("mac"), DeviceId::derive("devbox"));
         let (here, there) = (AgentId::derive("here"), AgentId::derive("there"));
@@ -614,6 +652,7 @@ mod tests {
                 level: 1,
                 wake: false,
                 container: None,
+                notify: Default::default(),
             }),
             ..agent(Activity::Idle, 0)
         }

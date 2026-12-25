@@ -150,6 +150,9 @@ uuid_ids! {
     /// from the device that watches, the repository, the run, its attempt
     /// and the environment.
     RunGateId;
+    /// A PR you had its forge merge by itself, derived from the device that
+    /// did it for you and the PR.
+    MergeWaitId;
 }
 
 /// The boot a device or container is on.

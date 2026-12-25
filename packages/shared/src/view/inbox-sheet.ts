@@ -10,6 +10,8 @@ import { t } from "../i18n";
 
 import type { AgentId } from "../bindings";
 
+import type { NotifyMenu } from "../notices/quiet";
+
 import type { InboxChoice, InboxMenu } from "./inbox-actions";
 
 /** One line of the sheet. */
@@ -22,13 +24,14 @@ export type InboxSheetEntry =
 			/** "Until the limit resets", offered beside the times when it applies. */
 			readonly untilLimit: InboxChoice | null;
 	  }
+	| { readonly kind: "notify"; readonly label: string; readonly menu: NotifyMenu }
 	| { readonly kind: "rename"; readonly label: string }
 	| { readonly kind: "delete"; readonly label: string };
 
 /**
  * The sheet's lines, top to bottom: Pin or Unpin, Snooze or Wake, Settle
- * or Unsettle, auto-settle, continuing after a usage limit, Rename and
- * Delete. `menu` is null where the
+ * or Unsettle, auto-settle, continuing after a usage limit, which
+ * notifications reach you, Rename and Delete. `menu` is null where the
  * agent's device keeps no inbox, which leaves Rename and Delete.
  */
 export const inboxSheet = (menu: InboxMenu | null, deletable: boolean): InboxSheetEntry[] => {
@@ -48,6 +51,8 @@ export const inboxSheet = (menu: InboxMenu | null, deletable: boolean): InboxShe
 		change(menu.autoSettleOn, t("Turn on auto-settle"));
 		change(menu.continueOff, t("Don't continue after the limit"));
 		change(menu.continueOn, t("Continue after the limit"));
+		if (menu.notify)
+			entries.push({ kind: "notify", label: t("Notifications"), menu: menu.notify });
 	}
 	entries.push({ kind: "rename", label: t("Rename") });
 	if (deletable) entries.push({ kind: "delete", label: t("Delete agent") });

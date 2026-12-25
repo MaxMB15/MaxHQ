@@ -31,6 +31,7 @@ use crate::ids::{
 use crate::leases::TestHostSettings;
 use crate::local_models::{LocalModelSettings, LocalRun};
 use crate::netaccess::NetworkAccessSettings;
+use crate::notify::{AgentNotify, NotifyLevel, NotifySettings};
 use crate::pulls::{PullKey, PullLink};
 use crate::time::Timestamp;
 
@@ -110,6 +111,12 @@ pub struct Device {
     /// [`crate::message::MAC_SERVICE_SINCE`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mac_service: Option<MacService>,
+    /// The disks that run short of room, of the one with MaxHQ's data and
+    /// those the device's agents work on. Empty while they all have some,
+    /// and from a `maxd` older than [`crate::message::LOW_DISKS_SINCE`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[specta(optional)]
+    pub low_disks: Vec<crate::disks::LowDisk>,
 }
 
 /// The service that runs `maxd` on a Mac.
@@ -274,9 +281,34 @@ pub enum CloneState {
     Failed {
         /// What git said, with credentials taken out of URLs.
         reason: String,
+        /// What that means, for what to do about it, when `maxd` can tell.
+        /// One from before [`crate::message::CLONE_URL_SINCE`] leaves it out.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<CloneProblem>,
     },
     /// You stopped the clone, and its partial folder is gone.
     Canceled,
+}
+
+/// What kept git from cloning a repository.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CloneProblem {
+    /// The server asked for a sign-in, and none on the device will do. Most
+    /// ask for one before they say that a repository isn't there.
+    SignIn,
+    /// The server has no such repository, at least not for this device.
+    NotFound,
+    /// SSH doesn't trust the server: it never connected there, or its key
+    /// changed.
+    HostKey,
+    /// The device didn't get to the server, or lost it.
+    Network,
+    /// The disk is full.
+    Space,
+    /// One this build doesn't know.
+    #[default]
+    Unknown,
 }
 
 impl Serialize for CloneState {
@@ -292,6 +324,8 @@ impl Serialize for CloneState {
             },
             Failed {
                 reason: &'a str,
+                #[serde(skip_serializing_if = "Option::is_none")]
+                why: Option<CloneProblem>,
             },
             Canceled,
             #[serde(rename = "cancelled")]
@@ -308,7 +342,7 @@ impl Serialize for CloneState {
                 percent,
                 stalled,
             },
-            Self::Failed { reason } => Wire::Failed { reason },
+            Self::Failed { reason, why } => Wire::Failed { reason, why: *why },
             Self::Canceled if crate::spelling::old() => Wire::OldCanceled,
             Self::Canceled => Wire::Canceled,
         }
@@ -330,6 +364,8 @@ impl<'de> Deserialize<'de> for CloneState {
             },
             Failed {
                 reason: String,
+                #[serde(default, deserialize_with = "crate::tolerant::or_default")]
+                why: Option<CloneProblem>,
             },
             #[serde(alias = "cancelled")]
             Canceled,
@@ -345,7 +381,7 @@ impl<'de> Deserialize<'de> for CloneState {
                 percent,
                 stalled,
             },
-            Wire::Failed { reason } => Self::Failed { reason },
+            Wire::Failed { reason, why } => Self::Failed { reason, why },
             Wire::Canceled => Self::Canceled,
         })
     }
@@ -554,6 +590,21 @@ pub struct ProjectSettings {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[specta(optional)]
     pub save_large: bool,
+    /// The commands you saved for this project, in the order you gave them,
+    /// which clients show as buttons. Only
+    /// [`crate::message::ClientMessage::SetProjectCommands`] changes them,
+    /// and `maxd` ignores what a client sends here. Left out, it reads as
+    /// none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[specta(optional)]
+    pub commands: Vec<crate::project_commands::ProjectCommand>,
+    /// Which notifications of this project's agents reach you, or none for
+    /// the device's setting. Only
+    /// [`crate::message::ClientMessage::SetProjectNotify`] changes it, and
+    /// `maxd` ignores what a client sends here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub notify: Option<NotifyLevel>,
 }
 
 /// The workflow variables you allowed for a project's agents on a device.
@@ -1033,7 +1084,7 @@ pub struct Agent {
     /// works or waits. Opening the agent clears it. Unset for sub-agents,
     /// and from a `maxd` from before [`crate::message::STATUSES_SINCE`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub update: Option<UpdateMark>,
+    pub update: Option<Box<UpdateMark>>,
     /// The worktree on your computer `maxd` made that the agent runs in, or
     /// none for one that runs anywhere else, a sub-agent, and an agent of a
     /// `maxd` from before [`crate::message::WORKTREES_SINCE`].
@@ -1058,6 +1109,18 @@ pub struct Agent {
     /// [`crate::message::QUEUED_SWITCH_SINCE`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queued_switch: Option<Box<crate::switching::QueuedSwitch>>,
+    /// The MCP servers its CLI is set up with, and whether each one's tools
+    /// reach it. Unset for sub-agents, for a CLI that has none or doesn't
+    /// say, and from a `maxd` from before
+    /// [`crate::message::MCP_STATUS_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp: Option<Box<crate::mcp::AgentMcp>>,
+    /// Which of its notifications reach you and what settled that, unless
+    /// all of them do. Unset for sub-agents, which never alert, and from a
+    /// `maxd` from before [`crate::message::QUIET_AGENTS_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub notify: Option<AgentNotify>,
 }
 
 /// An update an agent posted with `post_update`, which marks its row until
@@ -1071,6 +1134,14 @@ pub struct UpdateMark {
 }
 
 impl Agent {
+    /// The MCP servers its CLI is set up with, in the CLI's order.
+    #[must_use]
+    pub fn mcp_servers(&self) -> &[crate::mcp::McpServer] {
+        self.mcp
+            .as_ref()
+            .map_or(&[][..], |mcp| mcp.servers.as_slice())
+    }
+
     /// Shapes the agent for a client speaking `protocol`, which can't read
     /// a newer activity: an older one would drop the whole agent. A waiting
     /// agent reads as idle there, with what it waits on in
@@ -1155,6 +1226,13 @@ pub struct Inbox {
     /// out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compact_at: Option<u32>,
+    /// Which of its notifications you picked to get, whatever its project,
+    /// its device or the agent that started it says. None leaves it to
+    /// them. A `maxd` from before [`crate::message::QUIET_AGENTS_SINCE`]
+    /// leaves it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub notify: Option<NotifyLevel>,
 }
 
 impl Inbox {
@@ -1287,6 +1365,13 @@ pub enum InboxChange {
         /// The size in tokens, 0 for the model's own point, or none for
         /// the device's default.
         tokens: Option<u32>,
+    },
+    /// Sets [`Inbox::notify`]. A `maxd` before
+    /// [`crate::message::QUIET_AGENTS_SINCE`] refuses it.
+    Notify {
+        /// What reaches you, or none to leave it to the agent's project,
+        /// its device and the agent that started it.
+        level: Option<NotifyLevel>,
     },
     /// Puts back the inbox an undo restores. A snooze that has ended since
     /// stays ended, and restoring a settled inbox settles the agent as
@@ -1615,9 +1700,10 @@ pub struct DeviceSettings {
     /// [`crate::message::DISPATCHER_CHATS_SINCE`] leaves it out.
     #[serde(default = "default_chat_gap_minutes")]
     pub chat_gap_minutes: u16,
-    /// How many hours before a banked Codex reset expires this device's
-    /// `maxd` sends a notice, or 0 for none. A `maxd` from before
-    /// [`crate::message::RESET_NOTICE_SINCE`] leaves it out and sends none.
+    /// How many hours before a banked Codex reset, or a Claude reset you
+    /// noted, expires this device's `maxd` sends a notice, or 0 for none. A
+    /// `maxd` from before [`crate::message::RESET_NOTICE_SINCE`] leaves it
+    /// out and sends none.
     #[serde(default = "default_reset_notice_hours")]
     pub reset_notice_hours: u16,
     /// Whether Claude Code agents on this device may use the claude.ai
@@ -1795,6 +1881,34 @@ pub struct DeviceSettings {
         skip_serializing_if = "crate::clean_up::CleanUpSettings::is_default"
     )]
     pub clean_up: crate::clean_up::CleanUpSettings,
+    /// Days the files in an agent's conversation stay on this device once
+    /// the agent has left the sidebar, from 1 to
+    /// [`ATTACHMENT_MAX_DAYS`], or 0 to keep them forever. They're the ones
+    /// you attached, and the pictures and pages it showed. A `maxd` from
+    /// before [`crate::message::ATTACHMENT_DAYS_SINCE`] leaves it out and
+    /// keeps them all.
+    #[serde(default = "default_attachment_days")]
+    pub attachment_days: u16,
+    /// The resets you noted on this device's Claude accounts, one note for
+    /// each account at most. Claude Code tells other programs nothing about
+    /// the resets it holds, so these are your word for it. A `maxd` from
+    /// before [`crate::message::CLAUDE_RESETS_SINCE`] leaves it out and
+    /// keeps none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reset_notes: Vec<ResetNote>,
+    /// Whether the branch that a new worktree starts from is fetched first,
+    /// so an agent starts from the remote's newest commit. A `maxd` from
+    /// before [`crate::message::FETCHED_WORKTREES_SINCE`] leaves it out and
+    /// fetches none. A setting of its own, so an older app saving
+    /// [`Self::worktrees`] can't turn it back on.
+    #[serde(default = "yes")]
+    pub fetch_worktrees: bool,
+    /// Which notifications of this device's agents reach you, and whether
+    /// an agent may start one whose don't. A `maxd` from before
+    /// [`crate::message::QUIET_AGENTS_SINCE`] leaves it out and passes every
+    /// one on, though it reads as the defaults here.
+    #[serde(default, skip_serializing_if = "NotifySettings::is_default")]
+    pub notify: NotifySettings,
 }
 
 impl DeviceSettings {
@@ -1856,6 +1970,10 @@ impl DeviceSettings {
             cli_updates,
             chatgpt_sessions,
             clean_up,
+            attachment_days,
+            reset_notes,
+            fetch_worktrees,
+            notify,
         } = self;
         let differs = |same: &dyn Fn(&Self) -> bool| old.is_none_or(|old| !same(old));
         let mut changes = Vec::new();
@@ -2102,6 +2220,26 @@ impl DeviceSettings {
         if differs(&|old| old.clean_up == *clean_up) {
             changes.push(Change::CleanUp { value: *clean_up });
         }
+        if differs(&|old| old.attachment_days == *attachment_days) {
+            changes.push(Change::AttachmentDays {
+                value: *attachment_days,
+            });
+        }
+        if differs(&|old| old.reset_notes == *reset_notes) {
+            changes.push(Change::ResetNotes {
+                value: reset_notes.clone(),
+            });
+        }
+        if differs(&|old| old.fetch_worktrees == *fetch_worktrees) {
+            changes.push(Change::FetchWorktrees {
+                value: *fetch_worktrees,
+            });
+        }
+        if differs(&|old| old.notify == *notify) {
+            changes.push(Change::Notify {
+                value: notify.clone(),
+            });
+        }
         changes
     }
 
@@ -2174,6 +2312,10 @@ impl DeviceSettings {
                 self.normalize_tool_updates();
             }
             DeviceSettingChange::CleanUp { value } => self.clean_up = value,
+            DeviceSettingChange::AttachmentDays { value } => self.attachment_days = value,
+            DeviceSettingChange::ResetNotes { value } => self.reset_notes = value,
+            DeviceSettingChange::FetchWorktrees { value } => self.fetch_worktrees = value,
+            DeviceSettingChange::Notify { value } => self.notify = value,
         }
     }
 
@@ -2198,6 +2340,7 @@ impl DeviceSettings {
         self.move_limits = self.move_limits.in_range();
         self.saved_files = self.saved_files.in_range();
         self.clean_up = self.clean_up.in_range();
+        self.attachment_days = self.attachment_days.min(ATTACHMENT_MAX_DAYS);
         self.workflow_quiet_minutes = self.workflow_quiet_minutes.min(WORKFLOW_QUIET_MAX_MINUTES);
         self.remembered_addresses = self.remembered_addresses.in_range();
         self.repeat_alert_minutes = self.repeat_alert_minutes.min(REPEAT_ALERT_MAX_MINUTES);
@@ -2329,6 +2472,10 @@ impl DeviceSettingChange {
             Self::CheckoutFolder { .. } => crate::message::MOVE_MAKES_SINCE,
             Self::CliUpdates { .. } => crate::message::CLI_UPDATES_SINCE,
             Self::CleanUp { .. } => crate::message::CLEAN_UP_SINCE,
+            Self::AttachmentDays { .. } => crate::message::ATTACHMENT_DAYS_SINCE,
+            Self::ResetNotes { .. } => crate::message::CLAUDE_RESETS_SINCE,
+            Self::FetchWorktrees { .. } => crate::message::FETCHED_WORKTREES_SINCE,
+            Self::Notify { .. } => crate::message::QUIET_AGENTS_SINCE,
             _ => 26,
         }
     }
@@ -2602,6 +2749,53 @@ pub enum DeviceSettingChange {
         /// What it becomes.
         value: crate::clean_up::CleanUpSettings,
     },
+    /// See [`DeviceSettings::notify`].
+    Notify {
+        /// What they become.
+        value: NotifySettings,
+    },
+    /// See [`DeviceSettings::fetch_worktrees`].
+    FetchWorktrees {
+        /// What it becomes.
+        value: bool,
+    },
+    /// See [`DeviceSettings::attachment_days`].
+    AttachmentDays {
+        /// What it becomes.
+        value: u16,
+    },
+    /// See [`DeviceSettings::reset_notes`].
+    ResetNotes {
+        /// What they become.
+        value: Vec<ResetNote>,
+    },
+}
+
+/// Resets you noted on a Claude account, as Claude's Usage page shows them.
+/// Since [`crate::message::CLAUDE_RESETS_SINCE`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct ResetNote {
+    /// The account that has them.
+    pub account: AccountId,
+    /// How many there are.
+    pub count: u32,
+    /// When they expire, or none for never. The note goes then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub expires_at: Option<Timestamp>,
+    /// When `maxd` saw one of the account's limits refilled, until you say
+    /// whether that used one of these.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub refilled_at: Option<Timestamp>,
+}
+
+impl ResetNote {
+    /// Whether it still stands at `now`: it has a reset that hasn't expired.
+    #[must_use]
+    pub fn stands(&self, now: Timestamp) -> bool {
+        self.count > 0 && self.expires_at.is_none_or(|at| at > now)
+    }
 }
 
 /// What `maxd` does when an agent needs access it doesn't have.
@@ -2746,6 +2940,13 @@ pub const DEFAULT_REPEAT_ALERT_MINUTES: u16 = 10;
 /// The longest [`DeviceSettings::repeat_alert_minutes`] keeps: a day.
 pub const REPEAT_ALERT_MAX_MINUTES: u16 = 24 * 60;
 
+/// The files in a conversation stay for 90 days after its agent left the
+/// sidebar unless you pick otherwise.
+pub const DEFAULT_ATTACHMENT_DAYS: u16 = 90;
+
+/// The most days [`DeviceSettings::attachment_days`] counts: ten years.
+pub const ATTACHMENT_MAX_DAYS: u16 = 3650;
+
 /// An agent keeps its newest 256 items in memory unless you pick otherwise.
 pub const DEFAULT_MEMORY_ITEMS: u16 = 256;
 
@@ -2798,6 +2999,10 @@ fn default_workflow_quiet_minutes() -> u16 {
 
 fn default_repeat_alert_minutes() -> u16 {
     DEFAULT_REPEAT_ALERT_MINUTES
+}
+
+fn default_attachment_days() -> u16 {
+    DEFAULT_ATTACHMENT_DAYS
 }
 
 fn default_compact_at() -> u32 {
@@ -3140,6 +3345,19 @@ mod tests {
         assert_eq!(sent, old);
         agent.asleep = true;
         assert_eq!(serde_json::to_value(&agent).unwrap()["asleep"], json!(true));
+        // Nor does it say anything about its MCP servers. One in a state
+        // this build doesn't know leaves the rest of the list.
+        assert!(agent.mcp_servers().is_empty());
+        let mut newer = old;
+        newer["mcp"] = json!({"servers": [
+            {"name": "docs", "state": "connected"},
+            {"name": "db", "state": "dreaming"},
+        ]});
+        let agent: Agent = serde_json::from_value(newer).unwrap();
+        let names: Vec<&str> = (agent.mcp_servers().iter())
+            .map(|server| server.name.as_str())
+            .collect();
+        assert_eq!(names, ["docs"]);
     }
 
     #[test]
@@ -3322,6 +3540,30 @@ mod tests {
     }
 
     #[test]
+    fn old_device_settings_keep_attachments_for_90_days() {
+        let old = json!({
+            "device": DeviceId::derive("d"),
+            "default_permission": "auto",
+            "workspace_network": null,
+            "workspace_pool": null,
+        });
+        let settings: DeviceSettings = serde_json::from_value(old).unwrap();
+        assert_eq!(settings.attachment_days, 90);
+        let forever = DeviceSettingChange::AttachmentDays { value: 0 };
+        assert_eq!(
+            serde_json::to_value(&forever).unwrap(),
+            json!({ "field": "attachment_days", "value": 0 })
+        );
+        assert_eq!(forever.since(), crate::message::ATTACHMENT_DAYS_SINCE);
+        let mut changed = settings.clone();
+        changed.change(forever.clone());
+        assert_eq!(changed.changes_from(Some(&settings)), [forever]);
+        assert_eq!(changed.clone().clamped().attachment_days, 0);
+        changed.attachment_days = u16::MAX;
+        assert_eq!(changed.clamped().attachment_days, ATTACHMENT_MAX_DAYS);
+    }
+
+    #[test]
     fn a_quiet_workflow_run_shows_after_an_hour_until_you_pick_otherwise() {
         let old = json!({
             "device": DeviceId::derive("d"),
@@ -3397,6 +3639,32 @@ mod tests {
     }
 
     #[test]
+    fn a_new_worktrees_branch_is_fetched_until_you_turn_it_off() {
+        let old = json!({
+            "device": DeviceId::derive("d"),
+            "default_permission": "auto",
+            "workspace_network": null,
+            "workspace_pool": null,
+        });
+        let settings: DeviceSettings = serde_json::from_value(old).unwrap();
+        assert!(settings.fetch_worktrees);
+        let off = DeviceSettingChange::FetchWorktrees { value: false };
+        assert_eq!(
+            serde_json::to_value(&off).unwrap(),
+            json!({ "field": "fetch_worktrees", "value": false })
+        );
+        assert_eq!(off.since(), crate::message::FETCHED_WORKTREES_SINCE);
+        let mut changed = settings.clone();
+        changed.change(off.clone());
+        assert_eq!(changed.changes_from(Some(&settings)), [off]);
+        // An older app that saves the worktree settings leaves it off.
+        changed.change(DeviceSettingChange::Worktrees {
+            value: Default::default(),
+        });
+        assert!(!changed.fetch_worktrees);
+    }
+
+    #[test]
     fn a_repeated_alert_stays_quiet_ten_minutes_until_you_pick_otherwise() {
         let old = json!({
             "device": DeviceId::derive("d"),
@@ -3459,6 +3727,53 @@ mod tests {
         assert_eq!(changed.changes_from(Some(&settings)), [longer]);
         changed.gitlab_containers.token_days = 0;
         assert_eq!(changed.clamped().gitlab_containers.token_days, 1);
+    }
+
+    #[test]
+    fn a_device_keeps_no_noted_resets_until_you_note_one() {
+        let old = json!({
+            "device": DeviceId::derive("d"),
+            "default_permission": "auto",
+            "workspace_network": null,
+            "workspace_pool": null,
+        });
+        let settings: DeviceSettings = serde_json::from_value(old).unwrap();
+        assert_eq!(settings.reset_notes, []);
+        assert!(serde_json::to_value(&settings)
+            .unwrap()
+            .get("reset_notes")
+            .is_none());
+        let account = AccountId::derive("claude");
+        let note = ResetNote {
+            account,
+            count: 1,
+            expires_at: Some(Timestamp(1_000)),
+            refilled_at: None,
+        };
+        let noted = DeviceSettingChange::ResetNotes {
+            value: vec![note.clone()],
+        };
+        assert_eq!(
+            serde_json::to_value(&noted).unwrap(),
+            json!({
+                "field": "reset_notes",
+                "value": [{ "account": account, "count": 1, "expires_at": 1_000 }],
+            })
+        );
+        assert_eq!(noted.since(), crate::message::CLAUDE_RESETS_SINCE);
+        const { assert!(crate::message::CLAUDE_RESETS_SINCE <= crate::PROTOCOL_VERSION) };
+        let mut changed = settings.clone();
+        changed.change(noted.clone());
+        assert_eq!(changed.changes_from(Some(&settings)), [noted]);
+
+        assert!(note.stands(Timestamp(999)));
+        assert!(!note.stands(Timestamp(1_000)), "it goes at its date");
+        let never = ResetNote {
+            expires_at: None,
+            ..note.clone()
+        };
+        assert!(never.stands(Timestamp(u64::MAX)));
+        assert!(!ResetNote { count: 0, ..note }.stands(Timestamp(0)));
     }
 
     #[test]

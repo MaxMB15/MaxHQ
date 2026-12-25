@@ -3,8 +3,11 @@
 
 // The pickers that say where a task's new agent runs and as what, as the
 // desktop's: the project or a local folder, the workspace or device, the
-// login, model and mode, and the folder's field when it runs in one. Auto
-// asks the first time you pick it, as it does everywhere on the phone.
+// login, model and mode, and the folder's field when it runs in one. The New
+// agent form can also clone a repository first. Auto asks the first time you
+// pick it, as it does everywhere on the phone.
+
+import type { ReactNode } from "react";
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -35,6 +38,8 @@ import { Picker } from "./Picker";
 
 // The place picker's entry for a folder, which no project ID can match.
 const FOLDER = "*folder";
+/** Its entry for a repository no device has yet. */
+const CLONE = "*clone";
 
 const askAuto = (yes: () => void) => confirm(AUTO_QUESTION, AUTO_QUESTION.action, yes);
 
@@ -45,12 +50,18 @@ export const AgentPickers = ({
 	resolved: r,
 	now,
 	onPick,
+	clone,
+	children,
 }: {
 	view: ViewState;
 	choices: Choices;
 	resolved: Resolved;
 	now: number;
 	onPick: (patch: Partial<Choices>) => void;
+	/** Whether the fields that clone a repository show instead of the rest, for a form that has them. */
+	clone?: { readonly open: boolean; readonly show: (open: boolean) => void };
+	/** Those fields. */
+	children?: ReactNode;
 }) => {
 	const { t } = useI18n();
 	const folder = r.place === "folder";
@@ -58,19 +69,39 @@ export const AgentPickers = ({
 	const places: Option[] = [
 		...projectOptions(view, r.project).map((o) => ({ ...o, group: t("Projects") })),
 		{ value: FOLDER, label: t("Use a local folder"), detail: t("On any connected device") },
+		...(clone
+			? [
+					{
+						value: CLONE,
+						label: t("Clone a repository…"),
+						detail: t("From GitHub, GitLab or any address"),
+					},
+				]
+			: []),
 	];
+	const place = (
+		<Picker
+			label={t("Project")}
+			value={clone?.open ? CLONE : folder ? FOLDER : (r.project ?? "")}
+			options={places}
+			onChange={(value) => {
+				clone?.show(value === CLONE);
+				if (value === FOLDER) onPick({ place: "folder" });
+				else if (value !== CLONE)
+					onPick({ place: "project", project: value, workspace: null });
+			}}
+		/>
+	);
+	if (clone?.open)
+		return (
+			<>
+				{place}
+				{children}
+			</>
+		);
 	return (
 		<>
-			<Picker
-				label={t("Project")}
-				value={folder ? FOLDER : (r.project ?? "")}
-				options={places}
-				onChange={(value) =>
-					value === FOLDER
-						? onPick({ place: "folder" })
-						: onPick({ place: "project", project: value, workspace: null })
-				}
-			/>
+			{place}
 			{folder ? (
 				<Picker
 					label={t("Device")}

@@ -53,17 +53,34 @@ impl Stop {
 pub trait GroupExt {
     /// Makes the child the leader of a new group.
     fn own_group(&mut self) -> &mut Self;
+
+    /// Makes the child the leader of a new session, which is a group of its
+    /// own too, with no terminal. What asks for a password at one, as
+    /// `sudo` and `ssh` do, then fails at once, where in a group alone it
+    /// would wait for an answer at the terminal this process runs in, if it
+    /// has one. Windows has no sessions, so there it's
+    /// [`GroupExt::own_group`].
+    fn own_session(&mut self) -> &mut Self;
 }
 
 impl GroupExt for std::process::Command {
     fn own_group(&mut self) -> &mut Self {
         imp::own_group(self)
     }
+
+    fn own_session(&mut self) -> &mut Self {
+        imp::own_session(self)
+    }
 }
 
 impl GroupExt for tokio::process::Command {
     fn own_group(&mut self) -> &mut Self {
         imp::own_group_tokio(self)
+    }
+
+    fn own_session(&mut self) -> &mut Self {
+        imp::own_session(self.as_std_mut());
+        self
     }
 }
 
@@ -415,6 +432,25 @@ mod tests {
             let pid = child.id().unwrap();
             let _group = adopt(pid).unwrap();
             assert_eq!(cmdline(pid).await.unwrap().as_deref(), Some("sleep 30"));
+            stop_group(pid, Stop::Hard).unwrap();
+            assert!(!child.wait().await.unwrap().success());
+        });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_session_of_its_own_has_no_terminal_and_stops_together() {
+        let _forks = crate::forks();
+        crate::block_on(async {
+            let mut child = tokio::process::Command::new("sleep")
+                .arg("30")
+                .own_session()
+                .spawn()
+                .unwrap();
+            let pid = child.id().unwrap();
+            let _group = adopt(pid).unwrap();
+            let leader = rustix::process::Pid::from_raw(i32::try_from(pid).unwrap());
+            assert_eq!(rustix::process::getsid(leader).ok(), leader);
             stop_group(pid, Stop::Hard).unwrap();
             assert!(!child.wait().await.unwrap().success());
         });

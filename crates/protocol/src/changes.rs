@@ -204,6 +204,13 @@ pub struct ChangedFile {
     pub untracked: bool,
     /// Whether a merge left it in conflict.
     pub conflict: bool,
+    /// Whether it looks like it holds a secret, by its name or a folder's.
+    /// Nothing but its name goes to a model that writes a draft. A `maxd`
+    /// from before [`crate::message::WRITE_DRAFT_SINCE`] leaves this out,
+    /// so a client drafts nothing from its files.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
+    pub secret: bool,
     /// Stands for the file as it is on disk. While it and
     /// [`Changes::against`] stay the same, so does the patch. None when
     /// the file isn't there.

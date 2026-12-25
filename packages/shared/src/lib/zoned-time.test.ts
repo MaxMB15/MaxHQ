@@ -3,7 +3,42 @@
 
 import { describe, expect, it } from "vitest";
 
-import { clockGap, dateAtTime, knownZone, parseTime, timeOfDay } from "./zoned-time";
+import {
+	clockGap,
+	dateAtTime,
+	dayOf,
+	knownZone,
+	momentOn,
+	parseTime,
+	timeOfDay,
+} from "./zoned-time";
+
+describe("a day and a time in a zone", () => {
+	const on = (day: string, time: string, zone = "Europe/Amsterdam") =>
+		momentOn(day, time, zone)?.toISOString() ?? null;
+
+	it("names a moment, which shows the same day and time back", () => {
+		expect(on("2026-07-01", "18:00")).toBe("2026-07-01T16:00:00.000Z");
+		expect(on("2026-12-01", "18:00")).toBe("2026-12-01T17:00:00.000Z");
+		expect(on("2026-07-01", "08:00", "Asia/Tokyo")).toBe("2026-06-30T23:00:00.000Z");
+		const moment = new Date("2026-06-30T23:00:00Z");
+		expect(dayOf(moment, "Asia/Tokyo")).toBe("2026-07-01");
+		expect(dayOf(moment, "America/New_York")).toBe("2026-06-30");
+	});
+
+	it("has none in the hour the clocks skip, and the first of two in the one they repeat", () => {
+		expect(on("2026-03-29", "02:30")).toBeNull();
+		expect(on("2026-03-29", "03:30")).toBe("2026-03-29T01:30:00.000Z");
+		expect(on("2026-10-25", "02:30")).toBe("2026-10-25T00:30:00.000Z");
+		expect(on("2026-11-01", "01:15", "America/New_York")).toBe("2026-11-01T05:15:00.000Z");
+	});
+
+	it("has none for what a half-filled field gives", () => {
+		expect(on("", "18:00")).toBeNull();
+		expect(on("2026-07-01", "")).toBeNull();
+		expect(on("2026-02-31", "18:00")).toBeNull();
+	});
+});
 
 describe("zoned time", () => {
 	it("reads the time of day on the zone's clock", () => {

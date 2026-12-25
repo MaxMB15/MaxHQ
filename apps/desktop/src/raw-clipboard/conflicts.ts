@@ -106,9 +106,11 @@ export const conflictsOf = (edit: ClipboardEdit, keys: RawKeys, forms: UsualForm
 /**
  * What else a key you gave the shortcut `id` does, in words, or nothing
  * while it's free. `raw` and `forms` are the raw text keys as they're set.
+ * No `id` is for a key that's none of the app's shortcuts, such as a
+ * project command's.
  */
 export const shortcutConflicts = (
-	id: ShortcutId,
+	id: ShortcutId | null,
 	chord: Chord,
 	raw: RawKeys,
 	forms: UsualForms

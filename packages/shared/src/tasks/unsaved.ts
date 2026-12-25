@@ -31,7 +31,7 @@ export type UnsavedTasks = {
 
 /** The parts of a task its editor changes, to compare. */
 const edited = (task: Task | null): string =>
-	JSON.stringify(task && [task.name, task.prompt, task.trigger, task.target]);
+	JSON.stringify(task && [task.name, task.prompt, task.trigger, task.target, task.check ?? null]);
 
 /** None yet. */
 export const createUnsavedTasks = (): UnsavedTasks => {

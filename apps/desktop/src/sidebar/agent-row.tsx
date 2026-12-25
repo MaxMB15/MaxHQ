@@ -45,6 +45,7 @@ import { AgentConnectionDot, ClockedActivityDot } from "@/components/status/agen
 import { RowUsageChip } from "@/agent-limits/usage-chip";
 import { holdsCommand } from "@/layout/shortcuts";
 import { cn } from "@/lib/utils";
+import { QuietBell } from "@/notify/quiet-bell";
 import { SmallPullChips } from "@/pulls/chip";
 import { RowRunChipFor } from "@/workflow/containers";
 import type { Agent, Timestamp } from "@maxhq/shared/bindings";
@@ -454,6 +455,7 @@ const RowView = ({
 					<RowRunChipFor agent={agent.id} />
 					<RowUsageChip usage={agent.usage} />
 				</span>
+				<QuietBell agent={agent} />
 				<SmallPullChips agent={agent} />
 				{toDo > 0 ? (
 					// Actions it asked of you, beside its spinner while it works on.

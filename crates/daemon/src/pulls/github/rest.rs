@@ -386,6 +386,11 @@ pub trait GithubPulls: Send + Sync {
         number: u64,
     ) -> BoxFuture<'a, Result<Pull, GithubError>>;
 
+    /// Has the next [`GithubPulls::pull`] of the PR ask GitHub, however
+    /// recent the last one was. That still costs nothing when it's as it
+    /// was.
+    fn doubt(&self, repo: &RepoRef, number: u64);
+
     /// The repository's merge settings.
     fn settings<'a>(
         &'a self,

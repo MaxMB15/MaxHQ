@@ -25,14 +25,19 @@ import { setPrefs } from "@/sidebar/prefs";
 import { startNote } from "@/sidebar/project-menu";
 import { toggleSidebar } from "@/sidebar/toggle";
 import { confirmAndStart } from "@/sidebar/update-capsule";
+import { chordFrom, chordHint } from "@/keys/chord";
+import { runAgain, runCommand, stopCommand } from "@/project-commands/actions";
 import { openNewTask } from "@/tasks/new-task";
 import { startTour } from "@/tour/store";
 import type { Agent, Timestamp, TurnId } from "@maxhq/shared/bindings";
+import { canClone } from "@maxhq/shared/clone/clone-form";
 import type { UpdatePlan } from "@maxhq/shared/fleet/update-view";
 import { projectForge } from "@maxhq/shared/forge/sign-ins";
 import { forgeTerms } from "@maxhq/shared/forge/terms";
 import { t } from "@maxhq/shared/i18n";
 import type { Entry } from "@maxhq/shared/palette/entries";
+import { runFor } from "@maxhq/shared/project-commands/runs";
+import { commandsFor } from "@maxhq/shared/project-commands/saved";
 import { pullsReach } from "@maxhq/shared/pulls/app";
 import { listedProjects } from "@maxhq/shared/view/own-projects";
 import type { ViewState } from "@maxhq/shared/view/replica";
@@ -102,6 +107,46 @@ const agentCommands = (
 					{ detail: choice.detail ? `${choice.detail} · ${on}` : on, terms }
 				)
 			);
+	});
+};
+
+// The commands the agent's project keeps, which run in the agent's folder.
+// One that runs there already shows, stops or starts over.
+const projectCommands = (services: Services, { view, agent }: CommandContext): Entry[] => {
+	const kept = agent && commandsFor(view, agent.id);
+	if (!kept || kept.blocked !== null) return [];
+	const { projectName: project } = kept;
+	return kept.commands.flatMap((saved): Entry[] => {
+		const { name } = saved;
+		const chord = chordFrom(saved.key);
+		const extra = { detail: saved.command, terms: [t("Run"), t("Terminal")] };
+		const run = () => void runCommand(services, agent.id, saved);
+		const hint = chord ? chordHint(chord) : undefined;
+		if (!runFor(view, agent.id, saved)?.running)
+			return [
+				command(`run:${name}`, t("Run {{name}} in {{project}}", { name, project }), run, {
+					...extra,
+					hint,
+				}),
+			];
+		return [
+			command(`run:${name}`, t("Show {{name}} in {{project}}", { name, project }), run, {
+				...extra,
+				hint,
+			}),
+			command(
+				`run-stop:${name}`,
+				t("Stop {{name}} in {{project}}", { name, project }),
+				() => void stopCommand(services, agent.id, saved),
+				extra
+			),
+			command(
+				`run-again:${name}`,
+				t("Run {{name}} again in {{project}}", { name, project }),
+				() => void runAgain(services, agent.id, saved),
+				extra
+			),
+		];
 	});
 };
 
@@ -213,6 +258,16 @@ export const commandEntries = (services: Services, context: CommandContext): Ent
 			hint: keyHint(SHORTCUTS.newAgent),
 			common: true,
 		}),
+		...(canClone(view)
+			? [
+					command(
+						"clone",
+						t("Clone a repository…"),
+						() => openNewAgent(services, null, true),
+						{ terms: [t("Add a project"), "git clone", "GitHub", "GitLab", "URL"] }
+					),
+				]
+			: []),
 		...(needsYou(view, now).length > 0
 			? [
 					command(
@@ -225,6 +280,7 @@ export const commandEntries = (services: Services, context: CommandContext): Ent
 					),
 				]
 			: []),
+		...projectCommands(services, context),
 		...agentCommands(services, context),
 		...paneCommands(services),
 		...elsewhereCommands(services, context),

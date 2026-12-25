@@ -134,6 +134,8 @@ pub enum MediaFile {
         /// Whether it's outside the agent's folders, which Show anyway can
         /// still fetch. A `maxd` from before Show anyway never says so.
         outside: bool,
+        /// Whether the device once had the file and no longer keeps it.
+        gone: bool,
         /// Why, for a person to read.
         message: String,
     },
@@ -144,7 +146,15 @@ impl From<Media> for MediaFile {
         match media {
             Media::Cached { name, size } => Self::Cached { name, size },
             Media::TooLarge { size } => Self::TooLarge { size },
-            Media::Refused { outside, message } => Self::Refused { outside, message },
+            Media::Refused {
+                outside,
+                gone,
+                message,
+            } => Self::Refused {
+                outside,
+                gone,
+                message,
+            },
         }
     }
 }
@@ -492,7 +502,7 @@ fn ready(
     if let Some(clone) = &found.clone {
         return match &clone.state {
             CloneState::Cloning { .. } => None,
-            CloneState::Failed { reason } => Some(Err(CommandError::Failed {
+            CloneState::Failed { reason, .. } => Some(Err(CommandError::Failed {
                 message: reason.clone(),
             })),
             CloneState::Canceled => fail("The clone was canceled"),
@@ -1300,6 +1310,7 @@ mod tests {
         let reason = "git clone failed: Repository not found".to_owned();
         let failed = CloneState::Failed {
             reason: reason.clone(),
+            why: None,
         };
         report(&h, local.id, folder(Some(failed)));
         h.fake

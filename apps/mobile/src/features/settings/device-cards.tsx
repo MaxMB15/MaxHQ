@@ -389,7 +389,7 @@ export const ResetNoticeCard = ({ name, lets, why, saver }: CardProps) => {
 				sub={
 					why.resetNotice ??
 					t(
-						"{{name}} tells you before a banked Codex reset of one of its accounts expires, in the bell and on your phones, even while the app is closed.",
+						"{{name}} tells you before a reset of one of its accounts expires, in the bell and on your phones, even while the app is closed.",
 						{ name }
 					)
 				}

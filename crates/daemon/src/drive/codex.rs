@@ -57,6 +57,7 @@ use maxhq_protocol::timeline::{
 };
 use serde_json::{json, Value};
 
+use crate::drive::mcp::Servers;
 use crate::drive::{
     slash, Action, ActionKey, AttentionChange, ChildExit, Driver, Effects, Framing, HeldLine,
     Keeper, Launch, Login, LoginAuth, ToolDone, Write,
@@ -285,6 +286,17 @@ impl Rpc {
     }
 }
 
+/// What `maxd` stored of an agent an earlier driver drove.
+#[derive(Debug)]
+struct Met {
+    /// When it started.
+    started_at: Timestamp,
+    /// When it was last active.
+    last_activity_at: Timestamp,
+    /// Its MCP servers.
+    mcp: Servers,
+}
+
 /// The driver for one account's app-server and every thread on it.
 #[derive(Debug)]
 pub struct CodexServer {
@@ -324,9 +336,12 @@ pub struct CodexServer {
     timers: Vec<(Instant, Timer)>,
     /// Each agent as last sent, so only changes go out.
     shown: HashMap<AgentId, Agent>,
-    /// The start and last activity of agents an earlier driver drove, as
-    /// `maxd` stored them, for when their threads come back.
-    met: HashMap<AgentId, (Timestamp, Timestamp)>,
+    /// What `maxd` stored of agents an earlier driver drove, for when their
+    /// threads come back.
+    met: HashMap<AgentId, Met>,
+    /// Whether the app-server started with this driver, so it loads each
+    /// thread anew.
+    fresh: bool,
     /// The holder's seq for the line being taken.
     seq: u64,
     /// The local items of messages sent from here, shared with the
@@ -367,6 +382,7 @@ impl CodexServer {
             timers: Vec::new(),
             shown: HashMap::new(),
             met: HashMap::new(),
+            fresh: false,
             seq: 0,
             locals,
         }
@@ -484,6 +500,7 @@ impl CodexServer {
             }
             thread.turn = Turn::Idle;
             thread.loaded = false;
+            thread.mcp.loads(true);
             thread.resuming = false;
             thread.buffer.clear();
             thread.interrupt_wanted = false;
@@ -628,14 +645,18 @@ impl CodexServer {
     }
 
     /// Adds a thread, or gives the one already known. A thread an earlier
-    /// driver drove keeps the times `maxd` stored.
+    /// driver drove keeps the times and MCP servers `maxd` stored.
     fn register(&mut self, id: &str, agent: AgentId, at: Timestamp) -> &mut Thread {
-        let met = &mut self.met;
+        let (met, fresh) = (&mut self.met, self.fresh);
         let thread = self.threads.entry(id.to_owned()).or_insert_with(|| {
             let mut thread = Thread::new(id.to_owned(), agent, at);
-            if let Some((started, last)) = met.remove(&agent) {
-                thread.started_at = started;
-                thread.last_activity_at = last;
+            if let Some(met) = met.remove(&agent) {
+                thread.started_at = met.started_at;
+                thread.last_activity_at = met.last_activity_at;
+                thread.mcp = met.mcp;
+                if fresh {
+                    thread.mcp.loads(true);
+                }
             }
             thread
         });
@@ -955,6 +976,11 @@ impl CodexServer {
             ended_with: None,
             cli: None,
             queued_switch: None,
+            mcp: match thread.parent {
+                Some(_) => None,
+                None => thread.mcp.shown(),
+            },
+            notify: None,
         })
     }
 
@@ -997,6 +1023,7 @@ impl Driver for CodexServer {
         if fresh && self.phase != Phase::Down && !matches!(self.phase, Phase::Refused(_)) {
             self.down("Codex restarted", Timestamp::now(), fx);
         }
+        self.fresh = fresh;
         self.pending = pending
             .iter()
             .filter_map(|line| rpc::parse(&line.text))
@@ -1055,20 +1082,25 @@ impl Driver for CodexServer {
     }
 
     /// An app-server holds threads for several agents, which come back one
-    /// by one as `maxd` adopts them, so their times wait until then.
+    /// by one as `maxd` adopts them, so what's known of them waits until
+    /// then.
     fn met_again(&mut self, known: &Agent) {
-        let times = (known.started_at, known.last_activity_at);
+        let met = Met {
+            started_at: known.started_at,
+            last_activity_at: known.last_activity_at,
+            mcp: Servers::known(known.mcp_servers()),
+        };
         match self
             .agents
             .get(&known.id)
             .and_then(|id| self.threads.get_mut(id))
         {
             Some(thread) => {
-                thread.started_at = times.0;
-                thread.last_activity_at = times.1;
+                thread.started_at = met.started_at;
+                thread.last_activity_at = met.last_activity_at;
             }
             None => {
-                self.met.insert(known.id, times);
+                self.met.insert(known.id, met);
             }
         }
     }
@@ -1108,6 +1140,16 @@ impl Driver for CodexServer {
 
     fn keeper(&self, agent: AgentId) -> Option<Keeper> {
         self.kept_by(agent)
+    }
+
+    fn starts_over(&mut self, agent: AgentId) {
+        if let Some(thread) = self
+            .agents
+            .get(&agent)
+            .and_then(|id| self.threads.get_mut(id))
+        {
+            thread.mcp.starts_over();
+        }
     }
 
     fn release(&mut self, agent: AgentId, fx: &mut Effects) {

@@ -23,17 +23,13 @@ import {
 	quotedLines,
 	sitsIn,
 } from "@maxhq/shared/changes/comments";
-import { keyHost } from "@maxhq/shared/forge/forges";
+import { notesKey } from "@maxhq/shared/pulls/written";
 
 /** The storage key of the comments. */
 export const REVIEW_KEY = "maxhq.review-comments";
 
 /** The window's comments on PRs. */
 export const reviewNotes: ChangesComments = createComments(storageAt(REVIEW_KEY));
-
-/** What a PR's comments are kept under. */
-export const notesKey = (key: PullKey): string =>
-	`${keyHost(key)}/${key.repo.toLowerCase()}#${key.number}`;
 
 const DRAFT = "draft";
 

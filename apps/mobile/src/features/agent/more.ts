@@ -66,6 +66,7 @@ import type { ViewState } from "@maxhq/shared/view/replica";
 import { deviceName, type Move, modelsOf, movesOf } from "@maxhq/shared/view/select";
 
 import type { Choice, SheetIcon, SheetPage } from "../../ui/choose";
+import { hasCommands, runningNames } from "./commands";
 import { chipLook, showsLimits } from "./limits";
 import { openPortCount, showsPorts } from "./running";
 import { hasSubAgents, subAgentCount } from "./sub-agents";
@@ -84,6 +85,7 @@ export type MoreChoice =
 	| "link"
 	| "details"
 	| "changes"
+	| "commands"
 	| "subAgents"
 	| "running"
 	| "usage"
@@ -104,6 +106,7 @@ export const MORE_LABEL: Record<MoreChoice, string> = {
 	link: "Link a pull request",
 	details: "Details",
 	changes: "Changes",
+	commands: "Commands",
 	subAgents: "Sub-agents",
 	running: "Ports and processes",
 	usage: "Memory and CPU",
@@ -126,6 +129,7 @@ export const MORE_ICON: Record<MoreChoice, SheetIcon> = {
 	link: "link",
 	details: "details",
 	changes: "changes",
+	commands: "run",
 	subAgents: "subAgents",
 	running: "running",
 	usage: "usage",
@@ -141,7 +145,8 @@ export const MORE_ICON: Record<MoreChoice, SheetIcon> = {
  * Permission, Model and Effort where the desktop's composer can change them,
  * Link a pull request while none is linked, Details, which the header's
  * second line also opens and holds the rest of the desktop's header,
- * Changes, the files that changed in its checkout, Sub-agents for a lead that has some, Ports and processes once its folder
+ * Changes, the files that changed in its checkout, Commands once its
+ * project keeps some on its device, Sub-agents for a lead that has some, Ports and processes once its folder
  * is known, Memory and CPU for a lead MaxHQ holds on a device that
  * measures it, Copy and export, Agent access, which shows what it reaches
  * and who reaches it, Move for one that can move, Stop agent while MaxHQ
@@ -157,6 +162,7 @@ export const moreChoices = (view: ViewState, agent: Agent): MoreChoice[] => {
 		choices.push("effort");
 	if (shownPulls(agent).length === 0) choices.push("link");
 	choices.push("details", "changes");
+	if (hasCommands(view, agent.id)) choices.push("commands");
 	if (hasSubAgents(view, agent.id)) choices.push("subAgents");
 	if (showsPorts(view, agent)) choices.push("running");
 	if (showsLimits(view, agent)) choices.push("usage");
@@ -195,7 +201,7 @@ const TILE_LABEL: Partial<Record<MoreChoice, string>> = { prompts: "Prompts" };
 // conversation goes, and the two that end it.
 const GROUPS: readonly (readonly MoreChoice[])[] = [
 	["permission", "model", "effort"],
-	["changes", "subAgents", "running", "usage", "access"],
+	["changes", "commands", "subAgents", "running", "usage", "access"],
 	["link", "copyOut", "move"],
 	["stop", "delete"],
 ];
@@ -205,8 +211,8 @@ export const MORE_PLACES: readonly MoreChoice[] = [...TILES, ...GROUPS.flat()];
 
 /**
  * What a row shows on its right: the mode, model and level the agent runs
- * at, how many files changed, as `files` counts them, how many sub-agents it
- * has and ports it opened, and the memory its chip shows. Apart from the
+ * at, how many files changed, as `files` counts them, the commands that run
+ * in its folder, how many sub-agents it has and ports it opened, and the memory its chip shows. Apart from the
  * files these are the counts the view already holds; the rest show nothing.
  */
 const moreValue = (
@@ -229,6 +235,10 @@ const moreValue = (
 		}
 		case "changes":
 			return files > 0 ? { value: filesText(files) } : {};
+		case "commands": {
+			const names = runningNames(view, agent.id);
+			return names === "" ? {} : { value: names };
+		}
 		case "subAgents":
 			return { count: subAgentCount(view, agent.id) };
 		case "running": {

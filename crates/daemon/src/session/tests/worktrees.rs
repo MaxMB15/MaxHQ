@@ -65,6 +65,8 @@ impl Harness {
                 ..ProjectWorktrees::default()
             },
             save_large: false,
+            commands: Vec::new(),
+            notify: None,
         }));
     }
 
@@ -278,6 +280,43 @@ async fn a_failed_setup_says_so_and_the_agent_starts_all_the_same() {
     let (_, items, _) = reset(h.open(agent, None, 50).await);
     assert!(
         items.iter().any(|item| is_notice(item, "exit code 1")),
+        "{items:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_start_that_couldnt_fetch_says_so_unless_the_setting_is_off() {
+    let mut h = Harness::with_repo(false).await;
+    let remote = h.dir.path().join("remote.git");
+    let url = remote.to_str().unwrap();
+    git_in(&h.folder, &["init", "-q", "--bare", url]);
+    git_in(&h.folder, &["remote", "add", "origin", url]);
+    git_in(&h.folder, &["push", "-q", "-u", "origin", "main"]);
+    fs::remove_dir_all(&remote).unwrap();
+
+    let agent = h.start_in_tree(Vendor::Claude, "one", Some("Go")).await;
+    let (_, items, _) = reset(h.open(agent, None, 50).await);
+    let said = "This worktree starts from origin/main as it was last fetched here.";
+    assert!(items.iter().any(|item| is_notice(item, said)), "{items:?}");
+
+    let settings = DeviceSettings {
+        fetch_worktrees: false,
+        ..match h.hub.get(&EntityKey::DeviceSettings(h.host.id)) {
+            Some(Entity::DeviceSettings(settings)) => settings,
+            other => panic!("no settings: {other:?}"),
+        }
+    };
+    let outcome = h
+        .act(|key| ClientMessage::SetDeviceSettings {
+            key,
+            settings: Box::new(settings),
+        })
+        .await;
+    assert_eq!(outcome, ActionOutcome::Done);
+    let agent = h.start_in_tree(Vendor::Claude, "two", Some("Go")).await;
+    let (_, items, _) = reset(h.open(agent, None, 50).await);
+    assert!(
+        !items.iter().any(|item| is_notice(item, "last fetched")),
         "{items:?}"
     );
 }

@@ -927,6 +927,7 @@ fn a_device_can_t_report_another_device_s_build() {
             target: None,
             wsl: None,
             mac_service: None,
+            low_disks: Vec::new(),
             limits: None,
         })
     }

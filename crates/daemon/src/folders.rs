@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! `ListFolder` and `MakeFolder`: what a folder on this device holds, for
-//! the app's path fields and folder browser, and a new folder from the
-//! browser. The server lets only the app and proven phones ask.
+//! `ListFolder`, `MakeFolder` and `FindProjectCommands`: what a folder on
+//! this device holds, for the app's path fields and folder browser, a new
+//! folder from the browser, and the commands a project's files offer. The
+//! server lets only the app and proven phones ask.
 
 use std::collections::VecDeque;
 use std::fs;
@@ -12,7 +13,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use maxhq_core::{git, names};
+use maxhq_core::{git, names, project_commands};
 use maxhq_protocol::folders::{FolderCheckout, FolderEntry, FolderListing};
 use maxhq_protocol::ids::{DeviceId, IdempotencyKey};
 use maxhq_protocol::message::ActionOutcome;
@@ -84,6 +85,22 @@ pub async fn list(
     let listing = move || read(me, home.as_deref(), &path, files, hidden, filter.as_deref());
     match in_turn(&TURNS, ANSWER_IN, TOO_LONG, listing).await {
         Ok(listing) => ActionOutcome::FolderListed { listing },
+        Err(reason) => refused(reason),
+    }
+}
+
+/// Answers `FindProjectCommands` for this device, `me`.
+pub async fn find_commands(me: DeviceId, device: DeviceId, path: String) -> ActionOutcome {
+    if device != me {
+        return refused(OTHER_DEVICE);
+    }
+    let folder = PathBuf::from(path);
+    if !folder.is_absolute() {
+        return refused(NOT_ABSOLUTE);
+    }
+    let look = move || Ok(project_commands::find(&folder));
+    match in_turn(&TURNS, ANSWER_IN, TOO_LONG, look).await {
+        Ok(found) => ActionOutcome::CommandsFound { found },
         Err(reason) => refused(reason),
     }
 }

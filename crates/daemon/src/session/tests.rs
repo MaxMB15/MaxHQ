@@ -37,6 +37,7 @@ use maxhq_protocol::timeline::{
     AttachmentKind, AttachmentRef, Delivery, ItemBody, ItemId, ItemStatus, TimelineEvent,
     TimelineItem, TimelineUpdate,
 };
+use maxhq_protocol::PROTOCOL_VERSION;
 use uuid::Uuid;
 
 use super::clock::{Clock, FakeClock};
@@ -85,6 +86,7 @@ mod inbox;
 mod limits;
 mod loading;
 mod lookups;
+mod mcp;
 mod memory;
 mod move_boxed;
 mod move_makes;
@@ -98,6 +100,7 @@ mod pace;
 mod phone_switch;
 mod pulls;
 mod queued_switch;
+mod quiet_agents;
 mod reach;
 mod renames;
 mod restarts;
@@ -108,6 +111,8 @@ mod saves;
 mod status_tools;
 mod switch;
 mod take_over;
+mod task_checks;
+mod task_once;
 mod tasks;
 mod terminals;
 mod turns;
@@ -134,6 +139,7 @@ fn device() -> Device {
         target: None,
         wsl: None,
         mac_service: None,
+        low_disks: Vec::new(),
         limits: None,
     }
 }
@@ -192,6 +198,8 @@ struct Fakes {
     terminals: terminals::FakeTerminals,
     /// What the actions' checks see.
     checks: actions::FakeChecker,
+    /// What the tasks' checks find.
+    task_checks: task_checks::FakeChecks,
     /// What an agent that moves here finds free.
     gauge: moves::FakeGauge,
     /// The files saved around turns, in the test's own folder.
@@ -226,6 +234,7 @@ fn manager(dir: &Path, hub: &Hub, db: &Db, fakes: &Fakes, clock: &Arc<FakeClock>
         notes: crate::notes::Notes::new(db.clone(), hub.clone()),
         terminals: fakes.terminals.wiring(),
         checks: Arc::new(fakes.checks.clone()),
+        task_checks: Arc::new(fakes.task_checks.clone()),
         gauge: Arc::new(fakes.gauge.clone()),
         saves: fakes.saves.clone(),
         makes: crate::making::for_tests(hub, db, &dir.join("making")),
@@ -257,7 +266,7 @@ impl Inbox {
     /// store turned it on.
     fn from_phone(sessions: &Sessions, phone: PhoneId) -> Self {
         Self {
-            client: sessions.phone_client(ClientId::derive("iphone"), phone),
+            client: sessions.phone_client(ClientId::derive("iphone"), phone, PROTOCOL_VERSION),
             kept: Vec::new(),
         }
     }
@@ -513,6 +522,7 @@ impl Harness {
             dispatcher: false,
             terminals: terminals::FakeTerminals::default(),
             checks: actions::FakeChecker::default(),
+            task_checks: task_checks::FakeChecks::default(),
             gauge: moves::FakeGauge::default(),
             saves: crate::saves::Saves::new(dir.path().join(crate::saves::DIR), db.clone()),
         };
@@ -892,6 +902,8 @@ impl Harness {
             ended_with: None,
             cli: None,
             queued_switch: None,
+            mcp: None,
+            notify: None,
         }
     }
 
@@ -1064,6 +1076,8 @@ impl Harness {
             ended_with: None,
             cli: None,
             queued_switch: None,
+            mcp: None,
+            notify: None,
         };
         self.hub.apply([Change::Upsert {
             value: Entity::Agent(agent),
@@ -1187,7 +1201,7 @@ async fn an_agent_waits_for_its_folder_to_finish_cloning() {
         },
     };
     h.hub
-        .show_clone(&h.folder, ProjectId::derive("project"), cloning);
+        .show_clone(&h.folder, ProjectId::derive("project"), None, cloning);
     let location = WorkspaceLocation::Folder {
         path: h.folder.display().to_string(),
     };
@@ -2520,6 +2534,10 @@ async fn device_settings_are_stored_and_published() {
         checkout_folder: None,
         cli_updates: Default::default(),
         chatgpt_sessions: true,
+        attachment_days: 90,
+        reset_notes: Vec::new(),
+        fetch_worktrees: true,
+        notify: Default::default(),
     };
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {
@@ -4147,9 +4165,11 @@ async fn an_answer_that_loses_names_the_phone_or_computer_the_first_came_from() 
     }]);
     let mut phone = Inbox::from_phone(&h.sessions, iphone);
     let mut studio = Inbox {
-        client: h
-            .sessions
-            .app_client(ClientId::derive("studio"), Some(" studio-mac ".into())),
+        client: h.sessions.app_client(
+            ClientId::derive("studio"),
+            Some(" studio-mac ".into()),
+            PROTOCOL_VERSION,
+        ),
         kept: Vec::new(),
     };
 

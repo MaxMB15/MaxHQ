@@ -3,7 +3,8 @@
 
 // A wait for a usage limit to reset. While it lasts, an agent MaxHQ holds
 // can move to another account with room left, or stop carrying on by itself
-// once the limit resets.
+// once the limit resets. On a Claude plan you can also use one of its
+// resets, on Claude's own page.
 
 import { Clock } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -13,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { openAgent } from "@/app/open-agent";
 import { useServices, useSteadyView } from "@/app/services";
 import { waitingMessages } from "@/composer";
+import { UseResetLink } from "@/header/claude-reset";
 import type { ActionResult } from "@maxhq/shared/data/source";
 import type { Account, AgentId, TimelineItem } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -24,9 +26,12 @@ import {
 	limitWaitBody,
 	limitWaitEnded,
 	limitWaitTitle,
+	resetWaitText,
 	stopResume,
 } from "@maxhq/shared/agent-view/limit-wait";
 import { continuesAfterLimit } from "@maxhq/shared/settings/limits";
+import { knowsClaudeResets } from "@maxhq/shared/settings/reset-notes";
+import { type ClaudePlan, resetPlanOf } from "@maxhq/shared/status/claude-reset";
 import { accountName } from "@maxhq/shared/status/usage";
 
 import { useRow } from "@maxhq/shared/agent-view/context";
@@ -45,6 +50,7 @@ const Actions = ({
 	waiting,
 	resumes,
 	carriesOn,
+	plan,
 }: {
 	agent: AgentId;
 	account: Account | undefined;
@@ -52,6 +58,8 @@ const Actions = ({
 	waiting: readonly TimelineItem[];
 	resumes: boolean;
 	carriesOn: boolean;
+	/** The Claude plan that holds resets, if the account is on one. */
+	plan: ClaudePlan | null;
 }) => {
 	useI18n();
 	const services = useServices();
@@ -128,10 +136,18 @@ const Actions = ({
 
 	const room = target ? roomLeft(target) : null;
 	const drop = (resumes && waiting.length > 0) || carriesOn;
-	if (!target && !drop && !failure) return null;
+	if (!target && !drop && !failure && !plan) return null;
 	return (
 		<div className="flex flex-col gap-1.5">
 			<div className="flex flex-wrap items-center gap-1.5">
+				{plan ? (
+					<UseResetLink
+						account={plan.account}
+						logins={plan.logins}
+						tone="primary"
+						size="md"
+					/>
+				) : null}
 				{target ? (
 					<Button size="md" disabled={busy} onClick={() => void move()}>
 						{translate("Move to ")}
@@ -194,8 +210,22 @@ export const LimitWaitCard = ({ item }: { item: ItemOf<"limit_wait"> }) => {
 	const carriesOn = record !== undefined && continuesAfterLimit(view, record);
 	const resumes = item.auto_resume || carriesOn;
 
-	const title = limitWaitTitle(item.resets_at);
-	const body = limitWaitBody(account, resumes, item.resets_at, now);
+	const plan = item.account ? resetPlanOf(view, item.account) : null;
+	const { title, body } =
+		plan && device
+			? resetWaitText(
+					plan.account,
+					resumes,
+					item.resets_at,
+					// The device sees a refill in the usage of its own logins, not
+					// in a token's, which reads none.
+					knowsClaudeResets(view, device) &&
+						(account?.login ?? "config_dir") === "config_dir"
+				)
+			: {
+					title: limitWaitTitle(item.resets_at),
+					body: limitWaitBody(account, resumes, item.resets_at, now),
+				};
 
 	return (
 		<section
@@ -225,6 +255,7 @@ export const LimitWaitCard = ({ item }: { item: ItemOf<"limit_wait"> }) => {
 						waiting={waiting}
 						resumes={resumes}
 						carriesOn={carriesOn}
+						plan={plan}
 					/>
 				)}
 			</div>

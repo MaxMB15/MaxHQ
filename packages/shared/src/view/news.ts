@@ -7,13 +7,14 @@
 // in is never read out, only that the reply is there, with how it starts
 // when you're in that conversation. What was so when the app opened, or
 // comes in with a device as it reconnects, stays quiet, and so does an agent
-// you snoozed, whose project you hid, or that finishes in a place outside your
-// projects, as on the badge.
+// you snoozed, whose project you hid, or whose notifications don't reach you,
+// as on the badge, unless you're in its conversation.
 
 import type { Agent, AgentId, Timestamp } from "../bindings";
 import type { DataSource } from "../data/source";
 import { t } from "../i18n";
 import { NOTICE_TEXT, promptNotice } from "../notices/inbox";
+import { alertsFor } from "../notices/quiet";
 import { arrivalText, newPrompts, waitingPrompts } from "../push/arrivals";
 import { agentSynced } from "../status/reach";
 import type { TimelineState } from "../timeline/apply";
@@ -54,10 +55,20 @@ const endOf = ({ activity }: Agent): "finished" | "error" | null => {
 	}
 };
 
-/** What happened between two views, the prompts first. */
-export const newsBetween = (before: ViewState, view: ViewState, now: Timestamp): News[] => {
+/**
+ * What happened between two views, the prompts first. An agent whose
+ * notifications don't reach you is news only as `front`, the one whose
+ * conversation you're in.
+ */
+export const newsBetween = (
+	before: ViewState,
+	view: ViewState,
+	now: Timestamp,
+	front: AgentId | null = null
+): News[] => {
 	if (before.tables.agent === view.tables.agent) return [];
-	const asks = newPrompts(waitingPrompts(before), view, now).arrived.map((arrival): News => ({
+	const { arrived } = newPrompts(waitingPrompts(before), view, now, front);
+	const asks = arrived.map((arrival): News => ({
 		agent: arrival.agent,
 		what: NOTICE_TEXT[promptNotice(arrival.event?.kind)](),
 		ask: arrival.event?.summary ? arrivalText(arrival).body : null,
@@ -68,6 +79,7 @@ export const newsBetween = (before: ViewState, view: ViewState, now: Timestamp):
 		if (!was || was === agent || !inTurn(was)) return [];
 		const end = endOf(agent);
 		if (end === null || !agentSynced(view, agent.id, now)) return [];
+		if (agent.id !== front && !alertsFor(view, agent, end)) return [];
 		const what = end === "finished" ? NOTICE_TEXT.finished() : t("Stopped with an error");
 		return [{ agent, what, ask: null, replied: end === "finished" }];
 	});
@@ -148,7 +160,7 @@ export const watchNews = ({
 	};
 	const stop = view.subscribe((state, before) => {
 		if (before.status.state !== "ready" || state.view === before.view) return;
-		const news = newsBetween(before.view, state.view, now());
+		const news = newsBetween(before.view, state.view, now(), front());
 		if (news.length === 0) return;
 		const timer = setTimeout(() => {
 			timers.delete(timer);

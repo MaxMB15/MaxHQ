@@ -2,13 +2,15 @@
 // Copyright (c) 2026 Max Boksem
 
 // When a device's idle agents settle and what the commands they left
-// running count as, how long repeated alerts and workflow runs stay quiet,
-// and whether the ChatGPT app's Codex sessions show.
+// running count as, which agents notify you, how long repeated alerts and
+// workflow runs stay quiet, and whether the ChatGPT app's Codex sessions
+// show.
 
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
+import { NOTIFY_WORDS } from "@maxhq/shared/notices/quiet";
 import { CHATGPT_WORDS, knowsChatgptSessions } from "@maxhq/shared/settings/chatgpt-sessions";
 import { RANGES } from "@maxhq/shared/settings/custom-number";
 import { parseSettleDays } from "@maxhq/shared/settings/inbox";
@@ -19,6 +21,7 @@ import {
 	repeatInRange,
 } from "@maxhq/shared/settings/repeat-alerts";
 import { UNMARKED_WORK_OPTIONS, unmarkedWorkHint } from "@maxhq/shared/settings/unmarked-work";
+import { savePart } from "@maxhq/shared/settings/use-device-save";
 import {
 	DEFAULT_QUIET_MINUTES,
 	quietInRange,
@@ -26,6 +29,7 @@ import {
 	workflowQuietOptions,
 } from "@maxhq/shared/settings/workflow-quiet";
 
+import { AgentNotifyRows } from "../agent-notify";
 import { Part as CardPart, Row, Section, SEG, SEG_ITEM } from "../controls";
 import { NumberField } from "../number-field";
 import { PresetPick, ResetRow } from "../preset-pick";
@@ -102,7 +106,7 @@ export const SettlingCard = ({ name, saver, why }: DeviceCardProps) => {
 	);
 };
 
-/** How long what repeats or stands still on the device stays quiet. */
+/** Which agents notify you, and how long what repeats or stands still on the device stays quiet. */
 export const AlertsCard = ({ name, saver, why }: DeviceCardProps) => {
 	useI18n();
 	const { shown, save, noteFor } = saver;
@@ -112,6 +116,17 @@ export const AlertsCard = ({ name, saver, why }: DeviceCardProps) => {
 			id={deviceCardId("alerts")}
 			label={translate("Alerts on {{name}}", { name })}
 		>
+			<CardPart
+				title={NOTIFY_WORDS.group}
+				label={translate("Which agents notify you on {{name}}", { name: name })}
+				hint={NOTIFY_WORDS.hint}
+			>
+				<AgentNotifyRows
+					kept={shown.notify}
+					why={why.notify}
+					saver={savePart(saver, "notify")}
+				/>
+			</CardPart>
 			<CardPart
 				title={REPEAT_ALERT_WORDS.group}
 				label={translate("Repeated alerts on {{name}}", { name: name })}

@@ -64,18 +64,26 @@ fn a_notice_falls_due_its_lead_time_before_the_reset_expires() {
     let accounts = [mine()];
     for hours in [1, 24, 72] {
         let lead = u64::from(hours) * HOUR;
-        let at = |ms: u64| due(&accounts, me(), hours, Timestamp(ms));
+        let at = |ms: u64| due(&expiring(&accounts, &[], me()), hours, Timestamp(ms));
         assert_eq!(at(EXPIRES - lead - 1), [], "{hours} h: too early");
         assert_eq!(at(EXPIRES - lead), [notice(hours)], "{hours} h: on time");
         assert_eq!(at(EXPIRES - 1), [notice(hours)], "{hours} h: late");
         assert_eq!(at(EXPIRES), [], "{hours} h: expired");
         assert_eq!(
-            next(&accounts, me(), hours, Timestamp(EXPIRES - lead - 1)),
+            next(
+                &expiring(&accounts, &[], me()),
+                hours,
+                Timestamp(EXPIRES - lead - 1)
+            ),
             Some(Timestamp(EXPIRES - lead)),
             "{hours} h: next"
         );
         assert_eq!(
-            next(&accounts, me(), hours, Timestamp(EXPIRES - lead)),
+            next(
+                &expiring(&accounts, &[], me()),
+                hours,
+                Timestamp(EXPIRES - lead)
+            ),
             None
         );
     }
@@ -84,19 +92,39 @@ fn a_notice_falls_due_its_lead_time_before_the_reset_expires() {
 #[test]
 fn off_or_another_devices_account_has_no_notice() {
     let now = Timestamp(EXPIRES - HOUR);
-    assert_eq!(due(&[mine()], me(), 0, now), []);
-    assert_eq!(next(&[mine()], me(), 0, Timestamp(0)), None);
+    assert_eq!(due(&expiring(&[mine()], &[], me()), 0, now), []);
+    assert_eq!(next(&expiring(&[mine()], &[], me()), 0, Timestamp(0)), None);
     let theirs = account(DeviceId::derive("other"), None, vec![Some(EXPIRES)]);
-    assert_eq!(due(&[theirs], me(), 24, now), []);
+    assert_eq!(due(&expiring(&[theirs], &[], me()), 24, now), []);
     let copy = account(me(), Some(AccountId::derive("theirs")), vec![Some(EXPIRES)]);
-    assert_eq!(due(&[copy], me(), 24, now), []);
+    assert_eq!(due(&expiring(&[copy], &[], me()), 24, now), []);
+}
+
+#[test]
+fn a_reset_you_noted_gets_its_notice_too() {
+    let mut claude = account(me(), None, Vec::new());
+    claude.vendor = Vendor::Claude;
+    claude.usage = None;
+    let note = |account, expires_at| ResetNote {
+        account,
+        count: 1,
+        expires_at,
+        refilled_at: None,
+    };
+    let mine = note(claude.id, Some(Timestamp(EXPIRES)));
+    let never = note(claude.id, None);
+    let other = note(AccountId::derive("gone"), Some(Timestamp(EXPIRES)));
+    let resets = expiring(&[claude], &[mine, never, other], me());
+    assert_eq!(resets, [(AccountId::derive("codex"), Timestamp(EXPIRES))]);
+    let now = Timestamp(EXPIRES - HOUR);
+    assert_eq!(due(&resets, 24, now), [notice(24)]);
 }
 
 #[test]
 fn two_resets_expiring_together_get_one_notice() {
     let both = account(me(), None, vec![Some(EXPIRES), Some(EXPIRES)]);
     assert_eq!(
-        due(&[both], me(), 24, Timestamp(EXPIRES - HOUR)),
+        due(&expiring(&[both], &[], me()), 24, Timestamp(EXPIRES - HOUR)),
         [notice(24)]
     );
 }

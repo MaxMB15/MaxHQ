@@ -15,8 +15,20 @@ import type {
 	ChangedPatch,
 	ChangesAsk,
 	ChangesRead,
+	DraftAsk,
 	Entity,
 } from "../bindings";
+
+/** What a sample account writes, for a commit or for a pull request. */
+export const mockDraft = ({ system, text }: DraftAsk): string => {
+	const again = text.includes("Your last draft");
+	const title = again ? "Show the usage meter's answer sooner" : "Keep the usage meter's answer";
+	const why =
+		"The meter asked again each time you opened it. It now shows the last answer while it reads a new one.";
+	return system.includes("pull request")
+		? `${title}\n\n${why}\n\n- The last answer stays until the next one is there\n- The page on usage says how old it can be`
+		: `${title}\n\n${why}`;
+};
 
 /** The sample agent whose checkout has a long file with wide lines. */
 export const LONG_CHANGES_AGENT: AgentId = "agent-cursor-seek";

@@ -249,6 +249,8 @@ fn task(name: &str, host: &str, events: &[&str], authors: &[&str]) -> Task {
         last_run: None,
         approval_asked: None,
         by_dispatcher: false,
+        check: None,
+        quiet: None,
     }
 }
 

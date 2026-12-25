@@ -17,12 +17,18 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Agent } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { localZone } from "@maxhq/shared/tasks/draft";
-import { nextRunLine, triggerLine } from "@maxhq/shared/tasks/format";
+import {
+	checkLine,
+	checkTitle,
+	isDone,
+	nextRunLine,
+	scheduleLine,
+} from "@maxhq/shared/tasks/format";
 import { type HomedTask, tasksTargeting } from "@maxhq/shared/tasks/place";
 
 import type { Screens } from "../../navigation";
 import { useSteadyView } from "../../services";
-import { color, size } from "../../theme";
+import { color, font, size } from "../../theme";
 import { Button } from "../../ui/Button";
 import { Chevron } from "../../ui/Icon";
 import { Toggle } from "../../ui/Toggle";
@@ -37,6 +43,7 @@ const Automation = ({ homed: { task, home } }: { homed: HomedTask }) => {
 	const navigation = useNavigation<NativeStackNavigationProp<Screens>>();
 	const now = useNow(30_000);
 	const row = useTaskRow(task, home);
+	const check = checkLine(task);
 	return (
 		<View style={styles.automation}>
 			<View style={styles.line}>
@@ -50,7 +57,7 @@ const Automation = ({ homed: { task, home } }: { homed: HomedTask }) => {
 						{task.name}
 					</Text>
 					<Text style={styles.when} numberOfLines={1}>
-						{triggerLine(task.trigger, localZone())}. {nextRunLine(task, now)}
+						{scheduleLine(task.trigger, now, localZone())}. {nextRunLine(task, now)}
 					</Text>
 				</Pressable>
 				<Button
@@ -60,12 +67,23 @@ const Automation = ({ homed: { task, home } }: { homed: HomedTask }) => {
 					disabled={row.run !== "ready"}
 					onPress={() => void row.runNow()}
 				/>
-				<Toggle
-					label={t("{{name}} on", { name: task.name })}
-					value={task.enabled}
-					onChange={(on) => void row.setEnabled(on)}
-				/>
+				{isDone(task) ? null : (
+					<Toggle
+						label={t("{{name}} on", { name: task.name })}
+						value={task.enabled}
+						onChange={(on) => void row.setEnabled(on)}
+					/>
+				)}
 			</View>
+			{/* All of it, since the switch approves it and Run now runs it. */}
+			{check ? (
+				<Text style={styles.when}>
+					{checkTitle(task)}:{" "}
+					<Text selectable style={styles.check}>
+						{check}
+					</Text>
+				</Text>
+			) : null}
 			{row.failure ? (
 				<Text style={styles.failed} accessibilityRole="alert">
 					{row.failure}
@@ -124,5 +142,6 @@ const styles = StyleSheet.create({
 	pressed: { opacity: 0.6 },
 	name: { color: color.foreground, fontSize: size.small, fontWeight: "600" },
 	when: { color: color.mutedForeground, fontSize: size.meta },
+	check: { fontFamily: font.mono, fontSize: size.tiny },
 	failed: { color: color.errorText, fontSize: size.meta },
 });

@@ -11,6 +11,7 @@ import { t } from "../i18n";
 import type {
 	Account,
 	AccountId,
+	AdminAction,
 	AgentId,
 	AgentPlace,
 	AttachmentRef,
@@ -35,7 +36,7 @@ import { listInWords, plural, sentence } from "../status/format";
 import { agentKindName, isLocalAccount, type ServerLookup } from "../status/agent-kind";
 import { accountName } from "../status/usage";
 import { FILTER_OPS, WEEKDAYS } from "../tasks/draft";
-import { triggerLine } from "../tasks/format";
+import { checkLine, momentLine, triggerLine } from "../tasks/format";
 import { tasksTargeting } from "../tasks/place";
 import type { ViewState } from "../view/replica";
 import { accounts, deviceName, workspaceName } from "../view/select";
@@ -122,6 +123,8 @@ const triggerPhrase = (trigger: Trigger): string => {
 		}
 		case "hook":
 			return t("on a webhook");
+		case "once":
+			return t("that runs once {{when}}", { when: momentLine(trigger.at, Date.now()) });
 		default: {
 			const line = triggerLine(trigger);
 			// A day keeps its capital, as in "Mon at 09:00".
@@ -164,12 +167,42 @@ export const itemMode = (view: ViewState, item: PlanItem): PermissionMode | null
 
 const names = (mode?: PermissionMode | null): boolean => !!mode && needsSwitch(mode);
 
+// Whether a phone confirms a change to MaxHQ itself only with its switch on.
+// Each one is named here, so a new one won't compile until it's decided.
+const adminNeedsSwitch = (action: AdminAction): boolean => {
+	switch (action.action) {
+		case "set_mode":
+			return needsSwitch(action.mode);
+		case "change_settings":
+		case "update_tools":
+		case "grant_permission":
+			return true;
+		case "rename_agent":
+		case "set_inbox":
+		case "mark_read":
+		case "set_model":
+		case "set_effort":
+		case "interrupt":
+		case "stop_agent":
+		case "delete_agent":
+		case "hide_project":
+		case "set_project":
+		case "start_workspace":
+		case "stop_workspace":
+		case "set_task":
+		case "run_task":
+		case "delete_task":
+		case "revoke_permission":
+			return false;
+	}
+};
+
 /**
- * Whether a step names Auto or Full access, so a phone confirms it only
- * when the dispatcher's device lets it do everything, as that maxd checks:
- * a start's mode, a new task agent's, a move's, an agent's new mode or the
- * device's new default. A start that names no mode runs in the default the
- * Mac set, so it doesn't count.
+ * Whether a phone confirms a step only when the dispatcher's device lets it
+ * do everything, as that maxd checks: one that names Auto or Full access, a
+ * task's check, since that runs a command, and a change to the device's
+ * settings, its CLIs or what an agent may do. A start that names no mode
+ * runs in the default the Mac set, so it doesn't count.
  */
 export const stepNeedsSwitch = (step: PlanStep): boolean => {
 	switch (step.type) {
@@ -177,23 +210,34 @@ export const stepNeedsSwitch = (step: PlanStep): boolean => {
 			return names(step.spec.permission);
 		case "schedule_task":
 			return (
-				step.target.type === "task" &&
-				step.target.target.type === "new" &&
-				names(step.target.target.spec.permission)
+				step.check != null ||
+				(step.target.type === "task" &&
+					step.target.target.type === "new" &&
+					names(step.target.target.spec.permission))
 			);
 		case "move_agent":
 			return names(step.to.mode);
-		case "admin": {
-			const { action } = step;
-			if (action.action === "set_mode") return needsSwitch(action.mode);
-			return (
-				action.action === "change_settings" &&
-				action.changes.some((c) => c.field === "default_permission" && needsSwitch(c.value))
-			);
-		}
+		case "admin":
+			return adminNeedsSwitch(step.action);
 		case "send_message":
 			return false;
 	}
+};
+
+/**
+ * What keeps a phone from having a step done: that its switch is off, unless
+ * the device `lets` it do everything, or that only the Mac may, as with a
+ * permission for an agent. Null when nothing does.
+ */
+export const stepHold = (step: PlanStep, lets: boolean): "switch" | "mac" | null => {
+	if (step.type === "admin" && step.action.action === "grant_permission") return "mac";
+	return !lets && stepNeedsSwitch(step) ? "switch" : null;
+};
+
+/** What keeps a phone from confirming a plan, the Mac's own steps first. */
+export const planHold = (plan: Plan, lets: boolean): "switch" | "mac" | null => {
+	const holds = plan.items.map((item) => stepHold(item.step, lets));
+	return holds.find((hold) => hold === "mac") ?? holds.find((hold) => hold !== null) ?? null;
 };
 
 /** How many lines of what an item sends show before you open it. */
@@ -234,11 +278,21 @@ const sentText = (step: PlanStep): string | null | undefined => {
 	}
 };
 
+/** The command a planned task runs first, on lines that say so, or none. */
+const checkText = (step: PlanStep): string | null => {
+	const check = step.type === "schedule_task" ? checkLine(step) : null;
+	return check === null ? null : t("Runs this command first: {{command}}", { command: check });
+};
+
 /**
  * The first lines of what an item sends, without blank ones so that nothing
- * hides further down. It ends in dots when there's more to read.
+ * hides further down. It ends in dots when there's more to read. A command
+ * a task runs first comes before them, all of it.
  */
-export const itemPreview = (item: PlanItem): string | null => {
+export const itemPreview = (item: PlanItem): string | null =>
+	[checkText(item.step), sentPreview(item)].filter((part) => part !== null).join("\n") || null;
+
+const sentPreview = (item: PlanItem): string | null => {
 	const lines = (sentText(item.step) ?? "").split("\n").filter((line) => line.trim() !== "");
 	if (lines.length === 0) return null;
 	const shown = lines.slice(0, PREVIEW_LINES).join("\n");
@@ -425,6 +479,7 @@ export const itemLines = (view: ViewState, plan: Plan, index: number): ItemLine[
 				{ label: t("Device"), value: deviceName(view, step.device) },
 				{ label: t("Runs"), value: triggerLine(trigger) },
 				...(rules ? ruleLines(rules) : []),
+				...(step.check ? [{ label: t("Checks first"), value: checkLine(step) ?? "" }] : []),
 				{ label: t("Sends to"), value: targetLine(view, plan, step.target) },
 				...modeLine,
 				{ label: t("Prompt"), value: step.prompt },

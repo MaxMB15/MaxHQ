@@ -5,7 +5,8 @@
 // account and model, its PR chips, then how full its context is, where it
 // runs, which opens the workspace's ports, its folder, marked when it's a
 // git worktree of the agent's own, how many files changed, which
-// opens them, its git branch, which a click copies, Open in for an editor, and a
+// opens them, its git branch, which a click copies, Run for the project's
+// commands, Open in for an editor, and a
 // More menu, with who started it below for one the agent tools started,
 // the device it moved from with a way back to the old agent, the
 // scheduled tasks that reach it, a chip when it may run or reach agents
@@ -43,6 +44,7 @@ import { panesOf } from "@/layout/panes";
 import { useFold } from "@/lib/use-fold";
 import { cn } from "@/lib/utils";
 import { WorkspacePorts } from "@/ports";
+import { RunButton, useRunLines } from "@/project-commands/run-menu";
 
 import { HeaderActivityDot } from "./header-dot";
 import { LinkPullPopover, PullChips } from "@/pulls/chip";
@@ -72,6 +74,7 @@ import { accessChip, reachWord, takesAgentAccess } from "@maxhq/shared/agent-acc
 import { AgentMenu } from "./header-menu";
 import { VendorIcon } from "./icons";
 import { headerAsks } from "./header-asks";
+import { McpDialog } from "./mcp";
 import { MoveDialog } from "./move-dialog";
 import { MovedFrom } from "./moved-banner";
 import { OpenInButton } from "./open-in";
@@ -248,18 +251,22 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 	const [reaching, setReaching] = useState(false);
 	const [linking, setLinking] = useState(false);
 	const [moving, setMoving] = useState(false);
+	const [servers, setServers] = useState(false);
 	const movable = canMove(view, agent);
 	const [portsOpen, setPortsOpen] = useState(false);
 	const strip = useRef<HTMLDivElement>(null);
 	const changed = useChangedFiles(agent.id);
 	const pulls = shownPulls(agent).length;
+	const commands = useRunLines(agent.id);
+	const runs = commands !== null && commands.takes && commands.lines.length > 0;
 	const folded = useFolded(
 		strip,
 		[observed, allows && held !== undefined].filter(Boolean).length +
 			controls +
 			Math.min(pulls, 3) +
-			// The changed files sit among the labels and take half a chip.
-			(changed > 0 ? 0.5 : 0),
+			// The changed files and Run sit among the labels and take half a chip each.
+			(changed > 0 ? 0.5 : 0) +
+			(runs ? 0.5 : 0),
 		pulls > 0
 	);
 	const kind = agentKind(agent, view.tables.account);
@@ -470,6 +477,14 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 							folded={folded.has("branch")}
 						/>
 					) : null}
+					{runs && !folded.has("places") ? (
+						<RunButton
+							agent={agent.id}
+							kept={commands}
+							folded={folded.has("openIn")}
+							onFail={fail}
+						/>
+					) : null}
 					{workspace && !folded.has("places") ? (
 						<OpenInButton
 							workspace={workspace.id}
@@ -485,6 +500,8 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 					onTerminal={
 						terminals ? () => terminalActions.openAgentShell(agent.id) : undefined
 					}
+					commands={commands}
+					commandsFolded={folded.has("places")}
 					onEnd={() => run(translate("stop the agent"), () => source.stopAgent(agent.id))}
 					onAllow={allows ? () => setAllowing(true) : undefined}
 					allowed={held !== undefined}
@@ -494,6 +511,7 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 					onLink={pulls === 0 ? () => setLinking(true) : undefined}
 					onMove={movable ? () => setMoving(true) : undefined}
 					moveOff={movable ? moveBlocked(view, agent) : null}
+					onServers={() => setServers(true)}
 					onFail={fail}
 					onDelete={
 						deletable
@@ -519,6 +537,7 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 				{movable ? (
 					<MoveDialog agent={agent} open={moving} onOpenChange={setMoving} />
 				) : null}
+				<McpDialog agent={agent} open={servers} onOpenChange={setServers} />
 			</div>
 			{startedBy ? (
 				<CutText

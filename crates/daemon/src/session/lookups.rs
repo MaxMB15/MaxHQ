@@ -222,7 +222,10 @@ impl Manager {
                 }
             };
             let outcome = match result {
-                Ok(read) => ActionOutcome::Changes { read },
+                Ok(mut read) => {
+                    changes::mark_secrets(&mut read);
+                    ActionOutcome::Changes { read }
+                }
                 Err(reason) => refused(format!("Couldn't read what changed: {reason}")),
             };
             let _ = tx.send(Input::Found {

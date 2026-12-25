@@ -788,3 +788,29 @@ fn whitespace_can_stay_out_of_the_patches() {
     // Nothing is left of a file where only whitespace changed.
     assert_eq!(without[1].missing, Some(NoPatch::Same));
 }
+
+#[test]
+fn files_that_look_like_they_hold_a_secret_are_marked() {
+    let repo = Repo::new();
+    repo.write("src/main.rs", "fn main() {}\n");
+    repo.write(".env.local", "TOKEN=1\n");
+    repo.write("deploy/id_ed25519", "key\n");
+    let mut read = repo.ask(ChangesOf::Uncommitted, ChangesPart::Files, None);
+    mark_secrets(&mut read);
+    let ChangesRead::Files { changes } = read else {
+        panic!("{read:?}");
+    };
+    let marked: Vec<(&str, bool)> = changes
+        .files
+        .iter()
+        .map(|file| (file.path.as_str(), file.secret))
+        .collect();
+    assert_eq!(
+        marked,
+        [
+            (".env.local", true),
+            ("deploy/id_ed25519", true),
+            ("src/main.rs", false)
+        ]
+    );
+}

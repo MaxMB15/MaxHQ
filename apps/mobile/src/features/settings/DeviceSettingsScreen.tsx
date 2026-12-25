@@ -58,7 +58,9 @@ import {
 import { NetworkCard, OnTheMacCard, RememberedCard } from "./device-network";
 import { PicturesCard } from "./device-pictures";
 import { type CardProps, useDeviceSave } from "./device-parts";
+import { AttachmentsCard } from "./device-attachments";
 import { SavedFilesCard } from "./device-saved-files";
+import { AgentNotifyCard } from "./agent-notify-card";
 import { someCards } from "./device-settings";
 import { WorktreesCard } from "./device-worktrees";
 
@@ -77,8 +79,10 @@ const Cards = (section: SectionProps) => {
 			<ProjectsCard {...props} />
 			<WorktreesCard {...props} />
 			<SavedFilesCard {...props} />
+			<AttachmentsCard {...props} />
 			<InboxCard {...props} />
 			<AgentStatusCard {...props} />
+			<AgentNotifyCard {...props} />
 			<RepeatAlertsCard {...props} />
 			<WorkflowQuietCard {...props} />
 			{some.chatgpt ? <OutsideCard {...props} /> : null}

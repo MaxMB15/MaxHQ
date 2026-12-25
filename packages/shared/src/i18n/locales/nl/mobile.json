@@ -59,6 +59,7 @@
 	"Couldn't delete the note": "Kon de notitie niet verwijderen",
 	"Couldn't list the agent's processes: {{message}}": "Processen van de agent ophalen is mislukt: {{message}}",
 	"Couldn't load. Tap to try again.": "Laden mislukt. Tik om opnieuw te proberen.",
+	"No longer kept": "Niet meer bewaard",
 	"Couldn't make the note": "Kon de notitie niet maken",
 	"Couldn't open TestFlight.": "TestFlight kon niet worden geopend.",
 	"Couldn't attach it: {{error}}": "Bijvoegen mislukt: {{error}}",
@@ -710,6 +711,14 @@
 	"MaxHQ can't use this phone's local network": "MaxHQ kan het lokale netwerk van deze telefoon niet gebruiken",
 	"iOS keeps MaxHQ off the local network, so this phone can't reach {{name}} at {{address}}. Open Settings and turn on Local Network.": "iOS houdt MaxHQ van het lokale netwerk, dus deze telefoon kan {{name}} niet bereiken op {{address}}. Open Instellingen en zet Lokaal netwerk aan.",
 	"This phone can't make something there.": "Deze telefoon kan daar niets aanmaken.",
+	"Looking for the pull request. Its device may not be connected yet, or you've dealt with it already.": "De pull request wordt gezocht. Het apparaat is misschien nog niet verbonden, of je hebt dit al afgehandeld.",
+	"{{name}} is running": "{{name}} is actief",
+	"{{name}} is still running": "{{name}} is nog actief",
+	"It ignored Stop. Forcing it ends it without a chance to clean up.": "Stoppen werkte niet. Geforceerd stoppen geeft geen kans om netjes af te sluiten.",
+	"Run again": "Opnieuw uitvoeren",
+	"Force stop": "Geforceerd stoppen",
+	"MCP servers": "MCP-servers",
+	"On your computer, Finished work in its settings shows what can go.": "Op je computer laat Afgerond werk in de instellingen ervan zien wat weg kan.",
 	"This screen ran into a problem": "Er ging iets mis op dit scherm",
 	"MaxHQ ran into a problem": "Er ging iets mis in MaxHQ",
 	"Your agents keep working. This is what went wrong, for a report:": "Je agents werken gewoon door. Dit ging er mis, voor een melding:",
@@ -729,5 +738,8 @@
 	"the messages on their way": "de berichten die onderweg zijn",
 	"This note isn't saved yet": "Deze notitie is nog niet opgeslagen",
 	"It saves once {{device}} is connected. If you leave now, you lose what you typed since the last save.": "Ze wordt opgeslagen zodra {{device}} verbonden is. Ga je nu weg, dan verlies je wat je sinds de laatste keer opslaan hebt getypt.",
-	"Leave without saving": "Weggaan zonder op te slaan"
+	"Leave without saving": "Weggaan zonder op te slaan",
+	"Only the Mac gives an agent a permission. Confirm this plan there.": "Alleen de Mac geeft een agent toestemming. Bevestig dit plan daar.",
+	"Only the Mac gives an agent a permission. Confirm this plan there._windows": "Alleen de pc geeft een agent toestemming. Bevestig dit plan daar.",
+	"Only the Mac gives an agent a permission. Confirm this plan there._linux": "Alleen de computer geeft een agent toestemming. Bevestig dit plan daar."
 }

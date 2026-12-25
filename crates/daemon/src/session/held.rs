@@ -21,6 +21,7 @@ use maxhq_protocol::model::{
 };
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{ItemId, TimelineItem};
+use maxhq_protocol::PROTOCOL_VERSION;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::{self, error::TrySendError};
 
@@ -312,6 +313,8 @@ impl Held {
         self.down_since = None;
         self.agent.context = None;
         self.agent.vendor_session_id = None;
+        // The next CLI can be another one, with servers of its own.
+        self.agent.mcp = None;
         self.agent.activity = Activity::Idle;
     }
 
@@ -755,6 +758,8 @@ pub struct Viewer {
     /// What the app's computer is called, as its hello said. A phone's
     /// name comes from its pairing instead.
     pub name: Option<String>,
+    /// The protocol it speaks, which says what it can show.
+    pub protocol: u32,
     /// Its messages. The line holds only so many, so a client that stops
     /// reading falls behind.
     pub tx: mpsc::Sender<ServerMessage>,
@@ -790,6 +795,7 @@ impl Viewer {
             person,
             phone,
             name: None,
+            protocol: PROTOCOL_VERSION,
             tx,
             open: HashMap::new(),
             watching: None,

@@ -30,6 +30,8 @@ import { kindLabel, offersTestHosts } from "@maxhq/shared/test-hosts/hosts";
 import { placesOn } from "@maxhq/shared/test-hosts/place";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
+import { agentNotifyTerms } from "../agent-notify";
+import { attachmentsTerms } from "../attachments-settings";
 import { cleanUpTerms } from "../clean-up";
 import { gitlabContainersTerms } from "../gitlab-containers";
 import { gitlabReadsTerms } from "../gitlab-reads";
@@ -38,7 +40,7 @@ import { savedFilesTerms } from "../saved-files";
 import { windowsShellTerms } from "../windows-shell";
 import { worktreeTerms } from "../worktree-settings";
 import type { DeviceCardProps } from "./card";
-import { Checkouts, FinishedWork, Pictures, SavedFiles, Worktrees } from "./files";
+import { Attachments, Checkouts, FinishedWork, Pictures, SavedFiles, Worktrees } from "./files";
 import { GitlabContainers, GitlabReads } from "./gitlab";
 import { LimitsCard, ResetsCard } from "./limits";
 import { NetworkCard, RememberedAddressesCard } from "./network";
@@ -157,6 +159,7 @@ const CARDS: readonly DeviceCard[] = [
 		id: "alerts",
 		words: () => [
 			translate("Alerts"),
+			...agentNotifyTerms(),
 			REPEAT_ALERT_WORDS.group,
 			REPEAT_ALERT_WORDS.quiet,
 			WORKFLOW_QUIET_WORDS.group,
@@ -177,6 +180,7 @@ const CARDS: readonly DeviceCard[] = [
 	},
 	{ id: "clean-up", words: cleanUpTerms, Body: FinishedWork },
 	{ id: "saved-files", words: savedFilesTerms, Body: SavedFiles },
+	{ id: "attachments", words: attachmentsTerms, Body: Attachments },
 	{ id: "pictures", words: pictureTerms, Body: Pictures },
 	{
 		id: "idle",

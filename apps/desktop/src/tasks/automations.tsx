@@ -17,7 +17,13 @@ import { Switch } from "@/components/ui/switch";
 import type { Agent } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { localZone } from "@maxhq/shared/tasks/draft";
-import { nextRunLine, triggerLine } from "@maxhq/shared/tasks/format";
+import {
+	checkLine,
+	checkTitle,
+	isDone,
+	nextRunLine,
+	scheduleLine,
+} from "@maxhq/shared/tasks/format";
 import { type HomedTask, tasksTargeting } from "@maxhq/shared/tasks/place";
 
 import { useTaskActions } from "./actions";
@@ -42,6 +48,7 @@ const Automation = ({
 	const actions = useTaskActions();
 	const [failure, setFailure] = useState<string | null>(null);
 	const [run, setRun] = useState<Run>("ready");
+	const check = checkLine(task);
 	useEffect(() => {
 		if (run !== "started") return;
 		const timer = setTimeout(() => setRun("ready"), STARTED_MS);
@@ -67,7 +74,7 @@ const Automation = ({
 					</button>
 					{/* When it runs gives way before what it's called. */}
 					<CutText
-						text={`${triggerLine(task.trigger, localZone())}. ${nextRunLine(task, now)}`}
+						text={`${scheduleLine(task.trigger, now, localZone())}. ${nextRunLine(task, now)}`}
 						className="shrink-[1000]"
 					/>
 				</span>
@@ -80,15 +87,28 @@ const Automation = ({
 				>
 					{run === "started" ? t("Started") : t("Run now")}
 				</button>
-				<span aria-hidden className="h-3.5 w-px shrink-0 bg-track" />
-				<Switch
-					aria-label={t("{{name}} on", { name: task.name })}
-					checked={task.enabled}
-					onCheckedChange={(on) =>
-						void actions.setEnabled(task, home, on).then(setFailure)
-					}
-				/>
+				{isDone(task) ? null : (
+					<>
+						<span aria-hidden className="h-3.5 w-px shrink-0 bg-track" />
+						<Switch
+							aria-label={t("{{name}} on", { name: task.name })}
+							checked={task.enabled}
+							onCheckedChange={(on) =>
+								void actions.setEnabled(task, home, on).then(setFailure)
+							}
+						/>
+					</>
+				)}
 			</div>
+			{/* All of it, since the switch approves it and Run now runs it. */}
+			{check ? (
+				<span>
+					{checkTitle(task)}:{" "}
+					<code className="selectable font-mono text-[11px] break-all whitespace-pre-wrap">
+						{check}
+					</code>
+				</span>
+			) : null}
 			{failure ? (
 				<span role="status" className="selectable text-status-error-text">
 					{failure}

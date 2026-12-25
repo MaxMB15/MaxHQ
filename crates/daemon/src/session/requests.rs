@@ -314,7 +314,8 @@ impl Manager {
             | ClientMessage::LetProcessRun { key, .. }
             | ClientMessage::StartNow { key, .. }
             | ClientMessage::RestartCli { key, .. }
-            | ClientMessage::ClearRunaway { key, .. } => *key,
+            | ClientMessage::ClearRunaway { key, .. }
+            | ClientMessage::DismissMcp { key, .. } => *key,
             // The connection handles the rest itself.
             ClientMessage::Hello(_)
             | ClientMessage::Sync { .. }
@@ -329,7 +330,10 @@ impl Manager {
             | ClientMessage::SetProjectSettings { .. }
             | ClientMessage::SetProjectWorktrees { .. }
             | ClientMessage::SetProjectSaving { .. }
+            | ClientMessage::SetProjectCommands { .. }
+            | ClientMessage::SetProjectNotify { .. }
             | ClientMessage::CloneFolder { .. }
+            | ClientMessage::CloneUrl { .. }
             | ClientMessage::CloneCancel { .. }
             | ClientMessage::CloneRetry { .. }
             | ClientMessage::CloneRemove { .. }
@@ -464,6 +468,7 @@ impl Manager {
             | ClientMessage::TerminalRename { .. }
             | ClientMessage::TerminalMove { .. }
             | ClientMessage::ListFolder { .. }
+            | ClientMessage::FindProjectCommands { .. }
             | ClientMessage::MakeFolder { .. }
             | ClientMessage::AddProject { .. }
             | ClientMessage::RemoveProject { .. }
@@ -472,6 +477,7 @@ impl Manager {
             | ClientMessage::CleanUp { .. }
             | ClientMessage::UsageDays { .. }
             | ClientMessage::UseResetCredit { .. }
+            | ClientMessage::WriteDraft { .. }
             | ClientMessage::SessionRun { .. }
             | ClientMessage::SessionShare { .. }
             | ClientMessage::SessionCd { .. }
@@ -698,6 +704,7 @@ impl Manager {
                 start,
                 ..
             } => Some(self.clear_runaway(agent, kind, pid, start)),
+            ClientMessage::DismissMcp { agent, .. } => Some(self.dismiss_mcp(agent)),
             _ => None,
         }
     }
@@ -2280,13 +2287,16 @@ impl Manager {
 
     /// Stores and publishes this device's settings. A memory limit out of
     /// range is kept to the nearest it can be.
-    fn settings(&mut self, settings: DeviceSettings) -> ActionOutcome {
+    pub(super) fn settings(&mut self, settings: DeviceSettings) -> ActionOutcome {
         if settings.device != self.device {
             return refused("those settings are for another device");
         }
         let mut settings = settings.clamped();
         // A whole save can name ticks that don't go with its modes.
         settings.normalize_tool_updates();
+        // A noted reset goes at its date.
+        let now = self.clock.wall();
+        settings.reset_notes.retain(|note| note.stands(now));
         let before = self.device_settings();
         if let Err(reason) = check_settings(&before, &settings) {
             return refused(reason);

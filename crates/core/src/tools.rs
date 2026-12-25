@@ -95,7 +95,9 @@ pub const INSTRUCTIONS: &str = "Drive a test machine you lease with the lease to
     the user asks you to move to another device, use move_agent. When you make or open a \
     project they asked for, put it in their sidebar with add_project. Once the work in a git \
     worktree you made is merged, remove it with git worktree remove, or name it with \
-    worktree_done when you can't.";
+    worktree_done when you can't. Start a test or helper agent with `notify` set to starter, so \
+    its notifications come to you and not to the user, and run a CLI of your own for a test with \
+    MAXHQ_NOTIFY=none.";
 
 /// What every vendor's agent reads about writing a reply, unless its
 /// device's [`agent_guidance`](maxhq_protocol::model::DeviceSettings)

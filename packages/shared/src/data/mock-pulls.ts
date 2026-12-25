@@ -28,6 +28,7 @@ import type {
 	PullSnapshot,
 	PullSummary,
 	PullThread,
+	MergeWaitState,
 	ReviewAsk,
 	ReviewLine,
 	ReviewVerdict,
@@ -186,6 +187,8 @@ type MockPull = {
 	number: number;
 	/** Whether it merges by itself. Off for one that's open unless it says. */
 	auto_merge?: AutoMerge;
+	/** How the last time you had it do so stands, which only a signed-in sample shows. */
+	wait?: MergeWaitState;
 	pull: PullSnapshot;
 	body: string;
 	checks: PullCheck[];
@@ -480,6 +483,8 @@ const samplePulls = (now: Timestamp): MockPull[] =>
 			},
 			{
 				number: 145,
+				// New commits came after you had it merge by itself.
+				wait: { state: "turned_off", by_forge: false },
 				pull: snapshot(now, {
 					title: "Release 0.3.0",
 					head: "release-0.3.0",
@@ -575,6 +580,8 @@ export type MockPulls = {
 	readonly calls: PullCalls;
 	/** An agent's links, dismissed ones too, as its device publishes them. */
 	readonly linksOf: (agent: AgentId) => PullLink[] | undefined;
+	/** The PRs you had merge by themselves, as `device`, which holds your sign-in, publishes them. */
+	readonly waits: (device: DeviceId) => Extract<Entity, { entity: "merge_wait" }>[];
 };
 
 /** Why a sample sign-in to `forge` is refused, or null for GitLab's. */
@@ -852,6 +859,7 @@ export const mockPulls = ({
 					change(p.number, (q) => ({
 						...q,
 						auto_merge: method ? { state: "on", method, by: you } : { state: "off" },
+						wait: method ? { state: "waiting" } : undefined,
 					}));
 					return DONE;
 				}
@@ -1016,5 +1024,24 @@ export const mockPulls = ({
 			watch: null,
 		}));
 
-	return { calls, linksOf };
+	const waits = (device: DeviceId) =>
+		[...pulls.values()].flatMap((p) =>
+			p.wait
+				? [
+						{
+							entity: "merge_wait" as const,
+							id: `merge-wait-${p.number}`,
+							device,
+							pull: keyOf(p.number),
+							title: p.pull.title,
+							head_sha: p.wait.state === "waiting" ? p.pull.head_sha : "older",
+							at: p.pull.updated_at,
+							now: p.wait,
+							changed_at: p.pull.updated_at,
+						},
+					]
+				: []
+		);
+
+	return { calls, linksOf, waits };
 };

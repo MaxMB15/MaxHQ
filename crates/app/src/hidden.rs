@@ -4,8 +4,10 @@
 //! Which projects the sidebar lists. Each `maxd` keeps two lists: the
 //! projects you hid, and the ones that are yours there. The sidebar hides a
 //! project any device hid, on every device it's on. A hide goes to one
-//! device: a connected one first, then a Mac, since the sidebar's state
-//! lives there, then this machine. Showing a project again takes it off
+//! device that keeps it: a connected one first, then a Mac, since the
+//! sidebar's state lives there, then this machine. It also goes to each
+//! connected device that has the project, whose agents in a place you ignored
+//! don't notify you. Showing a project again takes it off
 //! every list that names it. A project any device names is yours, so one
 //! device takes it in, one that holds it first, and every device that names
 //! it takes it out.
@@ -104,17 +106,19 @@ fn own_keepers(merge: &Merge, project: ProjectId, own: bool) -> Vec<DeviceId> {
             .map(|(device, _)| device)
             .collect();
     }
-    let holds = |device: DeviceId| {
-        merge.store().entities().any(|entity| {
-            matches!(entity, Entity::Workspace(place)
-                if place.device == device && place.project == Some(project))
-        })
-    };
     lists
         .map(|(device, _)| device)
-        .min_by_key(|&device| (!holds(device), keeper_rank(merge, device)))
+        .min_by_key(|&device| (!holds(merge, device, project), keeper_rank(merge, device)))
         .into_iter()
         .collect()
+}
+
+/// Whether the project has a folder or container on the device.
+fn holds(merge: &Merge, device: DeviceId, project: ProjectId) -> bool {
+    merge.store().entities().any(|entity| {
+        matches!(entity, Entity::Workspace(place)
+            if place.device == device && place.project == Some(project))
+    })
 }
 
 /// Sorts the devices that could keep a change by which is best at it.
@@ -127,8 +131,9 @@ fn keeper_rank(merge: &Merge, device: DeviceId) -> (bool, bool, bool, DeviceId) 
     )
 }
 
-/// The devices a change goes to: for a hide, the one that keeps it, and
-/// for a show, each one whose list names the project.
+/// The devices a change goes to: for a hide, the one that keeps it and each
+/// other connected one that has the project, and for a show, each one whose
+/// list names it.
 fn keepers(merge: &Merge, project: ProjectId, hidden: bool) -> Vec<DeviceId> {
     let lists = merge.store().entities().filter_map(|entity| match entity {
         Entity::HiddenProjects(list) => Some(list),
@@ -140,11 +145,13 @@ fn keepers(merge: &Merge, project: ProjectId, hidden: bool) -> Vec<DeviceId> {
             .map(|list| list.device)
             .collect();
     }
-    lists
-        .map(|list| list.device)
-        .min_by_key(|&device| keeper_rank(merge, device))
-        .into_iter()
-        .collect()
+    let mut devices: Vec<DeviceId> = lists.map(|list| list.device).collect();
+    devices.sort_by_key(|&device| keeper_rank(merge, device));
+    let keeper = devices.first().copied();
+    devices.retain(|&device| {
+        Some(device) == keeper || (device_connected(merge, device) && holds(merge, device, project))
+    });
+    devices
 }
 
 /// Whether the view shows the device as a Mac.
@@ -190,7 +197,23 @@ pub(crate) mod tests {
             target: None,
             wsl: None,
             mac_service: None,
+            low_disks: Vec::new(),
             limits: None,
+        })
+    }
+
+    /// A folder of `project` on a device.
+    fn folder(device: &str, project: ProjectId) -> Entity {
+        Entity::Workspace(Workspace {
+            id: WorkspaceId::derive(&project.to_string()),
+            project: Some(project),
+            device: DeviceId::derive(device),
+            location: WorkspaceLocation::Folder {
+                path: "/home/dev/code/orbit".into(),
+            },
+            managed: None,
+            clone: None,
+            main: None,
         })
     }
 
@@ -240,6 +263,17 @@ pub(crate) mod tests {
         );
         assert_eq!(set(true).unwrap(), ActionOutcome::Done);
         assert_eq!(sent(&h), [(DeviceId::derive("mac"), project, true)]);
+
+        // A connected device that has the project hears of it too.
+        h.report(nl.id, upsert(vec![folder("nl", project)]));
+        assert_eq!(set(true).unwrap(), ActionOutcome::Done);
+        assert_eq!(
+            sent(&h),
+            [
+                (DeviceId::derive("mac"), project, true),
+                (DeviceId::derive("nl"), project, true),
+            ]
+        );
 
         h.report(mac.id, upsert(vec![list("mac", &[project])]));
         assert_eq!(set(false).unwrap(), ActionOutcome::Done);
@@ -303,17 +337,7 @@ pub(crate) mod tests {
         );
         assert!(set(true).is_err());
 
-        let place = Entity::Workspace(Workspace {
-            id: WorkspaceId::derive("orbit"),
-            project: Some(project),
-            device: on_nl,
-            location: WorkspaceLocation::Folder {
-                path: "/home/dev/code/orbit".into(),
-            },
-            managed: None,
-            clone: None,
-            main: None,
-        });
+        let place = folder("nl", project);
         h.report(
             nl.id,
             upsert(vec![device("nl", "linux"), lists("nl", &[], &[]), place]),

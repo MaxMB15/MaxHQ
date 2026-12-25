@@ -119,6 +119,7 @@ fn settings(project: ProjectId, on: bool, allowed: Option<AllowedWorkflowEnv>) -
     Entity::ProjectSettings(ProjectSettings {
         worktrees: Default::default(),
         save_large: false,
+        commands: Vec::new(),
         project,
         device: device().id,
         resume_on_restart: true,
@@ -129,6 +130,7 @@ fn settings(project: ProjectId, on: bool, allowed: Option<AllowedWorkflowEnv>) -
         workflow_env: on,
         memory_soft: None,
         workflow_env_allowed: allowed,
+        notify: None,
     })
 }
 

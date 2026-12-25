@@ -7,7 +7,7 @@ import type { DeviceReach } from "@maxhq/shared/status/reach";
 import { agent, attention, entities, link, MIN, NOW, workspace } from "@maxhq/shared/test/build";
 import { applySnapshot } from "@maxhq/shared/view/replica";
 
-import { agentSummary, reachSummary } from "./summary";
+import { agentSummary, reachSummary, windDownStep } from "./summary";
 
 const reach = (look: DeviceReach["look"]): DeviceReach => ({
 	id: look,
@@ -96,5 +96,19 @@ describe("agentSummary", () => {
 			}),
 		});
 		expect(agentSummary(busy, "box", NOW)).toBe("1 agent, 1 needs you");
+	});
+});
+
+describe("windDownStep", () => {
+	it("needs the phone's switch once the device could wind down", () => {
+		expect(windDownStep(true, false, true)).toBe("ready");
+		expect(windDownStep(true, false, false)).toBe("needs_switch");
+	});
+
+	it("is off while the device is away or winds down already, whatever the switch says", () => {
+		for (const lets of [true, false]) {
+			expect(windDownStep(false, false, lets)).toBe("off");
+			expect(windDownStep(true, true, lets)).toBe("off");
+		}
 	});
 });

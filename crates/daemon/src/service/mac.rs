@@ -13,7 +13,6 @@ use std::time::Duration;
 use maxhq_core::paths::MaxdLayout;
 use maxhq_core::service::{launch_agent_file, launch_daemon_file, program_in};
 use maxhq_protocol::model::{MacService, MacStart};
-use maxhq_protocol::state::{Change, Entity, EntityKey};
 
 use super::{app_watch, Runner, System};
 use crate::hub::Hub;
@@ -99,20 +98,11 @@ pub async fn publish(hub: Hub) {
 
 /// Puts what it learned on this device, unless the device says so already.
 fn put(hub: &Hub, filevault: Option<bool>, macos: Option<u32>) {
-    let mut device = match hub.get(&EntityKey::Device(hub.device().id)) {
-        Some(Entity::Device(device)) => device,
-        _ => hub.device().clone(),
-    };
-    let Some(service) = &mut device.mac_service else {
-        return;
-    };
-    if (service.filevault, service.macos) == (filevault, macos) {
-        return;
-    }
-    (service.filevault, service.macos) = (filevault, macos);
-    hub.apply([Change::Upsert {
-        value: Entity::Device(device),
-    }]);
+    hub.change_device(|device| {
+        if let Some(service) = &mut device.mac_service {
+            (service.filevault, service.macos) = (filevault, macos);
+        }
+    });
 }
 
 /// Whether FileVault is on, as `fdesetup status` says, which needs no

@@ -9,12 +9,13 @@
 //! that ends before its reset time, as one a turn the CLI starts by itself
 //! can end, is checked again a minute after the reset, so an agent it left
 //! idle still carries on. Cursor and other ACP agents don't say when a
-//! limit resets, so they're left alone. A banked reset you use on a Codex
-//! account brings its agents' reset time forward to now.
+//! limit resets, so they're left alone. A reset you use on a Codex or a
+//! Claude account brings its agents' reset time forward to now.
 
 use std::time::{Duration, Instant};
 
 use maxhq_protocol::ids::{AccountId, AgentId, SessionId};
+use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::model::{Activity, Vendor};
 
 use super::held::is_busy;
@@ -132,25 +133,32 @@ impl Manager {
         }
     }
 
-    /// Carries on the Codex agents a usage limit held on `account`, after
-    /// a banked reset you used there landed, as their reset time would
-    /// have: one left idle carries on now, and one still shown waiting
-    /// once its wait ends, which its app-server is asked to check now.
-    /// Only an agent whose switch, or else its device's default, says to
-    /// carry on counts. The others keep their reset time, as do other
-    /// accounts' agents.
+    /// Carries on the agents a usage limit held on `account`, after a reset
+    /// you used there landed, as their reset time would have: one left idle
+    /// carries on now, and one still shown waiting once its wait ends, which
+    /// its CLI's driver is told to do now. Of Codex's agents only one whose
+    /// switch, or else its device's default, says to carry on counts, and
+    /// the others keep their reset time. A Claude agent's wait ends either
+    /// way, since a message you queued on it goes once it does. Other
+    /// accounts' agents keep their reset time.
     pub(super) async fn reset_used(&mut self, account: AccountId) {
-        let leads: Vec<AgentId> = self
+        self.ask_about_note(account);
+        let leads: Vec<(AgentId, Vendor)> = self
             .held
             .iter()
             .filter(|(_, held)| {
-                held.account == account && held.vendor() == Vendor::Codex && held.cut_at_limit
+                held.account == account
+                    && match held.vendor() {
+                        Vendor::Codex => held.cut_at_limit,
+                        Vendor::Claude => held.cut_at_limit || waits(&held.agent.activity),
+                        _ => false,
+                    }
             })
-            .map(|(lead, _)| *lead)
+            .map(|(lead, held)| (*lead, held.vendor()))
             .collect();
         let mut servers: Vec<SessionId> = Vec::new();
-        for lead in leads {
-            if !self.continues_at_limit(lead) {
+        for (lead, vendor) in leads {
+            if vendor == Vendor::Codex && !self.continues_at_limit(lead) {
                 continue;
             }
             let Some(held) = self.held.get(&lead) else {
@@ -173,6 +181,26 @@ impl Manager {
             let mut fx = Effects::default();
             hold.driver.limits_lifted(&mut fx);
             self.apply_fx(session, fx).await;
+        }
+    }
+
+    /// Marks the resets you noted on `account` once its limit was refilled,
+    /// so the app asks whether that used one. It asks once: a second refill
+    /// before you answer keeps the first one's time.
+    fn ask_about_note(&mut self, account: AccountId) {
+        let now = self.clock.wall();
+        let mut settings = self.device_settings();
+        let Some(note) = (settings.reset_notes.iter_mut())
+            .find(|note| note.account == account && note.stands(now))
+        else {
+            return;
+        };
+        if note.refilled_at.is_some() {
+            return;
+        }
+        note.refilled_at = Some(now);
+        if let ActionOutcome::Refused { reason } = self.settings(settings) {
+            tracing::warn!(%reason, "couldn't mark a noted reset after a refill");
         }
     }
 

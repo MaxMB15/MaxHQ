@@ -13,15 +13,19 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 
 import type { DeviceId, DeviceTasks, FunnelState, Task, TaskProblem } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
-import { localZone } from "@maxhq/shared/tasks/draft";
+import { localZone, takesRequests } from "@maxhq/shared/tasks/draft";
 import {
 	addressHint,
 	addressOf,
+	checkLine,
+	checkTitle,
 	hiddenHookUrl,
+	isDone,
 	lastRunLine,
 	needsSecret,
 	nextRunLine,
-	triggerLine,
+	quietLine,
+	scheduleLine,
 	webhookLine,
 } from "@maxhq/shared/tasks/format";
 import { gitlabSettingsOf } from "@maxhq/shared/forge/gitlab-settings";
@@ -66,20 +70,34 @@ const TaskRow = ({
 	const row = useTaskRow(task, home);
 	const every = useView((s) => gitlabSettingsOf(s.view, home).events_minutes);
 	const heard = webhookLine(task, { webhooks }, now, every);
+	const check = checkLine(task);
+	const done = isDone(task);
 	return (
 		<View style={styles.task}>
 			<View style={styles.head}>
 				<Text style={styles.name}>{task.name}</Text>
-				<Toggle
-					label={t("{{name}} on", { name: task.name })}
-					value={task.enabled}
-					onChange={(on) => void row.setEnabled(on)}
-				/>
+				{/* A time that came doesn't come back, so there's nothing to turn on. */}
+				{done ? null : (
+					<Toggle
+						label={t("{{name}} on", { name: task.name })}
+						value={task.enabled}
+						onChange={(on) => void row.setEnabled(on)}
+					/>
+				)}
 			</View>
 			<Text style={styles.sub}>
-				{triggerLine(task.trigger, localZone())}. {nextRunLine(task, now)}.{" "}
+				{scheduleLine(task.trigger, now, localZone())}. {nextRunLine(task, now)}.{" "}
 				{lastRunLine(task.last_run, now)}.
 			</Text>
+			{task.quiet ? <Text style={styles.sub}>{quietLine(task.quiet, now)}.</Text> : null}
+			{check ? (
+				<Text style={styles.sub}>
+					{checkTitle(task)}:{" "}
+					<Text selectable style={styles.check}>
+						{check}
+					</Text>
+				</Text>
+			) : null}
 			{heard ? <Text style={styles.sub}>{heard}.</Text> : null}
 			{needsSecret(task) ? (
 				<Text style={styles.warn}>
@@ -110,7 +128,7 @@ const TaskRow = ({
 				<Button small label={t("History")} onPress={onActivity} />
 				<Button
 					small
-					label={t("Edit")}
+					label={done ? t("Set again") : t("Edit")}
 					hint={t("Edit {{name}}", { name: task.name })}
 					onPress={onEdit}
 				/>
@@ -175,11 +193,7 @@ export const TasksScreen = ({ navigation }: ScreenProps<"Tasks">) => {
 								key={device}
 								title={name}
 								note={
-									tasks.some(
-										(task) =>
-											task.trigger.type !== "every" &&
-											task.trigger.type !== "at"
-									)
+									tasks.some((task) => takesRequests(task.trigger.type))
 										? addressHint(addressOf(reach), funnel)
 										: undefined
 								}
@@ -236,6 +250,7 @@ const styles = StyleSheet.create({
 	sub: { color: color.mutedForeground, fontSize: size.meta, lineHeight: 17 },
 	warn: { color: color.busyText, fontSize: size.meta, lineHeight: 17 },
 	problem: { gap: 4, alignItems: "flex-start" },
+	check: { fontFamily: font.mono, fontSize: size.tiny },
 	url: { color: color.mutedForeground, fontFamily: font.mono, fontSize: size.tiny },
 	buttons: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingTop: 6 },
 	failed: { color: color.errorText, fontSize: size.meta },

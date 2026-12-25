@@ -101,42 +101,7 @@ export const cloneLabel = (clone: CloneState | null): string | null => {
 				sentence_clone_reason: sentence(clone.reason),
 			});
 		case "canceled":
-			return t("Clone canceled");
-	}
-};
-
-/** What a clone's banner says: its state, and what you can do about it. */
-export const cloneWording = (clone: CloneState): { title: string; body: string } => {
-	switch (clone.state) {
-		case "cloning":
-			return clone.stalled
-				? {
-						title: t("Clone stalled{{value1}}", {
-							value1:
-								clone.percent === null
-									? ""
-									: t(" at {{percent}}%", { percent: clone.percent }),
-						}),
-						body: t(
-							"git has said nothing for a while. A slow link can do that, or you can cancel it."
-						),
-					}
-				: {
-						title: cloneLabel(clone) ?? t("Cloning"),
-						body: t("Agents can start in this folder once git is done."),
-					};
-		case "failed":
-			return {
-				title: t("Clone failed"),
-				body: t("{{reason}}. Retry runs it again, and Remove forgets the folder.", {
-					reason: sentence(clone.reason),
-				}),
-			};
-		case "canceled":
-			return {
-				title: t("Clone canceled"),
-				body: t("Retry runs it again, and Remove forgets the folder."),
-			};
+			return t("Clone stopped");
 	}
 };
 

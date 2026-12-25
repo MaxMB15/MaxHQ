@@ -124,7 +124,16 @@ describe("fileNote", () => {
 	it("says why it couldn't read one", () => {
 		expect(
 			fileNote("src/main.rs", { state: "failed", reason: "It's gone." }, "Update maxd.")
-		).toEqual({ kind: "failed", text: "Couldn't read main.rs. It's gone." });
+		).toEqual({ kind: "failed", text: "Couldn't read main.rs. It's gone.", again: true });
+	});
+
+	it("offers no other try for one the device no longer keeps", () => {
+		const gone = { state: "failed", reason: "No longer kept.", refused: "gone" } as const;
+		expect(fileNote("shots/home.png", gone, "Update maxd.")).toEqual({
+			kind: "failed",
+			text: "No longer kept.",
+			again: false,
+		});
 	});
 
 	it("says one outside the agent's folders shows on the Mac", () => {

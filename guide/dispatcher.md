@@ -69,6 +69,7 @@ These wait in a plan for you to confirm, even when you asked for them:
 - stopping an agent that's busy, or stopping a workspace
 - letting an agent run other agents, or taking that back
 - updating the agent CLIs
+- a scheduled task that runs a command first, which the plan shows in full
 - moving an agent, or giving one full access
 - a change you didn't ask for
 - more than five changes for one request

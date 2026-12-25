@@ -34,6 +34,7 @@ fn this_device(winding_down_until: Option<Timestamp>) -> ServerMessage {
             target: None,
             wsl: None,
             mac_service: None,
+            low_disks: Vec::new(),
             limits: None,
         })],
     })

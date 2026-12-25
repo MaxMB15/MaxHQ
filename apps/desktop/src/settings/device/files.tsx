@@ -3,8 +3,8 @@
 
 // The cards for what agents' work leaves on a device's disk, each fed from
 // the device's settings: the worktrees, the folder for new checkouts, what
-// goes once its work is finished, the files saved around turns, and the
-// pictures fitted for agents.
+// goes once its work is finished, the files saved around turns, the files in
+// old conversations, and the pictures fitted for agents.
 
 import { filledCleanUp } from "@maxhq/shared/clean-up/settings";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
@@ -13,6 +13,7 @@ import { filledPictures } from "@maxhq/shared/settings/pictures";
 import { filledSavedFiles } from "@maxhq/shared/settings/saved-files";
 import { savePart } from "@maxhq/shared/settings/use-device-save";
 
+import { AttachmentsCard } from "../attachments-settings";
 import { CheckoutsCard } from "../checkout-folder";
 import { CleanUpCard } from "../clean-up";
 import { Section } from "../controls";
@@ -29,6 +30,11 @@ export const Worktrees = ({ device, name, saver, why }: DeviceCardProps) => (
 		shown={filledWorktreeSettings(saver.shown.worktrees)}
 		why={why.worktrees}
 		saver={savePart(saver, "worktrees")}
+		fetches={{
+			on: saver.shown.fetch_worktrees,
+			why: why.fetchWorktrees,
+			saver: savePart(saver, "fetch_worktrees"),
+		}}
 	/>
 );
 
@@ -61,6 +67,15 @@ export const SavedFiles = ({ device, name, os, saver, why }: DeviceCardProps) =>
 		shown={filledSavedFiles(saver.shown.saved_files)}
 		why={why.savedFiles}
 		saver={savePart(saver, "saved_files")}
+	/>
+);
+
+export const Attachments = ({ name, saver, why }: DeviceCardProps) => (
+	<AttachmentsCard
+		name={name}
+		days={saver.shown.attachment_days}
+		why={why.attachments}
+		saver={savePart(saver, "attachment_days")}
 	/>
 );
 

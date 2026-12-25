@@ -50,14 +50,17 @@ public func state() -> Int32 {
 }
 
 /// Goes on from `turns`, a JSON list of roles and texts that ends with the
-/// user's, and hands the answer to `done`.
+/// user's, and hands the answer to `done`. With a `seed` of 0 it's the
+/// likeliest answer, and any other seed picks another one.
 @_cdecl("maxhq_system_model_reply")
-public func reply(_ run: UInt, _ turns: UnsafePointer<CChar>, _ tokens: Int32, _ done: @escaping Done) {
+public func reply(
+	_ run: UInt, _ turns: UnsafePointer<CChar>, _ tokens: Int32, _ seed: UInt64, _ done: @escaping Done
+) {
 	#if canImport(FoundationModels)
 	if #available(macOS 26.0, *) {
 		let json = Data(String(cString: turns).utf8)
 		Runs.all.start(run) {
-			let text = try? await answer(json, Int(tokens))
+			let text = try? await answer(json, Int(tokens), seed)
 			if let text { text.withCString { done(run, $0) } } else { done(run, nil) }
 		}
 		return
@@ -79,7 +82,7 @@ private struct Turn: Decodable {
 }
 
 @available(macOS 26.0, *)
-private func answer(_ json: Data, _ tokens: Int) async throws -> String? {
+private func answer(_ json: Data, _ tokens: Int, _ seed: UInt64) async throws -> String? {
 	let turns = try JSONDecoder().decode([Turn].self, from: json)
 	guard let last = turns.last else { return nil }
 	let before = turns.dropLast().map { turn -> Transcript.Entry in
@@ -94,7 +97,10 @@ private func answer(_ json: Data, _ tokens: Int) async throws -> String? {
 	// work with whatever the agent wrote about.
 	let model = SystemLanguageModel(guardrails: .permissiveContentTransformations)
 	let session = LanguageModelSession(model: model, transcript: Transcript(entries: before))
-	let options = GenerationOptions(sampling: .greedy, maximumResponseTokens: tokens)
+	let options = seed == 0
+		? GenerationOptions(sampling: .greedy, maximumResponseTokens: tokens)
+		: GenerationOptions(
+			sampling: .random(top: 20, seed: seed), temperature: 0.7, maximumResponseTokens: tokens)
 	let response = try await session.respond(to: last.content, options: options)
 	try Task.checkCancellation()
 	return response.content

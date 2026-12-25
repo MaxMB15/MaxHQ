@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Max Boksem
 
 // The scheduled task calls of the sample data and of tests. The samples
-// hold one task of each trigger on the Mac and devbox, with runs and
-// webhook requests behind them, and every Funnel state: devbox reaches the
+// hold one task of each trigger on the Mac and devbox, one that ran once
+// and one that checks for work first, with runs and webhook requests
+// behind them, and every Funnel state: devbox reaches the
 // internet, the Mac needs setting up, and a device with no webhook on is
 // off. Both start on Funnel, and either can pick another address. A
 // GitHub events task hears of events through a webhook unless its device
@@ -121,6 +122,7 @@ const nextAt = (trigger: Extract<Trigger, { type: "at" }>, after: Timestamp): Ti
 /** When a task's timer fires next, or null when it has none or is paused. */
 const nextRun = (task: Task, now: Timestamp): Timestamp | null => {
 	if (!task.enabled) return null;
+	if (task.trigger.type === "once") return task.trigger.done ? null : task.trigger.at;
 	if (task.trigger.type === "every") return now + task.trigger.minutes * MIN;
 	if (task.trigger.type === "at") return nextAt(task.trigger, now);
 	return null;
@@ -158,8 +160,75 @@ const sampleTasks = (now: Timestamp): { home: DeviceId; task: Task }[] => {
 		next_run: nextAt(at, now),
 		last_run: { at: now - 20 * HOUR, outcome: "done" },
 	};
+	const zone = "Europe/Amsterdam";
+	const reviews = {
+		type: "new",
+		device: DEVBOX,
+		spec: {
+			vendor: "claude",
+			account: DEVBOX_CLAUDE,
+			// A check runs in a folder on the device, not in a container.
+			place: { type: "folder", path: "/home/me/code/example-app" },
+			model: null,
+			permission: "plan",
+			title: null,
+			first: null,
+			branch: null,
+		},
+	} as const;
 	return [
 		{ home: MAC, task: morning },
+		{
+			home: MAC,
+			task: {
+				id: "task-beta",
+				name: "Tag the beta",
+				prompt: "Check that main is green, then tag the beta.",
+				trigger: { type: "once", at: now + 2 * DAY, zone },
+				target: morning.target,
+				enabled: true,
+				permission: "perm-task-beta",
+				made_by: { type: "user" },
+				by_dispatcher: true,
+				next_run: now + 2 * DAY,
+				last_run: null,
+			},
+		},
+		{
+			home: MAC,
+			task: {
+				id: "task-notes",
+				name: "Draft the release notes",
+				prompt: "Draft the notes for this release from what was merged.",
+				trigger: { type: "once", at: now - 5 * HOUR, zone, done: true },
+				target: morning.target,
+				enabled: false,
+				permission: "perm-task-notes",
+				made_by: { type: "user" },
+				next_run: null,
+				last_run: { at: now - 2 * HOUR, outcome: "done", due: now - 5 * HOUR },
+			},
+		},
+		{
+			home: DEVBOX,
+			task: {
+				id: "task-requests",
+				name: "Answer review requests",
+				prompt: "Review the pull requests below and leave comments.",
+				trigger: { type: "every", minutes: 15 },
+				check: {
+					command: 'gh pr list --search "review-requested:@me" | grep .',
+					minutes: 5,
+				},
+				quiet: { since: now - 3 * HOUR, last: now - 4 * MIN, times: 12 },
+				target: reviews,
+				enabled: true,
+				permission: "perm-task-requests",
+				made_by: { type: "user" },
+				next_run: now + 11 * MIN,
+				last_run: { at: now - 4 * HOUR, outcome: "done" },
+			},
+		},
 		{
 			home: MAC,
 			task: {
@@ -339,6 +408,31 @@ const sampleRuns = (now: Timestamp): Run[] => [
 		outcome: "missed",
 		error: "The device was asleep or off.",
 	}),
+	run("task-notes", {
+		cause: "timer",
+		started: now - 2 * HOUR,
+		agent: "agent-release",
+		due: now - 5 * HOUR,
+	}),
+	run("task-requests", {
+		cause: "timer",
+		started: now - 3 * HOUR,
+		ended: now - 4 * MIN,
+		outcome: "nothing",
+		checks: 12,
+	}),
+	run("task-requests", {
+		cause: "timer",
+		started: now - 4 * HOUR,
+		agent: "agent-egress",
+	}),
+	run("task-requests", {
+		cause: "timer",
+		started: now - 5 * HOUR,
+		ended: now - 5 * HOUR,
+		outcome: "failed",
+		error: "The check ended with exit 4: gh: To use GitHub CLI, run gh auth login",
+	}),
 	run("task-checklist", {
 		cause: "timer",
 		started: now - 18 * MIN,
@@ -501,11 +595,18 @@ export const mockTasks = ({
 							signature: { ...task.trigger.signature, has_secret: kept },
 						}
 					: task.trigger;
+			// Another time turns a task that ran once back on.
+			const wasDone = saved?.trigger.type === "once" && saved.trigger.done === true;
+			const enabled =
+				trigger.type === "once" && (trigger.done || wasDone)
+					? trigger.done !== true
+					: task.enabled;
 			const stored: Task = {
 				...task,
 				trigger,
+				enabled,
 				permission: saved?.permission ?? `perm-${task.id}`,
-				next_run: nextRun({ ...task, trigger }, now()),
+				next_run: nextRun({ ...task, trigger, enabled }, now()),
 			};
 			homes.set(task.id, device);
 			put(stored);
@@ -523,6 +624,8 @@ export const mockTasks = ({
 		setTaskEnabled: async (device, id, enabled) => {
 			const task = tasks.get(id);
 			if (!task || homes.get(id) !== device) return notFound(id);
+			if (enabled && task.trigger.type === "once" && task.trigger.at <= now())
+				return failed("That time has passed. Give it a new time.");
 			const stored: Task = { ...task, enabled };
 			put({ ...stored, next_run: nextRun(stored, now()) });
 			return {

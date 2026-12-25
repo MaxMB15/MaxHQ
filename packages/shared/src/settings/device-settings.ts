@@ -50,9 +50,12 @@ import type { ViewState } from "../view/replica";
 import { linkForDevice } from "../view/select";
 import { makesWorktrees } from "../workspaces/worktrees";
 import { DEFAULT_CHAT_GAP_MINUTES } from "./chat-gap";
+import { filledNotify, sameNotify, settlesNotify } from "../notices/quiet";
+
 import { filledCliUpdates, sameCliUpdates, updatesClis } from "./cli-updates";
 import { knowsGuidance } from "./agent-guidance";
 import { knowsChatgptSessions } from "./chatgpt-sessions";
+import { fetchesWorktrees } from "./fetch-worktrees";
 import { knowsClaudeArtifacts } from "./claude-artifacts";
 import { DEFAULT_IDLE_RELEASE_MINUTES, releasesIdle } from "./idle-release";
 import { DEFAULT_COMPACT_AT, knowsCompactAt } from "./compact-at";
@@ -67,8 +70,10 @@ import { deviceDefault } from "./permission";
 import { knowsEveryProject } from "./every-project";
 import { knowsReadRights } from "./read-rights";
 import { filledRemembered, keepsRemembered, sameRemembered } from "./remembered-addresses";
+import { sameResetNotes } from "./reset-notes";
 import { DEFAULT_RESET_NOTICE_HOURS, sendsResetNotices } from "./reset-notice";
 import { sameSavedFiles, savedFilesOf, savesFiles } from "./saved-files";
+import { DEFAULT_KEEP_DAYS, prunesAttachments } from "./attachment-days";
 import { knowsSetupTokens } from "./setup-tokens";
 import { cleansUp } from "../clean-up/clean-up";
 import { filledCleanUp, sameCleanUp } from "../clean-up/settings";
@@ -139,9 +144,13 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		gitlab_containers: containerTokensOf(view, device),
 		saved_files: savedFilesOf(view, device),
 		clean_up: filledCleanUp(kept?.clean_up),
+		attachment_days: kept?.attachment_days ?? DEFAULT_KEEP_DAYS,
 		checkout_folder: kept?.checkout_folder ?? null,
 		cli_updates: filledCliUpdates(kept?.cli_updates),
 		chatgpt_sessions: kept?.chatgpt_sessions ?? true,
+		reset_notes: kept?.reset_notes ?? [],
+		fetch_worktrees: kept?.fetch_worktrees ?? true,
+		notify: filledNotify(kept?.notify),
 	};
 };
 
@@ -184,6 +193,7 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	a.worktrees.remove_settled === b.worktrees.remove_settled &&
 	a.agent_guidance === b.agent_guidance &&
 	a.chatgpt_sessions === b.chatgpt_sessions &&
+	a.fetch_worktrees === b.fetch_worktrees &&
 	sameRemembered(
 		filledRemembered(a.remembered_addresses),
 		filledRemembered(b.remembered_addresses)
@@ -192,8 +202,11 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	a.repeat_alert_minutes === b.repeat_alert_minutes &&
 	sameSavedFiles(a.saved_files, b.saved_files) &&
 	sameCleanUp(filledCleanUp(a.clean_up), filledCleanUp(b.clean_up)) &&
+	a.attachment_days === b.attachment_days &&
 	a.checkout_folder === b.checkout_folder &&
 	sameCliUpdates(a.cli_updates, b.cli_updates) &&
+	sameResetNotes(a.reset_notes, b.reset_notes) &&
+	sameNotify(a.notify, b.notify) &&
 	sameActionSettings(filledActionSettings(a.actions), filledActionSettings(b.actions)) &&
 	sameRunGateSettings(filledRunGateSettings(a.run_gates), filledRunGateSettings(b.run_gates)) &&
 	sameGitlabSettings(filledGitlabSettings(a.gitlab), filledGitlabSettings(b.gitlab)) &&
@@ -368,6 +381,8 @@ export type SettingsWhy = {
 	readonly workflowQuiet: string | null;
 	/** Where agents' worktrees go and when, which needs a `maxd` that makes them. */
 	readonly worktrees: string | null;
+	/** Whether what they start from is fetched first, which needs a `maxd` that fetches. */
+	readonly fetchWorktrees: string | null;
 	/** Whether new agents get the guidance on replies, which needs a `maxd` that has it. */
 	readonly guidance: string | null;
 	/** How long and how many old addresses the phones keep, which needs a `maxd` that keeps it. */
@@ -376,12 +391,16 @@ export type SettingsWhy = {
 	readonly moves: string | null;
 	/** How long a repeated alert stays quiet, which needs a `maxd` that keeps it. */
 	readonly repeatAlerts: string | null;
+	/** Which agents notify you, which needs a `maxd` that settles it. */
+	readonly notify: string | null;
 	/** How GitLab projects' containers get tokens, which needs a `maxd` that makes them. */
 	readonly containerTokens: string | null;
 	/** The files saved around agents' turns, which an older `maxd` saves none of. */
 	readonly savedFiles: string | null;
 	/** What goes once its work is finished, which an older `maxd` never looks for. */
 	readonly cleanUp: string | null;
+	/** How long the files in old conversations stay, which an older `maxd` keeps forever. */
+	readonly attachments: string | null;
 	/** Where a move makes a checkout, which needs a `maxd` that makes them. */
 	readonly checkouts: string | null;
 	/** When an agent on an old CLI moves to the new, which needs a `maxd` that moves it. */
@@ -438,13 +457,16 @@ export const settingsWhy = (
 		gitlab: tooOld(readsGitlab(view, device), true),
 		workflowQuiet: tooOld(knowsWorkflowQuiet(view, device), false),
 		worktrees: tooOld(makesWorktrees(view, device), true),
+		fetchWorktrees: tooOld(fetchesWorktrees(view, device), false),
 		guidance: tooOld(knowsGuidance(view, device), false),
 		remembered: tooOld(keepsRemembered(view, device), true),
 		moves: tooOld(checksMoves(view, device), true),
 		repeatAlerts: tooOld(knowsRepeatAlerts(view, device), false),
+		notify: tooOld(settlesNotify(view, device), true),
 		containerTokens: tooOld(makesContainerTokens(view, device), true),
 		savedFiles: tooOld(savesFiles(view, device), true),
 		cleanUp: tooOld(cleansUp(view, device), true),
+		attachments: tooOld(prunesAttachments(view, device), false),
 		checkouts: tooOld(makesPlaces(view, device), false),
 		clis: tooOld(updatesClis(view, device), false),
 		chatgpt: tooOld(knowsChatgptSessions(view, device), false),

@@ -89,7 +89,7 @@ export const LimitsCard = ({ name, saver, why }: DeviceCardProps) => {
 	);
 };
 
-/** The notice before a banked Codex reset of the device's accounts expires. */
+/** The notice before a banked or noted reset of the device's accounts expires. */
 export const ResetsCard = ({ name, saver, why }: DeviceCardProps) => {
 	useI18n();
 	const { shown, save, noteFor } = saver;
@@ -105,7 +105,7 @@ export const ResetsCard = ({ name, saver, why }: DeviceCardProps) => {
 				sub={
 					why.resetNotice.reason ??
 					translate(
-						"{{name}} tells you before a banked Codex reset of one of its accounts expires, in the bell and on your phones, even while the app is closed.",
+						"{{name}} tells you before a reset of one of its accounts expires, in the bell and on your phones, even while the app is closed.",
 						{ name: name }
 					)
 				}

@@ -2,15 +2,16 @@
 // Copyright (c) 2026 Max Boksem
 
 // The new-agent form: where it runs, which login and model, the mode it
-// starts in, its branch in a container, a git worktree of its own for one
-// in a folder, and an optional title and first message. It opens from a
-// project in the sidebar, the sidebar's button or Cmd+N, and once `maxd`
-// says the agent started, its pane opens. Until you pick where it runs, the
-// form reads each candidate's load every 5 seconds and puts the agent on
-// the freest. What you leave open starts from the last agent you started
-// there, and what you typed waits as a draft when you close the form. While
-// this Mac's maxd can't be reached and the agent would run here, it offers
-// to start it.
+// starts in, its branch in a container, a git worktree of its own for one in
+// a folder, and an optional title and first message. It opens from a project
+// in the sidebar, the sidebar's button or Cmd+N, and once `maxd` says the
+// agent started, its pane opens. Until you pick where it runs, the form reads
+// each candidate's load every 5 seconds and puts the agent on the freest. For
+// a repository no device has yet it clones one from its address first, and
+// carries on in that. What you leave open starts from the last agent you
+// started there, and what you typed waits as a draft when you close the form.
+// While this Mac's maxd can't be reached and the agent would run here, it
+// offers to start it.
 
 import { Dialog } from "@base-ui/react/dialog";
 import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
@@ -34,7 +35,10 @@ import { tourMark } from "@/tour/mark";
 
 import { AGENT_FIELD, AgentPickers } from "./agent-pickers";
 import { BranchField } from "./branch-field";
+import { CloneFields } from "./clone-fields";
 import { WorktreeFields } from "./worktree-fields";
+import { canClone } from "@maxhq/shared/clone/clone-form";
+import { useCloneForm } from "@maxhq/shared/clone/use-clone-form";
 import { inContainer } from "@maxhq/shared/new-agent/spec";
 import { useNewAgentForm } from "@maxhq/shared/new-agent/use-form";
 import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
@@ -68,10 +72,13 @@ const START: Shortcut = { label: "↵", code: "Enter" };
 
 const Form = ({
 	project,
+	cloneFirst,
 	message,
 	onStarted,
 }: {
 	project: ProjectId | null;
+	/** Whether it opens on the fields that clone a repository. */
+	cloneFirst: boolean;
 	/** The First message field, which takes the focus. */
 	message: RefObject<HTMLTextAreaElement | null>;
 	/** Called before the form closes on an agent that started. */
@@ -108,6 +115,12 @@ const Form = ({
 	});
 	const typing = useFieldTyping();
 	const [mine] = useState(() => newAgentOf(services).getState().opened);
+	const clone = useCloneForm({
+		source: services.source,
+		view,
+		opened: cloneFirst,
+		onCloning: ({ id, project }) => pick({ place: "project", project, workspace: id }),
+	});
 
 	const start = async () => {
 		const agent = await startAgent({
@@ -133,14 +146,19 @@ const Form = ({
 		if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
 		e.preventDefault();
 		e.stopPropagation();
-		void start();
+		void go();
 	};
+	// The form's one way on: the clone while its fields show, else the agent.
+	const go = () => (clone.open ? clone.clone() : start());
+	const said = clone.open
+		? { text: clone.status, failed: clone.failed }
+		: { text: status, failed };
 
 	return (
 		<form
 			onSubmit={(e) => {
 				e.preventDefault();
-				void start();
+				void go();
 			}}
 			onKeyDownCapture={startOnShortcut}
 			className="flex flex-col gap-4"
@@ -161,77 +179,97 @@ const Form = ({
 				now={now}
 				onPick={pick}
 				effort={{ options: efforts, value: effort }}
+				clone={clone.open || canClone(view) ? clone : undefined}
 			>
-				{placeNote ? (
-					<p className="-mt-2 text-[11.5px] text-muted-foreground">{placeNote}</p>
-				) : null}
-				{modeNote ? (
-					<p className="-mt-2 text-[11.5px] text-muted-foreground">{modeNote}</p>
-				) : null}
-				{r.workspace ? <CloneBanner workspace={r.workspace.id} /> : null}
-				<LocalMaxdNotice device={r.device} onOpen={() => closeNewAgent(services)} />
+				{clone.open ? (
+					<CloneFields
+						form={clone}
+						onUse={(workspace) => {
+							const { project } = view.tables.workspace.get(workspace) ?? {};
+							clone.show(false);
+							pick({ place: "project", project: project ?? null, workspace });
+						}}
+					/>
+				) : (
+					<>
+						{placeNote ? (
+							<p className="-mt-2 text-[11.5px] text-muted-foreground">{placeNote}</p>
+						) : null}
+						{modeNote ? (
+							<p className="-mt-2 text-[11.5px] text-muted-foreground">{modeNote}</p>
+						) : null}
+						{r.workspace ? <CloneBanner workspace={r.workspace.id} /> : null}
+						<LocalMaxdNotice device={r.device} onOpen={() => closeNewAgent(services)} />
+					</>
+				)}
 			</AgentPickers>
 
-			{r.project && r.workspace && inContainer(r.workspace) ? (
-				<BranchField
-					project={r.project}
-					workspace={r.workspace.id}
-					value={choices.branch}
-					onChange={(branch) => pick({ branch })}
-				/>
-			) : null}
-			{at && tree.kind !== "none" ? (
-				<WorktreeFields
-					at={at}
-					workspace={folder}
-					look={tree}
-					choices={choices}
-					onPick={pick}
-				/>
-			) : null}
+			{clone.open ? null : (
+				<>
+					{r.project && r.workspace && inContainer(r.workspace) ? (
+						<BranchField
+							project={r.project}
+							workspace={r.workspace.id}
+							value={choices.branch}
+							onChange={(branch) => pick({ branch })}
+						/>
+					) : null}
+					{at && tree.kind !== "none" ? (
+						<WorktreeFields
+							at={at}
+							workspace={folder}
+							look={tree}
+							choices={choices}
+							onPick={pick}
+						/>
+					) : null}
 
-			<label className="flex flex-col gap-1.5">
-				<Label>{translate("Title")}</Label>
-				<input
-					value={choices.title}
-					onChange={(e) => pick({ title: e.target.value })}
-					placeholder={translate(
-						"Optional. Otherwise the CLI or the first message names it"
-					)}
-					{...typing}
-					autoComplete="off"
-					className={cn(AGENT_FIELD, "h-8")}
-				/>
-			</label>
+					<label className="flex flex-col gap-1.5">
+						<Label>{translate("Title")}</Label>
+						<input
+							value={choices.title}
+							onChange={(e) => pick({ title: e.target.value })}
+							placeholder={translate(
+								"Optional. Otherwise the CLI or the first message names it"
+							)}
+							{...typing}
+							autoComplete="off"
+							className={cn(AGENT_FIELD, "h-8")}
+						/>
+					</label>
+				</>
+			)}
 
 			<div {...tourMark("start-agent")} className="flex flex-col gap-4">
-				<label className="flex flex-col gap-1.5">
-					<Label>{translate("First message")}</Label>
-					<PlainBox>
-						<textarea
-							ref={message}
-							aria-label={translate("First message")}
-							value={choices.first}
-							onChange={(e) => pick({ first: e.target.value })}
-							{...typing}
-							placeholder={translate("Optional. What should it work on?")}
-							rows={4}
-							className={cn(AGENT_FIELD, "resize-none py-2 leading-normal")}
-						/>
-					</PlainBox>
-				</label>
+				{clone.open ? null : (
+					<label className="flex flex-col gap-1.5">
+						<Label>{translate("First message")}</Label>
+						<PlainBox>
+							<textarea
+								ref={message}
+								aria-label={translate("First message")}
+								value={choices.first}
+								onChange={(e) => pick({ first: e.target.value })}
+								{...typing}
+								placeholder={translate("Optional. What should it work on?")}
+								rows={4}
+								className={cn(AGENT_FIELD, "resize-none py-2 leading-normal")}
+							/>
+						</PlainBox>
+					</label>
+				)}
 
 				<div className="flex items-center gap-2">
 					<p
 						role="status"
 						className={cn(
 							"min-w-0 flex-1 text-[11.5px]",
-							failed ? "text-status-error-text" : "text-muted-foreground"
+							said.failed ? "text-status-error-text" : "text-muted-foreground"
 						)}
 					>
-						{status}
+						{said.text}
 					</p>
-					{changed ? (
+					{changed && !clone.open ? (
 						<button
 							type="button"
 							disabled={busy}
@@ -247,11 +285,19 @@ const Form = ({
 					<button
 						type="submit"
 						{...tourMark("start")}
-						title={translate("Start agent {{keyHint}}", { keyHint: keyHint(START) })}
-						disabled={!ready}
+						title={
+							clone.open
+								? undefined
+								: translate("Start agent {{keyHint}}", { keyHint: keyHint(START) })
+						}
+						disabled={!(clone.open ? clone.ready : ready)}
 						className="inline-flex h-[30px] items-center gap-2 rounded-[7px] bg-primary px-3 text-[12.5px] font-[650] text-primary-foreground shadow-lit enabled:hover:brightness-110 disabled:opacity-50"
 					>
-						{busy ? translate("Starting") : translate("Start agent")}
+						{busy || clone.busy
+							? translate("Starting")
+							: clone.open
+								? translate("Clone")
+								: translate("Start agent")}
 						<span className="text-[10.5px] font-medium opacity-70">
 							{keyHint(START)}
 						</span>
@@ -269,6 +315,7 @@ export const NewAgent = () => {
 	const open = useNewAgent((s) => s.open);
 	const opened = useNewAgent((s) => s.opened);
 	const project = useNewAgent((s) => s.project);
+	const cloneFirst = useNewAgent((s) => s.clone);
 	const message = useRef<HTMLTextAreaElement>(null);
 	const started = useRef(false);
 
@@ -298,10 +345,11 @@ export const NewAgent = () => {
 				<Dialog.Backdrop className="fixed inset-0 z-[120] bg-scrim transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
 				<Dialog.Popup
 					initialFocus={() => {
-						// After what a draft holds.
+						// After what a draft holds. The fields for a clone take it
+						// themselves.
 						const box = message.current;
 						box?.setSelectionRange(box.value.length, box.value.length);
-						return box;
+						return box ?? false;
 					}}
 					// The new agent's composer takes the focus once it started.
 					finalFocus={() => !started.current}
@@ -310,6 +358,7 @@ export const NewAgent = () => {
 					<Form
 						key={opened}
 						project={project}
+						cloneFirst={cloneFirst}
 						message={message}
 						onStarted={() => {
 							started.current = true;

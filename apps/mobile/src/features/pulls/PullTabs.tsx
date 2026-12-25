@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// A PR's Files, Checks and Conversation tabs, as on the desktop. Files come
-// a page at a time, each with its diff in the phone's diff view. Checks
-// group as failing, pending, passing and skipped; a GitLab merge request has
-// one per job of its pipeline. A failing check or a comment goes in the
-// message of an agent linked to the PR. Replying and line
-// reviews go through the forge, in its own words. Pulling a tab down reads
-// it again.
+// A PR's Files and Checks tabs, as on the desktop. Files come a page at a
+// time, each with its diff in the phone's diff view. Checks group as
+// failing, pending, passing and skipped; a GitLab merge request has one per
+// job of its pipeline. A failing check runs again as you, and goes in the
+// message of an agent linked to the PR. Comments on lines go through the
+// desktop or the forge. Pulling a tab down reads it again.
 
 import { formatNumber, t, useI18n } from "@maxhq/shared/i18n";
 
@@ -16,8 +15,10 @@ import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { memo, type ReactNode, useCallback, useMemo } from "react";
 import { FlatList, ScrollView, StyleSheet, Text, View } from "react-native";
 
-import type { DeviceId, PullCheck, PullComment, PullFile, PullKey } from "@maxhq/shared/bindings";
+import type { DeviceId, PullCheck, PullFile, PullKey } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
+import { rerunChecks } from "@maxhq/shared/pulls/act";
+import { pullSignIn } from "@maxhq/shared/pulls/devices";
 import {
 	CHECK_GROUPS,
 	CHECK_STATE,
@@ -30,20 +31,20 @@ import { pullPage } from "@maxhq/shared/forge/forges";
 import { termsFor } from "@maxhq/shared/forge/terms";
 import type { SnippetPill } from "@maxhq/shared/pills/draft";
 import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
-import { checksSnippet, commentSnippet, pullReaders } from "@maxhq/shared/pulls/to-agent";
-import { formatWhen } from "@maxhq/shared/status/format";
+import { checksSnippet, pullReaders } from "@maxhq/shared/pulls/to-agent";
+import { appSettingsUrl, appSlugOn } from "@maxhq/shared/settings/github-sign-in";
 
 import type { Screens } from "../../navigation";
-import { useServices, useView } from "../../services";
-import { color, font, radius, size } from "../../theme";
+import { useServices, useSteadyView, useView } from "../../services";
+import { color, font, size } from "../../theme";
 import { Button } from "../../ui/Button";
 import { choose } from "../../ui/choose";
-import { MarkdownText } from "../../ui/MarkdownText";
 import { usePullToRefresh } from "../../ui/Refresh";
 import { PatchView } from "../agent/PatchView";
-import { ChecksMark, OutLink, PullSize, UnknownChecksBanner } from "./look";
+import { type Doing, usePullAct } from "./act";
+import { ActedNote, ChecksMark, OutLink, PullSize, UnknownChecksBanner } from "./look";
 import { pullId, pullWords } from "./pulls";
-import { usePaged, usePullDrops, useRead } from "./read";
+import { dropPulls, usePaged, usePullDrops, useRead } from "./read";
 
 /** A tab's loading line, or its failure in words. */
 export const Status = ({ error, what }: { error: string | null; what: string }) => {
@@ -156,13 +157,13 @@ export const PullFilesTab = ({ device, pull, page }: PageProps) => {
 	);
 };
 
-type AddSnippet = (snippet: SnippetPill) => void;
+export type AddSnippet = (snippet: SnippetPill) => void;
 
 /**
  * Puts something of the PR in the message of an agent linked to it, one you
  * pick when there are several, and goes there. Null when none takes messages.
  */
-const useAddToMessage = (pull: PullKey): AddSnippet | null => {
+export const useAddToMessage = (pull: PullKey): AddSnippet | null => {
 	const { t } = useI18n();
 	const navigation = useNavigation<NativeStackNavigationProp<Screens>>();
 	const view = useView((s) => s.view);
@@ -186,25 +187,79 @@ const useAddToMessage = (pull: PullKey): AddSnippet | null => {
 	return readers.length > 0 ? add : null;
 };
 
-const CheckRow = ({ check, onAdd }: { check: PullCheck; onAdd?: () => void }) => {
+const CheckRow = ({
+	check,
+	busy,
+	onAgain,
+	onAdd,
+}: {
+	check: PullCheck;
+	/** Whether something you did to the PR is on its way. */
+	busy: boolean;
+	/** Runs it again, by the ID its device gave that. */
+	onAgain?: (id: string) => void;
+	onAdd?: () => void;
+}) => {
 	const { t } = useI18n();
+	const again = check.rerun?.state === "ready" ? check.rerun.id : null;
 	return (
-		<View style={styles.check}>
-			<Text style={styles.checkName} numberOfLines={2}>
-				{check.name}
-			</Text>
-			<Text style={[styles.checkState, check.state === "failing" && styles.error]}>
-				{CHECK_STATE[check.state]}
-			</Text>
-			{check.url ? <OutLink url={check.url}>{t("Details")}</OutLink> : null}
-			{onAdd ? <Button small label={t("Add to message")} onPress={onAdd} /> : null}
+		<View>
+			<View style={styles.check}>
+				<Text style={styles.checkName} numberOfLines={2}>
+					{check.name}
+				</Text>
+				<Text style={[styles.checkState, check.state === "failing" && styles.error]}>
+					{CHECK_STATE[check.state]}
+				</Text>
+				{check.url ? <OutLink url={check.url}>{t("Details")}</OutLink> : null}
+			</View>
+			{onAdd || (onAgain && again !== null) ? (
+				<View style={styles.checkButtons}>
+					{onAgain && again !== null ? (
+						<Button
+							small
+							label={t("Run again")}
+							hint={t("Run {{name}} again", { name: check.name })}
+							disabled={busy}
+							onPress={() => onAgain(again)}
+						/>
+					) : null}
+					{onAdd ? <Button small label={t("Add to message")} onPress={onAdd} /> : null}
+				</View>
+			) : null}
 		</View>
 	);
 };
 
-/** The PR's checks on its head, grouped by how each stands. */
-export const PullChecksTab = ({ device, pull }: TabProps) => {
-	useI18n();
+/** What the GitHub App lacks to run checks again, and the way to its page. */
+const NeedsActions = ({ device }: { device: DeviceId }) => {
+	const { t } = useI18n();
+	const slug = useView((s) => appSlugOn(s.view, device));
+	return (
+		<View style={styles.needs}>
+			<Quiet>
+				{t(
+					"To run failed checks again from here, set Actions to Read and write on your GitHub App and accept the change."
+				)}
+			</Quiet>
+			{slug ? (
+				<OutLink url={`${appSettingsUrl(slug)}/permissions`}>
+					{t("Open its permissions")}
+				</OutLink>
+			) : null}
+		</View>
+	);
+};
+
+// How long the forge may take to show a check that runs again.
+const AGAIN_SHOWS_MS = 6_000;
+
+/**
+ * The PR's checks on its head, grouped by how each stands. The failed ones
+ * run again while the PR is open at `headSha` and your sign-in can.
+ */
+export const PullChecksTab = ({ device, pull, headSha }: TabProps & { headSha: string | null }) => {
+	const { t } = useI18n();
 
 	const { source } = useServices();
 	const checks = useRead(
@@ -220,6 +275,17 @@ export const PullChecksTab = ({ device, pull }: TabProps) => {
 	);
 	const refresh = usePullToRefresh(checks.reload);
 	const add = useAddToMessage(pull);
+	const { note, busy, act } = usePullAct<"rerun">();
+	const ready = pullSignIn(useSteadyView(), useNow(5000), pull).state === "ready";
+	const again =
+		headSha !== null && ready
+			? async (check: string | null) => {
+					const at = { key: pull, headSha };
+					const run: Doing = (source, view, now) =>
+						rerunChecks(source, view, now, at, check);
+					if (await act("rerun", run, "rerun")) setTimeout(dropPulls, AGAIN_SHOWS_MS);
+				}
+			: null;
 
 	const body = (): ReactNode => {
 		if (!checks.data) return <Status error={checks.error} what="checks" />;
@@ -234,18 +300,34 @@ export const PullChecksTab = ({ device, pull }: TabProps) => {
 					<ChecksMark state={state} />
 					<Text style={styles.overallText}>{checksLabel(state)}</Text>
 				</View>
+				<ActedNote note={note} />
 				{CHECK_GROUPS.map(({ state: group, title }) => {
 					const inGroup = all.filter((check) => check.state === group);
 					if (inGroup.length === 0) return null;
 					return (
 						<View key={group} accessibilityLabel={title} style={styles.group}>
-							<Text style={styles.heading} accessibilityRole="header">
-								{title} {formatNumber(inGroup.length)}
-							</Text>
+							<View style={styles.groupHead}>
+								<Text style={styles.heading} accessibilityRole="header">
+									{title} {formatNumber(inGroup.length)}
+								</Text>
+								{again && inGroup.some(({ rerun }) => rerun?.state === "ready") ? (
+									<Button
+										small
+										label={t("Re-run failed")}
+										disabled={busy !== null}
+										onPress={() => void again(null)}
+									/>
+								) : null}
+							</View>
+							{inGroup.some(({ rerun }) => rerun?.state === "needs_permission") ? (
+								<NeedsActions device={device} />
+							) : null}
 							{inGroup.map((check) => (
 								<CheckRow
 									key={`${check.name}:${check.url ?? ""}`}
 									check={check}
+									busy={busy !== null}
+									onAgain={again ? (id) => void again(id) : undefined}
 									onAdd={
 										add && group === "failing"
 											? () => add(checksSnippet(pull, [check]))
@@ -263,85 +345,6 @@ export const PullChecksTab = ({ device, pull }: TabProps) => {
 		<ScrollView contentContainerStyle={styles.content} refreshControl={refresh}>
 			{body()}
 		</ScrollView>
-	);
-};
-
-type CommentCardProps = {
-	comment: PullComment;
-	now: number;
-	pull: PullKey;
-	onAdd: AddSnippet | null;
-};
-
-const CommentCard = memo(({ comment, now, pull, onAdd }: CommentCardProps) => {
-	const { t } = useI18n();
-	return (
-		<View style={styles.comment}>
-			<View style={styles.commentHead}>
-				<Text style={styles.author} numberOfLines={1}>
-					{comment.author}
-				</Text>
-				<Text style={styles.when}>{formatWhen(comment.at, now)}</Text>
-				{comment.path ? (
-					<Text style={styles.where} numberOfLines={1} ellipsizeMode="head">
-						{comment.line === null ? comment.path : `${comment.path}:${comment.line}`}
-					</Text>
-				) : null}
-			</View>
-			<MarkdownText text={comment.body} />
-			{onAdd ? (
-				<View style={styles.more}>
-					<Button
-						small
-						label={t("Add to message")}
-						onPress={() => onAdd(commentSnippet(pull, comment))}
-					/>
-				</View>
-			) : null}
-		</View>
-	);
-});
-CommentCard.displayName = "PullCommentCard";
-
-/** The PR's conversation, oldest first, with a link to reply on its forge. */
-export const PullConversationTab = ({ device, pull, page }: PageProps) => {
-	const { t } = useI18n();
-
-	const { source } = useServices();
-	const now = useNow(60_000);
-	const comments = useRead(
-		`${device}\n${pullId(pull)}`,
-		async () =>
-			readOf(
-				await source.pullComments(device, pull.repo, pull.number, pull.host),
-				"pull_comments"
-			).comments,
-		usePullDrops()
-	);
-	const refresh = usePullToRefresh(comments.reload);
-	const add = useAddToMessage(pull);
-	return (
-		<FlatList
-			data={comments.data ?? []}
-			keyExtractor={(comment) => String(comment.id)}
-			contentContainerStyle={styles.content}
-			refreshControl={refresh}
-			ListHeaderComponent={
-				<OutLink url={pullPage(pull, { url: page })}>
-					{pullWords(pull.forge).reply()}
-				</OutLink>
-			}
-			renderItem={({ item }) => (
-				<CommentCard comment={item} now={now} pull={pull} onAdd={add} />
-			)}
-			ListEmptyComponent={
-				comments.data ? (
-					<Quiet>{t("No comments yet")}</Quiet>
-				) : (
-					<Status error={comments.error} what="conversation" />
-				)
-			}
-		/>
 	);
 };
 
@@ -368,25 +371,10 @@ const styles = StyleSheet.create({
 		fontWeight: "600",
 		paddingBottom: 2,
 	},
+	groupHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+	needs: { gap: 4, paddingBottom: 4 },
+	checkButtons: { flexDirection: "row", gap: 8, paddingBottom: 8 },
 	check: { minHeight: 32, flexDirection: "row", alignItems: "center", gap: 8 },
 	checkName: { flex: 1, color: color.foreground, fontSize: size.small },
 	checkState: { color: color.mutedForeground, fontSize: size.meta },
-	comment: {
-		gap: 6,
-		paddingHorizontal: 12,
-		paddingVertical: 10,
-		borderRadius: radius.lg,
-		borderWidth: StyleSheet.hairlineWidth,
-		borderColor: color.border,
-		backgroundColor: color.card,
-	},
-	commentHead: { flexDirection: "row", alignItems: "baseline", gap: 8 },
-	author: { flexShrink: 0, color: color.foreground, fontSize: size.tiny, fontWeight: "600" },
-	when: { color: color.mutedForeground, fontSize: size.tiny },
-	where: {
-		flex: 1,
-		color: color.mutedForeground,
-		fontFamily: font.mono,
-		fontSize: size.tiny,
-	},
 });

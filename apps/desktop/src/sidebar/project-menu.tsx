@@ -30,12 +30,14 @@ import { type Services, useServices, useUi, useView } from "@/app/services";
 import { MenuItem, RightClickMenu } from "@/components/ui/menu";
 import { openNewAgent } from "@/new-agent/store";
 import { createNote } from "@/notes/queries";
+import { NotifySubmenu } from "@/notify/notify-submenu";
 import { openSettings } from "@/settings/store";
 import { openCopyProject } from "@/workspaces/copy-store";
 import type { Project, ProjectId } from "@maxhq/shared/bindings";
 import { projectForge } from "@maxhq/shared/forge/sign-ins";
 import { forgeTerms } from "@maxhq/shared/forge/terms";
 import { useNow } from "@maxhq/shared/lib/clock";
+import { pickProjectNotify, projectNotify } from "@maxhq/shared/notices/quiet";
 import { pullsReach } from "@maxhq/shared/pulls/app";
 import { showFailure } from "@maxhq/shared/ui/inbox-notice";
 import { notesReach } from "@maxhq/shared/view/notes";
@@ -88,6 +90,7 @@ export const ProjectMenuItems = ({
 	const now = useNow(ROW_CLOCK_MS);
 	const view = useView((s) => s.view);
 	const openPulls = useUi((s) => s.openPulls);
+	const notify = projectNotify(view, project.id);
 	return (
 		<>
 			{other ? (
@@ -127,6 +130,22 @@ export const ProjectMenuItems = ({
 					icon={FolderMinus}
 					label={t("Move to Other places")}
 					onClick={() => void setOwn(services, project, false)}
+				/>
+			) : null}
+			{notify ? (
+				<NotifySubmenu
+					choices={notify.choices}
+					picked={notify.picked}
+					onPick={(level) =>
+						void pickProjectNotify(
+							services.source,
+							project.id,
+							notify.devices,
+							level
+						).then((failure) => {
+							if (failure !== null) showFailure(noticesOf(services), failure);
+						})
+					}
 				/>
 			) : null}
 			<MenuItem

@@ -8,7 +8,7 @@ import { deviceSettingsOf, settingsWhy } from "@maxhq/shared/settings/device-set
 import { device, entities, link } from "@maxhq/shared/test/build";
 import { applySnapshot } from "@maxhq/shared/view/replica";
 
-import { draftOf, missingAccessRow, someCards } from "./device-settings";
+import { draftOf, mayRevoke, missingAccessRow, someCards } from "./device-settings";
 
 const view = applySnapshot({
 	seq: 1,
@@ -127,5 +127,23 @@ describe("missingAccessRow", () => {
 			value: "ask",
 			sub: "Connect to Mac to change it.",
 		});
+	});
+});
+
+describe("revoking a phone's sign-in", () => {
+	const session = {
+		id: "s-1",
+		device: "dev-mac",
+		phone: "tablet",
+		created: 0,
+		expires: 1,
+		last_used: null,
+	};
+
+	it("needs the switch for another phone, and never for this one", () => {
+		expect(mayRevoke(session, "phone", false)).toBe(false);
+		expect(mayRevoke(session, null, false)).toBe(false);
+		expect(mayRevoke(session, "phone", true)).toBe(true);
+		expect(mayRevoke(session, "tablet", false)).toBe(true);
 	});
 });

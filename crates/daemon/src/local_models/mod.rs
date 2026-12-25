@@ -10,6 +10,7 @@
 use std::path::Path;
 use std::sync::{Arc, LazyLock, OnceLock};
 
+use maxhq_protocol::drafts::DraftAsk;
 use maxhq_protocol::ids::{AccountId, DeviceId, ModelServerId};
 use maxhq_protocol::local_models::{LocalRun, ModelAction};
 use maxhq_protocol::message::ActionOutcome;
@@ -111,6 +112,14 @@ pub fn running() -> bool {
 /// server is here and ready.
 pub fn login(account: AccountId) -> Option<ServerLogin> {
     SERVICE.get()?.login(account)
+}
+
+/// Has the model server of `account` write a draft.
+pub async fn write(account: AccountId, ask: &DraftAsk) -> Result<String, String> {
+    match SERVICE.get() {
+        Some(service) => service.write(account, ask).await,
+        None => Err(NOT_RUNNING.to_owned()),
+    }
 }
 
 /// What a local agent's server does for it now: loading, speed and

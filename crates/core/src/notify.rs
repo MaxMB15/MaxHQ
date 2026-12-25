@@ -50,6 +50,13 @@
 //! show again, so an agent that ends turn after turn the same way alerts
 //! once. A prompt always shows, since it waits on you.
 //!
+//! Each agent alerts you about everything, only when it needs you or not at
+//! all, and an agent that starts another one may ask to hear its alerts
+//! instead. [`audience`] decides that for each alert, and an alert that
+//! isn't for you goes no further, so a phone, the Mac and the bell agree. A
+//! prompt that went to such an agent alerts you after all once that agent
+//! can't hear it any more.
+//!
 //! The rules live in [`Notifier`], and a [`NotificationSender`] puts the
 //! result on screen or on its way to a phone, so tests check the rules
 //! with a fake sender.
@@ -59,18 +66,23 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use maxhq_protocol::actions::{ActionMark, ActionNeed};
 use maxhq_protocol::attention::{show_hidden, AttentionEvent, AttentionKind};
 use maxhq_protocol::clis::CliUpdateNotice;
-use maxhq_protocol::ids::{AccountId, AgentId, AttentionId, DeviceId, RunGateId};
+use maxhq_protocol::disks::{DiskLevel, LowDisk};
+use maxhq_protocol::forge::Forge;
+use maxhq_protocol::ids::{AccountId, AgentId, AttentionId, DeviceId, MergeWaitId, RunGateId};
 use maxhq_protocol::model::{
     Account, Activity, Agent, Device, DeviceRestart, ResetNotice, Tool, Vendor,
     DEFAULT_REPEAT_ALERT_MINUTES,
 };
+use maxhq_protocol::notify::NotifyBy;
 use maxhq_protocol::phones::PushKind;
+use maxhq_protocol::pulls::{MergeWait, MergeWaitState};
 use maxhq_protocol::run_gates::RunGate;
 use maxhq_protocol::state::{Change, Delta, Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
 
 use crate::store::Store;
 
+pub mod audience;
 pub mod gist;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
@@ -116,6 +128,12 @@ pub trait NotificationSender: Send {
     /// can't do that quietly shows it as it shows the first.
     fn replace(&self, notification: &Notification, alert: Alert, kind: PushKind) {
         self.alert(notification, alert, kind);
+    }
+    /// Hands an alert to the agent that started the one it's about, which
+    /// asked to hear it. `yours_too` says whether it reached you as well.
+    /// Only `maxd`, which can message that agent, passes it on.
+    fn starter(&self, notification: &Notification, alert: Alert, kind: PushKind, yours_too: bool) {
+        let _ = (notification, alert, kind, yours_too);
     }
     /// Takes these notifications off screen, if they're still there.
     fn remove(&self, ids: &[String]);
@@ -231,6 +249,14 @@ pub trait RestartsShown: Send {
     fn note(&self, id: &str);
 }
 
+/// An alert about something that waits on you, which didn't reach you.
+struct Unsaid {
+    agent: AgentId,
+    notification: Notification,
+    alert: Alert,
+    kind: PushKind,
+}
+
 /// Decides which notifications to show and clear as the view changes.
 pub struct Notifier {
     sender: Box<dyn NotificationSender>,
@@ -245,6 +271,8 @@ pub struct Notifier {
     resets: HashMap<AccountId, Option<ResetNotice>>,
     /// The last restart report each device the app could see had.
     restarts: HashMap<DeviceId, Option<DeviceRestart>>,
+    /// The disks that ran short of room on each device, as last seen.
+    low_disks: HashMap<DeviceId, Vec<LowDisk>>,
     /// The restart reports earlier runs of the app showed, when it keeps
     /// them.
     restarts_shown: Option<Box<dyn RestartsShown>>,
@@ -262,9 +290,14 @@ pub struct Notifier {
     closed: HashSet<AttentionId>,
     /// The run gates the app knows of, so each alerts once.
     gates: HashSet<RunGateId>,
+    /// What came of each PR that merges by itself, once it was stopped.
+    merge_waits: HashMap<MergeWaitId, MergeWaitState>,
     /// The devices the app has heard of gates from, so those in a device's
     /// first report count as known unless they're fresh.
     gate_devices: HashSet<DeviceId>,
+    /// What waits on you and went only to the agent that started the one
+    /// that asks, until it closes. Once nobody hears it there, it alerts.
+    unsaid: HashMap<AttentionId, Unsaid>,
     /// What each agent's last alert said, and when it went out, so one
     /// that says it again soon after stays quiet.
     said: HashMap<AgentId, (String, Timestamp)>,
@@ -283,13 +316,16 @@ impl Notifier {
             shown: BTreeMap::new(),
             resets: HashMap::new(),
             restarts: HashMap::new(),
+            low_disks: HashMap::new(),
             restarts_shown: None,
             updates: HashMap::new(),
             limited: HashSet::new(),
             actions: HashMap::new(),
             closed: HashSet::new(),
             gates: HashSet::new(),
+            merge_waits: HashMap::new(),
             gate_devices: HashSet::new(),
+            unsaid: HashMap::new(),
             said: HashMap::new(),
             clock: Box::new(Timestamp::now),
         }
@@ -327,11 +363,13 @@ impl Notifier {
                     self.updates.remove(agent);
                     self.limited.remove(agent);
                     self.said.remove(agent);
+                    self.unsaid.retain(|_, unsaid| unsaid.agent != *agent);
                     self.clear(|id, _| id == *agent);
                 }
                 Change::Remove {
                     key: EntityKey::Attention(attention),
                 } => {
+                    self.unsaid.remove(attention);
                     if self.actions.remove(attention).is_some() {
                         self.closed.insert(*attention);
                     }
@@ -352,11 +390,15 @@ impl Notifier {
                 }
                 Change::Upsert {
                     value: Entity::Device(device),
-                } => self.device(device),
+                } => {
+                    self.device(device);
+                    self.disks(device);
+                }
                 Change::Remove {
                     key: EntityKey::Device(device),
                 } => {
                     self.restarts.remove(device);
+                    self.low_disks.remove(device);
                 }
                 Change::Upsert {
                     value: Entity::RunGate(gate),
@@ -373,6 +415,14 @@ impl Notifier {
                     key: EntityKey::RunGate(gate),
                 } if self.gates.remove(gate) => {
                     self.sender.remove(&[gate_notice_id(*gate)]);
+                }
+                Change::Upsert {
+                    value: Entity::MergeWait(wait),
+                } => self.merge_wait(wait),
+                Change::Remove {
+                    key: EntityKey::MergeWait(wait),
+                } if self.merge_waits.remove(wait).is_some() => {
+                    self.sender.remove(&[merge_wait_target(*wait)]);
                 }
                 _ => {}
             }
@@ -398,6 +448,24 @@ impl Notifier {
         };
         let notification = run_gate_notice(gate, device.as_deref());
         self.sender.notice(&notification, PushKind::RunGate);
+    }
+
+    /// Shows that new commits arrived on a PR you had its forge merge by
+    /// itself, once for each thing that came of it, while it's fresh news.
+    /// Another yes takes the notification away again.
+    fn merge_wait(&mut self, wait: &MergeWait) {
+        let Some(notification) = merge_wait_notice(wait) else {
+            // It waits, as after another yes.
+            if self.merge_waits.remove(&wait.id).is_some() {
+                self.sender.remove(&[merge_wait_target(wait.id)]);
+            }
+            return;
+        };
+        let fresh = Timestamp::now().0.saturating_sub(wait.changed_at.0) <= RUN_GATE_FRESH;
+        let was = self.merge_waits.insert(wait.id, wait.now.clone());
+        if fresh && was.as_ref() != Some(&wait.now) {
+            self.sender.notice(&notification, PushKind::RunGate);
+        }
     }
 
     /// Takes notifications off screen once the panes show what they were
@@ -491,6 +559,34 @@ impl Notifier {
         {
             self.show(alert, agent, store, false);
         }
+        self.speak_up(agent, panes);
+    }
+
+    /// Alerts for what `agent` already waits on you with, once nobody hears
+    /// it where that went.
+    fn speak_up(&mut self, agent: &Agent, panes: &Panes) {
+        if agent.notify.map(|notify| notify.by) != Some(NotifyBy::Unheard) {
+            return;
+        }
+        let waiting: Vec<AttentionId> = (self.unsaid.iter())
+            .filter(|(_, unsaid)| unsaid.agent == agent.id && !panes.cover(agent.id, unsaid.alert))
+            .map(|(attention, _)| *attention)
+            .collect();
+        for unsaid in waiting {
+            let Some(Unsaid {
+                notification,
+                alert,
+                kind,
+                ..
+            }) = self.unsaid.remove(&unsaid)
+            else {
+                continue;
+            };
+            if alert.holds(agent) {
+                self.sender.alert(&notification, alert, kind);
+                self.shown.insert(notification.id, (agent.id, alert));
+            }
+        }
     }
 
     /// Alerts for an update newer than the last the app saw. One within
@@ -523,6 +619,7 @@ impl Notifier {
         let now = Timestamp::now();
         let alert = Alert::Action(event.id);
         if mark.clock.later_until.is_some_and(|until| until > now) {
+            self.unsaid.remove(&event.id);
             self.clear(|_, shown| shown == alert);
             return;
         }
@@ -542,9 +639,13 @@ impl Notifier {
             sound: true,
         };
         self.says_new(alert, agent, store, &notification.body);
-        self.sender
-            .alert(&notification, alert, alert.kind(Some(event.kind)));
-        self.shown.insert(notification.id, (agent.id, alert));
+        self.tell(
+            &notification,
+            alert,
+            alert.kind(Some(event.kind)),
+            agent,
+            false,
+        );
     }
 
     /// Shows the notice an account's device sent before one of its banked
@@ -597,12 +698,39 @@ impl Notifier {
         }
     }
 
+    /// Shows a notification for each disk of a device that runs short of
+    /// room, when the device alerts about it anew, and takes it off once
+    /// there's room again. An alert the device already had when the app
+    /// first saw it shows only while it's fresh.
+    fn disks(&mut self, device: &Device) {
+        if device.low_disks.is_empty() && !self.low_disks.contains_key(&device.id) {
+            return;
+        }
+        let now = device.low_disks.clone();
+        let was = (self.low_disks.insert(device.id, now)).unwrap_or_default();
+        for disk in &device.low_disks {
+            let known =
+                (was.iter()).any(|old| old.at == disk.at && old.alerted_at == disk.alerted_at);
+            let fresh = Timestamp::now().0.saturating_sub(disk.alerted_at.0) <= RESTART_FRESH;
+            if fresh && !known {
+                self.sender
+                    .notice(&low_disk_notice(device, disk), PushKind::Limit);
+            }
+        }
+        let gone: Vec<String> = (was.iter())
+            .filter(|old| !device.low_disks.iter().any(|disk| disk.at == old.at))
+            .map(|old| low_disk_id(device.id, old))
+            .collect();
+        if !gone.is_empty() {
+            self.sender.remove(&gone);
+        }
+    }
+
     /// Puts an alert about an agent on screen, in place of one about the
     /// same thing without alerting again when `quiet`.
     fn show(&mut self, alert: Alert, agent: &Agent, store: &Store, quiet: bool) {
-        let id = alert.id(agent.id);
         let notification = Notification {
-            id: id.clone(),
+            id: alert.id(agent.id),
             agent: agent.id,
             title: show_hidden(&title(agent)),
             subtitle: place(agent, store).as_deref().map(show_hidden),
@@ -619,14 +747,52 @@ impl Notifier {
             },
             _ => None,
         };
-        let kind = alert.kind(attention);
-        // Taken from the screen since, it alerts as the first did.
-        if quiet && self.shown.contains_key(&id) {
-            self.sender.replace(&notification, alert, kind);
-        } else {
-            self.sender.alert(&notification, alert, kind);
+        self.tell(&notification, alert, alert.kind(attention), agent, quiet);
+    }
+
+    /// Hands an alert about `agent` to everyone who's to hear it: you, the
+    /// agent that started it, both or nobody. One `quiet` takes the place
+    /// of the one on screen without alerting.
+    fn tell(
+        &mut self,
+        notification: &Notification,
+        alert: Alert,
+        kind: PushKind,
+        agent: &Agent,
+        quiet: bool,
+    ) {
+        let yours = audience::reaches_you(audience::level_of(agent), kind);
+        let asked = agent.origin.map(|origin| origin.notify).unwrap_or_default();
+        if !quiet && audience::reaches_starter(asked, alert) {
+            self.sender.starter(notification, alert, kind, yours);
         }
-        self.shown.insert(id, (agent.id, alert));
+        let waits = match alert {
+            Alert::NeedsInput(id) | Alert::Action(id) => Some(id),
+            _ => None,
+        };
+        if !yours {
+            if let Some(attention) = waits {
+                let unsaid = Unsaid {
+                    agent: agent.id,
+                    notification: notification.clone(),
+                    alert,
+                    kind,
+                };
+                self.unsaid.insert(attention, unsaid);
+            }
+            return;
+        }
+        if let Some(attention) = waits {
+            self.unsaid.remove(&attention);
+        }
+        // Taken from the screen since, it alerts as the first did.
+        if quiet && self.shown.contains_key(&notification.id) {
+            self.sender.replace(notification, alert, kind);
+        } else {
+            self.sender.alert(notification, alert, kind);
+        }
+        self.shown
+            .insert(notification.id.clone(), (agent.id, alert));
     }
 
     /// Whether an alert about `agent` that says `body` goes out, and notes
@@ -831,6 +997,44 @@ pub fn gate_agent(gate: RunGateId) -> AgentId {
     AgentId(gate.0)
 }
 
+/// The ID of a merge wait's notification, and what a push about it names
+/// where an agent's ID would be, so a tap on the phone opens the PR. It
+/// leaves out which PR that is, since only a push's content is sealed.
+pub fn merge_wait_target(wait: MergeWaitId) -> String {
+    format!("merge-wait:{wait}")
+}
+
+/// The notification that new commits arrived on a PR you had its forge
+/// merge by itself, or none while it still waits. Its click opens the PR,
+/// which the wait's ID names in an agent's place.
+pub fn merge_wait_notice(wait: &MergeWait) -> Option<Notification> {
+    let (mark, name) = match wait.pull.forge {
+        Forge::Github => ("PR #", "GitHub"),
+        Forge::Gitlab => ("MR !", "GitLab"),
+    };
+    let body = match &wait.now {
+        MergeWaitState::Waiting => return None,
+        MergeWaitState::TurnedOff { by_forge } => {
+            let who = if *by_forge { name } else { "MaxHQ" };
+            format!("New commits arrived, so {who} turned merging off. Turn it on again?")
+        }
+        MergeWaitState::StillOn { reason } => format!(
+            "New commits arrived, and MaxHQ couldn't turn merging off. {name} may merge them. {reason}"
+        ),
+        MergeWaitState::MergedUnseen => {
+            format!("{name} merged it with new commits before MaxHQ could turn merging off.")
+        }
+    };
+    Some(Notification {
+        id: merge_wait_target(wait.id),
+        agent: AgentId(wait.id.0),
+        title: show_hidden(&format!("{mark}{}: {}", wait.pull.number, wait.title)),
+        subtitle: None,
+        body: show_hidden(&body),
+        sound: false,
+    })
+}
+
 /// The notification that an agent on another device asks you something this
 /// device decides about: `title` is the agent's name, as the card shows it,
 /// and `from` the name of its device. A click opens the agent.
@@ -855,7 +1059,6 @@ fn gate_notice_id(gate: RunGateId) -> String {
 /// gate's card, which [`gate_agent`] names. A GitLab run is a pipeline,
 /// and a manual job waits for you to run it.
 pub fn run_gate_notice(gate: &RunGate, device: Option<&str>) -> Notification {
-    use maxhq_protocol::forge::Forge;
     use maxhq_protocol::run_gates::GateKind;
     let name = gate.repo.rsplit('/').next().unwrap_or(&gate.repo);
     let what = match gate.run.ref_name.as_deref().map(str::trim) {
@@ -891,10 +1094,10 @@ pub fn run_gate_notice(gate: &RunGate, device: Option<&str>) -> Notification {
     }
 }
 
-/// What stands for a device's restart where a notification names an agent:
-/// an ID no agent has, the device's own, so a click can tell it's about the
-/// restart and open the list of the agents it cut off.
-pub fn restart_agent(device: DeviceId) -> AgentId {
+/// What stands for a device where a notification names an agent: an ID no
+/// agent has, the device's own. A click can tell by it that the notification
+/// is about the device, so about its restart or a disk that runs short.
+pub fn device_agent(device: DeviceId) -> AgentId {
     AgentId(device.0)
 }
 
@@ -906,19 +1109,76 @@ pub fn restart_target(device: DeviceId) -> String {
 
 /// The one notification for the agents `restart` names, which were
 /// working or waiting on you when `device` restarted, or none when it names
-/// none. A click opens the list of them, which [`restart_agent`] names.
+/// none. A click opens the list of them, which [`device_agent`] names.
 pub fn restart_notice(device: &Device, restart: &DeviceRestart) -> Option<Notification> {
     if restart.stopped.is_empty() && restart.resumed.is_empty() {
         return None;
     }
     Some(Notification {
         id: format!("restart:{}:{}", device.id, restart.boot_id.0),
-        agent: restart_agent(device.id),
+        agent: device_agent(device.id),
         title: show_hidden(&device.name),
         subtitle: None,
         body: restart_body(restart.resumed.len(), restart.stopped.len()),
         sound: false,
     })
+}
+
+/// What a push about a disk that runs short names where an agent's ID would
+/// be, so a tap on the phone opens the device.
+pub fn low_disk_target(device: DeviceId) -> String {
+    format!("low-disk:{device}")
+}
+
+/// The ID of the notification about `disk`, whatever its level is, so the
+/// worse one takes the place of the other.
+fn low_disk_id(device: DeviceId, disk: &LowDisk) -> String {
+    let at = disk.at.as_deref().unwrap_or_default();
+    format!("low-disk:{device}:{at}")
+}
+
+/// The notification that `disk` of `device` runs short of room: how much is
+/// left, what that means and what helps. A phone shows it too, away from the
+/// device, so it names both and says where to go. A click opens the device's
+/// finished work.
+pub fn low_disk_notice(device: &Device, disk: &LowDisk) -> Notification {
+    let name = match &disk.at {
+        Some(at) => format!("{at} on {}", device.name),
+        None => device.name.clone(),
+    };
+    let (title, means) = match disk.level {
+        DiskLevel::Low => (
+            format!("{name} is getting low on disk space"),
+            "The next large build or update may not fit.",
+        ),
+        DiskLevel::Full => (
+            format!("{name} is nearly out of disk space"),
+            "Builds and agents there fail once it's full.",
+        ),
+    };
+    Notification {
+        id: low_disk_id(device.id, disk),
+        agent: device_agent(device.id),
+        title: show_hidden(&title),
+        subtitle: None,
+        body: format!(
+            "{} is free. {means} Finished work, in its settings on your computer, shows what \
+             can go.",
+            gigabytes(disk.free)
+        ),
+        sound: disk.level == DiskLevel::Full,
+    }
+}
+
+/// `bytes` as a disk's room is told, in the decimal gigabytes that macOS
+/// and the apps show, such as `3.2 GB`.
+fn gigabytes(bytes: u64) -> String {
+    let tenths = bytes / 100_000_000;
+    match (tenths / 10, tenths % 10) {
+        (0, 0) => "Less than 0.1 GB".to_owned(),
+        (whole, 0) => format!("{whole} GB"),
+        (whole, tenth) => format!("{whole}.{tenth} GB"),
+    }
 }
 
 /// What a push about an agent CLI's update names where an agent's ID would
@@ -1084,6 +1344,9 @@ fn left_running(agent: &Agent) -> Option<String> {
 const TASK_CHARS: usize = 60;
 
 #[cfg(test)]
+mod audience_tests;
+
+#[cfg(test)]
 mod tests {
     use super::testing::{FakeSender, Sent};
     use super::*;
@@ -1099,16 +1362,16 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::Arc;
 
-    struct Harness {
+    pub(super) struct Harness {
         store: Store,
         notifier: Notifier,
-        sender: FakeSender,
+        pub(super) sender: FakeSender,
         panes: Panes,
         /// The notifier's time, in milliseconds.
         clock: Arc<AtomicU64>,
     }
 
-    fn harness() -> Harness {
+    pub(super) fn harness() -> Harness {
         let sender = FakeSender::default();
         let clock = Arc::new(AtomicU64::new(1_000_000));
         let read = clock.clone();
@@ -1131,6 +1394,7 @@ mod tests {
                     target: None,
                     wsl: None,
                     mac_service: None,
+                    low_disks: Vec::new(),
                     limits: None,
                 }),
             },
@@ -1173,7 +1437,7 @@ mod tests {
         AgentId::derive("a")
     }
 
-    fn agent(activity: Activity) -> Agent {
+    pub(super) fn agent(activity: Activity) -> Agent {
         Agent {
             id: id(),
             workspace: WorkspaceId::derive("w"),
@@ -1208,6 +1472,8 @@ mod tests {
             ended_with: None,
             cli: None,
             queued_switch: None,
+            mcp: None,
+            notify: None,
         }
     }
 
@@ -1215,7 +1481,7 @@ mod tests {
         prompt_of(name, AttentionKind::Permission)
     }
 
-    fn prompt_of(name: &str, kind: AttentionKind) -> (AttentionId, Change) {
+    pub(super) fn prompt_of(name: &str, kind: AttentionKind) -> (AttentionId, Change) {
         let id = AttentionId::derive(name);
         let event = AttentionEvent {
             id,
@@ -1249,18 +1515,18 @@ mod tests {
         Activity::NeedsInput { attention }
     }
 
-    fn limit() -> Activity {
+    pub(super) fn limit() -> Activity {
         Activity::WaitingForLimitReset { resets_at: None }
     }
 
     impl Harness {
-        fn apply(&mut self, changes: Vec<Change>) {
+        pub(super) fn apply(&mut self, changes: Vec<Change>) {
             if let Some(delta) = self.store.apply(changes) {
                 self.notifier.observe(&delta, &self.store, &self.panes);
             }
         }
 
-        fn set(&mut self, agent: Agent) {
+        pub(super) fn set(&mut self, agent: Agent) {
             self.apply(vec![Change::Upsert {
                 value: Entity::Agent(agent),
             }]);
@@ -1300,7 +1566,11 @@ mod tests {
     }
 
     /// An action `name` asked at `asked`, alerting last at `alerted`.
-    fn action(name: &str, asked: Timestamp, alerted: Timestamp) -> (AttentionId, Change) {
+    pub(super) fn action(
+        name: &str,
+        asked: Timestamp,
+        alerted: Timestamp,
+    ) -> (AttentionId, Change) {
         use maxhq_protocol::actions::{ActionAsk, ActionClock, ActionMark};
         use maxhq_protocol::timeline::ItemId;
         let id = AttentionId::derive(name);
@@ -1576,10 +1846,10 @@ mod tests {
     /// The agent with an update it posted at `at`.
     fn posted(message: &str, at: u64) -> Agent {
         Agent {
-            update: Some(UpdateMark {
+            update: Some(Box::new(UpdateMark {
                 message: message.into(),
                 at: Timestamp(at),
-            }),
+            })),
             ..agent(Activity::Busy)
         }
     }
@@ -2130,6 +2400,7 @@ mod tests {
                 target: None,
                 wsl: None,
                 mac_service: None,
+                low_disks: Vec::new(),
                 limits: None,
             }),
         }
@@ -2214,7 +2485,7 @@ mod tests {
             shown,
             [Sent::Deliver(Notification {
                 id: format!("restart:{}:b2", DeviceId::derive("nl")),
-                agent: restart_agent(DeviceId::derive("nl")),
+                agent: device_agent(DeviceId::derive("nl")),
                 title: "devbox".into(),
                 subtitle: None,
                 body: "Restarted while 2 agents were busy. 1 waits for you.".into(),
@@ -2309,7 +2580,7 @@ mod tests {
             unreachable!("the device is an upsert");
         };
         let notice = restart_notice(&device, &report(&["a"], &[])).unwrap();
-        assert_eq!(notice.agent, restart_agent(device.id));
+        assert_eq!(notice.agent, device_agent(device.id));
         assert_eq!(notice.agent.0, device.id.0);
         assert_eq!(restart_target(device.id), format!("restart:{}", device.id));
     }
@@ -2349,6 +2620,119 @@ mod tests {
         assert_eq!(
             cli_update_target(device.id),
             format!("cli-update:{}", device.id)
+        );
+    }
+
+    /// The device with these disks short of room.
+    fn short(disks: Vec<LowDisk>) -> Change {
+        let Change::Upsert {
+            value: Entity::Device(device),
+        } = restarted(None)
+        else {
+            unreachable!("the device is an upsert");
+        };
+        Change::Upsert {
+            value: Entity::Device(Device {
+                low_disks: disks,
+                ..device
+            }),
+        }
+    }
+
+    fn low_disk(level: DiskLevel, alerted_at: Timestamp) -> LowDisk {
+        LowDisk {
+            at: None,
+            level,
+            free: 3_240_000_000,
+            total: 494_000_000_000,
+            alerted_at,
+        }
+    }
+
+    #[test]
+    fn a_low_disk_shows_once_for_each_alert_and_goes_when_theres_room() {
+        let mut h = harness();
+        let now = Timestamp::now();
+        let id = format!("low-disk:{}:", DeviceId::derive("nl"));
+        h.apply(vec![short(Vec::new())]);
+        h.apply(vec![short(vec![low_disk(DiskLevel::Low, now)])]);
+        assert_eq!(h.sender.delivered(), std::slice::from_ref(&id));
+        h.sender.take();
+
+        // Less room at the same level is no news, and a worse level is.
+        let less = LowDisk {
+            free: 1,
+            ..low_disk(DiskLevel::Low, now)
+        };
+        h.apply(vec![short(vec![less])]);
+        assert!(h.sender.take().is_empty());
+        let worse = low_disk(DiskLevel::Full, Timestamp(now.0 + 1));
+        h.apply(vec![short(vec![worse.clone()])]);
+        assert_eq!(h.sender.delivered(), std::slice::from_ref(&id));
+        h.sender.take();
+
+        h.apply(vec![short(Vec::new())]);
+        assert_eq!(h.sender.take(), [Sent::Remove(vec![id])]);
+        // One that filled up again within the day keeps its old alert.
+        let quiet = low_disk(DiskLevel::Low, Timestamp(now.0 - RESTART_FRESH - 1000));
+        h.apply(vec![short(vec![quiet.clone()])]);
+        assert!(h.sender.take().is_empty());
+
+        // An app that opens on one from hours ago says nothing either.
+        let mut h = harness();
+        h.apply(vec![short(vec![quiet])]);
+        assert!(h.sender.delivered().is_empty());
+        let mut h = harness();
+        h.apply(vec![short(vec![worse])]);
+        assert_eq!(h.sender.delivered().len(), 1);
+    }
+
+    #[test]
+    fn a_low_disks_notice_names_the_device_how_much_is_left_and_what_helps() {
+        let Change::Upsert {
+            value: Entity::Device(device),
+        } = short(Vec::new())
+        else {
+            unreachable!("the device is an upsert");
+        };
+        let said = |disk: &LowDisk| {
+            let notice = low_disk_notice(&device, disk);
+            assert_eq!(notice.agent, device_agent(device.id));
+            (notice.title, notice.body)
+        };
+        let full = low_disk(DiskLevel::Full, Timestamp(1));
+        assert_eq!(
+            said(&full),
+            (
+                format!("{} is nearly out of disk space", device.name),
+                "3.2 GB is free. Builds and agents there fail once it's full. Finished work, in \
+                 its settings on your computer, shows what can go."
+                    .to_owned()
+            )
+        );
+        let low = LowDisk {
+            at: Some("/Volumes/Work".into()),
+            free: 18_000_000_000,
+            ..low_disk(DiskLevel::Low, Timestamp(1))
+        };
+        assert_eq!(
+            said(&low),
+            (
+                format!(
+                    "/Volumes/Work on {} is getting low on disk space",
+                    device.name
+                ),
+                "18 GB is free. The next large build or update may not fit. Finished work, in \
+                 its settings on your computer, shows what can go."
+                    .to_owned()
+            )
+        );
+        assert_eq!(gigabytes(40_000_000), "Less than 0.1 GB");
+        assert_eq!(gigabytes(900_000_000), "0.9 GB");
+        // What the phone routes a tap by.
+        assert_eq!(
+            low_disk_target(device.id),
+            format!("low-disk:{}", device.id)
         );
     }
 
@@ -2679,6 +3063,51 @@ mod tests {
         assert_eq!(note.title, "app waits for signing");
         assert_eq!(note.body, "1 job · Release #58");
         assert_eq!(note.subtitle, None);
+    }
+
+    #[test]
+    fn new_commits_on_a_pr_that_merges_by_itself_alert_once_until_another_yes() {
+        use maxhq_protocol::pulls::PullKey;
+        let device = DeviceId::derive("mac");
+        let pull = PullKey {
+            repo: "octo/app".into(),
+            number: 12,
+            host: None,
+            forge: Forge::Github,
+        };
+        let wait = |now: MergeWaitState| MergeWait {
+            id: MergeWait::id_for(device, &pull),
+            device,
+            pull: pull.clone(),
+            title: "Fix the build".into(),
+            head_sha: "abc".into(),
+            at: Timestamp(1),
+            now,
+            changed_at: Timestamp::now(),
+        };
+        let change = |now| Change::Upsert {
+            value: Entity::MergeWait(wait(now)),
+        };
+        let id = merge_wait_target(wait(MergeWaitState::Waiting).id);
+        let off = || MergeWaitState::TurnedOff { by_forge: false };
+        let mut h = harness();
+        h.apply(vec![change(MergeWaitState::Waiting)]);
+        assert!(h.sender.take().is_empty());
+
+        h.apply(vec![change(off())]);
+        h.apply(vec![change(off())]);
+        assert_eq!(h.sender.delivered(), std::slice::from_ref(&id));
+        let note = merge_wait_notice(&wait(off())).unwrap();
+        assert_eq!(note.title, "PR #12: Fix the build");
+        assert_eq!(
+            note.body,
+            "New commits arrived, so MaxHQ turned merging off. Turn it on again?"
+        );
+
+        // Another yes takes it off screen.
+        h.sender.take();
+        h.apply(vec![change(MergeWaitState::Waiting)]);
+        assert_eq!(h.sender.take(), [Sent::Remove(vec![id])]);
     }
 
     #[test]

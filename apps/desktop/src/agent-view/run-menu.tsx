@@ -71,13 +71,21 @@ const PasteEntry = ({ agent, command }: { agent: AgentId; command: () => string 
  * Run ▾ for a code block that holds commands, as its language says or, for
  * a block with none, as its text does.
  */
-export const RunMenu = ({ code, lang }: { code: string; lang: string | null }) =>
-	isCommandBlock(code, lang) ? <ShellRunMenu code={code} lang={lang} /> : null;
+export const RunMenu = (block: BlockToRun) =>
+	isCommandBlock(block.code, block.lang) ? <ShellRunMenu {...block} /> : null;
 
-const ShellRunMenu = ({ code, lang }: { code: string; lang: string | null }) => {
+type BlockToRun = {
+	code: string;
+	lang: string | null;
+	/** The agent to run it for, or none for the one whose reply it's in. */
+	agent?: AgentId;
+};
+
+const ShellRunMenu = ({ code, lang, agent: named }: BlockToRun) => {
 	useI18n();
 	// The reply around the block, when its agent takes messages.
-	const agent = useVisualOrigin()?.agent.id ?? null;
+	const origin = useVisualOrigin()?.agent.id ?? null;
+	const agent = named ?? origin;
 	const runs = useRuns(agent);
 	if (agent === null || !runs) return null;
 	return (

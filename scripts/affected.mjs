@@ -110,6 +110,12 @@ export const HIDDEN = [
 		from: "crates/daemon/fixtures/branch-names.json",
 		tests: ["packages/shared/src/new-agent/branch.test.ts"],
 	},
+	// maxhq-core and the shared package read a clone's address by the same cases.
+	{
+		from: "crates/daemon/fixtures/clone-addresses.json",
+		crates: ["maxhq-core"],
+		tests: ["packages/shared/src/clone/address.test.ts"],
+	},
 	// The viewer files test reads the client's list of file kinds.
 	{
 		from: "crates/client/src/media.rs",

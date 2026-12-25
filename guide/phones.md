@@ -31,14 +31,15 @@ The phone app shows the same agents as the desktop app, so you can follow and an
 The app opens on Agents, the inbox, with the agents that need you first, then each project. Its header has Usage, Devices, More and Settings. More holds New agent, Pull requests, Scheduled tasks and Select. Pull requests reads Merge requests when every project with a list is on a GitLab, and Pull and merge requests when they're mixed.
 
 - Search agents and conversations, above the agents, finds an agent by name and what was said in every conversation. See below.
-- Tap an agent to read its conversation, answer its prompts and send messages. From there, open Details, Changes, Sub-agents, Ports and processes, or Move to… for another device. A session you started in a terminal shows its prompts here too, but you answer them in that terminal.
+- Tap an agent to read its conversation, answer its prompts and send messages. From there, open Details, Changes, Sub-agents, Ports and processes, or Move to… for another device. Details also lists its MCP servers. See [Troubleshooting](troubleshooting.md) for one that failed or needs a sign-in. A session you started in a terminal shows its prompts here too, but you answer them in that terminal.
+- Commands, in an agent's More sheet, runs the ones its project keeps on that device, such as Dev or Test, and has Stop and Run again for one that runs. A command's card in the conversation shows what it prints. The list is kept in the project's settings on your computer. See [Projects and workspaces](projects.md).
 - The composer takes the same pills as on your computer, `@`, `#` and `$`, and `/` at the start of a message lists the agent's commands. See [Agents and the composer](agents-composer.md).
 - Right after you open the app, it's still connecting. An answer or a message you send then waits up to 20 seconds for the device, and the card or the composer says Sends once, with the device's name, is connected. When the request changed meanwhile, nothing is sent and the card says so.
 - You can lock the phone or switch apps right after you send. A message with photos or files gets about 25 seconds more to go. When it didn't make it, a notification says so, and so does MaxHQ when you open it. The message is still in the composer, so send it again.
 - Notes opens a project's notes, to read and write. See [Notes](notes.md).
 - A project's menu has New agent, Notes, New note, Pull requests, Workflows, Scheduled tasks, Skills, Copy to another device…, Hide project and Project settings…. For a project on GitLab, Pull requests reads Merge requests.
 - Devices lists each device. Tap one for its page, with its workspaces, New workspace, test machine leases and licenses to accept.
-- Usage shows your plans' limits and any banked Codex resets, with when the next one expires. Only the desktop app can use one.
+- Usage shows your plans' limits and any banked Codex resets, with when the next one expires. Only the desktop app can use one. A Claude plan shows the resets you noted on the desktop, and **Use a reset…** opens Claude's Usage page.
 - Settings opens with Activity, a year of agent turns as a grid of days. Then come This phone, Paired Macs, About, App, Logins, Projects, Device settings and Devices. Where the phone's labels say Mac, they read PC once you pair Windows PCs, and computer for Linux, for a mix, or on Android before the first pairing, so Paired Macs reads Paired PCs or Paired computers.
 - About shows the app's version and the newest build, with the update button. See [Updates](updates.md).
 - App has Agent list, Composer, Above the conversation, In the conversation, Notifications, Prompts, Approvals, Dispatcher, Agent tools, Memory and Skills, which opens the skill library. Logins has Claude in workspaces, Codex in workspaces, Cursor in workspaces, GitHub App, GitLab, Phone pushes and Android pushes. OpenRouter isn't on the phone.
@@ -145,7 +146,7 @@ When the repository's own git settings name programs that git would run, the pho
 - While the project's setup command runs, a line above the composer names it and the agent waits. Start now lets it go ahead, and Show output goes to the command in the conversation. When the command failed, the agent started anyway, and Dismiss hides the line.
 - Details marks the folder of an agent in a worktree and names the checkout it was made from.
 - When you delete such an agent, tick Delete its worktree too to take the worktree along. It goes only when everything in it is committed and pushed and nothing else uses it. When it can't go, a note in Agents says why and has its folder to copy.
-- The Worktrees card in a device's settings has where worktrees go and whether settling an agent removes its own. A project's settings have Worktrees on and the device's name, with the ignored files that come along, whether an agent that moves takes them, and the setup command.
+- The Worktrees card in a device's settings has where worktrees go, whether MaxHQ fetches before it makes one, and whether settling an agent removes its own. A project's settings have Worktrees on and the device's name, with the ignored files that come along, whether an agent that moves takes them, and the setup command.
 
 Starting an agent, Start now and those two cards need Let this phone do everything. Deleting an agent with its worktree doesn't.
 
@@ -249,7 +250,7 @@ The phone's Notifications switches pick the kinds of push you get. Every kind is
 - Error: an agent stopped on an error.
 - Finished: a turn ended while you were away, with nothing left for the agent to wait for.
 - Updates: an agent asks you to look while it keeps working. Also when an update of an agent CLI brought new models, or failed. A tap on that one opens the device's CLIs.
-- Limit: an agent waits for a usage limit to reset, or a process uses too much memory or CPU. The notice before a banked Codex reset expires comes under Limit too.
+- Limit: an agent waits for a usage limit to reset, a process uses too much memory or CPU, or a disk of a device runs short of space. Tap that last one to open the device's page, which says how much is free. What can go is listed on your computer, under Finished work in the device's settings. The notice before a reset expires comes under Limit too.
 
 None arrive for the agent on screen. Each button waits for the phone to be unlocked.
 
@@ -274,17 +275,19 @@ Let this phone do everything is a switch on each phone's row in Settings on your
 2. Turn on Let this phone do everything.
 3. Read what it allows, then choose Let it do everything, or Keep it off.
 
-With it on, anyone holding the phone could start agents or set them to Auto or Full access, run commands and open shells on your devices, change settings, store or remove sign-ins, and copy files out. Adding keys or other phones still needs your computer. It stays on until you turn it off there. A device that isn't connected gets it once it's back.
+With it on, anyone holding the phone could start agents or set them to Auto or Full access, run commands and open shells on your devices, change settings, store or remove sign-ins, copy files out, and cut off your other phones and devices. Adding keys or other phones still needs your computer. It stays on until you turn it off there. A device that isn't connected gets it once it's back.
 
 With it off, the phone can still follow your agents and act on the ones that run:
 
 - Search every conversation, answer prompts, send messages, steer, interrupt, stop, rename and delete agents, and change an agent's model, effort and mode, other than to Auto or Full access.
 - Settle, snooze and pin in the inbox, read and write notes, and ask the dispatcher.
-- Open, merge, approve and link pull requests, run, turn on or off and delete scheduled tasks, and start or stop workspaces.
+- Open, merge, approve, review and link pull requests, run their failed checks again, run, turn on or off and delete scheduled tasks, and start or stop workspaces.
 - Change a project's settings, end test machine leases and accept licenses.
-- Watch a ! command in an agent's terminal and stop it with Ctrl-C.
+- Watch a ! command in an agent's terminal and stop it with Ctrl-C, and continue a session here once it left its terminal.
 
-It can't start, fork or move agents, take one back to a message, set one to Auto or Full access, save a scheduled task, change a device's settings, what a project's new worktrees get or whether a large project's files are saved, delete the files saved for rewinding, install anything, make, copy or delete workspaces, restore a snapshot, browse folders, agree to a repository's git settings, commit or push an agent's work, run a ! command, open or watch a shell, type into a terminal, download models, forward ports, stop processes, copy files out, build or reset test machines, change skills, or store sign-ins. Those show grayed out on the phone, and a device that's asked anyway answers "A phone can't do that. To let this phone, turn on Let this phone do everything for it in the Mac's Settings, under Phones." A Windows or Linux device says the computer's Settings there.
+It can't start, fork or move agents, take one back to a message, set one to Auto or Full access, save a scheduled task, change a device's settings, what a project's new worktrees get, the commands it keeps or whether a large project's files are saved, delete the files saved for rewinding, install anything, clone a repository, make, copy or delete workspaces, restore a snapshot, run, undo or finish the move of a container into MaxHQ, take a session over from a terminal that still runs it, ask a device's agents to wind down, turn a webhook on or resume a paused task whose webhook is still on, approve the command a scheduled task runs first, take a project out of yours, remove another phone or linked device, or sign one out, browse folders, agree to a repository's git settings, commit or push an agent's work, run a ! command or one a project keeps, open or watch a shell, type into a terminal, download models, forward ports, stop processes, copy files out, build or reset test machines, change skills, or store sign-ins. Those show grayed out on the phone, and a device that's asked anyway answers "A phone can't do that. To let this phone, turn on Let this phone do everything for it in the Mac's Settings, under Phones." A Windows or Linux device says the computer's Settings there.
+
+The dispatcher doesn't get around it. When such a phone asks it for a change to a device's settings, a CLI update, or an agent in Auto or Full access, the change waits in the plan, and you confirm it on your computer. A plan that gives an agent a permission always waits for your computer, even with the switch on.
 
 ## See and limit what agents reach from the phone
 

@@ -1669,6 +1669,31 @@ fn messages_queued_at_the_limit_go_once_it_resets() {
 }
 
 #[test]
+fn a_refilled_limit_ends_the_wait_and_sends_what_was_held() {
+    let (mut run, _) = at_the_limit();
+    hold(&mut run, "first", "maxhq test: after the reset");
+    let lifted = |run: &mut Run| {
+        let mut fx = Effects::default();
+        run.driver.limits_lifted(&mut fx);
+        run.screen.apply(&fx);
+        fx
+    };
+    assert_eq!(lifted(&mut run).writes.len(), 1);
+    assert_eq!(wait(&run).status, ItemStatus::Completed);
+    assert_eq!(run.lead().activity, Activity::Busy);
+    assert!(lifted(&mut run).writes.is_empty(), "nothing goes twice");
+
+    // With nothing held it's left idle.
+    let (mut run, _) = at_the_limit();
+    assert!(lifted(&mut run).writes.is_empty());
+    assert_eq!(wait(&run).status, ItemStatus::Completed);
+    assert!(matches!(
+        run.lead().activity,
+        Activity::Idle | Activity::IdleCacheWarm { .. }
+    ));
+}
+
+#[test]
 fn taking_back_the_last_held_message_turns_the_resume_off() {
     let (mut run, resets) = at_the_limit();
     hold(&mut run, "first", "maxhq test: one");

@@ -22,6 +22,7 @@ use crate::making::{MakeAsk, MakeOrder, MoveMaking};
 use crate::message::{AgentPlace, ManifestEntry};
 use crate::model::{PermissionMode, Vendor};
 use crate::notes::{NoteVersion, VersionHash};
+use crate::notify::{NotifyAsk, NotifyLevel, StarterNote};
 use crate::time::Timestamp;
 use crate::work::{MoveWork, WorkLanding, WorkLook, WorkPack};
 
@@ -481,6 +482,11 @@ pub struct AgentOrigin {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub container: Option<WorkspaceId>,
+    /// Who the caller asked to hear the agent's notifications. A `maxd`
+    /// from before [`crate::message::QUIET_AGENTS_SINCE`] leaves it out.
+    #[serde(default, skip_serializing_if = "NotifyAsk::is_owner")]
+    #[specta(optional)]
+    pub notify: NotifyAsk,
 }
 
 /// One call to an agent tool, by the tool's own name, such as
@@ -732,6 +738,11 @@ pub struct PeerWake {
     pub device_name: String,
     /// How its turn ended.
     pub turn: WakeTurn,
+    /// The notification that went to the caller instead of you, for an
+    /// agent started with [`NotifyAsk::Starter`]. An older `maxd` skips it
+    /// and only tells of the turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<Box<StarterNote>>,
 }
 
 /// How a turn ended, for a wake.
@@ -1042,6 +1053,12 @@ pub struct Departure {
     /// [`crate::message::MOVE_SELF_SINCE`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unsaved: Option<bool>,
+    /// Which of its notifications reached you, when that was picked for it
+    /// rather than left to its project or device, so it stays that way.
+    /// Since [`crate::message::QUIET_AGENTS_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub notify: Option<NotifyLevel>,
 }
 
 /// What starts a moved agent on the device it goes to.
@@ -1631,6 +1648,7 @@ mod tests {
                 brief: None,
                 container: None,
                 unsaved: None,
+                notify: None,
             },
             vendor: Vendor::Claude,
             label: "Work".into(),

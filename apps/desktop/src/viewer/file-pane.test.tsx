@@ -241,6 +241,22 @@ describe("a file pane", () => {
 		expect(screen.queryByRole("button", { name: "Show anyway" })).toBeNull();
 	});
 
+	it("says a file is no longer kept, with nothing left to try", async () => {
+		const { source, media } = speaking(SHOW_ANYWAY_SINCE);
+		media.mockResolvedValue({
+			status: "ok",
+			data: { kind: "refused", outside: false, gone: true, message: "from the device" },
+		});
+		show("shots/home.md", source);
+		expect(
+			await screen.findByText(
+				"MaxHQ no longer keeps this file. Its device's settings say how long it does."
+			)
+		).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Show anyway" })).toBeNull();
+	});
+
 	it("hides Show anyway from a maxd that doesn't read it, and says to update it", async () => {
 		for (const protocol of [SHOW_ANYWAY_SINCE - 1, null]) {
 			const { source } = speaking(protocol);

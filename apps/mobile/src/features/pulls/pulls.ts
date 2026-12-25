@@ -24,7 +24,10 @@ import { forgeTerms, termsFor } from "@maxhq/shared/forge/terms";
 import { pullsReach } from "@maxhq/shared/pulls/app";
 import { type PullPrompt, pullPrompts } from "@maxhq/shared/pulls/chip";
 import { listedProjects } from "@maxhq/shared/view/own-projects";
+import type { ShownPull } from "@maxhq/shared/ui/store";
 import type { ViewState } from "@maxhq/shared/view/replica";
+
+import type { Screens } from "../../navigation";
 
 /** The projects with a Pulls page, as the desktop's project menu offers them, by name. */
 export const pullProjects = (view: ViewState, now: Timestamp): Project[] =>
@@ -78,6 +81,12 @@ export const agentForge = (
  */
 export const pullId = (key: PullKey): string =>
 	`${key.host ? `${key.host.toLowerCase()}/` : ""}${key.repo.toLowerCase()}#${key.number}`;
+
+/** What the Pull screen takes to show `shown`. */
+export const pullRoute = ({ key, device }: ShownPull): Screens["Pull"] => {
+	const { repo, number, host, forge } = key;
+	return { device, repo, number, ...(host ? { host } : {}), ...(forge ? { forge } : {}) };
+};
 
 /** One thing a PR chip's menu does. */
 export type ChipAction =

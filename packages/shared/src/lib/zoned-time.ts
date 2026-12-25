@@ -5,7 +5,8 @@
 // runs "at" a time keeps "HH:MM" in its own zone, which need not be the
 // phone's, while a time picker works in moments. These turn one into the
 // other, and say how far apart two zones' clocks are, so a picker on the
-// phone's clock can show and set a time kept on the task's.
+// phone's clock can show and set a time kept on the task's. A task that
+// runs once keeps a moment, which the fields show as a day and a time.
 
 /** `zone` when this device knows it, or undefined for the device's own zone. */
 export const knownZone = (zone: string): string | undefined => {
@@ -91,6 +92,30 @@ const offsetAt = (at: Date, zone: string | undefined): number => {
  */
 export const clockGap = (from: string, to: string, at: Date): number =>
 	offsetAt(at, knownZone(to)) - offsetAt(at, knownZone(from));
+
+/** The day `date` falls on in `zone`, as "YYYY-MM-DD", the way a date field holds it. */
+export const dayOf = (date: Date, zone: string): string => {
+	const { year, month, day } = wallClock(date, knownZone(zone));
+	return `${year}-${pad(month)}-${pad(day)}`;
+};
+
+/**
+ * The moment the clocks in `zone` show `time` ("HH:MM") on `day`
+ * ("YYYY-MM-DD"), the first of two on the night they go back. Null when
+ * either isn't one, or when the clocks skip it.
+ */
+export const momentOn = (day: string, time: string, zone: string): Date | null => {
+	const date = /^(\d{4,6})-(\d{2})-(\d{2})$/.exec(day.trim());
+	const at = parseTime(time);
+	if (!date || !at) return null;
+	const known = knownZone(zone);
+	const wall = { year: Number(date[1]), month: Number(date[2]), day: Number(date[3]), ...at };
+	const moment = momentAt(wall, known);
+	// Date.UTC carries February 31 into March, which nobody picked.
+	if (!moment || dayOf(moment, zone) !== day.trim()) return null;
+	const before = new Date(moment.getTime() - 3_600_000);
+	return asUtc(wallClock(before, known)) === asUtc(wall) ? before : moment;
+};
 
 /** The time of day `date` shows in `zone`, as "HH:MM". */
 export const timeOfDay = (date: Date, zone: string): string => {
