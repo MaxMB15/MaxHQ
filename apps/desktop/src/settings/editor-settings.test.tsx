@@ -12,6 +12,7 @@ import { checkerFor, fakeNative, installBrowserFakes, underlined } from "@/compo
 import { TYPING_KEY } from "@/composer/typing-prefs";
 import { mockSource } from "@/data/mock-source";
 import { NoteEditor } from "@/notes/editor";
+import { settingsCard } from "@/test/settings";
 import type { DataSource } from "@maxhq/shared/data/source";
 import { readDefaultEditor, writeDefaultEditor } from "@maxhq/shared/editor/open";
 import { DEFAULT_TYPING, readTypingPrefs, writeTypingPrefs } from "@maxhq/shared/editor/typing";
@@ -33,9 +34,7 @@ const openEditorSettings = async (source: DataSource = mock()) => {
 		</FixedNow>
 	);
 	await screen.findAllByRole("button", { name: /devbox/ });
-	fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-	const dialog = await screen.findByRole("dialog", { name: "Settings" });
-	return within(within(dialog).getByRole("region", { name: "Open in" }));
+	return within(await settingsCard("Open in"));
 };
 
 /** The Open in card alone, with the services it reads. */

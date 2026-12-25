@@ -5,7 +5,7 @@ Copyright (c) 2026 Max Boksem
 
 # Devices and links
 
-How to add a Linux machine, a Mac, a Windows PC or a WSL distribution to MaxHQ, what maxd does on each device, how devices link to each other, and what each card on a device's tab in Settings changes.
+How to add a Linux machine, a Mac, a Windows PC or a WSL distribution to MaxHQ, what maxd does on each device, how devices link to each other, and what each card of a device's settings changes.
 
 ## Add a device over SSH
 
@@ -26,7 +26,7 @@ On a Linux host where maxd would stop when you log out, the dialog says lingerin
 
 A Linux host needs an x86_64 or arm64 machine with a systemd user session. A Windows PC needs the OpenSSH Server that comes with Windows. If ssh can't reach it, the dialog says how to turn it on. There maxd goes under `%LOCALAPPDATA%\MaxHQ` and runs as a task that starts when you sign in. For a Mac, see [Add a Mac over SSH](devices.md#add-a-mac-over-ssh).
 
-When it's done, the dialog reads devbox is set up. Click Show devbox to open its page, or Done. Its agents show under Devices, and its settings on its tab in Settings. If a step fails, the dialog says why, and Try again goes back to Logins for the host so you can start it again. Since the token field empties once setup starts, paste the token again if you gave one.
+When it's done, the dialog reads devbox is set up. Click Show devbox to open its page, or Done. Its agents show under Devices, and its settings in Settings, under Devices. If a step fails, the dialog says why, and Try again goes back to Logins for the host so you can start it again. Since the token field empties once setup starts, paste the token again if you gave one.
 
 ## Add a Mac over SSH
 
@@ -85,7 +85,7 @@ On Windows, each WSL 2 distribution can be a device of its own, with maxd runnin
 
 Click a device under Devices to open its page. It reads from the top:
 
-- The header, with how MaxHQ reaches it, Try now, Settings and Copy SSH command. Settings opens the device's tab in Settings, where its settings cards are.
+- The header, with how MaxHQ reaches it, Try now, Settings and Copy SSH command. Settings opens the device's settings.
 - Where the connection stops: the connection checks.
 - Load: CPU over the last hour and the busiest processes.
 - Setup: what the last host check found, with a fix for each item.
@@ -169,7 +169,7 @@ Leases, on a device's page, lists the test machines agents there hold now: an iO
 
 - Open shows a lease's machine. End, then End lease, ends it, and its holder loses the machine.
 - Only agents on a device lease its test machines, so for an agent elsewhere to test here, start an agent on this device.
-- Which kinds the device hosts, and how long its leases last, are on the Test machines card of its tab in Settings. See [Settings](settings.md).
+- Which kinds the device hosts, and how long its leases last, are on the Test machines tab of its settings. See [Settings](settings.md).
 
 ## Change how MaxHQ reaches a device
 
@@ -242,7 +242,7 @@ Tailscale is optional. Every feature works over plain SSH, and Tailscale only ad
 <!-- id: devices/new-agents -->
 <!-- covers: settings/device/new-agents -->
 
-Each device's settings are on its tab in Settings, under Devices and phones. Open it from Settings on the device's page, or pick the device's tab there. The New agents card sets the mode and effort new agents there start with. By default that's Auto on a Mac and Full access on Windows and Linux. A Windows device's card notes that its agents run without a sandbox. See [Permissions](permissions.md).
+Each device's settings are in Settings, under Devices, on a tab for each part. Open them from Settings on the device's page, or pick the device at the top there. The New agents card, on the Agents tab, sets the mode and effort new agents there start with. By default that's Auto on a Mac and Full access on Windows and Linux. A Windows device's card notes that its agents run without a sandbox. See [Permissions](permissions.md).
 
 - Default mode: new agents here start in this mode unless you pick another. Running agents keep theirs.
 - Claude Code effort and Codex effort: the Effort level new agents start at, on a slider over the levels the device's logins list. Until you pick one, each agent starts at its model's own level.
@@ -255,7 +255,7 @@ A vendor's effort row shows once a login of it on the device lists levels.
 <!-- id: devices/worktrees -->
 <!-- covers: settings/device/worktrees -->
 
-The Worktrees card on a device's tab is about the git worktrees MaxHQ makes for agents you start with In its own worktree. See [Projects and workspaces](projects.md).
+The Worktrees card, on a device's Files tab, is about the git worktrees MaxHQ makes for agents you start with In its own worktree. See [Projects and workspaces](projects.md).
 
 - Folder for worktrees: the folder that holds them all, ~/.maxhq/worktrees by default. Each worktree is in a folder for its project, named after its branch. Type another folder or click Browse…, then Save. Pick one outside your repositories. Worktrees made before stay where they are. Reset to default puts it back.
 - Remove the worktree when an agent settles: off by default. On, settling an agent removes its worktree, but only when everything in it is committed and pushed and nothing else uses it. Its branch stays, and a message to the agent makes the worktree again.
@@ -267,7 +267,7 @@ A device whose maxd is too old for these says so on the card. Update it first.
 <!-- id: devices/saved-files -->
 <!-- covers: settings/device/saved-files -->
 
-Before and after each turn of an agent, MaxHQ copies what changed in the checkout the agent works in, so that taking a conversation back can put its files back too. Edit from here on one of your messages can put them back, see [Agents and the composer](agents-composer.md). The Files saved for rewinding card on a device's tab is about them.
+Before and after each turn of an agent, MaxHQ copies what changed in the checkout the agent works in, so that taking a conversation back can put its files back too. Edit from here on one of your messages can put them back, see [Agents and the composer](agents-composer.md). The Files saved for rewinding card, on a device's Files tab, is about them.
 
 The copies are in the folder saves in MaxHQ's own data folder on that device, which only your user can open. They never leave the device, nothing sends them to another device or to a vendor, and Time Machine leaves them out. Nothing is written in your repository.
 
@@ -300,20 +300,27 @@ When an agent needs access it doesn't have, further down the card with its own r
 
 A device whose maxd is too old for the switch says so on its row. Update it first.
 
-## Inbox: settle idle agents and snooze at a limit
+## Settling: when idle agents settle by themselves
 
 <!-- id: devices/inbox -->
-<!-- covers: settings/device/inbox -->
+<!-- covers: settings/device/settling -->
 
-The Inbox card sets when idle agents on the device settle by themselves. They settle after 5 days by default.
+The Settling card, on a device's Agents tab, sets when idle agents on the device settle by themselves. They settle after 5 days by default.
 
 - Auto-settle after: agents with no activity for this many days settle on their own, and any new activity brings them back. 0 never settles them.
-- Snooze at the limit: agents that stop at a usage limit snooze until the limit resets, then come back to your inbox.
-- Agent status: Background commands it didn't mark picks what a command the agent leaves running in the background counts as when it didn't say it waits on it. Left running, the default, shows the agent as Done · serving when its turn ends. Waiting gives it no Done until the commands end, so a dev server it forgot to mark keeps it Waiting. A device whose maxd is too old for this says so on the row. Update it first.
-- Repeated alerts: Skip an alert that repeats within sets how long an alert about one of the device's agents stays quiet when it says just what that agent's last alert said, on your Mac and on your phones. It's 10 minutes by default, with Off to show every one and Custom… for a time of your own, and Reset to default puts it back. A prompt that waits on you always alerts. A device whose maxd is too old for this says so on the row. Update it first.
-- Workflow runs: Show a run as quiet after sets how long a workflow run that may go on without its agents, such as one a script moves, can go without a change before it shows No updates since its last change instead of running. It's 1 hour by default, with Never and Custom… for a time of your own, and Reset to default puts it back. A run whose agents stopped shows as Stopped at once either way. A device whose maxd is too old for this says so on the row. Update it first.
+- Background commands it didn't mark: what a command an agent leaves running in the background counts as when the agent didn't say it waits on it. Left running, the default, shows the agent as Done · serving when its turn ends. Waiting gives it no Done until the commands end, so a dev server it forgot to mark keeps it Waiting. A device whose maxd is too old for this says so on the row. Update it first.
 
 A project can set its own Auto-settle after for its agents on the device, in the project's settings. See [Projects and workspaces](projects.md).
+
+## Alerts: what stays quiet on a device
+
+<!-- id: devices/alerts -->
+<!-- covers: settings/device/alerts -->
+
+The Alerts card, under Advanced on a device's Agents tab, sets how long what repeats or stands still says nothing.
+
+- Repeated alerts: Skip an alert that repeats within sets how long an alert about one of the device's agents stays quiet when it says just what that agent's last alert said, on your Mac and on your phones. It's 10 minutes by default, with Off to show every one and Custom… for a time of your own, and Reset to default puts it back. A prompt that waits on you always alerts. A device whose maxd is too old for this says so on the row. Update it first.
+- Workflow runs: Show a run as quiet after sets how long a workflow run that may go on without its agents, such as one a script moves, can go without a change before it shows No updates since its last change instead of running. It's 1 hour by default, with Never and Custom… for a time of your own, and Reset to default puts it back. A run whose agents stopped shows as Stopped at once either way. A device whose maxd is too old for this says so on the row. Update it first.
 
 ## Replies: tell agents what you can click
 
@@ -328,33 +335,34 @@ Replies, in the New agents card, sets whether agents on the device read a short 
 
 Models follow it to different degrees, so a reply may still name a command in a sentence. A device whose maxd is too old for this says so on the row. Update it first.
 
-## Usage limits: continue after the limit
+## Usage limits: continue after the limit, or snooze
 
 <!-- id: devices/limits -->
-<!-- covers: settings/device/new-agents -->
+<!-- covers: settings/device/limits -->
 
-Usage limits, in the New agents card, decides whether agents stopped by a usage limit carry on by themselves. It's off by default.
+The Usage limits card, on a device's Agents tab, decides what agents stopped by a usage limit do. All of it is off by default.
 
 - Claude Code agents continue: an agent a limit stops mid-turn gets a message to carry on once the limit resets.
 - Codex agents continue: the same for Codex.
+- Snooze at the limit: agents that stop at a usage limit snooze until the limit resets, then come back to your inbox.
 
-Both switches let agents continue after the limit. To change it for one agent, use its menu in the sidebar. Cursor agents always wait for you, since Cursor doesn't say when a limit resets.
+The first two let agents continue after the limit. To change it for one agent, use its menu in the sidebar. Cursor agents always wait for you, since Cursor doesn't say when a limit resets.
 
 ## Banked resets: a notice before one expires
 
 <!-- id: devices/reset-notice -->
-<!-- covers: settings/device/new-agents -->
+<!-- covers: settings/device/resets -->
 
-Banked resets, in the New agents card, sets when the device tells you that a banked Codex reset of one of its accounts is about to expire. Notice before one expires picks Off, 1 hour, 1 day or 3 days before. It's 1 day by default.
+Banked resets, under Advanced on a device's Agents tab, sets when the device tells you that a banked Codex reset of one of its accounts is about to expire. Notice before one expires picks Off, 1 hour, 1 day or 3 days before. It's 1 day by default.
 
 The device's maxd sends the notice, so it comes while the app is closed: a row in the bell, a notification on the computer and a push to the phones that take usage limit pushes. Each reset gets one notice, even after a restart. The bell row opens Accounts in Settings, and the push opens Usage on the phone. To spend a reset, see [Getting started](getting-started.md).
 
 ## Placement: where unplaced agents run
 
 <!-- id: devices/placement -->
-<!-- covers: settings/device/new-agents -->
+<!-- covers: settings/device/placement -->
 
-Placement, in the New agents card, weighs a device when MaxHQ picks where a new agent runs. It's Normal by default.
+Placement, under Advanced on a device's Agents tab, weighs a device when MaxHQ picks where a new agent runs. It's Normal by default.
 
 - New agents you don't place: Prefer or Normal, the only two choices.
 - Prefer makes this device count twice in the pick. Normal counts it once.
@@ -366,36 +374,37 @@ Set Prefer on a strong server so agents land there first, and leave a laptop on 
 ## Agents that move here: the room they need
 
 <!-- id: devices/move-room -->
-<!-- covers: settings/device/new-agents -->
+<!-- covers: settings/device/placement settings/device/checkouts -->
 
-Agents that move here, in the New agents card, sets how much room the device wants left before an agent moves to it. Below one of these the move's card warns, which you may pass, and an agent you let move without asking asks first.
+Agents that move here, in the Placement card, sets how much room the device wants left before an agent moves to it. Below one of these the move's card warns, which you may pass, and an agent you let move without asking asks first.
 
 - Memory for a moved agent: At least 2 GB free by default.
 - Disk for a moved agent: At least 5 GB free by default, on the disk of the folder it goes to.
 - CPU for a moved agent: At most 90% busy by default.
 - Work a moved agent brings: At most 1 GB by default, of its commits that aren't pushed and its changes. More than that stays on the device the agent leaves. As much as fits takes up to 2 GB.
-- Folder for new checkouts: where a move makes a checkout when the agent's project isn't on the device. Empty, it's the folder most of the device's checkouts are in, or your home folder when it has none. Type another and click Save, or click Reset to default. See [When its project isn't on that device](permissions.md#when-its-project-isnt-on-that-device).
 
 Off skips that check. A device whose maxd is older checks none of it, and the card says so.
+
+Folder for new checkouts, in the New checkouts card on the device's Files tab, is where a move makes a checkout when the agent's project isn't on the device. Empty, it's the folder most of the device's checkouts are in, or your home folder when it has none. Type another and click Save, or click Reset to default. See [When its project isn't on that device](permissions.md#when-its-project-isnt-on-that-device).
 
 ## Idle agents and memory
 
 <!-- id: devices/idle-memory -->
-<!-- covers: settings/device/resources -->
+<!-- covers: settings/device/idle settings/device/history -->
 
-The Resources card on a device's tab keeps agents from holding memory they don't use.
+The Resources tab of a device keeps agents from holding memory they don't use.
 
 - Idle agents, Stop idle CLIs after: maxd stops the CLI of an agent idle this long to free its memory. The agent stays as it is and starts again with your next message. Pick Never, 15 or 30 minutes, or 1, 2, 4 or 8 hours. It's 1 hour by default.
 - An agent you're watching doesn't count as idle: one in a pane of the MaxHQ window you're using, or in front on a phone with the app open. A pane in a hidden window or one you've left for another app, or a phone in the background, doesn't keep the CLI running. Its conversation stays open.
-- Memory, Recent items kept in memory per agent: maxd keeps this many of each agent's newest items in memory, and the rest on disk until you scroll back. It's 256 by default.
+- History, under Advanced, Recent items kept in memory per agent: maxd keeps this many of each agent's newest items in memory, and the rest on disk until you scroll back. It's 256 by default.
 - History kept per agent: past this size, an agent's oldest items leave its timeline on this device. They stay in the agent's own history. It's 256 MB by default.
 
 ## Memory mode and agent caps
 
 <!-- id: devices/memory-mode -->
-<!-- covers: settings/device/resources -->
+<!-- covers: settings/device/agent-memory -->
 
-The Memory group of the Resources card also sets what maxd does when the device runs short of memory. No setting stops a turn that's running.
+The Memory card, on a device's Resources tab, sets what maxd does when the device runs short of memory. No setting stops a turn that's running.
 
 - Memory mode, Gentle by default:
     - Off: MaxHQ leaves memory to the system. Idle agents still stop after the Idle agents time.
@@ -409,7 +418,7 @@ Under the settings, a bar shows how much of the device's memory agents use, with
 ## When an agent's process runs away
 
 <!-- id: devices/runaway -->
-<!-- covers: settings/device/resources -->
+<!-- covers: settings/device/agent-memory -->
 
 maxd watches the processes each agent starts. When one runs away, a card above the agent's composer names it and asks what to do. Nothing stops on its own.
 
@@ -428,7 +437,7 @@ The agent's menu, in the sidebar or under More in its header, shows what it uses
 <!-- id: devices/terminals -->
 <!-- covers: settings/device/terminals -->
 
-The Terminals card turns shell integration on or off for the device. It's on by default.
+The Terminals card, on a device's Resources tab, turns shell integration on or off for the device. It's on by default.
 
 With Shell integration on, MaxHQ adds hooks to zsh, bash and fish so it can tell commands apart. That gives each command its mark in the terminal, and ! commands need it to share one shell. Off starts shells exactly as your startup files say, and each ! command runs in a fresh shell. A change applies to terminals opened after it. See [Terminals and ! commands](terminals.md).
 
@@ -439,7 +448,7 @@ On a Windows device the hooks go into Git Bash and PowerShell, and Shell for ter
 <!-- id: devices/setup-tokens -->
 <!-- covers: settings/device/setup-tokens -->
 
-The Claude setup-tokens card lets a device keep a Claude setup-token for its agents. It's off by default, and meant for personal use.
+The Claude setup-tokens card, under Advanced on a device's Agents tab, lets a device keep a Claude setup-token for its agents. It's off by default, and meant for personal use.
 
 - Take setup-tokens: the device stores the setup-token you send it and gives it to Claude Code agents when they start. Turning it on asks first.
 - Without it, sign in with claude on the device itself.
@@ -449,9 +458,9 @@ Send the token from Claude in workspaces, which Manage on the Claude row under A
 ## Sleep: keep a computer awake
 
 <!-- id: devices/sleep -->
-<!-- covers: settings/device/resources -->
+<!-- covers: settings/device/sleep -->
 
-Sleep, in the Resources card on a device's tab, decides when maxd keeps the computer awake. A sleeping computer stops maxd, so your phone, webhooks and scheduled tasks can't reach it. A Windows or Linux device shows the card once its maxd is new enough.
+The Sleep card, on a device's Resources tab, decides when maxd keeps the computer awake. A sleeping computer stops maxd, so your phone, webhooks and scheduled tasks can't reach it. A Windows or Linux device shows the card once its maxd is new enough.
 
 Keep this Mac awake, which reads Keep this PC awake on Windows and Keep this computer awake on Linux:
 
@@ -480,7 +489,7 @@ maxd then asks Cursor for this month's usage through an endpoint Cursor doesn't 
 <!-- id: devices/workspaces -->
 <!-- covers: settings/device/workspaces -->
 
-The New workspaces card shows on a device with Incus. It sets what Incus gives each container MaxHQ makes there.
+The New workspaces card is on the Resources tab of a device with Incus. It sets what Incus gives each container MaxHQ makes there.
 
 - Network: the Incus network new workspaces join. Pick one with a guard that keeps containers off your network.
 - Storage pool: the Incus storage pool new workspaces live on.
@@ -492,9 +501,9 @@ Workspaces already made keep theirs. See [Projects and workspaces](projects.md) 
 <!-- id: devices/library -->
 <!-- covers: settings/device/library -->
 
-The Skill library card shows which device holds the skill library. One device holds it at a time.
+The Skill library card, on a device's Overview tab, shows which device holds the skill library. One device holds it at a time.
 
-1. In Settings, open the tab of the device that should hold it.
+1. In Settings, under Devices, pick the device that should hold it.
 2. Turn on Holds the skill library.
 
 That moves the library and its sources from the device that held it to this one. To move it again, turn it on for another device.
@@ -502,16 +511,16 @@ That moves the library and its sources from the device that held it to this one.
 ## Network access for phones
 
 <!-- id: devices/network -->
-<!-- covers: settings/device/network -->
+<!-- covers: settings/device/network settings/device/remembered-addresses -->
 
-The Network access card lets phones on the same network or tailnet reach the device directly while it's on. It's off by default, and phones use SSH without it.
+The Network access card, on a device's Network tab, lets phones on the same network or tailnet reach the device directly while it's on. It's off by default, and phones use SSH without it.
 
 - Network access: the switch.
 - Port: the port phones reach the device on. It's 7466 by default.
 - Addresses for phones: the addresses the device gives phones to dial.
-- Remembered addresses: phones also keep an address the device stopped listing, after the ones it lists now, so a tailnet address still works after it drops off the list for a while. Keep old addresses for sets how long, 30 days by default, up to 365, or Off to keep only the addresses it lists now. Keep at most sets how many, eight by default, up to 32. Each has Custom… for a value of your own, and Reset to default puts both back. A device whose maxd is too old for them keeps the defaults.
+- Remembered addresses, a card of its own under Advanced: phones also keep an address the device stopped listing, after the ones it lists now, so a tailnet address still works after it drops off the list for a while. Keep old addresses for sets how long, 30 days by default, up to 365, or Off to keep only the addresses it lists now. Keep at most sets how many, eight by default, up to 32. Each has Custom… for a value of your own, and Reset to default puts both back. A device whose maxd is too old for them keeps the defaults.
 - Each signed-in phone has Revoke. The phone has to pair again to reach it.
-- On this computer's tab, while Network access is on and Tailscale is installed but not connected, the card warns, such as "Tailscale is off on this Mac", and says phones can't reach it over the tailnet until Tailscale is connected. Nothing shows when Tailscale isn't installed.
+- On this computer, while Network access is on and Tailscale is installed but not connected, the card warns, such as "Tailscale is off on this Mac", and says phones can't reach it over the tailnet until Tailscale is connected. Nothing shows when Tailscale isn't installed.
 
 See [Phones](phones.md).
 

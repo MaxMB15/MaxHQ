@@ -1,20 +1,21 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// What a search of Settings finds. The page's cards match by their titles
-// and terms, and by their group's name. The views of their own, such as a
-// login or a project, match by their titles and terms too. A device
-// matches at each of its cards that has the words, or at its tab's top
-// when its name alone has them. The hits come back in the order the page
-// shows them, with what each group, card, device and phone tab keeps.
+// What a search of Settings finds, for the left column to list under the
+// groups. A group's cards match by their titles and terms, with the
+// group's name as one more. The views of their own, such as a login or a
+// project, match by their titles and terms too. A device's cards match the
+// same, on the device you're looking at when it has the card, and a
+// device's name finds the device. The hits come in the order the groups
+// show them, each with the place it leads to.
 
 import type { DeviceId } from "@maxhq/shared/bindings";
 import type {
 	DeviceCardId,
 	PageCard,
-	PhoneCard,
 	SettingsDetail,
 	SettingsGroup,
+	SettingsPlace,
 } from "@maxhq/shared/guide/settings-link";
 
 import { type Found, findIn } from "../search";
@@ -22,7 +23,7 @@ import { type Found, findIn } from "../search";
 /** Where a hit sits in the left column: a group, or the views of their own. */
 export type HitGroup = SettingsGroup | "views";
 
-/** A card of the page as the search sees it. Its text is already translated. */
+/** A group's card as the search sees it. Its text is already translated. */
 export type CardEntry = {
 	readonly card: PageCard;
 	readonly group: SettingsGroup;
@@ -40,18 +41,15 @@ export type DetailEntry = {
 	readonly terms: readonly string[];
 };
 
-/** A device and the terms of each of its tab's cards. */
+/** A device and its cards. */
 export type DeviceEntry = {
 	readonly device: DeviceId;
 	readonly name: string;
-	readonly cards: readonly { readonly id: DeviceCardId; readonly terms: readonly string[] }[];
-};
-
-/** A card of the Phones tab. */
-export type PhoneEntry = {
-	readonly card: PhoneCard;
-	readonly title: string;
-	readonly terms: readonly string[];
+	readonly cards: readonly {
+		readonly id: DeviceCardId;
+		readonly title: string;
+		readonly terms: readonly string[];
+	}[];
 };
 
 /** Everything a search looks through. */
@@ -60,178 +58,101 @@ export type SearchIndex = {
 	readonly cards: readonly CardEntry[];
 	readonly details: readonly DetailEntry[];
 	readonly devices: readonly DeviceEntry[];
-	readonly phones: readonly PhoneEntry[];
 };
 
 /** One thing the search found. */
-export type Hit =
-	| {
-			readonly kind: "card";
-			readonly key: string;
-			readonly group: SettingsGroup;
-			readonly card: PageCard;
-			readonly found: Found;
-	  }
-	| {
-			readonly kind: "detail";
-			readonly key: string;
-			readonly group: HitGroup;
-			readonly place: DetailEntry["place"];
-			readonly found: Found;
-	  }
-	| {
-			readonly kind: "device";
-			readonly key: string;
-			readonly group: "devices";
-			readonly device: DeviceId;
-			/** The first card with the words, or none when the name matched. */
-			readonly card: DeviceCardId | null;
-			readonly found: Found;
-	  }
-	| {
-			readonly kind: "phones";
-			readonly key: string;
-			readonly group: "devices";
-			readonly card: PhoneCard;
-			readonly found: Found;
-	  };
+export type Hit = {
+	readonly key: string;
+	readonly group: HitGroup;
+	/** Where it leads. */
+	readonly place: SettingsPlace;
+	readonly found: Found;
+	/** The device it's on, when that isn't the one you're looking at. */
+	readonly on: string | null;
+};
 
-/** What a search keeps of the page. */
+/** What the left column shows for a search. */
 export type Results = {
-	/** In the order the page shows them. */
+	/** In the order the groups show them. */
 	readonly hits: readonly Hit[];
-	/** The groups with a hit, which the left column lists. */
+	/** The groups with a hit, or whose own name has the words. */
 	readonly groups: ReadonlySet<HitGroup>;
-	/** The page's cards that show. */
-	readonly cards: ReadonlySet<PageCard>;
-	/** The devices with a hit, each with the cards its tab shows, or null for all of them. */
-	readonly devices: ReadonlyMap<DeviceId, ReadonlySet<DeviceCardId> | null>;
-	/** The Phones tab's cards that show. */
-	readonly phones: ReadonlySet<PhoneCard>;
-	/** The projects the list shows, or null for every one. */
-	readonly projects: ReadonlySet<string> | null;
 };
 
-// A view of its own brings the card that leads to it along: a login the
-// accounts table, a project the projects list.
-const LEADS_TO: Partial<Record<SettingsDetail["kind"], PageCard>> = {
-	login: "accounts",
-	project: "projects",
-};
-
-/** What `words` find in `index`. With no words, null: the page shows all of itself. */
-export const searchSettings = (index: SearchIndex, words: readonly string[]): Results | null => {
+/**
+ * What `words` find in `index`, looking at `device`, or at the first one
+ * with null. With no words, null: the left column shows everything.
+ */
+export const searchSettings = (
+	index: SearchIndex,
+	words: readonly string[],
+	device: DeviceId | null
+): Results | null => {
 	if (words.length === 0) return null;
 	const label = new Map(index.groups.map((g) => [g.group, g.label]));
-	const order = new Map<HitGroup, number>(index.groups.map((g, at) => [g.group, at]));
-	order.set("views", index.groups.length);
-
 	const hits: Hit[] = [];
-	const cards = new Set<PageCard>();
-	for (const entry of index.cards) {
-		const found = findIn(
-			{ title: entry.title, terms: [...entry.terms, label.get(entry.group) ?? ""] },
-			words
-		);
-		if (!found) continue;
-		cards.add(entry.card);
-		hits.push({ kind: "card", key: entry.card, group: entry.group, card: entry.card, found });
+	for (const { card, group, title, terms } of index.cards) {
+		const found = findIn({ title, terms: [...terms, label.get(group) ?? ""] }, words);
+		if (found)
+			hits.push({ key: card, group, place: { kind: "page", at: card }, found, on: null });
 	}
-
-	// The projects list shows every project when it matched by itself.
-	const everyProject = cards.has("projects");
 	const seen = new Set<string>();
-	const projects = new Set<string>();
-	for (const entry of index.details) {
-		if (seen.has(entry.key)) continue;
-		const found = findIn({ title: entry.title, terms: entry.terms }, words);
+	for (const { key, group, place, title, terms } of index.details) {
+		const found = seen.has(key) ? null : findIn({ title, terms }, words);
 		if (!found) continue;
-		seen.add(entry.key);
-		hits.push({
-			kind: "detail",
-			key: entry.key,
-			group: entry.group,
-			place: entry.place,
-			found,
-		});
-		const leads = entry.place.kind === "shortcuts" ? undefined : LEADS_TO[entry.place.kind];
-		if (leads) cards.add(leads);
-		if (entry.place.kind === "project") projects.add(entry.place.project);
+		seen.add(key);
+		hits.push({ key, group, place, found, on: null });
 	}
+	hits.push(...deviceHits(index.devices, words, device));
 
-	// The Devices and phones group's name finds every tab whole.
-	const tabs = label.get("devices") ?? "";
-	const devices = new Map<DeviceId, ReadonlySet<DeviceCardId> | null>();
-	for (const entry of index.devices) {
-		const named = findIn({ title: entry.name, terms: [tabs] }, words);
-		if (named) {
-			devices.set(entry.device, null);
-			hits.push(deviceHit(entry, null, named));
-			continue;
-		}
-		const shown = new Set<DeviceCardId>();
-		let first: Hit | null = null;
-		for (const card of entry.cards) {
-			const found = findIn({ title: entry.name, terms: card.terms }, words);
-			if (!found) continue;
-			shown.add(card.id);
-			first ??= deviceHit(entry, card.id, found);
-		}
-		if (first) {
-			devices.set(entry.device, shown);
-			hits.push(first);
-		}
-	}
-
-	const phones = new Set<PhoneCard>();
-	for (const entry of index.phones) {
-		const found = findIn({ title: entry.title, terms: [...entry.terms, tabs] }, words);
-		if (!found) continue;
-		phones.add(entry.card);
-		hits.push({
-			kind: "phones",
-			key: `phones-${entry.card}`,
-			group: "devices",
-			card: entry.card,
-			found,
-		});
-	}
-
-	// In the page's order: by group, and in a group as the page lists them.
-	const sorted = hits
-		.map((hit, at) => ({ hit, at }))
-		.sort((a, b) => order.get(a.hit.group)! - order.get(b.hit.group)! || a.at - b.at)
-		.map(({ hit }) => hit);
+	const order = new Map<HitGroup, number>(index.groups.map((g, at) => [g.group, at]));
+	const rank = (hit: Hit) => order.get(hit.group) ?? order.size;
+	// The sort keeps the order hits of one group came in.
+	const sorted = hits.sort((a, b) => rank(a) - rank(b));
+	const named = index.groups.filter((g) => findIn({ title: g.label, terms: [] }, words));
 	return {
 		hits: sorted,
-		groups: new Set(sorted.map((hit) => hit.group)),
-		cards,
-		devices,
-		phones,
-		projects: everyProject ? null : projects,
+		groups: new Set([...named.map((g) => g.group), ...sorted.map((hit) => hit.group)]),
 	};
 };
 
-const deviceHit = (entry: DeviceEntry, card: DeviceCardId | null, found: Found): Hit => ({
-	kind: "device",
-	key: `device-${entry.device}`,
-	group: "devices",
-	device: entry.device,
-	card,
-	found,
-});
-
-/**
- * The tab the Devices and phones group shows during a search: the one you
- * picked when it has a hit, else the first device with one, else Phones.
- * Null when neither a device nor a phone card matched.
- */
-export const searchTab = (
-	tab: DeviceId | "phones",
-	results: Results
-): DeviceId | "phones" | null => {
-	if (tab === "phones" ? results.phones.size > 0 : results.devices.has(tab)) return tab;
-	const first = results.devices.keys().next();
-	if (!first.done) return first.value;
-	return results.phones.size > 0 ? "phones" : null;
+// The devices whose names have the words, then each card with them once: on
+// the device you're looking at, else on the first other one that has it.
+const deviceHits = (
+	devices: readonly DeviceEntry[],
+	words: readonly string[],
+	picked: DeviceId | null
+): Hit[] => {
+	const current = devices.find(({ device }) => device === picked) ?? devices[0];
+	if (!current) return [];
+	const named: Hit[] = [];
+	const cards = new Map<DeviceCardId, Hit>();
+	for (const entry of [current, ...devices.filter((each) => each !== current)]) {
+		const { device, name } = entry;
+		const itself = findIn({ title: name, terms: [] }, words);
+		if (itself) {
+			const place: SettingsPlace = { kind: "device", device, card: null };
+			named.push({
+				key: `device-${device}`,
+				group: "devices",
+				place,
+				found: itself,
+				on: null,
+			});
+			continue;
+		}
+		for (const { id, title, terms } of entry.cards) {
+			// The device's name counts, so "devbox memory" finds devbox's.
+			const found = cards.has(id) ? null : findIn({ title, terms: [...terms, name] }, words);
+			if (!found) continue;
+			cards.set(id, {
+				key: `device-${id}`,
+				group: "devices",
+				place: { kind: "device", device, card: id },
+				found,
+				on: entry === current ? null : name,
+			});
+		}
+	}
+	return [...named, ...cards.values()];
 };

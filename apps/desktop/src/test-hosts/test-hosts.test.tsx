@@ -53,7 +53,7 @@ const openCard = async (name: string) => {
 	if (!screen.queryByRole("dialog", { name: "Settings" })) {
 		await screen.findByRole("button", { name: "Settings" });
 	}
-	const dialog = await openDeviceTab(name);
+	const dialog = await openDeviceTab(name, "Test machines");
 	return within(await within(dialog).findByRole("region", { name: `Test machines on ${name}` }));
 };
 
@@ -189,9 +189,8 @@ describe("a device's Test machines card", () => {
 	it("is left out when the device doesn't offer test hosts", async () => {
 		renderApp({ edit: noTestHosts });
 		await screen.findByRole("button", { name: "Settings" });
-		const dialog = await openDeviceTab("Mac");
-		await within(dialog).findByRole("region", { name: "Connection" });
-		expect(within(dialog).queryByRole("region", { name: "Test machines on Mac" })).toBeNull();
+		const dialog = await openDeviceTab("Mac", "Overview");
+		expect(within(dialog).queryByRole("tab", { name: "Test machines" })).toBeNull();
 	});
 });
 

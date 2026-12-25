@@ -46,8 +46,9 @@ export const Label = ({ children }: { children: ReactNode }) => {
 };
 
 /**
- * Where the cards inside apply: "This Mac", "Every device" or a device's
- * name. The Settings page gives each card one; a view of its own gives none.
+ * Where the cards inside apply: "This Mac" or "Every device". A group gives
+ * each of its cards one. A device's settings, whose name stays on top, and a
+ * view of its own give none.
  */
 export const CardScope = createContext<string | null>(null);
 
@@ -76,7 +77,7 @@ export const Section = ({
 			id={id}
 			aria-label={label ?? title}
 			className={cn(
-				"scroll-mt-[60px] overflow-hidden rounded-[11px] border border-track bg-card [&>header+*]:border-t-0",
+				"scroll-mt-3 overflow-hidden rounded-[11px] border border-track bg-card [&>header+*]:border-t-0",
 				className
 			)}
 		>

@@ -1,87 +1,147 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Where in Settings a link goes. Settings is one page of groups and cards,
-// with a tab for each device and one for phones, and a few views of their
-// own: the logins, a project's settings, the skills library, scheduled
-// tasks and local models. Links from before, such as
-// maxhq://settings/editor or maxhq://device/{device}/idle, name the pages
-// and device cards there were then. The tables here send each of them to
-// where it lives now, so an old link in a note or an answer still works.
+// Where in Settings a link goes, and where each card sits. Settings shows
+// one group at a time, a device's settings under tabs of their own, and a
+// few views in place of the group: the logins, a project's settings, the
+// skills library, scheduled tasks and local models. A link names a card, not the group or tab that shows it, so a card can move
+// without breaking one. Links from before, such as maxhq://settings/editor
+// or maxhq://device/{device}/idle, name the pages and device cards there
+// were then. The tables here send each of them to where it lives now, so an
+// old link in a note or an answer still works.
 
 import type { LoginPage } from "../settings/login-steps";
 
-/** The groups of the Settings page, in order. */
+/** The groups of Settings, in the left column's order. */
 export const SETTINGS_GROUPS = [
 	"general",
 	"chat",
 	"notifications",
+	"actions",
 	"accounts",
 	"devices",
+	"phones",
 	"permissions",
 	"projects",
 ] as const;
 
 export type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
 
-/** The cards on the Settings page, outside the device tabs, in order. */
-export const PAGE_CARDS = [
-	"appearance",
-	"updates",
-	"memory",
-	"keyboard",
-	"composer",
-	"open-in",
-	"above-conversation",
-	"in-conversation",
-	"sidebar",
-	"dispatcher",
-	"notifications",
-	"badge",
-	"prompts",
-	"approvals",
-	"accounts",
-	"cursor-usage",
-	"other-agents",
-	"grants",
-	"new-permissions",
-	"claude-artifacts",
-	"access-keys",
-	"app-keys",
-	"remembered-answers",
-	"full-disk-access",
-	"projects",
-] as const;
+// The cards outside the device tabs, in order, each with the group it's in.
+const PAGE_SPOTS = {
+	appearance: "general",
+	updates: "general",
+	keyboard: "general",
+	memory: "general",
+	composer: "chat",
+	"open-in": "chat",
+	"above-conversation": "chat",
+	"in-conversation": "chat",
+	sidebar: "chat",
+	dispatcher: "chat",
+	notifications: "notifications",
+	badge: "notifications",
+	colors: "notifications",
+	"needs-you": "actions",
+	"action-timing": "actions",
+	approvals: "actions",
+	accounts: "accounts",
+	"cursor-usage": "accounts",
+	phones: "phones",
+	apns: "phones",
+	fcm: "phones",
+	"other-agents": "permissions",
+	grants: "permissions",
+	"new-permissions": "permissions",
+	"claude-artifacts": "permissions",
+	"access-keys": "permissions",
+	"app-keys": "permissions",
+	"remembered-answers": "permissions",
+	"full-disk-access": "permissions",
+	projects: "projects",
+} as const satisfies Readonly<Record<string, SettingsGroup>>;
 
-export type PageCard = (typeof PAGE_CARDS)[number];
+export type PageCard = keyof typeof PAGE_SPOTS;
 
-/** The cards of a device's tab, in order. */
-export const DEVICE_CARDS = [
-	"connection",
-	"new-agents",
-	"worktrees",
-	"saved-files",
-	"inbox",
+/** The cards outside the device tabs, in order. */
+export const PAGE_CARDS = Object.keys(PAGE_SPOTS) as readonly PageCard[];
+
+/** The group that shows `card`. */
+export const groupOf = (card: PageCard): SettingsGroup => PAGE_SPOTS[card];
+
+/** The tabs of a device's settings, in order. */
+export const DEVICE_TABS = [
+	"overview",
+	"agents",
+	"files",
 	"resources",
-	"pictures",
-	"terminals",
-	"setup-tokens",
-	"workspaces",
-	"library",
 	"network",
-	"gitlab-reads",
-	"gitlab-containers",
 	"test-machines",
 ] as const;
 
-export type DeviceCardId = (typeof DEVICE_CARDS)[number];
+export type DeviceTab = (typeof DEVICE_TABS)[number];
 
-/** The cards of the Phones tab: the phones, then the APNs and Firebase keys. */
-export const PHONE_CARDS = ["phones", "apns", "fcm"] as const;
+// A device's cards, in order, each with the tab it's in.
+const DEVICE_SPOTS = {
+	status: "overview",
+	library: "overview",
+	connection: "overview",
+	"new-agents": "agents",
+	limits: "agents",
+	settling: "agents",
+	resets: "agents",
+	placement: "agents",
+	alerts: "agents",
+	"setup-tokens": "agents",
+	worktrees: "files",
+	checkouts: "files",
+	"saved-files": "files",
+	pictures: "files",
+	idle: "resources",
+	"agent-memory": "resources",
+	sleep: "resources",
+	terminals: "resources",
+	workspaces: "resources",
+	history: "resources",
+	network: "network",
+	"gitlab-reads": "network",
+	"gitlab-containers": "network",
+	"remembered-addresses": "network",
+	"test-machines": "test-machines",
+} as const satisfies Readonly<Record<string, DeviceTab>>;
 
-export type PhoneCard = (typeof PHONE_CARDS)[number];
+export type DeviceCardId = keyof typeof DEVICE_SPOTS;
 
-/** The logins that open as views of their own. The Apple push key is on the Phones tab. */
+/** A device's cards, in order. */
+export const DEVICE_CARDS = Object.keys(DEVICE_SPOTS) as readonly DeviceCardId[];
+
+/** The tab that shows `card`. */
+export const tabOf = (card: DeviceCardId): DeviceTab => DEVICE_SPOTS[card];
+
+/**
+ * A fold, by the name its open state is kept under: Advanced, one at the
+ * end of a device tab, or a phone key's own.
+ */
+export type SettingsFold = DeviceTab | "apns" | "fcm";
+
+// The cards that sit in a fold, since most people never change them.
+const FOLDS: Partial<Record<PageCard | DeviceCardId, SettingsFold>> = {
+	connection: "overview",
+	resets: "agents",
+	placement: "agents",
+	alerts: "agents",
+	"setup-tokens": "agents",
+	pictures: "files",
+	history: "resources",
+	"remembered-addresses": "network",
+	apns: "apns",
+	fcm: "fcm",
+};
+
+/** The fold `card` sits in, or null when it always shows. */
+export const foldOf = (card: PageCard | DeviceCardId): SettingsFold | null => FOLDS[card] ?? null;
+
+/** The logins that open as views of their own. The Apple push key is in Phones. */
 export type LoginView = Exclude<LoginPage, "apns">;
 
 export const LOGIN_VIEWS: readonly LoginView[] = [
@@ -96,7 +156,7 @@ export const LOGIN_VIEWS: readonly LoginView[] = [
 /** A project's tabs in Settings. */
 export type SettingsProjectTab = "general" | "skills";
 
-/** A view of its own inside Settings, in place of the page, with a Back button. */
+/** A view of its own inside Settings, in place of the group, with a Back button. */
 export type SettingsDetail =
 	| { readonly kind: "login"; readonly login: LoginView; readonly device?: string }
 	| { readonly kind: "project"; readonly project: string; readonly tab?: SettingsProjectTab }
@@ -107,98 +167,76 @@ export type SettingsDetail =
 /** A place in Settings. */
 export type SettingsPlace =
 	| SettingsDetail
-	/** The page, at a group or a card, or at the top. */
-	| { readonly kind: "page"; readonly at: SettingsGroup | PageCard | null }
-	/** A device's tab, at a card or the tab's top. No device means this Mac. */
+	/** A group, or a card in one. */
+	| { readonly kind: "page"; readonly at: SettingsGroup | PageCard }
+	/**
+	 * A device's settings, at a card or on the tab you were on. No device
+	 * means this Mac.
+	 */
 	| {
 			readonly kind: "device";
 			readonly device: string | null;
 			readonly card: DeviceCardId | null;
 	  }
-	/** The Phones tab. */
-	| { readonly kind: "phones"; readonly card: PhoneCard | null }
 	/** The keyboard shortcuts, which show over any view. */
 	| { readonly kind: "shortcuts" };
 
-const page = (at: SettingsGroup | PageCard | null): SettingsPlace => ({ kind: "page", at });
-const thisMac = (card: DeviceCardId | null): SettingsPlace => ({
-	kind: "device",
-	device: null,
-	card,
-});
-
-/** Where each page of the Settings from before went. */
-export const OLD_SETTINGS_PAGES: Readonly<Record<string, SettingsPlace>> = {
-	appearance: page("appearance"),
-	sidebar: page("sidebar"),
-	editor: page("open-in"),
-	dispatcher: page("dispatcher"),
-	"agent-tools": page("permissions"),
-	"local-models": { kind: "local-models" },
-	"scheduled-tasks": { kind: "scheduled-tasks" },
-	"test-hosts": thisMac("test-machines"),
-	skills: { kind: "skills" },
-	notifications: page("notifications"),
-	updates: page("updates"),
-	phones: { kind: "phones", card: "phones" },
-	shortcuts: { kind: "shortcuts" },
-	claude: { kind: "login", login: "claude" },
-	codex: { kind: "login", login: "codex" },
-	cursor: { kind: "login", login: "cursor" },
-	github: { kind: "login", login: "github" },
-	apns: { kind: "phones", card: "apns" },
+/** Where each page of the Settings from before went, unless it kept its name. */
+export const OLD_SETTINGS_PAGES: Readonly<Record<string, SettingsGroup | PageCard>> = {
+	editor: "open-in",
+	"agent-tools": "permissions",
+	prompts: "actions",
 };
 
 /**
- * Where each card of a device's page from before went: most to a card of
- * the device's tab, and the few that cover every device to the page.
+ * Where each card of a device's page from before went, unless it kept its
+ * name: most to another card of the device's, and one that covers every
+ * device to a group's.
  */
 export const OLD_DEVICE_CARDS: Readonly<Record<string, DeviceCardId | PageCard>> = {
-	"new-agents": "new-agents",
-	limits: "new-agents",
-	placement: "new-agents",
-	inbox: "inbox",
-	idle: "resources",
-	memory: "resources",
-	sleep: "resources",
-	terminals: "terminals",
-	"setup-tokens": "setup-tokens",
-	workspaces: "workspaces",
-	library: "library",
-	network: "network",
+	inbox: "settling",
+	resources: "idle",
+	memory: "agent-memory",
 	"test-hosts": "test-machines",
-	"other-agents": "other-agents",
 	cursor: "cursor-usage",
-	"app-keys": "app-keys",
 };
+
+// The views a link opens by their names alone.
+const OWN_VIEWS = ["skills", "scheduled-tasks", "local-models", "shortcuts"] as const;
 
 const isIn = <T extends string>(list: readonly T[], value: string): value is T =>
 	(list as readonly string[]).includes(value);
 
+// What `name` is called now, by a table of the names that changed.
+const nowIn = <T extends string>(table: Readonly<Record<string, T>>, name: string): string =>
+	Object.hasOwn(table, name) ? table[name]! : name;
+
+// The place of the card a link names on `device`, if there's one by that name.
+const cardPlace = (device: string | null, name: string): SettingsPlace | null => {
+	const card = nowIn(OLD_DEVICE_CARDS, name);
+	if (isIn(DEVICE_CARDS, card)) return { kind: "device", device, card };
+	return isIn(PAGE_CARDS, card) ? { kind: "page", at: card } : null;
+};
+
 /**
  * The place maxhq://settings/{name} opens: a group, a card, a view of its
- * own or a page from before. Null for maxhq://settings itself, and for a
- * name Settings doesn't know: both open Settings where you left it.
+ * own or a page from before, on this Mac for a card each device has. Null
+ * for maxhq://settings itself, and for a name Settings doesn't know: both
+ * open Settings where you left it.
  */
 export const settingsPlace = (name: string | null): SettingsPlace | null => {
 	if (name === null) return null;
-	const old = Object.hasOwn(OLD_SETTINGS_PAGES, name) ? OLD_SETTINGS_PAGES[name] : undefined;
-	if (old) return old;
+	if (isIn(OWN_VIEWS, name)) return { kind: name };
 	if (isIn(LOGIN_VIEWS, name)) return { kind: "login", login: name };
-	if (isIn(PAGE_CARDS, name) || isIn(SETTINGS_GROUPS, name)) return page(name);
-	if (isIn(DEVICE_CARDS, name)) return thisMac(name);
-	if (isIn(PHONE_CARDS, name)) return { kind: "phones", card: name };
-	return null;
+	const at = nowIn(OLD_SETTINGS_PAGES, name);
+	if (isIn(PAGE_CARDS, at) || isIn(SETTINGS_GROUPS, at)) return { kind: "page", at };
+	return cardPlace(null, name);
 };
 
 /**
  * The place maxhq://device/{device}/{card} opens: the device's tab at the
- * card, or the page's card for one that covers every device. A card
- * Settings doesn't know opens the device's tab at its top.
+ * card, or a group's card for one that covers every device. A card
+ * Settings doesn't know opens the device's settings.
  */
-export const deviceCardPlace = (device: string, card: string): SettingsPlace => {
-	const now = Object.hasOwn(OLD_DEVICE_CARDS, card) ? OLD_DEVICE_CARDS[card] : card;
-	if (now !== undefined && isIn(DEVICE_CARDS, now)) return { kind: "device", device, card: now };
-	if (now !== undefined && isIn(PAGE_CARDS, now)) return page(now);
-	return { kind: "device", device, card: null };
-};
+export const deviceCardPlace = (device: string, card: string): SettingsPlace =>
+	cardPlace(device, card) ?? { kind: "device", device, card: null };

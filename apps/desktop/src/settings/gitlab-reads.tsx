@@ -38,7 +38,7 @@ import { deviceCardId } from "./store";
 const WAIT: Range = { unit: "minutes", low: 1, high: GITLAB_LIMITS.minutes };
 
 /** The card's headings and labels, for the settings search and the guide. */
-export const gitlabReadsTerms = (): string[] => [
+export const gitlabReadsTerms = (): [string, ...string[]] => [
 	WORDS.group,
 	WORDS.list,
 	WORDS.active,

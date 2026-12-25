@@ -77,7 +77,7 @@ When GitLab doesn't take an answer, the card says why: its plan has no deploymen
 <!-- id: approvals/settings -->
 <!-- covers: settings/approvals -->
 
-The Approvals card in Settings › Notifications covers every device. Its values are kept by the watching device's maxd, which acts on them while the app is closed.
+The Approvals card in Settings › Actions and approvals covers every device. Its values are kept by the watching device's maxd, which acts on them while the app is closed.
 
 - **Watching device**: the device that checks GitHub and pushes to your phones. **Automatic**, at first, is the device that holds your GitHub sign-in. Pick a device to watch on it and stop the watch everywhere else. Pick one that stays on and holds your GitHub sign-in. Each device says how its watch stands, such as Watching, Not watching, or what it lacks. If more than one device watches, the card says so, since each pushes the same runs.
 - When the GitHub App lacks Actions: Read, the card says what to change and links to GitHub.

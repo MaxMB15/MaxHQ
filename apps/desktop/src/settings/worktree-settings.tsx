@@ -24,7 +24,7 @@ import { FIELD, PRIMARY, Row, SECONDARY, Section, StatusNote } from "./controls"
 import { deviceCardId } from "./store";
 
 /** The card's headings and labels, for the settings search and the guide. */
-export const worktreeTerms = (): string[] => [
+export const worktreeTerms = (): [string, ...string[]] => [
 	translate("Worktrees"),
 	translate("Folder for worktrees"),
 	translate("Remove the worktree when an agent settles"),

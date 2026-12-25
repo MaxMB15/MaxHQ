@@ -38,8 +38,8 @@ When the device answers but nothing listens there, the row says to check that Ne
 
 Other things to try:
 
-- Not signed in, next to the phone on the Phones tab of Settings on your computer, means the phone hasn't signed in over the network there yet. Click New code, then open MaxHQ on the phone within 10 minutes.
-- A phone that reaches a device over SSH dials the address your computer uses. Set another in Address for the phone, in the device's Connection card. See [Phones](phones.md).
+- Not signed in, next to the phone in Settings on your computer, under Phones, means the phone hasn't signed in over the network there yet. Click New code, then open MaxHQ on the phone within 10 minutes.
+- A phone that reaches a device over SSH dials the address your computer uses. Set another in Address for the phone, in the device's Connection card, under Advanced on its Overview tab. See [Phones](phones.md).
 - A banner that says a device "needs a newer app" means the phone app is too old for that device's maxd. Update the phone app. See [Updates](updates.md).
 
 ## Read the reconnect banner
@@ -112,23 +112,23 @@ You can also sign in from Settings, under Accounts: click Manage on the login's 
 
 ## Wait out a usage limit
 <!-- id: troubleshooting/usage-limit -->
-<!-- covers: settings/device/new-agents -->
+<!-- covers: settings/device/limits -->
 
 An agent at its account's limit shows "Waiting for usage limit reset". Nothing is lost. It continues on its own at the reset, or waits for your message.
 
 - Continue after the limit decides which. Set it per agent from its right-click menu in the sidebar.
-- Usage limits, in each device's New agents card, sets the default per CLI, for Claude Code and Codex agents.
+- Usage limits, on each device's Agents tab in Settings, sets the default per CLI, for Claude Code and Codex agents.
 - Move to another account with room left continues the agent there now. Don't resume stops it from continuing on its own.
 
 The Limit alert in Settings › Notifications tells you when an agent starts waiting (see [Notifications](notifications.md)).
 
 ## Wake an agent that's asleep
 <!-- id: troubleshooting/asleep -->
-<!-- covers: settings/device/resources -->
+<!-- covers: settings/device/idle -->
 
 Asleep means the device stopped the agent's CLI after it sat idle. Your next message starts it again, with nothing lost.
 
-To change how long a CLI may sit idle, open the device's tab in Settings, under Devices and phones, and set Stop idle CLIs after under Idle agents in its Resources card.
+To change how long a CLI may sit idle, open Settings, then Devices, pick the device, and on its Resources tab set Stop idle CLIs after under Idle agents.
 
 Other states on the agent's dot:
 

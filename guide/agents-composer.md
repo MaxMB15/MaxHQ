@@ -50,7 +50,7 @@ The levels come from the CLI, for each model, so not every model has every one. 
 
 A change applies from the next message you send. Only agents MaxHQ holds have it, not sub-agents or sessions started in a terminal.
 
-New agents start at the level their device sets. To change that, open the device's tab in Settings, under **Devices and phones**, and use **Claude Code effort** or **Codex effort** in its **New agents** card. **Effort** in the New agent form picks another for one agent. **Settings** on the device's page opens the same tab.
+New agents start at the level their device sets. To change that, open Settings, then **Devices**, pick the device, and on its **Agents** tab use **Claude Code effort** or **Codex effort** in the **New agents** card. **Effort** in the New agent form picks another for one agent. **Settings** on the device's page opens the device's settings.
 
 ## Pick when an agent compacts
 
@@ -70,7 +70,7 @@ Only Claude Code and Codex agents MaxHQ holds have it, not Cursor agents, sub-ag
 
 Type in the composer at the bottom of an agent's pane and press Enter. Shift-Enter or Option-Enter starts a new line. Off a Mac, Option is Alt.
 
-While the agent works, Enter does what **While an agent works, Enter** says in the **Composer** card, under **Chat and agents** in Settings:
+While the agent works, Enter does what **While an agent works, Enter** says in the **Composer** card, under **Chat** in Settings:
 
 - **Queue** waits until the agent finishes, then sends.
 - **Steer** sends at once, and the agent reads it between steps.
@@ -190,7 +190,7 @@ On a Mac, photos you copy on an iPhone paste into the composer through Universal
 
 Each vendor limits how big a picture its agents read. Before an agent gets a picture, its device converts one the agent can't read and shrinks one past those limits. This covers pictures you attach, paste or pick with @, wherever the agent runs, a container included. Files in a project folder are never changed.
 
-To change it, open a device in Settings and find **Pictures**. Each device keeps its own choices.
+To change it, open Settings, then **Devices**, pick the device, and on its **Files** tab open **Advanced** to find **Pictures**. Each device keeps its own choices.
 
 - **Fit pictures for agents** is on by default. Off sends each picture as it came, and an agent may refuse a big one.
 - **Each vendor's limits** has a long edge and a size cap for Claude Code, Codex, Cursor, Cloud services (Claude Code on a service such as OpenRouter), Local models (Claude Code on a model server you run) and Other agents. **Default** uses the number the vendor documents, or 2,000 px and 3.75 MB where it names none.
@@ -260,7 +260,7 @@ The same menu can copy the session ID, **Export as Markdown…** or **Copy as Ma
 ## Work through what needs you
 
 <!-- id: agents-composer/inbox -->
-<!-- covers: shortcut/open-the-next-agent-waiting-on-you shortcut/settle-and-go-to-the-next-agent-waiting-or-settle-the-picked-ones shortcut/pin-or-unpin-the-chosen-agents shortcut/undo-the-last-change-while-its-notice-shows settings/device/inbox -->
+<!-- covers: shortcut/open-the-next-agent-waiting-on-you shortcut/settle-and-go-to-the-next-agent-waiting-or-settle-the-picked-ones shortcut/pin-or-unpin-the-chosen-agents shortcut/undo-the-last-change-while-its-notice-shows settings/device/settling -->
 
 The sidebar works as an inbox: agents that need you rise to **Needs you**, and the bell in the title bar counts them.
 
@@ -278,7 +278,7 @@ Agents with no activity settle on their own after **Auto-settle after** days, se
 ## Read what an agent is doing
 
 <!-- id: agents-composer/status -->
-<!-- covers: settings/device/inbox tool/wait_on tool/post_update -->
+<!-- covers: settings/device/settling tool/wait_on tool/post_update -->
 
 The dot by each agent and the line under its name say what it's doing, in the sidebar, the inbox, its header and on your phone.
 
@@ -316,7 +316,7 @@ An optional action names what the agent does without it, such as "use the emulat
 
 When MaxHQ can see the result itself, such as an iPhone or an Android phone on USB, a test host that's ready, a port that answers or a file that exists, it looks every few seconds and finishes the action for you. A password or key you type never goes into the chat: MaxHQ writes it to a file only your user can read, tells the agent where it is, and deletes it when the agent stops or after 24 hours.
 
-An action closes when its agent withdraws it, stops or is settled, and when you stop the turn that asked it. Each of these timings is a setting of the agent's device, and the cards' colors are settings of the app, both under **Prompts** in Settings › Notifications.
+An action closes when its agent withdraws it, stops or is settled, and when you stop the turn that asked it. Each of these timings is a setting of the agent's device, under **Action timing** in Settings › Actions and approvals. The cards' colors are settings of the app, under **Colors** in Settings › Notifications.
 
 ## Snooze an agent
 
@@ -339,12 +339,12 @@ An option for later today, such as **This evening**, hides once its time has pas
 
 Snoozed agents wait on the **Snoozed** shelf. **Wake** brings one back early.
 
-To change the options, open Settings, then **Chat and agents**, and in the **Sidebar** card edit **Snooze options** under **Shelves**. Each option is a time from now, up to 30 days, or a time of day today, tomorrow or on a weekday, which means the next one after today. The menu holds up to eight. **Add option** adds one and **Reset to defaults** brings back the list above. In the same card, **Working shelf** decides whether to **Fold busy agents into a Working shelf**; they come back to the top when they need you.
+To change the options, open Settings, then **Chat**, and in the **Sidebar** card edit **Snooze options** under **Shelves**. Each option is a time from now, up to 30 days, or a time of day today, tomorrow or on a weekday, which means the next one after today. The menu holds up to eight. **Add option** adds one and **Reset to defaults** brings back the list above. In the same card, **Working shelf** decides whether to **Fold busy agents into a Working shelf**; they come back to the top when they need you.
 
 ## Keep going after a usage limit
 
 <!-- id: agents-composer/limit -->
-<!-- covers: settings/device/new-agents settings/device/inbox -->
+<!-- covers: settings/device/limits -->
 
 When an account hits its usage limit, MaxHQ can resume the agent once the limit resets. This works for Claude Code and Codex agents MaxHQ holds, not Cursor or terminal sessions.
 
@@ -352,7 +352,7 @@ When an account hits its usage limit, MaxHQ can resume the agent once the limit 
 2. When the limit hits, the agent shows "Waiting for usage limit reset" with the time it resumes.
 3. To go on now with another account, pick **Move to** that account. **Don't resume** cancels the wait.
 
-Each device sets the default per vendor under **Usage limits** in its **New agents** card. It's off by default. The **Inbox** card's **Snooze at the limit** snoozes agents that stop at a limit until it resets.
+Each device sets the default per vendor under **Usage limits** on its **Agents** tab in Settings. It's off by default. **Snooze at the limit** there snoozes agents that stop at a limit until it resets.
 
 While an agent waits, the composer reads "Queue a message for when the limit resets".
 
@@ -637,7 +637,7 @@ A turn that edited files says so where it ends, next to how long it worked, such
 
 It counts what the agent's edit tools did, so files that only a command changed aren't in it. Edits that failed or that you turned down don't count. A sub-agent with a conversation of its own has its edits there. **Edited at least 3 files** means the start of the turn hasn't loaded yet. Scroll up to load it.
 
-To hide the line, open Settings, then **Chat and agents**, and turn off **Files a turn edited** in the **In the conversation** card. On the phone, it's under **In the conversation** in Settings.
+To hide the line, open Settings, then **Chat**, and turn off **Files a turn edited** in the **In the conversation** card. On the phone, it's under **In the conversation** in Settings.
 
 ## Open an agent's folder in an editor
 
@@ -646,7 +646,7 @@ To hide the line, open Settings, then **Chat and agents**, and turn off **Files 
 
 Open the folder an agent works in with **Open in** in its header's **More** menu. MaxHQ opens it in Cursor or VS Code, even in a container on another device.
 
-To choose the editor, open Settings, then **Chat and agents**, and pick a **Default editor** in the **Open in** card:
+To choose the editor, open Settings, then **Chat**, and pick a **Default editor** in the **Open in** card:
 
 - **Last used** opens the one you used last.
 - **Cursor** or **VS Code** always opens that one.

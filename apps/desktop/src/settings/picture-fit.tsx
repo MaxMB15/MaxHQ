@@ -28,7 +28,7 @@ import { Row } from "./controls";
 import { SettingPicker } from "./setting-picker";
 
 /** The words Settings search finds the card by. */
-export const pictureTerms = (): string[] => [
+export const pictureTerms = (): [string, ...string[]] => [
 	translate("Pictures"),
 	translate("Fit pictures for agents"),
 	translate("Each vendor's limits"),

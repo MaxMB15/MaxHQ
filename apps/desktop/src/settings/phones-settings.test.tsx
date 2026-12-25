@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import App, { Shell } from "@/App";
 import { type Services, ServicesProvider, useServices } from "@/app/services";
 import { mockSource } from "@/data/mock-source";
-import { openDeviceTab } from "@/test/settings";
+import { deviceCard, openGroup } from "@/test/settings";
 import type { Delta, DeviceId, PushService } from "@maxhq/shared/bindings";
 import { DEVBOX, MAC } from "@maxhq/shared/data/mock-view";
 import { FixedNow } from "@maxhq/shared/lib/clock";
@@ -38,7 +38,7 @@ const openPhones = async (networkOn?: DeviceId) => {
 		</FixedNow>
 	);
 	await screen.findAllByRole("button", { name: /devbox/ });
-	const dialog = await openDeviceTab("Phones");
+	const dialog = await openGroup("Phones");
 	return {
 		source,
 		add: within(await within(dialog).findByRole("region", { name: "Add phone" })),
@@ -164,8 +164,7 @@ describe("Phones settings", () => {
 			</FixedNow>
 		);
 		fireEvent.click(await screen.findByRole("button", { name: "Settings for devbox" }));
-		const dialog = await screen.findByRole("dialog", { name: "Settings" });
-		const phones = within(within(dialog).getByRole("region", { name: "Connection" }));
+		const phones = within(await deviceCard("Overview", "Connection to devbox"));
 		await phones.findByRole("textbox", { name: "Address for the phone" });
 		const field = phones.getByRole("textbox", { name: "Address for the phone" });
 		fireEvent.change(field, { target: { value: " devbox.example.net:2200 " } });
@@ -204,7 +203,7 @@ describe("Phones settings", () => {
 				</FixedNow>
 			);
 			await screen.findAllByRole("button", { name: /devbox/ });
-			const dialog = await openDeviceTab("Phones");
+			const dialog = await openGroup("Phones");
 			const add = within(await within(dialog).findByRole("region", { name: "Add phone" }));
 			fireEvent.click(add.getByRole("button", { name: "Show the code" }));
 			await add.findByRole("img", { name: "Pairing code" });
@@ -236,7 +235,7 @@ describe("Phones settings", () => {
 			const reveals: (string | null)[] = [];
 			settingsOf(services.current!).subscribe((state) => reveals.push(state.reveal));
 			fireEvent.click(add.getByRole("button", { name: "Add the key file" }));
-			expect(reveals).toContain(`device-card-${card}`);
+			expect(reveals).toContain(`settings-card-${card}`);
 		}
 	);
 });

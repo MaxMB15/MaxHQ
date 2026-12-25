@@ -167,7 +167,7 @@ These work in an agent's Changes pane, on the file or the lines that have focus,
 | Stop the agent's turn | `⌘.` |
 | Attach files | `⌘U` |
 
-Set While an agent works, Enter to Steer, in the Composer card under Chat and agents in Settings, and the two swap: `⏎` sends, or steers while the agent works, and `⌘⏎` queues until the agent finishes.
+Set While an agent works, Enter to Steer, in the Composer card under Chat in Settings, and the two swap: `⏎` sends, or steers while the agent works, and `⌘⏎` queues until the agent finishes.
 
 ## Notes
 <!-- id: shortcuts/notes -->

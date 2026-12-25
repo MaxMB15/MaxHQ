@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import App from "@/App";
 import { mockSource } from "@/data/mock-source";
+import { deviceCard, openDeviceTab } from "@/test/settings";
 import { MAC } from "@maxhq/shared/data/mock-view";
 import { DEFAULT_GITLAB_SETTINGS } from "@maxhq/shared/forge/gitlab-settings";
 import { FixedNow } from "@maxhq/shared/lib/clock";
@@ -27,11 +28,10 @@ const renderMac = async (signIn = true) => {
 	);
 	fireEvent.click(await screen.findByRole("button", { name: /^Settings for / }));
 	await screen.findByRole("dialog", { name: "Settings" });
-	await screen.findByRole("region", { name: "Settings for Mac" });
 	return { source };
 };
 
-const card = () => screen.findByRole("region", { name: "GitLab settings for Mac" });
+const card = () => deviceCard("Network", "GitLab settings for Mac");
 
 const choose = async (combobox: HTMLElement, text: string) => {
 	fireEvent.click(combobox);
@@ -44,6 +44,7 @@ const choose = async (combobox: HTMLElement, text: string) => {
 describe("the GitLab card on a device's tab", () => {
 	it("shows only on a device signed in to a GitLab", async () => {
 		await renderMac(false);
+		await openDeviceTab("Mac", "Network");
 		expect(screen.queryByRole("region", { name: "GitLab settings for Mac" })).toBeNull();
 	});
 

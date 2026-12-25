@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The facts at the top of a device's tab in Settings: how this client
+// The facts on a device's Connection card in Settings: how this client
 // reaches it, the hosts on the way, the `maxd` it runs and what that
 // speaks, its system and its ID. Each comes from the view, so the card
 // shows only what the device has said, and leaves out what it hasn't.

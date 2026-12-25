@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import App from "@/App";
 import { mockSource } from "@/data/mock-source";
+import { deviceCard } from "@/test/settings";
 import { DEVBOX, DEVBOX_LINK } from "@maxhq/shared/data/mock-view";
 import { DEFAULT_CONTAINER_TOKENS } from "@maxhq/shared/forge/container-tokens";
 import { FixedNow } from "@maxhq/shared/lib/clock";
@@ -25,11 +26,10 @@ const renderDevbox = async () => {
 	);
 	fireEvent.click(await screen.findByRole("button", { name: /^Settings for / }));
 	await screen.findByRole("dialog", { name: "Settings" });
-	await screen.findByRole("region", { name: "Settings for devbox" });
 	return { source };
 };
 
-const card = () => screen.findByRole("region", { name: "GitLab containers on devbox" });
+const card = () => deviceCard("Network", "GitLab containers on devbox");
 
 const choose = async (combobox: HTMLElement, text: string) => {
 	fireEvent.click(combobox);

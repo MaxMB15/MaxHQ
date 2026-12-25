@@ -10,14 +10,14 @@ import { mockSource } from "@/data/mock-source";
 import type { ActionResult } from "@maxhq/shared/data/source";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import { NativeFailure } from "@/native";
-import { openDeviceTab, openLogin } from "@/test/settings";
+import { openGroup, openLogin } from "@/test/settings";
 import { FCM_STEPS } from "@maxhq/shared/settings/login-steps";
 import { NOW } from "@maxhq/shared/test/build";
 import { createUiStore } from "@maxhq/shared/ui/store";
 
 import { LOGIN_STEPS } from "./login-steps";
 import { parseAppId, setupTokenCommand } from "./logins";
-import { deviceCardId, settingsOf } from "./store";
+import { settingsOf } from "./store";
 
 const native = vi.hoisted(() => ({
 	pickAttachments: vi.fn<() => Promise<string[]>>(),
@@ -60,14 +60,16 @@ const ROW: Record<string, string> = {
 	"GitHub App": "GitHub",
 };
 
-// A login's view, or a push key's part of the Phones tab.
+// A login's view, or a push key's fold in Phones.
 const openPage = async (page: string): Promise<HTMLElement> => {
 	// The forms tick the devices that are connected, so wait for the view.
 	await screen.findAllByRole("button", { name: /devbox/ });
 	if (page === "Phone pushes" || page === "Android pushes") {
-		const dialog = await openDeviceTab("Phones");
-		const card = page === "Phone pushes" ? "apns" : "fcm";
-		return dialog.querySelector<HTMLElement>(`#${deviceCardId(card)}`)!;
+		const dialog = await openGroup("Phones");
+		const fold = within(dialog).getByRole("region", { name: page });
+		const open = within(fold).getByRole("button", { name: new RegExp(`^${page}`) });
+		if (open.getAttribute("aria-expanded") === "false") fireEvent.click(open);
+		return fold;
 	}
 	return openLogin(ROW[page]!);
 };

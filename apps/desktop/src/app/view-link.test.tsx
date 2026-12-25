@@ -50,6 +50,7 @@ describe("a link to a view of the app", () => {
 		expect(settings()).toMatchObject({
 			open: true,
 			detail: null,
+			group: "chat",
 			reveal: "settings-card-open-in",
 		});
 		click("Codex");
@@ -86,8 +87,10 @@ describe("a link to a view of the app", () => {
 		expect(settingsOf(services).getState()).toMatchObject({
 			open: true,
 			detail: null,
-			tab: DEVBOX,
-			reveal: "device-card-resources",
+			group: "devices",
+			device: DEVBOX,
+			tab: "resources",
+			reveal: "device-card-agent-memory",
 		});
 		settingsOf(services).setState({ open: false });
 		click("Page");

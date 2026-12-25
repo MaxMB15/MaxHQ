@@ -49,7 +49,7 @@ The Alerts section of Settings › Notifications picks the kinds you get. They a
 - Updates: an agent asks you to look while it keeps working.
 - Limit: an agent waits for a usage limit to reset. The notice before a banked Codex reset expires comes under Limit too. Your phones also get a Limit push when an agent's process uses too much memory or CPU.
 
-Finished and Limit alert only when no pane shows that agent. Each alert shows once and goes away when the agent's state clears. An alert that says just what the same agent's last alert said stays quiet for 10 minutes, so an agent that ends turn after turn the same way alerts once. Change that for each device under Repeated alerts in its Inbox card. A prompt always alerts. Click one to open the agent's pane, at the card it waits on when it waits on you.
+Finished and Limit alert only when no pane shows that agent. Each alert shows once and goes away when the agent's state clears. An alert that says just what the same agent's last alert said stays quiet for 10 minutes, so an agent that ends turn after turn the same way alerts once. Change that for each device under Repeated alerts, in the Alerts card of its settings. A prompt always alerts. Click one to open the agent's pane, at the card it waits on when it waits on you.
 
 When a device restarts, its agents come back without alerting again for what they showed before it went down. The ones that were busy, working or waiting on you, get one Error alert between them, such as "Restarted while 3 agents were busy. 1 waits for you." Click it to open the list of them, those that wait for you first, and click one to open it. The bell keeps the same notice under Earlier, and your phones get the same single push, whose tap opens the list. If you quit MaxHQ and open it again soon after, the alert doesn't show a second time.
 
@@ -84,9 +84,9 @@ macOS hides the Dock badge when notifications or badges for MaxHQ are off in Sys
 ## Pick how prompts look and wait
 
 <!-- id: notifications/prompts -->
-<!-- covers: settings/prompts -->
+<!-- covers: settings/colors settings/needs-you settings/action-timing -->
 
-The Prompts card in Settings › Notifications holds everything about the cards and rows that wait on you. Each group has its own **Reset to default**.
+Three cards in Settings are about the cards and rows that wait on you: Colors, under Notifications, and Needs you and Action timing, under Actions and approvals. Each has its own **Reset to default**.
 
 **Colors** pick the color of **Questions**, the cards and rows that wait for your answer, green at first, and of **Actions**, the ones that ask you to do something, orange at first. Pick a swatch from the app's palette, or the last circle for **Custom…**, a color of your own. The **Preview** draws both cards in the light and the dark theme as you pick. The colors are this computer's, like the theme.
 
@@ -108,15 +108,15 @@ The Prompts card in Settings › Notifications holds everything about the cards 
 - **Open actions per agent**: how many one agent may have open, 3. An agent asking for more is told to combine them.
 - **Remember answers for**: how long an agent asking again for the same thing gets the earlier answer, 12 hours.
 
-A device whose maxd is older than actions keeps none of these, and the part says to update it.
+A device whose maxd is older than actions keeps none of these, and the card says to update it.
 
 ## Get alerts on your phone
 
 <!-- id: notifications/phone -->
 
-Every paired device pushes the same alert kinds to your phones, so you hear about an agent with your computer closed. The pushes need a key set up once, on the Phones tab of Settings › Devices and phones: Phone pushes for an iPhone, Android pushes for an Android phone.
+Every paired device pushes the same alert kinds to your phones, so you hear about an agent with your computer closed. The pushes need a key set up once, in Settings › Phones: Phone pushes for an iPhone, Android pushes for an Android phone.
 
-1. Pair the phone on the Phones tab of Settings › Devices and phones.
+1. Pair the phone in Settings › Phones.
 2. Send the key from Phone pushes, an Apple APNs key, or from Android pushes, a Firebase service account key. Each device then holds it and sends pushes itself. An Android phone also needs an app built with your own Firebase project. See [Phones](phones.md).
 3. On the phone, open Settings, then Notifications under App, and tap Turn on. iOS asks once, and so does Android 13 or later.
 4. Pick the kinds the phone gets on the same page.

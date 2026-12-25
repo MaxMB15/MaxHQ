@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import App from "@/App";
 import { mockSource } from "@/data/mock-source";
-import { openSettingsWindow } from "@/test/settings";
+import { openGroup, openSettingsWindow } from "@/test/settings";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import { NOW } from "@maxhq/shared/test/build";
 import { createUiStore } from "@maxhq/shared/ui/store";
@@ -42,15 +42,17 @@ const groupButtons = (nav: HTMLElement) =>
 		.getAllByRole("button")
 		.filter((button) => button.closest("[role=group]") === null);
 
-describe("the settings page", () => {
-	it("lists the seven groups, then the views of their own, and opens on General", async () => {
+describe("the settings window", () => {
+	it("lists the nine groups, then the views of their own, and opens on General", async () => {
 		const { nav, dialog } = await openSettings();
 		expect(groupButtons(nav).map((button) => button.textContent)).toEqual([
 			"General",
-			"Chat and agents",
+			"Chat",
 			"Notifications",
+			"Actions and approvals",
 			"Accounts",
-			"Devices and phones",
+			"Devices",
+			"Phones",
 			"Permissions",
 			"Projects",
 		]);
@@ -62,10 +64,46 @@ describe("the settings page", () => {
 		).toEqual(["Skills", "Scheduled tasks", "Local models", "Keyboard shortcuts"]);
 		expect(within(nav).getByRole("button", { name: "General" })).toHaveAttribute(
 			"aria-current",
-			"location"
+			"page"
 		);
 		expect(within(dialog).getByRole("heading", { level: 2, name: "General" })).toBeVisible();
 		expect(within(dialog).getByRole("region", { name: "Appearance" })).toBeInTheDocument();
+	});
+
+	it("shows one group at a time", async () => {
+		const { nav, dialog } = await openSettings();
+		fireEvent.click(within(nav).getByRole("button", { name: "Permissions" }));
+		expect(within(nav).getByRole("button", { name: "Permissions" })).toHaveAttribute(
+			"aria-current",
+			"page"
+		);
+		expect(within(dialog).getByRole("region", { name: "Other agents" })).toBeInTheDocument();
+		expect(within(dialog).queryByRole("region", { name: "Appearance" })).toBeNull();
+	});
+
+	it("keeps a device's tab as you go to another device", async () => {
+		const { dialog } = await openSettings();
+		await openGroup("Devices");
+		const tab = (name: string) => within(dialog).getByRole("tab", { name });
+		expect(tab("Overview")).toHaveAttribute("aria-selected", "true");
+		fireEvent.click(tab("Resources"));
+		const devices = within(dialog).getByRole("group", { name: "Device" });
+		fireEvent.click(within(devices).getByRole("button", { name: "devbox" }));
+		expect(tab("Resources")).toHaveAttribute("aria-selected", "true");
+		expect(
+			within(dialog).getByRole("region", { name: "Idle agents on devbox" })
+		).toBeInTheDocument();
+	});
+
+	it("goes to another device from the table of them all", async () => {
+		const { dialog } = await openSettings();
+		await openGroup("Devices");
+		const all = within(within(dialog).getByRole("region", { name: "All devices" }));
+		expect(await all.findByRole("row", { name: /^Mac \d+% .+ of / })).toBeInTheDocument();
+		fireEvent.click(all.getByRole("button", { name: "devbox" }));
+		expect(
+			within(dialog).getByRole("region", { name: "Status of devbox" })
+		).toBeInTheDocument();
 	});
 });
 
@@ -111,21 +149,44 @@ describe("what selects in the settings", () => {
 		sweep(dialog, name);
 		inside();
 		fireEvent.click(within(dialog).getByRole("button", { name: "Back" }));
-		await within(dialog).findByRole("region", { name: "Logins" });
+		await waitFor(() =>
+			expect(within(dialog).queryByRole("button", { name: "Back" })).toBeNull()
+		);
 	};
 
-	it("holds on the page, with each device's tab and the Phones tab", async () => {
+	/** Opens every fold that shows. */
+	const unfold = (dialog: HTMLElement) => {
+		for (const fold of within(dialog).queryAllByRole("button", { expanded: false }))
+			if (fold.getAttribute("aria-haspopup") === null) fireEvent.click(fold);
+	};
+
+	it("holds on each group", async () => {
+		const { nav, dialog } = await openSettings();
+		const names = groupButtons(nav).map((button) => button.textContent!);
+		for (const name of names) {
+			await openGroup(name);
+			unfold(dialog);
+			sweep(dialog, name);
+		}
+	});
+
+	it("holds on each tab of each device", async () => {
 		const { dialog } = await openSettings();
-		sweep(dialog, "page");
-		const tabs = within(dialog).getByRole("tablist", { name: "Device" });
-		for (const tab of within(tabs).getAllByRole("tab")) {
-			fireEvent.click(tab);
-			sweep(dialog, tab.textContent ?? "");
+		await openGroup("Devices");
+		const devices = within(within(dialog).getByRole("group", { name: "Device" }));
+		for (const device of devices.getAllByRole("button")) {
+			fireEvent.click(device);
+			for (const tab of within(dialog).getAllByRole("tab")) {
+				fireEvent.click(tab);
+				unfold(dialog);
+				sweep(dialog, `${device.textContent}, ${tab.textContent}`);
+			}
 		}
 	});
 
 	it("holds on each login's page", async () => {
-		const { dialog } = await openSettings();
+		await openSettings();
+		const dialog = await openGroup("Accounts");
 		const rows = () =>
 			within(within(dialog).getByRole("region", { name: "Logins" })).getAllByRole(
 				"rowheader"
@@ -139,7 +200,8 @@ describe("what selects in the settings", () => {
 	});
 
 	it("holds on each project's page and its tabs", async () => {
-		const { dialog } = await openSettings();
+		await openSettings();
+		const dialog = await openGroup("Projects");
 		const projects = within(dialog)
 			.getAllByRole("button", { name: /^Open / })
 			.map((button) => button.getAttribute("aria-label")!);
@@ -167,7 +229,7 @@ describe("what selects in the settings", () => {
 });
 
 describe("the settings search", () => {
-	it("keeps the cards that have the words, and marks them", async () => {
+	it("lists what has the words, marked, and leaves the group you're in", async () => {
 		const { nav, dialog, field } = await openSettings();
 		search(field, "split");
 		expect(groupButtons(nav)).toEqual([]);
@@ -176,28 +238,35 @@ describe("the settings search", () => {
 		expect(rest).toEqual([]);
 		expect(hit).toHaveTextContent(/^Keyboard shortcutsSplit down$/);
 		expect(marks(hit!)).toEqual(["Split"]);
-		// The page leads there too.
-		expect(within(dialog).getByRole("heading", { level: 2, name: "More" })).toBeVisible();
-		expect(within(dialog).queryByRole("region", { name: "Appearance" })).toBeNull();
+		expect(within(dialog).getByRole("region", { name: "Appearance" })).toBeInTheDocument();
 	});
 
 	it("matches every word, across the title and a label, and opens the first hit on Enter", async () => {
 		const { nav, dialog, field } = await openSettings();
 		search(field, "phones pairing");
 		expect(groupButtons(nav).map((button) => button.textContent)).toEqual([
-			"Devices and phones",
+			"Phones",
 			"PhonesPairing code",
 		]);
-		const hit = within(nav).getByRole("button", { name: /^Phones/ });
+		const hit = within(nav).getByRole("button", { name: /^Phones ?Pairing/ });
 		expect(marks(hit)).toEqual(["Phones", "Pairing"]);
 
 		fireEvent.keyDown(field, { key: "Enter" });
-		const tabs = within(dialog).getByRole("tablist", { name: "Device" });
-		expect(within(tabs).getByRole("tab", { name: "Phones" })).toHaveAttribute(
-			"aria-selected",
-			"true"
-		);
-		expect(within(dialog).getByRole("region", { name: "Add phone" })).toBeInTheDocument();
+		expect(within(dialog).getByRole("heading", { level: 2, name: "Phones" })).toBeVisible();
+		expect(
+			await within(dialog).findByRole("region", { name: "Add phone" })
+		).toBeInTheDocument();
+	});
+
+	it("goes through the hits with the arrow keys", async () => {
+		const { nav, field } = await openSettings();
+		act(() => field.focus());
+		search(field, "spelling");
+		const [, first] = groupButtons(nav);
+		fireEvent.keyDown(field, { key: "ArrowDown" });
+		expect(first).toHaveFocus();
+		fireEvent.keyDown(first!, { key: "ArrowUp" });
+		expect(field).toHaveFocus();
 	});
 
 	it("finds the dispatcher's pause before a new chat", async () => {
@@ -205,16 +274,11 @@ describe("the settings search", () => {
 		search(field, "chat pause");
 		const hit = within(nav).getByRole("button", { name: /^Dispatcher/ });
 		expect(hit).toHaveTextContent("DispatcherNew chat after a pause");
-		expect(groupButtons(nav).map((button) => button.textContent)).toEqual([
-			"Chat and agents",
-			"DispatcherNew chat after a pause",
-		]);
 
 		fireEvent.click(hit);
 		expect(
 			within(dialog).getByRole("combobox", { name: /^New chat after a pause/ })
 		).toBeInTheDocument();
-		expect(within(dialog).queryByRole("region", { name: "Composer" })).toBeNull();
 	});
 
 	it("opens a project on its Skills tab when only that tab has the words", async () => {
@@ -248,38 +312,39 @@ describe("the settings search", () => {
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	});
 
-	it("finds a device's own settings, and shows its tab at the card", async () => {
+	it("finds a device's own settings, and shows the tab it's on", async () => {
 		const { nav, dialog, field } = await openSettings();
 		search(field, "stop idle");
-		const hits = groupButtons(nav).map((button) => button.textContent);
-		expect(hits).toEqual([
-			"Devices and phones",
-			"MacStop idle CLIs after",
-			"devboxStop idle CLIs after",
+		expect(groupButtons(nav).map((button) => button.textContent)).toEqual([
+			"Devices",
+			"Idle agentsStop idle CLIs after",
 		]);
-		const hit = within(nav).getByRole("button", { name: /^devbox/ });
-		expect(marks(hit)).toEqual(["Stop", "idle"]);
+		const hit = within(nav).getByRole("button", { name: /^Idle agents/ });
+		expect(marks(hit)).toEqual(["Idle", "Stop", "idle"]);
 
 		fireEvent.click(hit);
-		const tabs = within(dialog).getByRole("tablist", { name: "Device" });
-		expect(within(tabs).getByRole("tab", { name: "devbox" })).toHaveAttribute(
+		expect(within(dialog).getByRole("tab", { name: "Resources" })).toHaveAttribute(
 			"aria-selected",
 			"true"
 		);
-		const card = within(dialog).getByRole("region", { name: "Resources" });
-		expect(card.id).toBe("device-card-resources");
-		expect(within(card).getByRole("region", { name: "Idle agents on devbox" })).toBeVisible();
+		expect(within(dialog).getByRole("region", { name: "Idle agents on Mac" }).id).toBe(
+			"device-card-idle"
+		);
 		expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
 	});
 
-	it("goes to the setting itself and lights its row up", async () => {
+	it("goes to the setting itself, opens the fold it's in and lights its row up", async () => {
 		const lit = vi.fn<(this: Element) => Animation>();
 		Element.prototype.animate = lit;
-		const { field } = await openSettings();
+		const { dialog, field } = await openSettings();
 		search(field, "disk for a moved agent");
 		fireEvent.keyDown(field, { key: "Enter" });
 		await waitFor(() => expect(lit).toHaveBeenCalledOnce());
 		expect(lit.mock.contexts[0]).toHaveAttribute("data-setting", "Disk for a moved agent");
+		expect(within(dialog).getByRole("button", { name: /^Advanced/ })).toHaveAttribute(
+			"aria-expanded",
+			"true"
+		);
 	});
 
 	it("finds a card by words that aren't on it", async () => {

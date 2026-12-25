@@ -40,7 +40,7 @@ const oldMaxd = (source: DataSource): DataSource => ({
 describe("a device's worktree settings", () => {
 	const open = async (wrap?: (source: DataSource) => DataSource) => {
 		const source = await renderApp(wrap);
-		await openDeviceTab("Mac");
+		await openDeviceTab("Mac", "Files");
 		const card = await screen.findByRole("region", { name: "Worktrees on Mac" });
 		return { source, card: within(card), save: vi.spyOn(source, "setDeviceSettings") };
 	};
@@ -90,21 +90,17 @@ describe("a device's worktree settings", () => {
 
 	it("turns up in a search of the settings, with the projects that have worktrees", async () => {
 		await renderApp();
-		const { dialog } = await openSettingsWindow();
-		fireEvent.change(within(dialog).getByRole("searchbox"), {
-			target: { value: "worktree settles" },
-		});
+		const { dialog, nav } = await openSettingsWindow();
+		const field = within(nav).getByRole("searchbox");
+		fireEvent.change(field, { target: { value: "worktree settles" } });
+		fireEvent.click(within(nav).getByRole("button", { name: /^Worktrees/ }));
 		expect(
 			await within(dialog).findByRole("region", { name: "Worktrees on Mac" })
 		).toBeInTheDocument();
-		fireEvent.change(within(dialog).getByRole("searchbox"), {
-			target: { value: "setup command" },
-		});
-		expect(
-			await within(dialog).findByRole("button", { name: "Open MaxHQ" })
-		).toBeInTheDocument();
+		fireEvent.change(field, { target: { value: "setup command" } });
+		expect(await within(nav).findByRole("button", { name: /^MaxHQ/ })).toBeInTheDocument();
 		// Its only checkouts are containers.
-		expect(within(dialog).queryByRole("button", { name: "Open AtlasMaps" })).toBeNull();
+		expect(within(nav).queryByRole("button", { name: /^AtlasMaps/ })).toBeNull();
 	});
 });
 

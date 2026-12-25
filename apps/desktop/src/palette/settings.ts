@@ -32,16 +32,16 @@ export const settingEntries = (index: SearchIndex): Entry[] => {
 			entry(key, title, within(group), terms, place)
 		),
 		...index.devices.flatMap(({ device, name, cards }) =>
-			[{ id: null, terms: [] }, ...cards].map(({ id, terms }) =>
+			[
+				{ id: null, terms: [] },
+				...cards.map(({ id, title, terms }) => ({ id, terms: [title, ...terms] })),
+			].map(({ id, terms }) =>
 				entry(`device-${device}`, name, within("devices"), terms, {
 					kind: "device",
 					device,
 					card: id,
 				})
 			)
-		),
-		...index.phones.map(({ card, title, terms }) =>
-			entry(`phones-${card}`, title, within("devices"), terms, { kind: "phones", card })
 		),
 	];
 };

@@ -994,7 +994,8 @@ describe("a command that ran in a shell of its own", () => {
 		// Settings opens on the device's tab, scrolled to its Terminals card.
 		expect(settingsOf(services()).getState()).toMatchObject({
 			open: true,
-			tab: DEVICE,
+			device: DEVICE,
+			tab: "resources",
 			reveal: "device-card-terminals",
 		});
 	});

@@ -15,7 +15,7 @@ import type { ViewState } from "@maxhq/shared/view/replica";
 import { linkForDevice } from "@maxhq/shared/view/select";
 
 import { SECONDARY, StatusNote } from "../controls";
-import { closeSettings } from "../store";
+import { showDevicePage } from "./show";
 
 export const OfflineNote = ({
 	device,
@@ -58,12 +58,7 @@ export const OfflineNote = ({
 					<button
 						type="button"
 						className={SECONDARY}
-						onClick={() => {
-							const ui = services.ui.getState();
-							ui.setMode("devices");
-							ui.selectLink(link.id);
-							closeSettings(services);
-						}}
+						onClick={() => showDevicePage(services, link.id)}
 					>
 						{t("Show device")}
 					</button>

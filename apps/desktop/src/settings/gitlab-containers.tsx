@@ -44,7 +44,7 @@ import type { Note } from "./result";
 import { deviceCardId } from "./store";
 
 /** The card's headings and labels, for the settings search and the guide. */
-export const gitlabContainersTerms = (): string[] => [
+export const gitlabContainersTerms = (): [string, ...string[]] => [
 	WORDS.group,
 	WORDS.days,
 	WORDS.rotate,

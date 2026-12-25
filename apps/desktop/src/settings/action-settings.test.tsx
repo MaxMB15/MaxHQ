@@ -18,7 +18,8 @@ import type { ActionResult, DataSource } from "@maxhq/shared/data/source";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import { NOW } from "@maxhq/shared/test/build";
 
-import { PromptsSettings } from "./prompts-settings";
+import { ActionTimingCard, NeedsYouCard } from "./action-settings";
+import { ColorsCard } from "./color-settings";
 
 beforeAll(installBrowserFakes);
 afterEach(() => {
@@ -52,7 +53,9 @@ const show = (protocol?: number) => {
 		<ServicesProvider source={source}>
 			<FixedNow value={NOW}>
 				<input aria-label="Behind" />
-				<PromptsSettings />
+				<ColorsCard />
+				<NeedsYouCard />
+				<ActionTimingCard />
 			</FixedNow>
 		</ServicesProvider>
 	);
@@ -79,7 +82,7 @@ const type = (text: string) => {
 
 const part = (name: string) => screen.getByRole("region", { name });
 
-describe("the Prompts card", () => {
+describe("the settings for what waits on you", () => {
 	it("picks each prompt's color, keeps it and paints it, and resets both", () => {
 		show();
 		const colors = part("Colors");

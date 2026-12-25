@@ -42,7 +42,7 @@ const oldMaxd = (source: DataSource): DataSource => ({
 
 const openCard = async (wrap?: (source: DataSource) => DataSource) => {
 	const source = await renderApp(wrap);
-	await openDeviceTab("Mac");
+	await openDeviceTab("Mac", "Files");
 	const card = within(await screen.findByRole("region", { name: CARD }));
 	return { source, card, save: vi.spyOn(source, "setDeviceSettings") };
 };
@@ -104,8 +104,9 @@ describe("a device's saved files", () => {
 
 	it("turns up in a search of the settings", async () => {
 		await renderApp();
-		const { dialog } = await openSettingsWindow();
-		fireEvent.change(within(dialog).getByRole("searchbox"), { target: { value: "rewinding" } });
+		const { dialog, nav } = await openSettingsWindow();
+		fireEvent.change(within(nav).getByRole("searchbox"), { target: { value: "rewinding" } });
+		fireEvent.click(within(nav).getByRole("button", { name: /rewinding/ }));
 		expect(await within(dialog).findByRole("region", { name: CARD })).toBeInTheDocument();
 	});
 });

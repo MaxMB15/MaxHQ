@@ -5,7 +5,7 @@ Copyright (c) 2026 Max Boksem
 
 # Settings
 
-What Settings holds, where to find each setting, and what its labels do. Settings is one page of groups, with a tab for each device, and a few views of their own. Labels here are a Mac's. Where one says Mac, it reads PC on Windows and computer on Linux, so This Mac's app key reads This PC's app key or This computer's app key.
+What Settings holds, where to find each setting, and what its labels do. Settings shows one group at a time, with tabs for the parts of a device's settings, and a few views of their own. Labels here are a Mac's. Where one says Mac, it reads PC on Windows and computer on Linux, so This Mac's app key reads This PC's app key or This computer's app key.
 
 ## Open the settings
 
@@ -14,13 +14,14 @@ What Settings holds, where to find each setting, and what its labels do. Setting
 
 Click the gear at the top of the window, or press `⌘,` (`Ctrl+,` off a Mac). Settings opens where you left it.
 
-At the top, Activity shows a year of agent turns on all your devices as a grid of days, with the total and your streaks. The phone's settings start with it too.
+At the top of General, Activity shows a year of agent turns on all your devices as a grid of days, with the total and your streaks. The phone's settings start with it too.
 
-- The left column lists the groups: General, Chat and agents, Notifications, Accounts, Devices and phones, Permissions and Projects. Click one to scroll the page to it. The group you're in is marked as you scroll.
-- Under More are Skills, Scheduled tasks, Local models and Keyboard shortcuts. Skills, Scheduled tasks and Local models open in place of the page, with Back at the top. Keyboard shortcuts shows its list over any view.
-- A login's Manage and a project's Open also open a view in place of the page. Back, or Esc, returns to the page where you were. A second Esc closes Settings.
-- Type in Search settings, or press `⌘F` while Settings is open, to show only the cards whose titles or labels have your words. Each match is marked, groups with no match hide, and the left column lists the matches under their groups.
-- A match on a device's tab lists the device's name. Pick it to open that device's tab at the card. Enter opens the first match.
+- The left column lists the groups: General, Chat, Notifications, Actions and approvals, Accounts, Devices, Phones, Permissions and Projects. Click one to show it. The one you're in is marked.
+- Under More are Skills, Scheduled tasks, Local models and Keyboard shortcuts. The first three open in place of the group, with Back at the top. Keyboard shortcuts shows its list over any view.
+- A login's Manage and a project's Open also open a view in place of the group. Back, or Esc, returns to the group where you were. A second Esc closes Settings.
+- What most people leave as it is folds away at the end of a group or a tab, under Advanced. Click it to open it. A search or a link to something in it opens it too.
+- Type in Search settings, or press `⌘F` while Settings is open, to find a setting in any group. The left column lists what has your words under its group, each match marked. Click one to go to the setting itself. Enter opens the first, and the up and down arrows go through the rest.
+- A device's settings show for the device you're looking at. When only another device has the setting, the match says which. Type a device's name to go to it, or its name and a setting to find it there.
 - Esc clears the search first, and closes Settings once the search is empty.
 
 ## Where each setting is kept
@@ -29,9 +30,9 @@ At the top, Activity shows a year of agent turns on all your devices as a grid o
 
 Each card has a tag that says where it applies.
 
-- This Mac, or This PC on Windows and This computer on Linux: the card saves on this computer only. Appearance, Updates, Memory, Keyboard, the Chat and agents cards, Notifications, Badge, Prompts, Remembered answers and Full Disk Access are kept on this computer. Prompts' Action timing is the one part each device keeps itself.
-- Every device: the card covers all your devices, with a row for each one where it differs. Approvals, the accounts table, Cursor usage, Other agents, Grants, New permissions, claude.ai pages, Access keys, App keys and the projects list cover every device.
-- A device's name: the card is on that device's tab under Devices and phones, and a change goes to that device only. See [Devices and links](devices.md).
+- This Mac, or This PC on Windows and This computer on Linux: the card saves on this computer only. The cards of General, Chat and Notifications, Needs you, Remembered answers and Full Disk Access are kept on this computer.
+- Every device: the card covers all your devices, with a row for each one where it differs. Action timing, which each device keeps itself, Approvals, the accounts table, Cursor usage, Other agents, Grants, New permissions, claude.ai pages, Access keys, App keys and the projects list cover every device.
+- A device's settings, under Devices, have no tag: a change goes to the device you picked at the top, and to that one only. See [Devices and links](devices.md).
 - A project's settings and its skills open from the projects list. See [Projects and workspaces](projects.md).
 
 ## Appearance: theme, language and size
@@ -67,7 +68,7 @@ The Keyboard card, under General, sets what your usual `⌘C`, `⌘X` and `⌘V`
 <!-- id: settings/sidebar -->
 <!-- covers: settings/sidebar -->
 
-The Sidebar card, under Chat and agents, sets how the sidebar lists agents: whether busy agents fold away, and the choices in every snooze menu. It's kept on this computer.
+The Sidebar card, under Chat, sets how the sidebar lists agents: whether busy agents fold away, and the choices in every snooze menu. It's kept on this computer.
 
 - Shelves, Working shelf: turn it on to fold busy agents into a Working shelf. They come back to the top when they need you.
 - Snooze options: the choices in every snooze menu, listed soonest first. Each one is In an amount of minutes, hours or days, or Today, Tomorrow or a weekday at a time. A weekday means the next one after today.
@@ -78,7 +79,7 @@ The Sidebar card, under Chat and agents, sets how the sidebar lists agents: whet
 <!-- id: settings/editor -->
 <!-- covers: settings/composer settings/open-in settings/above-conversation settings/in-conversation -->
 
-Four cards under Chat and agents set how you type to agents, where files open, and what shows above an agent's conversation and in it. They're kept on this computer.
+Four cards under Chat set how you type to agents, where files open, and what shows above an agent's conversation and in it. They're kept on this computer.
 
 - Composer, Typing, Check spelling: underlines misspelled words in the composer and in notes, with guesses on a right click. Windows and Linux check one language at a time. When Linux has no dictionary for yours, the card says "Spell check has no dictionary for" it, with the package to install.
 - Correct spelling automatically: lets macOS fix words, curl quotes and expand text replacements as you type. It needs Check spelling. Off a Mac it's grayed out: "Only on macOS, where the system fixes words as you type."
@@ -93,7 +94,7 @@ Four cards under Chat and agents set how you type to agents, where files open, a
 <!-- id: settings/dispatcher -->
 <!-- covers: settings/dispatcher -->
 
-The Dispatcher card, under Chat and agents, picks which Claude or Codex account answers the box at the top of the window, and whether the dispatcher makes changes without asking. It's kept on this computer.
+The Dispatcher card, under Chat, picks which Claude or Codex account answers the box at the top of the window, and whether the dispatcher makes changes without asking. It's kept on this computer.
 
 - Account, Runs as: pick one of this computer's Claude or Codex accounts. Without a pick, the dispatcher takes the first Claude account, else the first Codex one.
 - With no account on this computer, the card says to sign in to Claude or Codex first.
@@ -113,7 +114,7 @@ The Accounts group has a table with a row for each login agents use, Claude, Cod
 - GitLab's cells name the hosts each device is signed in to, such as Signed in · gitlab.com.
 - OpenRouter's cells say Not set up for a device without an OpenRouter server. After Signed in they add the key's credits, such as Signed in · $7.42 left. Its button offers Sign in only for a device whose server has no key, or while no device is signed in, since one device's key often covers your cloud agents.
 - Manage opens the login's own view, with its steps and what each device holds. When a device still needs a sign in, the button says Sign in on that device's name, such as Sign in on devbox, and opens the view with that device picked.
-- The Apple push key is on the Phones tab under Devices and phones.
+- The Apple push key is under Phones.
 - Cursor usage, below the table: a row for each device with Enable Cursor usage, off by default. One device covers the whole account. On a Mac, macOS asks once to let maxd read the Cursor CLI's saved login from the Keychain. On Windows and Linux maxd reads the CLI's auth.json file instead. maxd then asks Cursor for this month's usage through an endpoint Cursor doesn't document, so it may stop working.
 
 ## Permissions: between agents and outside tools
@@ -135,25 +136,32 @@ The Permissions group sets what agents may do to each other, and what tools outs
 
 See [Permissions](permissions.md).
 
-## Devices and phones: a tab for each device
+## Devices: each device's settings
 
 <!-- id: settings/devices -->
-<!-- covers: settings/device/connection -->
+<!-- covers: settings/device/status settings/device/connection -->
 
-The Devices and phones group has a tab for each linked device and one for Phones. It opens on this computer's tab.
+The Devices group has a device's settings, for the device you pick at the top. This computer comes first. The tab you're on stays as you go from device to device, so you can compare two.
 
-- Connection, at the top of a device's tab: how this computer reaches it (Reached by), the maxd it runs, its System and its Device ID, plus its protocol and build when the device says them. Select a value to copy part of it, or hover it for a copy button.
+- Overview: All devices, a table with each device's CPU and memory now and its agents. Click a name to go to that device. Under it, Status says how the device is connected, such as its Route and Since when, with Show device for its page. Skill library is here too. Under Advanced is Connection.
+- Agents: New agents, Usage limits and Settling. Under Advanced: Banked resets, Placement, Alerts and Claude setup-tokens.
+- Files: Worktrees, New checkouts and Files saved for rewinding. Under Advanced is Pictures.
+- Resources: Idle agents, Memory, Sleep, Terminals and, on a device with Incus, New workspaces. Under Advanced is History.
+- Network: Network access, GitLab and GitLab containers. Under Advanced is Remembered addresses.
+- Test machines, on a device that can host them.
+
+A tab a device has nothing for doesn't show. See [Devices and links](devices.md) for what each card does.
+
+- Connection: how this computer reaches the device (Reached by), the maxd it runs, its System and its Device ID, plus its protocol and build when the device says them. Select a value to copy part of it, or hover it for a copy button.
 - Address for the phone: where a phone dials the device, such as `devbox.example.net:22`. Left empty, the phone uses the one this computer uses.
-- Below Connection come the device's cards: New agents, Worktrees, Files saved for rewinding, Inbox, Resources, Pictures, Terminals, Claude setup-tokens, and on a device that has them, New workspaces, Skill library, Network access, GitLab, GitLab containers and Test machines. See [Devices and links](devices.md).
-- A device's page has Settings, which opens its tab here. A link to one of its cards opens the tab at that card.
-- The Phones tab has Phones, Phone pushes and Android pushes.
+- A device's page has Settings, which opens its settings here. A link to one of its cards opens the tab it's on at that card.
 
 ## Projects: each project's settings
 
 <!-- id: settings/projects -->
 <!-- covers: settings/projects -->
 
-The Projects group lists your projects, each with its checkout's folder and the devices that hold one. Open shows the project's settings in place of the page, with General and Skills tabs. See [Projects and workspaces](projects.md).
+The Projects group lists your projects, each with its checkout's folder and the devices that hold one. Open shows the project's settings in place of the group, with General and Skills tabs. See [Projects and workspaces](projects.md).
 
 ## Scheduled tasks: prompts on a timer or a webhook
 
@@ -174,7 +182,7 @@ Scheduled tasks opens as a view of its own, from the left column. It lists a dev
 <!-- id: settings/test-hosts -->
 <!-- covers: settings/device/test-machines -->
 
-The Test machines card, on a device's tab, picks which kinds of test machine that device hosts for its agents: iOS Simulator, Android emulator, Linux and macOS VM. It shows on a device whose `maxd` offers test hosts.
+The Test machines tab of a device picks which kinds of test machine that device hosts for its agents: iOS Simulator, Android emulator, Linux and macOS VM. It shows on a device whose `maxd` offers test hosts.
 
 - Each kind the device could host has a box. Tick it to host that kind there.
 - Once ticked, it shows what the device's `maxd` found, with Build and Reset. Reset ends a lease on it. A Mac can use its own Simulator instead.
@@ -203,7 +211,7 @@ Skills opens as a view of its own, from the left column. It holds the skill libr
 <!-- id: settings/notifications -->
 <!-- covers: settings/notifications settings/badge -->
 
-The Notifications group sets which alerts this computer shows, which of them play a sound, what the badge on the bell and the Dock badge count, how prompts look and wait, and who watches for runs that wait for your review. The Dock badge reads Taskbar badge on Windows and Icon badge on Linux.
+The Notifications group sets which alerts this computer shows, which of them play a sound, what the badge on the bell and the Dock badge count, and what questions and actions look like. The Dock badge reads Taskbar badge on Windows and Icon badge on Linux.
 
 - The top line says what the system allows. When MaxHQ's notifications are off there, Open System Settings takes you to them. On Windows it reads Open Windows Settings. Linux has no such button.
 - Show notifications: alerts from your agents, in Notification Center on a Mac, the notification center on Windows, and as desktop notifications on Linux. Send a test notification shows one, whichever kinds are on. The first test makes macOS ask. Linux needs a notification server running, or the line reads "This build can't show notifications."
@@ -211,7 +219,17 @@ The Notifications group sets which alerts this computer shows, which of them pla
 - Sounds: Prompts plays one for an alert that waits on you, needs input, a run that waits for your review or an error. Other alerts plays one for Finished, Updates and Limit.
 - Badge: Show the badge puts the number of agents that need you on the bell and on MaxHQ's icon in the Dock, the taskbar on Windows, or your dock or panel on Linux. Each agent counts once. Pick what counts: Waiting on you, Finished, Updates, and Failed or stopped with an error.
 - macOS hides the Dock badge while MaxHQ's notifications or badges are off in System Settings. Windows and Linux show the count either way. The bell still counts.
-- Prompts: the colors of question and action cards, how this computer shows actions in Needs you, and each device's Action timing, such as when an action reminds you. See [Notifications](notifications.md).
+- Colors: what questions and actions that wait on you are drawn in. See [Notifications](notifications.md).
+
+## Actions and approvals: what waits on you
+
+<!-- id: settings/actions -->
+<!-- covers: settings/needs-you settings/action-timing settings/approvals -->
+
+The Actions and approvals group sets how what waits on you shows, how long it waits, and who watches for runs that wait for your review.
+
+- Needs you: how this computer shows actions, such as what Later offers. See [Notifications](notifications.md).
+- Action timing: when an action reminds you, how long it waits and when it closes, for each device. See [Notifications](notifications.md).
 - Approvals: which device watches GitHub for runs that wait for your review, how often it checks, which repositories it mutes, whether this computer asks before you approve or reject, whether phones may approve, and how long a run you answered stays on its card. See [Runs that wait for your review](approvals.md).
 
 ## Updates: version and checking for updates
@@ -235,14 +253,14 @@ The Memory card, under General, sets how long an agent you can't see keeps its c
 
 - Unload hidden conversations after: 2, 5, 10 or 30 minutes, 1 hour, or Never. It's 10 minutes by default. An agent in a tab behind another, or in a window that's hidden or minimized, keeps its conversation loaded this long. Then it unloads to save memory, and loads again when you come back. Never keeps them all loaded, which uses more memory.
 - The phone has its own, under App, Memory in its Settings, for screens you left.
-- Each device's memory settings are on its tab, in the Resources card. See [Devices and links](devices.md).
+- Each device's memory settings are on its Resources tab, under Devices. See [Devices and links](devices.md).
 
 ## Phones: pair a phone
 
 <!-- id: settings/phones -->
 <!-- covers: settings/phones -->
 
-The Phones card, on the Phones tab under Devices and phones, pairs a new phone with a code, and lists the phones that reach your devices. Add phone starts it.
+The Phones group pairs a new phone with a code, and lists the phones that reach your devices. Add phone starts it. Phone pushes and Android pushes, under them, hold the keys pushes need, and fold away unless a phone waits for one.
 
 1. Under Add phone, tick the Devices the phone can reach.
 2. With more than one ticked, pick the one to Pair through.
@@ -252,7 +270,7 @@ The Phones card, on the Phones tab under Devices and phones, pairs a new phone w
 - Each paired phone shows the devices that let it in, with Remove.
 - New code: for the devices a phone hasn't signed in to over the network yet. Open MaxHQ on the phone within 10 minutes.
 - Let this phone do everything: off by default, and it asks first. Anyone holding the phone could then start agents that run commands on your devices, change settings, store or remove sign-ins, and copy files out. Adding keys or other phones still needs this computer.
-- Address for the phone: in each device's Connection card, where a phone dials it, such as `devbox.example.net:22`. Left empty, the phone uses the one this computer uses.
+- Address for the phone: in each device's Connection card, under Advanced on its Overview tab, where a phone dials it, such as `devbox.example.net:22`. Left empty, the phone uses the one this computer uses.
 
 ## Keyboard shortcuts page
 
@@ -380,7 +398,7 @@ The view's Steps card has these steps, with links and copy buttons. You do them 
 - Hosts: a card for each host with the devices signed in there, who as, how, and when a token expires. Forget deletes the sign-in on that device. Sign in another device fills the form with that host.
 - A device where glab is signed in to a host reads it through glab without merging or approving. Sign glab out there with `glab auth logout --hostname <host>`.
 - Each device keeps its sign-ins in its secrets folder and never sends them back, not to the app, a phone, another device, an agent or a container.
-- How often a device reads GitLab is in the GitLab card on its tab under Devices and phones.
+- How often a device reads GitLab is in the GitLab card on its Network tab, under Devices.
 
 ## GitLab reads: how often a device reads GitLab
 
@@ -419,7 +437,7 @@ The GitLab containers card, on the tab of a device that makes workspaces, sets t
 <!-- id: settings/apns -->
 <!-- covers: settings/apns -->
 
-Phone pushes, on the Phones tab under Devices and phones, sends an Apple APNs key to each device, so it can push alerts to your phones. One key works for every device and every phone.
+Phone pushes, under Phones, sends an Apple APNs key to each device, so it can push alerts to your phones. One key works for every device and every phone.
 
 The card's steps have links and copy buttons.
 
@@ -438,7 +456,7 @@ The card's steps have links and copy buttons.
 <!-- id: settings/fcm -->
 <!-- covers: settings/fcm -->
 
-Android pushes, on the Phones tab under Devices and phones below Phone pushes, sends a Firebase service account key to each device, so it can push alerts to your Android phones through Firebase Cloud Messaging. One key works for every device and every Android phone. A device needs a `maxd` that knows Android pushes; an older one says to update it first.
+Android pushes, under Phones below Phone pushes, sends a Firebase service account key to each device, so it can push alerts to your Android phones through Firebase Cloud Messaging. One key works for every device and every Android phone. A device needs a `maxd` that knows Android pushes; an older one says to update it first.
 
 1. Open https://console.firebase.google.com, signed in to the Google account that owns the Firebase project the MaxHQ Android app is built with, and open that project.
 2. Click the gear beside Project Overview, choose Project settings, and open the Service accounts tab.

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import App from "@/App";
 import { mockSource } from "@/data/mock-source";
+import { deviceCard, openGroup } from "@/test/settings";
 import type { Entity } from "@maxhq/shared/bindings";
 import type { DataSource } from "@maxhq/shared/data/source";
 import { FixedNow } from "@maxhq/shared/lib/clock";
@@ -44,7 +45,7 @@ const openSettings = async (link: string, wrap = (s: DataSource) => s) => {
 	return screen.findByRole("dialog", { name: "Settings" });
 };
 
-const newAgents = (name: string) => screen.findByRole("region", { name: `Settings for ${name}` });
+const newAgents = (name: string) => deviceCard("Agents", `Settings for ${name}`);
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -74,8 +75,7 @@ describe("the no-sandbox note", () => {
 		await openSettings("link-devbox", devboxOnWindows);
 		expect(within(await newAgents("devbox")).getByText(NO_SANDBOX)).toBeInTheDocument();
 		// The app runs on a Mac here, so the Permissions group says nothing.
-		const settings = screen.getByRole("dialog", { name: "Settings" });
-		expect(within(settings).getAllByText(NO_SANDBOX)).toHaveLength(1);
+		expect(within(await openGroup("Permissions")).queryByText(NO_SANDBOX)).toBeNull();
 	});
 
 	it("doesn't show for a device off Windows", async () => {
@@ -88,9 +88,9 @@ describe("the no-sandbox note", () => {
 		vi.spyOn(navigator, "userAgent", "get").mockReturnValue(WINDOWS);
 		// The taskbar overlay draws on a canvas, which the test's page lacks.
 		vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
-		const settings = await openSettings("link-devbox");
+		await openSettings("link-devbox");
 		await newAgents("devbox");
-		const permissions = within(settings).getByRole("region", { name: "Permissions" });
-		expect(within(permissions).getAllByText(NO_SANDBOX)).toHaveLength(1);
+		expect(screen.queryByText(NO_SANDBOX)).toBeNull();
+		expect(within(await openGroup("Permissions")).getAllByText(NO_SANDBOX)).toHaveLength(1);
 	});
 });

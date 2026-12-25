@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Three settings every device has show on the page instead of the device's
-// tab, a row for each device: whether its agents read other agents and what
+// Three settings every device has show in a group instead of the device's
+// settings, a row for each device: whether its agents read other agents and what
 // happens when one needs access it doesn't have, and whether its Claude
 // agents use claude.ai pages, in Permissions, and whether it reads Cursor
 // usage, in Accounts.
@@ -40,7 +40,7 @@ import type { EntityKind, ViewState } from "@maxhq/shared/view/replica";
 import { Row, Section } from "./controls";
 import { SettingPicker } from "./setting-picker";
 
-/** The tables the page's rows for every device read. */
+/** The tables these rows for every device read. */
 const EVERY_DEVICE: readonly EntityKind[] = ["device", "device_settings", "device_link", "network"];
 
 /**
