@@ -73,6 +73,7 @@ The top names the branch, what it's compared with, where it stands against the r
 - Not committed shows what isn't in a commit yet, new files included.
 - Branch shows everything the branch adds to the one it left. Tap Compare with under it to pick another branch.
 - Tap a file for its diff. The phone reads a diff only when you open its file. The code scrolls sideways.
+- The bar under a diff says which file you're at, such as 2 of 5, and its arrows open the one before or after it. Tick Viewed once you've read a file. The list then ticks it too, and the top counts how many you've viewed. A file that changes after that loses its tick. The ticks stay on this phone, through a restart too.
 
 The list is read when you open it and when the agent's turn ends. Pull it down to read it now.
 
