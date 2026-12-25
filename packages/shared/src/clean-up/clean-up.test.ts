@@ -11,6 +11,7 @@ import { applySnapshot } from "../view/replica";
 
 import {
 	cleansUp,
+	clearQuestion,
 	confirmQuestion,
 	deleteCall,
 	deleteQuestion,
@@ -90,10 +91,10 @@ describe("a device's clean-up list", () => {
 	it("says what a worktree takes and how much of it a build made", () => {
 		const one = sampleWorktree("a", {}, NOW);
 		expect(worktreeFacts(one, NOW)).toMatch(
-			/^18\.4 GB, 17\.9 GB of it build folders, changed /
+			/^18\.4 GB, 17\.9 GB of it build folders, last used /
 		);
-		expect(worktreeFacts({ ...one, build_bytes: 0 }, NOW)).toMatch(/^18\.4 GB, changed /);
-		expect(worktreeFacts({ ...one, bytes: null }, NOW)).toMatch(/^changed /);
+		expect(worktreeFacts({ ...one, build_bytes: 0 }, NOW)).toMatch(/^18\.4 GB, last used /);
+		expect(worktreeFacts({ ...one, bytes: null }, NOW)).toMatch(/^last used /);
 	});
 
 	it("sums what's ready to go, and says when there's nothing", () => {
@@ -121,10 +122,23 @@ describe("a device's clean-up list", () => {
 
 	it("says what turning it on removes now and what goes after", () => {
 		const question = confirmQuestion(sampleCleanUp(NOW), filledCleanUp({ hold_days: 30 }));
-		expect(question.detail).toContain("2 worktrees, about 27.5 GB under Finished go now.");
+		expect(question.detail).toContain("Under Finished now: 2 worktrees, about 27.5 GB.");
+		expect(question.detail).toContain("5 a day at most");
 		expect(question.detail).toContain("nothing used it for 3 days");
-		expect(question.detail).toContain("MaxHQ keeps each one that went for 30 days");
-		expect(question.detail).toContain("MaxHQ didn't make always wait for you");
+		expect(question.detail).toContain("MaxHQ keeps it for 30 days");
+		expect(question.detail).toContain("The rest always waits for you");
+	});
+
+	it("names each build folder before it's deleted for good", () => {
+		const old = worktreesIn(sampleCleanUp(NOW), "look_first").find((one) => one.clear_builds)!;
+		const question = clearQuestion(old);
+		expect(question.title).toBe("Clear the build folders of dark-mode?");
+		expect(question.detail).toContain("nothing brings them back");
+		expect(question.lines).toEqual({
+			label: "Deleted for good",
+			items: ["node_modules", "target"],
+			note: "About 12.2 GB in all.",
+		});
 	});
 
 	it("says what a device still holds, for how long, and that deleting it is final", () => {

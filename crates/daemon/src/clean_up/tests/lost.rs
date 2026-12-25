@@ -5,6 +5,7 @@
 //! these has to keep it, or to come back.
 
 use super::*;
+use crate::testing::lock_skills;
 
 /// Runs git in `tree` and lets it look untouched again.
 fn quietly(tree: &Path, args: &[&str]) {
@@ -63,15 +64,76 @@ async fn work_in_a_virtual_environment_is_named() {
     ] {
         write_in(&tree, name, text);
     }
+    // A package lists what it put elsewhere, with each file's size.
+    let info = "experiment/lib/python3/site-packages/dep-1.0.dist-info";
+    let record = "dep.py,sha256=x,0\n../../../bin/dep,sha256=x,4\n\
+                  ../../../share/man/man1/dep.1,,\n";
+    for (name, text) in [
+        (format!("{info}/RECORD").as_str(), record),
+        ("experiment/bin/dep", "run\n"),
+        ("experiment/share/man/man1/dep.1", "a page\n"),
+        ("experiment/bin/activate", "export VIRTUAL_ENV\n"),
+        ("experiment/bin/activate.fish", "set -gx PATH $PATH\n"),
+    ] {
+        write_in(&tree, name, text);
+    }
     rest(&tree);
     let row = bench.row(&tree).await;
     assert_eq!(row.standing, CleanUpStanding::Certain, "{:?}", row.reasons);
-    write_in(&tree, "experiment/analysis.py", "mine\n");
-    write_in(&tree, "experiment/src/dep/patched.py", "mine\n");
+    // What people keep in the folder they made one in, or change in it.
+    let mine = [
+        ("experiment/analysis.py", "mine\n"),
+        ("experiment/bin/activate", "export API_KEY=mine\n"),
+        ("experiment/bin/dep", "changed\n"),
+        ("experiment/bin/deploy.sh", "mine\n"),
+        ("experiment/lib/helpers.py", "mine\n"),
+        ("experiment/share/data.json", "mine\n"),
+        ("experiment/src/dep/patched.py", "mine\n"),
+    ];
+    for (name, text) in mine {
+        write_in(&tree, name, text);
+    }
     rest(&tree);
     let reasons = bench.stays(&tree, CleanUpStanding::Suggested).await;
-    let names = ["experiment/analysis.py", "experiment/src/dep/patched.py"];
-    assert_eq!(reasons, [only_here(&names)]);
+    assert_eq!(reasons, [only_here(&mine.map(|(name, _)| name))]);
+}
+
+#[tokio::test]
+async fn a_package_being_patched_is_work() {
+    let bench = Bench::new();
+    let tree = bench.finished("fix");
+    package_in(&tree);
+    let patched = "node_modules/.pnpm_patches/pkg@1.0.0/index.js";
+    write_in(&tree, patched, "mine\n");
+    rested(&tree, 30);
+    let row = bench.row(&tree).await;
+    assert_eq!(row.reasons, [only_here(&[patched])]);
+    bench.clean_up.clear(&tree).await.unwrap();
+    assert!(tree.join(patched).exists() && !tree.join("node_modules/pkg").exists());
+}
+
+#[tokio::test]
+async fn a_skill_changed_where_maxhq_put_it_is_named() {
+    let bench = Bench::new();
+    let tree = bench.finished("fix");
+    fs::write(bench.repo.root.join(".git/info/exclude"), ".maxhq/\n").unwrap();
+    for name in ["lint", "ship"] {
+        write_in(&tree, &format!(".maxhq/skills/{name}/SKILL.md"), name);
+    }
+    lock_skills(&tree);
+    rest(&tree);
+    let row = bench.row(&tree).await;
+    assert_eq!(row.standing, CleanUpStanding::Certain, "{:?}", row.reasons);
+    write_in(&tree, ".maxhq/skills/ship/SKILL.md", "better\n");
+    rest(&tree);
+    let reasons = bench.stays(&tree, CleanUpStanding::Suggested).await;
+    assert_eq!(reasons, [only_here(&[".maxhq/skills/ship/SKILL.md"])]);
+    // The same for the lock itself, by which nothing is known then.
+    write_in(&tree, ".maxhq/skills.lock.json", "{}");
+    let names = [".maxhq/skills.lock.json", ".maxhq/skills/lint/SKILL.md"];
+    let all = [&names[..], &[".maxhq/skills/ship/SKILL.md"]].concat();
+    rest(&tree);
+    assert_eq!(bench.row(&tree).await.reasons, [only_here(&all)]);
 }
 
 #[tokio::test]
@@ -182,6 +244,13 @@ async fn a_ref_that_only_it_has_keeps_it() {
     quietly(&tree, &["update-ref", "SAVED_HEAD", &saved]);
     let reasons = bench.stays(&tree, CleanUpStanding::LookFirst).await;
     assert_eq!(reasons, [Reason::NoBranch { commits: 1 }]);
+    // Before 2.45 git can't list it, and its file says the same.
+    let git = PathBuf::from(git_in(&tree, &["rev-parse", "--absolute-git-dir"]));
+    if git.join("SAVED_HEAD").exists() {
+        fs::write(git.join("FETCH_HEAD"), format!("{empty}\tnot-for-merge\n")).unwrap();
+        assert!(hold::root_refs(&git).unwrap().contains(&saved));
+        assert!(!hold::root_refs(&git).unwrap().contains(&empty));
+    }
 }
 
 #[tokio::test]
@@ -193,8 +262,10 @@ async fn commits_only_a_remote_branch_names_are_kept_when_that_goes() {
     let wip = git_in(&tree, &["rev-parse", "HEAD"]);
     git_in(&tree, &["push", "-q", "origin", "HEAD:refs/heads/wip"]);
     quietly(&tree, &["checkout", "-q", "fix"]);
-    bench.look().await;
-    assert_eq!(bench.remove(&tree).await, None);
+    // Nobody here would know when that branch goes.
+    let reasons = bench.stays(&tree, CleanUpStanding::LookFirst).await;
+    assert_eq!(reasons, [Reason::NoBranch { commits: 1 }]);
+    bench.hold(&tree).await.unwrap();
     bench.repo.git(&["push", "-q", "origin", ":refs/heads/wip"]);
     bench.repo.git(&["fetch", "-q", "--prune"]);
     bench.repo.git(&["gc", "-q", "--prune=now"]);

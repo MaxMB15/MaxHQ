@@ -92,6 +92,7 @@ export const sampleCleanUp = (now = Date.now()): CleanUpList => {
 				bytes: 12_700_000_000,
 				build_bytes: 12_200_000_000,
 				clear_builds: true,
+				builds: ["node_modules", "target"],
 			}),
 			with_("checkout-flow", "in_use", [{ kind: "agent", title: "Checkout flow" }], {
 				landed: null,
@@ -165,6 +166,7 @@ const after = (list: CleanUpList, call: CleanUpCall, now: number): CleanUpList =
 								bytes: (one.bytes ?? 0) - (one.build_bytes ?? 0),
 								build_bytes: 0,
 								clear_builds: false,
+								builds: [],
 							}
 						: one
 				),
@@ -196,7 +198,7 @@ const after = (list: CleanUpList, call: CleanUpCall, now: number): CleanUpList =
 							...list.worktrees,
 							sampleWorktree(
 								name,
-								{ standing: "in_use", reasons: [{ kind: "recent" }] },
+								{ standing: "in_use", reasons: [{ kind: "recent" }], kept: true },
 								now
 							),
 						]
