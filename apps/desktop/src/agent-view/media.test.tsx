@@ -260,6 +260,47 @@ describe("videos in a reply", () => {
 	});
 });
 
+describe("a video you sent", () => {
+	const video: AttachmentRef = {
+		id: "v1",
+		name: "Screen recording.mov",
+		kind: "file",
+		bytes: 48_000_000,
+		mime: null,
+		path: "/attachments/a1/Screen recording.mov",
+		thumbnail: null,
+	};
+	const sent = (attachments: AttachmentRef[]) =>
+		item({ kind: "user_message", text: "It shakes", attachments, delivery: "sent" });
+
+	it("plays in its place on a click, with its name and size under it", async () => {
+		const transfers = fetches();
+		show(sent([video]), { source: transfers.source });
+		expect(transfers.media).not.toHaveBeenCalled();
+		expect(screen.getByText("Screen recording.mov")).toBeInTheDocument();
+		expect(screen.getByText("MOV, 48 MB")).toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole("button", { name: "Play Screen recording.mov" }));
+		expect(transfers.last()).toMatchObject({ path: video.path, limit: FULL_LIMIT });
+		await transfers.cached("ab.mov", 48_000_000);
+		expect(document.querySelector("video")).toHaveAttribute("src", cachedUrl("ab.mov"));
+		expect(screen.getByText("Screen recording.mov")).toBeInTheDocument();
+	});
+
+	it("downloads from another device, as any other file does", () => {
+		show(sent([video]), { source: fetches().source, remote: true });
+		expect(screen.getByRole("button", { name: /Download/ })).toBeInTheDocument();
+	});
+
+	it("stays a file when the webview has no player for it", () => {
+		show(sent([{ ...video, name: "clip.mkv", path: "/attachments/a1/clip.mkv" }]), {
+			source: fetches().source,
+		});
+		expect(screen.queryByRole("button", { name: /Play/ })).toBeNull();
+		expect(screen.getByText("clip.mkv")).toBeInTheDocument();
+	});
+});
+
 describe("pictures you sent", () => {
 	it("open whole on a click, with the preview while it comes", async () => {
 		const transfers = fetches();

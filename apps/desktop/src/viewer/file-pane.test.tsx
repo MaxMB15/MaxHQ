@@ -138,6 +138,26 @@ describe("a file pane", () => {
 		expect(document.querySelector("iframe")).toBeNull();
 	});
 
+	it("plays a video itself, and says so when the webview can't", async () => {
+		const sample = mockSource({ now: () => NOW, tick: false });
+		const url = "maxmedia://localhost/flow.mp4";
+		const media = vi.fn<DataSource["media"]>(async () => ({
+			status: "ok",
+			data: { kind: "cached", url, size: 48 },
+		}));
+		show("shots/flow.mp4", { ...sample, media });
+		const video = await waitFor(() => {
+			const found = document.querySelector("video");
+			if (!found) throw new Error("no video yet");
+			return found;
+		});
+		expect(video).toHaveAttribute("src", url);
+		expect(video).toHaveAttribute("controls");
+		expect(document.querySelector("iframe")).toBeNull();
+		fireEvent.error(video);
+		expect(screen.getByText("Couldn't play flow.mp4.")).toBeInTheDocument();
+	});
+
 	it("hands a picture the webview can't draw to the frame", async () => {
 		show("design/popover.png");
 		fireEvent.error(await screen.findByRole("img", { name: "popover.png" }));

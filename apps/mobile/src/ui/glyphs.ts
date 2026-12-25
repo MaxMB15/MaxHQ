@@ -40,6 +40,7 @@ export { default as FileMinus } from "lucide-react-native/icons/file-minus";
 export { default as FilePlus } from "lucide-react-native/icons/file-plus";
 export { default as FileSymlink } from "lucide-react-native/icons/file-symlink";
 export { default as FileText } from "lucide-react-native/icons/file-text";
+export { default as Film } from "lucide-react-native/icons/film";
 export { default as Folder } from "lucide-react-native/icons/folder";
 export { default as FolderGit2 } from "lucide-react-native/icons/folder-git-2";
 export { default as Gauge } from "lucide-react-native/icons/gauge";
@@ -63,6 +64,7 @@ export { default as MessageSquareText } from "lucide-react-native/icons/message-
 export { default as Paperclip } from "lucide-react-native/icons/paperclip";
 export { default as Pencil } from "lucide-react-native/icons/pencil";
 export { default as PencilLine } from "lucide-react-native/icons/pencil-line";
+export { default as Play } from "lucide-react-native/icons/play";
 export { default as Plug } from "lucide-react-native/icons/plug";
 export { default as RefreshCw } from "lucide-react-native/icons/refresh-cw";
 export { default as RotateCcw } from "lucide-react-native/icons/rotate-ccw";

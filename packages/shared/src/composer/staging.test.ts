@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 
 import type { AgentId, AttachmentRef, DeviceId, TransferId } from "../bindings";
 import type { ActionResult, TransferProgress } from "../data/source";
-import { EMPTY_VIEW } from "../view/replica";
+import { entities, link } from "../test/build";
+import { applySnapshot, EMPTY_VIEW } from "../view/replica";
 import { MAX_BYTES, TOO_LARGE } from "./limits";
 
 import {
@@ -22,6 +23,7 @@ import {
 	tooLargeText,
 	uploadPercent,
 	uploadText,
+	videoText,
 } from "./staging";
 
 const DEVICE = "device-1" as DeviceId;
@@ -120,8 +122,10 @@ describe("tooLarge", () => {
 		expect(tooLarge(null)).toBe(false);
 	});
 
-	it("names the limit in megabytes", () => {
-		expect(tooLargeText()).toBe("Too large to send from the phone yet (up to 8 MB)");
+	it("says why, with the limit in megabytes, and what to do", () => {
+		expect(tooLargeText()).toBe(
+			"Too large: maxd on the agent's device takes files up to 8 MB from the phone. Update maxd there to send larger ones."
+		);
 	});
 });
 
@@ -429,6 +433,64 @@ describe("createStaging, with the picker's copies", () => {
 	});
 });
 
+describe("createStaging, with a video", () => {
+	const POSTER = "data:image/jpeg;base64,AAAA";
+	const video = (size: number): PickedFile & { readonly gone: () => number } => {
+		let gone = 0;
+		return {
+			name: "Screen recording.mov",
+			mime: "video/quicktime",
+			size,
+			preview: POSTER,
+			length: 42_300,
+			path: "/caches/ImagePicker/1.mov.d/Screen recording.mov",
+			read: async () => new Uint8Array(size),
+			discard: () => (gone += 1),
+			gone: () => gone,
+		};
+	};
+
+	it("shows its length and size, and keeps its poster once it's on the device", async () => {
+		const { source, calls } = fakeSource();
+		const staging = createStaging(source, DEVICE, AGENT, keys);
+		const file = video(48_000_000);
+		staging.getState().addPicked(file, true);
+		expect(calls.uploads[0]?.args[2]).toEqual([file.path]);
+		const [waiting] = staging.getState().files;
+		expect(waiting).toMatchObject({ kind: "file", preview: POSTER });
+		expect(videoText(waiting!)).toBe("0:42, 48 MB");
+		calls.uploads[0]?.progress(12_000_000, 48_000_000);
+		expect(uploadText(staging.getState().files[0]!)).toBe("25% sent");
+
+		calls.uploads[0]?.finish(
+			staged({ ...ref("u1", "Screen recording.mov"), bytes: 48_000_000 })
+		);
+		const [ready] = await settled(staging);
+		expect(ready).toMatchObject({ state: "ready", preview: POSTER });
+		expect(videoText(ready!)).toBe("0:42, 48 MB");
+		expect(file.gone()).toBe(1);
+	});
+
+	it("says only its size when the phone can't tell its length", async () => {
+		const { source } = fakeSource();
+		const staging = createStaging(source, DEVICE, AGENT, keys);
+		staging.getState().addPicked({ ...video(2_000_000), length: null }, true);
+		expect(videoText(staging.getState().files[0]!)).toBe("2.0 MB");
+	});
+
+	it("turns one over 8 MiB away from a device that takes no uploads, and takes a small one", async () => {
+		const { source, calls } = fakeSource();
+		const staging = createStaging(source, DEVICE, AGENT, keys);
+		const big = video(MAX_PHONE_FILE + 1);
+		expect(staging.getState().addPicked(big, false)).toEqual({ refused: tooLargeText() });
+		expect(big.gone()).toBe(1);
+		staging.getState().addPicked(video(3), false);
+		await settled(staging);
+		expect(calls.uploads).toEqual([]);
+		expect(calls.pasted[0]?.slice(1, 3)).toEqual(["Screen recording.mov", "video/quicktime"]);
+	});
+});
+
 describe("clipboardFileOf", () => {
 	it("keeps the staged copy with its device", async () => {
 		const { source } = fakeSource();
@@ -458,5 +520,31 @@ describe("clipboardFileOf", () => {
 describe("takesFiles", () => {
 	it("is false for a device with no link", () => {
 		expect(takesFiles(EMPTY_VIEW, DEVICE)).toBe(false);
+	});
+
+	it("is false only for a device that said it takes none", () => {
+		const said = (transfers: boolean | null) =>
+			takesFiles(
+				applySnapshot({
+					seq: 1,
+					entities: entities({
+						links: [
+							link({
+								id: DEVICE,
+								device: DEVICE,
+								capabilities:
+									transfers === null
+										? null
+										: { transfers, tunnels: true, workspaces: true },
+							}),
+						],
+					}),
+				}),
+				DEVICE
+			);
+		expect(said(true)).toBe(true);
+		expect(said(false)).toBe(false);
+		// Its upload says what's wrong with the link.
+		expect(said(null)).toBe(true);
 	});
 });

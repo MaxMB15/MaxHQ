@@ -5,10 +5,12 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import { FULL_LIMIT } from "./media";
 import {
 	CODE_LIMIT,
 	editLine,
 	extensionOf,
+	isVideo,
 	localFileLink,
 	readLine,
 	VIEWER_EXTENSIONS,
@@ -34,6 +36,8 @@ describe("viewer files", () => {
 		["notes.txt", "code"],
 		["logs/run.log", "code"],
 		["shots/logo.svg", "image"],
+		["shots/flow.mp4", "video"],
+		["RPReplay_Final1734000000.MOV", "video"],
 	])("opens %s as %s", (path, kind) => {
 		expect(viewerKind(path)).toBe(kind);
 	});
@@ -51,6 +55,18 @@ describe("viewer files", () => {
 		"a.dwg",
 	])("leaves %s to the editor", (path) => {
 		expect(viewerKind(path)).toBeNull();
+	});
+
+	it("tells a video from its name, as maxd hands it on as a plain file", () => {
+		expect(isVideo({ name: "flow.mov", kind: "file" })).toBe(true);
+		expect(isVideo({ name: "flow.mkv", kind: "file" })).toBe(false);
+		expect(isVideo({ name: "notes.txt", kind: "file" })).toBe(false);
+		expect(isVideo({ name: "takes.mov", kind: "folder" })).toBe(false);
+	});
+
+	it("fetches a video as far as the app's cache takes one", () => {
+		expect(viewerLimit("shots/flow.mp4")).toBe(FULL_LIMIT);
+		expect(viewerLimit("shots/home.png")).toBe(VIEWER_LIMIT);
 	});
 
 	it("reads an extension from a path", () => {

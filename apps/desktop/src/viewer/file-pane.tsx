@@ -5,8 +5,8 @@
 // through the media cache, the way the timeline's pictures do. Markdown
 // draws with the app's own Markdown, and code and plain text draw as
 // read-only text with the chat's colors. An HTML page draws as a visual,
-// with its source a click away, and a picture zooms and pans as the
-// picture viewer's does. Every other kind goes to the
+// with its source a click away, a picture zooms and pans as the
+// picture viewer's does, and a video plays. Every other kind goes to the
 // viewer frame, a sandboxed page on an opaque origin with no network, which gets
 // the bytes in a message and draws them. The header names the file, goes to
 // another in the agent's folder and opens this one in an editor.
@@ -293,6 +293,24 @@ const PictureFile = ({
 	);
 };
 
+/** A video with the webview's own controls, or why it doesn't play. */
+const VideoFile = ({ url, path }: { url: string; path: string }) => {
+	const { t } = useI18n();
+	const [failed, setFailed] = useState(false);
+	const name = nameOf(path);
+	if (failed) return <Empty>{t("Couldn't play {{name}}.", { name })}</Empty>;
+	return (
+		<video
+			src={url}
+			controls
+			preload="metadata"
+			aria-label={name}
+			onError={() => setFailed(true)}
+			className="size-full bg-media"
+		/>
+	);
+};
+
 /** What the pane shows below its header, as the file's fetch stands. */
 const Body = ({ agent, path }: { agent: AgentId; path: string }) => {
 	const { t } = useI18n();
@@ -411,6 +429,8 @@ const Body = ({ agent, path }: { agent: AgentId; path: string }) => {
 							theme={theme}
 						/>
 					);
+				case "video":
+					return <VideoFile key={media.url} url={media.url} path={path} />;
 				default:
 					// A new theme opens the file again in a new frame.
 					return (

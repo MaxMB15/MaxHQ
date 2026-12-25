@@ -48,6 +48,25 @@ When a screen runs into a problem, it says what went wrong, with Go back, Try ag
 
 The phone reaches each device through maxd, the same service the desktop app uses. Some of these need Let this phone do everything; see below.
 
+## Send photos, videos and files from the phone
+
+<!-- id: phones/attach -->
+
+Show an agent what you see, such as a screen recording of a bug. The agent gets each file at a path on its own device, so it can open it with its tools.
+
+1. In an agent's conversation, tap the paper clip, **Attach**.
+2. Choose one:
+   - **Photos and videos** opens the phone's library. Pick as many as you like.
+   - **Take photo** opens the camera. It takes photos only. To send a video, record it with the phone's Camera app and pick it from the library.
+   - **Choose file** opens the phone's files, for any kind of file.
+3. Write your message and send it.
+
+- Each file shows above the text while it uploads, a video with a picture from it, its length and its size. The X takes one out, also while it uploads. A message you send early goes once its files are ready.
+- A file that's only in iCloud downloads to the phone first. The composer says **Getting it ready** meanwhile, and the X beside it stops waiting.
+- A video goes as it was recorded. A HEIC photo goes as a JPEG, which every agent can read.
+- One message carries up to 2 GB. A device with a very old maxd takes files up to 8 MB from the phone. If a file is refused for that, update maxd on that device.
+- In the conversation, tap a video to play it. One over about 270 MB waits for **Show anyway**.
+
 ## Search every conversation on the phone
 
 <!-- id: phones/search -->

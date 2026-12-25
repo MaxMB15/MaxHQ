@@ -19,8 +19,9 @@ import expo.modules.kotlin.modules.ModuleDefinition
 /**
  * What the Android app needs from the system beyond what Expo's modules
  * give: handing a file to another app, handing a downloaded APK to the
- * installer, and the PDF view. The iPhone has these from its own share
- * sheet and web view, so this module is Android's only. It sits in the
+ * installer, how a picked video looks, and the PDF view. The iPhone has
+ * these from its own share sheet, web view and media module, so this module
+ * is Android's only. It sits in the
  * push module, which is already the app's Android-only native code.
  */
 class MaxhqAndroidModule : Module() {
@@ -65,6 +66,10 @@ class MaxhqAndroidModule : Module() {
         throw NoInstallerException(error)
       }
     }
+
+    // The length of the video at a path in milliseconds, and its poster as
+    // a data URL, within `edge` pixels either way.
+    AsyncFunction("videoLook") { path: String, edge: Double -> videoLook(path, edge.toInt()) }
 
     View(PdfView::class) {
       Events("onError")

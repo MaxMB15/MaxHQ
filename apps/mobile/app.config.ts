@@ -100,11 +100,12 @@ const config: ExpoConfig = {
 				granularPermissions: [],
 			},
 		],
-		// Photos and files you attach to a message. Nothing is recorded.
+		// Photos, videos and files you attach to a message. Nothing is recorded.
 		[
 			"expo-image-picker",
 			{
-				photosPermission: "Allow MaxHQ to read the photos you choose to send to an agent.",
+				photosPermission:
+					"Allow MaxHQ to read the photos and videos you choose to send to an agent.",
 				cameraPermission:
 					"Allow MaxHQ to use the camera to scan the pairing code your Mac shows and to take photos you send to an agent.",
 				microphonePermission: false,

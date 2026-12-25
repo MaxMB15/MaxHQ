@@ -6,7 +6,7 @@
 // with a button under it that copies the reply and, on the last one of a
 // turn, More, which forks the agent from there. More under a message of
 // yours that started a turn takes the agent back to it. A picture in either
-// opens whole on a tap. A file you placed in your message's text carries
+// opens whole on a tap, and a video plays on one. A file you placed in your message's text carries
 // the number its pill shows. A pill in what you sent opens its agent, note,
 // pull request, visual or picture on a tap, and words you select in a reply
 // go in the box below as a quote.
@@ -41,6 +41,7 @@ import {
 	sentFilesLine,
 } from "@maxhq/shared/agent-view/format";
 import { canRewind } from "@maxhq/shared/agent-view/rewind";
+import { isVideo } from "@maxhq/shared/agent-view/viewer-files";
 import type {
 	AttachmentId,
 	AttachmentRef,
@@ -59,8 +60,18 @@ import { VisualOriginContext } from "@maxhq/shared/visuals/origin";
 
 import type { Screens } from "../../navigation";
 import { useServices, useSteadyView, useView } from "../../services";
-import { color, radius, size } from "../../theme";
-import { Check, CircleAlert, Copy, File, FileText, Folder, ImageIcon } from "../../ui/glyphs";
+import { color, radius, size, tint } from "../../theme";
+import {
+	Check,
+	CircleAlert,
+	Copy,
+	File,
+	FileText,
+	Film,
+	Folder,
+	ImageIcon,
+	Play,
+} from "../../ui/glyphs";
 import { opensInBrowser, withCaret } from "../../ui/markdown";
 import { showSheet } from "../../ui/choose";
 import { ActivityDot, Spinner } from "../../ui/Dot";
@@ -114,13 +125,44 @@ const metaOf = (file: AttachmentRef, number: number | undefined): string =>
 				size: formatBytes(file.bytes),
 			});
 
-const FileChip = ({ file, number }: { file: AttachmentRef; number: number | undefined }) => {
-	const { t } = useI18n();
+/** Opens a file on the File screen, which gives the size, with Save or Share, of one the phone can't draw. */
+const useOpenFile = (file: AttachmentRef) => {
 	const { agent } = useFeed();
 	const navigation = useNavigation<NativeStackNavigationProp<Screens>>();
+	return () => navigation.navigate("File", { agent, path: file.path });
+};
+
+// A video as a frame to tap, which plays it. Nothing of it comes from the
+// device before that, since even its size makes the device read the whole
+// file.
+const VideoCard = ({ file }: { file: AttachmentRef }) => {
+	const { t } = useI18n();
+	const open = useOpenFile(file);
+	return (
+		<Pressable
+			accessibilityRole="button"
+			accessibilityLabel={t("Play {{label}}", { label: file.name })}
+			onPress={open}
+			style={({ pressed }) => [styles.video, pressed && styles.pressed]}
+		>
+			<View style={styles.play}>
+				<Play size={18} strokeWidth={2.2} color={color.terminal} />
+			</View>
+			<View style={styles.videoStrip}>
+				<Film size={12} strokeWidth={1.9} color={color.terminal} />
+				<Text numberOfLines={1} ellipsizeMode="middle" style={styles.videoName}>
+					{file.name}
+				</Text>
+				<Text style={styles.videoMeta}>{formatBytes(file.bytes)}</Text>
+			</View>
+		</Pressable>
+	);
+};
+
+const FileChip = ({ file, number }: { file: AttachmentRef; number: number | undefined }) => {
+	const { t } = useI18n();
 	const Icon = FILE_ICON[file.kind];
-	// The screen gives the size, with Save or Share, of a file the phone can't draw.
-	const open = () => navigation.navigate("File", { agent, path: file.path });
+	const open = useOpenFile(file);
 	return (
 		<Pressable
 			accessibilityRole="button"
@@ -144,7 +186,7 @@ const FileChip = ({ file, number }: { file: AttachmentRef; number: number | unde
 	);
 };
 
-// The pictures in a row above the other files.
+// The pictures in a row above the videos, and the other files under them.
 const Attachments = ({
 	files,
 	numbers,
@@ -154,7 +196,8 @@ const Attachments = ({
 	numbers?: ReadonlyMap<AttachmentId, number>;
 }) => {
 	const { agent } = useFeed();
-	const others = files.filter((file) => file.kind !== "image");
+	const videos = files.filter(isVideo);
+	const others = files.filter((file) => file.kind !== "image" && !isVideo(file));
 	return (
 		<>
 			<PictureThumbs
@@ -162,6 +205,9 @@ const Attachments = ({
 				files={files.filter((file) => file.kind === "image")}
 				numbers={numbers}
 			/>
+			{videos.map((file) => (
+				<VideoCard key={file.id} file={file} />
+			))}
 			{others.length > 0 ? (
 				<View style={styles.chips}>
 					{others.map((file) => (
@@ -437,6 +483,43 @@ const styles = StyleSheet.create({
 	time: { color: color.mutedForeground, fontSize: size.pill, fontVariant: ["tabular-nums"] },
 	mineFoot: { flexDirection: "row", alignItems: "center", gap: 10, paddingRight: 4 },
 	timeTheirs: { paddingLeft: 4 },
+	video: {
+		width: 224,
+		maxWidth: "100%",
+		aspectRatio: 16 / 9,
+		alignItems: "center",
+		justifyContent: "center",
+		overflow: "hidden",
+		borderRadius: radius.md,
+		borderWidth: StyleSheet.hairlineWidth,
+		borderColor: color.input,
+		backgroundColor: color.canvas,
+	},
+	play: {
+		width: 44,
+		height: 44,
+		alignItems: "center",
+		justifyContent: "center",
+		// The triangle's weight sits left of its box's middle.
+		paddingLeft: 3,
+		marginBottom: 16,
+		borderRadius: 22,
+		backgroundColor: tint("#000000", 0.55),
+	},
+	videoStrip: {
+		position: "absolute",
+		left: 0,
+		right: 0,
+		bottom: 0,
+		flexDirection: "row",
+		alignItems: "center",
+		gap: 6,
+		paddingHorizontal: 8,
+		paddingVertical: 4,
+		backgroundColor: tint("#000000", 0.6),
+	},
+	videoName: { flexShrink: 1, flexGrow: 1, color: color.terminal, fontSize: size.tiny },
+	videoMeta: { color: color.terminal, fontSize: size.tiny, fontVariant: ["tabular-nums"] },
 	chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 	update: {
 		alignSelf: "flex-start",

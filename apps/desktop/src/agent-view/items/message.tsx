@@ -6,13 +6,13 @@
 // in a frame, and the agent's reply as Markdown across the column, with a
 // button under it that copies the reply and, on the last one of a turn, one
 // that forks the agent from there. A picture in either opens whole on a
-// click. A file you placed in your message's text
+// click, and a video plays in its place. A file you placed in your message's text
 // carries the number its pill shows, and an agent's excerpt goes to the
 // agent without showing as a file. An update the agent posts while it
 // keeps working shows as a card with a primary edge. Each is an article
 // under a heading only a screen reader hears, which says who wrote it.
 
-import { File, FileText, Folder, Image, PencilLine, Split } from "lucide-react";
+import { File, FileText, Film, Folder, Image, PencilLine, Split } from "lucide-react";
 import { type ComponentProps, useId, useMemo, useRef } from "react";
 import { useStore } from "zustand";
 
@@ -47,7 +47,9 @@ import {
 	saidBy,
 	sentFilesLine,
 } from "@maxhq/shared/agent-view/format";
+import { isVideo } from "@maxhq/shared/agent-view/viewer-files";
 import { Markdown } from "../markdown";
+import { DeviceVideo } from "../markdown-media";
 import { CommandsFor } from "../inline-command";
 import { PictureSet } from "../picture-set";
 import { PictureThumb } from "../picture-viewer";
@@ -148,7 +150,29 @@ const NumberedThumb = ({ file, number }: { file: AttachmentRef; number: number |
 	);
 };
 
-// The pictures in a row above the other files.
+// A video with its player, and under it what a file's chip has: its name and
+// size, to drag out as a file, and its download from another device.
+const VideoFile = ({ file, remote }: { file: AttachmentRef; remote: boolean }) => {
+	useI18n();
+	const drag = useFileDrag(file);
+	return (
+		<div className="flex w-80 max-w-full min-w-0 flex-col gap-1">
+			<DeviceVideo path={file.path} name={file.name} captioned={false} />
+			<div
+				{...drag}
+				title={file.path}
+				className="flex min-h-[22px] min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground"
+			>
+				<Film size={12} strokeWidth={1.9} aria-hidden className="shrink-0" />
+				<span className="truncate text-foreground">{file.name}</span>
+				<span className="shrink-0">{attachmentMeta(file)}</span>
+				{remote ? <DownloadButton path={file.path} name={file.name} /> : null}
+			</div>
+		</div>
+	);
+};
+
+// The pictures in a row above the videos, and the other files under them.
 const Attachments = ({
 	files,
 	numbers,
@@ -160,7 +184,8 @@ const Attachments = ({
 	useI18n();
 	const { remote } = useRow();
 	const images = files.filter((a) => a.kind === "image");
-	const others = files.filter((a) => a.kind !== "image");
+	const videos = files.filter(isVideo);
+	const others = files.filter((a) => a.kind !== "image" && !isVideo(a));
 	return (
 		<>
 			{images.length > 0 ? (
@@ -176,6 +201,9 @@ const Attachments = ({
 					</div>
 				</PictureSet>
 			) : null}
+			{videos.map((file) => (
+				<VideoFile key={file.id} file={file} remote={remote} />
+			))}
 			{others.length > 0 ? (
 				<div className="flex flex-wrap gap-2">
 					{others.map((file) => (
