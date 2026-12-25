@@ -20,19 +20,26 @@
 //
 // It prints the plan as JSON, or with --output github as key=value lines for
 // $GITHUB_OUTPUT. --run runs the checks instead, --full runs all of them, and
-// --ci counts .github/ among the files that change everything. CI works the
+// --ci counts the workflows among the files that change everything. CI works the
 // plan out once and hands it to its jobs: BUILDS says which apps they pack,
 // and --plan <file> --run --no-rust runs its TypeScript and script checks.
+// --without <package> leaves out one package's tests there, and --only
+// <package> --shard 1/3 runs a third of them.
+//
+// --near is what the commit hook asks for: the lint and types of what the
+// paths are part of, and only the tests beside them. What else they could
+// break is CI's to find.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, relative, resolve, sep } from "node:path";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { basename, dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
 // A change to one of these runs every check. A path ending in / covers its
-// folder, and * matches within one name. A `ci` entry only counts in CI.
+// folder, and * matches within one name. A `ci` entry only counts in CI, and
+// a `types` one can change the types a TypeScript package sees.
 export const FULL = [
 	// Workspace members, shared dependency versions, lints and profiles.
 	{ path: "Cargo.toml" },
@@ -43,16 +50,18 @@ export const FULL = [
 	// cargo deny's rules.
 	{ path: "deny.toml" },
 	// The root scripts, the lockfile, the package list and its patches.
-	{ path: "package.json" },
-	{ path: "pnpm-lock.yaml" },
-	{ path: "pnpm-workspace.yaml" },
-	{ path: "patches/" },
+	{ path: "package.json", types: true },
+	{ path: "pnpm-lock.yaml", types: true },
+	{ path: "pnpm-workspace.yaml", types: true },
+	{ path: "patches/", types: true },
 	// The one ESLint config for every package.
 	{ path: "eslint.config.mjs" },
 	// This map. A mistake here could skip a check.
 	{ path: "scripts/affected.mjs" },
-	// The workflows. Locally an edit to one only needs formatting.
-	{ path: ".github/", ci: true },
+	// The workflows, but not the docs and forms beside them. Locally an edit to
+	// one only needs formatting.
+	{ path: ".github/workflows/", ci: true },
+	{ path: ".github/actions/", ci: true },
 	// Line endings, which only change in a fresh checkout, such as CI's
 	// Windows one.
 	{ path: ".gitattributes", ci: true },
@@ -78,6 +87,13 @@ export const HIDDEN = [
 	// maxhq-workflow's spec test checks the examples against them.
 	{ from: "spec/workflow/v1/*.json", crates: ["maxhq-protocol", "maxhq-workflow"] },
 	{ from: "spec/workflow/v1/examples/", crates: ["maxhq-workflow"] },
+	// maxhq-core has the next release key built in, and its tests and the Tauri
+	// crate's check a release list signed for tests. maxd keeps all of them.
+	{ from: "crates/daemon/src/fleet/next-release-key.pub", crates: ["maxhq-core"] },
+	{
+		from: "crates/daemon/src/fleet/release/test-only/",
+		crates: ["maxhq-core", "maxhq-desktop"],
+	},
 	// maxd's owner words test reads every locale's shared.json.
 	{ from: "packages/shared/src/i18n/locales/", crates: ["maxd"] },
 	// The Tauri crate's generated test compares the bindings it writes.
@@ -107,10 +123,12 @@ export const HIDDEN = [
 		from: "packages/shared/src/i18n/locales/*/desktop.json",
 		tests: ["scripts/release/mac-maxd.test.mjs"],
 	},
-	// The content policy test imports the app's config. The Tauri crate's
-	// folder otherwise counts as Rust only.
+	// The content policy test imports the app's config, and a maxd test
+	// compares the update key in it with maxd's. The Tauri crate's folder
+	// otherwise counts as Rust only.
 	{
 		from: "apps/desktop/src-tauri/tauri.conf.json",
+		crates: ["maxd"],
 		tests: ["apps/desktop/src/app/content-policy.test.ts"],
 	},
 	// The phone's diagram test reads the desktop's colors with readFileSync,
@@ -119,8 +137,16 @@ export const HIDDEN = [
 		from: "apps/desktop/src/styles/globals.css",
 		tests: ["apps/mobile/src/features/diagrams/pages.test.ts"],
 	},
-	// The native test reads the phone's build scripts as text.
-	{ from: "apps/mobile/scripts/*.ts", tests: ["apps/mobile/scripts/native.test.ts"] },
+	// The native test reads the phone's build scripts as text, and the release
+	// steps' test runs them as the signing jobs do.
+	{
+		from: "apps/mobile/scripts/*.ts",
+		tests: ["apps/mobile/scripts/native.test.ts", "scripts/release/release-steps.test.mjs"],
+	},
+	// The site's translation test looks through all of its source for strings,
+	// and checks them with the script that checks the apps'.
+	{ from: "site/src/", tests: ["site/src/i18n.test.ts"] },
+	{ from: "scripts/check-translations.mjs", tests: ["site/src/i18n.test.ts"] },
 ];
 
 // The CI jobs that build an app, and what reaches each build: one of its
@@ -161,6 +187,11 @@ export const BUILDS = {
 
 // Crates CI's rust-windows job leaves out, since no phone runs Windows.
 export const NOT_ON_WINDOWS = ["maxhq-mobile"];
+
+// maxd's own tests take as long to build and run as all the others together.
+// CI runs them in a job of their own on macOS and Windows, and a commit
+// leaves them to CI.
+const OWN_JOB = { crate: "maxd", tests: "--bin maxd" };
 
 // Changes to the pre-commit hook run its own tests.
 const HOOK_TESTS = ["scripts/install-hooks.test.mjs"];
@@ -240,6 +271,13 @@ export const readWorkspace = (root = ROOT) => {
 			name: pkg.name,
 			dir: posix(relative(root, dirname(pkg.manifest_path))),
 			deps: pkg.dependencies,
+			// What cargo test runs: the library's tests, a program's or a
+			// file's under tests/. Examples and build scripts have none.
+			tests: pkg.targets
+				.filter((target) => target.test)
+				.map(({ kind: [kind], name }) =>
+					kind === "bin" || kind === "test" ? `--${kind} ${name}` : "--lib"
+				),
 		}));
 	const byDir = new Map(crates.map((crate) => [crate.dir, crate.name]));
 	const crateUsers = new Map();
@@ -280,7 +318,7 @@ export const readWorkspace = (root = ROOT) => {
 
 	return {
 		root,
-		crates: crates.map(({ name, dir }) => ({ name, dir })),
+		crates: crates.map(({ name, dir, tests }) => ({ name, dir, tests })),
 		crateUsers,
 		packages: packages.map(({ name, dir }) => ({ name, dir })),
 		packageUsers,
@@ -424,6 +462,92 @@ export const affected = (paths, workspace, options = {}) => {
 	};
 };
 
+// The names a test file imports things by: "./rows", "@/sidebar/rows.css?raw".
+const IMPORTED = /(?:from|import)\s*\(?\s*["']([^"']+)["']/g;
+
+/**
+ * The test files beside `path` that import it, or `path` itself when it's a
+ * test. Only its own folder counts: CI runs every test the change reaches.
+ */
+const testsBeside = (path, root) => {
+	if (TEST_FILE.test(path)) return existsSync(resolve(root, path)) ? [path] : [];
+	const dir = dirname(path);
+	if (!existsSync(resolve(root, dir))) return [];
+	const [file, stem] = [basename(path), basename(path).replace(/\.[^.]+$/, "")];
+	return readdirSync(resolve(root, dir))
+		.filter((name) => TEST_FILE.test(name))
+		.map((name) => `${dir}/${name}`)
+		.filter((test) =>
+			[...readFileSync(resolve(root, test), "utf8").matchAll(IMPORTED)].some(([, from]) =>
+				[file, stem].includes(basename(from.replace(/\?.*$/, "")))
+			)
+		);
+};
+
+/**
+ * Which of its crate's tests sit beside a Rust file, as filters for cargo
+ * test: the module's own, and the ones named after it in the tests of the
+ * module it's in. `inner` is the path in the crate, such as
+ * src/session/saves.rs. Empty for a file no module comes from.
+ */
+export const rustTestsBeside = (inner) => {
+	if (!/^src\/.*\.rs$/.test(inner)) return [];
+	const names = inner.slice("src/".length, -".rs".length).split("/");
+	if (["mod", "lib", "main"].includes(names.at(-1))) names.pop();
+	if (names.includes("tests")) return [`${names.join("::")}::`];
+	const own = [...names, "tests", ""].join("::");
+	if (names.length < 2) return [own];
+	return [own, [...names.slice(0, -1), "tests", names.at(-1), ""].join("::")];
+};
+
+/**
+ * The checks a commit waits for: clippy on the crates `paths` are in, types
+ * in the packages they reach, and the tests beside them, but for maxd's. A
+ * file that changes everything reaches the types of every package, if it can
+ * change them, but no crate it isn't in. `ci` is the plan CI makes of the same paths.
+ */
+export const near = (paths, workspace) => {
+	const ci = affected(paths, workspace, { ci: true });
+	const typed = (path) => {
+		const wide = FULL.find((entry) => matches(entry.path, path));
+		return !wide || wide.types;
+	};
+	const reached = affected(paths.filter(typed), workspace).ts;
+	const crates = new Set();
+	const rustTests = new Set();
+	const tests = new Set();
+	for (const path of paths) {
+		const crate = owner(workspace.crates, path);
+		if (crate) {
+			crates.add(crate.name);
+			if (crate.name === OWN_JOB.crate) continue;
+			for (const one of rustTestsBeside(path.slice(crate.dir.length + 1))) rustTests.add(one);
+		} else if (path.startsWith(".githooks/")) for (const file of HOOK_TESTS) tests.add(file);
+		else for (const file of testsBeside(path, workspace.root)) tests.add(file);
+	}
+	const inPackage = (dir) => [...tests].filter((file) => file.startsWith(`${dir}/`)).sort();
+	const ts = {};
+	for (const { dir, name } of workspace.packages) {
+		const typecheck = reached[dir]?.typecheck ?? false;
+		const beside = inPackage(dir);
+		if (typecheck || beside.length > 0) ts[dir] = { name, typecheck, tests: beside };
+	}
+	const rust = workspace.crates.map((crate) => crate.name).filter((name) => crates.has(name));
+	const scripts = [...tests].filter((file) => !owner(workspace.packages, file)).sort();
+	return {
+		near: true,
+		ci,
+		full: false,
+		reason: "",
+		rust,
+		rustTests: [...rustTests].sort(),
+		ts,
+		scripts,
+		builds: [],
+		formatOnly: rust.length + scripts.length + Object.keys(ts).length === 0,
+	};
+};
+
 const git = (root, args, env) =>
 	execFileSync("git", args, {
 		cwd: root,
@@ -458,11 +582,41 @@ export const changedFiles = (root, { staged = false, since, env = process.env })
 	];
 };
 
+/**
+ * The jobs that share the tests of the crates `names`, as cargo test's flags
+ * for each: maxd's own tests, and every other target, by name. `halve` is a
+ * filter that puts maxd's own tests in two jobs: the ones it picks, and all
+ * that it doesn't.
+ */
+export const testJobs = (names, workspace, { halve } = {}) => {
+	const rest = new Set();
+	let own = false;
+	for (const { name, tests } of workspace.crates.filter((crate) => names.includes(crate.name)))
+		for (const flag of tests)
+			if (name === OWN_JOB.crate && flag === OWN_JOB.tests) own = true;
+			else rest.add(flag);
+	const { crate, tests } = OWN_JOB;
+	const maxd = halve
+		? [
+				{ name: `${crate}, ${halve.replace(/:+$/, "")}`, targets: `${tests} -- ${halve}` },
+				{ name: `${crate}, others`, targets: `${tests} -- --skip ${halve}` },
+			]
+		: [{ name: crate, targets: tests }];
+	return [
+		...(own ? maxd : []),
+		...(rest.size > 0 ? [{ name: "rest", targets: [...rest].sort().join(" ") }] : []),
+	];
+};
+
+// Starting git is slow on Windows, so maxd's tests take twice as long to run
+// there as to build. This picks a little under half of them by time.
+const HALF_ON_WINDOWS = "session::";
+
 const yesNo = (value) => (value ? "true" : "false");
 const short = (dir) => dir.split("/").pop();
 
 /** The plan as key=value lines for $GITHUB_OUTPUT. */
-export const githubOutput = (plan) => {
+export const githubOutput = (plan, workspace = readWorkspace()) => {
 	const dirs = Object.keys(plan.ts);
 	const picked = (names) => names.map((name) => `-p ${name}`).join(" ");
 	const windows = plan.rust.filter((name) => !NOT_ON_WINDOWS.includes(name));
@@ -472,12 +626,17 @@ export const githubOutput = (plan) => {
 		["rust", yesNo(plan.rust.length > 0)],
 		["crates", plan.rust.join(" ")],
 		["cargo_args", plan.full ? "--workspace" : picked(plan.rust)],
+		["test_jobs", JSON.stringify(testJobs(plan.rust, workspace))],
 		["rust_windows", yesNo(windows.length > 0)],
 		[
 			"windows_cargo_args",
 			plan.full
 				? ["--workspace", ...NOT_ON_WINDOWS.map((name) => `--exclude ${name}`)].join(" ")
 				: picked(windows),
+		],
+		[
+			"windows_test_jobs",
+			JSON.stringify(testJobs(windows, workspace, { halve: HALF_ON_WINDOWS })),
 		],
 		["desktop_build", yesNo(plan.builds.includes("desktop"))],
 		["android_build", yesNo(plan.builds.includes("android"))],
@@ -520,9 +679,11 @@ export const summary = (plan, workspace) => {
 		const what = [];
 		if (typecheck) what.push("typecheck");
 		if (tests === "all") what.push("all tests");
+		else if (plan.near && tests.length > 0)
+			what.push(count(tests.length, "test file", "test files"));
 		else if (tests.length > 0)
 			what.push(`tests related to ${count(tests.length, "file", "files")}`);
-		parts.push(`${short(dir)} (${what.join(", ")})`);
+		if (what.length > 0) parts.push(`${short(dir)} (${what.join(", ")})`);
 	}
 	if (plan.scripts === "all") parts.push("scripts (all tests)");
 	else if (plan.scripts.length > 0)
@@ -530,8 +691,25 @@ export const summary = (plan, workspace) => {
 	return `checks: ${parts.join("; ")}`;
 };
 
-/** The commands that carry out `plan`, cheapest first, as [command, args]. */
-export const commands = (plan, root = ROOT) => {
+/** One line that says what a commit leaves to CI, or nothing when that's nothing. */
+export const leftToCi = ({ ci }) => {
+	if (ci.full) return `left to CI: every check (${ci.reason})`;
+	const parts = [];
+	if (ci.rust.length > 0)
+		parts.push(`the tests of ${ci.rust.join(", ")} on Linux, macOS and Windows`);
+	const tested = Object.keys(ci.ts).filter((dir) => ci.ts[dir].tests.length > 0);
+	if (tested.length > 0)
+		parts.push(`every test the change reaches in ${tested.map(short).join(", ")}`);
+	if (ci.scripts.length > 0) parts.push("the scripts' tests");
+	if (ci.builds.length > 0) parts.push(`the ${ci.builds.join(" and ")} app builds`);
+	return parts.length > 0 ? `left to CI: ${parts.join("; ")}` : "";
+};
+
+/**
+ * The commands that carry out `plan`, cheapest first, as [command, args].
+ * `shard`, such as 1/3, runs that part of the packages' test files.
+ */
+export const commands = (plan, root = ROOT, shard = undefined) => {
 	if (plan.full)
 		return [
 			["pnpm", ["typecheck"]],
@@ -545,22 +723,20 @@ export const commands = (plan, root = ROOT) => {
 	const typed = Object.keys(plan.ts).filter((dir) => plan.ts[dir].typecheck);
 	if (typed.length > 0)
 		steps.push(["pnpm", [...typed.flatMap((dir) => ["--filter", `./${dir}`]), "typecheck"]]);
+	const part = shard ? [`--shard=${shard}`] : [];
 	for (const [dir, { tests }] of Object.entries(plan.ts)) {
-		if (tests === "all") steps.push(["pnpm", ["--filter", `./${dir}`, "test"]]);
+		const vitest = (...args) => ["pnpm", ["--filter", `./${dir}`, "exec", "vitest", ...args]];
+		if (tests === "all") steps.push(vitest("run", ...part));
 		else if (tests.length > 0)
-			steps.push([
-				"pnpm",
-				[
-					"--filter",
-					`./${dir}`,
-					"exec",
-					"vitest",
+			steps.push(
+				vitest(
 					"related",
 					"--run",
 					"--passWithNoTests",
-					...tests.map((file) => resolve(root, file)),
-				],
-			]);
+					...part,
+					...tests.map((file) => resolve(root, file))
+				)
+			);
 	}
 	if (plan.scripts === "all") steps.push(["pnpm", ["test:scripts"]]);
 	else if (plan.scripts.length > 0) steps.push(["node", ["--test", ...plan.scripts]]);
@@ -570,15 +746,49 @@ export const commands = (plan, root = ROOT) => {
 			"cargo",
 			["clippy", ...picked, "--all-targets", "--locked", "--", "-D", "warnings"],
 		]);
-		steps.push(["cargo", ["test", ...picked, "--locked"]]);
+		// The filters pick tests in any of the crates, so a module that two
+		// of them have runs in both.
+		const only = plan.near ? ["--", ...plan.rustTests] : [];
+		if (only.length !== 1) steps.push(["cargo", ["test", ...picked, "--locked", ...only]]);
 	}
 	return steps;
 };
 
-const usage = `usage: node scripts/affected.mjs [--staged | --since <ref> | --full | --plan <file> | <paths...>]
-                                [--ci] [--run [--no-rust] | --output json|github]`;
+/**
+ * What one of CI's jobs runs of `plan`: all but the crates, which have jobs
+ * of their own, less the tests of the package `without`, or only the tests
+ * of the package `only`. Read as a plan that isn't full, the rest of a full
+ * plan runs the same checks as `pnpm test` does.
+ */
+export const partOf = (plan, { without, only }) => {
+	const ts = {};
+	for (const [dir, entry] of Object.entries(plan.ts)) {
+		if (only === undefined) ts[dir] = dir === without ? { ...entry, tests: [] } : entry;
+		else if (dir === only) ts[dir] = { ...entry, typecheck: false };
+	}
+	const scripts = only ? [] : plan.scripts;
+	return {
+		...plan,
+		full: false,
+		rust: [],
+		ts,
+		scripts,
+		formatOnly: Object.keys(ts).length === 0 && scripts.length === 0,
+	};
+};
 
-const EXAMPLES = { "--since": "origin/dev", "--output": "github", "--plan": "plan.json" };
+const usage = `usage: node scripts/affected.mjs [--staged | --since <ref> | --full | --plan <file> | <paths...>]
+                                [--ci | --near] [--output json|github |
+                                --run [--no-rust] [--without <package> | --only <package>] [--shard <n/of>]]`;
+
+const EXAMPLES = {
+	"--since": "origin/dev",
+	"--output": "github",
+	"--plan": "plan.json",
+	"--without": "apps/desktop",
+	"--only": "apps/desktop",
+	"--shard": "1/3",
+};
 
 const parse = (argv) => {
 	const options = { paths: [], output: "json" };
@@ -587,6 +797,7 @@ const parse = (argv) => {
 		if (arg === "--staged") options.staged = true;
 		else if (arg === "--full") options.full = true;
 		else if (arg === "--ci") options.ci = true;
+		else if (arg === "--near") options.near = true;
 		else if (arg === "--run") options.run = true;
 		else if (arg === "--no-rust") options.noRust = true;
 		else if (arg in EXAMPLES) {
@@ -620,30 +831,24 @@ const main = () => {
 			options.staged || options.since
 				? changedFiles(ROOT, options)
 				: options.paths.map((path) => posix(relative(ROOT, resolve(path))));
-		plan = paths
-			? affected(paths, workspace, { ci: options.ci })
-			: fullPlan(workspace, `can't find where HEAD left ${options.since}`);
+		if (!paths) plan = fullPlan(workspace, `can't find where HEAD left ${options.since}`);
+		else if (options.near) plan = near(paths, workspace);
+		else plan = affected(paths, workspace, { ci: options.ci });
 	}
 
 	if (!options.run) {
 		process.stdout.write(
 			options.output === "github"
-				? githubOutput(plan)
+				? githubOutput(plan, workspace)
 				: `${JSON.stringify(plan, null, "\t")}\n`
 		);
 		return;
 	}
-	// CI checks the crates in jobs of their own. Read as a plan that isn't
-	// full, the rest of a full plan runs the same checks as `pnpm test` does.
-	if (options.noRust)
-		plan = {
-			...plan,
-			full: false,
-			rust: [],
-			formatOnly: Object.keys(plan.ts).length === 0 && plan.scripts.length === 0,
-		};
+	if (options.noRust || options.without || options.only) plan = partOf(plan, options);
 	console.log(summary(plan, workspace));
-	for (const [command, args] of commands(plan)) {
+	const left = plan.near && leftToCi(plan);
+	if (left) console.log(left);
+	for (const [command, args] of commands(plan, ROOT, options.shard)) {
 		console.log(`$ ${command} ${args.join(" ")}`);
 		// pnpm is a .cmd file on Windows, which only a shell can start.
 		const result = spawnSync(command, args, {

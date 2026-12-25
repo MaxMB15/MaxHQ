@@ -8,6 +8,14 @@ description: >-
   script only if pnpm-workspace.yaml allows it, and stops on one it doesn't list.
   It also stops on a locked version newer than the minimumReleaseAge set there.
 
+inputs:
+  cache:
+    description: >-
+      'false' to leave pnpm's store out of the cache. A release's jobs do: what
+      they'd save under their tag, no later run could restore, and saving it
+      takes a Mac minutes.
+    default: "true"
+
 runs:
   using: composite
   steps:
@@ -19,7 +27,7 @@ runs:
       uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
       with:
         node-version: 24
-        cache: pnpm
+        cache: ${{ inputs.cache == 'true' && 'pnpm' || '' }}
 
     # Not passing --ignore-scripts keeps the check for dependencies with install
     # scripts that pnpm-workspace.yaml doesn't list, since that flag skips it too.
