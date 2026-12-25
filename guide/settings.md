@@ -82,6 +82,8 @@ Four cards under Chat and agents set how you type to agents, where files open, a
 
 - Composer, Typing, Check spelling: underlines misspelled words in the composer and in notes, with guesses on a right click. Windows and Linux check one language at a time. When Linux has no dictionary for yours, the card says "Spell check has no dictionary for" it, with the package to install.
 - Correct spelling automatically: lets macOS fix words, curl quotes and expand text replacements as you type. It needs Check spelling. Off a Mac it's grayed out: "Only on macOS, where the system fixes words as you type."
+- Suggest replies: on a Mac with macOS 26 and Apple Intelligence on, shows a likely answer after the cursor when an agent asks something. Tab takes it, and nothing is sent until you press Enter. The model is part of macOS, so nothing leaves your Mac. With Apple Intelligence off, or while macOS still downloads its model, the row says so, and suggestions start by themselves once it's there.
+- Wait before suggesting again: how long you stop typing before it suggests again, from 0.5 to 5 seconds.
 - While an agent works, Enter: Queue waits until the agent finishes, then sends. Steer sends at once, and the agent reads it between steps. `⌘⏎` does the other one.
 - Open in, Editor, Default editor: the editor the Open in button and the buttons on file rows use. Pick Last used, Cursor, VS Code or None. Last used is the one you opened last. None hides those buttons. An editor your computer doesn't have says "not found".
 - Above the conversation, Conversation, Port prompts: offers to forward or open a port an agent starts listening on, at the top of its view. Off, ports still show in each agent's header. See [Ports and forwards](ports.md).

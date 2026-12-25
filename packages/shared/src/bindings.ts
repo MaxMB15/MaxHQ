@@ -10989,6 +10989,15 @@ since: Timestamp } |
 /**  Why, for a person to read. */
 reason: string };
 
+/**  Who wrote one text of a conversation. */
+export type ModelRole = 
+/**  What the model should do. */
+"system" | 
+/**  What the model answers. */
+"user" | 
+/**  What the model answered. */
+"assistant";
+
 /**  Whether a device can run a managed model server. */
 export type ModelRuntime = {
 	/**  What the device supports. */
@@ -11095,6 +11104,28 @@ export type ModelSpeed = {
 	prompt_per_second?: number | null,
 	/**  Tokens written per second. */
 	decode_per_second?: number | null,
+};
+
+/**  Whether this computer has a model of its own, ready to use. */
+export type ModelState = 
+/**  Ready. */
+"ready" | 
+/**
+ *  There's none: another system, an older macOS, or a Mac without
+ *  Apple Intelligence.
+ */
+"none" | 
+/**  It's there once you turn on Apple Intelligence. */
+"off" | 
+/**  macOS is still getting it ready. */
+"preparing";
+
+/**  One text of the conversation the model goes on from. */
+export type ModelTurn = {
+	/**  Who wrote it. */
+	role: ModelRole,
+	/**  The text. */
+	content: string,
 };
 
 /**

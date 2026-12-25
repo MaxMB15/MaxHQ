@@ -1758,5 +1758,8 @@
 	"Hides it until a time you pick.": "Blendet ihn bis zu einer Zeit aus, die du wählst.",
 	"Keeps it at the top of the sidebar.": "Hält ihn oben in der Seitenleiste.",
 	"{{action}}: {{choice}}": "{{action}}: {{choice}}",
-	"Couldn't copy it.": "Kopieren ist fehlgeschlagen."
+	"Couldn't copy it.": "Kopieren ist fehlgeschlagen.",
+	"Suggest a reply here when an agent asks something? The model is part of macOS: no download, and nothing leaves this Mac.": "Hier eine Antwort vorschlagen, wenn ein Agent etwas fragt? Das Modell gehört zu macOS: kein Download, und nichts verlässt diesen Mac.",
+	"Turn on": "Aktivieren",
+	"Suggested reply: {{text}}. Press Tab to use it.": "Vorgeschlagene Antwort: {{text}}. Drücke Tab, um sie zu übernehmen."
 }

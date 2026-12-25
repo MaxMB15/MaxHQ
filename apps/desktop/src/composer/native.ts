@@ -10,6 +10,7 @@
 import { createContext, useContext } from "react";
 
 import { baseName } from "@maxhq/shared/folders/path";
+import type { RunModel } from "@maxhq/shared/suggest/suggester";
 
 import type {
 	DropHandlers,
@@ -21,6 +22,7 @@ import type {
 	PageItem,
 	SpellingChoice,
 } from "@/native";
+import type { ModelState } from "@maxhq/shared/bindings";
 
 // The shapes come from the native module, so the composer and the commands
 // can't drift apart.
@@ -89,6 +91,19 @@ export type ComposerNative = {
 		entries: readonly MenuEntry[],
 		at: { readonly x: number; readonly y: number }
 	) => boolean;
+	/** The model that suggests replies on this computer. Unset where there's none. */
+	readonly model?: SuggestionModel;
+};
+
+/** The model that suggests replies. */
+export type SuggestionModel = {
+	/** Whether this computer may have it. Asking loads nothing. */
+	readonly supported: () => Promise<boolean>;
+	/** Whether it can run now, which loads it, so ask only once you want suggestions. */
+	readonly state: () => Promise<ModelState>;
+	/** Opens the system's settings page that turns it on. */
+	readonly openSettings: () => Promise<void>;
+	readonly run: RunModel;
 };
 
 const IMAGE = /\.(png|jpe?g|gif|webp|heic|tiff?|bmp)$/i;

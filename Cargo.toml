@@ -16,6 +16,7 @@ members = [
     "crates/workflow",
     "crates/fake-agent",
     "crates/vm",
+    "crates/system-model",
     "crates/app",
     "crates/mobile",
     "apps/desktop/src-tauri",
@@ -215,6 +216,7 @@ maxhq-transfer = { path = "crates/transfer" }
 maxhq-app = { path = "crates/app", default-features = false }
 maxhq-workflow = { path = "crates/workflow" }
 maxhq-vm = { path = "crates/vm" }
+maxhq-system-model = { path = "crates/system-model" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

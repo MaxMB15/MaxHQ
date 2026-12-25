@@ -1758,5 +1758,8 @@
 	"Hides it until a time you pick.": "Hides it until a time you pick.",
 	"Keeps it at the top of the sidebar.": "Keeps it at the top of the sidebar.",
 	"{{action}}: {{choice}}": "{{action}}: {{choice}}",
-	"Couldn't copy it.": "Couldn't copy it."
+	"Couldn't copy it.": "Couldn't copy it.",
+	"Suggest a reply here when an agent asks something? The model is part of macOS: no download, and nothing leaves this Mac.": "Suggest a reply here when an agent asks something? The model is part of macOS: no download, and nothing leaves this Mac.",
+	"Turn on": "Turn on",
+	"Suggested reply: {{text}}. Press Tab to use it.": "Suggested reply: {{text}}. Press Tab to use it."
 }

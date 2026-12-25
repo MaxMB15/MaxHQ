@@ -69,6 +69,8 @@
         "Steer",
         "Check spelling",
         "Correct spelling automatically",
+        "Suggest replies",
+        "Wait before suggesting again",
         "Convert HEIC photos to JPEG"
       ],
       "title": "Composer"

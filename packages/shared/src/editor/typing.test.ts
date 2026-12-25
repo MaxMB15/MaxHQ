@@ -19,12 +19,20 @@ describe("typing settings", () => {
 			checkSpelling: true,
 			correctSpelling: false,
 			busySend: "queue",
+			suggestReplies: "ask",
+			suggestPause: 1500,
 		});
 		expect(readTypingPrefs(null)).toEqual(DEFAULT_TYPING);
 	});
 
 	it("reads back what it saved, and the defaults from anything else", () => {
-		const prefs = { checkSpelling: false, correctSpelling: true, busySend: "steer" as const };
+		const prefs = {
+			checkSpelling: false,
+			correctSpelling: true,
+			busySend: "steer" as const,
+			suggestReplies: "on" as const,
+			suggestPause: 800,
+		};
 		expect(readTypingPrefs(writeTypingPrefs(prefs))).toEqual(prefs);
 		expect(readTypingPrefs("{")).toEqual(DEFAULT_TYPING);
 		expect(readTypingPrefs('{"version":9,"checkSpelling":false}')).toEqual(DEFAULT_TYPING);
@@ -34,8 +42,16 @@ describe("typing settings", () => {
 	it("queues on Enter for settings saved before you could pick", () => {
 		expect(
 			readTypingPrefs('{"version":1,"checkSpelling":false,"correctSpelling":false}')
-		).toEqual({ checkSpelling: false, correctSpelling: false, busySend: "queue" });
+		).toEqual({ ...DEFAULT_TYPING, checkSpelling: false });
 		expect(readTypingPrefs('{"version":1,"busySend":"interrupt"}').busySend).toBe("queue");
+	});
+
+	it("keeps the pause before a suggestion within its limits", () => {
+		const paused = (suggestPause: unknown) =>
+			readTypingPrefs(JSON.stringify({ version: 1, suggestPause })).suggestPause;
+		expect(paused(10)).toBe(500);
+		expect(paused(60_000)).toBe(5000);
+		expect(paused("soon")).toBe(1500);
 	});
 
 	it("underlines through the system checker in the app, with the webview's off", () => {

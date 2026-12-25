@@ -1790,5 +1790,8 @@
 	"Hides it until a time you pick.": "Lo oculta hasta la hora que elijas.",
 	"Keeps it at the top of the sidebar.": "Lo mantiene arriba en la barra lateral.",
 	"{{action}}: {{choice}}": "{{action}}: {{choice}}",
-	"Couldn't copy it.": "No se pudo copiar."
+	"Couldn't copy it.": "No se pudo copiar.",
+	"Suggest a reply here when an agent asks something? The model is part of macOS: no download, and nothing leaves this Mac.": "¿Sugerir aquí una respuesta cuando un agente pregunte algo? El modelo es parte de macOS: sin descargas, y nada sale de este Mac.",
+	"Turn on": "Activar",
+	"Suggested reply: {{text}}. Press Tab to use it.": "Respuesta sugerida: {{text}}. Pulsa Tab para usarla."
 }

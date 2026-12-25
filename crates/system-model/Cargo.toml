@@ -1,0 +1,20 @@
+[package]
+name = "maxhq-system-model"
+description = "The language model built into macOS, for short texts the app asks for"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+specta.workspace = true
+tokio.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc.workspace = true
+objc2-foundation.workspace = true
+
+[lints]
+workspace = true

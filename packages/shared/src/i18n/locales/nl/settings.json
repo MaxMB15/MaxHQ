@@ -1634,5 +1634,12 @@
 	"When a move makes a checkout of the agent's project here, it goes in this folder. The move's card names it, and nothing is made before you approve.": "Als een verhuizing hier een checkout van het project van de agent maakt, komt die in deze map. De kaart van de verhuizing noemt hem, en er wordt niets gemaakt voordat je goedkeurt.",
 	"Where your other checkouts are": "Waar je andere checkouts staan",
 	"Interface size": "Grootte van de interface",
-	"Text and everything around it. {{larger}}, {{smaller}} and {{actual}} change it from anywhere. A window too small for it draws smaller.": "Tekst en alles eromheen. {{larger}}, {{smaller}} en {{actual}} wijzigen het overal. In een venster dat er te klein voor is, wordt alles kleiner."
+	"Text and everything around it. {{larger}}, {{smaller}} and {{actual}} change it from anywhere. A window too small for it draws smaller.": "Tekst en alles eromheen. {{larger}}, {{smaller}} en {{actual}} wijzigen het overal. In een venster dat er te klein voor is, wordt alles kleiner.",
+	"Suggest replies": "Antwoorden voorstellen",
+	"When an agent asks something, show a likely answer after the cursor. Tab takes it, and nothing is sent until you press Enter. It runs on the model that's part of macOS, so nothing leaves this Mac.": "Toon na de cursor een waarschijnlijk antwoord als een agent iets vraagt. Tab neemt het over, en er wordt niets verstuurd tot je op Enter drukt. Het draait op het model dat in macOS zit, dus niets verlaat deze Mac.",
+	"Wait before suggesting again": "Wachten voor een nieuw voorstel",
+	"How long you stop typing before it suggests again. The first one is there when the agent finishes.": "Hoelang je stopt met typen voordat er een nieuw voorstel komt. Het eerste staat er zodra de agent klaar is.",
+	"This Mac has no model of its own. That takes Apple silicon, macOS 26 and Apple Intelligence.": "Deze Mac heeft geen eigen model. Daarvoor zijn Apple silicon, macOS 26 en Apple Intelligence nodig.",
+	"The model comes with Apple Intelligence, which is off. Turn it on in System Settings, and suggestions start by themselves.": "Het model hoort bij Apple Intelligence, en dat staat uit. Zet het aan in Systeeminstellingen, dan beginnen de voorstellen vanzelf.",
+	"macOS is still downloading its model. Suggestions start by themselves once it's there.": "macOS downloadt zijn model nog. De voorstellen beginnen vanzelf zodra het er is."
 }

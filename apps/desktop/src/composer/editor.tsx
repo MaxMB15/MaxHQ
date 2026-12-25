@@ -43,6 +43,7 @@ import {
 } from "./doc";
 import { CodeColors } from "./code-colors";
 import { CommandHint, setCommandHint } from "./command-hint";
+import { type Ghost, ghostKeyOf, hasGhost, setGhost, SuggestedReply, takeGhost } from "./ghost";
 import { dropTimelineFile } from "./file-drop";
 import type { GitPillsStore } from "@maxhq/shared/pills/git-pills";
 import { type GitHover, gitHoverAt, GitPills } from "./git-pills";
@@ -158,6 +159,8 @@ export type PromptEditorEvents = {
 	readonly onDropQuote: (quote: QuoteRef) => void;
 	/** A visual dragged from a card and dropped by the webview itself. */
 	readonly onDropVisual?: (visual: VisualTransfer) => void;
+	/** Escape on a suggested reply, which hides suggestions for this turn. */
+	readonly onHideSuggestion?: () => void;
 };
 
 type PromptEditorProps = PromptEditorEvents & {
@@ -170,6 +173,8 @@ type PromptEditorProps = PromptEditorEvents & {
 	readonly menuAttributes?: Readonly<Record<string, string>>;
 	/** What a picked slash command takes, shown dimmed after it while the box holds `text`. */
 	readonly commandHint?: { readonly text: string; readonly hint: string } | null;
+	/** The reply suggested after the caret, or null for none. */
+	readonly suggestion?: Ghost | null;
 	/**
 	 * What the box holds as it opens, such as the draft kept from when its
 	 * pane closed. It's read once, and goes in with the caret at the end,
@@ -282,6 +287,7 @@ export const PromptEditor = (props: PromptEditorProps) => {
 		PillDrag,
 		PLACEHOLDER,
 		CommandHint,
+		SuggestedReply,
 		...PILL_EXTENSIONS,
 		GitPills.configure({ store: gitPills }),
 		PastedLinks,
@@ -365,6 +371,15 @@ export const PromptEditor = (props: PromptEditorProps) => {
 					latest.current.onMenuKey(menuKey)
 				) {
 					event.preventDefault();
+					return true;
+				}
+				// The menu had its turn above, so Tab and Escape are the suggestion's
+				// while one shows. Without one, Tab leaves the box as in any field.
+				const ghostKey = ghostKeyOf(event);
+				if (ghostKey !== null && hasGhost(view)) {
+					event.preventDefault();
+					if (ghostKey === "hide") latest.current.onHideSuggestion?.();
+					else takeGhost(view, ghostKey === "take");
 					return true;
 				}
 				if (pillKeys(view, event)) return true;
@@ -512,6 +527,15 @@ export const PromptEditor = (props: PromptEditorProps) => {
 			hintText === null || hint === null ? null : { text: hintText, hint }
 		);
 	}, [editor, hint, hintText]);
+
+	const { after, text: ghost } = props.suggestion ?? {};
+	useEffect(() => {
+		if (editor.isDestroyed) return;
+		setGhost(
+			editor.view,
+			after === undefined || ghost === undefined ? null : { after, text: ghost }
+		);
+	}, [editor, after, ghost]);
 
 	useImperativeHandle(ref, () => {
 		return {

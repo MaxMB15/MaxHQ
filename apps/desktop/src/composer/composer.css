@@ -38,6 +38,30 @@
 	user-select: none;
 }
 
+/* A suggested reply after the caret, dimmed until you take it, with its key. */
+.composer-editor .composer-suggestion {
+	color: var(--subtle-foreground);
+	pointer-events: none;
+	user-select: none;
+}
+
+.composer-editor .composer-suggestion kbd {
+	margin-left: 7px;
+	padding: 1px 5px;
+	border: 1px solid var(--border);
+	border-radius: 4px;
+	font-family: var(--font-sans);
+	font-size: 10px;
+	line-height: 1.4;
+	color: var(--muted-foreground);
+	background: var(--secondary);
+}
+
+/* It takes the placeholder's place in an empty box. */
+.composer-editor p.is-editor-empty:first-child:has(.composer-suggestion)::before {
+	content: none;
+}
+
 /* A pill in text that can change takes a press to drag it somewhere else. */
 .composer-editor[contenteditable="true"] .pill-host .pill {
 	cursor: grab;
