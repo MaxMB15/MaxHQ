@@ -153,6 +153,26 @@ export const sheetState = createStore<SheetState>(() => ({
 
 let shown = 0;
 
+let front: () => string | undefined = () => undefined;
+
+/** The screen that was in front as the sheet or card came up. */
+let over: string | undefined;
+
+/** Says how to tell which screen is in front, by its key. */
+export const tellFront = (tell: () => string | undefined): void => {
+	front = tell;
+};
+
+/**
+ * Closes a sheet or card whose screen isn't in front any more, as when a
+ * notification opened another agent. What it offers is about the screen it
+ * came up over, so its Delete could be read as the new one's. One asked
+ * since the screen changed stays.
+ */
+export const screenChanged = (): void => {
+	if (over !== front()) dismiss();
+};
+
 /**
  * Runs what waited for the sheet to go, now that it has. A sheet still open
  * stays: only one on its way out can have finished going.
@@ -173,6 +193,7 @@ const show = (showing: Showing): void => {
 		if (old.open) dismiss();
 		closed();
 	}
+	over = front();
 	sheetState.setState({ showing, open: true, after: null });
 };
 

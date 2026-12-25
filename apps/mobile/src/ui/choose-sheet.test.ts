@@ -13,9 +13,11 @@ import {
 	pick,
 	pickAt,
 	press,
+	screenChanged,
 	type SheetPage,
 	sheetState,
 	showSheet,
+	tellFront,
 	tick,
 	topPage,
 } from "./choose-sheet";
@@ -307,5 +309,32 @@ describe("the confirm card", () => {
 		ask("Something else", []);
 		expect(page()?.title).toBe("Something else");
 		expect(await asked).toBeNull();
+	});
+
+	it("closes once another screen came in front, and stays when asked since", async () => {
+		let screen = "Agent-1";
+		tellFront(() => screen);
+		ask("More", []);
+		// The same screen says something changed, as with another prompt in it.
+		screenChanged();
+		expect(state().open).toBe(true);
+		screen = "Agent-2";
+		screenChanged();
+		expect(state().open).toBe(false);
+		closed();
+		// One on a screen that goes away answers as Cancel does.
+		const asked = answer({ title: "Delete?", detail: "", action: "Yes", other: "No" });
+		screen = "Inbox";
+		screenChanged();
+		closed();
+		expect(await asked).toBeNull();
+		// Asked on the way: the screen it's about is in front already.
+		screen = "Usage";
+		ask("More", []);
+		screenChanged();
+		expect(state().open).toBe(true);
+		tellFront(() => undefined);
+		dismiss();
+		closed();
 	});
 });
