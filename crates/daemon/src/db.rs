@@ -84,9 +84,9 @@ fn put_items(conn: &Connection, row: &str, items: &str) -> rusqlite::Result<usiz
     )
 }
 
-/// Every schema change, oldest first. Add new ones at the end and never
-/// edit one that has shipped. The comment by each table says what removes
-/// its rows, and a new table needs one too.
+/// Every numbered schema change, oldest first. Never edit one that has
+/// shipped, and add no new ones: a new table goes in [`ADDED`], which says
+/// why. The comment by each table says what removes its rows.
 pub fn migrations() -> Migrations<'static> {
     Migrations::new(vec![
         // seen: goes when you delete the agent.
@@ -380,24 +380,40 @@ pub fn migrations() -> Migrations<'static> {
             "CREATE TABLE made_places (id TEXT PRIMARY KEY, record TEXT NOT NULL); \
              CREATE TABLE makings (id TEXT PRIMARY KEY, record TEXT NOT NULL);",
         ),
-        // The projects that are yours and the ones you took out, by the
-        // project's ID, as JSON. They stay, so one you took out stays out.
-        M::up("CREATE TABLE own_projects (id TEXT PRIMARY KEY, record TEXT NOT NULL);"),
-        // What `crate::clean_up` keeps, as JSON by its kind: the worktrees
-        // and branches it removed, for 90 days, the ones to leave alone,
-        // the ones agents said they're done with, how large they are, and
-        // whether you confirmed its first list.
-        M::up(
-            "CREATE TABLE clean_up (kind TEXT NOT NULL, id TEXT NOT NULL, \
-             record TEXT NOT NULL, PRIMARY KEY (kind, id));",
-        ),
-        // What `crate::tools` keeps of each agent CLI's updates, by the CLI
-        // and where it's installed: the version Roll back puts back, and the
-        // one that wouldn't install by itself. A row goes with its
-        // workspace.
-        M::up("CREATE TABLE cli_updates (id TEXT PRIMARY KEY, record TEXT NOT NULL);"),
+        // Stop: the next change goes at the end of `ADDED`, without a number.
     ])
 }
+
+/// The tables added since 1.0.0, oldest first, made at every open where
+/// they're missing. The next one goes at the end, with what removes its rows.
+///
+/// They have no number, so the maxd before this one still opens the
+/// database. When an update doesn't come up, that one is put back, and it
+/// refuses a database with a higher number than it knows, at every start:
+/// the device would have no maxd until someone installs one by hand.
+///
+/// So what's here leaves that maxd's own tables as they are. Each entry
+/// makes tables of its own, with their indexes, with `IF NOT EXISTS`. A
+/// trigger, a column, an index or a reference on an older table would
+/// change or fail its writes. A new field goes in the record's JSON. That
+/// maxd also deletes agents and folders without knowing these tables, so a
+/// row here may be about something that's gone.
+const ADDED: &[&str] = &[
+    // The projects that are yours and the ones you took out, by the
+    // project's ID, as JSON. They stay, so one you took out stays out.
+    "CREATE TABLE IF NOT EXISTS own_projects (id TEXT PRIMARY KEY, record TEXT NOT NULL);",
+    // What `crate::clean_up` keeps, as JSON by its kind: the worktrees
+    // and branches it removed, for 90 days, the ones to leave alone,
+    // the ones agents said they're done with, how large they are, and
+    // whether you confirmed its first list.
+    "CREATE TABLE IF NOT EXISTS clean_up (kind TEXT NOT NULL, id TEXT NOT NULL, \
+     record TEXT NOT NULL, PRIMARY KEY (kind, id));",
+    // What `crate::tools` keeps of each agent CLI's updates, by the CLI
+    // and where it's installed: the version Roll back puts back, and the
+    // one that wouldn't install by itself. A row goes with its
+    // workspace.
+    "CREATE TABLE IF NOT EXISTS cli_updates (id TEXT PRIMARY KEY, record TEXT NOT NULL);",
+];
 
 /// Why a record couldn't be read or written.
 #[derive(Debug, thiserror::Error)]
@@ -471,13 +487,21 @@ impl Db {
     /// Opens or creates the database at `path` and brings its schema up to
     /// date.
     pub fn open(path: &Path) -> Result<Self, OpenError> {
-        db::open(path, &migrations()).map(Self::wrap)
+        Self::with_added(db::open(path, &migrations())?)
     }
 
     /// An empty database in memory, for tests.
     #[cfg(test)]
     pub fn open_in_memory() -> Result<Self, OpenError> {
-        db::open_in_memory(&migrations()).map(Self::wrap)
+        Self::with_added(db::open_in_memory(&migrations())?)
+    }
+
+    /// Makes the tables of [`ADDED`] that `conn` lacks.
+    fn with_added(conn: Connection) -> Result<Self, OpenError> {
+        for sql in ADDED {
+            conn.execute_batch(sql)?;
+        }
+        Ok(Self::wrap(conn))
     }
 
     /// Runs `sql`, for tests that need a row the methods here won't write
@@ -2291,6 +2315,8 @@ impl Db {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
     use crate::model_lists::tests::listed;
     use crate::testing::TempDir;
@@ -2299,6 +2325,130 @@ mod tests {
     #[test]
     fn the_migrations_are_valid() {
         assert!(migrations().validate().is_ok());
+    }
+
+    /// How many numbered changes 1.0.0 knows. It opens no database that has
+    /// more of them.
+    const KNOWN_TO_1_0_0: usize = 46;
+
+    /// Every table, index, view and trigger by name, but for SQLite's own:
+    /// what it is, the table it's on and its SQL.
+    type Schema = BTreeMap<String, (String, String, Option<String>)>;
+
+    fn schema(conn: &Connection) -> Schema {
+        let sql = "SELECT name, type, tbl_name, sql FROM sqlite_master \
+                   WHERE name NOT LIKE 'sqlite_%'";
+        conn.prepare(sql)
+            .unwrap()
+            .query_map([], |row| {
+                Ok((row.get(0)?, (row.get(1)?, row.get(2)?, row.get(3)?)))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    /// The names of what's in `now` and not in `before`, or none when
+    /// something that was there changed or went.
+    fn only_added(before: &Schema, now: &Schema) -> Option<Vec<String>> {
+        let kept = before
+            .iter()
+            .all(|(name, what)| now.get(name) == Some(what));
+        let new = now.keys().filter(|name| !before.contains_key(*name));
+        kept.then(|| new.cloned().collect())
+    }
+
+    #[test]
+    fn the_maxd_before_opens_the_database_this_one_leaves() {
+        let dir = TempDir::new();
+        let path = dir.path().join(FILE);
+        let (kept, gone) = (AgentId::derive("kept"), AgentId::derive("gone"));
+        let db = Db::open(&path).unwrap();
+        db.put_cli_update("claude here", &"2.1.352").unwrap();
+        db.put_held(kept, &"one").unwrap();
+        db.put_held(gone, &"two").unwrap();
+        drop(db);
+
+        // What 1.0.0 does when a failed update puts it back.
+        let conn = Connection::open(&path).unwrap();
+        let number: u32 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert!(
+            number as usize <= KNOWN_TO_1_0_0,
+            "the database is at number {number}, and after a failed update 1.0.0 only opens one \
+             up to {KNOWN_TO_1_0_0}. See `ADDED`"
+        );
+        drop(conn);
+        let older = db::open(&path, &migrations()).map(Db::wrap).unwrap();
+        older.put_held(kept, &"three").unwrap();
+        older.remove_held(gone).unwrap();
+        older.mark_deleted(&[gone], Timestamp(5)).unwrap();
+        drop(older);
+
+        // And once a newer one is in place again.
+        let db = Db::open(&path).unwrap();
+        assert_eq!(db.held::<String>().unwrap(), ["three"]);
+        assert_eq!(db.cli_updates::<String>().unwrap(), ["2.1.352"]);
+    }
+
+    #[test]
+    fn whats_added_leaves_the_older_tables_as_they_were() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrations().to_latest(&mut conn).unwrap();
+        let before = schema(&conn);
+        let db = Db::with_added(conn).unwrap();
+        let conn = db.lock();
+        let now = schema(&conn);
+        let new = only_added(&before, &now).expect("nothing that was there changed");
+        assert!(!new.is_empty());
+        for name in &new {
+            let (kind, table, _) = &now[name];
+            assert!(
+                (kind == "table" || kind == "index") && new.contains(table),
+                "{name} is a {kind} on {table}, which the maxd before writes to"
+            );
+            let mut references = conn
+                .prepare("SELECT \"table\" FROM pragma_foreign_key_list(?1)")
+                .unwrap();
+            let named = references
+                .query_map([name], |row| row.get::<_, String>(0))
+                .unwrap();
+            for other in named {
+                let other = other.unwrap();
+                assert!(
+                    new.contains(&other),
+                    "{name} refers to {other}, so the maxd before can't delete from it"
+                );
+            }
+        }
+        // It runs at every open.
+        for sql in ADDED {
+            conn.execute_batch(sql).expect("each has IF NOT EXISTS");
+        }
+        assert_eq!(schema(&conn), now);
+    }
+
+    #[test]
+    fn a_change_that_only_adds_has_no_number() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrations().to_version(&mut conn, KNOWN_TO_1_0_0).unwrap();
+        let mut before = schema(&conn);
+        let mut number = KNOWN_TO_1_0_0;
+        while migrations().pending_migrations(&conn).unwrap() > 0 {
+            number += 1;
+            migrations().to_version(&mut conn, number).unwrap();
+            let now = schema(&conn);
+            if let Some(new) = only_added(&before, &now) {
+                assert!(
+                    new.is_empty(),
+                    "change {number} only adds {}. Move it to `ADDED`, which has no numbers, so \
+                     the maxd before still opens the database when an update fails",
+                    new.join(" and ")
+                );
+            }
+            before = now;
+        }
     }
 
     #[test]
@@ -3124,7 +3274,7 @@ mod tests {
 
     #[test]
     fn whats_kept_of_a_clis_updates_survives_a_reopen_until_its_forgotten() {
-        an_older_database_gains(48, "cli_updates");
+        an_older_database_gains(KNOWN_TO_1_0_0, "cli_updates");
         let dir = TempDir::new();
         let path = dir.path().join(FILE);
         let db = Db::open(&path).unwrap();
