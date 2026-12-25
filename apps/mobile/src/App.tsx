@@ -73,6 +73,7 @@ import {
 import { pushNavigation, PushSetup } from "./push/PushSetup";
 import { ServicesProvider } from "./services";
 import { color } from "./theme";
+import { screenChanged, tellFront } from "./ui/choose-sheet";
 import { ChooseSheet } from "./ui/ChooseSheet";
 import { Guard } from "./ui/Guard";
 import { InSheet } from "./ui/Header";
@@ -172,6 +173,8 @@ const linking: LinkingOptions<Screens> = {
 	},
 };
 
+tellFront(() => (pushNavigation.isReady() ? pushNavigation.getCurrentRoute()?.key : undefined));
+
 const Main = () => {
 	useI18n();
 
@@ -181,7 +184,12 @@ const Main = () => {
 			<ServicesProvider source={source} phone={phone}>
 				<PushSetup />
 				<KeepComputerWording />
-				<NavigationContainer ref={pushNavigation} theme={theme} linking={linking}>
+				<NavigationContainer
+					ref={pushNavigation}
+					theme={theme}
+					linking={linking}
+					onStateChange={screenChanged}
+				>
 					<Stack.Navigator
 						screenOptions={({ route }) => ({
 							...SCREEN,
