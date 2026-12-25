@@ -3,11 +3,13 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import {
+	clockLocale,
 	configureLanguage,
 	formatDate,
 	formatNumber,
 	i18n,
 	languageFor,
+	LANGUAGES,
 	languageReady,
 	loadLanguages,
 	regionalLocale,
@@ -72,6 +74,16 @@ describe("interface language", () => {
 		expect(regionalLocale("nl", "")).toBe("nl");
 		expect(regionalLocale("nl", "en-US")).toBe("nl");
 		expect(regionalLocale("nl", "USA")).toBe("nl");
+	});
+	it("gives a time picker the 24-hour clock MaxHQ writes, in every language", () => {
+		const evening = new Date(2026, 11, 25, 18, 5);
+		for (const language of LANGUAGES) {
+			const picker = new Intl.DateTimeFormat(clockLocale(language), {
+				hour: "numeric",
+				minute: "2-digit",
+			});
+			expect(picker.format(evening)).toBe("18:05");
+		}
 	});
 	it("loads and persists a language choice independently of agent configuration", () => {
 		const writes: string[] = [];

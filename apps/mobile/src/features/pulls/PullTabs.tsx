@@ -211,7 +211,12 @@ const CheckRow = ({
 				<Text style={[styles.checkState, check.state === "failing" && styles.error]}>
 					{CHECK_STATE[check.state]}
 				</Text>
-				{check.url ? <OutLink url={check.url}>{t("Details")}</OutLink> : null}
+				{/* A link starts at the top of what it's in. */}
+				{check.url ? (
+					<View>
+						<OutLink url={check.url}>{t("Details")}</OutLink>
+					</View>
+				) : null}
 			</View>
 			{onAdd || (onAgain && again !== null) ? (
 				<View style={styles.checkButtons}>

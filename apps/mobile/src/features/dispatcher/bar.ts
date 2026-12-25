@@ -57,8 +57,8 @@ export const readPrefs = (text: string | null): DispatcherPrefs => {
 	}
 };
 
-/** What the empty box says. */
-export const ASK_PLACEHOLDER = "Ask anything, or describe a task";
+/** What the empty box says, short enough for its one line in every language and with large text. */
+export const ASK_PLACEHOLDER = "Question or task";
 
 /** The bar as the home screen draws it. */
 export type DispatcherBar = {

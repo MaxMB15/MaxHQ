@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { setLanguageChoice } from "../i18n";
 import type { DeviceSettings, ToolInfo, UsageWindow } from "../bindings";
 import { mockSource } from "../data/mock-source";
 import { CLAUDE, CODEX, CURSOR, DEVBOX, DEVBOX_CLAUDE, DEVBOX_CODEX, MAC } from "../data/mock-view";
@@ -67,6 +68,12 @@ describe("meter", () => {
 		const [claude, codex] = usagePlans(view);
 		expect(accountStatus(view, codex!)).toBe("At limit, 1 agent waiting");
 		expect(accountStatus(view, claude!)).toBe("24 agents");
+		setLanguageChoice("de");
+		try {
+			expect(accountStatus(view, codex!)).toBe("Am Limit, 1 Agent wartet");
+		} finally {
+			setLanguageChoice("en");
+		}
 	});
 
 	it("counts the agents of every login on the plan", async () => {

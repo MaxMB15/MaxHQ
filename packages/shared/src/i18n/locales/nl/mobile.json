@@ -24,7 +24,6 @@
 	"Android can't show PDFs here. Save it to open it in another app.": "Android kan hier geen pdf's tonen. Sla het bestand op om het in een andere app te openen.",
 	"Answered: {{answers}}": "Beantwoord: {{answers}}",
 	"Approving also reaches {{name}}, which holds the library.": "Goedkeuren bereikt ook {{name}}, waar de bibliotheek staat.",
-	"Ask anything, or describe a task": "Stel een vraag of beschrijf een taak",
 	"Ask from the bar on the home screen. The dispatcher runs on the Mac, and nothing it plans runs until you confirm.": "Stel je vraag in de balk op het beginscherm. De dispatcher draait op de Mac en voert plannen pas uit na je bevestiging.",
 	"Ask from the bar on the home screen. The dispatcher runs on the Mac, and nothing it plans runs until you confirm._windows": "Stel je vraag in de balk op het beginscherm. De dispatcher draait op de pc en voert plannen pas uit na je bevestiging.",
 	"Ask from the bar on the home screen. The dispatcher runs on the Mac, and nothing it plans runs until you confirm._linux": "Stel je vraag in de balk op het beginscherm. De dispatcher draait op de computer en voert plannen pas uit na je bevestiging.",
@@ -742,5 +741,6 @@
 	"Leave without saving": "Weggaan zonder op te slaan",
 	"Only the Mac gives an agent a permission. Confirm this plan there.": "Alleen de Mac geeft een agent toestemming. Bevestig dit plan daar.",
 	"Only the Mac gives an agent a permission. Confirm this plan there._windows": "Alleen de pc geeft een agent toestemming. Bevestig dit plan daar.",
-	"Only the Mac gives an agent a permission. Confirm this plan there._linux": "Alleen de computer geeft een agent toestemming. Bevestig dit plan daar."
+	"Only the Mac gives an agent a permission. Confirm this plan there._linux": "Alleen de computer geeft een agent toestemming. Bevestig dit plan daar.",
+	"Question or task": "Vraag of taak"
 }

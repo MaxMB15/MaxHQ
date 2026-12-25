@@ -17,6 +17,7 @@ import { Switch } from "@/components/ui/switch";
 import type { Agent } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { localZone } from "@maxhq/shared/tasks/draft";
+import { withPeriod } from "@maxhq/shared/status/format";
 import {
 	checkLine,
 	checkTitle,
@@ -74,7 +75,7 @@ const Automation = ({
 					</button>
 					{/* When it runs gives way before what it's called. */}
 					<CutText
-						text={`${scheduleLine(task.trigger, now, localZone())}. ${nextRunLine(task, now)}`}
+						text={`${withPeriod(scheduleLine(task.trigger, now, localZone()))} ${nextRunLine(task, now)}`}
 						className="shrink-[1000]"
 					/>
 				</span>

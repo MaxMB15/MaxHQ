@@ -24,7 +24,6 @@
 	"Android can't show PDFs here. Save it to open it in another app.": "Android ne peut pas afficher les PDF ici. Enregistrez le fichier pour l'ouvrir dans une autre application.",
 	"Answered: {{answers}}": "Réponses : {{answers}}",
 	"Approving also reaches {{name}}, which holds the library.": "Approuver touche aussi {{name}}, qui garde la bibliothèque.",
-	"Ask anything, or describe a task": "Posez une question ou décrivez une tâche",
 	"Ask from the bar on the home screen. The dispatcher runs on the Mac, and nothing it plans runs until you confirm.": "Faites votre demande dans la barre de l'écran d'accueil. Le dispatcher fonctionne sur le Mac et n'exécute aucun plan sans votre confirmation.",
 	"Ask from the bar on the home screen. The dispatcher runs on the Mac, and nothing it plans runs until you confirm._windows": "Faites votre demande dans la barre de l'écran d'accueil. Le dispatcher fonctionne sur le PC et n'exécute aucun plan sans votre confirmation.",
 	"Ask from the bar on the home screen. The dispatcher runs on the Mac, and nothing it plans runs until you confirm._linux": "Faites votre demande dans la barre de l'écran d'accueil. Le dispatcher fonctionne sur l'ordinateur et n'exécute aucun plan sans votre confirmation.",
@@ -767,5 +766,6 @@
 	"Leave without saving": "Quitter sans enregistrer",
 	"Only the Mac gives an agent a permission. Confirm this plan there.": "Seul le Mac peut autoriser un agent. Confirmez ce plan depuis celui-ci.",
 	"Only the Mac gives an agent a permission. Confirm this plan there._windows": "Seul le PC peut autoriser un agent. Confirmez ce plan depuis celui-ci.",
-	"Only the Mac gives an agent a permission. Confirm this plan there._linux": "Seul l'ordinateur peut autoriser un agent. Confirmez ce plan depuis celui-ci."
+	"Only the Mac gives an agent a permission. Confirm this plan there._linux": "Seul l'ordinateur peut autoriser un agent. Confirmez ce plan depuis celui-ci.",
+	"Question or task": "Question ou tâche"
 }

@@ -166,6 +166,9 @@ export const plural = (count: number, one: string, many = `${one}s`): string =>
 		defaultValue: `${formatNumber(count)} ${count === 1 ? one : many}`,
 	});
 
+/** A line with the period that ends it, unless an abbreviation does, as in "Alle 15 Min." */
+export const withPeriod = (line: string): string => (line.endsWith(".") ? line : `${line}.`);
+
 /** A list in words, such as "a, b and c". */
 export const listInWords = (items: readonly string[]): string => {
 	return formatList(items);

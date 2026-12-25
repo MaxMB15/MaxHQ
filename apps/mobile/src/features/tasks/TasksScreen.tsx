@@ -14,6 +14,7 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import type { DeviceId, DeviceTasks, FunnelState, Task, TaskProblem } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { localZone, takesRequests } from "@maxhq/shared/tasks/draft";
+import { withPeriod } from "@maxhq/shared/status/format";
 import {
 	addressHint,
 	addressOf,
@@ -86,10 +87,17 @@ const TaskRow = ({
 				)}
 			</View>
 			<Text style={styles.sub}>
-				{scheduleLine(task.trigger, now, localZone())}. {nextRunLine(task, now)}.{" "}
-				{lastRunLine(task.last_run, now)}.
+				{[
+					scheduleLine(task.trigger, now, localZone()),
+					nextRunLine(task, now),
+					lastRunLine(task.last_run, now),
+				]
+					.map(withPeriod)
+					.join(" ")}
 			</Text>
-			{task.quiet ? <Text style={styles.sub}>{quietLine(task.quiet, now)}.</Text> : null}
+			{task.quiet ? (
+				<Text style={styles.sub}>{withPeriod(quietLine(task.quiet, now))}</Text>
+			) : null}
 			{check ? (
 				<Text style={styles.sub}>
 					{checkTitle(task)}:{" "}
@@ -98,7 +106,7 @@ const TaskRow = ({
 					</Text>
 				</Text>
 			) : null}
-			{heard ? <Text style={styles.sub}>{heard}.</Text> : null}
+			{heard ? <Text style={styles.sub}>{withPeriod(heard)}</Text> : null}
 			{needsSecret(task) ? (
 				<Text style={styles.warn}>
 					{t("Add the signing secret. Until then the webhook refuses every request.")}
