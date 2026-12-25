@@ -20,7 +20,7 @@ export const CHECK_FILES_MOST = 64 as const;
 
 export const CLEAN_UP_A_DAY = 5 as const;
 
-export const CLEAN_UP_BY_ITSELF = false as const;
+export const CLEAN_UP_BY_ITSELF = true as const;
 
 export const CLEAN_UP_DEFAULTS = {"after_days":3,"build_days":14,"hold_days":14,"mode":"automatic","notice_gb":10} as const;
 

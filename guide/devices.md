@@ -269,7 +269,7 @@ A device whose maxd is too old for these says so on the card. Update it first.
 
 The Finished work card on a device's tab is about the git worktrees that pile up in the repositories you use there, whoever made them: agents, their CLIs or you. MaxHQ looks at them every six hours and when you open the list, and says which ones are finished.
 
-- Clean up finished worktrees: Suggest only by default. MaxHQ says which ones you can remove, and removes nothing unless you say so. Off doesn't look.
+- Clean up finished worktrees: Automatic and suggest by default. Nothing goes by itself until you've looked at the first list and clicked Turn on… in it. From then on the ones under Finished go by themselves, and MaxHQ suggests the rest. Suggest only removes nothing unless you say so. Off doesn't look.
 - Finished after: 3 days by default. Nothing may have changed or used a worktree for that long.
 - Suggest clearing build folders after: 14 days by default, for worktrees that aren't finished.
 - Keep removed worktrees for: 14 days by default. After that they're deleted for good.
@@ -277,7 +277,7 @@ The Finished work card on a device's tab is about the git worktrees that pile up
 - Ready to go: how many worktrees could go and what they take. Show the list… opens them all, by where they stand.
 - Removed, and still here: shows when MaxHQ keeps worktrees that were removed, with what they take. Delete now… deletes them for good, to free the disk.
 
-Nothing goes by itself. Keep leaves a worktree alone from then on. MaxHQ does the same for one you brought back. Stop keeping, in the list, ends that. One whose agent was deleted without it waits for you too, under Finished, up to you.
+At most five worktrees go by themselves in a day, the ones left alone the longest first. The bell names each the same day, and Bring back in the list undoes it. Only what's under Finished goes this way, and build folders never do. Keep leaves a worktree alone from then on. MaxHQ does the same for one you brought back. Stop keeping, in the list, ends that. One whose agent was deleted without it waits for you too, under Finished, up to you.
 
 A worktree is under Finished when all of this holds: MaxHQ made it and has the record to make it again, or Claude Code made it for a sub-agent that's done, its commits are in the remote's main branch and none it ever had is left on no branch, everything in it is committed, every file git doesn't have is one a package manager or a build makes again or that the main checkout has too, byte for byte, nothing is stashed on its branch, git hasn't locked it, no process or agent works in it, and nothing changed or used it for the days you set. A finished one that fails any of this without losing work, such as one you made yourself or one with a .env of its own, is under Finished, up to you, with the reason. Under Look first are the ones with work that isn't committed or merged, also when another branch on the remote carries their commits on, and the ones MaxHQ can't tell about. It never removes those.
 
