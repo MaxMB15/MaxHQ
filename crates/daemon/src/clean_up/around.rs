@@ -22,12 +22,13 @@ use maxhq_protocol::agents::Actor;
 use maxhq_protocol::clean_up::{CleanUpCheck, CleanUpReason, MAX_CLEAN_UP_NAMES};
 use maxhq_protocol::ids::AgentId;
 use maxhq_protocol::leases::LeaseState;
-use maxhq_protocol::model::{Agent, AgentLink, Control, WorkspaceLocation};
+use maxhq_protocol::model::{Activity, Agent, AgentLink, Control, WorkspaceLocation};
 use maxhq_protocol::pulls::{PullLink, PullState};
 use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, UpdateKind};
 
+use super::maker::Makers;
 use crate::db::Db;
 use crate::hub::Hub;
 
@@ -102,11 +103,15 @@ pub(super) struct Around {
     pub(super) processes: Checked<Vec<Process>>,
     pub(super) agents: Checked<Vec<AgentAt>>,
     pub(super) pulls: Vec<PullLink>,
+    /// The sub-agents that Claude Code made a worktree for.
+    pub(super) makers: Makers,
+    /// The Claude sessions that are at work or wait for an answer.
+    pub(super) at_work: HashSet<String>,
 }
 
 impl Around {
     /// Reads it now. This blocks.
-    pub(super) fn read(hub: &Hub, db: &Db, list: Lister) -> Self {
+    pub(super) fn read(hub: &Hub, db: &Db, list: Lister, claude: &[PathBuf]) -> Self {
         // The agents come first, so a process of one that isn't listed
         // after either ended or was missed.
         let agents = agents(hub, db);
@@ -117,6 +122,20 @@ impl Around {
                 .leads()
                 .into_iter()
                 .flat_map(|agent| agent.pulls)
+                .collect(),
+            makers: Makers::read(claude),
+            at_work: (hub.leads().into_iter())
+                .filter(|agent| {
+                    !matches!(
+                        agent.activity,
+                        Activity::Idle
+                            | Activity::IdleCacheWarm { .. }
+                            | Activity::DoneUnread
+                            | Activity::Paused { .. }
+                            | Activity::Error { .. }
+                    )
+                })
+                .filter_map(|agent| agent.vendor_session_id)
                 .collect(),
         }
     }

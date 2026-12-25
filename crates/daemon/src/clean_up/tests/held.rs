@@ -17,6 +17,7 @@ impl Bench {
             by_itself: true,
             half_made: false,
             agents: Vec::new(),
+            session: None,
         };
         hold::hold(self.db(), ask).await
     }
@@ -62,7 +63,7 @@ impl Bench {
         let rows = &self.clean_up.inner.rows;
         let mut removal = rows.removal(&one.id).unwrap();
         removal.shown.at = Timestamp(Timestamp::now().0 - days * DAY * 1_000);
-        removal.told_at = Some(removal.shown.at);
+        removal.shown.counts_from = Some(removal.shown.at);
         rows.removing(&removal).unwrap();
     }
 }
@@ -331,26 +332,38 @@ async fn its_days_count_from_when_you_were_told() {
     let bench = Bench::new();
     let gone = bench.hold(&bench.finished("fix")).await.unwrap();
     let ago = |days: u64| Some(Timestamp(Timestamp::now().0 - days * DAY * 1_000));
-    // It went by itself long ago, and the bell never said so.
-    for told_at in [None, ago(13)] {
-        bench.since(&gone, 100);
-        bench.change(&gone, |removal| removal.told_at = told_at);
-        bench.days_pass().await;
-        assert!(bench.folder(&gone).exists(), "{told_at:?}");
-    }
+    let count = |from: Option<Timestamp>| {
+        bench.change(&gone, |removal| removal.shown.counts_from = from);
+    };
     let untold = || hold::untold(&bench.clean_up.inner.rows).len();
-    bench.change(&gone, |removal| removal.told_at = None);
-    assert_eq!(untold(), 1);
-    bench.change(&gone, |removal| removal.half_made = true);
-    assert_eq!(untold(), 0, "you never saw that one");
-    bench.change(&gone, |removal| removal.half_made = false);
-    // One you removed yourself needs no telling.
-    bench.change(&gone, |removal| {
-        (removal.shown.by_itself, removal.told_at) = (false, None);
-    });
-    assert_eq!(untold(), 0);
+    // It went by itself long ago, and the bell never said so.
+    for from in [None, ago(13)] {
+        bench.since(&gone, 100);
+        count(from);
+        assert_eq!(untold(), usize::from(from.is_none()));
+        bench.days_pass().await;
+        assert!(bench.folder(&gone).exists(), "{from:?}");
+    }
+    count(ago(15));
     bench.days_pass().await;
     assert!(!bench.folder(&gone).exists());
+
+    // One you removed yourself needs no telling, and you never saw one that
+    // wasn't all made.
+    for (by_itself, half_made) in [(false, false), (true, true)] {
+        let tree = bench.finished(&format!("fix-{by_itself}"));
+        let ask = hold::Ask {
+            repo: &bench.repo.root,
+            path: &tree,
+            bytes: None,
+            by_itself,
+            half_made,
+            agents: Vec::new(),
+            session: None,
+        };
+        let gone = hold::hold(bench.db(), ask).await.unwrap();
+        assert!(gone.counts_from == Some(gone.at) && untold() == 0);
+    }
 }
 
 #[tokio::test]
@@ -372,9 +385,12 @@ async fn one_that_git_doesnt_know_any_more_comes_back_as_a_folder() {
             bench.repo.root.to_str().unwrap(),
         ],
     );
-    // It couldn't come back whole, so it never goes by itself.
+    // It couldn't come back whole, so it never goes by itself, and the list
+    // says why.
     bench.days_pass().await;
     assert!(bench.folder(&gone).exists());
+    let waits = bench.removed()[0].waits.clone();
+    assert!(waits.unwrap().contains("only when you delete it"));
     let said = hold::put_back(bench.db(), &gone.id, &tree).await.unwrap();
     assert!(said.unwrap().contains("a folder and no worktree"));
     assert_eq!(fs::read_to_string(tree.join("fix.txt")).unwrap(), "more\n");
@@ -573,6 +589,8 @@ async fn a_repository_whose_config_names_a_hook_is_left_alone() {
     ] {
         bench.repo.git(&["config", name, value]);
     }
+    // Only this git runs it whatever the options say.
+    bench.repo.git(&["config", "maxhq.testgit", "2.54.1"]);
     let refused = bench.hold(&tree).await.unwrap_err();
     assert!(refused.contains("a hook"), "{refused}");
     let row = bench.row(&tree).await;
@@ -604,6 +622,8 @@ async fn a_hook_thats_named_while_one_is_held_never_runs() {
     let more = bench.repo.temp.path().join("more");
     fs::write(&more, "[hook \"mine\"]\n\tcommand = touch ran\n").unwrap();
     let more = more.to_str().unwrap();
+    let shown = |one: &CleanedUp| bench.clean_up.inner.rows.removal(&one.id).unwrap().shown;
+    bench.repo.git(&["config", "maxhq.testgit", "2.54.1"]);
     for (name, value) in [("hook.mine.command", "touch ran"), ("include.path", more)] {
         bench.repo.git(&["config", name, value]);
         hold::go_on(bench.db()).await;
@@ -615,8 +635,24 @@ async fn a_hook_thats_named_while_one_is_held_never_runs() {
         assert!(held.join("fix.txt").exists() && bench.kept_refs() == 1);
         let refused = bench.clean_up.bring_back(&branch, false).await;
         assert!(refused.unwrap_err().contains("a hook") && !bench.has_branch("old"));
+        // Once its days are over the list says why it's still there.
+        bench.since(&gone, 15);
+        bench.days_pass().await;
+        let row = shown(&gone);
+        assert!(
+            row.waits.unwrap().contains("a hook") && held.exists(),
+            "{name}"
+        );
+        bench.since(&gone, 1);
+        bench.clean_up.let_go_old().await;
+        assert_eq!(shown(&gone).waits, None);
         bench.repo.git(&["config", "--unset", name]);
     }
+    // Any other git is told not to run it, so nothing has to wait.
+    bench
+        .repo
+        .git(&["config", "hook.mine.command", "touch ran"]);
+    bench.repo.git(&["config", "maxhq.testgit", "2.55.0"]);
     hold::put_back(bench.db(), &gone.id, &tree).await.unwrap();
     assert_eq!(git_in(&tree, &["branch", "--show-current"]), "fix");
 }
@@ -883,6 +919,7 @@ async fn a_repository_says_whether_agents_worked_in_what_is_held_of_it() {
         by_itself: true,
         half_made: true,
         agents: Vec::new(),
+        session: None,
     };
     hold::hold(bench.db(), ask).await.unwrap();
     assert!(hold::only_half_made(&git));

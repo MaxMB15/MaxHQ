@@ -23,6 +23,7 @@ use maxhq_protocol::pulls::{
 use maxhq_protocol::state::Change;
 
 mod alone;
+mod claude;
 mod held;
 mod lost;
 
@@ -81,7 +82,8 @@ impl Bench {
         hub.locate_folder(&repo.root);
         let db = Db::open_in_memory().unwrap();
         db.hold_in(repo.temp.path().join(hold::DIR));
-        let clean_up = CleanUp::new(hub, db, Arc::new(Free));
+        let claude = Some(vec![repo.temp.path().join("claude")]);
+        let clean_up = CleanUp::listing(hub, db, Arc::new(Free), processes, claude);
         let bench = Self { repo, clean_up };
         bench.set(|_| {});
         bench
@@ -200,7 +202,7 @@ impl Bench {
         let clean_up = {
             let inner = &self.clean_up.inner;
             let (hub, db) = (inner.hub.clone(), inner.rows.0.clone());
-            CleanUp::listing(hub, db, folders, list)
+            CleanUp::listing(hub, db, folders, list, inner.claude.clone())
         };
         Self {
             repo: self.repo,
@@ -1135,6 +1137,7 @@ async fn a_folder_that_isnt_a_worktree_any_more_is_never_held() {
         by_itself: false,
         half_made: false,
         agents: Vec::new(),
+        session: None,
     };
     assert!(hold::hold(bench.db(), ask).await.is_err());
     assert!(tree.join("photo.jpg").exists());

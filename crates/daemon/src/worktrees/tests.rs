@@ -670,6 +670,7 @@ async fn one_that_went_is_made_again_on_the_branch_it_was_on_last() {
     } = again(&bench.db, &tree.path, &kept, agent("worker"))
         .await
         .unwrap();
+    let record = record.unwrap();
     assert_eq!(record.branch, "second");
     assert!(!whole && !record.making && missed.is_empty());
     assert_eq!(head_branch(&tree.path).as_deref(), Some("second"));

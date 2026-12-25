@@ -4,17 +4,18 @@
 //! What the tools wrote in a Python virtual environment: `venv`, `virtualenv`
 //! or `uv`, which made it, and `pip` or `uv`, which installed packages in it.
 //! It has a `.gitignore` that hides all of it, and people make one right in a
-//! folder with their own `bin` or `lib`. So a file counts as the tools' only
-//! by its place and what they say of it, and any other is somebody's.
+//! folder with their own `bin` or `lib`, or change a package in it. So a file
+//! counts as the tools' only by its place and what they say of it, and any
+//! other is somebody's.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use super::leftovers::{names_in, starts_with, CACHE_MARK, CACHE_TAG};
+use super::leftovers::{made_file, names_in, starts_with, CACHE_MARK, CACHE_TAG};
 
 /// The variables that a virtual environment's activation scripts set, besides
 /// the old values they keep. One that sets another was changed.
@@ -30,88 +31,72 @@ const ACTIVATES: [&str; 9] = [
     "PKG_CONFIG_PATH",
 ];
 
+/// What `virtualenv` and `uv` put beside the packages, which no package lists.
+const BESIDE: [&str; 2] = ["_virtualenv.py", "_virtualenv.pth"];
+
+/// The files that packages say they put in an environment, from its top, each
+/// with its size when that's written down.
+type Listed = HashMap<PathBuf, Option<u64>>;
+
 /// How far apart the activation scripts of one environment are written at
 /// most.
 const TOGETHER: Duration = Duration::from_secs(2);
 
 /// Tells what the tools wrote in the virtual environment at `dir`, which has
-/// `all` at its top, from the names of the rest: the Python in it with its
-/// packages, the scripts that turn it on, and the files each package says it
-/// put elsewhere in it.
+/// `all` at its top, from the names of the rest: the links and programs that
+/// are its Python, the scripts that turn it on, and each file a package lists
+/// that's still as large as it says.
 pub(super) fn parts(dir: &Path, all: Vec<OsString>) -> io::Result<(Vec<PathBuf>, Vec<OsString>)> {
+    let mut listed = Listed::new();
+    for site in packages(dir, &all)? {
+        for name in BESIDE {
+            listed.insert(site.join(name), None);
+        }
+        list(dir, &site, &mut listed)?;
+    }
+    // Only folders where the tools write are looked through here.
+    let programs = [Path::new("bin"), Path::new("Scripts")];
+    let mut theirs: HashSet<&Path> = programs.into();
+    for file in listed.keys() {
+        let above = file.ancestors().skip(1);
+        for folder in above.take_while(|one| !one.as_os_str().is_empty()) {
+            if !theirs.insert(folder) {
+                break;
+            }
+        }
+    }
     let (mut made, mut rest) = (Vec::new(), Vec::new());
-    let mut left = Vec::new();
-    let mut packages = Vec::new();
-    for name in all {
-        let path = dir.join(&name);
-        let meta = path.symlink_metadata()?;
-        let text = || fs::read_to_string(&path).unwrap_or_default();
-        let own = match name.to_str().unwrap_or("") {
-            "lib" | "lib64" | "Lib" if meta.is_dir() => {
-                for one in names_in(&path)? {
-                    let part = path.join(&one);
-                    let site = part.join("site-packages");
-                    let of = if site.is_dir() { site } else { part.clone() };
-                    let python = is_python(&one) || one == "site-packages";
-                    if python && part.symlink_metadata()?.is_dir() {
-                        packages.push(of);
-                        made.push(part);
-                    } else {
-                        rest.push(Path::new(&name).join(one).into());
-                    }
-                }
-                continue;
-            }
-            "lib64" => fs::read_link(&path).is_ok_and(|to| to == Path::new("lib")),
-            "pyvenv.cfg" => true,
-            ".lock" => meta.is_file() && meta.len() == 0,
-            CACHE_MARK => meta.is_file() && starts_with(&path, CACHE_TAG)?,
-            // It has git ignore all of the environment.
-            ".gitignore" => (meta.is_file() && meta.len() < 1_000)
-                .then(text)
-                .is_some_and(|text| {
-                    text.lines()
-                        .all(|line| line == "*" || line.starts_with('#'))
-                }),
-            _ if meta.is_dir() => {
-                left.push(PathBuf::from(name));
-                continue;
-            }
-            _ => false,
-        };
-        if own {
-            made.push(path);
-        } else {
-            rest.push(name);
-        }
-    }
-    let mut listed = HashMap::new();
-    for site in packages {
-        list_outside(dir, &site, &mut listed)?;
-    }
-    while let Some(folder) = left.pop() {
-        let names = names_in(&dir.join(&folder))?;
-        if names.iter().any(|name| name == ".git") {
-            rest.push(folder.into());
-            continue;
-        }
-        let programs = folder == Path::new("bin") || folder == Path::new("Scripts");
-        let scripts = if programs {
-            own_scripts(&dir.join(&folder), &names)?
-        } else {
-            Vec::new()
+    let mut left = vec![(PathBuf::new(), all)];
+    while let Some((folder, names)) = left.pop() {
+        let top = folder.as_os_str().is_empty();
+        let program = programs.contains(&folder.as_path());
+        let scripts = match program {
+            true => own_scripts(&dir.join(&folder), &names)?,
+            false => Vec::new(),
         };
         for name in names {
             let at = folder.join(&name);
             let path = dir.join(&at);
             let meta = path.symlink_metadata()?;
             if meta.is_dir() {
-                left.push(at);
+                let inside = match theirs.contains(at.as_path()) {
+                    true => names_in(&path)?,
+                    false => Vec::new(),
+                };
+                if inside.is_empty() || inside.iter().any(|name| name == ".git") {
+                    rest.push(at.into());
+                } else {
+                    left.push((at, inside));
+                }
                 continue;
             }
             let of_a_package = (listed.get(&at))
                 .is_some_and(|size| meta.is_file() && size.is_none_or(|size| size == meta.len()));
-            if of_a_package || (programs && is_python(&name)) || scripts.contains(&name) {
+            let own = of_a_package
+                || (top && at_top(&path, &name, &meta)?)
+                || (program && (scripts.contains(&name) || runs_python(&path, &name, &meta)))
+                || made_file(&path, &meta)?;
+            if own {
                 made.push(path);
             } else {
                 rest.push(at.into());
@@ -121,13 +106,67 @@ pub(super) fn parts(dir: &Path, all: Vec<OsString>) -> io::Result<(Vec<PathBuf>,
     Ok((made, rest))
 }
 
+/// The folders its packages are in, from the top of the environment at `dir`:
+/// `lib/python3.14/site-packages`, and `Lib/site-packages` on Windows.
+fn packages(dir: &Path, all: &[OsString]) -> io::Result<Vec<PathBuf>> {
+    let mut found = Vec::new();
+    for lib in ["lib", "lib64", "Lib"] {
+        // By its name as the disk has it: a Mac's takes `Lib` for `lib`.
+        let path = dir.join(lib);
+        if !all.iter().any(|name| name == lib) || !path.symlink_metadata()?.is_dir() {
+            continue;
+        }
+        for name in names_in(&path)? {
+            let version = name
+                .to_str()
+                .is_some_and(|name| is_python(name) && name.contains(|c: char| c.is_ascii_digit()));
+            let site = match version {
+                true => Path::new(lib).join(&name).join("site-packages"),
+                false if name == "site-packages" => Path::new(lib).join(&name),
+                false => continue,
+            };
+            if (dir.join(&site).symlink_metadata()).is_ok_and(|meta| meta.is_dir()) {
+                found.push(site);
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// Whether the file called `name` is one that the tools put at the top.
+fn at_top(path: &Path, name: &OsString, meta: &fs::Metadata) -> io::Result<bool> {
+    let name = name.to_str().unwrap_or("");
+    if name == "lib64" {
+        return Ok(fs::read_link(path).is_ok_and(|to| to == Path::new("lib")));
+    }
+    Ok(meta.is_file()
+        && match name {
+            "pyvenv.cfg" => true,
+            ".lock" => meta.len() == 0,
+            CACHE_MARK => starts_with(path, CACHE_TAG)?,
+            // It has git ignore all of the environment.
+            ".gitignore" => (fs::read_to_string(path).unwrap_or_default().lines())
+                .all(|line| line == "*" || line.starts_with('#')),
+            _ => false,
+        })
+}
+
+/// Whether the program called `name` is the environment's Python, by its name
+/// or as a link to it. Python 3.14 makes one that's called `𝜋thon`.
+fn runs_python(path: &Path, name: &OsString, meta: &fs::Metadata) -> bool {
+    let is = |name: Option<&str>| name.is_some_and(is_python);
+    let leads_to = || {
+        let to = fs::read_link(path).unwrap_or_default();
+        is(to.file_name().and_then(|name| name.to_str()))
+    };
+    is(name.to_str()) || (meta.is_symlink() && leads_to())
+}
+
 /// Whether `name` is Python's own, with or without its version, such as
 /// `python3.14` or `pythonw.exe`.
-fn is_python(name: &OsString) -> bool {
-    let version = (name.to_str())
-        .map(|name| name.strip_suffix(".exe").unwrap_or(name))
-        .and_then(|name| name.strip_prefix("python"));
-    version.is_some_and(|version| {
+fn is_python(name: &str) -> bool {
+    let name = name.strip_suffix(".exe").unwrap_or(name);
+    name.strip_prefix("python").is_some_and(|version| {
         version
             .trim_end_matches(['t', 'w'])
             .chars()
@@ -135,30 +174,26 @@ fn is_python(name: &OsString) -> bool {
     })
 }
 
-/// Adds the files that the packages in `site` put elsewhere in the environment
-/// at `dir` to `listed`, each with its size when that's written down.
-fn list_outside(
-    dir: &Path,
-    site: &Path,
-    listed: &mut HashMap<PathBuf, Option<u64>>,
-) -> io::Result<()> {
-    let from = site.strip_prefix(dir).unwrap_or(site);
-    for name in names_in(site)? {
+/// Adds the files that the packages in the folder `site` of the environment at
+/// `dir` say they put in it to `listed`.
+fn list(dir: &Path, site: &Path, listed: &mut Listed) -> io::Result<()> {
+    for name in names_in(&dir.join(site))? {
         if Path::new(&name)
             .extension()
             .is_none_or(|end| end != "dist-info")
         {
             continue;
         }
-        let Ok(record) = fs::read_to_string(site.join(&name).join("RECORD")) else {
+        let Ok(record) = fs::read_to_string(dir.join(site).join(&name).join("RECORD")) else {
             continue;
         };
         // A file, its hash and its size, with a comma between them.
-        for line in record.lines().filter(|line| line.starts_with("..")) {
+        for line in record.lines() {
             let mut parts = line.rsplitn(3, ',');
             let (size, _hash, file) = (parts.next(), parts.next(), parts.next());
-            let mut at = from.to_owned();
-            for part in Path::new(file.unwrap_or("")).components() {
+            let Some(file) = file else { continue };
+            let mut at = site.to_owned();
+            for part in Path::new(file.trim_matches('"')).components() {
                 match part {
                     Component::ParentDir => {
                         at.pop();
@@ -166,7 +201,7 @@ fn list_outside(
                     part => at.push(part),
                 }
             }
-            listed.insert(at, size.and_then(|size| size.parse().ok()));
+            listed.insert(at, size.and_then(|size| size.trim().parse().ok()));
         }
     }
     Ok(())
@@ -194,11 +229,21 @@ fn own_scripts(dir: &Path, names: &[OsString]) -> io::Result<Vec<OsString>> {
     Ok(scripts.into_iter().map(|(name, _)| name.clone()).collect())
 }
 
-/// Whether an activation script sets a variable that isn't its own, in any
-/// of the shells there's one for.
+/// Whether an activation script sets a variable that isn't its own or reads
+/// another file, in any of the shells there's one for.
 fn sets_more(script: &str) -> bool {
     script.lines().any(|line| {
         let line = line.trim_start().to_ascii_uppercase();
+        if line.starts_with("SOURCE ") || line.starts_with(". ") {
+            return true;
+        }
+        // Nushell's names two of its own this way.
+        if ["DEACTIVATE", "PYDOC"]
+            .iter()
+            .any(|own| line.starts_with(&format!("EXPORT ALIAS {own} ")))
+        {
+            return false;
+        }
         let set = (["EXPORT ", "SETENV ", "SET -GX ", "$ENV:"].iter())
             .find_map(|start| line.strip_prefix(start));
         set.is_some_and(|rest| {
@@ -218,10 +263,55 @@ mod tests {
     #[test]
     fn python_is_told_by_its_whole_name() {
         for name in ["python", "python3", "python3.14t", "pythonw.exe"] {
-            assert!(is_python(&name.into()), "{name}");
+            assert!(is_python(name), "{name}");
         }
         for name in ["python-notes", "python.md", "pythonic", "mypython3", "pip"] {
-            assert!(!is_python(&name.into()), "{name}");
+            assert!(!is_python(name), "{name}");
+        }
+    }
+
+    /// What isn't the tools' in the environment at `dir`, without its empty
+    /// folders.
+    fn others(dir: &Path) -> Vec<String> {
+        let (_, rest) = parts(dir, names_in(dir).unwrap()).unwrap();
+        let mut names: Vec<String> = (rest.into_iter())
+            .filter(|name| {
+                let path = dir.join(name);
+                !path.is_dir() || !names_in(&path).unwrap().is_empty()
+            })
+            .map(|name| name.to_string_lossy().replace('\\', "/"))
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// Environments as the tools on this device really make them.
+    #[test]
+    fn what_the_tools_really_write_is_theirs() {
+        let temp = TempDir::new();
+        for (tool, before) in [
+            ("python3", &["-m", "venv"][..]),
+            ("python", &["-m", "venv"]),
+            ("uv", &["venv", "--offline", "--no-python-downloads", "-q"]),
+        ] {
+            let dir = temp.path().join(tool);
+            let made = std::process::Command::new(tool)
+                .args(before)
+                .arg(&dir)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+            if !made.is_ok_and(|status| status.success()) {
+                eprintln!("there's no {tool} here that makes one");
+                continue;
+            }
+            assert_eq!(others(&dir), Vec::<String>::new(), "{tool}");
+            // Yours are, wherever they are.
+            let sites = packages(&dir, &names_in(&dir).unwrap()).unwrap();
+            let site = sites.first().expect("it has a place for packages");
+            fs::write(dir.join(site).join("mine.pth"), "../src\n").unwrap();
+            let name = format!("{}/mine.pth", site.to_string_lossy().replace('\\', "/"));
+            assert_eq!(others(&dir), [name], "{tool}");
         }
     }
 
@@ -229,13 +319,17 @@ mod tests {
     fn a_script_that_sets_something_of_yours_isnt_the_tools() {
         let own = "_OLD_VIRTUAL_PATH=\"$PATH\"\nexport PATH\n    export VIRTUAL_ENV=/a/.venv\n\
                    set -gx _OLD_VIRTUAL_PATH $PATH\nsetenv VIRTUAL_ENV_PROMPT a\n\
-                   $Env:PATH = \"x\"\nexport TCL_LIBRARY\n";
+                   $Env:PATH = \"x\"\nexport TCL_LIBRARY\n\
+                   export alias deactivate = overlay hide activate\n";
         assert!(!sets_more(own));
         for more in [
             "export API_KEY=mine",
             "  set -gx API_KEY mine",
             "setenv API_KEY mine",
             "$env:API_KEY = 'mine'",
+            "export alias k = kubectl",
+            "source ../secrets.sh",
+            ". ../secrets.sh",
         ] {
             assert!(sets_more(&format!("{own}{more}\n")), "{more}");
         }

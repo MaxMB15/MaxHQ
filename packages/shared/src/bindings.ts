@@ -3643,11 +3643,21 @@ number: number } |
 reason: string } | 
 /**  The repository has no remote, so its commits are only here. */
 { kind: "no_remote" } | 
-/**  MaxHQ didn't make it, so it has no record to make it again from. */
-{ kind: "not_ours" } | 
 /**
- *  An agent of MaxHQ's that you settled worked in it. Without the
- *  folder it can't go on.
+ *  Neither MaxHQ made it, nor Claude Code for a sub-agent by its own
+ *  record, so it may be there on purpose.
+ */
+{ kind: "not_ours" } | 
+/**  Its agent was deleted without it, and you were told that it stays. */
+{ kind: "agent_deleted" } | 
+/**
+ *  The Claude session whose sub-agent it was made for did something
+ *  within the days of [`CleanUpSettings::after_days`], or still works.
+ */
+{ kind: "session_lately" } | 
+/**
+ *  An agent of MaxHQ's that you settled worked in it. It gets it back
+ *  for as long as it's held, and can't go on after that.
  */
 { kind: "settled"; 
 /**  The agent's title. */
@@ -3687,8 +3697,8 @@ export type CleanUpSettings = {
  */
 export type CleanUpStanding = 
 /**
- *  Finished beyond doubt, and MaxHQ made it and can make it again, so it
- *  may go by itself.
+ *  Finished beyond doubt, and made by MaxHQ or by Claude Code for a
+ *  sub-agent that's done, so it may go by itself.
  */
 "certain" | 
 /**  Finished, and yours to say. */
@@ -3741,6 +3751,8 @@ export type CleanUpWorktree = {
 	bytes: number | null,
 	/**  Bytes of those that a build made, once measured. */
 	build_bytes: number | null,
+	/**  What the sub-agent it was made for was to do, in a few words. */
+	title?: string | null,
 	/**  Whether clearing its build folders is worth suggesting. */
 	clear_builds: boolean,
 	/**  Those folders, from its top, when it is. */
@@ -3757,6 +3769,14 @@ export type CleanedUp = {
 	id: string,
 	/**  When it went. */
 	at: Timestamp,
+	/**
+	 *  Since when the days of [`CleanUpSettings::hold_days`] count: when you
+	 *  removed it, or when a notice named one that went by itself. None until
+	 *  then, and for a deleted branch.
+	 */
+	counts_from?: Timestamp | null,
+	/**  Why it's still held though its days are over, as a sentence. */
+	waits?: string | null,
 	/**  The repository's main folder. */
 	repo: string,
 	/**  The worktree's folder, or none for a deleted branch. */
@@ -3769,6 +3789,8 @@ export type CleanedUp = {
 	bytes: number | null,
 	/**  Whether it went by itself. */
 	by_itself: boolean,
+	/**  What the sub-agent it was made for was to do, in a few words. */
+	title?: string | null,
 	/**
 	 *  Whether its folder is held, whole, for
 	 *  [`CleanUpSettings::hold_days`]. A deleted branch has none.

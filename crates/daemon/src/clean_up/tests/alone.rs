@@ -126,6 +126,21 @@ async fn one_you_brought_back_is_yours_to_say() {
 }
 
 #[tokio::test]
+async fn one_whose_agent_was_deleted_without_it_waits_for_you() {
+    let bench = Bench::new();
+    let tree = bench.finished("fix");
+    leave(bench.db(), &tree);
+    let reasons = bench.stays(&tree, CleanUpStanding::Suggested).await;
+    assert_eq!(reasons, [Reason::AgentDeleted]);
+    assert!(is_yours(bench.db(), &bench.repo.root, &tree));
+    // It counts as something to clean up, unlike one you keep.
+    assert_eq!(waiting(bench.clean_up.seen().found.iter()).worktrees, 1);
+    assert_eq!(bench.remove(&tree).await, None);
+    // Nothing of that is left for another worktree in its place.
+    assert!(!is_yours(bench.db(), &bench.repo.root, &tree));
+}
+
+#[tokio::test]
 async fn a_few_go_a_day_and_the_bell_names_each_at_once() {
     let bench = Bench::new();
     let trees: Vec<PathBuf> = (0..=CLEAN_UP_A_DAY)
@@ -150,7 +165,16 @@ async fn a_few_go_a_day_and_the_bell_names_each_at_once() {
     assert!(line.starts_with(words), "{line}");
     let back = "Bring one back in this device's settings, under Finished work.";
     assert!(line.ends_with(back), "{line}");
-    let told = |id: &str| bench.clean_up.inner.rows.removal(id).unwrap().told_at;
+    let told = |id: &str| {
+        bench
+            .clean_up
+            .inner
+            .rows
+            .removal(id)
+            .unwrap()
+            .shown
+            .counts_from
+    };
     assert!(bench.removed().iter().all(|one| told(&one.id).is_some()));
 
     // Nothing more that day, also after a restart.
@@ -165,6 +189,49 @@ async fn a_few_go_a_day_and_the_bell_names_each_at_once() {
         line.starts_with(words) && line.contains("Bring it back"),
         "{line}"
     );
+}
+
+#[tokio::test]
+async fn a_round_that_was_stopped_doesnt_start_over() {
+    let bench = Bench::new();
+    let trees = ["one", "two", "three"].map(|name| bench.finished(name));
+    bench.confirm();
+    // Three went, and then maxd stopped.
+    let rows = &bench.clean_up.inner.rows;
+    let mut state = rows.state();
+    (state.went_at, state.went) = (Some(Timestamp::now()), 3);
+    rows.set_state(state).unwrap();
+    pass(&bench).await;
+    let there = || trees.iter().filter(|tree| tree.exists()).count();
+    assert_eq!(there(), 1);
+    pass(&bench).await;
+    assert_eq!(there(), 1);
+    next_day(&bench);
+    pass(&bench).await;
+    assert_eq!(there(), 0);
+}
+
+#[tokio::test]
+async fn the_bell_names_what_an_agent_took_along_with_the_clean_up_off() {
+    let bench = Bench::new();
+    bench.set(|settings| settings.mode = CleanUpMode::Off);
+    bench.hold(&bench.finished("fix")).await.unwrap();
+    bench.clean_up.tell_went().await;
+    let line = &bench.notices()[0];
+    let words = "Removed 1 finished worktree: fix. MaxHQ keeps it whole";
+    assert!(line.starts_with(words) && !line.contains("days"), "{line}");
+}
+
+#[tokio::test]
+async fn a_file_from_the_future_doesnt_keep_it_in_use() {
+    let bench = Bench::new();
+    let tree = bench.finished("fix");
+    package_in(&tree);
+    rest(&tree);
+    let later = SystemTime::now() + Duration::from_secs(400 * DAY);
+    set_modified(&tree.join("node_modules/pkg/index.js"), later).unwrap();
+    let row = bench.row(&tree).await;
+    assert_eq!(row.standing, CleanUpStanding::Certain, "{:?}", row.reasons);
 }
 
 #[tokio::test]

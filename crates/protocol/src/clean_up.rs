@@ -287,6 +287,9 @@ pub struct CleanUpWorktree {
     /// Bytes of those that a build made, once measured.
     #[specta(type = Option<specta_typescript::Number>)]
     pub build_bytes: Option<u64>,
+    /// What the sub-agent it was made for was to do, in a few words.
+    #[serde(default)]
+    pub title: Option<String>,
     /// Whether clearing its build folders is worth suggesting.
     pub clear_builds: bool,
     /// Those folders, from its top, when it is.
@@ -316,8 +319,8 @@ pub struct CleanUpWorktree {
 )]
 #[serde(rename_all = "snake_case")]
 pub enum CleanUpStanding {
-    /// Finished beyond doubt, and MaxHQ made it and can make it again, so it
-    /// may go by itself.
+    /// Finished beyond doubt, and made by MaxHQ or by Claude Code for a
+    /// sub-agent that's done, so it may go by itself.
     Certain,
     /// Finished, and yours to say.
     Suggested,
@@ -455,10 +458,16 @@ pub enum CleanUpReason {
     },
     /// The repository has no remote, so its commits are only here.
     NoRemote,
-    /// MaxHQ didn't make it, so it has no record to make it again from.
+    /// Neither MaxHQ made it, nor Claude Code for a sub-agent by its own
+    /// record, so it may be there on purpose.
     NotOurs,
-    /// An agent of MaxHQ's that you settled worked in it. Without the
-    /// folder it can't go on.
+    /// Its agent was deleted without it, and you were told that it stays.
+    AgentDeleted,
+    /// The Claude session whose sub-agent it was made for did something
+    /// within the days of [`CleanUpSettings::after_days`], or still works.
+    SessionLately,
+    /// An agent of MaxHQ's that you settled worked in it. It gets it back
+    /// for as long as it's held, and can't go on after that.
     Settled {
         /// The agent's title.
         title: String,
@@ -500,6 +509,14 @@ pub struct CleanedUp {
     pub id: String,
     /// When it went.
     pub at: Timestamp,
+    /// Since when the days of [`CleanUpSettings::hold_days`] count: when you
+    /// removed it, or when a notice named one that went by itself. None until
+    /// then, and for a deleted branch.
+    #[serde(default)]
+    pub counts_from: Option<Timestamp>,
+    /// Why it's still held though its days are over, as a sentence.
+    #[serde(default)]
+    pub waits: Option<String>,
     /// The repository's main folder.
     pub repo: String,
     /// The worktree's folder, or none for a deleted branch.
@@ -513,6 +530,9 @@ pub struct CleanedUp {
     pub bytes: Option<u64>,
     /// Whether it went by itself.
     pub by_itself: bool,
+    /// What the sub-agent it was made for was to do, in a few words.
+    #[serde(default)]
+    pub title: Option<String>,
     /// Whether its folder is held, whole, for
     /// [`CleanUpSettings::hold_days`]. A deleted branch has none.
     #[serde(default)]
@@ -642,6 +662,7 @@ mod tests {
                 changed_at: Timestamp(1),
                 bytes: Some(5),
                 build_bytes: None,
+                title: None,
                 clear_builds: false,
                 builds: Vec::new(),
                 said_done: false,

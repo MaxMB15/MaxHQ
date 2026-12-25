@@ -90,7 +90,7 @@ export const cleanUpRows = (shown: CleanUp): readonly CleanUpRow[] => {
 			label: t("Clean up finished worktrees"),
 			sub: CLEAN_UP_BY_ITSELF
 				? t(
-						"Looks at the git worktrees of the repositories you use here, whoever made them. Automatic removes the ones MaxHQ made for agents once they're certainly finished, a few a day, after you've checked the first list. It suggests the rest."
+						"Looks at the git worktrees of the repositories you use here, whoever made them. Automatic removes the ones that MaxHQ made for agents, or Claude Code for sub-agents, once they're certainly finished, a few a day, after you've checked the first list. It suggests the rest."
 					)
 				: t(
 						"Looks at the git worktrees of the repositories you use here, whoever made them, and suggests which ones you can remove. Nothing goes by itself."

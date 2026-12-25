@@ -25,7 +25,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use maxhq_core::skills::disk::DiskFs;
 use maxhq_core::skills::{lock, tree, LOCK_MIRROR, SKILLS_DIR};
@@ -188,7 +188,7 @@ impl Leftovers {
         };
         let last = item.path.file_name().and_then(|name| name.to_str());
         if meta.is_file() {
-            self.newest = self.newest.max(Some(meta.modified()?));
+            self.newest = later(self.newest, meta.modified()?);
         }
         if meta.is_symlink() {
             let points = fs::read_link(&item.path)?;
@@ -221,7 +221,7 @@ impl Leftovers {
         for part in made {
             // Taken whole, so nobody else looks through it.
             let (more, newest) = hold::holds_more(&part)?;
-            self.newest = self.newest.max(Some(newest));
+            self.newest = newest.map_or(self.newest, |newest| later(self.newest, newest));
             if let Some(more) = more {
                 let more = more.strip_prefix(&item.path).unwrap_or(&more);
                 let more = with_slashes(&more.to_string_lossy());
@@ -276,6 +276,19 @@ impl Item {
             twin,
         }
     }
+}
+
+/// How far ahead of the clock a file's time still counts, for one that's
+/// written during a look.
+const AHEAD: Duration = Duration::from_secs(60 * 60);
+
+/// The later of two times, without one that's still to come, as files from some
+/// archives have. It would keep a worktree in use until then.
+pub(super) fn later(was: Option<SystemTime>, at: SystemTime) -> Option<SystemTime> {
+    if at > SystemTime::now() + AHEAD {
+        return was;
+    }
+    was.max(Some(at))
 }
 
 /// `path` as it's shown on every system. Windows takes a slash too.
@@ -363,7 +376,7 @@ fn beside(path: &Path, name: &str) -> io::Result<bool> {
 
 /// Whether the file at `path` is made again, by what it holds: Finder's
 /// notes, and Python's compiled modules that have their source.
-fn made_file(path: &Path, meta: &fs::Metadata) -> io::Result<bool> {
+pub(super) fn made_file(path: &Path, meta: &fs::Metadata) -> io::Result<bool> {
     let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
         return Ok(false);
     };
@@ -635,6 +648,21 @@ mod tests {
                 "{name} {beside} {mark}"
             );
         }
+    }
+
+    #[test]
+    fn a_time_thats_still_to_come_doesnt_count() {
+        let now = SystemTime::now();
+        let (hour, day) = (Duration::from_secs(3_600), Duration::from_secs(86_400));
+        let old = Some(now - day);
+        assert_eq!(later(old, now + day), old);
+        assert_eq!(later(None, now + day), None);
+        assert_eq!(later(old, now + hour / 2), Some(now + hour / 2));
+        assert_eq!(later(Some(now), now - day), Some(now));
+        assert_eq!(
+            later(None, SystemTime::UNIX_EPOCH - day),
+            Some(SystemTime::UNIX_EPOCH - day)
+        );
     }
 
     #[test]

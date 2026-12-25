@@ -233,7 +233,8 @@ pub async fn make(db: &Db, ask: Ask) -> Result<Made, String> {
 /// A worktree that went and is there again.
 #[derive(Debug)]
 pub struct Again {
-    pub record: Record,
+    /// MaxHQ's record of it, which one that a CLI made hasn't.
+    pub record: Option<Record>,
     /// Whether it came back whole, with what its setup command made and
     /// what an agent changed since.
     pub whole: bool,
@@ -251,17 +252,7 @@ pub async fn again(
     kept: &ProjectWorktrees,
     agent: AgentId,
 ) -> Result<Again, String> {
-    let mut record = db
-        .worktree(path)
-        .ok_or("MaxHQ has no record of the agent's worktree, so it can't make it again")?;
-    // A disk that isn't there would get a second one in its place.
-    let holds = path.parent().and_then(Path::parent);
-    if !holds.is_some_and(Path::is_dir) {
-        return Err(format!(
-            "the folder that held the agent's worktree isn't there: {}",
-            holds.unwrap_or(path).display()
-        ));
-    }
+    let record = record_at(db, path).map(|(_, record)| record);
     let held = hold::held_from(db, path, agent);
     if !went(path) {
         // You brought it back yourself, or another agent's is there.
@@ -274,6 +265,16 @@ pub async fn again(
             missed: Vec::new(),
             said: None,
         });
+    }
+    if held.is_none() {
+        // A disk that isn't there would get a second one in its place.
+        let holds = path.parent().and_then(Path::parent);
+        if !holds.is_some_and(Path::is_dir) {
+            return Err(format!(
+                "the folder that held the agent's worktree isn't there: {}",
+                holds.unwrap_or(path).display()
+            ));
+        }
     }
     let aside = put_aside(path)?.map(|aside| {
         format!(
@@ -295,6 +296,10 @@ pub async fn again(
             said: also(said),
         });
     }
+    let mut record = record.ok_or(
+        "MaxHQ doesn't hold the agent's worktree any more, and didn't make it, so it can't make \
+         it again",
+    )?;
     let repo = record.repo.clone();
     let programs = blocking(move || changes::programs(&repo)).await??;
     if let Some(programs) =
@@ -340,7 +345,7 @@ pub async fn again(
     let missed = bring_along(&repo, path, kept, &mut record).await;
     finished(db, path, &mut record);
     Ok(Again {
-        record,
+        record: Some(record),
         whole: false,
         missed,
         said: also(None),
@@ -521,6 +526,7 @@ pub async fn remove(
             by_itself: !agents.is_empty(),
             half_made: false,
             agents,
+            session: None,
         };
         if let Err(reason) = hold::hold(db, ask).await {
             return Removed::Kept(reason);
@@ -924,6 +930,7 @@ async fn clear(db: &Db, repo: &Path, path: &Path) {
             by_itself: true,
             half_made: true,
             agents: Vec::new(),
+            session: None,
         };
         hold::hold(db, ask).await.map(|_| ())
     };
@@ -944,7 +951,11 @@ async fn put_back(record: &Record) {
         Some(was) => args.extend([branch.as_str(), was, &landed.now]),
         None => args.extend(["-d", &branch, &landed.now]),
     }
-    if let Err(err) = within(ours(&record.repo).run(args)).await {
+    let put = match hold::hooked(&[&record.repo]).await {
+        Ok(()) => within(ours(&record.repo).run(args)).await,
+        Err(reason) => Err(reason),
+    };
+    if let Err(err) = put {
         warn!(%err, branch = record.branch, "couldn't put a branch back");
     }
 }
