@@ -68,7 +68,7 @@ New agents start at the level their device sets. To change that, open Settings, 
 
 Claude Code and Codex agents compact their conversation once its context reaches a point: the CLI sums up what came before and carries on from that. Every message sends the whole context again, so compacting sooner sends less with each one. Until you pick a point, an agent compacts where its model does, as the window fills, which is the most context it can keep.
 
-Right-click the agent, or open the **More** menu in its header, and pick **Compact at**: **Device default**, which says where that is, 100k, 150k, 200k, 300k, 500k, **Model's own** to leave it to the model, or **Custom…** to type a point of your own, in thousands of tokens from 100k to 10M. A Claude Code agent takes the change at once, a Codex agent when its conversation next loads. When the point comes before the end of the window, the context meter in the header marks it with a tick, and pointing at the meter says "Compacts at 200k".
+Right-click the agent, or open **Memory and CPU** in the **More** menu of its header, and pick **Compact at**: **Device default**, which says where that is, 100k, 150k, 200k, 300k, 500k, **Model's own** to leave it to the model, or **Custom…** to type a point of your own, in thousands of tokens from 100k to 10M. A Claude Code agent takes the change at once, a Codex agent when its conversation next loads. When the point comes before the end of the window, the context meter in the header marks it with a tick, and pointing at the meter says "Compacts at 200k".
 
 Only Claude Code and Codex agents MaxHQ holds have it, not Cursor agents, sub-agents or sessions started in a terminal. Each device sets the default per vendor with **Claude Code compacts at** and **Codex compacts at** in its **New agents** card.
 
@@ -169,7 +169,7 @@ An agent's CLI keeps running the version it started with, which may be too old t
 
 When a switch fails, the conversation says why and the pill reads "Couldn't switch to Opus 5.6". Queued messages wait until you pick **Try again**, another model or **Don't switch**, so none runs on the wrong model.
 
-To restart the CLI alone once the turn ends, right-click the agent, or open the **More** menu in its header, and pick **Restart CLI after this turn**.
+To restart the CLI alone once the turn ends, right-click the agent, or open **Memory and CPU** in the **More** menu of its header, and pick **Restart CLI after this turn**.
 
 ## Add context with pills
 
@@ -505,7 +505,7 @@ Only Claude Code and Codex sessions can be taken over, and the device's maxd nee
 
 Each agent, note, file, **Changes** view or visual you open is a tab in a pane, and you can split the main area to see several at once.
 
-- ⌘D splits right and ⇧⌘D splits down.
+- ⌘D splits right and ⇧⌘D splits down. A pane gets at least 240 by 200 pixels: without that room the split button is off and says so, an agent you open or drop beside a pane becomes a tab in it, a tab you drag there stays where it was, and a border you drag stops at that size. Panes that are smaller already stay as they are.
 - In a low pane, or while an agent there waits for your answer, what sits around the conversation folds to one line each, such as its automations and queued messages. Click the line to open it.
 - ⌥⌘ with an arrow moves to the pane on that side.
 - ⇧⌘] and ⇧⌘[ go to the next and previous tab. ⌘1 to ⌘9 show the tab at that place, 9 for the last.

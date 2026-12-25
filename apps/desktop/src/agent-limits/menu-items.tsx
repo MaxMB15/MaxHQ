@@ -4,12 +4,13 @@
 // An agent's memory and CPU in its menus: what it uses now, split into its
 // CLI and the tools it started, its busiest processes with Stop, then Full
 // speed, Memory limit, Compact at, Keep loaded and Restart CLI now, in the
-// sidebar's menu and the header's More menu alike. Only for an agent whose
+// sidebar's menu and, as a menu of their own, in the header's More. Only for an agent whose
 // device keeps limits, which a lead agent MaxHQ holds on a new enough
 // `maxd` is. Compact at shows for any Claude Code or Codex lead whose
 // `maxd` has it, alone when the limits don't show.
 
 import { Cpu, Gauge, MemoryStick, Pin, RotateCcw, Shrink } from "lucide-react";
+import type { ReactNode } from "react";
 
 import {
 	canStopProcess,
@@ -40,6 +41,7 @@ import {
 	compactSoonerDetail,
 	takesCompactAt,
 } from "@maxhq/shared/settings/compact-at";
+import { formatGb } from "@maxhq/shared/agent-limits/usage";
 import { inboxOf } from "@maxhq/shared/view/inbox";
 
 import { useServices, useView } from "@/app/services";
@@ -174,55 +176,28 @@ const CompactAtItem = ({
 	);
 };
 
-/**
- * The agent's memory and CPU items, between separators. `separators` says
- * whether one goes after them too, as when other items follow. `details`
- * shows what each switch does under it, where the menu has room; without
- * it the words show as you point at the item. `onFail` shows why something
- * didn't happen.
- */
-export const AgentLimitsItems = ({
-	agent,
-	separators = "before",
-	details = false,
+// Everything the menus show of an agent's memory and CPU, in their order.
+const LimitLines = ({
+	agent: found,
+	compacts,
+	change,
 	onFail,
 }: {
-	agent: AgentId;
-	separators?: "before" | "around";
-	details?: boolean;
+	agent: Agent;
+	compacts: ReactNode;
+	change: (next: InboxChange) => void;
 	onFail: (text: string) => void;
 }) => {
-	useI18n();
 	const services = useServices();
 	const view = useView((s) => s.view);
-	const found = view.tables.agent.get(agent);
-	if (!found) return null;
-	const change = (next: InboxChange) => runSteps(services, [{ agents: [agent], change: next }]);
-	const compacts = takesCompactAt(view, found) ? (
-		<CompactAtItem agent={found} change={change} />
-	) : null;
-	if (!hasAgentLimits(view, found)) {
-		if (!compacts) return null;
-		return (
-			<>
-				<MenuSeparator />
-				{compacts}
-				{separators === "around" ? <MenuSeparator /> : null}
-			</>
-		);
-	}
 	const inbox = inboxOf(found);
 	const limit = memoryLimitValue(inbox.memory_limit);
 	const options = memoryLimitOptions(inbox.memory_limit);
 	const current = options.find((option) => option.value === limit);
 	const processes = (found.usage?.top ?? []).slice(0, MENU_PROCESSES);
 	const restarting = restartCli(view, found);
-	const restartText = restartDetail(view, found);
-	const full = fullSpeedDetail();
-	const keep = keepLoadedDetail();
 	return (
 		<>
-			<MenuSeparator />
 			<UsageHeader agent={found} />
 			{processes.map((process) => (
 				<ProcessItem
@@ -235,8 +210,7 @@ export const AgentLimitsItems = ({
 			<MenuCheckboxItem
 				icon={Gauge}
 				label={translate("Full speed")}
-				detail={details ? full : null}
-				title={details ? undefined : full}
+				title={fullSpeedDetail()}
 				checked={inbox.full_speed === true}
 				onCheckedChange={(on) => change({ change: "full_speed", on })}
 			/>
@@ -262,24 +236,75 @@ export const AgentLimitsItems = ({
 			<MenuCheckboxItem
 				icon={Pin}
 				label={translate("Keep loaded")}
-				detail={details ? keep : null}
-				title={details ? undefined : keep}
+				title={keepLoadedDetail()}
 				checked={inbox.keep_loaded === true}
 				onCheckedChange={(on) => change({ change: "keep_loaded", on })}
 			/>
 			<MenuItem
 				icon={RotateCcw}
 				label={restarting.label}
-				detail={restarting.off ?? (details ? restartText : null)}
-				title={restarting.off ?? restartText}
+				detail={restarting.off}
+				title={restarting.off ?? restartDetail(view, found)}
 				disabled={restarting.off !== null}
 				onClick={() => {
-					void restartCliFor(services.source, agent, restarting.ask).then((why) => {
+					void restartCliFor(services.source, found.id, restarting.ask).then((why) => {
 						if (why) onFail(why);
 					});
 				}}
 			/>
-			{separators === "around" ? <MenuSeparator /> : null}
+		</>
+	);
+};
+
+/**
+ * The agent's memory and CPU in one of its menus, after a line across: the
+ * items themselves, or as a `submenu` of their own where the menu has much
+ * else. What a switch does shows as you point at it. `onFail` shows why
+ * something didn't happen.
+ */
+export const AgentLimitsItems = ({
+	agent,
+	submenu = false,
+	onFail,
+}: {
+	agent: AgentId;
+	submenu?: boolean;
+	onFail: (text: string) => void;
+}) => {
+	useI18n();
+	const services = useServices();
+	const view = useView((s) => s.view);
+	const found = view.tables.agent.get(agent);
+	if (!found) return null;
+	const change = (next: InboxChange) => runSteps(services, [{ agents: [agent], change: next }]);
+	const compacts = takesCompactAt(view, found) ? (
+		<CompactAtItem agent={found} change={change} />
+	) : null;
+	const { usage } = found;
+	const lines = hasAgentLimits(view, found) ? (
+		<LimitLines agent={found} compacts={compacts} change={change} onFail={onFail} />
+	) : null;
+	if (!lines && !compacts) return null;
+	return (
+		<>
+			<MenuSeparator />
+			{lines && submenu ? (
+				<MenuSubmenu
+					icon={Gauge}
+					label={translate("Memory and CPU")}
+					end={
+						usage ? (
+							<span className={usage.growing ? "text-status-busy-text" : undefined}>
+								{formatGb(usage.memory)}
+							</span>
+						) : null
+					}
+				>
+					{lines}
+				</MenuSubmenu>
+			) : (
+				(lines ?? compacts)
+			)}
 		</>
 	);
 };

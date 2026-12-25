@@ -47,7 +47,7 @@ import { useTheme } from "@/app/theme";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { CutText } from "@/components/ui/cut-text";
 import { ActivityDot } from "@/components/status/dots";
-import { canSplit, splitGroup, toggleMaximized } from "@/layout/commands";
+import { canSplit, dockGroup, splitGroup, toggleMaximized } from "@/layout/commands";
 import { paneAgent } from "@/layout/pane-id";
 import {
 	AGENT_PANE,
@@ -62,6 +62,7 @@ import {
 	VISUAL_PANE,
 	WORKFLOW_PANE,
 } from "@/layout/panes";
+import { hasRoom, holdLeast, refuseTightDrops } from "@/layout/room";
 import { ariaKeys, keyHint, SHORTCUTS, type Shortcut, watchShortcuts } from "@/layout/shortcuts";
 import { useWindowVisible } from "@/layout/shown";
 import { windowLabel } from "@/layout/storage";
@@ -153,6 +154,7 @@ const HeaderButton = ({
 	shortcut,
 	small,
 	disabled,
+	why,
 	onClick,
 	children,
 }: {
@@ -160,6 +162,8 @@ const HeaderButton = ({
 	shortcut?: Shortcut;
 	small?: boolean;
 	disabled?: boolean;
+	/** Why it does nothing now, which it then says as you point at it. */
+	why?: string | undefined;
 	onClick: () => void;
 	children: ReactNode;
 }) => {
@@ -169,13 +173,18 @@ const HeaderButton = ({
 			type="button"
 			aria-label={label}
 			aria-keyshortcuts={shortcut ? ariaKeys(shortcut) : undefined}
-			title={shortcut ? `${label} ${keyHint(shortcut)}` : label}
+			title={why ?? (shortcut ? `${label} ${keyHint(shortcut)}` : label)}
 			disabled={disabled}
+			aria-disabled={why === undefined ? undefined : true}
+			aria-description={why}
 			// Keep the press from starting a drag of the group.
 			onPointerDown={(e) => e.stopPropagation()}
-			onClick={onClick}
+			onClick={why === undefined ? onClick : undefined}
 			className={cn(
-				"grid place-items-center rounded-[5px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40",
+				"grid place-items-center rounded-[5px] text-muted-foreground disabled:pointer-events-none disabled:opacity-40",
+				why === undefined
+					? "hover:bg-accent hover:text-foreground"
+					: "cursor-default opacity-40",
 				small ? "size-[22px]" : "size-6"
 			)}
 		>
@@ -619,6 +628,20 @@ const HiddenWaiting = ({ activePanel, panels }: IDockviewHeaderActionsProps) => 
 	);
 };
 
+// Whether another pane fits beside a group, read again as its size changes.
+const useRoom = (api: DockviewApi, group: DockviewGroupPanel): boolean =>
+	useSyncExternalStore(
+		useCallback(
+			(notify) => {
+				const sizes = new ResizeObserver(notify);
+				sizes.observe(group.element);
+				return () => sizes.disconnect();
+			},
+			[group]
+		),
+		() => hasRoom(api, group, "right")
+	);
+
 /** The buttons at the right of a group's tabs. */
 const GroupActions = (props: IDockviewHeaderActionsProps) => {
 	const { t } = useI18n();
@@ -626,6 +649,7 @@ const GroupActions = (props: IDockviewHeaderActionsProps) => {
 	const { containerApi, group, panels } = props;
 	const floating = useFloating(group);
 	const maximized = useMaximized(containerApi, group);
+	const room = useRoom(containerApi, group) || maximized;
 
 	if (floating) {
 		return (
@@ -635,7 +659,7 @@ const GroupActions = (props: IDockviewHeaderActionsProps) => {
 				<HeaderButton
 					label={t("Dock this pane")}
 					small
-					onClick={() => group.api.moveTo({ position: "right" })}
+					onClick={() => dockGroup(containerApi, group)}
 				>
 					<Icon size={12}>
 						<rect x="3" y="4" width="18" height="16" rx="2" />
@@ -655,6 +679,7 @@ const GroupActions = (props: IDockviewHeaderActionsProps) => {
 				label={t("Split pane")}
 				shortcut={SHORTCUTS.splitRight}
 				disabled={panels.length < 2}
+				why={panels.length < 2 || room ? undefined : t("No room for another pane here.")}
 				onClick={() => splitGroup(containerApi, group, "right")}
 			>
 				<Icon>
@@ -705,6 +730,8 @@ type RowProps = {
 	readonly label: string;
 	readonly shortcut?: Shortcut;
 	readonly disabled?: boolean;
+	/** Whether it's off for want of room, which it says in place of its shortcut. */
+	readonly tight?: boolean;
 	readonly run: () => void;
 };
 
@@ -713,7 +740,7 @@ type RowProps = {
 const MenuRow = ({ close, componentProps }: IContextMenuItemComponentProps) => {
 	useI18n();
 
-	const { label, shortcut, disabled, run } = componentProps as RowProps;
+	const { label, shortcut, disabled, tight, run } = componentProps as RowProps;
 	return (
 		<div
 			role="menuitem"
@@ -730,7 +757,11 @@ const MenuRow = ({ close, componentProps }: IContextMenuItemComponentProps) => {
 			}}
 		>
 			<span>{label}</span>
-			{shortcut ? <span className="text-muted-foreground">{keyHint(shortcut)}</span> : null}
+			{tight ? (
+				<span className="text-muted-foreground">{t("No room")}</span>
+			) : shortcut ? (
+				<span className="text-muted-foreground">{keyHint(shortcut)}</span>
+			) : null}
 		</div>
 	);
 };
@@ -744,7 +775,7 @@ export const tabMenuFor =
 		const floating = group.api.location.type === "floating";
 		const others = group.panels.filter((p) => p !== panel);
 		const layout: MenuItem[] = floating
-			? [row({ label: t("Dock"), run: () => group.api.moveTo({ position: "right" }) })]
+			? [row({ label: t("Dock"), run: () => dockGroup(api, group) })]
 			: [
 					row({ label: t("Float"), run: () => api.addFloatingGroup(panel) }),
 					row({
@@ -755,13 +786,15 @@ export const tabMenuFor =
 					row({
 						label: t("Split right"),
 						shortcut: SHORTCUTS.splitRight,
-						disabled: !canSplit(group),
+						disabled: !canSplit(group) || !hasRoom(api, group, "right"),
+						tight: canSplit(group) && !hasRoom(api, group, "right"),
 						run: () => splitGroup(api, group, "right", panel),
 					}),
 					row({
 						label: t("Split down"),
 						shortcut: SHORTCUTS.splitDown,
-						disabled: !canSplit(group),
+						disabled: !canSplit(group) || !hasRoom(api, group, "below"),
+						tight: canSplit(group) && !hasRoom(api, group, "below"),
 						run: () => splitGroup(api, group, "below", panel),
 					}),
 				];
@@ -806,6 +839,8 @@ export const AgentPanes = ({ hidden }: { hidden: boolean }) => {
 
 	useEffect(() => (api ? syncPanes(services, api, label) : undefined), [api, services, label]);
 	useEffect(() => watchShortcuts(services), [services]);
+	useEffect(() => (api ? refuseTightDrops(api) : undefined), [api]);
+	useEffect(() => (api && root.current ? holdLeast(root.current, api) : undefined), [api]);
 
 	return (
 		<div

@@ -301,8 +301,10 @@ describe("agent header", () => {
 			await screen.findByRole("img", { name: "Context window, 151k of 272k used" })
 		).not.toHaveAttribute("title");
 
-		const menu = await openMenu("More");
-		const compact = within(menu).getByRole("menuitem", { name: /^Compact at/ });
+		const more = await openMenu("More");
+		const memory = within(more).queryByRole("menuitem", { name: /^Memory and CPU/ });
+		if (memory) fireEvent.click(memory);
+		const compact = await screen.findByRole("menuitem", { name: /^Compact at/ });
 		expect(compact).toHaveTextContent("Model's own");
 		fireEvent.click(compact);
 		const points = (await screen.findAllByRole("menu")).at(-1)!;
@@ -426,23 +428,43 @@ describe("memory and CPU", () => {
 	);
 	const card = (name: string) => screen.findByRole("region", { name });
 
-	it("lists what the agent uses in More, saying what each switch does", async () => {
+	it("lists what the agent uses in a menu of its own, saying what each switch does", async () => {
 		const agent = using("agent-release", { session: "s-release" });
 		const { source } = show(agent);
 		const setInbox = vi.spyOn(source, "setInbox");
 		const [more] = await screen.findAllByRole("button", { name: "More" });
 		fireEvent.click(more!);
-		const menu = await screen.findByRole("menu");
+		const all = await screen.findByRole("menu");
+		const memory = within(all).getByRole("menuitem", { name: /^Memory and CPU/ });
+		expect(memory).toHaveTextContent("4.3 GB");
+		// What ends the agent stays in sight at the end of the menu.
+		const last = within(all).getAllByRole("menuitem").at(-1)!;
+		expect(last).toHaveAccessibleName("Delete agent");
+		expect(last).toHaveAccessibleDescription(
+			"Stops it and removes it from MaxHQ. Its folder stays."
+		);
+		expect(last.parentElement).toHaveClass("sticky");
+		expect(last.parentElement).toContainElement(
+			within(all).getByRole("menuitem", { name: "Stop agent" })
+		);
+		fireEvent.click(memory);
+		const menu = (await screen.findAllByRole("menu")).at(-1)!;
 
 		expect(within(menu).getByText("104% CPU, 4.3 GB")).toBeInTheDocument();
 		expect(within(menu).getByRole("menuitem", { name: /^vitest/ })).toBeInTheDocument();
 		const full = within(menu).getByRole("menuitemcheckbox", { name: /^Full speed/ });
-		expect(full).toHaveTextContent(
-			"Runs this agent at normal priority instead of below your apps."
+		expect(full).toHaveAccessibleDescription(
+			expect.stringMatching(
+				/^Runs this agent at normal priority instead of below your apps\./
+			)
 		);
 		expect(
 			within(menu).getByRole("menuitemcheckbox", { name: /^Keep loaded/ })
-		).toHaveTextContent("MaxHQ doesn't stop or restart this agent's CLI to free memory.");
+		).toHaveAccessibleDescription(
+			expect.stringContaining(
+				"MaxHQ doesn't stop or restart this agent's CLI to free memory."
+			)
+		);
 		// Restarting the CLI is here too, as in the sidebar's menu. The agent
 		// works, so that waits for its turn to end.
 		expect(

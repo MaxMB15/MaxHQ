@@ -604,3 +604,61 @@ describe("Send to agent", () => {
 		);
 	});
 });
+
+describe("while the agent waits for you in a low pane", () => {
+	// Release checklist waits for an approval.
+	const inPane = (height: number) => {
+		vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(height);
+		// jsdom says no while the focus goes from one part to another.
+		vi.spyOn(document, "hasFocus").mockReturnValue(true);
+	};
+	const folded = () => screen.queryByText(/^Folded while the agent waits/);
+	const drawer = () => screen.getByRole("region", { name: "Terminal" });
+	const composer = () => screen.getByRole("textbox", { name: /^Message Release checklist/ });
+
+	it("folds to its bar once you leave it, and a click opens it again", async () => {
+		inPane(480);
+		renderApp();
+		await openAndRun("ls");
+		// You're in it, so it stays, and so does what you typed.
+		expect(folded()).toBeNull();
+		act(() => composer().focus());
+		expect(folded()).toBeInTheDocument();
+		expect(within(drawer()).queryByRole("tabpanel")).toBeNull();
+		expect(await tabs()).toHaveLength(1);
+
+		fireEvent.click(folded()!);
+		expect(folded()).toBeNull();
+		const view = viewIn(panels()[0]!);
+		expect(view.written.join("")).toContain("ls");
+		expect(drawer()).toContainElement(document.activeElement as HTMLElement);
+	});
+
+	it("waits until you let go of what you press", async () => {
+		inPane(480);
+		renderApp();
+		await openAndRun();
+		fireEvent.pointerDown(composer());
+		act(() => composer().focus());
+		expect(folded()).toBeNull();
+		fireEvent.pointerUp(composer());
+		await waitFor(() => expect(folded()).toBeInTheDocument());
+		// Nor does it open under the pointer that presses its tab.
+		const [shell] = await tabs();
+		fireEvent.pointerDown(shell!);
+		act(() => shell!.focus());
+		expect(folded()).toBeInTheDocument();
+		fireEvent.pointerUp(shell!);
+		fireEvent.click(shell!);
+		await waitFor(() => expect(folded()).toBeNull());
+	});
+
+	it("stays open where the pane has room for both", async () => {
+		inPane(820);
+		renderApp();
+		await openAndRun();
+		act(() => composer().focus());
+		expect(folded()).toBeNull();
+		expect(panels()).toHaveLength(1);
+	});
+});
