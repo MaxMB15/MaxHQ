@@ -427,6 +427,12 @@ pub fn run() {
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
+    // Before Tauri starts one of its own, with less stack. It lasts as long
+    // as the app, as Tauri's does.
+    let runtime = maxhq_os::rt::workers()
+        .build()
+        .expect("the system starts the app's threads");
+    tauri::async_runtime::set(Box::leak(Box::new(runtime)).handle().clone());
     // Before any window opens, so Windows shows it as the Start menu's
     // MaxHQ and hands that app's toast clicks to this process.
     #[cfg(windows)]
