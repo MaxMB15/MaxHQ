@@ -387,6 +387,16 @@ async fn deleting_an_agent_takes_its_worktree_only_when_asked_and_saved() {
     let left = h.start_in_tree(Vendor::Claude, "left", None).await;
     assert_eq!(h.delete(left, false).await, ActionOutcome::Done);
     assert!(h.tree("left").exists());
+    // You were told that it stays, so no clean-up takes it either.
+    let kept = |h: &Harness| -> Vec<String> {
+        let db = h.db.lock();
+        let list = "SELECT id FROM clean_up WHERE kind = 'kept'";
+        let mut query = db.prepare(list).unwrap();
+        let rows = query.query_map([], |row| row.get(0)).unwrap();
+        rows.map(Result::unwrap).collect()
+    };
+    assert_eq!(kept(&h).len(), 1);
+    assert!(Path::new(&kept(&h)[0]).ends_with("left"));
 
     let unsaved = h.start_in_tree(Vendor::Claude, "unsaved", None).await;
     h.saved("unsaved", Some(true));
@@ -409,6 +419,7 @@ async fn deleting_an_agent_takes_its_worktree_only_when_asked_and_saved() {
     assert!(!h.tree("saved").exists());
     assert!(h.db.worktree(&h.tree("saved")).is_none());
     assert_ne!(git_in(&h.folder, &["branch", "--list", "saved"]), "");
+    assert_eq!(kept(&h).len(), 1, "you asked for the others to go");
 }
 
 #[tokio::test]

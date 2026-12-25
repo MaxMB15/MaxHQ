@@ -1642,7 +1642,7 @@
 	"Show the list…": "Liste anzeigen…",
 	"Finished work on {{name}}": "Fertige Arbeit auf {{name}}",
 	"You keep it": "Du behältst ihn",
-	"Clear build folders": "Build-Ordner leeren",
+	"Clear build folders…": "Build-Ordner leeren…",
 	"Stop keeping {{name}}": "{{name}} nicht mehr behalten",
 	"Stop keeping": "Nicht mehr behalten",
 	"Removed lately": "Kürzlich entfernt",
@@ -1681,10 +1681,11 @@
 	"Removed, and still here": "Entfernt, aber noch hier",
 	"{{worktrees}}. Bring one back from the list, or delete them now to free the disk.": "{{worktrees}}. Hole einen aus der Liste zurück, oder lösche sie jetzt, um Speicherplatz freizugeben.",
 	"Delete now…": "Jetzt löschen…",
-	"Bringing a worktree back also brings the files git ignores.": "Einen Worktree zurückzuholen bringt auch die Dateien zurück, die Git ignoriert.",
+	"Bringing a worktree back also brings the files git ignores. MaxHQ leaves it alone from then on.": "Einen Worktree zurückzuholen bringt auch die Dateien zurück, die Git ignoriert. Danach lässt MaxHQ ihn in Ruhe.",
 	"{{worktrees}} still here": "{{worktrees}} noch hier",
 	"Their disk space is free once they're deleted for good.": "Ihr Speicherplatz wird frei, sobald sie endgültig gelöscht sind.",
 	"Put {{name}} beside it": "{{name}} daneben ablegen",
 	"Put beside it": "Daneben ablegen",
-	"Only when everything in it is committed and pushed and nothing else uses it. MaxHQ keeps it whole for some days before it's deleted for good, and a message to the agent brings it back. Its branch stays.": "Nur wenn alles darin committet und gepusht ist und nichts anderes ihn verwendet. MaxHQ bewahrt ihn einige Tage vollständig auf, bevor er endgültig gelöscht wird, und eine Nachricht an den Agenten holt ihn zurück. Sein Branch bleibt."
+	"Only when everything in it is committed and pushed and nothing else uses it. MaxHQ keeps it whole for some days before it's deleted for good, and a message to the agent brings it back. Its branch stays.": "Nur wenn alles darin committet und gepusht ist und nichts anderes ihn verwendet. MaxHQ bewahrt ihn einige Tage vollständig auf, bevor er endgültig gelöscht wird, und eine Nachricht an den Agenten holt ihn zurück. Sein Branch bleibt.",
+	"MaxHQ couldn't look at these": "Diese konnte MaxHQ nicht ansehen"
 }

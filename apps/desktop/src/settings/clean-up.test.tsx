@@ -172,6 +172,42 @@ describe("a device's finished work", () => {
 		}
 	);
 
+	it("names what clearing build folders deletes for good, and asks first", async () => {
+		const { list, calls } = await openList();
+		const clear = list.getByRole("button", { name: "Clear build folders…" });
+		fireEvent.click(clear);
+		const ask = within(
+			await screen.findByRole("alertdialog", {
+				name: "Clear the build folders of dark-mode?",
+			})
+		);
+		expect(ask.getByText("node_modules")).toBeInTheDocument();
+		expect(ask.getByText("target")).toBeInTheDocument();
+		expect(calls()).toEqual([]);
+		fireEvent.click(ask.getByRole("button", { name: "Clear" }));
+		await waitFor(() => expect(calls()).toMatchObject([{ kind: "clear_builds" }]));
+		await waitFor(() => expect(clear).not.toBeInTheDocument());
+	});
+
+	it("says why it couldn't look at a repository", async () => {
+		const reason = "Your git is 2.34.1. MaxHQ needs 2.36 or newer to look at worktrees.";
+		const { card } = await openCard((source) => ({
+			...source,
+			cleanUp: async (device, call) => {
+				const answer = await source.cleanUp(device, call);
+				if (answer.status === "ok" && answer.data.status === "listed") {
+					const list = { ...answer.data.list, unread: [{ name: "git", reason }] };
+					return { status: "ok", data: { status: "listed", list } };
+				}
+				return answer;
+			},
+		}));
+		expect(await card.findByText("4 worktrees, about 34.7 GB")).toBeInTheDocument();
+		fireEvent.click(card.getByRole("button", { name: "Show the list…" }));
+		const list = within(await screen.findByRole("dialog", { name: NAME }));
+		expect(list.getByText(reason)).toBeInTheDocument();
+	});
+
 	it("keeps a worktree you say to keep", async () => {
 		const { list, calls } = await openList();
 		fireEvent.click(list.getByRole("button", { name: "Keep login-timeout" }));

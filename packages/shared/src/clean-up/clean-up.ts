@@ -9,6 +9,7 @@
 
 import { formatSize } from "../agent-view/format";
 import {
+	CLEAN_UP_A_DAY,
 	CLEAN_UP_SINCE,
 	type CleanedUp,
 	type CleanUpAnswer,
@@ -76,7 +77,7 @@ export const groupWords = (
 			return {
 				title: t("Finished"),
 				hint: itself
-					? t("These go by themselves. Their branches stay.")
+					? t("These go by themselves, a few a day. Their branches stay.")
 					: t(
 							"MaxHQ made these and can make them again, and nothing in them would be lost. Their branches stay."
 						),
@@ -148,7 +149,7 @@ export const reasonText = (reason: CleanUpReason): string => {
 				? t("Locked in git: {{reason}}", { reason: reason.reason })
 				: t("Locked in git");
 		case "recent":
-			return t("Changed lately");
+			return t("Changed or used lately");
 		case "changed":
 			return t("{{files}} not committed", { files: plural(reason.files, "file") });
 		case "hidden":
@@ -160,7 +161,9 @@ export const reasonText = (reason: CleanUpReason): string => {
 		case "not_merged":
 			return t("{{commits}} not merged", { commits: plural(reason.commits, "commit") });
 		case "no_branch":
-			return t("{{commits}} on no branch", { commits: plural(reason.commits, "commit") });
+			return t("{{commits}} on no branch here", {
+				commits: plural(reason.commits, "commit"),
+			});
 		case "holds":
 			return t("Another repository or worktree is in {{names}}", {
 				names: listInWords(reason.names),
@@ -204,9 +207,9 @@ export const worktreeLines = (one: CleanUpWorktree): string[] => [
 	...(one.said_done ? [t("An agent said it's done with it")] : []),
 ];
 
-/** What a worktree takes and when it last changed, such as "12.4 GB, changed 5 days ago". */
+/** What a worktree takes and when it was last used, such as "12.4 GB, last used 5 days ago". */
 export const worktreeFacts = (one: CleanUpWorktree, now: Timestamp): string => {
-	const changed = t("changed {{ago}}", { ago: formatAgo(one.changed_at, now) });
+	const changed = t("last used {{ago}}", { ago: formatAgo(one.changed_at, now) });
 	if (one.bytes === null) return changed;
 	const built = one.build_bytes ?? 0;
 	return built >= 1_000_000
@@ -327,14 +330,31 @@ export const confirmCall = (list: CleanUpList): CleanUpCall | null =>
 export const confirmQuestion = (list: CleanUpList, shown: CleanUp) => ({
 	title: t("Let finished worktrees go by themselves?"),
 	detail: t(
-		"{{worktrees}} under Finished go now. From then on, a worktree that MaxHQ made goes once its work is merged, nothing in it would be lost and nothing used it for {{days}}. MaxHQ keeps each one that went for {{kept}}, so you can bring it back. Where there's something to look at, only its build folders are cleared. Worktrees that MaxHQ didn't make always wait for you.",
+		"Under Finished now: {{worktrees}}. They go from today, {{most, number}} a day at most, the ones left alone the longest first. So does any other worktree that MaxHQ made, once its work is merged, nothing in it would be lost and nothing used it for {{days}}. The bell names each one, and MaxHQ keeps it for {{kept}}, so you can bring it back. The rest always waits for you, and build folders are cleared only when you say so.",
 		{
 			worktrees: sumText(worktreesIn(list, "certain").filter(removable)),
+			most: CLEAN_UP_A_DAY,
 			days: plural(shown.after_days, "day"),
 			kept: plural(shown.hold_days, "day"),
 		}
 	),
 	action: t("Turn on"),
+});
+
+/** What to ask before a worktree's build folders are deleted, which nothing brings back. */
+export const clearQuestion = (one: CleanUpWorktree) => ({
+	title: t("Clear the build folders of {{name}}?", { name: nameOf(one.path) }),
+	detail: t(
+		"MaxHQ deletes them now, and nothing brings them back. An install and a build make most of what's in them again. What you or an agent changed or kept there is gone, such as a package patched by hand or a result. Everything else in the worktree stays."
+	),
+	action: t("Clear"),
+	lines: {
+		label: t("Deleted for good"),
+		items: one.builds ?? [],
+		note: one.build_bytes
+			? t("About {{size}} in all.", { size: formatSize(one.build_bytes) })
+			: "",
+	},
 });
 
 /** What was removed, as a row under Removed lately: when, what it takes, and when it goes for good. */

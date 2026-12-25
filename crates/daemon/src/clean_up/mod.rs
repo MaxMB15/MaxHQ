@@ -11,9 +11,10 @@
 //! the first list. MaxHQ made the worktree and has the record to make it
 //! again. And [`look`] proved that nothing in it would be lost: every file is
 //! git's, made again or in the main checkout too, every commit is on a
-//! branch, and nothing uses it or changed it for some days. Any other
-//! worktree that's finished waits for your click, with why, and what isn't
-//! finished never goes.
+//! branch, and nothing uses it or used it for some days. Any other worktree
+//! that's finished waits for your click, with why, and what isn't finished
+//! never goes. Neither does one you were told would stay. They go once a day
+//! and a few at a time, and the bell names each the same day.
 //!
 //! A removal reserves the folder with the session manager first, so no agent
 //! starts in it, and looks again. Nothing is deleted then: the folder is held,
@@ -30,6 +31,7 @@ mod look;
 mod rows;
 #[cfg(test)]
 mod tests;
+mod venv;
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -40,8 +42,9 @@ use maxhq_core::git::{find_checkout, main_checkout, shared_dir};
 use maxhq_os::disk;
 use maxhq_protocol::clean_up::{
     CleanUpCall, CleanUpDoing, CleanUpList, CleanUpMode, CleanUpPick, CleanUpReason,
-    CleanUpSettings, CleanUpStanding, CleanUpStayed, CleanUpWork, CleanedUp, MergedBranch,
-    MergedBranches, CLEAN_UP_BY_ITSELF, MAX_CLEAN_UP_PICKS,
+    CleanUpSettings, CleanUpStanding, CleanUpStayed, CleanUpWork, CleanUpWorktree, CleanedUp,
+    MergedBranch, MergedBranches, CLEAN_UP_A_DAY, CLEAN_UP_BY_ITSELF, MAX_CLEAN_UP_NAMES,
+    MAX_CLEAN_UP_PICKS,
 };
 use maxhq_protocol::ids::{AgentId, DeviceId};
 use maxhq_protocol::message::ActionOutcome;
@@ -55,7 +58,7 @@ use tracing::{info, warn};
 use self::around::{plain, Around, Lister};
 use self::hold::Removal;
 use self::look::{Found, Listed, Repo, Said};
-use self::rows::{Rows, Size, Tally};
+use self::rows::{Rows, Size};
 use crate::db::Db;
 use crate::hub::Hub;
 use crate::notices::{self, Raised};
@@ -70,10 +73,12 @@ const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 /// How long a list stays fresh for someone who opens it.
 const FRESH: Duration = Duration::from_secs(10 * 60);
 
-/// How long after a notice the next may come, and the next when the disk
-/// runs low.
-const NOTICE_EVERY: u64 = 7 * 24 * 60 * 60 * 1_000;
-const LOW_EVERY: u64 = 24 * 60 * 60 * 1_000;
+/// How long after a notice of what waits the next may come, and the next when
+/// the disk runs low.
+const NOTICE_EVERY: u64 = 7 * DAY;
+const LOW_EVERY: u64 = DAY;
+
+const DAY: u64 = 24 * 60 * 60 * 1_000;
 
 const GB: u64 = 1_000_000_000;
 
@@ -173,6 +178,7 @@ struct Seen {
     looked_at: Option<Timestamp>,
     working: Option<CleanUpWork>,
     found: Vec<Found>,
+    unread: Vec<CleanUpStayed>,
     branches: Vec<MergedBranches>,
     stayed: Vec<CleanUpStayed>,
 }
@@ -249,6 +255,7 @@ impl CleanUp {
                 // Before anything goes, so its note says how large it was.
                 self.measure().await;
                 self.by_itself().await;
+                self.tell_went().await;
                 self.tell();
             }
             tokio::time::sleep(EVERY).await;
@@ -423,11 +430,12 @@ impl CleanUp {
                     clean_up.look().await;
                     clean_up.measure().await;
                 }
-                Work::ByItself => clean_up.by_itself().await,
-                Work::Remove(picks) => clean_up.remove_picked(picks).await,
-                Work::ClearBuilds(paths) => {
-                    clean_up.clear_builds(paths).await;
+                Work::ByItself => {
+                    clean_up.by_itself().await;
+                    clean_up.tell_went().await;
                 }
+                Work::Remove(picks) => clean_up.remove_picked(picks).await,
+                Work::ClearBuilds(paths) => clean_up.clear_builds(paths).await,
                 Work::DeleteNow(ids) => clean_up.delete_now(ids).await,
                 Work::DeleteBranches(repo, branches) => {
                     clean_up.delete_branches(&repo, branches).await;
@@ -501,6 +509,7 @@ impl CleanUp {
                 confirmed: state.confirmed_at.is_some(),
                 free,
                 worktrees: seen.found.iter().map(|found| found.row.clone()).collect(),
+                unread: seen.unread.clone(),
                 branches: seen.branches.clone(),
                 removed,
                 stayed: seen.stayed.clone(),
@@ -529,6 +538,10 @@ impl CleanUp {
                 .filter(|(_, record)| !record.making)
                 .map(|(path, _)| plain(path))
                 .collect(),
+            used: self.inner.rows.all_used().map_err(|err| {
+                warn!(%err, "couldn't read when worktrees were used");
+                NOT_READ.to_owned()
+            })?,
             settings: self.settings(),
         })
     }
@@ -567,24 +580,46 @@ impl CleanUp {
         repos.into_values().collect()
     }
 
-    /// Every worktree of `repos` that isn't held.
-    fn every(&self, repos: &[Repo]) -> Vec<Listed> {
+    /// Every worktree of `repos` that isn't held, and the repositories whose
+    /// worktrees couldn't be listed.
+    fn every(&self, repos: &[Repo]) -> (Vec<Listed>, Vec<CleanUpStayed>) {
         let held = self.inner.rows.0.holding().map(plain);
         let is_held = |one: &Listed| held.as_ref().is_some_and(|held| one.path.starts_with(held));
-        let mut all = Vec::new();
+        let (mut all, mut unread) = (Vec::new(), Vec::new());
         for repo in repos {
-            match look::listed(repo) {
-                Ok(listed) => all.extend(listed.into_iter().filter(|one| !is_held(one))),
-                Err(reason) => {
-                    info!(repo = %repo.folder.display(), reason, "couldn't list its worktrees");
+            let reason = match look::listed(repo) {
+                Ok(listed) => {
+                    all.extend(listed.into_iter().filter(|one| !is_held(one)));
+                    continue;
                 }
+                Err(reason) => reason,
+            };
+            if let Some(reason) = look::too_old(repo) {
+                // It's the same for every other one.
+                let name = "git".to_owned();
+                return (all, vec![CleanUpStayed { name, reason }]);
             }
+            let name = repo.folder.display().to_string();
+            info!(name, reason, "couldn't list a repository's worktrees");
+            let reason = sentence(reason);
+            unread.push(CleanUpStayed { name, reason });
         }
-        all
+        (all, unread)
     }
 
     fn around(&self) -> Around {
         Around::read(&self.inner.hub, &self.inner.rows.0, self.inner.processes)
+    }
+
+    /// Looks at one worktree, and notes when something works in it. This
+    /// blocks.
+    fn look_at(&self, one: &Listed, around: &Around, said: &Said) -> Found {
+        let now = Timestamp::now();
+        let found = look::look(one, around, said, now);
+        if found.used {
+            self.inner.rows.used(&one.path, now);
+        }
+        found
     }
 
     /// Looks at every worktree, one at a time, and shows what it found.
@@ -597,7 +632,7 @@ impl CleanUp {
             let all = clean_up.every(&repos);
             Ok::<_, String>((said, repos, all, clean_up.around()))
         });
-        let (said, repos, all, around) = match started.await.and_then(|started| started) {
+        let (said, repos, (all, unread), around) = match started.await.and_then(|started| started) {
             Ok(started) => started,
             Err(reason) => {
                 warn!(reason, "couldn't look for finished work");
@@ -610,7 +645,8 @@ impl CleanUp {
         for (at, one) in all.iter().enumerate() {
             self.working(Some((CleanUpDoing::Looking, at, all.len())));
             let (one, said, around) = (one.clone(), said.clone(), around.clone());
-            let looked = blocking(move || look::look(&one, &around, &said, Timestamp::now()));
+            let clean_up = self.clone();
+            let looked = blocking(move || clean_up.look_at(&one, &around, &said));
             match looked.await {
                 Ok(one) => found.push(self.sized(one)),
                 Err(err) => warn!(err, "a look at a worktree stopped"),
@@ -633,6 +669,7 @@ impl CleanUp {
         let mut seen = self.seen();
         seen.looked_at = Some(Timestamp::now());
         seen.found = found;
+        seen.unread = unread;
         seen.branches = branches;
     }
 
@@ -707,11 +744,12 @@ impl CleanUp {
                 .find(|one| Path::new(&one.row.path) == path)
                 .map(|one| PathBuf::from(&one.row.repo))
                 .ok_or("It isn't on the list any more.")?;
-            let one = (clean_up.every(&clean_up.repos()).into_iter())
+            let (all, _) = clean_up.every(&clean_up.repos());
+            let one = (all.into_iter())
                 .find(|one| one.path == path && one.repo == repo)
                 .ok_or("It isn't a worktree of that repository any more.")?;
             let around = clean_up.around();
-            Ok(look::look(&one, &around, &said, Timestamp::now()))
+            Ok(clean_up.look_at(&one, &around, &said))
         })
         .await?
     }
@@ -734,8 +772,8 @@ impl CleanUp {
     }
 
     /// Removes one worktree if it still stands as you saw it, or if it's
-    /// certain when it goes by itself. Gives the bytes it took.
-    async fn remove(&self, pick: &CleanUpPick, by_itself: bool) -> Result<Option<u64>, String> {
+    /// certain when it goes by itself.
+    async fn remove(&self, pick: &CleanUpPick, by_itself: bool) -> Result<(), String> {
         let path = PathBuf::from(&pick.path);
         // From here on no agent starts in it, and messages to its agents wait
         // until this ends.
@@ -792,7 +830,7 @@ impl CleanUp {
         self.seen()
             .found
             .retain(|one| Path::new(&one.row.path) != path);
-        Ok(gone.bytes)
+        Ok(())
     }
 
     /// Looks through the held worktree `id` once more and notes the files
@@ -818,32 +856,24 @@ impl CleanUp {
         }
     }
 
-    /// Clears the build folders of these worktrees, and gives how many
-    /// there were and how much that freed.
-    async fn clear_builds(&self, paths: Vec<PathBuf>) -> Tally {
+    /// Deletes the build folders of these worktrees for good, as you asked.
+    async fn clear_builds(&self, paths: Vec<PathBuf>) {
         let total = paths.len();
         let mut stayed = Vec::new();
-        let mut tally = Tally::default();
         for (at, path) in paths.into_iter().enumerate() {
             self.working(Some((CleanUpDoing::Removing, at, total)));
-            match self.clear(&path).await {
-                Ok(bytes) => {
-                    tally.builds += 1;
-                    tally.bytes += bytes;
-                }
-                Err(reason) => stayed.push(CleanUpStayed {
+            if let Err(reason) = self.clear(&path).await {
+                stayed.push(CleanUpStayed {
                     name: path.display().to_string(),
                     reason,
-                }),
+                });
             }
         }
         self.seen().stayed = stayed;
-        tally
     }
 
-    /// Clears one worktree's build folders, unless something uses it, and
-    /// gives the bytes they took.
-    async fn clear(&self, path: &Path) -> Result<u64, String> {
+    /// Clears one worktree's build folders, unless something uses it.
+    async fn clear(&self, path: &Path) -> Result<(), String> {
         let _reserved = Reserved::take(&*self.inner.folders, path).await?;
         let found = self.again(path).await?;
         if found.row.standing == CleanUpStanding::InUse {
@@ -863,7 +893,7 @@ impl CleanUp {
         }
         let bytes = cleared?;
         info!(path = %path.display(), bytes, "cleared a worktree's build folders");
-        Ok(bytes)
+        Ok(())
     }
 
     /// Deletes the branches of `repo` that still are where you saw them and
@@ -927,6 +957,7 @@ impl CleanUp {
             half_made: false,
             agents: Vec::new(),
             to: None,
+            told_at: None,
             due_at: None,
         };
         if let Err(err) = self.inner.rows.removing(&gone) {
@@ -969,7 +1000,8 @@ impl CleanUp {
     }
 
     /// Puts a held worktree back where it was, or `beside` that, or makes a
-    /// deleted branch again. Gives what to know about it, if anything.
+    /// deleted branch again. A worktree you wanted back is one you keep. Gives
+    /// what to know about it, if anything.
     async fn bring_back(&self, id: &str, beside: bool) -> Result<Option<CleanUpStayed>, String> {
         let _turn = self.turn()?;
         let gone = (self.inner.rows.removal(id))
@@ -982,6 +1014,7 @@ impl CleanUp {
                 false => PathBuf::from(path),
             };
             let said = hold::put_back(&self.inner.rows.0, id, &to).await?;
+            keep(&self.inner.rows.0, &to);
             return Ok(said.map(|reason| CleanUpStayed {
                 name: to.display().to_string(),
                 reason,
@@ -993,6 +1026,7 @@ impl CleanUp {
         let none = "0".repeat(gone.commit.len());
         let args = ["update-ref", "--no-deref", &name, &gone.commit, &none];
         let repo = PathBuf::from(&gone.repo);
+        hold::hooked(&[&repo]).await?;
         within(ours(&repo).run(args)).await.map_err(sentence)?;
         if let Some(mut back) = self.inner.rows.removal(id) {
             back.going = true;
@@ -1004,98 +1038,99 @@ impl CleanUp {
         Ok(None)
     }
 
-    /// Removes what's certain, and clears the build folders of what's
-    /// finished and waits for you, once you confirmed a list.
+    /// Removes what's certain, once you confirmed a list: once a day and a few
+    /// at a time, so there's time to notice when it takes one you'd have kept.
     async fn by_itself(&self) {
         let may = || {
             self.settings().mode == CleanUpMode::Automatic
                 && self.inner.rows.state().confirmed_at.is_some()
         };
-        if !may() {
+        let now = Timestamp::now();
+        // A clock that was ahead doesn't count.
+        let today =
+            (self.inner.rows.state().went_at).is_some_and(|at| at.0 <= now.0 && now.0 - at.0 < DAY);
+        if today || !may() {
             return;
         }
-        let rows: Vec<_> = (self.seen().found.iter())
+        let mut certain: Vec<CleanUpWorktree> = (self.seen().found.iter())
             // Only what MaxHQ made is touched without your say.
             .filter(|one| one.ours && !one.row.kept)
-            .map(|one| (one.row.clone(), !one.builds.is_empty()))
+            .filter(|one| one.row.standing == CleanUpStanding::Certain)
+            .map(|one| one.row.clone())
             .collect();
-        let certain: Vec<_> = (rows.iter())
-            .filter(|(row, _)| row.standing == CleanUpStanding::Certain)
-            .collect();
-        let mut tally = Tally::default();
-        for (at, (row, _)) in certain.iter().enumerate() {
+        certain.sort_by_key(|row| row.changed_at);
+        let most = certain.len().min(CLEAN_UP_A_DAY);
+        let mut went = 0;
+        for row in certain {
             // You can turn it off while it goes.
-            if !may() {
+            if went == CLEAN_UP_A_DAY || !may() {
                 break;
             }
-            self.working(Some((CleanUpDoing::Removing, at, certain.len())));
+            self.working(Some((CleanUpDoing::Removing, went, most)));
             let pick = CleanUpPick {
-                path: row.path.clone(),
-                commit: row.commit.clone(),
-                reasons: row.reasons.clone(),
+                path: row.path,
+                commit: row.commit,
+                reasons: row.reasons,
             };
             match self.remove(&pick, true).await {
-                Ok(bytes) => {
-                    tally.worktrees += 1;
-                    tally.bytes += bytes.unwrap_or(0);
-                }
-                Err(reason) => info!(path = row.path, reason, "a finished worktree stays"),
+                Ok(()) => went += 1,
+                Err(reason) => info!(path = pick.path, reason, "a finished worktree stays"),
             }
         }
-        let builds = rows
-            .iter()
-            .filter(|(row, builds)| *builds && row.standing == CleanUpStanding::Suggested)
-            .map(|(row, _)| PathBuf::from(&row.path))
-            .collect();
-        let cleared = if may() {
-            self.clear_builds(builds).await
-        } else {
-            Tally::default()
-        };
-        // Nobody asked for these, so nobody waits to hear what stayed.
-        self.seen().stayed.clear();
-        let mut state = self.inner.rows.state();
-        state.since.worktrees += tally.worktrees;
-        state.since.builds += cleared.builds;
-        state.since.bytes += tally.bytes + cleared.bytes;
-        if let Err(err) = self.inner.rows.set_state(state) {
-            warn!(%err, "couldn't keep what was cleaned up");
+        if went > 0 {
+            let mut state = self.inner.rows.state();
+            state.went_at = Some(now);
+            if let Err(err) = self.inner.rows.set_state(state) {
+                warn!(%err, "couldn't note that worktrees went by themselves");
+            }
         }
     }
 
-    /// Puts one notice in the log when there's something worth saying: what
-    /// went by itself, at most once a week, or enough to clean up, or a disk
-    /// that runs low with something to free.
+    /// Puts a line in the bell, and says whether it's there.
+    fn raise(&self, summary: String, now: Timestamp) -> bool {
+        let raised = Raised::clean_up(&self.inner.hub.device().name, summary, now);
+        let kept = notices::record(&self.inner.rows.0.lock(), &raised);
+        if let Err(err) = &kept {
+            warn!(%err, "couldn't keep a clean-up's notice");
+        }
+        kept.is_ok()
+    }
+
+    /// Names in the bell what went by itself since the last time. The days
+    /// that each is held count from then, so a line that couldn't be kept is
+    /// tried again and nothing is deleted before.
+    async fn tell_went(&self) {
+        let went = hold::untold(&self.inner.rows);
+        let now = Timestamp::now();
+        if !went.is_empty() && self.raise(went_words(&went, self.settings().hold_days), now) {
+            hold::told(&self.inner.rows.0, &went, now).await;
+        }
+    }
+
+    /// Puts one notice in the log when what waits for you is worth saying:
+    /// enough to clean up, at most once a week, or a disk that runs low with
+    /// something to free.
     fn tell(&self) {
         let now = Timestamp::now();
         let mut state = self.inner.rows.state();
-        let settings = self.settings();
         let waits = waiting(self.seen().found.iter());
         let free = maxhq_os::home::home_dir().and_then(|home| disk::free_space(&home).ok());
         let low = free.is_some_and(|free| free < LOW) && waits.bytes >= GB;
-        let much = waits.bytes >= u64::from(settings.notice_gb) * GB;
+        let much = waits.bytes >= u64::from(self.settings().notice_gb) * GB;
         let last = state
             .told_at
             .map_or(u64::MAX, |at| now.0.saturating_sub(at.0));
-        let went = state.since != Tally::default();
-        let due = (last >= NOTICE_EVERY && (went || much)) || (last >= LOW_EVERY && low);
-        if !due {
+        if !((last >= NOTICE_EVERY && much) || (last >= LOW_EVERY && low)) {
             return;
         }
-        let days = settings.hold_days;
-        let summary = summary(state.since, waits, free.filter(|_| low), days);
-        let raised = Raised::clean_up(&self.inner.hub.device().name, summary, now);
         // Noted first, so a log that can't be written to isn't tried at
         // every look.
         state.told_at = Some(now);
-        state.since = Tally::default();
         if let Err(err) = self.inner.rows.set_state(state) {
             warn!(%err, "couldn't note a clean-up's notice");
             return;
         }
-        if let Err(err) = notices::record(&self.inner.rows.0.lock(), &raised) {
-            warn!(%err, "couldn't keep a clean-up's notice");
-        }
+        self.raise(summary(waits, free.filter(|_| low)), now);
     }
 
     /// Notes the worktrees at `paths` an agent in `folder` is done with. It
@@ -1191,6 +1226,15 @@ pub(crate) fn lost(repo: &Path, path: &Path, copied: impl Fn(&str) -> bool) -> O
     look::lost(repo, path, copied)
 }
 
+/// Leaves the worktree at `path` alone from now on, since you were told that it
+/// stays or wanted it back. You can stop that in the list.
+pub(crate) fn keep(db: &Db, path: &Path) {
+    let path = plain(path.to_owned());
+    if let Err(err) = Rows(db.clone()).keep(&path, true, Timestamp::now()) {
+        warn!(%err, path = %path.display(), "couldn't keep that a worktree stays");
+    }
+}
+
 /// What works in the folder at `path`, or that it couldn't be checked, as a
 /// sentence. The one that asks knows of its agents. This blocks.
 pub(crate) fn in_use(path: &Path) -> Option<String> {
@@ -1223,6 +1267,15 @@ fn sentence(reason: impl AsRef<str>) -> String {
     }
 }
 
+/// How much there is to clean up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Tally {
+    worktrees: u32,
+    /// The worktrees that aren't finished and have build folders to clear.
+    builds: u32,
+    bytes: u64,
+}
+
 /// What waits for you: finished worktrees, and the build folders of others.
 fn waiting<'a>(found: impl Iterator<Item = &'a Found>) -> Tally {
     let mut tally = Tally::default();
@@ -1242,45 +1295,60 @@ fn waiting<'a>(found: impl Iterator<Item = &'a Found>) -> Tally {
     tally
 }
 
-/// A notice's words: what went, what waits, and how full the disk is.
-fn summary(went: Tally, waits: Tally, low: Option<u64>, days: u16) -> String {
-    let count = |n: u32, one: &str, more: &str| match n {
+/// A number and what it counts.
+fn count(n: usize, one: &str, more: &str) -> String {
+    match n {
         1 => format!("1 {one}"),
         n => format!("{n} {more}"),
+    }
+}
+
+/// A line that names the worktrees that went by themselves, by their folders
+/// as the list does, and says how one comes back.
+fn went_words(went: &[CleanedUp], days: u16) -> String {
+    let name = |one: &CleanedUp| {
+        let path = one.path.as_deref().map(Path::new);
+        let name = path.and_then(Path::file_name).unwrap_or_default();
+        name.to_string_lossy().into_owned()
     };
-    let what = |tally: Tally| {
-        let worktrees = (tally.worktrees > 0)
-            .then(|| count(tally.worktrees, "finished worktree", "finished worktrees"));
-        let builds = (tally.builds > 0).then(|| {
-            let of = count(tally.builds, "worktree", "worktrees");
-            format!("the build folders of {of}")
-        });
-        let parts: Vec<String> = worktrees.into_iter().chain(builds).collect();
-        parts.join(" and ")
+    let named: Vec<String> = went.iter().take(MAX_CLEAN_UP_NAMES).map(name).collect();
+    let more = match went.len() - named.len() {
+        0 => String::new(),
+        more => format!(" and {more} more"),
     };
-    let mut said = Vec::new();
-    if let Some(free) = low {
-        said.push(format!("Only {} of the disk is free.", human(free)));
-    }
-    if went != Tally::default() {
-        said.push(format!(
-            "Removed {}, about {}.",
-            what(went),
-            human(went.bytes)
-        ));
-        if went.worktrees > 0 {
-            said.push(format!(
-                "You can bring a worktree back for {}, and its disk space is free after that.",
-                count(days.into(), "day", "days")
-            ));
-        }
-    }
-    if waits != Tally::default() {
-        said.push(format!(
-            "You can remove {}, about {}.",
-            what(waits),
-            human(waits.bytes)
-        ));
-    }
-    said.join(" ")
+    let bytes: u64 = went.iter().filter_map(|one| one.bytes).sum();
+    let size = match bytes {
+        0 => String::new(),
+        bytes => format!(", about {}", human(bytes)),
+    };
+    let (them, one) = match went.len() {
+        1 => ("it", "it"),
+        _ => ("them", "one"),
+    };
+    format!(
+        "Removed {}: {}{more}. MaxHQ keeps {them} whole for {}{size}. Bring {one} back in this \
+         device's settings, under Finished work.",
+        count(went.len(), "finished worktree", "finished worktrees"),
+        named.join(", "),
+        count(days.into(), "day", "days"),
+    )
+}
+
+/// What a notice says of what waits for you, and how full the disk is.
+fn summary(waits: Tally, low: Option<u64>) -> String {
+    let of = |n: u32, one: &str, more: &str| count(n as usize, one, more);
+    let worktrees = (waits.worktrees > 0)
+        .then(|| of(waits.worktrees, "finished worktree", "finished worktrees"));
+    let builds = (waits.builds > 0).then(|| {
+        let worktrees = of(waits.builds, "worktree", "worktrees");
+        format!("the build folders of {worktrees}")
+    });
+    let what: Vec<String> = worktrees.into_iter().chain(builds).collect();
+    let low = low.map(|free| format!("Only {} of the disk is free. ", human(free)));
+    format!(
+        "{}You can remove {}, about {}.",
+        low.unwrap_or_default(),
+        what.join(" and "),
+        human(waits.bytes)
+    )
 }

@@ -13,6 +13,7 @@ use maxhq_core::git::head_branch;
 use super::*;
 use crate::changes::tests::Repo;
 use crate::session::clock::BoxFuture;
+use crate::testing::lock_skills;
 use crate::workspace;
 
 /// The check auto-settle uses, on the folder itself.
@@ -515,6 +516,7 @@ async fn a_saved_worktree_goes_and_its_branch_stays() {
     let skills = tree.path.join(".maxhq/skills/one");
     fs::create_dir_all(&skills).unwrap();
     fs::write(skills.join("SKILL.md"), "x").unwrap();
+    lock_skills(&tree.path);
     fsmode::set_mode(&skills.join("SKILL.md"), 0o444).unwrap();
     fsmode::set_mode(&skills, 0o555).unwrap();
     fs::write(bench.repo.root.join(".git/info/exclude"), ".maxhq/\n").unwrap();
@@ -791,10 +793,11 @@ async fn an_agent_gets_its_own_worktree_back_and_nobody_elses() {
     finished(&bench.db, &first.path, &mut first.record);
     // Something that comes back with it and doesn't keep it.
     fs::write(bench.repo.root.join(".git/info/exclude"), ".maxhq/\n").unwrap();
-    let whose = first.path.join(".maxhq/skills/whose.md");
+    let whose = first.path.join(".maxhq/skills/whose/SKILL.md");
     let mark = |text: &str| {
         fs::create_dir_all(whose.parent().unwrap()).unwrap();
         fs::write(&whose, text).unwrap();
+        lock_skills(&first.path);
     };
     mark("the first's\n");
     assert_eq!(bench.settle(&first, agent("one")).await, Removed::Gone);

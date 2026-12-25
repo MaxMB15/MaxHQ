@@ -356,14 +356,21 @@ impl<'a> Git<'a> {
             .collect())
     }
 
-    /// Whether the repository's own config names a hook, which git 2.54 runs
-    /// whatever the options say.
+    /// Whether the repository's own config names a hook, or a file it includes
+    /// does. Git 2.54 runs that whatever the options say.
     pub(crate) fn names_hooks(&self) -> Result<bool, String> {
-        let settings = self.settings_that_run(false)?;
-        Ok(settings.iter().any(|one| {
-            let name = one.split(" = ").next().unwrap_or(one);
-            names_hook(name)
-        }))
+        let list = |of: &str| {
+            let list = ["config", of, "--includes", "--list", "-z"];
+            Ok::<_, String>(settings(&self.must(self.command(list), None)?))
+        };
+        let mut all = list("--local")?;
+        let own = |(name, value): &(String, String)| {
+            name == "extensions.worktreeconfig" && value != "false"
+        };
+        if all.iter().any(own) {
+            all.extend(list("--worktree")?);
+        }
+        Ok(all.iter().any(|(name, _)| names_hook(name)))
     }
 
     /// Whether a filter in your own config, as Git LFS sets one up, runs as

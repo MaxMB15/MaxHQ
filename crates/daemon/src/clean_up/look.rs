@@ -12,7 +12,7 @@
 //! file is git's or made again or in the main checkout too, that every commit
 //! is on a branch, and that nothing uses it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
@@ -67,6 +67,9 @@ pub(super) struct Said {
     pub(super) done: HashSet<PathBuf>,
     /// The worktrees MaxHQ made and has the record of, to make them again.
     pub(super) ours: HashSet<PathBuf>,
+    /// When a look last found something at work in a worktree. A program that
+    /// runs leaves no trace in the files it reads.
+    pub(super) used: HashMap<PathBuf, Timestamp>,
     pub(super) settings: CleanUpSettings,
 }
 
@@ -80,6 +83,8 @@ pub(super) struct Found {
     pub(super) loose: Vec<Loose>,
     /// Whether MaxHQ made it.
     pub(super) ours: bool,
+    /// Whether a process or an agent was found at work in it.
+    pub(super) used: bool,
     /// Whether the lock on it can come off, since who took it is gone.
     pub(super) lock_left: bool,
 }
@@ -126,6 +131,26 @@ pub(super) fn listed(repo: &Repo) -> Result<Vec<Listed>, String> {
         .collect())
 }
 
+/// The oldest git that lists worktrees as they're read here.
+const NEEDS: (u32, u32) = (2, 36);
+
+/// That git is too old to list worktrees, as a sentence, when it is.
+pub(super) fn too_old(repo: &Repo) -> Option<String> {
+    let git = Git::new(&repo.at, None, Instant::now() + WITHIN);
+    let said = git.maybe(["version"]).ok()??;
+    let version = said.strip_prefix("git version ")?;
+    old(version).then(|| {
+        let (major, minor) = NEEDS;
+        format!("Your git is {version}. MaxHQ needs {major}.{minor} or newer to look at worktrees.")
+    })
+}
+
+/// Whether the git that says its version is `version` is older than [`NEEDS`].
+fn old(version: &str) -> bool {
+    let mut parts = version.split('.').map(|part| part.parse::<u32>().ok());
+    (parts.next().flatten().zip(parts.next().flatten())).is_some_and(|version| version < NEEDS)
+}
+
 /// Looks at one worktree.
 pub(super) fn look(one: &Listed, around: &Around, said: &Said, now: Timestamp) -> Found {
     let mut look = Look::new(one, around, said, now);
@@ -143,6 +168,9 @@ pub(super) fn look(one: &Listed, around: &Around, said: &Said, now: Timestamp) -
         && !row.kept
         && !found.builds.is_empty()
         && idle >= days(said.settings.build_days);
+    if !row.clear_builds {
+        row.builds.clear();
+    }
     found
 }
 
@@ -206,6 +234,10 @@ struct Look<'a> {
 
 impl<'a> Look<'a> {
     fn new(one: &'a Listed, around: &Around, said: &Said, now: Timestamp) -> Self {
+        let uses = around.uses(&one.path);
+        // Not knowing keeps it for now, and says nothing for later.
+        let known = |reason: &CleanUpReason| !matches!(reason, CleanUpReason::Unchecked { .. });
+        let used = uses.iter().any(known);
         Self {
             one,
             found: Found {
@@ -216,17 +248,19 @@ impl<'a> Look<'a> {
                     commit: String::new(),
                     standing: CleanUpStanding::LookFirst,
                     landed: None,
-                    reasons: around.uses(&one.path),
+                    reasons: uses,
                     changed_at: now,
                     bytes: None,
                     build_bytes: None,
                     clear_builds: false,
+                    builds: Vec::new(),
                     said_done: said.done.contains(&one.path),
                     kept: said.kept.contains(&one.path) || said.kept.contains(&one.repo),
                 },
                 builds: Vec::new(),
                 loose: Vec::new(),
                 ours: said.ours.contains(&one.path),
+                used,
                 lock_left: false,
             },
         }
@@ -251,7 +285,14 @@ impl<'a> Look<'a> {
             return Ok(());
         }
         let left = self.own(&git, &checkout, branch.as_deref())?;
+        // A build, a test or a program changes files that git doesn't have.
+        if let Some(newest) = left.newest.map(stamp)
+            && newest > self.found.row.changed_at
+        {
+            self.last_used(newest, said, now);
+        }
         self.landed(&git, around, branch.as_deref(), &commit)?;
+        self.found.row.builds = left.folders;
         self.found.builds = left.builds;
         self.found.loose = left.loose;
         if !self.found.ours {
@@ -347,8 +388,13 @@ impl<'a> Look<'a> {
     }
 
     /// When it last changed: when git last wrote what it keeps about it, or
-    /// something came or went at its top.
+    /// something came or went at its top. Or when a look found something at
+    /// work in it.
     fn changed(&mut self, git: &Git<'_>, said: &Said, now: Timestamp) -> Result<(), String> {
+        if self.found.used {
+            // That says it already.
+            return Ok(());
+        }
         let places = git.own_paths(&["HEAD", "index", "logs/HEAD", "ORIG_HEAD"])?;
         let failed = |err: io::Error| format!("MaxHQ couldn't tell when it last changed: {err}");
         let when = |place: &Path| place.symlink_metadata().and_then(|meta| meta.modified());
@@ -372,17 +418,19 @@ impl<'a> Look<'a> {
                 last = last.max(when(&tables).map_err(failed)?);
             }
         }
-        let last = last
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .map_or(0, |since| {
-                u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
-            });
-        self.found.row.changed_at = Timestamp(last);
-        let idle = Duration::from_millis(now.0.saturating_sub(last));
+        let last = stamp(last);
+        let used = said.used.get(&self.one.path);
+        self.last_used(used.map_or(last, |used| last.max(*used)), said, now);
+        Ok(())
+    }
+
+    /// Notes when it was last used, and that it's too soon when it is.
+    fn last_used(&mut self, last: Timestamp, said: &Said, now: Timestamp) {
+        self.found.row.changed_at = last;
+        let idle = Duration::from_millis(now.0.saturating_sub(last.0));
         if idle < days(said.settings.after_days) {
             self.reason(CleanUpReason::Recent);
         }
-        Ok(())
     }
 
     /// Its files that aren't committed, and those git was told not to look
@@ -547,6 +595,13 @@ impl<'a> Look<'a> {
     }
 }
 
+fn stamp(at: SystemTime) -> Timestamp {
+    let since = at.duration_since(SystemTime::UNIX_EPOCH);
+    Timestamp(since.map_or(0, |since| {
+        u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+    }))
+}
+
 /// Another branch on a remote that has `commit` and so all that led to it,
 /// where the work of `branch` went on.
 fn carried(git: &Git<'_>, branch: &str, commit: &str) -> Result<Option<String>, String> {
@@ -578,10 +633,11 @@ fn count(
         .map_err(|_| "git couldn't count its commits".to_owned())
 }
 
-/// How many commits were made here that no branch, remote or tag has, such as
-/// ones made on a detached HEAD that went on elsewhere since. Only what's the
+/// How many commits were made here that no branch or tag has, such as ones
+/// made on a detached HEAD that went on elsewhere since. Only what's the
 /// worktree's own names those. The log of its branch stays, so what that
-/// names isn't lost.
+/// names isn't lost. Of the branches on a remote only the main ones count: a
+/// fetch drops one that was deleted there.
 fn left_behind(git: &Git<'_>, branch: Option<&str>) -> Result<u32, String> {
     if hold::logged(git, "HEAD")?.is_empty() {
         return Err("git keeps no log of where it was".to_owned());
@@ -592,6 +648,11 @@ fn left_behind(git: &Git<'_>, branch: Option<&str>) -> Result<u32, String> {
             asked.insert(format!("^{commit}"));
         }
     }
+    for main in git.mains()?.names {
+        if let Some(at) = git.base_commit(&main)? {
+            asked.insert(format!("^{at}"));
+        }
+    }
     let list = [
         "rev-list",
         "--count",
@@ -599,7 +660,6 @@ fn left_behind(git: &Git<'_>, branch: Option<&str>) -> Result<u32, String> {
         "--stdin",
         "--not",
         "--branches",
-        "--remotes",
         "--tags",
     ];
     let asked: String = asked.iter().map(|one| format!("{one}\n")).collect();
@@ -959,6 +1019,17 @@ mod tests {
         // Git LFS keeps all of a file.
         told("a.txt filter=lfs\n");
         assert_eq!(filter("lfs"), Ok(()));
+    }
+
+    #[test]
+    fn a_git_that_cant_list_worktrees_is_told_by_its_version() {
+        for version in ["2.34.1", "2.35", "1.9.5"] {
+            assert!(old(version), "{version}");
+        }
+        // One whose version doesn't read may well be new enough.
+        for version in ["2.36.0", "2.50.1 (Apple Git-155)", "3.0", "next"] {
+            assert!(!old(version), "{version}");
+        }
     }
 
     #[test]

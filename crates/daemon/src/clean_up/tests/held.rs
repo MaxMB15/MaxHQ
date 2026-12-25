@@ -9,7 +9,7 @@ use super::*;
 impl Bench {
     /// Holds a worktree as it is, with no look at it first, as when a look
     /// missed something.
-    async fn hold(&self, tree: &Path) -> Result<CleanedUp, String> {
+    pub(super) async fn hold(&self, tree: &Path) -> Result<CleanedUp, String> {
         let ask = hold::Ask {
             repo: &self.repo.root,
             path: tree,
@@ -57,11 +57,12 @@ impl Bench {
         self.repo.git(&list).lines().count()
     }
 
-    /// Has the worktree held since `days` ago.
+    /// Has the worktree held since `days` ago, when the bell named it.
     fn since(&self, one: &CleanedUp, days: u64) {
         let rows = &self.clean_up.inner.rows;
         let mut removal = rows.removal(&one.id).unwrap();
         removal.shown.at = Timestamp(Timestamp::now().0 - days * DAY * 1_000);
+        removal.told_at = Some(removal.shown.at);
         rows.removing(&removal).unwrap();
     }
 }
@@ -326,6 +327,33 @@ async fn it_goes_for_good_only_after_its_days() {
 }
 
 #[tokio::test]
+async fn its_days_count_from_when_you_were_told() {
+    let bench = Bench::new();
+    let gone = bench.hold(&bench.finished("fix")).await.unwrap();
+    let ago = |days: u64| Some(Timestamp(Timestamp::now().0 - days * DAY * 1_000));
+    // It went by itself long ago, and the bell never said so.
+    for told_at in [None, ago(13)] {
+        bench.since(&gone, 100);
+        bench.change(&gone, |removal| removal.told_at = told_at);
+        bench.days_pass().await;
+        assert!(bench.folder(&gone).exists(), "{told_at:?}");
+    }
+    let untold = || hold::untold(&bench.clean_up.inner.rows).len();
+    bench.change(&gone, |removal| removal.told_at = None);
+    assert_eq!(untold(), 1);
+    bench.change(&gone, |removal| removal.half_made = true);
+    assert_eq!(untold(), 0, "you never saw that one");
+    bench.change(&gone, |removal| removal.half_made = false);
+    // One you removed yourself needs no telling.
+    bench.change(&gone, |removal| {
+        (removal.shown.by_itself, removal.told_at) = (false, None);
+    });
+    assert_eq!(untold(), 0);
+    bench.days_pass().await;
+    assert!(!bench.folder(&gone).exists());
+}
+
+#[tokio::test]
 async fn one_that_git_doesnt_know_any_more_comes_back_as_a_folder() {
     let bench = Bench::new();
     let tree = bench.finished("fix");
@@ -553,6 +581,65 @@ async fn a_repository_whose_config_names_a_hook_is_left_alone() {
 }
 
 #[tokio::test]
+async fn a_hook_thats_named_while_one_is_held_never_runs() {
+    let bench = Bench::new();
+    let tree = bench.finished("fix");
+    // A commit that only the log names, so letting go of it changes a ref.
+    git_in(&tree, &["checkout", "-q", "--detach"]);
+    commit_in(&tree, "try.txt", "a try\n");
+    git_in(&tree, &["checkout", "-q", "fix"]);
+    let gone = bench.hold(&tree).await.unwrap();
+    let held = bench.folder(&gone).join("tree");
+    bench.repo.git(&["branch", "old", "main"]);
+    let one = MergedBranch {
+        name: "old".into(),
+        commit: bench.repo.git(&["rev-parse", "main"]),
+    };
+    let root = &bench.repo.root;
+    bench.clean_up.delete_branch(root, &one).await.unwrap();
+    let branch = bench.removed()[0].id.clone();
+    // As when maxd stopped before it let go of the branch.
+    git_in(&held, &["symbolic-ref", "HEAD", "refs/heads/fix"]);
+    // Where a hook can be named: here, and in a file that's read as well.
+    let more = bench.repo.temp.path().join("more");
+    fs::write(&more, "[hook \"mine\"]\n\tcommand = touch ran\n").unwrap();
+    let more = more.to_str().unwrap();
+    for (name, value) in [("hook.mine.command", "touch ran"), ("include.path", more)] {
+        bench.repo.git(&["config", name, value]);
+        hold::go_on(bench.db()).await;
+        let on = git_in(&held, &["branch", "--show-current"]);
+        assert_eq!(on, "fix", "it changed a ref, with {name}");
+        let refused = hold::put_back(bench.db(), &gone.id, &tree).await;
+        assert!(refused.unwrap_err().contains("a hook"), "{name}");
+        bench.clean_up.delete_now(vec![gone.id.clone()]).await;
+        assert!(held.join("fix.txt").exists() && bench.kept_refs() == 1);
+        let refused = bench.clean_up.bring_back(&branch, false).await;
+        assert!(refused.unwrap_err().contains("a hook") && !bench.has_branch("old"));
+        bench.repo.git(&["config", "--unset", name]);
+    }
+    hold::put_back(bench.db(), &gone.id, &tree).await.unwrap();
+    assert_eq!(git_in(&tree, &["branch", "--show-current"]), "fix");
+}
+
+#[tokio::test]
+async fn one_whose_repository_is_on_a_disk_thats_away_waits() {
+    let bench = Bench::new();
+    let tree = bench.finished("fix");
+    let gone = bench.hold(&tree).await.unwrap();
+    let repo = gone.repo.clone();
+    let away = bench.repo.temp.path().join("disk/app");
+    bench.change(&gone, |removal| {
+        removal.shown.repo = away.display().to_string();
+    });
+    let refused = hold::put_back(bench.db(), &gone.id, &tree).await;
+    assert!(refused.unwrap_err().contains("plug it in"));
+    assert!(bench.folder(&gone).exists() && !tree.exists());
+    bench.change(&gone, |removal| removal.shown.repo = repo);
+    hold::put_back(bench.db(), &gone.id, &tree).await.unwrap();
+    assert_eq!(git_in(&tree, &["branch", "--show-current"]), "fix");
+}
+
+#[tokio::test]
 async fn work_that_went_on_in_a_held_one_comes_back_on_its_branch() {
     let bench = Bench::new();
     for (name, from) in [("one", "its branch"), ("two", "no branch")] {
@@ -608,6 +695,72 @@ fn a_folder_bound_from_the_same_disk_shows_in_linuxs_list() {
     let below = |top: &str| hold::mounts_below(mounts, Path::new(top));
     assert!(below("/home/dev/my trees/fix"));
     assert!(!below("/home/dev/my trees/fix-2") && !below("/home/dev/my trees/fix/data"));
+}
+
+/// A folder bound to another place, for as long as this is around.
+#[cfg(target_os = "linux")]
+struct Bound(PathBuf);
+
+#[cfg(target_os = "linux")]
+impl Bound {
+    /// Binds `from` to `to`, or gives none where this user may not. GitHub's
+    /// machines let it, so there it has to work.
+    fn new(from: &Path, to: &Path) -> Option<Self> {
+        let bind = ["-n", "mount", "--bind"];
+        let done = Command::new("sudo")
+            .args(bind)
+            .args([from, to])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        let bound = done.is_ok_and(|status| status.success());
+        let must = std::env::var_os("GITHUB_ACTIONS").is_some();
+        assert!(bound || !must, "a folder couldn't be bound here");
+        bound.then(|| Self(to.to_owned()))
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for Bound {
+    fn drop(&mut self) {
+        let undo = ["-n", "umount"];
+        let _ = Command::new("sudo").args(undo).arg(&self.0).status();
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_worktree_with_a_folder_bound_in_it_stays_whole() {
+    let bench = Bench::new();
+    let tree = bench.finished("fix");
+    // Data of your own, which a removal that goes through would delete.
+    let data = bench.repo.temp.path().join("my data");
+    fs::create_dir(&data).unwrap();
+    fs::write(data.join("mine.txt"), "mine").unwrap();
+    for place in ["notes/my data", "node_modules/pkg/data"] {
+        package_in(&tree);
+        fs::create_dir_all(tree.join(place)).unwrap();
+        rested(&tree, 30);
+        let Some(bound) = Bound::new(&data, &tree.join(place)) else {
+            return;
+        };
+        let refused = bench.hold(&tree).await.unwrap_err();
+        assert_eq!(refused, "Another disk is mounted in it.", "{place}");
+        bench.look().await;
+        assert!(bench.remove(&tree).await.is_some(), "{place}");
+        let _ = bench.clean_up.clear(&tree).await;
+        assert!(data.join("mine.txt").exists(), "{place}");
+        drop(bound);
+    }
+    // One that was bound in a held worktree keeps that from being deleted.
+    let gone = bench.hold(&tree).await.unwrap();
+    let held = bench.folder(&gone).join("tree/notes/my data");
+    let bound = Bound::new(&data, &held).unwrap();
+    bench.clean_up.delete_now(vec![gone.id.clone()]).await;
+    assert!(data.join("mine.txt").exists() && bench.folder(&gone).exists());
+    drop(bound);
+    bench.clean_up.delete_now(vec![gone.id.clone()]).await;
+    assert!(data.join("mine.txt").exists() && !bench.folder(&gone).exists());
 }
 
 #[tokio::test]

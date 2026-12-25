@@ -18,6 +18,7 @@ import type { CleanUpCall, CleanUpList as Found, CleanUpWorktree } from "@maxhq/
 import { formatSize } from "@maxhq/shared/agent-view/format";
 import {
 	CLEAN_UP_GROUPS,
+	clearQuestion,
 	confirmCall,
 	confirmQuestion,
 	deleteCall,
@@ -60,8 +61,14 @@ const WorktreeRow = ({
 	act: Act;
 }) => {
 	const { t } = useI18n();
+	const services = useServices();
 	const now = useNow(60_000);
 	const name = nameOf(one.path);
+	const clear = async () => {
+		if (await requestConfirm(services, clearQuestion(one))) {
+			act({ kind: "clear_builds", paths: [one.path] });
+		}
+	};
 	return (
 		<li className="flex items-start gap-3 border-t border-sidebar-border px-4 py-2.5 first:border-t-0">
 			{removable(one) ? (
@@ -88,9 +95,9 @@ const WorktreeRow = ({
 					type="button"
 					className={SECONDARY}
 					disabled={busy}
-					onClick={() => act({ kind: "clear_builds", paths: [one.path] })}
+					onClick={() => void clear()}
 				>
-					{t("Clear build folders")}
+					{t("Clear build folders…")}
 				</button>
 			) : null}
 			<button
@@ -147,7 +154,9 @@ const Removed = ({
 	return (
 		<Part
 			title={t("Removed lately")}
-			hint={t("Bringing a worktree back also brings the files git ignores.")}
+			hint={t(
+				"Bringing a worktree back also brings the files git ignores. MaxHQ leaves it alone from then on."
+			)}
 		>
 			{held.length > 0 ? (
 				<Row
@@ -306,6 +315,13 @@ const Body = ({ list, look, shown }: { list: Found; look: CleanUpLook; shown: Cl
 				{list.stayed.length > 0 ? (
 					<Part title={t("These stayed")}>
 						{list.stayed.map((one) => (
+							<Row key={one.name} title={nameOf(one.name)} sub={one.reason} />
+						))}
+					</Part>
+				) : null}
+				{list.unread?.length ? (
+					<Part title={t("MaxHQ couldn't look at these")}>
+						{list.unread.map((one) => (
 							<Row key={one.name} title={nameOf(one.name)} sub={one.reason} />
 						))}
 					</Part>

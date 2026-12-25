@@ -1642,7 +1642,7 @@
 	"Show the list…": "Lijst tonen…",
 	"Finished work on {{name}}": "Afgerond werk op {{name}}",
 	"You keep it": "Je behoudt hem",
-	"Clear build folders": "Buildmappen leegmaken",
+	"Clear build folders…": "Buildmappen leegmaken…",
 	"Stop keeping {{name}}": "{{name}} niet meer behouden",
 	"Stop keeping": "Niet meer behouden",
 	"Removed lately": "Onlangs verwijderd",
@@ -1681,10 +1681,11 @@
 	"Removed, and still here": "Verwijderd, en nog hier",
 	"{{worktrees}}. Bring one back from the list, or delete them now to free the disk.": "{{worktrees}}. Haal er een terug uit de lijst, of verwijder ze nu om schijfruimte vrij te maken.",
 	"Delete now…": "Nu verwijderen…",
-	"Bringing a worktree back also brings the files git ignores.": "Een worktree terughalen brengt ook de bestanden terug die git negeert.",
+	"Bringing a worktree back also brings the files git ignores. MaxHQ leaves it alone from then on.": "Een worktree terughalen brengt ook de bestanden terug die git negeert. MaxHQ laat hem daarna met rust.",
 	"{{worktrees}} still here": "{{worktrees}} nog hier",
 	"Their disk space is free once they're deleted for good.": "Hun schijfruimte komt vrij zodra ze voorgoed verwijderd zijn.",
 	"Put {{name}} beside it": "{{name}} ernaast zetten",
 	"Put beside it": "Ernaast zetten",
-	"Only when everything in it is committed and pushed and nothing else uses it. MaxHQ keeps it whole for some days before it's deleted for good, and a message to the agent brings it back. Its branch stays.": "Alleen als alles erin gecommit en gepusht is en niets anders hem gebruikt. MaxHQ bewaart hem een aantal dagen in zijn geheel voordat hij voorgoed verwijderd wordt, en een bericht aan de agent haalt hem terug. De branch blijft."
+	"Only when everything in it is committed and pushed and nothing else uses it. MaxHQ keeps it whole for some days before it's deleted for good, and a message to the agent brings it back. Its branch stays.": "Alleen als alles erin gecommit en gepusht is en niets anders hem gebruikt. MaxHQ bewaart hem een aantal dagen in zijn geheel voordat hij voorgoed verwijderd wordt, en een bericht aan de agent haalt hem terug. De branch blijft.",
+	"MaxHQ couldn't look at these": "Deze kon MaxHQ niet bekijken"
 }

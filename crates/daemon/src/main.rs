@@ -2069,6 +2069,33 @@ mod testing {
         }
     }
 
+    /// Writes the lock that says the skills in the checkout at `root` are as
+    /// MaxHQ put them there.
+    pub fn lock_skills(root: &Path) {
+        use maxhq_core::skills::{disk::DiskFs, lock, tree, LOCK_MIRROR, SKILLS_DIR};
+        use maxhq_protocol::ids::SkillSourceId;
+        use maxhq_protocol::skills::{LockedSkill, SkillLock};
+
+        let copies = fs::read_dir(root.join(SKILLS_DIR)).unwrap();
+        let skills = copies.map(|copy| {
+            let copy = copy.unwrap();
+            let name = copy.file_name().into_string().unwrap();
+            LockedSkill {
+                path: name.clone(),
+                name,
+                source: SkillSourceId::derive("library"),
+                commit: None,
+                tree: tree::of(&DiskFs, &copy.path()).unwrap(),
+                pinned: false,
+            }
+        });
+        let lock = SkillLock {
+            skills: skills.collect(),
+            ..SkillLock::default()
+        };
+        fs::write(root.join(LOCK_MIRROR), lock::mirror(&lock)).unwrap();
+    }
+
     /// An output pill for a command that failed, whose text holds a fence
     /// of its own, for the tests that send one to each kind of agent and
     /// read it back.

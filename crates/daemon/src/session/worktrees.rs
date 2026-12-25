@@ -592,15 +592,20 @@ impl Manager {
     }
 
     /// Deletes a lead agent, and its worktree with `worktree` when nothing
-    /// would be lost with it. Returns the outcome, or none when that comes
-    /// once the worktree went or stayed.
+    /// would be lost with it. Without, the worktree stays for good, as you
+    /// were told, so no clean-up takes it. Returns the outcome, or none when
+    /// that comes once the worktree went or stayed.
     pub(super) fn deleted(
         &mut self,
         key: IdempotencyKey,
         lead: AgentId,
         worktree: bool,
     ) -> Option<ActionOutcome> {
-        let tree = worktree.then(|| self.made_here(lead)).flatten();
+        let tree = self.made_here(lead);
+        if let Some(path) = tree.as_ref().filter(|path| !worktree && path.is_dir()) {
+            crate::clean_up::keep(&self.db, path);
+        }
+        let tree = tree.filter(|_| worktree);
         let pids = self.pids_of(lead);
         // It has none once it's gone, so its terminals are asked to end now
         // and the removal waits until they have.

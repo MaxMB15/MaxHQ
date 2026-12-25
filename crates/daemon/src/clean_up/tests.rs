@@ -22,6 +22,7 @@ use maxhq_protocol::pulls::{
 };
 use maxhq_protocol::state::Change;
 
+mod alone;
 mod held;
 mod lost;
 
@@ -114,9 +115,15 @@ impl Bench {
         tree
     }
 
+    /// Has the last look that found something at work in it be days ago.
+    fn unused(&self, tree: &Path) {
+        let then = Timestamp(Timestamp::now().0 - 5 * DAY * 1_000);
+        self.clean_up.inner.rows.used(tree, then);
+    }
+
     /// What the list has first.
     fn first(&self) -> Listed {
-        self.clean_up.every(&self.clean_up.repos()).remove(0)
+        self.clean_up.every(&self.clean_up.repos()).0.remove(0)
     }
 
     fn tree_at(&self, path: &Path, branch: &str) -> PathBuf {
@@ -247,6 +254,16 @@ impl Bench {
         self.clean_up.inner.rows.removed(Timestamp::now()).unwrap()
     }
 
+    /// What the bell says, oldest first.
+    fn notices(&self) -> Vec<String> {
+        let db = self.db().lock();
+        let mut query = db
+            .prepare("SELECT json_extract(record, '$.summary') FROM notices ORDER BY id")
+            .unwrap();
+        let rows = query.query_map([], |row| row.get(0)).unwrap();
+        rows.map(Result::unwrap).collect()
+    }
+
     fn has_branch(&self, name: &str) -> bool {
         !self.repo.git(&["branch", "--list", name]).is_empty()
     }
@@ -258,7 +275,7 @@ fn commit_in(tree: &Path, file: &str, text: &str) {
     git_in(tree, &["commit", "-q", "-m", file]);
 }
 
-/// Makes the worktree look untouched for five days.
+/// Makes the worktree look untouched and unused for five days.
 fn rest(tree: &Path) {
     rested(tree, 5);
 }
@@ -272,6 +289,19 @@ fn rested(tree: &Path, days: u64) {
         }
     }
     set_modified(tree, then).unwrap();
+    let mut left = vec![tree.to_owned()];
+    while let Some(dir) = left.pop() {
+        // Some tests leave what can't be read.
+        for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let kind = entry.file_type().unwrap();
+            if kind.is_dir() {
+                left.push(entry.path());
+            }
+            if !kind.is_symlink() {
+                let _ = set_modified(&entry.path(), then);
+            }
+        }
+    }
 }
 
 /// A package, as an install leaves it. Git doesn't list an empty folder.
@@ -477,6 +507,7 @@ async fn a_process_in_it_keeps_it() {
         matches!(&reasons[..], [Reason::Process { pid, .. }] if *pid == sleeper.id()),
         "{reasons:?}"
     );
+    bench.unused(&tree);
     assert_eq!(bench.remove(&tree).await, None);
 }
 
@@ -570,7 +601,8 @@ async fn ignored_files_nobody_else_has_are_named_and_never_go_by_themselves() {
         .map(str::to_owned)
         .to_vec();
     assert_eq!(reasons, [Reason::IgnoredFiles { names, more: 0 }]);
-    // Clearing its build folders, which did happen, left them all.
+    // Clearing its build folders leaves them all.
+    bench.clean_up.clear(&tree).await.unwrap();
     assert!(!tree.join("target/debug/app").exists() && !tree.join("node_modules").exists());
     assert!(tree.join("target/notes/plan.md").exists() && tree.join(".env.local").exists());
 }
@@ -934,13 +966,14 @@ async fn build_folders_go_and_what_isnt_a_builds_stays() {
     let measured = bench.shown(&tree).unwrap();
     assert!(measured.build_bytes >= Some(4096) && measured.bytes > measured.build_bytes);
 
-    assert!(bench.clean_up.clear(&tree).await.unwrap() >= 4096);
+    assert_eq!(before.builds, ["node_modules", "target"]);
+    bench.clean_up.clear(&tree).await.unwrap();
     assert!(!tree.join("target/debug/app").exists() && !tree.join("node_modules").exists());
     assert!(tree.join("target/report.txt").exists() && tree.join("fix.txt").exists());
     // It's still as old as it was.
     let after = bench.shown(&tree).unwrap();
     assert_eq!(after.changed_at.0 / 1_000, before.changed_at.0 / 1_000);
-    assert!(!after.clear_builds);
+    assert!(!after.clear_builds && after.builds.is_empty());
 }
 
 #[tokio::test]
@@ -998,14 +1031,7 @@ async fn a_look_changes_nothing_in_the_repository() {
 #[tokio::test]
 async fn a_notice_comes_once_a_week_when_theres_enough_to_say() {
     let bench = Bench::new();
-    let notices = || -> Vec<String> {
-        let db = bench.clean_up.inner.rows.0.lock();
-        let mut query = db
-            .prepare("SELECT json_extract(record, '$.summary') FROM notices ORDER BY id")
-            .unwrap();
-        let rows = query.query_map([], |row| row.get(0)).unwrap();
-        rows.map(Result::unwrap).collect()
-    };
+    let notices = || bench.notices();
     let tree = bench.finished("fix");
     bench.look().await;
     bench.clean_up.tell();
@@ -1025,20 +1051,9 @@ async fn a_notice_comes_once_a_week_when_theres_enough_to_say() {
 
     let mut state = bench.clean_up.inner.rows.state();
     state.told_at = Some(Timestamp(Timestamp::now().0 - NOTICE_EVERY));
-    state.since = Tally {
-        worktrees: 3,
-        builds: 1,
-        bytes: 2 * GB,
-    };
     bench.clean_up.inner.rows.set_state(state).unwrap();
-    grow(0);
     bench.clean_up.tell();
-    assert_eq!(
-        notices()[1],
-        "Removed 3 finished worktrees and the build folders of 1 worktree, about 1.9 GiB. You \
-         can bring a worktree back for 14 days, and its disk space is free after that. You can \
-         remove 1 finished worktree, about 0 bytes."
-    );
+    assert_eq!(notices().len(), 2);
 }
 
 #[tokio::test]
@@ -1095,10 +1110,14 @@ async fn a_file_that_came_since_you_saw_the_list_keeps_it() {
     fs::write(tree.join("web/.env"), "MINE=1\n").unwrap();
     assert!(bench.remove(&tree).await.is_some());
     assert!(tree.join("web/.env").exists() && bench.removed().is_empty());
-    // Now the list names it, so it's yours to say.
+    // Now the list names it, so once it's as old as the rest it's yours to
+    // say.
     let names = vec!["web/.env".to_owned()];
+    let named = Reason::IgnoredFiles { names, more: 0 };
     let reasons = bench.shown(&tree).unwrap().reasons;
-    assert_eq!(reasons, [Reason::IgnoredFiles { names, more: 0 }]);
+    assert_eq!(reasons, [Reason::Recent, named.clone()]);
+    rest(&tree);
+    assert_eq!(bench.row(&tree).await.reasons, [named]);
     assert_eq!(bench.remove(&tree).await, None);
 }
 
@@ -1343,6 +1362,7 @@ async fn a_test_machine_an_agent_holds_keeps_its_worktree() {
     let reasons = bench.stays(&tree, CleanUpStanding::InUse).await;
     assert_eq!(reasons, [Reason::Agent { title }]);
     show(LeaseState::Ended);
+    bench.unused(&tree);
     assert_eq!(bench.row(&tree).await.standing, CleanUpStanding::Certain);
     // Not knowing which are held is no answer either.
     bench.db().execute("DROP TABLE leases").unwrap();
@@ -1626,6 +1646,7 @@ async fn a_session_that_isnt_shown_keeps_its_worktree() {
     assert_eq!(reasons, [Reason::Agent { title }]);
     // One that doesn't say where it is may be anywhere.
     hub.set_unshown(None);
+    bench.unused(&tree);
     let reasons = bench.unsure(&tree, CleanUpStanding::InUse).await;
     assert!(unchecked(&reasons, CleanUpCheck::Agents), "{reasons:?}");
 }

@@ -140,7 +140,7 @@ impl Raised {
     }
 
     /// A notice that the device called `title` cleaned up after finished
-    /// work, or could, which `summary` says.
+    /// work, or could, which `summary` says with the names of folders.
     pub fn clean_up(title: &str, summary: String, at: Timestamp) -> Self {
         Self {
             agent: None,
@@ -149,7 +149,7 @@ impl Raised {
                 kind: NoticeKind::CleanUp,
                 title: show_hidden(title),
                 project: None,
-                summary: Some(summary),
+                summary: Some(show_hidden(&summary)),
                 restart: None,
                 cli_update: None,
             },

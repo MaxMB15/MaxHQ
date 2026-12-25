@@ -30,7 +30,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use maxhq_os::{backup, fsmode};
 use maxhq_protocol::clean_up::CleanedUp;
@@ -70,6 +70,8 @@ const WITHIN: Duration = Duration::from_secs(120);
 static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 const GONE: &str = "MaxHQ doesn't hold that any more.";
+const HOOKED: &str = "Git would run a hook that its repository's settings name. Take \
+                      hook.<name>.command out of them first.";
 
 /// How long `maxd` itself has to have run since a worktree's days were first
 /// over by the clock, which can be wrong.
@@ -97,6 +99,9 @@ pub(super) struct Removal {
     /// Where it's being put back, from before it moves until it's done.
     #[serde(default)]
     pub(super) to: Option<PathBuf>,
+    /// When the bell said that it went by itself, which its days count from.
+    #[serde(default)]
+    pub(super) told_at: Option<Timestamp>,
     /// How long `maxd` had run, in milliseconds, when its days were first
     /// seen to be over.
     #[serde(default)]
@@ -154,6 +159,7 @@ pub(crate) async fn hold(db: &Db, ask: Ask<'_>) -> Result<CleanedUp, String> {
         half_made: ask.half_made,
         agents: ask.agents,
         to: None,
+        told_at: None,
         due_at: None,
     };
     let folder = root.join(&removal.shown.id);
@@ -241,7 +247,7 @@ fn can_move(path: &Path, root: &Path) -> Result<(), String> {
     }
     let git = Git::new(path, None, Instant::now() + WITHIN);
     if git.names_hooks().map_err(sentence)? {
-        return Err("Git would run a hook that its repository's settings name.".to_owned());
+        return Err(HOOKED.to_owned());
     }
     Ok(())
 }
@@ -274,17 +280,26 @@ fn inside(top: &Path) -> io::Result<Option<Inside>> {
 }
 
 /// The folder of the first repository or disk somewhere in the folder or file
-/// at `top`, which may hold work whatever `top` is.
-pub(super) fn holds_more(top: &Path) -> io::Result<Option<PathBuf>> {
-    let found = find(top, |_, entry| Ok(entry.file_name() == ".git"))?;
-    Ok(found.map(|(_, at)| at))
+/// at `top`, which may hold work whatever `top` is, and when anything looked at
+/// in there last changed.
+pub(super) fn holds_more(top: &Path) -> io::Result<(Option<PathBuf>, SystemTime)> {
+    let mut newest = top.symlink_metadata()?.modified()?;
+    let found = find(top, |_, entry| {
+        let meta = entry.metadata()?;
+        // A new link changes the folder it's in.
+        if !meta.is_symlink() {
+            newest = newest.max(meta.modified()?);
+        }
+        Ok(entry.file_name() == ".git")
+    })?;
+    Ok((found.map(|(_, at)| at), newest))
 }
 
 /// Looks through all of `top`, without following a link, for another disk or
 /// something that `is` what's looked for, and gives the folder it's in.
 fn find(
     top: &Path,
-    is: impl Fn(&Path, &fs::DirEntry) -> io::Result<bool>,
+    mut is: impl FnMut(&Path, &fs::DirEntry) -> io::Result<bool>,
 ) -> io::Result<Option<(Inside, PathBuf)>> {
     if !top.symlink_metadata()?.is_dir() {
         return Ok(None);
@@ -397,6 +412,25 @@ async fn repair(repo: &Path, path: &Path) {
     let _ = within(ours(repo).run(args)).await;
 }
 
+/// Why git can't be asked to change anything in these checkouts of one
+/// repository now, as a sentence. Its settings may name a hook since the look
+/// that let a worktree go, and git 2.54 runs that whatever the options say. In
+/// one that git can't read it runs nothing at all.
+pub(super) async fn hooked(checkouts: &[&Path]) -> Result<(), String> {
+    for one in checkouts.iter().filter(|one| one.is_dir()) {
+        let at = one.to_path_buf();
+        let names = blocking(move || {
+            let git = Git::new(&at, None, Instant::now() + WITHIN);
+            let reads = git.maybe(["rev-parse", "--git-dir"])?.is_some();
+            Ok::<_, String>(reads && git.names_hooks()?)
+        });
+        if names.await?.map_err(sentence)? {
+            return Err(HOOKED.to_owned());
+        }
+    }
+    Ok(())
+}
+
 /// Frees the branch of a held worktree and locks it, which may be done again
 /// at any time.
 async fn settle(db: &Db, removal: &Removal) {
@@ -404,6 +438,10 @@ async fn settle(db: &Db, removal: &Removal) {
     let shown = &removal.shown;
     let (repo, tree) = (PathBuf::from(&shown.repo), root.join(&shown.id).join(TREE));
     if !repo.is_dir() {
+        return;
+    }
+    if let Err(reason) = hooked(&[&repo, &tree]).await {
+        info!(reason, id = shown.id, "a held worktree stays as it is");
         return;
     }
     repair(&repo, &tree).await;
@@ -440,6 +478,9 @@ pub(super) async fn forget_branches(db: &Db) {
     let rows = Rows(db.clone());
     for one in rows.old_branches(Timestamp::now()) {
         let repo = Path::new(&one.shown.repo);
+        if hooked(&[repo]).await.is_err() {
+            continue;
+        }
         if repo.is_dir() {
             drop_refs(repo, &one.shown.id).await;
         }
@@ -465,7 +506,8 @@ async fn undo(db: &Db, repo: &Path, id: &str, folder: &Path) {
 
 /// Every commit that something of this worktree's own names: the log of its
 /// HEAD, and refs that only it has, such as `ORIG_HEAD`. Git is asked, since
-/// where it keeps them differs.
+/// where it keeps them differs. Before 2.45 it can't say the last kind, and
+/// keeps each in a file.
 pub(super) fn own_commits(git: &Git<'_>) -> Result<HashSet<String>, String> {
     let text = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned();
     let mut named = logged(git, "HEAD")?;
@@ -475,13 +517,45 @@ pub(super) fn own_commits(git: &Git<'_>) -> Result<HashSet<String>, String> {
     let own = ["refs/bisect/", "refs/worktree/", "refs/rewritten/"];
     let all = ["for-each-ref", "--include-root-refs", format];
     let fewer = [&["for-each-ref", format][..], &own].concat();
-    let refs = git.must(git.command(all), None);
-    let refs = refs.or_else(|_| git.must(git.command(fewer), None))?;
+    let refs = match git.must(git.command(all), None) {
+        Ok(refs) => refs,
+        Err(_) => {
+            let head = git.own_paths(&["HEAD"])?;
+            let own = head.first().and_then(|head| head.parent());
+            named.extend(root_refs(
+                own.ok_or("git didn't say where it keeps its refs")?,
+            )?);
+            git.must(git.command(fewer), None)?
+        }
+    };
     for line in text(refs).lines() {
         if let Some((commit, name)) = line.split_once(' ')
             && (!name.starts_with("refs/") || own.iter().any(|start| name.starts_with(start)))
         {
             named.insert(commit.to_owned());
+        }
+    }
+    Ok(named)
+}
+
+/// The commits that the refs in files at the top of a worktree's own folder in
+/// git name, such as `ORIG_HEAD`, without what a fetch or a merge notes.
+pub(super) fn root_refs(own: &Path) -> Result<Vec<String>, String> {
+    let failed = |err: io::Error| format!("the refs of its own couldn't be read: {err}");
+    let mut named = Vec::new();
+    for entry in fs::read_dir(own).map_err(failed)? {
+        let entry = entry.map_err(failed)?;
+        let name = entry.file_name().into_string().unwrap_or_default();
+        let is_ref = (name.chars()).all(|c| c.is_ascii_uppercase() || matches!(c, '_' | '-'))
+            && !matches!(name.as_str(), "FETCH_HEAD" | "MERGE_HEAD");
+        if !is_ref || !entry.file_type().map_err(failed)?.is_file() {
+            continue;
+        }
+        let text = fs::read(entry.path()).map_err(failed)?;
+        let text = String::from_utf8_lossy(&text);
+        let first = text.lines().next().unwrap_or("");
+        if first.len() >= 40 && first.chars().all(|c| c.is_ascii_hexdigit()) {
+            named.push(first.to_owned());
         }
     }
     Ok(named)
@@ -612,6 +686,15 @@ pub(crate) async fn put_back(db: &Db, id: &str, to: &Path) -> Result<Option<Stri
     if !matches!(there(&to), Ok(false)) {
         return Err(format!("Something else is at {} now.", to.display()));
     }
+    // It would be a plain folder until its disk is back, and then git would
+    // look for it here.
+    if !reachable(&repo) {
+        return Err(format!(
+            "Its repository at {} isn't there. If that's on a disk, plug it in first.",
+            repo.display()
+        ));
+    }
+    hooked(&[&repo, &tree]).await?;
     let known = knows(&repo, &tree).await.map_err(sentence)?;
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent)
@@ -764,8 +847,8 @@ fn read_mark(folder: &Path) -> Option<Removal> {
 /// How long one is held where no setting says it, in days.
 pub(crate) const DAYS: u16 = 14;
 
-/// The worktrees that may be deleted for good, by their IDs: held for `days`,
-/// seen to be that at two looks with [`SURE`] between them, and still known
+/// The worktrees that may be deleted for good, by their IDs: held for `days`
+/// since you knew, seen to be that at two looks with [`SURE`] between them, and still known
 /// to git, so they could have come back whole until now. `ran` is how long
 /// `maxd` has run in all, in milliseconds. One that nothing ever ran in needs
 /// no way back.
@@ -784,7 +867,12 @@ pub(crate) async fn due(db: &Db, days: u16, ran: u64) -> Vec<String> {
             found.push(one.shown.id);
             continue;
         }
-        let over = one.shown.at.0 <= before;
+        // You knew when you removed it, or once the bell said so.
+        let knew = match tells(&one) {
+            true => one.told_at,
+            false => Some(one.shown.at),
+        };
+        let over = knew.is_some_and(|knew| knew.0 <= before);
         let since = one.due_at.filter(|at| over && *at <= ran);
         if since != one.due_at || (over && since.is_none()) {
             one.due_at = over.then_some(ran);
@@ -807,6 +895,34 @@ pub(crate) async fn due(db: &Db, days: u16, ran: u64) -> Vec<String> {
         }
     }
     found
+}
+
+/// Whether the bell names this one: it went by itself, and wasn't one whose
+/// making stopped halfway, which you never saw.
+fn tells(one: &Removal) -> bool {
+    one.shown.held && one.shown.by_itself && !one.half_made
+}
+
+/// The worktrees that went by themselves and that the bell hasn't named yet,
+/// oldest first.
+pub(super) fn untold(rows: &Rows) -> Vec<CleanedUp> {
+    let mut all = rows.removals().unwrap_or_default();
+    all.retain(|one| tells(one) && !one.going && one.told_at.is_none());
+    all.into_iter().rev().map(|one| one.shown).collect()
+}
+
+/// Notes that the bell named these held worktrees `at` that time.
+pub(super) async fn told(db: &Db, named: &[CleanedUp], at: Timestamp) {
+    let _turn = TURN.lock().await;
+    let rows = Rows(db.clone());
+    for id in named.iter().map(|one| &one.id) {
+        if let Some(mut removal) = rows.removal(id).filter(|one| !one.going) {
+            removal.told_at = Some(at);
+            if let Err(err) = rows.removing(&removal) {
+                warn!(%err, "couldn't note that you were told of a held worktree");
+            }
+        }
+    }
 }
 
 /// Every worktree that's held now, by its ID.
@@ -848,6 +964,8 @@ async fn delete(db: &Db, id: &str) -> Result<(), String> {
         .ok_or(GONE)?;
     let folder = root.join(&removal.shown.id);
     let tree = folder.join(TREE);
+    // Letting go of its commits changes the repository.
+    hooked(&[Path::new(&removal.shown.repo), &tree]).await?;
     // Someone deleted it by hand, or this did before it was stopped. While
     // the whole place isn't there, nothing is known to be gone.
     let gone = root.is_dir() && !there(&tree).map_err(failed)?;
@@ -930,7 +1048,7 @@ fn from_marks(rows: &Rows, root: &Path) {
             continue;
         }
         removal.shown.at = Timestamp::now();
-        (removal.to, removal.due_at) = (None, None);
+        (removal.to, removal.told_at, removal.due_at) = (None, None, None);
         match rows.removing(&removal) {
             Ok(()) => info!(id, "found a held worktree that no row named"),
             Err(err) => warn!(%err, id, "couldn't note a held worktree that was found"),

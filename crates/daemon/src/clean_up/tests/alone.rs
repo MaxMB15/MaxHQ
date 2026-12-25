@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Max Boksem
+
+//! What goes with nobody asking: only what nothing used for days, only what
+//! you weren't told would stay, a few a day, and each is named in the bell.
+
+use super::*;
+
+/// A pass of the clean-up as it runs by itself.
+async fn pass(bench: &Bench) {
+    bench.look().await;
+    bench.clean_up.by_itself().await;
+    bench.clean_up.tell_went().await;
+}
+
+/// Lets a day go by since worktrees last went.
+fn next_day(bench: &Bench) {
+    let rows = &bench.clean_up.inner.rows;
+    let mut state = rows.state();
+    state.went_at = state.went_at.map(|at| Timestamp(at.0 - DAY * 1_000));
+    rows.set_state(state).unwrap();
+}
+
+#[tokio::test]
+async fn build_folders_are_never_cleared_by_themselves() {
+    let bench = Bench::new();
+    let tree = bench.finished("fix");
+    build_in(&tree);
+    package_in(&tree);
+    // One file that's only here, so it waits for you.
+    fs::write(tree.join(".env"), "MINE=1\n").unwrap();
+    rested(&tree, 30);
+    bench.confirm();
+    pass(&bench).await;
+    let row = bench.shown(&tree).unwrap();
+    assert!(row.standing == CleanUpStanding::Suggested && row.clear_builds);
+    assert!(tree.join("target/debug/app").exists());
+    assert!(tree.join("node_modules/pkg/index.js").exists());
+    assert!(bench.notices().is_empty());
+}
+
+#[tokio::test]
+async fn files_git_doesnt_have_say_when_it_was_used() {
+    let bench = Bench::new();
+    let tree = bench.finished("fix");
+    fs::write(bench.repo.root.join(".git/info/exclude"), "__pycache__/\n").unwrap();
+    build_in(&tree);
+    package_in(&tree);
+    fs::create_dir_all(tree.join("node_modules/.cache")).unwrap();
+    fs::create_dir_all(tree.join("notes")).unwrap();
+    fs::create_dir_all(tree.join("__pycache__")).unwrap();
+    for (name, why) in [
+        ("target/debug/.fingerprint/app-1", "a build"),
+        ("node_modules/.cache/state.json", "a dev server"),
+        ("__pycache__/a.cpython-314.pyc", "a test run"),
+        ("notes/log.txt", "a program"),
+    ] {
+        rest(&tree);
+        fs::write(tree.join(name), "new").unwrap();
+        // Its folder is as old as it was, so only the file says so.
+        let folder = tree.join(name);
+        let then = SystemTime::now() - Duration::from_secs(5 * DAY);
+        set_modified(folder.parent().unwrap(), then).unwrap();
+        let row = bench.row(&tree).await;
+        assert_eq!(row.standing, CleanUpStanding::InUse, "{why}");
+        assert!(row.reasons.contains(&Reason::Recent), "{why}");
+        fs::remove_file(tree.join(name)).unwrap();
+    }
+    rest(&tree);
+    assert_eq!(bench.row(&tree).await.standing, CleanUpStanding::Certain);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_program_that_ran_at_the_last_look_counts_from_then() {
+    let bench = Bench::new();
+    let tree = bench.finished("fix");
+    let mut serving = Command::new("sleep")
+        .arg("60")
+        .current_dir(&tree)
+        .spawn()
+        .unwrap();
+    let row = bench.row(&tree).await;
+    assert!(matches!(row.reasons[0], Reason::Process { .. }));
+    serving.kill().unwrap();
+    serving.wait().unwrap();
+    // It read files and changed none.
+    let reasons = bench.stays(&tree, CleanUpStanding::InUse).await;
+    assert_eq!(reasons, [Reason::Recent]);
+    let days = |days: u64| Timestamp(Timestamp::now().0 - days * DAY * 1_000);
+    bench.clean_up.inner.rows.used(&tree, days(4));
+    let row = bench.row(&tree).await;
+    assert_eq!(row.standing, CleanUpStanding::Certain, "{:?}", row.reasons);
+    assert!(
+        row.changed_at > days(5),
+        "it was used after it last changed"
+    );
+    // Nothing of that is left for another worktree in its place.
+    assert_eq!(bench.remove(&tree).await, None);
+    assert!(bench.clean_up.inner.rows.all_used().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn one_you_brought_back_is_yours_to_say() {
+    let bench = Bench::new();
+    let tree = bench.finished("fix");
+    // Its record stays while its agent can come back to it.
+    settled_agent(&bench, &tree);
+    bench.confirm();
+    pass(&bench).await;
+    let id = bench.removed()[0].id.clone();
+    bench.clean_up.bring_back(&id, false).await.unwrap();
+    rest(&tree);
+    next_day(&bench);
+    pass(&bench).await;
+    let row = bench.shown(&tree).unwrap();
+    assert!(tree.exists() && row.kept);
+    assert_eq!(row.standing, CleanUpStanding::Certain, "{:?}", row.reasons);
+    // Until you stop keeping it.
+    let path = tree.display().to_string();
+    let me = bench.clean_up.inner.hub.device().id;
+    let call = CleanUpCall::Keep { path, keep: false };
+    bench.clean_up.answer(me, call).await;
+    pass(&bench).await;
+    assert!(!tree.exists());
+}
+
+#[tokio::test]
+async fn a_few_go_a_day_and_the_bell_names_each_at_once() {
+    let bench = Bench::new();
+    let trees: Vec<PathBuf> = (0..=CLEAN_UP_A_DAY)
+        .map(|n| {
+            let tree = bench.finished(&format!("fix-{n}"));
+            // The last is the one that was left alone the longest.
+            rested(&tree, 5 + n as u64);
+            tree
+        })
+        .collect();
+    let there = || trees.iter().filter(|tree| tree.exists()).count();
+    pass(&bench).await;
+    assert!(there() == trees.len() && bench.notices().is_empty());
+    bench.confirm();
+    pass(&bench).await;
+    assert!(there() == 1 && trees[0].exists());
+    let [line] = &bench.notices()[..] else {
+        panic!("one line says it");
+    };
+    let words = "Removed 5 finished worktrees: fix-5, fix-4, fix-3, fix-2, fix-1. MaxHQ keeps \
+                 them whole for 14 days";
+    assert!(line.starts_with(words), "{line}");
+    let back = "Bring one back in this device's settings, under Finished work.";
+    assert!(line.ends_with(back), "{line}");
+    let told = |id: &str| bench.clean_up.inner.rows.removal(id).unwrap().told_at;
+    assert!(bench.removed().iter().all(|one| told(&one.id).is_some()));
+
+    // Nothing more that day, also after a restart.
+    pass(&bench).await;
+    assert!(there() == 1 && bench.notices().len() == 1);
+    next_day(&bench);
+    pass(&bench).await;
+    assert_eq!(there(), 0);
+    let line = &bench.notices()[1];
+    let words = "Removed 1 finished worktree: fix-0. MaxHQ keeps it whole for 14 days";
+    assert!(
+        line.starts_with(words) && line.contains("Bring it back"),
+        "{line}"
+    );
+}
+
+#[tokio::test]
+async fn a_repository_that_cant_be_listed_is_named_with_why() {
+    let bench = Bench::new();
+    bench.finished("fix");
+    fs::write(bench.repo.root.join(".git/config"), "[core\n").unwrap();
+    bench.look().await;
+    let seen = bench.clean_up.seen();
+    let [one] = &seen.unread[..] else {
+        panic!("{:?}", seen.unread);
+    };
+    assert_eq!(Path::new(&one.name), bench.repo.root);
+    assert!(one.reason.ends_with('.') && seen.found.is_empty());
+}

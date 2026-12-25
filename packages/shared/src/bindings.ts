@@ -18,6 +18,8 @@ export const ARTIFACTS_SINCE = 55 as const;
 
 export const CHECK_FILES_MOST = 64 as const;
 
+export const CLEAN_UP_A_DAY = 5 as const;
+
 export const CLEAN_UP_BY_ITSELF = false as const;
 
 export const CLEAN_UP_DEFAULTS = {"after_days":3,"build_days":14,"hold_days":14,"mode":"automatic","notice_gb":10} as const;
@@ -3427,8 +3429,8 @@ looked_at: Timestamp } |
 /**  The worktrees, as the list gave them. */
 worktrees: CleanUpPick[] } | 
 /**
- *  Clears the build folders of these worktrees, only the parts a build
- *  made.
+ *  Deletes the build folders of these worktrees for good, only the parts
+ *  a build or an install made. Nothing does this by itself.
  */
 { kind: "clear_builds"; 
 /**  The worktrees' folders. */
@@ -3522,6 +3524,11 @@ export type CleanUpList = {
 	free: number | null,
 	/**  The worktrees, without the ones whose folder is gone. */
 	worktrees: CleanUpWorktree[],
+	/**
+	 *  The repositories whose worktrees it couldn't list, each with why, or
+	 *  `git` itself when that's too old.
+	 */
+	unread?: CleanUpStayed[],
 	/**  The merged branches no worktree has checked out, by repository. */
 	branches: MergedBranches[],
 	/**  What was removed lately, newest first. */
@@ -3580,7 +3587,7 @@ reason: string } |
 { kind: "locked"; 
 /**  The reason the lock gives, which may be empty. */
 reason: string } | 
-/**  It changed within the days the settings say. */
+/**  It changed or was used within the days the settings say. */
 { kind: "recent" } | 
 /**  It has changes that aren't committed. */
 { kind: "changed"; 
@@ -3599,7 +3606,7 @@ files: number } |
 { kind: "not_merged"; 
 /**  How many of them. */
 commits: number } | 
-/**  Its commits are on no branch, so they'd be lost. */
+/**  Its commits are on no branch here, so they'd be lost. */
 { kind: "no_branch"; 
 /**  How many of them. */
 commits: number } | 
@@ -3651,7 +3658,7 @@ export type CleanUpSettings = {
 	/**  How much goes by itself. */
 	mode?: CleanUpMode,
 	/**
-	 *  How many days nothing in a worktree may have changed before it
+	 *  How many days nothing may have changed or used a worktree before it
 	 *  counts as finished, within [`CLEAN_UP_DAYS`].
 	 */
 	after_days?: number,
@@ -3663,7 +3670,8 @@ export type CleanUpSettings = {
 	build_days?: number,
 	/**
 	 *  How many days a worktree that went is held before it's deleted for
-	 *  good, within [`CLEAN_UP_DAYS`]. Off deletes none.
+	 *  good, within [`CLEAN_UP_DAYS`]. For one that went by itself they start
+	 *  once a notice named it. Off deletes none.
 	 */
 	hold_days?: number,
 	/**
@@ -3725,8 +3733,8 @@ export type CleanUpWorktree = {
 	/**  What else there is to know about it, what matters most first. */
 	reasons: CleanUpReason[],
 	/**
-	 *  When something in it last changed, as far as git's own files and its
-	 *  top folder say.
+	 *  When something in it last changed or used it, as far as MaxHQ can
+	 *  tell.
 	 */
 	changed_at: Timestamp,
 	/**  Bytes in it, once measured. */
@@ -3735,6 +3743,8 @@ export type CleanUpWorktree = {
 	build_bytes: number | null,
 	/**  Whether clearing its build folders is worth suggesting. */
 	clear_builds: boolean,
+	/**  Those folders, from its top, when it is. */
+	builds?: string[],
 	/**  Whether an agent said it's done with it. */
 	said_done: boolean,
 	/**  Whether you said to leave it alone. */
