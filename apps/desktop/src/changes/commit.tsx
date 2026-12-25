@@ -57,7 +57,9 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
 import { userRunOf } from "@maxhq/shared/terminal/output";
+import type { TourMark } from "@maxhq/shared/tour/marks";
 import { isRemoteDevice } from "@/ports";
+import { tourMark } from "@/tour/mark";
 
 import { SMALL } from "./comments";
 import { commandReturnHint } from "./keys";
@@ -117,6 +119,7 @@ export const GitButtons = ({
 				type="button"
 				className={OPENS}
 				data-opens="commit"
+				{...tourMark("commit")}
 				aria-expanded={panel === "commit"}
 				disabled={running || nothing}
 				title={nothing ? t("Everything is committed.") : undefined}
@@ -424,17 +427,25 @@ const Blocked = ({
 /** A form under the pane's top. It goes as its work starts, and the pane takes the focus. */
 const FormPanel = ({
 	label,
+	mark,
 	onKeyDown,
 	children,
 }: {
 	label: string;
+	mark?: TourMark;
 	onKeyDown: (event: KeyboardEvent) => void;
 	children: ReactNode;
 }) => {
 	const part = useRef<HTMLElement>(null);
 	useFocusHandOff(part);
 	return (
-		<section ref={part} aria-label={label} className={PANEL} onKeyDown={onKeyDown}>
+		<section
+			ref={part}
+			{...(mark ? tourMark(mark) : null)}
+			aria-label={label}
+			className={PANEL}
+			onKeyDown={onKeyDown}
+		>
 			{children}
 		</section>
 	);
@@ -492,7 +503,11 @@ export const GitPanelFor = ({
 		);
 	}
 	return (
-		<FormPanel label={panel === "commit" ? t("Commit") : t("Push")} onKeyDown={onKeyDown}>
+		<FormPanel
+			label={panel === "commit" ? t("Commit") : t("Push")}
+			mark={panel === "commit" ? "commit-form" : undefined}
+			onKeyDown={onKeyDown}
+		>
 			{runner.blocked !== undefined ? (
 				<Blocked agent={agent} kind={panel} runner={runner} />
 			) : panel === "commit" ? (

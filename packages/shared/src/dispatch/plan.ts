@@ -32,7 +32,7 @@ import { needsSwitch } from "../settings/phones";
 import { listInWords, plural, sentence } from "../status/format";
 import { agentKindName, isLocalAccount, type ServerLookup } from "../status/agent-kind";
 import { accountName } from "../status/usage";
-import { FILTER_OPS } from "../tasks/draft";
+import { FILTER_OPS, WEEKDAYS } from "../tasks/draft";
 import { triggerLine } from "../tasks/format";
 import { tasksTargeting } from "../tasks/place";
 import type { ViewState } from "../view/replica";
@@ -120,10 +120,14 @@ const triggerPhrase = (trigger: Trigger): string => {
 		}
 		case "hook":
 			return t("on a webhook");
-		default:
+		default: {
+			const line = triggerLine(trigger);
+			// A day keeps its capital, as in "Mon at 09:00".
+			const named = WEEKDAYS.some(({ label }) => line.startsWith(label));
 			return t("that runs {{triggerLine_trigger__toLowerCase}}", {
-				triggerLine_trigger__toLowerCase: triggerLine(trigger).toLowerCase(),
+				triggerLine_trigger__toLowerCase: named ? line : line.toLowerCase(),
 			});
+		}
 	}
 };
 

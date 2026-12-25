@@ -197,7 +197,18 @@ export type DispatcherContext = {
 	readonly saveTask: DataSource["saveTask"];
 	readonly moveAgent: DataSource["moveAgent"];
 	readonly writeNote: MockNotes["write"];
+	/** Lines and steps of their own for some requests, such as the tour's. Null for any other. */
+	readonly script?: (text: string) => {
+		readonly says: string;
+		readonly items: readonly PlanItem[];
+	} | null;
+	/** Gives a message to an agent that answers in the sample. */
+	readonly deliver?: (agent: AgentId, text: string) => void;
+	/** How long the dispatcher takes to answer a scripted request. */
+	readonly stepMs?: number;
 };
+
+type Scripted = ReturnType<NonNullable<DispatcherContext["script"]>>;
 
 const DONE: ActionResult = { status: "ok", data: { status: "done" } };
 
@@ -474,6 +485,7 @@ export const mockDispatcher = (ctx: DispatcherContext): MockDispatcher => {
 					: { type: "failed", reason: why(result, "The agent didn't start.") };
 			}
 			case "send_message":
+				ctx.deliver?.(step.agent, step.text);
 				return ctx.get(`agent:${step.agent}`)
 					? { type: "sent", agent: step.agent }
 					: {
@@ -517,6 +529,45 @@ export const mockDispatcher = (ctx: DispatcherContext): MockDispatcher => {
 		}
 	};
 
+	/**
+	 * Plays a scripted request: it works, answers, then does what was asked
+	 * at once, or as a plan while Act directly is off.
+	 */
+	const play = (agent: AgentId, { says, items: steps }: NonNullable<Scripted>) => {
+		const act = (activity: Extract<Entity, { entity: "agent" }>["activity"]) =>
+			ctx.change((base) =>
+				base.map((e) =>
+					e.entity === "agent" && e.id === agent
+						? { ...e, activity, last_activity_at: ctx.now() }
+						: e
+				)
+			);
+		act({ state: "busy" });
+		setTimeout(() => {
+			void (async () => {
+				ctx.timelines.post(agent, say(says));
+				plans += 1;
+				const settings = ctx.get(`device_settings:${MAC}`);
+				if (settings?.entity === "device_settings" && settings.dispatcher_acts) {
+					for (const [i, { step }] of steps.entries()) {
+						const outcome = await run(step, [], `task-dispatch-${plans}-${i}`);
+						if (step.type === "schedule_task")
+							ctx.timelines.post(agent, {
+								kind: "dispatcher_step",
+								step,
+								outcome,
+								undo: null,
+							});
+					}
+				} else if (steps.length > 0) {
+					const plan: Plan = { id: plans, items: [...steps] };
+					setState((d) => ({ ...d, plan }));
+				}
+				act({ state: "idle" });
+			})();
+		}, ctx.stepMs ?? 0);
+	};
+
 	const calls: DispatcherCalls = {
 		askDispatcher: async (device, text, account, fresh) => {
 			const dispatcher = state();
@@ -538,6 +589,11 @@ export const mockDispatcher = (ctx: DispatcherContext): MockDispatcher => {
 					c.agent === held.id ? { ...c, active_at: at, archived: false } : c
 				);
 				ctx.timelines.post(held.id, you(text));
+				const scripted = ctx.script?.(text);
+				if (scripted) {
+					play(held.id, scripted);
+					return DONE;
+				}
 				// A follow-up with no question waiting gets the plan again, as a new one.
 				if (!open && chosen) propose(held.id, chosen);
 				return DONE;
@@ -567,7 +623,9 @@ export const mockDispatcher = (ctx: DispatcherContext): MockDispatcher => {
 			setState((d) => ({ ...d, agent }));
 			addChat(agent);
 			ctx.timelines.post(agent, you(text));
-			ask(agent);
+			const scripted = ctx.script?.(text);
+			if (scripted) play(agent, scripted);
+			else ask(agent);
 			return started;
 		},
 		confirmPlan: async (device, id) => {

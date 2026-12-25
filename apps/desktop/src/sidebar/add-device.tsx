@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { Picker } from "@/new-agent/picker";
 import { FIELD, Label, PRIMARY, SECONDARY } from "@/settings/controls";
 import { scrub } from "@/settings/result";
+import { tourMark } from "@/tour/mark";
 import type { AccountId, DeviceId, LinkId } from "@maxhq/shared/bindings";
 import type {
 	SetupHint,
@@ -660,6 +661,7 @@ export const AddDeviceButton = ({ className }: { className: string }) => {
 		<Dialog.Root open={open} onOpenChange={setOpen}>
 			<button
 				type="button"
+				{...tourMark("add-device")}
 				className={className}
 				onClick={() => {
 					setOpened((n) => n + 1);
@@ -684,7 +686,10 @@ export const AddDeviceButton = ({ className }: { className: string }) => {
 			</button>
 			<Dialog.Portal>
 				<Dialog.Backdrop className="fixed inset-0 z-[130] bg-scrim transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-				<Dialog.Popup className="fixed top-[12vh] left-1/2 z-[131] w-[min(520px,calc(100vw-32px))] -translate-x-1/2 rounded-xl border border-input bg-card p-5 shadow-popup outline-none">
+				<Dialog.Popup
+					{...tourMark("add-device-form")}
+					className="fixed top-[12vh] left-1/2 z-[131] w-[min(520px,calc(100vw-32px))] -translate-x-1/2 rounded-xl border border-input bg-card p-5 shadow-popup outline-none"
+				>
 					<Wizard key={opened} onClose={() => setOpen(false)} />
 				</Dialog.Popup>
 			</Dialog.Portal>

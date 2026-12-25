@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils";
 import { Empty } from "@/main-area/empty";
 import { PullSize } from "@/pulls/look";
 import { SECONDARY, SEG, SEG_ITEM } from "@/settings/controls";
+import { tourMark } from "@/tour/mark";
 import type { AgentId, Changes } from "@maxhq/shared/bindings";
 import { type CommentDraft, type LineComment, sitsIn } from "@maxhq/shared/changes/comments";
 import { changesFindNote } from "@maxhq/shared/changes/find";
@@ -440,6 +441,7 @@ export const ChangesPaneFor = ({ agent, shown: visible }: { agent: AgentId; show
 		<section
 			ref={setPane}
 			aria-label={t("Changes")}
+			{...tourMark("changes-pane")}
 			className="flex h-full min-h-0 flex-col bg-background"
 		>
 			{visible ? <Follow agent={agent} reader={reader} /> : null}

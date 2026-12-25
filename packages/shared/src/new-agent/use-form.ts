@@ -25,6 +25,7 @@ import { useNow } from "../lib/clock";
 import type { StoredValue } from "../lib/kept-pref";
 import type { AgreedMode } from "../settings/auto-mode";
 import type { ViewState } from "../view/replica";
+import { isSampleFolder } from "../tour/sample";
 import { deviceName } from "../view/select";
 
 import { DEFAULT_EFFORT, effortOptions, effortToSend, withEffort } from "./effort";
@@ -187,7 +188,10 @@ export const useNewAgentForm = ({ source, view, project, drafts, starts }: NewAg
 		if ("agent" in outcome) {
 			drafts.setState({ draft: null });
 			// Read again, since another window can have started one meanwhile.
-			starts.save(withStart(starts.load(), filled, resolved));
+			// The tour picked what its agent runs as, so that says nothing of
+			// how you like yours.
+			if (!isSampleFolder(resolved.path))
+				starts.save(withStart(starts.load(), filled, resolved));
 			return outcome.agent;
 		}
 		setFailure(outcome.failure);

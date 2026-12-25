@@ -18,6 +18,8 @@ import { ariaKeys, keyHint, SHORTCUTS } from "@/layout/shortcuts";
 import { cn } from "@/lib/utils";
 import { openNewAgent } from "@/new-agent/store";
 import { SkillChanges } from "@/skills/skill-changes";
+import { tourMark } from "@/tour/mark";
+import { TourOffer } from "@/tour/offer";
 import type { SidebarMode } from "@maxhq/shared/ui/store";
 
 import { AddDeviceButton } from "./add-device";
@@ -111,6 +113,7 @@ const ProjectsFooter = () => {
 	return (
 		<button
 			type="button"
+			{...tourMark("new-agent")}
 			title={t("New agent {{key}}", { key: key })}
 			aria-keyshortcuts={ariaKeys(SHORTCUTS.newAgent)}
 			onClick={() => openNewAgent(services)}
@@ -181,6 +184,7 @@ export const Sidebar = () => {
 				<>
 					<SelectionBar />
 					<InboxNotice />
+					<TourOffer />
 					<ProjectsFooter />
 				</>
 			) : (

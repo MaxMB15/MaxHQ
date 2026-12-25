@@ -36,6 +36,7 @@ import type { Agent, Timestamp } from "@maxhq/shared/bindings";
 import { cn } from "@/lib/utils";
 import { openNewAgent } from "@/new-agent/store";
 import { Menu, MenuPopup, MenuTrigger } from "@/components/ui/menu";
+import { tourMark } from "@/tour/mark";
 import { ProjectWorkflows } from "@/workflow/containers";
 import { searchWords } from "@maxhq/shared/lib/words";
 import { foldKey } from "@maxhq/shared/ui/rows";
@@ -340,6 +341,7 @@ export const NeedsYou = () => {
 	if (items.length === 0 && later.length === 0) return null;
 	return (
 		<section
+			{...tourMark("needs-you")}
 			aria-label={t("{{countText}} agents need you", {
 				count: items.length,
 				countText: formatNumber(items.length),
@@ -483,7 +485,7 @@ export const ProjectList = () => {
 			<p className="px-2 py-1 text-xs text-muted-foreground">
 				{filtering
 					? t("No agents match")
-					: t("No agents yet. Start one in a terminal and it shows up here.")}
+					: t("No agents yet. Those you start show up here, also from a terminal.")}
 			</p>
 		);
 	}

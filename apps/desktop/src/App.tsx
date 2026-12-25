@@ -3,7 +3,7 @@
 
 // The window: the header, the sidebar with the sub-agent panel beside it
 // when one is open, the main area, the status bar, the new-agent form, the
-// command palette and the list of keyboard shortcuts.
+// command palette, the list of keyboard shortcuts and a tour while one runs.
 // An error in the sidebar, the panel or the main area stays in its spot,
 // and one anywhere else takes the window until you try again.
 
@@ -34,6 +34,7 @@ import { Sidebar } from "@/sidebar/sidebar";
 import { cn } from "@/lib/utils";
 import { AppKeyHomePrompt } from "@/settings/app-key-home";
 import { CliSignInHost } from "@/settings/cli-sign-in";
+import { TourHost } from "@/tour/host";
 import { SlideOutFor } from "@/workflow/containers";
 import type { UiStore } from "@maxhq/shared/ui/store";
 import { runName, runsOf } from "@maxhq/shared/workflow/select";
@@ -105,6 +106,7 @@ export const Shell = () => {
 			<RestartListHost />
 			<UpdatePrompt />
 			<AppKeyHomePrompt />
+			<TourHost />
 		</div>
 	);
 };

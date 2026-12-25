@@ -32,6 +32,7 @@ import { useServices, useView } from "@/app/services";
 import { cn } from "@/lib/utils";
 import { PRIMARY, SECONDARY } from "@/settings/controls";
 import { openSettings } from "@/settings/store";
+import { tourMark } from "@/tour/mark";
 import { type RowContext, RowProvider } from "@maxhq/shared/agent-view/context";
 import type {
 	Agent,
@@ -51,8 +52,8 @@ import {
 import {
 	ask,
 	confirm,
-	createDispatchFlow,
 	dismiss,
+	dispatchFlowOf,
 	hasPanel,
 	setDraft,
 	shownPlan,
@@ -75,6 +76,7 @@ import { ANY_PLACE, takesAnswerPills } from "@maxhq/shared/pills/answer";
 import { MODE_LABEL } from "@maxhq/shared/settings/permission";
 import { sentence } from "@maxhq/shared/status/format";
 
+import { useDispatcherPanel } from "./dispatcher-panel";
 import { useDispatcherAccount } from "./dispatcher-prefs";
 import { ChatButtons, ChatsList, inDialog, MovedBar, useChatPanel } from "./dispatcher/chats";
 
@@ -176,6 +178,7 @@ const PlanView = ({
 	return (
 		<section
 			aria-label={t("Plan")}
+			{...tourMark("plan")}
 			className="flex shrink-0 flex-col gap-2 border-t border-sidebar-border px-4 py-3"
 		>
 			<p className="text-[12.5px] font-[600] text-foreground">
@@ -265,6 +268,7 @@ const PlanView = ({
 					className={PRIMARY}
 					disabled={busy}
 					aria-keyshortcuts="Enter"
+					{...tourMark("confirm")}
 					onClick={onConfirm}
 				>
 					{t("Confirm")}
@@ -354,7 +358,7 @@ export const DispatchBox = () => {
 	const { t } = useI18n();
 
 	const services = useServices();
-	const [flow] = useState(() => createDispatchFlow(services.source));
+	const flow = dispatchFlowOf(services.source);
 	const state = useStore(flow.store);
 	const { text, refs, busy, note, ran } = state;
 	const mac = useView((s) => dispatcherDevice(s.view));
@@ -364,7 +368,7 @@ export const DispatchBox = () => {
 	const dispatcher = useView((s) => (mac ? s.view.tables.dispatcher.get(mac) : undefined));
 	const talking = useView((s) => talkingTo(s.view, state, dispatcher));
 	const plan = shownPlan(state, dispatcher);
-	const [open, setOpen] = useState(false);
+	const [open, setOpen] = useDispatcherPanel();
 	const [focused, setFocused] = useState(false);
 	const box = useRef<HTMLDivElement>(null);
 	const input = useRef<AnswerFieldHandle>(null);
@@ -395,7 +399,7 @@ export const DispatchBox = () => {
 		};
 		document.addEventListener("pointerdown", onDown);
 		return () => document.removeEventListener("pointerdown", onDown);
-	}, [open]);
+	}, [open, setOpen]);
 
 	// Esc dismisses the plan, or with none closes the panel.
 	const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
@@ -430,7 +434,10 @@ export const DispatchBox = () => {
 			onKeyDown={onKeyDown}
 			className="relative mx-auto h-[34px] max-w-[780px] min-w-0 flex-[1_1_520px]"
 		>
-			<div className="absolute top-0 right-0 left-0 z-[110] flex flex-col gap-[6px]">
+			<div
+				{...tourMark("dispatcher")}
+				className="absolute top-0 right-0 left-0 z-[110] flex flex-col gap-[6px]"
+			>
 				<AnswerField
 					ref={input}
 					value={{ text, refs }}

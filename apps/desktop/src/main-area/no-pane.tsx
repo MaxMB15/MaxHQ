@@ -3,7 +3,8 @@
 
 // What the main area shows with no pane open. It lists the agents waiting on
 // you, the last few you closed, and the keys that open one, each a button that
-// does the same. While this Mac's maxd can't be reached, it says so first.
+// does the same. While this Mac's maxd can't be reached, it says so first,
+// and someone who never started an agent gets the first screen instead.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -15,9 +16,11 @@ import { panesOf } from "@/layout/panes";
 import { ariaKeys, keyHint, SHORTCUTS, type Shortcut } from "@/layout/shortcuts";
 import { cn } from "@/lib/utils";
 import { openNewAgent } from "@/new-agent/store";
+import { Welcome } from "@/tour/welcome";
+import { neverStarted } from "@maxhq/shared/tour/setup";
 import { needsYou } from "@maxhq/shared/view/select";
 
-import { LocalMaxdNotice } from "./local-maxd";
+import { LocalMaxdNotice, useLocalLink } from "./local-maxd";
 
 // How many agents each list shows.
 const SHOWN = 5;
@@ -70,6 +73,9 @@ export const NoPane = () => {
 	const services = useServices();
 	const view = useSteadyView();
 	const panes = panesOf(services);
+	const link = useLocalLink();
+	// Before this computer's agents are in, nobody knows whether there are any.
+	const first = link?.state.state === "connected" && neverStarted(view) ? link.device : null;
 	const waiting = needsYou(view).slice(0, SHOWN);
 	const closed = panes
 		.recentlyClosed()
@@ -81,15 +87,26 @@ export const NoPane = () => {
 
 	return (
 		<div className="h-full overflow-y-auto">
-			<div className="mx-auto flex w-full max-w-[380px] flex-col gap-5 px-6 py-[12vh]">
-				<header className="flex flex-col gap-1 px-2">
-					<h2 className="text-[14px] font-semibold text-foreground-strong">
-						{t("Pick an agent to continue")}
-					</h2>
-					<p className="text-[12.5px] text-muted-foreground">
-						{t("Open one from the sidebar or from the lists here, or start a new one.")}
-					</p>
-				</header>
+			<div
+				className={cn(
+					"mx-auto flex w-full flex-col gap-5 px-6 py-[12vh]",
+					first ? "max-w-[488px]" : "max-w-[380px]"
+				)}
+			>
+				{first ? (
+					<Welcome device={first} />
+				) : (
+					<header className="flex flex-col gap-1 px-2">
+						<h2 className="text-[14px] font-semibold text-foreground-strong">
+							{t("Pick an agent to continue")}
+						</h2>
+						<p className="text-[12.5px] text-muted-foreground">
+							{t(
+								"Open one from the sidebar or from the lists here, or start a new one."
+							)}
+						</p>
+					</header>
+				)}
 				<LocalMaxdNotice />
 				{waiting.length > 0 ? (
 					<List title={t("Needs you")}>
@@ -149,25 +166,27 @@ export const NoPane = () => {
 						))}
 					</List>
 				) : null}
-				<List title={t("Keys")}>
-					<Key
-						label={t("New agent")}
-						shortcut={SHORTCUTS.newAgent}
-						run={() => openNewAgent(services)}
-					/>
-					<Key
-						label={t("Next agent waiting")}
-						shortcut={SHORTCUTS.nextWaiting}
-						disabled={waiting.length === 0}
-						run={() => openNextWaiting(services)}
-					/>
-					<Key
-						label={t("Reopen the last closed pane")}
-						shortcut={SHORTCUTS.reopen}
-						disabled={!panes.canReopen()}
-						run={() => panes.reopen()}
-					/>
-				</List>
+				{first ? null : (
+					<List title={t("Keys")}>
+						<Key
+							label={t("New agent")}
+							shortcut={SHORTCUTS.newAgent}
+							run={() => openNewAgent(services)}
+						/>
+						<Key
+							label={t("Next agent waiting")}
+							shortcut={SHORTCUTS.nextWaiting}
+							disabled={waiting.length === 0}
+							run={() => openNextWaiting(services)}
+						/>
+						<Key
+							label={t("Reopen the last closed pane")}
+							shortcut={SHORTCUTS.reopen}
+							disabled={!panes.canReopen()}
+							run={() => panes.reopen()}
+						/>
+					</List>
+				)}
 			</div>
 		</div>
 	);

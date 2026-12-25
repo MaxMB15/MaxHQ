@@ -4,7 +4,7 @@
 import { invoke as __TAURI_INVOKE, Channel } from "@tauri-apps/api/core";
 import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
-import type { ActionOutcome, AgentId, AppUpdate, AppUpdateChanged, AttachmentPickerLabels, ClipboardEdit, CommandError, CopiedProject, CopyTarget, DeviceId, Downloaded, FleetProgress, FocusAgent, FullDiskAccess, KeyHome, KeyHomeState, LinkId, MediaFile, MissingDictionary, Misspelling, NativeError, NotificationAccess, NotificationPrefs, OpenAsked, PathInfo, Request, Response, RunKey, SavedExport, SetupProgress, SetupSecret, SpellingChoice, SpellingMenuLabels, TimelineMessage, TransferProgress, UpdatePrefs, UpdateStatus, UploadTarget, ViewChanged, WebviewPoint, WorkflowMessage, WorkspaceId } from "@maxhq/shared/bindings";
+import type { ActionOutcome, AgentId, AppUpdate, AppUpdateChanged, AttachmentPickerLabels, ClipboardEdit, CommandError, CopiedProject, CopyTarget, DeviceId, Downloaded, FleetProgress, FocusAgent, FullDiskAccess, KeyHome, KeyHomeState, LinkId, MediaFile, MissingDictionary, Misspelling, NativeError, NotificationAccess, NotificationPrefs, OpenAsked, PathInfo, Request, Response, RunKey, SampleFolder, SavedExport, SetupProgress, SetupSecret, SpellingChoice, SpellingMenuLabels, TimelineMessage, TransferProgress, UpdatePrefs, UpdateStatus, UploadTarget, ViewChanged, WebviewPoint, WorkflowMessage, WorkspaceId } from "@maxhq/shared/bindings";
 
 /** Commands */
 export const commands = {
@@ -225,6 +225,14 @@ export const commands = {
 	fullDiskAccess: () => typedError<FullDiskAccess, NativeError>(__TAURI_INVOKE("full_disk_access")),
 	/**  Opens Privacy & Security > Full Disk Access in System Settings. */
 	openFullDiskAccessSettings: () => typedError<null, NativeError>(__TAURI_INVOKE("open_full_disk_access_settings")),
+	/**  Makes the sample project in your home folder. */
+	makeSampleProject: () => typedError<SampleFolder, NativeError>(__TAURI_INVOKE("make_sample_project")),
+	/**
+	 *  Moves a sample project this app made to the Trash, with whatever is in
+	 *  it by now. One that's gone already is fine, and any other folder is
+	 *  refused.
+	 */
+	removeSampleProject: (path: string) => typedError<null, NativeError>(__TAURI_INVOKE("remove_sample_project", { path })),
 	/**
 	 *  Whether the sun is on, or nothing where the system can't keep its
 	 *  screen on, so the header leaves it out.

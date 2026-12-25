@@ -56,6 +56,21 @@ export const createDispatchFlow = (source: DispatchFlow["source"]): DispatchFlow
 	source,
 });
 
+const flows = new WeakMap<DispatchFlow["source"], DispatchFlow>();
+
+/**
+ * The app's one flow over `source`, which everything that shows the
+ * dispatcher shares, such as the bar and a tour that fills it in.
+ */
+export const dispatchFlowOf = (source: DispatchFlow["source"]): DispatchFlow => {
+	let flow = flows.get(source);
+	if (!flow) {
+		flow = createDispatchFlow(source);
+		flows.set(source, flow);
+	}
+	return flow;
+};
+
 /** Keeps what you typed, and the pills in it. */
 export const setDraft = (flow: DispatchFlow, text: string, refs: readonly InlineRef[] = []): void =>
 	flow.store.setState({ text, refs });

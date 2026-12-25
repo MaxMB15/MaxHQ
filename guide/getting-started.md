@@ -16,6 +16,36 @@ Each device runs a small service called maxd. It starts the agents, keeps their 
 
 An agent you start yourself in a terminal shows up too. MaxHQ follows it there, and you can take it over later; see [Agents and the composer](agents-composer.md).
 
+## Take the tour
+<!-- id: getting-started/tour -->
+<!-- covers: view/tour-first settings/tour -->
+
+**Your first agent** is a tour of about two minutes in which you start a real agent, answer it and look at what it changed. A second chapter, of about a minute more, does it by asking the dispatcher. The window dims a little around the one control each step is about, and the step ends once you've used it.
+
+1. On the first screen, press **Show me around**. Later, open **Tour and help** in Settings and press **Start the tour**.
+2. If no agent is ready on this computer yet, the first step waits until you install or sign in to Claude Code, Codex or Cursor.
+3. Agree to the **Sample project**, a folder named maxhq-sample in your home folder with one small web page in it.
+4. Follow the steps: open New agent, start the agent on the task that's filled in, answer what it asks, and open its changes.
+5. Press **Finish here**, or go on with the dispatcher: ask it what your agent changed, have it pass your agent some work, and have it schedule a weekly check. Each request is filled in, and Enter sends it.
+6. At the end, move the sample project to the Trash with its agent and the scheduled task, or keep them. Either way MaxHQ stops the agent, and the task won't run.
+
+- The agent is a real one, so the tour uses a little of your plan. It runs on a small model when your login lists one, else on the CLI's default. The dispatcher runs on a Claude or Codex plan, so without one the tour leaves its chapter out.
+- An agent does something else each time. When it doesn't ask, takes long, is signed out or fails, the card says so and has a way on.
+- **Skip** and **Back** are on every step. Skip halfway asks what to do with the sample project. If you quit, **Go on with the tour** picks it up again.
+- Every click still works during a tour. **Take me there** brings back a control that isn't on screen. F6 goes to the tour's buttons and Esc back to the control.
+
+## Have MaxHQ show you how
+<!-- id: getting-started/show-me-how -->
+<!-- covers: settings/tour -->
+
+**Show me how** walks you through a common job on your own agents and devices: **Ask the dispatcher**, **Start an agent**, **Answer an approval**, **Review and commit**, **Change an agent's model**, **Connect a device**, **Pair a phone** or **Schedule a task**.
+
+- In Settings, open **Tour and help** and press **Show me** next to the job. A job there's nothing to show on now, such as an approval while no agent waits, says what it needs.
+- In the command palette (⌘K), type what you want to do, such as "how do I commit".
+- Ask the dispatcher, such as "how do I pair a phone?", and click the Show me link in its answer.
+
+**Offer to show me how** lets MaxHQ put one line at the foot of the sidebar when there's something new to show. Turn it off in the same place.
+
 ## Find your way around the window
 <!-- id: getting-started/window -->
 <!-- covers: shortcut/show-or-hide-the-sidebar shortcut/resize-the-sidebar-on-its-edge-with-focus -->
@@ -150,7 +180,7 @@ Click the gear at the right of the title bar, or press ⌘,, to open Settings.
 
 Settings is one page of groups. Click a group in the left column to scroll to it:
 
-- **General**: **Appearance**, **Updates**, **Memory** and **Keyboard**.
+- **General**: **Appearance**, **Updates**, **Memory**, **Keyboard** and **Tour and help**.
 - **Chat and agents**: the **Composer**, **Open in**, **Above the conversation**, **In the conversation**, **Sidebar** and **Dispatcher**.
 - **Notifications**: alerts, sounds, the badge, **Prompts** and **Approvals**.
 - **Accounts**: your Claude, Codex, Cursor, OpenRouter, GitHub and GitLab sign-ins on each device, and **Cursor usage**.
@@ -166,6 +196,7 @@ Press ⌘/ to see every keyboard shortcut. See [Settings](settings.md) for each 
 
 ## Start your first agent
 <!-- id: getting-started/first-agent -->
+<!-- covers: view/tour-start-agent -->
 
 Press ⌘N, or click **New agent** at the foot of the sidebar, to start an agent.
 

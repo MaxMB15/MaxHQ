@@ -50,6 +50,8 @@ import { MENU_ITEM, MENU_POPUP } from "@/components/ui/menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { TONE } from "@/tasks/activity";
+import { tourMark } from "@/tour/mark";
+import type { TourMark } from "@maxhq/shared/tour/marks";
 import type { ModelTag } from "@maxhq/shared/local-models/picker";
 import { accountKind, type AgentKind, type KindMark } from "@maxhq/shared/status/agent-kind";
 import { accountName } from "@maxhq/shared/status/usage";
@@ -155,6 +157,7 @@ export const Picker = ({
 	tip = null,
 	search = null,
 	opens,
+	marks,
 	children,
 }: {
 	/** Its accessible name, which says what the trigger shows in full. */
@@ -167,13 +170,17 @@ export const Picker = ({
 	/** A search field at the top of its menu, or null for none. */
 	search?: PickerSearch | null;
 	opens?: PickerOpen;
+	/** What a tour finds the trigger and the open menu by, for a picker one shows. */
+	marks?: { readonly trigger: TourMark; readonly menu: TourMark };
 	children: ReactNode;
 }) => {
 	useI18n();
+	const popup = marks ? tourMark(marks.menu) : null;
 	const menu = (
 		<Menu.Root open={opens?.open} onOpenChange={opens?.onOpenChange}>
 			<Tooltip content={tip}>
 				<Menu.Trigger
+					{...(marks ? tourMark(marks.trigger) : null)}
 					className={cn(
 						place === "header" ? HEADER_TRIGGER : TRIGGER,
 						fold && FOLDED[fold]
@@ -201,6 +208,7 @@ export const Picker = ({
 						// The menu keeps its height while you type, so the field
 						// stays put above a list that opens upward.
 						<Menu.Popup
+							{...popup}
 							className={cn(
 								MENU_POPUP,
 								"flex h-[min(420px,var(--available-height))] flex-col"
@@ -220,6 +228,7 @@ export const Picker = ({
 						</Menu.Popup>
 					) : (
 						<Menu.Popup
+							{...popup}
 							className={cn(
 								MENU_POPUP,
 								"max-h-[min(420px,var(--available-height))] overflow-y-auto"
@@ -434,6 +443,7 @@ export const ModelPicker = ({
 			fold={cut ? "shrink" : null}
 			tip={tip}
 			opens={opens}
+			marks={place === "footer" ? { trigger: "model", menu: "model-menu" } : undefined}
 			search={
 				searching
 					? {

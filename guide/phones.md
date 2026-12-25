@@ -10,7 +10,7 @@ How to pair an iPhone or an Android phone with your devices, what the phone app 
 ## Pair a phone
 
 <!-- id: phones/pair -->
-<!-- covers: settings/phones -->
+<!-- covers: view/tour-phone settings/phones -->
 
 Pair a phone from Settings in MaxHQ on your computer, with a code you scan in MaxHQ on the phone. The code works once, for 10 minutes. A Mac, a Windows PC and a Linux computer pair the same way, and so do an iPhone and an Android phone.
 

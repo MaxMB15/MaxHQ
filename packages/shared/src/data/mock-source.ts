@@ -58,6 +58,13 @@ import { runName } from "../workflow/select";
 import { DEFAULT_WORKTREE_KIT, type WorktreeKit } from "../workspaces/worktrees";
 
 import { mockCliLogins } from "./mock-cli-login";
+import {
+	FIRST_RUNS,
+	firstRunEntities,
+	isFirstRun,
+	mockSampleAgent,
+	type SamplePlay,
+} from "./mock-first-run";
 import { dispatcherEntities, mockDispatcher } from "./mock-dispatcher";
 import {
 	type LimitCalls,
@@ -144,6 +151,8 @@ export type MockOptions = {
 	readonly stepMs?: number;
 	/** The setup to start in. */
 	readonly scenario?: string;
+	/** How the agent in the tour's sample project behaves. It asks before its edit unless told otherwise. */
+	readonly samplePlay?: SamplePlay;
 	/** Where the app's version comes from. Defaults to none, as outside the app. */
 	readonly appInfo?: () => Promise<AppInfo | null>;
 };
@@ -455,11 +464,25 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 	const tasks = mockTasks({
 		now,
 		changed: () => {
-			base = [...base.filter((e) => e.entity !== "device_tasks"), ...tasks.entities()];
+			base = [...base.filter((e) => e.entity !== "device_tasks"), ...taskEntities()];
 			commit();
 		},
 	});
 	base = [...base, ...tasks.entities()];
+	// A first run has only the tasks made in it.
+	const sampled = new Set(
+		tasks
+			.entities()
+			.flatMap((e) => (e.entity === "device_tasks" ? e.tasks.map(({ id }) => id) : []))
+	);
+	const taskEntities = (): Entity[] =>
+		tasks
+			.entities()
+			.map((e) =>
+				e.entity === "device_tasks" && isFirstRun(scenario)
+					? { ...e, tasks: e.tasks.filter((task) => !sampled.has(task.id)) }
+					: e
+			);
 	// The sample project notes publish each device's copy as it changes.
 	const notes = mockNotes({
 		now,
@@ -534,7 +557,10 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 	let scenarioAt = now();
 	// The sample skills, whose scenarios touch only them.
 	const skills = mockSkills({ now, scenario: () => scenario, changed: () => commit() });
-	const scenarios = [...SCENARIOS, SIGNED_IN, ...SKILL_SCENARIOS];
+	const scenarios = [...SCENARIOS, SIGNED_IN, ...SKILL_SCENARIOS, ...FIRST_RUNS];
+	// The whole sample, for when a first run is over.
+	const everything = base;
+	if (isFirstRun(scenario)) base = firstRunEntities(base, scenario, scenarioAt);
 	const retrying = new Map<LinkId, LinkState>();
 	// The agents whose inbox changes wait for a link that's down, the way
 	// the app's outbox keeps them until the device takes them.
@@ -588,10 +614,12 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 
 	const build = (): Map<string, Entity> => {
 		const fleet =
-			scenario === SIGNED_IN.id || isSkillScenario(scenario) ? "connected" : scenario;
+			scenario === SIGNED_IN.id || isSkillScenario(scenario) || isFirstRun(scenario)
+				? "connected"
+				: scenario;
 		const entities = [
 			...base,
-			...skills.entities(scenario),
+			...(isFirstRun(scenario) ? [] : skills.entities(scenario)),
 			...(scenario === SIGNED_IN.id
 				? [mockGithubUser(MAC, MOCK_GITHUB_LOGIN, scenarioAt)]
 				: []),
@@ -880,6 +908,18 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		return { ...DEFAULT_WORKTREE_KIT, ...worktrees };
 	};
 
+	const sampleAgent = mockSampleAgent({
+		now,
+		stepMs,
+		play: options.samplePlay ?? "asks",
+		entities: () => current.values(),
+		change: (edit) => {
+			base = edit(base);
+			commit();
+		},
+		timelines,
+	});
+
 	// A held agent in the spec's workspace, or in a folder workspace made
 	// for it. It starts, then sits idle, since nothing answers its messages.
 	let started = 0;
@@ -974,6 +1014,8 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		);
 		if (tree?.worktree.setup) setups?.run(id, kit.setup!);
 		if (tree && spec.first) setups?.hold(id, spec.first);
+		if (spec.place.type === "folder")
+			sampleAgent.started(id, spec.place.path, spec.first?.text ?? null);
 		const result: ActionResult = { status: "ok", data: { status: "started", agent: id } };
 		return result;
 	};
@@ -1285,6 +1327,9 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		saveTask: tasks.calls.saveTask,
 		moveAgent,
 		writeNote: notes.write,
+		script: (text) => sampleAgent.dispatch(MAC, text),
+		deliver: sampleAgent.message,
+		stepMs,
 	});
 
 	// Container workspaces, which move through their states a step at a time.
@@ -1805,8 +1850,10 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		scenario: () => scenario,
 		setScenario: (id) => {
 			if (!scenarios.some((s) => s.id === id)) return;
-			scenario = id;
 			scenarioAt = now();
+			if (isFirstRun(id)) base = firstRunEntities(everything, id, scenarioAt);
+			else if (isFirstRun(scenario)) base = everything;
+			scenario = id;
 			commit();
 		},
 	};
@@ -1912,6 +1959,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		findPaths: async (_agent, query) => findMockPaths(query),
 		checkFiles: async (_agent, paths) => checkMockFiles(paths),
 		readChanges: async (agent, ask) =>
+			sampleAgent.changes(agent, ask) ??
 			readMockChanges(ask, agent, leftAfterRuns(current.values(), agent)),
 		forkAgent,
 		readRewind,
@@ -1926,7 +1974,10 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		setPermission: done,
 		setModel: done,
 		setEffort: done,
-		stopAgent: done,
+		stopAgent: async (agent) => {
+			sampleAgent.stop(agent);
+			return DONE;
+		},
 		...limitCalls,
 		deleteAgent,
 		moveAgent,
@@ -1964,7 +2015,8 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 				}),
 				query
 			),
-		answer: async (event, value) => dispatcher.answer(event, value) ?? DONE,
+		answer: async (event, value) =>
+			sampleAgent.answer(event, value) ?? dispatcher.answer(event, value) ?? DONE,
 		// Later and Wait for me change the action's clock, as its device does.
 		actionLater: async (event, change) => {
 			const found = current.get(`attention:${event}`);

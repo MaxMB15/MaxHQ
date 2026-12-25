@@ -20,6 +20,7 @@ On a phone, the box uses the dispatcher of the computer it's paired with.
 
 ## Ask the dispatcher to do something
 <!-- id: dispatcher/ask -->
+<!-- covers: view/tour-dispatcher -->
 
 Describe the work in the box at the top, and the dispatcher does it or plans it.
 

@@ -11,7 +11,7 @@
 import { t } from "@maxhq/shared/i18n";
 
 import { requestTicked } from "@/components/confirm";
-import { paneId } from "@/layout/pane-id";
+import { paneParams } from "@/layout/pane-id";
 import { panesOf } from "@/layout/panes";
 import { noticesOf } from "@/sidebar/notices";
 import type { Agent, AgentId } from "@maxhq/shared/bindings";
@@ -52,16 +52,25 @@ export const confirmAndDelete = async (
 	const before = services.view.getState().view;
 	// The answer waits for the worktree, and the agent goes before that.
 	const stop = yes.ticked
-		? watchGone(services.view, agents, (gone) => leave(services, before, gone))
+		? watchGone(services.view, agents, (gone) => leaveDeleted(services, before, gone))
 		: () => {};
 	const { deleted, kept, failures } = await deleteAgents(services.source, agents, yes.ticked);
 	stop();
-	if (deleted.size > 0) leave(services, before, deleted);
+	if (deleted.size > 0) leaveDeleted(services, before, deleted);
 	showKept(noticesOf(services), kept);
 	return failures;
 };
 
-const leave = (services: Services, before: ViewState, deleted: ReadonlySet<AgentId>) => {
+/**
+ * Leaves agents that are gone, given the view from before: unpicks them,
+ * opens the next one in place of the one you were looking at, and closes
+ * every pane of theirs, their changes, files and terminals too.
+ */
+export const leaveDeleted = (
+	services: Services,
+	before: ViewState,
+	deleted: ReadonlySet<AgentId>
+): void => {
 	const { ui } = services;
 	const now = services.view.getState().view;
 	ui.getState().unpickDeleted(deleted, (agent) => now.tables.agent.has(agent));
@@ -75,7 +84,9 @@ const leave = (services: Services, before: ViewState, deleted: ReadonlySet<Agent
 		if (next !== null && now.tables.agent.has(next)) openAgent(services, next);
 		else ui.setState({ selectedAgent: null, slideOut: null });
 	}
-	const api = panesOf(services).api();
-	for (const agent of gone)
-		api?.getPanel(paneId({ kind: "agent", agent: agent.id }))?.api.close();
+	const ids = new Set(gone.map((agent) => agent.id));
+	for (const panel of [...(panesOf(services).api()?.panels ?? [])]) {
+		const params = paneParams(panel.id);
+		if ("agent" in params && ids.has(params.agent)) panel.api.close();
+	}
 };

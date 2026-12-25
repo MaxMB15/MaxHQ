@@ -10,7 +10,7 @@ How to add a Linux machine, a Mac, a Windows PC or a WSL distribution to MaxHQ, 
 ## Add a device over SSH
 
 <!-- id: devices/add -->
-<!-- covers: view/devices -->
+<!-- covers: view/tour-device view/devices -->
 
 MaxHQ adds a device with your own SSH login, installs maxd there, and then reaches it through a key of its own.
 

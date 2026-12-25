@@ -9,6 +9,7 @@ import type { KeyboardEvent, ReactNode } from "react";
 
 import type { Timestamp } from "@maxhq/shared/bindings";
 import { cn } from "@/lib/utils";
+import { tourMark } from "@/tour/mark";
 import { formatDuration, showHidden } from "@maxhq/shared/status/format";
 
 import { Elapsed } from "../elapsed";
@@ -105,6 +106,7 @@ export const WaitingCard = ({
 			aria-label={label}
 			tabIndex={still ? undefined : -1}
 			data-waiting-card={still ? undefined : ""}
+			{...(still ? null : tourMark("answer"))}
 			data-accent={accent}
 			onKeyDown={onKeyDown}
 			className={cn(
