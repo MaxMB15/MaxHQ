@@ -194,6 +194,33 @@ impl InlineRef {
         !matches!(self, Self::GitItem { .. })
     }
 
+    /// The attachment the ref goes with: a file, a visual's page, or the
+    /// excerpt of an agent or copy of a note its own agent can't reach.
+    pub fn file(&self) -> Option<AttachmentId> {
+        match self {
+            Self::Attachment { id }
+            | Self::Visual { attachment: id, .. }
+            | Self::Agent {
+                excerpt: Some(id), ..
+            }
+            | Self::Note { copy: Some(id), .. } => Some(*id),
+            _ => None,
+        }
+    }
+
+    /// [`Self::file`], to name another copy of it.
+    pub fn file_mut(&mut self) -> Option<&mut AttachmentId> {
+        match self {
+            Self::Attachment { id }
+            | Self::Visual { attachment: id, .. }
+            | Self::Agent {
+                excerpt: Some(id), ..
+            }
+            | Self::Note { copy: Some(id), .. } => Some(id),
+            _ => None,
+        }
+    }
+
     /// Reads a pill at control as read, for a message that isn't your own
     /// send. Whether it changed.
     pub fn to_read(&mut self) -> bool {

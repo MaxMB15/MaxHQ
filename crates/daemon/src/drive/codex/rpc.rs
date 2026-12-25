@@ -100,9 +100,16 @@ pub fn key(id: &Value) -> Option<String> {
     }
 }
 
-/// The version in an `initialize` result's `userAgent`, which reads like
-/// `maxhq/0.164.0 (Mac OS 26.5.1; arm64) vscode/3.22.7`. A suffix such as
-/// `-alpha.1` is dropped.
+/// The version in an `initialize` result's `userAgent` as it's written,
+/// which reads like `maxhq/0.164.0 (Mac OS 26.5.1; arm64) vscode/3.22.7`.
+/// None when what's there isn't one.
+pub fn version_text(user_agent: &str) -> Option<&str> {
+    version(user_agent)?;
+    let (_, rest) = user_agent.split_once('/')?;
+    rest.split_whitespace().next()
+}
+
+/// [`version_text`] as numbers. A suffix such as `-alpha.1` is dropped.
 pub fn version(user_agent: &str) -> Option<(u64, u64, u64)> {
     let (_, rest) = user_agent.split_once('/')?;
     let version = rest.split_whitespace().next()?;
@@ -228,6 +235,12 @@ mod tests {
         assert_eq!(version(agent), Some((0, 164, 0)));
         assert_eq!(version("maxhq/0.165.2-alpha.1 (Linux)"), Some((0, 165, 2)));
         assert_eq!(version("maxhq/dev (Linux)"), None);
+        assert_eq!(version_text(agent), Some("0.164.0"));
+        assert_eq!(
+            version_text("maxhq/0.165.2-alpha.1 (Linux)"),
+            Some("0.165.2-alpha.1")
+        );
+        assert_eq!(version_text("maxhq/dev (Linux)"), None);
         assert_eq!(version("maxhq"), None);
     }
 

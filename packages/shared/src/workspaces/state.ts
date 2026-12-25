@@ -25,6 +25,7 @@ import type { CloneProgress, CloneStage, CloneState } from "../data/source";
 import type { Option } from "../new-agent/spec";
 import { type ConnectionLook, deviceConnection } from "../status/connection";
 import { formatWhen, listInWords, sentence } from "../status/format";
+import { listedProjects } from "../view/own-projects";
 import { all, type ViewState } from "../view/replica";
 import { deviceName, linkContext, linkForDevice } from "../view/select";
 
@@ -411,16 +412,14 @@ export const planWorkspace = (
 	};
 };
 
-/** The projects you can make a workspace for, by name. */
+/** Your projects, to make a workspace for, by name. */
 export const projectChoices = (view: ViewState): Option[] =>
-	all(view, "project")
-		.sort((a, b) => a.name.localeCompare(b.name))
-		.map((p) => ({
-			value: p.id,
-			label: p.name,
-			detail: p.repo ?? t("No remote to clone"),
-			disabled: !p.repo,
-		}));
+	listedProjects(view).map((p) => ({
+		value: p.id,
+		label: p.name,
+		detail: p.repo ?? t("No remote to clone"),
+		disabled: !p.repo,
+	}));
 
 /** The devices with Incus, by name. */
 export const workspaceHosts = (view: ViewState): DeviceId[] =>

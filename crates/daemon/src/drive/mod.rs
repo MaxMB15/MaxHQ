@@ -24,6 +24,7 @@ use maxhq_core::tools::{self, Call, Tool};
 use maxhq_protocol::acp::AcpFeatures;
 use maxhq_protocol::agents::ToolImage;
 use maxhq_protocol::attention::{AttentionAnswer, AttentionEvent};
+use maxhq_protocol::clis::CliKeeper;
 use maxhq_protocol::context::InlineRef;
 use maxhq_protocol::ids::{
     AccountId, AgentId, AttentionId, ClientId, DeviceId, IdempotencyKey, WorkspaceId,
@@ -520,6 +521,9 @@ pub struct Effects {
     pub attention: Vec<AttentionChange>,
     /// Rate limits the CLI reported.
     pub usage: Vec<(AccountId, Usage)>,
+    /// The CLI's version, once it said so. One that answered an earlier
+    /// `maxd` may not say it again.
+    pub cli_version: Option<String>,
     /// Models the CLI reported for an account.
     pub models: Vec<(AccountId, Vec<ModelChoice>)>,
     /// What an ACP agent's CLI said it can do, for its account.
@@ -699,6 +703,23 @@ pub enum AttentionChange {
     Close(AttentionId),
 }
 
+/// What keeps an idle agent's CLI from stopping.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Keeper {
+    /// The kind of thing, which the app shows.
+    pub by: CliKeeper,
+    /// What exactly, in words for the log.
+    pub what: String,
+}
+
+impl Keeper {
+    /// A keeper of the kind `by`, named as `what`.
+    pub fn new(by: CliKeeper, what: impl Into<String>) -> Self {
+        let what = what.into();
+        Self { by, what }
+    }
+}
+
 /// One vendor's state machine for one held process.
 pub trait Driver: Send + 'static {
     /// Connected to the holder. `pending` holds the requests still
@@ -722,6 +743,11 @@ pub trait Driver: Send + 'static {
     /// only what the CLI does from here moves them.
     fn met_again(&mut self, known: &Agent) {
         let _ = known;
+    }
+    /// When the holder's CLI was launched, which a driver hears before it
+    /// connects. A call the session made before then was an earlier CLI's.
+    fn launched(&mut self, at: Timestamp) {
+        let _ = at;
     }
     /// A job from [`Effects::jobs`] finished with what it returned, or
     /// none when it failed. The manager hands the driver nothing else
@@ -772,12 +798,18 @@ pub trait Driver: Send + 'static {
     fn keep_items(&mut self, items: usize) {
         let _ = items;
     }
-    /// Whether `agent`'s session can go now and come back later with
-    /// nothing lost: no turn, prompt or background work runs, and the CLI
-    /// loads the session again. A driver that can't tell says no.
-    fn can_release(&self, agent: AgentId) -> bool {
+    /// What keeps `agent`'s session from going now and coming back later
+    /// with nothing lost: a turn, a prompt, background work, or a CLI that
+    /// can't load the session again. None when nothing does.
+    fn keeper(&self, agent: AgentId) -> Option<Keeper> {
         let _ = agent;
-        false
+        let what = "its driver can't tell whether it may stop";
+        Some(Keeper::new(CliKeeper::Other, what))
+    }
+    /// Whether `agent`'s session can go now, as [`Driver::keeper`] says.
+    #[cfg(test)]
+    fn can_release(&self, agent: AgentId) -> bool {
+        self.keeper(agent).is_none()
     }
     /// Lets `agent`'s session go on a CLI that holds several, so it keeps
     /// nothing for it. A CLI with one session stops instead.

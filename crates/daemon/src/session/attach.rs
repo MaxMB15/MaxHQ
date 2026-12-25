@@ -246,6 +246,16 @@ impl Attachments {
         found_in(id, into)
     }
 
+    /// Describes an attachment wherever a message took it, or from staging
+    /// before one did. A Codex agent's first message leaves its files in a
+    /// folder named for the start, so an agent's ID alone doesn't find them.
+    pub fn kept(&self, id: AttachmentId) -> Option<AttachmentRef> {
+        fs::read_dir(&self.root)
+            .ok()?
+            .flatten()
+            .find_map(|folder| found_in(id, &folder.path()))
+    }
+
     /// Moves a staged attachment into `into`, under its ID. One already
     /// there stays.
     pub fn take(&self, attachment: &AttachmentRef, into: &Path) -> io::Result<Staged> {

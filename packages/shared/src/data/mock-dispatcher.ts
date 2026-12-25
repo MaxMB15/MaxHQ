@@ -15,6 +15,8 @@ import type {
 	ActionOutcome,
 	AgentId,
 	AgentSpec,
+	AttachmentId,
+	AttachmentRef,
 	AttentionAnswer,
 	AttentionId,
 	Dispatcher,
@@ -29,6 +31,8 @@ import type {
 } from "../bindings";
 import type { Entity } from "../fleet/wire";
 import { NO_PERMISSION } from "../tasks/draft";
+
+import { OBJECT_MARK } from "../pills/draft";
 
 import type { MockNotes } from "./mock-notes";
 import { NO_RULES } from "./mock-tasks";
@@ -197,6 +201,8 @@ export type DispatcherContext = {
 	readonly saveTask: DataSource["saveTask"];
 	readonly moveAgent: DataSource["moveAgent"];
 	readonly writeNote: MockNotes["write"];
+	/** An attachment staged in the sample, by its ID. */
+	readonly staged: (id: AttachmentId) => AttachmentRef | undefined;
 };
 
 const DONE: ActionResult = { status: "ok", data: { status: "done" } };
@@ -240,6 +246,8 @@ export const mockDispatcher = (ctx: DispatcherContext): MockDispatcher => {
 	// The question waiting for an answer, and the project the last plan was for.
 	let open: { readonly attention: AttentionId; readonly agent: string } | null = null;
 	let chosen: Choice | null = null;
+	// The files in your requests, which the plan's agent gets.
+	let given: readonly AttachmentRef[] = [];
 
 	const state = (): Dispatcher | undefined => {
 		const found = ctx.get(`dispatcher:${MAC}`);
@@ -404,6 +412,8 @@ export const mockDispatcher = (ctx: DispatcherContext): MockDispatcher => {
 	};
 
 	const items = (project: Choice): PlanItem[] => {
+		const files = [...given];
+		const ids = files.map((file) => file.id);
 		const spec: AgentSpec = {
 			vendor: "cursor",
 			account: CURSOR,
@@ -411,13 +421,20 @@ export const mockDispatcher = (ctx: DispatcherContext): MockDispatcher => {
 			model: null,
 			permission: null,
 			title: "PR reviews",
-			first: null,
+			first:
+				files.length === 0
+					? null
+					: {
+							text: `Look at ${ids.map(() => OBJECT_MARK).join(" ")} before you review.`,
+							attachments: ids,
+							refs: ids.map((id) => ({ type: "attachment", id })),
+						},
 			branch: null,
 		};
 		return [
 			{
 				reason: `Reviews ${SAMPLE_AUTHOR}'s PRs`,
-				step: { type: "start_agent", device: MAC, spec },
+				step: { type: "start_agent", device: MAC, spec, files },
 			},
 			{
 				reason: `Sends it each batch of ${SAMPLE_AUTHOR}'s PR changes`,
@@ -518,7 +535,7 @@ export const mockDispatcher = (ctx: DispatcherContext): MockDispatcher => {
 	};
 
 	const calls: DispatcherCalls = {
-		askDispatcher: async (device, text, account, fresh) => {
+		askDispatcher: async (device, text, account, fresh, refs = [], attachments = []) => {
 			const dispatcher = state();
 			if (device !== MAC || !dispatcher) return refused("The dispatcher runs on the Mac.");
 			if (!text.trim()) return refused("Type a request first.");
@@ -532,12 +549,15 @@ export const mockDispatcher = (ctx: DispatcherContext): MockDispatcher => {
 			const held = dispatcher.agent ? ctx.get(`agent:${dispatcher.agent}`) : undefined;
 			// Writing again clears where the last message moved.
 			editChats((c) => ({ ...c, moved_to: null }));
+			const files = attachments.flatMap((id) => ctx.staged(id) ?? []);
+			const message = you(text, files, refs.length > 0 ? [...refs] : undefined);
 			if (!fresh && held?.entity === "agent" && held.account === account) {
+				given = [...given, ...files];
 				const at = ctx.now();
 				editChats((c) =>
 					c.agent === held.id ? { ...c, active_at: at, archived: false } : c
 				);
-				ctx.timelines.post(held.id, you(text));
+				ctx.timelines.post(held.id, message);
 				// A follow-up with no question waiting gets the plan again, as a new one.
 				if (!open && chosen) propose(held.id, chosen);
 				return DONE;
@@ -552,6 +572,7 @@ export const mockDispatcher = (ctx: DispatcherContext): MockDispatcher => {
 				);
 			}
 			setState((d) => ({ ...d, agent: null, plan: null }));
+			given = files;
 			const started = await ctx.startAgent({
 				vendor: login.vendor,
 				account,
@@ -566,7 +587,7 @@ export const mockDispatcher = (ctx: DispatcherContext): MockDispatcher => {
 			const agent = started.data.agent;
 			setState((d) => ({ ...d, agent }));
 			addChat(agent);
-			ctx.timelines.post(agent, you(text));
+			ctx.timelines.post(agent, message);
 			ask(agent);
 			return started;
 		},

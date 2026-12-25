@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 use maxhq_protocol::pulls::{
-    CheckState, ChecksState, MergeMethod, Mergeable, PullFileStatus, ReviewState,
+    AutoMerge, CheckRerun, CheckState, ChecksState, MergeMethod, Mergeable, PullFileStatus,
+    PullSide, PullSpot, ReviewLine, ReviewState,
 };
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::Secret;
@@ -11,10 +12,13 @@ use serde_json::json;
 use super::*;
 use crate::pulls::github::fake::FakePulls;
 use crate::pulls::github::rest::{
-    CheckRun, CheckRuns, Comment, File, Pull, RepoSettings, Review, Run, Runs, Status, Statuses,
+    Again, AutoMerging, CheckApp, CheckRun, CheckRuns, Comment, File, Pull, RepoSettings, Review,
+    Run, Runs, Status, Statuses,
 };
 use crate::pulls::github::{
-    read, shown_checks, Github, MOVED_APPROVE, MOVED_MERGE, NOT_OPEN, YOUR_OWN,
+    read, shown_checks, Github, MOVED_APPROVE, MOVED_MERGE, MOVED_RERUN, MOVED_REVIEW,
+    NEEDS_ACTIONS, NEEDS_PULLS, NOTHING_FAILED, NOTHING_TO_WAIT_FOR, NOT_OPEN, NO_AUTO_MERGE,
+    NO_THREAD, YOUR_OWN,
 };
 use crate::secrets::GithubError;
 
@@ -72,7 +76,7 @@ fn run(name: &str, status: &str, conclusion: Option<&str>) -> CheckRun {
         name: name.to_owned(),
         status: status.to_owned(),
         conclusion: conclusion.map(str::to_owned),
-        html_url: None,
+        ..CheckRun::default()
     }
 }
 
@@ -144,7 +148,7 @@ async fn an_approval_rereads_and_stops_when_the_head_moved() {
     .await;
     assert_eq!(outcome, refused_in(MOVED_APPROVE));
     let state = fake.state();
-    assert!(!state.calls.iter().any(|call| call.starts_with("approve")));
+    assert!(!state.calls.iter().any(|call| call.starts_with("review")));
 }
 
 #[tokio::test]
@@ -255,6 +259,7 @@ async fn a_forks_workflow_runs_count_too() {
                 status: Some("completed".into()),
                 conclusion: Some("failure".into()),
                 html_url: "https://github.com/owner/repo/actions/runs/1".into(),
+                ..Run::default()
             }],
         },
     );
@@ -687,4 +692,342 @@ async fn what_stops_a_pr_is_said_in_words() {
             "Your GitHub sign-in can't reach owner/repo. The GitHub App has to be installed on it."
         )
     );
+}
+
+/// A failed job of GitHub Actions, in workflow run `run`.
+fn failed_job(name: &str, id: u64, run_id: u64) -> CheckRun {
+    CheckRun {
+        id,
+        app: Some(CheckApp {
+            slug: Some("github-actions".to_owned()),
+        }),
+        html_url: Some(format!(
+            "https://github.com/owner/repo/actions/runs/{run_id}/job/{id}"
+        )),
+        ..run(name, "completed", Some("failure"))
+    }
+}
+
+/// PR 12 at "abc" with two failed jobs of one workflow run, one of another,
+/// one that passed, and a failed check of another service.
+fn failing() -> FakePulls {
+    let fake = fake_with(vec![pull(12, "octocat", "abc")]);
+    fake.state().checks.insert(
+        "abc".into(),
+        CheckRuns {
+            check_runs: vec![
+                failed_job("test", 71, 7),
+                failed_job("lint", 72, 7),
+                failed_job("docs", 81, 8),
+                run("build", "completed", Some("success")),
+                run("coverage", "completed", Some("failure")),
+            ],
+        },
+    );
+    fake
+}
+
+async fn acted(fake: &FakePulls, action: PullAction, sha: &str) -> ActionOutcome {
+    act(&Github(fake), you(), &repo(), 12, action, sha).await
+}
+
+#[tokio::test]
+async fn a_failed_job_runs_again_and_all_of_them_do_once_per_run() {
+    let fake = failing();
+    let (_, checks) = shown_checks(&fake, &repo(), &pull(12, "octocat", "abc")).await;
+    let ready = |id: &str| Some(CheckRerun::Ready { id: id.to_owned() });
+    let reruns: Vec<Option<CheckRerun>> = checks.iter().map(|check| check.rerun.clone()).collect();
+    assert_eq!(
+        reruns,
+        [
+            ready("job/71"),
+            ready("job/72"),
+            ready("job/81"),
+            None,
+            None
+        ]
+    );
+
+    let one = PullAction::Rerun {
+        check: Some("job/72".to_owned()),
+    };
+    assert_eq!(acted(&fake, one, "abc").await, ActionOutcome::Done);
+    assert_eq!(fake.state().reran, [Again::Job(72)]);
+
+    fake.state().reran.clear();
+    let all = PullAction::Rerun { check: None };
+    assert_eq!(acted(&fake, all, "abc").await, ActionOutcome::Done);
+    assert_eq!(fake.state().reran, [Again::FailedOf(7), Again::FailedOf(8)]);
+}
+
+#[tokio::test]
+async fn what_stops_a_rerun_is_said_in_words() {
+    let all = || PullAction::Rerun { check: None };
+    let fake = failing();
+    assert_eq!(acted(&fake, all(), "old").await, refused_in(MOVED_RERUN));
+    let gone = PullAction::Rerun {
+        check: Some("job/9".to_owned()),
+    };
+    assert_eq!(acted(&fake, gone, "abc").await, refused_in(NOTHING_FAILED));
+
+    // GitHub says the App may not, where the device didn't know.
+    fake.state().act_refused = Some(GithubError::Refused {
+        status: 403,
+        message: "Resource not accessible by integration".to_owned(),
+    });
+    assert_eq!(acted(&fake, all(), "abc").await, refused_in(NEEDS_ACTIONS));
+
+    // Where it knows, it says so with the checks and asks nothing.
+    let fake = failing();
+    fake.state().may_rerun = Some(false);
+    let (_, checks) = shown_checks(&fake, &repo(), &pull(12, "octocat", "abc")).await;
+    assert_eq!(checks[0].rerun, Some(CheckRerun::NeedsPermission));
+    assert_eq!(checks[4].rerun, None);
+    assert_eq!(acted(&fake, all(), "abc").await, refused_in(NEEDS_ACTIONS));
+    let state = fake.state();
+    assert!(!state.calls.iter().any(|call| call.starts_with("rerun")));
+}
+
+#[tokio::test]
+async fn a_pr_merges_by_itself_only_at_the_head_you_saw() {
+    let mut open = pull(12, "octocat", "abc");
+    open.node_id = "PR_12".to_owned();
+    let fake = fake_with(vec![open]);
+    let on = || PullAction::AutoMerge {
+        method: Some(MergeMethod::Squash),
+    };
+    let off = || PullAction::AutoMerge { method: None };
+    assert_eq!(acted(&fake, on(), "old").await, refused_in(MOVED_MERGE));
+    assert_eq!(acted(&fake, on(), "abc").await, ActionOutcome::Done);
+    // Stopping it needs no head: it's safe wherever the branch is.
+    assert_eq!(acted(&fake, off(), "old").await, ActionOutcome::Done);
+    assert_eq!(
+        fake.state().auto_merges,
+        [
+            ("PR_12".into(), Some(MergeMethod::Squash), "abc".into()),
+            ("PR_12".into(), None, "old".into()),
+        ]
+    );
+
+    for (said, why) in [
+        (
+            "Pull request Pull request is in clean status",
+            NOTHING_TO_WAIT_FOR,
+        ),
+        (
+            "Pull request Auto merge is not allowed for this repository",
+            NO_AUTO_MERGE,
+        ),
+    ] {
+        fake.state().act_refused = Some(GithubError::Refused {
+            status: 422,
+            message: said.to_owned(),
+        });
+        assert_eq!(acted(&fake, on(), "abc").await, refused_in(why));
+    }
+}
+
+#[tokio::test]
+async fn the_viewer_says_whether_a_pr_can_merge_by_itself() {
+    let mut one = pull(12, "octocat", "abc");
+    one.mergeable_state = Some("blocked".to_owned());
+    let fake = fake_with(vec![one]);
+    let auto = async || {
+        detail(&Github(&fake), &repo(), 12, &[])
+            .await
+            .unwrap()
+            .auto_merge
+    };
+    let change = |edit: &dyn Fn(&mut Pull)| {
+        edit(&mut fake.state().pulls.get_mut(&repo().key()).unwrap()[0]);
+    };
+    assert_eq!(auto().await, Some(AutoMerge::Off));
+
+    change(&|pull| pull.mergeable_state = Some("unstable".to_owned()));
+    assert_eq!(auto().await, Some(AutoMerge::NothingToWaitFor));
+
+    change(&|pull| {
+        pull.auto_merge = Some(AutoMerging {
+            enabled_by: pull.user.clone(),
+            merge_method: Some("squash".to_owned()),
+        });
+    });
+    let on = AutoMerge::On {
+        method: Some(MergeMethod::Squash),
+        by: Some("octocat".to_owned()),
+    };
+    assert_eq!(auto().await, Some(on));
+
+    change(&|pull| pull.auto_merge = None);
+    let settings = RepoSettings {
+        allow_auto_merge: Some(false),
+        ..RepoSettings::default()
+    };
+    fake.state().settings.insert(repo().key(), settings);
+    assert_eq!(auto().await, Some(AutoMerge::NotAllowed));
+
+    change(&|pull| pull.state = "closed".to_owned());
+    assert_eq!(auto().await, None);
+}
+
+#[tokio::test]
+async fn a_comment_goes_in_its_thread_or_the_conversation() {
+    let fake = fake_with(vec![pull(12, "octocat", "abc")]);
+    let comment = |thread: Option<&str>, body: &str| PullAction::Comment {
+        thread: thread.map(str::to_owned),
+        body: body.to_owned(),
+    };
+    assert_eq!(
+        acted(&fake, comment(None, "Looks good."), "abc").await,
+        ActionOutcome::Done
+    );
+    let reply = comment(Some("PRRT_a/b=/71"), "Fixed.");
+    assert_eq!(acted(&fake, reply, "abc").await, ActionOutcome::Done);
+    assert_eq!(
+        fake.state().said,
+        [
+            (None, "Looks good.".to_owned()),
+            (Some(71), "Fixed.".to_owned())
+        ]
+    );
+    let resolve = |resolved| PullAction::Resolve {
+        thread: "PRRT_a/b=/71".to_owned(),
+        resolved,
+    };
+    for resolved in [true, false] {
+        assert_eq!(
+            acted(&fake, resolve(resolved), "abc").await,
+            ActionOutcome::Done
+        );
+    }
+    assert_eq!(
+        fake.state().resolved,
+        [
+            ("PRRT_a/b=".to_owned(), true),
+            ("PRRT_a/b=".to_owned(), false)
+        ]
+    );
+
+    let odd = comment(Some("elsewhere"), "Hi");
+    assert_eq!(acted(&fake, odd, "abc").await, refused_in(NO_THREAD));
+    assert_eq!(
+        acted(&fake, comment(None, " \n"), "abc").await,
+        refused_in(EMPTY)
+    );
+    let long = "a".repeat(MAX_PULL_BODY + 1);
+    assert_eq!(
+        acted(&fake, comment(None, &long), "abc").await,
+        refused_in(TOO_LONG)
+    );
+    assert_eq!(fake.state().said.len(), 2);
+}
+
+#[tokio::test]
+async fn a_review_says_what_you_said_at_the_head_you_saw() {
+    let fake = fake_with(vec![pull(12, "octocat", "abc"), pull(13, "You", "abc")]);
+    let spot = |line| PullSpot {
+        side: PullSide::New,
+        line,
+    };
+    let line = ReviewLine {
+        path: "src/a.rs".to_owned(),
+        start: spot(3),
+        end: spot(5),
+        body: "Why three?".to_owned(),
+    };
+    let review = |verdict, body: &str, lines: &[ReviewLine]| PullAction::Review {
+        verdict,
+        body: body.to_owned(),
+        lines: lines.to_vec(),
+    };
+    let lines = [line.clone()];
+    let changes = ReviewAsk::RequestChanges;
+    assert_eq!(
+        acted(&fake, review(changes, "", &lines), "abc").await,
+        ActionOutcome::Done
+    );
+    assert_eq!(
+        fake.state().reviewed,
+        [(changes, String::new(), vec![line])]
+    );
+    // An approval needs no words, and anything else needs some.
+    assert_eq!(
+        acted(&fake, review(ReviewAsk::Approve, "", &[]), "abc").await,
+        ActionOutcome::Done
+    );
+    for verdict in [changes, ReviewAsk::Comment] {
+        assert_eq!(
+            acted(&fake, review(verdict, "", &[]), "abc").await,
+            refused_in(EMPTY)
+        );
+    }
+    assert_eq!(
+        acted(&fake, review(changes, "No.", &[]), "old").await,
+        refused_in(MOVED_REVIEW)
+    );
+
+    // Your own takes a comment and no verdict.
+    let own = async |verdict| {
+        let action = review(verdict, "Hm.", &[]);
+        act(&Github(&fake), you(), &repo(), 13, action, "abc").await
+    };
+    assert_eq!(own(ReviewAsk::Approve).await, refused_in(YOUR_OWN));
+    assert!(matches!(own(changes).await, ActionOutcome::Refused { .. }));
+    assert_eq!(own(ReviewAsk::Comment).await, ActionOutcome::Done);
+}
+
+#[tokio::test]
+async fn a_permission_the_app_lacks_is_named() {
+    let fake = fake_with(vec![pull(12, "octocat", "abc")]);
+    fake.state().act_refused = Some(GithubError::Refused {
+        status: 403,
+        message: "Resource not accessible by integration".to_owned(),
+    });
+    let body = || "Hm.".to_owned();
+    for action in [
+        PullAction::Comment {
+            thread: None,
+            body: body(),
+        },
+        PullAction::Resolve {
+            thread: "PRRT_1/71".to_owned(),
+            resolved: true,
+        },
+        PullAction::Review {
+            verdict: ReviewAsk::Comment,
+            body: body(),
+            lines: Vec::new(),
+        },
+        PullAction::AutoMerge { method: None },
+    ] {
+        assert_eq!(acted(&fake, action, "abc").await, refused_in(NEEDS_PULLS));
+    }
+}
+
+#[tokio::test]
+async fn the_conversation_has_the_threads_on_lines() {
+    let fake = fake_with(vec![pull(12, "octocat", "abc")]);
+    fake.state().threads = serde_json::from_value(json!([{
+        "id": "PRRT_1",
+        "isResolved": true,
+        "path": "src/a.rs",
+        "line": null,
+        "originalLine": 4,
+        "comments": { "nodes": [
+            { "databaseId": 71, "author": { "login": "sam" }, "body": "Why?", "createdAt": "2026-10-31T12:00:00Z", "url": "https://github.com/owner/repo/pull/12#r71" },
+            { "databaseId": 72, "author": null, "body": "Because.", "createdAt": "2026-10-31T12:05:00Z", "url": "https://github.com/owner/repo/pull/12#r72" },
+        ] },
+    }]))
+    .unwrap();
+    let said = Github(&fake).conversation(&repo(), 12).await.unwrap();
+    assert_eq!(said.len(), 2);
+    assert_eq!((said[0].id, said[0].line), (71, Some(4)));
+    assert_eq!(said[0].path.as_deref(), Some("src/a.rs"));
+    assert_eq!(said[1].author, "ghost");
+    let thread = said[0].thread.clone().unwrap();
+    assert_eq!(
+        (thread.id.as_str(), thread.resolved),
+        ("PRRT_1/71", Some(true))
+    );
+    assert_eq!(said[0].thread, said[1].thread);
 }

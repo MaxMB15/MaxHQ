@@ -9,12 +9,13 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use futures::future::BoxFuture;
 use maxhq_core::forge::RepoRef;
-use maxhq_protocol::pulls::{MergeMethod, NewPull};
+use maxhq_protocol::pulls::{MergeMethod, NewPull, ReviewAsk, ReviewLine};
 
 use super::rest::{
-    Branch, CheckRuns, Comment, File, GithubPulls, Pacing, Pull, Repo, RepoSettings, Review, Runs,
-    Statuses, YourRepo,
+    Again, Branch, CheckRuns, Comment, File, GithubPulls, Pacing, Pull, Repo, RepoSettings, Review,
+    Runs, Statuses, Thread, YourRepo,
 };
+use crate::pulls::source::ReviewOf;
 use crate::secrets::{GithubError, UserToken};
 
 /// How many files one page holds, small so tests reach a second page.
@@ -69,6 +70,24 @@ pub struct State {
     pub merged: Vec<(Number, MergeMethod, String)>,
     /// Each approval: the PR, the commit, the login it was made as.
     pub approved: Vec<(Number, String, String)>,
+    /// Each run or job that ran again.
+    pub reran: Vec<Again>,
+    /// Each time a PR was set to merge by itself or not: its GraphQL ID,
+    /// how, and at which commit.
+    pub auto_merges: Vec<(String, Option<MergeMethod>, String)>,
+    /// Every PR's threads.
+    pub threads: Vec<Thread>,
+    /// Each comment: the one it replies to, if any, and what it says.
+    pub said: Vec<(Option<u64>, String)>,
+    /// Each thread resolved or opened again, by its GraphQL ID.
+    pub resolved: Vec<(String, bool)>,
+    /// Each review but an approval: what it says, its text and its lines.
+    pub reviewed: Vec<(ReviewAsk, String, Vec<ReviewLine>)>,
+    /// What anything but reading, merging and opening is refused with, if
+    /// anything.
+    pub act_refused: Option<GithubError>,
+    /// What [`GithubPulls::may_rerun`] says.
+    pub may_rerun: Option<bool>,
 }
 
 /// The fake.
@@ -257,19 +276,113 @@ impl GithubPulls for FakePulls {
         })
     }
 
-    fn approve<'a>(
+    fn review<'a>(
         &'a self,
         user: &'a UserToken,
         repo: &'a RepoRef,
         number: u64,
+        review: ReviewOf<'a>,
         sha: &'a str,
     ) -> BoxFuture<'a, Result<(), GithubError>> {
-        self.answer(format!("approve {repo}#{number}"), |state| {
+        self.answer(format!("review {repo}#{number}"), |state| {
             find(state, repo, number)?;
-            let approval = ((repo.key(), number), sha.to_owned(), user.login.clone());
-            state.approved.push(approval);
+            if let Some(err) = state.act_refused.clone() {
+                return Err(err);
+            }
+            let to = (repo.key(), number);
+            if review.verdict == ReviewAsk::Approve {
+                let approved = (to, sha.to_owned(), user.login.clone());
+                state.approved.push(approved);
+            } else {
+                let sent = (
+                    review.verdict,
+                    review.body.to_owned(),
+                    review.lines.to_vec(),
+                );
+                state.reviewed.push(sent);
+            }
             Ok(())
         })
+    }
+
+    fn threads<'a>(
+        &'a self,
+        repo: &'a RepoRef,
+        number: u64,
+    ) -> BoxFuture<'a, Result<Vec<Thread>, GithubError>> {
+        self.answer(format!("threads {repo}#{number}"), |state| {
+            Ok(state.threads.clone())
+        })
+    }
+
+    fn comment<'a>(
+        &'a self,
+        _: &'a UserToken,
+        repo: &'a RepoRef,
+        number: u64,
+        reply_to: Option<u64>,
+        body: &'a str,
+    ) -> BoxFuture<'a, Result<(), GithubError>> {
+        self.answer(format!("comment {repo}#{number}"), |state| {
+            if let Some(err) = state.act_refused.clone() {
+                return Err(err);
+            }
+            state.said.push((reply_to, body.to_owned()));
+            Ok(())
+        })
+    }
+
+    fn resolve<'a>(
+        &'a self,
+        _: &'a UserToken,
+        repo: &'a RepoRef,
+        thread: &'a str,
+        resolved: bool,
+    ) -> BoxFuture<'a, Result<(), GithubError>> {
+        self.answer(format!("resolve {repo}"), |state| {
+            if let Some(err) = state.act_refused.clone() {
+                return Err(err);
+            }
+            state.resolved.push((thread.to_owned(), resolved));
+            Ok(())
+        })
+    }
+
+    fn rerun<'a>(
+        &'a self,
+        _: &'a UserToken,
+        repo: &'a RepoRef,
+        again: Again,
+    ) -> BoxFuture<'a, Result<(), GithubError>> {
+        self.answer(format!("rerun {repo}"), |state| {
+            if let Some(err) = state.act_refused.clone() {
+                return Err(err);
+            }
+            state.reran.push(again);
+            Ok(())
+        })
+    }
+
+    fn auto_merge<'a>(
+        &'a self,
+        _: &'a UserToken,
+        repo: &'a RepoRef,
+        node: &'a str,
+        method: Option<MergeMethod>,
+        sha: &'a str,
+    ) -> BoxFuture<'a, Result<(), GithubError>> {
+        self.answer(format!("auto_merge {repo}"), |state| {
+            if let Some(err) = state.act_refused.clone() {
+                return Err(err);
+            }
+            let asked = (node.to_owned(), method, sha.to_owned());
+            state.auto_merges.push(asked);
+            Ok(())
+        })
+    }
+
+    fn may_rerun(&self, _: &RepoRef) -> Option<bool> {
+        self.state().may_rerun
     }
 
     fn your_repo<'a>(

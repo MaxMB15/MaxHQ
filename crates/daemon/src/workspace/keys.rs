@@ -255,6 +255,7 @@ impl Record {
                 memory_soft: self.memory_soft,
             }),
             clone: None,
+            main: None,
         }
     }
 

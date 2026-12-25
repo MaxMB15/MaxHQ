@@ -23,13 +23,12 @@ import { projectForge } from "@maxhq/shared/forge/sign-ins";
 import { forgeTerms, termsFor } from "@maxhq/shared/forge/terms";
 import { pullsReach } from "@maxhq/shared/pulls/app";
 import { type PullPrompt, pullPrompts } from "@maxhq/shared/pulls/chip";
-import { all, type ViewState } from "@maxhq/shared/view/replica";
+import { listedProjects } from "@maxhq/shared/view/own-projects";
+import type { ViewState } from "@maxhq/shared/view/replica";
 
 /** The projects with a Pulls page, as the desktop's project menu offers them, by name. */
 export const pullProjects = (view: ViewState, now: Timestamp): Project[] =>
-	all(view, "project")
-		.filter((project) => pullsReach(view, project, now))
-		.sort((a, b) => a.name.localeCompare(b.name));
+	listedProjects(view).filter((project) => pullsReach(view, project, now));
 
 /**
  * What a list of several projects' changes is called: the one forge's

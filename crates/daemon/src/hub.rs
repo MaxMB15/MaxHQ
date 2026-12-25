@@ -27,17 +27,18 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use maxhq_core::forge::{Forge, RepoRef};
-use maxhq_core::git::{find_checkout, main_checkout, Checkout};
+use maxhq_core::fs_ext;
+use maxhq_core::git::{find_checkout, main_checkout, normalize_remote, Checkout};
 use maxhq_core::names;
 use maxhq_core::store::Store;
 use maxhq_protocol::clis::CliUpdates;
 use maxhq_protocol::ids::{AccountId, AgentId, InstanceId, ProjectId, WorkspaceId};
 use maxhq_protocol::model::{
     Account, Activity, Agent, AgentLink, CloneProgress, Control, Device, DeviceSettings, Inbox,
-    ModelChoice, PermissionMode, Project, ResetNotice, UpdateMark, Usage, Workspace,
+    MainFolder, PermissionMode, Project, ResetNotice, Tool, UpdateMark, Usage, Vendor, Workspace,
     WorkspaceLocation, DEFAULT_CHAT_GAP_MINUTES, DEFAULT_HISTORY_MIB, DEFAULT_IDLE_RELEASE_MINUTES,
     DEFAULT_MEMORY_ITEMS, DEFAULT_RESET_NOTICE_HOURS,
 };
@@ -49,6 +50,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, mpsc};
 
 use crate::db::Db;
+use crate::model_lists::ModelList;
 
 /// How many deltas the hub keeps for clients that reconnect.
 pub const KEEP_DELTAS: usize = 4096;
@@ -68,6 +70,9 @@ const MAX_ENDED_SUBS: usize = 4096;
 pub enum Command {
     /// Check usage now, for one account or all of them.
     RefreshUsage(Option<AccountId>),
+    /// Another version of a CLI is installed on this device, so ask it
+    /// which models it has.
+    CliChanged(Tool),
     /// A client opened its usage view, so list when banked resets expire
     /// unless that was read lately.
     UsageOpened,
@@ -116,6 +121,9 @@ struct Inner {
     state: Mutex<State>,
     deltas: broadcast::Sender<Delta>,
     commands: broadcast::Sender<Command>,
+    /// The folders that hold only throwaway work, once
+    /// [`Hub::scratch_folders`] named them.
+    scratch: OnceLock<Vec<PathBuf>>,
 }
 
 struct State {
@@ -200,7 +208,7 @@ struct Named {
 /// What a CLI reported about its account.
 #[derive(Default)]
 struct FromCli {
-    models: Vec<ModelChoice>,
+    models: ModelList,
     usage: Option<Usage>,
 }
 
@@ -278,6 +286,7 @@ impl Hub {
                 }),
                 deltas,
                 commands,
+                scratch: OnceLock::new(),
             }),
         }
     }
@@ -306,6 +315,14 @@ impl Hub {
     /// The entity with this key, as it is now.
     pub fn get(&self, key: &EntityKey) -> Option<Entity> {
         self.lock().store.get(key).cloned()
+    }
+
+    /// The project a workspace is in, if any.
+    pub fn project_of(&self, workspace: WorkspaceId) -> Option<ProjectId> {
+        match self.get(&EntityKey::Workspace(workspace)) {
+            Some(Entity::Workspace(workspace)) => workspace.project,
+            _ => None,
+        }
     }
 
     /// Starts a subscriber from `since`. The start and the receiver are
@@ -514,22 +531,46 @@ impl Hub {
         }
     }
 
-    /// Records the models an account's CLI reported, and shows them on the
+    /// Records the models an account's CLI listed, and shows them on the
     /// account once the account is known. A list that differs from the
-    /// kept one is stored too.
-    pub fn set_models(&self, account: AccountId, models: Vec<ModelChoice>) {
+    /// kept one is stored too. One from an older CLI than the kept one came
+    /// from changes nothing: see [`ModelList::replaces`].
+    pub fn set_models(&self, account: AccountId, list: ModelList) {
         let mut state = self.lock();
-        let kept = &mut state.from_clis.entry(account).or_default().models;
-        if *kept == models {
+        let kept = &state.from_clis.entry(account).or_default().models;
+        if *kept == list || !list.replaces(kept) {
             return;
         }
         if let Some(db) = &state.models_db
-            && let Err(err) = db.put_models(account, &models)
+            && let Err(err) = db.put_models(account, &list)
         {
             tracing::warn!(%account, %err, "couldn't store the account's models");
         }
-        state.from_clis.entry(account).or_default().models = models;
-        self.refresh_account(&mut state, account);
+        state.from_clis.entry(account).or_default().models = list;
+        // What shows now is the last list, which would stand otherwise.
+        self.refresh_account_with(&mut state, account, |shown| shown.models.clear());
+    }
+
+    /// Has each of `vendor`'s accounts take the next list a CLI gives,
+    /// whatever its version, once this device went back to an older CLI.
+    /// The one it has stays until then.
+    pub fn take_older_models(&self, vendor: Vendor) {
+        let accounts = self.pick(|entity| match entity {
+            Entity::Account(account) if account.vendor == vendor => Some(account.id),
+            _ => None,
+        });
+        let state = &mut *self.lock();
+        for account in accounts {
+            let Some(reported) = state.from_clis.get_mut(&account) else {
+                continue;
+            };
+            reported.models.version = None;
+            if let Some(db) = &state.models_db
+                && let Err(err) = db.put_models(account, &reported.models)
+            {
+                tracing::warn!(%account, %err, "couldn't store the account's models");
+            }
+        }
     }
 
     /// Shows the slash commands an agent's CLI offers, in place of what it
@@ -637,7 +678,7 @@ impl Hub {
     pub fn forget_models(&self, account: AccountId) {
         let mut state = self.lock();
         if let Some(reported) = state.from_clis.get_mut(&account) {
-            reported.models.clear();
+            reported.models = ModelList::default();
         }
         if let Some(db) = &state.models_db
             && let Err(err) = db.remove_models(account)
@@ -682,10 +723,26 @@ impl Hub {
         )
     }
 
+    /// Names the folders that hold only throwaway work, such as `/tmp`. A
+    /// folder under one is in no project, unless it's a checkout of a
+    /// repository with a remote, which is in that one's. Until this is
+    /// called no folder is one, as in a test that works in a temp folder.
+    pub fn scratch_folders(&self, folders: Vec<PathBuf>) {
+        let _ = self.inner.scratch.set(folders);
+    }
+
+    fn is_scratch(&self, folder: &Path) -> bool {
+        let scratch = self.inner.scratch.get();
+        scratch.is_some_and(|roots| roots.iter().any(|root| folder.starts_with(root)))
+    }
+
     /// The workspace for a folder on this device, creating it and its
     /// project the first time. The project comes from the checkout that
     /// holds the folder, or is the folder itself outside any checkout. A
-    /// folder MaxHQ is still cloning keeps showing its clone.
+    /// folder MaxHQ is still cloning keeps showing its clone. A folder that
+    /// isn't the main one of its checkout brings that one along, so a
+    /// project shows its main folder even when agents only ever ran in its
+    /// worktrees.
     pub fn locate_folder(&self, folder: &Path) -> WorkspaceId {
         self.locate(folder, false)
     }
@@ -714,55 +771,90 @@ impl Hub {
         let checkout = find_checkout(folder);
         // With no remote, a project is its folder, and a linked worktree
         // belongs to the repository it was made from.
-        let root = checkout
-            .as_ref()
-            .map_or(key.clone(), |c| self.project_root(c));
+        let main = checkout.as_ref().map(|c| self.main_folder(c));
+        let root = main.as_ref().map_or(key.clone(), |main| main.path.clone());
+        let main = main.filter(|main| main.path != key);
         let remote = checkout.as_ref().and_then(|c| c.remote.as_deref());
         let project = names::project(device, &root, remote);
-        self.apply([
-            Change::Upsert {
-                value: Entity::Project({
-                    let repo = checkout.and_then(|c| c.remote);
-                    let (forge, web_url) = forge_of(repo.as_deref());
-                    Project {
-                        id: project.id,
-                        name: project.name,
-                        repo,
-                        default_vendor: None,
-                        default_account: None,
-                        default_workspace: None,
-                        forge,
-                        web_url,
-                    }
-                }),
-            },
-            Change::Upsert {
-                value: Entity::Workspace(Workspace {
-                    id: workspace,
-                    project: Some(project.id),
-                    device,
-                    location,
-                    managed: None,
-                    clone: None,
-                }),
-            },
-        ]);
-        self.lock().folders.insert(key, workspace);
+        let has_remote = remote.and_then(normalize_remote).is_some();
+        if !has_remote && self.is_scratch(Path::new(&root)) {
+            self.show_folder(key, None, main);
+            return workspace;
+        }
+        self.apply([Change::Upsert {
+            value: Entity::Project({
+                let repo = checkout.and_then(|c| c.remote);
+                let (forge, web_url) = forge_of(repo.as_deref());
+                Project {
+                    id: project.id,
+                    name: project.name,
+                    repo,
+                    default_vendor: None,
+                    default_account: None,
+                    default_workspace: None,
+                    forge,
+                    web_url,
+                }
+            }),
+        }]);
+        let root = main.as_ref().map(|main| PathBuf::from(&main.path));
+        self.show_folder(key, Some(project.id), main);
+        // Its own main folder is itself, so this goes one level.
+        if let Some(root) = root.filter(|root| root.is_dir()) {
+            self.locate(&root, false);
+        }
         workspace
     }
 
-    /// The folder that stands for a checkout's project when it has no
-    /// remote: the main checkout, or the checkout itself.
-    fn project_root(&self, checkout: &Checkout) -> String {
-        if let Some(root) = self.lock().worktrees.get(&checkout.root) {
-            return root.clone();
+    /// Shows the workspace of the folder at `path`, and finds it again.
+    fn show_folder(&self, path: String, project: Option<ProjectId>, main: Option<MainFolder>) {
+        let device = self.inner.device.id;
+        let location = WorkspaceLocation::Folder { path: path.clone() };
+        let id = names::workspace(device, &location);
+        self.apply([Change::Upsert {
+            value: Entity::Workspace(Workspace {
+                id,
+                project,
+                device,
+                location,
+                managed: None,
+                clone: None,
+                main,
+            }),
+        }]);
+        self.lock().folders.insert(path, id);
+    }
+
+    /// The main folder of a checkout, which stands for its project when it
+    /// has no remote: the main checkout of a linked worktree, or the
+    /// checkout itself.
+    fn main_folder(&self, checkout: &Checkout) -> MainFolder {
+        let made = self.lock().worktrees.get(&checkout.root).cloned();
+        let linked =
+            made.or_else(|| main_checkout(&checkout.root).map(|main| self.path_you_know(&main)));
+        MainFolder {
+            worktree: linked.is_some(),
+            path: linked.unwrap_or_else(|| checkout.root.to_string_lossy().into_owned()),
         }
-        let linked = checkout
-            .remote
-            .is_none()
-            .then(|| main_checkout(&checkout.root));
-        let root = linked.flatten().unwrap_or_else(|| checkout.root.clone());
-        root.to_string_lossy().into_owned()
+    }
+
+    /// `real` by the path you opened it by, when one of the folders here
+    /// leads to it through a link. git knows a checkout only by its real
+    /// path, and one folder is one workspace.
+    fn path_you_know(&self, real: &Path) -> String {
+        let real_path = real.to_string_lossy();
+        let named: Vec<String> = {
+            let state = self.lock();
+            if state.folders.contains_key(real_path.as_ref()) {
+                return real_path.into_owned();
+            }
+            let same_name = |path: &&String| Path::new(path).file_name() == real.file_name();
+            state.folders.keys().filter(same_name).cloned().collect()
+        };
+        named
+            .into_iter()
+            .find(|path| fs_ext::canonicalize(path).is_ok_and(|path| path == real))
+            .unwrap_or_else(|| real_path.into_owned())
     }
 
     /// Puts the worktree made at `path` in the project of the folder it was
@@ -771,7 +863,7 @@ impl Hub {
     /// [`Self::known_worktree`] after a restart.
     pub fn made_worktree(&self, path: &Path, from: &Path) -> String {
         let root = match find_checkout(from) {
-            Some(checkout) => self.project_root(&checkout),
+            Some(checkout) => self.main_folder(&checkout).path,
             None => from.to_string_lossy().into_owned(),
         };
         self.known_worktree(path, root.clone());
@@ -790,19 +882,8 @@ impl Hub {
         let key = folder.to_string_lossy().into_owned();
         let device = self.inner.device.id;
         let location = WorkspaceLocation::Folder { path: key.clone() };
-        let workspace = names::workspace(device, &location);
-        self.apply([Change::Upsert {
-            value: Entity::Workspace(Workspace {
-                id: workspace,
-                project: None,
-                device,
-                location,
-                managed: None,
-                clone: None,
-            }),
-        }]);
-        self.lock().folders.insert(key, workspace);
-        workspace
+        self.show_folder(key, None, None);
+        names::workspace(device, &location)
     }
 
     /// Shows a folder MaxHQ is cloning a project into, and how the clone
@@ -821,6 +902,7 @@ impl Hub {
                 location,
                 managed: None,
                 clone: Some(clone),
+                main: None,
             }),
         }]);
     }
@@ -1125,8 +1207,19 @@ impl Hub {
 
     /// Upserts an account again, so what its CLIs reported shows.
     fn refresh_account(&self, state: &mut State, account: AccountId) {
+        self.refresh_account_with(state, account, |_| {});
+    }
+
+    /// [`Self::refresh_account`], after `change` made room on what shows.
+    fn refresh_account_with(
+        &self,
+        state: &mut State,
+        account: AccountId,
+        change: impl FnOnce(&mut Account),
+    ) {
         let current = state.store.get(&EntityKey::Account(account)).cloned();
-        if let Some(Entity::Account(current)) = current {
+        if let Some(Entity::Account(mut current)) = current {
+            change(&mut current);
             let change = state.rewrite(Change::Upsert {
                 value: Entity::Account(current),
             });
@@ -1191,6 +1284,7 @@ pub fn default_settings(device: &Device) -> DeviceSettings {
         missing_access: Default::default(),
         unmarked_work: Default::default(),
         read_other_agents: true,
+        every_project: false,
         dispatcher_acts: true,
         chat_gap_minutes: DEFAULT_CHAT_GAP_MINUTES,
         reset_notice_hours: DEFAULT_RESET_NOTICE_HOURS,
@@ -1207,8 +1301,10 @@ pub fn default_settings(device: &Device) -> DeviceSettings {
         repeat_alert_minutes: maxhq_protocol::model::DEFAULT_REPEAT_ALERT_MINUTES,
         gitlab_containers: Default::default(),
         saved_files: Default::default(),
+        clean_up: Default::default(),
         checkout_folder: None,
         cli_updates,
+        chatgpt_sessions: true,
     }
 }
 
@@ -1490,7 +1586,8 @@ impl State {
         }
         if let Some(reported) = reported {
             if account.models.is_empty() {
-                account.models.clone_from(&reported.models);
+                account.models.clone_from(&reported.models.models);
+                account.models_version.clone_from(&reported.models.version);
             }
             if let Some(usage) = &reported.usage {
                 let older = account
@@ -1533,6 +1630,7 @@ fn forge_of(repo: Option<&str>) -> (Option<Forge>, Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::TempDir;
 
     #[test]
     fn a_project_names_its_forge_once_its_host_is_known() {
@@ -1577,9 +1675,10 @@ mod tests {
             Some("https://code.hub-forges.test/gitlab/team/app")
         );
     }
+    use crate::model_lists::tests::listed;
     use maxhq_protocol::attention::{AttentionEvent, AttentionKind};
     use maxhq_protocol::ids::{AttentionId, BootId, DeviceId};
-    use maxhq_protocol::model::{AgentLink, Control, Vendor};
+    use maxhq_protocol::model::{AgentLink, Control, ModelChoice};
     use maxhq_protocol::processes::AgentWait;
 
     fn hub() -> Hub {
@@ -1745,6 +1844,80 @@ mod tests {
             .entities
             .iter()
             .any(|e| matches!(e, Entity::Workspace(w) if w.id == first)));
+    }
+
+    fn place(hub: &Hub, folder: &Path) -> Workspace {
+        let id = hub.locate_folder(folder);
+        match hub.get(&EntityKey::Workspace(id)) {
+            Some(Entity::Workspace(workspace)) => workspace,
+            other => panic!("no workspace: {other:?}"),
+        }
+    }
+
+    /// A repository at `root`, with a remote when `remote` names one.
+    fn repository(root: &Path, remote: Option<&str>) {
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        let config = remote.map_or(String::new(), |url| {
+            format!("[remote \"origin\"]\n\turl = {url}\n")
+        });
+        std::fs::write(root.join(".git/config"), config).unwrap();
+    }
+
+    #[test]
+    fn a_scratch_folder_is_in_no_project_unless_its_repository_has_a_remote() {
+        let dir = TempDir::new();
+        let hub = hub();
+        hub.scratch_folders(vec![dir.path().join("tmp")]);
+        let scratch = dir.path().join("tmp/probe");
+        std::fs::create_dir_all(&scratch).unwrap();
+        assert_eq!(place(&hub, &scratch).project, None);
+        // One git made there with no remote is as throwaway.
+        repository(&dir.path().join("tmp/fixture"), None);
+        assert_eq!(place(&hub, &dir.path().join("tmp/fixture")).project, None);
+
+        let url = "git@github.com:example-user/comet.git";
+        let (kept, clone) = (dir.path().join("comet"), dir.path().join("tmp/comet"));
+        repository(&kept, Some(url));
+        repository(&clone, Some(url));
+        let project = place(&hub, &kept).project;
+        assert!(project.is_some());
+        assert_eq!(place(&hub, &clone).project, project);
+    }
+
+    #[test]
+    fn a_worktree_and_an_inner_folder_name_their_main_folder_and_bring_it_along() {
+        let dir = TempDir::new();
+        let root = maxhq_core::fs_ext::canonicalize(dir.path()).unwrap();
+        let (main, tree) = (root.join("comet"), root.join("comet-fix"));
+        repository(&main, Some("git@github.com:example-user/comet.git"));
+        let git_dir = main.join(".git/worktrees/comet-fix");
+        std::fs::create_dir_all(&git_dir).unwrap();
+        std::fs::write(git_dir.join("commondir"), "../..").unwrap();
+        std::fs::create_dir_all(&tree).unwrap();
+        std::fs::write(tree.join(".git"), format!("gitdir: {}", git_dir.display())).unwrap();
+        std::fs::create_dir_all(main.join("apps/web")).unwrap();
+
+        let hub = hub();
+        let named = |worktree| {
+            Some(MainFolder {
+                path: main.to_string_lossy().into_owned(),
+                worktree,
+            })
+        };
+        let found = place(&hub, &tree);
+        assert_eq!(found.main, named(true));
+        // The main folder shows though nothing ever ran in it.
+        let folders = hub.snapshot().entities.into_iter().filter_map(|e| match e {
+            Entity::Workspace(w) => Some((w.location, w.project, w.main)),
+            _ => None,
+        });
+        let of_main = WorkspaceLocation::Folder {
+            path: main.to_string_lossy().into_owned(),
+        };
+        assert!(folders.into_iter().any(|(at, project, main)| at == of_main
+            && project == found.project
+            && main.is_none()));
+        assert_eq!(place(&hub, &main.join("apps/web")).main, named(false));
     }
 
     #[test]
@@ -1948,18 +2121,11 @@ mod tests {
             reset_notice: None,
             models_version: None,
         });
-        let listed = vec![ModelChoice {
-            id: "gpt-6.1-sol".into(),
-            label: "GPT-6.1 Sol".into(),
-            default: true,
-            efforts: Vec::new(),
-            default_effort: None,
-            no_images: false,
-        }];
+        let list = listed(None, &["GPT-6.1 Sol"]);
 
         let first = hub();
         first.remember_models(Db::open(&path).unwrap());
-        first.set_models(id, listed.clone());
+        first.set_models(id, list.clone());
         drop(first);
 
         let second = hub();
@@ -1967,10 +2133,10 @@ mod tests {
         second.apply([Change::Upsert {
             value: account.clone(),
         }]);
-        assert_eq!(models(&second, id), listed, "a usage check shows them");
+        assert_eq!(models(&second, id), list.models, "a usage check shows them");
 
         let seq = second.seq();
-        second.set_models(id, listed.clone());
+        second.set_models(id, list.clone());
         assert_eq!(second.seq(), seq, "the same list changes nothing");
 
         second.forget_models(id);
@@ -1978,6 +2144,54 @@ mod tests {
         third.remember_models(Db::open(&path).unwrap());
         third.apply([Change::Upsert { value: account }]);
         assert!(models(&third, id).is_empty());
+    }
+
+    #[test]
+    fn an_old_cli_that_answers_last_doesnt_bring_its_models_back() {
+        let dir = crate::testing::TempDir::new();
+        let path = dir.path().join(crate::db::FILE);
+        let hub = hub();
+        hub.remember_models(Db::open(&path).unwrap());
+        let id = AccountId::derive("codex");
+        let account = codex_account(id, codex_usage(1, None));
+        hub.apply([account.clone()]);
+        let shown = |hub: &Hub| match hub.get(&EntityKey::Account(id)) {
+            Some(Entity::Account(account)) => (account.models, account.models_version),
+            other => panic!("no account: {other:?}"),
+        };
+        let old = listed(Some("2.1.341"), &["Opus 5.5"]);
+        let new = listed(Some("2.1.358"), &["Opus 5.6", "Opus 5.5"]);
+        hub.set_models(id, old.clone());
+        assert_eq!(shown(&hub), (old.models.clone(), old.version.clone()));
+
+        // The newer list shows at once, before the next usage check.
+        hub.set_models(id, new.clone());
+        assert_eq!(shown(&hub), (new.models.clone(), new.version.clone()));
+
+        // An agent on the old CLI answers after it, and so does one that
+        // doesn't say its version.
+        hub.set_models(id, old.clone());
+        hub.set_models(id, listed(None, &["Opus 5.5"]));
+        assert_eq!(shown(&hub), (new.models.clone(), new.version.clone()));
+
+        // So it goes after a restart, whose usage check names no models.
+        let restarted = self::hub();
+        restarted.remember_models(Db::open(&path).unwrap());
+        restarted.apply([account]);
+        restarted.set_models(id, old.clone());
+        assert_eq!(shown(&restarted), (new.models, new.version));
+
+        // Once you roll the CLI back, the older one's list is right.
+        restarted.take_older_models(Vendor::Claude);
+        restarted.set_models(id, old.clone());
+        assert_ne!(
+            shown(&restarted).0,
+            old.models,
+            "another vendor's went back"
+        );
+        restarted.take_older_models(Vendor::Codex);
+        restarted.set_models(id, old.clone());
+        assert_eq!(shown(&restarted), (old.models, old.version));
     }
 
     fn shown_usage(hub: &Hub, account: AccountId) -> Option<Usage> {

@@ -416,7 +416,7 @@ const LiveAction = ({ item }: { item: ActionItem }) => {
 			label={ACTION_WORDS.card}
 			lead={ACTION_WORDS.card}
 			icon={iconFor(ask)}
-			title={ask.title}
+			title={<span data-find="plain">{ask.title}</span>}
 			name={name}
 			since={item.started_at}
 			accent="action"
@@ -487,7 +487,7 @@ const LiveAction = ({ item }: { item: ActionItem }) => {
 			)}
 			{ask.steps ? <Markdown text={ask.steps} className="gap-1.5 text-[12.5px]" /> : null}
 			<p className="text-[12px] text-muted-foreground select-text">
-				{ACTION_CARD_WORDS.why} {ask.why}
+				{ACTION_CARD_WORDS.why} <span data-find="plain">{ask.why}</span>
 			</p>
 			{ask.check ? (
 				checking?.state === "unavailable" ? (
@@ -658,7 +658,10 @@ const EndedAction = ({ item, end }: { item: ActionItem; end: ActionEnd }) => {
 			icon={ENDED_ICON[end.state]}
 			title={
 				<span title={detail ? `${line} · ${detail}` : line} className="select-text">
-					<span className={end.state === "done" ? "text-foreground" : undefined}>
+					<span
+						data-find="plain"
+						className={end.state === "done" ? "text-foreground" : undefined}
+					>
 						{line}
 					</span>
 					{detail ? (

@@ -5,7 +5,8 @@
 //! plan, and the rate limits. Each check starts an app-server, reads, and
 //! stops it again, unless an agent's app-server for the login read the
 //! limits lately, which shows them already. The first check also lists
-//! the models, so the app can offer them before an agent runs.
+//! the models, so the app can offer them before an agent runs, and so does
+//! the first after another version of the CLI is installed.
 //!
 //! Checks read only how many resets are banked. Listing them with their
 //! expiry dates is a separate lookup on Codex's side, so a check asks for
@@ -17,7 +18,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use maxhq_protocol::ids::AccountId;
-use maxhq_protocol::model::{Account, LoginKind, ModelChoice, UsageFailure, Vendor};
+use maxhq_protocol::model::{Account, LoginKind, ModelChoice, Tool, UsageFailure, Vendor};
 use maxhq_protocol::state::{Change, Entity};
 use maxhq_protocol::time::Timestamp;
 use serde_json::{json, Value};
@@ -28,6 +29,7 @@ use super::limits::{self, Reading};
 use super::models;
 use super::{Home, ROLLOUTS};
 use crate::hub::{Command, Hub};
+use crate::model_lists::ModelList;
 use crate::service::find_program;
 
 /// How often the limits are read.
@@ -92,6 +94,8 @@ enum Wake {
     Check,
     /// A client opened its usage view.
     Opened,
+    /// Another version of the CLI is installed, which may have other models.
+    CliChanged,
     /// A rollout showed newer limits.
     Rollout,
     /// Nothing to act on.
@@ -216,7 +220,9 @@ impl Watch {
         if !self.listed {
             match list_models(server).await {
                 Ok(models) => {
-                    self.hub.set_models(self.account.id, models);
+                    let version = server.version().map(str::to_owned);
+                    let list = ModelList { version, models };
+                    self.hub.set_models(self.account.id, list);
                     self.listed = true;
                 }
                 Err(error) if error.needs_restart() => return Err(error),
@@ -296,6 +302,10 @@ impl Watch {
             };
             match wake {
                 Wake::Check => return Woke::Refresh,
+                Wake::CliChanged => {
+                    self.listed = false;
+                    return Woke::Refresh;
+                }
                 Wake::Opened if self.wants_list(true) => return Woke::Opened,
                 Wake::Rollout => {
                     self.take_rollout();
@@ -313,6 +323,8 @@ impl Watch {
             Ok(Command::RefreshUsage(Some(id))) if id == self.account.id => Wake::Check,
             Ok(Command::RefreshUsage(Some(_))) => Wake::Nothing,
             Ok(Command::UsageOpened) => Wake::Opened,
+            Ok(Command::CliChanged(Tool::Codex)) => Wake::CliChanged,
+            Ok(Command::CliChanged(_)) => Wake::Nothing,
             // A missed refresh might have been for this account.
             Err(broadcast::error::RecvError::Lagged(_)) => Wake::Check,
             Err(broadcast::error::RecvError::Closed) => Wake::Nothing,
@@ -569,6 +581,36 @@ mod tests {
         assert_eq!(sent("initialize"), 2, "each check starts its own");
         settles(|| fake.stops() >= 2).await;
         assert_eq!(fake.stops(), 2, "each check stops its app-server");
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn another_codex_is_asked_for_its_models_at_once() {
+        let fake = FakeHome::new("codex-task-updated");
+        let hub = hub();
+        let home = home(&fake);
+        let program = fake.program.clone();
+        let task = tokio::spawn(watch_with(hub.clone(), home.clone(), move || {
+            Some(program.clone())
+        }));
+        let account = account_in(&hub, &home).await.expect("an account");
+        assert_eq!(account.models_version.as_deref(), Some("0.0.0"));
+        let listed = || {
+            let requests = fake.requests();
+            let lists = requests.iter().filter(|one| one["method"] == "model/list");
+            lists.count()
+        };
+        assert_eq!(listed(), 2);
+
+        hub.send(Command::CliChanged(Tool::Claude));
+        hub.send(Command::CliChanged(Tool::Codex));
+        for _ in 0..200 {
+            if listed() >= 4 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert_eq!(listed(), 4, "only its own update lists them again");
         task.abort();
     }
 

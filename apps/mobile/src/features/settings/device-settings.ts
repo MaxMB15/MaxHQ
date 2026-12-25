@@ -8,6 +8,7 @@
 
 import type { DeviceId, MissingAccess } from "@maxhq/shared/bindings";
 import { isThisMac, listsAppKeys } from "@maxhq/shared/settings/app-keys";
+import { runsChatgpt } from "@maxhq/shared/settings/chatgpt-sessions";
 import {
 	type DeviceFields,
 	keepsAwake,
@@ -34,6 +35,8 @@ export type SomeCards = {
 	readonly sleep: boolean;
 	/** Cursor usage, on a device whose `maxd` reads it. */
 	readonly cursor: boolean;
+	/** The ChatGPT app's Codex sessions, on a device you'd run that app on. */
+	readonly chatgpt: boolean;
 	/** New workspaces, on a device with Incus. */
 	readonly workspaces: boolean;
 	readonly library: boolean;
@@ -68,6 +71,7 @@ export const someCards = (view: ViewState, device: DeviceId): SomeCards => {
 	return {
 		sleep: keepsAwake(view, device),
 		cursor: readsCursorUsage(view, device),
+		chatgpt: runsChatgpt(view, device),
 		workspaces: Boolean(record?.workspace_host),
 		library: offersSkills(view, device),
 		network: view.tables.network_access.has(device),

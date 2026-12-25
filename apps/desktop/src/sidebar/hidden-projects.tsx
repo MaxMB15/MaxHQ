@@ -12,7 +12,7 @@ import { useState } from "react";
 
 import { type Services, useServices } from "@/app/services";
 import type { Project } from "@maxhq/shared/bindings";
-import { setProjectHidden } from "@maxhq/shared/ui/hide-project";
+import { setProjectHidden, showProject } from "@maxhq/shared/ui/hide-project";
 
 import { Chevron } from "./agent-row";
 import { noticesOf } from "./notices";
@@ -53,7 +53,13 @@ export const HiddenProjects = ({ projects }: { projects: readonly Project[] }) =
 							<button
 								type="button"
 								aria-label={t("Show project {{name}}", { name: project.name })}
-								onClick={() => void setHidden(services, project, false)}
+								onClick={() =>
+									void showProject(
+										noticesOf(services),
+										services.view.getState().view,
+										project
+									)
+								}
 								className="shrink-0 rounded-[5px] px-1.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
 							>
 								{t("Show project")}

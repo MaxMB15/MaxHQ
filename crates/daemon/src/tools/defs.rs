@@ -38,8 +38,9 @@ pub struct Def {
     pub package: Option<&'static str>,
     /// Where the recipe puts it in a container workspace.
     pub container_path: &'static str,
-    /// How the recipe installs it there: `native`, or `pinned` for one
-    /// that follows the recipe's release.
+    /// How it's installed there: `native` for one whose own updater runs in
+    /// the container, `maxhq` for one that MaxHQ's installer updates, and
+    /// `pinned` for one that keeps the recipe's release.
     pub container_method: &'static str,
     /// Who runs it in a container workspace.
     pub container_user: ExecUser,
@@ -47,6 +48,9 @@ pub struct Def {
     pub version_args: &'static [&'static str],
     /// What its own updater takes, when it has one.
     pub self_update: Option<&'static [&'static str]>,
+    /// The command of its own that takes a version to install, when it has
+    /// one.
+    pub self_install: Option<&'static str>,
 }
 
 /// Claude Code.
@@ -60,6 +64,7 @@ pub const CLAUDE: Def = Def {
     container_user: ExecUser::Agent,
     version_args: &["--version"],
     self_update: Some(&["update"]),
+    self_install: Some("install"),
 };
 
 /// The Codex CLI.
@@ -69,12 +74,13 @@ pub const CODEX: Def = Def {
     cli: Cli::Codex,
     package: Some("@openai/codex"),
     container_path: recipe::CODEX,
-    container_method: "pinned",
+    container_method: super::MAXHQ_METHOD,
     container_user: ExecUser::Root,
     version_args: &["--version"],
     // Codex's standalone install updates itself through `codex update`,
     // but only where its own launcher can find its home.
     self_update: Some(&["update"]),
+    self_install: None,
 };
 
 /// The Cursor CLI. MaxHQ never updates it, and
@@ -89,6 +95,7 @@ pub const CURSOR: Def = Def {
     container_user: ExecUser::Agent,
     version_args: &["--version"],
     self_update: None,
+    self_install: None,
 };
 
 impl Def {
@@ -97,10 +104,10 @@ impl Def {
         self.package.is_some()
     }
 
-    /// Whether MaxHQ updates it in a container workspace. One pinned
-    /// there follows the recipe's release, which moves with maxd.
-    pub fn updates_in_container(&self) -> bool {
-        self.updates() && self.container_method != "pinned"
+    /// Whether its own updater runs in a container workspace. MaxHQ's
+    /// installer updates any other one it updates there.
+    pub fn updates_itself_in_container(&self) -> bool {
+        self.container_method == "native"
     }
 }
 
@@ -396,6 +403,26 @@ fn unix(kind: &ToolKind, workspace: bool) -> Option<(Option<&'static str>, Sourc
     Some((binary, source))
 }
 
+/// [`plan`] for `version`. The files a plan pins are one release's, so any
+/// other version comes from the tool's own releases, and one of a tool
+/// whose releases MaxHQ doesn't read can't be installed.
+pub fn plan_at(kind: &ToolKind, workspace: bool, version: Option<&str>) -> Option<InstallDef> {
+    let plan = plan(kind, workspace)?;
+    match (version, pin(kind, workspace)) {
+        (Some(version), Some(pin)) if version != pin => {
+            feed(kind)?;
+            Some(InstallDef {
+                source: Source::Archive {
+                    files: Vec::new(),
+                    confirmed_unchecked: false,
+                },
+                ..plan
+            })
+        }
+        _ => Some(plan),
+    }
+}
+
 /// The version a tool is pinned to, where [`plan`] pins one.
 pub fn pin(kind: &ToolKind, workspace: bool) -> Option<&'static str> {
     match kind {
@@ -511,9 +538,32 @@ mod tests {
         assert_eq!(def(Tool::Codex).package, Some("@openai/codex"));
         assert!(!def(Tool::Cursor).updates());
         assert!(def(Tool::Cursor).self_update.is_none());
-        assert!(def(Tool::Claude).updates_in_container());
-        assert!(!def(Tool::Codex).updates_in_container());
-        assert!(!def(Tool::Cursor).updates_in_container());
+        assert!(def(Tool::Claude).updates_itself_in_container());
+        assert!(!def(Tool::Codex).updates_itself_in_container());
+        assert!(!def(Tool::Cursor).updates_itself_in_container());
+    }
+
+    #[test]
+    fn another_version_never_takes_the_pinned_files() {
+        let files = |kind: &ToolKind, version: Option<&str>| {
+            plan_at(kind, true, version).map(|plan| match plan.source {
+                Source::Archive { files, .. } => files.len(),
+                other => panic!("{kind:?} is an archive, not {other:?}"),
+            })
+        };
+        let codex = ToolKind::Agent { tool: Tool::Codex };
+        let pinned = files(&codex, None).unwrap();
+        assert!(pinned > 0);
+        assert_eq!(files(&codex, Some(CODEX_PINNED)), Some(pinned));
+        // Its files and their checksums come from the release itself.
+        assert_eq!(files(&codex, Some("0.180.0")), Some(0));
+        // Cursor's releases aren't read, so only the pinned one installs.
+        let cursor = ToolKind::Agent { tool: Tool::Cursor };
+        assert_eq!(files(&cursor, Some("2026.12.01-aaaaaaa")), None);
+        assert!(files(&cursor, Some(CURSOR_VERSION)).is_some());
+        // Nothing is pinned on the device itself.
+        let version = Some("0.180.0");
+        assert_eq!(plan_at(&codex, false, version), plan(&codex, false));
     }
 
     fn source(os: &str, kind: &ToolKind, workspace: bool) -> Option<(Option<String>, Source)> {

@@ -54,11 +54,13 @@ export type Part =
 	| "actions"
 	| "workflowQuiet"
 	| "guidance"
+	| "chatgpt"
 	| "remembered"
 	| "moves"
 	| "checkouts"
 	| "repeatAlerts"
-	| "savedFiles";
+	| "savedFiles"
+	| "projects";
 
 /** One device's settings as you change them, with a note for each part. */
 export type DeviceSave = SharedSave<Part>;

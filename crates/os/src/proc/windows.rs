@@ -24,6 +24,7 @@ use std::os::windows::io::OwnedHandle;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
+use std::time::SystemTime;
 
 use windows_sys::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, ERROR_MORE_DATA, WAIT_TIMEOUT,
@@ -46,7 +47,7 @@ use windows_sys::Win32::System::Threading::{
     PROCESS_TERMINATE, THREAD_SUSPEND_RESUME,
 };
 
-use super::Stop;
+use super::{Listed, Stop};
 use crate::win;
 
 /// The exit code a process stopped hard gets, as `SIGKILL` would give.
@@ -417,6 +418,20 @@ pub fn exe_of(pid: u32) -> Option<PathBuf> {
     }
     path.truncate(usize::try_from(len).ok()?);
     Some(PathBuf::from(OsString::from_wide(&path)))
+}
+
+pub fn list() -> io::Result<Vec<Listed>> {
+    win::process::processes()
+}
+
+pub fn started_at(pid: u32) -> Option<SystemTime> {
+    started(pid).map(win::process::time_of)
+}
+
+pub fn args_of(pid: u32) -> Option<Vec<String>> {
+    let process = open(pid, PROCESS_QUERY_LIMITED_INFORMATION).ok()?;
+    let line = win::process::command_line(&process).ok()?;
+    Some(super::args::split(&line))
 }
 
 pub async fn cmdline(pid: u32) -> io::Result<Option<String>> {

@@ -156,8 +156,9 @@ impl<C: Connector> App<C> {
         self.devices.act_on(device, message).await
     }
 
-    /// Merges or approves a PR as you, on a device holding your sign-in on
-    /// the PR's forge, if the head is still `expect_sha`.
+    /// Merges or approves a PR as you, or does what else [`PullAction`]
+    /// names, on a device holding your sign-in on the PR's forge, if the
+    /// head is still `expect_sha`.
     pub async fn pull_action(
         &self,
         at: PullAt,

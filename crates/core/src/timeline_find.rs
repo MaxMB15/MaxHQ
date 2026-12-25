@@ -16,10 +16,13 @@
 //! names the items with matches around it.
 
 use maxhq_protocol::timeline::{
-    Delivery, FindAt, FindItem, FindMatch, ItemBody, ItemId, TimelineFind,
+    Delivery, FileEdit, FileOp, FindAt, FindItem, FindMatch, ItemBody, ItemId, Question,
+    QuestionAnswer, TimelineFind,
 };
 
+use crate::escapes::strip_vt;
 use crate::quote_span::Shown;
+use crate::tools::SERVER;
 
 /// The longest query find takes, in UTF-16 units once trimmed.
 pub const MAX_QUERY: usize = 200;
@@ -92,8 +95,9 @@ impl Searchable {
 }
 
 /// The fields of an item that find looks through, in row order, each as it
-/// shows. A queued or canceled message has no row. Everything else shows
-/// no text find counts.
+/// shows. A queued or canceled message has no row. What a row says in the
+/// app's own words, such as how a turn ended, isn't counted: they're in the
+/// reader's language, which `maxd` doesn't know.
 fn fields(body: &ItemBody) -> Vec<Shown> {
     let plain = Shown::plain;
     let markdown = Shown::markdown;
@@ -104,16 +108,91 @@ fn fields(body: &ItemBody) -> Vec<Shown> {
         },
         ItemBody::AssistantMessage { text, .. }
         | ItemBody::Reasoning { text, .. }
-        | ItemBody::AgentAttachments { text, .. } => vec![markdown(text)],
-        ItemBody::Plan { markdown: text, .. } => vec![markdown(text)],
+        | ItemBody::AgentAttachments { text, .. }
+        | ItemBody::AgentUpdate { message: text, .. }
+        | ItemBody::Plan { markdown: text, .. } => vec![markdown(text)],
         ItemBody::Command {
             command, output, ..
-        } => vec![plain(command), plain(output)],
-        ItemBody::ToolCall { input, output, .. } => [input, output]
-            .into_iter()
-            .flatten()
+        } => vec![plain(command), printed(output)],
+        ItemBody::UserRun {
+            command,
+            output,
+            private,
+            ..
+        } => your_run(command, output, *private),
+        ItemBody::UserSession { blocks, .. } => blocks
+            .iter()
+            .flat_map(|block| your_run(&block.command, &block.output, block.private))
+            .collect(),
+        ItemBody::FileChange { changes } => changes.iter().map(edited).collect(),
+        ItemBody::FileRead { path, .. } => vec![plain(path)],
+        ItemBody::Search { query, scope, .. } => std::iter::once(query)
+            .chain(scope)
             .map(|text| plain(text))
             .collect(),
+        ItemBody::Web { target, .. } => vec![plain(target)],
+        ItemBody::AgentOpenedFile { path, .. } => {
+            let (folder, name) = path.rsplit_once(['/', '\\']).unwrap_or(("", path));
+            vec![plain(name), plain(folder)]
+        }
+        ItemBody::AgentVisual { title, .. } => vec![plain(title)],
+        // The action's own card shows in place of the call that asked for it.
+        ItemBody::ToolCall { server, name, .. }
+            if server.as_deref() == Some(SERVER) && name == "request_action" =>
+        {
+            Vec::new()
+        }
+        ItemBody::ToolCall {
+            server,
+            name,
+            title,
+            input,
+            output,
+            artifact,
+            ..
+        } => {
+            // The row says what one of MaxHQ's tools or a page's tool did,
+            // rather than which tool it was.
+            let named = artifact.is_none() && server.as_deref() != Some(SERVER);
+            let tool = named.then(|| match server {
+                Some(server) => plain(&format!("{server}:{name}")),
+                None => plain(name),
+            });
+            tool.into_iter()
+                .chain(title.as_deref().filter(|_| named).map(plain))
+                .chain(input.as_deref().map(plain))
+                .chain(output.as_deref().map(plain))
+                .collect()
+        }
+        ItemBody::Todos { todos } => todos.iter().map(|todo| plain(&todo.text)).collect(),
+        ItemBody::Approval {
+            title,
+            reason,
+            detail,
+            decided,
+            ..
+        } => {
+            // Backticks mark code in a title and don't show, and a request
+            // you've answered folds to its title.
+            let asked = decided.is_none();
+            std::iter::once(plain(&title.replace('`', "")))
+                .chain(reason.as_deref().filter(|_| asked).map(plain))
+                .chain(detail.as_deref().filter(|_| asked).map(plain))
+                .collect()
+        }
+        ItemBody::Question {
+            questions, answers, ..
+        } => match answers {
+            None => questions.iter().flat_map(asked).collect(),
+            Some(answers) => answered(questions, answers),
+        },
+        ItemBody::Action { ask, end, .. } => {
+            let mut shown = vec![plain(&ask.title)];
+            if end.is_none() {
+                shown.extend([markdown(&ask.steps), plain(&ask.why)]);
+            }
+            shown
+        }
         ItemBody::Subagent {
             description,
             result,
@@ -124,6 +203,70 @@ fn fields(body: &ItemBody) -> Vec<Shown> {
         ItemBody::Error { message, .. } | ItemBody::Notice { message, .. } => vec![plain(message)],
         _ => Vec::new(),
     }
+}
+
+/// What a command printed, without the escape codes that color it.
+fn printed(output: &str) -> Shown {
+    if output.contains(['\u{1b}', '\u{9b}']) {
+        Shown::plain(&strip_vt(output))
+    } else {
+        Shown::plain(output)
+    }
+}
+
+/// A command you ran, and what it printed. A private one keeps its output
+/// to itself, since the dispatcher ranks its chats by these counts too.
+fn your_run(command: &str, output: &str, private: bool) -> Vec<Shown> {
+    let mut shown = vec![Shown::plain(command)];
+    if !private {
+        shown.push(printed(output));
+    }
+    shown
+}
+
+/// The file an edit changed, with where it was before when it moved.
+fn edited(edit: &FileEdit) -> Shown {
+    match (edit.op, &edit.old_path) {
+        (FileOp::Rename, Some(old)) => Shown::plain(&format!("{old} → {}", edit.path)),
+        _ => Shown::plain(&edit.path),
+    }
+}
+
+/// A question that waits, with the answers it offers. One that asks for
+/// your consent lays out its own card, in the reader's language.
+fn asked(question: &Question) -> Vec<Shown> {
+    if question.consent.is_some() {
+        return Vec::new();
+    }
+    let options = question
+        .options
+        .iter()
+        .flat_map(|option| std::iter::once(&option.label).chain(&option.description));
+    question
+        .header
+        .iter()
+        .chain([&question.text])
+        .chain(options)
+        .map(|text| Shown::plain(text))
+        .collect()
+}
+
+/// Questions once you've answered: what each asked, in short, and what you
+/// said. A secret answer never shows, so it isn't counted.
+fn answered(questions: &[Question], answers: &[QuestionAnswer]) -> Vec<Shown> {
+    answers
+        .iter()
+        .flat_map(|answer| {
+            let question = questions.iter().find(|one| one.id == answer.id);
+            let ask = question.map(|one| one.header.as_ref().unwrap_or(&one.text));
+            let said = question
+                .is_none_or(|one| !one.secret)
+                .then(|| answer.values.join(", "));
+            ask.map(|text| Shown::plain(text))
+                .into_iter()
+                .chain(said.map(|text| Shown::plain(&text)))
+        })
+        .collect()
 }
 
 /// How many UTF-16 units `text` takes, as JavaScript counts its length.
@@ -192,8 +335,12 @@ pub fn select(counts: &[(ItemId, u32)], at: &FindAt) -> TimelineFind {
 
 #[cfg(test)]
 mod tests {
+    use maxhq_protocol::attention::AttentionAnswer;
     use maxhq_protocol::context::REF_MARK;
-    use maxhq_protocol::timeline::NoticeLevel;
+    use maxhq_protocol::ids::{AttentionId, ClientId, DeviceId, TerminalId};
+    use maxhq_protocol::terminal::{SessionBlock, TerminalStatus};
+    use maxhq_protocol::time::Timestamp;
+    use maxhq_protocol::timeline::{ApprovalKind, Decided, NoticeLevel, QuestionOption, WebAction};
 
     use super::*;
 
@@ -317,7 +464,7 @@ mod tests {
         };
         assert_eq!(
             Searchable::of(&tool).lines,
-            vec!["{\"q\": \"needle\"}", "needle found"]
+            vec!["search", "{\"q\": \"needle\"}", "needle found"]
         );
         let subagent = ItemBody::Subagent {
             subagent: None,
@@ -335,6 +482,187 @@ mod tests {
         };
         assert_eq!(count(&notice, "compacted"), 1);
         assert_eq!(count(&ItemBody::Interrupted, "interrupted"), 0);
+    }
+
+    /// The lines find looks through in an item with this body.
+    fn lines(body: &ItemBody) -> Vec<String> {
+        Searchable::of(body).lines
+    }
+
+    #[test]
+    fn a_step_counts_the_files_its_row_names() {
+        let edit = |op, path: &str, old: Option<&str>| FileEdit {
+            path: path.to_owned(),
+            old_path: old.map(str::to_owned),
+            op,
+            additions: 1,
+            deletions: 0,
+            patch: Some("+a line the closed row doesn't show".to_owned()),
+        };
+        let changes = ItemBody::FileChange {
+            changes: vec![
+                edit(FileOp::Modify, "site/src/data/releases.json", None),
+                edit(FileOp::Rename, "docs/usage.md", Some("docs/meter.md")),
+            ],
+        };
+        assert_eq!(
+            lines(&changes),
+            vec![
+                "site/src/data/releases.json",
+                "docs/meter.md → docs/usage.md"
+            ]
+        );
+        let read = ItemBody::FileRead {
+            path: "docs/Release-Plan.md".to_owned(),
+            lines: Some("1-40".to_owned()),
+            images: Vec::new(),
+        };
+        assert_eq!(count(&read, "release-plan.md"), 1);
+        let opened = |path: &str| ItemBody::AgentOpenedFile {
+            path: path.to_owned(),
+            line: None,
+            outside: false,
+        };
+        assert_eq!(
+            lines(&opened("/home/me/app/launch.md")),
+            vec!["launch.md", "/home/me/app"]
+        );
+        assert_eq!(
+            lines(&opened(r"C:\app\launch.md")),
+            vec!["launch.md", r"c:\app"]
+        );
+        let search = ItemBody::Search {
+            query: "SeekBar".to_owned(),
+            scope: Some("src".to_owned()),
+            matches: Some(4),
+        };
+        assert_eq!(lines(&search), vec!["seekbar", "src"]);
+        let web = ItemBody::Web {
+            action: WebAction::Fetch,
+            target: "https://example.com/docs".to_owned(),
+        };
+        assert_eq!(count(&web, "example.com"), 1);
+    }
+
+    #[test]
+    fn a_tool_call_counts_its_name_unless_the_row_words_it() {
+        let call = |server: Option<&str>, name: &str| ItemBody::ToolCall {
+            server: server.map(str::to_owned),
+            name: name.to_owned(),
+            title: Some("Look it up".to_owned()),
+            input: Some("needle".to_owned()),
+            output: None,
+            images: Vec::new(),
+            artifact: None,
+        };
+        assert_eq!(
+            lines(&call(Some("docs"), "search")),
+            vec!["docs:search", "look it up", "needle"]
+        );
+        assert_eq!(lines(&call(Some(SERVER), "start_agent")), vec!["needle"]);
+        assert!(lines(&call(Some(SERVER), "request_action")).is_empty());
+    }
+
+    #[test]
+    fn a_command_of_yours_counts_and_a_private_ones_output_doesnt() {
+        let block = |command: &str, private| SessionBlock {
+            id: 1,
+            command: command.to_owned(),
+            cwd: "/home/me/app".to_owned(),
+            cwd_after: None,
+            private,
+            typed: false,
+            process: TerminalStatus::Running,
+            started_at: Timestamp(0),
+            duration_ms: None,
+            lines: 1,
+            output: "\u{1b}[32mok\u{1b}[0m done".to_owned(),
+            output_truncated: false,
+            secret_prompts: 0,
+            start: None,
+            awaited: false,
+        };
+        let session = ItemBody::UserSession {
+            terminal: TerminalId::generate(),
+            device: DeviceId::generate(),
+            blocks: vec![block("just test", false), block("printenv", true)],
+            sealed: false,
+            sent: false,
+        };
+        assert_eq!(lines(&session), vec!["just test", "ok done", "printenv"]);
+    }
+
+    #[test]
+    fn a_prompt_counts_what_its_card_shows() {
+        let approval = |decided| ItemBody::Approval {
+            attention: AttentionId::generate(),
+            approval_kind: ApprovalKind::Command,
+            title: "Run `cargo test`".to_owned(),
+            detail: Some("cargo test --workspace".to_owned()),
+            cwd: None,
+            options: Vec::new(),
+            decided,
+            saves: Vec::new(),
+            deny_first: false,
+            reason: None,
+        };
+        assert_eq!(
+            lines(&approval(None)),
+            vec!["run cargo test", "cargo test --workspace"]
+        );
+        let decided = Decided {
+            answer: AttentionAnswer::Text {
+                text: "no".to_owned(),
+            },
+            by: Some(ClientId::generate()),
+            at: Timestamp(0),
+        };
+        assert_eq!(lines(&approval(Some(decided))), vec!["run cargo test"]);
+
+        let question = |id: &str, header: Option<&str>, secret| Question {
+            id: id.to_owned(),
+            header: header.map(str::to_owned),
+            text: "Which one?".to_owned(),
+            options: vec![QuestionOption {
+                label: "Blue".to_owned(),
+                description: Some("The calm one".to_owned()),
+            }],
+            multi: false,
+            other: true,
+            secret,
+            consent: None,
+        };
+        let ask = |answers| ItemBody::Question {
+            attention: AttentionId::generate(),
+            questions: vec![
+                question("color", Some("Color"), false),
+                question("token", None, true),
+            ],
+            answers,
+        };
+        assert_eq!(
+            lines(&ask(None)),
+            vec![
+                "color",
+                "which one?",
+                "blue",
+                "the calm one",
+                "which one?",
+                "blue",
+                "the calm one"
+            ]
+        );
+        let answer = |id: &str, value: &str| QuestionAnswer {
+            id: id.to_owned(),
+            values: vec![value.to_owned()],
+        };
+        assert_eq!(
+            lines(&ask(Some(vec![
+                answer("color", "Green"),
+                answer("token", "hunter2")
+            ]))),
+            vec!["color", "green", "which one?"]
+        );
     }
 
     #[test]

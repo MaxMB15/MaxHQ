@@ -11,7 +11,7 @@ import type { DeviceId, ProjectId } from "../bindings";
 import type { FolderAt } from "../folders/checkout";
 import { all, type ViewState } from "../view/replica";
 import { deviceName } from "../view/select";
-import { isAgentWorktree, type WorktreeKit } from "../workspaces/worktrees";
+import { isSideFolder, type WorktreeKit } from "../workspaces/worktrees";
 
 /** A project's worktree settings as the form holds them. */
 export type WorktreeDraft = {
@@ -50,7 +50,7 @@ export const sameKit = (a: WorktreeKit, b: WorktreeKit): boolean =>
 /** The project's checkouts in folders, without the worktrees made of them. */
 const checkouts = (view: ViewState, project: ProjectId): FolderAt[] =>
 	all(view, "workspace").flatMap((w) =>
-		w.project === project && w.location.type === "folder" && !isAgentWorktree(view, w)
+		w.project === project && w.location.type === "folder" && !isSideFolder(view, w)
 			? [{ device: w.device, path: w.location.path }]
 			: []
 	);

@@ -7,7 +7,8 @@
 // in is never read out, only that the reply is there, with how it starts
 // when you're in that conversation. What was so when the app opened, or
 // comes in with a device as it reconnects, stays quiet, and so does an agent
-// you snoozed or whose project you hid, as on the badge.
+// you snoozed, whose project you hid, or that finishes in a place outside your
+// projects, as on the badge.
 
 import type { Agent, AgentId, Timestamp } from "../bindings";
 import type { DataSource } from "../data/source";
@@ -18,9 +19,8 @@ import { agentSynced } from "../status/reach";
 import type { TimelineState } from "../timeline/apply";
 import { sharedTimeline } from "../timeline/registry";
 import { isReply } from "../timeline/turns";
-import { countsNow } from "./badge";
+import { countsCheck } from "./badge";
 import { all, type ViewState } from "./replica";
-import { hiddenProjects } from "./select";
 import type { ViewStore } from "./store";
 
 /** Something that just happened with an agent. */
@@ -73,8 +73,8 @@ export const newsBetween = (before: ViewState, view: ViewState, now: Timestamp):
 	});
 	const news = [...asks, ...ends];
 	if (news.length === 0) return news;
-	const hidden = hiddenProjects(view);
-	return news.filter(({ agent }) => countsNow(view, agent, hidden, now));
+	const counting = countsCheck(view, now);
+	return news.filter(({ agent }) => counting(agent));
 };
 
 /** The most of a reply that's read out, in characters. The rest is under its heading. */

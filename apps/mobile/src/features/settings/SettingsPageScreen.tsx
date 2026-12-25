@@ -5,16 +5,18 @@
 // list's shelves and snooze options, the composer, the port prompts above
 // the conversation, the files a turn edited in it, notifications, the
 // prompts' colors and timing, the runs that wait for your review, the
-// dispatcher, the agent tools, and memory. The agent list's, the
-// conversation's, the prompts' and memory's settings stay on this phone;
-// Approvals saves on the devices that watch; the others keep where they
-// kept before.
+// dispatcher, the agent tools, the agent CLIs, and memory. The agent
+// list's, the conversation's, the prompts' and memory's settings stay on
+// this phone; Approvals saves on the devices that watch, and the CLIs on
+// each device; the others keep where they kept before.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { ScrollView, StyleSheet } from "react-native";
 
 import { PROMPT_PREF_WORDS } from "@maxhq/shared/actions/settings";
+import type { DeviceId } from "@maxhq/shared/bindings";
+import { CLI_WORDS } from "@maxhq/shared/fleet/clis";
 import { RUN_GATE_SETTING_WORDS } from "@maxhq/shared/run-gates/settings";
 import { CONVERSATION_LABEL } from "@maxhq/shared/settings/turn-edits";
 
@@ -28,6 +30,7 @@ import { Toggle } from "../../ui/Toggle";
 import { ConversationSection } from "../agent/ConversationSection";
 import { PortPromptsSection } from "../agent/PortPromptsSection";
 import { SendSection } from "../agent/SendSection";
+import { ClisSection } from "../clis/ClisSection";
 import { DispatcherSection } from "../dispatcher/DispatcherSection";
 import { keepInboxPrefs, useInboxPrefs } from "../inbox/prefs";
 import { AgentToolsPage } from "./AgentTools";
@@ -62,6 +65,8 @@ export const settingsPageTitle = (
 			return t("Dispatcher");
 		case "agent-tools":
 			return t("Agent tools");
+		case "clis":
+			return CLI_WORDS.title;
 		case "memory":
 			return t("Memory");
 	}
@@ -91,7 +96,7 @@ const AgentList = () => {
 	);
 };
 
-const Body = ({ page }: { page: SettingsPage }) => {
+const Body = ({ page, device }: { page: SettingsPage; device?: DeviceId }) => {
 	switch (page) {
 		case "agent-list":
 			return <AgentList />;
@@ -111,6 +116,8 @@ const Body = ({ page }: { page: SettingsPage }) => {
 			return <DispatcherSection />;
 		case "agent-tools":
 			return <AgentToolsPage />;
+		case "clis":
+			return <ClisSection first={device} />;
 		case "memory":
 			return <LingerSection />;
 	}
@@ -118,7 +125,7 @@ const Body = ({ page }: { page: SettingsPage }) => {
 
 export const SettingsPageScreen = ({ navigation, route }: ScreenProps<"SettingsPage">) => {
 	const { t } = useI18n();
-	const { page } = route.params;
+	const { page, device } = route.params;
 	return (
 		<KeyboardScreen style={styles.screen}>
 			<Header
@@ -131,7 +138,7 @@ export const SettingsPageScreen = ({ navigation, route }: ScreenProps<"SettingsP
 				keyboardDismissMode="on-drag"
 				automaticallyAdjustKeyboardInsets
 			>
-				<Body page={page} />
+				<Body page={page} device={device} />
 			</ScrollView>
 		</KeyboardScreen>
 	);

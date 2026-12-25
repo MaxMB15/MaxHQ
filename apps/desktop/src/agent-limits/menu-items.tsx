@@ -29,6 +29,7 @@ import {
 } from "@maxhq/shared/agent-limits/settings";
 import { memorySplit, processKey } from "@maxhq/shared/agent-limits/usage";
 import type { Agent, AgentId, InboxChange, UsageProcess } from "@maxhq/shared/bindings";
+import { restartDetail } from "@maxhq/shared/fleet/clis";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 import {
 	agentCompactsAt,
@@ -287,6 +288,7 @@ export const AgentLimitsItems = ({
 	const current = options.find((option) => option.value === limit);
 	const processes = (found.usage?.top ?? []).slice(0, MENU_PROCESSES);
 	const restarting = restartCli(view, found);
+	const restartText = restartDetail(view, found);
 	const full = fullSpeedDetail();
 	const keep = keepLoadedDetail();
 	return (
@@ -367,13 +369,13 @@ export const AgentLimitsItems = ({
 						if (why) onFail(why);
 					});
 				}}
-				title={restarting.off ?? restarting.detail}
+				title={restarting.off ?? restartText}
 				className={MENU_ITEM}
 			>
 				<RotateCcw aria-hidden size={13} strokeWidth={2} className={ICON} />
 				<Words
 					label={restarting.label}
-					detail={restarting.off ?? (details ? restarting.detail : null)}
+					detail={restarting.off ?? (details ? restartText : null)}
 				/>
 			</Menu.Item>
 			{separators === "around" ? <Menu.Separator className={SEPARATOR} /> : null}

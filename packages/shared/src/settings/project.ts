@@ -23,10 +23,11 @@ import type {
 } from "../bindings";
 import { formatAgo } from "../status/format";
 import { DEFAULT_SETTLE_DAYS, keepsInboxes, MAX_SETTLE_DAYS, parseSettleDays } from "./inbox";
+import { listedProjects } from "../view/own-projects";
 import { all, type ViewState } from "../view/replica";
 import { deviceName, linkForDevice } from "../view/select";
 import { workspaceHosts } from "../workspaces/state";
-import { worktreesLast } from "../workspaces/worktrees";
+import { mainFoldersFirst } from "../workspaces/worktrees";
 
 import { accountDevices } from "./accounts";
 
@@ -324,27 +325,25 @@ export type ProjectRow = {
 	readonly devices: readonly string[];
 };
 
-/** Every project by name, with its checkout and the devices that hold one. */
+/** Your projects by name, each with its checkout and the devices that hold one. */
 export const projectRows = (view: ViewState): ProjectRow[] => {
 	const order = accountDevices(view);
 	const rank = (device: DeviceId) => {
 		const at = order.findIndex((d) => d.device === device);
 		return at === -1 ? order.length : at;
 	};
-	const spaces = worktreesLast(
+	const spaces = mainFoldersFirst(
 		view,
 		all(view, "workspace").sort((a, b) => rank(a.device) - rank(b.device))
 	);
-	return all(view, "project")
-		.sort((a, b) => a.name.localeCompare(b.name))
-		.map((project) => {
-			const held = spaces.filter((w) => w.project === project.id);
-			const main = held.find((w) => !w.managed) ?? held[0];
-			return {
-				project: project.id,
-				name: project.name,
-				path: main?.location.path ?? null,
-				devices: [...new Set(held.map((w) => w.device))].map((d) => deviceName(view, d)),
-			};
-		});
+	return listedProjects(view).map((project) => {
+		const held = spaces.filter((w) => w.project === project.id);
+		const main = held.find((w) => !w.managed) ?? held[0];
+		return {
+			project: project.id,
+			name: project.name,
+			path: main?.location.path ?? null,
+			devices: [...new Set(held.map((w) => w.device))].map((d) => deviceName(view, d)),
+		};
+	});
 };

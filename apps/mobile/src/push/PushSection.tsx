@@ -86,8 +86,12 @@ export const PushSection = () => {
 				<BuildRow />
 				<PermissionRow />
 				<UpdateRow />
-				{PUSH_KINDS.map(({ kind, label, detail }) => (
-					<CardRow key={kind} label={label} note={detail}>
+				{PUSH_KINDS.map(({ kind, label, detail, phones }) => (
+					<CardRow
+						key={kind}
+						label={label}
+						note={phones ? `${detail}. ${phones}` : detail}
+					>
 						<Toggle
 							label={label}
 							value={kinds.includes(kind)}

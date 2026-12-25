@@ -19,10 +19,12 @@ import {
 import type { DeviceId, ProjectId, Workspace, WorkspaceId } from "../bindings";
 import type { CopyTarget } from "../data/source";
 import type { Option } from "../new-agent/spec";
+import { listedProjects } from "../view/own-projects";
 import { all, type ViewState } from "../view/replica";
 import { deviceName } from "../view/select";
 
 import { canCopy, defaultName, makesWorkspaces, planWorkspace } from "./state";
+import { mainFolders } from "./worktrees";
 
 /** What you pick for a copy. */
 export type CopyChoices = {
@@ -52,21 +54,21 @@ export type CopyPlan =
 export const checkoutOf = (workspace: Workspace): string =>
 	workspace.location.type === "container" ? workspace.location.instance : workspace.location.path;
 
-/** The project's checkouts you can copy from, by device. */
+/** The project's checkouts you can copy from, by device, without its worktrees. */
 export const copySources = (view: ViewState, project: ProjectId): Workspace[] =>
-	all(view, "workspace")
-		.filter((w) => w.project === project)
-		.sort(
-			(a, b) =>
-				deviceName(view, a.device).localeCompare(deviceName(view, b.device)) ||
-				checkoutOf(a).localeCompare(checkoutOf(b))
-		);
+	mainFolders(
+		view,
+		all(view, "workspace").filter((w) => w.project === project)
+	).sort(
+		(a, b) =>
+			deviceName(view, a.device).localeCompare(deviceName(view, b.device)) ||
+			checkoutOf(a).localeCompare(checkoutOf(b))
+	);
 
-/** The projects with a checkout to copy, by name, grayed out with no remote to clone. */
+/** Your projects with a checkout to copy, by name, grayed out with no remote to clone. */
 export const projectsToCopy = (view: ViewState): Option[] =>
-	all(view, "project")
+	listedProjects(view)
 		.filter((p) => copySources(view, p.id).length > 0)
-		.sort((a, b) => a.name.localeCompare(b.name))
 		.map((p) => ({
 			value: p.id,
 			label: p.name,

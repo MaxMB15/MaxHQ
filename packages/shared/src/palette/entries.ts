@@ -23,6 +23,7 @@ import { CONNECTION_LABEL, deviceLook } from "../status/connection";
 import { formatAgoShort } from "../status/format";
 import { inboxOf, isSnoozed } from "../view/inbox";
 import { notesOf, projectsWithNotes } from "../view/notes";
+import { listedProjects } from "../view/own-projects";
 import { all, type ViewState } from "../view/replica";
 import {
 	deviceName,
@@ -166,18 +167,16 @@ export const messageGroup = (
 const byName = (a: { readonly name: string }, b: { readonly name: string }): number =>
 	a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
 
-/** Every project by name, hidden ones too. Picking one starts an agent in it. */
+/** Your projects by name, hidden ones too. Picking one starts an agent in it. */
 export const projectEntries = (view: ViewState): Entry[] =>
-	all(view, "project")
-		.sort(byName)
-		.map((project) => ({
-			key: `project:${project.id}`,
-			title: project.name,
-			detail: project.repo ?? "",
-			terms: [],
-			hint: t("New agent"),
-			target: { kind: "project", project: project.id },
-		}));
+	listedProjects(view).map((project) => ({
+		key: `project:${project.id}`,
+		title: project.name,
+		detail: project.repo ?? "",
+		terms: [],
+		hint: t("New agent"),
+		target: { kind: "project", project: project.id },
+	}));
 
 /** Every project's live notes. */
 export const noteEntries = (view: ViewState): Entry[] =>

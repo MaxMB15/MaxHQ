@@ -33,7 +33,7 @@ import { onReattach } from "@/layout/reattach";
 import { cn } from "@/lib/utils";
 import { FileLine } from "@/pulls/file-line";
 import { SECONDARY } from "@/settings/controls";
-import type { AgentId, ChangedFile, Changes } from "@maxhq/shared/bindings";
+import type { AgentId, ChangedFile, Changes, ChangesOf } from "@maxhq/shared/bindings";
 import {
 	type ChangesComments,
 	type CommentDraft,
@@ -88,16 +88,18 @@ const FileBody = ({
 	long,
 	onLong,
 	split,
+	ignoreSpace,
 	onDrawn,
 }: {
 	file: ChangedFile;
 	held: HeldPatch | undefined;
 	error: string | null;
-	comments: DiffComments;
+	comments: DiffComments | undefined;
 	/** Whether a long diff shows. */
 	long: boolean;
 	onLong: (path: string) => void;
 	split: boolean;
+	ignoreSpace: boolean;
 	onDrawn: (path: string) => void;
 }) => {
 	const { t } = useI18n();
@@ -112,7 +114,7 @@ const FileBody = ({
 					: t("Couldn't read the diff. {{reason}}", { reason: error })}
 			</Quiet>
 		);
-	if (held.missing) return <Quiet>{noPatchText(held.missing)}</Quiet>;
+	if (held.missing) return <Quiet>{noPatchText(held.missing, ignoreSpace)}</Quiet>;
 	if (patch === null || lines === 0) return <Quiet>{emptyPatchText(file)}</Quiet>;
 	if (lines > LONG_PATCH && !long)
 		return (
@@ -143,9 +145,12 @@ type RowProps = {
 	readonly notes: readonly LineComment[];
 	readonly draft: CommentDraft | null;
 	readonly comments: ChangesComments;
+	/** Whether lines take comments. A commit's don't, since the files may have moved on. */
+	readonly takesComments: boolean;
 	readonly long: boolean;
 	readonly onLong: (path: string) => void;
 	readonly split: boolean;
+	readonly ignoreSpace: boolean;
 	readonly viewed: boolean;
 	readonly onView: (path: string, viewed: boolean) => void;
 	readonly onDrawn: (path: string) => void;
@@ -188,9 +193,11 @@ const FileSection = memo(
 		notes,
 		draft,
 		comments,
+		takesComments,
 		long,
 		onLong,
 		split,
+		ignoreSpace,
 		viewed,
 		onView,
 		onDrawn,
@@ -315,10 +322,11 @@ const FileSection = memo(
 							file={file}
 							held={held}
 							error={error}
-							comments={diff}
+							comments={takesComments ? diff : undefined}
 							long={long}
 							onLong={onLong}
 							split={split}
+							ignoreSpace={ignoreSpace}
 							onDrawn={onDrawn}
 						/>
 					</div>
@@ -345,6 +353,7 @@ export const FileList = ({
 	ref,
 	agent,
 	changes,
+	of,
 	reader,
 	comments,
 	left,
@@ -361,6 +370,8 @@ export const FileList = ({
 	ref: Ref<FileListHandle>;
 	agent: AgentId;
 	changes: Changes;
+	/** What the files are compared with. */
+	of: ChangesOf;
 	reader: ChangesReader;
 	comments: ChangesComments;
 	/** Whether diffs go side by side. */
@@ -386,6 +397,7 @@ export const FileList = ({
 	const folded = useStore(reader.store, (state) => state.folded);
 	const patches = useStore(reader.store, (state) => state.patches);
 	const error = useStore(reader.store, (state) => state.patchError);
+	const ignoreSpace = useStore(reader.store, (state) => state.ignoreSpace);
 	// The long diffs you've opened, which stay open as you scroll.
 	const [longs, setLongs] = useState<ReadonlySet<string>>(new Set());
 	const onLong = useCallback(
@@ -570,6 +582,7 @@ export const FileList = ({
 	const [cursor, setCursor] = useState<Cursor | null>(null);
 	const [keysOn, setKeysOn] = useState<KeysOn>(null);
 	const [spoken, setSpoken] = useState("");
+	const takesComments = of.kind !== "commit";
 	const linesOf = useCallback(
 		(path: string) =>
 			scroller?.querySelector<HTMLElement>(`[data-diff-lines="${CSS.escape(path)}"]`) ?? null,
@@ -617,7 +630,7 @@ export const FileList = ({
 		}
 		if (event.key.toLowerCase() !== "v") return false;
 		const file = files.find((one) => one.path === path);
-		if (file) onView(path, !isViewed(marks, file));
+		if (file) onView(path, !isViewed(marks, file, of));
 		return true;
 	};
 
@@ -628,7 +641,7 @@ export const FileList = ({
 		const on = cursor?.path === path ? cursor : null;
 		if (key === "c" || key === "enter") {
 			const held = patches.get(path);
-			if (!on || !held?.patch || event.shiftKey) return false;
+			if (!on || !held?.patch || !takesComments || event.shiftKey) return false;
 			beginComment(comments, agent, changes.base, path, held, on.anchor, on.head);
 			return true;
 		}
@@ -727,10 +740,12 @@ export const FileList = ({
 									notes={byFile.get(file.path) ?? NO_NOTES}
 									draft={draft?.path === file.path ? draft : null}
 									comments={comments}
+									takesComments={takesComments}
 									long={longs.has(file.path)}
 									onLong={onLong}
 									split={split}
-									viewed={isViewed(marks, file)}
+									ignoreSpace={ignoreSpace}
+									viewed={isViewed(marks, file, of)}
 									onView={onView}
 									onDrawn={onDrawn}
 									cursor={cursor?.path === file.path ? cursorRange(cursor) : null}
@@ -756,7 +771,11 @@ export const FileList = ({
 			<p aria-live="polite" className="sr-only">
 				{spoken}
 			</p>
-			{keysOn === "files" ? <FileKeys /> : keysOn === "lines" ? <LineKeys /> : null}
+			{keysOn === "files" ? (
+				<FileKeys />
+			) : keysOn === "lines" ? (
+				<LineKeys comments={takesComments} />
+			) : null}
 		</div>
 	);
 };
@@ -766,12 +785,14 @@ const JUMP_PX = 26;
 /** A list of the files' names, to go to one. */
 export const JumpList = ({
 	files,
+	of,
 	marks,
 	current,
 	onPick,
 	className,
 }: {
 	files: readonly ChangedFile[];
+	of: ChangesOf;
 	/** The files you've viewed. */
 	marks: ViewedFiles;
 	/** The file at the top of the view. */
@@ -805,7 +826,7 @@ export const JumpList = ({
 					const file = files[item.index];
 					if (!file) return null;
 					const cut = file.path.lastIndexOf("/") + 1;
-					const viewed = isViewed(marks, file);
+					const viewed = isViewed(marks, file, of);
 					return (
 						<button
 							key={item.key}

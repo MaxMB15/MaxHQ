@@ -797,6 +797,7 @@ mod tests {
                 memory_soft: None,
             }),
             clone: None,
+            main: None,
         }
     }
 
@@ -915,6 +916,7 @@ mod tests {
             },
             managed: None,
             clone: None,
+            main: None,
         };
         merge.link_event(
             id,

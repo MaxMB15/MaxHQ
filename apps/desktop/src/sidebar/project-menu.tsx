@@ -8,11 +8,22 @@
 // GitLab, as Merge requests, where a device signed in to its host reads
 // it. New note is here
 // while this Mac can write the project's notes, as it is on the Notes
-// entry's right-click.
+// entry's right-click. A place that isn't a project of yours offers to
+// become one first, and to be ignored, which hides it for good.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { CopyPlus, Eye, EyeOff, GitPullRequest, NotebookPen, Plus, Settings } from "lucide-react";
+import {
+	CopyPlus,
+	Eye,
+	EyeOff,
+	FolderMinus,
+	FolderPlus,
+	GitPullRequest,
+	NotebookPen,
+	Plus,
+	Settings,
+} from "lucide-react";
 import type { ReactElement } from "react";
 
 import { type Services, useServices, useUi, useView } from "@/app/services";
@@ -28,11 +39,13 @@ import { useNow } from "@maxhq/shared/lib/clock";
 import { pullsReach } from "@maxhq/shared/pulls/app";
 import { showFailure } from "@maxhq/shared/ui/inbox-notice";
 import { notesReach } from "@maxhq/shared/view/notes";
+import { keepsProjects } from "@maxhq/shared/view/own-projects";
 import { canHideProjects } from "@maxhq/shared/view/select";
 
 import { ROW_CLOCK_MS } from "./clock";
 import { setHidden } from "./hidden-projects";
 import { noticesOf } from "./notices";
+import { setOwn } from "./other-places";
 
 /** Makes a note in `project` and opens it, or says under the list why it couldn't. */
 export const startNote = (services: Services, project: ProjectId) =>
@@ -59,7 +72,16 @@ export const NewNoteItem = ({ project }: { project: ProjectId }) => {
  * the clock themselves, as they show only while the menu is open, so the
  * project's group needn't take the time.
  */
-export const ProjectMenuItems = ({ project, hidden }: { project: Project; hidden: boolean }) => {
+export const ProjectMenuItems = ({
+	project,
+	hidden,
+	other = false,
+}: {
+	project: Project;
+	hidden: boolean;
+	/** Whether it's one of the other places rather than a project of yours. */
+	other?: boolean;
+}) => {
 	const { t } = useI18n();
 
 	const services = useServices();
@@ -68,6 +90,13 @@ export const ProjectMenuItems = ({ project, hidden }: { project: Project; hidden
 	const openPulls = useUi((s) => s.openPulls);
 	return (
 		<>
+			{other ? (
+				<MenuItem
+					icon={FolderPlus}
+					label={t("Add to your projects")}
+					onClick={() => void setOwn(services, project, true)}
+				/>
+			) : null}
 			<MenuItem
 				icon={Plus}
 				label={t("New agent")}
@@ -89,8 +118,15 @@ export const ProjectMenuItems = ({ project, hidden }: { project: Project; hidden
 			{canHideProjects(view) ? (
 				<MenuItem
 					icon={hidden ? Eye : EyeOff}
-					label={hidden ? t("Show project") : t("Hide project")}
+					label={other ? t("Ignore") : hidden ? t("Show project") : t("Hide project")}
 					onClick={() => void setHidden(services, project, !hidden)}
+				/>
+			) : null}
+			{!other && keepsProjects(view) ? (
+				<MenuItem
+					icon={FolderMinus}
+					label={t("Move to Other places")}
+					onClick={() => void setOwn(services, project, false)}
 				/>
 			) : null}
 			<MenuItem
@@ -106,15 +142,19 @@ export const ProjectMenuItems = ({ project, hidden }: { project: Project; hidden
 export const ProjectContextMenu = ({
 	project,
 	hidden,
+	other,
 	children,
 }: {
 	project: Project;
 	hidden: boolean;
+	other: boolean;
 	children: ReactElement;
 }) => {
 	useI18n();
 	return (
-		<RightClickMenu items={<ProjectMenuItems project={project} hidden={hidden} />}>
+		<RightClickMenu
+			items={<ProjectMenuItems project={project} hidden={hidden} other={other} />}
+		>
 			{children}
 		</RightClickMenu>
 	);

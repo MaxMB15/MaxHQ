@@ -4,7 +4,7 @@
 //! Switches that wait for an agent's turn to end: what goes before what,
 //! the new CLI an old one gives way to, and what a failed one keeps back.
 
-use maxhq_protocol::clis::AgentCli;
+use maxhq_protocol::model::Tool;
 use maxhq_protocol::switching::{QueuedSwitch, SwitchAsk, SwitchChange, SwitchStage};
 
 use super::idle::idle_claude;
@@ -283,16 +283,12 @@ async fn a_newer_cli_counts_only_for_one_that_lists_no_models() {
     h.queue(agent, to("sonnet")).await;
     assert!(!stops(&h), "nothing says it's old");
 
-    let mut reported = h.reported(agent, Activity::Busy);
-    reported.cli = Some(Box::new(AgentCli {
-        version: "2.1.352".into(),
-        newer: Some("2.1.358".into()),
-    }));
     let say = Say {
-        agents: vec![reported],
+        cli_version: Some("2.1.352".into()),
         ..Say::default()
     };
     h.say(session, &say).await;
+    h.installs(Tool::Claude, Some("2.1.358"));
     eventually("the restart it needs", || stops(&h)).await;
 
     // Its own list says it has the model, so it runs on as it is.

@@ -52,6 +52,7 @@ import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { ActivityDot, ConnectionDot, Spinner } from "../../ui/Dot";
 import { Header } from "../../ui/Header";
 import { AdmissionCard } from "../attention/AdmissionCard";
+import { DeviceCliCard } from "../clis/DeviceClis";
 import { DeviceTestHosts } from "../test-hosts/DeviceTestHosts";
 import { LeaseChips } from "../test-hosts/LeaseChips";
 import { DeviceMoves } from "../workspaces/DeviceMoves";
@@ -61,7 +62,6 @@ import { DeviceInstalls } from "./DeviceInstalls";
 import { DeviceLoad } from "./DeviceLoad";
 import { DeviceRegistry } from "./DeviceRegistry";
 import { DeviceSetup } from "./DeviceSetup";
-import { DeviceTools } from "./DeviceTools";
 import { Buttons, CardBody, CopyTextButton, Muted, NoteLine, useAction } from "./section";
 import { onTheComputer } from "../macs/wording";
 
@@ -584,7 +584,12 @@ export const DeviceScreen = ({ navigation, route }: ScreenProps<"Device">) => {
 						<DeviceSetup {...section} />
 						<DeviceWorkspaces {...section} />
 						<DeviceMoves {...section} />
-						<DeviceTools {...section} />
+						<DeviceCliCard
+							device={section.device}
+							name={section.name}
+							view={section.view}
+							own
+						/>
 						<DeviceInstalls {...section} />
 						<DeviceRegistry {...section} />
 						<DeviceTestHosts {...section} />

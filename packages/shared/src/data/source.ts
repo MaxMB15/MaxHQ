@@ -22,6 +22,7 @@ import type {
 	AgentPlace,
 	AgentSpec,
 	AttentionAnswer,
+	AttachmentId,
 	AttentionId,
 	ChangesAsk,
 	ChangesRead,
@@ -145,6 +146,7 @@ import { DEPTH } from "../bindings";
 import type { FolderCalls } from "../folders/requests";
 import type { OpenRouterCalls } from "../local-models/openrouter";
 import type { PullHost } from "../forge/forges";
+import type { CleanUpCalls } from "../clean-up/clean-up";
 import type { CursorRuleCalls } from "../settings/cursor-rules";
 import type { UsageDayCalls } from "../settings/usage-calendar";
 import type { ResetCreditCalls } from "../status/reset-credits";
@@ -366,14 +368,15 @@ export type MockControls = {
 
 /**
  * The calls that live with their own helpers: the terminal's, the
- * session's, the folders', the notices', Cursor's rules', the usage
- * calendar's, the banked resets' and Sign in with OpenRouter's.
+ * session's, the folders', the notices', Cursor's rules', the clean-up's,
+ * the usage calendar's, the banked resets' and Sign in with OpenRouter's.
  */
 type HelperCalls = TerminalCalls &
 	SessionCalls &
 	FolderCalls &
 	NoticeCalls &
 	CursorRuleCalls &
+	CleanUpCalls &
 	UsageDayCalls &
 	ResetCreditCalls &
 	RunGateCalls &
@@ -756,6 +759,10 @@ export type DataSource = HelperCalls & {
 	readonly deleteSavedFiles: (device: DeviceId) => Promise<ActionResult>;
 	/** Hides a project from the sidebar on every device, or shows it again. */
 	readonly setProjectHidden: (project: ProjectId, hidden: boolean) => Promise<ActionResult>;
+	/** Makes a project yours on every device, which shows it again too, or takes it out. */
+	readonly setProjectOwn: (project: ProjectId, own: boolean) => Promise<ActionResult>;
+	/** Makes the project of a folder on a device yours. A phone needs its switch on. */
+	readonly addProjectFolder: (device: DeviceId, path: string) => Promise<ActionResult>;
 	/** Takes one "Always allow" command rule off a project on the device that keeps it. */
 	readonly removeCommandRule: (
 		device: DeviceId,
@@ -1206,16 +1213,17 @@ export type DataSource = HelperCalls & {
 	readonly funnelState: (device: DeviceId) => Promise<FunnelResult>;
 	/**
 	 * Sends `device`'s dispatcher a request under `account`, in a new
-	 * conversation when `fresh` is set. `refs` are the pills in it, which
-	 * go only to a maxd that takes them. Its reply, questions and plan come
-	 * through the state.
+	 * conversation when `fresh` is set. `refs` are the pills in it and
+	 * `attachments` its files, which go only to a maxd that takes them. Its
+	 * reply, questions and plan come through the state.
 	 */
 	readonly askDispatcher: (
 		device: DeviceId,
 		text: string,
 		account: AccountId,
 		fresh: boolean,
-		refs?: readonly InlineRef[]
+		refs?: readonly InlineRef[],
+		attachments?: readonly AttachmentId[]
 	) => Promise<ActionResult>;
 	/** Runs the plan `device`'s dispatcher shows, item by item, as `plan_ran`. */
 	readonly confirmPlan: (device: DeviceId, plan: number) => Promise<ActionResult>;

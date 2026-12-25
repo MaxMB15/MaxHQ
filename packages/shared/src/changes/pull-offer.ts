@@ -5,11 +5,20 @@
 // one to open for the branch, whether your sign-in can open it, what its
 // form starts with, and what came of it in words.
 
-import type { Agent, AgentId, Changes, Forge, OpenedPull, PullLink, Timestamp } from "../bindings";
+import {
+	type Agent,
+	type AgentId,
+	type Changes,
+	type Forge,
+	OPEN_PULL_SINCE,
+	type OpenedPull,
+	type PullLink,
+	type Timestamp,
+} from "../bindings";
 import { agentRepoRef } from "../forge/sign-ins";
 import { type ForgeTerms, forgeTerms } from "../forge/terms";
 import { t } from "../i18n";
-import { pullSignIn, pullSignInReason } from "../pulls/devices";
+import { holderBefore, pullSignIn, pullSignInReason } from "../pulls/devices";
 import { shownPulls } from "../pulls/links";
 import type { ViewState } from "../view/replica";
 import { cleanMessage } from "./git-commands";
@@ -24,6 +33,10 @@ export const agentTerms = (view: ViewState, agent: AgentId): ForgeTerms | null =
 	const forge = agentRepoRef(view, agent)?.forge;
 	return forge ? forgeTerms(forge) : null;
 };
+
+/** Why a device from before requests opened from here can't open one. */
+export const needsNewer = (): string =>
+	t("The device that holds your sign-in needs a newer maxd to open one.");
 
 /** Why your sign-in can't open a request for now. */
 export type SignInBlock = {
@@ -45,7 +58,8 @@ export const signInBlock = (
 	if (!repo) return null;
 	const signIn = pullSignIn(view, now, repo);
 	const why = pullSignInReason(repo, signIn, "open");
-	return why === null ? null : { why, signIn: signIn.state === "offline" ? null : repo.forge };
+	if (why !== null) return { why, signIn: signIn.state === "offline" ? null : repo.forge };
+	return holderBefore(view, signIn, OPEN_PULL_SINCE) ? { why: needsNewer(), signIn: null } : null;
 };
 
 type Branch = Pick<

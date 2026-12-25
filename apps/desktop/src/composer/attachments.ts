@@ -12,6 +12,7 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 import type { ActionResult, DataSource, TransferProgress } from "@maxhq/shared/data/source";
+import type { DraftFiles } from "@maxhq/shared/dispatch/files";
 import type {
 	AgentId,
 	AttachmentId,
@@ -163,6 +164,19 @@ export const chipsOf = (chips: readonly Chip[], keys: readonly string[]): Chip[]
 		return chip ? [chip] : [];
 	});
 };
+
+/** A box's files as a request to the dispatcher waits for them. */
+export const chipFiles = (store: AttachmentsStore): DraftFiles => ({
+	settled: async (keys) => {
+		await store.getState().settled(keys);
+		return chipsOf(store.getState().chips, keys).map(({ key, name, state, ref, error }) => ({
+			key,
+			name,
+			id: state === "staged" ? (ref?.id ?? null) : null,
+			error,
+		}));
+	},
+});
 
 /** Whether any chip is still on its way, staging or uploading. */
 export const anyStaging = (chips: readonly Chip[]): boolean =>

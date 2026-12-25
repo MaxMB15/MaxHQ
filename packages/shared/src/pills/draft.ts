@@ -392,6 +392,51 @@ export const excerptIds = (refs: readonly InlineRef[] | undefined): Set<Attachme
 		})
 	);
 
+/**
+ * A draft with files that sit beside its text, such as in a phone's strip,
+ * as one message: the text, then each file after a space.
+ */
+export const withFilesAfter = (
+	segments: readonly Segment[],
+	keys: readonly string[]
+): Segment[] => {
+	if (keys.length === 0) return normalize(segments);
+	const out = trimEnd(segments);
+	for (const key of keys) {
+		const before = markedText(out);
+		if (before !== "" && !/\s$/.test(before)) out.push({ type: "text", text: " " });
+		out.push({ type: "pill", pill: { type: "attachment", key } });
+	}
+	return normalize(out);
+};
+
+/**
+ * The draft without the files under these keys. A pill's own space goes
+ * with it, so the words around it keep one between them.
+ */
+export const withoutFiles = (
+	segments: readonly Segment[],
+	keys: ReadonlySet<string>
+): Segment[] => {
+	const out: Segment[] = [];
+	let cut = false;
+	for (const segment of segments) {
+		const key = segment.type === "pill" ? fileKeyOf(segment.pill) : null;
+		if (key !== null && keys.has(key)) {
+			cut = true;
+			continue;
+		}
+		const spaced = /(^|\s)$/.test(markedText(out));
+		out.push(
+			cut && spaced && segment.type === "text"
+				? { type: "text", text: segment.text.replace(/^\s/, "") }
+				: segment
+		);
+		cut = false;
+	}
+	return normalize(out);
+};
+
 /** The draft without the spaces and blank lines at its end. */
 export const trimEnd = (segments: readonly Segment[]): Segment[] => {
 	const out = normalize(segments);

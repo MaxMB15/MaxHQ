@@ -120,6 +120,8 @@ pub struct State {
     pub users_write: bool,
     /// Whether a merge waits in a merge queue, leaving the PR open.
     pub queues_merges: bool,
+    /// What a GraphQL request as a user answers.
+    pub graphql: Value,
     /// How many GETs came back as 304.
     pub unchanged: usize,
     /// Every repo's webhooks, each with its `repo` as "owner/name" and its
@@ -298,6 +300,7 @@ impl Fake {
             users: HashMap::new(),
             users_write: true,
             queues_merges: false,
+            graphql: json!({ "data": {} }),
             unchanged: 0,
             hooks: Vec::new(),
             pings: Vec::new(),
@@ -1257,6 +1260,27 @@ impl State {
         login: &str,
         body: &[u8],
     ) -> Option<(u16, Value)> {
+        match (method, parts) {
+            ("POST", ["graphql"]) => return Some((200, self.graphql.clone())),
+            (
+                "POST",
+                ["repos", _, _, "actions", "jobs" | "runs", _, "rerun" | "rerun-failed-jobs"],
+            ) => {
+                return Some(if self.users_write {
+                    (201, json!({}))
+                } else {
+                    (
+                        403,
+                        json!({ "message": "Resource not accessible by integration" }),
+                    )
+                });
+            }
+            ("POST", ["repos", _, _, "issues", _, "comments"])
+            | ("POST", ["repos", _, _, "pulls", _, "comments", _, "replies"]) => {
+                return Some((201, json!({ "id": 1 })));
+            }
+            _ => {}
+        }
         let ["repos", _, _, "pulls", number, what] = parts else {
             return None;
         };

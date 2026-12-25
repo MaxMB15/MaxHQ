@@ -157,6 +157,7 @@ export const Picker = ({
 	fold = null,
 	tip = null,
 	search = null,
+	foot = null,
 	opens,
 	children,
 }: {
@@ -169,6 +170,8 @@ export const Picker = ({
 	tip?: ReactNode;
 	/** A search field at the top of its menu, or null for none. */
 	search?: PickerSearch | null;
+	/** What stays at the menu's end, under a list that scrolls. */
+	foot?: ReactNode;
 	opens?: PickerOpen;
 	children: ReactNode;
 }) => {
@@ -220,15 +223,17 @@ export const Picker = ({
 							<Menu.List className="min-h-0 flex-1 overflow-y-auto">
 								{children}
 							</Menu.List>
+							{foot}
 						</Menu.Popup>
 					) : (
 						<Menu.Popup
 							className={cn(
 								MENU_POPUP,
-								"max-h-[min(420px,var(--available-height))] overflow-y-auto"
+								"flex max-h-[min(420px,var(--available-height))] flex-col"
 							)}
 						>
-							{children}
+							<div className="min-h-0 overflow-y-auto">{children}</div>
+							{foot}
 						</Menu.Popup>
 					)}
 				</Menu.Positioner>
@@ -370,6 +375,9 @@ const SetupItem = ({ onSetup, apart }: { onSetup: () => void; apart: boolean }) 
  * the models whose name or ID has each word typed, as `filterModels` says,
  * and leaves out a group with none. `queued` marks the model picked for
  * later, and `switching` lists what you can do about it over the models.
+ * `foot` ends the menu, such as with what the agent's CLI needs, and `mark`
+ * puts a dot on the chip while there's something in it to know, which its
+ * tooltip says.
  */
 export const ModelPicker = ({
 	kind,
@@ -382,6 +390,8 @@ export const ModelPicker = ({
 	local,
 	queued = null,
 	switching = null,
+	foot,
+	mark = null,
 	opens,
 	onPick,
 	onSwitch,
@@ -396,6 +406,8 @@ export const ModelPicker = ({
 	local?: LocalMenu;
 	queued?: QueuedModel | null;
 	switching?: SwitchLook | null;
+	foot?: ReactNode;
+	mark?: string | null;
 	opens?: PickerOpen;
 	onPick?: (model: string, account?: AccountId) => void;
 	onSwitch?: (ask: SwitchAsk) => void;
@@ -422,7 +434,16 @@ export const ModelPicker = ({
 			label
 		) : (
 			<>
-				<Icon aria-hidden className="size-3 shrink-0" strokeWidth={2.4} />
+				<span className="relative shrink-0">
+					<Icon aria-hidden className="size-3" strokeWidth={2.4} />
+					{mark ? (
+						<span
+							aria-hidden
+							data-mark
+							className="absolute -top-[3px] -right-[3px] size-[5px] rounded-full bg-primary"
+						/>
+					) : null}
+				</span>
 				<span className={cn("truncate", cut && "min-w-[4ch]")}>{label}</span>
 			</>
 		);
@@ -430,10 +451,11 @@ export const ModelPicker = ({
 	// says less, and its full name once that gets cut short.
 	const id = model !== null && model !== label ? model : null;
 	const tip =
-		place === "footer" && (folded || id !== null) ? (
+		place === "footer" && (folded || id !== null || mark) ? (
 			<>
 				<span className="block">{label}</span>
 				{id !== null && <span className="block text-muted-foreground">{id}</span>}
+				{mark ? <span className="block">{mark}</span> : null}
 			</>
 		) : null;
 	if (!account || (choices.length === 0 && moves.length === 0) || !onPick) {
@@ -473,6 +495,7 @@ export const ModelPicker = ({
 			place={place}
 			fold={cut ? "shrink" : null}
 			tip={tip}
+			foot={foot}
 			opens={opens}
 			search={
 				searching

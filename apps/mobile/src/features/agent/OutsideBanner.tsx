@@ -10,6 +10,7 @@ import { StyleSheet, Text } from "react-native";
 import type { Agent } from "@maxhq/shared/bindings";
 import { finishedBanner } from "@maxhq/shared/agent-view/finished";
 import {
+	isServed,
 	MANUAL_NOTE,
 	movedNote,
 	type NotePart,
@@ -153,7 +154,13 @@ export const OutsideBanner = ({ agent, device }: { agent: Agent; device: string 
 	return (
 		<BannerBar>
 			<BannerCard
-				label={note.ended ? t("Terminal session ended") : t("Running in a terminal")}
+				label={
+					note.ended
+						? t("Terminal session ended")
+						: isServed(agent)
+							? note.title
+							: t("Running in a terminal")
+				}
 				title={note.title}
 				body={<Parts parts={note.body} />}
 				failure={failed?.state === "failed" ? failed.message : null}

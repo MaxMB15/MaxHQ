@@ -3122,6 +3122,24 @@
           ]
         },
         {
+          "description": "What a device found to clean up, for [`ClientMessage::CleanUp`].\nSince [`CLEAN_UP_SINCE`].",
+          "type": "object",
+          "properties": {
+            "list": {
+              "description": "The list as it stands now.",
+              "$ref": "#/$defs/CleanUpList"
+            },
+            "status": {
+              "type": "string",
+              "const": "clean_up"
+            }
+          },
+          "required": [
+            "status",
+            "list"
+          ]
+        },
+        {
           "description": "A device's turns per day, for [`ClientMessage::UsageDays`]. Since\nprotocol 73.",
           "type": "object",
           "properties": {
@@ -4453,6 +4471,17 @@
       "description": "The CLI an agent runs on.",
       "type": "object",
       "properties": {
+        "kept_by": {
+          "description": "What keeps the CLI running though the agent sat idle past the time\nafter which `maxd` stops it, to free its memory or to move the agent\nto `newer`. None while it isn't due.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CliKeeper"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "newer": {
           "description": "The version installed where the agent runs, when that's newer. The\nagent moves to it once its CLI starts again.",
           "type": [
@@ -6530,6 +6559,81 @@
         "label"
       ]
     },
+    "AutoMerge": {
+      "description": "Whether a PR's forge merges it by itself once what the forge asks for\nis there, such as its required checks.",
+      "oneOf": [
+        {
+          "description": "It doesn't, and you can have it do so.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "off"
+            }
+          },
+          "required": [
+            "state"
+          ]
+        },
+        {
+          "description": "It does.",
+          "type": "object",
+          "properties": {
+            "by": {
+              "description": "The login of whoever turned it on.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "method": {
+              "description": "How, where the forge says.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/MergeMethod"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "state": {
+              "type": "string",
+              "const": "on"
+            }
+          },
+          "required": [
+            "state"
+          ]
+        },
+        {
+          "description": "The repository's settings don't allow it.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "not_allowed"
+            }
+          },
+          "required": [
+            "state"
+          ]
+        },
+        {
+          "description": "Nothing the forge asks for is missing, so it has nothing to wait\nfor, even while a check that isn't required fails or runs.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "nothing_to_wait_for"
+            }
+          },
+          "required": [
+            "state"
+          ]
+        }
+      ]
+    },
     "AwayAsk": {
       "description": "A question the device that runs the MaxHQ app asks about an agent on\nanother device.",
       "type": "object",
@@ -7158,6 +7262,16 @@
             "null"
           ]
         },
+        "commits": {
+          "description": "The newest commits on its branch, the last one first, at most\n[`MAX_COMMITS`]. None from a reader before\n[`crate::message::CHANGES_LOOKS_SINCE`], in host `maxd` or a guest,\nwhich can't read one commit or leave whitespace out either.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/ChangesCommit"
+          }
+        },
         "deletions": {
           "description": "Lines deleted in all of them.",
           "type": "integer",
@@ -7213,6 +7327,29 @@
         "files_total",
         "additions",
         "deletions"
+      ]
+    },
+    "ChangesCommit": {
+      "description": "A commit you can look at by itself.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When it was made.",
+          "$ref": "#/$defs/Timestamp"
+        },
+        "id": {
+          "description": "The commit in full.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The first line of its message.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "at"
       ]
     },
     "ChangesRead": {
@@ -7294,6 +7431,42 @@
           "required": [
             "kind",
             "patches"
+          ]
+        }
+      ]
+    },
+    "CheckRerun": {
+      "description": "How a failed check runs again, with [`PullAction::Rerun`].",
+      "oneOf": [
+        {
+          "description": "By its ID, which only the `maxd` that asks the forge reads.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "The ID.",
+              "type": "string"
+            },
+            "state": {
+              "type": "string",
+              "const": "ready"
+            }
+          },
+          "required": [
+            "state",
+            "id"
+          ]
+        },
+        {
+          "description": "The GitHub App on the device that read it may only read Actions,\nand running a check again changes them.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "needs_permission"
+            }
+          },
+          "required": [
+            "state"
           ]
         }
       ]
@@ -7401,6 +7574,896 @@
           "description": "The checks couldn't be read, such as when a GitHub App's\ninstallation hasn't accepted the read permissions.",
           "type": "string",
           "const": "unknown"
+        }
+      ]
+    },
+    "CleanUpCheck": {
+      "description": "A check of what uses a worktree.",
+      "oneOf": [
+        {
+          "description": "Which processes run in it.",
+          "type": "string",
+          "const": "processes"
+        },
+        {
+          "description": "Which agents work in it, and which of them hold a test machine.",
+          "type": "string",
+          "const": "agents"
+        }
+      ]
+    },
+    "CleanUpDoing": {
+      "description": "What a device's clean-up is doing.",
+      "oneOf": [
+        {
+          "description": "Looking at the worktrees.",
+          "type": "string",
+          "const": "looking"
+        },
+        {
+          "description": "Measuring what they take.",
+          "type": "string",
+          "const": "measuring"
+        },
+        {
+          "description": "Removing worktrees, build folders or branches.",
+          "type": "string",
+          "const": "removing"
+        }
+      ]
+    },
+    "CleanUpLanded": {
+      "description": "Where a worktree's commits are safe: in the main branch, or in one that\ncarries them on.",
+      "oneOf": [
+        {
+          "description": "The branch `into` has them.",
+          "type": "object",
+          "properties": {
+            "into": {
+              "description": "The branch, such as `origin/main`.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "merged"
+            }
+          },
+          "required": [
+            "kind",
+            "into"
+          ]
+        },
+        {
+          "description": "Nothing was ever committed in it.",
+          "type": "object",
+          "properties": {
+            "into": {
+              "description": "The branch that has the commit it's on.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "nothing"
+            }
+          },
+          "required": [
+            "kind",
+            "into"
+          ]
+        },
+        {
+          "description": "Merging it into `into` would change nothing there, as after a squash.",
+          "type": "object",
+          "properties": {
+            "into": {
+              "description": "The branch.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "same"
+            }
+          },
+          "required": [
+            "kind",
+            "into"
+          ]
+        },
+        {
+          "description": "The main branch doesn't have them, and another branch on the remote\ndoes, where the work went on. They're safe, and not finished.",
+          "type": "object",
+          "properties": {
+            "by": {
+              "description": "That branch, such as `origin/next-step`.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "carried"
+            }
+          },
+          "required": [
+            "kind",
+            "by"
+          ]
+        },
+        {
+          "description": "Its pull request merged with exactly these commits.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "pull"
+            },
+            "number": {
+              "description": "Its number.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "number"
+          ]
+        }
+      ]
+    },
+    "CleanUpList": {
+      "description": "What a device found to clean up.",
+      "type": "object",
+      "properties": {
+        "branches": {
+          "description": "The merged branches no worktree has checked out, by repository.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MergedBranches"
+          }
+        },
+        "confirmed": {
+          "description": "Whether you confirmed a list, so what's certain goes by itself.",
+          "type": "boolean"
+        },
+        "free": {
+          "description": "Bytes free on the disk that holds MaxHQ's own folder.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "looked_at": {
+          "description": "When it last looked at everything, or none before the first time.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "removed": {
+          "description": "What was removed lately, newest first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CleanedUp"
+          }
+        },
+        "stayed": {
+          "description": "What you asked to remove last that stayed, each with why.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CleanUpStayed"
+          }
+        },
+        "working": {
+          "description": "What it's doing now, if anything.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CleanUpWork"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "worktrees": {
+          "description": "The worktrees, without the ones whose folder is gone.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CleanUpWorktree"
+          }
+        }
+      },
+      "required": [
+        "confirmed",
+        "worktrees",
+        "branches",
+        "removed",
+        "stayed"
+      ]
+    },
+    "CleanUpMode": {
+      "description": "How much a device cleans up by itself.",
+      "oneOf": [
+        {
+          "description": "What it's certain of goes by itself, once you confirmed the first\nlist. The rest is suggested.",
+          "type": "string",
+          "const": "automatic"
+        },
+        {
+          "description": "Everything is suggested, and nothing goes unless you say so.",
+          "type": "string",
+          "const": "suggest"
+        },
+        {
+          "description": "It doesn't look.",
+          "type": "string",
+          "const": "off"
+        }
+      ]
+    },
+    "CleanUpReason": {
+      "description": "Something to know about a worktree.",
+      "oneOf": [
+        {
+          "description": "A process runs in it, or from it.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "process"
+            },
+            "name": {
+              "description": "Its name.",
+              "type": "string"
+            },
+            "pid": {
+              "description": "Its process ID.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "since": {
+              "description": "When it started.",
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "pid",
+            "since"
+          ]
+        },
+        {
+          "description": "An agent works in it.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "agent"
+            },
+            "title": {
+              "description": "The agent's title.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "title"
+          ]
+        },
+        {
+          "description": "MaxHQ couldn't check whether anything uses it, so it counts as used.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "unchecked"
+            },
+            "reason": {
+              "description": "Why, as part of a sentence.",
+              "type": "string"
+            },
+            "what": {
+              "description": "What it couldn't check.",
+              "$ref": "#/$defs/CleanUpCheck"
+            }
+          },
+          "required": [
+            "kind",
+            "what",
+            "reason"
+          ]
+        },
+        {
+          "description": "Git has it locked, by something that still runs or a person.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "locked"
+            },
+            "reason": {
+              "description": "The reason the lock gives, which may be empty.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ]
+        },
+        {
+          "description": "It changed within the days the settings say.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "recent"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "It has changes that aren't committed.",
+          "type": "object",
+          "properties": {
+            "files": {
+              "description": "How many files, new ones included.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "changed"
+            }
+          },
+          "required": [
+            "kind",
+            "files"
+          ]
+        },
+        {
+          "description": "Git was told not to look at files in it, so changes to them don't\nshow.",
+          "type": "object",
+          "properties": {
+            "files": {
+              "description": "How many.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "hidden"
+            }
+          },
+          "required": [
+            "kind",
+            "files"
+          ]
+        },
+        {
+          "description": "A merge, a rebase or the like isn't finished.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "under_way"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "The main branch doesn't have its commits.",
+          "type": "object",
+          "properties": {
+            "commits": {
+              "description": "How many of them.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "not_merged"
+            }
+          },
+          "required": [
+            "kind",
+            "commits"
+          ]
+        },
+        {
+          "description": "Its commits are on no branch, so they'd be lost.",
+          "type": "object",
+          "properties": {
+            "commits": {
+              "description": "How many of them.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "no_branch"
+            }
+          },
+          "required": [
+            "kind",
+            "commits"
+          ]
+        },
+        {
+          "description": "It holds another worktree or repository.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "holds"
+            },
+            "names": {
+              "description": "The folders in it, at most [`MAX_CLEAN_UP_NAMES`].",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "names"
+          ]
+        },
+        {
+          "description": "MaxHQ couldn't tell.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "description": "Why, as a sentence.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ]
+        },
+        {
+          "description": "It holds files git ignores that no build made and the main checkout\ndoesn't have as well. They'd go with it.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "ignored_files"
+            },
+            "more": {
+              "description": "How many more there are.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "names": {
+              "description": "Their names, at most [`MAX_CLEAN_UP_NAMES`].",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "names",
+            "more"
+          ]
+        },
+        {
+          "description": "Its branch has an open pull request.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "pull_open"
+            },
+            "number": {
+              "description": "The pull request's number.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "number"
+          ]
+        },
+        {
+          "description": "Its pull request was closed without merging.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "pull_closed"
+            },
+            "number": {
+              "description": "The pull request's number.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "number"
+          ]
+        },
+        {
+          "description": "Changes were stashed on its branch. They stay in the repository.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "stashed"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "The lock on it is from a process that's gone.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "lock_left"
+            },
+            "reason": {
+              "description": "The reason the lock gives.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ]
+        },
+        {
+          "description": "The repository has no remote, so its commits are only here.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "no_remote"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "No tool's own folder holds it, so you may have made it yourself.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "by_hand"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "CleanUpSettings": {
+      "description": "When a device cleans up after finished work.",
+      "type": "object",
+      "properties": {
+        "after_days": {
+          "description": "How many days nothing in a worktree may have changed before it\ncounts as finished, within [`CLEAN_UP_DAYS`].",
+          "type": "integer",
+          "format": "uint16",
+          "default": 3,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "build_days": {
+          "description": "How many days nothing in a worktree that isn't finished may have\nchanged before clearing its build folders is suggested, within\n[`CLEAN_UP_DAYS`].",
+          "type": "integer",
+          "format": "uint16",
+          "default": 14,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "mode": {
+          "description": "How much goes by itself.",
+          "$ref": "#/$defs/CleanUpMode",
+          "default": "automatic"
+        },
+        "notice_gb": {
+          "description": "How many gigabytes there have to be to clean up before a notice says\nso, within [`CLEAN_UP_NOTICE_GB`].",
+          "type": "integer",
+          "format": "uint16",
+          "default": 10,
+          "maximum": 65535,
+          "minimum": 0
+        }
+      }
+    },
+    "CleanUpStanding": {
+      "description": "Where a worktree stands, from the freest to go to the one that's held\nback the most.",
+      "oneOf": [
+        {
+          "description": "Finished beyond doubt and made by a tool, so it may go by itself.",
+          "type": "string",
+          "const": "certain"
+        },
+        {
+          "description": "Finished, and yours to say.",
+          "type": "string",
+          "const": "suggested"
+        },
+        {
+          "description": "Not finished as far as MaxHQ can tell. It never removes one.",
+          "type": "string",
+          "const": "look_first"
+        },
+        {
+          "description": "Something uses it, or did lately.",
+          "type": "string",
+          "const": "in_use"
+        }
+      ]
+    },
+    "CleanUpStayed": {
+      "description": "A worktree or branch that stayed.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The worktree's folder or the branch's name.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why, as a sentence.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "reason"
+      ]
+    },
+    "CleanUpWork": {
+      "description": "Work that goes on after an answer.",
+      "type": "object",
+      "properties": {
+        "done": {
+          "description": "How many worktrees or branches are done.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "total": {
+          "description": "How many there are, or 0 while that isn't known.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "what": {
+          "description": "What it's doing.",
+          "$ref": "#/$defs/CleanUpDoing"
+        }
+      },
+      "required": [
+        "what",
+        "done",
+        "total"
+      ]
+    },
+    "CleanUpWorktree": {
+      "description": "One worktree and where it stands.",
+      "type": "object",
+      "properties": {
+        "branch": {
+          "description": "The branch it has checked out, or none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "build_bytes": {
+          "description": "Bytes of those that a build made, once measured.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "bytes": {
+          "description": "Bytes in it, once measured.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "changed_at": {
+          "description": "When something in it last changed, as far as git's own files and its\ntop folder say.",
+          "$ref": "#/$defs/Timestamp"
+        },
+        "clear_builds": {
+          "description": "Whether clearing its build folders is worth suggesting.",
+          "type": "boolean"
+        },
+        "commit": {
+          "description": "The commit it's on.",
+          "type": "string"
+        },
+        "kept": {
+          "description": "Whether you said to leave it alone.",
+          "type": "boolean"
+        },
+        "landed": {
+          "description": "Where its commits are safe, if they are.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CleanUpLanded"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "path": {
+          "description": "Its folder.",
+          "type": "string"
+        },
+        "reasons": {
+          "description": "What else there is to know about it, what matters most first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CleanUpReason"
+          }
+        },
+        "repo": {
+          "description": "The repository's main folder.",
+          "type": "string"
+        },
+        "said_done": {
+          "description": "Whether an agent said it's done with it.",
+          "type": "boolean"
+        },
+        "standing": {
+          "description": "Where it stands.",
+          "$ref": "#/$defs/CleanUpStanding"
+        }
+      },
+      "required": [
+        "path",
+        "repo",
+        "commit",
+        "standing",
+        "reasons",
+        "changed_at",
+        "clear_builds",
+        "said_done",
+        "kept"
+      ]
+    },
+    "CleanedUp": {
+      "description": "What a device removed.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When it went.",
+          "$ref": "#/$defs/Timestamp"
+        },
+        "branch": {
+          "description": "Its branch, or none when it had none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "by_itself": {
+          "description": "Whether it went by itself.",
+          "type": "boolean"
+        },
+        "bytes": {
+          "description": "Bytes it took, when they were measured.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "commit": {
+          "description": "The commit it was on.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Names it for [`CleanUpCall::BringBack`].",
+          "type": "string"
+        },
+        "path": {
+          "description": "The worktree's folder, or none for a deleted branch.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "repo": {
+          "description": "The repository's main folder.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "at",
+        "repo",
+        "commit",
+        "by_itself"
+      ]
+    },
+    "CliKeeper": {
+      "description": "What keeps an idle agent's CLI running past its time.",
+      "oneOf": [
+        {
+          "description": "A turn that has gone on without a word for that long.",
+          "type": "string",
+          "const": "turn"
+        },
+        {
+          "description": "A prompt or a card that waits on you.",
+          "type": "string",
+          "const": "prompt"
+        },
+        {
+          "description": "A sub-agent that works.",
+          "type": "string",
+          "const": "sub_agent"
+        },
+        {
+          "description": "A command or monitor the agent left running in the background, such\nas a dev server, which would end with the CLI.",
+          "type": "string",
+          "const": "command"
+        },
+        {
+          "description": "A wakeup or cron job the agent set, which only the running CLI\nstarts.",
+          "type": "string",
+          "const": "schedule"
+        },
+        {
+          "description": "A message or action on its way to the agent.",
+          "type": "string",
+          "const": "message"
+        },
+        {
+          "description": "You look at the agent. It keeps a CLI only from the stop that frees\nmemory.",
+          "type": "string",
+          "const": "viewer"
+        },
+        {
+          "description": "Anything else, which `maxd`'s log names.",
+          "type": "string",
+          "const": "other"
         }
       ]
     },
@@ -9718,6 +10781,24 @@
           ]
         },
         {
+          "description": "See [`DeviceSettings::every_project`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "every_project"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
+        },
+        {
           "description": "See [`DeviceSettings::dispatcher_acts`].",
           "type": "object",
           "properties": {
@@ -10144,6 +11225,42 @@
             "field",
             "value"
           ]
+        },
+        {
+          "description": "See [`DeviceSettings::chatgpt_sessions`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "chatgpt_sessions"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
+        },
+        {
+          "description": "See [`DeviceSettings::clean_up`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "clean_up"
+            },
+            "value": {
+              "description": "What it becomes.",
+              "$ref": "#/$defs/CleanUpSettings"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
         }
       ]
     },
@@ -10180,6 +11297,11 @@
           "maximum": 65535,
           "minimum": 0
         },
+        "chatgpt_sessions": {
+          "description": "Whether this device shows the Codex sessions that run in the ChatGPT\ndesktop app, as it shows those in terminals and editors. Chats in no\nproject never show. A `maxd` from before\n[`crate::message::CHATGPT_SESSIONS_SINCE`] leaves it out, and shows\nnone on a Mac.",
+          "type": "boolean",
+          "default": true
+        },
         "checkout_folder": {
           "description": "The folder that new checkouts go in when a move makes one here,\nabsolute or starting with `~`, or none for the one your other\ncheckouts are in. A\n`maxd` from before [`crate::message::MOVE_MAKES_SINCE`] leaves it\nout, and makes none.",
           "type": [
@@ -10210,6 +11332,10 @@
           "description": "Whether this device takes a Claude setup-token: stores it and hands\nit to Claude Code agents when they start. It's meant for personal\nuse and is off unless you turn it on; signing in with `claude` on\nthe device needs no token. A `maxd` from before this leaves it out,\nand always takes one.",
           "type": "boolean",
           "default": false
+        },
+        "clean_up": {
+          "description": "When worktrees with finished work go from this device, and how much\nof that happens by itself. A `maxd` from before\n[`crate::message::CLEAN_UP_SINCE`] leaves it out and removes none. A\nsetting of its own, so an older app saving [`Self::worktrees`] can't\nturn it back on.",
+          "$ref": "#/$defs/CleanUpSettings"
         },
         "cli_updates": {
           "description": "Whether each agent CLI updates by itself, the versions it leaves\nout, and when an idle agent on an old one moves to the new. A `maxd`\nfrom before [`crate::message::CLI_UPDATES_SINCE`] leaves it out and\nupdates none by itself, though it reads as the defaults here. Its\n[`DeviceSettings::tool_updates`] say which it may update.",
@@ -10256,6 +11382,11 @@
           "description": "Whether the dispatcher makes safe changes at once, such as renaming\nan agent or turning a task off. Off makes every change a plan item\nyou confirm. Deleting, stopping a busy agent and granting a\npermission ask either way. A `maxd` from before\n[`crate::message::DISPATCHER_ADMIN_SINCE`] leaves it out, and its\ndispatcher only plans.",
           "type": "boolean",
           "default": true
+        },
+        "every_project": {
+          "description": "Whether the sidebar lists every folder an agent ran in on this\ndevice as a project, rather than only yours, as\n[`HiddenProjects::own`] has them. A `maxd` from before\n[`crate::message::OWN_PROJECTS_SINCE`] leaves it out and lists every\none.",
+          "type": "boolean",
+          "default": false
         },
         "gitlab": {
           "description": "How often `maxd` reads its GitLab hosts' merge requests and how\nmuch of each rate window it leaves for you. A `maxd` from before\n[`crate::message::GITLAB_SINCE`] leaves it out, which reads as the\ndefaults.",
@@ -13603,12 +14734,22 @@
       ]
     },
     "HiddenProjects": {
-      "description": "The projects you hid from the sidebar, as one device's `maxd` keeps\nthem. Clients hide a project on the Mac's `maxd` and treat a project\nany device lists as hidden, on every device it's on. It still shows\nwhile one of its agents needs something.",
+      "description": "The projects you hid from the sidebar, as one device's `maxd` keeps\nthem, with the ones that are yours there. Clients hide a project on the\nMac's `maxd` and treat a project any device lists as hidden, on every\ndevice it's on. It still shows while one of its agents needs something.\nA project any device lists as yours is yours on every device too.",
       "type": "object",
       "properties": {
         "device": {
           "description": "The device that keeps the list.",
           "$ref": "#/$defs/DeviceId"
+        },
+        "own": {
+          "description": "The projects that are yours, which the sidebar lists. The other ones\nan agent ran in gather under Other places. None when the device lists\nevery project: its [`DeviceSettings::every_project`] is on, or its\n`maxd` is from before [`crate::message::OWN_PROJECTS_SINCE`].",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/OwnProject"
+          }
         },
         "projects": {
           "description": "The hidden projects.",
@@ -15886,6 +17027,24 @@
         }
       ]
     },
+    "MainFolder": {
+      "description": "The main folder of the checkout a [`Workspace`] is part of.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "Its absolute path on the device.",
+          "type": "string"
+        },
+        "worktree": {
+          "description": "Whether the workspace is in a linked git worktree of it, not in the\nmain folder itself.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "worktree"
+      ]
+    },
     "MakeAsk": {
       "description": "What the device that runs the MaxHQ app asks of the one an agent goes to,\nto find out what it could make.",
       "type": "object",
@@ -16408,6 +17567,45 @@
           "type": "string",
           "const": "unknown"
         }
+      ]
+    },
+    "MergedBranch": {
+      "description": "A branch whose every commit is in the remote's main branch.",
+      "type": "object",
+      "properties": {
+        "commit": {
+          "description": "The commit it's at.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "commit"
+      ]
+    },
+    "MergedBranches": {
+      "description": "The merged branches of a repository that no worktree has checked out.",
+      "type": "object",
+      "properties": {
+        "branches": {
+          "description": "The branches, at most [`MAX_CLEAN_UP_PICKS`].",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MergedBranch"
+          }
+        },
+        "repo": {
+          "description": "The repository's main folder.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo",
+        "branches"
       ]
     },
     "MissingAccess": {
@@ -18695,6 +19893,11 @@
           "description": "An update of an agent CLI brought new models, or an automatic one\nfailed. It's about no agent: the title names the CLI and the device,\nthe summary says what happened, and [`Notice::cli_update`] holds the\ndetails. Since [`crate::message::CLI_UPDATES_SINCE`]; an older client\ngets none from the log.",
           "type": "string",
           "const": "cli_update"
+        },
+        {
+          "description": "The device cleaned up after finished work, or found enough of it to\nsay so. It's about no agent: the title names the device and the\nsummary says what. Since [`crate::message::CLEAN_UP_SINCE`]; an older\nclient gets none from the log.",
+          "type": "string",
+          "const": "clean_up"
         }
       ]
     },
@@ -18884,6 +20087,35 @@
         "departure",
         "vendor",
         "label"
+      ]
+    },
+    "OwnProject": {
+      "description": "A project of yours, and who made it one.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "When it was added.",
+          "$ref": "#/$defs/Timestamp"
+        },
+        "by": {
+          "description": "The agent, task or access key that added it for you, or none when\nyou did.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Actor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "project": {
+          "description": "The project.",
+          "$ref": "#/$defs/ProjectId"
+        }
+      },
+      "required": [
+        "project",
+        "at"
       ]
     },
     "PackState": {
@@ -20375,6 +21607,13 @@
               "description": "The device it starts on.",
               "$ref": "#/$defs/DeviceId"
             },
+            "files": {
+              "description": "The request's files its first message hands on, for the plan's\ncard. The agent gets copies of its own once the item runs. None\nbefore [`crate::message::DISPATCHER_FILES_SINCE`].",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/AttachmentRef"
+              }
+            },
             "spec": {
               "description": "What it should be.",
               "$ref": "#/$defs/AgentSpec"
@@ -20402,8 +21641,26 @@
               "description": "The device the agent is on.",
               "$ref": "#/$defs/DeviceId"
             },
+            "files": {
+              "description": "The request's files it hands on, as in [`Self::StartAgent`].",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/AttachmentRef"
+              }
+            },
+            "input": {
+              "description": "The message as it goes, when it hands on something from the\nrequest, such as a file or a quote. None before\n[`crate::message::DISPATCHER_FILES_SINCE`].",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/UserInput"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "text": {
-              "description": "The message.",
+              "description": "The message, as the dispatcher wrote it.",
               "type": "string"
             },
             "type": {
@@ -21293,6 +22550,17 @@
           "description": "The check's name, or a status's context.",
           "type": "string"
         },
+        "rerun": {
+          "description": "How it runs again, for a failed one its forge can run again. A\ncheck of another service has none, and neither has any from a\n`maxd` before [`crate::message::PULL_ACTS_SINCE`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CheckRerun"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "state": {
           "description": "How it stands.",
           "$ref": "#/$defs/CheckState"
@@ -21348,6 +22616,17 @@
             "null"
           ]
         },
+        "thread": {
+          "description": "The thread it's in, none for one on GitHub's conversation and from a\n`maxd` before [`crate::message::PULL_ACTS_SINCE`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PullThread"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "url": {
           "description": "Its page on its forge.",
           "type": "string"
@@ -21365,6 +22644,17 @@
       "description": "A PR as the viewer shows it.",
       "type": "object",
       "properties": {
+        "auto_merge": {
+          "description": "Whether its forge merges it by itself, while it's open. None from a\n`maxd` before [`crate::message::PULL_ACTS_SINCE`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AutoMerge"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "body": {
           "description": "Its description, as Markdown.",
           "type": [
@@ -21734,6 +23024,26 @@
         "key",
         "pull",
         "agents"
+      ]
+    },
+    "PullThread": {
+      "description": "The thread a comment is in: one on a line of the diff or, on GitLab,\nany.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Its ID, which a reply and resolving name. Only the `maxd` that asks\nthe forge reads it.",
+          "type": "string"
+        },
+        "resolved": {
+          "description": "Whether it's resolved, or none for one that can't be.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id"
       ]
     },
     "PullWatch": {
@@ -30416,6 +31726,17 @@
         "location": {
           "description": "Where the checkout lives on that device.",
           "$ref": "#/$defs/WorkspaceLocation"
+        },
+        "main": {
+          "description": "The main folder of the checkout this folder is part of: the main\ncheckout of a linked git worktree, or the top of the checkout a\nfolder is in. None for a main folder itself, for a folder outside any\ncheckout and for a container, and from a `maxd` before\n[`crate::message::OWN_PROJECTS_SINCE`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MainFolder"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "managed": {
           "description": "Set only for workspaces MaxHQ made and runs.",

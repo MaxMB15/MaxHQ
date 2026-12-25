@@ -2,12 +2,30 @@
 // Copyright (c) 2026 Max Boksem
 
 //! Reads what git printed: the changed files from `git diff -z --raw
-//! --numstat`, and each file's part of a patch.
+//! --numstat`, each file's part of a patch, and a branch's commits.
 
 use std::collections::HashMap;
 
-use maxhq_protocol::changes::{ChangedFile, ChangedPath};
+use maxhq_protocol::changes::{ChangedFile, ChangedPath, ChangesCommit};
 use maxhq_protocol::pulls::PullFileStatus;
+use maxhq_protocol::time::Timestamp;
+
+/// The commits in what `git rev-list --format=%H%x00%ct%x00%s` printed. Git
+/// puts a line of its own before each, which has no NUL.
+pub(super) fn commits(listed: &str) -> Vec<ChangesCommit> {
+    listed
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.splitn(3, '\0');
+            let (id, at, title) = (parts.next()?, parts.next()?, parts.next()?);
+            Some(ChangesCommit {
+                id: id.to_owned(),
+                title: title.to_owned(),
+                at: Timestamp(at.parse::<u64>().ok()?.saturating_mul(1_000)),
+            })
+        })
+        .collect()
+}
 
 /// The changed files in what `git diff -z --raw --numstat` printed. The
 /// raw records come first and say how each file changed, and the counts

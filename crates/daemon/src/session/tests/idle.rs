@@ -49,12 +49,12 @@ pub(super) async fn idle_claude(h: &mut Harness) -> (AgentId, SessionId) {
 }
 
 /// Moves the clock on by `minutes`.
-fn wait(h: &Harness, minutes: u64) {
+pub(super) fn wait(h: &Harness, minutes: u64) {
     h.clock.advance(Duration::from_secs(minutes * 60));
 }
 
 /// Moves the clock on by `minutes` and checks the CLI still runs.
-async fn still_runs(h: &Harness, session: SessionId, minutes: u64, why: &str) {
+pub(super) async fn still_runs(h: &Harness, session: SessionId, minutes: u64, why: &str) {
     wait(h, minutes);
     tokio::time::sleep(QUIET).await;
     assert!(h.holders.stops(session).is_empty(), "{why}");
@@ -130,7 +130,7 @@ async fn a_point_picked_while_the_cli_is_stopped_waits_for_its_next_start() {
 }
 
 /// Asks to restart `agent`'s CLI now.
-async fn restart_cli(h: &mut Harness, agent: AgentId) -> ActionOutcome {
+pub(super) async fn restart_cli(h: &mut Harness, agent: AgentId) -> ActionOutcome {
     h.act(|key| ClientMessage::RestartCli { key, agent }).await
 }
 

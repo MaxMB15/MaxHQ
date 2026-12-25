@@ -1861,6 +1861,7 @@ mod tests {
                 of: crate::changes::ChangesOf::Uncommitted,
                 part: crate::changes::ChangesPart::Files,
                 trusted: None,
+                ignore_space: false,
             },
         };
         assert_eq!(read.since(), 14);
@@ -2056,6 +2057,7 @@ mod tests {
                         of: crate::changes::ChangesOf::Uncommitted,
                         part: crate::changes::ChangesPart::Files,
                         trusted: None,
+                        ignore_space: false,
                     },
                 },
             ),

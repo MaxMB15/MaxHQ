@@ -235,6 +235,9 @@ export const LOGIN_STEPS: Record<LoginPage, LoginSteps> = {
 				t(
 					'An App made before MaxHQ watched for runs that wait for your review still works without that. To add it, open the App\'s page on GitHub and tick "Enable Device Flow", then under Permissions & events set Actions to "Read-only" and Deployments to "Read and write", and save. Then accept the request under Settings, Applications, Installed GitHub Apps, Configure.'
 				),
+				t(
+					'To run failed checks again from MaxHQ, set Actions to "Read and write" on that page and accept the request. Agents\' tokens still only read Actions.'
+				),
 			];
 		},
 	},

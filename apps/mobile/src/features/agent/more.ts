@@ -41,9 +41,11 @@ import {
 import { canMove } from "@maxhq/shared/agent-view/move-agent";
 import { queuedModel, type SwitchLook, switchLook } from "@maxhq/shared/agent-view/switching";
 import type {
+	Account,
 	AccountId,
 	Agent,
 	AgentPermission,
+	DeviceId,
 	PermissionMode,
 	SwitchAsk,
 	Timestamp,
@@ -52,6 +54,7 @@ import { filesText } from "@maxhq/shared/changes/look";
 import type { CommandOffers } from "@maxhq/shared/composer/commands";
 import { attempt } from "@maxhq/shared/composer/send";
 import type { ActionResult } from "@maxhq/shared/data/source";
+import { type CliRow, newerCli, oldCliNote } from "@maxhq/shared/fleet/clis";
 import { shownPulls } from "@maxhq/shared/pulls/links";
 import { type AutoConsent, whenModeAllowed } from "@maxhq/shared/settings/auto-mode";
 import { needsSwitch } from "@maxhq/shared/settings/phones";
@@ -401,18 +404,76 @@ export const switchSheet = (look: SwitchLook, ask: (ask: SwitchAsk) => void): Sh
 	sections: [{ choices: switchChoices(look, ask) }],
 });
 
+/** What the model page can do about the CLI that lists the models. */
+export type CliActs = {
+	/** Whether the Mac lets this phone update it. */
+	readonly lets: boolean;
+	readonly update: (row: CliRow) => void;
+	/** Opens the CLIs page, which says how to update one MaxHQ can't. */
+	readonly open: (device: DeviceId) => void;
+	/** Restarts the agent's CLI on the installed version, now or as `ask` has its switch do. */
+	readonly restart: (ask: SwitchAsk | null) => void;
+};
+
+/**
+ * What the model page says about the CLI: that a newer one is out, which
+ * may bring the model you miss, and that the agent's own is older than the
+ * one installed. Nothing while both are current.
+ */
+const cliChoices = (
+	view: ViewState,
+	agent: Agent,
+	account: Account | undefined,
+	acts: CliActs
+): Choice[] => {
+	const newer = account ? newerCli(view, account, agent.workspace) : null;
+	const old = oldCliNote(view, agent);
+	const choices: Choice[] = [];
+	if (newer) {
+		const { row, text } = newer;
+		const updating = row.status.tone === "busy";
+		choices.push(
+			row.canUpdate || updating
+				? {
+						label: t("Update {{label}}", { label: row.label }),
+						detail: updating ? row.status.text : text,
+						disabled: updating || !acts.lets,
+						...(acts.lets ? {} : { note: t(NEEDS_SWITCH) }),
+						pick: () => acts.update(row),
+					}
+				: {
+						label: t("See how to update"),
+						detail: text,
+						pick: () => acts.open(row.device),
+					}
+		);
+	}
+	if (old) {
+		const { label, off, ask } = old.restart;
+		choices.push({
+			label,
+			detail: off ? `${old.text} ${off}` : old.text,
+			disabled: off !== null,
+			pick: () => acts.restart(ask),
+		});
+	}
+	return choices;
+};
+
 /**
  * The model page: the models the agent's account can run, with the one it
  * runs checked and the default marked, then the accounts it can move to in
  * a group of their own. Each of those opens its models in place. A model
  * picked for when the turn ends is marked, with what you can do about it in
- * a group of its own first.
+ * a group of its own first. Last, what there is to say about the CLI that
+ * lists the models.
  */
 export const modelSheet = (
 	view: ViewState,
 	agent: Agent,
 	pick: (model: string, account?: AccountId) => void,
-	ask: (ask: SwitchAsk) => void
+	ask: (ask: SwitchAsk) => void,
+	acts: CliActs
 ): SheetPage => {
 	const account = agent.account ? view.tables.account.get(agent.account) : undefined;
 	const models = modelsOf(view, account);
@@ -422,6 +483,7 @@ export const modelSheet = (
 	const queued = queuedModel(agent);
 	const own = queued?.account === null ? queued : null;
 	const switching = switchLook(view, agent);
+	const cli = cliChoices(view, agent, account, acts);
 	return {
 		title: t("Model"),
 		subtitle: account
@@ -469,6 +531,7 @@ export const modelSheet = (
 						},
 					]
 				: []),
+			...(cli.length > 0 ? [{ choices: cli }] : []),
 		],
 	};
 };

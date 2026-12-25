@@ -14,15 +14,14 @@ use std::sync::Arc;
 
 use maxhq_core::agents::user_permission;
 use maxhq_core::forge::RepoRef;
-use maxhq_core::pill_text::Carried;
 use maxhq_core::tools::admin;
 use maxhq_core::tools::dispatch::{Aim, Repo, Start, Step, Submit, MAX_ITEMS};
 use maxhq_core::tools::tasks::NewAgent;
 use maxhq_core::tools::Call;
 use maxhq_core::{context, schedule, the_device, this_device};
 use maxhq_protocol::dispatch::{Dispatcher, Plan, PlanItem, PlanOutcome, PlanStep, PlanTarget};
-use maxhq_protocol::ids::WorkspaceId;
 use maxhq_protocol::ids::{AccountId, AgentId, DeviceId, IdempotencyKey, SessionId, TaskId};
+use maxhq_protocol::ids::{ProjectId, WorkspaceId};
 use maxhq_protocol::message::{
     ActionOutcome, AgentPlace, AgentSpec, ClientMessage, SendMode, UserInput,
 };
@@ -59,6 +58,11 @@ const MAC_ONLY: &str = concat!(
     this_device!(),
     " only, except a move."
 );
+
+/// Why a scheduled task can't have one of a request's files in its prompt.
+const NO_TASK_FILES: &str = "A scheduled task's prompt can't carry a file from the request. Put \
+                             what each run needs from it in the prompt's words, or start an \
+                             agent with the file and aim the task at it.";
 
 /// How the dispatcher uses what `list_targets` shows of this device.
 const TARGETS_HERE: &str = concat!(
@@ -132,8 +136,6 @@ pub(super) struct Dispatch {
     pub(super) run: Option<Run>,
     /// The changes it makes at once.
     pub(super) admin: Admin,
-    /// The pills in the conversation's requests, which its plans hand on.
-    pub(super) carried: Carried,
     /// Where a project's PRs are read.
     pub(super) pulls: Option<Arc<dyn PullSource>>,
     /// Its conversations, each a chat.
@@ -192,14 +194,20 @@ pub(super) fn plan_message(
             let message = ClientMessage::StartAgent { key, spec: *spec };
             (message, Waited::Start)
         }
-        PlanStep::SendMessage { agent, text, .. } => {
+        PlanStep::SendMessage {
+            agent, text, input, ..
+        } => {
+            let mut input = input.map_or_else(
+                || UserInput {
+                    text,
+                    attachments: Vec::new(),
+                    refs: Vec::new(),
+                },
+                |input| *input,
+            );
             // It reads as the dispatcher's, sent for you, so the agent
             // doesn't take what it says as your own words.
-            let input = UserInput {
-                text: super::agent_tools::mark(super::agent_tools::FOR_YOU, &text),
-                attachments: Vec::new(),
-                refs: Vec::new(),
-            };
+            input.text = super::agent_tools::mark(super::agent_tools::FOR_YOU, &input.text);
             let message = ClientMessage::SendInput {
                 key,
                 agent,
@@ -337,6 +345,7 @@ impl Manager {
                 account,
                 new,
                 refs,
+                attachments,
                 ..
             } => {
                 if self.clients.get(&conn).is_some_and(|viewer| viewer.person) {
@@ -344,7 +353,7 @@ impl Manager {
                 }
                 let input = UserInput {
                     text,
-                    attachments: Vec::new(),
+                    attachments,
                     refs,
                 };
                 self.ask_dispatcher(key, input, account, new)
@@ -362,8 +371,7 @@ impl Manager {
     }
 
     /// Sends the conversation a request, or starts a new one under
-    /// `account` with it: when asked, or when the account changed. The
-    /// conversation keeps the request's pills for its plans.
+    /// `account` with it: when asked, or when the account changed.
     pub(super) fn ask_dispatcher(
         &mut self,
         key: IdempotencyKey,
@@ -381,6 +389,9 @@ impl Manager {
             return Some(refused("Type a request first."));
         }
         if let Err(reason) = context::check(&input.text, &input.refs, &input.attachments) {
+            return Some(refused(reason));
+        }
+        if let Err(reason) = self.find_attachments(&input.attachments, None) {
             return Some(refused(reason));
         }
         if self.dispatcher.starting.is_some() {
@@ -407,7 +418,6 @@ impl Manager {
         });
         let new = self.route_chat(key, &input, current, new);
         if let Some(agent) = current.filter(|_| !new) {
-            self.dispatcher.carried.keep(&input.refs);
             let send = ClientMessage::SendInput {
                 key,
                 agent,
@@ -421,8 +431,6 @@ impl Manager {
             self.message(NO_CONN, ClientMessage::StopAgent { key: stop, agent });
         }
         self.dispatcher.plan = None;
-        self.dispatcher.carried = Carried::default();
-        self.dispatcher.carried.keep(&input.refs);
         self.dispatcher.starting = Some(key);
         self.publish_dispatcher();
         let spec = AgentSpec {
@@ -512,7 +520,7 @@ impl Manager {
         };
         // Set first, since a request may finish before it returns.
         run.waiting = Some((key, waited));
-        self.message(NO_CONN, message);
+        self.send_step(key, message);
     }
 
     /// Ends the running plan, with why its last item failed.
@@ -630,6 +638,16 @@ impl Manager {
             |_| Vec::new(),
             |trees| trees.into_iter().map(|(path, _)| path).collect(),
         );
+        // Your projects first, and in each its main folders first.
+        let own = match self.hub.get(&EntityKey::HiddenProjects(self.device)) {
+            Some(Entity::HiddenProjects(lists)) => lists.own,
+            _ => None,
+        };
+        let yours = |project: ProjectId| {
+            (own.as_ref()).is_none_or(|own| own.iter().any(|one| one.project == project))
+        };
+        projects.sort_by_key(|project| !yours(project.id));
+        workspaces.sort_by_key(|workspace| workspace.main.is_some());
         let projects: Vec<Value> = projects
             .iter()
             .map(|project| {
@@ -642,6 +660,7 @@ impl Manager {
                     "project": project.id,
                     "name": project.name,
                     "repo": project.repo,
+                    "yours": yours(project.id),
                     "workspaces": checkouts,
                 })
             })
@@ -710,7 +729,7 @@ impl Manager {
             .enumerate()
             .map(|(n, proposed)| {
                 let step = self
-                    .plan_step(proposed.step)
+                    .plan_step(lead, proposed.step)
                     .map_err(|reason| format!("Item {n}: {reason}"))?;
                 Ok(PlanItem {
                     reason: proposed.reason,
@@ -738,29 +757,41 @@ impl Manager {
         Ok(PLAN_SHOWN.into())
     }
 
-    /// Checks one item of a plan and fills in what it leaves out.
-    pub(super) fn plan_step(&self, step: Step) -> Result<PlanStep, String> {
+    /// Checks one item of a plan `lead` made and fills in what it leaves
+    /// out, with what the messages hand on from `lead`'s requests.
+    pub(super) fn plan_step(&self, lead: AgentId, step: Step) -> Result<PlanStep, String> {
         Ok(match step {
             Step::Start(Start {
                 agent,
                 title,
                 first,
             }) => {
-                let (device, spec) = self.planned_agent(agent, title, first)?;
+                let (device, mut spec) = self.planned_agent(agent, title)?;
+                let project = self.project_at(&spec.place);
+                spec.first = first.map(|text| self.chat_input(lead, &text, project));
+                let files = spec.first.as_ref().map(|first| self.step_files(first));
                 PlanStep::StartAgent {
                     device,
                     spec: Box::new(spec),
+                    files: files.transpose()?.unwrap_or_default(),
                 }
             }
             Step::Send {
                 device,
                 agent,
                 text,
-            } => PlanStep::SendMessage {
-                device: self.plan_device(device)?,
-                agent: self.running_agent(agent)?,
-                text,
-            },
+            } => {
+                let device = self.plan_device(device)?;
+                let agent = self.running_agent(agent)?;
+                let input = self.chat_input(lead, &text, self.project_of(agent));
+                PlanStep::SendMessage {
+                    device,
+                    agent,
+                    text,
+                    files: self.step_files(&input)?,
+                    input: (!input.refs.is_empty()).then(|| Box::new(input)),
+                }
+            }
             Step::Move { device, agent, to } => {
                 let device = device.unwrap_or(self.device);
                 if device == to.device {
@@ -770,6 +801,11 @@ impl Manager {
                     self.running_agent(agent)?;
                 }
                 PlanStep::MoveAgent { device, agent, to }
+            }
+            Step::Schedule { prompt, .. }
+                if !self.chat_input(lead, &prompt, None).attachments.is_empty() =>
+            {
+                return Err(NO_TASK_FILES.into())
             }
             Step::Schedule {
                 device,
@@ -792,7 +828,7 @@ impl Manager {
                     },
                     Aim::Item(item) => PlanTarget::Item { item },
                     Aim::New(new) => {
-                        let (device, spec) = self.planned_agent(new, None, None)?;
+                        let (device, spec) = self.planned_agent(new, None)?;
                         PlanTarget::Task {
                             target: TaskTarget::New {
                                 device,
@@ -826,12 +862,12 @@ impl Manager {
     }
 
     /// The agent a plan starts, with the vendor's first account here when
-    /// it names none. It can't run in the dispatcher's own folder.
+    /// it names none, and no first message yet. It can't run in the
+    /// dispatcher's own folder.
     fn planned_agent(
         &self,
         new: NewAgent,
         title: Option<String>,
-        first: Option<String>,
     ) -> Result<(DeviceId, AgentSpec), String> {
         let device = self.plan_device(new.device)?;
         let vendor = new.vendor;
@@ -894,7 +930,7 @@ impl Manager {
             model: new.model,
             permission: new.mode,
             title,
-            first: first.map(|text| self.dispatcher.carried.input(&text)),
+            first: None,
             branch: None,
             origin: None,
         };

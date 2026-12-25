@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! The app's PR requests: the list, the viewer's reads, and opening,
-//! merging and approving as you. Reads go through the repository's forge's
-//! [`PullSource`], so asking again soon costs nothing. A merge or an
-//! approval drops what's cached for the PR before and after it, and a merge
-//! is told as merged only once a reread says so.
+//! The app's PR requests: the list, the viewer's reads, opening one, and
+//! what you do to one as yourself. Reads go through the repository's
+//! forge's [`PullSource`], so asking again soon costs nothing. What you do
+//! to a PR drops what's cached for it before and after, and a merge is told
+//! as merged only once a reread says so.
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -16,18 +16,26 @@ use maxhq_protocol::ids::{AgentId, ProjectId};
 use maxhq_protocol::message::{ActionOutcome, ClientMessage};
 use maxhq_protocol::pulls::{
     LinkSource, NewPull, PullAction, PullDetail, PullKey, PullLink, PullListState, PullSnapshot,
-    PullState, PullSummary,
+    PullState, PullSummary, ReviewAsk, MAX_PULL_BODY, MAX_REVIEW_LINES,
 };
 use maxhq_protocol::state::{Entity, EntityKey};
 
 use super::open::Presses;
-use super::source::{self, PullSource};
+use super::source::{self, PullSource, ReviewOf};
 use crate::forge::{self, ForgeError};
 use crate::hub::Hub;
 use crate::secrets::UserToken;
 
 /// The PRs opened here, by request.
 static PRESSES: LazyLock<Presses> = LazyLock::new(Presses::default);
+/// What was said on PRs from here, by request, so a resend says nothing
+/// twice.
+static SAID: LazyLock<Presses> = LazyLock::new(Presses::default);
+/// Why a comment or a review isn't sent: there's nothing in it, or too
+/// much.
+const EMPTY: &str = "Write something first.";
+const TOO_LONG: &str = "That's too long for one comment.";
+const TOO_MANY: &str = "That's too many comments for one review.";
 
 /// Answers one PR request from the app.
 pub async fn handle(message: ClientMessage, hub: Hub) -> ActionOutcome {
@@ -93,18 +101,30 @@ pub async fn handle(message: ClientMessage, hub: Hub) -> ActionOutcome {
             None => Err(forge::not_a_repo()),
         },
         ClientMessage::PullAction {
+            key,
             repo,
             host,
             number,
             action,
             expect_sha,
-            ..
         } => {
             let Some(repo) = RepoRef::at(host.as_deref(), &repo) else {
                 return refused(&forge::not_a_repo());
             };
-            let user = forge::you(&repo).await;
-            return act(source, user, &repo, number, action, &expect_sha).await;
+            // Merging twice is refused by the forge. Saying it twice isn't.
+            let says = matches!(
+                action,
+                PullAction::Comment { .. } | PullAction::Review { .. }
+            );
+            let acts = async {
+                let user = forge::you(&repo).await;
+                act(source, user, &repo, number, action, &expect_sha).await
+            };
+            return if says {
+                SAID.answer(key, acts).await
+            } else {
+                acts.await
+            };
         }
         ClientMessage::OpenPull {
             key,
@@ -263,7 +283,7 @@ pub async fn branches(
     })
 }
 
-/// Merges or approves a PR as `user`, with what's cached for it dropped
+/// Does `action` to a PR as `user`, with what's cached for it dropped
 /// before and after, whatever came of it.
 pub async fn act(
     source: &dyn PullSource,
@@ -277,6 +297,9 @@ pub async fn act(
         Ok(user) => user,
         Err(err) => return refused(&err),
     };
+    if let Some(why) = unsaid(&action) {
+        return refused_in(why);
+    }
     source.forget(repo, Some(number));
     let acted = match action {
         PullAction::Merge { method } => source
@@ -284,9 +307,43 @@ pub async fn act(
             .await
             .map(|()| Acted::Merged),
         PullAction::Approve => source
-            .approve(&user, repo, number, expect_sha)
+            .review(&user, repo, number, ReviewOf::APPROVAL, expect_sha)
             .await
-            .map(|()| Acted::Approved),
+            .map(|()| Acted::Done),
+        PullAction::Rerun { check } => source
+            .rerun(&user, repo, number, check.as_deref(), expect_sha)
+            .await
+            .map(|()| Acted::Done),
+        PullAction::AutoMerge { method } => source
+            .auto_merge(&user, repo, number, method, expect_sha)
+            .await
+            .map(|()| match method {
+                Some(_) => Acted::SetToMerge,
+                None => Acted::Done,
+            }),
+        PullAction::Comment { thread, body } => source
+            .comment(&user, repo, number, thread.as_deref(), &body)
+            .await
+            .map(|()| Acted::Done),
+        PullAction::Resolve { thread, resolved } => source
+            .resolve(&user, repo, number, &thread, resolved)
+            .await
+            .map(|()| Acted::Done),
+        PullAction::Review {
+            verdict,
+            body,
+            lines,
+        } => {
+            let review = ReviewOf {
+                verdict,
+                body: &body,
+                lines: &lines,
+            };
+            source
+                .review(&user, repo, number, review, expect_sha)
+                .await
+                .map(|()| Acted::Done)
+        }
     };
     source.forget(repo, Some(number));
     match acted {
@@ -296,7 +353,12 @@ pub async fn act(
             let merged = source.merged(repo, number).await;
             ActionOutcome::PullMerged { queued: !merged }
         }
-        Ok(Acted::Approved) => ActionOutcome::Done,
+        // Its checks may have passed since, and then the forge merges it at
+        // once.
+        Ok(Acted::SetToMerge) if source.merged(repo, number).await => {
+            ActionOutcome::PullMerged { queued: false }
+        }
+        Ok(Acted::SetToMerge | Acted::Done) => ActionOutcome::Done,
         Err(err) => refused(&err),
     }
 }
@@ -325,10 +387,37 @@ pub async fn open(
     }
 }
 
-/// What a merge or an approval came to.
+/// Why what `action` says can't be sent, or none when it can.
+fn unsaid(action: &PullAction) -> Option<&'static str> {
+    let long = |text: &str| text.chars().count() > MAX_PULL_BODY;
+    let blank = |text: &str| text.trim().is_empty();
+    match action {
+        PullAction::Comment { body, .. } if blank(body) => Some(EMPTY),
+        PullAction::Comment { body, .. } if long(body) => Some(TOO_LONG),
+        PullAction::Review { lines, .. } if lines.len() > MAX_REVIEW_LINES => Some(TOO_MANY),
+        PullAction::Review {
+            verdict,
+            body,
+            lines,
+        } => {
+            let says_nothing = blank(body) && lines.is_empty() && *verdict != ReviewAsk::Approve;
+            if says_nothing || lines.iter().any(|line| blank(&line.body)) {
+                Some(EMPTY)
+            } else if long(body) || lines.iter().any(|line| long(&line.body)) {
+                Some(TOO_LONG)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+/// What an action came to.
 enum Acted {
     Merged,
-    Approved,
+    SetToMerge,
+    Done,
 }
 
 #[cfg(test)]

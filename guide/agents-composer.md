@@ -414,6 +414,8 @@ An agent you started in a terminal shows in MaxHQ, but MaxHQ only follows along.
 
 MaxHQ stops the session in the terminal and carries on with it here. When the terminal session has already ended, the banner offers to continue it here.
 
+Codex often runs a session in a background server that every terminal shares, and an editor and the ChatGPT app have servers of their own. MaxHQ can't stop one session in there, so its banner says **Open in Codex** and has no **Take over**. Close the session there, and once Codex lets go of it, which can take a few minutes, the banner offers to continue it here. To start a session you can take over, run codex --no-daemon.
+
 Only Claude Code and Codex sessions can be taken over, and the device's maxd needs to be recent enough. On a sub-agent, **Take over** takes over its lead's session.
 
 ## Work in panes and splits
@@ -436,7 +438,7 @@ Right-click a tab for **Float**, **Split right**, **Split down**, **Close others
 <!-- id: agents-composer/find -->
 <!-- covers: shortcut/find-in-the-conversation shortcut/next-or-previous-match shortcut/close-find -->
 
-Press ⌘F in an agent's pane to search its conversation.
+Press ⌘F in an agent's pane to search its conversation: what you and the agent wrote, the commands and what they printed, and the files, searches and pages its steps name.
 
 1. Type what you're looking for in **Find in conversation**.
 2. Press Enter for the next match, or Shift-Enter for the previous one.
@@ -567,12 +569,16 @@ The top names the branch, what it's compared with, how many files and lines chan
 - **Not committed** shows what isn't in a commit yet, new files included.
 - **Branch** shows everything the branch adds to the one it left, commits included. Pick another branch to compare with in the menu beside it.
 
+- **One commit** shows what one of the branch's newest 100 commits changed. Its lines take no comments, since the files may have moved on.
 
 Click a file to fold it. Each file has buttons to show it in MaxHQ, open it in an editor and **Copy path**. With many files, a list of their names at the side, or behind **Go to a file** in a narrow pane, takes you to one.
 
 Tick **Viewed** on a file you're done with. It folds, the top counts how many you've viewed, and the tick goes when the agent changes the file again.
 
-**Side by side**, at the top right, puts the old lines beside the new ones in a pane that's wide enough. MaxHQ remembers it for every pane.
+Two buttons at the top right change how the diffs look, for every pane, and MaxHQ remembers them:
+
+- **Side by side** puts the old lines beside the new ones, in a pane that's wide enough.
+- **Hide whitespace changes** leaves out lines that differ only in whitespace.
 
 Press ⌘F to search the changes. It looks through every file's name and diff, also in files that are folded or further down, and Enter goes from match to match.
 
@@ -584,7 +590,7 @@ To comment on lines for the agent:
 
 1. Click a line number, or drag across several. With the keys, go to the lines and press C.
 2. Type what you want and click **Comment**, or press ⌘⏎. Esc drops it.
-3. When you have them all, click **Add to message**. Each comment goes in the agent's message with its file, its lines and your words. Nothing is sent until you send the message.
+3. When you have them all, click **Add to message**. They go in the agent's message as one pill that holds each comment with its file, its lines and your words. Click the pill to read them, and **Edit as text** to change them there. Nothing is sent until you send the message.
 
 Comments wait in the pane, through a restart too, until you add or remove them. One whose lines changed in the meantime says so. An agent that runs in a terminal takes no messages from MaxHQ, so there's no **Add to message** for it.
 
@@ -606,9 +612,11 @@ A commit takes each ticked file as it is on disk, whatever is staged. The comman
 
 **Push** shows when the branch has commits to send. It goes to the remote branch yours follows. A branch that follows none, or follows the one it was made from, gets its own name on the remote. MaxHQ never force pushes. When the remote has commits yours doesn't, it says so instead. A push to a branch others start from, such as main, asks first.
 
-**Open PR** shows once the branch has commits of its own, or **Open MR** on GitLab. Pick the branch it goes into, check the title and the description, tick **Draft** if it isn't ready, and click **Open PR**. With commits still to push the button reads **Push and open PR** and does both. It opens under your name, through the sign-in that merges and approves for you. The agent is linked to it, and its chip takes the button's place.
+**Open PR** shows once the branch has commits of its own, or **Open MR** on GitLab. Pick the branch it goes into, check the title and the description, tick **Draft** if it isn't ready, and click **Open PR**. The pane shows what the branch adds to the one you picked. With commits still to push the button reads **Push and open PR** and does both. It opens under your name, through the sign-in that merges and approves for you. Without one, the button takes you to the sign-in, and nothing is pushed. The agent is linked to it, and its chip takes the button's place.
 
-An agent that runs in a terminal or in a container can't commit this way. Commit in that terminal, or ask the agent.
+Esc closes either form and keeps what you wrote.
+
+An agent that runs in a terminal or in a container can't commit this way. Commit in that terminal. In a container, **Ask the agent to commit** puts that in your message.
 
 ## Fold the steps of a finished turn
 

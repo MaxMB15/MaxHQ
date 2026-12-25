@@ -240,7 +240,7 @@ export const FileEditRow = ({
 		<ToolRow
 			icon={EDIT_ICON[edit.op]}
 			verb={verbFor(status, EDIT_VERBS[edit.op])}
-			target={<Target>{editPath(edit)}</Target>}
+			target={<Target find>{editPath(edit)}</Target>}
 			meta={endedEarly(status) ?? <Counts edit={edit} />}
 			since={since}
 			running={status === "running" || status === "pending"}
@@ -329,7 +329,7 @@ export const FileReadRow = ({ item }: { item: ItemOf<"file_read"> }) => {
 			<ToolRow
 				icon={<FileText {...ICON} />}
 				verb={verbFor(item.status, TOOL_VERBS.read)}
-				target={<Target>{item.path}</Target>}
+				target={<Target find>{item.path}</Target>}
 				meta={endedEarly(item.status) ?? lineSpan(item.lines)}
 				since={item.started_at}
 				running={isOpen(item.status)}
@@ -360,9 +360,11 @@ export const OpenedFileRow = ({ item }: { item: ItemOf<"agent_opened_file"> }) =
 			verb={translate("Opened")}
 			target={
 				<>
-					<Target title={item.path}>{nameOf(item.path)}</Target>
+					<Target title={item.path} find>
+						{nameOf(item.path)}
+					</Target>
 					<span className="shrink-0">{translate("in")}</span>
-					<Target className="max-w-[50%] shrink" title={parentOf(item.path) ?? "/"}>
+					<Target className="max-w-[50%] shrink" title={parentOf(item.path) ?? "/"} find>
 						{parentOf(item.path) ?? "/"}
 					</Target>
 				</>
@@ -392,7 +394,7 @@ export const VisualRow = ({
 			icon={<Diamond {...ICON} className="fill-current text-(--pill-visual-text)" />}
 			verb={translate("Showed")}
 			target={
-				<Target title={item.attachment.name}>
+				<Target title={item.attachment.name} find>
 					{item.title.trim() || translate("a visual")}
 				</Target>
 			}
@@ -411,11 +413,13 @@ export const SearchRow = ({ item }: { item: ItemOf<"search"> }) => {
 			verb={verbFor(item.status, TOOL_VERBS.search)}
 			target={
 				<>
-					<Target>{item.query}</Target>
+					<Target find>{item.query}</Target>
 					{item.scope ? (
 						<>
 							<span className="shrink-0">{translate("in")}</span>
-							<Target className="max-w-[40%]">{item.scope}</Target>
+							<Target className="max-w-[40%]" find>
+								{item.scope}
+							</Target>
 						</>
 					) : null}
 				</>
@@ -441,7 +445,7 @@ export const WebRow = ({ item }: { item: ItemOf<"web"> }) => {
 		<ToolRow
 			icon={<Globe {...ICON} />}
 			verb={verbFor(item.status, WEB_VERBS[item.action])}
-			target={<Target>{item.target}</Target>}
+			target={<Target find>{item.target}</Target>}
 			meta={endedEarly(item.status)}
 			since={item.started_at}
 			running={isOpen(item.status)}
@@ -544,9 +548,13 @@ const CallRow = ({
 				target={
 					target ?? (
 						<>
-							<Target className="shrink-0 max-w-[45%]">{name}</Target>
+							<Target className="shrink-0 max-w-[45%]" find>
+								{name}
+							</Target>
 							{item.title ? (
-								<span className="min-w-0 truncate">{item.title}</span>
+								<span data-find="plain" className="min-w-0 truncate">
+									{item.title}
+								</span>
 							) : null}
 						</>
 					)

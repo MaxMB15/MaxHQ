@@ -9,10 +9,11 @@
 // update state, and a device is behind when its build isn't the one the app
 // carries and its version isn't newer than the app's.
 
-import { t } from "../i18n";
+import { formatList, t } from "../i18n";
 
 import { SIGNED_UPDATES_SINCE, type DeviceId, type Timestamp } from "../bindings";
-import { filledCliUpdates, hasMode, skipsVersion } from "../settings/cli-updates";
+import { filledCliUpdates, hasMode, skipsVersion, updatesClis } from "../settings/cli-updates";
+import { plural } from "../status/format";
 import { runByItsApp } from "../status/mac-service";
 import type { ViewState } from "../view/replica";
 import type {
@@ -144,22 +145,6 @@ export const mayUpdate = (
 	}
 };
 
-/** A CLI's version, the newest one, and who installed it how. */
-export const versionLine = (tool: ToolInfo): string => {
-	const who = tool.owner === "max_hq" ? t("MaxHQ installed it") : t("You installed it");
-	const how = t("{{who}} with {{method}}.", { who: who, method: tool.method });
-	if (tool.version === null) return t("Version unknown. {{how}}", { how: how });
-	if (tool.latest === null)
-		return t("Version {{version}}. {{how}}", { version: tool.version, how: how });
-	return hasNewer(tool)
-		? t("Version {{version}}, {{latest}} is out. {{how}}", {
-				version: tool.version,
-				latest: tool.latest,
-				how: how,
-			})
-		: t("Version {{version}}, the newest. {{how}}", { version: tool.version, how: how });
-};
-
 /** Whether a CLI's row offers Update: not when you or nobody updates it. */
 export const offersUpdate = (tool: ToolInfo): boolean =>
 	tool.update.type !== "manual" && tool.update.type !== "never";
@@ -184,11 +169,31 @@ export type PlanRow = {
 	readonly tools: readonly string[];
 };
 
+/** A CLI that's behind and that Update everything leaves alone, since MaxHQ can't update it. */
+export type ByHandCli = {
+	/** Names the CLI, where it is and the version that's out. */
+	readonly key: string;
+	readonly device: DeviceId;
+	/** The device's name. */
+	readonly where: string;
+	/** Such as "Codex", or "Codex in mhq-one" in a workspace. */
+	readonly label: string;
+	/** The version that's out. */
+	readonly latest: string;
+	/** What to run, or null for one MaxHQ updates once you let it. */
+	readonly command: string | null;
+};
+
 /** What Update everything would do. */
 export type UpdatePlan = {
-	/** Such as "Update 2 devices and 1 CLI", or null when nothing is behind. */
+	/**
+	 * What's behind, such as "Update 2 devices and 1 CLI", or "5 CLIs, 2 by
+	 * hand" when some wait for you, or null when nothing is.
+	 */
 	readonly summary: string | null;
 	readonly rows: readonly PlanRow[];
+	/** The CLIs that are behind and that you update yourself. */
+	readonly byHand: readonly ByHandCli[];
 	/** Whether any CLI is in the plan, so the run asks for them. */
 	readonly tools: boolean;
 	/**
@@ -227,15 +232,84 @@ export const updatableTools = (view: ViewState, device: DeviceId): AgentToolInfo
 };
 
 /**
+ * Whether a CLI brings itself up to date soon, so it needs nothing from
+ * you: one that updates by itself, unless its last try failed.
+ */
+const comesByItself = (
+	view: ViewState,
+	device: DeviceId,
+	{ kind: { tool }, state }: AgentToolInfo
+): boolean =>
+	hasMode(tool) &&
+	state.type !== "failed" &&
+	updatesClis(view, device) &&
+	filledCliUpdates(view.tables.device_settings.get(device)?.cli_updates)[tool] === "automatic";
+
+/**
+ * The CLIs on a device that are behind and that MaxHQ can't update: those
+ * it has only a command for, and those on a `maxd` from before the update
+ * modes that you never let it update. One you turned off is left out, as
+ * you've said so.
+ */
+const byHandOn = (view: ViewState, device: DeviceId, where: string): ByHandCli[] =>
+	agentTools(view.tables.device_tools.get(device)?.tools ?? []).flatMap((tool) => {
+		const { update, latest, place } = tool;
+		const settings = view.tables.device_settings.get(device);
+		const waits =
+			update.type === "manual" ||
+			(update.type === "needs_tick" &&
+				!updatesClis(view, device) &&
+				!mayUpdate(tool, settings));
+		if (!waits || latest === null || !hasNewer(tool)) return [];
+		if (skipsVersion(settings?.cli_updates, tool.kind.tool, latest)) return [];
+		const at = place.type === "host" ? "host" : place.workspace;
+		return [
+			{
+				key: `${device}:${tool.kind.tool}:${at}:${latest}`,
+				device,
+				where,
+				label: toolLabel(view, tool),
+				latest,
+				command: update.type === "manual" ? update.command : null,
+			},
+		];
+	});
+
+/**
+ * What an update plan comes down to, in a line. With CLIs you update by
+ * hand it counts them all and says how many those are.
+ */
+const planSummary = (devices: number, clis: number, byHand: number): string | null => {
+	if (devices === 0 && clis === 0)
+		return byHand === 0
+			? null
+			: t("{{count, number}} CLIs to update by hand", { count: byHand });
+	const behind = formatList([
+		...(devices > 0 ? [plural(devices, "device")] : []),
+		...(clis + byHand > 0 ? [plural(clis + byHand, "CLI")] : []),
+	]);
+	return byHand === 0
+		? t("Update {{joinList_parts}}", { joinList_parts: behind })
+		: t("{{behind}}, {{count, number}} by hand", { behind, count: byHand });
+};
+
+const NONE: ReadonlySet<string> = new Set();
+
+/**
  * The connected devices that are behind or have a CLI to update, by the
- * sidebar's names. `version` is the app's, so a newer `maxd` stays put.
+ * sidebar's names, and the CLIs that wait for you to update them. A CLI
+ * that updates by itself doesn't count while it's on its way. `version` is
+ * the app's, so a newer `maxd` stays put. `hidden` has the keys of the
+ * by-hand CLIs you've seen and hid.
  */
 export const planUpdate = (
 	view: ViewState,
 	bundled: readonly BundledBuild[] | null,
-	version: string | null
+	version: string | null,
+	hidden: ReadonlySet<string> = NONE
 ): UpdatePlan => {
 	const rows: PlanRow[] = [];
+	const byHand: ByHandCli[] = [];
 	for (const link of view.tables.device_link.values()) {
 		if (!link.device || link.state.state !== "connected") continue;
 		const device = view.tables.device.get(link.device);
@@ -244,7 +318,10 @@ export const planUpdate = (
 		// with their app.
 		const itsApps = link.route.type === "local" || runByItsApp(device.mac_service);
 		const maxd = !itsApps && isBehind(device, bundled, version);
-		const tools = updatableTools(view, link.device).map((t) => toolLabel(view, t));
+		const tools = updatableTools(view, device.id)
+			.filter((tool) => !comesByItself(view, device.id, tool))
+			.map((tool) => toolLabel(view, tool));
+		byHand.push(...byHandOn(view, device.id, link.name).filter(({ key }) => !hidden.has(key)));
 		if (maxd || tools.length > 0)
 			rows.push({
 				device: link.device,
@@ -256,18 +333,14 @@ export const planUpdate = (
 			});
 	}
 	rows.sort((a, b) => a.label.localeCompare(b.label));
+	byHand.sort((a, b) => a.where.localeCompare(b.where));
 	const devices = rows.filter((r) => r.maxd).length;
-	const cli = rows.reduce((n, r) => n + r.tools.length, 0);
-	const parts = [countLabel(devices, "device"), countLabel(cli, "CLI")].filter(
-		(part) => part !== null
-	);
+	const clis = rows.reduce((n, r) => n + r.tools.length, 0);
 	return {
-		summary:
-			parts.length === 0
-				? null
-				: t("Update {{joinList_parts}}", { joinList_parts: joinList(parts) }),
+		summary: planSummary(devices, clis, byHand.length),
 		rows,
-		tools: cli > 0,
+		byHand,
+		tools: clis > 0,
 		unsigned: rows.some((r) => r.unsigned),
 	};
 };
@@ -442,14 +515,3 @@ export const describeRunDevice = (device: RunDevice, now: Timestamp): string => 
 		? `${label} ${formatUpdateElapsed(now - device.startedAt)}`
 		: label;
 };
-
-const countLabel = (count: number, noun: string): string | null =>
-	count === 0 ? null : `${count} ${noun}${count === 1 ? "" : "s"}`;
-
-const joinList = (parts: readonly string[]): string =>
-	parts.length <= 2
-		? parts.join(" and ")
-		: t("{{value1}}, and {{value2}}", {
-				value1: parts.slice(0, -1).join(", "),
-				value2: parts.at(-1),
-			});

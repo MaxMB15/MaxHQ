@@ -44,6 +44,7 @@ import { MODE_LABEL } from "../settings/permission";
 import { formatWhen, listInWords, plural } from "../status/format";
 import { VENDOR_NAME } from "../status/usage";
 import { kindLabel, testHostSettingsOf } from "../test-hosts/hosts";
+import { listedProjects } from "../view/own-projects";
 import { all, type ViewState } from "../view/replica";
 import { deviceName, dispatcherHomes, linkForDevice, sameActor } from "../view/select";
 
@@ -529,7 +530,7 @@ export const pickChoices = (
 				: [{ target, title: agent.title, detail: agentDetail(view, agent) }];
 		})
 		.sort((a, b) => a.title.localeCompare(b.title));
-	const projects = all(view, "project")
+	const projects = listedProjects(view)
 		.flatMap((project): PickChoice[] => {
 			const target: PickTarget = { type: "project", project: project.id };
 			return picked(target)

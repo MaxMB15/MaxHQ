@@ -391,4 +391,34 @@ describe("what the diffs show", () => {
 		expect(asks).toHaveLength(4);
 		expect(reader.store.getState().patches.size).toBe(paths.length);
 	});
+
+	it("reads the patches again without whitespace, and drops one that comes in late", async () => {
+		const { asks, reader } = await listed();
+		reader.want(["f0.ts"]);
+		reader.ignoreSpace(true);
+		asks[1]!.give(patches(["f0.ts"], "spaced"));
+		await settle();
+		expect(reader.store.getState().patches.size).toBe(0);
+		expect(asks[2]?.ask).toMatchObject({ ignore_space: true });
+		asks[2]!.give(patches(["f0.ts"], "bare"));
+		await settle();
+		expect(reader.store.getState().patches.get("f0.ts")?.patch).toBe("bare f0.ts");
+		// Nothing is said while it's off, so an older maxd reads the ask as before.
+		expect(asks[1]?.ask).not.toHaveProperty("ignore_space");
+	});
+
+	it("never shows one commit's patches as another's", async () => {
+		const { asks, reader } = await listed();
+		reader.want(["f0.ts"]);
+		asks[1]!.give(patches(["f0.ts"]));
+		await settle();
+		reader.compare({ kind: "commit", id: "c1" });
+		expect(asks[2]?.ask.of).toEqual({ kind: "commit", id: "c1" });
+		// Both start from the same commit, and neither file has a stamp there.
+		asks[2]!.give(files(file("f0.ts", { stamp: null })));
+		await settle();
+		expect(reader.store.getState().patches.size).toBe(0);
+		reader.compare({ kind: "commit", id: "c1" });
+		expect(asks.filter(({ ask }) => ask.part.kind === "files")).toHaveLength(2);
+	});
 });

@@ -271,6 +271,7 @@ impl Installer for Placed {
 fn tools(home: &Home, sdk: Sdk, placed: Arc<Placed>) -> Arc<Tools> {
     let mut tools = Tools::new(
         crate::secrets::testing::hub(),
+        crate::db::Db::open_in_memory().unwrap(),
         None,
         Arc::new(crate::tools::Npm::new()),
         Some(home.path("bin").into_os_string()),

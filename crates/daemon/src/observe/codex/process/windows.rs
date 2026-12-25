@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! Codex sessions on Windows, which has neither `ps` nor `lsof`. A snapshot
-//! of the process table lists the processes. The rollouts each one holds
-//! open come from the session files: Codex begins each thread's rollout in
-//! `sessions/YYYY/MM/DD` in its home, in the folder for the day it began,
-//! and keeps it open while the thread runs. So the rollouts begun since the
-//! oldest session started are the candidates, and the system says which
-//! processes hold each one.
+//! The rollouts Codex holds open on Windows, which can't list a process's
+//! open files but says who holds one file. So this first gathers the
+//! rollouts that may be open. Codex keeps a lock file named after each
+//! thread it runs, and the thread's ID says which day folder in
+//! `sessions/YYYY/MM/DD` its rollout began in. Releases without the locks
+//! write only rollouts, and those begun since the oldest process started
+//! are candidates too.
 //!
-//! The Mac keeps `lsof` and Linux `/proc`. They list a process's open
-//! files directly, so they also find a resumed thread's older rollout and
-//! the process's working folder, which the session files can't give.
+//! The Mac and Linux list a process's open files directly, which also
+//! gives its working folder. Neither the session files nor the locks do.
 
 use std::collections::HashMap;
 use std::io;
@@ -22,37 +21,26 @@ use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::Timestamp;
 
-use super::{is_rollout, Home, OpenFiles};
+use uuid::Uuid;
+
+#[cfg(windows)]
+use super::Held;
+use super::{is_rollout, Home};
+use crate::observe::codex::rollout::thread_id;
+
+/// The folder in a home where Codex locks each thread it runs, with a file
+/// named `<thread ID>.lock`.
+const LOCKS: &str = "thread-writer-locks";
 
 /// How much earlier than its session's process a rollout may seem to have
 /// begun, since the file system and the process table keep their own times.
 const SLACK: Duration = Duration::from_secs(60);
 
-/// Every process on the device, each named by its program's file name.
-/// Empty when the snapshot fails.
+/// What each process in `pids` holds open, for those that hold a rollout.
+/// The working folder stays unknown, so the observer takes the session's
+/// own from its rollout.
 #[cfg(windows)]
-pub fn list() -> Vec<super::Process> {
-    match maxhq_os::win::process::processes() {
-        Ok(entries) => entries
-            .into_iter()
-            .map(|entry| super::Process {
-                pid: entry.pid,
-                ppid: entry.parent,
-                command: entry.exe,
-            })
-            .collect(),
-        Err(error) => {
-            tracing::debug!(%error, "couldn't list the processes");
-            Vec::new()
-        }
-    }
-}
-
-/// The open rollouts of each process in `pids` that still runs. The
-/// working folder stays unknown, so the observer takes the session's own
-/// from its rollout.
-#[cfg(windows)]
-pub fn open_files(pids: &[u32], homes: &[Home]) -> HashMap<u32, OpenFiles> {
+pub fn held(pids: &[u32], homes: &[Home]) -> HashMap<u32, Held> {
     let started = crate::observe::process::running(pids)
         .into_iter()
         .map(|(pid, started)| (pid, started.map(maxhq_os::win::process::time_of)))
@@ -63,6 +51,9 @@ pub fn open_files(pids: &[u32], homes: &[Home]) -> HashMap<u32, OpenFiles> {
         SystemTime::now(),
         maxhq_os::win::process::holding,
     )
+    .into_iter()
+    .map(|(pid, rollouts)| (pid, Held::by(pid, None, rollouts)))
+    .collect()
 }
 
 /// The open rollouts of each session in `started`, which gives when each
@@ -73,19 +64,15 @@ fn find(
     homes: &[Home],
     now: SystemTime,
     mut holding: impl FnMut(&Path) -> io::Result<Vec<u32>>,
-) -> HashMap<u32, OpenFiles> {
-    let mut found: HashMap<u32, OpenFiles> = started
-        .keys()
-        .map(|&pid| (pid, OpenFiles::default()))
-        .collect();
-    // Every rollout a session holds began after its process started, so
-    // the oldest start bounds them all.
-    let Some(&oldest) = started.values().flatten().min() else {
-        return found;
-    };
-    let since = oldest.checked_sub(SLACK).unwrap_or(oldest);
+) -> HashMap<u32, Vec<PathBuf>> {
+    let mut found: HashMap<u32, Vec<PathBuf>> = HashMap::new();
+    let oldest = started.values().flatten().min();
+    let since = oldest.map(|&oldest| oldest.checked_sub(SLACK).unwrap_or(oldest));
     for home in homes {
-        for path in begun_since(&home.dir.join("sessions"), since, now) {
+        let sessions = home.dir.join("sessions");
+        let mut paths = since.map_or_else(Vec::new, |since| begun_since(&sessions, since, now));
+        paths.extend(resumed(&home.dir.join(LOCKS), &sessions, &paths));
+        for path in paths {
             let holders = match holding(&path) {
                 Ok(holders) => holders,
                 Err(error) => {
@@ -94,16 +81,44 @@ fn find(
                     continue;
                 }
             };
-            for pid in holders {
-                if let Some(files) = found.get_mut(&pid)
-                    && !files.rollouts.contains(&path)
-                {
-                    files.rollouts.push(path.clone());
+            for pid in holders.into_iter().filter(|pid| started.contains_key(pid)) {
+                let rollouts = found.entry(pid).or_default();
+                if !rollouts.contains(&path) {
+                    rollouts.push(path.clone());
                 }
             }
         }
     }
     found
+}
+
+/// The rollouts of the threads locked in `locks` that aren't in `known`,
+/// such as one begun last week that you resumed today. A lock file can
+/// outlive its thread, so who holds the rollout is still asked.
+fn resumed(locks: &Path, sessions: &Path, known: &[PathBuf]) -> Vec<PathBuf> {
+    let known: Vec<String> = known.iter().filter_map(|path| thread_id(path)).collect();
+    std::fs::read_dir(locks)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.ok()?.file_name();
+            let thread = name.to_str()?.strip_suffix(".lock")?.to_owned();
+            (!known.contains(&thread)).then_some(thread)
+        })
+        .filter_map(|thread| rollout_of(sessions, &thread))
+        .collect()
+}
+
+/// The rollout of `thread`, whose ID holds the time it began.
+fn rollout_of(sessions: &Path, thread: &str) -> Option<PathBuf> {
+    let (secs, _) = Uuid::parse_str(thread).ok()?.get_timestamp()?.to_unix();
+    let began = SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
+    days(began, began)
+        .into_iter()
+        .filter_map(|day| std::fs::read_dir(day_folder(sessions, day)).ok())
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .find(|path| thread_id(path).as_deref() == Some(thread))
 }
 
 /// The rollouts in `sessions` begun at or after `since`, from the day
@@ -200,10 +215,7 @@ mod tests {
             Ok(vec![10, 99])
         });
         assert_eq!(asked, vec![new.clone()]);
-        assert_eq!(found[&10].rollouts, vec![new]);
-        assert!(found[&11].rollouts.is_empty());
-        assert!(found[&10].cwd.is_none());
-        assert!(!found.contains_key(&99));
+        assert_eq!(found, HashMap::from([(10, vec![new])]));
     }
 
     #[test]
@@ -215,7 +227,7 @@ mod tests {
         let found = find(&started, &[home], now, |path| {
             panic!("asked about {}", path.display())
         });
-        assert!(found[&10].rollouts.is_empty());
+        assert!(found.is_empty());
     }
 
     #[test]
@@ -226,7 +238,51 @@ mod tests {
         let found = find(&started, &[home], SystemTime::now(), |path| {
             panic!("asked about {}", path.display())
         });
-        assert_eq!(found.keys().collect::<Vec<_>>(), vec![&10]);
+        assert!(found.is_empty());
+    }
+
+    #[test]
+    fn a_resumed_threads_older_rollout_is_found_through_its_lock() {
+        let dir = TempDir::new();
+        let (home, new, _) = home(&dir);
+        // Its ID says it began on 2025-09-21.
+        let thread = "01996c02-dc00-7a52-9d1e-3f4a5b6c7d8e";
+        let sessions = dir.path().join("sessions");
+        let resumed = sessions.join(format!(
+            "2025/09/21/rollout-2025-09-21T09-00-00-{thread}.jsonl"
+        ));
+        fs::create_dir_all(resumed.parent().unwrap()).unwrap();
+        fs::write(&resumed, "{}\n").unwrap();
+        let locks = dir.path().join(LOCKS);
+        fs::create_dir_all(&locks).unwrap();
+        for lock in [
+            ".coordination.lock".to_owned(),
+            format!("{thread}.lock"),
+            // A thread with no prompt yet has no rollout.
+            "01996c02-dc00-7a52-9d1e-000000000000.lock".to_owned(),
+        ] {
+            fs::write(locks.join(lock), "").unwrap();
+        }
+        let now = SystemTime::now();
+        // The process that runs it started long after, and one whose start
+        // the system doesn't give finds it all the same.
+        for (start, asked) in [
+            (Some(now - HOUR), vec![new, resumed.clone()]),
+            (None, vec![resumed.clone()]),
+        ] {
+            let mut seen = Vec::new();
+            let found = find(
+                &HashMap::from([(10, start)]),
+                std::slice::from_ref(&home),
+                now,
+                |path| {
+                    seen.push(path.to_path_buf());
+                    Ok(if path == resumed { vec![10] } else { vec![] })
+                },
+            );
+            assert_eq!(seen, asked);
+            assert_eq!(found[&10], std::slice::from_ref(&resumed));
+        }
     }
 
     #[test]
@@ -238,7 +294,7 @@ mod tests {
         let found = find(&started, &[home], now, |_| {
             Err(io::Error::from(io::ErrorKind::NotFound))
         });
-        assert!(found[&10].rollouts.is_empty());
+        assert!(found.is_empty());
     }
 
     #[test]

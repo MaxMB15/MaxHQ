@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { PullDetail, PullReview } from "../bindings";
 import { detail } from "../test/pulls";
 
-import { actedNote, latestVerdicts, mergeability } from "./review";
+import { actedNote, latestVerdicts, mergeability, reviewBlocked } from "./review";
 
 const review = (author: string, verdict: PullReview["verdict"], at: number): PullReview => ({
 	author,
@@ -53,6 +53,23 @@ describe("mergeability", () => {
 		expect(mergeability({ ...pr, summary: { ...pr.summary, key } })).toBe(
 			"GitLab is still checking for conflicts."
 		);
+	});
+});
+
+describe("reviewBlocked", () => {
+	it("keeps you from judging your own PR on GitHub, not from commenting", () => {
+		const yours = detail(1, { author: "You" });
+		expect(reviewBlocked(yours, "you", "comment")).toBeNull();
+		expect(reviewBlocked(yours, "you", "approve")).toMatch(/approve your own PR/);
+		expect(reviewBlocked(yours, "you", "request_changes")).toMatch(/changes on your own PR/);
+		expect(reviewBlocked(yours, "sam", "approve")).toBeNull();
+	});
+
+	it("leaves that to each project on GitLab", () => {
+		const pr = detail(1, { author: "you" });
+		const key = { ...pr.summary.key, host: "gitlab.com", forge: "gitlab" } as const;
+		const mr = { ...pr, summary: { ...pr.summary, key } };
+		expect(reviewBlocked(mr, "you", "approve")).toBeNull();
 	});
 });
 

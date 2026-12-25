@@ -26,9 +26,9 @@ use maxhq_protocol::message::{
 };
 use maxhq_protocol::model::{
     Account, Activity, Agent, AgentLink, CloneProgress, CloneStage, CloneState, CommandRule,
-    CommandRules, Control, Device, DeviceSettings, EditKind, HiddenProjects, LoginKind,
-    MissingAccess, ModelChoice, PauseReason, PermissionMode, ProjectSettings, Usage, UsagePeriod,
-    UsageSource, UsageWindow, Vendor, WorkspaceLocation,
+    CommandRules, Control, Device, DeviceSettings, EditKind, LoginKind, MissingAccess, ModelChoice,
+    PauseReason, PermissionMode, ProjectSettings, Usage, UsagePeriod, UsageSource, UsageWindow,
+    Vendor, WorkspaceLocation,
 };
 use maxhq_protocol::pictures::{PictureLimit, PictureSettings};
 use maxhq_protocol::state::{Change, Entity, EntityKey, Seq};
@@ -66,6 +66,7 @@ mod agents;
 mod automated;
 mod away_moves;
 mod children;
+mod clis;
 mod commands;
 mod compact;
 mod container_reach;
@@ -73,6 +74,7 @@ mod conversations;
 mod deletes;
 mod dispatcher;
 mod dispatcher_chats;
+mod dispatcher_files;
 mod dispatcher_guards;
 mod finds;
 mod folders;
@@ -91,6 +93,7 @@ mod moves;
 mod notes;
 mod notes_card;
 mod own_moves;
+mod own_projects;
 mod pace;
 mod phone_switch;
 mod pulls;
@@ -2495,6 +2498,7 @@ async fn device_settings_are_stored_and_published() {
         }),
         missing_access: Default::default(),
         read_other_agents: true,
+        every_project: false,
         dispatcher_acts: true,
         chat_gap_minutes: 30,
         reset_notice_hours: 24,
@@ -2512,8 +2516,10 @@ async fn device_settings_are_stored_and_published() {
         repeat_alert_minutes: 10,
         gitlab_containers: Default::default(),
         saved_files: Default::default(),
+        clean_up: Default::default(),
         checkout_folder: None,
         cli_updates: Default::default(),
+        chatgpt_sessions: true,
     };
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {
@@ -2566,14 +2572,12 @@ async fn device_settings_are_stored_and_published() {
 async fn hidden_projects_are_stored_published_and_survive_a_restart() {
     let mut h = Harness::new();
     let key = EntityKey::HiddenProjects(device().id);
-    let hidden = |projects: &[ProjectId]| {
-        Some(Entity::HiddenProjects(HiddenProjects {
-            device: device().id,
-            projects: projects.to_vec(),
-        }))
+    let hidden = |hub: &Hub| match hub.get(&key) {
+        Some(Entity::HiddenProjects(lists)) => lists.projects,
+        other => panic!("no hidden projects: {other:?}"),
     };
     // An empty list shows from the start, so clients know to send here.
-    assert_eq!(h.hub.get(&key), hidden(&[]));
+    assert_eq!(hidden(&h.hub), []);
 
     let (a, b) = (ProjectId::derive("a"), ProjectId::derive("b"));
     let set = |project, hidden| {
@@ -2587,7 +2591,7 @@ async fn hidden_projects_are_stored_published_and_survive_a_restart() {
     assert_eq!(h.act(set(a, true)).await, ActionOutcome::Done);
     assert_eq!(h.act(set(b, true)).await, ActionOutcome::Done);
     assert_eq!(h.act(set(b, false)).await, ActionOutcome::Done);
-    assert_eq!(h.hub.get(&key), hidden(&[a]));
+    assert_eq!(hidden(&h.hub), [a]);
 
     let elsewhere = h
         .act(|key| ClientMessage::SetProjectHidden {
@@ -2603,7 +2607,7 @@ async fn hidden_projects_are_stored_published_and_survive_a_restart() {
     );
 
     h.restart().await;
-    assert_eq!(h.hub.get(&key), hidden(&[a]));
+    assert_eq!(hidden(&h.hub), [a]);
 }
 
 #[tokio::test]
@@ -4037,40 +4041,6 @@ async fn full_access_on_a_cursor_agent_starts_its_cli_again_on_the_same_session(
     tokio::time::sleep(QUIET).await;
     assert_eq!(h.holders.sessions().len(), 3);
     assert!(h.holders.stops(session).is_empty());
-}
-
-#[tokio::test]
-async fn an_updated_codex_app_server_stops_once_idle_and_the_next_send_adopts_again() {
-    let mut h = Harness::new();
-    let (agent, server1) = h.start_codex("thread-1").await;
-
-    // A busy thread keeps it running.
-    h.sessions.recycle_codex();
-    tokio::time::sleep(QUIET).await;
-    assert!(h.holders.stops(server1).is_empty());
-
-    // Once the thread is idle it stops.
-    let say = Say {
-        agents: vec![h.reported(agent, Activity::Idle)],
-        ..Say::default()
-    };
-    h.say(server1, &say).await;
-    eventually("the stop", || h.holders.stops(server1) == [STOP_GRACE]).await;
-    tokio::time::sleep(QUIET).await;
-    assert_eq!(h.holders.sessions(), [server1]);
-
-    // The next send starts a new app-server, which adopts the thread.
-    let from = h.vendors.log().len();
-    assert_eq!(h.send(agent, "go on").await, ActionOutcome::Done);
-    assert_eq!(h.holders.sessions().len(), 2);
-    let log = h.vendors.log()[from..].to_vec();
-    assert!(
-        log.iter().any(|logged| logged == "adopt thread-1"),
-        "{log:#?}"
-    );
-    let server2 = h.holders.last();
-    let sent = h.sent(server2);
-    assert_eq!(sent.last().map(String::as_str), Some("go on"), "{sent:#?}");
 }
 
 /// A tool call showing the picture `id`, without a preview.

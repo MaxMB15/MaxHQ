@@ -4,7 +4,7 @@
 // Where in Settings a link goes. Settings is one page of groups and cards,
 // with a tab for each device and one for phones, and a few views of their
 // own: the logins, a project's settings, the skills library, scheduled
-// tasks and local models. Links from before, such as
+// tasks, local models and the agent CLIs. Links from before, such as
 // maxhq://settings/editor or maxhq://device/{device}/idle, name the pages
 // and device cards there were then. The tables here send each of them to
 // where it lives now, so an old link in a note or an answer still works.
@@ -60,6 +60,7 @@ export const DEVICE_CARDS = [
 	"connection",
 	"new-agents",
 	"worktrees",
+	"clean-up",
 	"saved-files",
 	"inbox",
 	"resources",
@@ -102,7 +103,9 @@ export type SettingsDetail =
 	| { readonly kind: "project"; readonly project: string; readonly tab?: SettingsProjectTab }
 	| { readonly kind: "skills" }
 	| { readonly kind: "scheduled-tasks" }
-	| { readonly kind: "local-models"; readonly device?: string };
+	| { readonly kind: "local-models"; readonly device?: string }
+	/** Every device's agent CLIs, scrolled to `device`'s when it's given. */
+	| { readonly kind: "clis"; readonly device?: string };
 
 /** A place in Settings. */
 export type SettingsPlace =
@@ -184,6 +187,7 @@ export const settingsPlace = (name: string | null): SettingsPlace | null => {
 	if (name === null) return null;
 	const old = Object.hasOwn(OLD_SETTINGS_PAGES, name) ? OLD_SETTINGS_PAGES[name] : undefined;
 	if (old) return old;
+	if (name === "clis") return { kind: "clis" };
 	if (isIn(LOGIN_VIEWS, name)) return { kind: "login", login: name };
 	if (isIn(PAGE_CARDS, name) || isIn(SETTINGS_GROUPS, name)) return page(name);
 	if (isIn(DEVICE_CARDS, name)) return thisMac(name);

@@ -30,11 +30,14 @@ mod tests;
 
 use std::path::Path;
 
+pub(crate) use limits::listed;
 pub(crate) use wire::{clip, mode_from};
 
 pub use history::{subagent_ids, History};
+#[cfg(test)]
+pub(crate) use launch::find_claude;
 pub use launch::{
-    add_effort, find_claude, launch, login_launch, same_server, OAUTH_TOKEN, STRIPPED_PREFIXES,
+    add_effort, claude_here, launch, login_launch, same_server, OAUTH_TOKEN, STRIPPED_PREFIXES,
 };
 pub use session::ClaudeSession;
 pub use tools::plan_mode;

@@ -1,144 +1,35 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The viewer's Files, Checks and Conversation tabs. Files come a page at a
-// time, each with its diff. Checks group as failing, pending, passing and
-// skipped. A failing check or a comment goes in the message of an agent
-// linked to the PR. Replying and line reviews go through the PR's forge,
-// GitHub or GitLab, whose page each tab links to.
+// The viewer's Files and Checks tabs. Files come a page at a time, each with
+// its diff, whose lines take comments for your review. Checks group as
+// failing, pending, passing and skipped. A failing check runs again as you,
+// and goes in the message of an agent linked to the PR.
 
 import { t, useI18n, formatNumber } from "@maxhq/shared/i18n";
 
-import { Menu } from "@base-ui/react/menu";
-import { ChevronDown } from "lucide-react";
-import { type ReactNode, useMemo } from "react";
+import { RotateCcw } from "lucide-react";
+import type { ReactNode } from "react";
 
-import { DiffView } from "@/agent-view/diff-view";
-import { Markdown } from "@/agent-view/markdown";
-import { openAgent } from "@/app/open-agent";
-import { useServices, useView } from "@/app/services";
-import { MENU_ITEM, MENU_POPUP } from "@/composer";
+import { type DiffComments, DiffView } from "@/agent-view/diff-view";
+import { useView } from "@/app/services";
 import { cn } from "@/lib/utils";
-import { SECONDARY } from "@/settings/controls";
-import type { Agent, PullCheck, PullFile } from "@maxhq/shared/bindings";
-import { useNow } from "@maxhq/shared/lib/clock";
-import { CHECK_GROUPS, CHECK_STATE, checksLabel, FILE_STATUS } from "@maxhq/shared/pulls/look";
-import { pullPage, type PullPage } from "@maxhq/shared/forge/forges";
+import { SECONDARY, StatusNote } from "@/settings/controls";
+import type { PullCheck, PullFile } from "@maxhq/shared/bindings";
 import { termsFor } from "@maxhq/shared/forge/terms";
-import type { SnippetPill } from "@maxhq/shared/pills/draft";
-import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
-import { checksSnippet, commentSnippet, pullReaders } from "@maxhq/shared/pulls/to-agent";
-import { formatWhen } from "@maxhq/shared/status/format";
+import { useNow } from "@maxhq/shared/lib/clock";
+import { pullSignIn, reviewerAt } from "@maxhq/shared/pulls/devices";
+import { CHECK_GROUPS, CHECK_STATE, checksLabel, FILE_STATUS } from "@maxhq/shared/pulls/look";
+import { checksSnippet } from "@maxhq/shared/pulls/to-agent";
+import { appSettingsUrl, appSlugOn } from "@maxhq/shared/settings/github-sign-in";
 import type { ShownPull } from "@maxhq/shared/ui/store";
 
+import { useActing } from "./acting";
 import { FileLine } from "./file-line";
+import { useFileNotes } from "./line-notes";
 import { ChecksMark, OutLink, UnknownChecksBanner } from "./look";
-import { usePull, usePullChecks, usePullComments, usePullFiles } from "./queries";
-
-/**
- * The shown PR's page on its forge, or a part of it: the page maxd read
- * once the PR itself is read, else the one its key names.
- */
-const useShownPage = (shown: ShownPull, page?: PullPage): string => {
-	const pr = usePull(shown.device, shown.key);
-	return pullPage(shown.key, pr.data?.summary.pull, page);
-};
-
-/** A tab's loading line, or its failure in words. */
-const Status = ({ error, what }: { error: Error | null; what: string }) => {
-	const { t } = useI18n();
-	return error ? (
-		<p role="alert" className="text-[12.5px] text-status-error-text">
-			{t("Couldn't read the {{what}}. {{message}}", { what: what, message: error.message })}
-		</p>
-	) : (
-		<p className="text-[12.5px] text-muted-foreground">
-			{t("Reading the {{what}}", { what: what })}
-		</p>
-	);
-};
-
-/** The agents that can take something of the shown PR: the one it's open beside, else each linked one. */
-const useReaders = (shown: ShownPull): readonly Agent[] => {
-	const { ui } = useServices();
-	const view = useView((s) => s.view);
-	return useMemo(() => {
-		const { pullsOf, selectedAgent } = ui.getState();
-		const readers = pullReaders(view, shown.key);
-		const beside = pullsOf === null && readers.find((agent) => agent.id === selectedAgent);
-		return beside ? [beside] : readers;
-	}, [ui, view, shown.key]);
-};
-
-const SMALL = "h-[22px] px-2 text-[11.5px]";
-
-/**
- * Puts something of the PR in an agent's message, where you can add to it
- * before it goes. With several agents you pick one, and the PR opens beside
- * the agent it went to.
- */
-const AddToMessage = ({
-	shown,
-	readers,
-	snippet,
-	label = t("Add to message"),
-}: {
-	shown: ShownPull;
-	readers: readonly Agent[];
-	snippet: () => SnippetPill;
-	label?: string;
-}) => {
-	const { t } = useI18n();
-	const services = useServices();
-	const add = (agent: Agent) => {
-		quoteInbox.send(agent.id, snippet(), true);
-		openAgent(services, agent.id);
-		services.ui.getState().openPull(shown);
-	};
-	const [only] = readers;
-	if (!only) return null;
-	if (readers.length === 1)
-		return (
-			<button
-				type="button"
-				title={t("Goes in your message to {{agent}}", { agent: only.title })}
-				className={cn(SECONDARY, SMALL)}
-				onClick={() => add(only)}
-			>
-				{label}
-			</button>
-		);
-	return (
-		<Menu.Root>
-			<Menu.Trigger className={cn(SECONDARY, SMALL)}>
-				{label}
-				<ChevronDown aria-hidden size={11} strokeWidth={2.4} />
-			</Menu.Trigger>
-			<Menu.Portal>
-				<Menu.Positioner side="bottom" align="end" sideOffset={4} className="z-[130]">
-					<Menu.Popup className={cn(MENU_POPUP, "w-[240px]")}>
-						{readers.map((agent) => (
-							<Menu.Item
-								key={agent.id}
-								className={MENU_ITEM}
-								onClick={() => add(agent)}
-							>
-								<span className="min-w-0 truncate text-[12.5px] font-[550]">
-									{agent.title}
-								</span>
-							</Menu.Item>
-						))}
-					</Menu.Popup>
-				</Menu.Positioner>
-			</Menu.Portal>
-		</Menu.Root>
-	);
-};
-
-const Quiet = ({ children }: { children: ReactNode }) => {
-	useI18n();
-	return <p className="text-[12.5px] text-muted-foreground">{children}</p>;
-};
+import { AddToMessage, Quiet, SMALL, Status, useReaders, useShownPage } from "./parts";
+import { usePull, usePullChecks, usePullFiles, useRerunChecks } from "./queries";
 
 /**
  * GitHub's patch for a file with the file headers a diff view reads. GitHub
@@ -154,9 +45,12 @@ export const withHeaders = (file: PullFile & { patch: string }): string => {
 export const FileRow = ({
 	file,
 	noPatch = t("GitHub shows no diff for this file."),
+	comments,
 }: {
 	file: PullFile;
 	noPatch?: string;
+	/** Your comments on its lines, where it takes any. */
+	comments?: DiffComments;
 }) => {
 	useI18n();
 	return (
@@ -166,7 +60,10 @@ export const FileRow = ({
 			</div>
 			{file.patch ? (
 				<div className="overflow-hidden rounded-[7px] border border-sidebar-border">
-					<DiffView patch={withHeaders({ ...file, patch: file.patch })} />
+					<DiffView
+						patch={withHeaders({ ...file, patch: file.patch })}
+						comments={comments}
+					/>
 				</div>
 			) : (
 				<Quiet>{noPatch}</Quiet>
@@ -175,11 +72,32 @@ export const FileRow = ({
 	);
 };
 
+/** A file of the shown PR, whose lines take comments while you can review it at `sha`. */
+const ReviewedFile = ({
+	shown,
+	sha,
+	file,
+	noPatch,
+}: {
+	shown: ShownPull;
+	sha: string | null;
+	file: PullFile;
+	noPatch?: string;
+}) => {
+	const { path, patch } = file;
+	const comments = useFileNotes(shown.key, sha, path, patch);
+	return <FileRow file={file} comments={comments} {...(noPatch ? { noPatch } : {})} />;
+};
+
 /** The PR's changed files, a page at a time. */
 export const PullFilesTab = ({ shown }: { shown: ShownPull }) => {
 	const { t } = useI18n();
 
 	const files = usePullFiles(shown.device, shown.key);
+	const now = useNow(5000);
+	const mayReview = useView((s) => reviewerAt(s.view, now, shown.key) !== null);
+	const pull = usePull(shown.device, shown.key).data?.summary.pull;
+	const sha = mayReview && pull?.state === "open" ? pull.head_sha : null;
 	const page = useShownPage(shown, "files");
 	const listed = files.data?.pages.flatMap((page) => page.files);
 	const gitlab = shown.key.forge === "gitlab";
@@ -193,8 +111,10 @@ export const PullFilesTab = ({ shown }: { shown: ShownPull }) => {
 			) : (
 				<ul aria-label={t("Files")} className="flex flex-col gap-4">
 					{listed.map((file) => (
-						<FileRow
+						<ReviewedFile
 							key={file.path}
+							shown={shown}
+							sha={sha}
 							file={file}
 							{...(gitlab
 								? { noPatch: t("GitLab shows no diff for this file.") }
@@ -222,11 +142,41 @@ export const PullFilesTab = ({ shown }: { shown: ShownPull }) => {
 	);
 };
 
+/** The button that runs one failed check again. */
+const Again = ({
+	name,
+	id,
+	busy,
+	onRun,
+}: {
+	name: string;
+	id: string;
+	busy: boolean;
+	onRun: (id: string) => void;
+}) => {
+	const { t } = useI18n();
+	const label = t("Run {{name}} again", { name });
+	return (
+		<button
+			type="button"
+			aria-label={label}
+			title={label}
+			disabled={busy}
+			onClick={() => onRun(id)}
+			className={cn(SECONDARY, "size-[22px] px-0")}
+		>
+			<RotateCcw aria-hidden size={12} strokeWidth={2.2} />
+		</button>
+	);
+};
+
 const CheckRow = ({ check, children }: { check: PullCheck; children?: ReactNode }) => {
 	const { t } = useI18n();
 	return (
 		<li className="flex min-h-[30px] items-center gap-2 text-[12px]">
-			<span className="min-w-0 flex-1 truncate text-foreground">{check.name}</span>
+			<span title={check.name} className="min-w-0 flex-1 truncate text-foreground">
+				{check.name}
+			</span>
 			<span
 				className={cn(
 					"shrink-0",
@@ -245,12 +195,52 @@ const CheckRow = ({ check, children }: { check: PullCheck; children?: ReactNode 
 	);
 };
 
+/**
+ * Running the shown PR's failed checks again: how, and how it went. `run`
+ * is null while your sign-in can't, which the Summary says.
+ */
+const useRerun = (shown: ShownPull) => {
+	const now = useNow(5000);
+	const ready = useView((s) => pullSignIn(s.view, now, shown.key).state === "ready");
+	const pr = usePull(shown.device, shown.key);
+	const rerun = useRerunChecks();
+	const { note, follow } = useActing();
+	const pull = pr.data?.summary.pull;
+	const run =
+		ready && pull?.state === "open"
+			? (check: string | null) => {
+					const at = { key: shown.key, headSha: pull.head_sha };
+					void follow(rerun.mutateAsync({ pull: at, check }), "rerun");
+				}
+			: null;
+	return { run, busy: rerun.isPending, note };
+};
+
+/** What the GitHub App lacks to run checks again, and the way to its page. */
+const NeedsActions = ({ device }: { device: ShownPull["device"] }) => {
+	const { t } = useI18n();
+	const slug = useView((s) => appSlugOn(s.view, device));
+	return (
+		<p className="text-[11.5px] text-muted-foreground">
+			{t(
+				"To run failed checks again from here, set Actions to Read and write on your GitHub App and accept the change."
+			)}{" "}
+			{slug ? (
+				<OutLink href={`${appSettingsUrl(slug)}/permissions`} className="text-[11.5px]">
+					{t("Open its permissions")}
+				</OutLink>
+			) : null}
+		</p>
+	);
+};
+
 /** The PR's checks on its head, grouped by how each stands. */
 export const PullChecksTab = ({ shown }: { shown: ShownPull }) => {
 	const { t } = useI18n();
 
 	const checks = usePullChecks(shown.device, shown.key);
 	const readers = useReaders(shown);
+	const rerun = useRerun(shown);
 	if (!checks.data) return <Status error={checks.error} what="checks" />;
 	const { state, checks: all } = checks.data;
 	const gitlab = shown.key.forge === "gitlab";
@@ -270,28 +260,52 @@ export const PullChecksTab = ({ shown }: { shown: ShownPull }) => {
 				<ChecksMark state={state} />
 				{checksLabel(state)}
 			</p>
+			<StatusNote note={rerun.note} />
 			{CHECK_GROUPS.map(({ state: group, title }) => {
 				const inGroup = all.filter((check) => check.state === group);
 				if (inGroup.length === 0) return null;
 				const failing = group === "failing";
+				const again = inGroup.filter((check) => check.rerun?.state === "ready");
+				const lacks = inGroup.some((check) => check.rerun?.state === "needs_permission");
 				return (
 					<section key={group} aria-label={title} className="flex flex-col">
 						<div className="flex items-center justify-between gap-2 pb-1">
 							<h3 className="text-[11.5px] font-[650] text-secondary-foreground">
 								{title} {formatNumber(inGroup.length)}
 							</h3>
-							{failing && inGroup.length > 1 ? (
-								<AddToMessage
-									shown={shown}
-									readers={readers}
-									snippet={() => checksSnippet(shown.key, inGroup)}
-									label={t("Add all to message")}
-								/>
-							) : null}
+							<span className="flex items-center gap-1.5">
+								{rerun.run && again.length > 0 ? (
+									<button
+										type="button"
+										className={cn(SECONDARY, SMALL)}
+										disabled={rerun.busy}
+										onClick={() => rerun.run?.(null)}
+									>
+										{t("Re-run failed")}
+									</button>
+								) : null}
+								{failing && inGroup.length > 1 ? (
+									<AddToMessage
+										shown={shown}
+										readers={readers}
+										snippet={() => checksSnippet(shown.key, inGroup)}
+										label={t("Add all to message")}
+									/>
+								) : null}
+							</span>
 						</div>
+						{lacks ? <NeedsActions device={shown.device} /> : null}
 						<ul>
 							{inGroup.map((check) => (
 								<CheckRow key={`${check.name}:${check.url ?? ""}`} check={check}>
+									{rerun.run && check.rerun?.state === "ready" ? (
+										<Again
+											name={check.name}
+											busy={rerun.busy}
+											id={check.rerun.id}
+											onRun={rerun.run}
+										/>
+									) : null}
 									{failing ? (
 										<AddToMessage
 											shown={shown}
@@ -305,59 +319,6 @@ export const PullChecksTab = ({ shown }: { shown: ShownPull }) => {
 					</section>
 				);
 			})}
-		</div>
-	);
-};
-
-/** The PR's conversation, oldest first, with a link to reply on its forge. */
-export const PullConversationTab = ({ shown }: { shown: ShownPull }) => {
-	const { t } = useI18n();
-
-	const comments = usePullComments(shown.device, shown.key);
-	const readers = useReaders(shown);
-	const page = useShownPage(shown);
-	const now = useNow(60_000);
-	return (
-		<div className="flex flex-col gap-3">
-			<OutLink href={page}>
-				{shown.key.forge === "gitlab" ? t("Reply on GitLab") : t("Reply on GitHub")}
-			</OutLink>
-			{!comments.data ? (
-				<Status error={comments.error} what="conversation" />
-			) : comments.data.length === 0 ? (
-				<Quiet>{t("No comments yet")}</Quiet>
-			) : (
-				<ul aria-label={t("Comments")} className="flex flex-col gap-3">
-					{comments.data.map((comment) => (
-						<li
-							key={comment.id}
-							className="flex flex-col gap-1 rounded-[9px] border border-sidebar-border bg-card px-3 py-2"
-						>
-							<div className="flex min-w-0 items-center gap-2 text-[11.5px]">
-								<span className="font-[600] text-foreground">{comment.author}</span>
-								<span className="shrink-0 text-muted-foreground">
-									{formatWhen(comment.at, now)}
-								</span>
-								<span className="ml-auto shrink-0">
-									<AddToMessage
-										shown={shown}
-										readers={readers}
-										snippet={() => commentSnippet(shown.key, comment)}
-									/>
-								</span>
-							</div>
-							{comment.path ? (
-								<p className="font-mono text-[11.5px] break-all text-muted-foreground">
-									{comment.line === null
-										? comment.path
-										: `${comment.path}:${comment.line}`}
-								</p>
-							) : null}
-							<Markdown text={comment.body} />
-						</li>
-					))}
-				</ul>
-			)}
 		</div>
 	);
 };

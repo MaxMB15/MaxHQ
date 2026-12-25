@@ -5,6 +5,8 @@
 //! stream. A `rate_limit_event` carries every window in `unifiedWindows`,
 //! with use as a fraction and resets in Unix seconds.
 
+use std::path::Path;
+
 use maxhq_protocol::model::{ModelChoice, Usage, UsagePeriod, UsageSource, UsageWindow};
 use maxhq_protocol::time::Timestamp;
 use serde_json::Value;
@@ -86,11 +88,29 @@ pub fn rejected(info: &Value) -> Option<Timestamp> {
     })
 }
 
+/// What an `initialize` reply says of the CLI and its models.
+#[derive(Debug, Default)]
+pub struct Listed {
+    /// The CLI's version. One from before it said so gives none.
+    pub version: Option<String>,
+    /// Its models, or none when the reply lists none.
+    pub models: Option<Vec<ModelChoice>>,
+}
+
+/// Reads an `initialize` reply of a CLI on the login in `config_dir`, for
+/// the driver and the usage probe alike.
+pub fn listed(reply: &Value, config_dir: &Path) -> Listed {
+    Listed {
+        version: text(reply, "claude_code_version").map(str::to_owned),
+        models: models(reply, &Saved::read(config_dir)),
+    }
+}
+
 /// The models from an `initialize` reply. The CLI lists its default as a
 /// model of its own, so that entry marks the alias it resolves to instead.
 /// The CLI doesn't say which effort level each runs at when told none, so
 /// that comes from what the login's settings in `saved` keep, and the CLI.
-pub fn models(reply: &Value, saved: &Saved) -> Option<Vec<ModelChoice>> {
+fn models(reply: &Value, saved: &Saved) -> Option<Vec<ModelChoice>> {
     let list = reply.get("models")?.as_array()?;
     let default = list
         .iter()

@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::pulls::PullFileStatus;
+use crate::time::Timestamp;
 
 /// The most files one [`Changes`] lists. [`Changes::files_total`] counts
 /// them all.
@@ -24,6 +25,9 @@ pub const MAX_CHANGED_FILES: usize = 2_000;
 
 /// The most patches one read asks for.
 pub const MAX_PATCH_PATHS: usize = 50;
+
+/// The most commits [`Changes::commits`] lists.
+pub const MAX_COMMITS: usize = 100;
 
 /// The most bytes of one file's patch. A longer one isn't sent.
 pub const MAX_PATCH_LEN: usize = 512 * 1024;
@@ -44,6 +48,14 @@ pub enum ChangesOf {
         /// The base, as [`Changes::bases`] names it, or none to take the
         /// one the branch left last.
         base: Option<String>,
+    },
+    /// One commit, compared with the one before it: what it changed, whatever
+    /// the checkout holds now. Since
+    /// [`crate::message::CHANGES_LOOKS_SINCE`], and only asked of a reader
+    /// that sent [`Changes::commits`].
+    Commit {
+        /// The commit in full, as [`ChangesCommit::id`] names it.
+        id: String,
     },
 }
 
@@ -80,6 +92,12 @@ pub struct ChangesAsk {
     /// stands for the exact settings you saw, so it stops working when one
     /// changes.
     pub trusted: Option<String>,
+    /// Whether the patches leave out lines that differ only in whitespace.
+    /// Line numbers stay the file's own. A reader from before
+    /// [`crate::message::CHANGES_LOOKS_SINCE`] reads them with whitespace.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
+    pub ignore_space: bool,
 }
 
 /// What a read found.
@@ -147,6 +165,24 @@ pub struct Changes {
     pub additions: u32,
     /// Lines deleted in all of them.
     pub deletions: u32,
+    /// The newest commits on its branch, the last one first, at most
+    /// [`MAX_COMMITS`]. None from a reader before
+    /// [`crate::message::CHANGES_LOOKS_SINCE`], in host `maxd` or a guest,
+    /// which can't read one commit or leave whitespace out either.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub commits: Option<Vec<ChangesCommit>>,
+}
+
+/// A commit you can look at by itself.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct ChangesCommit {
+    /// The commit in full.
+    pub id: String,
+    /// The first line of its message.
+    pub title: String,
+    /// When it was made.
+    pub at: Timestamp,
 }
 
 /// One file that changed.

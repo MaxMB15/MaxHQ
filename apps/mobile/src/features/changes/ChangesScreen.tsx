@@ -91,7 +91,9 @@ const Comparison = ({ reader, changes }: { reader: ChangesReader; changes: Chang
 				value={of.kind}
 				onChange={(kind) => {
 					if (kind === of.kind) return;
-					reader.compare(kind === "branch" ? { kind, base: null } : { kind });
+					reader.compare(
+						kind === "branch" ? { kind, base: null } : { kind: "uncommitted" }
+					);
 				}}
 			/>
 			{base !== null && bases.length > 0 ? (

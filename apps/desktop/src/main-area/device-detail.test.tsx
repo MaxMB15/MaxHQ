@@ -403,20 +403,37 @@ describe("device CLIs", () => {
 		expect(await within(region).findByText("Downloading")).toBeInTheDocument();
 	});
 
-	it("updates the host's CLI only while it's ticked", async () => {
+	it("stops updating a CLI, in its workspaces too, once you turn it off", async () => {
 		const { source } = renderDevice("link-devbox");
 		const save = vi.spyOn(source, "setDeviceSettings");
 		const region = await clis();
-		const update = within(region).getByRole("button", { name: "Update Claude" });
-		const tick = within(region).getByRole("switch", { name: "Let MaxHQ update Claude" });
-		expect(update).toBeEnabled();
-		fireEvent.click(tick);
-		await waitFor(() => expect(update).toBeDisabled());
-		expect(save).toHaveBeenCalledWith(
-			expect.objectContaining({ device: "dev-devbox", tool_updates: ["codex"] })
+		expect(within(region).getByRole("button", { name: "Update Claude" })).toBeEnabled();
+		fireEvent.click(
+			within(region).getByRole("combobox", { name: /^How Claude updates on devbox/ })
 		);
-		fireEvent.click(tick);
-		await waitFor(() => expect(update).toBeEnabled());
+		const off = (await screen.findAllByRole("option")).at(-1)!;
+		expect(off).toHaveTextContent("Off");
+		fireEvent.pointerDown(off, { pointerType: "mouse" });
+		fireEvent.click(off);
+		await waitFor(() =>
+			expect(within(region).queryByRole("button", { name: /^Update Claude/ })).toBeNull()
+		);
+		expect(save).toHaveBeenCalledWith(
+			expect.objectContaining({
+				device: "dev-devbox",
+				cli_updates: expect.objectContaining({ claude: "off", codex: "automatic" }),
+				tool_updates: ["codex"],
+			})
+		);
+	});
+
+	it("looks for newer versions when asked", async () => {
+		const { source } = renderDevice("link-devbox");
+		const check = vi.spyOn(source, "checkTools");
+		const region = await clis();
+		expect(within(region).getByText("Checked 24 min ago")).toBeInTheDocument();
+		fireEvent.click(within(region).getByRole("button", { name: "Check now" }));
+		expect(check).toHaveBeenCalledWith("dev-devbox");
 	});
 
 	it("shows the command for a CLI you update yourself", async () => {

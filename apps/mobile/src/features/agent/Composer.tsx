@@ -14,7 +14,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { Pressable, StyleSheet, Text, TextInput, type TextInputInstance, View } from "react-native";
+import { StyleSheet, Text, TextInput, type TextInputInstance, View } from "react-native";
 import { useStore } from "zustand";
 
 import { takesAgentAccess } from "@maxhq/shared/agent-access/grant";
@@ -67,12 +67,11 @@ import { modelsOf } from "@maxhq/shared/view/select";
 
 import type { Screens } from "../../navigation";
 import { useServices, useSteadyView } from "../../services";
-import { color, font, size, TOUCH } from "../../theme";
+import { color, font, size } from "../../theme";
 import { Button } from "../../ui/Button";
-import { choose } from "../../ui/choose";
-import { CircleStop, Paperclip } from "../../ui/glyphs";
-import { pickFiles, type PickFrom } from "../composer/attach";
-import { AttachStrip } from "../composer/AttachStrip";
+import { CircleStop } from "../../ui/glyphs";
+import { AttachClip, AttachStrip, RowButton } from "../composer/AttachStrip";
+import { chooseFiles } from "../composer/choose-files";
 import { type Box, boxOf } from "../composer/box";
 import { ControlConfirm } from "../composer/ControlConfirm";
 import {
@@ -118,8 +117,6 @@ import { SwitchPill } from "./SwitchPill";
 
 /** The words that open a menu in the box, as on the desktop. */
 const KINDS: readonly TriggerKind[] = ["path", "git-item", "skill", "command"];
-
-const CLIP = 32;
 
 /** The draft the phone saved for `agent`, with its files and pull requests back in `box`. */
 const savedDraft = (box: Box, agent: AgentId): PhoneDraft => {
@@ -458,33 +455,16 @@ export const Composer = ({
 		}
 	};
 
-	const attach = async (from: PickFrom) => {
-		const picked = await pickFiles(from);
-		if ("failure" in picked) {
-			setError(picked.failure);
-			return;
-		}
-		const added: string[] = [];
-		let refused: string | null = null;
-		// A device that takes uploads gets a file of any size; another, only its bytes.
-		const uploads = takesFiles(services.view.getState().view, on);
-		for (const file of picked.files) {
-			const result = staging.getState().addPicked(file, uploads);
-			if ("key" in result) added.push(result.key);
-			else refused = result.refused;
-		}
-		setError(refused);
-		if (added.length === 0) return;
-		const now = latest.current;
-		setDraft({ ...now, loose: [...now.loose, ...added] });
-	};
-
 	const openAttach = () =>
-		choose(t("Add a photo or file"), [
-			{ label: t("Photo library"), pick: () => void attach("library") },
-			{ label: t("Take photo"), pick: () => void attach("camera") },
-			{ label: t("Choose file"), pick: () => void attach("files") },
-		]);
+		chooseFiles({
+			staging,
+			uploads: () => takesFiles(services.view.getState().view, on),
+			onAdded: (added) => {
+				const now = latest.current;
+				setDraft({ ...now, loose: [...now.loose, ...added] });
+			},
+			onFailure: setError,
+		});
 
 	// The strip's X keeps one callback, so its files draw again only when they change.
 	const removeFile = useCallback(
@@ -619,31 +599,14 @@ export const Composer = ({
 					{field.input.children}
 				</TextInput>
 				<View style={styles.row}>
-					<Pressable
-						accessibilityRole="button"
-						accessibilityLabel={t("Attach")}
-						accessibilityState={{ disabled: busy || home === null }}
-						disabled={busy || home === null}
-						onPress={openAttach}
-						hitSlop={(TOUCH - CLIP) / 2}
-						style={({ pressed }) => [
-							styles.clip,
-							pressed && styles.pressed,
-							(busy || home === null) && styles.off,
-						]}
-					>
-						<Paperclip size={18} strokeWidth={1.8} color={color.mutedForeground} />
-					</Pressable>
+					<AttachClip disabled={busy || home === null} onPress={openAttach} />
 					{stopsBeside(activity, full) ? (
-						<Pressable
-							accessibilityRole="button"
-							accessibilityLabel={t("Stop")}
+						<RowButton
+							label={t("Stop")}
 							onPress={() => void run("stop", () => source.interrupt(agent.id))}
-							hitSlop={(TOUCH - CLIP) / 2}
-							style={({ pressed }) => [styles.clip, pressed && styles.pressed]}
 						>
 							<CircleStop size={18} strokeWidth={1.8} color={color.errorText} />
-						</Pressable>
+						</RowButton>
 					) : null}
 					<Text
 						style={[styles.hint, !waitingFiles && picked !== null && styles.picked]}
@@ -697,16 +660,6 @@ const styles = StyleSheet.create({
 		lineHeight: 20,
 	},
 	row: { flexDirection: "row", alignItems: "center", gap: 8 },
-	clip: {
-		width: CLIP,
-		height: CLIP,
-		marginLeft: -6,
-		borderRadius: CLIP / 2,
-		alignItems: "center",
-		justifyContent: "center",
-	},
-	pressed: { backgroundColor: color.accent },
-	off: { opacity: 0.4 },
 	hint: { flex: 1, color: color.subtleForeground, fontSize: size.tiny },
 	picked: { fontFamily: font.mono },
 	note: { color: color.mutedForeground, fontSize: size.tiny },

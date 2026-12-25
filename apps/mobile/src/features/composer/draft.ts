@@ -26,6 +26,7 @@ import {
 	toUserInput,
 	trimEnd,
 	withExcerpts,
+	withFilesAfter,
 } from "@maxhq/shared/pills/draft";
 import type { SentInput } from "@maxhq/shared/pills/sent";
 import { type FieldEdit, replaceMarked } from "@maxhq/shared/pills/text-field";
@@ -40,16 +41,8 @@ export type PhoneDraft = {
 export const EMPTY_DRAFT: PhoneDraft = { segments: [], loose: [] };
 
 /** The draft as one message: the text, then each file in the strip after a space. */
-export const wholeOf = (draft: PhoneDraft): Segment[] => {
-	if (draft.loose.length === 0) return normalize(draft.segments);
-	const out = trimEnd(draft.segments);
-	for (const key of draft.loose) {
-		const before = markedText(out);
-		if (before !== "" && !/\s$/.test(before)) out.push({ type: "text", text: " " });
-		out.push({ type: "pill", pill: { type: "attachment", key } });
-	}
-	return normalize(out);
-};
+export const wholeOf = (draft: PhoneDraft): Segment[] =>
+	withFilesAfter(draft.segments, draft.loose);
 
 /**
  * A message as the box takes it back: the files at its end, with only

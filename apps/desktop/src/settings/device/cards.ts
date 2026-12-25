@@ -10,6 +10,7 @@ import type { DeviceCardId } from "@maxhq/shared/guide/settings-link";
 import { t as translate } from "@maxhq/shared/i18n";
 import { wordingFor } from "@maxhq/shared/lib/os";
 import { GUIDANCE_WORDS } from "@maxhq/shared/settings/agent-guidance";
+import { CHATGPT_WORDS, runsChatgpt } from "@maxhq/shared/settings/chatgpt-sessions";
 import { connectionFacts } from "@maxhq/shared/settings/connection";
 import { deviceSettingsOf, keepsAwake } from "@maxhq/shared/settings/device-settings";
 import { effortDefaultRows } from "@maxhq/shared/settings/effort-defaults";
@@ -22,6 +23,7 @@ import { kindLabel, offersTestHosts } from "@maxhq/shared/test-hosts/hosts";
 import { placesOn } from "@maxhq/shared/test-hosts/place";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
+import { cleanUpTerms } from "../clean-up";
 import { gitlabContainersTerms } from "../gitlab-containers";
 import { gitlabReadsTerms } from "../gitlab-reads";
 import { pictureTerms } from "../picture-fit";
@@ -77,6 +79,7 @@ export const deviceCards = (view: ViewState, device: DeviceId): readonly DeviceC
 			],
 		},
 		{ id: "worktrees", terms: worktreeTerms() },
+		{ id: "clean-up", terms: cleanUpTerms() },
 		{ id: "saved-files", terms: savedFilesTerms() },
 		{
 			id: "inbox",
@@ -90,6 +93,7 @@ export const deviceCards = (view: ViewState, device: DeviceId): readonly DeviceC
 				REPEAT_ALERT_WORDS.quiet,
 				WORKFLOW_QUIET_WORDS.group,
 				WORKFLOW_QUIET_WORDS.quiet,
+				...(runsChatgpt(view, device) ? [CHATGPT_WORDS.group, CHATGPT_WORDS.label] : []),
 			],
 		},
 		{

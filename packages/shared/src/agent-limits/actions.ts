@@ -12,7 +12,7 @@
 import { behindSwitchText, keepsSwitch, waitsForSwitch } from "../agent-view/switching";
 import type { Agent, AgentId, ProcessUse, SwitchAsk, UsageProcess } from "../bindings";
 import { failureOf, failureFrom } from "../data/failure";
-import type { DataSource } from "../data/source";
+import type { ActionResult, DataSource } from "../data/source";
 import { t } from "../i18n";
 import { isWorking } from "../status/activity";
 import type { ViewState } from "../view/replica";
@@ -228,6 +228,14 @@ export type RestartCli = {
 	readonly ask: SwitchAsk | null;
 };
 
+/** Asks for what `restartCli` offers: a restart now, or a change to the agent's queued switch. */
+export const askRestart = (
+	source: Pick<DataSource, "restartCli" | "switchAgent">,
+	agent: AgentId,
+	ask: SwitchAsk | null
+): Promise<ActionResult> =>
+	ask === null ? source.restartCli(agent) : source.switchAgent(agent, ask);
+
 /**
  * Restarts `agent`'s CLI in place, as `restartCli` offers it: `maxd` ends
  * it and starts it again on the same conversation, now or once its turn
@@ -240,7 +248,7 @@ export const restartCliFor = async (
 ): Promise<string | null> => {
 	const what = t("restart its CLI");
 	const why = await failureFrom(
-		() => (ask === null ? source.restartCli(agent) : source.switchAgent(agent, ask)),
+		() => askRestart(source, agent, ask),
 		(message) => message,
 		failureOf
 	);

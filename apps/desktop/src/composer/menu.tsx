@@ -23,7 +23,7 @@ import {
 } from "@maxhq/shared/composer/menu";
 import type { Trigger } from "@maxhq/shared/pills/trigger";
 import type { SlashCommand } from "@maxhq/shared/bindings";
-import { File, Folder, Sparkles, SquareSlash, StickyNote, Type } from "lucide-react";
+import { File, Folder, FolderGit2, Sparkles, SquareSlash, StickyNote, Type } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 
 import { AgentIcon } from "@/agent-view/icons";
@@ -50,6 +50,8 @@ const optionIcon = (option: MenuOption): ReactNode => {
 			) : (
 				<File aria-hidden className={ICON} />
 			);
+		case "project":
+			return <FolderGit2 aria-hidden className={ICON} />;
 		case "agent":
 			return <AgentIcon agent={option.agent} className={ICON} />;
 		case "note":

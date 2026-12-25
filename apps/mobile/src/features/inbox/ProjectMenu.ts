@@ -6,15 +6,18 @@
 // note while a device can take one, its pull requests where a GitHub App
 // reaches it or its merge requests where its device is signed in to its
 // GitLab, its workflow runs while it has any, the scheduled tasks, its
-// skills, a copy to another device, hiding or showing it, and its settings.
+// skills, a copy to another device, hiding or showing it, taking it out of
+// your projects, and its settings. A place that isn't yours offers first to
+// become so, and to be ignored.
 // Hiding needs no switch: it only changes what the lists show.
 
 import { t } from "@maxhq/shared/i18n";
 
 import type { Project } from "@maxhq/shared/bindings";
 import { pullsReach } from "@maxhq/shared/pulls/app";
-import { setProjectHidden } from "@maxhq/shared/ui/hide-project";
+import { setProjectHidden, setProjectOwn, showProject } from "@maxhq/shared/ui/hide-project";
 import { notesEntry, remoteNotesReach } from "@maxhq/shared/view/notes";
+import { keepsProjects } from "@maxhq/shared/view/own-projects";
 import { canHideProjects } from "@maxhq/shared/view/select";
 import { projectRuns } from "@maxhq/shared/workflow/select";
 
@@ -27,17 +30,29 @@ import { noticesOf } from "./notices";
 
 type Navigation = ScreenProps<"Inbox">["navigation"];
 
-/** The menu's entries, top to bottom; `hidden` is whether you hid the project. */
+/**
+ * The menu's entries, top to bottom; `hidden` is whether you hid the
+ * project, and `other` whether it's one of the other places.
+ */
 export const projectMenu = (
 	services: Services,
 	navigation: Navigation,
 	project: Project,
-	hidden: boolean
+	hidden: boolean,
+	other = false
 ): Choice[] => {
 	const { view } = services.view.getState();
 	const id = project.id;
 	const notes = notesEntry(view, id, remoteNotesReach(view, id));
 	const choices: Choice[] = [
+		...(other
+			? [
+					{
+						label: t("Add to your projects"),
+						pick: () => void setProjectOwn(noticesOf(services), project, true),
+					},
+				]
+			: []),
 		{ label: t("New agent"), pick: () => navigation.navigate("NewAgent", { project: id }) },
 		{ label: t("Notes"), pick: () => navigation.navigate("Notes", { project: id }) },
 	];
@@ -73,8 +88,14 @@ export const projectMenu = (
 	});
 	if (canHideProjects(view)) {
 		choices.push({
-			label: hidden ? t("Show project") : t("Hide project"),
+			label: other ? t("Ignore") : hidden ? t("Show project") : t("Hide project"),
 			pick: () => void setProjectHidden(noticesOf(services), project, !hidden),
+		});
+	}
+	if (!other && keepsProjects(view)) {
+		choices.push({
+			label: t("Move to Other places"),
+			pick: () => void setProjectOwn(noticesOf(services), project, false),
 		});
 	}
 	choices.push({
@@ -89,8 +110,9 @@ export const openProjectMenu = (
 	services: Services,
 	navigation: Navigation,
 	project: Project,
-	hidden: boolean
-): void => choose(project.name, projectMenu(services, navigation, project, hidden));
+	hidden: boolean,
+	other = false
+): void => choose(project.name, projectMenu(services, navigation, project, hidden, other));
 
 /** Opens the hidden projects, each with a way to show it again. */
 export const openHiddenProjects = (services: Services, projects: readonly Project[]): void =>
@@ -98,6 +120,7 @@ export const openHiddenProjects = (services: Services, projects: readonly Projec
 		t("Hidden projects"),
 		projects.map((project) => ({
 			label: t("Show project {{name}}", { name: project.name }),
-			pick: () => void setProjectHidden(noticesOf(services), project, false),
+			pick: () =>
+				void showProject(noticesOf(services), services.view.getState().view, project),
 		}))
 	);

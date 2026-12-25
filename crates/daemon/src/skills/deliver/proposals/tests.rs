@@ -132,6 +132,7 @@ impl Rig {
                 location,
                 managed: None,
                 clone: None,
+                main: None,
             }),
         }]);
         id

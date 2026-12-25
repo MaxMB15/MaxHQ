@@ -742,6 +742,7 @@ async fn an_agent_waiting_for_its_limit_snoozes_until_the_reset_when_the_device_
         missing_access: Default::default(),
         unmarked_work: Default::default(),
         read_other_agents: true,
+        every_project: false,
         dispatcher_acts: true,
         chat_gap_minutes: 30,
         reset_notice_hours: 24,
@@ -758,8 +759,10 @@ async fn an_agent_waiting_for_its_limit_snoozes_until_the_reset_when_the_device_
         repeat_alert_minutes: 10,
         gitlab_containers: Default::default(),
         saved_files: Default::default(),
+        clean_up: Default::default(),
         checkout_folder: None,
         cli_updates: Default::default(),
+        chatgpt_sessions: true,
     };
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {

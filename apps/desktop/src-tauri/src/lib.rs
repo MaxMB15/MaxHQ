@@ -176,6 +176,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             "ANSWER_PILLS_SINCE",
             maxhq_protocol::message::ANSWER_PILLS_SINCE,
         )
+        .constant("OPEN_PULL_SINCE", maxhq_protocol::message::OPEN_PULL_SINCE)
+        .constant("PULL_ACTS_SINCE", maxhq_protocol::message::PULL_ACTS_SINCE)
         .constant("CLI_LOGIN_SINCE", maxhq_protocol::message::CLI_LOGIN_SINCE)
         .constant(
             "CURSOR_LOGIN_SINCE",
@@ -209,6 +211,14 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .constant(
             "MOVE_MAKES_SINCE",
             maxhq_protocol::message::MOVE_MAKES_SINCE,
+        )
+        .constant(
+            "DISPATCHER_FILES_SINCE",
+            maxhq_protocol::message::DISPATCHER_FILES_SINCE,
+        )
+        .constant(
+            "OWN_PROJECTS_SINCE",
+            maxhq_protocol::message::OWN_PROJECTS_SINCE,
         )
         .constant(
             "FINISHED_SUB_AGENTS_SINCE",
@@ -306,6 +316,11 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             maxhq_protocol::worktrees::DEFAULT_WORKTREES_FOLDER,
         )
         .constant("DEFAULT_COPIED", maxhq_protocol::worktrees::DEFAULT_COPIED)
+        .constant("CLEAN_UP_SINCE", maxhq_protocol::message::CLEAN_UP_SINCE)
+        .constant(
+            "CLEAN_UP_DEFAULTS",
+            maxhq_protocol::clean_up::CleanUpSettings::default(),
+        )
         .constant(
             "SAVED_FILES_SINCE",
             maxhq_protocol::message::SAVED_FILES_SINCE,

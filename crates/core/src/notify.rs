@@ -58,9 +58,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use maxhq_protocol::actions::{ActionMark, ActionNeed};
 use maxhq_protocol::attention::{show_hidden, AttentionEvent, AttentionKind};
+use maxhq_protocol::clis::CliUpdateNotice;
 use maxhq_protocol::ids::{AccountId, AgentId, AttentionId, DeviceId, RunGateId};
 use maxhq_protocol::model::{
-    Account, Activity, Agent, Device, DeviceRestart, ResetNotice, Vendor,
+    Account, Activity, Agent, Device, DeviceRestart, ResetNotice, Tool, Vendor,
     DEFAULT_REPEAT_ALERT_MINUTES,
 };
 use maxhq_protocol::phones::PushKind;
@@ -920,6 +921,52 @@ pub fn restart_notice(device: &Device, restart: &DeviceRestart) -> Option<Notifi
     })
 }
 
+/// What a push about an agent CLI's update names where an agent's ID would
+/// be, so a tap on the phone opens the device's CLIs.
+pub fn cli_update_target(device: DeviceId) -> String {
+    format!("cli-update:{device}")
+}
+
+/// The one notification for an `update` of an agent CLI on `device`: the
+/// models it brought, or why it couldn't install by itself.
+pub fn cli_update_notice(device: &Device, update: &CliUpdateNotice) -> Notification {
+    let CliUpdateNotice {
+        tool,
+        version,
+        new_models,
+        failed,
+    } = update;
+    let name = match tool {
+        Tool::Claude => "Claude",
+        Tool::Codex => "Codex",
+        Tool::Cursor => "Cursor",
+    };
+    let body = match (failed, listing(new_models)) {
+        (Some(reason), _) => format!("Couldn't update to {version}: {reason}"),
+        (None, Some(models)) => format!("Updated to {version}, with {models}."),
+        (None, None) => format!("Updated to {version}."),
+    };
+    let id = format!("cli-update:{}:{name}:{version}", device.id);
+    Notification {
+        agent: AgentId::derive(&id),
+        id,
+        title: show_hidden(&format!("{name} on {}", device.name)),
+        subtitle: None,
+        body: show_hidden(&body),
+        sound: false,
+    }
+}
+
+/// `names` in a sentence, such as "Opus 5.6 and Sonnet 5.6", or none when
+/// there are none.
+fn listing(names: &[String]) -> Option<String> {
+    match names {
+        [] => None,
+        [one] => Some(one.clone()),
+        [most @ .., last] => Some(format!("{} and {last}", most.join(", "))),
+    }
+}
+
 /// What a restart's notification says, for `resumed` agents that carry on
 /// and `stopped` ones that wait for you.
 fn restart_body(resumed: usize, stopped: usize) -> String {
@@ -1109,6 +1156,7 @@ mod tests {
                     },
                     managed: None,
                     clone: None,
+                    main: None,
                 }),
             },
         ]);
@@ -2264,6 +2312,44 @@ mod tests {
         assert_eq!(notice.agent, restart_agent(device.id));
         assert_eq!(notice.agent.0, device.id.0);
         assert_eq!(restart_target(device.id), format!("restart:{}", device.id));
+    }
+
+    #[test]
+    fn a_cli_updates_notice_names_its_models_or_what_went_wrong() {
+        let Change::Upsert {
+            value: Entity::Device(device),
+        } = restarted(None)
+        else {
+            unreachable!("the device is an upsert");
+        };
+        let said = |new_models: &[&str], failed: Option<&str>| {
+            let update = CliUpdateNotice {
+                tool: Tool::Claude,
+                version: "2.1.358".into(),
+                new_models: new_models.iter().map(|name| (*name).to_owned()).collect(),
+                failed: failed.map(str::to_owned),
+            };
+            cli_update_notice(&device, &update)
+        };
+        let notice = said(&["Opus 5.6", "Sonnet 5.6", "Haiku 5.5"], None);
+        assert_eq!(notice.title, format!("Claude on {}", device.name));
+        assert_eq!(
+            notice.body,
+            "Updated to 2.1.358, with Opus 5.6, Sonnet 5.6 and Haiku 5.5."
+        );
+        assert_eq!(
+            said(&["Opus 5.6"], None).body,
+            "Updated to 2.1.358, with Opus 5.6."
+        );
+        assert_eq!(
+            said(&[], Some("Update timed out.")).body,
+            "Couldn't update to 2.1.358: Update timed out."
+        );
+        // What the phone routes a tap by.
+        assert_eq!(
+            cli_update_target(device.id),
+            format!("cli-update:{}", device.id)
+        );
     }
 
     #[test]

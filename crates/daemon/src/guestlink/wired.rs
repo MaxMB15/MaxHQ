@@ -90,6 +90,7 @@ impl Rig {
                 location,
                 managed: None,
                 clone: None,
+                main: None,
             }),
         };
         hub.apply([

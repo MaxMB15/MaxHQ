@@ -22,7 +22,6 @@ import {
 	planUpdate,
 	restartDevices,
 	startRun,
-	versionLine,
 } from "./update-view";
 import type { Entity, ToolInfo } from "./wire";
 
@@ -46,22 +45,7 @@ const tool = (over: Partial<ToolInfo>): ToolInfo => ({
 const viewOf = (entities: Entity[]) =>
 	applySnapshot({ seq: 1, entities } as Parameters<typeof applySnapshot>[0]);
 
-describe("a CLI's version", () => {
-	it("says how far behind it is and who installed it", () => {
-		expect(versionLine(tool({}))).toBe(
-			"Version 2.1.40, 2.1.42 is out. You installed it with native."
-		);
-		expect(versionLine(tool({ latest: "2.1.40", owner: "max_hq" }))).toBe(
-			"Version 2.1.40, the newest. MaxHQ installed it with native."
-		);
-		expect(versionLine(tool({ latest: null }))).toBe(
-			"Version 2.1.40. You installed it with native."
-		);
-		expect(versionLine(tool({ version: null }))).toBe(
-			"Version unknown. You installed it with native."
-		);
-	});
-
+describe("a CLI's update", () => {
 	it("offers Update unless you or nobody updates it", () => {
 		expect(offersUpdate(tool({}))).toBe(true);
 		expect(offersUpdate(tool({ update: { type: "never" } }))).toBe(false);
@@ -251,7 +235,28 @@ describe("planUpdate", () => {
 				tools: ["Codex in mhq-one"],
 			},
 		]);
-		expect(plan.summary).toBe("Update 1 device and 1 CLI");
+		// The brew Codex waits for you to run its command.
+		expect(plan.byHand).toEqual(
+			[
+				{
+					key: "dev-b:codex:host:2.1.42",
+					device: "dev-b",
+					where: "b",
+					label: "Codex",
+					latest: "2.1.42",
+					command: "brew upgrade codex",
+				},
+				{
+					key: "dev-b:claude:host:2.1.42",
+					device: "dev-b",
+					where: "b",
+					label: "Claude",
+					latest: "2.1.42",
+					command: null,
+				},
+			].sort((x, y) => x.label.localeCompare(y.label))
+		);
+		expect(plan.summary).toBe("1 device and 3 CLIs, 2 by hand");
 		expect(plan.tools).toBe(true);
 		expect(plan.unsigned).toBe(false);
 	});
@@ -273,22 +278,41 @@ describe("planUpdate", () => {
 
 	it("leaves out a device whose maxd is newer than the app", () => {
 		const plan = planUpdate(viewOf(entities({ tools: [] })), BUNDLED, "0.0.9");
-		expect(plan).toEqual({ summary: null, rows: [], tools: false, unsigned: false });
+		expect(plan).toEqual({
+			summary: null,
+			rows: [],
+			byHand: [],
+			tools: false,
+			unsigned: false,
+		});
 		// Its CLIs still update, without a maxd.
 		const tools = planUpdate(viewOf(entities()), BUNDLED, "0.0.9");
 		expect(tools.rows.map((r) => [r.device, r.maxd])).toEqual([["dev-b", false]]);
-		expect(tools.summary).toBe("Update 1 CLI");
+		expect(tools.summary).toBe("3 CLIs, 2 by hand");
 	});
 
 	it("adds the host's CLIs once you tick them", () => {
 		const plan = planUpdate(viewOf(entities({ ticked: ["claude"] })), BUNDLED, APP);
 		expect(plan.rows[1]?.tools).toEqual(["Claude", "Codex in mhq-one"]);
-		expect(plan.summary).toBe("Update 1 device and 2 CLIs");
+		expect(plan.summary).toBe("1 device and 3 CLIs, 1 by hand");
 	});
 
 	it("has nothing to do when every build matches and no CLI is behind", () => {
 		const plan = planUpdate(viewOf(entities({ tools: [] })), null, APP);
-		expect(plan).toEqual({ summary: null, rows: [], tools: false, unsigned: false });
+		expect(plan).toEqual({
+			summary: null,
+			rows: [],
+			byHand: [],
+			tools: false,
+			unsigned: false,
+		});
+	});
+
+	it("names only the CLIs you update by hand once nothing else is behind", () => {
+		const brew = tool({ update: { type: "manual", command: "brew upgrade claude" } });
+		const plan = planUpdate(viewOf(entities({ tools: [brew] })), null, APP);
+		expect(plan.rows).toEqual([]);
+		expect(plan.summary).toBe("1 CLI to update by hand");
 	});
 });
 

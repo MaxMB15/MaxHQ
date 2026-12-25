@@ -205,6 +205,7 @@ async fn the_changes_read_comes_from_the_agents_folder() {
         of: ChangesOf::Uncommitted,
         part: ChangesPart::Files,
         trusted: None,
+        ignore_space: false,
     };
     let asked = ask.clone();
     let read = h

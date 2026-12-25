@@ -24,8 +24,9 @@ const MISSING: Record<NoPatch, () => string> = {
 	same: () => t("This file no longer differs."),
 };
 
-/** Why a file has no diff to show. */
-export const noPatchText = (why: NoPatch): string => MISSING[why]();
+/** Why a file has no diff to show. `ignoreSpace` says whether whitespace was left out of it. */
+export const noPatchText = (why: NoPatch, ignoreSpace = false): string =>
+	why === "same" && ignoreSpace ? t("Only whitespace changed.") : MISSING[why]();
 
 /** How many files changed, such as "3 files". */
 export const filesText = (count: number): string =>
@@ -64,21 +65,31 @@ export const standing = (
 };
 
 /** What the files are compared with, in a few words. */
-export const comparedWith = (of: ChangesOf, base: string | null): string =>
-	of.kind === "branch" && base !== null
+export const comparedWith = (of: ChangesOf, base: string | null): string => {
+	if (of.kind === "commit")
+		return t("Only commit {{commit}}", { commit: of.id.slice(0, SHORT_ID) });
+	return of.kind === "branch" && base !== null
 		? t("Compared with {{base}}", { base })
 		: t("Compared with the last commit");
+};
 
 /** What to say when nothing changed. */
-export const nothingChanged = (of: ChangesOf, base: string | null): string =>
-	of.kind === "branch" && base !== null
+export const nothingChanged = (of: ChangesOf, base: string | null): string => {
+	if (of.kind === "commit") return t("This commit changes no files.");
+	return of.kind === "branch" && base !== null
 		? t("This branch adds nothing to {{base}}.", { base })
 		: t("Everything is committed.");
+};
+
+// How much of a commit's ID a view shows.
+const SHORT_ID = 8;
 
 /** The branch the checkout is on, or the commit while it's on none. */
 export const headText = ({ branch, head }: Pick<Changes, "branch" | "head">): string =>
 	branch ??
-	(head === null ? t("No branch") : t("At commit {{commit}}", { commit: head.slice(0, 8) }));
+	(head === null
+		? t("No branch")
+		: t("At commit {{commit}}", { commit: head.slice(0, SHORT_ID) }));
 
 /** The branch the files are compared with, or null for the last commit. */
 export const pickedBase = (

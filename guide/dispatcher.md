@@ -28,7 +28,16 @@ Describe the work in the box at the top, and the dispatcher does it or plans it.
 3. If it asks which project, account or person you mean, pick an answer in the panel.
 4. Read what it did, or the plan it shows, then confirm or dismiss the plan.
 
-Add context as pills: `@` picks an agent on any device and `#` a pull request or issue, and you can drag an agent or a quote onto the box. The dispatcher passes them on to the agents it starts, so they get the same context. It can't read notes itself, and a note only reaches an agent in the note's project.
+Add files and context the way you do in an agent's composer:
+
+- Click the paperclip, press ⌘U, or drop or paste files and pictures. A long paste goes in as a text file. On a phone, the paperclip offers your photos, the camera and files.
+- `@` picks a project, an agent on any device, or a note. Type a project's name and a slash, such as `@example-app/`, to find one of its files. That needs an agent of the project on the dispatcher's computer.
+- Drag an agent, a note, a quote or a picture from a conversation onto the box.
+- Paste a link to a pull request or issue. It stays as text.
+
+The dispatcher sees them itself, and hands on the ones an agent needs: each agent it starts or messages gets a copy of its own. The plan shows which files go along with each item. A scheduled task can't take files, since each run sends only its prompt. What you add stays in the box when you click away, as your text does.
+
+An older maxd takes no files here, and the box says so. Update it first.
 
 ## Confirm or dismiss a plan
 <!-- id: dispatcher/plan -->
@@ -40,6 +49,8 @@ An item can start an agent, message an agent, make a scheduled task, move an age
 
 - Click **Confirm**, or press Enter in the empty box, to run the plan.
 - Click **Dismiss**, or press Esc, to drop it and start over.
+
+When you click away, the box shows **A plan waits on you**. Click it to go back. **Open as pane** shows the plan over the conversation's own composer, with the same **Confirm** and **Dismiss**.
 
 **Plan results** then says how each item went, with **Open agent** or **Open task** to go to what it made. Items run in order, and when one fails, the plan stops there.
 

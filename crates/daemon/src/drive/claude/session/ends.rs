@@ -1,21 +1,25 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! How the sub-agents in a transcript ended. A driver that meets a session
-//! already under way, as after a restart, never saw the live lines that
-//! ended its older sub-agents, and Claude Code marks a sub-agent's files
-//! finished only when it completes: one stopped with TaskStop or killed
-//! with its turn keeps files that read as running for as long as its
-//! lead's CLI runs. The transcript has what the lead was told instead: a
-//! `<task-notification>` with the task's ID and how it ended, which comes
-//! again each time a sub-agent you sent a message to stops once more.
+//! How the sub-agents and background commands in a transcript ended. A
+//! driver that meets a session already under way, as after a restart, never
+//! saw the live lines that ended its older sub-agents, and Claude Code marks
+//! a sub-agent's files finished only when it completes: one stopped with
+//! TaskStop or killed with its turn keeps files that read as running for as
+//! long as its lead's CLI runs. The transcript has what the lead was told
+//! instead: a `<task-notification>` with the task's ID and how it ended,
+//! which comes again each time a sub-agent you sent a message to stops once
+//! more. A background command's end reads the same way. Its call would
+//! otherwise count as running for good, and keep an idle CLI from stopping.
 
 use std::collections::{HashMap, HashSet};
 
 use maxhq_protocol::time::Timestamp;
+use maxhq_protocol::timeline::ItemStatus;
 use serde_json::Value;
 
-use crate::drive::claude::convo::record_time;
+use super::tasks;
+use crate::drive::claude::convo::{record_time, Convo};
 use crate::drive::claude::tools;
 use crate::drive::claude::wire::text;
 
@@ -30,8 +34,21 @@ pub struct Ends {
     pub agents: HashSet<String>,
     /// The Agent calls, by their `tool_use` ID.
     calls: HashSet<String>,
-    /// When each task's last notification said it ended.
-    ended: HashMap<String, Timestamp>,
+    /// What each task's last notification said of its end.
+    ended: HashMap<String, End>,
+    /// When a message last went to each sub-agent, which has it run again.
+    messaged: HashMap<String, Timestamp>,
+}
+
+/// How a task ended.
+#[derive(Clone, Debug)]
+struct End {
+    /// The call that started it, when the notification names it.
+    call: Option<String>,
+    /// How it went.
+    status: ItemStatus,
+    /// When.
+    at: Timestamp,
 }
 
 impl Ends {
@@ -70,7 +87,18 @@ impl Ends {
         self.ended
             .iter()
             .filter(|(task, _)| self.agents.contains(*task))
-            .map(|(task, at)| (task.as_str(), *at))
+            .map(|(task, end)| (task.as_str(), end.at))
+    }
+
+    /// Ends the calls in `convo` whose task ended: a background command, or
+    /// a sub-agent nobody sent a message since.
+    pub fn settle(&self, convo: &mut Convo) {
+        for (task, end) in &self.ended {
+            let again = self.messaged.get(task).is_some_and(|sent| *sent > end.at);
+            if let Some(call) = end.call.as_deref().filter(|_| !again) {
+                convo.end_call(call, end.status, end.at);
+            }
+        }
     }
 
     /// Notes the Agent calls an assistant record makes, and the sub-agents
@@ -93,6 +121,7 @@ impl Ends {
                 && let Some(to) = block.get("input").and_then(|input| text(input, "to"))
             {
                 self.agents.insert(to.to_owned());
+                self.messaged.insert(to.to_owned(), record_time(record));
             }
         }
     }
@@ -106,19 +135,21 @@ impl Ends {
         let Some(task) = tag(body, "task-id") else {
             return;
         };
-        if tag(body, "tool-use-id").is_some_and(|call| self.calls.contains(call)) {
+        let call = tag(body, "tool-use-id");
+        if call.is_some_and(|call| self.calls.contains(call)) {
             self.agents.insert(task.to_owned());
         }
-        let ends = tag(body, "status").is_some_and(|status| {
-            matches!(
+        let Some(status) = tag(body, "status").and_then(tasks::ended) else {
+            return;
+        };
+        let at = record_time(record);
+        if self.ended.get(task).is_none_or(|known| known.at <= at) {
+            let end = End {
+                call: call.map(str::to_owned),
                 status,
-                "completed" | "failed" | "killed" | "stopped" | "cancelled"
-            )
-        });
-        if ends {
-            let at = record_time(record);
-            let known = self.ended.entry(task.to_owned()).or_insert(at);
-            *known = (*known).max(at);
+                at,
+            };
+            self.ended.insert(task.to_owned(), end);
         }
     }
 }

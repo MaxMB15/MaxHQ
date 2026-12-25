@@ -709,6 +709,7 @@ mod tests {
                 location,
                 managed: None,
                 clone: None,
+                main: None,
             })
         };
         let none = HashSet::new();

@@ -390,6 +390,9 @@ pub struct HoldRecord {
     /// CLI between turns.
     #[serde(default)]
     pub low_priority: Option<bool>,
+    /// The CLI's version, once it said so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cli: Option<String>,
 }
 
 impl HoldRecord {
@@ -408,6 +411,7 @@ impl HoldRecord {
             args: Vec::new(),
             env: Vec::new(),
             low_priority: None,
+            cli: None,
         }
     }
 

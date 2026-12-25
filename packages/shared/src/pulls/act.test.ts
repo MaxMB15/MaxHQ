@@ -9,7 +9,17 @@ import { agent, device, entities, link, NOW, workspace } from "../test/build";
 import { detail, githubUser, gitlabUser, pullLink, REPO } from "../test/pulls";
 import { applySnapshot } from "../view/replica";
 
-import { approvedByYou, approvePull, approveUnavailableReason, mergePull } from "./act";
+import {
+	approvedByYou,
+	approvePull,
+	approveUnavailableReason,
+	commentOnPull,
+	mergePull,
+	rerunChecks,
+	resolveThread,
+	reviewPull,
+	setAutoMerge,
+} from "./act";
 import type { GithubSignIn } from "./devices";
 
 const OK = (data: ActionResult & { status: "ok" }): ActionResult => data;
@@ -259,5 +269,56 @@ describe("approveUnavailableReason", () => {
 		);
 		const approved = detail(7, {}, { reviews: [review("you", "approved")] });
 		expect(approveUnavailableReason(approved, ready)).toBe("You already approved this commit.");
+	});
+});
+
+describe("commentOnPull, resolveThread and reviewPull", () => {
+	it("say it at the head shown", async () => {
+		const s = source(DONE);
+		const spot = { side: "new", line: 4 } as const;
+		const lines = [{ path: "a.ts", start: spot, end: spot, body: "Why?" }];
+		const sent = { verdict: "request_changes", body: "Not yet.", lines } as const;
+		await commentOnPull(s, SIGNED_IN, NOW, AT, null, "Thanks.");
+		await commentOnPull(s, SIGNED_IN, NOW, AT, "t1", "Fixed.");
+		await resolveThread(s, SIGNED_IN, NOW, AT, "t1", true);
+		await reviewPull(s, SIGNED_IN, NOW, AT, sent);
+		expect(s.pullAction.mock.calls).toEqual([
+			[REPO, 7, { action: "comment", thread: null, body: "Thanks." }, "abc123"],
+			[REPO, 7, { action: "comment", thread: "t1", body: "Fixed." }, "abc123"],
+			[REPO, 7, { action: "resolve", thread: "t1", resolved: true }, "abc123"],
+			[REPO, 7, { action: "review", ...sent }, "abc123"],
+		]);
+	});
+
+	it("say what's missing without asking", async () => {
+		const s = source(DONE);
+		expect(await commentOnPull(s, viewWith([]), NOW, AT, null, "Thanks.")).toEqual({
+			state: "refused",
+			reason: "Sign in to GitHub in Settings to comment and review here.",
+		});
+		expect(s.pullAction).not.toHaveBeenCalled();
+	});
+});
+
+describe("rerunChecks and setAutoMerge", () => {
+	it("ask for it at the head shown", async () => {
+		const s = source(DONE);
+		expect(await rerunChecks(s, SIGNED_IN, NOW, AT, "job/9")).toEqual({ state: "done" });
+		expect(await setAutoMerge(s, SIGNED_IN, NOW, AT, "squash")).toEqual({ state: "done" });
+		expect(await setAutoMerge(s, SIGNED_IN, NOW, AT, null)).toEqual({ state: "done" });
+		expect(s.pullAction.mock.calls).toEqual([
+			[REPO, 7, { action: "rerun", check: "job/9" }, "abc123"],
+			[REPO, 7, { action: "auto_merge", method: "squash" }, "abc123"],
+			[REPO, 7, { action: "auto_merge", method: null }, "abc123"],
+		]);
+	});
+
+	it("say what's missing without asking", async () => {
+		const s = source(DONE);
+		expect(await rerunChecks(s, viewWith([]), NOW, AT, null)).toEqual({
+			state: "refused",
+			reason: "Sign in to GitHub in Settings to run checks again here.",
+		});
+		expect(s.pullAction).not.toHaveBeenCalled();
 	});
 });

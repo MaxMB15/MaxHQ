@@ -14,6 +14,7 @@ use std::mem::{size_of, MaybeUninit};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::OnceLock;
 
+use maxhq_os::proc;
 use maxhq_protocol::guest::{GuestPort, WatchedHolder};
 use maxhq_protocol::processes::AgentProcess;
 
@@ -92,10 +93,8 @@ impl Procs for System {
     }
 
     fn listeners(&self, pid: u32) -> Vec<(IpAddr, u16)> {
-        let Ok(pid) = c_int::try_from(pid) else {
-            return Vec::new();
-        };
-        socket_fds(pid)
+        proc::sockets(pid)
+            .unwrap_or_default()
             .into_iter()
             .filter_map(|fd| socket_info(pid, fd))
             .filter_map(|raw| listening(&raw))
@@ -103,7 +102,7 @@ impl Procs for System {
     }
 
     fn command(&self, pid: u32) -> Option<String> {
-        arguments(pid).as_deref().and_then(parse_arguments)
+        proc::args_of(pid).map(masked_args)
     }
 
     fn usage(&self, pid: u32) -> Option<(u64, u64)> {
@@ -234,51 +233,10 @@ fn list_pids(id: u32, group: bool) -> Vec<u32> {
     }
 }
 
-/// The descriptors of a process that are sockets.
-#[allow(unsafe_code)]
-fn socket_fds(pid: c_int) -> Vec<c_int> {
-    // SAFETY: a null buffer asks only for the size.
-    let needed =
-        unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, std::ptr::null_mut(), 0) };
-    let Ok(needed) = usize::try_from(needed) else {
-        return Vec::new();
-    };
-    let room = needed / size_of::<libc::proc_fdinfo>() + 16;
-    let mut fds = vec![
-        libc::proc_fdinfo {
-            proc_fd: 0,
-            proc_fdtype: 0,
-        };
-        room
-    ];
-    let Ok(bytes) = c_int::try_from(room * size_of::<libc::proc_fdinfo>()) else {
-        return Vec::new();
-    };
-    // SAFETY: `fds` has room for `bytes` bytes, and the call writes at most
-    // that.
-    let got = unsafe {
-        libc::proc_pidinfo(
-            pid,
-            libc::PROC_PIDLISTFDS,
-            0,
-            fds.as_mut_ptr().cast(),
-            bytes,
-        )
-    };
-    let Ok(got) = usize::try_from(got) else {
-        return Vec::new();
-    };
-    fds.truncate(got / size_of::<libc::proc_fdinfo>());
-    let socket = u32::try_from(libc::PROX_FDTYPE_SOCKET).unwrap_or(u32::MAX);
-    fds.into_iter()
-        .filter(|fd| fd.proc_fdtype == socket)
-        .map(|fd| fd.proc_fd)
-        .collect()
-}
-
 /// One socket's `struct socket_fdinfo`, as bytes.
 #[allow(unsafe_code)]
-fn socket_info(pid: c_int, fd: c_int) -> Option<Vec<u8>> {
+fn socket_info(pid: u32, fd: c_int) -> Option<Vec<u8>> {
+    let pid = c_int::try_from(pid).ok()?;
     // Words keep the buffer aligned as the struct is.
     let mut words = [0u64; SOCKET_INFO_SIZE / 8];
     let size = c_int::try_from(SOCKET_INFO_SIZE).ok()?;
@@ -315,65 +273,6 @@ fn listening(raw: &[u8]) -> Option<(IpAddr, u16)> {
         IpAddr::V4(Ipv4Addr::from(bytes))
     };
     Some((ip, port))
-}
-
-/// A process's `KERN_PROCARGS2`: its argument count, path, arguments and
-/// environment.
-#[allow(unsafe_code)]
-fn arguments(pid: u32) -> Option<Vec<u8>> {
-    let mut mib = [
-        libc::CTL_KERN,
-        libc::KERN_PROCARGS2,
-        c_int::try_from(pid).ok()?,
-    ];
-    let mut size: libc::size_t = 0;
-    // SAFETY: `mib` names three levels, and a null buffer asks only for the
-    // size.
-    let code = unsafe {
-        libc::sysctl(
-            mib.as_mut_ptr(),
-            3,
-            std::ptr::null_mut(),
-            &mut size,
-            std::ptr::null_mut(),
-            0,
-        )
-    };
-    if code != 0 || size == 0 {
-        return None;
-    }
-    let mut raw = vec![0u8; size];
-    // SAFETY: `raw` has room for `size` bytes, and the call writes at most
-    // that and sets `size` to what it wrote.
-    let code = unsafe {
-        libc::sysctl(
-            mib.as_mut_ptr(),
-            3,
-            raw.as_mut_ptr().cast(),
-            &mut size,
-            std::ptr::null_mut(),
-            0,
-        )
-    };
-    if code != 0 {
-        return None;
-    }
-    raw.truncate(size);
-    Some(raw)
-}
-
-/// The arguments from a `KERN_PROCARGS2`, joined by spaces with any
-/// credential in them taken out. The environment after them is left alone.
-fn parse_arguments(raw: &[u8]) -> Option<String> {
-    let argc = usize::try_from(i32::from_ne_bytes(raw.get(..4)?.try_into().ok()?)).ok()?;
-    let rest = raw.get(4..)?;
-    let path_end = rest.iter().position(|byte| *byte == 0)?;
-    let start = path_end + rest[path_end..].iter().position(|byte| *byte != 0)?;
-    let args = rest[start..]
-        .split(|byte| *byte == 0)
-        .take(argc)
-        .map(String::from_utf8_lossy);
-    Some(masked_args(args))
 }
 
 /// A NUL-ended name.
@@ -471,23 +370,19 @@ mod tests {
     }
 
     #[test]
-    fn arguments_parse_and_the_environment_is_left_out() {
-        let mut raw = 3i32.to_ne_bytes().to_vec();
-        raw.extend(b"/usr/bin/node\0\0\0node\0vite\0--port 5173\0TOKEN=secret\0");
-        assert_eq!(
-            parse_arguments(&raw).as_deref(),
-            Some("node vite --port 5173")
-        );
-        assert_eq!(parse_arguments(b"\x01"), None);
-    }
-
-    #[test]
     fn a_credential_in_the_arguments_is_taken_out() {
-        let mut raw = 4i32.to_ne_bytes().to_vec();
-        raw.extend(b"/usr/bin/tool\0\0tool\0serve\0--token\0abc123\0");
+        // `read` keeps the shell waiting on its stdin.
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", "read line", "sh", "--token", "abc123"])
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let command = System.command(child.id());
+        child.kill().unwrap();
+        child.wait().unwrap();
         assert_eq!(
-            parse_arguments(&raw).as_deref(),
-            Some("tool serve --token [hidden]")
+            command.as_deref(),
+            Some("/bin/sh -c read line sh --token [hidden]")
         );
     }
 

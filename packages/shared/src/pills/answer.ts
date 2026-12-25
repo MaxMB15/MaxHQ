@@ -4,10 +4,10 @@
 // Pills in what you type outside a message: an answer to an approval or a
 // question, and a request to the dispatcher. Each goes the way a message's
 // text does, with a mark where each pill sits and the pills as refs, and
-// maxd hands the agent the markers and block a message gets. Neither
-// carries files, so no file goes in one, and an answer can't take an
-// agent's excerpt or a note's copy either. A maxd too old for these pills
-// gets each one as the words it shows.
+// maxd hands the agent the markers and block a message gets. An answer
+// carries no files, so no file goes in one, and it can't take an agent's
+// excerpt or a note's copy either. A request does, as dispatch/files.ts
+// tells. A maxd too old for these pills gets each one as the words it shows.
 
 import { t } from "../i18n";
 import { type AgentId, ANSWER_PILLS_SINCE, type DeviceId, type ProjectId } from "../bindings";
@@ -33,9 +33,13 @@ export type Typed = { readonly text: string; readonly refs: readonly InlineRef[]
 /** Nothing typed. */
 export const NOTHING_TYPED: Typed = { text: "", refs: [] };
 
-/** A draft as it goes. A file's pill has no place in one, so it drops out. */
-export const typedOf = (draft: Draft): Typed => {
-	const input = toUserInput(draft, () => null);
+/**
+ * A draft as it goes. A file's pill has no place in an answer, so it drops
+ * out, unless the field takes `files`: then its ref names it by the draft's
+ * own key until the request goes.
+ */
+export const typedOf = (draft: Draft, files = false): Typed => {
+	const input = toUserInput(draft, (key) => (files ? key : null));
 	return { text: input.text, refs: input.refs ?? [] };
 };
 

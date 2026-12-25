@@ -1,23 +1,33 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Merging and approving as you. Both go to the device holding your sign-in
-// on the PR's forge with the head the viewer showed, so a push in between
-// is refused instead of merged: your GitHub sign-in, or for a GitLab merge
-// request a sign-in to its host that doesn't only read. Once a merge lands,
-// each device running an agent linked to the PR is told to read the
-// repository again now, so its agent settles without waiting for the next
-// pass.
+// Merging, approving, running checks again, having the forge merge by
+// itself, commenting and reviewing, all as you. Each goes to the device
+// holding your sign-in on the PR's forge with the head the viewer showed, so
+// a push in between is refused instead of merged: your GitHub sign-in, or
+// for a GitLab merge request a sign-in to its host that doesn't only read.
+// Once a merge lands, each device running an agent linked to the PR is told
+// to read the repository again now, so its agent settles without waiting
+// for the next pass.
 
 import { t } from "../i18n";
 
-import type { MergeMethod, PullAction, PullDetail, PullKey, Timestamp } from "../bindings";
+import type {
+	MergeMethod,
+	PullAction,
+	PullDetail,
+	PullKey,
+	ReviewAsk,
+	ReviewLine,
+	Timestamp,
+} from "../bindings";
 import type { ActionResult, DataSource } from "../data/source";
 import { pullHost } from "../forge/forges";
 import { errorText } from "../timeline/store";
 import type { ViewState } from "../view/replica";
-import { type PullSignIn, pullSignIn, pullSignInReason } from "./devices";
+import { type PullAct, type PullSignIn, pullSignIn, pullSignInReason } from "./devices";
 import { devicesWithPull } from "./links";
+import { reviewBlocked } from "./review";
 
 /** What a merge or an approval came to, for the viewer to show. */
 export type PullActed =
@@ -51,9 +61,8 @@ export const approveUnavailableReason = (pr: PullDetail, signIn: PullSignIn): st
 	if (pull.state !== "open")
 		return gitlab ? t("This MR isn't open anymore.") : t("This PR isn't open anymore.");
 	if (signIn.state !== "ready") return pullSignInReason(key, signIn, "approve");
-	if (!gitlab && pull.author.toLowerCase() === signIn.login.toLowerCase()) {
-		return t("GitHub doesn't let you approve your own PR.");
-	}
+	const own = reviewBlocked(pr, signIn.login, "approve");
+	if (own) return own;
 	if (approvedByYou(pr, signIn.login)) return t("You already approved this commit.");
 	return null;
 };
@@ -67,7 +76,7 @@ const actReason = (
 	view: ViewState,
 	now: Timestamp,
 	key: PullKey,
-	action: "merge" | "approve"
+	action: PullAct
 ): string | null => {
 	const signIn = pullSignIn(view, now, key);
 	return signIn.state === "ready" ? null : pullSignInReason(key, signIn, action);
@@ -123,15 +132,88 @@ export const mergePull = async (
 	return { state: "done" };
 };
 
+/** Does `action` on the PR as you, once your sign-in can do `act`. */
+const actOn = async (
+	source: Pick<DataSource, "pullAction">,
+	view: ViewState,
+	now: Timestamp,
+	pull: PullAt,
+	act: PullAct,
+	action: PullAction
+): Promise<PullActed> => {
+	const reason = actReason(view, now, pull.key, act);
+	if (reason) return { state: "refused", reason };
+	const result = await send(source, pull.key, action, pull.headSha);
+	return refusal(result) ?? { state: "done" };
+};
+
 /** Approves the PR's head as you. */
-export const approvePull = async (
+export const approvePull = (
 	source: Pick<DataSource, "pullAction">,
 	view: ViewState,
 	now: Timestamp,
 	pull: PullAt
-): Promise<PullActed> => {
-	const reason = actReason(view, now, pull.key, "approve");
-	if (reason) return { state: "refused", reason };
-	const result = await send(source, pull.key, { action: "approve" }, pull.headSha);
-	return refusal(result) ?? { state: "done" };
+): Promise<PullActed> => actOn(source, view, now, pull, "approve", { action: "approve" });
+
+/**
+ * Runs the PR's failed checks again as you: the one whose rerun has the ID
+ * `check`, or all that can with null.
+ */
+export const rerunChecks = (
+	source: Pick<DataSource, "pullAction">,
+	view: ViewState,
+	now: Timestamp,
+	pull: PullAt,
+	check: string | null
+): Promise<PullActed> => actOn(source, view, now, pull, "rerun", { action: "rerun", check });
+
+/**
+ * Has the PR's forge merge it with `method` by itself once what it asks for
+ * is there, or stops that with null.
+ */
+export const setAutoMerge = (
+	source: Pick<DataSource, "pullAction">,
+	view: ViewState,
+	now: Timestamp,
+	pull: PullAt,
+	method: MergeMethod | null
+): Promise<PullActed> => actOn(source, view, now, pull, "merge", { action: "auto_merge", method });
+
+/** Comments on the PR as you: a reply in `thread`, or on its conversation with null. */
+export const commentOnPull = (
+	source: Pick<DataSource, "pullAction">,
+	view: ViewState,
+	now: Timestamp,
+	pull: PullAt,
+	thread: string | null,
+	body: string
+): Promise<PullActed> =>
+	actOn(source, view, now, pull, "review", { action: "comment", thread, body });
+
+/** Marks a thread resolved as you, or opens it again. */
+export const resolveThread = (
+	source: Pick<DataSource, "pullAction">,
+	view: ViewState,
+	now: Timestamp,
+	pull: PullAt,
+	thread: string,
+	resolved: boolean
+): Promise<PullActed> =>
+	actOn(source, view, now, pull, "review", { action: "resolve", thread, resolved });
+
+/** A review to send. */
+export type ReviewSent = {
+	readonly verdict: ReviewAsk;
+	readonly body: string;
+	readonly lines: ReviewLine[];
 };
+
+/** Sends a review of the PR's head as you. */
+export const reviewPull = (
+	source: Pick<DataSource, "pullAction">,
+	view: ViewState,
+	now: Timestamp,
+	pull: PullAt,
+	{ verdict, body, lines }: ReviewSent
+): Promise<PullActed> =>
+	actOn(source, view, now, pull, "review", { action: "review", verdict, body, lines });

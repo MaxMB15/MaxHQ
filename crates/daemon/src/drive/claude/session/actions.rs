@@ -18,7 +18,6 @@ use uuid::Uuid;
 use super::{channel, ClaudeSession, Sent};
 use crate::drive::claude::attach;
 use crate::drive::claude::convo;
-use crate::drive::claude::effort::Saved;
 use crate::drive::claude::launch::{compact_window, COMPACT_WINDOW};
 use crate::drive::claude::limits;
 use crate::drive::claude::wire::{self, text};
@@ -460,10 +459,13 @@ impl ClaudeSession {
             Some("idle") => self.turn_over(),
             _ => {}
         }
+        self.count_tasks(payload, at);
+        let listed = limits::listed(payload, &self.login.config_dir);
+        fx.cli_version = listed.version;
         // A local agent's models are its server's, which local models
         // publish; the CLI would list Claude's.
         if !matches!(self.login.auth, LoginAuth::ModelServer(_))
-            && let Some(models) = limits::models(payload, &Saved::read(&self.login.config_dir))
+            && let Some(models) = listed.models
         {
             fx.models.push((self.login.account, models));
         }
@@ -482,6 +484,24 @@ impl ClaudeSession {
         .cloned()
         .collect();
         self.still_waiting(&frames, at, fx);
+    }
+
+    /// Takes in how many background tasks the CLI says run, in its reply to
+    /// `initialize`. A driver that met it already under way never saw most
+    /// of them start or end, so none left ends the commands it has as
+    /// running. A CLI from before the count says nothing.
+    fn count_tasks(&mut self, payload: &Value, at: Timestamp) {
+        let tasks = payload
+            .get("work_in_flight")
+            .and_then(|work| wire::number(work, "background_tasks"));
+        let Some(tasks) = tasks else {
+            return;
+        };
+        self.background = tasks > 0;
+        if tasks == 0 {
+            self.none_at = Some(at);
+            self.convo.end_commands_before(at);
+        }
     }
 
     /// Puts back the mode asked for before a change the CLI didn't make.

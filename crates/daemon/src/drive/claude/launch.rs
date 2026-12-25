@@ -376,6 +376,14 @@ pub(super) fn under(
     }
 }
 
+/// The `claude` agents on this device run, if there is one.
+pub fn claude_here() -> Option<PathBuf> {
+    let home = maxhq_os::home::home_dir();
+    let user = std::env::var_os("USER");
+    let path = std::env::var_os("PATH");
+    find_claude(path.as_deref(), home.as_deref(), user.as_deref())
+}
+
 /// Finds `claude` on `PATH`, then where installers put it: under `home`,
 /// in Home Manager's folder for `user` on NixOS, then system-wide. Windows
 /// has its own install folders. The usage reader searches the same way.

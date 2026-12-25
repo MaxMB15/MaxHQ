@@ -432,7 +432,11 @@ mod tests {
             no_images: false,
         };
         secrets.store_claude_token(origin(), String::new(), Secret::new(CLAUDE_TOKEN.into()));
-        secrets.inner.hub.set_models(id, vec![listed]);
+        let list = crate::model_lists::ModelList {
+            version: None,
+            models: vec![listed],
+        };
+        secrets.inner.hub.set_models(id, list);
         assert_eq!(account(&secrets, id).unwrap().models.len(), 1);
         assert_eq!(secrets.forget_file(credential), ActionOutcome::Done);
         secrets.store_claude_token(origin(), String::new(), Secret::new(CLAUDE_TOKEN.into()));

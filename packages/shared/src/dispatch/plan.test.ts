@@ -12,10 +12,12 @@ import { applySnapshot } from "../view/replica";
 import {
 	dispatcherAccount,
 	dispatcherAccounts,
+	filesInWords,
 	itemLines,
 	itemMode,
 	itemPhrase,
 	itemPreview,
+	stepFiles,
 	outcomeLine,
 	planSummary,
 	resultRows,
@@ -253,6 +255,41 @@ describe("a plan in words", () => {
 			},
 		];
 		expect(itemPreview(pilled)).toBe("Ship it like Release notes");
+	});
+
+	it("names the files that go along with an item", () => {
+		const shot = {
+			id: "att-1",
+			name: "shot.png",
+			kind: "image" as const,
+			bytes: 9,
+			mime: "image/png",
+			path: "/attachments/shot.png",
+			thumbnail: null,
+		};
+		const message: PlanItem = {
+			reason: "Shows it",
+			step: {
+				type: "send_message",
+				device: "dev-mac",
+				agent: "a1",
+				text: "Fix [Image 1: shot.png]",
+				input: {
+					text: "Fix \uFFFC",
+					attachments: ["att-1"],
+					refs: [{ type: "attachment", id: "att-1" }],
+				},
+				files: [shot],
+			},
+		};
+		expect(stepFiles(message.step)).toEqual([shot]);
+		expect(itemPreview(message)).toBe("Fix shot.png");
+		expect(itemLines(view, { id: 1, items: [message] }, 0)).toContainEqual({
+			label: "Files",
+			value: "shot.png",
+		});
+		expect(filesInWords([shot, { ...shot, name: "b.log" }])).toBe("shot.png and b.log");
+		expect(filesInWords([shot, shot, shot, shot])).toBe("4 files");
 	});
 
 	it("says when a task keeps to the repo's people", () => {

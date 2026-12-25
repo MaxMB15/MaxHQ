@@ -39,6 +39,7 @@ import { liveRunAgents } from "../workflow/select";
 
 import { inboxOf, isSnoozed } from "./inbox";
 import { projectsWithNotes } from "./note-heads";
+import { elsewhereCheck, ownProjects } from "./own-projects";
 import { byPin } from "./pin-order";
 import { all, type EntityOf, type ViewState } from "./replica";
 
@@ -445,6 +446,8 @@ export type ProjectGroup = {
 };
 
 const NO_PROJECT = "none";
+/** The key of the other place that gathers the folders in no project. */
+export const NO_PLACE = "elsewhere";
 
 /** The names of the devices the agents run on, each once, in the agents' order. */
 export const devicesOf = (view: ViewState, agents: readonly Agent[]): string[] => [
@@ -456,32 +459,45 @@ export const devicesOf = (view: ViewState, agents: readonly Agent[]): string[] =
 	),
 ];
 
+/** The project groups, and the ones under Other places. */
+export type SidebarGroups = {
+	/** Your projects, by name. */
+	readonly groups: readonly ProjectGroup[];
+	/** The other places an agent ran in, by name, the folders in no project last. */
+	readonly others: readonly ProjectGroup[];
+};
+
 /**
  * Top-level agents in the active list, grouped by project, each group
  * sorted, with idle agents over a day old folded away. Pinned, snoozed and
  * settled agents sit in their own sections, and busy ones too while the
- * Working shelf is on. A project with live notes or a live workflow run
+ * Working shelf is on, apart from those in other places. A project with
+ * live notes or a live workflow run
  * gets a group even with no active agent, so its Notes or Workflows entry
  * shows. The agents a live run's nodes are bound to stay out, since the
  * Workflows entry shows the run. A hidden project shows only while
- * one of its agents, or one shown under them, calls it back. Projects sort
+ * one of its agents, or one shown under them, calls it back, and one that
+ * isn't yours not even then. Projects sort
  * by name, and agents without one come last. A dispatcher's agents aren't
  * listed.
  */
-export const projectGroups = (
+export const sidebarGroups = (
 	view: ViewState,
 	now: Timestamp,
 	options: SectionOptions = NO_SHELF
-): ProjectGroup[] => {
+): SidebarGroups => {
 	const buckets = new Map<string, Agent[]>();
 	const homes = dispatcherHomes(view);
 	const inRuns = liveRunAgents(view);
+	const elsewhere = elsewhereCheck(view);
 	for (const agent of all(view, "agent")) {
-		if (agent.parent !== null || placeOf(agent, now, options) !== "active") continue;
+		const apart = elsewhere(agent);
+		if (agent.parent !== null) continue;
+		if (placeOf(agent, now, apart ? NO_SHELF : options) !== "active") continue;
 		if (callerOf(view, agent, now) || isDispatcher(homes, agent)) continue;
 		if (inRuns.has(agent.id)) continue;
 		const workspace = view.tables.workspace.get(agent.workspace);
-		const key = workspace?.project ?? NO_PROJECT;
+		const key = workspace?.project ?? (apart ? NO_PLACE : NO_PROJECT);
 		const bucket = buckets.get(key) ?? [];
 		bucket.push(agent);
 		buckets.set(key, bucket);
@@ -494,6 +510,9 @@ export const projectGroups = (
 		if (!buckets.has(project) && view.tables.project.has(project)) buckets.set(project, []);
 	}
 
+	const own = ownProjects(view);
+	const isOther = (key: string) =>
+		key === NO_PLACE || (key !== NO_PROJECT && view.tables.project.has(key) && !own.has(key));
 	const hidden = hiddenProjects(view);
 	const shown = (agent: Agent) =>
 		callsBack(agent) || startedRows(view, agent.id, now).some((row) => callsBack(row.agent));
@@ -503,8 +522,8 @@ export const projectGroups = (
 		isFolded(agent, now) &&
 		startedRows(view, agent.id, now).every((row) => isFolded(row.agent, now));
 	const groups = [...buckets].flatMap(([key, agents]): ProjectGroup[] => {
-		if (hidden.has(key) && !agents.some(shown)) return [];
-		const project = key === NO_PROJECT ? undefined : view.tables.project.get(key);
+		if (hidden.has(key) && (isOther(key) || !agents.some(shown))) return [];
+		const project = view.tables.project.get(key);
 		const sorted = agents.sort(byRank);
 		const older = new Set(sorted.filter(folds));
 		return [
@@ -512,7 +531,8 @@ export const projectGroups = (
 				key,
 				project,
 				hidden: hidden.has(key),
-				name: project?.name ?? t("No project"),
+				name:
+					project?.name ?? (key === NO_PLACE ? t("Temporary folders") : t("No project")),
 				devices: devicesOf(view, sorted),
 				agents: sorted.filter((a) => !older.has(a)),
 				older: sorted.filter((a) => older.has(a)),
@@ -520,12 +540,29 @@ export const projectGroups = (
 		];
 	});
 
-	return groups.sort((a, b) => {
-		if (a.key === NO_PROJECT) return 1;
-		if (b.key === NO_PROJECT) return -1;
-		return a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
-	});
+	groups.sort(
+		(a, b) =>
+			Number(!a.project) - Number(!b.project) ||
+			a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+	);
+	return {
+		groups: groups.filter((group) => !isOther(group.key)),
+		others: groups.filter((group) => isOther(group.key)),
+	};
 };
+
+/** The groups of your projects, as {@link sidebarGroups} has them. */
+export const projectGroups = (
+	view: ViewState,
+	now: Timestamp,
+	options: SectionOptions = NO_SHELF
+): readonly ProjectGroup[] => sidebarGroups(view, now, options).groups;
+
+/** How many agents in the other places work, for the row they fold into. */
+export const workingIn = (groups: readonly ProjectGroup[]): number =>
+	groups
+		.flatMap((group) => group.agents)
+		.filter((agent) => WORKING.has(agent.activity.state) || keepsRow(agent)).length;
 
 /** A project group's agents on one device. */
 export type DeviceAgents = {
@@ -583,9 +620,10 @@ export const inboxSections = (
 		settled: [],
 	};
 	const homes = dispatcherHomes(view);
+	const elsewhere = elsewhereCheck(view);
 	for (const agent of all(view, "agent")) {
 		if (agent.parent === null && !callerOf(view, agent, now) && !isDispatcher(homes, agent)) {
-			lists[placeOf(agent, now, options)].push(agent);
+			lists[placeOf(agent, now, elsewhere(agent) ? NO_SHELF : options)].push(agent);
 		}
 	}
 	const until = (a: Agent) => inboxOf(a).snoozed_until ?? 0;

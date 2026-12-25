@@ -19,7 +19,7 @@ import {
 import { filterSidebar, type SidebarLists } from "./filter";
 import { DEFAULT_INBOX } from "./inbox";
 import { applySnapshot } from "./replica";
-import { hiddenProjectList, inboxSections, projectGroups } from "./select";
+import { hiddenProjectList, inboxSections, sidebarGroups } from "./select";
 
 const DAY = 24 * 60 * MIN;
 
@@ -65,7 +65,7 @@ const view = applySnapshot({
 });
 
 const lists: SidebarLists = {
-	groups: projectGroups(view, NOW),
+	...sidebarGroups(view, NOW),
 	sections: inboxSections(view, NOW),
 	hidden: [project("p-atlas", "Atlas"), project("p-tiles", "Tile lab")],
 };
@@ -146,7 +146,7 @@ describe("the sidebar filter", () => {
 			}),
 		});
 		const all: SidebarLists = {
-			groups: projectGroups(started, NOW),
+			...sidebarGroups(started, NOW),
 			sections: inboxSections(started, NOW),
 			hidden: hiddenProjectList(started),
 		};

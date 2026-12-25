@@ -228,6 +228,23 @@ pub struct Workspace {
     /// out.
     #[serde(default)]
     pub clone: Option<CloneProgress>,
+    /// The main folder of the checkout this folder is part of: the main
+    /// checkout of a linked git worktree, or the top of the checkout a
+    /// folder is in. None for a main folder itself, for a folder outside any
+    /// checkout and for a container, and from a `maxd` before
+    /// [`crate::message::OWN_PROJECTS_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main: Option<MainFolder>,
+}
+
+/// The main folder of the checkout a [`Workspace`] is part of.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct MainFolder {
+    /// Its absolute path on the device.
+    pub path: String,
+    /// Whether the workspace is in a linked git worktree of it, not in the
+    /// main folder itself.
+    pub worktree: bool,
 }
 
 /// How a clone into a folder workspace is going.
@@ -559,15 +576,35 @@ pub struct AllowedWorkflowVar {
 }
 
 /// The projects you hid from the sidebar, as one device's `maxd` keeps
-/// them. Clients hide a project on the Mac's `maxd` and treat a project
-/// any device lists as hidden, on every device it's on. It still shows
-/// while one of its agents needs something.
+/// them, with the ones that are yours there. Clients hide a project on the
+/// Mac's `maxd` and treat a project any device lists as hidden, on every
+/// device it's on. It still shows while one of its agents needs something.
+/// A project any device lists as yours is yours on every device too.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct HiddenProjects {
     /// The device that keeps the list.
     pub device: DeviceId,
     /// The hidden projects.
     pub projects: Vec<ProjectId>,
+    /// The projects that are yours, which the sidebar lists. The other ones
+    /// an agent ran in gather under Other places. None when the device lists
+    /// every project: its [`DeviceSettings::every_project`] is on, or its
+    /// `maxd` is from before [`crate::message::OWN_PROJECTS_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own: Option<Vec<OwnProject>>,
+}
+
+/// A project of yours, and who made it one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct OwnProject {
+    /// The project.
+    pub project: ProjectId,
+    /// The agent, task or access key that added it for you, or none when
+    /// you did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<crate::agents::Actor>,
+    /// When it was added.
+    pub at: Timestamp,
 }
 
 /// A shell command an agent may run without asking, which you saved by
@@ -1557,6 +1594,13 @@ pub struct DeviceSettings {
     /// it out and lets agents read only what they're allowed.
     #[serde(default = "yes")]
     pub read_other_agents: bool,
+    /// Whether the sidebar lists every folder an agent ran in on this
+    /// device as a project, rather than only yours, as
+    /// [`HiddenProjects::own`] has them. A `maxd` from before
+    /// [`crate::message::OWN_PROJECTS_SINCE`] leaves it out and lists every
+    /// one.
+    #[serde(default)]
+    pub every_project: bool,
     /// Whether the dispatcher makes safe changes at once, such as renaming
     /// an agent or turning a task off. Off makes every change a plan item
     /// you confirm. Deleting, stopping a busy agent and granting a
@@ -1734,6 +1778,23 @@ pub struct DeviceSettings {
     /// [`DeviceSettings::tool_updates`] say which it may update.
     #[serde(default, skip_serializing_if = "CliUpdates::is_default")]
     pub cli_updates: CliUpdates,
+    /// Whether this device shows the Codex sessions that run in the ChatGPT
+    /// desktop app, as it shows those in terminals and editors. Chats in no
+    /// project never show. A `maxd` from before
+    /// [`crate::message::CHATGPT_SESSIONS_SINCE`] leaves it out, and shows
+    /// none on a Mac.
+    #[serde(default = "yes")]
+    pub chatgpt_sessions: bool,
+    /// When worktrees with finished work go from this device, and how much
+    /// of that happens by itself. A `maxd` from before
+    /// [`crate::message::CLEAN_UP_SINCE`] leaves it out and removes none. A
+    /// setting of its own, so an older app saving [`Self::worktrees`] can't
+    /// turn it back on.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::clean_up::CleanUpSettings::is_default"
+    )]
+    pub clean_up: crate::clean_up::CleanUpSettings,
 }
 
 impl DeviceSettings {
@@ -1769,6 +1830,7 @@ impl DeviceSettings {
             claude_setup_token,
             shell_integration,
             read_other_agents,
+            every_project,
             dispatcher_acts,
             chat_gap_minutes,
             reset_notice_hours,
@@ -1792,6 +1854,8 @@ impl DeviceSettings {
             saved_files,
             checkout_folder,
             cli_updates,
+            chatgpt_sessions,
+            clean_up,
         } = self;
         let differs = |same: &dyn Fn(&Self) -> bool| old.is_none_or(|old| !same(old));
         let mut changes = Vec::new();
@@ -1907,6 +1971,11 @@ impl DeviceSettings {
         if differs(&|old| old.read_other_agents == *read_other_agents) {
             changes.push(Change::ReadOtherAgents {
                 value: *read_other_agents,
+            });
+        }
+        if differs(&|old| old.every_project == *every_project) {
+            changes.push(Change::EveryProject {
+                value: *every_project,
             });
         }
         if differs(&|old| old.dispatcher_acts == *dispatcher_acts) {
@@ -2025,6 +2094,14 @@ impl DeviceSettings {
                 value: cli_updates.clone(),
             });
         }
+        if differs(&|old| old.chatgpt_sessions == *chatgpt_sessions) {
+            changes.push(Change::ChatgptSessions {
+                value: *chatgpt_sessions,
+            });
+        }
+        if differs(&|old| old.clean_up == *clean_up) {
+            changes.push(Change::CleanUp { value: *clean_up });
+        }
         changes
     }
 
@@ -2062,6 +2139,7 @@ impl DeviceSettings {
             DeviceSettingChange::ClaudeSetupToken { value } => self.claude_setup_token = value,
             DeviceSettingChange::ShellIntegration { value } => self.shell_integration = value,
             DeviceSettingChange::ReadOtherAgents { value } => self.read_other_agents = value,
+            DeviceSettingChange::EveryProject { value } => self.every_project = value,
             DeviceSettingChange::DispatcherActs { value } => self.dispatcher_acts = value,
             DeviceSettingChange::ClaudeArtifacts { value } => self.claude_artifacts = value,
             DeviceSettingChange::ChatGapMinutes { value } => self.chat_gap_minutes = value,
@@ -2080,6 +2158,7 @@ impl DeviceSettings {
             }
             DeviceSettingChange::Worktrees { value } => self.worktrees = value,
             DeviceSettingChange::AgentGuidance { value } => self.agent_guidance = value,
+            DeviceSettingChange::ChatgptSessions { value } => self.chatgpt_sessions = value,
             DeviceSettingChange::RememberedAddresses { value } => {
                 self.remembered_addresses = value;
             }
@@ -2094,6 +2173,7 @@ impl DeviceSettings {
                 self.cli_updates = value;
                 self.normalize_tool_updates();
             }
+            DeviceSettingChange::CleanUp { value } => self.clean_up = value,
         }
     }
 
@@ -2117,6 +2197,7 @@ impl DeviceSettings {
         self.worktrees = self.worktrees.in_range();
         self.move_limits = self.move_limits.in_range();
         self.saved_files = self.saved_files.in_range();
+        self.clean_up = self.clean_up.in_range();
         self.workflow_quiet_minutes = self.workflow_quiet_minutes.min(WORKFLOW_QUIET_MAX_MINUTES);
         self.remembered_addresses = self.remembered_addresses.in_range();
         self.repeat_alert_minutes = self.repeat_alert_minutes.min(REPEAT_ALERT_MAX_MINUTES);
@@ -2222,6 +2303,7 @@ impl DeviceSettingChange {
             Self::ClaudeSetupToken { .. } => crate::message::SETUP_TOKENS_SINCE,
             Self::ShellIntegration { .. } => crate::message::SHELL_MARKS_SINCE,
             Self::ReadOtherAgents { .. } => crate::message::READ_RIGHTS_SINCE,
+            Self::EveryProject { .. } => crate::message::OWN_PROJECTS_SINCE,
             Self::DispatcherActs { .. } => crate::message::DISPATCHER_ADMIN_SINCE,
             Self::ClaudeArtifacts { .. } => crate::message::ARTIFACTS_SINCE,
             Self::ChatGapMinutes { .. } => crate::message::DISPATCHER_CHATS_SINCE,
@@ -2238,6 +2320,7 @@ impl DeviceSettingChange {
             Self::WorkflowQuietMinutes { .. } => crate::message::RUN_STALLS_SINCE,
             Self::Worktrees { .. } => crate::message::WORKTREES_SINCE,
             Self::AgentGuidance { .. } => crate::message::GUIDANCE_SINCE,
+            Self::ChatgptSessions { .. } => crate::message::CHATGPT_SESSIONS_SINCE,
             Self::RememberedAddresses { .. } => crate::message::REMEMBERED_ADDRESSES_SINCE,
             Self::MoveLimits { .. } => crate::message::MOVE_SELF_SINCE,
             Self::RepeatAlertMinutes { .. } => crate::message::TURN_ENDS_SINCE,
@@ -2245,6 +2328,7 @@ impl DeviceSettingChange {
             Self::SavedFiles { .. } => crate::message::SAVED_FILES_SINCE,
             Self::CheckoutFolder { .. } => crate::message::MOVE_MAKES_SINCE,
             Self::CliUpdates { .. } => crate::message::CLI_UPDATES_SINCE,
+            Self::CleanUp { .. } => crate::message::CLEAN_UP_SINCE,
             _ => 26,
         }
     }
@@ -2388,6 +2472,11 @@ pub enum DeviceSettingChange {
         /// What it becomes.
         value: bool,
     },
+    /// See [`DeviceSettings::every_project`].
+    EveryProject {
+        /// What it becomes.
+        value: bool,
+    },
     /// See [`DeviceSettings::dispatcher_acts`].
     DispatcherActs {
         /// What it becomes.
@@ -2502,6 +2591,16 @@ pub enum DeviceSettingChange {
     CliUpdates {
         /// What they become.
         value: CliUpdates,
+    },
+    /// See [`DeviceSettings::chatgpt_sessions`].
+    ChatgptSessions {
+        /// What it becomes.
+        value: bool,
+    },
+    /// See [`DeviceSettings::clean_up`].
+    CleanUp {
+        /// What it becomes.
+        value: crate::clean_up::CleanUpSettings,
     },
 }
 
@@ -3272,6 +3371,28 @@ mod tests {
         let mut changed = settings.clone();
         changed.change(off.clone());
         assert!(!changed.agent_guidance);
+        assert_eq!(changed.changes_from(Some(&settings)), [off]);
+    }
+
+    #[test]
+    fn codex_in_the_chatgpt_app_shows_until_you_turn_it_off() {
+        let old = json!({
+            "device": DeviceId::derive("d"),
+            "default_permission": "auto",
+            "workspace_network": null,
+            "workspace_pool": null,
+        });
+        let settings: DeviceSettings = serde_json::from_value(old).unwrap();
+        assert!(settings.chatgpt_sessions);
+        let off = DeviceSettingChange::ChatgptSessions { value: false };
+        assert_eq!(
+            serde_json::to_value(&off).unwrap(),
+            json!({ "field": "chatgpt_sessions", "value": false })
+        );
+        assert_eq!(off.since(), crate::message::CHATGPT_SESSIONS_SINCE);
+        let mut changed = settings.clone();
+        changed.change(off.clone());
+        assert!(!changed.chatgpt_sessions);
         assert_eq!(changed.changes_from(Some(&settings)), [off]);
     }
 

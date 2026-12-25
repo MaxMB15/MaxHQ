@@ -6,7 +6,7 @@
 
 import { t } from "../i18n";
 
-import type { PullDetail, PullReview, ReviewVerdict } from "../bindings";
+import type { PullDetail, PullReview, ReviewAsk, ReviewVerdict } from "../bindings";
 
 import type { PullActed } from "./act";
 import { conflictReason } from "./merge";
@@ -54,30 +54,57 @@ export const mergeability = (pr: PullDetail): string | null => {
 	return t("No conflicts with {{base}}.", { base: pull.base });
 };
 
-const ACTED: Record<"merge" | "approve", Record<"done" | "queued", string>> = {
-	merge: {
-		get done() {
-			return t("Merged.");
-		},
-		get queued() {
-			return t("Queued to merge.");
-		},
-	},
-	approve: {
-		get done() {
-			return t("Approved.");
-		},
-		get queued() {
-			return t("Approved.");
+/** What a review can say, in the order its form shows it. */
+export const REVIEW_ASKS: readonly { readonly value: ReviewAsk; readonly label: string }[] = [
+	{
+		value: "comment",
+		get label() {
+			return t("Comment");
 		},
 	},
+	{
+		value: "approve",
+		get label() {
+			return t("Approve");
+		},
+	},
+	{
+		value: "request_changes",
+		get label() {
+			return t("Request changes");
+		},
+	},
+];
+
+/**
+ * Why you, as `login`, can't say `ask` of the PR, or null when you can.
+ * GitHub lets nobody judge their own. GitLab leaves that to each project.
+ */
+export const reviewBlocked = (pr: PullDetail, login: string, ask: ReviewAsk): string | null => {
+	const { key, pull } = pr.summary;
+	const yours = pull.author.toLowerCase() === login.toLowerCase();
+	if (ask === "comment" || !yours || key.forge === "gitlab") return null;
+	return ask === "approve"
+		? t("GitHub doesn't let you approve your own PR.")
+		: t("GitHub doesn't let you ask for changes on your own PR.");
 };
 
-/** What a merge or an approval came to, as a note. */
+/** What you did to a PR that a note says went through. */
+export type Acted = "merge" | "approve" | "rerun" | "comment" | "review";
+
+const ACTED: Record<Acted, () => string> = {
+	merge: () => t("Merged."),
+	approve: () => t("Approved."),
+	rerun: () => t("Started again. It can take a moment to show here."),
+	comment: () => t("Comment sent."),
+	review: () => t("Review sent."),
+};
+
+/** What you did came to, as a note. */
 export const actedNote = (
-	act: "merge" | "approve",
+	act: Acted,
 	acted: PullActed
 ): { readonly text: string; readonly error: boolean } =>
 	acted.state === "refused"
 		? { text: acted.reason, error: true }
-		: { text: ACTED[act][acted.state], error: false };
+		: { text: acted.state === "queued" ? t("Queued to merge.") : ACTED[act](), error: false };

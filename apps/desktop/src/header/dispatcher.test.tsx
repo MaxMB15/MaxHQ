@@ -5,7 +5,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import type { ReactNode } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { type Services, ServicesProvider, useServices } from "@/app/services";
+import { type Services, ServicesProvider, useServices, useView } from "@/app/services";
 import { mockSource } from "@/data/mock-source";
 import { ComposerNativeProvider } from "@/composer/native";
 import {
@@ -19,16 +19,18 @@ import {
 import { DispatcherSettingsPage } from "@/settings/dispatcher-settings";
 import { settingsOf } from "@/settings/store";
 import { clearKept } from "@maxhq/shared/agent-view/kept";
-import { ANSWER_PILLS_SINCE, type Entity } from "@maxhq/shared/bindings";
+import { ANSWER_PILLS_SINCE, DISPATCHER_FILES_SINCE, type Entity } from "@maxhq/shared/bindings";
 import type { DataSource } from "@maxhq/shared/data/source";
 import { CODEX, MAC } from "@maxhq/shared/data/mock-view";
 import { FixedNow } from "@maxhq/shared/lib/clock";
+import { NO_FILES } from "@maxhq/shared/pills/answer";
 import { OBJECT_MARK as MARK } from "@maxhq/shared/pills/draft";
 import { NOW } from "@maxhq/shared/test/build";
 import { createUiStore } from "@maxhq/shared/ui/store";
 
 import { DispatchBox } from "./dispatcher";
 import { DISPATCHER_ACCOUNT_KEY } from "./dispatcher-prefs";
+import { PanePlan } from "./dispatcher/plan";
 
 const REQUEST =
 	"Please make a cursor agent that will review all new PRs and PR updates from octocat on owner/repo, with a 15 minute debounce";
@@ -363,6 +365,87 @@ describe("the dispatcher settings", () => {
 		expect(screen.getByRole("combobox", { name: /^New chat after a pause/ })).toBeDisabled();
 		expect(screen.getByText(/maxd is too old for this\. Update it first\.$/)).toBeVisible();
 		expect(screen.getByRole("switch", { name: "Act directly" })).toBeEnabled();
+	});
+});
+
+describe("files in a request", () => {
+	const PATH = "/Users/me/shot.png";
+
+	it("go with it, and along with the plan's agent", async () => {
+		const native = fakeNative();
+		const source = mockSource({ now: () => NOW, tick: false });
+		const asked = vi.spyOn(source, "askDispatcher");
+		const { input } = await renderBox(undefined, native, source);
+		fireEvent.focus(input);
+		type(input, "Review PRs that touch ");
+		act(() => native.drop().onDrop([PATH], { x: 0, y: 0 }));
+		await waitFor(() => expect(pillsIn(input)).toHaveLength(1));
+		// Closed and opened again, the draft keeps its file.
+		fireEvent.keyDown(input, { key: "Escape" });
+		fireEvent.blur(input);
+		fireEvent.focus(input);
+		expect(pillsIn(input)).toEqual([expect.stringMatching(/^Image 1, shot\.png/)]);
+
+		fireEvent.keyDown(input, { key: "Enter" });
+		await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+		const [, text, , , refs, attachments] = asked.mock.calls[0]!;
+		expect(text).toBe(`Review PRs that touch ${MARK}`);
+		expect(attachments).toHaveLength(1);
+		expect(refs).toEqual([{ type: "attachment", id: attachments![0] }]);
+		await waitFor(() => expect(textIn(input)).toBe(""));
+
+		const shown = await panel();
+		fireEvent.click(await shown.findByRole("radio", { name: /Comet/ }));
+		fireEvent.click(shown.getByRole("button", { name: "Send answer" }));
+		const plan = within(await shown.findByRole("region", { name: "Plan" }));
+		const files = within(plan.getByRole("list", { name: "Files that go along" }));
+		expect(files.getByText("shot.png")).toBeInTheDocument();
+	});
+
+	it("stay out against a maxd too old for them, with a line that says so", async () => {
+		const native = fakeNative();
+		const source = changed((entity) =>
+			entity.entity === "device_link" && entity.device === MAC
+				? { ...entity, protocol: DISPATCHER_FILES_SINCE - 1 }
+				: entity
+		);
+		const { input } = await renderBox(undefined, native, source);
+		act(() => native.drop().onDrop([PATH], { x: 0, y: 0 }));
+		expect(screen.getByRole("alert")).toHaveTextContent(NO_FILES);
+		expect(pillsIn(input)).toEqual([]);
+		expect(screen.queryByRole("button", { name: "Attach files" })).toBeNull();
+	});
+});
+
+describe("a plan out of the panel", () => {
+	it("shows on the closed bar, and a click brings it back", async () => {
+		const { input } = await renderBox();
+		await planInComet(input);
+		expect(screen.queryByRole("button", { name: "A plan waits on you" })).toBeNull();
+		fireEvent.pointerDown(document.body);
+		expect(screen.queryByRole("region", { name: "Dispatcher" })).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "A plan waits on you" }));
+		expect((await panel()).getByRole("region", { name: "Plan" })).toBeInTheDocument();
+	});
+
+	it("is confirmed in the dispatcher's own pane, which says how it went", async () => {
+		const Pane = () => {
+			const agent = useView((s) => {
+				const id = s.view.tables.dispatcher.get(MAC)?.agent;
+				return id ? s.view.tables.agent.get(id) : undefined;
+			});
+			return agent ? <PanePlan agent={agent} /> : null;
+		};
+		const { input, view } = await renderBox(<Pane />);
+		await planInComet(input);
+		fireEvent.pointerDown(document.body);
+		const plan = within(screen.getByRole("region", { name: "Plan" }));
+		fireEvent.click(plan.getByRole("button", { name: "Confirm" }));
+		const results = within(await screen.findByRole("region", { name: "Plan results" }));
+		expect(results.getByText("The plan ran")).toBeInTheDocument();
+		expect(view().tables.dispatcher.get(MAC)?.plan).toBeNull();
+		fireEvent.click(results.getByRole("button", { name: "Close" }));
+		expect(screen.queryByRole("region", { name: "Plan results" })).toBeNull();
 	});
 });
 

@@ -9,7 +9,9 @@
 // Workflows entry. A project with notes or a live run and no agents shows
 // for them. A project you
 // hid stays out while its agents are quiet, and the Hidden projects entry
-// under the groups lists it. The filter field above narrows all of it.
+// under the groups lists it. The groups are your projects, and the other
+// places an agent ran in fold into one row under them. The filter field
+// above narrows all of it.
 // The agent rows make one list, which Up and Down move through.
 
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
@@ -50,7 +52,7 @@ import {
 	type NeedsYouItem,
 	type NeedsYouList,
 	type ProjectGroup,
-	projectGroups,
+	sidebarGroups,
 } from "@maxhq/shared/view/select";
 
 import { AgentRow, Chevron } from "./agent-row";
@@ -59,6 +61,7 @@ import { pressAgent } from "./drag";
 import { useFilter, useFilterFold } from "./filter";
 import { HiddenProjects } from "./hidden-projects";
 import { NotesEntry } from "./notes-entry";
+import { AddedNote, OtherPlaces, PlaceActions } from "./other-places";
 import { usePrefs } from "./prefs";
 import { ProjectContextMenu, ProjectMenuItems } from "./project-menu";
 import { PullsEntry } from "./pulls-entry";
@@ -70,8 +73,17 @@ const HEADER_ACTION =
 	"grid size-5 shrink-0 place-items-center rounded-[5px] text-muted-foreground group-hover/header:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100";
 
 // A project group. It reads the two things it needs from the view on its
-// own, so it redraws when its group changes, not on every view change.
-const GroupView = ({ group, first }: { group: ProjectGroup; first: boolean }) => {
+// own, so it redraws when its group changes, not on every view change. An
+// `other` place offers to add or ignore it in place of what a project does.
+const GroupView = ({
+	group,
+	first,
+	other = false,
+}: {
+	group: ProjectGroup;
+	first: boolean;
+	other?: boolean;
+}) => {
 	const { t } = useI18n();
 
 	const stored = useUi((s) => s.collapsed.has(group.key));
@@ -118,7 +130,8 @@ const GroupView = ({ group, first }: { group: ProjectGroup; first: boolean }) =>
 					{group.devices.join(", ")}
 				</span>
 			</button>
-			{project ? (
+			{project && other ? <PlaceActions project={project} /> : null}
+			{project && !other ? (
 				<button
 					type="button"
 					aria-label={t("New agent in {{name}}", { name: group.name })}
@@ -140,7 +153,7 @@ const GroupView = ({ group, first }: { group: ProjectGroup; first: boolean }) =>
 					</svg>
 				</button>
 			) : null}
-			{project ? (
+			{project && !other ? (
 				<Menu>
 					<MenuTrigger
 						aria-label={t("More for {{name}}", { name: group.name })}
@@ -163,7 +176,7 @@ const GroupView = ({ group, first }: { group: ProjectGroup; first: boolean }) =>
 	return (
 		<section aria-label={group.name} className={cn("flex flex-col gap-px", !first && "mt-1.5")}>
 			{project ? (
-				<ProjectContextMenu project={project} hidden={group.hidden}>
+				<ProjectContextMenu project={project} hidden={group.hidden} other={other}>
 					{header}
 				</ProjectContextMenu>
 			) : (
@@ -171,6 +184,7 @@ const GroupView = ({ group, first }: { group: ProjectGroup; first: boolean }) =>
 			)}
 			{open ? (
 				<>
+					{project ? <AddedNote project={project} /> : null}
 					{project ? <PullsEntry project={project} /> : null}
 					{project ? <NotesEntry project={project} /> : null}
 					{project ? <ProjectWorkflows project={project} /> : null}
@@ -412,6 +426,18 @@ const keepItems = <T,>(last: readonly T[], next: readonly T[]): readonly T[] =>
 const keepAgents = (last: readonly Agent[], next: readonly Agent[]): readonly Agent[] =>
 	sameAgents(last, next) ? last : next;
 
+const keepGroups = (
+	last: readonly ProjectGroup[],
+	next: readonly ProjectGroup[]
+): readonly ProjectGroup[] => {
+	const held = new Map(last.map((group) => [group.key, group]));
+	const kept = next.map((group) => {
+		const before = held.get(group.key);
+		return before && sameGroup(before, group) ? before : group;
+	});
+	return keepItems(last, kept);
+};
+
 const keepSections = (last: InboxSections, next: InboxSections): InboxSections => {
 	const kept = {
 		pinned: keepAgents(last.pinned, next.pinned),
@@ -433,16 +459,16 @@ const keepSections = (last: InboxSections, next: InboxSections): InboxSections =
  * did. A group or shelf that stays the same object doesn't redraw.
  */
 const keepLists = (last: SidebarLists, next: SidebarLists): SidebarLists => {
-	const held = new Map(last.groups.map((group) => [group.key, group]));
-	const groups = next.groups.map((group) => {
-		const before = held.get(group.key);
-		return before && sameGroup(before, group) ? before : group;
-	});
+	const groups = keepGroups(last.groups, next.groups);
+	const others = keepGroups(last.others, next.others);
 	const sections = keepSections(last.sections, next.sections);
 	const hidden = keepItems(last.hidden, next.hidden);
-	if (sameItems(groups, last.groups) && sections === last.sections && hidden === last.hidden)
-		return last;
-	return { groups, sections, hidden };
+	return groups === last.groups &&
+		others === last.others &&
+		sections === last.sections &&
+		hidden === last.hidden
+		? last
+		: { groups, others, sections, hidden };
 };
 
 /**
@@ -467,7 +493,7 @@ export const ProjectList = () => {
 				view,
 				now,
 				{
-					groups: projectGroups(view, now, { workingShelf }),
+					...sidebarGroups(view, now, { workingShelf }),
 					sections: inboxSections(view, now, { workingShelf }),
 					hidden: hiddenProjectList(view),
 				},
@@ -478,7 +504,8 @@ export const ProjectList = () => {
 	);
 	const { pinned, working, snoozed, settled } = lists.sections;
 	const shown = lists.groups.length + pinned.length + working.length + snoozed.length;
-	if (shown + settled.length + lists.hidden.length === 0) {
+	const folded = settled.length + lists.others.length + lists.hidden.length;
+	if (shown + folded === 0) {
 		return (
 			<p className="px-2 py-1 text-xs text-muted-foreground">
 				{filtering
@@ -502,6 +529,9 @@ export const ProjectList = () => {
 			{lists.groups.length === 0 && !filtering ? (
 				<p className="px-2 py-1 text-xs text-muted-foreground">{t("No active agents")}</p>
 			) : null}
+			<OtherPlaces groups={lists.others}>
+				{(group) => <Group key={group.key} group={group} first={false} other />}
+			</OtherPlaces>
 			<HiddenProjects projects={lists.hidden} />
 			<Shelves sections={lists.sections} />
 		</div>

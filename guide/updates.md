@@ -54,32 +54,50 @@ When a check fails, the row says why. Click Check now to try again.
 ## Update maxd on your other devices
 <!-- id: updates/everything -->
 
-When a device's maxd or an agent CLI needs an update, the bottom of the sidebar's Devices view shows what waits, such as "Update 2 devices and 3 CLIs", with Update everything. With nothing to update, it doesn't show.
+When a device's maxd or an agent CLI waits for you to update it, the bottom of the sidebar's Devices view shows it, such as "Update 2 devices and 3 CLIs", with Update everything. With nothing to update, it doesn't show.
 
 What counts, on connected devices only:
 
 - A device whose maxd isn't the build this app carries. A device running a newer maxd than the app doesn't count, since the app's build would take it back. Update the app instead.
-- An agent CLI with a newer version out that MaxHQ may update. One you installed yourself counts once you turn on Let MaxHQ update for it.
+- An agent CLI with a newer version out. One on Automatic counts only when its update failed, since the rest install by themselves, and one you turned Off doesn't count.
+- An agent CLI MaxHQ can't update, such as one from Homebrew. The line counts them too and says how many they are, such as "5 CLIs, 2 by hand", and its list has the command for each. With only those left, Hide puts the line away until a newer version is out.
 
-1. Click the summary to see this app's version and what each device gets: maxd, Claude, Codex or Cursor.
+1. Click the summary to see this app's version and what each device gets: maxd, Claude or Codex.
 2. Click Update everything.
 3. Watch each device go through its steps, such as uploading and restarting, until it's done.
 4. If one fails, click Retry, or Dismiss to close the list.
 
 A device marked "doesn't check signatures" runs an older maxd that installs what it's sent. When the maxd would be one no release signed, MaxHQ asks first, and sends it only after Install anyway.
 
-## Update an agent CLI on one device
+## Keep the agent CLIs up to date
 <!-- id: updates/clis -->
+<!-- covers: settings/clis -->
 
-A device's Agent CLIs card lists Claude, Codex and Cursor there with their versions. Click Update on one that's behind. Update everything updates them too.
+Claude Code and Codex update by themselves on every device, in the workspaces MaxHQ made there too. A new model usually comes with a new version of the CLI, so this is also how it gets into the model picker. Each device looks for new versions every hour.
 
-1. Open the device's page from the Devices view of the sidebar.
-2. Find Agent CLIs.
-3. Click Update on a CLI with a newer version out.
+Settings › Agent CLIs lists every device with its CLIs: the version each has, whether a newer one is out, and how it updates. A device's own page has the same card for that device, and so does the phone, in its Settings and on the device's page.
 
-Each row reads its version, whether a newer one is out, and who installed it with what, such as "Version 2.1.38, 2.1.42 is out. You installed it with npm."
+Pick how a CLI updates on a device:
 
-A CLI you installed yourself shows Let MaxHQ update. Turn it on to let MaxHQ update it. When MaxHQ doesn't update one, the row ends "MaxHQ doesn't update it." When you have to update it yourself, the row reads "Update it yourself with" and the command, with Copy command.
+- Automatic, the default, installs each new version by itself. The bell tells you when one brought new models or couldn't install, and your phones get a push about it.
+- Ask shows when a new version is out, and you press Update.
+- Off leaves it alone.
+
+Check now looks for new versions at once. Update all updates every CLI that's behind.
+
+A CLI MaxHQ can't update, such as one from Homebrew, shows the command to run, with Copy command. Cursor's CLI updates itself. When a device has other copies of a CLI that agents don't use, the row lists where they are.
+
+If a new version gives you trouble, click Roll back to put the one before it back. MaxHQ then leaves that version out and installs the next one as usual. Not every CLI can roll back.
+
+An agent keeps the CLI it started with. Restart idle agents on a new version after says how long one sits idle before it moves to the new one, 10 minutes unless you pick another time. Its conversation stays. An agent with a turn, a prompt or a command of its own running isn't touched. Pick Never to move them only yourself.
+
+## Get a new model you don't see
+<!-- id: updates/new-models -->
+
+The models in the picker come from the agent's CLI, so a missing model usually means an old CLI.
+
+- When a newer version of the CLI is out, the model picker says so at its end, with Update. The New agent form says it under Model.
+- When an agent still runs an older CLI than the one installed, the model in its composer has a dot. Open the model picker and click Restart CLI now to move the agent at once. The same button is in its right-click menu.
 
 ## Update the phone app
 <!-- id: updates/phone -->
@@ -101,6 +119,6 @@ The app's version is on the Version row in Settings › Updates. Each device's m
 
 - The app: Settings › Updates, or "This app" in the sidebar's update list while one shows.
 - maxd on a device: open its page from the Devices view. The connection card says which maxd answers.
-- An agent CLI: the Agent CLIs card on the device's page.
+- An agent CLI: Settings › Agent CLIs, which the Updates card opens too, or the Agent CLIs card on the device's page.
 
 When a device's maxd is older than the app, some features say they need a newer maxd. Update it with Update everything.

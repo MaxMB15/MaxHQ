@@ -43,7 +43,7 @@ use super::limits;
 use super::tools;
 use super::wire::{self, clip, number, text};
 use crate::drive::{
-    slash, Action, ChildExit, Driver, Effects, HeldLine, JobDone, Login, Place, ToolDone,
+    slash, Action, ChildExit, Driver, Effects, HeldLine, JobDone, Keeper, Login, Place, ToolDone,
 };
 use crate::observe::claude::transcript::{self, LastTurn};
 
@@ -136,8 +136,13 @@ pub struct ClaudeSession {
     subs: HashMap<AgentId, Sub>,
     /// Background tasks by the CLI's task ID.
     tasks: HashMap<String, Task>,
-    /// Whether the CLI's last snapshot of its background tasks listed any.
+    /// Whether the CLI's last word on its background tasks named any: a
+    /// snapshot of them, or its count when it's asked.
     background: bool,
+    /// When the CLI last counted none, asked by `initialize`.
+    none_at: Option<Timestamp>,
+    /// When the CLI was launched, if the manager said.
+    launched_at: Option<Timestamp>,
     /// The background tasks the agent marked with `wait_on`, by the CLI's
     /// task ID.
     marked: HashSet<String>,
@@ -215,6 +220,8 @@ impl ClaudeSession {
             subs: HashMap::new(),
             tasks: HashMap::new(),
             background: false,
+            none_at: None,
+            launched_at: None,
             marked: HashSet::new(),
             unmarked_waits: false,
             waited: None,
@@ -1107,8 +1114,12 @@ impl Driver for ClaudeSession {
         self.turn_from.into_iter().chain(self.waiting_from()).min()
     }
 
-    fn can_release(&self, _agent: AgentId) -> bool {
-        self.releasable()
+    fn launched(&mut self, at: Timestamp) {
+        self.launched_at = Some(at);
+    }
+
+    fn keeper(&self, _agent: AgentId) -> Option<Keeper> {
+        self.kept_by()
     }
 
     fn keep_items(&mut self, items: usize) {

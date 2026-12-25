@@ -36,11 +36,13 @@ const NEW_SETTINGS = {
 	claude_setup_token: false,
 	shell_integration: true,
 	read_other_agents: true,
+	every_project: false,
 	claude_artifacts: true,
 	reset_notice_hours: 24,
 	unmarked_work: "left_running",
 	workflow_quiet_minutes: 60,
 	agent_guidance: true,
+	chatgpt_sessions: true,
 	remembered_addresses: { days: 30, count: 8 },
 	repeat_alert_minutes: 10,
 	claude_compact_at: 200_000,
@@ -238,10 +240,13 @@ describe("settingsWhy", () => {
 			remembered: offline,
 			moves: offline,
 			repeatAlerts: offline,
+			chatgpt: offline,
 			containerTokens: offline,
 			savedFiles: offline,
 			checkouts: offline,
 			clis: offline,
+			cleanUp: offline,
+			projects: offline,
 		});
 	});
 
@@ -272,10 +277,13 @@ describe("settingsWhy", () => {
 			remembered: null,
 			moves: null,
 			repeatAlerts: null,
+			chatgpt: null,
 			containerTokens: null,
 			savedFiles: null,
 			checkouts: null,
 			clis: null,
+			cleanUp: null,
+			projects: null,
 		});
 	});
 

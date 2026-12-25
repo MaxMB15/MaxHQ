@@ -30,7 +30,7 @@ mod rtf;
 mod xml;
 mod zip;
 
-pub use extract::{strip_vt, EXTENSIONS};
+pub use extract::EXTENSIONS;
 
 /// Windows has no root for a daemon to give up, so the child reads as
 /// `maxd`'s own user.

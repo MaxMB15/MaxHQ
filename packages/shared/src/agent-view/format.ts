@@ -109,6 +109,12 @@ export const formatBytes = (bytes: number): string => {
 	});
 };
 
+/** The same for something that can take gigabytes, such as "1.4 MB" or "2.5 GB". */
+export const formatSize = (bytes: number): string =>
+	bytes < 1e9
+		? formatBytes(bytes)
+		: t("{{value}} GB", { value: formatNumber(bytes / 1e9, { maximumFractionDigits: 1 }) });
+
 /** What an attachment is, with its size, such as "PNG, 44 KB" or "Folder". */
 export const attachmentMeta = (file: AttachmentRef): string => {
 	const ext = /\.([a-z0-9]{1,6})$/i.exec(file.name)?.[1];

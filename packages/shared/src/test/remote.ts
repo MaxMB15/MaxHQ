@@ -15,6 +15,7 @@ import {
 	type CommandResult,
 	type DataSource,
 } from "../data/source";
+import { noCleanUp } from "../data/mock-clean-up";
 import { noCliLogins } from "../data/mock-cli-login";
 import { noHosts } from "../data/mock-host-calls";
 import { noLocalModels } from "../data/mock-local-models";
@@ -56,6 +57,9 @@ type RemoteCalls = Pick<
 	| "readSavedFiles"
 	| "deleteSavedFiles"
 	| "setProjectHidden"
+	| "setProjectOwn"
+	| "cleanUp"
+	| "addProjectFolder"
 	| "removeCommandRule"
 	| "removeAllowedEdit"
 	| "useResetCredit"
@@ -204,6 +208,8 @@ export const remoteCalls = (): RemoteCalls => ({
 	readSavedFiles: done,
 	deleteSavedFiles: done,
 	setProjectHidden: done,
+	setProjectOwn: done,
+	addProjectFolder: done,
 	removeCommandRule: done,
 	removeAllowedEdit: done,
 	useResetCredit: async () => ({
@@ -341,6 +347,7 @@ export const remoteCalls = (): RemoteCalls => ({
 	...noSkills,
 	...noHosts,
 	...noLocalModels,
+	...noCleanUp,
 	...noCliLogins,
 	...noTerminals,
 	...noFolders,

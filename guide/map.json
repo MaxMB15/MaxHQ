@@ -27,7 +27,8 @@
         "Check for updates automatically",
         "Check now",
         "Update now",
-        "Version"
+        "Version",
+        "Agent CLIs"
       ],
       "title": "Updates"
     },
@@ -339,7 +340,9 @@
       "id": "settings/projects",
       "link": "maxhq://settings/projects",
       "terms": [
-        "Open"
+        "Open",
+        "Add a project",
+        "List every folder an agent runs in"
       ],
       "title": "Projects"
     },
@@ -535,6 +538,21 @@
       "title": "Local models"
     },
     {
+      "hint": "The versions of Claude, Codex and Cursor on each device, and how they update",
+      "id": "settings/clis",
+      "link": "maxhq://settings/clis",
+      "terms": [
+        "Update all",
+        "Check now",
+        "Automatic",
+        "Ask",
+        "Off",
+        "Roll back",
+        "Restart idle agents on a new version after"
+      ],
+      "title": "Agent CLIs"
+    },
+    {
       "hint": "The keys MaxHQ listens for. ⌘/ shows them over any view.",
       "id": "settings/shortcuts",
       "link": "maxhq://settings/shortcuts",
@@ -695,6 +713,18 @@
       "title": "Worktrees"
     },
     {
+      "id": "settings/device/clean-up",
+      "link": "maxhq://device/{device}/clean-up",
+      "terms": [
+        "Clean up finished worktrees",
+        "Finished after",
+        "Suggest clearing build folders after",
+        "Tell me from",
+        "Ready to go"
+      ],
+      "title": "Finished work"
+    },
+    {
       "id": "settings/device/saved-files",
       "link": "maxhq://device/{device}/saved-files",
       "terms": [
@@ -719,7 +749,9 @@
         "Repeated alerts",
         "Skip an alert that repeats within",
         "Workflow runs",
-        "Show a run as quiet after"
+        "Show a run as quiet after",
+        "Sessions outside MaxHQ",
+        "Show project chats from the ChatGPT app"
       ],
       "title": "Inbox"
     },
@@ -1682,6 +1714,24 @@
       "link": "maxhq://settings/permissions",
       "name": "read_command",
       "title": "Read a command the user ran"
+    },
+    {
+      "agents": true,
+      "description": "Add a folder's project to the user's MaxHQ sidebar.",
+      "dispatcher": true,
+      "id": "tool/add_project",
+      "link": "maxhq://settings/permissions",
+      "name": "add_project",
+      "title": "Add a project to the sidebar"
+    },
+    {
+      "agents": true,
+      "description": "Tell MaxHQ you're done with git worktrees you or your sub-agents made, once their work is merged and you couldn't remove them with git worktree remove.",
+      "dispatcher": false,
+      "id": "tool/worktree_done",
+      "link": "maxhq://settings/permissions",
+      "name": "worktree_done",
+      "title": "Say a worktree is done with"
     },
     {
       "agents": false,

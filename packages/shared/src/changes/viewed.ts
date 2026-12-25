@@ -8,7 +8,7 @@
 
 import { createStore, type StoreApi } from "zustand/vanilla";
 
-import type { AgentId, ChangedFile } from "../bindings";
+import type { AgentId, ChangedFile, ChangesOf } from "../bindings";
 import type { DraftStorage } from "../composer/saved-drafts";
 
 /** What each viewed file was like when you marked it, by path. */
@@ -22,19 +22,26 @@ const MAX_MARKS = 2_000;
 export type ChangesViewed = {
 	readonly store: StoreApi<Stored>;
 	/** Marks files as viewed the way they are now, or takes their marks off. */
-	readonly mark: (agent: AgentId, files: readonly ChangedFile[], viewed: boolean) => void;
+	readonly mark: (
+		agent: AgentId,
+		files: readonly ChangedFile[],
+		of: ChangesOf,
+		viewed: boolean
+	) => void;
 	/** Drops the marks of agents that are gone. */
 	readonly drop: (agents: readonly AgentId[]) => void;
 	/** Reads the store again, after another window wrote it. */
 	readonly reload: () => void;
 };
 
-// What stands for a file as it is now. A deleted one has no stamp.
-const versionOf = (file: ChangedFile): string => file.stamp ?? "gone";
+// What stands for a file as a comparison shows it. A commit's files never
+// change, and a deleted file has no stamp.
+const versionOf = (file: ChangedFile, of: ChangesOf): string =>
+	of.kind === "commit" ? of.id : (file.stamp ?? "gone");
 
 /** Whether you've marked the file as it is now. */
-export const isViewed = (marks: ViewedFiles, file: ChangedFile): boolean =>
-	marks[file.path] === versionOf(file);
+export const isViewed = (marks: ViewedFiles, file: ChangedFile, of: ChangesOf): boolean =>
+	marks[file.path] === versionOf(file, of);
 
 const NONE: ViewedFiles = {};
 
@@ -85,11 +92,11 @@ export const createViewed = (storage: DraftStorage): ChangesViewed => {
 	};
 	return {
 		store,
-		mark: (agent, files, viewed) => {
+		mark: (agent, files, of, viewed) => {
 			const all = read();
 			const paths = new Set(files.map((file) => file.path));
 			const rest = Object.entries(all[agent] ?? {}).filter(([path]) => !paths.has(path));
-			const added = viewed ? files.map((file) => [file.path, versionOf(file)]) : [];
+			const added = viewed ? files.map((file) => [file.path, versionOf(file, of)]) : [];
 			const marks = Object.fromEntries([...rest, ...added].slice(-MAX_MARKS));
 			const others = without(all, [agent]);
 			write(Object.keys(marks).length > 0 ? { ...others, [agent]: marks } : others);

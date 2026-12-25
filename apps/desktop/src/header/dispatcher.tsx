@@ -2,18 +2,20 @@
 // Copyright (c) 2026 Max Boksem
 
 // The dispatch box in the header and the panel that drops from it. You ask
-// in plain words, and the dispatcher, an agent on this Mac that can only
-// read, answers in the panel, asks what it needs to know, and hands back a
-// plan. Nothing in a plan runs until you confirm it, with Enter or the
-// Confirm button, and Esc dismisses it. Once a plan runs, each item says how
-// it went and links to the agent or task it made, and a failed item stops
-// the rest. Each conversation is a chat, and Chats lists them to go back to.
+// in plain words, with files, pictures and pills as a message to an agent
+// takes them, and the dispatcher, an agent on this Mac that can only read,
+// answers in the panel, asks what it needs to know, and hands back a plan.
+// The files you gave it go along to the agents it starts and messages, and
+// each item of a plan shows which. Nothing in a plan runs until you confirm
+// it, with Enter or the Confirm button, and Esc dismisses it. Once a plan
+// runs, each item says how it went and links to the agent or task it made,
+// and a failed item stops the rest. Each conversation is a chat, and Chats
+// lists them to go back to.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ListChecks } from "lucide-react";
 import {
-	Fragment,
 	type KeyboardEvent,
 	useCallback,
 	useEffect,
@@ -25,72 +27,50 @@ import {
 import { useStore } from "zustand";
 
 import { ItemBodyView } from "@/agent-view/item-row";
-import { AnswerField, type AnswerFieldHandle } from "@/composer/answer-field";
+import { AnswerField, type AnswerFieldHandle, type FieldFiles } from "@/composer/answer-field";
+import { type AttachmentsStore, chipFiles, createAttachments } from "@/composer/attachments";
 import { useTimeline } from "@/agent-view/use-timeline";
 import { openAgent } from "@/app/open-agent";
 import { useServices, useView } from "@/app/services";
-import { cn } from "@/lib/utils";
-import { PRIMARY, SECONDARY } from "@/settings/controls";
-import { openSettings } from "@/settings/store";
 import { type RowContext, RowProvider } from "@maxhq/shared/agent-view/context";
-import type {
-	Agent,
-	AttentionAnswer,
-	AttentionId,
-	InlineRef,
-	Plan,
-	PlanOutcome,
-} from "@maxhq/shared/bindings";
+import type { Agent, AttentionAnswer, AttentionId, InlineRef } from "@maxhq/shared/bindings";
 import {
-	CONFIRM_HINT,
 	conversationItems,
 	isWorking,
 	noConversationHint,
+	PLAN_WAITS,
+	WAITING_HINT,
 	WORKING_HINT,
 } from "@maxhq/shared/dispatch/conversation";
+import { readyRequest, takesDispatcherFiles } from "@maxhq/shared/dispatch/files";
 import {
 	ask,
 	confirm,
-	createDispatchFlow,
+	type DispatchFlow,
+	dispatchFlowOf,
 	dismiss,
+	draftFileKeys,
 	hasPanel,
 	setDraft,
 	shownPlan,
 	startOver,
 	talkingTo,
 } from "@maxhq/shared/dispatch/flow";
-import {
-	dispatcherTitle,
-	itemLines,
-	itemMode,
-	itemPhrase,
-	itemPreview,
-	planSummary,
-	resultRows,
-	resultsTitle,
-} from "@maxhq/shared/dispatch/plan";
+import { dispatcherTitle } from "@maxhq/shared/dispatch/plan";
 import { dispatcherDevice } from "@maxhq/shared/dispatch/reach";
 import { enterAction } from "@maxhq/shared/dispatch/field";
 import { ANY_PLACE, takesAnswerPills } from "@maxhq/shared/pills/answer";
-import { MODE_LABEL } from "@maxhq/shared/settings/permission";
-import { sentence } from "@maxhq/shared/status/format";
+import type { Draft } from "@maxhq/shared/pills/draft";
+import { imageNote } from "@maxhq/shared/composer/images";
+import { linkForDevice, modelsOf } from "@maxhq/shared/view/select";
 
 import { useDispatcherAccount } from "./dispatcher-prefs";
 import { ChatButtons, ChatsList, inDialog, MovedBar, useChatPanel } from "./dispatcher/chats";
+import { PlanView, Results } from "./dispatcher/plan";
 
 /** A quiet button in the panel's top bar. */
 const QUIET =
 	"h-[26px] rounded-[6px] px-2 text-[12px] text-secondary-foreground enabled:hover:bg-secondary disabled:opacity-50";
-
-/** A key hint inside a button, left out of its name. */
-const Key = ({ children }: { children: string }) => {
-	useI18n();
-	return (
-		<kbd aria-hidden className="font-sans text-[10.5px] opacity-70">
-			{children}
-		</kbd>
-	);
-};
 
 const noSubAgents = () => {};
 
@@ -152,201 +132,16 @@ const Conversation = ({ agent }: { agent: Agent }) => {
 	);
 };
 
-/** A plan waiting on you: the summary, its items, and Confirm and Dismiss. */
-const PlanView = ({
-	plan,
-	busy,
-	onConfirm,
-	onDismiss,
-}: {
-	plan: Plan;
-	busy: boolean;
-	onConfirm: () => void;
-	onDismiss: () => void;
-}) => {
-	const { t } = useI18n();
+/** The files of what you're writing to the dispatcher, which last as long as the draft does. */
+const drafts = new WeakMap<DispatchFlow, AttachmentsStore>();
 
-	const view = useView((s) => s.view);
-	const [opened, setOpened] = useState<ReadonlySet<number>>(() => new Set());
-	const toggle = (index: number) => {
-		const next = new Set(opened);
-		if (!next.delete(index)) next.add(index);
-		setOpened(next);
-	};
-	return (
-		<section
-			aria-label={t("Plan")}
-			className="flex shrink-0 flex-col gap-2 border-t border-sidebar-border px-4 py-3"
-		>
-			<p className="text-[12.5px] font-[600] text-foreground">
-				{sentence(planSummary(view, plan))}
-			</p>
-			<ol className="flex max-h-[260px] flex-col gap-1.5 overflow-y-auto">
-				{plan.items.map((item, index) => {
-					const open = opened.has(index);
-					const mode = itemMode(view, item);
-					const preview = itemPreview(item);
-					return (
-						<li key={index} className="rounded-[8px] border border-track bg-subpanel">
-							<button
-								type="button"
-								aria-expanded={open}
-								onClick={() => toggle(index)}
-								className="flex w-full items-start gap-2 px-2.5 py-2 text-left"
-							>
-								{open ? (
-									<ChevronDown
-										size={12}
-										aria-hidden
-										className="mt-[3px] shrink-0"
-									/>
-								) : (
-									<ChevronRight
-										size={12}
-										aria-hidden
-										className="mt-[3px] shrink-0"
-									/>
-								)}
-								<span className="flex min-w-0 flex-col gap-0.5">
-									<span className="text-[12.5px] text-foreground">
-										{sentence(itemPhrase(view, item))}
-									</span>
-									<span className="text-[11.5px] text-muted-foreground">
-										{item.reason}
-									</span>
-									{mode ? (
-										<span
-											className={
-												mode === "full_access"
-													? "text-[11.5px] font-[600] text-status-error"
-													: "text-[11.5px] text-muted-foreground"
-											}
-										>
-											{t("Runs in {{value2}}", { value2: MODE_LABEL[mode] })}
-										</span>
-									) : null}
-									{preview ? (
-										<span className="text-[11.5px] break-words whitespace-pre-wrap text-muted-foreground">
-											{preview}
-										</span>
-									) : null}
-								</span>
-							</button>
-							{open ? (
-								<dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 border-t border-sidebar-border px-2.5 py-2 text-[12px] select-text">
-									{itemLines(view, plan, index).map((line, i) => (
-										<Fragment key={`${i}:${line.label}`}>
-											<dt className="text-muted-foreground">{line.label}</dt>
-											<dd className="min-w-0 break-words whitespace-pre-wrap text-foreground">
-												{line.value}
-											</dd>
-										</Fragment>
-									))}
-								</dl>
-							) : null}
-						</li>
-					);
-				})}
-			</ol>
-			<div className="flex items-center gap-2">
-				<span className="mr-auto text-[11.5px] text-muted-foreground">{CONFIRM_HINT}</span>
-				<button
-					type="button"
-					className={SECONDARY}
-					disabled={busy}
-					aria-keyshortcuts="Escape"
-					onClick={onDismiss}
-				>
-					{t("Dismiss")}
-					<Key>Esc</Key>
-				</button>
-				<button
-					type="button"
-					className={PRIMARY}
-					disabled={busy}
-					aria-keyshortcuts="Enter"
-					onClick={onConfirm}
-				>
-					{t("Confirm")}
-					<Key>Enter</Key>
-				</button>
-			</div>
-		</section>
-	);
-};
-
-/** A plan that ran: how each item went, with links to what it made. */
-const Results = ({
-	plan,
-	results,
-	onOpen,
-}: {
-	plan: Plan;
-	results: readonly PlanOutcome[];
-	onOpen: () => void;
-}) => {
-	const { t } = useI18n();
-
-	const services = useServices();
-	const view = useView((s) => s.view);
-	const rows = resultRows(view, plan, results);
-	return (
-		<section
-			aria-label={t("Plan results")}
-			className="flex shrink-0 flex-col gap-2 border-t border-sidebar-border px-4 py-3"
-		>
-			<p className="text-[12.5px] font-[600] text-foreground">{resultsTitle(results)}</p>
-			<ol className="flex flex-col gap-1.5">
-				{rows.map((row, index) => {
-					const { agent } = row;
-					return (
-						<li
-							key={index}
-							className="flex items-center gap-3 rounded-[8px] border border-track bg-subpanel px-2.5 py-2"
-						>
-							<span className="flex min-w-0 flex-1 flex-col gap-0.5">
-								<span className="text-[12.5px] text-foreground">{row.phrase}</span>
-								<span
-									className={cn(
-										"text-[11.5px]",
-										row.failed
-											? "text-status-error-text"
-											: "text-muted-foreground"
-									)}
-								>
-									{row.line}
-								</span>
-							</span>
-							{agent ? (
-								<button
-									type="button"
-									className={SECONDARY}
-									onClick={() => {
-										onOpen();
-										openAgent(services, agent);
-									}}
-								>
-									{t("Open agent")}
-								</button>
-							) : null}
-							{row.task !== null ? (
-								<button
-									type="button"
-									className={SECONDARY}
-									onClick={() => {
-										onOpen();
-										openSettings(services, { kind: "scheduled-tasks" });
-									}}
-								>
-									{t("Open task")}
-								</button>
-							) : null}
-						</li>
-					);
-				})}
-			</ol>
-		</section>
-	);
+const filesOf = (flow: DispatchFlow): AttachmentsStore => {
+	let files = drafts.get(flow);
+	if (!files) {
+		files = createAttachments();
+		drafts.set(flow, files);
+	}
+	return files;
 };
 
 /** The box in the header, and the panel under it while you use it. */
@@ -354,11 +149,23 @@ export const DispatchBox = () => {
 	const { t } = useI18n();
 
 	const services = useServices();
-	const [flow] = useState(() => createDispatchFlow(services.source));
+	const flow = dispatchFlowOf(services.source);
 	const state = useStore(flow.store);
-	const { text, refs, busy, note, ran } = state;
+	const { text, refs, busy, note, ran, waiting } = state;
 	const mac = useView((s) => dispatcherDevice(s.view));
 	const pills = useView((s) => (mac ? takesAnswerPills(s.view, mac) : false));
+	const takesFiles = useView((s) => takesDispatcherFiles(s.view, mac));
+	const remote = useView(
+		(s) => mac !== null && linkForDevice(s.view, mac)?.route.type !== "local"
+	);
+	const attachments = filesOf(flow);
+	const files = useMemo(
+		(): FieldFiles | undefined =>
+			mac !== null && takesFiles
+				? { attachments, device: mac, target: remote ? { type: "device" } : null }
+				: undefined,
+		[attachments, mac, remote, takesFiles]
+	);
 	const account = useDispatcherAccount();
 	const servers = useView((s) => s.view.tables.model_server);
 	const dispatcher = useView((s) => (mac ? s.view.tables.dispatcher.get(mac) : undefined));
@@ -374,7 +181,19 @@ export const DispatchBox = () => {
 		if (!text.trim() || busy) return;
 		setOpen(true);
 		chats.setListing(false);
-		void ask(flow, { device: mac, account: account?.id ?? null, pills });
+		const ready =
+			files &&
+			((draft: Draft) =>
+				readyRequest(
+					{
+						source: services.source,
+						view: () => services.view.getState().view,
+						device: files.device,
+						files: chipFiles(attachments),
+					},
+					draft
+				));
+		void ask(flow, { device: mac, account: account?.id ?? null, pills, ready });
 	};
 
 	const confirmPlan = () => void confirm(flow, mac, plan);
@@ -410,6 +229,14 @@ export const DispatchBox = () => {
 	};
 
 	const shown = open && (hasPanel(state, talking) || chats.listing);
+	const picture = useStore(attachments, ({ chips }) => {
+		const keys = new Set(draftFileKeys(state));
+		return chips.some((chip) => chip.kind === "image" && keys.has(chip.key));
+	});
+	// A model that reads no pictures gets each as its file.
+	const hint = useView((s) =>
+		picture ? imageNote(account, talking?.model ?? null, modelsOf(s.view, account)) : null
+	);
 
 	const onEnter = () => {
 		setOpen(true);
@@ -439,7 +266,30 @@ export const DispatchBox = () => {
 					agent={null}
 					place={ANY_PLACE}
 					device={mac}
+					files={files}
+					projectsOn={mac}
+					dropTarget={box}
+					hint={expanded ? hint : null}
 					look="bar"
+					trailing={
+						plan && !shown ? (
+							<button
+								type="button"
+								className="my-auto mr-1.5 flex h-[22px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[6px] border border-input bg-secondary px-2 text-[11.5px] font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+								onClick={() => {
+									setOpen(true);
+									input.current?.focus();
+								}}
+							>
+								<ListChecks
+									aria-hidden
+									className="size-3 text-prompt-question-text"
+									strokeWidth={2.2}
+								/>
+								{t(PLAN_WAITS)}
+							</button>
+						) : null
+					}
 					busy={busy}
 					shut={!expanded}
 					onChange={(typed) => setDraft(flow, typed.text, typed.refs)}
@@ -506,11 +356,19 @@ export const DispatchBox = () => {
 								<MovedBar flow={flow} device={mac} current={talking.id} />
 								<Conversation agent={talking} />
 							</>
-						) : (
+						) : waiting ? null : (
 							<p className="px-4 py-3 text-[12px] text-muted-foreground">
 								{noConversationHint(busy)}
 							</p>
 						)}
+						{waiting ? (
+							<p
+								role="status"
+								className="px-4 py-3 text-[12px] text-muted-foreground"
+							>
+								{t(WAITING_HINT)}
+							</p>
+						) : null}
 						{ran ? (
 							<Results
 								plan={ran.plan}
@@ -522,6 +380,7 @@ export const DispatchBox = () => {
 								key={plan.id}
 								plan={plan}
 								busy={busy}
+								keys
 								onConfirm={confirmPlan}
 								onDismiss={dismissPlan}
 							/>

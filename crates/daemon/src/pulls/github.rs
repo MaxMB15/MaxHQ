@@ -13,15 +13,15 @@ use futures::stream::{self, StreamExt};
 use maxhq_core::forge::RepoRef;
 use maxhq_core::pulls::cadence::Budget;
 use maxhq_protocol::pulls::{
-    ChecksState, MergeMethod, NewPull, PullCheck, PullComment, PullDetail, PullFile,
-    PullFileStatus, PullKey, PullReview, PullSnapshot, PullState, PullSummary, ReviewState,
-    ReviewVerdict,
+    CheckRerun, ChecksState, MergeMethod, NewPull, PullCheck, PullComment, PullDetail, PullFile,
+    PullFileStatus, PullKey, PullReview, PullSnapshot, PullState, PullSummary, ReviewAsk,
+    ReviewState, ReviewVerdict,
 };
 
 pub use self::rest::GithubPulls;
 use self::rest::{Pacing, Pull, Review};
 use super::open::{self, Found, Opened, Opening};
-use super::source::{Branches, Listed, PullSource, ReadPull};
+use super::source::{Branches, Listed, PullSource, ReadPull, ReviewOf};
 use crate::forge::{github_open, ForgeError};
 use crate::observe::claude::time::parse_iso8601;
 use crate::secrets::{GithubError, UserToken};
@@ -44,6 +44,29 @@ const NO_WRITE_MERGE: &str = "You need write access on this repository to merge.
 const NO_WRITE_APPROVE: &str = "You need write access on this repository to approve.";
 pub const NOT_OPEN: &str = "This PR isn't open anymore.";
 pub const YOUR_OWN: &str = "GitHub doesn't let you approve your own PR.";
+const YOUR_OWN_CHANGES: &str = "GitHub doesn't let you ask for changes on your own PR.";
+/// Why a review of a head you didn't see isn't sent.
+pub const MOVED_REVIEW: &str =
+    "The PR changed since you looked. Reload it, then send your review again.";
+/// Why GitHub refused you a review, a comment or a thread's end.
+const NO_REVIEW: &str = "GitHub doesn't let you review this PR.";
+const NO_COMMENT: &str = "GitHub doesn't let you comment on this PR.";
+const NO_RESOLVE: &str =
+    "Only the PR's author and people with write access may resolve a thread on GitHub.";
+/// Why there's no thread to reply in.
+pub const NO_THREAD: &str = "That thread isn't there anymore. Reload the conversation.";
+/// Why checks of a head you didn't see don't run again.
+pub const MOVED_RERUN: &str = "The PR changed since you looked. Reload it first.";
+/// Why no check runs again.
+pub const NOTHING_FAILED: &str =
+    "No failed check here can run again. It may have started again already.";
+/// Why the App can't run checks again, and what to do about it.
+pub const NEEDS_ACTIONS: &str = "Your GitHub App may only read Actions. On its page on GitHub, under Permissions & events, set Actions to Read and write and save, then accept the request where it's installed.";
+/// Why the App can't act on a PR as you, and what to do about it.
+pub const NEEDS_PULLS: &str = "Your GitHub App may not change pull requests. On its page on GitHub, under Permissions & events, set Contents and Pull requests to Read and write and save, then accept the request where it's installed.";
+/// Why GitHub won't merge a PR by itself.
+pub const NO_AUTO_MERGE: &str = "This repository doesn't allow auto-merge. Its settings on GitHub turn it on, under General, Pull Requests.";
+pub const NOTHING_TO_WAIT_FOR: &str = "The branch's rules ask for nothing that's still missing, so there's nothing for GitHub to wait for.";
 
 /// GitHub's pull requests, read through `S`: this device's secrets or a
 /// fake, behind any pointer to them.
@@ -107,9 +130,17 @@ where
         number: u64,
     ) -> BoxFuture<'a, Result<Vec<PullComment>, ForgeError>> {
         Box::pin(async move {
-            let (comments, reviews) =
-                tokio::join!(self.0.comments(repo, number), self.0.reviews(repo, number));
-            Ok(read::conversation(&reviews?, &comments?))
+            let (comments, reviews, threads) = tokio::join!(
+                self.0.comments(repo, number),
+                self.0.reviews(repo, number),
+                self.0.threads(repo, number),
+            );
+            let mut said = read::conversation(&reviews?, &comments?);
+            // Only the App reads threads, and a device without it still
+            // shows the rest.
+            said.extend(read::threaded(&threads.unwrap_or_default()));
+            said.sort_by_key(|comment| comment.at);
+            Ok(said)
         })
     }
 
@@ -151,29 +182,154 @@ where
         })
     }
 
-    fn approve<'a>(
+    fn comment<'a>(
         &'a self,
         user: &'a UserToken,
         repo: &'a RepoRef,
         number: u64,
+        thread: Option<&'a str>,
+        body: &'a str,
+    ) -> BoxFuture<'a, Result<(), ForgeError>> {
+        Box::pin(async move {
+            let reply_to = match thread.map(read::thread_parts) {
+                Some(Some((_, first))) => Some(first),
+                Some(None) => return Err(said(NO_THREAD)),
+                None => None,
+            };
+            match self.0.comment(user, repo, number, reply_to, body).await {
+                Err(GithubError::Refused { status: 404, .. }) if reply_to.is_some() => {
+                    Err(said(NO_THREAD))
+                }
+                done => done.map_err(|err| not_allowed(err, NO_COMMENT)),
+            }
+        })
+    }
+
+    fn resolve<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        _: u64,
+        thread: &'a str,
+        resolved: bool,
+    ) -> BoxFuture<'a, Result<(), ForgeError>> {
+        Box::pin(async move {
+            let Some((node, _)) = read::thread_parts(thread) else {
+                return Err(said(NO_THREAD));
+            };
+            let resolved = self.0.resolve(user, repo, node, resolved).await;
+            resolved.map_err(|err| not_allowed(err, NO_RESOLVE))
+        })
+    }
+
+    fn review<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        number: u64,
+        review: ReviewOf<'a>,
         sha: &'a str,
     ) -> BoxFuture<'a, Result<(), ForgeError>> {
         Box::pin(async move {
+            let approves = review.verdict == ReviewAsk::Approve;
             let pull = self.0.pull(repo, number).await?;
             if pull.state != "open" || pull.merged_at.is_some() {
                 return Err(said(NOT_OPEN));
             }
             if pull.head.sha != sha {
-                return Err(said(MOVED_APPROVE));
+                return Err(said(if approves {
+                    MOVED_APPROVE
+                } else {
+                    MOVED_REVIEW
+                }));
             }
             let author = pull.user.as_ref().map(|author| author.login.as_str());
-            if author.is_some_and(|author| author.eq_ignore_ascii_case(&user.login)) {
-                return Err(said(YOUR_OWN));
+            let yours = author.is_some_and(|author| author.eq_ignore_ascii_case(&user.login));
+            match review.verdict {
+                ReviewAsk::Approve if yours => return Err(said(YOUR_OWN)),
+                ReviewAsk::RequestChanges if yours => return Err(said(YOUR_OWN_CHANGES)),
+                _ => {}
             }
-            match self.0.approve(user, repo, number, sha).await {
-                Ok(()) => Ok(()),
-                Err(GithubError::Refused { status: 403, .. }) => Err(said(NO_WRITE_APPROVE)),
-                Err(err) => Err(err.into()),
+            let may_not = if approves {
+                NO_WRITE_APPROVE
+            } else {
+                NO_REVIEW
+            };
+            let reviewed = self.0.review(user, repo, number, review, sha).await;
+            reviewed.map_err(|err| not_allowed(err, may_not))
+        })
+    }
+
+    fn rerun<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        number: u64,
+        check: Option<&'a str>,
+        sha: &'a str,
+    ) -> BoxFuture<'a, Result<(), ForgeError>> {
+        Box::pin(async move {
+            let pull = self.0.pull(repo, number).await?;
+            if pull.head.sha != sha {
+                return Err(said(MOVED_RERUN));
+            }
+            let checks = read::head_checks(&*self.0, repo, &pull)
+                .await?
+                .unwrap_or_default();
+            if checks
+                .iter()
+                .any(|check| check.rerun == Some(CheckRerun::NeedsPermission))
+            {
+                return Err(said(NEEDS_ACTIONS));
+            }
+            let again = read::reruns(&checks, check);
+            if again.is_empty() {
+                return Err(said(NOTHING_FAILED));
+            }
+            for again in again {
+                match self.0.rerun(user, repo, again).await {
+                    Err(err) if err.lacks_permission() => return Err(said(NEEDS_ACTIONS)),
+                    done => done?,
+                }
+            }
+            Ok(())
+        })
+    }
+
+    fn auto_merge<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        number: u64,
+        method: Option<MergeMethod>,
+        sha: &'a str,
+    ) -> BoxFuture<'a, Result<(), ForgeError>> {
+        Box::pin(async move {
+            let pull = self.0.pull(repo, number).await?;
+            if read::state(&pull) != PullState::Open {
+                return Err(said(NOT_OPEN));
+            }
+            if method.is_some() && pull.head.sha != sha {
+                return Err(said(MOVED_MERGE));
+            }
+            match self
+                .0
+                .auto_merge(user, repo, &pull.node_id, method, sha)
+                .await
+            {
+                Err(GithubError::Refused { message, .. })
+                    if message.contains("clean status") || message.contains("unstable status") =>
+                {
+                    Err(said(NOTHING_TO_WAIT_FOR))
+                }
+                Err(GithubError::Refused { message, .. })
+                    if message
+                        .to_ascii_lowercase()
+                        .contains("auto merge is not allowed") =>
+                {
+                    Err(said(NO_AUTO_MERGE))
+                }
+                done => done.map_err(|err| not_allowed(err, NO_WRITE_MERGE)),
             }
         })
     }
@@ -281,6 +437,16 @@ fn found(pull: &Pull) -> Found {
 /// A refusal in words.
 fn said(reason: &str) -> ForgeError {
     ForgeError::Failed(reason.to_owned())
+}
+
+/// `err` in words where GitHub didn't let you: what the App lacks, or
+/// `may_not` when it's your account that may not.
+fn not_allowed(err: GithubError, may_not: &str) -> ForgeError {
+    match err {
+        err if err.lacks_permission() => said(NEEDS_PULLS),
+        GithubError::Refused { status: 403, .. } => said(may_not),
+        err => err.into(),
+    }
 }
 
 /// An open PR as the list names it. Its head is here when it's a branch of
@@ -395,6 +561,7 @@ async fn detail<G: GithubPulls + ?Sized>(
         source.settings(repo),
     );
     let reviews = reviews?;
+    let auto_merge = read::auto_merge(&pull, settings.as_ref().ok());
     Ok(PullDetail {
         summary: PullSummary {
             key: key(repo, number),
@@ -407,6 +574,7 @@ async fn detail<G: GithubPulls + ?Sized>(
         // Settings that can't be read offer every method, and GitHub
         // refuses one the repository doesn't allow.
         merge_methods: settings.unwrap_or_default().methods(),
+        auto_merge,
     })
 }
 

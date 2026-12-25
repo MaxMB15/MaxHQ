@@ -7,14 +7,21 @@
 
 use maxhq_core::forge::RepoRef;
 use maxhq_protocol::pulls::{
-    CheckState, ChecksState, Mergeable, PullCheck, PullComment, PullSnapshot, PullState,
-    ReviewState,
+    AutoMerge, CheckRerun, CheckState, ChecksState, MergeMethod, Mergeable, PullCheck, PullComment,
+    PullSnapshot, PullState, PullThread, ReviewState,
 };
 use maxhq_protocol::time::Timestamp;
 
-use super::rest::{CheckRuns, Comment, GithubPulls, Pull, Review, Runs, Statuses, User};
+use super::rest::{
+    Again, CheckRuns, Comment, GithubPulls, Pull, RepoSettings, Review, Runs, Statuses, Thread,
+    User,
+};
 use crate::observe::claude::time::parse_iso8601;
 use crate::secrets::GithubError;
+
+/// The app behind GitHub Actions' check runs, the only ones that run again
+/// as you.
+const ACTIONS: &str = "github-actions";
 
 /// Whether a PR is open, merged or closed without merging.
 pub fn state(pull: &Pull) -> PullState {
@@ -93,7 +100,13 @@ pub async fn head_checks<G: GithubPulls + ?Sized>(
         return Ok(None);
     };
     let workflows = workflows.map(readable).transpose()?.flatten();
-    Ok(Some(checks(&runs, &statuses, workflows.as_ref())))
+    let mut checks = checks(&runs, &statuses, workflows.as_ref());
+    if source.may_rerun(repo) == Some(false) {
+        for rerun in checks.iter_mut().filter_map(|check| check.rerun.as_mut()) {
+            *rerun = CheckRerun::NeedsPermission;
+        }
+    }
+    Ok(Some(checks))
 }
 
 /// What was read: nothing where the server doesn't have it, which
@@ -119,10 +132,20 @@ pub fn checks(runs: &CheckRuns, statuses: &Statuses, workflows: Option<&Runs>) -
     let mut checks: Vec<PullCheck> = runs
         .check_runs
         .iter()
-        .map(|run| PullCheck {
-            name: run.name.clone(),
-            state: run_state(Some(&run.status), run.conclusion.as_deref()),
-            url: run.html_url.clone().filter(https),
+        .map(|run| {
+            let conclusion = run.conclusion.as_deref();
+            let state = run_state(Some(&run.status), conclusion);
+            let slug = run.app.as_ref().and_then(|app| app.slug.as_deref());
+            PullCheck {
+                name: run.name.clone(),
+                state,
+                url: run.html_url.clone().filter(https),
+                rerun: (slug == Some(ACTIONS) && again(state, conclusion)).then(|| {
+                    CheckRerun::Ready {
+                        id: format!("{JOB}{}", run.id),
+                    }
+                }),
+            }
         })
         .collect();
     checks.extend(statuses.statuses.iter().map(|status| PullCheck {
@@ -133,19 +156,97 @@ pub fn checks(runs: &CheckRuns, statuses: &Statuses, workflows: Option<&Runs>) -
             _ => CheckState::Pending,
         },
         url: status.target_url.clone().filter(https),
+        rerun: None,
     }));
     for run in workflows.into_iter().flat_map(|runs| &runs.workflow_runs) {
         let name = run.name.as_deref().unwrap_or("workflow");
         if checks.iter().any(|check| check.name == name) {
             continue;
         }
+        let conclusion = run.conclusion.as_deref();
+        let state = run_state(run.status.as_deref(), conclusion);
         checks.push(PullCheck {
             name: name.to_owned(),
-            state: run_state(run.status.as_deref(), run.conclusion.as_deref()),
+            state,
             url: Some(run.html_url.clone()).filter(https),
+            rerun: again(state, conclusion).then(|| CheckRerun::Ready {
+                id: format!("{RUN}{}", run.id),
+            }),
         });
     }
     checks
+}
+
+/// What a check's rerun ID starts with: a job's, or a whole workflow run's.
+const JOB: &str = "job/";
+const RUN: &str = "run/";
+
+/// Whether a check that ended like this can run again: it failed, and not
+/// for want of someone's approval, which running it again wouldn't give.
+fn again(state: CheckState, conclusion: Option<&str>) -> bool {
+    state == CheckState::Failing && conclusion != Some("action_required")
+}
+
+/// The number after `mark` in a page's address, such as a workflow run's
+/// after "/runs/".
+fn number_after(url: &str, mark: &str) -> Option<u64> {
+    let (_, rest) = url.split_once(mark)?;
+    rest.split(['/', '?', '#']).next()?.parse().ok()
+}
+
+/// What to run again for `checks`: the one whose ID is `one`, or every
+/// failed one, whose jobs run again together, once per workflow run.
+pub fn reruns(checks: &[PullCheck], one: Option<&str>) -> Vec<Again> {
+    let mut found = Vec::new();
+    for check in checks {
+        let Some(CheckRerun::Ready { id }) = &check.rerun else {
+            continue;
+        };
+        if one.is_some_and(|one| one != id) {
+            continue;
+        }
+        let job = id.strip_prefix(JOB).and_then(|id| id.parse().ok());
+        let run = match id.strip_prefix(RUN) {
+            Some(id) => id.parse().ok(),
+            None => check
+                .url
+                .as_deref()
+                .filter(|_| one.is_none())
+                .and_then(|url| number_after(url, "/actions/runs/")),
+        };
+        let again = run.map(Again::FailedOf).or(job.map(Again::Job));
+        if let Some(again) = again.filter(|again| !found.contains(again)) {
+            found.push(again);
+        }
+    }
+    found
+}
+
+/// Whether an open PR merges by itself, and whether it can: its branch's
+/// rules have to ask for something that isn't there yet, or GitHub has
+/// nothing to wait for and refuses.
+pub fn auto_merge(pull: &Pull, settings: Option<&RepoSettings>) -> Option<AutoMerge> {
+    if state(pull) != PullState::Open {
+        return None;
+    }
+    if let Some(on) = &pull.auto_merge {
+        return Some(AutoMerge::On {
+            method: match on.merge_method.as_deref() {
+                Some("merge") => Some(MergeMethod::Merge),
+                Some("squash") => Some(MergeMethod::Squash),
+                Some("rebase") => Some(MergeMethod::Rebase),
+                _ => None,
+            },
+            by: on.enabled_by.as_ref().map(|user| user.login.clone()),
+        });
+    }
+    if settings.and_then(|settings| settings.allow_auto_merge) == Some(false) {
+        return Some(AutoMerge::NotAllowed);
+    }
+    Some(match pull.mergeable_state.as_deref() {
+        Some("clean" | "unstable" | "has_hooks") => AutoMerge::NothingToWaitFor,
+        _ => AutoMerge::Off,
+    })
 }
 
 /// How a check run or workflow run stands from its status and conclusion.
@@ -207,6 +308,45 @@ pub fn conversation(reviews: &[Review], comments: &[Comment]) -> Vec<PullComment
     said(reviews, comments, false)
 }
 
+/// The comments in the threads on a PR's lines, each with its thread.
+pub fn threaded(threads: &[Thread]) -> Vec<PullComment> {
+    let mut said = Vec::new();
+    for thread in threads {
+        let comments = &thread.comments.nodes;
+        // A reply goes to a thread's first comment.
+        let Some(first) = comments.iter().find_map(|comment| comment.database_id) else {
+            continue;
+        };
+        for comment in comments {
+            let (Some(id), Some(at)) = (comment.database_id, parse_iso8601(&comment.created_at))
+            else {
+                continue;
+            };
+            said.push(PullComment {
+                id,
+                author: author(comment.author.as_ref()),
+                body: comment.body.clone(),
+                at,
+                path: Some(thread.path.clone()),
+                line: thread.line.or(thread.original_line),
+                url: comment.url.clone(),
+                thread: Some(PullThread {
+                    id: format!("{}/{first}", thread.id),
+                    resolved: Some(thread.is_resolved),
+                }),
+            });
+        }
+    }
+    said
+}
+
+/// A thread's GraphQL ID, which resolving names, and its first comment's,
+/// which a reply goes to, from the ID [`threaded`] gives it.
+pub fn thread_parts(id: &str) -> Option<(&str, u64)> {
+    let (node, first) = id.rsplit_once('/')?;
+    Some((node, first.parse().ok()?))
+}
+
 /// The remarks a watch tells its agent of: the conversation, with an
 /// approval or a request for changes that says nothing put in words.
 pub fn remarks(reviews: &[Review], comments: &[Comment]) -> Vec<PullComment> {
@@ -231,6 +371,7 @@ fn said(reviews: &[Review], comments: &[Comment], verdicts: bool) -> Vec<PullCom
             path: None,
             line: None,
             url: review.html_url.clone(),
+            thread: None,
         })
     });
     let comments = comments.iter().filter_map(|comment| {
@@ -242,6 +383,7 @@ fn said(reviews: &[Review], comments: &[Comment], verdicts: bool) -> Vec<PullCom
             path: None,
             line: None,
             url: comment.html_url.clone(),
+            thread: None,
         })
     });
     let mut said: Vec<PullComment> = reviews.chain(comments).collect();
@@ -355,6 +497,7 @@ mod tests {
             status: status.to_owned(),
             conclusion: conclusion.map(str::to_owned),
             html_url: None,
+            ..CheckRun::default()
         };
         let runs = CheckRuns {
             check_runs: vec![

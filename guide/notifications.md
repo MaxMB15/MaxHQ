@@ -51,6 +51,8 @@ The Alerts section of Settings › Notifications picks the kinds you get. They a
 
 Finished and Limit alert only when no pane shows that agent. Each alert shows once and goes away when the agent's state clears. An alert that says just what the same agent's last alert said stays quiet for 10 minutes, so an agent that ends turn after turn the same way alerts once. Change that for each device under Repeated alerts in its Inbox card. A prompt always alerts. Click one to open the agent's pane, at the card it waits on when it waits on you.
 
+When an agent CLI updates on a device and brings new models, or can't install, the bell lists it under Earlier, such as "Updated to 2.1.358, with Opus 5.6 and Sonnet 5.6". Click it to open that device's CLIs. Updates without new models aren't listed. See [Updates](updates.md).
+
 When a device restarts, its agents come back without alerting again for what they showed before it went down. The ones that were busy, working or waiting on you, get one Error alert between them, such as "Restarted while 3 agents were busy. 1 waits for you." Click it to open the list of them, those that wait for you first, and click one to open it. The bell keeps the same notice under Earlier, and your phones get the same single push, whose tap opens the list. If you quit MaxHQ and open it again soon after, the alert doesn't show a second time.
 
 ## Choose alert sounds

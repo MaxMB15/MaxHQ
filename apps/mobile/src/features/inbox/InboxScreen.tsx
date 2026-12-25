@@ -7,7 +7,8 @@
 // about one scrolls to, then a box of the agents waiting on you with
 // their answers, then
 // the skill changes waiting for you, then the search, then the pinned
-// ones, then one group per project, then the hidden projects and the Working, snoozed and settled shelves.
+// ones, then one group per project, then one row that holds the other
+// places agents ran in, then the hidden projects and the Working, snoozed and settled shelves.
 // The search narrows the list by name, and under it lists the messages
 // that match in every conversation. A
 // project's group has a ⋯ for its menu, and opens with its Notes row, which
@@ -46,6 +47,8 @@ import { plural } from "@maxhq/shared/status/format";
 import { deviceReach } from "@maxhq/shared/status/reach";
 import { changeInbox, watchAutoSettles } from "@maxhq/shared/ui/inbox-notice";
 import type { MessagePlace } from "@maxhq/shared/palette/entries";
+import { setProjectOwn } from "@maxhq/shared/ui/hide-project";
+import { OTHER_PLACES } from "@maxhq/shared/ui/rows";
 import { type Picked, togglePick, unpickDeleted } from "@maxhq/shared/ui/selection";
 import type { InboxStep } from "@maxhq/shared/view/inbox-actions";
 import { swipeMenu } from "@maxhq/shared/view/inbox-list";
@@ -56,6 +59,7 @@ import { platform } from "../../platform";
 import { useBackPress } from "../../platform/back";
 import { useServices, useSteadyView, useView } from "../../services";
 import { color, radius, size, TOUCH } from "../../theme";
+import { Button } from "../../ui/Button";
 import { choose } from "../../ui/choose";
 import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { ConnectionDot } from "../../ui/Dot";
@@ -265,6 +269,37 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 						<Text style={styles.groupCount}>{formatNumber(item.projects.length)}</Text>
 					</Pressable>
 				);
+			case "others":
+				return (
+					<Pressable
+						accessibilityRole="button"
+						accessibilityState={{ expanded: item.open }}
+						onPress={() => setShown((set) => toggle(set, OTHER_PLACES))}
+						hitSlop={slop(LINE)}
+						style={styles.more}
+					>
+						<Chevron dir={item.open ? "down" : "right"} size={12} />
+						<Text style={styles.moreLabel}>{t("Other places")}</Text>
+						<Text style={styles.groupCount}>
+							{item.working > 0
+								? t("{{count}} active", { count: item.working })
+								: formatNumber(item.count)}
+						</Text>
+					</Pressable>
+				);
+			case "added": {
+				const { project, line } = item;
+				const own = (yours: boolean) => () => void setProjectOwn(notices, project, yours);
+				return (
+					<View style={styles.added}>
+						<Text style={styles.addedLine} numberOfLines={1}>
+							{line}
+						</Text>
+						<Button small label={t("Keep")} onPress={own(true)} />
+						<Button small label={t("Remove")} onPress={own(false)} />
+					</View>
+				);
+			}
 			case "group": {
 				const { project } = item;
 				return (
@@ -301,7 +336,13 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 							<IconButton
 								label={t("More for {{name}}", { name: item.name })}
 								onPress={() =>
-									openProjectMenu(services, navigation, project, item.hidden)
+									openProjectMenu(
+										services,
+										navigation,
+										project,
+										item.hidden,
+										item.other
+									)
 								}
 							>
 								<More size={14} />
@@ -653,6 +694,15 @@ const styles = StyleSheet.create({
 		paddingHorizontal: 8,
 	},
 	moreInGroup: { paddingLeft: 30 },
+	added: {
+		minHeight: LINE,
+		flexDirection: "row",
+		alignItems: "center",
+		gap: 6,
+		paddingLeft: 30,
+		paddingRight: 8,
+	},
+	addedLine: { flex: 1, color: color.mutedForeground, fontSize: size.meta },
 	// The New note button keeps its 44 pt width and overhangs the shorter line.
 	notes: { height: LINE, flexDirection: "row", alignItems: "center" },
 	notesOpen: {

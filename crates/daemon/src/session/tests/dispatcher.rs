@@ -67,6 +67,7 @@ impl Harness {
                 account,
                 new: false,
                 refs: Vec::new(),
+                attachments: Vec::new(),
             })
             .await,
         );
@@ -952,6 +953,7 @@ async fn the_pills_in_a_request_reach_the_first_message_the_plan_writes() {
             account,
             new: false,
             refs,
+            attachments: Vec::new(),
         })
         .await,
     );
@@ -1031,6 +1033,7 @@ async fn the_pills_in_a_request_reach_the_first_message_the_plan_writes() {
             account,
             new: false,
             refs,
+            attachments: Vec::new(),
         })
         .await;
     assert_eq!(
@@ -1148,6 +1151,7 @@ async fn a_new_conversation_stops_the_last_and_drops_its_plan() {
             account,
             new: false,
             refs: Vec::new(),
+            attachments: Vec::new(),
         })
         .await;
     assert_eq!(outcome, ActionOutcome::Done);
@@ -1163,6 +1167,7 @@ async fn a_new_conversation_stops_the_last_and_drops_its_plan() {
             account,
             new: true,
             refs: Vec::new(),
+            attachments: Vec::new(),
         })
         .await;
     let second = started(outcome);

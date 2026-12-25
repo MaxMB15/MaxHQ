@@ -68,8 +68,9 @@ const READY_EVERY_MS = 100;
 /**
  * Opens the agent once the navigation is up, as after a cold start, Usage
  * for a push about an account, the inbox at a run gate's card for a push
- * about a run that waits for your review, or the list of the agents a
- * device's restart cut off for that push.
+ * about a run that waits for your review, the list of the agents a
+ * device's restart cut off for that push, or a device's CLIs for a push
+ * about an update of one.
  */
 const openAgent = (target: PushTarget, tries = READY_TRIES) => {
 	if (pushNavigation.isReady()) {
@@ -84,6 +85,9 @@ const openAgent = (target: PushTarget, tries = READY_TRIES) => {
 				break;
 			case "Restart":
 				pushNavigation.navigate("Restart", { device: opens.device });
+				break;
+			case "Clis":
+				pushNavigation.navigate("SettingsPage", { page: "clis", device: opens.device });
 				break;
 			case "Agent": {
 				const { agent, attention } = opens;

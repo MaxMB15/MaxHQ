@@ -15,10 +15,18 @@
 
 import { createStore, type StoreApi } from "zustand/vanilla";
 
-import type { AgentId, AttachmentKind, AttachmentRef, DeviceId, TransferId } from "../bindings";
+import type {
+	AgentId,
+	AttachmentKind,
+	AttachmentRef,
+	DeviceId,
+	TransferId,
+	UploadTarget,
+} from "../bindings";
 import { MAX_INLINE_ATTACHMENT } from "../bindings";
 import { failureOf } from "../data/failure";
 import type { ActionResult, DataSource, TransferProgress } from "../data/source";
+import type { DraftFiles } from "../dispatch/files";
 import { t } from "../i18n";
 import type { ClipboardFile, ClipboardFound } from "../pills/clipboard";
 import type { FileFacts } from "../pills/draft";
@@ -175,11 +183,14 @@ const countedOf = (files: readonly StagedFile[]): Counted[] =>
 		counts: file.state !== "failed",
 	}));
 
-/** Files for `agent` on `device`, staged or uploaded through `source`. */
+/**
+ * Files for `agent` on `device`, staged or uploaded through `source`, or
+ * for a request to the device's dispatcher when null.
+ */
 export const createStaging = (
 	source: Pick<DataSource, "stagePasted" | "stageFound" | "upload" | "cancelTransfer">,
 	device: DeviceId,
-	agent: AgentId,
+	agent: AgentId | null,
 	key: () => string = newKey
 ): Staging =>
 	createStore<StagingState>()((set, get) => {
@@ -280,7 +291,8 @@ export const createStaging = (
 						: files,
 				});
 			};
-			source.upload(device, { type: "agent", agent }, [path], onProgress).then(
+			const to: UploadTarget = agent === null ? { type: "device" } : { type: "agent", agent };
+			source.upload(device, to, [path], onProgress).then(
 				([result]) => {
 					if (find(target)?.state === "staging") settle(target, result);
 				},
@@ -428,6 +440,19 @@ export const createStaging = (
 /** Whether every file is ready to send. */
 export const allReady = (files: readonly StagedFile[]): boolean =>
 	files.every((file) => file.state === "ready");
+
+/** A box's files as a request to the dispatcher waits for them. */
+export const stagedFiles = (staging: Staging): DraftFiles => ({
+	settled: async (keys) => {
+		const files = await settled(staging);
+		return keys.flatMap((key) => {
+			const file = files.find((each) => each.key === key);
+			return file
+				? [{ key, name: file.name, id: readyId(files, key), error: file.error }]
+				: [];
+		});
+	},
+});
 
 /** Waits until no file is still staging, and gives the files as they then are. */
 export const settled = (staging: Staging): Promise<readonly StagedFile[]> =>

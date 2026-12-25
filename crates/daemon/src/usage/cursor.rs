@@ -212,8 +212,9 @@ async fn watch<S: Source>(hub: Hub, program: PathBuf, config_dir: PathBuf, mut m
             command = commands.recv(), if listening => match command {
                 Ok(Command::RefreshUsage(None)) | Err(RecvError::Lagged(_)) => Some(true),
                 Ok(Command::RefreshUsage(Some(id))) => (shown == Some(id)).then_some(true),
-                // Cursor banks no resets to list.
-                Ok(Command::UsageOpened) => None,
+                // Cursor banks no resets to list, and lists its models only
+                // to an agent.
+                Ok(Command::UsageOpened | Command::CliChanged(_)) => None,
                 Err(RecvError::Closed) => {
                     listening = false;
                     None

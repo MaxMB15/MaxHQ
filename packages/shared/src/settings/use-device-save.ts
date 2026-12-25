@@ -4,8 +4,11 @@
 // Changing a device's settings, the same on every client: what the page
 // shows, which is your pick until the device answers, the save that sends
 // them all with one changed, and the note beside the setting you changed.
+// A save holds every setting, so two quick picks must not lose one another:
+// the page keeps all you picked while the device still reports an earlier
+// one, and the saves go out one after the other.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import type { DeviceId } from "../bindings";
 import { failureOf, type Note } from "../data/failure";
@@ -15,12 +18,33 @@ import { useNote } from "../lib/use-note";
 import type { ViewState } from "../view/replica";
 import { type DeviceFields, deviceSettingsOf, sameDeviceFields } from "./device-settings";
 
-/** What you just picked, and the settings the device had then. */
-export type Pending = { readonly fields: DeviceFields; readonly from: DeviceFields };
+/** What you just picked, and what the device may still report on its way there. */
+export type Pending = {
+	readonly fields: DeviceFields;
+	/** The settings the device had before your first pick, then each pick sent since. */
+	readonly passed: readonly DeviceFields[];
+};
 
-/** What you just picked, until the view moves on from what it had then. */
+/** Whether the device still reports settings from before your last pick. */
+const onItsWay = (pending: Pending, current: DeviceFields): boolean =>
+	pending.passed.some((passed) => sameDeviceFields(passed, current));
+
+/**
+ * What you just picked while the device still reports what it had before,
+ * or one of the picks before it, and what it reports from then on.
+ */
 export const shownFields = (pending: Pending | null, current: DeviceFields): DeviceFields =>
-	pending && sameDeviceFields(pending.from, current) ? pending.fields : current;
+	pending && onItsWay(pending, current) ? pending.fields : current;
+
+/** The picks with `fields` as the last one. */
+export const withPick = (
+	pending: Pending | null,
+	current: DeviceFields,
+	fields: DeviceFields
+): Pending => ({
+	fields,
+	passed: pending && onItsWay(pending, current) ? [...pending.passed, pending.fields] : [current],
+});
 
 /** A setting, or one inside it, such as `auto_settle_days` or `network.port`. */
 export type SettingPath = keyof DeviceFields | `${keyof DeviceFields}.${string}`;
@@ -45,16 +69,29 @@ export const useDeviceSave = <At extends string = SettingPath>(
 ): DeviceSave<At> => {
 	const current = deviceSettingsOf(view, device);
 	const [pending, setPending] = useState<Pending | null>(null);
+	// The save on its way, which the next one waits for.
+	const last = useRef<Promise<unknown> | null>(null);
+	const [sending, setSending] = useState(0);
 	const { said, say } = useNote<At>();
 	const shown = shownFields(pending, current);
+	// Once the device has your last pick, a change made elsewhere shows.
+	if (pending && sending === 0 && sameDeviceFields(pending.fields, current)) setPending(null);
 	const save = async (at: At, change: Partial<DeviceFields>) => {
 		const fields = { ...shown, ...change };
 		if (sameDeviceFields(fields, shown)) return say(at, null);
-		setPending({ fields, from: current });
+		const picked = withPick(pending, current, fields);
+		// A pick made since holds this one, so only that one's failure drops it.
+		const drop = () => setPending((now) => (now === picked ? null : now));
+		setPending(picked);
+		setSending((count) => count + 1);
 		say(at, { text: t("Saving"), error: false });
+		const send = () => source.setDeviceSettings({ device, ...fields });
+		const sent = last.current ? last.current.then(send) : send();
+		const settled = sent.catch(() => undefined);
+		last.current = settled;
 		try {
-			const failure = failureOf(await source.setDeviceSettings({ device, ...fields }));
-			if (failure) setPending(null);
+			const failure = failureOf(await sent);
+			if (failure) drop();
 			say(
 				at,
 				failure
@@ -63,8 +100,11 @@ export const useDeviceSave = <At extends string = SettingPath>(
 			);
 		} catch (error) {
 			console.warn("Couldn't save the device settings", error);
-			setPending(null);
+			drop();
 			say(at, { text: t("Couldn't save it. Try again."), error: true });
+		} finally {
+			if (last.current === settled) last.current = null;
+			setSending((count) => count - 1);
 		}
 	};
 	return {

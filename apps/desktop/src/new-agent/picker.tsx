@@ -4,8 +4,8 @@
 // A chip that names what it picks and shows the pick, and opens a list of
 // options with a second line each, as on the selector board. An Agent
 // entry shows its mark, such as Codex's hexagon or a cloud service's cloud.
-// A model picker with a long list, such as an OpenRouter login's, opens a
-// list with a search field on top instead.
+// A picker with a long list, such as an OpenRouter login's models or a
+// project's worktrees, opens a list with a search field on top instead.
 
 import { Combobox } from "@base-ui/react/combobox";
 import { Select } from "@base-ui/react/select";
@@ -20,7 +20,7 @@ import { filterModelOptions, modelOptionCount } from "@maxhq/shared/local-models
 import { formatPercent } from "@maxhq/shared/status/format";
 import { type WindowView, windowShort } from "@maxhq/shared/status/usage";
 
-import type { Option } from "@maxhq/shared/new-agent/spec";
+import { filterOptions, type Option } from "@maxhq/shared/new-agent/spec";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
 const Chevron = () => {
@@ -118,6 +118,9 @@ type PickerProps = {
 	wrapDetails?: boolean;
 	className?: string;
 };
+
+/** What a list's search field is called, and what it says with nothing found. */
+type SearchWords = { readonly label: string; readonly none: string };
 
 const TRIGGER = [
 	"inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-[7px] border border-input bg-secondary pr-[9px] pl-2.5 text-xs outline-none",
@@ -230,6 +233,7 @@ export const Picker = ({
 	valueOnly = false,
 	finalFocus,
 	autoFocus,
+	search,
 }: PickerProps & {
 	/** Shows the pick alone, where a row beside it already says what it picks. */
 	valueOnly?: boolean;
@@ -242,14 +246,21 @@ export const Picker = ({
 	autoFocus?: boolean;
 	/**
 	 * Whether it picks a model. Past a dozen models, as `showsModelSearch`
-	 * says, its list gets a search field; see `ModelSearchPicker`.
+	 * says, its list gets a search field; see `SearchPicker`.
 	 */
 	models?: boolean;
+	/** The words of the search field a list of other things gets, as long as that. */
+	search?: SearchWords;
 }) => {
 	useI18n();
-	if (models && showsModelSearch(modelOptionCount(options))) {
+	const words = models
+		? { label: translate("Search models"), none: translate("No models match") }
+		: search;
+	if (words && showsModelSearch(modelOptionCount(options))) {
 		return (
-			<ModelSearchPicker
+			<SearchPicker
+				words={words}
+				find={models ? filterModelOptions : filterOptions}
 				label={label}
 				value={value}
 				options={options}
@@ -339,15 +350,17 @@ export const Picker = ({
 };
 
 /**
- * A model picker whose list opens with a search field on top, which keeps
- * the rows whose name or model has every word typed, as
- * `filterModelOptions` says. A select can't hold a field, as its own
- * typeahead takes the keys, so this is a combobox with its field inside
- * the popup: the chip looks the same, typing goes to the field, the arrows
- * move through the rows while the field keeps focus, Enter picks, and Esc
- * closes the list without closing the form. Closing it empties the field.
+ * A picker whose list opens with a search field on top, which keeps the
+ * rows that have every word typed, as `find` says. A select can't hold a
+ * field, as its own typeahead takes the keys, so this is a combobox with
+ * its field inside the popup: the chip looks the same, typing goes to the
+ * field, the arrows move through the rows while the field keeps focus,
+ * Enter picks, and Esc closes the list without closing the form. Closing it
+ * empties the field.
  */
-const ModelSearchPicker = ({
+const SearchPicker = ({
+	words,
+	find,
 	label,
 	value,
 	options,
@@ -355,7 +368,10 @@ const ModelSearchPicker = ({
 	disabled,
 	wrapDetails,
 	className,
-}: PickerProps) => {
+}: PickerProps & {
+	words: SearchWords;
+	find: (options: readonly Option[], query: string) => Option[];
+}) => {
 	useI18n();
 	const [query, setQuery] = useState("");
 	const items = useMemo(
@@ -366,7 +382,7 @@ const ModelSearchPicker = ({
 			}),
 		[options]
 	);
-	const found = useMemo(() => filterModelOptions(options, query), [options, query]);
+	const found = useMemo(() => find(options, query), [find, options, query]);
 	const none = modelOptionCount(found) === 0;
 	const shown = shownLabel(options, value);
 	return (
@@ -400,8 +416,8 @@ const ModelSearchPicker = ({
 						)}
 					>
 						<Combobox.Input
-							aria-label={translate("Search models")}
-							placeholder={translate("Search models")}
+							aria-label={words.label}
+							placeholder={words.label}
 							spellCheck={false}
 							autoComplete="off"
 							className="mb-[5px] h-7 w-full shrink-0 rounded-[6px] border border-input bg-card px-2 text-[12.5px] text-foreground outline-none placeholder:text-muted-foreground focus:border-ring"
@@ -411,7 +427,7 @@ const ModelSearchPicker = ({
 								role="status"
 								className="px-2 py-3 text-[12px] text-muted-foreground"
 							>
-								{translate("No models match")}
+								{words.none}
 							</p>
 						) : null}
 						<Combobox.List className="flex min-h-0 flex-1 flex-col overflow-y-auto">

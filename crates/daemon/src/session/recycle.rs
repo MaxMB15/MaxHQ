@@ -1,27 +1,26 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! Moving this device's Codex app-servers onto a new Codex binary. Each one
-//! keeps running the binary it started with, so after an update it's
-//! stopped once none of its threads is busy or waits on you. The next send
-//! starts the new binary and adopts the threads again, as after any stop.
+//! Moving a Codex app-server onto a new Codex binary when you ask, with
+//! Restart CLI now. It keeps running the binary it started with, for every
+//! thread of its account, so it stops once none of them is busy or waits on
+//! you. The next send starts the new binary and adopts the threads again,
+//! as after any stop.
 
+use maxhq_protocol::ids::SessionId;
 use maxhq_protocol::model::Vendor;
 
 use super::held::{is_busy, ServerKey};
 use super::Manager;
 
 impl Manager {
-    /// Marks every app-server on this device to stop once it's idle.
-    pub(super) fn recycle_codex(&mut self) {
-        let running: Vec<ServerKey> = self
-            .servers
-            .iter()
-            .filter(|(key, server)| key.workspace.is_none() && server.session.is_some())
-            .map(|(key, _)| *key)
-            .collect();
-        self.recycle.extend(running);
-        self.recycle_idle();
+    /// Marks an app-server to stop once it's idle, when it's older than the
+    /// Codex installed where it runs.
+    pub(super) fn recycle_old(&mut self, key: ServerKey) {
+        let session = self.servers.get(&key).and_then(|server| server.session);
+        if session.is_some_and(|session| self.runs_old_cli(session)) {
+            self.recycle.insert(key);
+        }
     }
 
     /// Stops each marked app-server that has gone idle.
@@ -36,21 +35,23 @@ impl Manager {
                 self.recycle.remove(&key);
                 continue;
             };
-            if self.server_idle(key, session) {
+            let idle = self.server_runs(session)
+                && self.server_idle(key, session)
+                && self.codex_leads(key).iter().all(|lead| {
+                    (self.held.get(lead)).is_some_and(|held| self.rests(held))
+                        || !self.in_use(*lead, session)
+                });
+            if idle {
                 self.recycle.remove(&key);
                 tracing::info!(%session, "stopping an idle Codex app-server so it runs the new binary");
-                self.stop_hold(session);
+                self.release_server(key, session);
             }
         }
     }
 
     /// Whether no thread on the app-server is busy, waits on you or has an
     /// action in flight.
-    pub(super) fn server_idle(
-        &self,
-        key: ServerKey,
-        session: maxhq_protocol::ids::SessionId,
-    ) -> bool {
+    pub(super) fn server_idle(&self, key: ServerKey, session: SessionId) -> bool {
         let waiting = self
             .servers
             .get(&key)

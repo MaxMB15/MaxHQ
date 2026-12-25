@@ -82,7 +82,10 @@ export type Screens = {
 			| "approvals"
 			| "dispatcher"
 			| "agent-tools"
+			| "clis"
 			| "memory";
+		/** The device the CLIs page shows first, as a push about its update asks. */
+		readonly device?: DeviceId;
 	};
 	/**
 	 * A login's page, or the Firebase key's, with `device` first when it's

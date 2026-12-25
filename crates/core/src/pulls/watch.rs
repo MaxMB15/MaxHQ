@@ -379,11 +379,13 @@ mod tests {
             name: name.into(),
             state,
             url: None,
+            rerun: None,
         }
     }
 
     fn remark(id: u64, author: &str, at: u64) -> PullComment {
         PullComment {
+            thread: None,
             id,
             author: author.into(),
             body: "Please rename this.".into(),

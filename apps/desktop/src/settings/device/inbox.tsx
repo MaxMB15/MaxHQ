@@ -3,12 +3,18 @@
 
 // The Inbox card of a device's tab: when its idle agents settle, whether
 // they snooze at a usage limit, what commands they left running count as,
-// and how long repeated alerts and workflow runs stay quiet.
+// how long repeated alerts and workflow runs stay quiet, and whether the
+// ChatGPT app's Codex sessions show.
 
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
+import {
+	CHATGPT_WORDS,
+	knowsChatgptSessions,
+	runsChatgpt,
+} from "@maxhq/shared/settings/chatgpt-sessions";
 import { RANGES } from "@maxhq/shared/settings/custom-number";
 import { parseSettleDays } from "@maxhq/shared/settings/inbox";
 import {
@@ -32,7 +38,7 @@ import { deviceCardId } from "../store";
 import type { DeviceCardProps } from "./card";
 
 /** When agents on the device settle, snooze and alert. */
-export const InboxCard = ({ name, saver, why }: DeviceCardProps) => {
+export const InboxCard = ({ device, name, view, saver, why }: DeviceCardProps) => {
 	useI18n();
 	const { shown, save, reject, noteFor } = saver;
 	return (
@@ -193,6 +199,28 @@ export const InboxCard = ({ name, saver, why }: DeviceCardProps) => {
 					}
 				/>
 			</CardPart>
+			{runsChatgpt(view, device) ? (
+				<CardPart
+					title={CHATGPT_WORDS.group}
+					label={translate("Sessions outside MaxHQ on {{name}}", { name: name })}
+					hint={translate("On by default")}
+				>
+					<Row
+						title={CHATGPT_WORDS.label}
+						sub={why.chatgpt.reason ?? CHATGPT_WORDS.sub}
+						note={noteFor("chatgpt_sessions")}
+					>
+						<Switch
+							aria-label={CHATGPT_WORDS.label}
+							checked={knowsChatgptSessions(view, device) && shown.chatgpt_sessions}
+							disabled={why.chatgpt.off}
+							onCheckedChange={(on) =>
+								void save("chatgpt_sessions", { chatgpt_sessions: on })
+							}
+						/>
+					</Row>
+				</CardPart>
+			) : null}
 		</Section>
 	);
 };

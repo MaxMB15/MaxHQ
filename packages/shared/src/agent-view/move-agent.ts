@@ -67,6 +67,7 @@ import {
 	kindName,
 } from "../status/agent-kind";
 import { tasksTargeting } from "../tasks/place";
+import { ownPlaces } from "../view/own-projects";
 import { all, type ViewState } from "../view/replica";
 import {
 	deviceName,
@@ -75,7 +76,7 @@ import {
 	modelsOf,
 	workspaceName,
 } from "../view/select";
-import { worktreesLast } from "../workspaces/worktrees";
+import { mainFolders, mainFoldersFirst } from "../workspaces/worktrees";
 
 import { inTurn } from "./outside";
 
@@ -222,12 +223,16 @@ const projectOf = (view: ViewState, workspace: Workspace) =>
 	workspace.project === null ? undefined : view.tables.project.get(workspace.project);
 
 /**
- * The folders on `device` an agent can move to: the projects' checkouts by
- * name, then the other folders by path, then one you type.
+ * The folders on `device` an agent can move to: your projects' main folders
+ * by name, then the folders in no project by path, then one you type, such
+ * as a worktree's.
  */
 export const movePlaceOptions = (view: ViewState, device: DeviceId): Option[] => {
 	const homes = dispatcherHomes(view);
-	const here = all(view, "workspace").filter((w) => w.device === device && !homes.has(w.id));
+	const here = mainFolders(
+		view,
+		ownPlaces(view).filter((w) => w.device === device && !homes.has(w.id))
+	);
 	const checkouts = here
 		.flatMap((w) => {
 			const project = projectOf(view, w);
@@ -289,7 +294,7 @@ export const sameRepoIn = (
 		const theirs = projectOf(view, w)?.repo;
 		return key !== null && theirs != null && repoKey(theirs) === key;
 	};
-	const found = worktreesLast(view, places);
+	const found = mainFoldersFirst(view, places);
 	return found.find((w) => w.project === project) ?? found.find(sameRemote);
 };
 

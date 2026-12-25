@@ -789,7 +789,10 @@ const RunCard = ({
 						item.private ? "You ran privately {{command}}" : "You ran {{command}}",
 						{
 							command: (
-								<span className="font-mono text-[12.5px] text-foreground">
+								<span
+									data-find="plain"
+									className="font-mono text-[12.5px] text-foreground"
+								>
 									{item.command}
 								</span>
 							),

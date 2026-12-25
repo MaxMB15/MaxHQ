@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! Projects hidden from the sidebar. Each `maxd` keeps a list, and the
-//! sidebar hides a project any list names, on every device it's on. A
-//! hide goes to one device: a connected one first, then a Mac, since the
-//! sidebar's state lives there, then this machine. Showing a project again
-//! takes it off every list that names it.
+//! Which projects the sidebar lists. Each `maxd` keeps two lists: the
+//! projects you hid, and the ones that are yours there. The sidebar hides a
+//! project any device hid, on every device it's on. A hide goes to one
+//! device: a connected one first, then a Mac, since the sidebar's state
+//! lives there, then this machine. Showing a project again takes it off
+//! every list that names it. A project any device names is yours, so one
+//! device takes it in, one that holds it first, and every device that names
+//! it takes it out.
 
 use maxhq_protocol::ids::{DeviceId, IdempotencyKey, ProjectId};
-use maxhq_protocol::message::ActionOutcome;
+use maxhq_protocol::message::{ActionOutcome, ProjectToAdd};
 use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::ClientMessage;
 
@@ -46,6 +49,84 @@ pub async fn set_hidden<C: Connector>(
     Ok(ActionOutcome::Done)
 }
 
+/// Makes `project` yours, and shows it again if you hid it, or takes it out
+/// of yours.
+pub async fn set_own<C: Connector>(
+    devices: &Devices<C>,
+    view: &View,
+    project: ProjectId,
+    own: bool,
+) -> Result<ActionOutcome, CommandError> {
+    let keepers = view.read(|merge| own_keepers(merge, project, own));
+    if own {
+        if keepers.is_empty() {
+            return Err(CommandError::Failed {
+                message: "No device keeps your projects. Update maxd first".to_owned(),
+            });
+        }
+        let shown = set_hidden(devices, view, project, false).await?;
+        if shown != ActionOutcome::Done {
+            return Ok(shown);
+        }
+    }
+    for device in keepers {
+        let key = IdempotencyKey::generate();
+        let outcome = devices
+            .act(if own {
+                let what = ProjectToAdd::Known { project };
+                ClientMessage::AddProject { key, device, what }
+            } else {
+                ClientMessage::RemoveProject {
+                    key,
+                    device,
+                    project,
+                }
+            })
+            .await?;
+        if outcome != ActionOutcome::Done {
+            return Ok(outcome);
+        }
+    }
+    Ok(ActionOutcome::Done)
+}
+
+/// The devices a change to your projects goes to, of those that keep them:
+/// to add one, the best one that holds it, and to take one out, each one
+/// that names it.
+fn own_keepers(merge: &Merge, project: ProjectId, own: bool) -> Vec<DeviceId> {
+    let lists = merge.store().entities().filter_map(|entity| match entity {
+        Entity::HiddenProjects(list) => Some((list.device, list.own.as_ref()?)),
+        _ => None,
+    });
+    if !own {
+        return lists
+            .filter(|(_, own)| own.iter().any(|one| one.project == project))
+            .map(|(device, _)| device)
+            .collect();
+    }
+    let holds = |device: DeviceId| {
+        merge.store().entities().any(|entity| {
+            matches!(entity, Entity::Workspace(place)
+                if place.device == device && place.project == Some(project))
+        })
+    };
+    lists
+        .map(|(device, _)| device)
+        .min_by_key(|&device| (!holds(device), keeper_rank(merge, device)))
+        .into_iter()
+        .collect()
+}
+
+/// Sorts the devices that could keep a change by which is best at it.
+fn keeper_rank(merge: &Merge, device: DeviceId) -> (bool, bool, bool, DeviceId) {
+    (
+        !device_connected(merge, device),
+        !is_mac(merge, device),
+        !is_local(merge, device),
+        device,
+    )
+}
+
 /// The devices a change goes to: for a hide, the one that keeps it, and
 /// for a show, each one whose list names the project.
 fn keepers(merge: &Merge, project: ProjectId, hidden: bool) -> Vec<DeviceId> {
@@ -61,14 +142,7 @@ fn keepers(merge: &Merge, project: ProjectId, hidden: bool) -> Vec<DeviceId> {
     }
     lists
         .map(|list| list.device)
-        .min_by_key(|&device| {
-            (
-                !device_connected(merge, device),
-                !is_mac(merge, device),
-                !is_local(merge, device),
-                device,
-            )
-        })
+        .min_by_key(|&device| keeper_rank(merge, device))
         .into_iter()
         .collect()
 }
@@ -84,8 +158,10 @@ fn is_mac(merge: &Merge, device: DeviceId) -> bool {
 #[cfg(test)]
 pub(crate) mod tests {
     use maxhq_client::LinkEvent;
-    use maxhq_protocol::model::{Device, HiddenProjects};
+    use maxhq_protocol::ids::WorkspaceId;
+    use maxhq_protocol::model::{Device, HiddenProjects, OwnProject, Workspace, WorkspaceLocation};
     use maxhq_protocol::state::Change;
+    use maxhq_protocol::time::Timestamp;
 
     use super::*;
     use crate::devices::tests::{disconnect, two_devices, Call, Harness};
@@ -95,6 +171,7 @@ pub(crate) mod tests {
         Entity::HiddenProjects(HiddenProjects {
             device: DeviceId::derive(device),
             projects: projects.to_vec(),
+            own: None,
         })
     }
 
@@ -174,6 +251,84 @@ pub(crate) mod tests {
         ];
         each.sort();
         assert_eq!(shown, each);
+    }
+
+    /// A device's lists, with the projects that are yours there.
+    fn lists(device: &str, hidden: &[ProjectId], own: &[ProjectId]) -> Entity {
+        let own = own.iter().map(|&project| OwnProject {
+            project,
+            by: None,
+            at: Timestamp(1),
+        });
+        Entity::HiddenProjects(HiddenProjects {
+            device: DeviceId::derive(device),
+            projects: hidden.to_vec(),
+            own: Some(own.collect()),
+        })
+    }
+
+    /// What went out since the last look: the devices told to show a hidden
+    /// project again, to take one in and to take one out.
+    fn told(h: &Harness) -> [Vec<DeviceId>; 3] {
+        let mut told = [Vec::new(), Vec::new(), Vec::new()];
+        for (_, call) in h.fake.calls() {
+            match call {
+                Call::Send(ClientMessage::SetProjectHidden {
+                    device,
+                    hidden: false,
+                    ..
+                }) => told[0].push(device),
+                Call::Send(ClientMessage::AddProject { device, .. }) => told[1].push(device),
+                Call::Send(ClientMessage::RemoveProject { device, .. }) => told[2].push(device),
+                _ => {}
+            }
+        }
+        for devices in &mut told {
+            devices.sort();
+        }
+        told
+    }
+
+    #[test]
+    fn a_project_becomes_yours_where_it_is_and_goes_out_everywhere() {
+        let (h, mac, nl) = two_devices();
+        let project = ProjectId::derive("orbit");
+        let set = |own| block_on(set_own(&h.devices, &h.view, project, own));
+        let (on_mac, on_nl) = (DeviceId::derive("mac"), DeviceId::derive("nl"));
+
+        // Devices that keep no list of yours take none in.
+        h.report(
+            mac.id,
+            upsert(vec![device("mac", "macos"), list("mac", &[])]),
+        );
+        assert!(set(true).is_err());
+
+        let place = Entity::Workspace(Workspace {
+            id: WorkspaceId::derive("orbit"),
+            project: Some(project),
+            device: on_nl,
+            location: WorkspaceLocation::Folder {
+                path: "/home/dev/code/orbit".into(),
+            },
+            managed: None,
+            clone: None,
+            main: None,
+        });
+        h.report(
+            nl.id,
+            upsert(vec![device("nl", "linux"), lists("nl", &[], &[]), place]),
+        );
+        h.report(mac.id, upsert(vec![lists("mac", &[project], &[])]));
+        assert_eq!(set(true).unwrap(), ActionOutcome::Done);
+        // The device that holds it keeps it, and the Mac shows it again.
+        assert_eq!(told(&h), [vec![on_mac], vec![on_nl], vec![]]);
+
+        h.report(nl.id, upsert(vec![lists("nl", &[], &[project])]));
+        h.report(mac.id, upsert(vec![lists("mac", &[], &[project])]));
+        assert_eq!(set(false).unwrap(), ActionOutcome::Done);
+        let mut each = vec![on_mac, on_nl];
+        each.sort();
+        assert_eq!(told(&h), [vec![], vec![], each]);
     }
 
     #[test]

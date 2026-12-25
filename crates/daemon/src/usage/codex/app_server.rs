@@ -18,6 +18,8 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout};
 
+use crate::drive::codex::cli_version;
+
 /// How long one request may take. A cold start answers `initialize` in
 /// under a second, and the limits in a quarter of one.
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
@@ -105,6 +107,8 @@ pub struct AppServer {
     stdin: ChildStdin,
     stdout: Lines<BufReader<ChildStdout>>,
     next_id: u64,
+    /// The version of the `codex` that runs, when it said.
+    version: Option<String>,
 }
 
 impl AppServer {
@@ -128,6 +132,7 @@ impl AppServer {
             stdin,
             stdout: BufReader::new(stdout).lines(),
             next_id: 1,
+            version: None,
         };
         let params = json!({
             "clientInfo": {
@@ -137,9 +142,18 @@ impl AppServer {
             },
             "capabilities": { "experimentalApi": false },
         });
-        server.call(Method::Initialize, params).await?;
+        let hello = server.call(Method::Initialize, params).await?;
+        server.version = hello["userAgent"]
+            .as_str()
+            .and_then(cli_version)
+            .map(str::to_owned);
         server.write(&json!({ "method": "initialized" })).await?;
         Ok(server)
+    }
+
+    /// The version of the `codex` that runs, when it said.
+    pub fn version(&self) -> Option<&str> {
+        self.version.as_deref()
     }
 
     /// Closes the app-server's input, which ends it, and waits for it to

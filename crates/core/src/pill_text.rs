@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! Pills outside a message: in an answer to an agent, and in the first
-//! messages of the agents a dispatcher's plan starts. An answer's text
+//! Pills outside a message: in an answer to an agent, and in what a
+//! dispatcher sends the agents it starts and messages. An answer's text
 //! gets the markers and block a message gets. The dispatcher sees its
-//! request's markers, and a marker it copies into a first message hands
-//! that agent the pill.
+//! request's markers, and a marker it copies into a message hands that
+//! agent the pill, with the file that goes with it.
+
+use std::collections::HashMap;
 
 use maxhq_protocol::attention::AttentionAnswer;
 use maxhq_protocol::context::{InlineRef, REF_MARK};
-use maxhq_protocol::ids::AgentId;
+use maxhq_protocol::ids::{AgentId, AttachmentId, ProjectId};
 use maxhq_protocol::message::UserInput;
+use maxhq_protocol::timeline::AttachmentRef;
+use serde::{Deserialize, Serialize};
 
 use crate::context;
 
@@ -67,32 +71,45 @@ pub fn answer(answer: AttentionAnswer, refs: &[InlineRef], to: AgentId) -> Atten
     }
 }
 
-/// The pills in the requests a dispatcher got, so the first messages its
-/// plan writes carry the ones it copies.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// The most pills a [`Carried`] keeps, so a long conversation's record
+/// stays small. The oldest go first.
+const MAX_CARRIED: usize = 200;
+
+/// The pills in the requests a dispatcher got, so the messages it writes
+/// carry the ones it copies.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Carried {
-    /// Each placed pill with the marker the dispatcher saw, newest first.
+    /// Each placed pill with the marker the dispatcher saw, newest first. A
+    /// numbered one is there under its short marker too, which its entry in
+    /// the block opens with.
     placed: Vec<(String, InlineRef)>,
     /// The pull requests and issues, newest first.
     git: Vec<InlineRef>,
 }
 
 impl Carried {
-    /// Keeps a request's pills. A pill with the marker an older one has
-    /// takes its place, as does a newer look at the same pull request.
-    pub fn keep(&mut self, refs: &[InlineRef]) {
+    /// Keeps a request's pills, whose files are `files`. A pill with the
+    /// marker an older one has takes its place, as does a newer look at the
+    /// same pull request.
+    pub fn keep(&mut self, refs: &[InlineRef], files: &[AttachmentRef]) {
         let mut placed: Vec<(String, InlineRef)> = Vec::new();
-        let marked = context::markers(refs)
+        let marked = context::markers(refs, files)
             .into_iter()
-            .zip(refs.iter().filter(|one| one.is_placed()).cloned());
+            .zip(refs.iter().filter(|one| one.is_placed()));
         for (marker, one) in marked {
-            if !marker.is_empty() && !placed.iter().any(|(seen, _)| *seen == marker) {
-                placed.push((marker, one));
+            for marker in [context::short_marker(&marker), Some(marker)]
+                .into_iter()
+                .flatten()
+            {
+                if !marker.is_empty() && !placed.iter().any(|(seen, _)| *seen == marker) {
+                    placed.push((marker, one.clone()));
+                }
             }
         }
         self.placed
             .retain(|(old, _)| !placed.iter().any(|(new, _)| new == old));
         placed.append(&mut self.placed);
+        placed.truncate(MAX_CARRIED);
         self.placed = placed;
 
         let mut git: Vec<InlineRef> = refs
@@ -103,14 +120,17 @@ impl Carried {
         self.git
             .retain(|old| !git.iter().any(|new| item_key(new) == item_key(old)));
         git.append(&mut self.git);
+        git.truncate(MAX_CARRIED);
         self.git = git;
     }
 
-    /// The first message for `text`, which the dispatcher wrote: each
-    /// marker it copied from a request is that pill again, and each pull
-    /// request or issue it names comes along. A U+FFFC it wrote itself
-    /// goes, so the marks stay one for one with the refs.
-    pub fn input(&self, text: &str) -> UserInput {
+    /// The message for `text`, which the dispatcher wrote: each marker it
+    /// copied from a request is that pill again, with its file, and each
+    /// pull request or issue it names comes along. A note of `project`, the
+    /// one the agent it goes to works in, goes without its copy, since that
+    /// agent reads the note itself. A U+FFFC the dispatcher wrote goes, so
+    /// the marks stay one for one with the refs.
+    pub fn input(&self, text: &str, project: Option<ProjectId>) -> UserInput {
         let typed = text.replace(REF_MARK, "");
         let mut rest = typed.as_str();
         let mut out = String::with_capacity(typed.len());
@@ -124,7 +144,20 @@ impl Carried {
         {
             out.push_str(&rest[..at]);
             out.push(REF_MARK);
-            refs.push(one.clone());
+            refs.push(match one {
+                InlineRef::Note {
+                    project: of,
+                    note,
+                    title,
+                    ..
+                } if project == Some(*of) => InlineRef::Note {
+                    project: *of,
+                    note: *note,
+                    title: title.clone(),
+                    copy: None,
+                },
+                one => one.clone(),
+            });
             rest = &rest[at + marker.len()..];
         }
         out.push_str(rest);
@@ -135,10 +168,30 @@ impl Carried {
             .collect();
         git.sort_by_key(|(at, _)| *at);
         refs.extend(git.into_iter().map(|(_, one)| one.clone()));
+        let mut attachments: Vec<AttachmentId> = Vec::new();
+        for id in refs.iter().filter_map(InlineRef::file) {
+            if !attachments.contains(&id) {
+                attachments.push(id);
+            }
+        }
         UserInput {
             text: out,
-            attachments: Vec::new(),
+            attachments,
             refs,
+        }
+    }
+}
+
+/// Has a message name `copies` of its files instead, each by the ID of the
+/// file it's a copy of.
+pub fn name_copies(input: &mut UserInput, copies: &HashMap<AttachmentId, AttachmentId>) {
+    for id in input
+        .attachments
+        .iter_mut()
+        .chain(input.refs.iter_mut().filter_map(InlineRef::file_mut))
+    {
+        if let Some(copy) = copies.get(id) {
+            *id = *copy;
         }
     }
 }
@@ -157,7 +210,7 @@ mod tests {
     use maxhq_protocol::ids::{DeviceId, NoteId, ProjectId};
     use maxhq_protocol::model::Vendor;
     use maxhq_protocol::time::Timestamp;
-    use maxhq_protocol::timeline::{ItemId, QuestionAnswer};
+    use maxhq_protocol::timeline::{AttachmentKind, ItemId, QuestionAnswer};
 
     use super::*;
 
@@ -289,8 +342,14 @@ mod tests {
     #[test]
     fn a_marker_the_dispatcher_copies_is_the_pill_again() {
         let mut carried = Carried::default();
-        carried.keep(&[agent("cache fix"), note("Plan"), pr(12, "Fix cache")]);
-        let first = carried.input("Read [Note 1: Plan], then finish [Agent: cache fix] and #12.");
+        carried.keep(
+            &[agent("cache fix"), note("Plan"), pr(12, "Fix cache")],
+            &[],
+        );
+        let first = carried.input(
+            "Read [Note 1: Plan], then finish [Agent: cache fix] and #12.",
+            None,
+        );
         assert_eq!(first.text, "Read \u{FFFC}, then finish \u{FFFC} and #12.");
         assert_eq!(
             first.refs,
@@ -303,8 +362,8 @@ mod tests {
     #[test]
     fn text_without_markers_starts_as_plain_text() {
         let mut carried = Carried::default();
-        carried.keep(&[agent("cache fix"), pr(12, "Fix cache")]);
-        let first = carried.input("Tidy up \u{FFFC}the docs");
+        carried.keep(&[agent("cache fix"), pr(12, "Fix cache")], &[]);
+        let first = carried.input("Tidy up \u{FFFC}the docs", None);
         assert_eq!(first.text, "Tidy up the docs");
         assert!(first.refs.is_empty());
     }
@@ -321,18 +380,100 @@ mod tests {
             level: Default::default(),
         };
         let mut carried = Carried::default();
-        carried.keep(&[older, quote("old words"), pr(3, "Old title")]);
+        carried.keep(&[older, quote("old words"), pr(3, "Old title")], &[]);
         let latest = [newer.clone(), quote("new words"), pr(3, "New title")];
-        carried.keep(&latest);
-        let first =
-            carried.input("[Agent: cache fix] and [Quote 1: \"old words\"], #3 [Quote 1: \"new");
+        carried.keep(&latest, &[]);
+        let first = carried.input(
+            "[Agent: cache fix] and [Quote 1: \"old words\"], #3 [Quote 1: \"new",
+            None,
+        );
         assert_eq!(first.text, "\u{FFFC} and \u{FFFC}, #3 [Quote 1: \"new");
         assert_eq!(
             first.refs,
             vec![newer, quote("old words"), pr(3, "New title")]
         );
         let mut again = carried.clone();
-        again.keep(&latest);
+        again.keep(&latest, &[]);
         assert_eq!(again, carried);
+    }
+
+    fn file(name: &str, kind: AttachmentKind) -> AttachmentRef {
+        AttachmentRef {
+            id: AttachmentId::derive(name),
+            name: name.to_owned(),
+            kind,
+            bytes: 9,
+            mime: None,
+            path: format!("/attachments/{name}"),
+            thumbnail: None,
+            fitted: None,
+        }
+    }
+
+    #[test]
+    fn a_file_goes_with_each_marker_the_dispatcher_copies() {
+        let shot = file("shot.png", AttachmentKind::Image);
+        let log = file("build.log", AttachmentKind::File);
+        let copy = file("Plan.md", AttachmentKind::File);
+        let InlineRef::Note {
+            project,
+            note,
+            title,
+            ..
+        } = note("Plan")
+        else {
+            unreachable!();
+        };
+        let plan = InlineRef::Note {
+            project,
+            note,
+            title,
+            copy: Some(copy.id),
+        };
+        let mut carried = Carried::default();
+        carried.keep(
+            &[
+                InlineRef::Attachment { id: shot.id },
+                InlineRef::Attachment { id: log.id },
+                plan.clone(),
+            ],
+            &[shot.clone(), log.clone(), copy.clone()],
+        );
+
+        // Only what the text names goes, once each, by either marker.
+        let one = carried.input("Fix what [Image 1: shot.png] shows. See [Image 1].", None);
+        assert_eq!(one.text, "Fix what \u{FFFC} shows. See \u{FFFC}.");
+        assert_eq!(one.attachments, vec![shot.id]);
+        let rest = carried.input("Read [File: build.log] and [Note 1: Plan]", None);
+        assert_eq!(rest.attachments, vec![log.id, copy.id]);
+        assert_eq!(rest.refs[1], plan);
+        assert!(context::check(&rest.text, &rest.refs, &rest.attachments).is_ok());
+
+        // An agent in the note's own project reads the note itself.
+        let live = carried.input("Read [Note 1]", Some(project));
+        assert!(live.attachments.is_empty());
+        assert!(matches!(
+            live.refs[..],
+            [InlineRef::Note { copy: None, .. }]
+        ));
+    }
+
+    #[test]
+    fn a_message_names_the_copies_made_for_its_agent() {
+        let shot = AttachmentId::derive("shot.png");
+        let other = AttachmentId::derive("other.png");
+        let copy = AttachmentId::derive("copy");
+        let mut input = UserInput {
+            text: "\u{FFFC} \u{FFFC}".to_owned(),
+            attachments: vec![shot, other],
+            refs: vec![
+                InlineRef::Attachment { id: shot },
+                InlineRef::Attachment { id: other },
+            ],
+        };
+        name_copies(&mut input, &HashMap::from([(shot, copy)]));
+        assert_eq!(input.attachments, vec![copy, other]);
+        assert_eq!(input.refs[0], InlineRef::Attachment { id: copy });
+        assert_eq!(input.refs[1], InlineRef::Attachment { id: other });
     }
 }

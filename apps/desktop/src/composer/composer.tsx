@@ -51,21 +51,13 @@ import type {
 	TimelineItem,
 	UploadTarget,
 } from "@maxhq/shared/bindings";
-import {
-	type ClipboardFile,
-	type ClipboardFragment,
-	encodeFragment,
-	readFragment,
-} from "@maxhq/shared/pills/clipboard";
-import { createGitPills, type GitPillsStore, shownItems } from "@maxhq/shared/pills/git-pills";
+import { createGitPills, shownItems } from "@maxhq/shared/pills/git-pills";
 import {
 	type AgentRef,
 	excerptIds,
 	farAgents,
 	farNotes,
-	type FileFacts,
 	fileKeys,
-	fileMarker,
 	fileNumbers,
 	fromUserInput,
 	type GitItemRef,
@@ -78,11 +70,9 @@ import {
 	keyedGitItems,
 	markedText,
 	type NoteRef,
-	plainText,
 	type Segment,
 	toUserInput,
 	trimEnd,
-	visualMarker,
 	withExcerpts,
 } from "@maxhq/shared/pills/draft";
 import { gitlabHosts } from "@maxhq/shared/forge/sign-ins";
@@ -92,6 +82,7 @@ import { agentPillOf } from "@maxhq/shared/pills/agent-pill";
 import { messageFragment, type SentInput } from "@maxhq/shared/pills/sent";
 import type { TriggerKind } from "@maxhq/shared/pills/trigger";
 import type { TimelineStore } from "@maxhq/shared/timeline/store";
+import { oldCliNote } from "@maxhq/shared/fleet/clis";
 import { localSpeed } from "@maxhq/shared/local-models/running";
 import { runningLabel, terminalButton } from "@maxhq/shared/terminal/button";
 import { supportsTerminals, terminalsOf } from "@maxhq/shared/terminal/select";
@@ -99,28 +90,19 @@ import { agentKind, agentKindName } from "@maxhq/shared/status/agent-kind";
 import { isPutOff, openActions, waitsOnAction } from "@maxhq/shared/actions/actions";
 import { ACTION_CARD_WORDS, openStripText, waitsStripText } from "@maxhq/shared/actions/card";
 import { errorText } from "@maxhq/shared/timeline/store";
-import { draggedName } from "@maxhq/shared/ui/rows";
 import { noteCopyName, notePillBlocked, notesReach, shownTitle } from "@maxhq/shared/view/notes";
 import { deviceName, linkForDevice, modelsOf, movesOf } from "@maxhq/shared/view/select";
 import { canSetEffort } from "@maxhq/shared/agent-view/effort";
 import { runningMode } from "@maxhq/shared/agent-view/controls";
 import { pickEffort, pickModel, queuedModel, switchLook } from "@maxhq/shared/agent-view/switching";
 import { sendsVisuals } from "@maxhq/shared/view/visuals";
-import { fitsVisual, readVisual, visualFragment } from "@maxhq/shared/pills/visual";
-import { toVisualFence } from "@maxhq/shared/visuals/fence";
-import {
-	VISUAL_MIME,
-	type VisualTransfer,
-	writeVisualTransfer,
-} from "@maxhq/shared/visuals/transfer";
-import { ClipboardCheck, Clock, StickyNote, TextQuote, Upload } from "lucide-react";
+import { ClipboardCheck, Clock } from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 
-import type { DraggedFile } from "@/agent-view/file-drag";
-import { AgentIcon } from "@/agent-view/icons";
 import { askForRequest } from "@/agent-view/request";
 import { type Services, useServices, useSteadyView, useView } from "@/app/services";
+import { AgentCliItems } from "@/clis/cli-lines";
 import { openNewAgent } from "@/new-agent/store";
 import { agreedSend, pickMode } from "@/settings/auto-consent";
 import { useTerminalActions } from "@/terminal";
@@ -140,26 +122,21 @@ import {
 	stagedIds,
 } from "./attachments";
 import "./composer.css";
+import { DropOverlay } from "./drop-overlay";
 import { type EditorChange, PromptEditor, type PromptEditorHandle } from "./editor";
-import {
-	attachFailure,
-	copyFailure,
-	excerptFailure,
-	type ExcerptFailure,
-	intakeFailure,
-} from "./failure";
+import { attachFailure, copyFailure, excerptFailure, type ExcerptFailure } from "./failure";
 import { agentCommands, type CommandOffers, commandHint } from "@maxhq/shared/composer/commands";
 import { EXCERPT_BUDGET } from "@maxhq/shared/composer/copies";
-import { pictureExtension, pictureMime } from "@maxhq/shared/composer/images";
 import { isOver, timelineFileOf } from "./file-drop";
 import { agentGitFinder, GitPillPreview, useGitHover } from "./git-pills";
 import { ImageNote } from "./image-note";
 import { useComposerNative } from "./native";
+import { copyOf, filePills, fragmentOf, newOrigin, type Placing, placeFragment } from "./fragment";
+import { useIntake } from "./intake";
 import { useOutputFill } from "./output-pill";
 import { useHeldOutputs } from "./held-pills";
 import { useSessionFill, useSessionPills } from "./session-pill";
-import { type PaneFile, usePaneFiles } from "./pane-files";
-import { nextPastedTextFileName, pastesAsFile } from "./paste";
+import { usePaneFiles } from "./pane-files";
 import { EffortPicker } from "./effort-picker";
 import { type Attached, AttachButton, FooterRow, SendButtons, type Sends } from "./footer";
 import { localMenu } from "./local-menu";
@@ -222,30 +199,6 @@ export type ComposerProps = {
 	readonly onSending?: (sending: boolean) => void;
 };
 
-/**
- * The first free name among `pasted-image.png`, `pasted-image-2.png` and
- * on, with `extension` in place of png.
- */
-const nextPastedImageName = (existing: readonly string[], extension: string): string => {
-	const names = new Set(existing.map((name) => name.toLowerCase()));
-	const first = `pasted-image.${extension}`;
-	if (!names.has(first)) return first;
-	for (let sequence = 2; ; sequence += 1) {
-		const candidate = `pasted-image-${sequence}.${extension}`;
-		if (!names.has(candidate)) return candidate;
-	}
-};
-
-/** Puts pills in the box, at the caret or where a drop goes. */
-type Put = (segments: Segment[]) => void;
-
-/** A pill for each file, with a space between them. */
-const filePills = (keys: readonly string[]): Segment[] =>
-	keys.flatMap((key, index): Segment[] => [
-		...(index > 0 ? [{ type: "text", text: " " } as const] : []),
-		{ type: "pill", pill: { type: "attachment", key } },
-	]);
-
 /** A message that went to the agent, as the draft model reads one. */
 const inputOf = (message: SentInput) => ({
 	text: message.text,
@@ -284,88 +237,6 @@ type Opened = "model" | "effort" | "permission";
 
 /** An agent's excerpt a send took: its chip, or why it couldn't be taken. */
 type Excerpt = { readonly key: string } | { readonly error: string | null };
-
-/** Where a piece of a draft goes: a composer's files and pills, and where its files stage. */
-type Placing = {
-	readonly attachments: AttachmentsStore;
-	readonly gitPills: GitPillsStore;
-	readonly context: StageContext;
-	/** The composer's name in the drafts it copies. */
-	readonly origin: string;
-};
-
-/**
- * A piece of a draft with its pills, ready to go in the box. A file from
- * this composer keeps its place in the attachments, and one an agent
- * has, such as a file in a sent message, stages again from that agent:
- * on its device when that's this composer's, the way the `@` menu
- * stages, and through this Mac from any other, the way a file dragged
- * from a timeline does. One staged on this device comes back as it is,
- * one from this Mac stages again, and any other becomes its marker's
- * words. A visual whose page came along stages that page again, and one
- * too large for a visual goes in as its fenced block.
- */
-const placeFragment = (
-	fragment: ClipboardFragment,
-	{ attachments, gitPills, context, origin }: Placing
-): Segment[] => {
-	const { device } = context;
-	const store = attachments.getState();
-	const live = new Set(store.chips.map((chip) => chip.key));
-	const files = new Map(fragment.files.map((file) => [file.key, file]));
-	const keyFor = new Map<string, string | null>();
-	for (const file of fragment.files) {
-		const { found, page } = file;
-		if (fragment.origin === origin && live.has(file.key)) keyFor.set(file.key, file.key);
-		else if (page !== undefined)
-			keyFor.set(file.key, fitsVisual(page) ? store.addPage(context, file.name, page) : null);
-		else if (found && found.device === device)
-			keyFor.set(
-				file.key,
-				store.addPaths(context, [found.path], { foundIn: found.agent })[0] ?? null
-			);
-		else if (found)
-			keyFor.set(
-				file.key,
-				store.addFromAgent(context, {
-					agent: found.agent,
-					path: found.path,
-					name: file.name,
-					kind: file.kind,
-					bytes: null,
-					mime: null,
-				})
-			);
-		else if (file.ref && file.device === device)
-			keyFor.set(file.key, store.restore([file.ref])[0] ?? null);
-		else if (file.source)
-			keyFor.set(file.key, store.addPaths(context, [file.source])[0] ?? null);
-		else keyFor.set(file.key, null);
-	}
-	const segments = fragment.segments.map((segment): Segment => {
-		if (segment.type !== "pill") return segment;
-		const { pill } = segment;
-		if (pill.type === "visual") {
-			const key = keyFor.get(pill.key);
-			if (key) return { type: "pill", pill: { ...pill, key } };
-			const page = files.get(pill.key)?.page;
-			return {
-				type: "text",
-				text:
-					page === undefined
-						? visualMarker(pill.title)
-						: `\n${toVisualFence({ html: page, title: pill.title })}\n`,
-			};
-		}
-		if (pill.type !== "attachment") return segment;
-		const key = keyFor.get(pill.key);
-		if (key) return { type: "pill", pill: { type: "attachment", key } };
-		const file = files.get(pill.key);
-		return { type: "text", text: file ? fileMarker(file, undefined) : "" };
-	});
-	gitPills.getState().seed(keyedGitItems(markedText(fragment.segments), fragment.gitItems));
-	return segments;
-};
 
 /**
  * What a link to a pull request or issue becomes: its `#123` when it's in
@@ -497,7 +368,7 @@ const ComposerBody = ({
 	const [gitPills] = useState(() => createGitPills(agentGitFinder(services, agent.id)));
 	const hover = useGitHover();
 	/** Names this composer in a copied draft, so a paste here reuses its files. */
-	const [origin] = useState(() => `composer-${Math.random().toString(36).slice(2)}`);
+	const [origin] = useState(newOrigin);
 	/** Set when Cancel upload stops a send that waits for the files. */
 	const canceled = useRef(false);
 	/** The excerpts a send readies, which no pill holds but which stay until it ends. */
@@ -507,12 +378,13 @@ const ComposerBody = ({
 	const box = useRef<HTMLDivElement>(null);
 	const target: UploadTarget | null = remote ? { type: "agent", agent: agent.id } : null;
 	const context: StageContext = { source, device, native, target, agent: agent.id };
+	const placing: Placing = { attachments, gitPills, context, origin };
 	const [draft, setDraft] = useKept<EditorChange>(draftKey(agent.id), EMPTY_CHANGE);
 	/** What the box opens with: the draft kept while the app runs, or the one this Mac saved. */
 	const [initial] = useState((): readonly Segment[] => {
 		if (draft !== EMPTY_CHANGE) return draft.segments;
 		const saved = draftsOf(services).get(agent.id);
-		return saved ? placeFragment(saved, { attachments, gitPills, context, origin }) : [];
+		return saved ? placeFragment(saved, placing) : [];
 	});
 	const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
 	const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
@@ -549,6 +421,12 @@ const ComposerBody = ({
 	// The dragged note over it.
 	const [noteOver, setNoteOver] = useState<NoteRef | null>(null);
 	const [quoteOver, setQuoteOver] = useState(false);
+	const intake = useIntake({
+		...placing,
+		editor,
+		onError: setError,
+		onLink: (text) => pasteLink(text),
+	});
 
 	const waiting = useMemo(() => waitingMessages(queued, hidden), [queued, hidden]);
 	/** The agent's own project, whose notes it reads itself rather than as copies. */
@@ -572,26 +450,11 @@ const ComposerBody = ({
 	const agentRef = (other: Agent): AgentRef =>
 		agentPillOf(services.view.getState().view, other, device);
 
-	/** A visual as its pill, its page staging as a file. */
-	const placeVisual = (visual: VisualTransfer): Segment[] =>
-		placeFragment(visualFragment(visual), { attachments, gitPills, context, origin });
-
-	const toCaret: Put = (segments) => editor.current?.insertSegments(segments);
-	const toDrop: Put = (segments) => editor.current?.dropSegments(segments);
-
-	/** Adds files dropped from the Finder as pills. */
-	const dropPaths = (paths: readonly string[], put = toDrop) =>
-		put(filePills(attachments.getState().addPaths(context, paths)));
-
-	/** Adds a file dragged out of a timeline as a pill. */
-	const dropTimelineFile = (file: DraggedFile, put = toDrop) =>
-		put(filePills([attachments.getState().addFromAgent(context, file)]));
-
 	useEffect(() => {
 		const element = dropTarget === undefined ? box.current : dropTarget;
 		if (!element) return;
 		const files = native.registerDropTarget(element, {
-			onDrop: (paths) => dropPaths(paths),
+			onDrop: (paths) => intake.dropPaths(paths),
 			onHover: (on) => {
 				setOver(on);
 				if (!on) setQuoteOver(false);
@@ -612,7 +475,7 @@ const ComposerBody = ({
 			onPageDrop: (drag) => {
 				const visual = visualOfDrag(drag);
 				if (visual !== null) {
-					editor.current?.dropSegments(placeVisual(visual));
+					intake.dropVisual(visual);
 					return;
 				}
 				const quote = quoteOfDrag(drag);
@@ -621,7 +484,7 @@ const ComposerBody = ({
 					return;
 				}
 				const file = timelineFileOf(drag);
-				if (file !== null) dropTimelineFile(file);
+				if (file !== null) intake.dropTimelineFile(file);
 			},
 		});
 		const others = (dragged: readonly Agent[]) => dragged.filter((a) => a.id !== agent.id);
@@ -661,55 +524,6 @@ const ComposerBody = ({
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [agent.id, attachments, device, dropTarget, native, remote, source]);
 
-	const factsOf = (key: string): FileFacts | undefined => {
-		const chip = attachments.getState().chips.find((each) => each.key === key);
-		return chip && { name: chip.name, kind: chip.kind };
-	};
-
-	/** A visual's page, by its file's key, when this composer has it. */
-	const pageOf = (key: string): string | undefined =>
-		attachments.getState().chips.find((each) => each.key === key)?.page;
-
-	/**
-	 * The draft as a fragment that keeps its pills, as a copy or a saved
-	 * draft holds one. A copy carries each visual's page, so a paste
-	 * anywhere stages it again, and a saved draft carries it only until it
-	 * stages.
-	 */
-	const fragmentOf = (segments: readonly Segment[], copy = false): ClipboardFragment => {
-		const store = attachments.getState();
-		const files = fileKeys(segments).map((key): ClipboardFile => {
-			const chip = store.chips.find((each) => each.key === key);
-			if (!chip)
-				return {
-					key,
-					name: "file",
-					kind: "missing",
-					source: null,
-					ref: null,
-					device: null,
-				};
-			const file: ClipboardFile = {
-				key,
-				name: chip.name,
-				kind: chip.kind,
-				source: chip.source,
-				ref: chip.ref,
-				device: chip.ref ? device : null,
-			};
-			return chip.page !== undefined && (copy || chip.ref === null)
-				? { ...file, page: chip.page }
-				: file;
-		});
-		return {
-			version: 1,
-			origin,
-			segments,
-			files,
-			gitItems: shownItems(gitPills.getState(), markedText(segments)),
-		};
-	};
-
 	/**
 	 * What you typed yourself: the box, or the draft a walk through earlier
 	 * messages put aside while it shows one.
@@ -721,7 +535,7 @@ const ComposerBody = ({
 
 	/** Saves the draft on this Mac for the next run. */
 	const saveDraft = (segments: readonly Segment[]) =>
-		draftsOf(services).save(agent.id, fragmentOf(typedIn(segments)));
+		draftsOf(services).save(agent.id, fragmentOf(typedIn(segments), placing));
 
 	// A file that stages after the last key is saved with its staged copy.
 	useEffect(() => {
@@ -1207,70 +1021,13 @@ const ComposerBody = ({
 			// Kept before the message goes in, so the draft's files stay.
 			keepDraft(key, position);
 			const place = { agent: agent.id, device };
-			box.setSegments(fragmentSegments(messageFragment(entry.message, place)));
+			box.setSegments(placeFragment(messageFragment(entry.message, place), placing));
 			keepDraft(key, { ...position, recalled: box.text() });
 			saveDraft(box.segments());
 		}
 		// A word the step left at the caret opens no menu.
 		pillMenu.shutAt(box.text());
 		return true;
-	};
-
-	const pick = async () => {
-		try {
-			const paths = await native.pickAttachments();
-			const keys = attachments.getState().addPaths(context, paths);
-			editor.current?.insertSegments(filePills(keys));
-		} catch (failure) {
-			setError(intakeFailure(failure, "pick"));
-		}
-		editor.current?.focus();
-	};
-
-	const names = () => attachments.getState().chips.map((chip) => chip.name);
-
-	/**
-	 * Adds pasted or dropped files as pills. Every file reads first, so each
-	 * pill goes in as soon as its file is added.
-	 */
-	const addFiles = async (files: readonly File[], put = toCaret) => {
-		const read = await Promise.all(
-			files.map(async (file) => ({ file, bytes: new Uint8Array(await file.arrayBuffer()) }))
-		);
-		const store = attachments.getState();
-		const keys = read.map(({ file, bytes }) =>
-			store.addBytes(
-				context,
-				file.name || "pasted-file",
-				file.type || "application/octet-stream",
-				bytes
-			)
-		);
-		put(filePills(keys));
-	};
-
-	const pasteFiles = async (files: readonly File[], text: string, put = toCaret) => {
-		try {
-			// Photos copied on a phone arrive as files only the system may
-			// read, so the native side hands over copies it made from the
-			// bytes the clipboard holds, and maxd can read every path here.
-			const paths = await native.readClipboardFiles();
-			if (paths.length > 0) {
-				put(filePills(attachments.getState().addPaths(context, paths)));
-				return;
-			}
-			const picture = await native.readClipboardImage();
-			if (picture) {
-				const mime = pictureMime(picture) ?? "image/png";
-				const name = nextPastedImageName(names(), pictureExtension(mime));
-				put(filePills([attachments.getState().addBytes(context, name, mime, picture)]));
-				return;
-			}
-		} catch (failure) {
-			setError(intakeFailure(failure, "paste"));
-		}
-		if (files.length > 0) await addFiles(files, put);
-		else if (!pasteLink(text) && text !== "") editor.current?.insert(text);
 	};
 
 	/**
@@ -1295,86 +1052,13 @@ const ComposerBody = ({
 		return true;
 	};
 
-	const fragmentSegments = (fragment: ClipboardFragment): Segment[] =>
-		placeFragment(fragment, { attachments, gitPills, context, origin });
-
-	const paste = (data: DataTransfer): boolean => {
-		const fragment = readFragment(data);
-		if (fragment) {
-			editor.current?.insertSegments(fragmentSegments(fragment));
-			return true;
-		}
-		// A visual's own type, or text that is one visual's block and nothing else.
-		const visual = readVisual(data);
-		if (visual) {
-			editor.current?.insertSegments(placeVisual(visual));
-			return true;
-		}
-		const text = data.getData("text/plain");
-		const files = Array.from(data.files);
-		const types = Array.from(data.types);
-		if (files.length > 0 || types.includes("Files") || types.includes("text/uri-list")) {
-			void pasteFiles(files, text);
-			return true;
-		}
-		if (text !== "" && pastesAsFile(text)) {
-			const name = nextPastedTextFileName(names());
-			const key = attachments
-				.getState()
-				.addBytes(context, name, "text/plain", new TextEncoder().encode(text));
-			editor.current?.insertSegments(filePills([key]));
-			return true;
-		}
-		return pasteLink(text);
-	};
-
 	// Files dropped or pasted on an answer field in the pane go in as they
 	// would here, where a drop goes, while the focus stays in that field.
-	const handIn = (file: PaneFile) => {
-		const put: Put = (segments) => editor.current?.dropSegments(segments, false);
-		switch (file.type) {
-			case "paths":
-				return dropPaths(file.paths, put);
-			case "timeline":
-				return dropTimelineFile(file.file, put);
-			case "dropped":
-				return void addFiles(file.files, put);
-			case "pasted":
-				return void pasteFiles(file.files, "", put);
-		}
-	};
-	const handedIn = useRef(handIn);
+	const handedIn = useRef(intake.handIn);
 	useLayoutEffect(() => {
-		handedIn.current = handIn;
+		handedIn.current = intake.handIn;
 	});
 	useEffect(() => paneFiles?.take((file) => handedIn.current(file)), [paneFiles]);
-
-	/**
-	 * A copy's plain form for other apps, and the fragment that keeps its
-	 * pills here. A copy of one visual and nothing else goes under the
-	 * visual's own type too, so a note takes it.
-	 */
-	const copy = (segments: Segment[]) => {
-		const kept = segments.filter((each) => each.type === "pill" || each.text.trim() !== "");
-		const only = kept.length === 1 ? kept[0] : undefined;
-		const visual = only?.type === "pill" && only.pill.type === "visual" ? only.pill : null;
-		const html = visual ? pageOf(visual.key) : undefined;
-		return {
-			plain: plainText(segments, factsOf, pageOf),
-			fragment: encodeFragment(fragmentOf(segments, true)),
-			...(visual && html !== undefined
-				? {
-						extra: {
-							[VISUAL_MIME]: writeVisualTransfer({
-								html,
-								title: visual.title,
-								from: visual.from,
-							}),
-						},
-					}
-				: {}),
-		};
-	};
 
 	const models = modelsOf(view, account);
 	const moves = movesOf(view, agent);
@@ -1457,7 +1141,7 @@ const ComposerBody = ({
 					...(quote
 						? [{ type: "pill", pill: quote } as const]
 						: visual
-							? placeVisual(visual)
+							? intake.placeVisual(visual)
 							: []),
 				]);
 			const focus = quotes.some((quote) => quote.focus);
@@ -1518,8 +1202,6 @@ const ComposerBody = ({
 	);
 
 	const hasContent = !isBlank({ segments: draft.segments, gitItems: [] });
-	// The overlay hides the text, so it says where a drop goes once there's text.
-	const atCaret = hasContent ? translate(" at the cursor") : "";
 	const ready = hasContent && turn !== "offline" && !sending;
 	const sends: Sends =
 		turn === "busy"
@@ -1670,18 +1352,18 @@ const ComposerBody = ({
 						}
 						onHistoryKey={historyKey}
 						onBang={shell.onBang}
-						onAttach={() => void pick()}
-						onPaste={paste}
-						onDropFiles={(files) => void addFiles(files, toDrop)}
-						onDropTimelineFile={(file) => dropTimelineFile(file)}
+						onAttach={() => void intake.pick()}
+						onPaste={intake.paste}
+						onDropFiles={intake.dropFiles}
+						onDropTimelineFile={(file) => intake.dropTimelineFile(file)}
 						onChange={changed}
-						onCopy={copy}
+						onCopy={(segments) => copyOf(segments, placing)}
 						onMenuKey={pillMenu.onKey}
 						onGitHover={hover.hover}
 						onDropQuote={(quote) =>
 							editor.current?.dropSegments([{ type: "pill", pill: quote }])
 						}
-						onDropVisual={(visual) => editor.current?.dropSegments(placeVisual(visual))}
+						onDropVisual={intake.dropVisual}
 					/>
 					{/* The whole reply, which stays the same while you type along, so it's said once. */}
 					<span role="status" className="sr-only">
@@ -1732,7 +1414,7 @@ const ComposerBody = ({
 								<AttachButton
 									attached={attached}
 									folded={folded}
-									onPick={() => void pick()}
+									onPick={() => void intake.pick()}
 								/>
 								{terminal && (
 									<TerminalButton
@@ -1748,6 +1430,8 @@ const ComposerBody = ({
 									choices={models}
 									moves={moves}
 									local={localMenu(services, view, device)}
+									foot={<AgentCliItems agent={agent} />}
+									mark={oldCliNote(view, agent)?.text}
 									folded={folded.has("model")}
 									opens={opens("model")}
 									queued={queuedModel(agent)}
@@ -1810,51 +1494,12 @@ const ComposerBody = ({
 						)}
 					</FooterRow>
 					{(over || agentOver || noteOver) && (
-						<div
-							aria-hidden
-							className="pointer-events-none absolute -inset-px grid place-items-center rounded-[10px] border-[1.5px] border-dashed border-primary bg-subpanel/90"
-						>
-							<div className="flex flex-col items-center gap-1 text-center">
-								{agentOver?.[0] ? (
-									<AgentIcon
-										agent={agentOver[0]}
-										size={20}
-										className="text-primary"
-									/>
-								) : noteOver ? (
-									<StickyNote className="size-5 text-primary" />
-								) : quoteOver ? (
-									<TextQuote className="size-5 text-primary" />
-								) : (
-									<Upload className="size-5 text-primary" />
-								)}
-								<span className="text-[13.5px] font-semibold text-foreground-strong">
-									{agentOver
-										? translate("Drop to add {{draggedName}}{{atCaret}}", {
-												draggedName: draggedName(agentOver),
-												atCaret: atCaret,
-											})
-										: noteOver
-											? (notesBlocked ??
-												translate("Drop to add {{shownTitle}}{{atCaret}}", {
-													shownTitle: shownTitle(noteOver.title),
-													atCaret: atCaret,
-												}))
-											: quoteOver
-												? translate("Drop to add the quote{{atCaret}}", {
-														atCaret: atCaret,
-													})
-												: translate("Drop to attach{{atCaret}}", {
-														atCaret: atCaret,
-													})}
-								</span>
-								<span className="text-[11.5px] text-muted-foreground">
-									{translate("For ")}
-									{agent.title} {translate(" on ")}
-									{where}
-								</span>
-							</div>
-						</div>
+						<DropOverlay
+							over={{ agents: agentOver, note: noteOver, quote: quoteOver }}
+							hasContent={hasContent}
+							noteBlocked={notesBlocked}
+							to={`${translate("For ")}${agent.title} ${translate(" on ")}${where}`}
+						/>
 					)}
 				</div>
 			</div>

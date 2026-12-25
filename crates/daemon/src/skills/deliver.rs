@@ -574,10 +574,7 @@ impl Delivery {
     }
 
     fn project_of(&self, workspace: WorkspaceId) -> Option<ProjectId> {
-        match self.hub.get(&EntityKey::Workspace(workspace)) {
-            Some(Entity::Workspace(workspace)) => workspace.project,
-            _ => None,
-        }
+        self.hub.project_of(workspace)
     }
 
     /// Puts `skills` into the folder checkout at `root`, keeps what drifted

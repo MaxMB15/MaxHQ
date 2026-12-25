@@ -3,11 +3,15 @@
 
 //! The PR reads, merge and approve against the fake GitHub.
 
-use maxhq_protocol::pulls::{ChecksState, MergeMethod, NewPull, PullAction};
+use maxhq_protocol::pulls::{
+    ChecksState, MergeMethod, NewPull, PullAction, PullSide, PullSpot, ReviewAsk, ReviewLine,
+};
 
 use super::*;
+use crate::pulls::github::rest::Again;
 use crate::pulls::github::{shown_checks, Github, GithubPulls, MOVED_MERGE};
 use crate::pulls::requests::{act, branches, open};
+use crate::pulls::source::ReviewOf;
 use crate::secrets::github::fake::GhLogin;
 
 const USER_TOKEN: &str = "ghu_test-not-a-real-user-token";
@@ -467,4 +471,160 @@ async fn no_write_access_opens_nothing_and_no_token_shows() {
             reason: "Sign in to GitHub in Settings to open pull requests here.".to_owned()
         }
     );
+}
+
+#[tokio::test]
+async fn failed_jobs_run_again_as_you() {
+    let rig = rig().await;
+    let secrets = &rig.secrets;
+    for again in [Again::Job(71), Again::FailedOf(7)] {
+        secrets.rerun(&you(), &repo(), again).await.unwrap();
+    }
+    let sent: Vec<(String, Option<String>)> = {
+        let state = rig.fake.state();
+        let posts = state.requests.iter().filter(|sent| sent.method == "POST");
+        posts
+            .filter(|sent| sent.path.contains("/actions/"))
+            .map(|sent| (sent.path.clone(), sent.auth.clone()))
+            .collect()
+    };
+    let as_you = Some(USER_TOKEN.to_owned());
+    assert_eq!(
+        sent,
+        [
+            (
+                "/repos/octo/maxhq/actions/jobs/71/rerun".to_owned(),
+                as_you.clone()
+            ),
+            (
+                "/repos/octo/maxhq/actions/runs/7/rerun-failed-jobs".to_owned(),
+                as_you
+            ),
+        ]
+    );
+
+    rig.fake.state().users_write = false;
+    let refused = secrets.rerun(&you(), &repo(), Again::Job(71)).await;
+    assert!(refused.unwrap_err().lacks_permission());
+}
+
+#[tokio::test]
+async fn the_device_knows_whether_its_app_may_run_jobs_again() {
+    let fresh = Rig::new().await;
+    assert_eq!(fresh.secrets.may_rerun(&repo()), None);
+    let rig = Rig::new().await;
+    rig.fake.state().installations[0].reads = true;
+    assert_eq!(rig.set(), ActionOutcome::Done);
+    rig.secrets.pull(&repo(), 12).await.unwrap_err();
+    rig.secrets.check_github().await;
+    assert_eq!(rig.secrets.may_rerun(&repo()), Some(false));
+}
+
+#[tokio::test]
+async fn merging_by_itself_goes_through_graphql_and_reads_its_errors() {
+    let rig = rig().await;
+    let secrets = &rig.secrets;
+    secrets
+        .auto_merge(
+            &you(),
+            &repo(),
+            "PR_12",
+            Some(MergeMethod::Squash),
+            "abc123",
+        )
+        .await
+        .unwrap();
+    secrets
+        .auto_merge(&you(), &repo(), "PR_12", None, "abc123")
+        .await
+        .unwrap();
+    let sent: Vec<Value> = {
+        let state = rig.fake.state();
+        let asked = state.requests.iter().filter(|sent| sent.path == "/graphql");
+        asked.map(|sent| sent.body.clone()).collect()
+    };
+    assert_eq!(
+        sent[0]["variables"],
+        json!({ "id": "PR_12", "method": "SQUASH", "sha": "abc123" })
+    );
+    let query = sent[0]["query"].as_str().unwrap();
+    assert!(query.contains("enablePullRequestAutoMerge"), "{query}");
+    assert_eq!(sent[1]["variables"], json!({ "id": "PR_12" }));
+    let query = sent[1]["query"].as_str().unwrap();
+    assert!(query.contains("disablePullRequestAutoMerge"), "{query}");
+
+    // GitHub answers 200 and says what's wrong inside.
+    rig.fake.state().graphql = json!({
+        "data": { "enablePullRequestAutoMerge": null },
+        "errors": [{ "type": "FORBIDDEN", "message": "Resource not accessible by integration" }],
+    });
+    let refused = secrets
+        .auto_merge(&you(), &repo(), "PR_12", Some(MergeMethod::Merge), "abc123")
+        .await;
+    assert!(refused.unwrap_err().lacks_permission());
+}
+
+#[tokio::test]
+async fn a_review_goes_with_its_lines_and_comments_go_where_they_belong() {
+    let rig = rig().await;
+    let secrets = &rig.secrets;
+    let spot = |side, line| PullSpot { side, line };
+    let line = |start, end| ReviewLine {
+        path: "src/a.rs".to_owned(),
+        start,
+        end,
+        body: "Why?".to_owned(),
+    };
+    let lines = [
+        line(spot(PullSide::New, 5), spot(PullSide::New, 5)),
+        line(spot(PullSide::Old, 2), spot(PullSide::New, 3)),
+    ];
+    let review = ReviewOf {
+        verdict: ReviewAsk::RequestChanges,
+        body: "Two things.",
+        lines: &lines,
+    };
+    secrets
+        .review(&you(), &repo(), 12, review, "abc123")
+        .await
+        .unwrap();
+    let sent = |path: &str| {
+        let state = rig.fake.state();
+        let asked = state.requests.iter().find(|sent| sent.path == path);
+        asked.map(|sent| sent.body.clone()).unwrap()
+    };
+    assert_eq!(
+        sent("/repos/octo/maxhq/pulls/12/reviews"),
+        json!({
+            "event": "REQUEST_CHANGES",
+            "commit_id": "abc123",
+            "body": "Two things.",
+            "comments": [
+                { "path": "src/a.rs", "body": "Why?", "line": 5, "side": "RIGHT" },
+                { "path": "src/a.rs", "body": "Why?", "line": 3, "side": "RIGHT", "start_line": 2, "start_side": "LEFT" },
+            ],
+        })
+    );
+
+    secrets
+        .comment(&you(), &repo(), 12, None, "Hello.")
+        .await
+        .unwrap();
+    secrets
+        .comment(&you(), &repo(), 12, Some(71), "Fixed.")
+        .await
+        .unwrap();
+    let hello = sent("/repos/octo/maxhq/issues/12/comments");
+    assert_eq!(hello, json!({ "body": "Hello." }));
+    let reply = sent("/repos/octo/maxhq/pulls/12/comments/71/replies");
+    assert_eq!(reply, json!({ "body": "Fixed." }));
+
+    secrets
+        .resolve(&you(), &repo(), "PRRT_1", true)
+        .await
+        .unwrap();
+    let asked = sent("/graphql");
+    assert_eq!(asked["variables"], json!({ "id": "PRRT_1" }));
+    let query = asked["query"].as_str().unwrap().to_owned();
+    assert!(query.contains(" resolveReviewThread"), "{query}");
 }

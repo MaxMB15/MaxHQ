@@ -3,6 +3,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { PullAction } from "../bindings";
 import { NOW } from "../test/build";
 
 import {
@@ -196,6 +197,35 @@ describe("mockPulls", () => {
 				)
 			)
 		).toEqual({ status: "refused", reason: "GitHub doesn't let you approve your own PR." });
+	});
+
+	it("replies in a thread, resolves it, and starts one for each line of a review", async () => {
+		const mock = sample();
+		const sha = (await head(mock, 142)).summary.pull.head_sha;
+		const does = async (action: PullAction) =>
+			outcome(await mock.calls.pullAction(MOCK_REPO, 142, action, sha));
+		const said = async () => {
+			const answer = outcome(await mock.calls.pullComments("dev-devbox", MOCK_REPO, 142));
+			return answer.status === "pull_comments" ? answer.comments : [];
+		};
+		const thread = "thread-7101";
+		await does({ action: "comment", thread, body: "Fixed." });
+		await does({ action: "resolve", thread, resolved: true });
+		const inThread = (await said()).filter((one) => one.thread?.id === thread);
+		expect(inThread.map((one) => [one.author, one.thread?.resolved])).toEqual([
+			["alex-maintainer", true],
+			[MOCK_GITHUB_LOGIN, true],
+		]);
+
+		const spot = { side: "new", line: 4 } as const;
+		const lines = [{ path: "a.ts", start: spot, end: spot, body: "Why?" }];
+		await does({ action: "review", verdict: "comment", body: "", lines });
+		expect((await said()).at(-1)).toMatchObject({ path: "a.ts", line: 4, body: "Why?" });
+		// A comment leaves what others asked for standing.
+		expect((await head(mock, 142)).summary.pull.review).toBe("changes_requested");
+		expect(await does({ action: "comment", thread: "gone", body: "Hi." })).toMatchObject({
+			status: "refused",
+		});
 	});
 
 	it("needs a GitHub sign-in to merge or approve", async () => {

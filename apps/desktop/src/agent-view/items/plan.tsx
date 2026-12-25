@@ -122,6 +122,7 @@ export const TodosCard = ({ item }: { item: ItemOf<"todos"> }) => {
 					<li key={i} className="flex min-h-[22px] items-center gap-[9px] text-[12.5px]">
 						<Mark state={todo.state} />
 						<span
+							data-find="plain"
 							className={cn(
 								"min-w-0 break-words select-text",
 								todo.state === "done" && "text-muted-foreground",

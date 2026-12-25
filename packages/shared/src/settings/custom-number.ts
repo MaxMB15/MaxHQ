@@ -17,6 +17,7 @@ import {
 } from "../bindings";
 import { t } from "../i18n";
 import type { Option } from "../new-agent/spec";
+import { MAX_RESTART_IDLE_MINUTES } from "./cli-updates";
 
 /** The picker value of Custom…, which opens a field instead of setting a value. */
 export const CUSTOM = "custom";
@@ -52,6 +53,7 @@ export const RANGES = {
 	rememberedCount: { unit: "addresses", low: 1, high: REMEMBERED_ADDRESSES_MAX },
 	gateEvery: { unit: "seconds", low: RUN_GATE_EVERY_MIN, high: RUN_GATE_EVERY_MAX },
 	gateFinished: { unit: "minutes", low: 0, high: FINISHED_MINUTES_MAX },
+	restartIdle: { unit: "minutes", low: 1, high: MAX_RESTART_IDLE_MINUTES },
 	pipelineDays: { unit: "days", low: 0, high: PIPELINE_DAYS_MAX },
 } as const satisfies Record<string, Range>;
 

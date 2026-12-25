@@ -49,6 +49,7 @@ use super::{is_queued, refused, Input, Manager};
 use super::{pictures, places};
 use crate::drive::{acp, claude, Action, Message, Place, PlaceHost, Staged};
 use crate::hub::{Command, Hub};
+use crate::own_projects;
 use crate::recipe;
 use crate::secrets;
 use crate::transfer::disk;
@@ -464,8 +465,11 @@ impl Manager {
             | ClientMessage::TerminalMove { .. }
             | ClientMessage::ListFolder { .. }
             | ClientMessage::MakeFolder { .. }
+            | ClientMessage::AddProject { .. }
+            | ClientMessage::RemoveProject { .. }
             | ClientMessage::Notices { .. }
             | ClientMessage::CursorRules { .. }
+            | ClientMessage::CleanUp { .. }
             | ClientMessage::UsageDays { .. }
             | ClientMessage::UseResetCredit { .. }
             | ClientMessage::SessionRun { .. }
@@ -766,9 +770,7 @@ impl Manager {
                     self.commands_sent(self.lead_of(agent), &mut refs, false);
                 }
                 // A plan can hand on the pills you answered the dispatcher with.
-                if self.is_dispatcher(agent) {
-                    self.dispatcher.carried.keep(&refs);
-                }
+                self.keep_carried(self.lead_of(agent), &refs, &[]);
                 self.answering.insert(key, (event, by));
                 let held_back = self.held_back(conn);
                 self.work.push_back((
@@ -893,6 +895,9 @@ impl Manager {
         {
             return Some(refused(reason));
         }
+        // An agent you start makes its project yours.
+        let by = spec.origin.as_ref().map(|origin| origin.by);
+        own_projects::note_used(&self.hub, &self.db, info.workspace, by);
         let uuid = Uuid::now_v7();
         if spec.worktree.is_some() {
             return self.make_worktree(key, spec, info, uuid, found);
@@ -1495,6 +1500,15 @@ impl Manager {
                     Ok(staged) => staged,
                     Err(reason) => return Some(refused(reason)),
                 };
+                // The dispatcher can hand on what you sent it, from the bar
+                // or its pane.
+                if self.is_chat(lead) {
+                    let files: Vec<AttachmentRef> = attachments
+                        .iter()
+                        .map(|staged| staged.attachment.clone())
+                        .collect();
+                    self.keep_carried(lead, &refs, &files);
+                }
                 let message = Message {
                     text,
                     refs,
@@ -1778,6 +1792,7 @@ impl Manager {
         held: Held,
     ) -> Option<ActionOutcome> {
         let agent = held.agent.id;
+        own_projects::note_used(&self.hub, &self.db, held.agent.workspace, None);
         // A read still filling its timeline goes on, so clients waiting
         // for it get it.
         self.outside.remove(&agent);
@@ -2250,7 +2265,7 @@ impl Manager {
 
     /// Changes some of this device's settings, keeping the rest as it has
     /// them.
-    fn update_settings(
+    pub(super) fn update_settings(
         &mut self,
         device: DeviceId,
         changes: Vec<DeviceSettingChange>,
@@ -2316,11 +2331,15 @@ impl Manager {
         self.keep_to(&settings);
         // Turning Cursor usage on or off shows now, not at the next check.
         let recheck = settings.cursor_usage != before.cursor_usage;
+        let every_project = settings.every_project != before.every_project;
         let recompact = settings.claude_compact_at != before.claude_compact_at
             || settings.codex_compact_at != before.codex_compact_at;
         self.hub.apply([Change::Upsert {
             value: Entity::DeviceSettings(settings),
         }]);
+        if every_project {
+            self.show_projects();
+        }
         if recheck {
             self.hub.send(Command::RefreshUsage(None));
         }
@@ -2413,7 +2432,7 @@ fn title(spec: &AgentSpec, name: impl Fn(&AttachmentId) -> Option<String>) -> St
 }
 
 /// Whether a new agent can run in the folder at `path`, read off the loop.
-pub(super) fn usable_folder(hub: &Hub, path: &Path) -> Result<(), String> {
+pub(crate) fn usable_folder(hub: &Hub, path: &Path) -> Result<(), String> {
     if hub.in_clone(path) {
         Err(STILL_CLONING.to_owned())
     } else if path.is_absolute() && path.is_dir() {

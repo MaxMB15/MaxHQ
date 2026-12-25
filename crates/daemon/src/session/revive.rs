@@ -176,6 +176,9 @@ impl Manager {
         let Some(hold) = self.holds.get_mut(&session) else {
             return;
         };
+        if let Some(at) = launched_at(session) {
+            hold.driver.launched(at);
+        }
         for lead in leads {
             if let Some(held) = self.held.get(&lead) {
                 hold.driver.met_again(&held.agent);
@@ -1804,6 +1807,8 @@ impl Manager {
         if let Err(err) = located.await {
             warn!(%err, "couldn't bring back the agents' folders");
         }
+        self.fill_projects(&rows);
+        self.look_for_new_repos(None);
         for mut held in rows {
             let id = held.agent.id;
             held.session = None;
@@ -2068,6 +2073,12 @@ async fn reach_holder(
         Ok(connection) => Reach::Connected(Box::new(connection)),
         Err(err) => Reach::Unreachable(err.to_string()),
     }
+}
+
+/// When a holder's CLI was launched, which the holder's ID starts with.
+fn launched_at(session: SessionId) -> Option<Timestamp> {
+    let (secs, nanos) = session.0.get_timestamp()?.to_unix();
+    Some(Timestamp(secs * 1000 + u64::from(nanos) / 1_000_000))
 }
 
 /// Whether every file a message names could be in a container. `maxd`

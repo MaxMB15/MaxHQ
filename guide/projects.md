@@ -10,16 +10,20 @@ How MaxHQ groups agents by project, how to add a project and change its settings
 ## Add a project
 
 <!-- id: projects/add -->
-<!-- covers: view/projects -->
+<!-- covers: view/projects tool/add_project -->
 
-A project is a repository. MaxHQ adds one the first time an agent works in a folder of it, and checkouts of the same repository on other devices join that project.
+A project is a repository, and checkouts of the same repository on other devices join that project. The sidebar lists yours: the ones you started an agent in from MaxHQ, and the ones you added.
 
 1. Press `⌘N`, or click New agent in the sidebar.
 2. In Project, choose Use a local folder. It works on any connected device.
 3. Pick the Device, then type the path in Folder, such as ~/code/example-app, or click Browse….
 4. Click Start agent, or press `⌘⏎`.
 
-From then on the project shows under Projects in the sidebar. An agent you start yourself in a terminal shows up too, in the project of the folder it runs in.
+From then on the project shows under Projects in the sidebar. To add one without starting an agent, open Settings, then Projects, click Add… and pick its folder.
+
+An agent you ask to make or open a project adds it for you, with **Add a project to the sidebar**. MaxHQ also notices a repository an agent makes next to your other projects, such as with git init or git clone. The project says "Added by" and the agent's name for a week: click Keep, or Remove to take it out. Neither touches the folder.
+
+An agent you start yourself in a terminal shows up too. When its folder isn't in a project of yours, it's under Other places.
 
 How MaxHQ tells projects apart:
 
@@ -28,6 +32,8 @@ How MaxHQ tells projects apart:
 - The project is named after the last part of the remote's address, in lower case, such as repo.
 - A checkout with no remote, or whose remote is a folder on disk, is a project of its own on that device, named after its folder.
 - A folder outside any git checkout is a project of its own too.
+- A git worktree, and a folder inside a checkout, belong to the project of the main checkout.
+- A temporary or cache folder, such as one in /tmp, is in no project, unless it's a checkout of a repository with a remote.
 
 A project can't be renamed.
 
@@ -39,9 +45,12 @@ A project can't be renamed.
 The switch at the top of the sidebar reads Projects and Devices. Projects lists each project with its active agents, and older idle agents fold into an "older" row.
 
 - The + on a project's row opens New agent in that project.
-- ⋯ (More), or a right-click on the project, opens its menu: New agent, Pull requests (Merge requests on GitLab), New note, Copy to another device…, Hide project and Project settings…. Pull requests shows while a device can read the project's, and New note while a device can take one.
+- ⋯ (More), or a right-click on the project, opens its menu: New agent, Pull requests (Merge requests on GitLab), New note, Copy to another device…, Hide project, Move to Other places and Project settings…. Pull requests shows while a device can read the project's, and New note while a device can take one.
 - Hide project takes the project out of the sidebar. It still shows while one of its agents works, needs you, has news or hit an error.
 - To bring a hidden project back, open Hidden projects under the groups and click Show project.
+- Other places, under the groups, holds the other folders agents ran in, such as a script's or a repository you opened once in a terminal. Open it to see them with their agents. Add makes one a project of yours, and Ignore hides it, even while an agent there works. Temporary folders are one entry.
+- An agent in Other places that waits on you still shows under Needs you and counts on the app's badge. One that only finished doesn't.
+- Move to Other places takes a project out of yours again. Starting an agent in it brings it back.
 
 ## Follow a project's workflow runs
 
@@ -217,10 +226,22 @@ A project's pull requests open from the Pull requests entry at the top of its gr
 1. Click Pull requests under the project, or choose Pull requests from its ⋯ menu.
 2. Pick Open or Closed, and change the order with Sort:.
 3. Click a row to read it. The tabs are Summary, Files, Checks and Conversation.
-4. On Summary, read the Reviews, then click Approve, or pick a Merge method and click Merge.
-5. Click Open this agent to go to the agent linked to it, and Back to return.
+4. On Summary, read how the Checks, Reviews and Conflicts stand, then click Approve, or pick a Merge method and click Merge.
+5. Click an agent's name in a row to go to the agent linked to it, and Back to return.
 
-Merging needs your GitHub sign-in in Settings. To reply, click Reply on GitHub or Open on GitHub. See [Settings](settings.md).
+With nothing against it, one click merges. When a check failed or still runs, or a reviewer asked for changes, Merge names that and asks first. When only checks stand in the way and the repository lets a merge wait for them, the button reads Merge when checks pass: the forge then merges it by itself, Summary says so, and Turn off stops it. Merge now instead is in the menu beside it.
+
+On Checks, Re-run failed runs every failed check again, and the arrow on a row runs that one. MaxHQ can run GitHub Actions and GitLab jobs again, not another service's checks. On GitHub this needs Actions set to Read and write on your GitHub App.
+
+Add to message on a failed check or a comment puts it in the message of the agent linked to the pull request, as a pill. Click the pill to read it, and Edit as text to change it. Nothing goes to the agent until you send the message.
+
+A pull request stays beside the agent or the page you opened it from. Drag its left edge to make it wider. Double-click the edge for the default width.
+
+On Conversation, Reply answers a thread on a line, and Resolve folds it once it's done. Open again brings it back. For the rest of the conversation, click Comment or review under the tabs, write, and click Send.
+
+To review, open Files, click a line number or drag across several, write your comment and click Comment. Your comments wait on this Mac until you click Finish the review, pick Comment, Approve or Request changes, and click Send. They then go out together under your name. GitHub doesn't let you approve or ask for changes on your own pull request, and GitLab takes a request for changes only from a reviewer.
+
+All of this needs your GitHub sign-in in Settings. Without it, click Reply on GitHub or Open on GitHub. MaxHQ gives agents no tool for any of it. See [Settings](settings.md).
 
 A project on GitLab has Merge requests in the same place, once a device with the project is signed in to its GitLab host under Settings, GitLab. They read in GitLab's words: !12 for merge request 12, a check for each job of its pipeline, Reply on GitLab and Open on GitLab. Merge offers Create a merge commit or Squash and merge, as the project allows. Merging and approving go through a device signed in to that host, and a sign-in that's Read only hides Merge and Approve. Whether you may approve your own merge request is the project's setting on GitLab.
 

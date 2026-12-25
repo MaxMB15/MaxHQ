@@ -8,10 +8,16 @@
 //! `session/load` for an ACP agent, and a thread resume for Codex, whose
 //! app-server stops once none of its threads is in use. Restart CLI now
 //! stops one the same way and starts it again at once.
+//!
+//! A CLI older than the one installed where its agent runs stops sooner,
+//! after the time the settings give for that, so the next message starts
+//! the new one: see [`super::clis`]. What keeps a CLI past its time shows
+//! on its agent, and the log names it once.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
+use maxhq_protocol::clis::CliKeeper;
 use maxhq_protocol::ids::{AccountId, AgentId, SessionId};
 use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::model::{LoginKind, Vendor};
@@ -24,7 +30,7 @@ use super::revive::Cut;
 use super::vendors::one_process_per_agent;
 use super::{refused, Manager};
 use crate::drive::claude::same_server;
-use crate::drive::{Action, Effects};
+use crate::drive::{Action, Effects, Keeper};
 
 /// How often idle agents are looked for.
 const CHECK_EVERY: Duration = Duration::from_secs(60);
@@ -45,6 +51,14 @@ pub(super) struct Idle {
     /// activity doesn't show, such as an open pane. Its idle time counts
     /// from then too.
     kept: HashMap<AgentId, Timestamp>,
+    /// When each agent last had something to do, such as a command in the
+    /// background. A pane you look at isn't that, so the idle time of a CLI
+    /// that's old counts from here.
+    used: HashMap<AgentId, Timestamp>,
+    /// What keeps each CLI that runs past its time.
+    keepers: HashMap<AgentId, CliKeeper>,
+    /// Which of those the log has named.
+    logged: HashSet<(AgentId, CliKeeper)>,
     /// The timelines no client had open at the last look.
     pub(super) unopened: HashSet<AgentId>,
     /// The agents whose CLI you asked to restart, which stop on the next
@@ -60,11 +74,50 @@ impl Idle {
     pub(super) fn deadline(&self) -> Option<Instant> {
         self.next_check
     }
+
+    /// Has the next pass look for idle agents, however soon.
+    pub(super) fn look_now(&mut self) {
+        self.next_check = None;
+    }
+
+    /// What keeps an agent's CLI running past its time, if anything does.
+    pub(super) fn keeper(&self, lead: AgentId) -> Option<CliKeeper> {
+        self.keepers.get(&lead).copied()
+    }
+
+    /// When an agent last did something or had something to do, given its
+    /// last activity.
+    pub(super) fn used_at(&self, lead: AgentId, active: Timestamp) -> Timestamp {
+        self.used
+            .get(&lead)
+            .copied()
+            .map_or(active, |at| at.max(active))
+    }
+}
+
+/// How long CLIs run idle, in milliseconds, with none for as long as they
+/// like.
+#[derive(Clone, Copy)]
+struct Times {
+    /// Any CLI, before it stops to free its memory.
+    idle: Option<u64>,
+    /// One that's older than the CLI installed where it runs.
+    old: Option<u64>,
+}
+
+/// A setting in minutes as milliseconds, or none for 0.
+fn after(minutes: u16) -> Option<u64> {
+    (minutes > 0).then(|| u64::from(minutes) * 60_000)
+}
+
+/// Whether `after` milliseconds passed since `since`.
+pub(super) fn past(since: Timestamp, after: Option<u64>, now: Timestamp) -> bool {
+    after.is_some_and(|after| since.0.saturating_add(after) <= now.0)
 }
 
 impl Manager {
     /// Stops the CLI of each agent idle for longer than the device's
-    /// setting allows, then each Codex app-server none of whose threads is
+    /// settings allow, then each Codex app-server none of whose threads is
     /// in use. It looks once a minute, and lets go of local agents' CLIs
     /// whose model server changed at the same time, and of what find kept
     /// and stopped using.
@@ -77,38 +130,85 @@ impl Manager {
         self.idle.next_check = Some(now + CHECK_EVERY);
         self.finds.age();
         self.forget_unopened_events();
+        self.follow_clis();
         if self.winding.is_some() {
             return;
         }
         self.release_changed_servers(None).await;
-        let minutes = self.device_settings().idle_release_minutes;
-        if minutes == 0 {
-            return;
-        }
-        let timeout = u64::from(minutes) * 60_000;
+        let settings = self.device_settings();
+        let times = Times {
+            idle: after(settings.idle_release_minutes),
+            old: after(settings.cli_updates.restart_idle_minutes),
+        };
+        let held = &self.held;
+        let idle = &mut self.idle;
+        idle.kept.retain(|lead, _| held.contains_key(lead));
+        idle.used.retain(|lead, _| held.contains_key(lead));
+        idle.keepers.retain(|lead, _| held.contains_key(lead));
+        idle.logged.retain(|(lead, _)| held.contains_key(lead));
         let wall = self.clock.wall();
-        self.idle
-            .kept
-            .retain(|agent, _| self.held.contains_key(agent));
         let leads: Vec<AgentId> = self.held.keys().copied().collect();
         for lead in leads {
-            let Some(session) = self.running_hold(lead) else {
-                continue;
-            };
-            if self.kept(lead, session) {
-                self.idle.kept.insert(lead, wall);
-                continue;
-            }
-            let kept = self.idle.kept.get(&lead).copied().unwrap_or(Timestamp(0));
-            let since = self
-                .held
-                .get(&lead)
-                .map_or(kept, |held| held.agent.last_activity_at.max(kept));
-            if since.0.saturating_add(timeout) <= wall.0 {
-                self.release(lead, session).await;
-            }
+            self.release_due(lead, times, wall).await;
         }
-        self.stop_unused_servers(None);
+        self.release_old_servers(times.old, wall);
+        if times.idle.is_some() {
+            self.stop_unused_servers(None);
+        }
+    }
+
+    /// Lets an agent's CLI go once its time is up, or notes what keeps it.
+    async fn release_due(&mut self, lead: AgentId, times: Times, wall: Timestamp) {
+        let Some(held) = self.held.get(&lead) else {
+            return;
+        };
+        let (active, own) = (held.agent.last_activity_at, held.own_process());
+        let Some(session) = self.running_hold(lead) else {
+            let stuck = self.unsettled(lead);
+            self.note_keeper(lead, stuck.filter(|_| past(active, times.idle, wall)));
+            return;
+        };
+        let old = times.old.filter(|_| self.runs_old_cli(session));
+        let work = self.busy_with(lead, session);
+        let watched = self.watched(lead);
+        if work.is_some() {
+            self.idle.used.insert(lead, wall);
+        }
+        if work.is_some() || watched {
+            self.idle.kept.insert(lead, wall);
+        }
+        let kept = self.idle.kept.get(&lead).copied().unwrap_or(Timestamp(0));
+        let idle_due = !watched && past(active.max(kept), times.idle, wall);
+        // An app-server moves to a new CLI with all its threads at once.
+        let old_due = own && past(self.idle.used_at(lead, active), old, wall);
+        if work.is_none() && (idle_due || old_due) {
+            if old_due {
+                info!(%lead, %session, "an idle agent's CLI is older than the one installed");
+            }
+            self.release(lead, session).await;
+            return;
+        }
+        let viewer = watched.then(|| Keeper::new(CliKeeper::Viewer, "you look at it"));
+        let overdue = past(active, times.idle, wall) || past(active, old, wall);
+        self.note_keeper(lead, work.or(viewer).filter(|_| overdue));
+    }
+
+    /// Shows what keeps an agent's CLI running past its time, and names it
+    /// in the log the first time.
+    fn note_keeper(&mut self, lead: AgentId, keeper: Option<Keeper>) {
+        let by = keeper.as_ref().map(|keeper| keeper.by);
+        if let Some(Keeper { by, what }) = keeper
+            && self.idle.logged.insert((lead, by))
+        {
+            info!(%lead, ?by, what, "an agent's CLI runs on past the time it may sit idle");
+        }
+        let before = match by {
+            Some(by) => self.idle.keepers.insert(lead, by),
+            None => self.idle.keepers.remove(&lead),
+        };
+        if before != by {
+            self.show_cli(lead);
+        }
     }
 
     /// Forgets the events of each timeline no client opened since the last
@@ -187,13 +287,14 @@ impl Manager {
         let Some(held) = self.held.get(&lead) else {
             return;
         };
-        let (own, account) = (held.own_process(), held.account);
+        let (own, server) = (held.own_process(), held.server_key());
         if own {
             self.idle.restarting.insert(lead, session);
         }
         self.release(lead, session).await;
         if !own {
-            self.stop_unused_servers(Some(account));
+            self.recycle_old(server);
+            self.stop_unused_servers(Some(server.account));
         }
     }
 
@@ -296,17 +397,49 @@ impl Manager {
         running.then_some(session)
     }
 
-    /// Whether something keeps an agent's CLI running for now: what
-    /// [`Self::in_use`] names, or a pane you look at. A pane open in a
-    /// hidden or unfocused window doesn't, once its app says so.
-    pub(super) fn kept(&self, lead: AgentId, session: SessionId) -> bool {
+    /// Why [`Self::running_hold`] has no holder for an agent whose CLI is
+    /// there, or none when it has no CLI to stop.
+    fn unsettled(&self, lead: AgentId) -> Option<Keeper> {
+        let held = self.held.get(&lead)?;
+        if self.rests(held) {
+            return None;
+        }
+        let hold = self.holds.get(&self.session_of(held)?)?;
+        let states = [
+            (held.fault.is_some(), "it couldn't be brought back"),
+            (held.resuming, "it's coming back"),
+            (held.owed.is_some(), "it's owed a message to go on"),
+            (held.handoff.is_some(), "it moves to another vendor"),
+            (self.adopting.contains_key(&lead), "its thread is loading"),
+            (
+                self.limit_waits.contains_key(&lead),
+                "it waits out a usage limit",
+            ),
+            (hold.stranded.is_some(), "its CLI can't be reached"),
+            (hold.stopping || hold.ending, "its CLI is stopping"),
+            (hold.relaunch || hold.restarted, "its CLI starts again"),
+        ];
+        let what = states
+            .into_iter()
+            .find_map(|(now, what)| now.then_some(what))
+            .unwrap_or("MaxHQ isn't connected to its CLI");
+        Some(Keeper::new(CliKeeper::Other, what))
+    }
+
+    /// Whether you look at an agent or one of its sub-agents. A pane open in
+    /// a hidden or unfocused window doesn't count, once its app says so.
+    fn watched(&self, lead: AgentId) -> bool {
         let mut agents = self.subs_of(lead);
         agents.push(lead);
-        let watched = self
-            .clients
+        self.clients
             .values()
-            .any(|viewer| viewer.person && agents.iter().any(|agent| viewer.watches(agent)));
-        watched || self.in_use(lead, session)
+            .any(|viewer| viewer.person && agents.iter().any(|agent| viewer.watches(agent)))
+    }
+
+    /// Whether something keeps an agent's CLI running for now: what
+    /// [`Self::in_use`] names, or a pane you look at.
+    pub(super) fn kept(&self, lead: AgentId, session: SessionId) -> bool {
+        self.watched(lead) || self.in_use(lead, session)
     }
 
     /// Since when an agent's running CLI has been idle, in wall-clock
@@ -320,45 +453,63 @@ impl Manager {
         Some(held.agent.last_activity_at.max(kept).0)
     }
 
-    /// Whether an agent's CLI has something to do: a message queued for it,
-    /// or what [`Self::holds_work`] names.
+    /// Whether an agent's CLI has something to do, as [`Self::busy_with`]
+    /// says.
     pub(super) fn in_use(&self, lead: AgentId, session: SessionId) -> bool {
+        self.busy_with(lead, session).is_some()
+    }
+
+    /// What an agent's CLI has to do, if anything: a message queued for it,
+    /// or what [`Self::work_held`] names.
+    fn busy_with(&self, lead: AgentId, session: SessionId) -> Option<Keeper> {
         let queued = self.held.get(&lead).is_some_and(|held| {
             held.queued
                 .iter()
                 .any(|item| !self.memory.waits(lead, &item.id))
         });
-        queued || self.holds_work(lead, session)
+        match queued {
+            true => Some(Keeper::new(CliKeeper::Message, "a message waits for it")),
+            false => self.work_held(lead, session),
+        }
     }
 
-    /// Whether stopping an agent's CLI now would end something: a turn, a
+    /// Whether stopping an agent's CLI now would end something, as
+    /// [`Self::work_held`] says.
+    pub(super) fn holds_work(&self, lead: AgentId, session: SessionId) -> bool {
+        self.work_held(lead, session).is_some()
+    }
+
+    /// What stopping an agent's CLI now would end, if anything: a turn, a
     /// message on its way, a question for you, a session in a container
     /// that may have nothing to resume, or work only the CLI holds.
-    pub(super) fn holds_work(&self, lead: AgentId, session: SessionId) -> bool {
+    pub(super) fn work_held(&self, lead: AgentId, session: SessionId) -> Option<Keeper> {
+        let kept = |by, what: &str| Some(Keeper::new(by, what));
         let (Some(held), Some(hold)) = (self.held.get(&lead), self.holds.get(&session)) else {
-            return true;
+            return kept(CliKeeper::Other, "MaxHQ doesn't have its CLI");
         };
+        if self.mid_turn(lead) {
+            return kept(CliKeeper::Turn, "a turn runs");
+        }
         let mut agents = self.subs_of(lead);
         agents.push(lead);
-        let asking = self
-            .attention
-            .values()
-            .any(|open| agents.contains(&open.agent));
+        if (self.attention.values()).any(|open| agents.contains(&open.agent)) {
+            return kept(CliKeeper::Prompt, "a prompt or card waits on you");
+        }
         // An app-server's other threads have their own actions in flight,
         // which its driver tells apart.
         let in_flight = held.own_process() && self.routed.values().any(|routed| *routed == session);
+        if in_flight || !hold.parked.is_empty() || self.files_saved.holds_back(lead) {
+            return kept(CliKeeper::Message, "a message or action is on its way");
+        }
         // A Claude session nobody sent a message starts fresh next time, so
         // it can go too. Only one whose file can't be read stays, since its
         // CLI would resume a session that may hold nothing.
-        let resumable = held.vendor() != Vendor::Claude
-            || self.claude_session(lead) != super::unprompted::ClaudeSession::Unknown;
-        self.mid_turn(lead)
-            || !hold.parked.is_empty()
-            || self.files_saved.holds_back(lead)
-            || asking
-            || in_flight
-            || !resumable
-            || !hold.driver.can_release(lead)
+        if held.vendor() == Vendor::Claude
+            && self.claude_session(lead) == super::unprompted::ClaudeSession::Unknown
+        {
+            return kept(CliKeeper::Other, "its session's file can't be read");
+        }
+        hold.driver.keeper(lead)
     }
 
     /// Lets an idle agent's CLI go. A Claude or ACP agent's holder stops,
@@ -402,20 +553,12 @@ impl Manager {
             let Some(session) = self.servers.get(&key).and_then(|server| server.session) else {
                 continue;
             };
-            let running = self.holds.get(&session).is_some_and(|hold| {
-                hold.writer.is_some()
-                    && hold.reaching.is_none()
-                    && hold.waiting.is_none()
-                    && hold.stranded.is_none()
-                    && !hold.stopping
-            });
+            let running = self.server_runs(session);
             let leads = self.codex_leads(key);
             let unused = !leads.is_empty()
-                && leads.iter().all(|lead| {
-                    self.held
-                        .get(lead)
-                        .is_some_and(|held| held.released || held.adopt || held.paused.is_some())
-                });
+                && leads
+                    .iter()
+                    .all(|lead| self.held.get(lead).is_some_and(|held| self.rests(held)));
             let reachable = key.workspace.is_none_or(|guest| self.link_up(guest));
             if !(running && unused && reachable && self.server_idle(key, session)) {
                 continue;
@@ -423,6 +566,24 @@ impl Manager {
             info!(%session, "stopping a Codex app-server none of whose threads is in use");
             self.release_server(key, session);
         }
+    }
+
+    /// Whether an agent's CLI has nothing of it loaded: it was let go, it's
+    /// paused, or its app-server is yet to load its thread.
+    pub(super) fn rests(&self, held: &Held) -> bool {
+        held.released || held.paused.is_some() || (held.adopt && !held.own_process())
+    }
+
+    /// Whether the holder of an app-server is reached and the app-server
+    /// runs.
+    pub(super) fn server_runs(&self, session: SessionId) -> bool {
+        self.holds.get(&session).is_some_and(|hold| {
+            hold.writer.is_some()
+                && hold.reaching.is_none()
+                && hold.waiting.is_none()
+                && hold.stranded.is_none()
+                && !hold.stopping
+        })
     }
 
     /// Stops an idle Codex app-server with every thread on it let go. The

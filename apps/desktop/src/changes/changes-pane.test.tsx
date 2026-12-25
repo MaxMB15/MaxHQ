@@ -48,6 +48,7 @@ vi.mock("@/agent-view/pierre-diff", () => ({
 		<div>
 			<pre>{patch}</pre>
 			{createElement("diffs-container", { ref: drawLines(patch) })}
+			{comments ? <p>takes comments</p> : null}
 			<button
 				type="button"
 				onClick={() =>
@@ -187,6 +188,41 @@ describe("reviewing in the Changes pane", () => {
 		expect(within(changed).getByText("Why twice?")).toBeInTheDocument();
 		fireEvent.keyDown(lines, { key: "Escape" });
 		expect(header).toHaveFocus();
+	});
+
+	it("shows one commit, whose lines take no comments", async () => {
+		const { readChanges } = show();
+		fireEvent.click(await screen.findByRole("button", { name: "Show one commit" }));
+		fireEvent.click(
+			await screen.findByRole("menuitemradio", { name: /Draw from the kept answer/ })
+		);
+		const only = await section("src/usage/meter.rs");
+		await waitFor(() => expect(only).toHaveTextContent("only the poll asks"));
+		expect(readChanges.mock.lastCall?.[1].of).toMatchObject({ kind: "commit" });
+		expect(screen.getByText("Only commit 9f1c2d7a")).toBeInTheDocument();
+		expect(within(only).queryByText(/takes comments/)).toBeNull();
+	});
+
+	it("offers neither one commit nor whitespace on a device that can't leave it out", async () => {
+		show((ask) => {
+			const read = readMockChanges(ask);
+			if (read.kind !== "files") return read;
+			return { kind: "files", changes: { ...read.changes, commits: undefined } };
+		});
+		await section("src/cache.rs");
+		expect(screen.queryByRole("button", { name: "Show one commit" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Hide whitespace changes" })).toBeNull();
+	});
+
+	it("leaves whitespace out of the patches, and remembers it", async () => {
+		const { readChanges, unmount } = show();
+		fireEvent.click(await screen.findByRole("button", { name: "Hide whitespace changes" }));
+		await waitFor(() => expect(readChanges.mock.lastCall?.[1].ignore_space).toBe(true));
+		unmount();
+		show();
+		expect(
+			await screen.findByRole("button", { name: "Hide whitespace changes" })
+		).toHaveAttribute("aria-pressed", "true");
 	});
 });
 

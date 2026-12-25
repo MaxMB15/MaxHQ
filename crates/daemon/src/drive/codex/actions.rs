@@ -1112,6 +1112,7 @@ impl CodexServer {
             .get("userAgent")
             .and_then(Value::as_str)
             .unwrap_or_default();
+        fx.cli_version = rpc::version_text(user_agent).map(str::to_owned);
         let (major, minor, patch) = rpc::MIN_VERSION;
         match rpc::version(user_agent) {
             Some(found) if found >= rpc::MIN_VERSION => {
@@ -1243,7 +1244,7 @@ impl CodexServer {
             Ok(result) => result,
             Err(error) => {
                 let reason = if error.message.contains(OTHER_WRITER) {
-                    "This thread is open in another Codex. Close it there first.".to_owned()
+                    "This thread is open in another Codex. Close it there first. Codex can take a few minutes to let go of it.".to_owned()
                 } else {
                     format!("Codex couldn't resume the thread: {}", error.message)
                 };

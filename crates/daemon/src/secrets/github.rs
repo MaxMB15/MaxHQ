@@ -135,6 +135,18 @@ pub enum GithubError {
     NotSignedIn,
 }
 
+/// What GitHub says when the App lacks a permission a request needs, even
+/// for your own token, since that acts through the App.
+const NOT_BY_INTEGRATION: &str = "not accessible by integration";
+
+impl GithubError {
+    /// Whether GitHub refused for a permission the App lacks.
+    pub fn lacks_permission(&self) -> bool {
+        matches!(self, Self::Refused { status: 403, message }
+            if message.to_ascii_lowercase().contains(NOT_BY_INTEGRATION))
+    }
+}
+
 impl From<GithubError> for TokenReply {
     fn from(err: GithubError) -> Self {
         TokenReply::Refused {
@@ -263,6 +275,8 @@ struct Reach {
     issues: Option<Access>,
     /// The checks, statuses and actions it lets the PR viewer read.
     reads: Reads,
+    /// What it grants on Actions, which running a job again changes.
+    actions: Option<Access>,
 }
 
 impl Reach {
@@ -271,6 +285,7 @@ impl Reach {
             id: installation.id,
             issues: installation.permissions.issues(),
             reads: installation.permissions.reads(),
+            actions: installation.permissions.actions(),
         }
     }
 }

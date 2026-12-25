@@ -967,6 +967,7 @@ pub(crate) mod tests {
                     },
                     managed: None,
                     clone: None,
+                    main: None,
                 }),
             },
             Change::Upsert {
@@ -979,6 +980,7 @@ pub(crate) mod tests {
                     },
                     managed: None,
                     clone: None,
+                    main: None,
                 }),
             },
         ]);

@@ -26,6 +26,7 @@ import {
 import { restartCli, restartCliFor, stopProcessFor } from "@maxhq/shared/agent-limits/actions";
 import { formatGb, memorySplit, waitingText } from "@maxhq/shared/agent-limits/usage";
 import { agentDevice } from "@maxhq/shared/agent-view/move-agent";
+import { oldCliNote, restartDetail } from "@maxhq/shared/fleet/clis";
 import type { Agent, InboxChange } from "@maxhq/shared/bindings";
 import {
 	agentCompactsAt,
@@ -286,17 +287,19 @@ const OwnLimitsCard = ({ agent }: { agent: Agent }) => {
 };
 
 /**
- * Restart CLI now: restarts the CLI in place to free its memory, on the
- * same conversation. While a turn runs it waits for the turn's end, and
- * it's off, with why, when no CLI runs.
+ * Restart CLI now: restarts the CLI in place to free its memory, or to move
+ * it to the version installed since, on the same conversation. While a turn
+ * runs it waits for the turn's end, and it's off, with why, when no CLI runs.
  */
 const Restart = ({ agent }: { agent: Agent }) => {
 	useI18n();
 	const { source } = useServices();
+	const view = useSteadyView();
+	const old = oldCliNote(view, agent)?.text;
 	const [busy, setBusy] = useState(false);
 	const [note, setNote] = useState<Note | null>(null);
-	const view = useSteadyView();
-	const { label, detail, off, ask } = restartCli(view, agent);
+	const { label, off, ask } = restartCli(view, agent);
+	const detail = restartDetail(view, agent);
 	const restart = async () => {
 		setBusy(true);
 		setNote(null);
@@ -313,7 +316,7 @@ const Restart = ({ agent }: { agent: Agent }) => {
 					disabled={busy || off !== null}
 					onPress={() => void restart()}
 				/>
-				<Text style={styles.muted}>{off ?? detail}</Text>
+				<Text style={styles.muted}>{off && old ? `${old} ${off}` : (off ?? detail)}</Text>
 				<NoteLine note={note} />
 			</CardBody>
 		</ListSection>

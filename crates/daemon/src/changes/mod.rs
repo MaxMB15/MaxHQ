@@ -30,11 +30,12 @@ use std::time::{Duration, Instant};
 use maxhq_hold::RunAs;
 use maxhq_protocol::changes::{
     ChangedFile, ChangedPatch, ChangedPath, Changes, ChangesAsk, ChangesOf, ChangesPart,
-    ChangesRead, NoPatch, MAX_CHANGED_FILES, MAX_PATCHES_LEN, MAX_PATCH_LEN, MAX_PATCH_PATHS,
+    ChangesRead, NoPatch, MAX_CHANGED_FILES, MAX_COMMITS, MAX_PATCHES_LEN, MAX_PATCH_LEN,
+    MAX_PATCH_PATHS,
 };
 use ring::digest::{Context, SHA256};
 
-use git::{Git, Scratch};
+use git::{Git, Scratch, Sides, Untracked};
 
 /// How long one read may take.
 pub(crate) const READ_WITHIN: Duration = Duration::from_secs(20);
@@ -70,6 +71,9 @@ pub(crate) fn read(cwd: &Path, ask: &ChangesAsk, place: &Place) -> Result<Change
     if let ChangesPart::Patches { paths } = &ask.part {
         check_paths(paths)?;
     }
+    if let ChangesOf::Commit { id } = &ask.of {
+        check_commit(id)?;
+    }
     let (user, ours) = match place {
         Place::Device => (None, true),
         Place::Container(user) => (user.as_ref(), false),
@@ -93,29 +97,55 @@ pub(crate) fn read(cwd: &Path, ask: &ChangesAsk, place: &Place) -> Result<Change
     let git = git.at(&tree.root);
     let head = git.commit("HEAD")?;
     let (base, bases) = match &ask.of {
-        ChangesOf::Uncommitted => (None, git.bases(head.as_deref())?),
+        ChangesOf::Uncommitted | ChangesOf::Commit { .. } => (None, git.bases(head.as_deref())?),
         ChangesOf::Branch { base } => {
             let bases = git.bases(head.as_deref())?;
             (base.clone().or_else(|| bases.first().cloned()), bases)
         }
     };
-    // What the files are compared with: where the branch left its base,
-    // its last commit, or nothing before the first one.
-    let from = match (&base, &head) {
-        (Some(base), Some(_)) => git.left(base)?,
-        (_, Some(head)) => head.clone(),
-        (_, None) => git.empty_tree()?,
+    // What the files are compared with: the commit before the one you look
+    // at, where the branch left its base, its last commit, or nothing before
+    // the first one.
+    let sides = match (&ask.of, &base, &head) {
+        (ChangesOf::Commit { id }, ..) => Sides {
+            from: match git.commit(&format!("{id}^"))? {
+                Some(before) => before,
+                None => git.empty_tree()?,
+            },
+            to: Some(git.commit(id)?.ok_or("that commit isn't here anymore")?),
+            ignore_space: ask.ignore_space,
+        },
+        (_, base, head) => Sides {
+            from: match (base, head) {
+                (Some(base), Some(_)) => git.left(base)?,
+                (_, Some(head)) => head.clone(),
+                (_, None) => git.empty_tree()?,
+            },
+            to: None,
+            ignore_space: ask.ignore_space,
+        },
     };
     let scratch = Scratch::new(&tree, user, &git)?;
-    let untracked = git.untracked(&tree.root)?;
+    // New files aren't part of a commit that's already made.
+    let untracked = if sides.to.is_some() {
+        Untracked::default()
+    } else {
+        git.untracked(&tree.root)?
+    };
     git.add_untracked(&scratch, &untracked)?;
     match &ask.part {
         ChangesPart::Files => {
-            let mut files = git.files(&scratch, &from)?;
+            let mut files = git.files(&scratch, &sides)?;
             let conflicts = git.conflicts()?;
             // Cut first, so the rest costs nothing for files nobody sees.
             files.sort_by(|a, b| a.path.cmp(&b.path));
-            for file in files.iter_mut().take(MAX_CHANGED_FILES) {
+            // A commit's files stay as it made them, whatever is on disk now.
+            let on_disk = if sides.to.is_some() {
+                0
+            } else {
+                MAX_CHANGED_FILES
+            };
+            for file in files.iter_mut().take(on_disk) {
                 file.stamp = stamp(&tree.root.join(&file.path));
                 file.untracked = untracked.paths.contains(&file.path);
                 file.conflict = conflicts.contains(&file.path);
@@ -130,7 +160,7 @@ pub(crate) fn read(cwd: &Path, ask: &ChangesAsk, place: &Place) -> Result<Change
             };
             let mut changes = Changes {
                 root: tree.root.to_string_lossy().into_owned(),
-                against: from,
+                against: sides.from,
                 branch,
                 unpushed: if head.is_some() { git.unpushed()? } else { 0 },
                 head,
@@ -143,6 +173,7 @@ pub(crate) fn read(cwd: &Path, ask: &ChangesAsk, place: &Place) -> Result<Change
                 additions: sum(|file| file.additions),
                 deletions: sum(|file| file.deletions),
                 files,
+                commits: Some(git.newest_commits(MAX_COMMITS)?),
             };
             if let Some(follows) = follows {
                 changes.upstream = Some(follows.name);
@@ -155,7 +186,7 @@ pub(crate) fn read(cwd: &Path, ask: &ChangesAsk, place: &Place) -> Result<Change
             })
         }
         ChangesPart::Patches { paths } => Ok(ChangesRead::Patches {
-            patches: patches(&git, &scratch, &from, paths)?,
+            patches: patches(&git, &scratch, &sides, paths)?,
         }),
     }
 }
@@ -222,13 +253,13 @@ pub(crate) fn keep_safe(command: &mut std::process::Command) {
 fn patches(
     git: &Git<'_>,
     scratch: &Scratch,
-    from: &str,
+    sides: &Sides,
     paths: &[ChangedPath],
 ) -> Result<Vec<ChangedPatch>, String> {
     // One call reads them all, and each file's part starts with a header
     // that names it. A call stopped at the limit may miss the end of the
     // part it stopped in, so that one is read again.
-    let all = git.patch(scratch, from, paths, MAX_PATCHES_LEN)?;
+    let all = git.patch(scratch, sides, paths, MAX_PATCHES_LEN)?;
     let mut sections = parse::sections(&all.text, paths);
     if all.cut {
         sections.remove_last();
@@ -243,7 +274,7 @@ fn patches(
             // The first one is too long for the call, or git writes its
             // name another way, or it no longer differs. Reading it alone
             // tells which.
-            None => alone(git, scratch, from, path)?,
+            None => alone(git, scratch, sides, path)?,
         };
         bytes += sent_len(&patch);
         if bytes > MAX_PATCHES_LEN && !found.is_empty() {
@@ -258,10 +289,10 @@ fn patches(
 fn alone(
     git: &Git<'_>,
     scratch: &Scratch,
-    from: &str,
+    sides: &Sides,
     path: &ChangedPath,
 ) -> Result<ChangedPatch, String> {
-    let read = git.patch(scratch, from, std::slice::from_ref(path), MAX_PATCH_LEN)?;
+    let read = git.patch(scratch, sides, std::slice::from_ref(path), MAX_PATCH_LEN)?;
     if read.cut {
         return Ok(missing(path, NoPatch::TooLong));
     }
@@ -309,6 +340,13 @@ fn stamp(path: &Path) -> Option<String> {
         .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
         .map_or(0, |since| since.as_nanos());
     Some(format!("{changed:x}-{:x}", meta.len()))
+}
+
+/// Refuses anything but a commit's own ID, which a list of commits names.
+fn check_commit(id: &str) -> Result<(), String> {
+    let fine = (40..=64).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_hexdigit());
+    fine.then_some(())
+        .ok_or_else(|| "name the commit by its full ID".to_owned())
 }
 
 /// Refuses a path that could name something outside the checkout.
@@ -394,6 +432,10 @@ pub(crate) fn checked(read: ChangesRead) -> Result<ChangesRead, String> {
         ChangesRead::NeedsTrust { .. } => false,
         ChangesRead::Files { changes } => {
             changes.files.len() <= MAX_CHANGED_FILES
+                && changes
+                    .commits
+                    .as_ref()
+                    .is_none_or(|commits| commits.len() <= MAX_COMMITS)
                 && rooted(&changes.root)
                 && changes
                     .files

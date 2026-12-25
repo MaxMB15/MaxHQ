@@ -44,6 +44,10 @@ export const updatesClis = (view: ViewState, device: DeviceId): boolean => {
 /** Whether a CLI has an update mode: any but Cursor's. */
 export const hasMode = (tool: Tool): tool is ModedCli => tool !== "cursor";
 
+/** The CLIs MaxHQ may update, as `maxd` lists them for a client from before the modes. */
+export const tickedFor = (updates: CliUpdates): Tool[] =>
+	(["claude", "codex"] as const).filter((tool) => filledCliUpdates(updates)[tool] !== "off");
+
 /** Whether you rolled `tool` back from `version`, so it stays out. */
 export const skipsVersion = (
 	updates: CliUpdates | undefined,
@@ -64,8 +68,11 @@ export const sameCliUpdates = (a: CliUpdates, b: CliUpdates): boolean => {
 	);
 };
 
+/** One mode to pick. */
+export type CliModeOption = Option & { readonly value: CliUpdateMode };
+
 /** What each mode is called and does. */
-const MODES: Readonly<Record<CliUpdateMode, () => Option>> = {
+const MODES: Readonly<Record<CliUpdateMode, () => CliModeOption>> = {
 	automatic: () => ({
 		value: "automatic",
 		label: t("Automatic"),
@@ -87,7 +94,7 @@ const MODES: Readonly<Record<CliUpdateMode, () => Option>> = {
  * The modes to pick from for a device's CLIs. One whose `maxd` is from
  * before the modes updates nothing by itself, so it has no Automatic.
  */
-export const cliModeOptions = (view: ViewState, device: DeviceId): Option[] =>
+export const cliModeOptions = (view: ViewState, device: DeviceId): CliModeOption[] =>
 	(updatesClis(view, device)
 		? (["automatic", "ask", "off"] as const)
 		: (["ask", "off"] as const)
@@ -95,6 +102,9 @@ export const cliModeOptions = (view: ViewState, device: DeviceId): Option[] =>
 
 /** The idle times Settings offers, in minutes, with 0 for never. */
 export const RESTART_IDLE_MINUTES = [0, 5, 10, 30, 60, 240] as const;
+
+/** The longest idle time you can type: a week. */
+export const MAX_RESTART_IDLE_MINUTES = 7 * 24 * 60;
 
 /** The idle times to pick from, Never first. */
 export const restartIdleOptions = (current: number): Option[] =>

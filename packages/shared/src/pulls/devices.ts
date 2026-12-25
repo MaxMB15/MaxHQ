@@ -2,15 +2,21 @@
 // Copyright (c) 2026 Max Boksem
 
 // Which device does what for PRs: the one holding your GitHub sign-in,
-// which merges, approves and opens as you, the ones that could hold it, and the
-// one that reads a project's PRs. The app picks a project's device the
-// same way for `ListPulls`, so a read goes where the list came from. On a
-// GitLab host, a device signed in there reads its merge requests, and one
-// whose sign-in doesn't only read merges and approves them as you.
+// which opens one and does everything you do to one as you, the ones that
+// could hold it, and the one that reads a project's PRs. The app picks a
+// project's device the same way for `ListPulls`, so a read goes where the
+// list came from. On a GitLab host, a device signed in there reads its merge
+// requests, and one whose sign-in doesn't only read acts on them as you.
 
 import { t } from "../i18n";
 
-import type { DeviceId, ProjectId, PullSummary, Timestamp } from "../bindings";
+import {
+	type DeviceId,
+	type ProjectId,
+	PULL_ACTS_SINCE,
+	type PullSummary,
+	type Timestamp,
+} from "../bindings";
 import { keyHost, type PullHost } from "../forge/forges";
 import { gitlabSignIns, projectRepoRef } from "../forge/sign-ins";
 import { all, type ViewState } from "../view/replica";
@@ -31,18 +37,22 @@ export type GithubSignIn =
 	  };
 
 /** What you do on a forge as yourself. */
-export type PullAct = "merge" | "approve" | "open";
+export type PullAct = "merge" | "approve" | "open" | "rerun" | "review";
 
 const NEEDS_GITHUB: Record<PullAct, () => string> = {
 	merge: () => t("Sign in to GitHub in Settings to merge here."),
 	approve: () => t("Sign in to GitHub in Settings to approve here."),
 	open: () => t("Sign in to GitHub in Settings to open pull requests here."),
+	rerun: () => t("Sign in to GitHub in Settings to run checks again here."),
+	review: () => t("Sign in to GitHub in Settings to comment and review here."),
 };
 
 const NEEDS_DEVICE: Record<PullAct, (name: string) => string> = {
 	merge: (name) => t("Merging needs {{name}}, which is offline.", { name }),
 	approve: (name) => t("Approving needs {{name}}, which is offline.", { name }),
 	open: (name) => t("Opening one needs {{name}}, which is offline.", { name }),
+	rerun: (name) => t("Running checks again needs {{name}}, which is offline.", { name }),
+	review: (name) => t("Commenting needs {{name}}, which is offline.", { name }),
 };
 
 /**
@@ -137,6 +147,23 @@ export const pullSignIn = (view: ViewState, now: Timestamp, at: PullHost): PullS
 		name: deviceName(view, holder.device),
 		login: holder.login,
 	};
+};
+
+/** Whether the device ready to act as you runs a `maxd` from before protocol `since`. */
+export const holderBefore = (view: ViewState, signIn: PullSignIn, since: number): boolean => {
+	if (signIn.state !== "ready") return false;
+	const protocol = linkForDevice(view, signIn.device)?.protocol;
+	return protocol != null && protocol < since;
+};
+
+/**
+ * The login you comment on and review a PR at `at` as, or null while your
+ * sign-in can't or the device that holds it is too old to.
+ */
+export const reviewerAt = (view: ViewState, now: Timestamp, at: PullHost): string | null => {
+	const signIn = pullSignIn(view, now, at);
+	if (signIn.state !== "ready" || holderBefore(view, signIn, PULL_ACTS_SINCE)) return null;
+	return signIn.login;
 };
 
 /** The live devices whose `maxd` can hold your GitHub sign-in, by name. */

@@ -7,7 +7,7 @@ import type { Notice } from "../bindings";
 import { MOCK_CLI_NOTICES } from "../data/mock-clis";
 import { link, NOW } from "../test/build";
 import { applySnapshot } from "../view/replica";
-import { cliUpdateText } from "./cli-update";
+import { cliUpdateOfPush, cliUpdateText } from "./cli-update";
 import { earlierRows } from "./inbox";
 
 const [brought, failed] = MOCK_CLI_NOTICES;
@@ -49,5 +49,11 @@ describe("an agent CLI's update in the bell", () => {
 				device: "dev-mac",
 			},
 		]);
+	});
+
+	it("is what a push names by its device", () => {
+		expect(cliUpdateOfPush("cli-update:dev-mac")).toBe("dev-mac");
+		expect(cliUpdateOfPush("cli-update:")).toBeNull();
+		expect(cliUpdateOfPush("agent-1")).toBeNull();
 	});
 });

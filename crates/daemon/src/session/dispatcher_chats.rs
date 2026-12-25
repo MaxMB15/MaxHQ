@@ -18,19 +18,22 @@ use maxhq_core::timeline_find;
 use maxhq_core::tools::chats::{one_line, ChatCall, SwitchTo, MAX_CHAT_TITLE};
 use maxhq_core::tools::notes::NoteCall;
 use maxhq_core::tools::Call;
+use maxhq_protocol::context::InlineRef;
 use maxhq_protocol::dispatch::{ChatAct, DispatcherChat};
 use maxhq_protocol::ids::{AccountId, AgentId, IdempotencyKey, ProjectId, SessionId};
 use maxhq_protocol::message::{ActionOutcome, ClientMessage, SendMode, UserInput};
 use maxhq_protocol::state::{Change, Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
+use maxhq_protocol::timeline::AttachmentRef;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tracing::warn;
 
 use super::agent_tools::{failure, Later, Reply, NO_CONN};
+use super::dispatcher_files::HandOn;
 use super::held::is_busy;
 use super::idem::{Outcome, Seen};
-use super::{refused, Input, Manager};
+use super::{pictures, refused, Input, Manager};
 use crate::drive::{ToolCall, ToolResult};
 
 /// How many recent chats a new chat's first message lists.
@@ -120,6 +123,10 @@ struct Record {
     archived: bool,
     /// Whether you named it, so the dispatcher's names leave the title be.
     named: bool,
+    /// The pills and files in your requests and answers in it, which it
+    /// hands on to the agents it starts and messages.
+    #[serde(default)]
+    carried: Carried,
 }
 
 /// A request that starts a chat.
@@ -139,6 +146,36 @@ impl Manager {
     /// Whether an agent is one of the dispatcher's chats.
     pub(super) fn is_chat(&self, agent: AgentId) -> bool {
         self.dispatcher.chats.rows.contains_key(&agent)
+    }
+
+    /// Keeps the pills and files of what you sent `lead`, if it's a chat.
+    pub(super) fn keep_carried(
+        &mut self,
+        lead: AgentId,
+        refs: &[InlineRef],
+        files: &[AttachmentRef],
+    ) {
+        if refs.is_empty() {
+            return;
+        }
+        if let Some(row) = self.dispatcher.chats.rows.get_mut(&lead) {
+            row.record.carried.keep(refs, files);
+            self.store_chat(lead);
+        }
+    }
+
+    /// The message for `text`, which the chat `lead` wrote to an agent in
+    /// `project`, with the pills and files it copied from your requests.
+    pub(super) fn chat_input(
+        &self,
+        lead: AgentId,
+        text: &str,
+        project: Option<ProjectId>,
+    ) -> UserInput {
+        match self.dispatcher.chats.rows.get(&lead) {
+            Some(row) => row.record.carried.input(text, project),
+            None => typed(text),
+        }
     }
 
     /// Makes a chat the conversation the header shows. An agent that isn't
@@ -234,7 +271,6 @@ impl Manager {
         if self.dispatcher.agent != Some(chat) {
             self.dispatcher.agent = Some(chat);
             self.dispatcher.plan = None;
-            self.dispatcher.carried = Carried::default();
             self.publish_dispatcher();
         }
         let now = self.clock.wall();
@@ -258,13 +294,8 @@ impl Manager {
         if self.dispatcher.starting.is_some() {
             return Some(refused("The dispatcher is still starting."));
         }
-        let mut carried = Carried::default();
-        if let Some(last) = &row.last {
-            carried.keep(&last.refs);
-        }
         self.dispatcher.agent = Some(source);
         self.dispatcher.plan = None;
-        self.dispatcher.carried = carried;
         let now = self.clock.wall();
         self.edit_chat(source, |row| {
             row.moved = None;
@@ -457,6 +488,8 @@ impl Manager {
         };
         let agent = *agent;
         let number = self.next_number();
+        let mut carried = Carried::default();
+        carried.keep(&input.refs, &self.kept_files(&input));
         let record = Record {
             agent,
             number,
@@ -466,6 +499,7 @@ impl Manager {
             active_at: self.clock.wall(),
             archived: false,
             named: false,
+            carried,
         };
         let chat = Chat {
             last: Some(input),
@@ -513,6 +547,13 @@ impl Manager {
                     ChatCall::Switch(to) => self.switch_chat(reply, lead, to, &call.call_id),
                     ChatCall::Find { query } => self.find_chats(reply, lead, &query),
                 }
+            }
+            Call::AddProject { folder } => {
+                let reply = Reply::Driver {
+                    session,
+                    key: call.key,
+                };
+                self.add_project(reply, lead, &folder);
             }
             Call::Note(note @ NoteCall::Create { .. }) => {
                 let reply = Reply::Driver {
@@ -570,11 +611,38 @@ impl Manager {
     }
 
     /// Moves the user's last request in `source` to another chat, which
-    /// answers it. A chat it moves to that ran before resumes with it.
+    /// answers it. A chat it moves to that ran before resumes with it. The
+    /// request's files are copied for that chat first.
     fn switch_chat(&mut self, reply: Reply, source: AgentId, to: SwitchTo, call: &str) {
-        let checked = self.switchable(source);
-        let (input, account) = match checked {
+        let (input, _) = match self.switchable(source) {
             Ok(found) => found,
+            Err(reason) => return self.reply_now(reply, Err(reason.into())),
+        };
+        if input.attachments.is_empty() {
+            return self.switch_with(reply, source, to, call, input);
+        }
+        let target = pictures::target(&self.hub, Some(source));
+        let then = HandOn::Switch {
+            reply,
+            source,
+            to,
+            call: call.to_owned(),
+        };
+        self.hand_on(input, target, then);
+    }
+
+    /// Moves `input`, the user's last request in `source`, to another chat.
+    pub(super) fn switch_with(
+        &mut self,
+        reply: Reply,
+        source: AgentId,
+        to: SwitchTo,
+        call: &str,
+        input: UserInput,
+    ) {
+        // Copying its files gave the user time to write again.
+        let account = match self.switchable(source) {
+            Ok((_, account)) => account,
             Err(reason) => return self.reply_now(reply, Err(reason.into())),
         };
         let key = IdempotencyKey::derive(&format!("dispatcher-switch:{source}:{call}"));
@@ -649,11 +717,8 @@ impl Manager {
         if !self.held.contains_key(&target) {
             return Err(NOT_A_CHAT.into());
         }
-        let mut carried = Carried::default();
-        carried.keep(&input.refs);
         self.dispatcher.agent = Some(target);
         self.dispatcher.plan = None;
-        self.dispatcher.carried = carried;
         let now = self.clock.wall();
         let moved = input.clone();
         self.edit_chat(target, |row| {
@@ -790,6 +855,7 @@ impl Manager {
                 active_at,
                 archived: false,
                 named: false,
+                carried: Carried::default(),
             };
             self.dispatcher.chats.rows.insert(agent, Chat::new(record));
             self.store_chat(agent);

@@ -3,8 +3,9 @@
 
 // The PR viewer, a panel on the right of the main area, laid out as a
 // detail panel: the PR's number, title, state, author and branches, a link to
-// it on its forge, and four tabs. Its left edge drags it wider. The close
-// button and Escape close it. A GitLab merge request reads in GitLab's words: "!12" and Open on GitLab.
+// it on its forge, four tabs, and the bar you review it from. Its left edge
+// drags it wider. The close button and Escape close it. A GitLab merge
+// request reads in GitLab's words: "!12" and Open on GitLab.
 
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
@@ -21,10 +22,13 @@ import { type ShownPull, shownPullOf } from "@maxhq/shared/ui/store";
 import { pullPage } from "@maxhq/shared/forge/forges";
 import { termsFor } from "@maxhq/shared/forge/terms";
 
+import { PullConversationTab } from "./conversation";
+import { notesKey } from "./line-notes";
 import { PullStateBadge, OutLink } from "./look";
 import { usePull } from "./queries";
+import { ReviewBar } from "./review-bar";
 import { PullSummaryTab } from "./summary";
-import { PullChecksTab, PullConversationTab, PullFilesTab } from "./tabs";
+import { PullChecksTab, PullFilesTab } from "./tabs";
 import { DEFAULT_WIDTH, keepWidth, MIN_WIDTH, pullWidth, ROOM_BESIDE, showWidth } from "./width";
 
 const TAB =
@@ -194,6 +198,7 @@ export const PullViewer = ({ shown }: { shown: ShownPull }) => {
 						<PullConversationTab shown={shown} />
 					</Tabs.Panel>
 				</div>
+				{pr.data ? <ReviewBar key={notesKey(key)} pr={pr.data} /> : null}
 			</Tabs.Root>
 		</aside>
 	);

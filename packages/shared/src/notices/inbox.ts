@@ -85,7 +85,7 @@ export type InboxRow = {
 	 * What the notice under Earlier was about, so a row about no agent
 	 * opens the right place: Accounts for a reset, the run's card for a
 	 * run that waits for your review, the list of agents for a restart, the
-	 * CLIs for one's update.
+	 * CLIs for one's update, the clean-up list for finished work.
 	 */
 	readonly kind?: NoticeKind;
 	/** The device that logged it, for a row under Earlier. */
@@ -111,6 +111,7 @@ export const NOTICE_TEXT: Record<NoticeKind, () => string> = {
 	run_gate: () => t("A run waits for your review"),
 	restart: () => t("Restarted while agents were busy"),
 	cli_update: () => t("An agent CLI updated"),
+	clean_up: () => t("Finished work to clean up"),
 };
 
 /**

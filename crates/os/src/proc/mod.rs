@@ -11,9 +11,14 @@
 use std::future::Future;
 use std::io;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 pub mod args;
+#[cfg(all(unix, any(target_os = "linux", test)))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(unix)]
 mod unix;
 #[cfg(unix)]
@@ -130,12 +135,64 @@ pub fn started(pid: u32) -> Option<u64> {
     imp::started(pid)
 }
 
+/// The time the process `pid` started, to within a second, as the clock
+/// stands now. `None` when there's no such process, or the system doesn't
+/// say.
+pub fn started_at(pid: u32) -> Option<SystemTime> {
+    imp::started_at(pid)
+}
+
 /// The program the process `pid` runs, as the system names it. Links
 /// aren't resolved, and on Linux a program replaced while it runs ends
 /// in ` (deleted)`.
 pub fn exe_of(pid: u32) -> Option<PathBuf> {
     imp::exe_of(pid)
 }
+
+/// One process in a [`list`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listed {
+    pub pid: u32,
+    /// The process that started it, or the one that took it in once that
+    /// one ended. Windows gives an orphan no new parent, so there this one
+    /// may have ended, and its ID may name a later process.
+    pub parent: u32,
+    /// The program's file name, such as `codex`, or `codex.exe` on
+    /// Windows. Unix keeps its first 15 characters, and names the file a
+    /// link leads to rather than the link.
+    pub name: String,
+}
+
+/// Every process that runs now, other users' included. It asks the system
+/// itself and starts nothing, so a poll can afford it.
+pub fn list() -> io::Result<Vec<Listed>> {
+    imp::list()
+}
+
+/// Process `pid`'s arguments, the program first. `None` when there's no
+/// such process, or it's one this user may not ask about.
+pub fn args_of(pid: u32) -> Option<Vec<String>> {
+    imp::args_of(pid)
+}
+
+/// The working folder of process `pid`, when it's this user's.
+#[cfg(unix)]
+pub fn cwd_of(pid: u32) -> Option<PathBuf> {
+    imp::cwd_of(pid)
+}
+
+/// The files and folders process `pid` holds open, one entry for each
+/// descriptor. It fails when the process ended or is another user's.
+/// Windows can't list them, and says who holds one file instead, through
+/// `win::process::holding`.
+#[cfg(unix)]
+pub fn open_files(pid: u32) -> io::Result<Vec<PathBuf>> {
+    imp::open_files(pid)
+}
+
+/// The descriptors of process `pid` that are sockets.
+#[cfg(target_os = "macos")]
+pub use macos::sockets;
 
 /// Process `pid`'s arguments joined by spaces, or `None` when there's no
 /// such process.
@@ -273,6 +330,43 @@ mod tests {
     }
 
     #[test]
+    fn this_process_is_listed_with_its_arguments() {
+        let me = std::process::id();
+        let found = list().unwrap();
+        let mine = found.iter().find(|process| process.pid == me);
+        let mine = mine.expect("this process is in the list");
+        assert!(
+            found.iter().any(|process| process.pid == mine.parent) || cfg!(windows),
+            "its parent runs too"
+        );
+        let exe = std::env::current_exe().unwrap();
+        let name = exe.file_name().unwrap().to_str().unwrap();
+        assert!(
+            !mine.name.is_empty() && name.starts_with(&mine.name),
+            "{mine:?}"
+        );
+        assert_eq!(args_of(me).unwrap(), std::env::args().collect::<Vec<_>>());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_files_holder_lists_it_until_it_closes() {
+        let me = std::process::id();
+        let path = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("maxhq-os-open-{me}"));
+        let file = std::fs::File::create(&path).unwrap();
+        assert!(open_files(me).unwrap().contains(&path));
+        drop(file);
+        assert!(!open_files(me).unwrap().contains(&path));
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(cwd_of(me), Some(std::env::current_dir().unwrap()));
+        // No process has an ID this high.
+        assert!(open_files(999_999_999).is_err());
+    }
+
+    #[test]
     fn a_process_that_ended_isnt_alive() {
         let _forks = crate::forks();
         let mut child = if cfg!(windows) {
@@ -324,6 +418,30 @@ mod tests {
             stop_group(pid, Stop::Hard).unwrap();
             assert!(!child.wait().await.unwrap().success());
         });
+    }
+
+    #[test]
+    fn a_process_starts_when_its_spawned() {
+        let _forks = crate::forks();
+        let before = SystemTime::now();
+        let mut command = if cfg!(windows) {
+            let mut command = std::process::Command::new("ping");
+            command.args(["-n", "30", "127.0.0.1"]);
+            command
+        } else {
+            let mut command = std::process::Command::new("sleep");
+            command.arg("30");
+            command
+        };
+        let mut child = command.stdout(std::process::Stdio::null()).spawn().unwrap();
+        let at = started_at(child.id());
+        let after = SystemTime::now();
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let at = at.expect("the system says");
+        let slack = Duration::from_secs(1);
+        assert!(at + slack >= before && at <= after + slack, "{at:?}");
+        assert_eq!(started_at(child.id()), None);
     }
 
     #[test]

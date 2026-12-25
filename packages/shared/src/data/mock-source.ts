@@ -13,7 +13,9 @@ import {
 	type AgentId,
 	type AgentSpec,
 	type AppInfo,
+	type AttachmentId,
 	type AttachmentKind,
+	type AttachmentRef,
 	type Change,
 	type CloneProgress,
 	type CloneState,
@@ -49,6 +51,7 @@ import {
 } from "../bindings";
 import type { Entity } from "../fleet/wire";
 import { apply, inboxOf, isSnoozed } from "../view/inbox";
+import { tickedFor } from "../settings/cli-updates";
 import { networkReady } from "../settings/network-access";
 import { workGoes } from "../agent-access/move-work";
 import { narrower } from "../settings/permission";
@@ -113,7 +116,9 @@ import { mockSavedFiles } from "./mock-saved-files";
 import { sampleSessionTerminal } from "./mock-sessions";
 import { mockTerminals } from "./mock-terminals";
 import { mockFolders } from "./mock-folders";
+import { fleetScenario, PLACE_SCENARIOS, withPlaces } from "./mock-places";
 import { mockNotices } from "./mock-notices";
+import { mockCleanUp } from "./mock-clean-up";
 import { mockCursorRules } from "./mock-cursor-rules";
 import { mockUsageDays } from "./mock-usage-days";
 import { mockResetCredits } from "./mock-reset-credits";
@@ -129,13 +134,7 @@ import {
 } from "./mock-rewind-files";
 import { mockLinks } from "./mock-links";
 import { mockNetworkAccess, mockPhone, mockPhones } from "./mock-phones";
-import {
-	CLI_SCENARIO,
-	MOCK_CLI_UPDATES,
-	mockCliStates,
-	savedCliUpdates,
-	tickedFor,
-} from "./mock-clis";
+import { CLI_SCENARIO, MOCK_CLI_UPDATES, mockCliStates, savedCliUpdates } from "./mock-clis";
 import { type FleetContext, mockFleet, mockTools } from "./mock-fleet";
 import { mockHostCalls } from "./mock-host-calls";
 import { mockHosts } from "./mock-hosts";
@@ -192,26 +191,25 @@ const randomId = (): string =>
 		return (c === "x" ? n : (n & 3) | 8).toString(16);
 	});
 
+/** Every attachment staged so far, which a request to the sample dispatcher names by ID. */
+const stagedFiles = new Map<AttachmentId, AttachmentRef>();
+
 /** Stages an attachment the way `maxd` would, so chips in the sample build come out ready. */
 const staged = (name: string, mime: string | null, bytes: number): ActionResult => {
 	const id = randomId();
 	const kind: AttachmentKind =
 		mime?.startsWith("image/") === true ? "image" : mime === "application/pdf" ? "pdf" : "file";
-	return {
-		status: "ok",
-		data: {
-			status: "staged",
-			attachment: {
-				id,
-				name,
-				kind,
-				bytes,
-				mime,
-				path: `/Users/max/.maxhq/attachments/${id}/${name}`,
-				thumbnail: null,
-			},
-		},
+	const attachment: AttachmentRef = {
+		id,
+		name,
+		kind,
+		bytes,
+		mime,
+		path: `/Users/max/.maxhq/attachments/${id}/${name}`,
+		thumbnail: null,
 	};
+	stagedFiles.set(id, attachment);
+	return { status: "ok", data: { status: "staged", attachment } };
 };
 
 const MIME_BY_EXTENSION: Record<string, string> = {
@@ -287,6 +285,7 @@ const SETTINGS: Entity[] = [
 		claude_setup_token: false,
 		shell_integration: true,
 		read_other_agents: true,
+		every_project: false,
 		claude_artifacts: true,
 		dispatcher_acts: true,
 		chat_gap_minutes: 30,
@@ -294,6 +293,7 @@ const SETTINGS: Entity[] = [
 		unmarked_work: "left_running",
 		workflow_quiet_minutes: 60,
 		agent_guidance: true,
+		chatgpt_sessions: true,
 		remembered_addresses: { days: 30, count: 8 },
 		repeat_alert_minutes: 10,
 		local_models: {
@@ -328,6 +328,7 @@ const SETTINGS: Entity[] = [
 		claude_setup_token: true,
 		shell_integration: true,
 		read_other_agents: true,
+		every_project: false,
 		claude_artifacts: true,
 		dispatcher_acts: true,
 		chat_gap_minutes: 30,
@@ -335,6 +336,7 @@ const SETTINGS: Entity[] = [
 		unmarked_work: "left_running",
 		workflow_quiet_minutes: 60,
 		agent_guidance: true,
+		chatgpt_sessions: true,
 		remembered_addresses: { days: 30, count: 8 },
 		repeat_alert_minutes: 10,
 		local_models: {
@@ -544,9 +546,16 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 	base = [...base, ...testHosts.entities()];
 	let scenario = options.scenario ?? "connected";
 	let scenarioAt = now();
+	base = withPlaces(base, scenario, scenarioAt);
 	// The sample skills, whose scenarios touch only them.
 	const skills = mockSkills({ now, scenario: () => scenario, changed: () => commit() });
-	const scenarios = [...SCENARIOS, CLI_SCENARIO, SIGNED_IN, ...SKILL_SCENARIOS];
+	const scenarios = [
+		...SCENARIOS,
+		CLI_SCENARIO,
+		SIGNED_IN,
+		...SKILL_SCENARIOS,
+		...PLACE_SCENARIOS,
+	];
 	const retrying = new Map<LinkId, LinkState>();
 	// The agents whose inbox changes wait for a link that's down, the way
 	// the app's outbox keeps them until the device takes them.
@@ -601,7 +610,8 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 	const build = (): Map<string, Entity> => {
 		const clis = scenario === CLI_SCENARIO.id;
 		const signedIn = scenario === SIGNED_IN.id;
-		const fleet = clis || signedIn || isSkillScenario(scenario) ? "connected" : scenario;
+		const fleet =
+			clis || signedIn || isSkillScenario(scenario) ? "connected" : fleetScenario(scenario);
 		const entities = [
 			...base,
 			...skills.entities(scenario),
@@ -1297,6 +1307,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		saveTask: tasks.calls.saveTask,
 		moveAgent,
 		writeNote: notes.write,
+		staged: (id) => stagedFiles.get(id),
 	});
 
 	// Container workspaces, which move through their states a step at a time.
@@ -1819,6 +1830,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 			if (!scenarios.some((s) => s.id === id)) return;
 			scenario = id;
 			scenarioAt = now();
+			base = withPlaces(base, id, scenarioAt);
 			commit();
 		},
 	};
@@ -2111,6 +2123,71 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 			});
 			return DONE;
 		},
+		// Yours goes on the list of a device that holds it, and out of every one.
+		setProjectOwn: async (project, own) => {
+			if (!has("project", project)) return missing(`project ${project}`);
+			const held = [...current.values()].find(
+				(e) => e.entity === "workspace" && e.project === project
+			);
+			const keeper = held?.entity === "workspace" ? held.device : MAC;
+			update((e) => {
+				if (e.entity !== "hidden_projects" || !e.own) return e;
+				const rest = e.own.filter((one) => one.project !== project);
+				if (!own) return { ...e, own: rest };
+				return {
+					...e,
+					projects: e.projects.filter((p) => p !== project),
+					own: e.device === keeper ? [...rest, { project, at: now() }] : rest,
+				};
+			});
+			return DONE;
+		},
+		addProjectFolder: async (device, path) => {
+			if (!has("device", device)) return missing(`device ${device}`);
+			const known = [...current.values()].find(
+				(e) =>
+					e.entity === "workspace" &&
+					e.device === device &&
+					e.location.type === "folder" &&
+					e.location.path === path
+			);
+			const workspace = known ? idOf(known) : `ws-added-${path}`;
+			const project =
+				known?.entity === "workspace" && known.project ? known.project : `proj-${path}`;
+			if (!has("project", project)) {
+				base = [
+					...base,
+					{
+						entity: "project",
+						id: project,
+						name: nameOf(path),
+						repo: null,
+						default_vendor: null,
+						default_account: null,
+						default_workspace: null,
+					},
+					{
+						entity: "workspace",
+						id: workspace,
+						project,
+						device,
+						location: { type: "folder", path },
+					},
+				];
+			}
+			update((e) =>
+				e.entity === "hidden_projects" && e.device === device && e.own
+					? {
+							...e,
+							own: [
+								...e.own.filter((one) => one.project !== project),
+								{ project, at: now() },
+							],
+						}
+					: e
+			);
+			return { status: "ok", data: { status: "created", workspace } };
+		},
 		// The list goes once its last rule and kind of file do, the way maxd drops it.
 		removeCommandRule: async (device, project, rule) => {
 			if (!has("device", device)) return missing(`device ${device}`);
@@ -2277,6 +2354,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		...mockFolders(),
 		...mockNotices(now),
 		...mockCursorRules(),
+		...mockCleanUp(now),
 		...mockUsageDays(),
 		// The sample data holds no run that waits, so any answer finds it gone.
 		answerRunGate: async () => ({

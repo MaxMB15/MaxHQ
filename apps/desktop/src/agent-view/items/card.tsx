@@ -20,10 +20,17 @@ import { dismissSentBy } from "@maxhq/shared/agent-view/dismiss";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
 /** Text with `backticks` drawn as code, and what it would hide spelled out. */
-export const CodeTitle = ({ text }: { text: string }) => {
+export const CodeTitle = ({
+	text,
+	find = false,
+}: {
+	text: string;
+	/** Set when find counts its text. */
+	find?: boolean;
+}) => {
 	useI18n();
 	return (
-		<>
+		<span data-find={find ? "plain" : undefined}>
 			{showHidden(text)
 				.split("`")
 				.map((part, i) =>
@@ -39,7 +46,7 @@ export const CodeTitle = ({ text }: { text: string }) => {
 						part
 					)
 				)}
-		</>
+		</span>
 	);
 };
 

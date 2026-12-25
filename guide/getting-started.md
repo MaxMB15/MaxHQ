@@ -99,6 +99,7 @@ Pick **Projects** at the top of the sidebar to list your agents by project. A pr
 - **Needs you** at the top lists the agents waiting on an answer from you, the longest waiting first.
 - Under each project sit its active agents. Idle agents over a day old fold into an **older** row.
 - A project also shows **Pull requests** once a GitHub App reaches its repository and it has a pull request, open, merged or closed. On GitLab the entry reads **Merge requests**, and needs a device signed in to the project's host. A project shows **Notes** when it has notes.
+- **Other places** under the projects holds the other folders agents ran in. **Add** makes one a project of yours, and **Ignore** hides it.
 - **Hidden projects** at the bottom holds the projects you hid.
 
 Type in **Filter** (⌥⌘F) to narrow the list. Enter opens the first agent it shows, and Esc clears the filter, then leaves it. With an agent in focus, the Up and Down arrows move between agents and Enter opens one.
@@ -106,15 +107,15 @@ Type in **Filter** (⌥⌘F) to narrow the list. Enter opens the first agent it 
 ## How projects show up
 <!-- id: getting-started/how-projects-appear -->
 
-MaxHQ builds the project list from where your agents work, so you never add a project by hand.
+MaxHQ builds the project list from where you start agents, so you rarely add a project by hand.
 
 - Checkouts of the same remote share one project, on every device. An agent in ~/code/example-app on your computer and one in the same repository on devbox both sit under it.
 - A checkout with no remote is a project of its own, named by its device and folder.
-- An agent started in a terminal shows up under its project as soon as it runs.
+- An agent started in a terminal shows up under its project as soon as it runs, or under **Other places** when that project isn't yours yet.
 
 To start an agent in a folder MaxHQ doesn't know yet, pick **Use a local folder** in the New agent form.
 
-Right-click a project, or click its **⋯** button, for **New agent**, **Pull requests** (**Merge requests** on GitLab), **New note**, **Copy to another device…**, **Hide project** and **Project settings…**.
+Right-click a project, or click its **⋯** button, for **New agent**, **Pull requests** (**Merge requests** on GitLab), **New note**, **Copy to another device…**, **Hide project**, **Move to Other places** and **Project settings…**.
 
 ## See your devices
 <!-- id: getting-started/devices -->

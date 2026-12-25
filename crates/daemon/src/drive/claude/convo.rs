@@ -888,13 +888,110 @@ impl Convo {
                 }
             });
         }
-        for tool in self.tools.values_mut() {
+        let mut subs = Vec::new();
+        for (call, tool) in &mut self.tools {
             if tool.agent == agent && tool.state == ToolState::Running {
                 tool.state = ToolState::Ended;
+                if tools::is_subagent(&tool.name) {
+                    subs.push(call.clone());
+                }
             }
+        }
+        for call in subs {
+            self.end_inside(&call, at);
         }
         let item = self.item(item_id(uuid), owner, at, ItemBody::Interrupted);
         self.book.put(item);
+    }
+
+    /// Ends the call `call` as `status` when no result does: its task ended,
+    /// or the CLI that made it did. An item that ended already stays as it
+    /// is. A sub-agent takes the calls it was still making with it.
+    pub fn end_call(&mut self, call: &str, status: ItemStatus, at: Timestamp) {
+        let Some(tool) = self
+            .tools
+            .get_mut(call)
+            .filter(|tool| tool.state != ToolState::Ended)
+        else {
+            return;
+        };
+        tool.state = ToolState::Ended;
+        tool.input = Value::Null;
+        let sub = tools::is_subagent(&tool.name);
+        self.book.update(&tool.item, |item| {
+            if matches!(
+                item.status,
+                ItemStatus::Pending | ItemStatus::Running | ItemStatus::Waiting
+            ) {
+                item.status = status;
+                item.completed_at = Some(at);
+            }
+        });
+        if sub {
+            self.end_inside(call, at);
+        }
+    }
+
+    /// Ends the calls the sub-agent that `call` started was still making,
+    /// once it's over itself. A command it left in the background ends on
+    /// its own.
+    fn end_inside(&mut self, call: &str, at: Timestamp) {
+        let parent = item_id(call);
+        let agent = self.subs.get(call);
+        let inside = |tool: &Tool| {
+            agent == Some(&tool.agent)
+                || self
+                    .book
+                    .get(&tool.item)
+                    .is_some_and(|item| item.parent.as_ref() == Some(&parent))
+        };
+        let left: Vec<String> = self
+            .tools
+            .iter()
+            .filter(|(_, tool)| tool.state == ToolState::Running && inside(tool))
+            .map(|(call, _)| call.clone())
+            .collect();
+        for call in left {
+            self.end_call(&call, ItemStatus::Interrupted, at);
+        }
+    }
+
+    /// Ends the calls made before `launched`, when the CLI that runs now
+    /// started. They were an earlier CLI's, which ended before it could say
+    /// how they went, so nothing would ever end them.
+    pub fn end_calls_before(&mut self, launched: Timestamp) {
+        self.end_older(launched, |_| true);
+    }
+
+    /// Ends the commands and monitors that went to the background before
+    /// `at`, when the CLI said none runs. A sub-agent isn't one, as its end
+    /// comes on its own.
+    pub fn end_commands_before(&mut self, at: Timestamp) {
+        self.end_older(at, |tool| {
+            tool.state == ToolState::Background && !tools::is_subagent(&tool.name)
+        });
+    }
+
+    /// Ends each call `which` picks that started before `at` and still
+    /// counts as running.
+    fn end_older(&mut self, at: Timestamp, which: impl Fn(&Tool) -> bool) {
+        let left: Vec<String> = self
+            .tools
+            .iter()
+            .filter(|(_, tool)| {
+                tool.state != ToolState::Ended
+                    && which(tool)
+                    && self
+                        .book
+                        .get(&tool.item)
+                        .and_then(|item| item.started_at)
+                        .is_some_and(|started| started < at)
+            })
+            .map(|(call, _)| call.clone())
+            .collect();
+        for call in left {
+            self.end_call(&call, ItemStatus::Interrupted, at);
+        }
     }
 
     /// Fills in a tool call's item from its result.
@@ -1005,6 +1102,9 @@ impl Convo {
             && tool.state == ToolState::Ended
         {
             tool.input = Value::Null;
+        }
+        if !background && tools::is_subagent(&name) {
+            self.end_inside(call, at);
         }
         Some(Ended {
             tool_use_id: call.to_owned(),

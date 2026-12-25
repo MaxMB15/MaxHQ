@@ -21,8 +21,14 @@ impl Registry for Fixed {
 }
 
 /// A home with a fake native Claude at `~/.local/bin/claude`. Its update
-/// moves it to 2.2.0.
+/// moves it to 2.2.0, and its installer to the version it's given.
 fn home() -> (TempDir, OsString) {
+    home_with("echo 'Updating to 2.2.0'; echo 2.2.0 > \"$V\"")
+}
+
+/// [`home`] with a Claude whose update runs `update`, a shell script that
+/// gets the file its version is in as `$V`.
+fn home_with(update: &str) -> (TempDir, OsString) {
     let dir = TempDir::new();
     let bin = dir.path().join(".local/bin");
     fs::create_dir_all(&bin).unwrap();
@@ -32,8 +38,10 @@ fn home() -> (TempDir, OsString) {
     fs::write(
         &claude,
         format!(
-            "#!/bin/sh\nif [ \"$1\" = --version ]; then printf '%s (Claude Code)\\n' \"$(cat {v})\"; exit 0; fi\n\
-             if [ \"$1\" = update ]; then echo 'Updating to 2.2.0'; echo 2.2.0 > {v}; fi\n",
+            "#!/bin/sh\nV={v}\n\
+             if [ \"$1\" = --version ]; then printf '%s (Claude Code)\\n' \"$(cat \"$V\")\"; exit 0; fi\n\
+             if [ \"$1\" = install ]; then echo \"$2\" > \"$V\"; fi\n\
+             if [ \"$1\" = update ]; then {update}\nfi\n",
             v = version.display()
         ),
     )
@@ -44,14 +52,20 @@ fn home() -> (TempDir, OsString) {
 }
 
 fn tools(search: OsString) -> Arc<Tools> {
+    tools_at(None, Db::open_in_memory().unwrap(), search)
+}
+
+/// [`tools`] over `db`, for a device whose home is `home`, if it has one.
+fn tools_at(home: Option<&Path>, db: Db, search: OsString) -> Arc<Tools> {
     let mut tools = Tools::new(
         crate::secrets::testing::hub(),
+        db,
         None,
         Arc::new(Fixed("2.2.0")),
         Some(search),
     );
     // Never this machine's own installs.
-    tools.home = None;
+    tools.home = home.map(|home| home.to_string_lossy().into_owned());
     tools.android = android::Sdk {
         target: "riscv64".to_owned(),
         licenses: None,
@@ -81,9 +95,32 @@ fn set_mode(tools: &Tools, claude: CliUpdateMode) {
             ..CliUpdates::default()
         },
     });
+    // As the session manager does, the store comes first.
+    tools.db.set_device_settings(&settings).unwrap();
     tools.hub.apply([Change::Upsert {
         value: Entity::DeviceSettings(settings),
     }]);
+}
+
+/// Claude Code on the device itself.
+const CLAUDE_HERE: ToolTarget = ToolTarget {
+    tool: Tool::Claude,
+    place: ToolPlace::Host,
+};
+
+/// Claude Code's entry, as published.
+fn claude(tools: &Tools) -> ToolInfo {
+    let found = published(tools).tools;
+    let claude = found
+        .into_iter()
+        .find(|info| info.tool() == Some(Tool::Claude));
+    claude.expect("an entry for Claude Code")
+}
+
+/// Waits until Claude Code's entry passes `done`.
+async fn claude_until(tools: &Tools, done: impl Fn(&ToolInfo) -> bool) {
+    let kind = ToolKind::Agent { tool: Tool::Claude };
+    until(tools, &kind, |info| info.is_some_and(&done)).await;
 }
 
 #[tokio::test]
@@ -151,7 +188,7 @@ async fn a_new_mode_lets_a_cli_update_without_a_scan() {
     let (_dir, search) = home();
     let tools = tools(search);
     set_mode(&tools, CliUpdateMode::Off);
-    tools.follow_ticks();
+    tools.follow();
     tools.scan().await;
     assert_eq!(published(&tools).tools[0].update, ToolUpdate::NeedsTick);
 
@@ -167,7 +204,228 @@ async fn a_new_mode_lets_a_cli_update_without_a_scan() {
 }
 
 #[tokio::test]
-async fn a_pinned_container_cli_is_refused_rather_than_skipped() {
+async fn a_new_version_installs_by_itself_and_rolls_back_for_good() {
+    /// Keeps the version to skip, as the session manager does.
+    struct Skips(Arc<Tools>);
+    impl Follower for Skips {
+        fn installed(&self) {}
+        fn skip(&self, tool: Tool, version: String) {
+            let mut settings = crate::hub::default_settings(self.0.hub.device());
+            settings.cli_updates.skip(tool, version);
+            self.0.db.set_device_settings(&settings).unwrap();
+        }
+    }
+    let (_dir, search) = home();
+    let db = Db::open_in_memory().unwrap();
+    let tools = tools_at(None, db.clone(), search.clone());
+    assert!(tools
+        .follower
+        .set(Arc::new(Skips(Arc::clone(&tools))))
+        .is_ok());
+    tools.scan().await;
+    assert_eq!(claude(&tools).checked_at, None, "nothing was looked up yet");
+    tools.update_due().await;
+    assert_eq!(claude(&tools).version.as_deref(), Some("2.1.0"));
+
+    tools.check_latest().await;
+    tools.update_due().await;
+    let updated = claude(&tools);
+    assert_eq!(updated.version.as_deref(), Some("2.2.0"));
+    assert_eq!(updated.previous.as_deref(), Some("2.1.0"));
+    assert_eq!(updated.state, ToolState::Idle);
+    assert!(updated.checked_at.is_some());
+
+    // The version before outlives a restart of maxd.
+    let restarted = tools_at(None, db.clone(), search);
+    restarted.scan().await;
+    assert_eq!(claude(&restarted).previous.as_deref(), Some("2.1.0"));
+
+    assert_eq!(tools.roll_back(CLAUDE_HERE).await, ActionOutcome::Done);
+    claude_until(&tools, |info| {
+        info.version.as_deref() == Some("2.1.0") && info.previous.is_none()
+    })
+    .await;
+    tools.update_due().await;
+    assert_eq!(claude(&tools).version.as_deref(), Some("2.1.0"));
+    // Only that version is left out.
+    let now = Timestamp::now();
+    assert_eq!(tools.due(CLAUDE_HERE, now), None);
+    lock(&tools.known)
+        .latest
+        .insert(Tool::Claude, "2.3.0".into());
+    assert_eq!(tools.due(CLAUDE_HERE, now).as_deref(), Some("2.3.0"));
+    let again = tools.roll_back(CLAUDE_HERE).await;
+    assert!(matches!(again, ActionOutcome::Refused { .. }), "{again:?}");
+}
+
+#[tokio::test]
+async fn nothing_installs_by_itself_unless_its_mode_says_so_and_it_can() {
+    let (_dir, search) = home();
+    let tools = tools(search);
+    tools.check_latest().await;
+    tools.scan().await;
+    let now = Timestamp::now();
+    for mode in [CliUpdateMode::Ask, CliUpdateMode::Off] {
+        set_mode(&tools, mode);
+        assert_eq!(tools.due(CLAUDE_HERE, now), None, "{mode:?}");
+    }
+    set_mode(&tools, CliUpdateMode::Automatic);
+    assert!(tools.due(CLAUDE_HERE, now).is_some());
+
+    // An update runs.
+    tools.set_state(CLAUDE_HERE, ToolState::running("Updating".into()));
+    assert_eq!(tools.due(CLAUDE_HERE, now), None);
+    lock(&tools.known).states.clear();
+
+    // One that needs root or that something else installed.
+    let manual = ToolUpdate::Manual {
+        command: "claude update".into(),
+    };
+    lock(&tools.known).tools[0].update = manual;
+    assert_eq!(tools.due(CLAUDE_HERE, now), None);
+}
+
+/// How many notices of CLI updates the log has.
+async fn notices(tools: &Tools) -> u32 {
+    use maxhq_protocol::message::CLI_UPDATES_SINCE;
+    use maxhq_protocol::notices::NoticeCall;
+
+    let me = tools.hub.device().id;
+    let call = NoticeCall::List { limit: 20 };
+    match crate::notices::answer(tools.db.clone(), me, me, call, CLI_UPDATES_SINCE).await {
+        ActionOutcome::Notices { page } => page.total,
+        other => panic!("no notices: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn an_automatic_update_that_fails_says_so_once_and_waits_a_day() {
+    let (_dir, search) = home_with("echo 'no space left' >&2; exit 3");
+    let tools = tools(search);
+    tools.check_latest().await;
+    tools.scan().await;
+    tools.update_due().await;
+    let reason = "Update command exited with code 3: no space left";
+    let state = ToolState::Failed {
+        reason: reason.into(),
+    };
+    assert_eq!(claude(&tools).state, state);
+    assert_eq!(notices(&tools).await, 1);
+
+    let hours = |hours: u64| Timestamp(Timestamp::now().0 + hours * 60 * 60 * 1000);
+    assert_eq!(tools.due(CLAUDE_HERE, hours(23)), None);
+    assert!(tools.due(CLAUDE_HERE, hours(25)).is_some());
+    // The next version doesn't wait for it.
+    lock(&tools.known)
+        .latest
+        .insert(Tool::Claude, "2.3.0".into());
+    assert!(tools.due(CLAUDE_HERE, hours(0)).is_some());
+}
+
+#[tokio::test]
+async fn an_updater_content_with_an_older_version_is_no_failure() {
+    let (_dir, search) = home_with("echo 'Up to date'");
+    let tools = tools(search);
+    tools.check_latest().await;
+    tools.scan().await;
+    tools.update_due().await;
+    assert_eq!(claude(&tools).state, ToolState::Idle);
+    assert_eq!(notices(&tools).await, 0);
+    assert_eq!(tools.due(CLAUDE_HERE, Timestamp::now()), None, "it waits");
+
+    // Pressed by you, it says what became of it.
+    assert_eq!(tools.update(vec![CLAUDE_HERE]).await, ActionOutcome::Done);
+    claude_until(&tools, |info| {
+        matches!(&info.state, ToolState::Failed { reason } if reason.contains("still at version 2.1.0"))
+    })
+    .await;
+    assert_eq!(notices(&tools).await, 0);
+}
+
+#[tokio::test]
+async fn check_now_installs_what_it_finds() {
+    let (_dir, search) = home();
+    let tools = tools(search);
+    assert_eq!(tools.check_now().await, ActionOutcome::Done);
+    assert_eq!(claude(&tools).latest.as_deref(), Some("2.2.0"));
+    claude_until(&tools, |info| info.version.as_deref() == Some("2.2.0")).await;
+}
+
+#[tokio::test]
+async fn another_version_asks_the_cli_for_its_models_and_tells_the_manager() {
+    let (_dir, search) = home();
+    let tools = tools(search);
+    let mut commands = tools.hub.commands();
+    tools.check_latest().await;
+    tools.scan().await;
+    assert!(commands.try_recv().is_err(), "the first look is no change");
+    tools.update_due().await;
+    assert_eq!(
+        commands.try_recv().unwrap(),
+        HubCommand::CliChanged(Tool::Claude)
+    );
+    tools.scan().await;
+    assert!(commands.try_recv().is_err(), "nothing changed since");
+}
+
+#[tokio::test]
+async fn the_other_copies_of_a_cli_are_listed_once_each() {
+    let (_first, search) = home();
+    let (second, other) = home();
+    let links = second.path().join("links");
+    fs::create_dir_all(&links).unwrap();
+    let copy = Path::new(&other).join("claude");
+    std::os::unix::fs::symlink(&copy, links.join("claude")).unwrap();
+    let path = std::env::join_paths([&search, &other, &links.into_os_string()]).unwrap();
+    let tools = tools(path);
+    tools.scan().await;
+    let found = claude(&tools);
+    let first = Path::new(&search).join("claude");
+    assert_eq!(found.path.as_deref(), first.to_str());
+    assert_eq!(
+        found.others,
+        [ToolCopy {
+            path: copy.to_string_lossy().into_owned(),
+            version: Some("2.1.0".into()),
+        }]
+    );
+}
+
+#[tokio::test]
+async fn a_codex_maxhq_unpacked_updates_through_its_installer() {
+    let dir = TempDir::new();
+    // With links resolved, as a home folder's path is.
+    let home = fs::canonicalize(dir.path()).unwrap();
+    let layout = install::Layout::host(&home.to_string_lossy());
+    let kind = ToolKind::Agent { tool: Tool::Codex };
+    let release = PathBuf::from(layout.dir(&kind)).join("0.179.0");
+    fs::create_dir_all(&release).unwrap();
+    let binary = release.join("codex");
+    fs::write(&binary, "#!/bin/sh\necho codex-cli 0.179.0\n").unwrap();
+    fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+    let bin = PathBuf::from(layout.bin());
+    fs::create_dir_all(&bin).unwrap();
+    std::os::unix::fs::symlink(&binary, bin.join("codex")).unwrap();
+
+    let db = Db::open_in_memory().unwrap();
+    let tools = tools_at(Some(&home), db, bin.into_os_string());
+    let asked = Arc::new(Asked::default());
+    tools.set_installer(asked.clone());
+    tools.check_latest().await;
+    tools.scan().await;
+    let found = published(&tools).tools;
+    let codex = found.iter().find(|info| info.kind == kind).unwrap();
+    assert_eq!(codex.owner, ToolOwner::MaxHq);
+    assert_eq!(codex.update, ToolUpdate::Auto);
+    tools.update_due().await;
+    assert_eq!(
+        lock(&asked.calls).as_slice(),
+        [(kind, ToolPlace::Host, Some("2.2.0".into()), true)]
+    );
+}
+
+#[tokio::test]
+async fn a_cli_in_a_workspace_that_isnt_ours_is_refused() {
     let (_dir, search) = home();
     let tools = tools(search);
     let target = ToolTarget {
@@ -178,7 +436,7 @@ async fn a_pinned_container_cli_is_refused_rather_than_skipped() {
     };
     let outcome = tools.update(vec![target]).await;
     assert!(
-        matches!(&outcome, ActionOutcome::Refused { reason } if reason.contains("moves with maxd")),
+        matches!(&outcome, ActionOutcome::Refused { reason } if reason.contains("isn't one MaxHQ made")),
         "{outcome:?}"
     );
 }

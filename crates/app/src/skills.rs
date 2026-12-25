@@ -442,6 +442,7 @@ mod tests {
             missing_access: Default::default(),
             unmarked_work: Default::default(),
             read_other_agents: true,
+            every_project: false,
             dispatcher_acts: true,
             chat_gap_minutes: 30,
             reset_notice_hours: 24,
@@ -458,8 +459,10 @@ mod tests {
             repeat_alert_minutes: 10,
             gitlab_containers: Default::default(),
             saved_files: Default::default(),
+            clean_up: Default::default(),
             checkout_folder: None,
             cli_updates: Default::default(),
+            chatgpt_sessions: true,
         }
     }
 

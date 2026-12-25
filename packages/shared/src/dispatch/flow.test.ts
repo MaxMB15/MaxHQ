@@ -10,16 +10,22 @@ import type { ActionResult } from "../data/source";
 import { agent, NOW } from "../test/build";
 import { applySnapshot } from "../view/replica";
 
+import { type Draft, markedText } from "../pills/draft";
+
 import { conversationItems, isWorking } from "./conversation";
+import type { ReadyRequest } from "./files";
 import {
 	ask,
 	confirm,
 	createDispatchFlow,
 	dismiss,
 	type DispatchFlow,
+	draftFileKeys,
+	hasDraft,
 	hasPanel,
 	inUse,
 	setDraft,
+	setLoose,
 	shownPlan,
 	SIGN_IN_NOTE,
 	startOver,
@@ -121,6 +127,54 @@ describe("asking the dispatcher", () => {
 		setDraft(flow, "Ship it like \uFFFC", [PILL]);
 		await ask(flow, TARGET);
 		expect(calls).toEqual([[MAC, "Ship it like [Agent: Release notes]", CLAUDE, false, []]]);
+	});
+
+	it("waits for the files, sends them, and keeps what you typed meanwhile", async () => {
+		const { flow, calls } = replying({ status: "ok", data: { status: "done" } });
+		const file = (id: string): InlineRef => ({ type: "attachment", id });
+		setDraft(flow, "Fix \uFFFC", [file("a")]);
+		setLoose(flow, ["b"]);
+		expect(draftFileKeys(state(flow))).toEqual(["a", "b"]);
+		let ready: (request: ReadyRequest) => void = () => {};
+		const drafts: Draft[] = [];
+		const asked = ask(flow, {
+			...TARGET,
+			ready: (draft) => {
+				drafts.push(draft);
+				return new Promise((resolve) => (ready = resolve));
+			},
+		});
+		expect(state(flow)).toMatchObject({ busy: true, waiting: true });
+		// The file beside the text goes after it.
+		expect(markedText(drafts[0]!.segments)).toBe("Fix \uFFFC \uFFFC");
+		setDraft(flow, "Fix \uFFFC and the docs", [file("a")]);
+		const input = {
+			text: "Fix \uFFFC \uFFFC",
+			refs: [file("att-a"), file("att-b")],
+			attachments: ["att-a", "att-b"],
+		};
+		ready({ input });
+		expect(await asked).toBe(true);
+		expect(calls).toEqual([[MAC, input.text, CLAUDE, false, input.refs, input.attachments]]);
+		// The files went, and the words you added stay.
+		expect(state(flow)).toMatchObject({
+			busy: false,
+			waiting: false,
+			text: "Fix and the docs",
+			refs: [],
+			loose: [],
+		});
+	});
+
+	it("keeps the draft and its files when one can't be readied", async () => {
+		const { flow, calls } = replying({ status: "ok", data: { status: "done" } });
+		setLoose(flow, ["a"]);
+		expect(hasDraft(state(flow))).toBe(true);
+		const failure = "Couldn't attach a.png. Remove it, then send again.";
+		expect(await ask(flow, { ...TARGET, ready: async () => ({ failure }) })).toBe(false);
+		expect(state(flow)).toMatchObject({ busy: false, waiting: false, note: failure });
+		expect(state(flow).loose).toEqual(["a"]);
+		expect(calls).toEqual([]);
 	});
 
 	it("asks you to sign in when the Mac has no account for it", async () => {

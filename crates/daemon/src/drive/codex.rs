@@ -36,6 +36,7 @@ mod thread;
 // The session manager reads history through this.
 #[allow(unused_imports)]
 pub use history::History;
+pub(crate) use rpc::version_text as cli_version;
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -58,7 +59,7 @@ use serde_json::{json, Value};
 
 use crate::drive::{
     slash, Action, ActionKey, AttentionChange, ChildExit, Driver, Effects, Framing, HeldLine,
-    Launch, Login, LoginAuth, ToolDone, Write,
+    Keeper, Launch, Login, LoginAuth, ToolDone, Write,
 };
 use crate::observe::codex::rollout::CACHE_WARM;
 use crate::recipe;
@@ -1105,8 +1106,8 @@ impl Driver for CodexServer {
         self.settle(fx);
     }
 
-    fn can_release(&self, agent: AgentId) -> bool {
-        self.releasable(agent)
+    fn keeper(&self, agent: AgentId) -> Option<Keeper> {
+        self.kept_by(agent)
     }
 
     fn release(&mut self, agent: AgentId, fx: &mut Effects) {

@@ -577,6 +577,7 @@ mod tests {
                     },
                     managed: None,
                     clone: None,
+                    main: None,
                 }),
             },
             Change::Upsert {

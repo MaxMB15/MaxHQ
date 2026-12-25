@@ -72,6 +72,11 @@ pub enum NoticeKind {
     /// details. Since [`crate::message::CLI_UPDATES_SINCE`]; an older client
     /// gets none from the log.
     CliUpdate,
+    /// The device cleaned up after finished work, or found enough of it to
+    /// say so. It's about no agent: the title names the device and the
+    /// summary says what. Since [`crate::message::CLEAN_UP_SINCE`]; an older
+    /// client gets none from the log.
+    CleanUp,
 }
 
 /// One alert a device raised.

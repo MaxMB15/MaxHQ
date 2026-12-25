@@ -459,7 +459,7 @@ const TypedBlock = ({
 					<span aria-hidden className="text-subtle-foreground">
 						${" "}
 					</span>
-					{block.command}
+					<span data-find="plain">{block.command}</span>
 				</button>
 				<TypedChip />
 				{running ? (
@@ -701,7 +701,7 @@ const Block = ({
 					<span aria-hidden className="text-subtle-foreground">
 						${" "}
 					</span>
-					{block.command}
+					<span data-find="plain">{block.command}</span>
 				</span>
 				{state}
 				{running && block.awaited ? <AwaitedChip /> : null}

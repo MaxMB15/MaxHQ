@@ -61,6 +61,7 @@ describe("someCards", () => {
 		expect(someCards(view, "dev-mac")).toEqual({
 			sleep: true,
 			cursor: true,
+			chatgpt: true,
 			workspaces: false,
 			library: false,
 			network: false,
@@ -69,13 +70,18 @@ describe("someCards", () => {
 	});
 
 	it("gives a PC on a ported maxd its sleep and Cursor cards", () => {
-		expect(someCards(view, "dev-pc")).toMatchObject({ sleep: true, cursor: true });
+		expect(someCards(view, "dev-pc")).toMatchObject({
+			sleep: true,
+			cursor: true,
+			chatgpt: true,
+		});
 	});
 
 	it("gives an Incus host its workspaces, and what its maxd offers", () => {
 		expect(someCards(view, "dev-box")).toEqual({
 			sleep: false,
 			cursor: false,
+			chatgpt: false,
 			workspaces: true,
 			library: true,
 			network: true,

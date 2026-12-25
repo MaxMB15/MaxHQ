@@ -10,6 +10,8 @@ import { applySnapshot, type ViewState } from "../view/replica";
 
 import type { DeviceLoad } from "../data/source";
 import {
+	IN_WORKTREE,
+	worktreeOptions,
 	accountOptions,
 	balanceCandidates,
 	balanceNote,
@@ -551,7 +553,7 @@ describe("a worktree of its own", () => {
 		});
 	});
 
-	it("never puts a new agent in another agent's worktree by default, and tags it", () => {
+	it("never puts a new agent in another agent's worktree by default, and keeps it apart", () => {
 		const tree = "/Users/me/.maxhq/worktrees/MaxHQ/fix";
 		const view = treeView([
 			{
@@ -566,8 +568,11 @@ describe("a worktree of its own", () => {
 		]);
 		expect(resolve(view, choose({})).workspace?.id).toBe("ws-mac");
 		const options = workspaceOptions(view, "p1");
-		expect(options.at(-1)).toMatchObject({ value: "a-tree", detail: tree, tag: "Worktree" });
-		expect(options[0]?.tag).toBeUndefined();
+		expect(options.at(-1)?.value).toBe(IN_WORKTREE);
+		expect(options.some((o) => o.value === "a-tree")).toBe(false);
+		expect(worktreeOptions(view, "p1")).toMatchObject([
+			{ value: "a-tree", label: "fix", detail: tree },
+		]);
 		expect(resolve(view, choose({ workspace: "a-tree" })).workspace?.id).toBe("a-tree");
 	});
 });

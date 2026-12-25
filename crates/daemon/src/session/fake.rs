@@ -19,6 +19,7 @@ use maxhq_core::excerpt::{CONTEXT, PAGE};
 use maxhq_core::tools::{too_big, Call, Page, Read, Send, Target, Tool, MAX_VISUAL_BYTES};
 use maxhq_protocol::acp::AcpEnvValue;
 use maxhq_protocol::attention::AttentionEvent;
+use maxhq_protocol::clis::CliKeeper;
 use maxhq_protocol::guest::{FolderScan, ForkEnd, SessionFork, WorkAnswer, WorkStep, Worktree};
 use maxhq_protocol::ids::{
     AccountId, AcpAgentId, AgentId, AttachmentId, AttentionId, BootId, DeviceId, IdempotencyKey,
@@ -48,7 +49,8 @@ use super::holders::{
 use super::vendors::{History, Vendors, Wired};
 use crate::drive::{
     self, acp, cursor, local, Action, ActionKey, AttentionChange, ChildExit, Driver, Effects,
-    Framing, HeldLine, Login, Place, PlaceHost, Staged, ToolCall, ToolDone, ToolResult, Write,
+    Framing, HeldLine, Keeper, Login, Place, PlaceHost, Staged, ToolCall, ToolDone, ToolResult,
+    Write,
 };
 use crate::guest::worktree;
 use crate::power::{should_hold, Power};
@@ -636,6 +638,8 @@ pub struct Say {
     pub writes: Vec<String>,
     /// Rate limits.
     pub usage: Vec<(AccountId, Usage)>,
+    /// The CLI's version.
+    pub cli_version: Option<String>,
     /// Models.
     pub models: Vec<(AccountId, Vec<ModelChoice>)>,
     /// Asks for a tick this long from now.
@@ -1179,6 +1183,7 @@ impl Scripted {
             answers: None,
         }));
         fx.usage.extend(say.usage);
+        fx.cli_version = say.cli_version.or(fx.cli_version.take());
         fx.models.extend(say.models);
         fx.calls
             .extend(say.sends.into_iter().map(|(key, agent, paths)| ToolCall {
@@ -1417,8 +1422,13 @@ impl Driver for Scripted {
         self.turn_from
     }
 
-    fn can_release(&self, _agent: AgentId) -> bool {
-        !self.keeps && self.turn_from.is_none()
+    fn keeper(&self, _agent: AgentId) -> Option<Keeper> {
+        let by = match (self.turn_from, self.keeps) {
+            (Some(_), _) => CliKeeper::Turn,
+            (None, true) => CliKeeper::Command,
+            (None, false) => return None,
+        };
+        Some(Keeper::new(by, "the script"))
     }
 
     fn release(&mut self, agent: AgentId, _fx: &mut Effects) {

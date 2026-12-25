@@ -3,21 +3,27 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { Entity } from "../bindings";
+import type { DeviceId, Entity } from "../bindings";
 import { AWAY_BOX, BUILD_BOX, CLI_SCENARIO, OLD_BOX } from "../data/mock-clis";
 import { mockSource } from "../data/mock-source";
 import { DEVBOX, MAC, MHQ_WORKSPACE } from "../data/mock-view";
+import { type DeviceFields, deviceSettingsOf } from "../settings/device-settings";
 import { account, agent, NOW, workspace } from "../test/build";
 import { applySnapshot, type ViewState } from "../view/replica";
 import {
-	type CliRow,
+	checkedText,
+	cliDevice,
 	cliDevices,
+	cliModeChange,
+	type CliRow,
+	clisLine,
+	copyLines,
 	newerCli,
 	oldCliNote,
-	withCliMode,
-	withRestartIdle,
+	restartIdleChange,
+	rollBackQuestion,
 } from "./clis";
-import { updatableTools } from "./update-view";
+import { planUpdate, updatableTools } from "./update-view";
 
 /** The sample data with a device in every state a CLI can be in. */
 const sample = async (): Promise<ViewState> => {
@@ -77,7 +83,12 @@ describe("the CLIs on every device", () => {
 		expect(says(DEVBOX)).toEqual([
 			["Claude", "ask", "behind", "2.1.358 is out"],
 			["Codex", "automatic", "quiet", "Skips 0.180.0, which you rolled back from"],
-			["Claude in mhq-maxhq", "ask", "failed", "The update took longer than 5 minutes"],
+			[
+				"Claude in mhq-maxhq",
+				"ask",
+				"failed",
+				"The update took longer than 5 minutes. 2.1.358 is out.",
+			],
 			["Codex in mhq-maxhq", "automatic", "busy", "Checking the download"],
 		]);
 		expect(says(BUILD_BOX)).toEqual([
@@ -153,23 +164,103 @@ describe("the CLIs on every device", () => {
 	});
 });
 
-describe("changing how a CLI updates", () => {
-	it("saves the mode where maxd has modes, and ticks where it doesn't", async () => {
+describe("what Settings and the sidebar say of them", () => {
+	it("counts the CLIs that wait for you, and leaves out those that update by themselves", async () => {
 		const view = await sample();
-		const off = withCliMode(view, DEVBOX, "claude", "off");
-		expect(off.cli_updates).toMatchObject({ claude: "off", codex: "automatic" });
-		// maxd derives the ticks, so they go along unchanged.
-		expect(off.tool_updates).toEqual(["claude", "codex"]);
-		expect(withCliMode(view, OLD_BOX, "codex", "ask").tool_updates).toEqual([
-			"claude",
-			"codex",
+		// Codex on Mac, both Claudes on devbox and both CLIs on old-box, as the sidebar counts.
+		expect(clisLine(view)).toBe("5 CLIs are behind");
+		expect(planUpdate(view, null, null).summary).toBe("5 CLIs, 2 by hand");
+		const current = edited(view, (e) =>
+			e.entity === "device_tools"
+				? {
+						...e,
+						tools: e.tools.map((tool) => ({
+							...tool,
+							latest: tool.version,
+							state: { type: "idle" as const },
+						})),
+					}
+				: e
+		);
+		expect(clisLine(current)).toBe("All up to date");
+		expect(clisLine(applySnapshot({ seq: 1, entities: [] }))).toBe(
+			"No device reports its CLIs yet"
+		);
+	});
+
+	it("puts the CLIs you update by hand in the plan, until you hide that version", async () => {
+		const view = await sample();
+		const plan = planUpdate(view, null, null);
+		expect(plan.byHand.map(({ label, where, command }) => [label, where, command])).toEqual([
+			["Codex", "Mac", "brew upgrade codex"],
+			// Its maxd has only ticks, and you never ticked it.
+			["Codex", "old-box", null],
 		]);
-		expect(withCliMode(view, OLD_BOX, "claude", "off").tool_updates).toEqual([]);
+		// build-box's Claude updates by itself, and its Codex is off.
+		expect(plan.rows.map((row) => [row.label, row.tools])).toEqual([
+			["devbox", ["Claude", "Claude in mhq-maxhq"]],
+			["old-box", ["Claude"]],
+		]);
+		expect(plan.summary).toBe("5 CLIs, 2 by hand");
+		const hidden = new Set(plan.byHand.map(({ key }) => key));
+		expect(planUpdate(view, null, null, hidden).summary).toBe("Update 3 CLIs");
+	});
+
+	it("says when they were checked, where the copies are and what a roll back does", async () => {
+		const mac = deviceOf(await sample(), MAC);
+		expect(checkedText(mac, NOW)).toBe("Checked 24 min ago");
+		const claude = mac.rows[0]!;
+		expect(copyLines(claude)).toEqual([
+			"Agents run /Users/dev/.local/bin/claude (2.1.358)",
+			"/opt/homebrew/bin/claude (2.1.340)",
+			"/usr/local/bin/claude",
+		]);
+		expect(rollBackQuestion(claude, "Mac")).toEqual({
+			title: "Roll Claude back to 2.1.352?",
+			detail: "Mac goes back to the version before its last update. 2.1.358 won't install by itself again, but the version after it will.",
+			action: "Roll back",
+		});
+	});
+});
+
+describe("changing how a CLI updates", () => {
+	const picked = (view: ViewState, device: DeviceId, change: Partial<DeviceFields>) => ({
+		...deviceSettingsOf(view, device),
+		...change,
+	});
+
+	it("saves the mode with its ticks where maxd has modes, and ticks where it doesn't", async () => {
+		const view = await sample();
+		const devbox = deviceSettingsOf(view, DEVBOX);
+		const off = cliModeChange(devbox, true, "claude", "off");
+		expect(off.cli_updates).toMatchObject({ claude: "off", codex: "automatic" });
+		// As maxd works them out, so what it reports back is what was sent.
+		expect(off.tool_updates).toEqual(["codex"]);
+		const old = deviceSettingsOf(view, OLD_BOX);
+		expect(cliModeChange(old, false, "codex", "ask")).toEqual({
+			tool_updates: ["claude", "codex"],
+		});
+		expect(cliModeChange(old, false, "claude", "off")).toEqual({ tool_updates: [] });
+	});
+
+	it("builds a second pick on the first, before the device answers either", async () => {
+		const view = await sample();
+		const first = picked(
+			view,
+			DEVBOX,
+			cliModeChange(deviceSettingsOf(view, DEVBOX), true, "claude", "off")
+		);
+		const second = { ...first, ...cliModeChange(first, true, "codex", "ask") };
+		expect(second.cli_updates).toMatchObject({ claude: "off", codex: "ask" });
+		expect(second.tool_updates).toEqual(["codex"]);
+		// The page shows both while the view still has neither.
+		const { rows } = cliDevice(view, DEVBOX, "devbox", second);
+		expect(rows.map((row) => row.mode)).toEqual(["off", "ask", "off", "ask"]);
 	});
 
 	it("saves when idle agents move, and keeps the rest", async () => {
-		const fields = withRestartIdle(await sample(), DEVBOX, 0);
-		expect(fields.cli_updates).toEqual({
+		const devbox = deviceSettingsOf(await sample(), DEVBOX);
+		expect(restartIdleChange(devbox, 0).cli_updates).toEqual({
 			claude: "ask",
 			codex: "automatic",
 			restart_idle_minutes: 0,
@@ -182,7 +273,11 @@ describe("changing how a CLI updates", () => {
 		const before = applySnapshot(await source.snapshot());
 		await source.setDeviceSettings({
 			device: DEVBOX,
-			...withCliMode(before, DEVBOX, "claude", "off"),
+			...picked(
+				before,
+				DEVBOX,
+				cliModeChange(deviceSettingsOf(before, DEVBOX), true, "claude", "off")
+			),
 		});
 		const after = applySnapshot(await source.snapshot());
 		expect(rowOf(after, DEVBOX, "Claude").canUpdate).toBe(false);

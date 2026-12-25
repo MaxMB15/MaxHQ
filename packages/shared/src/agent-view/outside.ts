@@ -5,6 +5,8 @@
 // MaxHQ only follows along, until you take it over: MaxHQ then stops the
 // CLI there, now or once its turn ends. Once it ends, the session can
 // continue here.
+// Codex often runs it in a server that serves other sessions too, which
+// MaxHQ can't stop for this one, so then you close it there yourself.
 // A sub-agent runs inside its lead's CLI, so taking it over takes over the
 // lead at the top of its tree. Once that lead continues in MaxHQ, the
 // sub-agent's view points there.
@@ -89,6 +91,31 @@ export const MANUAL_NOTE: readonly NotePart[] = [
 	},
 ];
 
+/** Why Continue in MaxHQ waits while a Codex server runs the session. */
+const SERVED_WAIT_NOTE: readonly NotePart[] = [
+	{
+		get text() {
+			return t(
+				"Turns on once you close the session there and Codex lets go of it, which can take a few minutes. A session can only run in one place at a time."
+			);
+		},
+	},
+];
+
+/**
+ * Whether the Codex session `agent` leads runs in a server that serves
+ * others too: the one terminals share, an editor's or the ChatGPT app's.
+ * `maxd` then names no process, since stopping it would end them all.
+ */
+export const isServed = (agent: Agent): boolean =>
+	agent.vendor === "codex" &&
+	agent.control === "observed" &&
+	agent.parent === null &&
+	agent.link.state === "live" &&
+	// A container's sessions name neither an account nor a process.
+	agent.account !== null &&
+	agent.pid === null;
+
 const FOLLOWS =
 	" in a terminal. Answer it and send messages in that terminal. This view follows along.";
 
@@ -157,6 +184,20 @@ export const outsideNote = (
 	}
 	const cli = CLI[agent.vendor];
 	const on = place ? t(" on {{value1}}", { value1: place }) : "";
+	if (isServed(agent))
+		return {
+			ended: false,
+			title: t("Open in Codex{{on}}. Read only here.", { on }),
+			body: [
+				{
+					text: t(
+						"{{error}}It's open in a terminal, an editor or the ChatGPT app. Answer it and send messages there. This view follows along.",
+						{ error }
+					),
+				},
+			],
+			wait: SERVED_WAIT_NOTE,
+		};
 	const started: NotePart[] = cli
 		? [{ text: t("{{error}}Started with ", { error: error }) }, { text: cli, code: true }]
 		: [{ text: t("{{error}}Started", { error: error }) }];
@@ -181,8 +222,8 @@ export const useContinueHere = (source: DataSource, agent: AgentId): [SendState,
 
 /**
  * Whether MaxHQ can stop the CLI in the terminal to take `agent` over: a
- * Claude or Codex session running there, on a reachable `maxd` whose
- * `protocol` knows how. Null when the view has no link for it.
+ * Claude or Codex session running there on its own, on a reachable `maxd`
+ * whose `protocol` knows how. Null when the view has no link for it.
  */
 export const canTakeOver = (
 	agent: Agent,
@@ -195,6 +236,7 @@ export const canTakeOver = (
 	agent.activity.state !== "not_accessible" &&
 	link?.state !== "unreachable" &&
 	(agent.vendor === "claude" || agent.vendor === "codex") &&
+	!isServed(agent) &&
 	protocol !== null &&
 	protocol >= TAKE_OVER_SINCE;
 
@@ -271,6 +313,7 @@ export const outsideOffer = (
 				"The session this sub-agent ran in left the terminal. Continue it here from its lead."
 			)
 		);
+	if (isServed(lead)) return { kind: "off", button: "take_over", why: SERVED_WAIT_NOTE };
 	if (lead.vendor !== "claude" && lead.vendor !== "codex")
 		return off(t("MaxHQ can take over only Claude and Codex sessions from a terminal."));
 	return off(t("Taking over needs a newer maxd on {{device}}.", { device }));

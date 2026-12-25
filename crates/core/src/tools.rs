@@ -32,9 +32,11 @@ pub mod dispatch;
 pub mod guide;
 pub mod leases;
 pub mod notes;
+pub mod projects;
 pub mod pulls;
 pub mod status;
 pub mod tasks;
+pub mod worktrees;
 
 /// The MCP server's name, which Claude Code puts before each tool's name.
 pub const SERVER: &str = "maxhq";
@@ -54,7 +56,8 @@ pub const CODEX_PREFIX: &str = "maxhq_";
 const CODEX_NAMESPACE: &str = "MaxHQ's tools: agents on this and other devices, moving \
     yourself to another device, notes, \
     scheduled tasks, pull requests, leased test machines, sending and opening files, \
-    showing a chart, diagram or mockup as a visual, reading a command the user ran, and \
+    showing a chart, diagram or mockup as a visual, reading a command the user ran, adding a \
+    project the user asked you to make or open to their sidebar, and \
     asking the user to do something \
     outside the chat.";
 
@@ -89,7 +92,10 @@ pub const INSTRUCTIONS: &str = "Drive a test machine you lease with the lease to
     dev server or watcher left running for the user. To tell the user something while you \
     keep working, use post_update. When the user has to do something outside the chat, such \
     as plug in a phone or give you an address or a password, ask with request_action. When \
-    the user asks you to move to another device, use move_agent.";
+    the user asks you to move to another device, use move_agent. When you make or open a \
+    project they asked for, put it in their sidebar with add_project. Once the work in a git \
+    worktree you made is merged, remove it with git worktree remove, or name it with \
+    worktree_done when you can't.";
 
 /// What every vendor's agent reads about writing a reply, unless its
 /// device's [`agent_guidance`](maxhq_protocol::model::DeviceSettings)
@@ -235,11 +241,15 @@ pub enum Tool {
     RequestAction,
     /// Reads a command the user ran with `!` and sent the agent.
     ReadCommand,
+    /// Puts a project the user asked for in their sidebar.
+    AddProject,
+    /// Says the agent is done with a git worktree it made.
+    WorktreeDone,
 }
 
 impl Tool {
     /// Every tool, in the order the CLI lists them.
-    pub const ALL: [Tool; 35] = [
+    pub const ALL: [Tool; 37] = [
         Tool::SendAttachments,
         Tool::OpenFile,
         Tool::ShowVisual,
@@ -275,6 +285,8 @@ impl Tool {
         Tool::PostUpdate,
         Tool::RequestAction,
         Tool::ReadCommand,
+        Tool::AddProject,
+        Tool::WorktreeDone,
     ];
 
     /// The notes tools.
@@ -318,7 +330,7 @@ impl Tool {
     /// with a note to save one to. Where each change is called,
     /// [`admin::risk`] decides whether it runs at once or joins the plan.
     /// Nothing here leases or changes a project's files.
-    pub const DISPATCHER: [Tool; 25] = [
+    pub const DISPATCHER: [Tool; 26] = [
         Tool::ReadAgent,
         Tool::ListTargets,
         Tool::ListAgents,
@@ -339,6 +351,7 @@ impl Tool {
         Tool::ManageTask,
         Tool::ManageDevice,
         Tool::ManagePermission,
+        Tool::AddProject,
         // The guide, for how-to questions.
         Tool::SearchGuide,
         Tool::ReadGuide,
@@ -465,9 +478,13 @@ impl Tool {
 
     /// Whether the tool is between the user and the agent that calls it, so
     /// it needs no permission, and no key outside MaxHQ gets it: asking
-    /// for an action, and reading a command the user ran.
+    /// for an action, reading a command the user ran, adding a project the
+    /// user asked for to their sidebar, and saying a worktree is done with.
     fn is_for_the_caller(self) -> bool {
-        matches!(self, Tool::RequestAction | Tool::ReadCommand)
+        matches!(
+            self,
+            Tool::RequestAction | Tool::ReadCommand | Tool::AddProject | Tool::WorktreeDone
+        )
     }
 
     /// Whether the tool shows the user something on the caller's own
@@ -575,6 +592,8 @@ impl Tool {
             Tool::PostUpdate => "post_update",
             Tool::RequestAction => "request_action",
             Tool::ReadCommand => "read_command",
+            Tool::AddProject => "add_project",
+            Tool::WorktreeDone => "worktree_done",
         }
     }
 
@@ -617,6 +636,8 @@ impl Tool {
             Tool::ReadAgent => "Read an agent",
             Tool::RequestAction => actions::TITLE,
             Tool::ReadCommand => commands::TITLE,
+            Tool::AddProject => projects::TITLE,
+            Tool::WorktreeDone => worktrees::TITLE,
             tool if tool.guides() => guide::title(tool),
             tool if tool.administers() => admin::title(tool),
             tool if tool.dispatches() => dispatch::title(tool),
@@ -691,6 +712,8 @@ impl Tool {
             }
             Tool::RequestAction => actions::DESCRIPTION,
             Tool::ReadCommand => commands::DESCRIPTION,
+            Tool::AddProject => projects::DESCRIPTION,
+            Tool::WorktreeDone => worktrees::DESCRIPTION,
             tool if tool.guides() => guide::description(tool),
             tool if tool.administers() => admin::description(tool),
             tool if tool.dispatches() => dispatch::description(tool),
@@ -822,6 +845,8 @@ impl Tool {
             }),
             Tool::RequestAction => actions::input_schema(),
             Tool::ReadCommand => commands::input_schema(),
+            Tool::AddProject => projects::input_schema(),
+            Tool::WorktreeDone => worktrees::input_schema(),
             tool if tool.guides() => guide::input_schema(tool),
             tool if tool.administers() => admin::input_schema(tool),
             tool if tool.dispatches() => dispatch::input_schema(tool),
@@ -904,6 +929,8 @@ impl Tool {
             Tool::ReadAgent => read(arguments).map(Call::ReadAgent),
             Tool::RequestAction => actions::parse(arguments),
             Tool::ReadCommand => commands::parse(arguments),
+            Tool::AddProject => projects::parse(arguments),
+            Tool::WorktreeDone => worktrees::parse(arguments),
             tool if tool.guides() => guide::parse(tool, arguments),
             tool if tool.administers() => admin::parse(tool, arguments),
             tool if tool.dispatches() => dispatch::parse(tool, arguments),
@@ -985,6 +1012,13 @@ pub enum Call {
     RequestAction(actions::ActionCall),
     /// Read a command the user ran, or list them.
     ReadCommand(commands::ReadCommand),
+    /// Put a folder's project in the user's sidebar.
+    AddProject {
+        /// The folder, as the agent named it.
+        folder: String,
+    },
+    /// Say these worktrees are done with, by their folders.
+    WorktreeDone(Vec<String>),
 }
 
 impl Call {
@@ -1043,6 +1077,8 @@ impl Call {
             Call::PostUpdate(_) => Tool::PostUpdate,
             Call::RequestAction(_) => Tool::RequestAction,
             Call::ReadCommand(_) => Tool::ReadCommand,
+            Call::AddProject { .. } => Tool::AddProject,
+            Call::WorktreeDone(_) => Tool::WorktreeDone,
         }
     }
 
@@ -1081,7 +1117,9 @@ impl Call {
             | Call::WaitOn(_)
             | Call::PostUpdate(_)
             | Call::RequestAction(_)
-            | Call::ReadCommand(_) => None,
+            | Call::ReadCommand(_)
+            | Call::AddProject { .. }
+            | Call::WorktreeDone(_) => None,
             Call::ReadAgent(read) => read.device,
             Call::ListTargets(device) => *device,
             Call::ListAgents(list) => list.device,

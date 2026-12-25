@@ -8,12 +8,14 @@
 
 //! Running an agent CLI's update command.
 
+use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use maxhq_core::cli_versions;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
 use super::defs::{self, Def};
@@ -29,6 +31,57 @@ const PROGRESS_MAX_CHARS: usize = 200;
 const PROGRESS_EVERY: Duration = Duration::from_secs(1);
 /// How long `--version` may take afterward.
 const VERSION_WAIT: Duration = Duration::from_secs(10);
+
+/// Why a CLI didn't end up on the version it should.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum UpdateError {
+    /// Another update holds its lock.
+    #[error("An update is already running.")]
+    Busy,
+    /// The update went through and left it on another version. The CLI's own
+    /// updater can follow a slower channel than the registry's newest, and
+    /// Homebrew can take a day to have a release.
+    #[error("The update finished, but {binary} is still at version {version}.")]
+    Still {
+        /// The CLI's command.
+        binary: &'static str,
+        /// The version it's on.
+        version: String,
+    },
+    /// Anything else, in words.
+    #[error("{0}")]
+    Failed(String),
+}
+
+/// The version an update should leave a CLI on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Goal {
+    /// This version or a newer one, or whichever is newest when none is
+    /// known.
+    Newest(Option<String>),
+    /// This version and no other.
+    Exactly(String),
+}
+
+impl Goal {
+    /// Checks that `def` is on a `version` this goal takes.
+    pub fn check(&self, def: &Def, version: &str) -> Result<(), UpdateError> {
+        let met = match self {
+            Goal::Newest(latest) => {
+                let older = |latest| cli_versions::compare(version, latest) == Some(Ordering::Less);
+                !latest.as_deref().is_some_and(older)
+            }
+            Goal::Exactly(wanted) => version == wanted,
+        };
+        match met {
+            true => Ok(()),
+            false => Err(UpdateError::Still {
+                binary: def.binary,
+                version: version.to_owned(),
+            }),
+        }
+    }
+}
 
 /// How an update command ended.
 #[derive(Debug, Default)]
@@ -263,42 +316,35 @@ pub async fn read_version(def: &Def, binary: &Path) -> Option<String> {
 }
 
 /// Updates one CLI: takes the command's lock, runs it, then checks the
-/// version `binary` reports. Gives the new version, or why it failed.
+/// version `binary` reports against `goal`. Gives the new version, or why
+/// it failed.
 pub async fn update(
     def: &Def,
     command: &Command,
     binary: &Path,
-    latest: Option<&str>,
+    goal: &Goal,
     locks: &Locks,
     timeout: Duration,
     progress: &(dyn Fn(String) + Send + Sync),
-) -> Result<String, String> {
+) -> Result<String, UpdateError> {
     let Some(_held) = locks.take(&command.lock) else {
-        return Err("An update is already running.".to_owned());
+        return Err(UpdateError::Busy);
     };
     let ran = run(command, timeout, progress).await.map_err(|err| {
-        format!(
+        UpdateError::Failed(format!(
             "Couldn't run the update command {}: {err}",
             command.display()
-        )
+        ))
     })?;
     if !ran.success() {
-        return Err(failure_message(&ran));
+        return Err(UpdateError::Failed(failure_message(&ran)));
     }
     progress("Checking the installed version".to_owned());
     let Some(version) = read_version(def, binary).await else {
-        return Err("The update finished, but MaxHQ couldn't read the new version.".to_owned());
+        let reason = "The update finished, but MaxHQ couldn't read the new version.";
+        return Err(UpdateError::Failed(reason.to_owned()));
     };
-    let behind = latest
-        .and_then(crate::recipe::steps::Version::parse)
-        .zip(crate::recipe::steps::Version::parse(&version))
-        .is_some_and(|(latest, now)| !now.at_least(latest));
-    if behind {
-        return Err(format!(
-            "The update finished, but {} is still at version {version}.",
-            def.binary
-        ));
-    }
+    goal.check(def, &version)?;
     Ok(version)
 }
 
@@ -348,13 +394,13 @@ mod tests {
             &CLAUDE,
             &update_command(&binary),
             &binary,
-            None,
+            &Goal::Newest(None),
             &Locks::default(),
             Duration::from_millis(200),
             &quiet,
         )
         .await;
-        assert_eq!(result, Err("Update timed out.".to_owned()));
+        assert_eq!(result, Err(UpdateError::Failed("Update timed out.".into())));
     }
 
     #[tokio::test]
@@ -380,7 +426,7 @@ mod tests {
             &CLAUDE,
             &update_command(&binary),
             &binary,
-            None,
+            &Goal::Newest(None),
             &Locks::default(),
             UPDATE_TIMEOUT,
             &quiet,
@@ -388,7 +434,9 @@ mod tests {
         .await;
         assert_eq!(
             result,
-            Err("Update command exited with code 3: no space left".to_owned())
+            Err(UpdateError::Failed(
+                "Update command exited with code 3: no space left".into()
+            ))
         );
     }
 
@@ -400,16 +448,28 @@ mod tests {
             &CLAUDE,
             &update_command(&binary),
             &binary,
-            Some("2.2.0"),
+            &Goal::Newest(Some("2.2.0".into())),
             &Locks::default(),
             UPDATE_TIMEOUT,
             &quiet,
         )
         .await;
         assert_eq!(
-            result,
-            Err("The update finished, but claude is still at version 2.1.0.".to_owned())
+            result.unwrap_err().to_string(),
+            "The update finished, but claude is still at version 2.1.0."
         );
+    }
+
+    #[test]
+    fn a_goal_takes_a_newer_version_only_when_it_asks_for_the_newest() {
+        let newest = Goal::Newest(Some("2.2.0".into()));
+        assert_eq!(newest.check(&CLAUDE, "2.2.0"), Ok(()));
+        assert_eq!(newest.check(&CLAUDE, "2.10.0"), Ok(()));
+        assert!(newest.check(&CLAUDE, "2.1.99").is_err());
+        assert_eq!(Goal::Newest(None).check(&CLAUDE, "2.1.0"), Ok(()));
+        let back = Goal::Exactly("2.1.0".into());
+        assert_eq!(back.check(&CLAUDE, "2.1.0"), Ok(()));
+        assert!(back.check(&CLAUDE, "2.2.0").is_err());
     }
 
     #[tokio::test]
@@ -429,7 +489,7 @@ mod tests {
             &CLAUDE,
             &update_command(&binary),
             &binary,
-            Some("2.2.0"),
+            &Goal::Newest(Some("2.2.0".into())),
             &Locks::default(),
             UPDATE_TIMEOUT,
             &progress,

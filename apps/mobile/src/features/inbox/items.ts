@@ -3,7 +3,8 @@
 
 // The agent list's entries, top to bottom: what waits for an answer, the
 // search, then each group under its heading with its notes, its runs and its
-// agents, and the shelves at the end. The screen draws one row for each.
+// agents, one row that holds the other places agents ran in, and the shelves
+// at the end. The screen draws one row for each.
 
 import { t } from "@maxhq/shared/i18n";
 
@@ -18,6 +19,8 @@ import type {
 } from "@maxhq/shared/bindings";
 import { skillProposals } from "@maxhq/shared/skills/library";
 import { openAdmissions } from "@maxhq/shared/ui/admission";
+import { addedLine } from "@maxhq/shared/ui/hide-project";
+import { OTHER_PLACES } from "@maxhq/shared/ui/rows";
 import { openRunReviews } from "@maxhq/shared/run-gates/answer";
 import { openRunGates } from "@maxhq/shared/run-gates/gates";
 import { inboxList, type InboxRow } from "@maxhq/shared/view/inbox-list";
@@ -57,6 +60,23 @@ export type InboxItem =
 			readonly project: Project | null;
 			/** Whether you hid the project, which shows while an agent calls it back. */
 			readonly hidden: boolean;
+			/** Whether it's one of the other places rather than a project of yours. */
+			readonly other: boolean;
+	  }
+	| {
+			readonly kind: "added";
+			readonly key: string;
+			readonly project: Project;
+			/** Who added it for you, such as "Added by Release checklist". */
+			readonly line: string;
+	  }
+	| {
+			readonly kind: "others";
+			readonly key: string;
+			/** How many places it holds, and how many agents there work or need you. */
+			readonly count: number;
+			readonly working: number;
+			readonly open: boolean;
 	  }
 	| { readonly kind: "row"; readonly key: string; readonly row: InboxRow }
 	| {
@@ -90,6 +110,7 @@ export type InboxItem =
 
 /** The key of the entry that opens the settled agents. */
 export const SETTLED = "settled";
+
 /**
  * The list's entries: the groups you closed show only their heading,
  * unless the filter has words, which opens them all.
@@ -125,7 +146,8 @@ export const inboxItems = (
 		rows: readonly InboxRow[],
 		older: readonly InboxRow[],
 		project: ProjectId | null = null,
-		hidden = false
+		hidden = false,
+		other = false
 	) => {
 		const notes = project ? notesEntry(view, project, remoteNotesReach(view, project)) : null;
 		const runs = project ? projectRuns(view, project) : [];
@@ -139,8 +161,12 @@ export const inboxItems = (
 			open,
 			project: project ? (view.tables.project.get(project) ?? null) : null,
 			hidden,
+			other,
 		});
 		if (!open) return;
+		const line = project && !other ? addedLine(view, project, now) : null;
+		const added = project && line ? view.tables.project.get(project) : undefined;
+		if (added && line) items.push({ kind: "added", key: `added:${key}`, project: added, line });
 		if (project && notes) items.push({ kind: "notes", key: `n:${key}`, project, ...notes });
 		if (project && runs.length > 0) {
 			items.push({ kind: "workflows", key: `w:${key}`, project, ...workflowsEntry(runs) });
@@ -160,6 +186,20 @@ export const inboxItems = (
 	};
 	group("pinned", t("Pinned"), list.pinned, []);
 	for (const g of list.groups) group(g.key, g.name, g.rows, g.older, g.project, g.hidden);
+	if (list.others.length > 0) {
+		const open = filtering || shown.has(OTHER_PLACES);
+		items.push({
+			kind: "others",
+			key: OTHER_PLACES,
+			count: list.others.length,
+			working: list.othersWorking,
+			open,
+		});
+		if (open) {
+			for (const g of list.others)
+				group(g.key, g.name, g.rows, g.older, g.project, g.hidden, true);
+		}
+	}
 	if (list.hidden.length > 0) {
 		items.push({ kind: "hidden", key: "hidden", projects: list.hidden });
 	}

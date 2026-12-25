@@ -8,6 +8,10 @@
 //! state file when that's under an hour old, and runs the usage probe when
 //! it isn't. Checks run every 5 minutes and whenever a client sends
 //! `RefreshUsage`.
+//!
+//! The probe also lists the CLI's models, so a new one shows before any
+//! agent starts. The first check runs it for that, and so does the first
+//! after another version of the CLI is installed.
 
 mod cache;
 mod cli;
@@ -16,15 +20,17 @@ mod windows;
 use std::time::Duration;
 
 use maxhq_protocol::ids::DeviceId;
-use maxhq_protocol::model::{Account, LoginKind, Usage, UsageFailure, Vendor};
+use maxhq_protocol::model::{Account, LoginKind, Tool, Usage, UsageFailure, Vendor};
 use maxhq_protocol::state::{Change, Entity};
 use maxhq_protocol::time::Timestamp;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::MissedTickBehavior;
 
 use crate::hub::{Command, Hub};
+use crate::model_lists::ModelList;
 use crate::observe::claude::config::{self, ConfigDir};
-use cli::{Auth, Cli, Identity};
+use crate::observe::once_found;
+use cli::{Auth, Cli, Identity, Probed};
 
 pub use cli::is_probe;
 
@@ -35,12 +41,9 @@ const EVERY: Duration = Duration::from_secs(5 * 60);
 const LABEL: &str = "Claude";
 
 /// Keeps this vendor's account entities current until the process exits.
-/// Returns at once when this device has no Claude config folder.
+/// It waits while this device has no Claude config folder yet.
 pub async fn run(hub: Hub) {
-    let configs = config::config_dirs();
-    if configs.is_empty() {
-        return;
-    }
+    let configs = once_found(config::config_dirs).await;
     let mut commands = hub.commands();
     let device = hub.device().id;
     let mut logins: Vec<Login> = configs
@@ -58,8 +61,14 @@ pub async fn run(hub: Hub) {
             _ = tick.tick() => Some(None),
             command = commands.recv(), if listening => match command {
                 Ok(Command::RefreshUsage(account)) => Some(account),
+                Ok(Command::CliChanged(Tool::Claude)) => {
+                    for login in &mut logins {
+                        login.listed = false;
+                    }
+                    Some(None)
+                }
                 // Claude banks no resets to list.
-                Ok(Command::UsageOpened) => None,
+                Ok(Command::UsageOpened | Command::CliChanged(_)) => None,
                 // Requests went missing, and checking every login covers them.
                 Err(RecvError::Lagged(_)) => Some(None),
                 Err(RecvError::Closed) => {
@@ -75,7 +84,10 @@ pub async fn run(hub: Hub) {
         let claude = Cli::find();
         for login in &mut logins {
             if wanted.is_none_or(|id| id == login.account.id) {
-                login.check(claude.as_ref(), Timestamp::now()).await;
+                let models = login.check(claude.as_ref(), Timestamp::now()).await;
+                if let Some(models) = models {
+                    hub.set_models(login.account.id, models);
+                }
                 hub.apply([login.change()]);
             }
         }
@@ -88,6 +100,8 @@ struct Login {
     config: ConfigDir,
     /// The account as the hub has it.
     account: Account,
+    /// Whether the CLI installed now was asked for its models.
+    listed: bool,
 }
 
 impl Login {
@@ -112,7 +126,11 @@ impl Login {
             reset_notice: None,
             models_version: None,
         };
-        Self { config, account }
+        Self {
+            config,
+            account,
+            listed: false,
+        }
     }
 
     /// The change that puts this account in the hub.
@@ -123,47 +141,62 @@ impl Login {
     }
 
     /// Checks who's logged in and reads the usage, running `claude` when
-    /// there's one to run. `now` is when the check started.
-    async fn check(&mut self, claude: Option<&Cli>, now: Timestamp) {
-        let result = self.read(claude, now).await;
+    /// there's one to run. `now` is when the check started. Gives the
+    /// models the CLI listed, when it was asked.
+    async fn check(&mut self, claude: Option<&Cli>, now: Timestamp) -> Option<ModelList> {
+        let Probed { usage, models } = self.read(claude, now).await;
         let failed_at = Timestamp::now();
-        if let Err(reason) = &result {
+        if let Err(reason) = &usage {
             tracing::debug!(%reason, config = %self.config.path.display(), "a Claude usage check failed");
         }
-        record(&mut self.account, result, failed_at);
+        record(&mut self.account, usage, failed_at);
+        models
     }
 
     /// The usage of this login: the cached reading when it's fresh, and the
-    /// probe's otherwise.
-    async fn read(&mut self, claude: Option<&Cli>, now: Timestamp) -> Result<Usage, String> {
+    /// probe's otherwise. The probe runs for the models too, until it
+    /// answered once.
+    async fn read(&mut self, claude: Option<&Cli>, now: Timestamp) -> Probed {
         if let Some(claude) = claude {
             match claude.auth_status(&self.config).await {
                 Ok(Auth::LoggedIn(identity)) => self.identify(identity),
                 Ok(Auth::LoggedOut) => {
                     self.identify(Identity::default());
-                    return Err("logged out".to_owned());
+                    return Probed::failed("logged out".to_owned());
                 }
                 // Who's logged in stays as last read, and the usage can
                 // still be read.
                 Err(reason) => tracing::debug!(%reason, "couldn't read a Claude login"),
             }
         }
-        if let Ok(state) = tokio::fs::read(&self.config.state_file).await
-            && let Some(usage) = cache::cached(&state, now)
-        {
-            return Ok(usage);
-        }
-        let Some(claude) = claude else {
-            return Err("claude not found".to_owned());
-        };
-        match claude.probe(&self.config).await {
-            Ok(usage) => Ok(usage),
-            // Decision P-4: a failed check tries again at once.
-            Err(reason) => {
-                tracing::debug!(%reason, "the Claude usage probe failed, so it runs again");
-                claude.probe(&self.config).await
+        let state = tokio::fs::read(&self.config.state_file).await.ok();
+        let cached = state.and_then(|state| cache::cached(&state, now));
+        let claude = match (claude, cached.is_some()) {
+            (Some(claude), false) => claude,
+            (Some(claude), true) if !self.listed => claude,
+            _ => {
+                return Probed {
+                    usage: cached.ok_or_else(|| "claude not found".to_owned()),
+                    models: None,
+                }
             }
+        };
+        let mut probed = claude.probe(&self.config).await;
+        // Decision P-4: a failed check tries again at once.
+        if let (Err(reason), None) = (&probed.usage, &cached) {
+            tracing::debug!(%reason, "the Claude usage probe failed, so it runs again");
+            let again = claude.probe(&self.config).await;
+            probed = Probed {
+                usage: again.usage,
+                models: again.models.or(probed.models),
+            };
         }
+        // A CLI that answers but lists no models isn't asked again.
+        self.listed |= probed.usage.is_ok() || probed.models.is_some();
+        if let Some(cached) = cached {
+            probed.usage = probed.usage.or(Ok(cached));
+        }
+        probed
     }
 
     /// Takes in who's logged in now. A different email is a different
@@ -276,6 +309,33 @@ mod tests {
         assert_eq!(account.label, "Claude");
         assert_eq!(account.vendor, Vendor::Claude);
         assert_eq!(account.config_dir, dir.join("claude").to_string_lossy());
+    }
+
+    #[tokio::test]
+    async fn the_models_are_listed_once_for_each_cli() {
+        let (dir, mut login) = folder(FRESH);
+        let claude = fake_claude(&dir.join("bin"), "cli/auth-status.json", ANSWERS);
+        let listed = login.check(Some(&claude), Timestamp::now()).await;
+        let listed = listed.expect("the first check lists them");
+        assert_eq!(listed.version.as_deref(), Some("2.1.358"));
+        assert_eq!(listed.models[0].label, "Opus 5.6");
+
+        // The cached usage is fresh, so nothing else needs the probe.
+        let again = login.check(Some(&claude), Timestamp::now()).await;
+        assert_eq!(again, None);
+
+        // Another version is installed.
+        login.listed = false;
+        let again = login.check(Some(&claude), Timestamp::now()).await;
+        assert!(again.is_some());
+
+        // One that can't be asked costs the usage nothing, and is asked
+        // again at the next check.
+        login.listed = false;
+        let fails = fake_claude(&dir.join("fails"), "cli/auth-status.json", FAILS);
+        assert_eq!(login.check(Some(&fails), Timestamp::now()).await, None);
+        assert_eq!(login.account.usage_failure, None);
+        assert!(!login.listed);
     }
 
     #[tokio::test]
@@ -461,8 +521,8 @@ mod tests {
         let home = maxhq_os::home::home_dir().expect("a home folder");
         let config = ConfigDir::default_in(&home);
         let started = std::time::Instant::now();
-        let usage = claude.probe(&config).await;
-        println!("probe took {:?}: {usage:?}", started.elapsed());
-        assert!(usage.is_ok());
+        let probed = claude.probe(&config).await;
+        println!("probe took {:?}: {probed:?}", started.elapsed());
+        assert!(probed.usage.is_ok() && probed.models.is_some());
     }
 }
