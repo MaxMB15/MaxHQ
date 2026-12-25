@@ -12,8 +12,8 @@
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { usePreventRemove } from "@react-navigation/native";
-import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
-import { type FlatList, type ListViewToken, StyleSheet, Text, TextInput, View } from "react-native";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef } from "react";
+import { type ListViewToken, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStore } from "zustand";
 import type { StoreApi } from "zustand/vanilla";
@@ -30,19 +30,19 @@ import { color, radius, size, tint } from "../../theme";
 import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/Header";
 import { Chevron, Search } from "../../ui/Icon";
+import type { FeedFollow } from "./FeedFollow";
 import { createFeedFind, type FeedGoal, NEAR_TOP } from "./find";
 
 /**
- * The find of an agent's feed, going to each match in `listRef`. Going
- * there calls `stopFollow`, so new output leaves the feed at the match, and
- * opens the one of `folding`'s folds the match is in.
+ * The find of an agent's feed, going to each match with `follow`, which
+ * leaves the feed there when new output comes. A match in one of
+ * `folding`'s folds opens it.
  */
 export const useFeedFind = (
 	agent: AgentId,
 	timeline: Timeline,
 	rows: readonly FeedRow[],
-	listRef: RefObject<FlatList<FeedRow> | null>,
-	stopFollow: () => void,
+	{ goTo: goToRow, stop }: Pick<FeedFollow, "goTo" | "stop">,
 	folding: Folding
 ) => {
 	const { source } = useServices();
@@ -79,37 +79,22 @@ export const useFeedFind = (
 	const went = useRef<FeedGoal | null>(null);
 	useEffect(() => {
 		if (goal === went.current || goal.row === null) return;
-		const index = rows.findIndex((row) => row.id === goal.row);
-		if (index < 0) {
+		if (!rows.some((row) => row.id === goal.row)) {
 			// The rows change once it's open, and this looks again.
-			if (folding.openFor(goal.row)) stopFollow();
+			if (folding.openFor(goal.row)) stop();
 			return;
 		}
 		// Another match in the row on screen leaves the feed where it is.
 		const stays = went.current?.row === goal.row && seen.current.rows.has(goal.row);
 		went.current = goal;
 		if (stays) return;
-		stopFollow();
 		// A message the screen opened for is there at once, without a scroll past the rest.
-		listRef.current?.scrollToIndex({
-			index,
-			viewPosition: goal.at ?? NEAR_TOP,
-			animated: goal.at === undefined,
-		});
-	}, [goal, rows, listRef, stopFollow, folding]);
-
-	// Where a row goes on screen, for a list that has to ask again.
-	const placeOf = useCallback(
-		(row: string | undefined): number => {
-			const { row: marked, at } = feed.goal.getState();
-			return (marked === row ? at : undefined) ?? NEAR_TOP;
-		},
-		[feed]
-	);
+		goToRow(goal.row, goal.at ?? NEAR_TOP, goal.at === undefined);
+	}, [goal, rows, goToRow, stop, folding]);
 
 	// Your prompts marks the prompt nearest the same row.
 	const topRow = useCallback(() => seen.current.top, []);
-	return { find, goal: feed.goal, goTo: feed.goTo, placeOf, onViewableItemsChanged, topRow };
+	return { find, goal: feed.goal, goTo: feed.goTo, onViewableItemsChanged, topRow };
 };
 
 /** The search button in an agent's header. */

@@ -60,7 +60,7 @@ import { useNow } from "@maxhq/shared/lib/clock";
 import { agentLook, agentStatusText, isResting } from "@maxhq/shared/status/activity";
 import { formatClock } from "@maxhq/shared/status/format";
 import { agentKindName } from "@maxhq/shared/status/agent-kind";
-import { type FeedRow, feedIndexOf, rowsSince } from "@maxhq/shared/timeline/output";
+import { feedIndexOf, rowsSince } from "@maxhq/shared/timeline/output";
 import { useTimeline } from "@maxhq/shared/timeline/use-timeline";
 import { lookAt } from "@maxhq/shared/view/seen";
 import { attentionOf, deviceName } from "@maxhq/shared/view/select";
@@ -284,10 +284,9 @@ const AgentBody = ({
 	const title = useShownTitle(agent);
 	const insets = useSafeAreaInsets();
 	const keyboard = useKeyboardShown();
-	const list = useRef<FlatList<FeedRow>>(null);
 	// Opened for a prompt or a message, the feed waits there instead of the end.
-	const follow = useFeedFollow(list, rows, opensAtEnd(message ?? attention, went), folding);
-	const found = useFeedFind(agent.id, timeline, rows, list, follow.stop, folding);
+	const follow = useFeedFollow(rows, opensAtEnd(message ?? attention, went), folding);
+	const found = useFeedFind(agent.id, timeline, rows, follow, folding);
 	// Your prompts, open with the row at the top of the feed as it opened.
 	const [prompts, setPrompts] = useState<{ row: string | undefined } | null>(null);
 	const rewind = useRewindSheet(agent.id);
@@ -301,7 +300,7 @@ const AgentBody = ({
 	);
 
 	const scroll = feedScroll(rows, attention, status !== "loading");
-	const { end: toEnd, stop } = follow;
+	const { end: toEnd, stop, goTo: goToRow } = follow;
 	useEffect(() => {
 		if (scroll === null || went === attention) return;
 		onWent(attention);
@@ -309,10 +308,10 @@ const AgentBody = ({
 			toEnd(false);
 			return;
 		}
-		stop();
 		// From the card's top, so one taller than the feed starts with what it asks.
-		list.current?.scrollToIndex({ index: scroll, viewPosition: 0, animated: false });
-	}, [scroll, attention, went, onWent, toEnd, stop]);
+		const card = rows[scroll];
+		if (card) goToRow(card.id, 0);
+	}, [scroll, rows, attention, went, onWent, toEnd, goToRow]);
 
 	const { goTo } = found;
 	useEffect(() => {
@@ -390,13 +389,8 @@ const AgentBody = ({
 						onRewind={rewind.ask}
 					>
 						<FlatList
-							ref={list}
-							data={rows}
-							keyExtractor={(row) => row.id}
 							contentContainerStyle={styles.content}
 							renderItem={renderItem}
-							// Rows are short, so a screen holds many of them.
-							initialNumToRender={24}
 							onViewableItemsChanged={found.onViewableItemsChanged}
 							ListHeaderComponent={
 								<View style={[styles.head, headed ? styles.headed : null]}>
@@ -468,20 +462,6 @@ const AgentBody = ({
 								</>
 							}
 							{...follow.props}
-							onScrollToIndexFailed={({ index: at, averageItemLength }) => {
-								list.current?.scrollToOffset({
-									offset: at * averageItemLength,
-									animated: false,
-								});
-								setTimeout(
-									() =>
-										list.current?.scrollToIndex({
-											index: at,
-											viewPosition: found.placeOf(rows[at]?.id),
-										}),
-									100
-								);
-							}}
 							keyboardShouldPersistTaps="handled"
 							keyboardDismissMode="interactive"
 							refreshControl={refreshControl}
@@ -526,12 +506,9 @@ const AgentBody = ({
 				top={prompts}
 				onClose={() => setPrompts(null)}
 				onJump={(row) => {
-					if (row === "end") {
-						toEnd();
-						return;
-					}
-					stop();
-					list.current?.scrollToIndex({ index: row, viewPosition: 0 });
+					const prompt = row === "end" ? undefined : rows[row];
+					if (prompt) goToRow(prompt.id, 0, true);
+					else toEnd();
 				}}
 			/>
 		</KeyboardAvoidingView>
