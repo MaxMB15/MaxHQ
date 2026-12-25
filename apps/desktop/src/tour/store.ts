@@ -56,7 +56,7 @@ import { t } from "@maxhq/shared/i18n";
 import { all, type ViewState } from "@maxhq/shared/view/replica";
 import { needsYou } from "@maxhq/shared/view/select";
 
-import { DIALOG, marked, reachable, sidebarFoot } from "./mark";
+import { DIALOG, fieldsInReach, marked, reachable, sidebarFoot } from "./mark";
 
 /** What the card and the light around the control show. */
 export type TourCard = {
@@ -79,6 +79,8 @@ export type TourCard = {
 	readonly near: Edges | null;
 	/** Where the card waits with nothing to sit beside. */
 	readonly rest: Edges | null;
+	/** The fields you can type in, which the card stays off if it can. */
+	readonly fields: readonly Edges[];
 	/** The window's size, which places the card again as it changes. */
 	readonly room: { readonly width: number; readonly height: number };
 	/** Whether the step's control isn't on screen, so the card offers the way there. */
@@ -193,6 +195,7 @@ const createTours = (services: Services): Tours => {
 			inDialog: control ? control.closest(DIALOG) !== null : false,
 			near: beside ? reachable(beside) : null,
 			rest: sidebarFoot(),
+			fields: spot || beside ? fieldsInReach() : [],
 			room: { width: window.innerWidth, height: window.innerHeight },
 			lost: isLost(spot === null && !over ? (look.mark ?? null) : null, world.now),
 			bright:

@@ -196,6 +196,31 @@ describe("the first tour", () => {
 		expect(flow.store.getState().text).toBe("My own words");
 	});
 
+	it("leaves an approval without the focus, where Return would allow it", async () => {
+		await open({ scenario: "first_run" });
+		await toAgent();
+		await says("It's working");
+		act(() => card().focus());
+		await lit("Answer what it asks", "answer");
+		expect(card()).toHaveFocus();
+	});
+
+	it("takes a Return held on the card once", async () => {
+		await open({ scenario: "first_run" });
+		await toAgent();
+		await toQuick();
+		act(() => button("Show me").focus());
+		fireEvent.keyDown(button("Show me"), { key: "Enter" });
+		fireEvent.click(button("Show me"));
+		const box = await lit("Ask it something", "dispatcher");
+		const field = within(box).getByRole("textbox", { name: "Ask the dispatcher" });
+		await waitFor(() => expect(field).toHaveFocus());
+		fireEvent.keyDown(field, { key: "Enter", repeat: true });
+		expect(field.textContent).toMatch(/^What did my agent/);
+		fireEvent.keyDown(field, { key: "Enter" });
+		await says("That's a small chat");
+	});
+
 	it("goes from the first screen to a clean end", async () => {
 		const remove = vi.spyOn(sampleFolder, "removeSampleProject");
 		await open({ scenario: "first_run" });

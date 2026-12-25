@@ -12,6 +12,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use maxhq_os::launcher::without_window;
 use serde::Serialize;
 use specta::Type;
 
@@ -183,6 +184,7 @@ fn git(path: &Path) -> Command {
             git.env_remove(name);
         }
     }
+    without_window(&mut git);
     git.current_dir(path).args([
         "-c",
         "user.name=MaxHQ",

@@ -10,7 +10,9 @@
 //
 // By keyboard a step is done with the control's own key, which the card
 // names. F6 goes to the card, Esc back to the control, and a step you
-// started from the card hands its control the focus.
+// started from the card hands its control the focus. What asks for a yes
+// doesn't get it that way, since Return would then give one, and holding
+// Return on the card counts once.
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -25,6 +27,7 @@ import { cn } from "@/lib/utils";
 import { newAgentOf } from "@/new-agent/store";
 import { BUTTON, PRIMARY, SECONDARY } from "@/settings/controls";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
+import type { TourMark } from "@maxhq/shared/tour/marks";
 import { TOUR_TITLE, type TourAct, type TourKey, type TourLook } from "@maxhq/shared/tour/tour";
 
 import { DIALOG, marked, TOUR_CARD } from "./mark";
@@ -60,6 +63,9 @@ const keyLine = (key: TourKey): string => {
 			});
 	}
 };
+
+/** The controls where Return is a yes, which get the focus only from a key of yours. */
+const ASKS: ReadonlySet<TourMark> = new Set(["answer", "plan", "confirm"]);
 
 const FOCUSABLE =
 	'[contenteditable="true"], button:not(:disabled), textarea, input, [tabindex="0"]';
@@ -241,15 +247,27 @@ const Body = ({ card }: { card: TourCard }) => {
 const Card = ({ card }: { card: TourCard }) => {
 	const { t } = useI18n();
 	const services = useServices();
-	const { look, at, of, rest } = card;
-	const beside = card.spot ?? card.near;
+	const { look, at, of } = card;
 	const box = useRef<HTMLElement>(null);
 	const heard = useId();
 	const [place, setPlace] = useState<CardPlace | null>(null);
 	// Placed again when its words, its control or the window change, before it paints.
 	useLayoutEffect(() => {
-		const size = box.current?.getBoundingClientRect();
-		if (size) setPlace(placeCard(card.spot ?? card.near, size, card.room, card.rest));
+		const element = box.current;
+		if (!element) return;
+		const sized = (width: number) => {
+			element.style.width = `${width}px`;
+			return element.getBoundingClientRect();
+		};
+		const { spot, near, room, rest: foot, fields } = card;
+		const sizes = {
+			beside: sized(WIDTH),
+			waiting: sized(foot ? Math.max(NARROW, foot.right - foot.left) : WIDTH),
+		};
+		const next = placeCard(spot ?? near, sizes, room, foot, fields);
+		// What it's drawn with next, also when that's what it had.
+		element.style.width = `${next.width}px`;
+		setPlace(next);
 	}, [card]);
 
 	// A step that came up from the card, or out of nowhere, hands its control
@@ -258,7 +276,8 @@ const Card = ({ card }: { card: TourCard }) => {
 	const inCard = useRef(false);
 	useEffect(() => {
 		if (!inCard.current && !focusNowhere()) return;
-		if (!focusControl(look)) box.current?.focus();
+		const asks = look.mark !== undefined && ASKS.has(look.mark);
+		if (asks || !focusControl(look)) box.current?.focus();
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- once for each step, not for each word
 	}, [step]);
 
@@ -304,7 +323,7 @@ const Card = ({ card }: { card: TourCard }) => {
 			style={{
 				left: place?.left ?? 0,
 				top: place?.top ?? 0,
-				width: beside || !rest ? WIDTH : Math.max(NARROW, rest.right - rest.left),
+				width: place?.width ?? WIDTH,
 				visibility: place ? undefined : "hidden",
 			}}
 		>
@@ -356,6 +375,22 @@ export const TourHost = () => {
 		};
 	}, [running, services, tours]);
 
+	// Held down, a Return that began on the card would go on in whatever the
+	// next step or the tour's end gives the focus, such as a box with a request.
+	useEffect(() => {
+		let onCard = false;
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key !== "Enter") return;
+			if (!e.repeat) onCard = document.activeElement?.closest(`[${TOUR_CARD}]`) != null;
+			else if (onCard) {
+				e.preventDefault();
+				e.stopImmediatePropagation();
+			}
+		};
+		window.addEventListener("keydown", onKey, true);
+		return () => window.removeEventListener("keydown", onKey, true);
+	}, []);
+
 	// The form reads its draft as it opens, whichever way you opened it.
 	useEffect(
 		() =>
@@ -382,6 +417,7 @@ export const TourHost = () => {
 				inDialog: false,
 				near: null,
 				rest: null,
+				fields: [],
 				room: { width: window.innerWidth, height: window.innerHeight },
 				lost: false,
 				bright: true,

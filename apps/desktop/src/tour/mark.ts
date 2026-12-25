@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The controls a tour lights up, on the page. Each carries its mark in
+// The controls a tour lights up, on the page, and the fields its card stays
+// off. Each carries its mark in
 // `data-tour`, put there with `tourMark`, and these find it: whether it's
 // on screen, and the part of it you can press now, which leaves out what a
 // scrolled list cuts off and what a dialog covers.
@@ -57,6 +58,16 @@ const pressable = (element: HTMLElement, x: number, y: number): boolean => {
 
 // How far in from a corner to try a press.
 const INSET = 10;
+
+const FIELDS = 'input:not([type="checkbox"], [type="radio"]), textarea, [contenteditable="true"]';
+
+/** The parts of the page you can type in now: those of the dialog that's open, if one is. */
+export const fieldsInReach = (): Edges[] => {
+	const page = [...document.querySelectorAll(DIALOG)].at(-1) ?? document;
+	return [...page.querySelectorAll<HTMLElement>(FIELDS)]
+		.filter(drawn)
+		.flatMap((field) => reachable(field) ?? []);
+};
 
 /** The part of the sidebar over New agent, or null while it's hidden. */
 export const sidebarFoot = (): Edges | null => {
