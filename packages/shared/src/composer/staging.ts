@@ -5,7 +5,8 @@
 // A photo or a file you pick uploads there from the phone's caches folder,
 // where the pickers copy it, and shows how far it has got, up to the 2 GB
 // a message carries. To a device that doesn't take uploads it goes as its
-// bytes instead, up to the 8 MiB maxd takes in one message. A file the `@`
+// bytes instead, up to the 8 MiB maxd takes in one message, and a larger
+// one, as most videos are, is turned away with why and what to do. A file the `@`
 // menu found stages from the agent's own folder. A draft that comes back
 // brings its files' staged copies with it while maxd still keeps them, and
 // stages a found file again once its copy has gone. A picked file's copy
@@ -15,6 +16,7 @@
 
 import { createStore, type StoreApi } from "zustand/vanilla";
 
+import { formatBytes } from "../agent-view/format";
 import type {
 	AgentId,
 	AttachmentKind,
@@ -30,6 +32,7 @@ import type { DraftFiles } from "../dispatch/files";
 import { t } from "../i18n";
 import type { ClipboardFile, ClipboardFound } from "../pills/clipboard";
 import type { FileFacts } from "../pills/draft";
+import { formatLength } from "../status/format";
 import type { ViewState } from "../view/replica";
 import { linkForDevice } from "../view/select";
 import { type Counted, overLimit } from "./limits";
@@ -40,17 +43,24 @@ export const MAX_PHONE_FILE = MAX_INLINE_ATTACHMENT;
 
 /** What a file too big for the phone to send says. */
 export const tooLargeText = (): string =>
-	t("Too large to send from the phone yet (up to {{size}} MB)", {
-		size: MAX_PHONE_FILE / (1024 * 1024),
-	});
+	t(
+		"Too large: maxd on the agent's device takes files up to {{size}} MB from the phone. Update maxd there to send larger ones.",
+		{ size: MAX_PHONE_FILE / (1024 * 1024) }
+	);
 
 /** Whether a file of `size` bytes is too big to send from the phone as its bytes. */
 export const tooLarge = (size: number | null | undefined): boolean =>
 	size !== null && size !== undefined && size > MAX_PHONE_FILE;
 
-/** Whether `device` takes uploads, so a picked file of any size can go there. */
-export const takesFiles = (view: ViewState, device: DeviceId): boolean =>
-	linkForDevice(view, device)?.capabilities?.transfers === true;
+/**
+ * Whether `device` takes uploads, so a picked file of any size can go there.
+ * One that hasn't said yet, as before its first hello, counts as if it does,
+ * and an upload to it says what's wrong with the link.
+ */
+export const takesFiles = (view: ViewState, device: DeviceId): boolean => {
+	const link = linkForDevice(view, device);
+	return link !== undefined && link.capabilities?.transfers !== false;
+};
 
 /** How far a picked file's upload has got. */
 export type StagedUpload = {
@@ -68,8 +78,10 @@ export type StagedFile = {
 	readonly kind: AttachmentKind | "missing";
 	/** Its size, once known. */
 	readonly bytes: number | null;
-	/** A picture to show while it stages, such as the photo's own file. */
+	/** A picture to show while it stages, such as the photo's own file or a video's poster. */
 	readonly preview: string | null;
+	/** How long a picked video runs, in milliseconds, when the phone could tell. */
+	readonly length?: number | null;
 	readonly state: "staging" | "ready" | "failed";
 	/** The staged copy, once it's ready. */
 	readonly ref: AttachmentRef | null;
@@ -87,7 +99,10 @@ export type PickedFile = {
 	readonly mime: string;
 	/** Its size, when the picker knows it. */
 	readonly size: number | null;
+	/** A picture to show: a photo's own file, or a video's poster as a `data:` URL. */
 	readonly preview: string | null;
+	/** How long a video runs, in milliseconds, when the phone could tell. */
+	readonly length?: number | null;
 	/** Its path in the phone's caches folder, which can upload, or null when only its bytes can go. */
 	readonly path: string | null;
 	readonly read: () => Promise<Uint8Array>;
@@ -175,6 +190,15 @@ export const uploadText = (file: StagedFile): string | null => {
 	return percent === null ? null : t("{{percent}}% sent", { percent });
 };
 
+/** A picked video's length and size, such as "0:42, 48 MB", with whatever of the two is known. */
+export const videoText = (file: StagedFile): string =>
+	[
+		file.length ? formatLength(file.length) : null,
+		file.bytes === null ? null : formatBytes(file.bytes),
+	]
+		.filter((part) => part !== null)
+		.join(", ");
+
 /** The files as the message limits count them. A failed file never goes. */
 const countedOf = (files: readonly StagedFile[]): Counted[] =>
 	files.map((file) => ({
@@ -229,14 +253,17 @@ export const createStaging = (
 		const settle = (target: string, result: ActionResult | undefined) => {
 			if (result?.status === "ok" && result.data.status === "staged") {
 				const ref = result.data.attachment;
-				// The picture came from the picker's copy, which goes now the device has the file.
+				// A photo's picture is the picker's copy, which goes now the
+				// device has the file. A video's poster is a picture of its own.
 				const copied = copies.has(target);
+				const lost = (preview: string | null) =>
+					copied && preview !== null && !preview.startsWith("data:");
 				patch(target, (file) => ({
 					...file,
 					name: ref.name,
 					kind: ref.kind,
 					bytes: ref.bytes,
-					preview: copied ? null : file.preview,
+					preview: lost(file.preview) ? null : file.preview,
 					state: "ready",
 					ref,
 					error: null,
@@ -318,6 +345,7 @@ export const createStaging = (
 					kind: kindOfMime(picked.mime),
 					bytes: picked.size,
 					preview: picked.preview,
+					length: picked.length ?? null,
 					state: "staging",
 					ref: null,
 					error: null,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! No system decoder off a Mac.
+//! No system decoder off a Mac and an iPhone.
 
 use std::io;
 

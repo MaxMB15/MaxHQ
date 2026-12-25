@@ -42,7 +42,30 @@ The app opens on Agents, the inbox, with the agents that need you first, then ea
 - App has Agent list, Composer, Above the conversation, In the conversation, Notifications, Prompts, Approvals, Dispatcher, Agent tools, Memory and Skills, which opens the skill library. Logins has Claude in workspaces, Codex in workspaces, Cursor in workspaces, GitHub App, GitLab, Phone pushes and Android pushes. OpenRouter isn't on the phone.
 - Settings, App, Memory, Unload hidden conversations after: how long a screen you left keeps its agent's conversation loaded in the phone's memory, from 2 minutes to 1 hour, or Never. It's 10 minutes by default. It loads again when you go back.
 
+What you pick or type on a prompt's card stays until you send it, also when you leave the screen or close the app, except what you type for a password or another secret. A scheduled task you haven't saved waits too, until you close the app: open Scheduled tasks and New task again, or tap Clear to start over. A card that just moved up into another's place takes no taps for half a second, so a second tap can't answer a request you haven't read.
+
+When a screen runs into a problem, it says what went wrong, with Go back, Try again and Copy the details. Your agents and the other screens carry on.
+
 The phone reaches each device through maxd, the same service the desktop app uses. Some of these need Let this phone do everything; see below.
+
+## Send photos, videos and files from the phone
+
+<!-- id: phones/attach -->
+
+Show an agent what you see, such as a screen recording of a bug. The agent gets each file at a path on its own device, so it can open it with its tools.
+
+1. In an agent's conversation, tap the paper clip, **Attach**.
+2. Choose one:
+   - **Photos and videos** opens the phone's library. Pick as many as you like.
+   - **Take photo** opens the camera. It takes photos only. To send a video, record it with the phone's Camera app and pick it from the library.
+   - **Choose file** opens the phone's files, for any kind of file.
+3. Write your message and send it.
+
+- Each file shows above the text while it uploads, a video with a picture from it, its length and its size. The X takes one out, also while it uploads. A message you send early goes once its files are ready.
+- A file that's only in iCloud downloads to the phone first. The composer says **Getting it ready** meanwhile, and the X beside it stops waiting.
+- A video goes as it was recorded. A HEIC photo goes as a JPEG, which every agent can read.
+- One message carries up to 2 GB. A device with a very old maxd takes files up to 8 MB from the phone. If a file is refused for that, update maxd on that device.
+- In the conversation, tap a video to play it. One over about 270 MB waits for **Show anyway**.
 
 ## Search every conversation on the phone
 
@@ -69,6 +92,7 @@ The top names the branch, what it's compared with, where it stands against the r
 - Not committed shows what isn't in a commit yet, new files included.
 - Branch shows everything the branch adds to the one it left. Tap Compare with under it to pick another branch.
 - Tap a file for its diff. The phone reads a diff only when you open its file. The code scrolls sideways.
+- The bar under a diff says which file you're at, such as 2 of 5, and its arrows open the one before or after it. Tick Viewed once you've read a file. The list then ticks it too, and the top counts how many you've viewed. A file that changes after that loses its tick. The ticks stay on this phone, through a restart too.
 
 The list is read when you open it and when the agent's turn ends. Pull it down to read it now.
 

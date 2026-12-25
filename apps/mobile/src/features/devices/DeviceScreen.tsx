@@ -51,6 +51,7 @@ import { choose } from "../../ui/choose";
 import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { ActivityDot, ConnectionDot, Spinner } from "../../ui/Dot";
 import { Header } from "../../ui/Header";
+import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { AdmissionCard } from "../attention/AdmissionCard";
 import { DeviceCliCard } from "../clis/DeviceClis";
 import { DeviceTestHosts } from "../test-hosts/DeviceTestHosts";
@@ -514,10 +515,15 @@ export const DeviceScreen = ({ navigation, route }: ScreenProps<"Device">) => {
 	const section = device ? { device, name: link.name, live, view } : null;
 
 	return (
-		<View style={styles.screen}>
+		<KeyboardScreen style={styles.screen}>
 			<Header title={link.name} back={back} />
 			<ConnectionBanner />
-			<ScrollView contentContainerStyle={styles.content}>
+			<ScrollView
+				contentContainerStyle={styles.content}
+				keyboardShouldPersistTaps="handled"
+				keyboardDismissMode="interactive"
+				automaticallyAdjustKeyboardInsets
+			>
 				<View style={styles.top}>
 					<Text style={[styles.status, { color: tone }]}>
 						<Text style={styles.statusTitle}>{connection.card.title}.</Text>{" "}
@@ -625,7 +631,7 @@ export const DeviceScreen = ({ navigation, route }: ScreenProps<"Device">) => {
 					open={open}
 				/>
 			</ScrollView>
-		</View>
+		</KeyboardScreen>
 	);
 };
 

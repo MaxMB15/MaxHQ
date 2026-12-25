@@ -71,7 +71,7 @@ import { color, font, size } from "../../theme";
 import { Button } from "../../ui/Button";
 import { CircleStop } from "../../ui/glyphs";
 import { AttachClip, AttachStrip, RowButton } from "../composer/AttachStrip";
-import { chooseFiles } from "../composer/choose-files";
+import { useAttach } from "../composer/choose-files";
 import { type Box, boxOf } from "../composer/box";
 import { ControlConfirm } from "../composer/ControlConfirm";
 import {
@@ -134,8 +134,8 @@ const savedDraft = (box: Box, agent: AgentId): PhoneDraft => {
  * you type, a second button beside it steers or queues, whichever the send
  * button doesn't, while a turn runs, and skips the prompt while one waits,
  * and Stop moves beside the paperclip.
- * The paperclip adds photos and files, which show in a strip above the
- * words, and `@`, `#` and `$` put in pills as the desktop's box does. `/`
+ * The paperclip adds photos, videos and files, which show in a strip above
+ * the words, and `@`, `#` and `$` put in pills as the desktop's box does. `/`
  * as the first word lists the agent's own commands; `/model`, `/effort`
  * and `/permissions` open the pages More opens, and `/clear` or `/new`
  * opens New agent. What
@@ -455,16 +455,15 @@ export const Composer = ({
 		}
 	};
 
-	const openAttach = () =>
-		chooseFiles({
-			staging,
-			uploads: () => takesFiles(services.view.getState().view, on),
-			onAdded: (added) => {
-				const now = latest.current;
-				setDraft({ ...now, loose: [...now.loose, ...added] });
-			},
-			onFailure: setError,
-		});
+	const attach = useAttach({
+		staging,
+		uploads: () => takesFiles(services.view.getState().view, on),
+		onAdded: (added) => {
+			const now = latest.current;
+			setDraft({ ...now, loose: [...now.loose, ...added] });
+		},
+		onFailure: setError,
+	});
 
 	// The strip's X keeps one callback, so its files draw again only when they change.
 	const removeFile = useCallback(
@@ -571,6 +570,7 @@ export const Composer = ({
 					numbers={numbers}
 					disabled={sending}
 					onRemove={removeFile}
+					onStopWaiting={attach.onStopWaiting}
 				/>
 				{note ? <Text style={styles.note}>{note}</Text> : null}
 				<PillLevels
@@ -599,7 +599,10 @@ export const Composer = ({
 					{field.input.children}
 				</TextInput>
 				<View style={styles.row}>
-					<AttachClip disabled={busy || home === null} onPress={openAttach} />
+					<AttachClip
+						disabled={busy || home === null || attach.going}
+						onPress={attach.open}
+					/>
 					{stopsBeside(activity, full) ? (
 						<RowButton
 							label={t("Stop")}
@@ -621,7 +624,7 @@ export const Composer = ({
 							label={other.label}
 							hint={other.hint}
 							small
-							disabled={busy}
+							disabled={busy || attach.going}
 							onPress={() => void press(other.mode)}
 						/>
 					) : null}
@@ -629,7 +632,8 @@ export const Composer = ({
 						label={label}
 						tone={stop ? "secondary" : "primary"}
 						small
-						disabled={busy || (!stop && !full)}
+						// What you picked and is still on its way goes with the message.
+						disabled={busy || (!stop && (!full || attach.going))}
 						onPress={() => void press(sendMode(activity, pick))}
 					/>
 				</View>

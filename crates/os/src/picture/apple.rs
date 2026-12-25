@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! The calls into ImageIO, which decodes HEIC on a Mac.
+//! The calls into ImageIO, which decodes HEIC on a Mac and an iPhone.
 
 #![allow(unsafe_code)]
 

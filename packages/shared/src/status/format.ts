@@ -37,6 +37,17 @@ export const formatDuration = (ms: number): string => {
 	return t("{{count, number}} s", { count: seconds });
 };
 
+/** How long a video runs, as a player shows it, such as "0:42", "12:05" or "1:02:09". */
+export const formatLength = (ms: number): string => {
+	const total = Math.max(0, Math.round(ms / SECOND));
+	const minutes = Math.floor(total / 60) % 60;
+	const two = (part: number) => String(part).padStart(2, "0");
+	const hours = Math.floor(total / 3600);
+	return hours > 0
+		? `${hours}:${two(minutes)}:${two(total % 60)}`
+		: `${minutes}:${two(total % 60)}`;
+};
+
 /** How long ago, in words, such as "2 s ago" or "4 min ago". */
 export const formatAgo = (at: Timestamp, now: Timestamp): string => {
 	const ms = now - at;

@@ -6,14 +6,14 @@
 // draws a file change, in a list of chunks, so a long one mounts only what's
 // near the screen, and the code scrolls sideways together while the screen
 // stays. Hold a line to comment on it. A line with a comment is tinted, and
-// a tap or a hold on it opens the comment.
+// a tap or a hold on it opens the comment. The bar under the diff goes on to
+// the next file, so you can review them all without the list in between.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
 import * as Haptics from "expo-haptics";
 import { useCallback, useEffect, useMemo } from "react";
 import { FlatList, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStore } from "zustand";
 
 import { extensionOf } from "@maxhq/shared/agent-view/viewer-files";
@@ -36,6 +36,7 @@ import { CommentsBar } from "./CommentsBar";
 import { InPlace, Note, ReadError } from "./InPlace";
 import { changesComments } from "./kept";
 import { commentsByLine, type DrawnPatch, drawnPatch, spotOf } from "./lines";
+import { ReviewBar } from "./ReviewBar";
 import { useAgentChanges, useReadsChanges } from "./use-changes";
 
 // The space each side of the code, as a patch's runs have it.
@@ -60,7 +61,6 @@ const Diff = ({
 	const { lines, chunks, columns } = drawn;
 	const { t } = useI18n();
 	const { fontScale, width: screen } = useWindowDimensions();
-	const insets = useSafeAreaInsets();
 	const lang = languageOf(extensionOf(path));
 	const list = useStore(changesComments.store, (s) => commentsOf(s, agent));
 	const pick = useMemo<PatchPick>(() => {
@@ -105,10 +105,7 @@ const Diff = ({
 					// Chunks have no identity but their place in the patch.
 					keyExtractor={(_, index) => String(index)}
 					renderItem={renderItem}
-					contentContainerStyle={{
-						paddingVertical: 8,
-						paddingBottom: insets.bottom + 16,
-					}}
+					contentContainerStyle={styles.code}
 					initialNumToRender={2}
 					maxToRenderPerBatch={2}
 					windowSize={5}
@@ -164,11 +161,14 @@ export const ChangedFileScreen = ({ navigation, route }: ScreenProps<"ChangedFil
 		return () => reader.want([]);
 	}, [path, reader]);
 	const shown = useStore(reader.store, (s) => s.shown);
+	const of = useStore(reader.store, (s) => s.shownOf ?? s.of);
 	const changes = shown?.kind === "files" ? shown.changes : null;
 	const file = changes?.files.find((one) => one.path === path);
 	useEffect(() => {
 		if (changes) changesComments.judge(agent, changes);
 	}, [agent, changes]);
+	const commented = useStore(changesComments.store, (s) => commentsOf(s, agent).length > 0);
+	const show = (next: string) => navigation.navigate("ChangedFile", { agent, path: next });
 
 	return (
 		<View style={styles.screen}>
@@ -213,10 +213,17 @@ export const ChangedFileScreen = ({ navigation, route }: ScreenProps<"ChangedFil
 					</ScrollView>
 				)}
 			</View>
-			<CommentsBar
-				agent={agent}
-				onShow={(next) => navigation.navigate("ChangedFile", { agent, path: next })}
-			/>
+			{file && changes ? (
+				<ReviewBar
+					agent={agent}
+					files={changes.files}
+					file={file}
+					of={of}
+					over={commented}
+					onShow={show}
+				/>
+			) : null}
+			<CommentsBar agent={agent} onShow={show} />
 		</View>
 	);
 };
@@ -224,6 +231,7 @@ export const ChangedFileScreen = ({ navigation, route }: ScreenProps<"ChangedFil
 const styles = StyleSheet.create({
 	screen: { flex: 1, backgroundColor: color.background },
 	fill: { flex: 1 },
+	code: { paddingTop: 8, paddingBottom: 16 },
 	path: {
 		color: color.mutedForeground,
 		fontFamily: font.mono,

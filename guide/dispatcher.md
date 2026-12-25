@@ -30,7 +30,7 @@ Describe the work in the box at the top, and the dispatcher does it or plans it.
 
 Add files and context the way you do in an agent's composer:
 
-- Click the paperclip, press ⌘U, or drop or paste files and pictures. A long paste goes in as a text file. On a phone, the paperclip offers your photos, the camera and files.
+- Click the paperclip, press ⌘U, or drop or paste files and pictures. A long paste goes in as a text file. On a phone, the paperclip offers your photos and videos, the camera and files.
 - `@` picks a project, an agent on any device, or a note. Type a project's name and a slash, such as `@example-app/`, to find one of its files. That needs an agent of the project on the dispatcher's computer.
 - Drag an agent, a note, a quote or a picture from a conversation onto the box.
 - Paste a link to a pull request or issue. It stays as text.

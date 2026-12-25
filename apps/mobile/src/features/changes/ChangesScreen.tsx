@@ -4,7 +4,8 @@
 // What an agent's git checkout holds that isn't committed, or what its
 // branch adds to the branch it left, as the desktop's Changes pane shows
 // it. The top says which branch, what it's compared with, how much changed
-// and where the branch stands. Below are the files, each opening its diff,
+// and where the branch stands. Below are the files, each opening its diff
+// and ticked once you've viewed it there,
 // the next step for the work, such as Commit, and the comments waiting to
 // go in a message. Pulling down reads again.
 
@@ -25,12 +26,13 @@ import {
 	standing,
 } from "@maxhq/shared/changes/look";
 import { type ChangesReader, sameOf } from "@maxhq/shared/changes/reader";
+import { isViewed, viewedOf } from "@maxhq/shared/changes/viewed";
 
 import type { ScreenProps } from "../../navigation";
 import { useView } from "../../services";
 import { color, font, size, TOUCH } from "../../theme";
 import { ConnectionBanner } from "../../ui/ConnectionBanner";
-import { ChevronDown, GitBranch, MessageSquare } from "../../ui/glyphs";
+import { Check, ChevronDown, GitBranch, MessageSquare } from "../../ui/glyphs";
 import { Header } from "../../ui/Header";
 import { Chevron } from "../../ui/Icon";
 import { usePullToRefresh } from "../../ui/Refresh";
@@ -40,14 +42,23 @@ import { CommentsBar } from "./CommentsBar";
 import { FileChange, FileName } from "./FileWords";
 import { GitBar } from "./GitBar";
 import { InPlace, ReadError } from "./InPlace";
-import { changesComments } from "./kept";
+import { changesComments, changesViewed } from "./kept";
 import { pickBranch } from "./pick-branch";
 import { readAgain } from "./read";
 import { useAgentChanges, useReadsChanges } from "./use-changes";
 
 /** The branch, what it's compared with, how much changed and where it stands. */
-const Summary = ({ changes, reader }: { changes: Changes; reader: ChangesReader }) => {
-	useI18n();
+const Summary = ({
+	changes,
+	reader,
+	seen,
+}: {
+	changes: Changes;
+	reader: ChangesReader;
+	/** How many of the files you've viewed. */
+	seen: number;
+}) => {
+	const { t } = useI18n();
 	const of = useStore(reader.store, (s) => s.shownOf ?? s.of);
 	const stands = standing(changes);
 	return (
@@ -65,6 +76,14 @@ const Summary = ({ changes, reader }: { changes: Changes; reader: ChangesReader 
 				<View style={styles.line}>
 					<Text style={styles.total}>{filesText(changes.files_total)}</Text>
 					<PullSize pull={changes} />
+					{seen > 0 ? (
+						<Text style={styles.quiet}>
+							{t("{{seen, number}} of {{total, number}} viewed", {
+								seen,
+								total: changes.files.length,
+							})}
+						</Text>
+					) : null}
 				</View>
 			) : null}
 		</View>
@@ -115,10 +134,13 @@ const Comparison = ({ reader, changes }: { reader: ChangesReader; changes: Chang
 const FileRow = memo(
 	({
 		file,
+		viewed,
 		comments,
 		onOpen,
 	}: {
 		file: ChangedFile;
+		/** Whether you've viewed it as it is now. */
+		viewed: boolean;
 		/** How many comments wait on it. */
 		comments: number;
 		onOpen: (path: string) => void;
@@ -131,6 +153,11 @@ const FileRow = memo(
 				style={({ pressed }) => [styles.row, pressed && styles.pressed]}
 			>
 				<FileName file={file} />
+				{viewed ? (
+					<View accessible accessibilityLabel={t("Viewed")}>
+						<Check size={15} strokeWidth={2.6} color={color.primary} />
+					</View>
+				) : null}
 				{comments > 0 ? (
 					<View
 						accessible
@@ -185,6 +212,7 @@ const ChangesBody = ({
 	const refresh = usePullToRefresh(() => readAgain(reader));
 	const title = useView((s) => s.view.tables.agent.get(agent)?.title ?? "");
 	const shown = useStore(reader.store, (s) => s.shown);
+	const of = useStore(reader.store, (s) => s.shownOf ?? s.of);
 	const switching = useStore(reader.store, (s) => s.shownOf !== null && !sameOf(s.of, s.shownOf));
 	const changes = shown?.kind === "files" ? shown.changes : null;
 	useEffect(() => {
@@ -197,15 +225,24 @@ const ChangesBody = ({
 		for (const { path } of list) found.set(path, (found.get(path) ?? 0) + 1);
 		return found;
 	}, [list]);
+	const marks = useStore(changesViewed.store, (s) => viewedOf(s, agent));
 	const open = useCallback(
 		(path: string) => navigation.navigate("ChangedFile", { agent, path }),
 		[agent, navigation]
 	);
 	const renderItem = useCallback<ListRenderItem<ChangedFile>>(
-		({ item }) => <FileRow file={item} comments={counts.get(item.path) ?? 0} onOpen={open} />,
-		[counts, open]
+		({ item }) => (
+			<FileRow
+				file={item}
+				viewed={isViewed(marks, item, of)}
+				comments={counts.get(item.path) ?? 0}
+				onOpen={open}
+			/>
+		),
+		[counts, marks, of, open]
 	);
 	const files = changes?.files ?? NO_FILES;
+	const seen = files.filter((file) => isViewed(marks, file, of)).length;
 
 	return (
 		<View style={styles.screen}>
@@ -221,7 +258,7 @@ const ChangesBody = ({
 			<ConnectionBanner />
 			{shown === null || changes ? (
 				<View style={styles.top}>
-					{changes ? <Summary changes={changes} reader={reader} /> : null}
+					{changes ? <Summary changes={changes} reader={reader} seen={seen} /> : null}
 					<Comparison reader={reader} changes={changes} />
 				</View>
 			) : null}

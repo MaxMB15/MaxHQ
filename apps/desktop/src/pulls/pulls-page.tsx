@@ -8,14 +8,21 @@
 
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
-import { Menu } from "@base-ui/react/menu";
 import { Tabs } from "@base-ui/react/tabs";
-import { ArrowLeft, ArrowUpDown, Check } from "lucide-react";
+import { ArrowLeft, ArrowUpDown } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { openAgent } from "@/app/open-agent";
 import { useServices, useSteadyView, useUi, useView } from "@/app/services";
-import { MENU_ITEM, MENU_POPUP } from "@/composer";
+import { CutText } from "@/components/ui/cut-text";
+import {
+	Menu,
+	MenuItem,
+	MenuPopup,
+	MenuRadioGroup,
+	MenuRadioItem,
+	MenuTrigger,
+} from "@/components/ui/menu";
 import { cn } from "@/lib/utils";
 import { SECONDARY } from "@/settings/controls";
 import type { ProjectId, PullListState, PullSummary } from "@maxhq/shared/bindings";
@@ -25,7 +32,7 @@ import { useNow } from "@maxhq/shared/lib/clock";
 import { pullDevice, pullsDevice } from "@maxhq/shared/pulls/devices";
 import { agentsWithPull, samePull } from "@maxhq/shared/pulls/links";
 import { type PullSort, SORT_OPTIONS, sortPulls } from "@maxhq/shared/pulls/list";
-import { formatAgoShort } from "@maxhq/shared/status/format";
+import { formatAgoShort, plural } from "@maxhq/shared/status/format";
 import { shownPullOf } from "@maxhq/shared/ui/store";
 
 import { ChecksMark, PullSize, PullStateBadge, ReviewMark, UnknownChecksBanner } from "./look";
@@ -49,6 +56,10 @@ const Line = ({ children, error }: { children: string; error?: boolean }) => {
 	);
 };
 
+/** An agent a row names, or how many more there are. */
+const TAG =
+	"h-[22px] min-w-0 rounded-[5px] bg-secondary px-1.5 text-[11px] text-secondary-foreground hover:bg-accent hover:text-foreground";
+
 // Each row lays its cells on the list's own columns, so checks, reviews and
 // sizes line up whatever a title or an agent's name takes. A narrow list
 // leaves the sizes out and puts the agents under the title.
@@ -63,11 +74,11 @@ const PullRow = ({ row, project }: { row: PullSummary; project: ProjectId }) => 
 	const now = useNow(60_000);
 	const openPull = useUi((s) => s.openPull);
 	const shown = useUi(shownPullOf);
-	const agents = useMemo(() => agentsWithPull(view, row.key), [view, row.key]);
+	const [agent, ...others] = useMemo(() => agentsWithPull(view, row.key), [view, row.key]);
 	const device = pullDevice(view, row, project, now);
 	const { pull } = row;
 	return (
-		<li className="col-span-full grid grid-cols-subgrid items-center border-t border-sidebar-border first:border-t-0">
+		<li className="col-span-full grid grid-cols-subgrid items-center border-t border-sidebar-border first:border-transparent">
 			<button
 				type="button"
 				disabled={!device}
@@ -80,9 +91,7 @@ const PullRow = ({ row, project }: { row: PullSummary; project: ProjectId }) => 
 					{formatNumber(row.key.number, { useGrouping: false })}
 				</span>
 				<span className="flex min-w-0 flex-col gap-0.5 pl-2.5">
-					<span className="truncate text-[13px] text-foreground-strong">
-						{pull.title}
-					</span>
+					<CutText text={pull.title} className="text-[13px] text-foreground-strong" />
 					<span className="truncate text-[11.5px] text-muted-foreground">
 						{pull.author}
 					</span>
@@ -107,18 +116,36 @@ const PullRow = ({ row, project }: { row: PullSummary; project: ProjectId }) => 
 					{formatAgoShort(pull.updated_at, now)}
 				</span>
 			</button>
-			<span className="flex max-w-[220px] flex-col items-start gap-1 @max-[52rem]:max-w-[120px] @max-[36rem]:col-[2/-1] @max-[36rem]:max-w-none @max-[36rem]:flex-row @max-[36rem]:pb-2 @max-[36rem]:empty:hidden">
-				{agents.map((agent) => (
+			{/* One agent and how many more, so every row is as high as the next. */}
+			<span className="flex max-w-[240px] items-center gap-1 pl-2 @max-[52rem]:max-w-[150px] @max-[36rem]:col-[2/-1] @max-[36rem]:max-w-none @max-[36rem]:pb-2 @max-[36rem]:empty:hidden">
+				{agent ? (
 					<button
-						key={agent.id}
 						type="button"
-						title={agent.title}
 						onClick={() => openAgent(services, agent.id)}
-						className="ml-2 max-w-[calc(100%-8px)] truncate rounded-[5px] bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground hover:bg-accent hover:text-foreground"
+						className={TAG}
 					>
-						{agent.title}
+						<CutText text={agent.title} />
 					</button>
-				))}
+				) : null}
+				{others.length > 0 ? (
+					<Menu>
+						<MenuTrigger
+							aria-label={plural(others.length, "agent")}
+							className={cn(TAG, "shrink-0 tabular-nums data-popup-open:bg-accent")}
+						>
+							+{formatNumber(others.length)}
+						</MenuTrigger>
+						<MenuPopup align="end">
+							{others.map((other) => (
+								<MenuItem
+									key={other.id}
+									label={other.title}
+									onClick={() => openAgent(services, other.id)}
+								/>
+							))}
+						</MenuPopup>
+					</Menu>
+				) : null}
 			</span>
 		</li>
 	);
@@ -208,43 +235,23 @@ const SortMenu = ({ sort, onSort }: { sort: PullSort; onSort: (sort: PullSort) =
 
 	const label = SORT_OPTIONS.find((option) => option.value === sort)?.label ?? "";
 	return (
-		<Menu.Root>
-			<Menu.Trigger aria-label={t("Sort: {{label}}", { label: label })} className={SECONDARY}>
+		<Menu>
+			<MenuTrigger aria-label={t("Sort: {{label}}", { label: label })} className={SECONDARY}>
 				<ArrowUpDown aria-hidden size={13} />
 				{label}
-			</Menu.Trigger>
-			<Menu.Portal>
-				<Menu.Positioner side="bottom" align="end" sideOffset={4} className="z-[130]">
-					<Menu.Popup className={cn(MENU_POPUP, "w-[220px]")}>
-						<Menu.RadioGroup
-							value={sort}
-							onValueChange={(value: PullSort) => onSort(value)}
-						>
-							{SORT_OPTIONS.map((option) => (
-								<Menu.RadioItem
-									key={option.value}
-									value={option.value}
-									className={MENU_ITEM}
-								>
-									<span className="flex-1 text-[12.5px] font-[550]">
-										{option.label}
-									</span>
-									<span className="flex size-3.5 items-center justify-center">
-										<Menu.RadioItemIndicator>
-											<Check
-												aria-hidden
-												className="size-3.5 text-primary"
-												strokeWidth={2.6}
-											/>
-										</Menu.RadioItemIndicator>
-									</span>
-								</Menu.RadioItem>
-							))}
-						</Menu.RadioGroup>
-					</Menu.Popup>
-				</Menu.Positioner>
-			</Menu.Portal>
-		</Menu.Root>
+			</MenuTrigger>
+			<MenuPopup width="sm" align="end" sideOffset={4}>
+				<MenuRadioGroup value={sort} onValueChange={(value: PullSort) => onSort(value)}>
+					{SORT_OPTIONS.map((option) => (
+						<MenuRadioItem
+							key={option.value}
+							value={option.value}
+							label={option.label}
+						/>
+					))}
+				</MenuRadioGroup>
+			</MenuPopup>
+		</Menu>
 	);
 };
 

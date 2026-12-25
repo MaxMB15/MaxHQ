@@ -14,6 +14,7 @@ import { type CSSProperties, type ReactNode, type Ref, useCallback, useMemo } fr
 
 import { useUi, useView } from "@/app/services";
 import { AgentActivityDot } from "@/components/status/agent-dots";
+import { CutText } from "@/components/ui/cut-text";
 import type { Agent, Timestamp } from "@maxhq/shared/bindings";
 import { cn } from "@/lib/utils";
 import { subAgentStatus } from "@maxhq/shared/status/activity";
@@ -66,18 +67,17 @@ const Row = ({
 			)}
 		>
 			<AgentActivityDot agent={agent} view={view} now={now} />
-			<span
+			<CutText
+				text={lead ? t("Lead") : agent.title}
 				className={cn(
-					"min-w-0 flex-1 truncate text-xs",
+					"flex-1 text-xs",
 					lead || selected || spotted
 						? "text-foreground"
 						: quiet
 							? "text-muted-foreground"
 							: "text-terminal"
 				)}
-			>
-				{lead ? t("Lead") : agent.title}
-			</span>
+			/>
 			<span className="shrink-0 text-[11px] text-muted-foreground">{status}</span>
 		</button>
 	);
@@ -193,13 +193,18 @@ export const SlideOut = ({
 	return (
 		<aside
 			aria-label={label}
-			className="flex shrink-0 animate-slide-in flex-col gap-px overflow-y-auto border-r border-sidebar-border bg-subpanel px-2 py-2.5 shadow-side"
+			// It gives up width before the main area gets less than it needs.
+			className="flex min-w-[200px] shrink-[1000] animate-slide-in flex-col gap-px overflow-y-auto border-r border-sidebar-border bg-subpanel px-2 py-2.5 shadow-side"
 			style={{ width, "--dot-surface": "var(--subpanel)" } as CSSProperties}
 		>
 			<div className="flex items-start gap-1.5 px-1.5 pb-2">
 				<div className="min-w-0 flex-1">
-					<h2 className="truncate text-xs font-semibold text-foreground">{title}</h2>
-					<p className="line-clamp-2 text-[11px] text-muted-foreground">{subtitle}</p>
+					<h2 className="text-xs font-semibold text-foreground">
+						<CutText text={title} />
+					</h2>
+					<p className="line-clamp-2 text-[11px] wrap-anywhere text-muted-foreground">
+						{subtitle}
+					</p>
 				</div>
 				<button
 					type="button"

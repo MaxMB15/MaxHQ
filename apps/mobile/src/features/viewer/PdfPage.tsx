@@ -5,13 +5,11 @@
 // Android's web view can't draw one, so PdfPage.android.tsx draws it
 // through the system's renderer instead, behind the same props.
 
-import { StyleSheet } from "react-native";
-import { WebView } from "react-native-webview";
+import { WebFile } from "./WebFile";
 
-import { color } from "../../theme";
-
-export type PdfPageProps = {
-	/** The PDF's file URL in the media cache. */
+/** What a page that shows one file takes, a PDF or a video. */
+export type FilePageProps = {
+	/** The file's URL in the media cache. */
 	readonly url: string;
 	/** The file's name, which a screen reader says for Android's view. */
 	readonly name: string;
@@ -19,24 +17,7 @@ export type PdfPageProps = {
 	readonly onError: () => void;
 };
 
-// The page loads only the file itself and runs no script.
-const stays = ({ url }: { url: string }) => url.startsWith("file:") || url.startsWith("about:");
-
 /** The PDF at `url`, filling the space it's given. */
-export const PdfPage = ({ url, onError }: PdfPageProps) => (
-	<WebView
-		source={{ uri: url }}
-		style={styles.page}
-		originWhitelist={["*"]}
-		onShouldStartLoadWithRequest={stays}
-		javaScriptEnabled={false}
-		setSupportMultipleWindows={false}
-		allowsLinkPreview={false}
-		dataDetectorTypes="none"
-		onError={onError}
-	/>
+export const PdfPage = ({ url, onError }: FilePageProps) => (
+	<WebFile source={{ uri: url }} dataDetectorTypes="none" onError={onError} />
 );
-
-const styles = StyleSheet.create({
-	page: { flex: 1, backgroundColor: color.background },
-});

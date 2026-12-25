@@ -3,27 +3,22 @@
 
 // The dispatcher on the home screen: a bar at the foot with a box to ask
 // in, and a sheet that slides up over the list with the conversation, the
-// plan it hands back and how the plan went. The paperclip adds photos and
-// files, which go along to the agents it starts and messages, as each item
+// plan it hands back and how the plan went. The paperclip adds photos,
+// videos and files, which go along to the agents it starts and messages, as each item
 // of a plan shows. A swipe up on the bar or a tap
 // on its grabber opens the sheet, a swipe down on either closes it. Nothing
 // in a plan runs until you confirm it. The dispatcher runs on the Mac, so
 // the bar says why it can't take a request while that Mac is out of reach.
+// The sheet follows its end as an agent's feed does: scrolled up, it stays
+// where you read until you go back with Latest, or ask or confirm something.
 
 import { t, useI18n } from "@maxhq/shared/i18n";
 
 import { useIsFocused } from "@react-navigation/native";
-import {
-	type ComponentRef,
-	type ReactNode,
-	useEffect,
-	useMemo,
-	useRef,
-	useState,
-	useSyncExternalStore,
-} from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
 	Animated,
+	FlatList,
 	Image,
 	Keyboard,
 	LayoutAnimation,
@@ -40,6 +35,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStore } from "zustand";
 
 import { previewOf } from "@maxhq/shared/agent-view/pictures";
+import { isVideo } from "@maxhq/shared/agent-view/viewer-files";
 import type {
 	Agent,
 	AgentId,
@@ -96,7 +92,7 @@ import { ANY_PLACE, draftOf, takesAnswerPills } from "@maxhq/shared/pills/answer
 import { type Draft, fileNumbers, withFilesAfter } from "@maxhq/shared/pills/draft";
 import { fileLabel } from "@maxhq/shared/pills/label";
 import { sentence } from "@maxhq/shared/status/format";
-import { feedIndexOf } from "@maxhq/shared/timeline/output";
+import { feedIndexOf, type FeedRow, rowsSince } from "@maxhq/shared/timeline/output";
 import { useTimeline } from "@maxhq/shared/timeline/use-timeline";
 import { attentionOf, deviceName, modelsOf } from "@maxhq/shared/view/select";
 
@@ -105,15 +101,18 @@ import { shownDispatcher } from "../../push/PushSetup";
 import { type Services, useServices, useSteadyView, useView } from "../../services";
 import { color, radius, size, tint, TOUCH } from "../../theme";
 import { Button } from "../../ui/Button";
-import { File as FileGlyph } from "../../ui/glyphs";
+import { FieldInSight } from "../../ui/FieldInSight";
+import { File as FileGlyph, Film } from "../../ui/glyphs";
 import { Chevron } from "../../ui/Icon";
 import { useReduceMotion } from "../../ui/motion";
 import { FeedProvider, useFeedRows } from "../agent/feed-context";
+import { useFeedFollow } from "../agent/FeedFollow";
 import { FeedItem } from "../agent/FeedRow";
+import { Latest } from "../agent/Latest";
 import { ActionEventCard } from "../attention/ActionCard";
 import { AttentionCard } from "../attention/AttentionCard";
 import { AttachClip, AttachStrip } from "../composer/AttachStrip";
-import { chooseFiles } from "../composer/choose-files";
+import { useAttach } from "../composer/choose-files";
 import { useTypedField } from "../composer/typed-field";
 import { promptOfEvent } from "../attention/prompt";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
@@ -358,17 +357,20 @@ const useStaged = (staging: Staging | null): readonly StagedFile[] =>
 		() => staging?.getState().files ?? NO_STAGED
 	);
 
-/** The photos and files you added, over the box, and what your model does with a picture. */
+/** The photos, videos and files you added, over the box, and what your model does with a picture. */
 const Attached = ({
 	flow,
 	state,
 	files,
 	bar,
+	onStopWaiting,
 }: {
 	flow: DispatchFlow;
 	state: DispatchState;
 	files: readonly StagedFile[];
 	bar: DispatcherBar;
+	/** Stops waiting for what you picked and is still on its way, or null. */
+	onStopWaiting: (() => void) | null;
 }) => {
 	const view = useView((s) => s.view);
 	const { loose, busy } = state;
@@ -397,6 +399,7 @@ const Attached = ({
 						flow.store.getState().loose.filter((each) => each !== key)
 					)
 				}
+				onStopWaiting={onStopWaiting}
 			/>
 			{note ? <Text style={styles.hint}>{note}</Text> : null}
 		</>
@@ -433,13 +436,17 @@ const Box = ({
 	useEffect(() => {
 		files?.getState().keepOnly(new Set(draftFileKeys({ text, refs, loose })));
 	}, [files, loose, refs, text]);
-	const attach = (staging: Staging, device: DeviceId) =>
-		chooseFiles({
-			staging,
-			uploads: () => takesFiles(services.view.getState().view, device),
-			onAdded: (added) => setLoose(flow, [...flow.store.getState().loose, ...added]),
-			onFailure: setFailure,
-		});
+	const { device } = bar.reach;
+	const attach = useAttach({
+		staging: files,
+		uploads: () => device !== null && takesFiles(services.view.getState().view, device),
+		onAdded: (added) => setLoose(flow, [...flow.store.getState().loose, ...added]),
+		onFailure: setFailure,
+	});
+	// What you picked and is still on its way goes with the request.
+	const send = () => {
+		if (!attach.going) onSend();
+	};
 	// `@` names an agent, as in the desktop's box.
 	const input = useRef<TextInputInstance>(null);
 	const field = useTypedField({
@@ -468,16 +475,21 @@ const Box = ({
 					{failure}
 				</Text>
 			) : null}
-			{files ? <Attached flow={flow} state={state} files={staged} bar={bar} /> : null}
+			{files ? (
+				<Attached
+					flow={flow}
+					state={state}
+					files={staged}
+					bar={bar}
+					onStopWaiting={attach.onStopWaiting}
+				/>
+			) : null}
 			<View
 				style={[styles.box, focused && styles.boxFocused]}
 				accessibilityState={{ disabled: off !== null }}
 			>
-				{!off && files && bar.reach.device ? (
-					<AttachClip
-						disabled={busy}
-						onPress={() => bar.reach.device && attach(files, bar.reach.device)}
-					/>
+				{!off && files ? (
+					<AttachClip disabled={busy || attach.going} onPress={attach.open} />
 				) : null}
 				{off ? (
 					<Text style={styles.off} numberOfLines={2}>
@@ -489,7 +501,7 @@ const Box = ({
 						style={[styles.input, focused ? styles.inputOpen : styles.inputShut]}
 						onChangeText={field.input.onChangeText}
 						onSelectionChange={field.input.onSelectionChange}
-						onSubmitEditing={onSend}
+						onSubmitEditing={send}
 						onFocus={() => focus(true)}
 						onBlur={() => focus(false)}
 						multiline
@@ -509,8 +521,8 @@ const Box = ({
 					label={t("Send")}
 					tone="primary"
 					small
-					disabled={!bar.canSend}
-					onPress={onSend}
+					disabled={!bar.canSend || attach.going}
+					onPress={send}
 				/>
 			</View>
 		</>
@@ -541,12 +553,31 @@ const Sheet = ({
 		reach.device ? deviceName(s.view, reach.device) : tc("the Mac")
 	);
 	const servers = useView((s) => s.view.tables.model_server);
-	const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
 	const blocked = busy || reach.off !== null;
 	// The Mac's maxd refuses a phone's confirm of Auto or Full access
 	// unless it lets this phone do everything.
 	const lets = useLetsPhone(reach.device);
 	const held = !lets && !!plan && plan.items.some((item) => stepNeedsSwitch(item.step));
+
+	const outcome = (stop: () => void) => (
+		<>
+			{waiting ? (
+				<Text accessibilityLiveRegion="polite" style={styles.hint}>
+					{t(WAITING_HINT)}
+				</Text>
+			) : null}
+			{ran ? (
+				<Results run={ran} onOpenAgent={onOpenAgent} />
+			) : plan ? (
+				<PlanItems key={plan.id} plan={plan} lets={lets} onOpen={stop} />
+			) : null}
+			{note ? (
+				<Text accessibilityRole="alert" style={styles.note}>
+					{note}
+				</Text>
+			) : null}
+		</>
+	);
 
 	return (
 		<>
@@ -565,33 +596,21 @@ const Sheet = ({
 					/>
 				</View>
 			</View>
-			<ScrollView
-				ref={scroller}
-				contentContainerStyle={styles.content}
-				onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: false })}
-				keyboardShouldPersistTaps="handled"
-			>
-				{talking ? (
-					kept && <Conversation agent={talking} device={device} />
-				) : waiting ? null : (
-					<Text style={styles.hint}>{noConversationHint(busy)}</Text>
-				)}
-				{waiting ? (
-					<Text accessibilityLiveRegion="polite" style={styles.hint}>
-						{t(WAITING_HINT)}
-					</Text>
-				) : null}
-				{ran ? (
-					<Results run={ran} onOpenAgent={onOpenAgent} />
-				) : plan ? (
-					<PlanItems key={plan.id} plan={plan} lets={lets} />
-				) : null}
-				{note ? (
-					<Text accessibilityRole="alert" style={styles.note}>
-						{note}
-					</Text>
-				) : null}
-			</ScrollView>
+			{talking ? (
+				kept && (
+					<Conversation key={talking.id} agent={talking} device={device} busy={busy}>
+						{outcome}
+					</Conversation>
+				)
+			) : (
+				<ScrollView
+					contentContainerStyle={styles.content}
+					keyboardShouldPersistTaps="handled"
+				>
+					{waiting ? null : <Text style={styles.hint}>{noConversationHint(busy)}</Text>}
+					{outcome(() => {})}
+				</ScrollView>
+			)}
 			{!ran && plan ? (
 				<View style={styles.actions}>
 					<Text style={styles.confirmHint}>{t(CONFIRM_HINT)}</Text>
@@ -628,43 +647,74 @@ const toggled = (set: ReadonlySet<number>, index: number): Set<number> => {
 /** What the conversation shows, with the actions the dispatcher asks you to do. */
 const withActions = (item: TimelineItem): boolean => inConversation(item) || item.kind === "action";
 
+const renderRow = ({ item: row }: { item: FeedRow }) => <FeedItem id={row.id} gap={row.gap} />;
+
 /**
- * What was said and asked, with each question answered in place. Its
- * reading and tool calls stay on the agent's own screen.
+ * What was said and asked, with each question answered in place, and under
+ * it what `children` draws, which calls `stop` before something in it opens.
+ * Its reading and tool calls stay on the agent's own screen.
  */
-const Conversation = ({ agent, device }: { agent: Agent; device: string }) => {
+const Conversation = ({
+	agent,
+	device,
+	busy,
+	children,
+}: {
+	agent: Agent;
+	device: string;
+	/** Whether something you sent is on its way, which the sheet goes to its end for. */
+	busy: boolean;
+	children: (stop: () => void) => ReactNode;
+}) => {
 	const { source } = useServices();
 	const timeline = useTimeline(source, agent.id);
 	const rows = useFeedRows(timeline.store, withActions);
+	const follow = useFeedFollow(rows, true);
+	const { end, stop } = follow;
+	useEffect(() => {
+		if (busy) end();
+	}, [busy, end]);
 	const asking = useView((s) => attentionOf(s.view, agent));
 	// The question it waits on, when the feed has no card for it yet.
 	const pending = asking && feedIndexOf(rows, asking.id) < 0 ? asking : undefined;
 	return (
 		<FeedProvider agent={agent} device={device} store={timeline.store}>
-			{/* One block in the sheet, whose own gap would add to the rows' spacing. */}
-			<View>
-				{rows.map((row) => (
-					<FeedItem key={row.id} id={row.id} gap={row.gap} />
-				))}
-				{pending ? (
-					<View key={pending.id} style={styles.pending}>
-						{isAction(pending) ? (
-							<ActionEventCard
-								event={pending}
-								agent={agent.id}
-								vendor={agent.vendor}
-							/>
-						) : (
-							<AttentionCard
-								prompt={promptOfEvent(pending)}
-								vendor={agent.vendor}
-								place={device}
-							/>
-						)}
-					</View>
+			<FieldInSight list={follow.props.ref} style={styles.conversation}>
+				<FlatList
+					renderItem={renderRow}
+					contentContainerStyle={styles.rows}
+					keyboardShouldPersistTaps="handled"
+					ListFooterComponent={
+						<View style={styles.under}>
+							{pending ? (
+								<View key={pending.id}>
+									{isAction(pending) ? (
+										<ActionEventCard
+											event={pending}
+											agent={agent.id}
+											vendor={agent.vendor}
+										/>
+									) : (
+										<AttentionCard
+											prompt={promptOfEvent(pending)}
+											vendor={agent.vendor}
+											place={device}
+										/>
+									)}
+								</View>
+							) : null}
+							{isWorking(agent) ? (
+								<Text style={styles.waiting}>{t(WORKING_HINT)}</Text>
+							) : null}
+							{children(stop)}
+						</View>
+					}
+					{...follow.props}
+				/>
+				{follow.away ? (
+					<Latest fresh={rowsSince(follow.away, rows)} onPress={() => end()} />
 				) : null}
-				{isWorking(agent) ? <Text style={styles.waiting}>{t(WORKING_HINT)}</Text> : null}
-			</View>
+			</FieldInSight>
 		</FeedProvider>
 	);
 };
@@ -675,6 +725,7 @@ const StepFiles = ({ files }: { files: readonly AttachmentRef[] }) =>
 		<View style={styles.files}>
 			{files.map((file) => {
 				const preview = previewOf(file);
+				const Glyph = isVideo(file) ? Film : FileGlyph;
 				return (
 					<View key={file.id} style={styles.file}>
 						{preview ? (
@@ -684,7 +735,7 @@ const StepFiles = ({ files }: { files: readonly AttachmentRef[] }) =>
 								accessibilityIgnoresInvertColors
 							/>
 						) : (
-							<FileGlyph size={12} strokeWidth={1.8} color={color.mutedForeground} />
+							<Glyph size={12} strokeWidth={1.8} color={color.mutedForeground} />
 						)}
 						<Text style={styles.fileName} numberOfLines={1}>
 							{fileLabel(file, undefined)}
@@ -700,12 +751,24 @@ const StepFiles = ({ files }: { files: readonly AttachmentRef[] }) =>
  * lines. Unless the Mac `lets` this phone do everything, an item that
  * names Auto or Full access says it needs the switch.
  */
-const PlanItems = ({ plan, lets }: { plan: Plan; lets: boolean }) => {
+const PlanItems = ({
+	plan,
+	lets,
+	onOpen,
+}: {
+	plan: Plan;
+	lets: boolean;
+	/** Called as an item opens or closes, so the sheet stays where it is. */
+	onOpen: () => void;
+}) => {
 	const { t } = useI18n();
 
 	const view = useSteadyView();
 	const [opened, setOpened] = useState<ReadonlySet<number>>(() => new Set());
-	const onToggle = (index: number) => setOpened(toggled(opened, index));
+	const onToggle = (index: number) => {
+		onOpen();
+		setOpened(toggled(opened, index));
+	};
 	return (
 		<View style={styles.section} accessibilityLabel={t("Plan")}>
 			<Text style={styles.sectionTitle}>{sentence(planSummary(view, plan))}</Text>
@@ -824,9 +887,12 @@ const styles = StyleSheet.create({
 	},
 	title: { flex: 1, color: color.mutedForeground, fontSize: size.meta },
 	content: { paddingHorizontal: 14, paddingTop: 6, paddingBottom: 14, gap: 12 },
-	pending: { marginTop: 12 },
+	conversation: { flex: 1 },
+	// The rows carry their own gaps.
+	rows: { paddingHorizontal: 14, paddingTop: 6, paddingBottom: 14 },
+	under: { marginTop: 12, gap: 12 },
 	hint: { color: color.mutedForeground, fontSize: size.meta },
-	waiting: { marginTop: 12, color: color.mutedForeground, fontSize: size.meta },
+	waiting: { color: color.mutedForeground, fontSize: size.meta },
 	note: { color: color.errorText, fontSize: size.meta },
 	section: { gap: 6 },
 	sectionTitle: { color: color.foreground, fontSize: size.small, fontWeight: "600" },

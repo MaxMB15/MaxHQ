@@ -183,6 +183,10 @@ Give an agent files, folders or pictures along with your message.
 
 The attachments show above the text, and go with the next message you send. A queued message keeps its attachments.
 
+A video you or an agent sends, such as an MP4, MOV or WebM file, shows in the conversation as a video. Click **Load video** to play it there. The agent itself gets a video as a file, at a path it can open with its tools.
+
+To attach from the phone, see [Phones](phones.md).
+
 On a Mac, photos you copy on an iPhone paste into the composer through Universal Clipboard, several at once.
 
 ## Fit pictures for agents
@@ -203,7 +207,7 @@ To change it, open a device in Settings and find **Pictures**. Each device keeps
 | Codex           | 2,048 px  | 3.75 MB  |
 | Everything else | 2,000 px  | 3.75 MB  |
 
-iPhone photos are often HEIC, which only a Mac reads. On a Mac, **Convert HEIC photos to JPEG** under **Composer** in Settings turns one you attach for an agent on Linux or Windows into a JPEG before it uploads. It's on by default.
+iPhone photos are often HEIC, which only a Mac reads. On a Mac, **Convert HEIC photos to JPEG** under **Composer** in Settings turns one you attach for an agent on Linux or Windows into a JPEG before it uploads. It's on by default. The iPhone app always sends a HEIC photo as a JPEG.
 
 ## Zoom into a picture
 

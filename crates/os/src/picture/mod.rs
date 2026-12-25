@@ -2,20 +2,20 @@
 // Copyright (c) 2026 Max Boksem
 
 //! Pictures the system decodes where Rust decoders fall short. Pure-Rust
-//! HEIC decoders are thin, so a Mac reads HEIC and HEIF through ImageIO,
-//! and elsewhere the calls return an error of kind
+//! HEIC decoders are thin, so a Mac and an iPhone read HEIC and HEIF through
+//! ImageIO, and elsewhere the calls return an error of kind
 //! [`std::io::ErrorKind::Unsupported`]. Telling HEIC by its bytes works
 //! everywhere.
 
 use std::io;
 
-#[cfg(target_os = "macos")]
-mod macos;
-#[cfg(target_os = "macos")]
-use macos as imp;
-#[cfg(not(target_os = "macos"))]
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+mod apple;
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+use apple as imp;
+#[cfg(not(any(target_os = "ios", target_os = "macos")))]
 mod other;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "ios", target_os = "macos")))]
 use other as imp;
 
 /// A HEIF container's picture format.
@@ -75,7 +75,7 @@ pub enum Saved {
 /// # Errors
 ///
 /// When the system can't read, decode or save it, or of kind
-/// [`io::ErrorKind::Unsupported`] off a Mac.
+/// [`io::ErrorKind::Unsupported`] off a Mac and an iPhone.
 pub fn convert(bytes: &[u8], long_edge: Option<u32>, saved: Saved) -> io::Result<(Vec<u8>, u32)> {
     imp::convert(bytes, long_edge, saved)
 }
@@ -86,7 +86,7 @@ pub fn convert(bytes: &[u8], long_edge: Option<u32>, saved: Saved) -> io::Result
 /// # Errors
 ///
 /// When the system can't read it or write that type, or of kind
-/// [`io::ErrorKind::Unsupported`] off a Mac.
+/// [`io::ErrorKind::Unsupported`] off a Mac and an iPhone.
 pub fn save_as(bytes: &[u8], kind: &str) -> io::Result<Vec<u8>> {
     imp::save_as(bytes, kind)
 }
@@ -120,9 +120,9 @@ mod tests {
         assert_eq!(heif(b""), None);
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "ios", target_os = "macos")))]
     #[test]
-    fn only_a_mac_converts() {
+    fn only_a_mac_and_an_iphone_convert() {
         let error = convert(&ftyp(b"heic", &[b"heic"]), None, Saved::Png).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::Unsupported);
     }

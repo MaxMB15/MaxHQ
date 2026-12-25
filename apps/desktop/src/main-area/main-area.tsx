@@ -67,7 +67,7 @@ export const MainArea = () => {
 		return <ViewFailed message={status.message} retryAt={status.retryAt} />;
 	}
 	return (
-		<div className="flex h-full">
+		<div className="@container/main relative flex h-full">
 			<div className="relative min-w-0 flex-1">
 				<AgentPanes hidden={mode !== "projects" || pullsOf !== null} />
 				{pullsOf ? (

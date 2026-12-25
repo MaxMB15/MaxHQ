@@ -14,7 +14,7 @@ import { type NativeSyntheticEvent, StyleSheet, type ViewProps } from "react-nat
 
 import { androidNative } from "../../platform/android-native";
 import { color } from "../../theme";
-import type { PdfPageProps } from "./PdfPage";
+import type { FilePageProps } from "./PdfPage";
 
 type NativeProps = ViewProps & {
 	readonly source: string;
@@ -26,7 +26,7 @@ type NativeProps = ViewProps & {
 const NativePdf = androidNative ? requireNativeView<NativeProps>("MaxhqAndroid") : null;
 
 /** The PDF at `url`, filling the space it's given. */
-export const PdfPage = ({ url, name, onError }: PdfPageProps) => {
+export const PdfPage = ({ url, name, onError }: FilePageProps) => {
 	useEffect(() => {
 		if (!NativePdf) onError();
 	}, [onError]);

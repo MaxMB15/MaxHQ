@@ -14,6 +14,8 @@ import type { DataSource } from "@maxhq/shared/data/source";
 import { createGitPills, gitFinder, type GitPillsStore } from "@maxhq/shared/pills/git-pills";
 import type { ViewStore } from "@maxhq/shared/view/store";
 
+import { pickingOf } from "./picking";
+
 /** An agent's staged files and its pull requests and issues. */
 export type Box = {
 	readonly device: DeviceId;
@@ -53,6 +55,7 @@ export const dropGoneBoxes = (view: ViewStore, source: DataSource): (() => void)
 			const box = mine.get(agent);
 			if (!box) continue;
 			box.staging.getState().clear();
+			pickingOf(box.staging).getState().stop();
 			box.gitPills.getState().dispose();
 			mine.delete(agent);
 		}

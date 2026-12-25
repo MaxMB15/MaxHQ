@@ -71,6 +71,7 @@ import { pushNavigation, PushSetup } from "./push/PushSetup";
 import { ServicesProvider } from "./services";
 import { color } from "./theme";
 import { ChooseSheet } from "./ui/ChooseSheet";
+import { Guard } from "./ui/Guard";
 import { Notices } from "./ui/Notices";
 import { PictureViewer } from "./ui/Picture";
 
@@ -165,7 +166,7 @@ const linking: LinkingOptions<Screens> = {
 	},
 };
 
-export const App = () => {
+const Main = () => {
 	useI18n();
 
 	const [{ source, phone }] = useState(createSource);
@@ -175,7 +176,18 @@ export const App = () => {
 				<PushSetup />
 				<KeepComputerWording />
 				<NavigationContainer ref={pushNavigation} theme={theme} linking={linking}>
-					<Stack.Navigator screenOptions={SCREEN}>
+					<Stack.Navigator
+						screenOptions={SCREEN}
+						screenLayout={({ route, navigation, children }) => (
+							<Guard
+								onBack={
+									route.name === "Inbox" ? undefined : () => navigation.goBack()
+								}
+							>
+								{children}
+							</Guard>
+						)}
+					>
 						<Stack.Screen name="Inbox" component={InboxScreen} />
 						<Stack.Screen name="Agent" component={AgentScreen} getId={agentScreenId} />
 						<Stack.Screen
@@ -287,8 +299,20 @@ export const App = () => {
 				<VisualScreen />
 				<DiagramRenderer />
 				<Notices />
-				<StatusBar style="light" />
 			</ServicesProvider>
 		</SafeAreaProvider>
 	);
 };
+
+/**
+ * The app. Each screen has a guard of its own, and this one catches what
+ * goes wrong over them, such as in a sheet.
+ */
+export const App = () => (
+	<>
+		<Guard>
+			<Main />
+		</Guard>
+		<StatusBar style="light" />
+	</>
+);

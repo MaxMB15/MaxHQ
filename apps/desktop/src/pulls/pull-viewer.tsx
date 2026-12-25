@@ -4,19 +4,21 @@
 // The PR viewer, a panel on the right of the main area, laid out as a
 // detail panel: the PR's number, title, state, author and branches, a link to
 // it on its forge, four tabs, and the bar you review it from. Its left edge
-// drags it wider. The close button and Escape close it. A GitLab merge
-// request reads in GitLab's words: "!12" and Open on GitLab.
+// drags it wider. The close button and Escape close it. Where the main area
+// has no room for both, the panel lies over it. A GitLab merge request reads
+// in GitLab's words: "!12" and Open on GitLab.
 
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
 import { Tabs } from "@base-ui/react/tabs";
 import { X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
 
 import { focusActivePane } from "@/agent-view/pane-focus";
 import { useServices } from "@/app/services";
 import { ResizeEdge } from "@/components/resize-edge";
+import { CutText } from "@/components/ui/cut-text";
 import { useFocusHandOff } from "@/lib/focus";
 import { type ShownPull, shownPullOf } from "@maxhq/shared/ui/store";
 import { pullPage } from "@maxhq/shared/forge/forges";
@@ -84,14 +86,17 @@ export const PullViewer = ({ shown }: { shown: ShownPull }) => {
 					? t("Merge request !{{number}}", { number })
 					: t("Pull request #{{number}}", { number })
 			}
-			style={{
-				width:
-					width === null
-						? `min(${DEFAULT_WIDTH}px, 46%)`
-						: `min(${width}px, calc(100% - ${ROOM_BESIDE}px))`,
-				minWidth: MIN_WIDTH,
-			}}
-			className="relative flex shrink-0 animate-slide-in flex-col border-l border-sidebar-border bg-subpanel"
+			style={
+				{
+					"--beside":
+						width === null
+							? `min(${DEFAULT_WIDTH}px, 46%)`
+							: `min(${width}px, calc(100% - ${ROOM_BESIDE}px))`,
+					minWidth: MIN_WIDTH,
+				} as CSSProperties
+			}
+			// Under twice their least width there's no room for both.
+			className="relative flex w-(--beside) shrink-0 animate-slide-in flex-col border-l border-sidebar-border bg-subpanel @max-[680px]/main:absolute @max-[680px]/main:inset-y-0 @max-[680px]/main:right-0 @max-[680px]/main:z-20 @max-[680px]/main:w-[min(520px,calc(100%-40px))] @max-[680px]/main:shadow-popup"
 		>
 			<ResizeEdge
 				label={gitlab ? t("Resize the merge request") : t("Resize the pull request")}
@@ -133,9 +138,13 @@ export const PullViewer = ({ shown }: { shown: ShownPull }) => {
 						<>
 							<PullStateBadge pull={pull} />
 							<span>{pull.author}</span>
-							<span className="min-w-0 truncate font-mono">
-								{t("{{head}} into {{base}}", { head: pull.head, base: pull.base })}
-							</span>
+							<CutText
+								text={t("{{head}} into {{base}}", {
+									head: pull.head,
+									base: pull.base,
+								})}
+								className="font-mono"
+							/>
 						</>
 					) : null}
 					<OutLink href={pullPage(key, pull)} className="ml-auto">

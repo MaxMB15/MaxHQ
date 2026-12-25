@@ -12,6 +12,7 @@ import { localAgentLabel } from "../local-models/wording";
 import { kindName, type AgentKind } from "../status/agent-kind";
 import { artifactLine } from "./artifact-line";
 import { nameOf } from "../folders/path";
+import { isVideo } from "./viewer-files";
 import type { Fold } from "../timeline/folds";
 
 /** Whether an item's status means it's still going. */
@@ -115,7 +116,7 @@ export const formatSize = (bytes: number): string =>
 		? formatBytes(bytes)
 		: t("{{value}} GB", { value: formatNumber(bytes / 1e9, { maximumFractionDigits: 1 }) });
 
-/** What an attachment is, with its size, such as "PNG, 44 KB" or "Folder". */
+/** What an attachment is, with its size, such as "PNG, 44 KB", "MOV, 48 MB" or "Folder". */
 export const attachmentMeta = (file: AttachmentRef): string => {
 	const ext = /\.([a-z0-9]{1,6})$/i.exec(file.name)?.[1];
 	const kind =
@@ -123,7 +124,7 @@ export const attachmentMeta = (file: AttachmentRef): string => {
 			? t("Folder")
 			: file.kind === "pdf"
 				? "PDF"
-				: file.kind === "image"
+				: file.kind === "image" || isVideo(file)
 					? (ext?.toUpperCase() ?? t("Image"))
 					: ext
 						? ext[0]!.toUpperCase() + ext.slice(1).toLowerCase()

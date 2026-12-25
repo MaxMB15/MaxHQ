@@ -5,7 +5,8 @@
 // from the views. The bytes come through the media cache, as the desktop's
 // file pane gets them. Markdown draws as a reply does, and code, tables and
 // plain text draw as numbered lines. Pictures draw as pictures, but an SVG
-// shows as its text, since React Native's Image can't draw one. iOS shows a
+// shows as its text, since React Native's Image can't draw one. A video
+// plays in a web view. iOS shows a
 // PDF in a web view, and Android, whose web view can't, says so. Models and
 // Office documents only give their size, and Save or Share hands them on.
 // Save downloads a file the viewer hasn't fetched whole, of any size, and
@@ -21,15 +22,21 @@ import { type DownloadState, downloadPercent } from "@maxhq/shared/agent-view/do
 import { formatBytes } from "@maxhq/shared/agent-view/format";
 import type { Lines, Token } from "@maxhq/shared/agent-view/highlight";
 import { FULL_LIMIT, type MediaState } from "@maxhq/shared/agent-view/media";
-import { extensionOf, viewerKind } from "@maxhq/shared/agent-view/viewer-files";
+import {
+	extensionOf,
+	VIEWER_LIMIT,
+	viewerKind,
+	viewerLimit,
+} from "@maxhq/shared/agent-view/viewer-files";
 import { nameOf } from "@maxhq/shared/folders/path";
 import type { AgentId } from "@maxhq/shared/bindings";
 
 import type { Screens } from "../../navigation";
+import { OS, type PhoneOs } from "../../platform/os";
 import { tc } from "../macs/wording";
 
 /** How the phone draws a file. */
-export type FileLook = "markdown" | "text" | "image" | "pdf" | "none";
+export type FileLook = "markdown" | "text" | "image" | "video" | "pdf" | "none";
 
 /** How the phone draws the file at `path`, on a phone that `opensPdf` or not. */
 export const lookOf = (path: string, opensPdf: boolean): FileLook => {
@@ -41,12 +48,34 @@ export const lookOf = (path: string, opensPdf: boolean): FileLook => {
 			return "text";
 		case "image":
 			return extensionOf(path) === "svg" ? "text" : "image";
+		case "video":
+			return "video";
 		case "pdf":
 			return opensPdf ? "pdf" : "none";
 		default:
 			return "none";
 	}
 };
+
+/** The most bytes the phone fetches for a file on its own. A larger one, such as a long video, waits for Show anyway. */
+export const phoneLimit = (path: string): number => Math.min(viewerLimit(path), VIEWER_LIMIT);
+
+/**
+ * What the web view opens to play the video at `url`. iOS opens the file as
+ * a page of its own, since it lets a page made here load no other file.
+ * Android would download a .mov instead of playing it, so there a page made
+ * here holds the video.
+ */
+export const videoSource = (
+	url: string,
+	os: PhoneOs = OS
+): { readonly uri: string } | { readonly html: string; readonly baseUrl: string } =>
+	os === "ios"
+		? { uri: url }
+		: {
+				html: `<!doctype html><meta name="viewport" content="width=device-width"><style>html,body{margin:0;height:100%;background:#000}video{width:100%;height:100%}</style><video controls autoplay playsinline src="${url.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}"></video>`,
+				baseUrl: "file:///",
+			};
 
 /** Where the File screen goes for a file, or null when the viewer doesn't open it. */
 export const fileRoute = (
@@ -276,6 +305,11 @@ const TYPES: Readonly<Record<string, string>> = {
 	csv: "text/csv",
 	tsv: "text/tab-separated-values",
 	pdf: "application/pdf",
+	m4v: "video/mp4",
+	mov: "video/quicktime",
+	mp4: "video/mp4",
+	ogv: "video/ogg",
+	webm: "video/webm",
 	html: "text/html",
 	htm: "text/html",
 	json: "application/json",

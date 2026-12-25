@@ -10,6 +10,7 @@ import { applySnapshot } from "@maxhq/shared/view/replica";
 import { createViewStore } from "@maxhq/shared/view/store";
 
 import { boxOf, dropGoneBoxes } from "./box";
+import { pickingOf } from "./picking";
 
 const A = "agent-a" as AgentId;
 const B = "agent-b" as AgentId;
@@ -39,12 +40,16 @@ describe("dropGoneBoxes", () => {
 		const stop = dropGoneBoxes(view, source);
 		const a = withFile(source, A);
 		const b = withFile(source, B);
+		pickingOf(b.staging)
+			.getState()
+			.start(() => new Promise(() => {}));
 
 		view.setState({ view: loaded(4, A, B) });
 		expect(boxOf(source, A, MAC)).toBe(a);
 		view.setState({ view: loaded(5, A) });
 		expect(boxOf(source, A, MAC)).toBe(a);
 		expect(b.staging.getState().files).toEqual([]);
+		expect(pickingOf(b.staging).getState().going).toBe(false);
 		expect(boxOf(source, B, MAC)).not.toBe(b);
 
 		stop();

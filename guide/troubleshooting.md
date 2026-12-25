@@ -45,7 +45,7 @@ Other things to try:
 ## Read the reconnect banner
 <!-- id: troubleshooting/banner -->
 
-A banner at the top says when MaxHQ lost a device. It reconnects on its own, and what you see until then is what the device last sent.
+A banner at the top says when MaxHQ lost a device. It reconnects on its own, and what you see until then is what the device last sent. On the phone it shows once no device has answered for three seconds, as the phone reconnects each time you open MaxHQ.
 
 - "You are offline": your computer has no network. MaxHQ reconnects once you're back.
 - "Reconnecting to" a device: the link dropped and MaxHQ is setting it up again.

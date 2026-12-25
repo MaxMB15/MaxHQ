@@ -322,8 +322,9 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 							if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
 							setRenaming(agent.id);
 						}}
-						// The chips give up their room before it does.
-						className="min-w-16 shrink truncate text-[13.5px] font-[650] tracking-[-0.005em] text-foreground-strong"
+						// The chips give up their room before it does. In the narrowest
+						// pane it gives way to the More menu, as the tab has the name.
+						className="min-w-0 shrink truncate @min-[200px]/header:min-w-16 text-[13.5px] font-[650] tracking-[-0.005em] text-foreground-strong"
 					>
 						{title}
 					</h1>

@@ -13,13 +13,13 @@
 // fetched whole, such as one too large to show, downloads first.
 // How far it has got shows in the note in the file's place, or under the
 // file's name once the file itself shows, as after Show anyway, and Cancel
-// is in the note or in More.
+// is in the note or in More. A video plays in a web view of its own.
 
 import { t, useI18n } from "@maxhq/shared/i18n";
 
 import * as Clipboard from "expo-clipboard";
 import { File, FileMode } from "expo-file-system";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ComponentType, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -32,7 +32,7 @@ import {
 	useDownload,
 } from "@maxhq/shared/agent-view/downloads";
 import { FULL_LIMIT, loadMedia, mediaLost, useMedia } from "@maxhq/shared/agent-view/media";
-import { showAnywayBlocked, viewerLimit } from "@maxhq/shared/agent-view/viewer-files";
+import { showAnywayBlocked } from "@maxhq/shared/agent-view/viewer-files";
 import { nameOf, parentOf } from "@maxhq/shared/folders/path";
 import type { AgentId } from "@maxhq/shared/bindings";
 import { copyLabel, useCopyWith } from "@maxhq/shared/lib/copy";
@@ -53,8 +53,18 @@ import { MarkdownText } from "../../ui/MarkdownText";
 import { notify, notifyError } from "../../ui/notice";
 import { Zoomable } from "../../ui/Zoomable";
 import { CodeLines } from "./CodeLines";
-import { binaryNote, fileNote, headerSaveText, lookOf, mimeOf, noViewNote, saveText } from "./file";
-import { PdfPage } from "./PdfPage";
+import {
+	binaryNote,
+	fileNote,
+	headerSaveText,
+	lookOf,
+	mimeOf,
+	noViewNote,
+	phoneLimit,
+	saveText,
+} from "./file";
+import { PdfPage, type FilePageProps } from "./PdfPage";
+import { VideoPage } from "./VideoPage";
 
 // The words of an error something threw.
 const said = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -317,13 +327,21 @@ const ImageFile = ({ agent, path, url }: { agent: AgentId; path: string; url: st
 	);
 };
 
-// A PDF, or a note in its place when it can't be shown.
-const PdfFile = ({ path, url }: { path: string; url: string }) => {
+// A PDF or a video, in the page that shows one, or a note in its place when it can't be shown.
+const PageFile = ({
+	path,
+	url,
+	page: Page,
+}: {
+	path: string;
+	url: string;
+	page: ComponentType<FilePageProps>;
+}) => {
 	const { t } = useI18n();
 	const [failed, setFailed] = useState(false);
 	const name = nameOf(path);
 	if (failed) return <Note text={t("Couldn't show {{name}}.", { name })} />;
-	return <PdfPage url={url} name={name} onError={() => setFailed(true)} />;
+	return <Page url={url} name={name} onError={() => setFailed(true)} />;
 };
 
 /** What the screen shows below its header, as the file's fetch stands. */
@@ -345,7 +363,7 @@ const Body = ({
 	const media = useMedia(agent, path);
 	const saving = saveText(save.download);
 	// Show anyway asks for the whole file, as far as the app's cache takes.
-	const [limit, setLimit] = useState(() => viewerLimit(path));
+	const [limit, setLimit] = useState(() => phoneLimit(path));
 	useEffect(() => {
 		void loadMedia(source, agent, path, limit);
 	}, [source, agent, path, limit]);
@@ -390,8 +408,10 @@ const Body = ({
 			return <TextFile key={url} path={path} url={url} size={size} line={line} ask={ask} />;
 		case "image":
 			return <ImageFile key={url} agent={agent} path={path} url={url} />;
+		case "video":
+			return <PageFile key={url} path={path} url={url} page={VideoPage} />;
 		case "pdf":
-			return <PdfFile key={url} path={path} url={url} />;
+			return <PageFile key={url} path={path} url={url} page={PdfPage} />;
 		case "none":
 			return (
 				<Note text={noViewNote(path, size, platform.opensPdf)} saving={saving}>

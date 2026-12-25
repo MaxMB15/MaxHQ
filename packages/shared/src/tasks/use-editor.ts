@@ -4,9 +4,10 @@
 // The task editor's state, which the desktop's sheet and the phone's screen
 // draw: the draft, the device it lives on, what the fields offer there, and
 // saving, deleting and rotating the webhook's URL. That URL shows once,
-// after the save that made it or a rotate.
+// after the save that made it or a rotate. What you changed and didn't save
+// waits for the next time the editor opens, when the app keeps it.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import type { DeviceId, Task } from "../bindings";
 import type { Note } from "../data/failure";
@@ -20,6 +21,7 @@ import type { ViewState } from "../view/replica";
 import { saveDraft, taskActions } from "./actions";
 import { draftOn, taskChoices, type TaskDraft, taskModeNote, taskToDraft } from "./draft";
 import { draftHome, freshBlock, githubRepos, gitlabProjects, sleepWarning } from "./place";
+import type { TaskForm, UnsavedTasks } from "./unsaved";
 
 /** What the editor opens on, and what it needs. */
 export type TaskEditorOf = {
@@ -31,17 +33,22 @@ export type TaskEditorOf = {
 	readonly on: DeviceId | null;
 	/** Closes the editor, once a save or a delete went through. */
 	readonly onDone: () => void;
+	/** Where what you changed waits when the editor closes without a save. */
+	readonly unsaved?: UnsavedTasks;
 };
 
 /** Edits a task, or makes a new one. */
-export const useTaskEditor = ({ source, view, saved, on, onDone }: TaskEditorOf) => {
-	const [draft, setDraft] = useState<TaskDraft>(() =>
-		saved ? taskToDraft(view, saved) : draftOn(view, on)
-	);
-	// The home you picked, which wins over the default until the save.
-	const [picked, setPicked] = useState<DeviceId | null>(saved ? on : null);
+export const useTaskEditor = ({ source, view, saved, on, onDone, unsaved }: TaskEditorOf) => {
 	const hook = saved?.trigger.type === "hook" ? saved.trigger : null;
-	const [listen, setListen] = useState(hook?.on ?? true);
+	const opened = (): TaskForm => ({
+		draft: saved ? taskToDraft(view, saved) : draftOn(view, on),
+		picked: saved ? on : null,
+		listen: hook?.on ?? true,
+	});
+	const [left] = useState(() => unsaved?.find(saved) ?? null);
+	const [form, setForm] = useState<TaskForm>(() => left ?? opened());
+	const [changed, setChanged] = useState(left !== null);
+	const { draft, picked, listen } = form;
 	const [note, setNote] = useState<Note | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [url, setUrl] = useState<string | null>(null);
@@ -50,9 +57,26 @@ export const useTaskEditor = ({ source, view, saved, on, onDone }: TaskEditorOf)
 	const home = picked ?? draftHome(view, draft);
 	const actions = taskActions(source);
 
+	// A new task that was saved without its secret is one to edit from now on.
+	const waits = changed && (saved !== null || draft.saved === null);
+	useEffect(() => {
+		if (waits) unsaved?.keep(saved, form);
+		else unsaved?.forget(saved);
+	}, [form, saved, unsaved, waits]);
+	const finished = () => {
+		unsaved?.forget(saved);
+		onDone();
+	};
+
+	const change = (patch: Partial<Omit<TaskForm, "draft">>) => {
+		setForm((was) => ({ ...was, ...patch }));
+		setChanged(true);
+	};
+
 	/** Changes the draft, which takes away what the last save said. */
 	const edit = (patch: Partial<TaskDraft>) => {
-		setDraft((d) => ({ ...d, ...patch }));
+		setForm((was) => ({ ...was, draft: { ...was.draft, ...patch } }));
+		setChanged(true);
 		setNote(null);
 	};
 
@@ -63,10 +87,11 @@ export const useTaskEditor = ({ source, view, saved, on, onDone }: TaskEditorOf)
 			const saving = await saveDraft(source, view, draft, home, listen, newUuid());
 			if (saving.state === "refused") return setNote({ text: saving.reason, error: true });
 			if (saving.state === "partly") {
-				setDraft((d) => ({ ...d, saved: saving.task, secret: "" }));
+				edit({ saved: saving.task, secret: "" });
 				return setNote({ text: saving.reason, error: true });
 			}
-			if (saving.hookUrl === null) return onDone();
+			if (saving.hookUrl === null) return finished();
+			unsaved?.forget(saved);
 			setUrl(saving.hookUrl);
 			setMade(true);
 		} finally {
@@ -84,12 +109,20 @@ export const useTaskEditor = ({ source, view, saved, on, onDone }: TaskEditorOf)
 		if (!saved) return;
 		const failure = await actions.remove(saved);
 		if (failure) return setNote({ text: failure, error: true });
-		onDone();
+		finished();
 	};
 
 	return {
 		draft,
 		edit,
+		/** Whether you changed anything, now or before you last closed it. */
+		changed,
+		/** Starts over from the saved task, or from a blank one. */
+		clear: () => {
+			setForm(opened());
+			setChanged(false);
+			setNote(null);
+		},
 		/** The agent a new-agent task starts, made consistent with the view. */
 		agent: resolve(view, taskChoices(view, draft.choices)),
 		/** Says why that agent doesn't take its device's mode, if it doesn't. */
@@ -99,7 +132,7 @@ export const useTaskEditor = ({ source, view, saved, on, onDone }: TaskEditorOf)
 		/** The device it lives on, or null while none fits. */
 		home,
 		setHome: (device: DeviceId) => {
-			setPicked(device);
+			change({ picked: device });
 			setNote(null);
 		},
 		/** The home's webhook address, once it has one. */
@@ -125,7 +158,7 @@ export const useTaskEditor = ({ source, view, saved, on, onDone }: TaskEditorOf)
 		kept: saved?.target.type === "agent" ? saved.target.agent : null,
 		/** Whether its webhook takes requests. */
 		listen,
-		setListen,
+		setListen: (listen: boolean) => change({ listen }),
 		/** How the save is going, or why something didn't go through. */
 		note,
 		busy,

@@ -14,8 +14,9 @@ android:
 # the app's Android Gradle Plugin and runs MaxhqKeys' JVM tests, the CMake
 # build keeps the core's symbols inside the library, the adapter's
 # JNI_OnLoad starts the core's key store, the manifest leaves the namespace
-# to Gradle, and the module sets up the key store.
+# to Gradle, the module sets up the key store, and the podspec links ImageIO.
 noOverwrite:
+  - MaxhqCore.podspec
   - android/build.gradle
   - android/CMakeLists.txt
   - android/cpp-adapter.cpp
