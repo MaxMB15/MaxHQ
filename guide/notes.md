@@ -76,6 +76,8 @@ The phone app has a project's notes too, read and write, through a connected dev
 2. Tap a note to read it. **Edit** turns it into a **Title** field and a Markdown editor, which saves as you type. **Done** goes back to reading.
 3. A tap on a task box ticks it and saves.
 
+When the device goes out of reach while you write, the note stays open and says **Not saved yet**. It saves once the device is back. Leaving the note before that asks first, since you'd lose what you typed since the last save.
+
 The note's **More** has **History**, where **Restore** saves an old version as the newest and **Back to current** returns, and **Delete**, which asks first. A long press on a note in the list offers **Delete** too. When no connected device holds the project's notes, the list says why.
 
 ## Where notes live

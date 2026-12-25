@@ -406,7 +406,7 @@ const LiveQuestion = ({ item }: { item: ItemOf<"question"> }) => {
 						)}
 					</p>
 				) : (
-					<div className="flex items-center gap-2">
+					<div className="flex flex-wrap items-center gap-2">
 						<PrimaryButton submit busy={busy && !skipping} disabled={!ready || busy}>
 							{many ? translate("Send answers") : translate("Send answer")}
 						</PrimaryButton>

@@ -268,16 +268,15 @@ export const AnswerField = (props: AnswerFieldProps) => {
 	}, [change.text, tall, shut]);
 
 	// Shut, it shows the start of the text. Opened or closed, the caret stays in view.
-	const opened = useRef(false);
+	const wasTall = useRef(tall);
 	useLayoutEffect(() => {
 		const dom = content();
 		if (shut && dom) dom.scrollTop = 0;
 	}, [shut]);
 	useLayoutEffect(() => {
-		if (!opened.current) {
-			opened.current = true;
-			return;
-		}
+		// Not as it mounts, which a development build does twice.
+		if (wasTall.current === tall) return;
+		wasTall.current = tall;
 		editor.current?.focus();
 	}, [tall]);
 

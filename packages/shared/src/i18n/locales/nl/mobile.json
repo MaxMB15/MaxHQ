@@ -717,5 +717,17 @@
 	"Copy the details": "Details kopiëren",
 	"{{at, number}} of {{total, number}}": "{{at, number}} van {{total, number}}",
 	"Previous file": "Vorig bestand",
-	"Next file": "Volgend bestand"
+	"Next file": "Volgend bestand",
+	"Sends once {{device}} is connected": "Wordt verstuurd zodra {{device}} verbonden is",
+	"MaxHQ was closed before the message went, so it's still here. Send it again.": "MaxHQ was gesloten voordat het bericht weg was, dus het staat hier nog. Verstuur het opnieuw.",
+	"Not sent: {{titles}}": "Niet verstuurd: {{titles}}",
+	"The phone closed MaxHQ's connection before the message went. It's still in the box.": "De telefoon sloot de verbinding van MaxHQ voordat het bericht weg was. Het staat nog in het berichtveld.",
+	"Check what you sent: {{titles}}": "Controleer wat je verstuurde: {{titles}}",
+	"MaxHQ closed while the message was on its way. If it isn't in the conversation, send it again from the box.": "MaxHQ werd gesloten terwijl het bericht onderweg was. Staat het niet in het gesprek, verstuur het dan opnieuw vanuit het berichtveld.",
+	"Your message didn't go": "Je bericht is niet verstuurd",
+	"{{agent}}: open MaxHQ to send it.": "{{agent}}: open MaxHQ om het te versturen.",
+	"the messages on their way": "de berichten die onderweg zijn",
+	"This note isn't saved yet": "Deze notitie is nog niet opgeslagen",
+	"It saves once {{device}} is connected. If you leave now, you lose what you typed since the last save.": "Ze wordt opgeslagen zodra {{device}} verbonden is. Ga je nu weg, dan verlies je wat je sinds de laatste keer opslaan hebt getypt.",
+	"Leave without saving": "Weggaan zonder op te slaan"
 }

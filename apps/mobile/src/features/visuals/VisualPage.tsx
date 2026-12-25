@@ -272,8 +272,9 @@ export const useDeviceHtml = (agent: AgentId, path: string): DeviceHtml => {
 	useEffect(() => {
 		if (!url) return;
 		let live = true;
-		new File(url)
-			.text()
+		// Opening a file throws when `url` isn't one's address, which counts as not read.
+		const read = async () => new File(url).text();
+		read()
 			.then((html) => live && setPage({ url, html }))
 			.catch(() => live && setPage({ url, failed: true }));
 		return () => {

@@ -742,5 +742,17 @@
 	"Next file": "Fichier suivant",
 	"{{devices}} stay, since another Mac lists them._windows_many": "{{devices}} restent, car un autre PC les indique aussi.",
 	"{{devices}} stay, since another Mac lists them._linux_many": "{{devices}} restent, car un autre ordinateur les indique aussi.",
-	"+{{count, number}} more_many": "+{{count, number}} autres"
+	"+{{count, number}} more_many": "+{{count, number}} autres",
+	"Sends once {{device}} is connected": "Envoi dès que {{device}} est connecté",
+	"MaxHQ was closed before the message went, so it's still here. Send it again.": "MaxHQ a été fermé avant l'envoi du message, il est donc toujours ici. Envoyez-le à nouveau.",
+	"Not sent: {{titles}}": "Non envoyé : {{titles}}",
+	"The phone closed MaxHQ's connection before the message went. It's still in the box.": "Le téléphone a fermé la connexion de MaxHQ avant l'envoi du message. Il est toujours dans la zone de rédaction.",
+	"Check what you sent: {{titles}}": "Vérifiez ce que vous avez envoyé : {{titles}}",
+	"MaxHQ closed while the message was on its way. If it isn't in the conversation, send it again from the box.": "MaxHQ s'est fermé pendant l'envoi du message. S'il n'est pas dans la conversation, renvoyez-le depuis la zone de rédaction.",
+	"Your message didn't go": "Votre message n'est pas parti",
+	"{{agent}}: open MaxHQ to send it.": "{{agent}} : ouvrez MaxHQ pour l'envoyer.",
+	"the messages on their way": "les messages en cours d'envoi",
+	"This note isn't saved yet": "Cette note n'est pas encore enregistrée",
+	"It saves once {{device}} is connected. If you leave now, you lose what you typed since the last save.": "Elle s'enregistre dès que {{device}} est connecté. Si vous partez maintenant, vous perdez ce que vous avez écrit depuis le dernier enregistrement.",
+	"Leave without saving": "Quitter sans enregistrer"
 }

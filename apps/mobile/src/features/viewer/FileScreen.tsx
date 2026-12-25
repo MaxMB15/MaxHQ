@@ -90,8 +90,8 @@ const wayLabel = (way: Way): string =>
  */
 const saveFile = async (url: string, path: string, way: Way, owned = false): Promise<void> => {
 	const name = nameOf(path);
-	const what = { file: new File(url), owned };
 	try {
+		const what = { file: new File(url), owned };
 		if (way === "share") await shareAs(name, mimeOf(path), what);
 		else if (await saveAs(name, mimeOf(path), what)) notify(t("Saved"), { detail: name });
 	} catch (error) {

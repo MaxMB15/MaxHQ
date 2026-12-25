@@ -17,7 +17,7 @@
 import { useI18n } from "@maxhq/shared/i18n";
 
 import * as Haptics from "expo-haptics";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import {
@@ -29,19 +29,17 @@ import {
 	SECRET_ASKED,
 	type SendState,
 	toggled,
-	useSend,
 } from "@maxhq/shared/agent-view/answer";
 import { DISMISS, dismissSent, SKIP_WORDS } from "@maxhq/shared/agent-view/dismiss";
 import { accessOf } from "@maxhq/shared/agent-access/access-card";
 import { moveOf } from "@maxhq/shared/agent-access/move-card";
 import { reachOf } from "@maxhq/shared/agent-access/reach-card";
 import { nameOf } from "@maxhq/shared/folders/path";
-import type { AttentionAnswer, FileEdit, Question, Vendor } from "@maxhq/shared/bindings";
+import type { FileEdit, Question, Vendor } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { formatAgoShort, showHidden } from "@maxhq/shared/status/format";
 import { VENDOR_NAME } from "@maxhq/shared/status/usage";
 
-import { useServices } from "../../services";
 import { color, font, radius, size, tint } from "../../theme";
 import { Button } from "../../ui/Button";
 import { ActivityDot } from "../../ui/Dot";
@@ -55,6 +53,7 @@ import { DETAIL_LINES, moreBelow, type Prompt } from "./prompt";
 import { usePromptTones } from "./prompt-prefs";
 import { MoveBlock } from "./MoveBlock";
 import { ReachBlock } from "./ReachBlock";
+import { useAnswer } from "./use-answer";
 
 /** Where a question card offers Dismiss, and why it's off, when it is. */
 export type Dismissal = { readonly blocked: string | null };
@@ -94,14 +93,9 @@ export const AttentionCard = ({
 }) => {
 	const { t } = useI18n();
 
-	const { source } = useServices();
 	const tone = usePromptTones().question;
 	const now = useNow(60_000);
-	const send = useCallback(
-		(answer: AttentionAnswer) => source.answer(prompt.attention, answer),
-		[source, prompt.attention]
-	);
-	const [state, submit] = useSend(send);
+	const { state, submit, sending } = useAnswer(prompt.attention);
 	// Whether the last thing sent was Dismiss, which stops the turn rather than answer.
 	const [skipping, setSkipping] = useState(false);
 	// You feel whether an answer went, without looking.
@@ -333,6 +327,7 @@ export const AttentionCard = ({
 				decided={prompt.decided}
 				state={state}
 				now={now}
+				sending={sending}
 				sent={skipping ? dismissSent(vendor) : null}
 			/>
 			{state.state === "failed" ? <Text style={styles.failed}>{state.message}</Text> : null}
@@ -413,11 +408,14 @@ const Outcome = ({
 	decided,
 	state,
 	now,
+	sending,
 	sent,
 }: {
 	decided: string | null;
 	state: SendState;
 	now: number;
+	/** What to say while it's on its way. */
+	sending: string;
 	/** What to say once it went, when that isn't just "Sent". */
 	sent: string | null;
 }) => {
@@ -432,7 +430,7 @@ const Outcome = ({
 				: state.state === "sent"
 					? (sent ?? t("Sent"))
 					: state.state === "sending"
-						? t("Sending")
+						? sending
 						: null;
 	if (!line) return null;
 	return (

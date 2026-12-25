@@ -29,10 +29,15 @@ export type SaveState =
 	| { readonly kind: "saving" }
 	| { readonly kind: "failed"; readonly reason: string };
 
-/** Where saving stands, in words, or "Read-only" for a note that can't be changed here. */
-export const saveText = (save: SaveState, readOnly: boolean): string => {
+/**
+ * Where saving stands, in words, or "Read-only" for a note that can't be
+ * changed here. With `linked` false, the note's device is out of reach, so
+ * a change waits for it.
+ */
+export const saveText = (save: SaveState, readOnly: boolean, linked = true): string => {
 	if (readOnly) return t("Read-only");
 	if (save.kind === "saved") return t("Saved");
+	if (!linked) return t("Not saved yet");
 	if (save.kind === "saving") return t("Saving");
 	return t("Not saved: {{save_reason}}", { save_reason: save.reason });
 };

@@ -6,7 +6,9 @@
 // syntax while the caret is away from it. Edits save as you type,
 // by the same rules as the desktop's pane in `@maxhq/shared/notes/autosave`:
 // a second after you stop, at most ten seconds apart, and right away when
-// a field loses focus, the screen goes or the app leaves the screen. Text
+// a field loses focus, the screen goes or the app leaves the screen. While
+// the note's device is out of reach, the note stays open, says Not saved yet
+// and saves once the device is back; leaving it then asks first. Text
 // from elsewhere, a merge or another device's save, comes into the box
 // around what you typed. A tap on a task box in the rendered note ticks it
 // and saves the same way. The menu opens the note's history, where an old
@@ -35,6 +37,7 @@ import {
 	TextInput,
 	View,
 } from "react-native";
+import { useNavigation, usePreventRemove } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { QuietmarkEditor } from "@quietmark/react-native";
 
@@ -46,6 +49,7 @@ import type {
 	ProjectId,
 	VersionHash,
 } from "@maxhq/shared/bindings";
+import { withPatience } from "@maxhq/shared/data/patience";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { deleteNoteQuestion } from "@maxhq/shared/notes/actions";
 import { createAutosave, incomingText, saveText } from "@maxhq/shared/notes/autosave";
@@ -59,10 +63,12 @@ import {
 	versionHeading,
 	versionWhen,
 } from "@maxhq/shared/view/notes";
+import { deviceName, isConnected } from "@maxhq/shared/view/select";
 
 import type { ScreenProps } from "../../navigation";
 import { useServices, useView } from "../../services";
 import { useBackPress } from "../../platform/back";
+import { whileLinked } from "../../platform/background";
 import { color, size } from "../../theme";
 import { Button } from "../../ui/Button";
 import { choose, confirm } from "../../ui/choose";
@@ -93,11 +99,21 @@ export const NoteScreen = ({ navigation, route }: ScreenProps<"Note">) => {
 	const { project } = route.params;
 	const view = useView((s) => s.view);
 	const reach = remoteNotesReach(view, project);
+	// Once read, the note stays with the device it came from, also while that
+	// one is out of reach, so what you type stays and saves there.
+	const [from, setFrom] = useState<DeviceId | null>(null);
+	const device = from ?? reach.device;
 	const back = () => navigation.goBack();
-	if (reach.device === null) return <Message text={reach.why} onBack={back} />;
+	if (device === null) return <Message text={reach.why ?? ""} onBack={back} />;
 	// Another device's copy is another note's history, so it opens anew.
 	return (
-		<NoteLoad key={reach.device} device={reach.device} params={route.params} onBack={back} />
+		<NoteLoad
+			key={device}
+			device={device}
+			params={route.params}
+			onRead={setFrom}
+			onBack={back}
+		/>
 	);
 };
 
@@ -112,14 +128,16 @@ const Message = ({ text, onBack }: { text: string; onBack: () => void }) => {
 	);
 };
 
-/** Reads the note's head from `device`, then shows it. */
+/** Reads the note's head from `device`, tells `onRead`, then shows it. */
 const NoteLoad = ({
 	device,
 	params,
+	onRead,
 	onBack,
 }: {
 	device: DeviceId;
 	params: Params;
+	onRead: (device: DeviceId) => void;
 	onBack: () => void;
 }) => {
 	const { t } = useI18n();
@@ -131,6 +149,7 @@ const NoteLoad = ({
 		let live = true;
 		void source.readNote(device, project, note, null).then((result) => {
 			if (!live) return;
+			if (result.status === "ok") onRead(device);
 			setLoad(
 				result.status === "ok"
 					? { kind: "read", version: result.data }
@@ -140,7 +159,7 @@ const NoteLoad = ({
 		return () => {
 			live = false;
 		};
-	}, [source, device, project, note]);
+	}, [source, device, project, note, onRead]);
 	if (load.kind === "reading") return <Message text={t("Reading the note")} onBack={onBack} />;
 	if (load.kind === "failed") return <Message text={load.reason} onBack={onBack} />;
 	return (
@@ -178,7 +197,7 @@ const NoteBody = ({
 	const [saving] = useState(() =>
 		createAutosave({
 			initial,
-			save: (save) => source.saveNote(device, project, note, save),
+			save: (save) => withPatience(() => source.saveNote(device, project, note, save)),
 			read: async (version) => {
 				const result = await source.readNote(device, project, note, version);
 				return result.status === "ok" ? result.data : null;
@@ -259,16 +278,44 @@ const NoteBody = ({
 		[saving]
 	);
 
-	// What waits is saved when the screen goes, and when the app leaves the screen.
+	// What waits is saved when the screen goes, and when the app leaves the
+	// screen, with the links kept until it is.
 	useEffect(() => {
+		const save = () => void whileLinked(saving.flush);
 		const watch = AppState.addEventListener("change", (next) => {
-			if (next !== "active") void saving.flush();
+			if (next !== "active") save();
 		});
 		return () => {
 			watch.remove();
-			void saving.flush();
+			save();
 		};
 	}, [saving]);
+
+	// What couldn't be saved while the device was out of reach goes once it's back.
+	const linked = useView((s) => isConnected(s.view, device));
+	useEffect(() => {
+		if (linked) void saving.flush();
+	}, [linked, saving]);
+
+	// Leaving would lose what the device can't take now.
+	const navigation = useNavigation();
+	const where = useView((s) => deviceName(s.view, device));
+	const stuck = state.unsaved && (!linked || state.save.kind === "failed");
+	usePreventRemove(stuck, ({ data }) =>
+		confirm(
+			{
+				title: t("This note isn't saved yet"),
+				detail: linked
+					? saveText(state.save, false)
+					: t(
+							"It saves once {{device}} is connected. If you leave now, you lose what you typed since the last save.",
+							{ device: where }
+						),
+			},
+			t("Leave without saving"),
+			() => navigation.dispatch(data.action)
+		)
+	);
 
 	// The device's head moving, by a save elsewhere or a sync, comes in.
 	const head = useView((s) => noteOn(s.view, device, project, note)?.head);
@@ -300,9 +347,9 @@ const NoteBody = ({
 					accessibilityRole="text"
 					accessibilityLiveRegion="polite"
 					numberOfLines={1}
-					style={[styles.status, state.save.kind === "failed" && styles.failed]}
+					style={[styles.status, linked && state.save.kind === "failed" && styles.failed]}
 				>
-					{saveText(state.save, false)}
+					{saveText(state.save, false, linked)}
 				</Text>
 			}
 			back={{ label: t("Back"), onPress: onBack }}

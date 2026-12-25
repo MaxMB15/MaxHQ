@@ -40,7 +40,13 @@ import type {
 	SendMode,
 	TimelineItem,
 } from "@maxhq/shared/bindings";
+import { clearToSend } from "@maxhq/shared/composer/clear-to-send";
 import { agentCommands } from "@maxhq/shared/composer/commands";
+import {
+	COMPACT_INPUT,
+	compactOfferText,
+	useCompactOffer,
+} from "@maxhq/shared/composer/compact-offer";
 import { imageNote } from "@maxhq/shared/composer/images";
 import { type Rewound, takenBack, untouched } from "@maxhq/shared/composer/rewound";
 import {
@@ -62,8 +68,9 @@ import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
 import type { SentInput } from "@maxhq/shared/pills/sent";
 import type { TriggerKind } from "@maxhq/shared/pills/trigger";
 import { agreeToSend } from "@maxhq/shared/settings/auto-mode";
+import type { TimelineStore } from "@maxhq/shared/timeline/store";
 import { notePillBlocked } from "@maxhq/shared/view/notes";
-import { modelsOf } from "@maxhq/shared/view/select";
+import { isConnected, modelsOf } from "@maxhq/shared/view/select";
 
 import type { Screens } from "../../navigation";
 import { useServices, useSteadyView } from "../../services";
@@ -93,6 +100,7 @@ import { usePillField } from "../composer/PillField";
 import { PillLevels } from "../composer/PillLevels";
 import { heldFiles, withRewound } from "../composer/rewound";
 import { sendDraft } from "../composer/send";
+import { whileSending } from "../composer/sending";
 import { useLetsPhone } from "../phone/everything";
 import { askAutoDefault, autoConsent } from "./auto-consent";
 import {
@@ -141,20 +149,28 @@ const savedDraft = (box: Box, agent: AgentId): PhoneDraft => {
  * opens New agent. What
  * you write stays with the agent until it goes, pills and files too, and
  * the phone saves it, so it comes back after a restart. The message you took
- * the agent back to comes back here, before what you were typing.
+ * the agent back to comes back here, before what you were typing. Coming
+ * back to a large conversation that isn't cached anymore, it offers to
+ * compact first.
  */
 export const Composer = ({
 	agent,
 	device,
 	queued,
+	timeline,
 	folded,
+	onFocused,
 }: {
 	agent: Agent;
 	device: string;
 	/** The agent's messages that wait for the turn to end. */
 	queued: readonly TimelineItem[];
+	/** The agent's timeline, which says whether it was just compacted. */
+	timeline: TimelineStore;
 	/** Whether only the box shows, as while the keyboard takes half the screen. */
 	folded: boolean;
+	/** Hears whether the box has the focus. */
+	onFocused: (focused: boolean) => void;
 }) => {
 	const { t, language } = useI18n();
 
@@ -362,6 +378,16 @@ export const Composer = ({
 		return failure === null;
 	};
 
+	const compaction = useCompactOffer(services.view, agent, timeline);
+	const [compacting, setCompacting] = useState(false);
+	/** Compacts the conversation, and leaves your draft in the box for after it. */
+	const compact = async () => {
+		setCompacting(true);
+		if (await run("compact", () => source.sendInput(agent.id, COMPACT_INPUT, "queue")))
+			compaction.close();
+		setCompacting(false);
+	};
+
 	/**
 	 * The agents a send's Control pills would give control of, which it asks
 	 * about first. Control a grant already gives needs no asking, so the
@@ -378,7 +404,8 @@ export const Composer = ({
 	};
 
 	/**
-	 * Sends the message as `mode` says. A Control pill not held yet asks
+	 * Sends the message as `mode` says, once the device is in reach, as it
+	 * isn't yet right after the app opens. A Control pill not held yet asks
 	 * first; once you allow it, `allowed` is granted before the message goes,
 	 * and a refusal keeps the message in the box.
 	 */
@@ -396,6 +423,16 @@ export const Composer = ({
 			if (!filled(now)) return;
 			setError(null);
 			const viewNow = () => services.view.getState().view;
+			if (home !== null) {
+				const clear = await whileSending(agent, async () => {
+					const why = await clearToSend(services.view, agent.id, home, mode);
+					return { sent: why === null, failure: why };
+				});
+				if (!clear.sent) {
+					setError(clear.failure);
+					return;
+				}
+			}
 			if (allowed === null) {
 				const asks = await asksFor(now.segments);
 				if (asks.length > 0) {
@@ -440,6 +477,7 @@ export const Composer = ({
 					// An Auto you didn't pick, as the device's default, asks first.
 					agree: () => agreeToSend(agent, autoConsent, askAutoDefault, source, viewNow()),
 					onWait: setWaitingFiles,
+					keepOn: (rest) => whileSending(agent, rest),
 				},
 				{ ...now, segments },
 				mode
@@ -530,6 +568,8 @@ export const Composer = ({
 		? imageNote(account, agent.model, modelsOf(view, account))
 		: null;
 	const busy = !open || sending;
+	// A message on its way waits for the device's link.
+	const away = sending && home !== null && !isConnected(view, home);
 	const picked = commandLine(markedText(draft.segments), commands.commands);
 
 	return (
@@ -565,6 +605,23 @@ export const Composer = ({
 			) : null}
 			{field.menu}
 			<View style={styles.box}>
+				{compaction.tokens !== null ? (
+					<View style={styles.offer}>
+						<Text accessibilityLiveRegion="polite" style={styles.offerText}>
+							{compactOfferText(compaction.tokens)}
+						</Text>
+						<View style={styles.offerAnswers}>
+							<Button label={t("Not now")} small onPress={compaction.close} />
+							<Button
+								label={t("Compact")}
+								tone="primary"
+								small
+								disabled={compacting || busy}
+								onPress={() => void compact()}
+							/>
+						</View>
+					</View>
+				) : null}
 				<AttachStrip
 					files={strip}
 					numbers={numbers}
@@ -588,7 +645,15 @@ export const Composer = ({
 				<TextInput
 					ref={inputRef}
 					style={styles.input}
-					onChangeText={field.input.onChangeText}
+					onChangeText={(text) => {
+						compaction.onUse();
+						field.input.onChangeText(text);
+					}}
+					onFocus={() => {
+						compaction.onUse();
+						onFocused(true);
+					}}
+					onBlur={() => onFocused(false)}
 					onSelectionChange={field.input.onSelectionChange}
 					editable={!busy}
 					multiline
@@ -612,12 +677,17 @@ export const Composer = ({
 						</RowButton>
 					) : null}
 					<Text
-						style={[styles.hint, !waitingFiles && picked !== null && styles.picked]}
+						style={[
+							styles.hint,
+							!away && !waitingFiles && picked !== null && styles.picked,
+						]}
 						numberOfLines={1}
 					>
-						{waitingFiles
-							? t("Sends when the files are ready")
-							: (picked ?? hint ?? "")}
+						{away
+							? t("Sends once {{device}} is connected", { device })
+							: waitingFiles
+								? t("Sends when the files are ready")
+								: (picked ?? hint ?? "")}
 					</Text>
 					{other ? (
 						<Button
@@ -655,6 +725,14 @@ const styles = StyleSheet.create({
 		paddingBottom: 8,
 		gap: 6,
 	},
+	offer: {
+		gap: 8,
+		paddingBottom: 8,
+		borderBottomWidth: StyleSheet.hairlineWidth,
+		borderBottomColor: color.border,
+	},
+	offerText: { color: color.mutedForeground, fontSize: size.meta, lineHeight: 17 },
+	offerAnswers: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
 	input: {
 		minHeight: 36,
 		maxHeight: 120,

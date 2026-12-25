@@ -3,6 +3,7 @@
 
 // Every kind of card that waits on you, and the keys that reach one without
 // being meant for it. None may answer. The keys you go to it for still do.
+// So too for the card of an agent another one started, in that one's view.
 
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,27 +11,33 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { ServicesProvider } from "@/app/services";
 import { installBrowserFakes } from "@/composer/testing";
 import { mockSource } from "@/data/mock-source";
+import { PanePlan } from "@/header/dispatcher/plan";
 import { focusOn, goTo, press, stopClock } from "@/test/keys";
 import { ACCESS_QUESTION } from "@maxhq/shared/agent-access/access-card";
 import { MOVE_QUESTION } from "@maxhq/shared/agent-access/move-card";
 import { ALLOW_ONCE, DENY, REACH_QUESTION } from "@maxhq/shared/agent-access/reach-card";
 import { RowProvider } from "@maxhq/shared/agent-view/context";
+import { clearKept } from "@maxhq/shared/agent-view/kept";
 import type {
 	ActionAsk,
 	AttentionAnswer,
 	AttentionId,
 	Consent,
+	Delta,
+	Entity,
 	ItemBody,
+	Plan,
 	Question,
 	TimelineItem,
 } from "@maxhq/shared/bindings";
-import type { ActionResult } from "@maxhq/shared/data/source";
+import type { ActionResult, DataSource } from "@maxhq/shared/data/source";
 import { FixedNow } from "@maxhq/shared/lib/clock";
-import { NOW } from "@maxhq/shared/test/build";
+import { agent, attention, entities, NOW } from "@maxhq/shared/test/build";
 import { timelineItem } from "@maxhq/shared/timeline/build";
 import { createTimelineStore } from "@maxhq/shared/timeline/store";
 
 import { ItemBodyView } from "../item-row";
+import { StartedAsks } from "../started-asks";
 
 type Approval = Extract<ItemBody, { kind: "approval" }>;
 
@@ -188,7 +195,10 @@ beforeAll(installBrowserFakes);
 beforeEach(() => {
 	later = stopClock();
 });
-afterEach(() => void vi.restoreAllMocks());
+afterEach(() => {
+	vi.restoreAllMocks();
+	clearKept();
+});
 
 const cards = () => [...document.querySelectorAll<HTMLElement>("[data-waiting-card]")];
 const focused = () => document.activeElement as HTMLElement;
@@ -297,6 +307,221 @@ describe.each(Object.entries(KINDS))("%s", (_, [body, keys]) => {
 		later();
 		for (const key of keys) press(key);
 		expect(answered()).toBe(1);
+	});
+});
+
+const LEAD = agent({ id: "a1", control: "held" });
+
+/** `base` with a1 and an agent it started, whose timeline holds `body`, open. */
+const startedSource = (
+	base: DataSource,
+	body: ItemBody,
+	more: readonly Entity[] = [],
+	onSubscribe: (emit: (delta: Delta) => void) => void = () => {}
+): DataSource => {
+	const { kind } = body;
+	return {
+		...base,
+		snapshot: async () => ({
+			...(await base.snapshot()),
+			seq: 1,
+			entities: [
+				...entities({
+					agents: [
+						LEAD,
+						agent({
+							id: "c1",
+							title: "Child",
+							control: "held",
+							activity: { state: "needs_input", attention: "att-1" },
+							origin: {
+								permission: "perm",
+								by: { kind: "agent", agent: "a1" },
+								device: "dev-mac",
+								level: 1,
+							},
+						}),
+					],
+					attention: [
+						attention({
+							id: "att-1",
+							agent: "c1",
+							kind: kind === "action" ? "action" : "question",
+							action:
+								kind === "action"
+									? { item: "c1-1", ask: body.ask, clock: body.clock }
+									: null,
+						}),
+					],
+				}),
+				...more,
+			],
+		}),
+		subscribe: async (onDelta) => {
+			onSubscribe(onDelta);
+			return () => {};
+		},
+		openTimeline: async (_, onUpdate) => {
+			const item = timelineItem(body, { id: "c1-1", agent: "c1", status: "waiting" });
+			onUpdate({ type: "reset", seq: 1, items: [item], has_older: false }, false);
+			return () => {};
+		},
+	};
+};
+
+/**
+ * Shows a card of an agent that a1 started, in a1's view, with what a1
+ * itself asks in the conversation, if anything.
+ */
+const showStarted = async (body: ItemBody, own?: TimelineItem) => {
+	const answer = vi.fn<DataSource["answer"]>(async () => DONE);
+	const actionLater = vi.fn(async () => DONE);
+	const base = mockSource({ now: () => NOW, tick: false });
+	const source = startedSource({ ...base, answer, actionLater }, body);
+	const row = {
+		agent: "a1",
+		vendor: "claude" as const,
+		timeline: createTimelineStore(),
+		readOnly: false,
+		remote: false,
+		answer,
+		subAgentsShown: false,
+		toggleSubAgents: () => {},
+	};
+	const tree = (item: TimelineItem | undefined) => (
+		<ServicesProvider source={source}>
+			<FixedNow value={NOW}>
+				<div data-agent-pane="a1">
+					{item ? (
+						<div data-quote-item={item.id}>
+							<RowProvider value={row}>
+								<ItemBodyView item={item} />
+							</RowProvider>
+						</div>
+					) : null}
+					<StartedAsks lead="a1" />
+					<textarea aria-label="Message" className="composer-editor" />
+				</div>
+			</FixedNow>
+		</ServicesProvider>
+	);
+	const view = render(tree(own));
+	const child = await screen.findByRole("region", { name: "Waiting on you: Child" });
+	await waitFor(() => expect(child.querySelector("[data-waiting-card]")).not.toBeNull());
+	later(60_000);
+	return {
+		child,
+		card: child.querySelector<HTMLElement>("[data-waiting-card]")!,
+		rerender: (item: TimelineItem) => view.rerender(tree(item)),
+		answered: () => answer.mock.calls.length + actionLater.mock.calls.length,
+	};
+};
+
+describe.each(Object.entries(KINDS))("%s of an agent this one started", (_, [body, keys]) => {
+	it("takes no key until you go to it, however long it's there", async () => {
+		const { card, child, answered } = await showStarted(body);
+		expect(child.contains(focused())).toBe(false);
+		for (const at of [composer(), document.body]) {
+			act(() => (at === document.body ? focused().blur() : at.focus()));
+			for (const key of ["Enter", "1", "2", "Enter", "Escape", "Escape"]) press(key);
+			later();
+		}
+		expect(answered()).toBe(0);
+		expect(child.contains(focused())).toBe(false);
+
+		goTo(card);
+		for (const key of keys) press(key);
+		expect(answered()).toBe(1);
+	});
+});
+
+describe("the card of an agent this one started", () => {
+	it("never gets the keys this one's own card hands on", async () => {
+		const own = timelineItem(approval({ attention: "att-own" }), {
+			id: "own",
+			status: "waiting",
+			started_at: NOW - 4000,
+		});
+		const { child, rerender, answered } = await showStarted(approval(), own);
+		goTo(cards()[0]!);
+		expect(child.contains(focused())).toBe(false);
+		press("Enter");
+		expect(answered()).toBe(1);
+		rerender({
+			...own,
+			status: "completed",
+			decided: { answer: { type: "option", id: "allow_once" }, by: null, at: NOW },
+		} as TimelineItem);
+		await waitFor(() => expect(composer()).toHaveFocus());
+		later();
+		press("Enter");
+		expect(answered()).toBe(1);
+	});
+
+	it("hands your keys to the composer as you fold it away", async () => {
+		const { child } = await showStarted(approval());
+		const hide = within(child).getByRole("button", { name: "Hide until another agent asks" });
+		focusOn(hide);
+		press("Enter");
+		await waitFor(() => expect(composer()).toHaveFocus());
+	});
+});
+
+describe("a dispatcher's plan beside the card of an agent it started", () => {
+	const PLAN: Plan = {
+		id: 1,
+		items: [
+			{
+				reason: "It's due",
+				step: { type: "send_message", device: "dev-mac", agent: "c1", text: "Rebase" },
+			},
+		],
+	};
+	const dispatcher = (plan: Plan | null): Entity => ({
+		entity: "dispatcher",
+		device: "dev-mac",
+		workspace: "w1",
+		agent: "a1",
+		plan,
+	});
+
+	it("comes first, and neither takes a key meant for the other", async () => {
+		const base = mockSource({ now: () => NOW, tick: false });
+		const confirmPlan = vi.spyOn(base, "confirmPlan");
+		const dismissPlan = vi.spyOn(base, "dismissPlan");
+		const answer = vi.spyOn(base, "answer");
+		let emit: (delta: Delta) => void = () => {};
+		const source = startedSource(base, approval(), [dispatcher(PLAN)], (on) => (emit = on));
+		render(
+			<ServicesProvider source={source}>
+				<FixedNow value={NOW}>
+					<div data-agent-pane="a1">
+						<StartedAsks lead="a1" />
+						<PanePlan agent={LEAD} />
+						<textarea aria-label="Message" className="composer-editor" />
+					</div>
+				</FixedNow>
+			</ServicesProvider>
+		);
+		const plan = await screen.findByRole("region", { name: "Plan" });
+		expect(
+			screen.getByText("Answer this agent first. Also waiting: Child")
+		).toBeInTheDocument();
+		expect(cards()).toHaveLength(0);
+		later(60_000);
+		focusOn(composer());
+		for (const key of ["Enter", "1", "Escape"]) press(key);
+		expect(confirmPlan).not.toHaveBeenCalled();
+		expect(dismissPlan).not.toHaveBeenCalled();
+
+		// Once it's gone the card shows, and the Return after Confirm isn't its own.
+		focusOn(within(plan).getByRole("button", { name: "Confirm" }));
+		act(() => emit({ seq: 2, changes: [{ op: "upsert", value: dispatcher(null) }] }));
+		await waitFor(() => expect(cards()).toHaveLength(1));
+		later(60_000);
+		for (const key of ["Enter", "1", "Enter", "Escape"]) press(key);
+		expect(cards()[0]!.contains(focused())).toBe(false);
+		expect(answer).not.toHaveBeenCalled();
 	});
 });
 

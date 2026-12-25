@@ -11,6 +11,7 @@ import { useStore } from "zustand";
 import type { Staging } from "@maxhq/shared/composer/staging";
 import { t } from "@maxhq/shared/i18n";
 
+import { whileLinked } from "../../platform/background";
 import { choose } from "../../ui/choose";
 import { type Picked, type PickFrom, pickFiles } from "./attach";
 import { createPicking, pickingOf } from "./picking";
@@ -72,7 +73,9 @@ export const useAttach = (to: AttachTo): Attach => {
 		if (staging) add(picked, staging, to);
 	});
 	useEffect(() => picking.getState().into((picked) => take(picked)), [picking]);
-	const from = (where: PickFrom) => () => start(() => pickFiles(where, uploads()));
+	// Android's pickers cover the app, which would close the links.
+	const from = (where: PickFrom) => () =>
+		start(() => whileLinked(() => pickFiles(where, uploads())));
 	return {
 		open: () =>
 			choose(t("Add a photo, video or file"), [

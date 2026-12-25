@@ -24,6 +24,12 @@
 	border-radius: 10px;
 }
 
+/* Return answers the card of an agent this one started only once you're in
+   it, so until then it doesn't say so. */
+[data-started-asks] [data-waiting-card]:not(:focus-within) [data-enter-mark] {
+	display: none;
+}
+
 /* A card is a row: an icon, its words and its buttons. A port prompt has the
    row in it. The buttons go under the words rather than squeeze them into a
    column, however long a language makes them, and in a narrow pane they

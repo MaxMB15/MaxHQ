@@ -22,7 +22,7 @@ import {
 import { gitlabSignIns, projectRepoRef } from "../forge/sign-ins";
 import { type Option, resolve } from "../new-agent/spec";
 import { all, type ViewState } from "../view/replica";
-import { deviceName, dispatcherHomes, linkForDevice } from "../view/select";
+import { deviceName, dispatcherHomes, isConnected, linkForDevice } from "../view/select";
 import {
 	gitlabProjectOf,
 	gitlabProjectValue,
@@ -73,16 +73,13 @@ export const shownTaskDevice = (view: ViewState, picked: DeviceId | null): Devic
 	);
 };
 
-const connected = (view: ViewState, device: DeviceId) =>
-	linkForDevice(view, device)?.state.state === "connected";
-
 /**
  * The device that stays on, for a webhook to reach: the first connected
  * one that runs tasks and isn't a Mac, since a laptop sleeps.
  */
 export const alwaysOn = (view: ViewState): DeviceId | null =>
 	taskDevices(view).find(
-		(d) => connected(view, d) && view.tables.device.get(d)?.os !== "macos"
+		(d) => isConnected(view, d) && view.tables.device.get(d)?.os !== "macos"
 	) ?? null;
 
 /** The repos each device's GitHub App reaches. */
@@ -226,8 +223,8 @@ export const homeOptions = (view: ViewState): Option[] =>
 	taskDevices(view).map((d) => ({
 		value: d,
 		label: deviceName(view, d),
-		disabled: !connected(view, d),
-		detail: connected(view, d) ? undefined : t("Not connected"),
+		disabled: !isConnected(view, d),
+		detail: isConnected(view, d) ? undefined : t("Not connected"),
 	}));
 
 /**

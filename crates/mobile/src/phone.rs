@@ -352,7 +352,7 @@ impl Core {
     }
 
     /// Closes every link in the background, once the devices know the
-    /// app left, and dials them again on screen.
+    /// app left and nothing is on its way, and dials them again on screen.
     pub fn app_state(&self, state: AppState) {
         let active = state == AppState::Active;
         self.shared.on_screen.store(active, Ordering::Relaxed);
@@ -364,6 +364,9 @@ impl Core {
         } else {
             self.runtime.spawn(async move {
                 shared.app.devices().set_foreground(false).await;
+                if state == AppState::Sending {
+                    return;
+                }
                 tokio::time::sleep(LEAVE_GRACE).await;
                 // Back on screen by now, the links stay.
                 if !shared.on_screen.load(Ordering::Relaxed) {

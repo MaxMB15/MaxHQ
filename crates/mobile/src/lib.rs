@@ -57,13 +57,16 @@ pub enum Platform {
     Android,
 }
 
-/// Whether the app is on screen, as [`app_state`] takes it: `"active"` or
-/// `"background"`.
+/// Whether the app is on screen, as [`app_state`] takes it: `"active"`,
+/// `"sending"` or `"background"`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AppState {
     /// On screen. The client redials at once.
     Active,
+    /// Gone to the background with something still on its way. The devices
+    /// hear that the app left, and the links stay until `Background`.
+    Sending,
     /// Gone to the background. The client closes its links.
     Background,
 }

@@ -19,7 +19,7 @@ import { focusDispatcher } from "@/layout/parts";
 import { useFocusHandOff } from "@/lib/focus";
 import type { AgentId } from "@maxhq/shared/bindings";
 
-import { showRequest, WAITING_CARD } from "./request";
+import { showRequest, STARTED_ASKS, WAITING_CARD } from "./request";
 
 /** The agent's pane, which carries its ID. */
 export const paneOf = (agent: AgentId): HTMLElement | undefined =>
@@ -51,10 +51,12 @@ export const composerBeside = (part: Element): HTMLElement | undefined => {
 	return pane ? typedIn(pane, ".composer-editor") : undefined;
 };
 
-// The cards that wait on you in a pane, first to last.
-const cardsIn = (pane: Element): HTMLElement[] => [
-	...pane.querySelectorAll<HTMLElement>(`[${WAITING_CARD}]`),
-];
+// The cards of a pane's own agent that wait on you, first to last. The ones
+// of agents it started never get your keys from here: you go to those yourself.
+const cardsIn = (pane: Element): HTMLElement[] =>
+	[...pane.querySelectorAll<HTMLElement>(`[${WAITING_CARD}]`)].filter(
+		(card) => !card.closest(`[${STARTED_ASKS}]`)
+	);
 
 // A card that waits on you outside the conversation, over the composer or in
 // it. The ones in the conversation are the list's, which scrolls to them.

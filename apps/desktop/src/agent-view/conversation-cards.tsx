@@ -102,38 +102,58 @@ const measure = (cards: HTMLElement): Measured => ({
 const same = (a: Measured, b: Measured): boolean =>
 	a.height === b.height && a.names.join("\n") === b.names.join("\n");
 
-/** The line cards fold into, and the way back once they're open. */
-const FoldLine = ({
-	names,
-	open,
+/**
+ * The line cards fold into, and the way back once they're open. Without
+ * `onToggle` it only says what waits.
+ */
+export const FoldLine = ({
+	text,
+	count,
+	open = false,
 	controls,
 	onToggle,
 }: {
-	names: readonly string[];
-	open: boolean;
-	controls: string;
-	onToggle: () => void;
+	text: string;
+	/** How many cards it stands for. */
+	count: number;
+	open?: boolean;
+	controls?: string;
+	onToggle?: () => void;
 }) => {
 	useI18n();
 	const Icon = open ? ChevronUp : ChevronDown;
+	const look =
+		"flex h-7 min-w-0 flex-1 items-center gap-2 rounded-[10px] border border-input bg-card pr-2.5 pl-3 text-[12px] text-secondary-foreground";
+	const words = (
+		<>
+			{count > 1 ? (
+				<span className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-secondary px-1 text-[10.5px] font-semibold tabular-nums">
+					{formatNumber(count)}
+				</span>
+			) : null}{" "}
+			<span className="min-w-0 flex-1 truncate text-left">{text}</span>
+		</>
+	);
+	if (!onToggle)
+		return (
+			<div data-card="" title={text} className={look}>
+				{words}
+			</div>
+		);
 	return (
 		<button
 			type="button"
 			data-card=""
 			aria-expanded={open}
 			aria-controls={controls}
-			title={open ? undefined : names.join(" · ")}
+			title={open ? undefined : text}
 			onClick={onToggle}
-			className="flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[10px] border border-input bg-card pr-2.5 pl-3 text-[12px] text-secondary-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+			className={cn(
+				look,
+				"cursor-pointer outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+			)}
 		>
-			{names.length > 1 ? (
-				<span className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-secondary px-1 text-[10.5px] font-semibold tabular-nums">
-					{formatNumber(names.length)}
-				</span>
-			) : null}{" "}
-			<span className="min-w-0 flex-1 truncate text-left">
-				{open ? translate("Hide") : names.join(" · ")}
-			</span>
+			{words}
 			<Icon aria-hidden size={13} strokeWidth={2} className="shrink-0" />
 		</button>
 	);
@@ -196,6 +216,7 @@ const Cards = ({
 	/** Hears where Jump to latest goes, when it goes with these. */
 	jumpPlace?: RefCallback<HTMLElement>;
 }) => {
+	useI18n();
 	const stack = useRef<HTMLDivElement>(null);
 	const staying = useRef<HTMLDivElement>(null);
 	const asking = useRef<HTMLDivElement>(null);
@@ -210,6 +231,7 @@ const Cards = ({
 	const all = floats && together > LINE && (waits || height + asked.height > room * ALL_PAST);
 	const some = floats && others.height > LINE && height + together > room * FOLD_PAST;
 	const line = all || some;
+	const names = all ? [...asked.names, ...others.names] : others.names;
 	// The next time they fold, they're shut again.
 	if (open && !line) setOpen(false);
 
@@ -272,7 +294,8 @@ const Cards = ({
 				<div className={cn("px-7 pb-2", end === "top" && "pt-2")}>
 					<div className="mx-auto flex max-w-[744px] items-center gap-2">
 						<FoldLine
-							names={all ? [...asked.names, ...others.names] : others.names}
+							text={open ? translate("Hide") : names.join(" · ")}
+							count={names.length}
 							open={open}
 							controls={`${id}-asks ${id}-folds`}
 							onToggle={() => setOpen(!open)}

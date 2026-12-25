@@ -12,7 +12,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useStore } from "zustand";
 
 import { useServices, useUi } from "@/app/services";
-import { cn } from "@/lib/utils";
 import type { AgentId, ModelState } from "@maxhq/shared/bindings";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 import { askOf } from "@maxhq/shared/suggest/ask";
@@ -23,6 +22,7 @@ import type { TimelineStore } from "@maxhq/shared/timeline/store";
 
 import type { EditorChange } from "./editor";
 import type { SuggestionModel } from "./native";
+import { OfferButton, OfferLine } from "./offer-line";
 import { setTypingPrefs, typingPrefsOf, useTypingPrefs } from "./typing-prefs";
 
 const NO_MODEL: SuggestionModel = {
@@ -99,9 +99,6 @@ export const useSuggestion = ({
 	return { shown: useStore(suggester.shown), hide: suggester.hide, offer };
 };
 
-const BUTTON =
-	"shrink-0 cursor-pointer rounded-[4px] font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring";
-
 /** What's missing when suggestions are on and the model can't run. */
 export const MODEL_MISSING: Readonly<Record<Exclude<ModelState, "ready">, string>> = {
 	off: "The model comes with Apple Intelligence, which is off. Turn it on in System Settings, and suggestions start by themselves.",
@@ -124,29 +121,37 @@ export const SuggestionOffer = ({ model = NO_MODEL }: { model: SuggestionModel |
 		if (state === "ready") say("on");
 		else setMissing(state);
 	};
-	const button = (label: string, onClick: () => void, first = false) => (
-		<button type="button" className={cn(BUTTON, first && "text-primary")} onClick={onClick}>
-			{label}
-		</button>
-	);
 	const openSettings = () => {
 		void model.openSettings().catch(() => {});
 		say("on");
 	};
 	return (
-		<div className="flex min-h-[30px] items-center gap-3 border-b border-secondary px-3 py-1.5 text-[11.5px] text-muted-foreground">
-			<span className="min-w-0 flex-1" aria-live="polite">
-				{missing === null
+		<OfferLine
+			text={
+				missing === null
 					? translate(
 							"Suggest a reply here when an agent asks something? The model is part of macOS: no download, and nothing leaves this Mac."
 						)
-					: translate(MODEL_MISSING[missing])}
-			</span>
-			{missing === null && button(translate("Turn on"), () => void turnOn(), true)}
-			{missing === "off" && button(translate("Open System Settings"), openSettings, true)}
-			{missing === "preparing" || missing === "none"
-				? button(translate("OK"), () => say(missing === "none" ? "off" : "on"), true)
-				: button(translate("Not now"), () => say("off"))}
-		</div>
+					: translate(MODEL_MISSING[missing])
+			}
+		>
+			{missing === null && (
+				<OfferButton primary onClick={() => void turnOn()}>
+					{translate("Turn on")}
+				</OfferButton>
+			)}
+			{missing === "off" && (
+				<OfferButton primary onClick={openSettings}>
+					{translate("Open System Settings")}
+				</OfferButton>
+			)}
+			{missing === "preparing" || missing === "none" ? (
+				<OfferButton primary onClick={() => say(missing === "none" ? "off" : "on")}>
+					{translate("OK")}
+				</OfferButton>
+			) : (
+				<OfferButton onClick={() => say("off")}>{translate("Not now")}</OfferButton>
+			)}
+		</OfferLine>
 	);
 };

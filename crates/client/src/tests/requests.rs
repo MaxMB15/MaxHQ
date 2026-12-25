@@ -113,6 +113,34 @@ async fn an_action_goes_again_under_its_key_after_a_reconnect() {
     assert_eq!(outcome, Ok(ActionOutcome::Done));
 }
 
+/// The phone sends an answer or a message again after a refusal, so a
+/// refused one must never reach the device by itself.
+#[tokio::test]
+async fn an_action_refused_while_the_link_is_down_never_goes_by_itself() {
+    let mut rig = Rig::new(NO_RETRY, Tailnet::default(), &[]);
+    rig.fake
+        .set_down(Some(DialError::down("no route to the host")));
+    let (handle, mut events) = rig.client.link(spec(ssh("devbox")));
+    while !matches!(next_state(&mut events).await, LinkState::Unreachable { .. }) {}
+    let refused = IdempotencyKey::generate();
+    assert_eq!(
+        handle.act(interrupt(refused)).await,
+        Err(LinkError::NotConnected)
+    );
+
+    rig.fake.set_down(None);
+    rig.client.wake();
+    let mut maxd = rig.next_maxd().await;
+    maxd.accept(InstanceId::generate(), "boot-1").await;
+    while !is_connected(&next_state(&mut events).await) {}
+    let again = IdempotencyKey::generate();
+    let (outcome, ()) = tokio::join!(handle.act(interrupt(again)), async {
+        assert_eq!(maxd.recv().await, Some(interrupt(again)));
+        maxd.send(&result(again, ActionOutcome::Done)).await;
+    });
+    assert_eq!(outcome, Ok(ActionOutcome::Done));
+}
+
 #[tokio::test]
 async fn a_repeated_result_settles_its_action_once() {
     let mut rig = Rig::new(FAST, Tailnet::default(), &[]);

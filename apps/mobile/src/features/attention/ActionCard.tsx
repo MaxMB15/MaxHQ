@@ -42,13 +42,7 @@ import {
 import { actionSettingsOf, DEFAULT_ACTION_SETTINGS } from "@maxhq/shared/actions/settings";
 import { keep, keptValue } from "@maxhq/shared/agent-view/kept";
 import { lateText, SECRET_ASKED, type SendState, useSend } from "@maxhq/shared/agent-view/answer";
-import type {
-	ActionChange,
-	AgentId,
-	AttentionAnswer,
-	AttentionEvent,
-	Vendor,
-} from "@maxhq/shared/bindings";
+import type { ActionChange, AgentId, AttentionEvent, Vendor } from "@maxhq/shared/bindings";
 import type { ActionResult } from "@maxhq/shared/data/source";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { formatAgoShort, formatClock, formatSpanShort } from "@maxhq/shared/status/format";
@@ -92,6 +86,7 @@ import {
 import { typedAnswers, useTyped } from "./kept";
 import { usePromptPrefs, usePromptTones } from "./prompt-prefs";
 import type { PromptTone } from "./prompt-tones";
+import { useAnswer } from "./use-answer";
 
 const MINUTE = 60_000;
 
@@ -241,12 +236,6 @@ const OpenAction = ({
 			: DEFAULT_ACTION_SETTINGS.secret_hours;
 	});
 
-	// The agent goes along, so an answer finds its device even once the
-	// request closed.
-	const answer = useCallback(
-		(reply: AttentionAnswer) => source.answer(attention, reply, [], agent),
-		[source, attention, agent]
-	);
 	// The phone's core always puts actions off; a source without the call says so.
 	const change = useCallback(
 		(next: ActionChange): Promise<ActionResult> =>
@@ -257,7 +246,9 @@ const OpenAction = ({
 			}),
 		[source, attention, t]
 	);
-	const [state, submit] = useSend(answer);
+	// The agent goes along, so an answer finds its device even once the
+	// request closed.
+	const { state, submit, sending } = useAnswer(attention, agent);
 	const [changed, submitChange] = useSend<ActionChange>(change);
 	// Your answer lost to another device's: the card folds once its end
 	// arrives, and says there where the first one came from.
@@ -554,7 +545,7 @@ const OpenAction = ({
 					)}
 				</View>
 			) : null}
-			<Outcome state={state} now={now} />
+			<Outcome state={state} now={now} sending={sending} />
 			{state.state === "failed" ? <Text style={styles.wrong}>{state.message}</Text> : null}
 			{changed.state === "failed" ? (
 				<Text style={styles.wrong}>{changed.message}</Text>
@@ -563,7 +554,16 @@ const OpenAction = ({
 	);
 };
 
-const Outcome = ({ state, now }: { state: SendState; now: number }) => {
+const Outcome = ({
+	state,
+	now,
+	sending,
+}: {
+	state: SendState;
+	now: number;
+	/** What to say while it's on its way. */
+	sending: string;
+}) => {
 	const { t } = useI18n();
 	// An answer that lost says where and when the first came from.
 	const line =
@@ -572,7 +572,7 @@ const Outcome = ({ state, now }: { state: SendState; now: number }) => {
 			: state.state === "sent"
 				? t("Sent")
 				: state.state === "sending"
-					? t("Sending")
+					? sending
 					: null;
 	if (!line) return null;
 	return (
@@ -620,16 +620,11 @@ const EndedAction = ({
 	tone: PromptTone;
 }) => {
 	const { t } = useI18n();
-	const { source } = useServices();
 	const now = useNow(60_000);
 	const look = useMemo(() => (data.end ? endedLook(data.ask, data.end) : null), [data]);
 	const { attention } = data;
 	// The request is closed, so the agent says where it goes.
-	const answer = useCallback(
-		(reply: AttentionAnswer) => source.answer(attention, reply, [], agent),
-		[source, attention, agent]
-	);
-	const [state, submit] = useSend(answer);
+	const { state, submit, sending } = useAnswer(attention, agent);
 	if (!look || !data.end) return null;
 	const lost = keptValue(lostKey(attention), false);
 	const until = doneAnywayUntil(data.end);
@@ -668,6 +663,7 @@ const EndedAction = ({
 						/>
 					</View>
 				) : null}
+				{state.state === "sending" ? <Text style={styles.small}>{sending}</Text> : null}
 				{state.state === "sent" ? <Text style={styles.small}>{t("Sent")}</Text> : null}
 				{state.state === "failed" ? (
 					<Text style={styles.wrong}>{state.message}</Text>

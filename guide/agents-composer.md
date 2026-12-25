@@ -63,6 +63,21 @@ Right-click the agent, or open the **More** menu in its header, and pick **Compa
 
 Only Claude Code and Codex agents MaxHQ holds have it, not Cursor agents, sub-agents or sessions started in a terminal. Each device sets the default per vendor with **Claude Code compacts at** and **Codex compacts at** in its **New agents** card.
 
+## Compact before you go on with a large conversation
+
+<!-- id: agents-composer/compact-offer -->
+
+A CLI's vendor keeps a conversation cached for a while after each turn, which makes the next message cheap. Once that's over, the next message reads the whole conversation again at full price.
+
+When you come back to such an agent and its conversation is 200k tokens or more, a line in the composer says so as you click into it or type, such as "This conversation is 310k tokens and no longer cached. Compact first?"
+
+- **Compact** has the agent sum up the conversation, as `/compact` does. What you typed stays in the composer for after it.
+- **Not now** hides the line until the conversation goes cold again after another turn. So does sending your message.
+
+Compacting reads the whole conversation once too, so it saves nothing on the first message. It saves on every step after that, which is why MaxHQ offers it only for large conversations. The summary drops detail, so skip it when the agent still needs the exact words.
+
+MaxHQ never compacts by itself here. The line shows for Claude Code and Codex agents, on a cloud service such as OpenRouter too, but not on a local model. Claude Code says when its cache ends. The others don't, so MaxHQ waits an hour, which is as long as a cache usually lasts. The phone's composer shows the same line.
+
 ## Send a message
 
 <!-- id: agents-composer/send -->
@@ -253,6 +268,24 @@ When an agent asks you something, it shows **A question for you** (or several qu
 To skip the questions, click **Dismiss**. That stops the turn too.
 
 When Claude Code proposes a plan, it shows as a **Proposed plan** card.
+
+## Answer the agents an agent started
+
+<!-- id: agents-composer/started-asks -->
+
+When an agent starts others, their approvals, questions and actions also show in its own pane, above the composer, so you can answer without switching. That goes for the agents those started too, and for sub-agents.
+
+One card shows at a time, the one that waits longest first, with the agent's name and its place, such as "1 of 3".
+
+1. Answer it as you would in that agent's own pane. The next one takes its place.
+2. Use the arrows beside "1 of 3" to go to another one, or click the agent's name to open it.
+3. Click **Hide until another agent asks** to fold them into one line. Click the line to open them again.
+
+- When the agent whose pane you're in waits on you too, its own card comes first. The others stay one line, "Answer this agent first", until you've answered it.
+- Return and the number keys answer one of these cards only after you click into it or Tab to it. The keyboard never moves there by itself.
+- A new card takes no clicks for half a second, so a click meant for the one before it doesn't answer it.
+
+The phone shows them the same way, above the composer.
 
 ## Stop a turn or an agent
 

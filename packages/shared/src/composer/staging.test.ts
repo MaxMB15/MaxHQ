@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentId, AttachmentRef, DeviceId, TransferId } from "../bindings";
+import { RETRY_MS } from "../data/patience";
 import type { ActionResult, TransferProgress } from "../data/source";
 import { entities, link } from "../test/build";
 import { applySnapshot, EMPTY_VIEW } from "../view/replica";
@@ -353,6 +354,46 @@ describe("createStaging, to a device that takes uploads", () => {
 		await tick();
 		expect(calls.canceled).toEqual(["t1", "t2"]);
 		expect(staging.getState().files).toEqual([]);
+	});
+});
+
+describe("createStaging, while the device's link comes back", () => {
+	const DOWN: ActionResult = {
+		status: "error",
+		error: { kind: "not_connected", device: "devbox" },
+	};
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it("uploads a file picked while the link was down once it's up, rather than fail it", async () => {
+		vi.useFakeTimers();
+		const { source, calls } = fakeSource();
+		const staging = createStaging(source, DEVICE, AGENT, keys);
+		staging.getState().addPicked(picked(100), true);
+		calls.uploads[0]?.finish(DOWN);
+		await vi.advanceTimersByTimeAsync(0);
+		const first = () => staging.getState().files[0]!;
+		expect(first()).toMatchObject({ state: "staging", error: null });
+		expect(uploadText(first())).toBe("Paused while the link is down");
+		await vi.advanceTimersByTimeAsync(RETRY_MS);
+		calls.uploads[1]?.progress(50, 100);
+		expect(uploadText(first())).toBe("50% sent");
+		calls.uploads[1]?.finish(staged(ref("u1", "photo.jpg", "image")));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(first()).toMatchObject({ state: "ready", ref: { id: "u1" } });
+		expect(calls.uploads).toHaveLength(2);
+	});
+
+	it("leaves a file alone that's taken out meanwhile", async () => {
+		vi.useFakeTimers();
+		const { source, calls } = fakeSource();
+		const staging = createStaging(source, DEVICE, AGENT, keys);
+		staging.getState().addPicked(picked(100), true);
+		calls.uploads[0]?.finish(DOWN);
+		staging.getState().clear();
+		await vi.advanceTimersByTimeAsync(10 * RETRY_MS);
+		expect(calls.uploads).toHaveLength(1);
 	});
 });
 

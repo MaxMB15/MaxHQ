@@ -1029,16 +1029,31 @@ impl LinkHandle {
         message: ClientMessage,
         reply: fn(oneshot::Sender<T>) -> Reply,
     ) -> Result<T, LinkError> {
+        if !message.reaches(*self.protocol.borrow()) {
+            return Err(LinkError::TooOld);
+        }
         let (sender, result) = oneshot::channel();
         let within = self.reply.max(patience(&message));
-        self.book.lock().wait(key, message.clone(), reply(sender))?;
+        // A request goes in the book only with a connection to go out on,
+        // and a new connection reads the book only after it opens the
+        // outbox. So one that's refused here never goes, and the caller can
+        // safely send it again under another key.
+        let queue = {
+            let mut book = self.book.lock();
+            let Some(queue) = self.outbox.borrow().clone() else {
+                return Err(self.not_connected());
+            };
+            book.wait(key, message.clone(), reply(sender))?;
+            queue
+        };
         // Stops waiting however this ends, including when the caller drops
         // the future.
         let _waiting = Waiting {
             book: &self.book,
             key,
         };
-        self.post(message).await?;
+        // When the connection just dropped, the next one sends it.
+        let _ = queue.send(message).await;
         match tokio::time::timeout(within, result).await {
             Ok(Ok(outcome)) => Ok(outcome),
             Ok(Err(_)) => Err(LinkError::Closed),

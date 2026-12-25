@@ -33,6 +33,8 @@ The app opens on Agents, the inbox, with the agents that need you first, then ea
 - Search agents and conversations, above the agents, finds an agent by name and what was said in every conversation. See below.
 - Tap an agent to read its conversation, answer its prompts and send messages. From there, open Details, Changes, Sub-agents, Ports and processes, or Move to… for another device. A session you started in a terminal shows its prompts here too, but you answer them in that terminal.
 - The composer takes the same pills as on your computer, `@`, `#` and `$`, and `/` at the start of a message lists the agent's commands. See [Agents and the composer](agents-composer.md).
+- Right after you open the app, it's still connecting. An answer or a message you send then waits up to 20 seconds for the device, and the card or the composer says Sends once, with the device's name, is connected. When the request changed meanwhile, nothing is sent and the card says so.
+- You can lock the phone or switch apps right after you send. A message with photos or files gets about 25 seconds more to go. When it didn't make it, a notification says so, and so does MaxHQ when you open it. The message is still in the composer, so send it again.
 - Notes opens a project's notes, to read and write. See [Notes](notes.md).
 - A project's menu has New agent, Notes, New note, Pull requests, Workflows, Scheduled tasks, Skills, Copy to another device…, Hide project and Project settings…. For a project on GitLab, Pull requests reads Merge requests.
 - Devices lists each device. Tap one for its page, with its workspaces, New workspace, test machine leases and licenses to accept.

@@ -90,7 +90,7 @@ const pickedOf = async (asset: {
 		preview: asset.mime.startsWith("image/") ? uri : (look?.poster ?? null),
 		length: asset.length ?? look?.length ?? null,
 		path,
-		read: () => new File(uri).bytes(),
+		read: async () => new File(uri).bytes(),
 		discard,
 	};
 };
