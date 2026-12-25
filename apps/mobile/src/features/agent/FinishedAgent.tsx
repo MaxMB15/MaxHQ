@@ -6,7 +6,7 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { useCallback, useRef } from "react";
+import { useRef } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStore } from "zustand";
@@ -22,10 +22,10 @@ import { useServices, useView } from "../../services";
 import { color, size } from "../../theme";
 import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { Header } from "../../ui/Header";
-import { FeedProvider, useFeedRows } from "./feed-context";
+import { FeedProvider } from "./feed-context";
 import { FindBar, FindButton, useFeedFind } from "./FeedFind";
 import { useFeedFollow } from "./FeedFollow";
-import { FeedItem } from "./FeedRow";
+import { useFeedItem, useFoldedFeed } from "./FoldedFeed";
 import { SubAgentFinished } from "./OutsideBanner";
 
 /** The history of `id`, a sub-agent that finished, which `lead`'s session holds. */
@@ -50,16 +50,12 @@ export const FinishedAgent = ({
 	const error = useStore(timeline.store, (s) => s.error);
 	const hasOlder = useStore(timeline.store, (s) => s.hasOlder);
 	const loadingOlder = useStore(timeline.store, (s) => s.loadingOlder);
-	const rows = useFeedRows(timeline.store);
+	const { rows, folding } = useFoldedFeed(timeline.store, true);
 	const insets = useSafeAreaInsets();
 	const list = useRef<FlatList<FeedRow>>(null);
-	const follow = useFeedFollow(list, rows, true);
-	const found = useFeedFind(id, timeline, rows, list, follow.stop);
-	const { goal } = found;
-	const renderItem = useCallback(
-		({ item }: { item: FeedRow }) => <FeedItem id={item.id} gap={item.gap} goal={goal} />,
-		[goal]
-	);
+	const follow = useFeedFollow(list, rows, true, folding);
+	const found = useFeedFind(id, timeline, rows, list, follow.stop, folding);
+	const renderItem = useFeedItem(found.goal, folding, follow.stop);
 	const empty = status !== "loading" && !error && rows.length === 0;
 
 	return (

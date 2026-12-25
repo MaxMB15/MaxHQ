@@ -21,6 +21,7 @@ import type { StoreApi } from "zustand/vanilla";
 import type { AgentId } from "@maxhq/shared/bindings";
 import { MAX_FIND_QUERY } from "@maxhq/shared/find/search";
 import { type Find, findLabel } from "@maxhq/shared/find/store";
+import type { Folding } from "@maxhq/shared/timeline/folding";
 import type { FeedRow } from "@maxhq/shared/timeline/output";
 import type { Timeline } from "@maxhq/shared/timeline/store";
 
@@ -33,14 +34,16 @@ import { createFeedFind, type FeedGoal, NEAR_TOP } from "./find";
 
 /**
  * The find of an agent's feed, going to each match in `listRef`. Going
- * there calls `stopFollow`, so new output leaves the feed at the match.
+ * there calls `stopFollow`, so new output leaves the feed at the match, and
+ * opens the one of `folding`'s folds the match is in.
  */
 export const useFeedFind = (
 	agent: AgentId,
 	timeline: Timeline,
 	rows: readonly FeedRow[],
 	listRef: RefObject<FlatList<FeedRow> | null>,
-	stopFollow: () => void
+	stopFollow: () => void,
+	folding: Folding
 ) => {
 	const { source } = useServices();
 	const feed = useMemo(() => createFeedFind(source, agent, timeline), [source, agent, timeline]);
@@ -77,7 +80,11 @@ export const useFeedFind = (
 	useEffect(() => {
 		if (goal === went.current || goal.row === null) return;
 		const index = rows.findIndex((row) => row.id === goal.row);
-		if (index < 0) return;
+		if (index < 0) {
+			// The rows change once it's open, and this looks again.
+			if (folding.openFor(goal.row)) stopFollow();
+			return;
+		}
 		// Another match in the row on screen leaves the feed where it is.
 		const stays = went.current?.row === goal.row && seen.current.rows.has(goal.row);
 		went.current = goal;
@@ -89,7 +96,7 @@ export const useFeedFind = (
 			viewPosition: goal.at ?? NEAR_TOP,
 			animated: goal.at === undefined,
 		});
-	}, [goal, rows, listRef, stopFollow]);
+	}, [goal, rows, listRef, stopFollow, folding]);
 
 	// Where a row goes on screen, for a list that has to ask again.
 	const placeOf = useCallback(

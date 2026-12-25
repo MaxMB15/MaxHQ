@@ -25,6 +25,7 @@ import { AgentAccessScreen } from "./features/agent/AgentAccessScreen";
 import { AgentLimitsScreen } from "./features/agent/AgentLimitsScreen";
 import { RunningScreen } from "./features/agent/RunningScreen";
 import { SubAgentsScreen } from "./features/agent/SubAgentsScreen";
+import { Announcer } from "./features/attention/Announcer";
 import { PromptAlerts } from "./features/attention/PromptAlerts";
 import { ChangedFileScreen, ChangesScreen } from "./features/changes";
 import { DeviceScreen } from "./features/devices/DeviceScreen";
@@ -280,6 +281,7 @@ export const App = () => {
 					</Stack.Navigator>
 				</NavigationContainer>
 				<PromptAlerts />
+				<Announcer />
 				<PictureViewer />
 				<ChooseSheet />
 				<VisualScreen />

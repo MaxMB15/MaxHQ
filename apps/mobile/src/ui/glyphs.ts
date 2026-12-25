@@ -55,6 +55,7 @@ export { default as KeyRound } from "lucide-react-native/icons/key-round";
 export { default as Laptop } from "lucide-react-native/icons/laptop";
 export { default as Lightbulb } from "lucide-react-native/icons/lightbulb";
 export { default as ListChecks } from "lucide-react-native/icons/list-checks";
+export { default as ListCollapse } from "lucide-react-native/icons/list-collapse";
 export { default as ListTodo } from "lucide-react-native/icons/list-todo";
 export { default as Lock } from "lucide-react-native/icons/lock";
 export { default as MessageSquare } from "lucide-react-native/icons/message-square";

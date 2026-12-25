@@ -98,6 +98,10 @@
       "id": "settings/in-conversation",
       "link": "maxhq://settings/in-conversation",
       "terms": [
+        "Steps of a finished turn",
+        "Show all steps",
+        "Fold steps",
+        "Only the answer",
         "Files a turn edited"
       ],
       "title": "In the conversation"

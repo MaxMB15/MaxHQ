@@ -17,7 +17,7 @@ import { createTimelineStore } from "@maxhq/shared/timeline/store";
 import { ConversationSection } from "@/settings/conversation-settings";
 import { TURN_EDITS_KEY } from "../turn-edits-pref";
 import { ItemBodyView } from "../item-row";
-import { TurnEnd } from "./turn-end";
+import { TurnEnd, TurnSummaryRow } from "./turn-end";
 
 beforeAll(installBrowserFakes);
 afterEach(() => {
@@ -47,7 +47,7 @@ const SUMMARY = timelineItem(
 );
 
 // The last item of `items` and what its turn ends with, as the list draws it.
-const show = (items: TimelineItem[], activity: "idle" | "busy" = "idle") => {
+const show = (items: TimelineItem[], activity: "idle" | "busy" = "idle", told = false) => {
 	const agent = heldAgent({ activity: { state: activity } });
 	const fake = fakeSource({ agent });
 	const store = createTimelineStore();
@@ -74,8 +74,14 @@ const show = (items: TimelineItem[], activity: "idle" | "busy" = "idle") => {
 		<ServicesProvider source={fake.source}>
 			<Window />
 			<RowProvider value={row}>
-				<ItemBodyView item={last} />
-				{last.kind === "turn_summary" ? null : <TurnEnd id={last.id} />}
+				{last.kind === "turn_summary" ? (
+					<TurnSummaryRow item={last} told={told} />
+				) : (
+					<>
+						<ItemBodyView item={last} />
+						<TurnEnd id={last.id} />
+					</>
+				)}
 				<ConversationSection />
 			</RowProvider>
 		</ServicesProvider>
@@ -108,7 +114,7 @@ describe("the end of a turn", () => {
 		show([SUMMARY]);
 		await act(async () => {});
 		expect(screen.getByText("Worked for 1 min 20 s")).toBeInTheDocument();
-		expect(screen.queryByText(/^Edited/)).not.toBeInTheDocument();
+		expect(screen.queryByText(/^Edited \d/)).not.toBeInTheDocument();
 	});
 
 	it("waits for the agent to stop when the turn has no summary", async () => {
@@ -121,6 +127,13 @@ describe("the end of a turn", () => {
 		show(EDITS);
 		await act(async () => {});
 		expect(line()).toBeInTheDocument();
+	});
+
+	it("leaves out how long it worked when the line its steps folded into says so", async () => {
+		show([...EDITS, SUMMARY], "idle", true);
+		await act(async () => {});
+		expect(line()).toBeInTheDocument();
+		expect(screen.queryByText(/^Worked for/, { ignore: "[aria-hidden] *" })).toBeNull();
 	});
 
 	it("goes away with the setting", async () => {

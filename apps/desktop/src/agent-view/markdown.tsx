@@ -191,7 +191,7 @@ const LOOK: Components = {
 	// The footnotes' own heading is for a reader, as find and quotes take it.
 	h2: ({ children, className }) =>
 		className === "sr-only" ? (
-			<h2 className="sr-only">{children}</h2>
+			<h3 className="sr-only">{children}</h3>
 		) : (
 			<h3 data-depth={2} className="text-[14px] font-semibold text-foreground-strong">
 				{children}

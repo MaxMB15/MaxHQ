@@ -19,7 +19,7 @@ import type { StoreApi } from "zustand/vanilla";
 import { isPutOff, openActions } from "../actions/actions";
 import { openRunaways } from "../agent-limits/usage";
 import { openRunGates } from "../run-gates/gates";
-import type { Agent, AttentionEvent, Timestamp } from "../bindings";
+import type { Agent, AttentionEvent, ProjectId, Timestamp } from "../bindings";
 import { t } from "../i18n";
 
 import { inboxOf, isCleared, isSnoozed } from "./inbox";
@@ -202,6 +202,23 @@ export type BadgeItem = {
 };
 
 /**
+ * Whether the agent can count now: it leads, and it's in the inbox, not
+ * settled, snoozed or in one of the `hidden` projects.
+ */
+export const countsNow = (
+	view: ViewState,
+	agent: Agent,
+	hidden: ReadonlySet<ProjectId>,
+	now: Timestamp
+): boolean => {
+	if (agent.parent !== null) return false;
+	const inbox = inboxOf(agent);
+	if (inbox.settled !== null || isSnoozed(inbox, now)) return false;
+	const project = view.tables.workspace.get(agent.workspace)?.project;
+	return !project || !hidden.has(project);
+};
+
+/**
  * Every agent that would count for one of `counts`, the newest first, with
  * the ones you cleared from the bell, which still want you in the agent.
  */
@@ -214,16 +231,13 @@ export const wantingItems = (
 	const hidden = hiddenProjects(view);
 	const items: BadgeItem[] = [];
 	for (const agent of all(view, "agent")) {
-		if (agent.parent !== null) continue;
+		if (!countsNow(view, agent, hidden, now)) continue;
 		const reason = badgeReason(view, agent, now);
 		if (reason === null || !counts.includes(reason)) continue;
-		const inbox = inboxOf(agent);
-		if (inbox.settled !== null || isSnoozed(inbox, now)) continue;
-		const project = view.tables.workspace.get(agent.workspace)?.project;
-		if (project && hidden.has(project)) continue;
 		const toDo = toDoOf(view, agent, now);
 		const since = badgeSince(view, agent, reason, toDo);
-		items.push({ agent, reason, since, cleared: isCleared(inbox, since), toDo });
+		const cleared = isCleared(inboxOf(agent), since);
+		items.push({ agent, reason, since, cleared, toDo });
 	}
 	return items.sort((a, b) => b.since - a.since || a.agent.id.localeCompare(b.agent.id));
 };

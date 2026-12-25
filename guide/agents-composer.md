@@ -608,6 +608,23 @@ A commit takes each ticked file as it is on disk, whatever is staged. The comman
 
 An agent that runs in a terminal or in a container can't commit this way. Commit in that terminal, or ask the agent.
 
+## Fold the steps of a finished turn
+
+<!-- id: agents-composer/folded-turns -->
+<!-- covers: settings/in-conversation -->
+
+A long turn can fold into one line once it ends, such as **Worked for 6 min · 24 steps**, so you see your message and the answer. It's off at first. Open Settings, then **Chat and agents**, and pick one under **Steps of a finished turn** in the **In the conversation** card. On the phone, it's under **In the conversation** in Settings.
+
+- **Show all steps** keeps every step where it is.
+- **Fold steps** folds tool calls and thinking. What the agent wrote stays.
+- **Only the answer** folds what the agent wrote on the way too, except its reply to a message you sent while it worked.
+
+Click the line to see the steps, and again to fold them. Find, a quote, a search result and any other jump to a folded step open it by themselves.
+
+These never fold: the turn that runs now, anything that still runs or waits on you, a request that closed without your answer, your messages and answers, errors and notices, plans, a to-do list with something left on it, files, visuals and pages the agent sent, sub-agents, agents it started or moved, and the lines of a fork, a rewind and a move. A step that failed stays unless the same thing worked later, such as the same tests. The line counts the failures it folded, as in **2 failed**, and a search that found nothing is one of those. A turn without an answer shows everything, and one you stopped does until you send the next message.
+
+A turn that ends while you read further up, or while you have one of its steps open, folds once you scroll back to the end.
+
 ## See which files a turn edited
 
 <!-- id: agents-composer/turn-edits -->
