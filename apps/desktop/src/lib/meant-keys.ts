@@ -127,11 +127,14 @@ const pressesButtons = ({ key, target }: KeyboardEvent): boolean => {
 
 /**
  * Handlers that keep stray keys from what's in a card or dialog, its fields
- * and buttons included. `answers` says which keys can answer it. `yours`
- * says whether you went to it, or used it, since it last took the focus.
+ * and buttons included. `answers` says which keys can answer it. `summoned`
+ * is for what only ever opens because you asked, such as the palette: every
+ * key in it is meant, however long it took to draw. `yours` says whether you
+ * went to it, or used it, since it last took the focus.
  */
 export const useMeantKeys = <E extends HTMLElement>(
-	answers: (event: KeyboardEvent<E>) => boolean = pressesButtons
+	answers: (event: KeyboardEvent<E>) => boolean = pressesButtons,
+	summoned = false
 ) => {
 	const since = useRef(-Infinity);
 	const yours = useRef(false);
@@ -162,7 +165,8 @@ export const useMeantKeys = <E extends HTMLElement>(
 					return;
 				}
 				// Esc never says yes, so it only has to be a press of its own.
-				const early = key !== "Escape" && !yours.current && lately(since.current);
+				const settled = summoned || yours.current || !lately(since.current);
+				const early = key !== "Escape" && !settled;
 				if (event.repeat || early) {
 					event.preventDefault();
 					event.stopPropagation();

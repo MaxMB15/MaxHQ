@@ -60,9 +60,9 @@ type BoxProps = Pick<
 	"aria-label" | "className" | "finalFocus" | "onKeyDown" | "style" | "children"
 >;
 
-const Box = ({ onKeyDown, ...popup }: BoxProps) => {
+const Box = ({ summoned, onKeyDown, ...popup }: BoxProps & { summoned: boolean }) => {
 	const box = useRef<HTMLDivElement>(null);
-	const { guard } = useMeantKeys<HTMLDivElement>();
+	const { guard } = useMeantKeys<HTMLDivElement>(undefined, summoned);
 	return (
 		<DialogPrimitive.Popup
 			ref={box}
@@ -96,7 +96,10 @@ export const Dialog = ({
 	onOpenChangeComplete?: (open: boolean) => void;
 	/** Whether it asks something that a click beside it mustn't answer. */
 	alert?: boolean;
-	/** Whether it dims the page at once, for one a key opens and closes in passing. */
+	/**
+	 * Whether a key of yours opens and closes it in passing, as the palette's
+	 * does. It dims the page at once and takes your keys from the start.
+	 */
 	instant?: boolean;
 	size?: keyof typeof WIDTH;
 	className?: string;
@@ -115,7 +118,7 @@ export const Dialog = ({
 					forceRender
 					className={cn(BACKDROP, instant && "transition-none")}
 				/>
-				<Box className={cn(BOX, WIDTH[size], className)} {...popup}>
+				<Box summoned={instant} className={cn(BOX, WIDTH[size], className)} {...popup}>
 					{children}
 				</Box>
 			</DialogPrimitive.Portal>

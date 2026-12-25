@@ -8,7 +8,6 @@ import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 import { type Services, useServices } from "@/app/services";
-import { goOnPurpose } from "@/lib/meant-keys";
 
 type PaletteState = {
 	readonly open: boolean;
@@ -32,8 +31,6 @@ export const togglePalette = (services: Services): void => {
 	if (paletteOf(services).getState().open) return closePalette(services);
 	const at = document.activeElement;
 	const from = at instanceof HTMLElement && at !== document.body ? at : null;
-	// So Return opens its first line at once.
-	goOnPurpose();
 	paletteOf(services).setState({ open: true, from });
 };
 

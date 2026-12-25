@@ -7,7 +7,6 @@ import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 import { type Services, useServices } from "@/app/services";
-import { goOnPurpose } from "@/lib/meant-keys";
 import type { AgentId } from "@maxhq/shared/bindings";
 
 type Asked = { readonly agent: AgentId | null };
@@ -23,10 +22,8 @@ const storeOf = (services: Services): StoreApi<Asked> => {
 };
 
 /** Asks which of the agent's files to open, or closes with null. */
-export const goToFile = (services: Services, agent: AgentId | null): void => {
-	if (agent !== null) goOnPurpose();
+export const goToFile = (services: Services, agent: AgentId | null): void =>
 	storeOf(services).setState({ agent });
-};
 
 /** The agent whose files are asked about, or null. */
 export const useGoToFile = (): AgentId | null =>
