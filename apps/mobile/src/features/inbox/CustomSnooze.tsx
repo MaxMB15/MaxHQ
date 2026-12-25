@@ -11,7 +11,7 @@
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { useState } from "react";
-import { KeyboardAvoidingView, Modal, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { createStore, useStore } from "zustand";
 
 import type { Timestamp } from "@maxhq/shared/bindings";
@@ -22,9 +22,10 @@ import {
 	resolveCustomSnooze,
 } from "@maxhq/shared/view/snooze";
 
-import { color, radius, size } from "../../theme";
+import { color, size } from "../../theme";
 import { Button } from "../../ui/Button";
 import { DateTimeField } from "../../ui/DateTimeField";
+import { FormButtons, FormDialog } from "../../ui/FormDialog";
 import { Tabs } from "../pulls/Tabs";
 import { TextField } from "../tasks/fields";
 
@@ -83,15 +84,7 @@ const Form = ({ onEditOptions }: { onEditOptions: () => void }) => {
 	};
 
 	return (
-		<View style={styles.card} accessibilityViewIsModal>
-			<View style={styles.head}>
-				<Text style={styles.title} accessibilityRole="header">
-					{t("Custom snooze")}
-				</Text>
-				<Text style={styles.note}>
-					{t("Choose when snoozed agents return to your inbox.")}
-				</Text>
-			</View>
+		<>
 			<Tabs
 				tabs={[
 					{ value: "date", label: t("Date and time") },
@@ -144,10 +137,10 @@ const Form = ({ onEditOptions }: { onEditOptions: () => void }) => {
 					{error}
 				</Text>
 			) : null}
-			<View style={styles.buttons}>
+			<FormButtons>
 				<Button label={t("Cancel")} grow={1} onPress={() => finish(null)} />
 				<Button label={t("Snooze")} tone="primary" grow={1} onPress={snooze} />
-			</View>
+			</FormButtons>
 			<Button
 				label={t("Edit snooze options")}
 				small
@@ -156,43 +149,29 @@ const Form = ({ onEditOptions }: { onEditOptions: () => void }) => {
 					onEditOptions();
 				}}
 			/>
-		</View>
+		</>
 	);
 };
 
 /** The dialog, drawn while a request waits; `onEditOptions` opens the list's settings. */
 export const CustomSnoozeHost = ({ onEditOptions }: { onEditOptions: () => void }) => {
+	const { t } = useI18n();
 	const open = useStore(requests, (s) => s.request !== null);
 	return (
-		<Modal visible={open} transparent animationType="fade" onRequestClose={() => finish(null)}>
-			<KeyboardAvoidingView behavior="padding" style={styles.scrim}>
-				{/* A fresh form each time, so it starts an hour from now. */}
-				{open ? <Form onEditOptions={onEditOptions} /> : null}
-			</KeyboardAvoidingView>
-		</Modal>
+		<FormDialog
+			open={open}
+			title={t("Custom snooze")}
+			note={t("Choose when snoozed agents return to your inbox.")}
+			onClose={() => finish(null)}
+		>
+			{/* A fresh form each time, so it starts an hour from now. */}
+			{open ? <Form onEditOptions={onEditOptions} /> : null}
+		</FormDialog>
 	);
 };
 
 const styles = StyleSheet.create({
-	scrim: {
-		flex: 1,
-		justifyContent: "center",
-		padding: 24,
-		backgroundColor: "rgba(0, 0, 0, 0.55)",
-	},
-	card: {
-		gap: 14,
-		padding: 16,
-		borderRadius: radius.lg,
-		borderWidth: StyleSheet.hairlineWidth,
-		borderColor: color.border,
-		backgroundColor: color.card,
-	},
-	head: { gap: 4 },
-	title: { color: color.foregroundStrong, fontSize: size.heading, fontWeight: "600" },
-	note: { color: color.mutedForeground, fontSize: size.small },
 	pair: { flexDirection: "row", gap: 10 },
 	half: { flex: 1 },
 	error: { color: color.errorText, fontSize: size.small },
-	buttons: { flexDirection: "row", gap: 10 },
 });

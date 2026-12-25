@@ -28,7 +28,7 @@ import type { Agent } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 
 import type { ScreenProps } from "../../navigation";
-import { useServices, useView } from "../../services";
+import { useServices, useSteadyView } from "../../services";
 import { color, size, tint } from "../../theme";
 import { Button } from "../../ui/Button";
 import { Card, CardRow } from "../../ui/Card";
@@ -45,7 +45,7 @@ import { useShownTitle } from "./renames";
 
 export const AgentAccessScreen = ({ navigation, route }: ScreenProps<"AgentAccess">) => {
 	const { t } = useI18n();
-	const agent = useView((s) => s.view.tables.agent.get(route.params.agent));
+	const agent = useSteadyView().tables.agent.get(route.params.agent);
 	const back = { label: t("Back"), onPress: () => navigation.goBack() };
 	if (agent) return <Access agent={agent} back={back} />;
 	return (
@@ -118,7 +118,7 @@ const Access = ({
 }) => {
 	const { t } = useI18n();
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const list = useStore(permissions, (s) => s.list);
 	const now = useNow(30_000);
 	const title = useShownTitle(agent);

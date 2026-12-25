@@ -7,7 +7,8 @@
 // it prints and any question.
 
 import type { AgentId, TerminalId } from "../bindings";
-import { attempt, failureOf } from "../composer/send";
+import { attempt } from "../composer/send";
+import { whyNot } from "../data/failure";
 import type { ActionResult, DataSource } from "../data/source";
 import { t } from "../i18n";
 import type { ViewState } from "../view/replica";
@@ -21,7 +22,7 @@ export type Started =
 
 /** Why a command didn't run. */
 export const notRun = (result: ActionResult): string => {
-	const reason = failureOf(result);
+	const reason = whyNot(result);
 	return reason
 		? t("Couldn't run the command. {{reason}}.", { reason })
 		: t("Couldn't run the command.");

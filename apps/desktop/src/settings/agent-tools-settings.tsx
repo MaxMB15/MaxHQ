@@ -9,7 +9,7 @@
 
 import { useState } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import {
 	type AccessHolder,
 	AccessSheet,
@@ -179,7 +179,7 @@ const KeyRow = ({ row }: { row: KeyGrantRow }) => {
 const MintForm = ({ defaults }: { defaults: AgentDefaults }) => {
 	useI18n();
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const refresh = useRefreshAgentTools();
 	const devices = all(view, "device").sort((a, b) => a.name.localeCompare(b.name));
 	const [device, setDevice] = useState(devices[0]?.id ?? "");
@@ -349,7 +349,7 @@ const CELL = "px-4 py-2 text-muted-foreground";
 /** The grants as a table, each holder opening its access sheet. */
 const GrantsTable = ({ rows, keys }: { rows: readonly GrantRow[]; keys: readonly KeyName[] }) => {
 	useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const [open, setOpen] = useState<AccessHolder | null>(null);
 	return (
 		<div className="overflow-x-auto">
@@ -417,7 +417,7 @@ const GrantsTable = ({ rows, keys }: { rows: readonly GrantRow[]; keys: readonly
  */
 export const GrantsCard = () => {
 	useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(60_000);
 	const permissions = usePermissions();
 	const keys = useKeys();
@@ -467,7 +467,7 @@ export const GrantsCard = () => {
 /** The Access keys card: the keys that let tools outside MaxHQ run agents, and a form for a new one. */
 export const AccessKeysCard = () => {
 	useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(60_000);
 	const defaults = useAgentDefaults();
 	const keys = useKeys();

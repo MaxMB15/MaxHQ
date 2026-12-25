@@ -59,7 +59,7 @@ import {
 } from "react-native";
 import { useStore } from "zustand";
 
-import { useServices, useView } from "../../services";
+import { useServices, useSteadyView } from "../../services";
 import { color, tint } from "../../theme";
 import { withAppended } from "./draft";
 import { SuggestionList } from "./SuggestionList";
@@ -149,7 +149,7 @@ export const usePillField = (setup: PillFieldSetup): PillField => {
 		onCommand,
 	} = setup;
 	const { source } = useServices();
-	const view = useView((state) => state.view);
+	const view = useSteadyView();
 	const gitState = useStore(gitPills);
 	const tokenOf = tokensOf(segments, factsOf);
 	const field = fieldOf(segments, tokenOf);

@@ -41,7 +41,7 @@ import { all } from "@maxhq/shared/view/replica";
 import { deviceName, linkForDevice } from "@maxhq/shared/view/select";
 
 import type { ScreenProps } from "../../navigation";
-import { useAppActive, useServices, useView } from "../../services";
+import { useAppActive, useServices, useSteadyView } from "../../services";
 import { color, font, radius, size } from "../../theme";
 import { Button } from "../../ui/Button";
 import { confirm } from "../../ui/choose";
@@ -49,6 +49,7 @@ import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { Spinner } from "../../ui/Dot";
 import { ChevronDown, ChevronRight } from "../../ui/glyphs";
 import { Header } from "../../ui/Header";
+import { ListRow, ListSection } from "../../ui/ListSection";
 import { usePullToRefresh } from "../../ui/Refresh";
 import { tcOwn } from "../macs/wording";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
@@ -71,16 +72,6 @@ const Failure = ({ text }: { text: string | null }) =>
 		</Text>
 	);
 
-/** A titled list, as the popover's sections. */
-const Section = ({ title, children }: { title: string; children: ReactNode }) => (
-	<View style={styles.section}>
-		<Text accessibilityRole="header" style={styles.sectionTitle}>
-			{title}
-		</Text>
-		<View style={styles.card}>{children}</View>
-	</View>
-);
-
 /** A port's line: its number, the process holding it, the row's buttons and its notes. */
 const PortLine = ({
 	port,
@@ -97,23 +88,27 @@ const PortLine = ({
 }) => {
 	const { t } = useI18n();
 	return (
-		<View style={[styles.row, !first && styles.line]}>
-			<View style={styles.rowTop}>
-				<Text style={styles.portNumber}>{plain(port.port)}</Text>
-				<View style={styles.grow}>
-					<Text numberOfLines={1} style={[styles.name, quiet && styles.quiet]}>
-						{port.process?.name ?? t("Unknown process")}
-					</Text>
-					{port.process ? (
-						<Text numberOfLines={1} style={styles.command}>
-							{port.process.command}
+		<ListRow
+			first={first}
+			line={
+				<>
+					<Text style={styles.portNumber}>{plain(port.port)}</Text>
+					<View style={styles.grow}>
+						<Text numberOfLines={1} style={[styles.name, quiet && styles.quiet]}>
+							{port.process?.name ?? t("Unknown process")}
 						</Text>
-					) : null}
-				</View>
-				{children}
-			</View>
+						{port.process ? (
+							<Text numberOfLines={1} style={styles.command}>
+								{port.process.command}
+							</Text>
+						) : null}
+					</View>
+					{children}
+				</>
+			}
+		>
 			{notes}
-		</View>
+		</ListRow>
 	);
 };
 
@@ -291,68 +286,75 @@ const ProcessRow = ({
 		: t("It's still running after the agent's turn ended.");
 
 	return (
-		<View style={[styles.row, { paddingLeft: inset }, !first && styles.line]}>
-			<View style={styles.rowTop}>
-				{group ? (
-					under > 0 ? (
-						<Pressable
-							accessibilityRole="button"
-							accessibilityLabel={t("The {{value1}} processes of {{name}}", {
-								value1: formatNumber(under + 1),
-								name,
-							})}
-							accessibilityState={{ expanded: group.open }}
-							hitSlop={10}
-							onPress={group.toggle}
-							style={({ pressed }) => [styles.fold, pressed && styles.pressed]}
-						>
-							<Fold size={14} strokeWidth={2.2} color={color.mutedForeground} />
-						</Pressable>
-					) : (
-						<View style={styles.fold} />
-					)
-				) : null}
-				<Text numberOfLines={1} style={[styles.processName, styles.grow]}>
-					{name}
-				</Text>
-				{ports.map((port) => (
-					<Text
-						key={port}
-						accessibilityLabel={t("Listening on port {{port}}", { port: plain(port) })}
-						style={styles.chip}
-					>
-						{plain(port)}
+		<ListRow
+			first={first}
+			inset={inset}
+			line={
+				<>
+					{group ? (
+						under > 0 ? (
+							<Pressable
+								accessibilityRole="button"
+								accessibilityLabel={t("The {{value1}} processes of {{name}}", {
+									value1: formatNumber(under + 1),
+									name,
+								})}
+								accessibilityState={{ expanded: group.open }}
+								hitSlop={10}
+								onPress={group.toggle}
+								style={({ pressed }) => [styles.fold, pressed && styles.pressed]}
+							>
+								<Fold size={14} strokeWidth={2.2} color={color.mutedForeground} />
+							</Pressable>
+						) : (
+							<View style={styles.fold} />
+						)
+					) : null}
+					<Text numberOfLines={1} style={[styles.processName, styles.grow]}>
+						{name}
 					</Text>
-				))}
-				{stops ? (
-					<Button
-						label={
-							state === "kill"
-								? t("Kill")
-								: state === "stopping"
-									? t("Stopping")
-									: t("Stop")
-						}
-						tone={state === "kill" ? "danger" : "secondary"}
-						hint={
-							state === "kill"
-								? t("Kill {{name}}", { name })
-								: t("Stop {{name}}", { name })
-						}
-						small
-						disabled={!lets || state === "stopping"}
-						onPress={() =>
-							askToStop(
-								stops,
-								key,
-								name,
-								group ? stopOrder(group.of) : [process],
+					{ports.map((port) => (
+						<Text
+							key={port}
+							accessibilityLabel={t("Listening on port {{port}}", {
+								port: plain(port),
+							})}
+							style={styles.chip}
+						>
+							{plain(port)}
+						</Text>
+					))}
+					{stops ? (
+						<Button
+							label={
 								state === "kill"
-							)
-						}
-					/>
-				) : null}
-			</View>
+									? t("Kill")
+									: state === "stopping"
+										? t("Stopping")
+										: t("Stop")
+							}
+							tone={state === "kill" ? "danger" : "secondary"}
+							hint={
+								state === "kill"
+									? t("Kill {{name}}", { name })
+									: t("Stop {{name}}", { name })
+							}
+							small
+							disabled={!lets || state === "stopping"}
+							onPress={() =>
+								askToStop(
+									stops,
+									key,
+									name,
+									group ? stopOrder(group.of) : [process],
+									state === "kill"
+								)
+							}
+						/>
+					) : null}
+				</>
+			}
+		>
 			<Text style={[styles.meta, group && styles.metaUnder]}>
 				{meta.join("  ")}
 				{mark !== null ? (
@@ -362,7 +364,7 @@ const ProcessRow = ({
 				) : null}
 			</Text>
 			{stops ? <Failure text={stops.failure(key)} /> : null}
-		</View>
+		</ListRow>
 	);
 };
 
@@ -395,37 +397,37 @@ const Processes = ({
 
 	if (failure !== null) {
 		return (
-			<Section title={t("Running")}>
+			<ListSection title={t("Running")}>
 				<Text accessibilityRole="alert" style={[styles.empty, styles.error]}>
 					{t("Couldn't list the agent's processes: {{message}}", { message: failure })}
 				</Text>
-			</Section>
+			</ListSection>
 		);
 	}
 	if (!read || read.agent !== agent) {
 		return (
-			<Section title={t("Running")}>
+			<ListSection title={t("Running")}>
 				<View style={styles.loading}>
 					<Spinner size={12} tone={color.mutedForeground} />
 					<Text style={styles.muted}>{t("Loading")}</Text>
 				</View>
-			</Section>
+			</ListSection>
 		);
 	}
 	if (read.list.status === "too_old") {
 		return (
-			<Section title={t("Running")}>
+			<ListSection title={t("Running")}>
 				<Text style={styles.empty}>
 					{t("This device's maxd is too old to list processes.")}
 				</Text>
-			</Section>
+			</ListSection>
 		);
 	}
 	const { started, own } = runningList(read.list.processes);
 	const cpu = (process: AgentProcess) => read.cpu.get(processKey(process)) ?? 0;
 
 	return (
-		<Section title={t("Running")}>
+		<ListSection title={t("Running")}>
 			{started.map((group, i) => {
 				const key = processKey(group.head);
 				const shown = unfolded.has(key);
@@ -514,7 +516,7 @@ const Processes = ({
 					<NeedsSwitch />
 				</View>
 			) : null}
-		</Section>
+		</ListSection>
 	);
 };
 
@@ -522,7 +524,7 @@ export const RunningScreen = ({ navigation, route }: ScreenProps<"Running">) => 
 	const { t } = useI18n();
 
 	const { source, view: store } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const mine = useMyForwards((s) => s.mine);
 	const now = useNow(1000);
 	const active = useAppActive();
@@ -609,7 +611,7 @@ export const RunningScreen = ({ navigation, route }: ScreenProps<"Running">) => 
 				) : null}
 
 				{sections && sections.forwarded.length > 0 ? (
-					<Section title={t("Forwarded ports")}>
+					<ListSection title={t("Forwarded ports")}>
 						{sections.forwarded.map(({ port, forward }, i) => (
 							<ForwardedRow
 								key={port.id}
@@ -620,10 +622,10 @@ export const RunningScreen = ({ navigation, route }: ScreenProps<"Running">) => 
 								onOpen={setPage}
 							/>
 						))}
-					</Section>
+					</ListSection>
 				) : null}
 				{sections && sections.listening.length > 0 ? (
-					<Section title={remote ? t("Listening, not forwarded") : t("Listening")}>
+					<ListSection title={remote ? t("Listening, not forwarded") : t("Listening")}>
 						{sections.listening.map((port, i) => (
 							<ListeningRow
 								key={port.id}
@@ -634,10 +636,10 @@ export const RunningScreen = ({ navigation, route }: ScreenProps<"Running">) => 
 								actions={actions}
 							/>
 						))}
-					</Section>
+					</ListSection>
 				) : null}
 				{sections && sections.others.length > 0 ? (
-					<Section title={t("Other ports")}>
+					<ListSection title={t("Other ports")}>
 						{sections.others.map((port, i) => (
 							<ListeningRow
 								key={port.id}
@@ -649,7 +651,7 @@ export const RunningScreen = ({ navigation, route }: ScreenProps<"Running">) => 
 								actions={actions}
 							/>
 						))}
-					</Section>
+					</ListSection>
 				) : null}
 				{offers && !lets && offered > 0 ? <NeedsSwitch /> : null}
 				{sections &&
@@ -681,31 +683,6 @@ const styles = StyleSheet.create({
 	subtitle: { color: color.mutedForeground, fontSize: size.meta, marginTop: 1 },
 	intro: { color: color.secondaryForeground, fontSize: size.small, lineHeight: 19 },
 	muted: { color: color.mutedForeground, fontSize: size.small },
-	section: { gap: 0 },
-	sectionTitle: {
-		height: 30,
-		lineHeight: 30,
-		color: color.mutedForeground,
-		fontSize: size.tiny,
-		fontWeight: "600",
-		paddingHorizontal: 4,
-	},
-	card: {
-		borderRadius: radius.lg,
-		borderWidth: StyleSheet.hairlineWidth,
-		borderColor: color.track,
-		backgroundColor: color.card,
-		overflow: "hidden",
-	},
-	row: {
-		minHeight: 40,
-		justifyContent: "center",
-		paddingVertical: 6,
-		paddingRight: 12,
-		paddingLeft: 14,
-		gap: 3,
-	},
-	rowTop: { flexDirection: "row", alignItems: "center", gap: 8 },
 	line: { borderTopColor: color.border, borderTopWidth: StyleSheet.hairlineWidth },
 	grow: { flex: 1, minWidth: 0 },
 	portNumber: {

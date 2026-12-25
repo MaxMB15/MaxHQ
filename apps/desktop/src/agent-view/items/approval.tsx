@@ -4,7 +4,7 @@
 // An approval the agent waits on, answered right in the timeline: the main
 // option on the blue button, the others beside it, and a box to say why
 // not next to the button that turns it down, which takes pills as the
-// composer does. When the agent's CLI wants no as the default, the no
+// composer does. By keyboard, 1 to 9 pick an answer and Enter sends it. When the agent's CLI wants no as the default, the no
 // takes the blue button and Enter. Why the CLI asks, when it says, sits
 // under the title. Once answered it shrinks to one line that says what won
 // and where it came from. The folder is the one the approval names, or
@@ -27,8 +27,14 @@ import { useStore } from "zustand";
 
 import { useView } from "@/app/services";
 import { AnswerField, useAnswerPlace } from "@/composer/answer-field";
+import { cn } from "@/lib/utils";
 import { useMoreBelow } from "@/lib/use-more-below";
-import type { ApprovalKind, AttentionAnswer, Decided } from "@maxhq/shared/bindings";
+import type {
+	ApprovalKind,
+	AttentionAnswer,
+	AttentionOption,
+	Decided,
+} from "@maxhq/shared/bindings";
 import {
 	NOTHING_TYPED,
 	shownAnswer,
@@ -46,7 +52,6 @@ import {
 	decidedLine,
 	decidedNo,
 	denyAnswer,
-	mainAnswer,
 	useSend,
 } from "@maxhq/shared/agent-view/answer";
 import { rowName, useRow } from "@maxhq/shared/agent-view/context";
@@ -56,12 +61,15 @@ import { nameOf } from "@maxhq/shared/folders/path";
 import { useKept } from "@maxhq/shared/agent-view/kept";
 import {
 	CodeTitle,
+	Digit,
 	EndedCard,
+	EnterMark,
 	PrimaryButton,
 	SecondaryButton,
 	SendNote,
 	WaitingCard,
 } from "./card";
+import { useOptionKeys } from "./option-keys";
 import type { ItemOf } from "./types";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
@@ -217,11 +225,24 @@ const LiveApproval = ({ item }: { item: ItemOf<"approval"> }) => {
 	const turnDownWhy = () => {
 		if (reason.text.trim() !== "") turnDown();
 	};
-	// The main button and Enter: the first yes, or the no when it comes first.
-	const answerMain = () => {
-		const main = mainAnswer(choices, reason.text);
-		if (main && !busy) submit(main);
-	};
+	// The answers as their buttons sit: the main one, the others, then the
+	// no beside its reason, unless that's the main one.
+	const answers = [
+		...(primary ? [primary] : []),
+		...others,
+		...(deny && deny !== primary ? [deny] : []),
+	];
+	const pick = (option: AttentionOption) =>
+		option === deny ? turnDown() : submit({ type: "option", id: option.id });
+	// Enter alone takes the main button: the first yes, or the no when it
+	// comes first. One that lasts takes its number first.
+	const keys = useOptionKeys({
+		count: answers.length,
+		first: primary ? 0 : null,
+		off: busy,
+		onSend: (index) => pick(answers[index]!),
+	});
+	const keyOf = (option: AttentionOption) => keys.keyOf(answers.indexOf(option));
 	const label =
 		vendor === "codex" ? translate("Approval request") : translate("Permission request");
 	const why = item.reason ? <Reason text={item.reason} /> : null;
@@ -263,19 +284,18 @@ const LiveApproval = ({ item }: { item: ItemOf<"approval"> }) => {
 			title={<CodeTitle text={askTitle(item.title)} />}
 			name={name}
 			since={item.started_at}
-			onKeyDown={(event) => {
-				// Enter on the card itself picks the main option, as the hint on its button says.
-				if (event.key === "Enter" && event.target === event.currentTarget && primary) {
-					event.preventDefault();
-					answerMain();
-				}
-			}}
+			onKeyDown={keys.onKeyDown}
 		>
 			{why}
 			<Detail item={item} />
 			<div className="flex flex-wrap items-start gap-1.5">
 				{primary ? (
-					<PrimaryButton busy={busy} disabled={busy} onClick={answerMain}>
+					<PrimaryButton
+						busy={busy}
+						disabled={busy}
+						option={keyOf(primary)}
+						onClick={() => pick(primary)}
+					>
 						{primary.label}
 					</PrimaryButton>
 				) : null}
@@ -283,7 +303,8 @@ const LiveApproval = ({ item }: { item: ItemOf<"approval"> }) => {
 					<SecondaryButton
 						key={o.id}
 						disabled={busy}
-						onClick={() => submit({ type: "option", id: o.id })}
+						option={keyOf(o)}
+						onClick={() => pick(o)}
 					>
 						{o.label}
 					</SecondaryButton>
@@ -320,9 +341,16 @@ const LiveApproval = ({ item }: { item: ItemOf<"approval"> }) => {
 										<button
 											type="submit"
 											disabled={busy}
-											className="min-h-[26px] shrink-0 cursor-pointer self-stretch rounded-r-[5px] border-l border-input bg-secondary px-2.5 text-[12px] text-foreground hover:bg-accent disabled:cursor-default disabled:opacity-60"
+											tabIndex={0}
+											aria-keyshortcuts={String(keyOf(deny).digit ?? "")}
+											className={cn(
+												"inline-flex min-h-[26px] shrink-0 cursor-pointer items-center gap-2 self-stretch rounded-r-[5px] border-l border-input bg-secondary px-2.5 text-[12px] text-foreground hover:bg-accent disabled:cursor-default disabled:opacity-60",
+												keyOf(deny).picked && "bg-selected"
+											)}
 										>
+											<Digit of={keyOf(deny)} />
 											{deny.label}
+											{keyOf(deny).picked ? <EnterMark /> : null}
 										</button>
 									)
 								}

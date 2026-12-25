@@ -18,8 +18,8 @@ import { projectRuns, runsNow } from "@maxhq/shared/workflow/select";
 import type { ScreenProps } from "../../navigation";
 import { useServices, useView } from "../../services";
 import { color, size } from "../../theme";
+import { Badge } from "../../ui/Badge";
 import { Header } from "../../ui/Header";
-import { Badge } from "../test-hosts/parts";
 import { NodeGlyph } from "./NodeGlyph";
 import { openRunMenu } from "./RunMenu";
 import { runLine } from "./runs";
@@ -59,7 +59,7 @@ const RunRow = memo(
 						{line.workflow}
 					</Text>
 				</View>
-				{line.needsYou ? <Badge label={t("Needs you")} tone="warn" /> : null}
+				{line.needsYou ? <Badge small label={t("Needs you")} tone="warn" /> : null}
 				<Text style={[styles.side, runsNow(run) && styles.live]}>{line.side}</Text>
 			</Pressable>
 		);

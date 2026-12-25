@@ -23,7 +23,10 @@ import { RestartListHost } from "@/header/restart-list";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { MainArea } from "@/main-area/main-area";
 import { NewAgent } from "@/new-agent/new-agent";
+import { SwitcherHost } from "@/palette/switcher";
+import { NewTaskHost } from "@/tasks/new-task";
 import { PaletteHost } from "@/palette/palette";
+import { GoToFileHost } from "@/viewer/go-to-file";
 import { ShortcutSheet } from "@/shortcut-list/sheet";
 import { CustomSnoozeHost } from "@/sidebar/custom-snooze";
 import { SidebarFrame } from "@/sidebar/frame";
@@ -88,6 +91,7 @@ export const Shell = () => {
 			</div>
 			<StatusBar />
 			<NewAgent />
+			<NewTaskHost />
 			<ShortcutSheet />
 			<CopyProjectHost />
 			<CliSignInHost />
@@ -95,6 +99,8 @@ export const Shell = () => {
 			<RewindHost />
 			<CustomSnoozeHost />
 			<PaletteHost />
+			<GoToFileHost />
+			<SwitcherHost />
 			<CompactAtHost />
 			<RestartListHost />
 			<UpdatePrompt />

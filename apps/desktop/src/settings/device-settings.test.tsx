@@ -680,6 +680,17 @@ describe("device settings", () => {
 		expect(days).toHaveValue("14");
 	});
 
+	it("says how a save went beside the setting it changed, for a moment", async () => {
+		await renderDevice("link-devbox");
+		const region = await inbox("devbox");
+		const row = (name: string) =>
+			region.querySelector<HTMLElement>(`[data-setting="${name}"]`)!;
+		fireEvent.click(within(region).getByRole("switch", { name: "Snooze at the limit" }));
+		expect(await within(row("Snooze at the limit")).findByText("Saved")).toBeInTheDocument();
+		expect(within(row("Auto-settle after")).queryByRole("status")).toBeNull();
+		await waitFor(() => expect(within(region).queryByText("Saved")).toBeNull());
+	});
+
 	it("takes 0 for never, on Enter", async () => {
 		const { source } = await renderDevice("link-mac");
 		const save = vi.spyOn(source, "setDeviceSettings");
@@ -689,7 +700,7 @@ describe("device settings", () => {
 		expect(save).toHaveBeenCalledWith(expect.objectContaining({ auto_settle_days: 0 }));
 	});
 
-	it("says why it won't take days past 90 and keeps the days the device has", async () => {
+	it("says why it won't take days past 90, and keeps them to correct", async () => {
 		const { source } = await renderDevice("link-mac");
 		const save = vi.spyOn(source, "setDeviceSettings");
 		const section = await inbox("Mac");
@@ -701,7 +712,8 @@ describe("device settings", () => {
 		expect(
 			within(section).getByText("120 isn't a number of days. Use 0 to 90.")
 		).toBeInTheDocument();
-		expect(days).toHaveValue("5");
+		expect(days).toHaveValue("120");
+		expect(days).toBeInvalid();
 	});
 
 	it("saves when a workflow run goes quiet, a typed period too, and resets it", async () => {
@@ -2058,6 +2070,13 @@ describe("network access", () => {
 		expect(
 			within(section).getByText("70000 isn't a port. Ports run from 1 to 65535.")
 		).toBeInTheDocument();
+		// What you typed stays, to correct. Esc puts back the port it has.
+		expect(port).toHaveValue("70000");
+		expect(port).toBeInvalid();
+		fireEvent.keyDown(port, { key: "Escape" });
+		expect(port).toHaveValue("7466");
+		expect(within(section).queryByText(/isn't a port/)).toBeNull();
+		expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
 
 		fireEvent.change(port, { target: { value: "7500" } });
 		fireEvent.keyDown(port, { key: "Enter" });

@@ -32,7 +32,7 @@ import type { ViewState } from "@maxhq/shared/view/replica";
 import { deviceName } from "@maxhq/shared/view/select";
 
 import type { ScreenProps } from "../../navigation";
-import { useServices, useView } from "../../services";
+import { useServices, useSteadyView } from "../../services";
 import { color, size } from "../../theme";
 import { Button } from "../../ui/Button";
 import { Header } from "../../ui/Header";
@@ -45,7 +45,7 @@ import { Picker } from "../tasks/Picker";
 export const MoveScreen = ({ navigation, route }: ScreenProps<"MoveAgent">) => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(30_000);
 	const agent = view.tables.agent.get(route.params.agent);
 

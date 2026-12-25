@@ -89,6 +89,9 @@ describe("signInReason", () => {
 		const offline = { state: "offline", device: "dev-old", name: "old", login: "you" } as const;
 		expect(signInReason(offline, "approve")).toBe("Approving needs old, which is offline.");
 		expect(signInReason({ ...offline, state: "ready" }, "merge")).toBeNull();
+		expect(signInReason({ state: "none" }, "open")).toBe(
+			"Sign in to GitHub in Settings to open pull requests here."
+		);
 	});
 });
 
@@ -156,7 +159,7 @@ describe("pullSignIn", () => {
 
 	it("is your GitHub sign-in for a PR on GitHub", () => {
 		const view = viewWith([githubUser("dev-box", "octo")]);
-		expect(pullSignIn(view, NOW, { repo: "o/r", number: 1 })).toEqual(githubSignIn(view, NOW));
+		expect(pullSignIn(view, NOW, {})).toEqual(githubSignIn(view, NOW));
 	});
 
 	it("is a live sign-in to the merge request's host that doesn't only read", () => {
@@ -188,8 +191,11 @@ describe("pullSignIn", () => {
 		expect(pullSignInReason(MR, { state: "none" }, "merge")).toBe(
 			"Sign in to gitlab.com in Settings to merge and approve here."
 		);
-		expect(pullSignInReason({ repo: "o/r", number: 1 }, { state: "none" }, "merge")).toBe(
+		expect(pullSignInReason({}, { state: "none" }, "merge")).toBe(
 			"Sign in to GitHub in Settings to merge here."
+		);
+		expect(pullSignInReason(MR, { state: "read_only" }, "open")).toMatch(
+			/without Read only to open merge requests here\.$/
 		);
 	});
 });

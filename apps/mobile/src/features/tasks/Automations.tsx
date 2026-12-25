@@ -4,12 +4,14 @@
 // The Automations under an agent's header, as the desktop's: the scheduled
 // tasks that send this agent their prompt, each with when it runs next, a
 // switch that pauses it and Run now. It shows only when a task targets the
-// agent. A task's name opens it in the editor.
+// agent, as one line that opens to them, so the conversation keeps its room.
+// A task's name opens it in the editor.
 
-import { useI18n } from "@maxhq/shared/i18n";
+import { formatNumber, useI18n } from "@maxhq/shared/i18n";
 
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { Agent } from "@maxhq/shared/bindings";
@@ -19,11 +21,15 @@ import { nextRunLine, triggerLine } from "@maxhq/shared/tasks/format";
 import { type HomedTask, tasksTargeting } from "@maxhq/shared/tasks/place";
 
 import type { Screens } from "../../navigation";
-import { useView } from "../../services";
+import { useSteadyView } from "../../services";
 import { color, size } from "../../theme";
 import { Button } from "../../ui/Button";
+import { Chevron } from "../../ui/Icon";
 import { Toggle } from "../../ui/Toggle";
 import { useTaskRow } from "./actions";
+
+// The line is shorter than a finger, so it takes taps a little past itself.
+const SLOP = 12;
 
 const Automation = ({ homed: { task, home } }: { homed: HomedTask }) => {
 	const { t } = useI18n();
@@ -73,17 +79,24 @@ const Automation = ({ homed: { task, home } }: { homed: HomedTask }) => {
 export const Automations = ({ agent }: { agent: Agent }) => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const homed = tasksTargeting(view, agent.id);
+	const [open, setOpen] = useState(false);
 	if (homed.length === 0) return null;
 	return (
-		<View style={styles.section} accessibilityLabel={t("Automations")}>
-			<Text accessibilityRole="header" style={styles.heading}>
-				{t("Automations")}
-			</Text>
-			{homed.map((h) => (
-				<Automation key={h.task.id} homed={h} />
-			))}
+		<View style={styles.section}>
+			<Pressable
+				accessibilityRole="button"
+				accessibilityState={{ expanded: open }}
+				hitSlop={SLOP}
+				onPress={() => setOpen((was) => !was)}
+				style={({ pressed }) => [styles.head, pressed && styles.pressed]}
+			>
+				<Chevron dir={open ? "down" : "right"} size={11} />
+				<Text style={styles.heading}>{t("Automations")}</Text>
+				<Text style={styles.count}>{formatNumber(homed.length)}</Text>
+			</Pressable>
+			{open ? homed.map((h) => <Automation key={h.task.id} homed={h} />) : null}
 		</View>
 	);
 };
@@ -96,6 +109,8 @@ const styles = StyleSheet.create({
 		borderBottomWidth: StyleSheet.hairlineWidth,
 		borderBottomColor: color.border,
 	},
+	head: { flexDirection: "row", alignItems: "center", gap: 6 },
+	count: { color: color.mutedForeground, fontSize: size.pill, fontWeight: "600" },
 	heading: {
 		color: color.mutedForeground,
 		fontSize: size.pill,

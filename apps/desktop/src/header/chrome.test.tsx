@@ -23,7 +23,7 @@ const renderApp = () =>
 // The title bar, which holds the sidebar's button.
 const header = () => screen.getByRole("button", { name: "Hide the sidebar" }).closest("header")!;
 const dragged = () => header().querySelectorAll("[data-tauri-drag-region]").length;
-const trafficLights = () => header().querySelector(".w-\\[74px\\]");
+const trafficLights = () => header().querySelector('[class*="74px"]');
 
 afterEach(() => {
 	vi.restoreAllMocks();

@@ -25,21 +25,15 @@
 
 import type { PageItem } from "@maxhq/shared/bindings";
 
+import { chordAccelerator } from "@/keys/chord";
+import { recordingKey } from "@/keys/recorder";
 import { clipboardEdit, readClipboardText, writeClipboardText } from "@/native/clipboard";
 import type { MenuEntry } from "@/native/menu";
 
 import { editLabel, type Form, otherForm, usualForm } from "./forms";
-import { chordAccelerator, type ClipboardEdit, editOf, RAW_EDITS } from "./keys";
+import { type ClipboardEdit, editOf, RAW_EDITS } from "./keys";
 import { rawKeys, usualForms } from "./prefs";
 import { type RawTarget, rawTargetAt } from "./targets";
-
-/**
- * What marks a button that records a key in Settings. While one's value is
- * `recording`, every key press is its own.
- */
-export const KEY_RECORDER = "data-key-recorder";
-
-const recording = (): boolean => document.querySelector(`[${KEY_RECORDER}="recording"]`) !== null;
 
 /** Copies the target's selection as raw text. Resolves with whether there was any. */
 export const copyRaw = async (target: RawTarget): Promise<boolean> => {
@@ -206,7 +200,7 @@ export const watchRawClipboard = (): (() => void) => {
 	const onKey = (event: KeyboardEvent) => {
 		if (event.defaultPrevented || event.isComposing) return;
 		const edit = editOf(event, rawKeys());
-		if (!edit || recording()) return;
+		if (!edit || recordingKey()) return;
 		const target = targetOf(event);
 		if (!target) return;
 		// The key is taken even when there's nothing to do, so it never moves

@@ -107,10 +107,12 @@ export const CommentsBar = ({
 	const observed = useView((s) => s.view.tables.agent.get(agent)?.control === "observed");
 	const [open, setOpen] = useState(false);
 	const add = () => {
-		const text = changesComments.take(agent);
-		if (text === null) return;
+		const comments = changesComments.take(agent);
+		if (comments === null) return;
 		navigation.popTo("Agent", { agent });
-		quoteInbox.sendText(agent, text, true);
+		// They go as text and not as one pill: the box has no undo, so a stray
+		// key on a pill would take every comment along.
+		quoteInbox.sendText(agent, comments.text, true);
 	};
 	const Arrow = open ? ChevronDown : ChevronUp;
 	return (

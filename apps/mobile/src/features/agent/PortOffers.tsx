@@ -43,7 +43,7 @@ import {
 } from "@maxhq/shared/ports/store";
 import { deviceName } from "@maxhq/shared/view/select";
 
-import { useServices, useView } from "../../services";
+import { useServices, useSteadyView, useView } from "../../services";
 import { color, font, radius, size, tint } from "../../theme";
 import { Button } from "../../ui/Button";
 import { Spinner } from "../../ui/Dot";
@@ -365,7 +365,7 @@ const ClosedLine = ({
 /** The stack itself, following the whole view. */
 const Stack = ({ agent }: { agent: Agent }) => {
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const dismissed = usePorts((s) => s.dismissed);
 	const closed = usePorts((s) => s.closed);
 	const mine = useMyForwards((s) => s.mine);
@@ -470,7 +470,7 @@ export const PortOffers = ({ agent }: { agent: Agent }) => {
 const Chips = ({ agent }: { agent: Agent }) => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const mine = useMyForwards((s) => s.mine);
 	const now = useNow(60_000);
 	const [page, setPage] = useState<number | null>(null);

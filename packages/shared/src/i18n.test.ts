@@ -8,6 +8,8 @@ import {
 	formatNumber,
 	i18n,
 	languageFor,
+	languageReady,
+	loadLanguages,
 	regionalLocale,
 	setInterfaceOs,
 	setLanguageChoice,
@@ -127,6 +129,25 @@ describe("interface language", () => {
 		expect(formatDate(new Date("2026-11-13T12:00:00Z"), options)).toBe(
 			new Intl.DateTimeFormat("de", options).format(new Date("2026-11-13T12:00:00Z"))
 		);
+	});
+});
+
+describe("a language whose words load when it's picked", () => {
+	it("keeps the text until they're in, then changes it all at once", async () => {
+		// Every language is here in tests, so this takes Dutch away first.
+		const words = i18n.getResourceBundle("nl", "translation") as Record<string, string>;
+		i18n.removeResourceBundle("nl", "translation");
+		let give: (words: Record<string, string>) => void = () => {};
+		loadLanguages(() => new Promise((resolve) => (give = resolve)));
+
+		setLanguageChoice("nl");
+		expect(i18n.language).toBe("en");
+		expect(t("Conversation")).toBe("Conversation");
+
+		give(words);
+		await languageReady();
+		expect(i18n.language).toBe("nl");
+		expect(t("Conversation")).toBe("Gesprek");
 	});
 });
 

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 // Which device does what for PRs: the one holding your GitHub sign-in,
-// which merges and approves as you, the ones that could hold it, and the
+// which merges, approves and opens as you, the ones that could hold it, and the
 // one that reads a project's PRs. The app picks a project's device the
 // same way for `ListPulls`, so a read goes where the list came from. On a
 // GitLab host, a device signed in there reads its merge requests, and one
@@ -10,8 +10,8 @@
 
 import { t } from "../i18n";
 
-import type { DeviceId, ProjectId, PullKey, PullSummary, Timestamp } from "../bindings";
-import { keyHost } from "../forge/forges";
+import type { DeviceId, ProjectId, PullSummary, Timestamp } from "../bindings";
+import { keyHost, type PullHost } from "../forge/forges";
 import { gitlabSignIns, projectRepoRef } from "../forge/sign-ins";
 import { all, type ViewState } from "../view/replica";
 import { deviceName, linkForDevice } from "../view/select";
@@ -30,20 +30,28 @@ export type GithubSignIn =
 			readonly login: string;
 	  };
 
+/** What you do on a forge as yourself. */
+export type PullAct = "merge" | "approve" | "open";
+
+const NEEDS_GITHUB: Record<PullAct, () => string> = {
+	merge: () => t("Sign in to GitHub in Settings to merge here."),
+	approve: () => t("Sign in to GitHub in Settings to approve here."),
+	open: () => t("Sign in to GitHub in Settings to open pull requests here."),
+};
+
+const NEEDS_DEVICE: Record<PullAct, (name: string) => string> = {
+	merge: (name) => t("Merging needs {{name}}, which is offline.", { name }),
+	approve: (name) => t("Approving needs {{name}}, which is offline.", { name }),
+	open: (name) => t("Opening one needs {{name}}, which is offline.", { name }),
+};
+
 /**
- * Why your sign-in can't merge or approve now, or null when it can: there's
- * none, or the device holding it is offline.
+ * Why your sign-in can't do `act` now, or null when it can: there's none,
+ * or the device holding it is offline.
  */
-export const signInReason = (signIn: GithubSignIn, act: "merge" | "approve"): string | null => {
-	if (signIn.state === "none")
-		return t("Sign in to GitHub in Settings to {{act}} here.", { act: act });
-	const doing = act === "merge" ? t("Merging") : t("Approving");
-	if (signIn.state === "offline")
-		return t("{{doing}} needs {{signIn_name}}, which is offline.", {
-			doing: doing,
-			signIn_name: signIn.name,
-		});
-	return null;
+export const signInReason = (signIn: GithubSignIn, act: PullAct): string | null => {
+	if (signIn.state === "none") return NEEDS_GITHUB[act]();
+	return signIn.state === "offline" ? NEEDS_DEVICE[act](signIn.name) : null;
 };
 
 /**
@@ -54,22 +62,25 @@ export const signInReason = (signIn: GithubSignIn, act: "merge" | "approve"): st
 export type PullSignIn = GithubSignIn | { readonly state: "read_only" };
 
 /**
- * Why your sign-in can't merge or approve `key` now, or null when it can,
- * in the words of the PR's forge.
+ * Why your sign-in can't do `act` at `at` now, or null when it can, in the
+ * words of the forge there.
  */
-export const pullSignInReason = (
-	key: PullKey,
-	signIn: PullSignIn,
-	act: "merge" | "approve"
-): string | null => {
-	const host = keyHost(key);
+export const pullSignInReason = (at: PullHost, signIn: PullSignIn, act: PullAct): string | null => {
+	const host = keyHost(at);
 	if (signIn.state === "read_only")
-		return t(
-			"Your sign-in to {{host}} only reads. Sign in again without Read only to merge and approve here.",
-			{ host }
-		);
-	if (signIn.state === "none" && (key.forge ?? "github") !== "github")
-		return t("Sign in to {{host}} in Settings to merge and approve here.", { host });
+		return act === "open"
+			? t(
+					"Your sign-in to {{host}} only reads. Sign in again without Read only to open merge requests here.",
+					{ host }
+				)
+			: t(
+					"Your sign-in to {{host}} only reads. Sign in again without Read only to merge and approve here.",
+					{ host }
+				);
+	if (signIn.state === "none" && (at.forge ?? "github") !== "github")
+		return act === "open"
+			? t("Sign in to {{host}} in Settings to open merge requests here.", { host })
+			: t("Sign in to {{host}} in Settings to merge and approve here.", { host });
 	return signInReason(signIn, act);
 };
 
@@ -108,13 +119,13 @@ export const githubSignIn = (view: ViewState, now: Timestamp): GithubSignIn => {
 };
 
 /**
- * Your sign-in that acts on `key`'s PR: your GitHub sign-in for one on
- * GitHub, else the sign-ins to its GitLab host that don't only read, from
- * a live device first.
+ * Your sign-in that acts at `at`, which a PR's key or its repository says:
+ * your GitHub sign-in on GitHub, else the sign-ins to the GitLab host that
+ * don't only read, from a live device first.
  */
-export const pullSignIn = (view: ViewState, now: Timestamp, key: PullKey): PullSignIn => {
-	if ((key.forge ?? "github") === "github") return githubSignIn(view, now);
-	const host = keyHost(key);
+export const pullSignIn = (view: ViewState, now: Timestamp, at: PullHost): PullSignIn => {
+	if ((at.forge ?? "github") === "github") return githubSignIn(view, now);
+	const host = keyHost(at);
 	const signedIn = gitlabSignIns(view).filter((signIn) => signIn.host === host);
 	const acting = signedIn.filter((signIn) => !signIn.readOnly);
 	const live = acting.find((signIn) => isLive(view, signIn.device, now));

@@ -7,20 +7,22 @@
 // project in the sidebar, the sidebar's button or Cmd+N, and once `maxd`
 // says the agent started, its pane opens. Until you pick where it runs, the
 // form reads each candidate's load every 5 seconds and puts the agent on
-// the freest. While this Mac's maxd can't be reached and the agent would
-// run here, it offers to start it.
+// the freest. What you leave open starts from the last agent you started
+// there, and what you typed waits as a draft when you close the form. While
+// this Mac's maxd can't be reached and the agent would run here, it offers
+// to start it.
 
 import { Dialog } from "@base-ui/react/dialog";
-import { type KeyboardEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { type KeyboardEvent, type RefObject, useEffect, useRef } from "react";
 
 import { openAgent } from "@/app/open-agent";
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import type { ProjectId } from "@maxhq/shared/bindings";
-import { useNow } from "@maxhq/shared/lib/clock";
 import { CloneBanner } from "@/agent-view/clone-banner";
 import { worktreeTrustOf } from "@/changes/state";
 import { requestConfirm } from "@/components/confirm";
-import { keyHint, type Shortcut } from "@/layout/shortcuts";
+import { isYourKey } from "@/keys/bindings";
+import { DEFAULT_SHORTCUTS, keyHint, matches, type Shortcut, SHORTCUTS } from "@/layout/shortcuts";
 import { useFieldTyping } from "@/composer/typing-prefs";
 import { cn } from "@/lib/utils";
 import { LocalMaxdNotice } from "@/main-area/local-maxd";
@@ -30,21 +32,17 @@ import { sendFirstSettingsFor } from "@/settings/project";
 import { AGENT_FIELD, AgentPickers } from "./agent-pickers";
 import { BranchField } from "./branch-field";
 import { WorktreeFields } from "./worktree-fields";
+import { inContainer } from "@maxhq/shared/new-agent/spec";
+import { useNewAgentForm } from "@maxhq/shared/new-agent/use-form";
+import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
 import {
-	balanceCandidates,
-	balanceNote,
-	type Choices,
-	emptyChoices,
-	inContainer,
-	pickBalanced,
-	projectOptions,
-	resolve,
-} from "@maxhq/shared/new-agent/spec";
-import { modeNote, startNewAgent, useLoads } from "@maxhq/shared/new-agent/start";
-import { usePick, useWorktreeForm } from "@maxhq/shared/new-agent/use-worktree";
-import { worktreeTrustQuestion } from "@maxhq/shared/new-agent/worktree";
-import { deviceName } from "@maxhq/shared/view/select";
-import { closeNewAgent, newAgentOf, openNewAgent, useNewAgent } from "./store";
+	closeNewAgent,
+	draftsOf,
+	lastStarts,
+	newAgentOf,
+	openNewAgent,
+	useNewAgent,
+} from "./store";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
 const Label = ({ children }: { children: string }) => {
@@ -52,97 +50,83 @@ const Label = ({ children }: { children: string }) => {
 	return <span className="text-[11.5px] font-[550] text-secondary-foreground">{children}</span>;
 };
 
+// Its own key takes Command or Control on every system. One you gave it
+// counts only as you made it.
+const opensForm = (e: globalThis.KeyboardEvent): boolean => {
+	const { newAgent } = SHORTCUTS;
+	if (newAgent !== DEFAULT_SHORTCUTS.newAgent) return matches(e, newAgent);
+	if (isYourKey(e) || e.shiftKey || e.altKey) return false;
+	return e.key.toLowerCase() === "n" && (e.metaKey || e.ctrlKey);
+};
+
 /** The key that starts the agent from anywhere in the form. */
 const START: Shortcut = { label: "↵", code: "Enter" };
 
-const Form = ({ project }: { project: ProjectId | null }) => {
+const Form = ({
+	project,
+	message,
+	onStarted,
+}: {
+	project: ProjectId | null;
+	/** The First message field, which takes the focus. */
+	message: RefObject<HTMLTextAreaElement | null>;
+	/** Called before the form closes on an agent that started. */
+	onStarted: () => void;
+}) => {
 	useI18n();
 	const services = useServices();
-	const view = useView((s) => s.view);
-	const now = useNow(30_000);
-	const [choices, setChoices] = useState<Choices>(() => {
-		const empty = emptyChoices(project);
-		return projectOptions(services.view.getState().view).length > 0
-			? empty
-			: { ...empty, place: "folder" };
+	const view = useSteadyView();
+	const {
+		now,
+		choices,
+		resolved: r,
+		pick,
+		placeNote,
+		modeNote,
+		efforts,
+		effort,
+		at,
+		folder,
+		tree,
+		ready,
+		busy,
+		status,
+		failed,
+		changed,
+		clear,
+		start: startAgent,
+	} = useNewAgentForm({
+		source: services.source,
+		view,
+		project,
+		drafts: draftsOf(services),
+		starts: lastStarts,
 	});
 	const typing = useFieldTyping();
-	const [busy, setBusy] = useState(false);
-	const [failure, setFailure] = useState<string | null>(null);
-
-	const candidates = useMemo(() => balanceCandidates(view, choices), [view, choices]);
-	const loads = useLoads(services.source, candidates);
-	// The clock here moves every 30 seconds, so a sample just in counts as now.
-	const balanced = useMemo(
-		() =>
-			pickBalanced(
-				view,
-				candidates,
-				loads,
-				Math.max(now, ...loads.map((l) => l.received_at))
-			),
-		[view, candidates, loads, now]
-	);
-	const r = resolve(view, choices, balanced);
-
-	const { at, folder, tree, plan, makesTree } = useWorktreeForm(
-		services.source,
-		view,
-		choices,
-		r,
-		balanced
-	);
-
-	const change = usePick(view, balanced, setChoices);
-	const pick = useCallback(
-		(patch: Partial<Choices>) => {
-			change(patch);
-			setFailure(null);
-		},
-		[change]
-	);
 
 	const start = async () => {
-		if (!plan.ok || busy || !r.device) return;
-		setBusy(true);
-		setFailure(null);
-		const device = r.device;
-		// An Auto you didn't pick, as the device's default, asks first.
-		const outcome = await startNewAgent(plan.spec, r.mode, {
-			agree: (mode) => agreedMode(services, mode, device),
+		const agent = await startAgent({
+			agree: (mode, device) => agreedMode(services, mode, device),
 			before: (spec) => sendFirstSettingsFor(services, spec),
-			start: (spec) => services.source.startAgent(spec),
-			trust: {
-				kept: worktreeTrustOf(() => folder?.id),
-				ask: (settings) => {
-					const asks = worktreeTrustQuestion(deviceName(view, device));
-					return requestConfirm(services, {
-						title: asks.title,
-						detail: asks.detail,
-						action: asks.action,
-						lines: { label: asks.settings, items: settings, note: asks.again },
-					});
-				},
-			},
+			trustOf: worktreeTrustOf,
+			ask: (question) => requestConfirm(services, question),
 		});
-		if ("agent" in outcome) {
-			closeNewAgent(services);
-			openAgent(services, outcome.agent);
-			return;
-		}
-		setFailure(outcome.failure);
-		setBusy(false);
+		if (agent === null) return;
+		onStarted();
+		closeNewAgent(services);
+		openAgent(services, agent);
+		quoteInbox.focus(agent);
 	};
 
-	const startOnShortcut = (e: KeyboardEvent) => {
-		if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-			e.preventDefault();
-			void start();
-		}
+	// Before a picker or a suggestion takes the Enter for itself. A picker's
+	// open list is outside the form, though its keys come by here.
+	const startOnShortcut = (e: KeyboardEvent<HTMLFormElement>) => {
+		if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey)) return;
+		if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
+		e.preventDefault();
+		e.stopPropagation();
+		void start();
 	};
-
-	// Says where the mode came from until you pick one.
-	const note = modeNote(view, choices, r);
 
 	return (
 		<form
@@ -150,6 +134,7 @@ const Form = ({ project }: { project: ProjectId | null }) => {
 				e.preventDefault();
 				void start();
 			}}
+			onKeyDownCapture={startOnShortcut}
 			className="flex flex-col gap-4"
 		>
 			<div className="flex flex-col gap-1">
@@ -161,14 +146,20 @@ const Form = ({ project }: { project: ProjectId | null }) => {
 				</Dialog.Description>
 			</div>
 
-			<AgentPickers view={view} choices={choices} resolved={r} now={now} onPick={pick}>
-				{r.balanced && r.device ? (
-					<p className="-mt-2 text-[11.5px] text-muted-foreground">
-						{balanceNote(view, r.device)}
-						{translate(". Pick a place to choose yourself.")}
-					</p>
+			<AgentPickers
+				view={view}
+				choices={choices}
+				resolved={r}
+				now={now}
+				onPick={pick}
+				effort={{ options: efforts, value: effort }}
+			>
+				{placeNote ? (
+					<p className="-mt-2 text-[11.5px] text-muted-foreground">{placeNote}</p>
 				) : null}
-				{note ? <p className="-mt-2 text-[11.5px] text-muted-foreground">{note}</p> : null}
+				{modeNote ? (
+					<p className="-mt-2 text-[11.5px] text-muted-foreground">{modeNote}</p>
+				) : null}
 				{r.workspace ? <CloneBanner workspace={r.workspace.id} /> : null}
 				<LocalMaxdNotice device={r.device} onOpen={() => closeNewAgent(services)} />
 			</AgentPickers>
@@ -208,9 +199,9 @@ const Form = ({ project }: { project: ProjectId | null }) => {
 			<label className="flex flex-col gap-1.5">
 				<Label>{translate("First message")}</Label>
 				<textarea
+					ref={message}
 					value={choices.first}
 					onChange={(e) => pick({ first: e.target.value })}
-					onKeyDown={startOnShortcut}
 					{...typing}
 					placeholder={translate("Optional. What should it work on?")}
 					rows={4}
@@ -223,23 +214,28 @@ const Form = ({ project }: { project: ProjectId | null }) => {
 					role="status"
 					className={cn(
 						"min-w-0 flex-1 text-[11.5px]",
-						failure ? "text-status-error-text" : "text-muted-foreground"
+						failed ? "text-status-error-text" : "text-muted-foreground"
 					)}
 				>
-					{failure ??
-						(plan.ok
-							? busy && makesTree
-								? translate("Making the worktree. A big repository takes a while.")
-								: null
-							: plan.reason)}
+					{status}
 				</p>
+				{changed ? (
+					<button
+						type="button"
+						disabled={busy}
+						onClick={clear}
+						className="inline-flex h-[30px] items-center rounded-[7px] px-2.5 text-[12.5px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+					>
+						{translate("Clear")}
+					</button>
+				) : null}
 				<Dialog.Close className="inline-flex h-[30px] items-center rounded-[7px] border border-input bg-secondary px-3 text-[12.5px] text-foreground hover:bg-accent">
 					{translate("Cancel")}
 				</Dialog.Close>
 				<button
 					type="submit"
 					title={translate("Start agent {{keyHint}}", { keyHint: keyHint(START) })}
-					disabled={!plan.ok || busy}
+					disabled={!ready}
 					className="inline-flex h-[30px] items-center gap-2 rounded-[7px] bg-primary px-3 text-[12.5px] font-[650] text-primary-foreground shadow-lit enabled:hover:brightness-110 disabled:opacity-50"
 				>
 					{busy ? translate("Starting") : translate("Start agent")}
@@ -257,17 +253,16 @@ export const NewAgent = () => {
 	const open = useNewAgent((s) => s.open);
 	const opened = useNewAgent((s) => s.opened);
 	const project = useNewAgent((s) => s.project);
+	const message = useRef<HTMLTextAreaElement>(null);
+	const started = useRef(false);
+
+	useEffect(() => {
+		if (open) started.current = false;
+	}, [open]);
 
 	useEffect(() => {
 		const onKey = (e: globalThis.KeyboardEvent) => {
-			if (
-				e.key.toLowerCase() !== "n" ||
-				!(e.metaKey || e.ctrlKey) ||
-				e.shiftKey ||
-				e.altKey
-			) {
-				return;
-			}
+			if (!opensForm(e)) return;
 			e.preventDefault();
 			// Pressing it again with the form open keeps what you typed.
 			if (!newAgentOf(services).getState().open) openNewAgent(services);
@@ -285,8 +280,25 @@ export const NewAgent = () => {
 		>
 			<Dialog.Portal>
 				<Dialog.Backdrop className="fixed inset-0 z-[120] bg-scrim transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-				<Dialog.Popup className="fixed top-[12vh] left-1/2 z-[121] max-h-[calc(88vh-16px)] w-[min(560px,calc(100vw-32px))] -translate-x-1/2 overflow-y-auto rounded-xl border border-input bg-card p-5 shadow-popup outline-none">
-					<Form key={opened} project={project} />
+				<Dialog.Popup
+					initialFocus={() => {
+						// After what a draft holds.
+						const box = message.current;
+						box?.setSelectionRange(box.value.length, box.value.length);
+						return box;
+					}}
+					// The new agent's composer takes the focus once it started.
+					finalFocus={() => !started.current}
+					className="fixed top-[12vh] left-1/2 z-[121] max-h-[calc(88vh-16px)] w-[min(560px,calc(100vw-32px))] -translate-x-1/2 overflow-y-auto rounded-xl border border-input bg-card p-5 shadow-popup outline-none"
+				>
+					<Form
+						key={opened}
+						project={project}
+						message={message}
+						onStarted={() => {
+							started.current = true;
+						}}
+					/>
 				</Dialog.Popup>
 			</Dialog.Portal>
 		</Dialog.Root>

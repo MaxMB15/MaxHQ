@@ -7,7 +7,7 @@
 // the list scrolls, so a painter watches its list for changes to the text find
 // reads and paints again on the next frame. It keeps each row's matches until
 // that row changes. The rest is MaxHQ's: the highlights belong to the window,
-// so each agent view's painter adds and drops only its own ranges.
+// so each view's painter adds and drops only its own ranges.
 
 import type { FindMatch } from "@maxhq/shared/bindings";
 
@@ -54,7 +54,28 @@ const touchesFind = (record: MutationRecord): boolean => {
 	return false;
 };
 
-/** Lights one agent view's matches. */
+/** The matches in a row: every one to light, and the ones find counts, in its order. */
+export type RowMatches = {
+	readonly lit: readonly Range[];
+	/** One for each match, or undefined for one the row hasn't drawn. */
+	readonly counted: readonly (Range | undefined)[];
+};
+
+/** The rows of a list: the attribute that names each, and how to find the matches in one. */
+export type FindRows = {
+	readonly name: string;
+	readonly collect: (row: Element, query: string) => RowMatches;
+};
+
+const TIMELINE_ROWS: FindRows = {
+	name: QUOTE_ROW,
+	collect: (row, query) => {
+		const ranges = collectRowRanges(row, query);
+		return { lit: ranges, counted: ranges };
+	},
+};
+
+/** Lights one view's matches. */
 export type FindPainter = {
 	/** Lights `query`'s matches in the rows on screen, and `match` apart. An empty query clears them. */
 	readonly paint: (query: string, match: FindMatch | null) => void;
@@ -63,12 +84,18 @@ export type FindPainter = {
 	 * shows fewer matches than maxd counted. Null when the row shows none.
 	 */
 	readonly rangeIn: (row: Element, match: FindMatch) => Range | null;
+	/** Reads a row again and paints, for one that draws where the painter can't watch, such as a diff. */
+	readonly redrawn: (row: Element) => void;
 	readonly dispose: () => void;
 };
 
-export const createFindPainter = (scroller: HTMLElement): FindPainter => {
+export const createFindPainter = (
+	scroller: HTMLElement,
+	rows: FindRows = TIMELINE_ROWS
+): FindPainter => {
+	const selector = `[${rows.name}]`;
 	// Each row's matches for `query`, until the row changes.
-	const cache = new Map<Element, { readonly item: string | null; readonly ranges: Range[] }>();
+	const cache = new Map<Element, RowMatches & { readonly item: string | null }>();
 	let query = "";
 	let match: FindMatch | null = null;
 	// The ranges this painter added to the window's pair.
@@ -77,15 +104,19 @@ export const createFindPainter = (scroller: HTMLElement): FindPainter => {
 	let frame = 0;
 	let observer: MutationObserver | null = null;
 
-	const rangesOf = (row: Element): Range[] => {
-		const item = row.getAttribute(QUOTE_ROW);
+	const matchesIn = (row: Element): RowMatches => {
+		const item = row.getAttribute(rows.name);
 		const kept = cache.get(row);
 		// A row the list reused for another item, or whose text went, reads again.
-		if (kept?.item === item && kept.ranges.every((range) => row.contains(range.startContainer)))
-			return kept.ranges;
-		const ranges = collectRowRanges(row, query);
-		cache.set(row, { item, ranges });
-		return ranges;
+		if (kept?.item === item && kept.lit.every((range) => range.startContainer.isConnected))
+			return kept;
+		const found = { item, ...rows.collect(row, query) };
+		cache.set(row, found);
+		return found;
+	};
+	const countedIn = (row: Element, at: FindMatch): Range | null => {
+		const { counted } = matchesIn(row);
+		return counted[Math.min(at.occurrence, counted.length - 1)] ?? null;
 	};
 
 	const clear = () => {
@@ -104,12 +135,13 @@ export const createFindPainter = (scroller: HTMLElement): FindPainter => {
 		const pair = query ? highlights() : null;
 		if (!pair) return;
 		for (const row of cache.keys()) if (!scroller.contains(row)) cache.delete(row);
-		for (const row of scroller.querySelectorAll(`[${QUOTE_ROW}]`)) {
-			const ranges = rangesOf(row);
-			for (const range of ranges) pair.all.add(range);
-			painted.push(...ranges);
-			if (match && row.getAttribute(QUOTE_ROW) === match.item) {
-				lit = ranges[Math.min(match.occurrence, ranges.length - 1)] ?? null;
+		for (const row of scroller.querySelectorAll(selector)) {
+			for (const range of matchesIn(row).lit) {
+				pair.all.add(range);
+				painted.push(range);
+			}
+			if (match && row.getAttribute(rows.name) === match.item) {
+				lit = countedIn(row, match);
 				if (lit) pair.active.add(lit);
 			}
 		}
@@ -119,22 +151,24 @@ export const createFindPainter = (scroller: HTMLElement): FindPainter => {
 		if (frame === 0) frame = requestAnimationFrame(repaint);
 	};
 
+	const changed = (records: readonly MutationRecord[]) => {
+		let touched = false;
+		for (const record of records) {
+			if (!touchesFind(record)) continue;
+			touched = true;
+			const target =
+				record.target.nodeType === Node.ELEMENT_NODE
+					? (record.target as Element)
+					: record.target.parentElement;
+			const row = target?.closest(selector);
+			if (row) cache.delete(row);
+		}
+		if (touched) later();
+	};
+
 	const watch = () => {
 		if (observer !== null || typeof MutationObserver === "undefined") return;
-		observer = new MutationObserver((records) => {
-			let touched = false;
-			for (const record of records) {
-				if (!touchesFind(record)) continue;
-				touched = true;
-				const target =
-					record.target.nodeType === Node.ELEMENT_NODE
-						? (record.target as Element)
-						: record.target.parentElement;
-				const row = target?.closest(`[${QUOTE_ROW}]`);
-				if (row) cache.delete(row);
-			}
-			if (touched) later();
-		});
+		observer = new MutationObserver(changed);
 		observer.observe(scroller, { childList: true, characterData: true, subtree: true });
 	};
 
@@ -143,11 +177,27 @@ export const createFindPainter = (scroller: HTMLElement): FindPainter => {
 		observer = null;
 	};
 
+	// Lights the active match, which is all that changes as find steps.
+	const relight = () => {
+		const pair = shared;
+		if (lit && pair) pair.active.delete(lit);
+		lit = null;
+		for (const row of match ? scroller.querySelectorAll(selector) : [])
+			if (match && row.getAttribute(rows.name) === match.item) lit = countedIn(row, match);
+		if (lit && pair) pair.active.add(lit);
+	};
+
 	return {
 		paint: (nextQuery, nextMatch) => {
-			if (nextQuery !== query) cache.clear();
+			const same = nextQuery === query;
+			if (!same) cache.clear();
 			query = nextQuery;
 			match = nextMatch;
+			// What the rows light is still right unless a change waits to be painted.
+			if (same && query && observer) {
+				changed(observer.takeRecords());
+				if (frame === 0) return relight();
+			}
 			if (query) watch();
 			else unwatch();
 			cancelAnimationFrame(frame);
@@ -155,9 +205,14 @@ export const createFindPainter = (scroller: HTMLElement): FindPainter => {
 		},
 		rangeIn: (row, at) => {
 			if (!query) return null;
+			// A change the observer hasn't heard of yet counts too.
+			if (observer) changed(observer.takeRecords());
+			else cache.delete(row);
+			return countedIn(row, at);
+		},
+		redrawn: (row) => {
 			cache.delete(row);
-			const ranges = rangesOf(row);
-			return ranges[Math.min(at.occurrence, ranges.length - 1)] ?? null;
+			if (query) later();
 		},
 		dispose: () => {
 			cancelAnimationFrame(frame);

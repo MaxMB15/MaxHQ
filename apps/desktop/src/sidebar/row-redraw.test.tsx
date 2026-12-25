@@ -61,14 +61,14 @@ describe("an agent row", () => {
 		const [busy, ...rest] = ids;
 		const before = new Map(ids.map((id) => [id, drawn.get(id) ?? 0]));
 
-		// A busy agent's view changes several times a second.
+		// The title, as a change of its last activity alone waits for the clock.
 		const store = services.current!.view;
 		for (let i = 1; i <= 3; i++) {
 			act(() => {
 				const { view } = store.getState();
 				const agents = new Map(view.tables.agent);
 				const agent = agents.get(busy!)!;
-				agents.set(busy!, { ...agent, last_activity_at: NOW - i });
+				agents.set(busy!, { ...agent, title: `Title ${i}` });
 				store.setState({ view: { ...view, tables: { ...view.tables, agent: agents } } });
 			});
 		}

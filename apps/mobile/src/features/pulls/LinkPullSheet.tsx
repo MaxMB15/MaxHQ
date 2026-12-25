@@ -10,15 +10,16 @@
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { type ComponentRef, useRef, useState } from "react";
-import { KeyboardAvoidingView, Modal, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text } from "react-native";
 
 import type { Agent, Forge } from "@maxhq/shared/bindings";
 import { linkPullNumber, parsePullNumber } from "@maxhq/shared/pulls/chip";
 
 import { useServices } from "../../services";
-import { color, radius, size } from "../../theme";
+import { color, size } from "../../theme";
 import { Button } from "../../ui/Button";
 import { Input } from "../../ui/Field";
+import { FormButtons, FormDialog } from "../../ui/FormDialog";
 
 export const LinkPullSheet = ({
 	agent,
@@ -61,78 +62,52 @@ export const LinkPullSheet = ({
 	};
 
 	return (
-		<Modal
-			visible={open}
-			transparent
-			animationType="fade"
+		<FormDialog
+			open={open}
+			title={gitlab ? t("Link a merge request") : t("Link a pull request")}
 			onShow={() => input.current?.focus()}
-			onRequestClose={close}
+			onClose={close}
 		>
-			<KeyboardAvoidingView behavior="padding" style={styles.scrim}>
-				<View style={styles.card} accessibilityViewIsModal>
-					<Text style={styles.title} accessibilityRole="header">
-						{gitlab ? t("Link a merge request") : t("Link a pull request")}
-					</Text>
-					<Input
-						ref={input}
-						value={typed}
-						onChangeText={(text) => {
-							setTyped(text);
-							setFailure(null);
-						}}
-						placeholder={t("Such as 142")}
-						accessibilityLabel={
-							gitlab ? t("Merge request number") : t("Pull request number")
-						}
-						keyboardType="number-pad"
-						autoCorrect={false}
-						returnKeyType="done"
-						onSubmitEditing={() => void link()}
-					/>
-					{failure ? (
-						<Text style={styles.failure} accessibilityRole="alert">
-							{failure}
-						</Text>
-					) : (
-						<Text style={styles.note}>
-							{gitlab
-								? t("An MR in the project the agent works in.")
-								: t("A PR in the repository the agent works in.")}
-						</Text>
-					)}
-					<View style={styles.buttons}>
-						<Button label={t("Cancel")} grow={1} onPress={close} />
-						<Button
-							label={busy ? t("Linking") : t("Link")}
-							tone="primary"
-							grow={1}
-							disabled={number === null || busy}
-							onPress={() => void link()}
-						/>
-					</View>
-				</View>
-			</KeyboardAvoidingView>
-		</Modal>
+			<Input
+				ref={input}
+				value={typed}
+				onChangeText={(text) => {
+					setTyped(text);
+					setFailure(null);
+				}}
+				placeholder={t("Such as 142")}
+				accessibilityLabel={gitlab ? t("Merge request number") : t("Pull request number")}
+				keyboardType="number-pad"
+				autoCorrect={false}
+				returnKeyType="done"
+				onSubmitEditing={() => void link()}
+			/>
+			{failure ? (
+				<Text style={styles.failure} accessibilityRole="alert">
+					{failure}
+				</Text>
+			) : (
+				<Text style={styles.note}>
+					{gitlab
+						? t("An MR in the project the agent works in.")
+						: t("A PR in the repository the agent works in.")}
+				</Text>
+			)}
+			<FormButtons>
+				<Button label={t("Cancel")} grow={1} onPress={close} />
+				<Button
+					label={busy ? t("Linking") : t("Link")}
+					tone="primary"
+					grow={1}
+					disabled={number === null || busy}
+					onPress={() => void link()}
+				/>
+			</FormButtons>
+		</FormDialog>
 	);
 };
 
 const styles = StyleSheet.create({
-	scrim: {
-		flex: 1,
-		justifyContent: "center",
-		padding: 24,
-		backgroundColor: "rgba(0, 0, 0, 0.55)",
-	},
-	card: {
-		gap: 14,
-		padding: 16,
-		borderRadius: radius.lg,
-		borderWidth: StyleSheet.hairlineWidth,
-		borderColor: color.border,
-		backgroundColor: color.card,
-	},
-	title: { color: color.foregroundStrong, fontSize: size.heading, fontWeight: "600" },
 	note: { color: color.mutedForeground, fontSize: size.tiny },
 	failure: { color: color.errorText, fontSize: size.tiny },
-	buttons: { flexDirection: "row", gap: 10 },
 });

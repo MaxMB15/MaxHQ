@@ -7,30 +7,20 @@
 // title and first message. It opens from the
 // inbox's More menu, or from a project's Plus with that project picked.
 // Until you pick where it runs, it reads each candidate's load every 5
-// seconds and puts the agent on the freest. Starting needs the Mac's
+// seconds and puts the agent on the freest. What you leave open starts from
+// the last agent you started there, and what you typed waits as a draft
+// when you close the sheet. Starting needs the Mac's
 // switch for this phone on the device, so Start stays in view, off, until
 // the Mac turns it on. Once maxd says the agent started, its screen takes
 // the sheet's place.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { useCallback, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text } from "react-native";
 
-import { useNow } from "@maxhq/shared/lib/clock";
-import {
-	balanceCandidates,
-	balanceNote,
-	type Choices,
-	inContainer,
-	pickBalanced,
-	resolve,
-} from "@maxhq/shared/new-agent/spec";
-import { modeNote, startNewAgent, useLoads } from "@maxhq/shared/new-agent/start";
-import { usePick, useWorktreeForm } from "@maxhq/shared/new-agent/use-worktree";
-import { worktreeTrustQuestion } from "@maxhq/shared/new-agent/worktree";
+import { inContainer } from "@maxhq/shared/new-agent/spec";
+import { useNewAgentForm } from "@maxhq/shared/new-agent/use-form";
 import { agreeOnMode } from "@maxhq/shared/settings/auto-mode";
-import { deviceName } from "@maxhq/shared/view/select";
 
 import type { ScreenProps } from "../../navigation";
 import { useServices, useView } from "../../services";
@@ -45,8 +35,7 @@ import { AgentPickers } from "../tasks/AgentPickers";
 import { Hint, Part, TextField } from "../tasks/fields";
 import { Picker } from "../tasks/Picker";
 import { BranchField } from "./BranchField";
-import { DEFAULT_EFFORT, effortOptions, effortToSend, initialChoices, withEffort } from "./form";
-import { worktreeTrustOf } from "./kept";
+import { lastStarts, newAgentDrafts, worktreeTrustOf } from "./kept";
 import { WorktreeFields } from "./WorktreeFields";
 
 export const NewAgentScreen = ({ navigation, route }: ScreenProps<"NewAgent">) => {
@@ -55,93 +44,50 @@ export const NewAgentScreen = ({ navigation, route }: ScreenProps<"NewAgent">) =
 	const services = useServices();
 	const { source } = services;
 	const view = useView((s) => s.view);
-	const now = useNow(30_000);
-	const [choices, setChoices] = useState<Choices>(() =>
-		initialChoices(services.view.getState().view, route.params?.project ?? null)
-	);
-	// The effort level you picked, or null for the device's default.
-	const [effort, setEffort] = useState<string | null>(null);
-	const [busy, setBusy] = useState(false);
-	const [failure, setFailure] = useState<string | null>(null);
-
-	const candidates = useMemo(() => balanceCandidates(view, choices), [view, choices]);
-	const loads = useLoads(source, candidates);
-	// The clock here moves every 30 seconds, so a sample just in counts as now.
-	const balanced = useMemo(
-		() =>
-			pickBalanced(
-				view,
-				candidates,
-				loads,
-				Math.max(now, ...loads.map((l) => l.received_at))
-			),
-		[view, candidates, loads, now]
-	);
-	const r = resolve(view, choices, balanced);
-	const { at, folder, tree, plan, makesTree } = useWorktreeForm(
+	const {
+		now,
+		choices,
+		resolved: r,
+		pick,
+		placeNote,
+		modeNote,
+		efforts,
+		effort,
+		at,
+		folder,
+		tree,
+		ready,
+		busy,
+		status,
+		failed,
+		changed,
+		clear,
+		start: startAgent,
+	} = useNewAgentForm({
 		source,
 		view,
-		choices,
-		r,
-		balanced
-	);
-	const efforts = effortOptions(view, r);
-	const level = effortToSend(efforts, effort);
+		project: route.params?.project ?? null,
+		drafts: newAgentDrafts,
+		starts: lastStarts,
+	});
 	const allowed = useLetsPhone(r.device);
-	const note = modeNote(view, choices, r);
-
-	const change = usePick(view, balanced, setChoices);
-	const pick = useCallback(
-		(patch: Partial<Choices>) => {
-			change(patch);
-			setFailure(null);
-		},
-		[change]
-	);
 
 	const start = async () => {
-		if (!plan.ok || busy || !allowed || !r.device) return;
-		const device = r.device;
-		setBusy(true);
-		setFailure(null);
-		// An Auto you didn't pick, as the device's default, asks first.
-		const outcome = await startNewAgent(withEffort(plan.spec, level), r.mode, {
-			agree: (mode) =>
+		if (!allowed) return;
+		const agent = await startAgent({
+			agree: (mode, device) =>
 				agreeOnMode(mode, autoConsent, askAutoDefault, {
 					source,
 					view: services.view.getState().view,
 					device,
 					agent: null,
 				}),
-			start: (spec) => source.startAgent(spec),
-			trust: {
-				kept: worktreeTrustOf(() => folder?.id),
-				ask: (settings) => {
-					const asks = worktreeTrustQuestion(deviceName(view, device));
-					return agrees({
-						title: asks.title,
-						detail: asks.detail,
-						action: asks.action,
-						lines: { label: asks.settings, items: settings, note: asks.again },
-					});
-				},
-			},
+			trustOf: worktreeTrustOf,
+			ask: agrees,
 		});
-		if ("agent" in outcome) {
-			navigation.replace("Agent", { agent: outcome.agent });
-			return;
-		}
-		setFailure(outcome.failure);
-		setBusy(false);
+		if (agent !== null) navigation.replace("Agent", { agent });
 	};
 
-	const status =
-		failure ??
-		(plan.ok
-			? busy && makesTree
-				? t("Making the worktree. A big repository takes a while.")
-				: null
-			: plan.reason);
 	return (
 		<KeyboardScreen style={styles.screen}>
 			<Header
@@ -165,22 +111,14 @@ export const NewAgentScreen = ({ navigation, route }: ScreenProps<"NewAgent">) =
 						now={now}
 						onPick={pick}
 					/>
-					{r.balanced && r.device ? (
-						<Hint>
-							{balanceNote(view, r.device)}
-							{t(". Pick a place to choose yourself.")}
-						</Hint>
-					) : null}
-					{note ? <Hint>{note}</Hint> : null}
+					{placeNote ? <Hint>{placeNote}</Hint> : null}
+					{modeNote ? <Hint>{modeNote}</Hint> : null}
 					{efforts.length > 0 ? (
 						<Picker
 							label={t("Effort")}
-							value={level ?? DEFAULT_EFFORT}
+							value={effort}
 							options={efforts}
-							onChange={(value) => {
-								setEffort(value === DEFAULT_EFFORT ? null : value);
-								setFailure(null);
-							}}
+							onChange={(effort) => pick({ effort })}
 						/>
 					) : null}
 					{r.project && r.workspace && inContainer(r.workspace) ? (
@@ -221,8 +159,8 @@ export const NewAgentScreen = ({ navigation, route }: ScreenProps<"NewAgent">) =
 
 				{status ? (
 					<Text
-						style={[styles.status, failure !== null && styles.failed]}
-						accessibilityRole={failure !== null ? "alert" : undefined}
+						style={[styles.status, failed && styles.failed]}
+						accessibilityRole={failed ? "alert" : undefined}
 						accessibilityLiveRegion="polite"
 					>
 						{status}
@@ -231,10 +169,13 @@ export const NewAgentScreen = ({ navigation, route }: ScreenProps<"NewAgent">) =
 				<Button
 					label={busy ? t("Starting") : t("Start agent")}
 					tone="primary"
-					disabled={!plan.ok || busy || !allowed}
+					disabled={!ready || !allowed}
 					onPress={() => void start()}
 				/>
 				{r.device !== null && !allowed ? <NeedsSwitch /> : null}
+				{changed ? (
+					<Button label={t("Clear")} tone="link" disabled={busy} onPress={clear} />
+				) : null}
 			</ScrollView>
 		</KeyboardScreen>
 	);

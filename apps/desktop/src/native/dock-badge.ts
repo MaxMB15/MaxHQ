@@ -2,9 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // The number on MaxHQ's icon in the Dock, and what counts toward it. The
-// settings belong to this Mac, so they live in localStorage, which can
-// throw or hold anything, and every read falls back to the defaults. The
-// count itself is the shared one, so the badge and the inbox agree. In a
+// settings belong to this Mac, so they live in localStorage. The count
+// itself is the shared one, so the badge and the inbox agree. In a
 // browser there's no icon, so nothing is set. Windows has no badge count
 // for an app like this one, so there the count is drawn into the small
 // overlay icon on the taskbar button.
@@ -12,12 +11,12 @@
 import { Image } from "@tauri-apps/api/image";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useStore } from "zustand";
-import { createStore } from "zustand/vanilla";
 
 import type { Services } from "@/app/services";
+import { storageAt } from "@/lib/window-storage";
+import { keptPref } from "@maxhq/shared/lib/kept-pref";
 import {
 	type BadgePrefs,
-	DEFAULT_BADGE_PREFS,
 	readBadgePrefs,
 	watchBadge,
 	writeBadgePrefs,
@@ -28,29 +27,19 @@ import { inApp, onWindows } from "./platform";
 /** The storage key. */
 export const BADGE_KEY = "maxhq.dock-badge";
 
-const load = (): BadgePrefs => {
-	try {
-		return readBadgePrefs(localStorage.getItem(BADGE_KEY));
-	} catch {
-		return DEFAULT_BADGE_PREFS;
-	}
-};
-
-const store = createStore<BadgePrefs>(load);
+const pref = keptPref<BadgePrefs>({
+	storage: storageAt(BADGE_KEY),
+	read: readBadgePrefs,
+	write: writeBadgePrefs,
+	what: () => "the Dock badge settings",
+});
 
 /** Changes some of the settings and saves them all. */
-export const setBadgePrefs = (change: Partial<BadgePrefs>): void => {
-	store.setState(change);
-	try {
-		localStorage.setItem(BADGE_KEY, writeBadgePrefs(store.getState()));
-	} catch (error) {
-		console.warn("Couldn't save the Dock badge settings", error);
-	}
-};
+export const setBadgePrefs = pref.set;
 
 /** Reads the badge's settings. */
 export const useBadgePrefs = <T>(selector: (prefs: BadgePrefs) => T): T =>
-	useStore(store, selector);
+	useStore(pref.store, selector);
 
 /** The overlay's width and height: twice the taskbar's 16 pixels, so it
  * stays sharp on a scaled display. */
@@ -123,13 +112,10 @@ const showCount = (count: number): void => {
  * settings another window saves. Returns a function that stops.
  */
 export const watchDockBadge = (services: Services): (() => void) => {
-	const onStorage = (e: StorageEvent) => {
-		if (e.key === BADGE_KEY) store.setState(readBadgePrefs(e.newValue));
-	};
-	window.addEventListener("storage", onStorage);
-	const stop = watchBadge({ view: services.view, prefs: store, set: showCount });
+	const unfollow = pref.follow();
+	const stop = watchBadge({ view: services.view, prefs: pref.store, set: showCount });
 	return () => {
-		window.removeEventListener("storage", onStorage);
+		unfollow();
 		stop();
 	};
 };

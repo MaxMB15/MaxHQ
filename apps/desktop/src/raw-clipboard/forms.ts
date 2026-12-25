@@ -9,9 +9,10 @@
 
 import { t as translate } from "@maxhq/shared/i18n";
 
+import type { Chord } from "@/keys/chord";
 import { onMac } from "@/native/platform";
 
-import type { Chord, ClipboardEdit } from "./keys";
+import type { ClipboardEdit } from "./keys";
 
 /** With its formatting, pills and visuals, or as raw text. */
 export type Form = "formatted" | "raw";

@@ -13,6 +13,7 @@
 // a lookup while text streams in.
 
 import type { ItemId, TimelineItem, TurnId } from "../bindings";
+import { perSource } from "../lib/per-source";
 import type { TimelineState } from "./apply";
 
 /** Which turns can be forked after: none, the ones before the newest while that runs, or any. */
@@ -64,16 +65,7 @@ const sortTurns = ({ rows, items }: Pick<TimelineState, "rows" | "items">): Turn
 };
 
 // A list of rows is replaced only when an item comes or goes.
-const sorted = new WeakMap<TimelineState["rows"], Turns>();
-
-const turnsOf = (state: TimelineState): Turns => {
-	let turns = sorted.get(state.rows);
-	if (!turns) {
-		turns = sortTurns(state);
-		sorted.set(state.rows, turns);
-	}
-	return turns;
-};
+const turnsOf = perSource(sortTurns, ({ rows }) => rows);
 
 // The turn's last reply with words in it, or null while it streams in.
 const lastReply = (state: TimelineState, turn: Turn): ItemId | null => {

@@ -135,14 +135,26 @@ export const sessionTerminalOf = (view: ViewState, agent: AgentId): TerminalEnti
 
 // Cards -------------------------------------------------------------------------
 
-/** The card a message hasn't closed yet, the one the next command goes in. */
-export const openCardOf = (state: Items): UserSessionItem | undefined => {
-	for (let index = state.order.length - 1; index >= 0; index -= 1) {
-		const item = state.items.get(state.order[index]!);
-		if (item?.kind === "user_session" && !item.sealed) return item;
-	}
-	return undefined;
+// The session cards in a timeline's list, newest first. The composer reads
+// them on every streamed change, and the list changes only when an item comes
+// or goes, so a long conversation is gone through once for each list.
+const cardsIn = new WeakMap<readonly ItemId[], readonly ItemId[]>();
+
+const cardIds = ({ order, items }: Items): readonly ItemId[] => {
+	const held = cardsIn.get(order);
+	if (held) return held;
+	const ids = order.filter((id) => items.get(id)?.kind === "user_session").reverse();
+	cardsIn.set(order, ids);
+	return ids;
 };
+
+/** The timeline's session cards, newest first. */
+const cardsOf = (state: Items): UserSessionItem[] =>
+	cardIds(state).flatMap((id) => sessionCardOf(state, id) ?? []);
+
+/** The card a message hasn't closed yet, the one the next command goes in. */
+export const openCardOf = (state: Items): UserSessionItem | undefined =>
+	cardsOf(state).find((card) => !card.sealed);
 
 /** The card with this ID, if the timeline holds it. */
 export const sessionCardOf = (state: Items, id: ItemId): UserSessionItem | undefined => {
@@ -159,13 +171,10 @@ export const sessionFolder = (
 	state: Items
 ): string | null => {
 	if (!terminal) return null;
-	for (let index = state.order.length - 1; index >= 0; index -= 1) {
-		const item = state.items.get(state.order[index]!);
-		if (item?.kind !== "user_session" || item.terminal !== terminal.id) continue;
-		const last = item.blocks.at(-1);
-		if (last) return last.cwd_after ?? last.cwd;
-	}
-	return terminal.cwd;
+	const last = cardsOf(state)
+		.find((card) => card.terminal === terminal.id && card.blocks.length > 0)
+		?.blocks.at(-1);
+	return last ? (last.cwd_after ?? last.cwd) : terminal.cwd;
 };
 
 /** Whether a block still runs. */

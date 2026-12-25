@@ -10,10 +10,9 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 
 import { useServices } from "@/app/services";
 import { panesOf } from "@/layout/panes";
-import { holdsCommand, SHORTCUTS } from "@/layout/shortcuts";
+import { matches, SHORTCUTS } from "@/layout/shortcuts";
 
-const isStopKey = (e: KeyboardEvent): boolean =>
-	holdsCommand(e) && !e.shiftKey && !e.altKey && e.code === SHORTCUTS.stop.code;
+const isStopKey = (e: KeyboardEvent): boolean => matches(e, SHORTCUTS.stop);
 
 /**
  * Runs `stop` on ⌘. when the key is for the agent view at `pane`. Null

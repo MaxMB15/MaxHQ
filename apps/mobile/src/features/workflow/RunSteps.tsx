@@ -28,9 +28,9 @@ import {
 } from "@maxhq/shared/workflow/layout";
 
 import { color, size } from "../../theme";
+import { Badge } from "../../ui/Badge";
 import { Elapsed } from "../../ui/Elapsed";
 import { ChevronDown, ChevronRight, RefreshCw } from "../../ui/glyphs";
-import { Badge } from "../test-hosts/parts";
 import { NodeGlyph } from "./NodeGlyph";
 import { loopsByRow, nodeRowLabel, TONE_TEXT } from "./runs";
 
@@ -130,7 +130,7 @@ const NodeRow = memo(
 					) : null}
 				</View>
 				{node.badges.slice(0, 2).map((badge) => (
-					<Badge key={badge.text} label={badge.text} tone={badgeTone(badge.tone)} />
+					<Badge small key={badge.text} label={badge.text} tone={badgeTone(badge.tone)} />
 				))}
 				<LoopCounts loops={loops} />
 				<AttemptTime node={node} />

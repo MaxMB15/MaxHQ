@@ -23,6 +23,7 @@ import { ConsentFacts } from "@/components/consent-facts";
 import { cn } from "@/lib/utils";
 
 import { PrimaryButton, SecondaryButton, SendNote, WaitingCard } from "./card";
+import { useOptionKeys } from "./option-keys";
 import type { ItemOf } from "./types";
 
 const ICON = <MoveRight size={15} strokeWidth={1.9} aria-hidden />;
@@ -50,6 +51,11 @@ export const MoveCard = ({
 	const [state, submit] = useSend(send);
 	const busy = state.state === "sending";
 	const open = useShownFor(movePause(ask));
+	const keys = useOptionKeys({
+		count: card.options.length,
+		off: busy || !open,
+		onSend: (index) => submit(card.options[index]!.answer),
+	});
 
 	return (
 		<WaitingCard
@@ -58,6 +64,7 @@ export const MoveCard = ({
 			title={card.title}
 			name={name}
 			since={item.started_at}
+			onKeyDown={keys.onKeyDown}
 		>
 			<div className="flex flex-col gap-2.5">
 				<p className="text-[12.5px] leading-normal text-foreground select-text">
@@ -162,9 +169,9 @@ export const MoveCard = ({
 						<Fragment key={option.kind}>
 							<div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
 								<Button
-									hint={false}
 									busy={busy && index === 0}
 									disabled={busy || !open}
+									option={keys.keyOf(index)}
 									title={option.description}
 									onClick={() => submit(option.answer)}
 								>

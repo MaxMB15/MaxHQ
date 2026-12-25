@@ -29,7 +29,7 @@ import {
 } from "../bindings";
 import { ACTION_WORDS } from "../actions/actions";
 import { endedTitle } from "../actions/card";
-import { attempt } from "../agent-view/limit-wait";
+import { failureFrom } from "../data/failure";
 import { describe } from "../data/request-source";
 import type { CommandResult, DataSource } from "../data/source";
 import {
@@ -304,6 +304,33 @@ export type NoticeLogState = {
 	readonly limit: number;
 	/** Why the last call failed, until the next one works. */
 	readonly failed: string | null;
+	/** What Mark all as read or Clear takes away, until the devices have it. */
+	readonly leaving: Leaving | null;
+};
+
+/** What Mark all as read or Clear does to the rows, before any device hears of it. */
+export type Leaving = {
+	readonly what: "read" | "clear";
+	/** The Now rows that go, by `rowMark`. */
+	readonly rows: ReadonlySet<string>;
+};
+
+// A row and when it began to count, so what its agent wants next still shows.
+const rowMark = (row: InboxRow): string => `${row.key}@${row.at}`;
+
+/** The Now rows less the ones on their way out. */
+export const stillNow = (
+	rows: readonly InboxRow[],
+	leaving: Leaving | null
+): readonly InboxRow[] => (leaving ? rows.filter((row) => !leaving.rows.has(rowMark(row))) : rows);
+
+/** The rows under Earlier as they'll be once `leaving` is done. */
+export const stillEarlier = (
+	rows: readonly InboxRow[],
+	leaving: Leaving | null
+): readonly InboxRow[] => {
+	if (!leaving) return rows;
+	return leaving.what === "clear" ? [] : rows.map((row) => ({ ...row, unread: false }));
 };
 
 /** The log's store and the calls that change it. */
@@ -313,10 +340,15 @@ export type NoticeLog = {
 	readonly load: () => Promise<void>;
 	/** Fetches a page with {@link NOTICE_PAGE} more. */
 	readonly more: () => Promise<void>;
-	/** Marks every notice read, and takes each of the Now `rows` out. */
-	readonly readAll: (rows: readonly InboxRow[]) => Promise<void>;
-	/** Forgets every notice, and takes each of the Now `rows` out. */
-	readonly clear: (rows: readonly InboxRow[]) => Promise<void>;
+	/**
+	 * Takes each of the Now `rows` out, and marks every notice read or
+	 * forgets them all. A device can't take that back, so only the bell
+	 * shows it until `go`, and `back` puts the rows back.
+	 */
+	readonly leave: (
+		what: Leaving["what"],
+		rows: readonly InboxRow[]
+	) => { readonly go: () => Promise<void>; readonly back: () => void };
 	/** Takes one Now row out, and marks its agent's notices read. */
 	readonly dismiss: (row: InboxRow) => Promise<void>;
 };
@@ -330,6 +362,7 @@ export const createNoticeLog = (
 		page: null,
 		limit: NOTICE_PAGE,
 		failed: null,
+		leaving: null,
 	}));
 	const fetch = async (limit: number) => {
 		const result = await calls.listNotices(limit);
@@ -353,13 +386,13 @@ export const createNoticeLog = (
 	// that waits on you or failed is cleared on its device up to when it
 	// began to count, so what it wants next counts again. The view hears
 	// either at once.
-	const leave = async ({ agent, dismissible, reason, at }: InboxRow) => {
+	const takeOut = async ({ agent, dismissible, reason, at }: InboxRow) => {
 		if (!dismissible || agent === null) return;
 		if (seenClears(reason)) {
 			void calls.markSeen(agent);
 			return;
 		}
-		const failure = await attempt(async () => {
+		const failure = await failureFrom(async () => {
 			const [result] = await calls.setInbox([agent], {
 				change: "clear",
 				through: at,
@@ -386,18 +419,31 @@ export const createNoticeLog = (
 		store,
 		load: () => fetch(store.getState().limit),
 		more: () => fetch(store.getState().limit + NOTICE_PAGE),
-		readAll: async (rows) => {
-			readUntil(now(), null);
-			await Promise.all([...rows.map(leave), settle(calls.readNotices(null))]);
-		},
-		clear: async (rows) => {
-			change(() => ({ notices: [], total: 0, unread: 0 }));
-			await Promise.all([...rows.map(leave), settle(calls.clearNotices())]);
+		leave: (what, rows) => {
+			const leaving: Leaving = {
+				what,
+				rows: new Set(rows.filter((row) => row.dismissible).map(rowMark)),
+			};
+			store.setState({ leaving });
+			// Another one may have begun since, which keeps its own rows out.
+			const back = () => {
+				if (store.getState().leaving === leaving) store.setState({ leaving: null });
+			};
+			const go = async () => {
+				if (what === "read") readUntil(now(), null);
+				else change(() => ({ notices: [], total: 0, unread: 0 }));
+				await Promise.all([
+					...rows.map(takeOut),
+					settle(what === "read" ? calls.readNotices(null) : calls.clearNotices()),
+				]);
+				back();
+			};
+			return { go, back };
 		},
 		dismiss: async (row) => {
 			if (row.agent === null) return;
 			readUntil(now(), row.agent);
-			await Promise.all([leave(row), settle(calls.readNotices(row.agent))]);
+			await Promise.all([takeOut(row), settle(calls.readNotices(row.agent))]);
 		},
 	};
 };

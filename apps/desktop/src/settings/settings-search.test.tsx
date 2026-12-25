@@ -237,7 +237,9 @@ describe("the settings search", () => {
 		const { nav, field } = await openSettings();
 		search(field, "nothing has this");
 		expect(within(nav).getByRole("status")).toHaveTextContent("No settings match");
-		expect(within(nav).queryAllByRole("button")).toEqual([]);
+		expect(within(nav).getAllByRole("button")).toEqual([
+			within(nav).getByRole("button", { name: /^Search everything/ }),
+		]);
 
 		fireEvent.keyDown(field, { key: "Escape" });
 		expect(field).toHaveValue("");
@@ -270,6 +272,24 @@ describe("the settings search", () => {
 		expect(card.id).toBe("device-card-resources");
 		expect(within(card).getByRole("region", { name: "Idle agents on devbox" })).toBeVisible();
 		expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
+	});
+
+	it("goes to the setting itself and lights its row up", async () => {
+		const lit = vi.fn<(this: Element) => Animation>();
+		Element.prototype.animate = lit;
+		const { field } = await openSettings();
+		search(field, "disk for a moved agent");
+		fireEvent.keyDown(field, { key: "Enter" });
+		await waitFor(() => expect(lit).toHaveBeenCalledOnce());
+		expect(lit.mock.contexts[0]).toHaveAttribute("data-setting", "Disk for a moved agent");
+	});
+
+	it("finds a card by words that aren't on it", async () => {
+		const { nav, field } = await openSettings();
+		search(field, "dark mode");
+		expect(within(nav).getByRole("button", { name: /^Appearance/ })).toHaveTextContent(
+			"AppearanceDark mode, light mode"
+		);
 	});
 
 	it("finds OpenRouter in Accounts, and opens its page", async () => {

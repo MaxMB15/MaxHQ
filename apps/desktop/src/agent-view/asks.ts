@@ -6,6 +6,7 @@
 // that isn't mounted yet takes the ask when it mounts, if that's soon.
 
 import type { AgentId } from "@maxhq/shared/bindings";
+import { agentListeners } from "@maxhq/shared/lib/agent-listeners";
 
 /** How long an ask waits for the part to mount. */
 export const ASK_MS = 5_000;
@@ -25,26 +26,18 @@ export type Asks<T> = {
 /** A place to ask one kind of thing. */
 export const createAsks = <T>(): Asks<T> => {
 	const asks = new Map<AgentId, { readonly what: T; readonly at: number }>();
-	const listeners = new Map<AgentId, Set<() => void>>();
+	const listeners = agentListeners();
 	return {
 		ask: (agent, what) => {
 			asks.set(agent, { what, at: Date.now() });
-			for (const listener of [...(listeners.get(agent) ?? [])]) listener();
+			listeners.tell(agent);
 		},
 		take: (agent) => {
 			const ask = asks.get(agent);
 			asks.delete(agent);
 			return ask && Date.now() - ask.at <= ASK_MS ? ask : null;
 		},
-		watch: (agent, listener) => {
-			const set = listeners.get(agent) ?? new Set();
-			set.add(listener);
-			listeners.set(agent, set);
-			return () => {
-				set.delete(listener);
-				if (set.size === 0 && listeners.get(agent) === set) listeners.delete(agent);
-			};
-		},
+		watch: listeners.watch,
 		clear: () => {
 			asks.clear();
 			listeners.clear();

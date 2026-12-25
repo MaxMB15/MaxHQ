@@ -14,10 +14,12 @@ import { t } from "../i18n";
 
 import {
 	type AgentId,
+	type DeviceId,
 	type Filter,
 	type FilterTest,
 	GITLAB_STRUCTURAL_KEYS,
 	type HookRules,
+	type PermissionMode,
 	STRUCTURAL_KEYS,
 	STRUCTURAL_SUFFIXES,
 	type Task,
@@ -27,8 +29,17 @@ import {
 	type Weekday,
 } from "../bindings";
 import { clockGap, parseTime } from "../lib/zoned-time";
-import { type Choices, emptyChoices, planStart, resolve } from "../new-agent/spec";
+import {
+	type Choices,
+	emptyChoices,
+	planStart,
+	projectOptions,
+	resolve,
+	workspaceOptions,
+} from "../new-agent/spec";
+import { MODE_LABEL, startingMode, vendorHasMode } from "../settings/permission";
 import type { ViewState } from "../view/replica";
+import { deviceName } from "../view/select";
 
 /** The longest "Skip requests older than", a day in minutes. */
 export const MAX_AGE_MINUTES = 24 * 60;
@@ -519,6 +530,58 @@ export const emptyDraft = (zone: string = localZone()): TaskDraft => ({
 	choices: emptyChoices(),
 });
 
+/**
+ * A blank draft for a task made while you look at `device`: its agent runs
+ * there, in the first project with a checkout on it, or in a folder.
+ */
+export const draftOn = (view: ViewState, device: DeviceId | null): TaskDraft => {
+	const draft = emptyDraft();
+	if (device === null) return draft;
+	const places = projectOptions(view).flatMap(({ value: project }) =>
+		workspaceOptions(view, project)
+			.filter(({ value }) => view.tables.workspace.get(value)?.device === device)
+			.map(({ value: workspace }) => ({ project, workspace }))
+	);
+	return {
+		...draft,
+		choices: {
+			...draft.choices,
+			...(places[0] ?? { place: "folder" }),
+			device,
+		},
+	};
+};
+
+// What a task's agent runs in where the device's default is Full access:
+// the first of these its CLI has.
+const TASK_MODES: readonly PermissionMode[] = ["auto", "accept_edits", "ask"];
+
+/**
+ * The choices for a task's new agent, ready to show and to send. A task runs
+ * with no one watching, and a webhook's request can come from anyone, so it
+ * never takes Full access from the device's default, only from your pick.
+ */
+export const taskChoices = (view: ViewState, choices: Choices): Choices => {
+	if (choices.mode !== null) return choices;
+	const { mode, account } = resolve(view, choices);
+	if (mode !== "full_access" || !account) return choices;
+	const narrower = TASK_MODES.find((each) => vendorHasMode(account.vendor, each, account.acp));
+	return { ...choices, mode: narrower ?? "ask" };
+};
+
+/** Says that a task leaves its device's Full access alone, until you pick a mode. */
+export const taskModeNote = (view: ViewState, choices: Choices): string | null => {
+	const { mode, device } = resolve(view, taskChoices(view, choices));
+	if (choices.mode !== null || !device || resolve(view, choices).mode === mode) return null;
+	return t(
+		"{{device}} starts agents in Full access. A task starts in {{mode}} until you pick another.",
+		{
+			device: deviceName(view, device),
+			mode: MODE_LABEL[mode],
+		}
+	);
+};
+
 const DEFAULT_PROMPTS = [DEFAULT_HOOK_PROMPT, DEFAULT_GITHUB_PROMPT, DEFAULT_GITLAB_PROMPT];
 
 /**
@@ -624,7 +687,9 @@ export const taskToDraft = (view: ViewState, task: Task, zone: string = localZon
 					path: spec.place.type === "folder" ? spec.place.path : "",
 					account: spec.account,
 					model: spec.model,
-					mode: spec.permission,
+					// One without a mode runs in the device's, which the editor
+					// shows as it is rather than changing it unseen.
+					mode: spec.permission ?? startingMode(view, target.device, spec.vendor),
 				}
 			: emptyChoices(),
 	};
@@ -788,8 +853,9 @@ export const targetFrom = (view: ViewState, draft: TaskDraft): TaskTarget | stri
 		// Left out when off, as `maxd` writes it.
 		return { type: "agent", device, agent: agent.id, ...(draft.fresh ? { fresh: true } : {}) };
 	}
-	const plan = planStart(view, draft.choices);
-	const device = resolve(view, draft.choices).device;
+	const choices = taskChoices(view, draft.choices);
+	const plan = planStart(view, choices);
+	const { device } = resolve(view, choices);
 	if (!plan.ok || !device) return plan.ok ? t("Pick where the agent runs.") : plan.reason;
 	return { type: "new", device, spec: plan.spec };
 };

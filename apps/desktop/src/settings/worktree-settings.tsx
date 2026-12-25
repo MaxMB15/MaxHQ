@@ -18,7 +18,7 @@ import { t as translate, useI18n } from "@maxhq/shared/i18n";
 import { useWorktreesFolder } from "@maxhq/shared/settings/use-worktrees";
 
 import { FIELD, PRIMARY, Row, SECONDARY, Section, StatusNote } from "./controls";
-import type { Note } from "./result";
+import type { PartSave } from "@maxhq/shared/settings/use-device-save";
 import { deviceCardId } from "./store";
 
 /** The card's headings and labels, for the settings search and the guide. */
@@ -34,8 +34,7 @@ export const WorktreesCard = ({
 	name,
 	shown,
 	why,
-	note,
-	onSave,
+	saver,
 }: {
 	device: DeviceId;
 	/** The device's name, as the sidebar shows it. */
@@ -44,12 +43,11 @@ export const WorktreesCard = ({
 	shown: Required<WorktreeSettings>;
 	/** Why they can't change now, such as the device being offline. */
 	why: string | null;
-	note: Note | null;
-	onSave: (worktrees: Required<WorktreeSettings>) => void;
+	saver: PartSave<"worktrees">;
 }) => {
 	useI18n();
 	const off = why !== null;
-	const field = useWorktreesFolder(shown, onSave);
+	const field = useWorktreesFolder(shown, (next) => saver.save(next, "folder"));
 	return (
 		<Section
 			title={translate("Worktrees")}
@@ -83,7 +81,7 @@ export const WorktreesCard = ({
 						)}
 				</p>
 				<div className="flex items-center justify-end gap-2.5">
-					<StatusNote note={note} />
+					<StatusNote note={saver.noteFor("folder")} />
 					<button
 						type="button"
 						className={SECONDARY}
@@ -102,12 +100,15 @@ export const WorktreesCard = ({
 				sub={translate(
 					"Only when everything in it is committed and pushed and nothing else uses it. Its branch stays, and a message to the agent makes the worktree again."
 				)}
+				note={saver.noteFor("remove_settled")}
 			>
 				<Switch
 					aria-label={translate("Remove the worktree when an agent settles")}
 					checked={shown.remove_settled}
 					disabled={off}
-					onCheckedChange={(on) => onSave({ ...shown, remove_settled: on })}
+					onCheckedChange={(on) =>
+						saver.save({ ...shown, remove_settled: on }, "remove_settled")
+					}
 				/>
 			</Row>
 		</Section>

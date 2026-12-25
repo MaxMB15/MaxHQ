@@ -15,7 +15,7 @@ import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 import { openAgent } from "@/app/open-agent";
-import { type Services, useServices, useView } from "@/app/services";
+import { type Services, useServices, useSteadyView } from "@/app/services";
 import { cn } from "@/lib/utils";
 import { SECONDARY } from "@/settings/controls";
 import { BACKDROP, POPUP } from "@/workspaces/new-workspace";
@@ -100,7 +100,7 @@ const Section = ({
 const Body = ({ shown }: { shown: RestartShown }) => {
 	const { t } = useI18n();
 	const services = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(60_000);
 	const title = restartTitle(view, shown.device);
 	const list = useMemo(() => restartList(view, shown.restart), [view, shown.restart]);

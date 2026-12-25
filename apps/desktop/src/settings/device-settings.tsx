@@ -30,7 +30,7 @@
 // reads Cursor usage, in Accounts. Settings search finds the cards by
 // their headings and labels.
 
-import { type KeyboardEvent, useState } from "react";
+import { useState } from "react";
 
 import { type Services, useServices, useViewOf } from "@/app/services";
 import { requestConfirm } from "@/components/confirm";
@@ -61,18 +61,17 @@ import {
 	tailnetWarning,
 } from "@maxhq/shared/settings/network-access";
 import {
-	type DeviceFields as Fields,
-	deviceSettingsOf,
 	cursorUsageText,
+	deviceSettingsOf,
 	filledWorktreeSettings,
 	keepAwakeOptions,
 	keepsAwake,
 	nameOptions,
 	PLACEMENT_OPTIONS,
 	readsCursorUsage,
-	sameDeviceFields as same,
 	settingsWhy,
 } from "@maxhq/shared/settings/device-settings";
+import { effortDefaultRows } from "@maxhq/shared/settings/effort-defaults";
 import { GUIDANCE_WORDS, knowsGuidance } from "@maxhq/shared/settings/agent-guidance";
 import { knowsClaudeArtifacts } from "@maxhq/shared/settings/claude-artifacts";
 import {
@@ -135,7 +134,6 @@ import { pickMode } from "./auto-consent";
 import {
 	CardScope,
 	ConfirmButton,
-	FIELD,
 	Part as CardPart,
 	Row,
 	Section,
@@ -144,13 +142,14 @@ import {
 	StatusNote,
 } from "./controls";
 import { CheckoutFolderRow } from "./checkout-folder";
-import { AgentLimitRows, type AgentLimitsPart, AgentMemoryUsage } from "./agent-limits";
+import { AgentLimitRows, AgentMemoryUsage } from "./agent-limits";
 import { CompactAtDefaultRows, EffortDefaultRows } from "./effort-defaults";
 import { GitlabContainersCard, gitlabContainersTerms } from "./gitlab-containers";
 import { GitlabReadsCard, gitlabReadsTerms } from "./gitlab-reads";
 import { type Custom, minutes, PresetPick, ResetRow } from "./prompts-settings";
 import { PhoneAddress } from "./phones-settings";
 import { NoSandboxNote } from "./no-sandbox-note";
+import { NumberField } from "./number-field";
 import { PictureRows, pictureTerms } from "./picture-fit";
 import { failureOf, type Note } from "./result";
 import { deviceCardId } from "./store";
@@ -159,42 +158,8 @@ import { Value } from "./value";
 import { WindowsShellRow, windowsShellTerms } from "./windows-shell";
 import { WorktreesCard, worktreeTerms } from "./worktree-settings";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
-
-type Part =
-	| "mode"
-	| "effort"
-	| "compact-at"
-	| "inbox"
-	| "limits"
-	| "reset-notice"
-	| "unmarked"
-	| "placement"
-	| "idle"
-	| "memory"
-	| "history"
-	| "workspace"
-	| "cursor"
-	| "awake"
-	| "library"
-	| "network"
-	| "shell"
-	| "windows-shell"
-	| "reads"
-	| "artifacts"
-	| "access"
-	| "tokens"
-	| "pictures"
-	| "gitlab"
-	| "gitlab-containers"
-	| "workflow-quiet"
-	| "worktrees"
-	| "guidance"
-	| "remembered"
-	| "moves"
-	| "checkouts"
-	| "repeat-alerts"
-	| "saved-files"
-	| AgentLimitsPart;
+import { useNote } from "@maxhq/shared/lib/use-note";
+import { savePart, useDeviceSave } from "@maxhq/shared/settings/use-device-save";
 
 /** Days typed after Custom… for how long phones keep an old address. */
 const days = (least: number, most: number): Custom => ({
@@ -206,61 +171,13 @@ const days = (least: number, most: number): Custom => ({
 });
 
 /** A count of addresses typed after Custom…. */
-const addresses = (least: number, most: number): Custom => ({
+const addressCount = (least: number, most: number): Custom => ({
 	get unit() {
 		return translate("addresses");
 	},
 	least,
 	most,
 });
-
-/**
- * A number field. What you type stays here until you leave the field or
- * press Enter, so a half-typed number never reaches the device.
- */
-export const NumberField = ({
-	label,
-	value,
-	unit,
-	disabled,
-	onCommit,
-}: {
-	label: string;
-	value: number;
-	/** What follows the field, such as "days". */
-	unit?: string;
-	disabled: boolean;
-	/** Takes what you typed, once you're done with it. */
-	onCommit: (text: string) => void;
-}) => {
-	useI18n();
-	const [typed, setTyped] = useState<{ text: string; from: number } | null>(null);
-	// Typing from before a save elsewhere is dropped, not saved over it.
-	const draft = typed && typed.from === value ? typed.text : null;
-	const commit = () => {
-		setTyped(null);
-		if (draft !== null) onCommit(draft);
-	};
-	return (
-		<span className="flex items-center gap-2 text-xs text-muted-foreground">
-			<input
-				aria-label={label}
-				inputMode="numeric"
-				value={draft ?? String(value)}
-				onChange={(e) => setTyped({ text: e.target.value, from: value })}
-				onBlur={commit}
-				onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
-					if (e.key === "Enter") commit();
-				}}
-				spellCheck={false}
-				autoComplete="off"
-				disabled={disabled}
-				className={cn(FIELD, "w-[64px] text-right tabular-nums")}
-			/>
-			{unit}
-		</span>
-	);
-};
 
 /** A phone signed in to the device over the network, with its Revoke. */
 const PhoneSessionRow = ({ signed }: { signed: SignedIn }) => {
@@ -285,7 +202,7 @@ const PhoneSessionRow = ({ signed }: { signed: SignedIn }) => {
 			<StatusNote note={note} />
 			<ConfirmButton
 				label={translate("Revoke")}
-				question="The phone has to pair again to reach it."
+				question={translate("The phone has to pair again to reach it.")}
 				confirm={translate("Revoke")}
 				onConfirm={() => void revoke()}
 			/>
@@ -317,7 +234,9 @@ export const deviceCards = (view: ViewState, device: DeviceId): readonly DeviceC
 			terms: [
 				translate("New agents"),
 				translate("Default mode"),
-				translate("Effort"),
+				...effortDefaultRows(view, device, deviceSettingsOf(view, device)).map(
+					(row) => row.title
+				),
 				translate("Compact at"),
 				translate("Claude Code compacts at"),
 				translate("Codex compacts at"),
@@ -434,50 +353,10 @@ export const deviceCards = (view: ViewState, device: DeviceId): readonly DeviceC
 	return cards;
 };
 
-/**
- * One device's settings as you change them: what to show, which is your
- * pick until the view moves on from what it had then, the save that sends
- * them all, the note beside the part you changed, and why a part can't
- * change now.
- */
+/** One device's settings as you change them, and why a part can't change now. */
 const useDeviceFields = (view: ViewState, device: DeviceId, name: string, live: boolean) => {
-	const { source } = useServices();
-	const current = deviceSettingsOf(view, device);
-	const [pending, setPending] = useState<{ fields: Fields; from: Fields } | null>(null);
-	const [note, setNote] = useState<{ part: Part; note: Note } | null>(null);
-	const shown = pending && same(pending.from, current) ? pending.fields : current;
-
-	const save = async (part: Part, change: Partial<Fields>) => {
-		const fields = { ...shown, ...change };
-		if (same(fields, shown)) return;
-		setPending({ fields, from: current });
-		setNote({ part, note: { text: translate("Saving"), error: false } });
-		try {
-			const failure = failureOf(await source.setDeviceSettings({ device, ...fields }));
-			if (failure) {
-				setPending(null);
-				setNote({ part, note: { text: failure, error: true } });
-			} else {
-				setNote({ part, note: { text: translate("Saved"), error: false } });
-			}
-		} catch (error) {
-			console.warn(translate("Couldn't save the device settings"), error);
-			setPending(null);
-			setNote({
-				part,
-				note: { text: translate("Couldn't save it. Try again."), error: true },
-			});
-		}
-	};
-	return {
-		shown,
-		save,
-		setNote: (part: Part, said: Note) => setNote({ part, note: said }),
-		noteFor: (part: Part) => (note?.part === part ? note.note : null),
-		reject: (part: Part, reason: string) =>
-			setNote({ part, note: { text: reason, error: true } }),
-		why: settingsWhy(view, device, name, live),
-	};
+	const saver = useDeviceSave(useServices().source, view, device);
+	return { ...saver, saver, why: settingsWhy(view, device, name, live) };
 };
 
 /** The Connection card: what the view knows about how the device is reached, each to copy. */
@@ -563,12 +442,7 @@ const Cards = ({
 }) => {
 	useI18n();
 	const services = useServices();
-	const { shown, save, setNote, noteFor, reject, why } = useDeviceFields(
-		view,
-		device,
-		name,
-		live
-	);
+	const { saver, shown, save, noteFor, reject, why } = useDeviceFields(view, device, name, live);
 	const host = view.tables.device.get(device)?.workspace_host ?? null;
 	const os = view.tables.device.get(device)?.os;
 	// Whether the device's maxd answers memory pressure, which shortens the idle time.
@@ -581,15 +455,17 @@ const Cards = ({
 	// On this Mac, Tailscale installed but not connected keeps phones off the tailnet.
 	const tailnet = tailnetWarning(view, device, name);
 	const remembered = filledRemembered(shown.remembered_addresses);
-	const remember = (change: Partial<typeof remembered>) =>
-		void save("remembered", { remembered_addresses: { ...remembered, ...change } });
+	const addresses = savePart(saver, "remembered_addresses");
+	const remember = (change: Partial<typeof remembered>, key?: string) =>
+		addresses.save({ ...remembered, ...change }, key);
 	const holder = skillLibrary(view)?.device ?? null;
+	const { said: moved, say: sayMoved } = useNote<"library">();
 	const moveLibrary = () =>
-		moveSkillLibrary(services, device, (said) => setNote("library", said));
+		moveSkillLibrary(services, device, (note) => sayMoved("library", note));
 	// Turning setup-tokens on says what that means first.
 	const takeTokens = async (on: boolean) => {
 		if (on && !(await requestConfirm(services, setupTokenQuestion(name)))) return;
-		await save("tokens", { claude_setup_token: on });
+		await save("claude_setup_token", { claude_setup_token: on });
 	};
 
 	return (
@@ -609,8 +485,8 @@ const Cards = ({
 								"New agents here start in this mode unless you pick another. Running agents keep theirs."
 							)
 						}
+						note={noteFor("default_permission")}
 					>
-						<StatusNote note={noteFor("mode")} />
 						<Picker
 							label={translate("Mode")}
 							value={shown.default_permission}
@@ -620,7 +496,10 @@ const Cards = ({
 								pickMode(
 									services,
 									mode,
-									() => void save("mode", { default_permission: mode })
+									() =>
+										void save("default_permission", {
+											default_permission: mode,
+										})
 								);
 							}}
 							disabled={!live}
@@ -633,8 +512,8 @@ const Cards = ({
 						name={name}
 						live={live}
 						shown={shown}
-						note={noteFor("effort")}
-						onSave={(change) => void save("effort", change)}
+						noteFor={noteFor}
+						onSave={(at, change) => void save(at, change)}
 					/>
 					<CompactAtDefaultRows
 						view={view}
@@ -642,22 +521,25 @@ const Cards = ({
 						name={name}
 						live={live}
 						shown={shown}
-						note={noteFor("compact-at")}
-						onSave={(change) => void save("compact-at", change)}
+						noteFor={noteFor}
+						onSave={(at, change) => void save(at, change)}
 					/>
 					<CardPart
 						title={GUIDANCE_WORDS.group}
 						label={translate("Replies on {{name}}", { name: name })}
 						hint={translate("On by default")}
 					>
-						<Row title={GUIDANCE_WORDS.label} sub={why.guidance ?? GUIDANCE_WORDS.sub}>
-							<StatusNote note={noteFor("guidance")} />
+						<Row
+							title={GUIDANCE_WORDS.label}
+							sub={why.guidance ?? GUIDANCE_WORDS.sub}
+							note={noteFor("agent_guidance")}
+						>
 							<Switch
 								aria-label={GUIDANCE_WORDS.label}
 								checked={knowsGuidance(view, device) && shown.agent_guidance}
 								disabled={why.guidance !== null}
 								onCheckedChange={(on) =>
-									void save("guidance", { agent_guidance: on })
+									void save("agent_guidance", { agent_guidance: on })
 								}
 							/>
 						</Row>
@@ -675,8 +557,8 @@ const Cards = ({
 									"An agent that a usage limit stops mid-turn gets a message to carry on once the limit resets. This is the default; turn it on or off for one agent from its menu in the sidebar."
 								)
 							}
+							note={noteFor("continue_claude_at_limit")}
 						>
-							<StatusNote note={noteFor("limits")} />
 							<Switch
 								aria-label={translate(
 									"Claude Code agents continue after the limit"
@@ -684,7 +566,9 @@ const Cards = ({
 								checked={shown.continue_claude_at_limit}
 								disabled={why.limits !== null}
 								onCheckedChange={(on) =>
-									void save("limits", { continue_claude_at_limit: on })
+									void save("continue_claude_at_limit", {
+										continue_claude_at_limit: on,
+									})
 								}
 							/>
 						</Row>
@@ -696,13 +580,16 @@ const Cards = ({
 									"The same for Codex. Cursor agents wait for you, since Cursor doesn't say when a limit resets."
 								)
 							}
+							note={noteFor("continue_codex_at_limit")}
 						>
 							<Switch
 								aria-label={translate("Codex agents continue after the limit")}
 								checked={shown.continue_codex_at_limit}
 								disabled={why.limits !== null}
 								onCheckedChange={(on) =>
-									void save("limits", { continue_codex_at_limit: on })
+									void save("continue_codex_at_limit", {
+										continue_codex_at_limit: on,
+									})
 								}
 							/>
 						</Row>
@@ -721,14 +608,16 @@ const Cards = ({
 									{ name: name }
 								)
 							}
+							note={noteFor("reset_notice_hours")}
 						>
-							<StatusNote note={noteFor("reset-notice")} />
 							<Picker
 								label={translate("Notice before one expires")}
 								value={String(shown.reset_notice_hours)}
 								options={resetNoticeOptions(shown.reset_notice_hours)}
 								onChange={(hours) =>
-									void save("reset-notice", { reset_notice_hours: Number(hours) })
+									void save("reset_notice_hours", {
+										reset_notice_hours: Number(hours),
+									})
 								}
 								disabled={why.resetNotice !== null}
 							/>
@@ -748,8 +637,8 @@ const Cards = ({
 									{ name: name }
 								)
 							}
+							note={noteFor("placement")}
 						>
-							<StatusNote note={noteFor("placement")} />
 							<Picker
 								label={translate("Placement")}
 								value={shown.placement}
@@ -768,17 +657,19 @@ const Cards = ({
 						<Row
 							title={translate("Room an agent needs")}
 							sub={why.moves ?? moveLimitsHint(name)}
-						>
-							<StatusNote note={noteFor("moves")} />
-						</Row>
+						/>
 						{moveLimitRows(shown.move_limits, takesWork(view, device)).map((row) => (
-							<Row key={row.key} title={row.label}>
+							<Row
+								key={row.key}
+								title={row.label}
+								note={noteFor(`move_limits.${row.key}`)}
+							>
 								<Picker
 									label={row.label}
 									value={String(shown.move_limits[row.key])}
 									options={row.options}
 									onChange={(value) =>
-										void save("moves", {
+										void save(`move_limits.${row.key}`, {
 											move_limits: {
 												...shown.move_limits,
 												[row.key]: Number(value),
@@ -793,9 +684,9 @@ const Cards = ({
 							device={device}
 							kept={shown.checkout_folder ?? null}
 							why={why.checkouts}
-							note={noteFor("checkouts")}
+							note={noteFor("checkout_folder")}
 							onSave={(checkout_folder) =>
-								void save("checkouts", { checkout_folder })
+								void save("checkout_folder", { checkout_folder })
 							}
 						/>
 					</CardPart>
@@ -807,8 +698,7 @@ const Cards = ({
 					name={name}
 					shown={filledWorktreeSettings(shown.worktrees)}
 					why={why.worktrees}
-					note={noteFor("worktrees")}
-					onSave={(worktrees) => void save("worktrees", { worktrees })}
+					saver={savePart(saver, "worktrees")}
 				/>
 			) : null}
 			{shows("saved-files") ? (
@@ -818,8 +708,7 @@ const Cards = ({
 					os={os}
 					shown={filledSavedFiles(shown.saved_files)}
 					why={why.savedFiles}
-					note={noteFor("saved-files")}
-					onSave={(saved_files) => void save("saved-files", { saved_files })}
+					saver={savePart(saver, "saved_files")}
 				/>
 			) : null}
 			{shows("inbox") ? (
@@ -837,19 +726,23 @@ const Cards = ({
 								"Agents here with no activity for this many days settle on their own, and any new activity brings them back. 0 never settles them."
 							)
 						}
+						note={noteFor("auto_settle_days")}
 					>
-						<StatusNote note={noteFor("inbox")} />
 						<NumberField
 							label={translate("Auto-settle after")}
 							value={shown.auto_settle_days}
-							unit="days"
+							unit={translate("days")}
 							disabled={why.inbox !== null}
 							onCommit={(text) => {
 								const parsed = parseSettleDays(text);
 								if (parsed.ok)
-									void save("inbox", { auto_settle_days: parsed.days });
-								else reject("inbox", parsed.reason);
+									void save("auto_settle_days", {
+										auto_settle_days: parsed.days,
+									});
+								else reject("auto_settle_days", parsed.reason);
+								return parsed.ok;
 							}}
+							onRevert={() => reject("auto_settle_days", null)}
 						/>
 					</Row>
 					<Row
@@ -860,12 +753,15 @@ const Cards = ({
 								"Agents that stop at a usage limit snooze until the limit resets, then come back."
 							)
 						}
+						note={noteFor("snooze_at_limit")}
 					>
 						<Switch
 							aria-label={translate("Snooze at the limit")}
 							checked={shown.snooze_at_limit}
 							disabled={why.inbox !== null}
-							onCheckedChange={(on) => void save("inbox", { snooze_at_limit: on })}
+							onCheckedChange={(on) =>
+								void save("snooze_at_limit", { snooze_at_limit: on })
+							}
 						/>
 					</Row>
 					<CardPart
@@ -876,8 +772,8 @@ const Cards = ({
 						<Row
 							title={translate("Background commands it didn't mark")}
 							sub={why.unmarked ?? unmarkedWorkHint(shown.unmarked_work)}
+							note={noteFor("unmarked_work")}
 						>
-							<StatusNote note={noteFor("unmarked")} />
 							<div
 								role="group"
 								aria-label={translate("Background commands it didn't mark")}
@@ -894,7 +790,9 @@ const Cards = ({
 										)}
 										disabled={why.unmarked !== null}
 										onClick={() =>
-											void save("unmarked", { unmarked_work: option.value })
+											void save("unmarked_work", {
+												unmarked_work: option.value,
+											})
 										}
 									>
 										{option.label}
@@ -911,6 +809,7 @@ const Cards = ({
 						<Row
 							title={REPEAT_ALERT_WORDS.quiet}
 							sub={why.repeatAlerts ?? REPEAT_ALERT_WORDS.quietHint}
+							note={noteFor("repeat_alert_minutes")}
 						>
 							<PresetPick
 								label={REPEAT_ALERT_WORDS.quiet}
@@ -918,7 +817,7 @@ const Cards = ({
 								options={repeatAlertOptions(shown.repeat_alert_minutes)}
 								custom={minutes(1, MAX_REPEAT_MINUTES)}
 								onPick={(value) =>
-									void save("repeat-alerts", {
+									void save("repeat_alert_minutes", {
 										repeat_alert_minutes: repeatInRange(value),
 									})
 								}
@@ -926,13 +825,12 @@ const Cards = ({
 							/>
 						</Row>
 						<ResetRow
-							note={noteFor("repeat-alerts")}
 							disabled={
 								why.repeatAlerts !== null ||
 								shown.repeat_alert_minutes === DEFAULT_REPEAT_MINUTES
 							}
 							onReset={() =>
-								void save("repeat-alerts", {
+								void save("repeat_alert_minutes", {
 									repeat_alert_minutes: DEFAULT_REPEAT_MINUTES,
 								})
 							}
@@ -946,6 +844,7 @@ const Cards = ({
 						<Row
 							title={WORKFLOW_QUIET_WORDS.quiet}
 							sub={why.workflowQuiet ?? WORKFLOW_QUIET_WORDS.quietHint}
+							note={noteFor("workflow_quiet_minutes")}
 						>
 							<PresetPick
 								label={WORKFLOW_QUIET_WORDS.quiet}
@@ -953,7 +852,7 @@ const Cards = ({
 								options={workflowQuietOptions(shown.workflow_quiet_minutes)}
 								custom={minutes(1, MAX_QUIET_MINUTES)}
 								onPick={(value) =>
-									void save("workflow-quiet", {
+									void save("workflow_quiet_minutes", {
 										workflow_quiet_minutes: quietInRange(value),
 									})
 								}
@@ -961,13 +860,12 @@ const Cards = ({
 							/>
 						</Row>
 						<ResetRow
-							note={noteFor("workflow-quiet")}
 							disabled={
 								why.workflowQuiet !== null ||
 								shown.workflow_quiet_minutes === DEFAULT_QUIET_MINUTES
 							}
 							onReset={() =>
-								void save("workflow-quiet", {
+								void save("workflow_quiet_minutes", {
 									workflow_quiet_minutes: DEFAULT_QUIET_MINUTES,
 								})
 							}
@@ -995,14 +893,16 @@ const Cards = ({
 										: []),
 								].join(" ")
 							}
+							note={noteFor("idle_release_minutes")}
 						>
-							<StatusNote note={noteFor("idle")} />
 							<Picker
 								label={translate("Stop idle CLIs after")}
 								value={String(shown.idle_release_minutes)}
 								options={idleReleaseOptions(shown.idle_release_minutes)}
 								onChange={(minutes) =>
-									void save("idle", { idle_release_minutes: Number(minutes) })
+									void save("idle_release_minutes", {
+										idle_release_minutes: Number(minutes),
+									})
 								}
 								disabled={why.idle !== null}
 							/>
@@ -1022,8 +922,7 @@ const Cards = ({
 								view.tables.device.get(device)?.limits?.caps_unavailable ?? null
 							}
 							cores={view.tables.device.get(device)?.limits?.cores || null}
-							noteFor={noteFor}
-							onChange={(part, limits) => void save(part, { agent_limits: limits })}
+							saver={savePart(saver, "agent_limits")}
 						/>
 						<AgentMemoryUsage
 							device={device}
@@ -1038,14 +937,14 @@ const Cards = ({
 									"maxd keeps this many of each agent's newest items in memory, and the rest on disk until a client scrolls back. More uses more memory per agent."
 								)
 							}
+							note={noteFor("memory_items")}
 						>
-							<StatusNote note={noteFor("memory")} />
 							<Picker
 								label={translate("Recent items kept in memory per agent")}
 								value={String(shown.memory_items)}
 								options={memoryItemsOptions(shown.memory_items)}
 								onChange={(items) =>
-									void save("memory", { memory_items: Number(items) })
+									void save("memory_items", { memory_items: Number(items) })
 								}
 								disabled={why.memory !== null}
 							/>
@@ -1066,15 +965,15 @@ const Cards = ({
 									</>
 								)
 							}
+							note={noteFor("history_mib")}
 						>
-							<StatusNote note={noteFor("history")} />
 							<Picker
 								label={translate("History kept per agent")}
 								value={String(shown.history_mib)}
 								options={historyOptions(shown.history_mib)}
 								wrapDetails
 								onChange={(mib) =>
-									void save("history", { history_mib: Number(mib) })
+									void save("history_mib", { history_mib: Number(mib) })
 								}
 								disabled={why.memory !== null}
 							/>
@@ -1095,15 +994,15 @@ const Cards = ({
 										wording
 									)
 								}
+								note={noteFor("keep_awake")}
 							>
-								<StatusNote note={noteFor("awake")} />
 								<Picker
 									label={translate("Keep awake")}
 									value={shown.keep_awake}
 									options={keepAwakeOptions(os)}
 									wrapDetails
 									onChange={(mode) =>
-										void save("awake", { keep_awake: mode as KeepAwake })
+										void save("keep_awake", { keep_awake: mode as KeepAwake })
 									}
 									disabled={!live}
 								/>
@@ -1122,8 +1021,7 @@ const Cards = ({
 					<PictureRows
 						pictures={filledPictures(shown.pictures)}
 						why={why.pictures}
-						note={noteFor("pictures")}
-						onChange={(pictures) => void save("pictures", { pictures })}
+						saver={savePart(saver, "pictures")}
 					/>
 				</Section>
 			) : null}
@@ -1143,13 +1041,15 @@ const Cards = ({
 								wording
 							)
 						}
+						note={noteFor("shell_integration")}
 					>
-						<StatusNote note={noteFor("shell")} />
 						<Switch
 							aria-label={translate("Shell integration")}
 							checked={knowsShellIntegration(view, device) && shown.shell_integration}
 							disabled={why.shell !== null}
-							onCheckedChange={(on) => void save("shell", { shell_integration: on })}
+							onCheckedChange={(on) =>
+								void save("shell_integration", { shell_integration: on })
+							}
 						/>
 					</Row>
 					<WindowsShellRow
@@ -1157,8 +1057,8 @@ const Cards = ({
 						device={device}
 						why={why.offline}
 						value={shown.windows_shell}
-						note={noteFor("windows-shell")}
-						onSave={(shell) => void save("windows-shell", { windows_shell: shell })}
+						note={noteFor("windows_shell")}
+						onSave={(shell) => void save("windows_shell", { windows_shell: shell })}
 					/>
 				</Section>
 			) : null}
@@ -1177,8 +1077,8 @@ const Cards = ({
 								"Stores the Claude setup-token you send here and gives it to Claude Code agents when they start. Without it, sign in with claude on this device."
 							)
 						}
+						note={noteFor("claude_setup_token")}
 					>
-						<StatusNote note={noteFor("tokens")} />
 						<Switch
 							aria-label={translate("Take setup-tokens")}
 							checked={
@@ -1205,13 +1105,14 @@ const Cards = ({
 								"The Incus network new workspaces join. Pick one with a guard that keeps containers off your network."
 							)
 						}
+						note={noteFor("workspace_network")}
 					>
 						<Picker
 							label={translate("Network")}
 							value={shown.workspace_network ?? ""}
 							options={nameOptions(host.networks)}
 							onChange={(network) =>
-								void save("workspace", { workspace_network: network })
+								void save("workspace_network", { workspace_network: network })
 							}
 							disabled={!live}
 						/>
@@ -1222,20 +1123,18 @@ const Cards = ({
 							why.offline ??
 							translate("The Incus storage pool new workspaces live on.")
 						}
+						note={noteFor("workspace_pool")}
 					>
 						<Picker
 							label={translate("Storage pool")}
 							value={shown.workspace_pool ?? ""}
 							options={nameOptions(host.pools)}
-							onChange={(pool) => void save("workspace", { workspace_pool: pool })}
+							onChange={(pool) =>
+								void save("workspace_pool", { workspace_pool: pool })
+							}
 							disabled={!live}
 						/>
 					</Row>
-					{noteFor("workspace") ? (
-						<div className="flex justify-end border-t border-sidebar-border px-4 py-2">
-							<StatusNote note={noteFor("workspace")} />
-						</div>
-					) : null}
 				</Section>
 			) : null}
 			{shows("library") ? (
@@ -1265,8 +1164,8 @@ const Cards = ({
 												{ name: name }
 											)
 						}
+						note={moved?.note}
 					>
-						<StatusNote note={noteFor("library")} />
 						<Switch
 							aria-label={translate("Holds the skill library")}
 							checked={holder === device}
@@ -1303,14 +1202,14 @@ const Cards = ({
 								) : null}
 							</>
 						}
+						note={noteFor("network.on")}
 					>
-						<StatusNote note={noteFor("network")} />
 						<Switch
 							aria-label={translate("Network access")}
 							checked={shown.network.on ?? false}
 							disabled={!live}
 							onCheckedChange={(on) =>
-								void save("network", { network: { ...shown.network, on } })
+								void save("network.on", { network: { ...shown.network, on } })
 							}
 						/>
 					</Row>
@@ -1320,9 +1219,11 @@ const Cards = ({
 							why.offline ??
 							translate(
 								"The port phones reach {{name}} on. {{DEFAULT_PORT}} by default.",
-								{ name: name, DEFAULT_PORT: DEFAULT_PORT }
+								// As text, since a port is a name and takes no separator.
+								{ name: name, DEFAULT_PORT: String(DEFAULT_PORT) }
 							)
 						}
+						note={noteFor("network.port")}
 					>
 						<NumberField
 							label={translate("Port")}
@@ -1331,11 +1232,13 @@ const Cards = ({
 							onCommit={(text) => {
 								const parsed = parsePort(text);
 								if (parsed.ok) {
-									void save("network", {
+									void save("network.port", {
 										network: { ...shown.network, port: parsed.port },
 									});
-								} else reject("network", parsed.reason);
+								} else reject("network.port", parsed.reason);
+								return parsed.ok;
 							}}
+							onRevert={() => reject("network.port", null)}
 						/>
 					</Row>
 					{access.on && access.hosts.length > 0 ? (
@@ -1361,31 +1264,35 @@ const Cards = ({
 						<Row
 							title={REMEMBERED_WORDS.keepFor}
 							sub={why.remembered ?? REMEMBERED_WORDS.keepForHint(name)}
+							note={addresses.noteFor("days")}
 						>
 							<PresetPick
 								label={REMEMBERED_WORDS.keepFor}
 								value={remembered.days}
 								options={rememberDaysOptions(remembered.days)}
 								custom={days(1, MAX_REMEMBER_DAYS)}
-								onPick={(value) => remember({ days: daysInRange(value) })}
+								onPick={(value) => remember({ days: daysInRange(value) }, "days")}
 								disabled={why.remembered !== null}
 							/>
 						</Row>
 						<Row
 							title={REMEMBERED_WORDS.keepAtMost}
 							sub={why.remembered ?? REMEMBERED_WORDS.keepAtMostHint(name)}
+							note={addresses.noteFor("count")}
 						>
 							<PresetPick
 								label={REMEMBERED_WORDS.keepAtMost}
 								value={remembered.count}
 								options={rememberedCountOptions(remembered.count)}
-								custom={addresses(1, MAX_REMEMBERED)}
-								onPick={(value) => remember({ count: countInRange(value) })}
+								custom={addressCount(1, MAX_REMEMBERED)}
+								onPick={(value) =>
+									remember({ count: countInRange(value) }, "count")
+								}
 								disabled={why.remembered !== null || remembered.days === 0}
 							/>
 						</Row>
 						<ResetRow
-							note={noteFor("remembered")}
+							note={addresses.noteFor()}
 							disabled={why.remembered !== null || rememberedIsDefault(remembered)}
 							onReset={() => remember(DEFAULT_REMEMBERED)}
 						/>
@@ -1397,9 +1304,8 @@ const Cards = ({
 					name={name}
 					shown={filledGitlabSettings(shown.gitlab)}
 					why={why.gitlab}
-					note={noteFor("gitlab")}
 					events={runsGitlabEvents(view, device)}
-					onSave={(gitlab) => void save("gitlab", { gitlab })}
+					saver={savePart(saver, "gitlab")}
 				/>
 			) : null}
 			{shows("gitlab-containers") ? (
@@ -1408,10 +1314,7 @@ const Cards = ({
 					name={name}
 					shown={filledContainerTokens(shown.gitlab_containers)}
 					why={why.containerTokens}
-					note={noteFor("gitlab-containers")}
-					onSave={(settings) =>
-						void save("gitlab-containers", { gitlab_containers: settings })
-					}
+					saver={savePart(saver, "gitlab_containers")}
 				/>
 			) : null}
 		</>
@@ -1427,7 +1330,11 @@ const moveSkillLibrary = async (
 	say({ text: translate("Moving"), error: false });
 	try {
 		const failure = failureOf(await services.source.moveSkillLibrary(device));
-		say(failure ? { text: failure, error: true } : { text: translate("Moved"), error: false });
+		say(
+			failure
+				? { text: failure, error: true }
+				: { text: translate("Moved"), error: false, passing: true }
+		);
 	} catch (error) {
 		console.warn(translate("Couldn't move the skill library"), error);
 		say({ text: translate("Couldn't move it. Try again."), error: true });
@@ -1444,8 +1351,11 @@ const ReadsRow = ({ device, name, view }: { device: DeviceId; name: string; view
 	const live = deviceLive(view, device, now);
 	const { shown, save, noteFor, why } = useDeviceFields(view, device, name, live);
 	return (
-		<Row title={<span className="selectable">{name}</span>} sub={why.reads}>
-			<StatusNote note={noteFor("reads")} />
+		<Row
+			title={<span className="selectable">{name}</span>}
+			sub={why.reads}
+			note={noteFor("read_other_agents")}
+		>
 			<Switch
 				aria-label={translate("{{value1}} on {{name}}", {
 					value1: translate("Agents can read other agents"),
@@ -1453,7 +1363,7 @@ const ReadsRow = ({ device, name, view }: { device: DeviceId; name: string; view
 				})}
 				checked={knowsReadRights(view, device) && shown.read_other_agents}
 				disabled={why.reads !== null}
-				onCheckedChange={(on) => void save("reads", { read_other_agents: on })}
+				onCheckedChange={(on) => void save("read_other_agents", { read_other_agents: on })}
 			/>
 		</Row>
 	);
@@ -1474,8 +1384,11 @@ const MissingAccessRow = ({
 	const live = deviceLive(view, device, now);
 	const { shown, save, noteFor, why } = useDeviceFields(view, device, name, live);
 	return (
-		<Row title={<span className="selectable">{name}</span>} sub={why.access}>
-			<StatusNote note={noteFor("access")} />
+		<Row
+			title={<span className="selectable">{name}</span>}
+			sub={why.access}
+			note={noteFor("missing_access")}
+		>
 			<Picker
 				label={translate("{{value1}} on {{name}}", {
 					value1: missingAccessTitle(),
@@ -1486,7 +1399,7 @@ const MissingAccessRow = ({
 				wrapDetails
 				disabled={why.access !== null}
 				onChange={(value) =>
-					void save("access", { missing_access: value as MissingAccess })
+					void save("missing_access", { missing_access: value as MissingAccess })
 				}
 			/>
 		</Row>
@@ -1558,8 +1471,11 @@ const ArtifactsRow = ({
 	const live = deviceLive(view, device, now);
 	const { shown, save, noteFor, why } = useDeviceFields(view, device, name, live);
 	return (
-		<Row title={<span className="selectable">{name}</span>} sub={why.artifacts}>
-			<StatusNote note={noteFor("artifacts")} />
+		<Row
+			title={<span className="selectable">{name}</span>}
+			sub={why.artifacts}
+			note={noteFor("claude_artifacts")}
+		>
 			<Switch
 				aria-label={translate("{{value1}} on {{name}}", {
 					value1: translate("Claude agents can use claude.ai artifacts"),
@@ -1567,7 +1483,7 @@ const ArtifactsRow = ({
 				})}
 				checked={knowsClaudeArtifacts(view, device) && shown.claude_artifacts}
 				disabled={why.artifacts !== null}
-				onCheckedChange={(on) => void save("artifacts", { claude_artifacts: on })}
+				onCheckedChange={(on) => void save("claude_artifacts", { claude_artifacts: on })}
 			/>
 		</Row>
 	);
@@ -1604,8 +1520,11 @@ const CursorRow = ({ device, name, view }: { device: DeviceId; name: string; vie
 	const live = deviceLive(view, device, now);
 	const { shown, save, noteFor, why } = useDeviceFields(view, device, name, live);
 	return (
-		<Row title={<span className="selectable">{name}</span>} sub={why.offline}>
-			<StatusNote note={noteFor("cursor")} />
+		<Row
+			title={<span className="selectable">{name}</span>}
+			sub={why.offline}
+			note={noteFor("cursor_usage")}
+		>
 			<Switch
 				aria-label={translate("{{value1}} on {{name}}", {
 					value1: translate("Enable Cursor usage"),
@@ -1613,7 +1532,7 @@ const CursorRow = ({ device, name, view }: { device: DeviceId; name: string; vie
 				})}
 				checked={shown.cursor_usage}
 				disabled={!live}
-				onCheckedChange={(on) => void save("cursor", { cursor_usage: on })}
+				onCheckedChange={(on) => void save("cursor_usage", { cursor_usage: on })}
 			/>
 		</Row>
 	);

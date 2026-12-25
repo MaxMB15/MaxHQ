@@ -369,7 +369,10 @@ describe("a terminal whose shell marks its commands", () => {
 describe("the Agent shell", () => {
 	it("is the panel's first tab, titled Agent shell, and a shell you open goes after it", async () => {
 		renderApp();
-		fireEvent.click(await within(nav()).findByRole("option", { name: /Usage meter popover/ }));
+		// Another row's PR has the same title, and its state follows it.
+		fireEvent.click(
+			await within(nav()).findByRole("option", { name: /Usage meter popover(?!, open)/ })
+		);
 		await screen.findAllByRole("region", { name: "Usage meter popover" });
 
 		toggle();
@@ -544,6 +547,26 @@ describe("Send to agent", () => {
 			expect.objectContaining({ text: "ok", lines: { first: 1, last: 1 } }),
 			true
 		);
+	});
+
+	it("puts its button away for a right click, whose menu has the same", async () => {
+		macKeys();
+		renderApp();
+		const view = await openAndRun();
+		const button = () => screen.queryByRole("button", { name: "Send to agent" });
+		act(() => view.pick({ text: "ok", lines: { first: 1, last: 1 } }));
+		const at = { clientX: 40, clientY: 20 };
+
+		fireEvent.pointerUp(view.element, { ...at, button: 0 });
+		expect(button()).not.toBeNull();
+		rightClick(view);
+		expect(button()).toBeNull();
+
+		fireEvent.pointerUp(view.element, { ...at, button: 2 });
+		expect(button()).toBeNull();
+		// A Control-click is a Mac's other right click.
+		fireEvent.pointerUp(view.element, { ...at, button: 0, ctrlKey: true });
+		expect(button()).toBeNull();
 	});
 
 	it("sends the last command's output with nothing picked, and is dimmed with none", async () => {

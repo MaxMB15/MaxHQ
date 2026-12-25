@@ -47,6 +47,7 @@ import { moveOf, moveTitle } from "@maxhq/shared/agent-access/move-card";
 import { makingLine, MAKES_QUESTION } from "@maxhq/shared/agent-access/move-place";
 import { reachOf, reachTitle } from "@maxhq/shared/agent-access/reach-card";
 import { isOpen } from "@maxhq/shared/agent-view/format";
+import { typesInto } from "./option-keys";
 import type { ItemOf } from "./types";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
@@ -331,12 +332,7 @@ const LiveQuestion = ({ item }: { item: ItemOf<"question"> }) => {
 			return;
 		}
 		const at = event.target;
-		if (
-			at instanceof HTMLElement &&
-			(at.isContentEditable || at.matches("input, textarea, [contenteditable='true']"))
-		) {
-			return;
-		}
+		if (typesInto(at)) return;
 		if (/^[1-9]$/.test(event.key)) {
 			const question = item.questions[current];
 			const option = question?.options[Number(event.key) - 1];

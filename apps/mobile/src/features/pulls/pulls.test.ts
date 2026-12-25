@@ -5,14 +5,13 @@ import { describe, expect, it } from "vitest";
 
 import type { CredentialKind, Entity, Project } from "@maxhq/shared/bindings";
 import { agent, device, entities, link, NOW, project, workspace } from "@maxhq/shared/test/build";
-import { credential, detail, gitlabUser, pullLink, snapshot } from "@maxhq/shared/test/pulls";
+import { credential, gitlabUser, pullLink, snapshot } from "@maxhq/shared/test/pulls";
 import { applySnapshot } from "@maxhq/shared/view/replica";
 
 import {
 	agentDevice,
 	agentForge,
 	chipActions,
-	mergeQuestion,
 	pullId,
 	pullMark,
 	pullProjects,
@@ -126,27 +125,6 @@ describe("chipActions", () => {
 			"unlink",
 			"link",
 		]);
-	});
-});
-
-describe("mergeQuestion", () => {
-	it("names the PR, where it goes and the method, which its button says too", () => {
-		const pr = detail(1234, { title: "Fix the header", base: "main" });
-		expect(mergeQuestion(pr, "squash")).toEqual({
-			title: "Merge pull request #1234?",
-			detail: "Squash and merge: Fix the header, into main in owner/repo. You can't undo a merge.",
-			action: "Squash and merge",
-		});
-		expect(mergeQuestion(pr, "merge").action).toBe("Create a merge commit");
-	});
-
-	it("names a merge request by its number as GitLab writes it", () => {
-		const pr = detail(12, { title: "Fix the header", base: "main" });
-		const key = { repo: "group/app", number: 12, host: "gitlab.com", forge: "gitlab" } as const;
-		expect(mergeQuestion({ ...pr, summary: { ...pr.summary, key } }, "squash")).toMatchObject({
-			title: "Merge MR !12?",
-			detail: "Squash and merge: Fix the header, into main in group/app. You can't undo a merge.",
-		});
 	});
 });
 

@@ -9,6 +9,7 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { StyleSheet, Text } from "react-native";
 import { useStore } from "zustand";
 
+import { actsDirectly } from "@maxhq/shared/dispatch/action";
 import { dispatcherAccountLabel, dispatcherAccounts } from "@maxhq/shared/dispatch/plan";
 import { dispatcherReach } from "@maxhq/shared/dispatch/reach";
 import { wordingFor } from "@maxhq/shared/lib/os";
@@ -33,6 +34,9 @@ export const DispatcherSection = () => {
 		context: wordingFor(reach.device ? view.tables.device.get(reach.device)?.os : undefined),
 	};
 
+	// What it does without asking is up to its device's Act directly setting.
+	const acts = reach.device !== null && actsDirectly(view, reach.device) === true;
+
 	const pickBar = () =>
 		choose(
 			t("Dispatcher bar"),
@@ -54,10 +58,16 @@ export const DispatcherSection = () => {
 	return (
 		<Card
 			title={t("Dispatcher")}
-			note={t(
-				"Ask from the bar on the home screen. The dispatcher runs on the Mac, and nothing it plans runs until you confirm.",
-				wording
-			)}
+			note={
+				acts
+					? t(
+							"The dispatcher changes settings, agents and tasks without asking first. It still asks before deleting, stopping a busy agent, granting permissions, turning on a task that waits for approval, or starting an agent in a mode above this device's default that you didn't name."
+						)
+					: t(
+							"Ask from the bar on the home screen. The dispatcher runs on the Mac, and nothing it plans runs until you confirm.",
+							wording
+						)
+			}
 		>
 			<CardRow
 				label={t("Dispatcher bar")}

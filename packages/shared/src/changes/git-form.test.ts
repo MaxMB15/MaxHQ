@@ -9,6 +9,7 @@ import {
 	commitForm,
 	commitSteps,
 	type NewPullOffer,
+	type PullFacts,
 	pullForm,
 	pullSteps,
 	stepsLeft,
@@ -30,6 +31,8 @@ const changesOf = (over: Partial<Changes> = {}): Changes => {
 const RUNNER = { agent: "lead", shell: "sh" } as const;
 const BLOCKED: GitRunner = { blocked: "No commands here." };
 const NO_DRAFT = { message: "", pull: null, made: null };
+const FACTS: PullFacts = { runner: RUNNER, block: null, uncommitted: null };
+const STUCK: PullFacts = { ...FACTS, runner: BLOCKED };
 const offerOf = (changes: Changes): NewPullOffer => {
 	const offer = pullOffer(changes, undefined);
 	if (offer.kind !== "offer") throw new Error("nothing to open");
@@ -112,23 +115,23 @@ describe("the request's form", () => {
 	it("starts from the branch, and keeps what you typed for it", () => {
 		const changes = changesOf();
 		const offer = offerOf(changes);
-		const form = pullForm(changes, offer, NO_DRAFT, RUNNER);
-		expect(form).toMatchObject({ base: "main", stuck: null, ready: true });
+		const form = pullForm(changes, offer, NO_DRAFT, { ...FACTS, uncommitted: 5 });
+		expect(form).toMatchObject({ base: "main", stuck: null, signIn: null, ready: true });
 		expect(form.draft).toMatchObject({ title: "Usage cache", body: "", draft: false });
 		expect(form.note).toBe("5 files aren't committed, so they won't be in it.");
 		const pull = { ...form.draft, title: " ", base: "dev", draft: true };
-		const typed = pullForm(changes, offer, { ...NO_DRAFT, pull }, RUNNER);
+		const typed = pullForm(changes, offer, { ...NO_DRAFT, pull }, FACTS);
 		expect(typed).toMatchObject({ base: "dev", ready: false });
 		const other = { ...NO_DRAFT, pull: { ...pull, branch: "another" } };
-		expect(pullForm(changes, offer, other, RUNNER).draft.title).toBe("Usage cache");
+		expect(pullForm(changes, offer, other, FACTS).draft.title).toBe("Usage cache");
 		const gone = { ...NO_DRAFT, pull: { ...pull, base: "gone" } };
-		expect(pullForm(changes, offer, gone, RUNNER).base).toBe("main");
+		expect(pullForm(changes, offer, gone, FACTS).base).toBe("main");
 	});
 
 	it("needs no command when everything is pushed", () => {
 		const changes = changesOf();
 		const offer = offerOf(changes);
-		const form = pullForm(changes, offer, NO_DRAFT, BLOCKED);
+		const form = pullForm(changes, offer, NO_DRAFT, STUCK);
 		expect(form.ready).toBe(true);
 		expect(pullSteps("sub", BLOCKED, changes, offer, form)).toEqual({
 			runner: "sub",
@@ -150,15 +153,32 @@ describe("the request's form", () => {
 	it("pushes first when commits wait, and says when it can't", () => {
 		const changes = changesOf({ ahead: 1 });
 		const offer = offerOf(changes);
-		const form = pullForm(changes, offer, NO_DRAFT, RUNNER);
+		const form = pullForm(changes, offer, NO_DRAFT, FACTS);
 		const { runner, steps } = pullSteps("sub", RUNNER, changes, offer, form);
 		expect(runner).toBe("lead");
 		expect(steps.map((step) => step.kind)).toEqual(["push", "open"]);
-		expect(pullForm(changes, offer, NO_DRAFT, BLOCKED)).toMatchObject({
+		expect(pullForm(changes, offer, NO_DRAFT, STUCK)).toMatchObject({
 			stuck: "No commands here.",
 			ready: false,
 		});
 		const behind = changesOf({ ahead: 1, behind: 1 });
-		expect(pullForm(behind, offer, NO_DRAFT, RUNNER).stuck).toMatch(/has 1 commit this/);
+		expect(pullForm(behind, offer, NO_DRAFT, FACTS).stuck).toMatch(/has 1 commit this/);
+	});
+
+	it("waits for a sign-in that can open it, before a push goes out for nothing", () => {
+		const changes = changesOf({ ahead: 1 });
+		const offer = offerOf(changes);
+		const block = { why: "Sign in first.", signIn: "github" } as const;
+		expect(pullForm(changes, offer, NO_DRAFT, { ...STUCK, block })).toMatchObject({
+			stuck: "Sign in first.",
+			signIn: "github",
+			ready: false,
+		});
+		const offline = { why: "Mac is offline.", signIn: null };
+		expect(pullForm(changes, offer, NO_DRAFT, { ...FACTS, block: offline })).toMatchObject({
+			stuck: "Mac is offline.",
+			signIn: null,
+			ready: false,
+		});
 	});
 });

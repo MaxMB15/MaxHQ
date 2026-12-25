@@ -4,31 +4,28 @@
 // The commands the palette offers now. Each calls what its menu or key
 // calls, and one that can't run now is left out. The ones about an agent
 // act on the agent you're looking at and name it, or its lead when the
-// inbox moves the two together. None of them stops or deletes anything:
-// those stay in the menus that ask first.
+// inbox moves the two together. They come from the list its menus draw,
+// less what ends or deletes it, which stays in the menus.
 
 import type { Services } from "@/app/services";
-import { forkAgent } from "@/app/fork-agent";
-import { openAgent, openNextWaiting } from "@/app/open-agent";
+import { agentActions } from "@/agent-actions/list";
+import { openNextWaiting } from "@/app/open-agent";
 import type { EditorOpening } from "@/agent-view/open-in";
-import { headerAsks } from "@/agent-view/header-asks";
 import { focusActivePane } from "@/agent-view/pane-focus";
-import { askRewind } from "@/agent-view/rewind-dialog";
-import { canSplit, splitGroup, toggleMaximized } from "@/layout/commands";
+import { closePane, toggleMaximized } from "@/layout/commands";
 import { panesOf } from "@/layout/panes";
+import { focusDispatcher } from "@/layout/parts";
 import { keyHint, SHORTCUTS } from "@/layout/shortcuts";
+import { canSplitPane, splitPane } from "@/layout/split";
 import { openNewAgent } from "@/new-agent/store";
 import { openSettings } from "@/settings/store";
 import { toggleShortcutList } from "@/shortcut-list/store";
-import { runChoice } from "@/sidebar/commands";
-import { prefsOf, setPrefs } from "@/sidebar/prefs";
-import { snoozeChoices } from "@/sidebar/snooze-choices";
+import { focusFilter } from "@/sidebar/filter";
+import { setPrefs } from "@/sidebar/prefs";
+import { startNote } from "@/sidebar/project-menu";
 import { toggleSidebar } from "@/sidebar/toggle";
 import { confirmAndStart } from "@/sidebar/update-capsule";
-import { openAgentShell } from "@/terminal/actions";
-import { FORK_WORDS } from "@maxhq/shared/agent-view/fork";
-import { REWIND_WORDS } from "@maxhq/shared/agent-view/rewind";
-import { canMove, moveBlocked } from "@maxhq/shared/agent-view/move-agent";
+import { openNewTask } from "@/tasks/new-task";
 import type { Agent, Timestamp, TurnId } from "@maxhq/shared/bindings";
 import type { UpdatePlan } from "@maxhq/shared/fleet/update-view";
 import { projectForge } from "@maxhq/shared/forge/sign-ins";
@@ -36,10 +33,10 @@ import { forgeTerms } from "@maxhq/shared/forge/terms";
 import { t } from "@maxhq/shared/i18n";
 import type { Entry } from "@maxhq/shared/palette/entries";
 import { pullsReach } from "@maxhq/shared/pulls/app";
-import { supportsTerminals } from "@maxhq/shared/terminal/select";
-import { inboxMenu, inboxTargets } from "@maxhq/shared/view/inbox-actions";
 import { all, type ViewState } from "@maxhq/shared/view/replica";
 import { needsYou } from "@maxhq/shared/view/select";
+import { deviceTasks } from "@maxhq/shared/tasks/place";
+import { dispatcherDevice } from "@maxhq/shared/dispatch/reach";
 
 /** What the commands are worked out from, besides the window's own state. */
 export type CommandContext = {
@@ -57,6 +54,9 @@ export type CommandContext = {
 	readonly updates: UpdatePlan | null;
 };
 
+// The ones about an agent that show before you type.
+const COMMON: ReadonlySet<string> = new Set(["settle", "changes"]);
+
 type Extra = Partial<Pick<Entry, "detail" | "terms" | "hint" | "common">>;
 
 const command = (id: string, title: string, run: () => void, extra: Extra = {}): Entry => ({
@@ -68,127 +68,37 @@ const command = (id: string, title: string, run: () => void, extra: Extra = {}):
 	target: { kind: "command", run },
 });
 
-// Settle, pin and snooze, which move a sub-agent's lead.
-const inboxCommands = (services: Services, { view, now, agent }: CommandContext): Entry[] => {
-	const lead = agent && view.tables.agent.get(agent.parent ?? agent.id);
-	if (!lead) return [];
-	const menu = inboxMenu(view, inboxTargets(view, [lead.id]), now);
-	const { settle, pin, wake } = menu;
-	const detail = lead.title;
-	const snoozes = snoozeChoices(services, menu, prefsOf(services).getState().snoozePresets, now);
-	return [
-		...(settle
-			? [
-					command("settle", settle.label, () => runChoice(services, settle), {
-						detail,
-						hint:
-							settle.steps[0]?.change.change === "settle"
-								? keyHint(SHORTCUTS.settle)
-								: undefined,
-						common: true,
-					}),
-				]
-			: []),
-		...(pin
-			? [
-					command("pin", pin.label, () => runChoice(services, pin), {
-						detail,
-						hint: keyHint(SHORTCUTS.pin),
-					}),
-				]
-			: []),
-		...(wake ? [command("wake", wake.label, () => runChoice(services, wake), { detail })] : []),
-		...(snoozes ? [...snoozes.times, snoozes.custom] : []).map((choice) =>
-			command(
-				`snooze:${choice.id}`,
-				t("Snooze: {{when}}", { when: choice.label }),
-				choice.run,
-				{ detail }
-			)
-		),
-	];
-};
-
-// What the header and its menu do with the agent. Its pane may be out of
-// sight, so each shows it first.
-const headerCommands = (
+// The agent's own, from the list its menus draw. Each choice of one, such as
+// a model, is a line of its own, and the one it has now is left out.
+const agentCommands = (
 	services: Services,
-	{ view, agent, forkTurn, rewindTurn, editor }: CommandContext
-): Entry[] => {
+	{ agent, ...context }: CommandContext
+): readonly Entry[] => {
 	if (!agent) return [];
-	const detail = agent.title;
-	const device = view.tables.workspace.get(agent.workspace)?.device;
-	const inHeader = (what: "rename" | "move") => () => {
-		openAgent(services, agent.id);
-		headerAsks.ask(agent.id, what);
-	};
-	return [
-		command(
-			"changes",
-			t("Show changes"),
-			() => {
-				openAgent(services, agent.id);
-				panesOf(services).openChanges(agent.id);
-			},
-			{ detail, hint: keyHint(SHORTCUTS.changes), common: true }
-		),
-		command("rename", t("Rename"), inHeader("rename"), { detail }),
-		...(forkTurn !== null
-			? [
-					command(
-						"fork",
-						FORK_WORDS.label,
-						() => {
-							// A refusal shows in its conversation.
-							openAgent(services, agent.id);
-							void forkAgent(services, agent.id, forkTurn);
-						},
-						{ detail }
-					),
-				]
-			: []),
-		...(rewindTurn !== null
-			? [
-					command(
-						"rewind",
-						REWIND_WORDS.lastMessage,
-						() => {
-							openAgent(services, agent.id);
-							askRewind(services, agent.id, rewindTurn);
-						},
-						{ detail, terms: [REWIND_WORDS.label] }
-					),
-				]
-			: []),
-		...(canMove(view, agent) && moveBlocked(view, agent) === null
-			? [command("move", t("Move to…"), inHeader("move"), { detail })]
-			: []),
-		...(editor
-			? [
-					command(
-						"editor",
-						t("Open in {{label}}", { label: editor.label }),
-						editor.open,
-						{
-							detail,
-						}
-					),
-				]
-			: []),
-		...(device !== undefined && supportsTerminals(view, device)
-			? [
-					command(
-						"terminal",
-						t("Open terminal"),
-						() => {
-							openAgent(services, agent.id);
-							void openAgentShell(services, agent.id);
-						},
-						{ detail, hint: keyHint(SHORTCUTS.terminal) }
-					),
-				]
-			: []),
-	];
+	return agentActions(services, { ...context, agent }).flatMap((action) => {
+		if (action.danger || action.off !== undefined) return [];
+		const { id, label, on, terms = [], shortcut } = action;
+		if (action.run) {
+			return [
+				command(id, label, action.run, {
+					detail: on,
+					terms,
+					hint: shortcut && keyHint(shortcut),
+					common: COMMON.has(id),
+				}),
+			];
+		}
+		return action.choices
+			.filter((choice) => !choice.current)
+			.map((choice) =>
+				command(
+					`${id}:${choice.id}`,
+					t("{{action}}: {{choice}}", { action: label, choice: choice.label }),
+					choice.run,
+					{ detail: choice.detail ? `${choice.detail} · ${on}` : on, terms }
+				)
+			);
+	});
 };
 
 // The panes' commands, while the panes show.
@@ -202,18 +112,18 @@ const paneCommands = (services: Services): Entry[] => {
 		if (moved) focusActivePane(services);
 	};
 	return [
-		...(api && group && canSplit(group)
+		...(group && canSplitPane(services)
 			? [
 					command(
 						"split-right",
 						t("Split right"),
-						() => then(splitGroup(api, group, "right")),
+						() => then(splitPane(services, "right")),
 						{ hint: keyHint(SHORTCUTS.splitRight) }
 					),
 					command(
 						"split-down",
 						t("Split down"),
-						() => then(splitGroup(api, group, "below")),
+						() => then(splitPane(services, "below")),
 						{ hint: keyHint(SHORTCUTS.splitDown) }
 					),
 				]
@@ -228,6 +138,14 @@ const paneCommands = (services: Services): Entry[] => {
 					),
 				]
 			: []),
+		...(api && group?.activePanel
+			? [
+					command("close", t("Close the tab"), () => then(closePane(api)), {
+						detail: group.activePanel.title ?? "",
+						hint: keyHint(SHORTCUTS.close),
+					}),
+				]
+			: []),
 		...(panes.canReopen()
 			? [
 					command("reopen", t("Reopen the last closed tab"), () => then(panes.reopen()), {
@@ -235,6 +153,31 @@ const paneCommands = (services: Services): Entry[] => {
 					}),
 				]
 			: []),
+	];
+};
+
+// What isn't about the agent or its panes: a note, a task, the dispatcher
+// and the filter.
+const elsewhereCommands = (services: Services, { view, agent }: CommandContext): Entry[] => {
+	const own = agent && view.tables.workspace.get(agent.workspace)?.project;
+	const projects = all(view, "project").sort(
+		(a, b) => Number(b.id === own) - Number(a.id === own) || a.name.localeCompare(b.name)
+	);
+	return [
+		...projects.map((project) =>
+			command(`note:${project.id}`, t("New note"), () => startNote(services, project.id), {
+				detail: project.name,
+			})
+		),
+		...(deviceTasks(view).length > 0
+			? [command("task", t("New scheduled task"), () => openNewTask(services))]
+			: []),
+		...(dispatcherDevice(view)
+			? [command("dispatcher", t("Ask the dispatcher"), focusDispatcher)]
+			: []),
+		command("filter", t("Filter agents"), () => focusFilter(services), {
+			hint: keyHint(SHORTCUTS.filter),
+		}),
 	];
 };
 
@@ -265,9 +208,9 @@ export const commandEntries = (services: Services, context: CommandContext): Ent
 					),
 				]
 			: []),
-		...inboxCommands(services, context),
-		...headerCommands(services, context),
+		...agentCommands(services, context),
 		...paneCommands(services),
+		...elsewhereCommands(services, context),
 		command("sidebar", t("Show or hide the sidebar"), () => toggleSidebar(services), {
 			hint: keyHint(SHORTCUTS.sidebar),
 			common: true,

@@ -118,10 +118,16 @@ export const DiffView = ({
 	patch,
 	highlighted = true,
 	comments,
+	split,
+	onDrawn,
 }: {
 	patch: string;
 	highlighted?: boolean;
 	comments?: DiffComments;
+	/** Whether the old lines go beside the new ones rather than above them. */
+	split?: boolean;
+	/** Hears each time the highlighted diff has drawn its lines. */
+	onDrawn?: () => void;
 }) => {
 	useI18n();
 	const plain = <PlainDiff patch={patch} />;
@@ -129,7 +135,7 @@ export const DiffView = ({
 	return (
 		<Fallback fallback={plain}>
 			<Suspense fallback={plain}>
-				<PierreDiff patch={patch} comments={comments} />
+				<PierreDiff patch={patch} comments={comments} split={split} onDrawn={onDrawn} />
 			</Suspense>
 		</Fallback>
 	);

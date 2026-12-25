@@ -22,7 +22,7 @@ import { useNow } from "@maxhq/shared/lib/clock";
 import { formatAgo } from "@maxhq/shared/status/format";
 
 import type { ScreenProps } from "../../navigation";
-import { useView } from "../../services";
+import { useSteadyView } from "../../services";
 import { color, radius, size, TOUCH } from "../../theme";
 import { Button } from "../../ui/Button";
 import { Header } from "../../ui/Header";
@@ -69,7 +69,7 @@ export const RestartScreen = ({ navigation, route }: ScreenProps<"Restart">) => 
 	const { t } = useI18n();
 
 	const { device } = route.params;
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(60_000);
 	const shown = useMemo(() => restartOf(view, device), [view, device]);
 	const list = useMemo(() => (shown ? restartList(view, shown.restart) : null), [view, shown]);

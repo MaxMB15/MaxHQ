@@ -91,6 +91,25 @@ const openCard = async (page: "claude" | "codex" | "cursor") => {
 };
 
 describe("Sign in again", () => {
+	it("takes Esc for itself, and leaves the settings behind it as they were", async () => {
+		await renderShell();
+		const card = await openCard("claude");
+		fireEvent.click(
+			within(card).getByRole("button", { name: "Sign in again to Claude on Mac" })
+		);
+		await screen.findByRole("dialog", { name: "Sign in to Claude Code" });
+		// A press that starts outside both, as one does once nothing has the focus.
+		fireEvent.keyDown(document.body, { key: "Escape" });
+		await waitFor(() =>
+			expect(screen.queryByRole("dialog", { name: "Sign in to Claude Code" })).toBeNull()
+		);
+		expect(
+			within(screen.getByRole("dialog", { name: "Settings" })).getByRole("button", {
+				name: "Back",
+			})
+		).toBeInTheDocument();
+	});
+
 	it("signs a Claude login on this Mac in with the code from the page", async () => {
 		const source = await renderShell();
 		const begin = vi.spyOn(source, "beginCliLogin");
@@ -115,6 +134,7 @@ describe("Sign in again", () => {
 		expect(opened).not.toHaveBeenCalled();
 
 		const field = within(dialog).getByLabelText("Paste the code from the page");
+		await waitFor(() => expect(field).toHaveFocus());
 		const signIn = within(dialog).getByRole("button", { name: "Sign in" });
 		expect(signIn).toBeDisabled();
 		fireEvent.input(field, { target: { value: ` ${SENT_CODE}\n` } });

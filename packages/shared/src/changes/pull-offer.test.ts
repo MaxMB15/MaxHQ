@@ -3,10 +3,12 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { Changes, PullLink } from "../bindings";
+import type { Changes, Entity, PullLink } from "../bindings";
 import { forgeTerms } from "../forge/terms";
-import { agent } from "../test/build";
-import { openedText, pullOffer, startingText } from "./pull-offer";
+import { agent, device, entities, link, NOW, project, workspace } from "../test/build";
+import { githubUser, gitlabUser } from "../test/pulls";
+import { applySnapshot } from "../view/replica";
+import { openedText, pullOffer, signInBlock, startingText } from "./pull-offer";
 
 type Branch = Parameters<typeof pullOffer>[0];
 const branch = (over: Partial<Changes> = {}): Branch => ({
@@ -116,5 +118,55 @@ describe("openedText", () => {
 		expect(
 			openedText(opened({ link_problem: "The agent is gone." }), forgeTerms("github"))
 		).toBe("Opened PR #7. It isn't linked to this agent: The agent is gone.");
+	});
+});
+
+describe("signInBlock", () => {
+	const OFFLINE = { state: "unreachable", reason: "gone", last_seen: null } as const;
+	const viewOf = (repo: string | null, extra: Entity[] = []) =>
+		applySnapshot({
+			seq: 1,
+			entities: [
+				...entities({
+					projects: [{ ...project("p", "P"), repo }],
+					devices: [
+						device({ id: "dev-mac", name: "Mac" }),
+						device({ id: "dev-old", name: "old" }),
+					],
+					links: [
+						link({ id: "mac", name: "Mac" }),
+						link({ id: "old", name: "old", state: OFFLINE }),
+					],
+					workspaces: [workspace({ id: "w", project: "p", device: "dev-mac" })],
+					agents: [agent({ id: "a1", workspace: "w" })],
+				}),
+				...extra,
+			],
+		});
+	const block = (repo: string | null, ...extra: Entity[]) =>
+		signInBlock(viewOf(repo, extra), NOW, "a1");
+
+	it("asks for the forge's sign-in, before a push", () => {
+		expect(block("owner/repo")).toEqual({
+			why: "Sign in to GitHub in Settings to open pull requests here.",
+			signIn: "github",
+		});
+		expect(block("https://gitlab.com/group/app.git")).toEqual({
+			why: "Sign in to gitlab.com in Settings to open merge requests here.",
+			signIn: "gitlab",
+		});
+		const reads = gitlabUser("dev-mac", "gitlab.com", { read_only: true });
+		expect(block("https://gitlab.com/group/app.git", reads)).toMatchObject({
+			signIn: "gitlab",
+		});
+	});
+
+	it("waits for the device that holds it, and is clear once it's there", () => {
+		expect(block("owner/repo", githubUser("dev-old"))).toEqual({
+			why: "Opening one needs old, which is offline.",
+			signIn: null,
+		});
+		expect(block("owner/repo", githubUser("dev-mac"))).toBeNull();
+		expect(block(null)).toBeNull();
 	});
 });

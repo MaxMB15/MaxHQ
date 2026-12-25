@@ -9,7 +9,7 @@
 
 import { useState } from "react";
 
-import { useView } from "@/app/services";
+import { useSteadyView, useView } from "@/app/services";
 import { Switch } from "@/components/ui/switch";
 import { TaskActivity } from "@/tasks/activity";
 import { useTaskActions } from "@/tasks/actions";
@@ -180,7 +180,7 @@ export const SCHEDULED_TASKS_TERMS: readonly string[] = [
 /** The Scheduled tasks page. */
 export const ScheduledTasksSettingsPage = () => {
 	useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const groups = deviceTasks(view);
 	const [picked, setPicked] = useState<DeviceId | null>(null);
 	const shown = shownTaskDevice(view, picked);
@@ -216,7 +216,7 @@ export const ScheduledTasksSettingsPage = () => {
 						<button
 							type="button"
 							className={cn(PRIMARY, "ml-auto")}
-							onClick={() => setEditing({ task: null, home: null })}
+							onClick={() => setEditing({ task: null, home: shown })}
 						>
 							{translate("New task")}
 						</button>

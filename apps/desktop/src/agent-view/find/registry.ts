@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The agent views, and the terminals in them, a find shortcut can open
-// find in. Each says where it sits in the page, and the shortcut picks the
+// The views a find shortcut can open find in: the agents', the terminals in
+// them and the Changes panes. Each says where it sits in the page, and the shortcut picks the
 // innermost one focus is in, then the outermost one in the active pane.
 
 type Finder = {
@@ -14,8 +14,8 @@ type Finder = {
 const finders = new Set<Finder>();
 
 /**
- * Lets the find shortcut open find in the agent view, or the terminal when
- * `terminal` is set, at `element`. Returns the undo.
+ * Lets the find shortcut open find in the view at `element`, which is a
+ * terminal when `terminal` is set. Returns the undo.
  */
 export const registerFinder = (
 	element: Element,
@@ -32,11 +32,12 @@ export const registerFinder = (
 /**
  * The call that opens find for the find shortcut: in the innermost view
  * that holds focus, such as a terminal in an agent view, else the
- * outermost one in the active pane, else the only outermost one. Null
- * when there's no such view.
+ * outermost one in the active pane, else the only outermost one. A view in
+ * a background tab is out of the page, and find never opens where you can't
+ * see it. Null when there's no such view.
  */
 export const finderFor = (focus: Element | null, pane: Element | null): (() => void) | null => {
-	const all = [...finders];
+	const all = [...finders].filter((finder) => finder.element.isConnected);
 	const inside = (outer: Finder, inner: Finder) =>
 		outer !== inner && outer.element.contains(inner.element);
 	const holding = focus ? all.filter((finder) => finder.element.contains(focus)) : [];

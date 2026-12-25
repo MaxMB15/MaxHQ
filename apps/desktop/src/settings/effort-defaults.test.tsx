@@ -42,7 +42,7 @@ const rows = (protocol: number, onSave = vi.fn(), claude: string | null = "max")
 			name="Mac"
 			live
 			shown={{ claude_effort: claude, codex_effort: null }}
-			note={null}
+			noteFor={() => null}
 			onSave={onSave}
 		/>
 	);
@@ -58,7 +58,7 @@ describe("effort defaults", () => {
 		expect(slider).toHaveAttribute("aria-valuetext", "Max");
 
 		fireEvent.keyDown(slider, { key: "Home" });
-		expect(onSave).toHaveBeenCalledWith({ claude_effort: "low" });
+		expect(onSave).toHaveBeenCalledWith("claude_effort", { claude_effort: "low" });
 	});
 
 	it("shows the level agents start at before one is picked", () => {

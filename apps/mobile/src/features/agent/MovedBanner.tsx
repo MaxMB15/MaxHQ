@@ -3,15 +3,14 @@
 
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { StyleSheet, Text, View } from "react-native";
 
 import { movedBanner } from "@maxhq/shared/agent-view/move-agent";
 import type { Agent } from "@maxhq/shared/bindings";
 import { useI18n } from "@maxhq/shared/i18n";
 
 import type { Screens } from "../../navigation";
-import { useView } from "../../services";
-import { color, radius, size } from "../../theme";
+import { useSteadyView } from "../../services";
+import { BannerBar, BannerCard } from "../../ui/BannerCard";
 import { Button } from "../../ui/Button";
 
 /**
@@ -22,37 +21,26 @@ import { Button } from "../../ui/Button";
 export const MovedBanner = ({ agent, way }: { agent: Agent; way: "to" | "from" }) => {
 	const { t } = useI18n();
 	const navigation = useNavigation<NativeStackNavigationProp<Screens>>();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const banner = movedBanner(view, agent);
 	if (banner?.way !== way) return null;
 	const { other } = banner;
 	const box = (
-		<View style={styles.box} accessibilityLabel={banner.title}>
-			<Text style={styles.title}>{banner.title}</Text>
-			<Text style={styles.body}>{banner.detail}</Text>
-			{other ? (
-				<Button
-					label={way === "to" ? t("Open") : t("Open the old agent")}
-					tone={way === "to" ? "primary" : "secondary"}
-					small
-					onPress={() => navigation.navigate("Agent", { agent: other })}
-				/>
-			) : null}
-		</View>
+		<BannerCard
+			label={banner.title}
+			title={banner.title}
+			body={banner.detail}
+			foot={
+				other ? (
+					<Button
+						label={way === "to" ? t("Open") : t("Open the old agent")}
+						tone={way === "to" ? "primary" : "secondary"}
+						small
+						onPress={() => navigation.navigate("Agent", { agent: other })}
+					/>
+				) : null
+			}
+		/>
 	);
-	return way === "to" ? <View style={styles.bar}>{box}</View> : box;
+	return way === "to" ? <BannerBar>{box}</BannerBar> : box;
 };
-
-const styles = StyleSheet.create({
-	bar: { backgroundColor: color.background, paddingHorizontal: 10, paddingVertical: 8 },
-	box: {
-		borderColor: color.input,
-		borderWidth: StyleSheet.hairlineWidth,
-		borderRadius: radius.lg,
-		backgroundColor: color.card,
-		padding: 12,
-		gap: 6,
-	},
-	title: { color: color.foregroundStrong, fontSize: size.small, fontWeight: "600" },
-	body: { color: color.mutedForeground, fontSize: size.meta, lineHeight: 17 },
-});

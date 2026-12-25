@@ -10,7 +10,7 @@ import { useI18n } from "@maxhq/shared/i18n";
 import type { ReactNode } from "react";
 
 import { goToWaiting, openAgent, openNextWaiting } from "@/app/open-agent";
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { panesOf } from "@/layout/panes";
 import { ariaKeys, keyHint, SHORTCUTS, type Shortcut } from "@/layout/shortcuts";
 import { cn } from "@/lib/utils";
@@ -68,7 +68,7 @@ export const NoPane = () => {
 	const { t } = useI18n();
 
 	const services = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const panes = panesOf(services);
 	const waiting = needsYou(view).slice(0, SHOWN);
 	const closed = panes

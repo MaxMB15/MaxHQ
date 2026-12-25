@@ -41,6 +41,15 @@ describe("the find shortcut's target", () => {
 		expect(finderFor(null, null)).toBe(inAgent);
 	});
 
+	it("never opens find in a view behind another tab", () => {
+		const { pane } = setup();
+		const changes = document.createElement("div");
+		document.body.append(changes);
+		// A pane in a background tab leaves the page.
+		pane.remove();
+		expect(finderFor(document.body, changes)).toBeNull();
+	});
+
 	it("knows when focus is in a terminal, and nowhere else", () => {
 		const { input, composer } = setup();
 		expect(inTerminal(input)).toBe(true);

@@ -19,7 +19,6 @@
 // whether the app may add that one line.
 
 import { Dialog } from "@base-ui/react/dialog";
-import { Menu } from "@base-ui/react/menu";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	ChevronDown,
@@ -30,14 +29,13 @@ import {
 	SquareTerminal,
 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { useStore } from "zustand";
 
 import { useServices, useSteadyView, useView } from "@/app/services";
 import { panesOf } from "@/layout/panes";
 import { keyHint, SHORTCUTS } from "@/layout/shortcuts";
 import { useTerminalActions } from "@/terminal";
 import { CopyButton } from "@/components/copy-button";
-import { MENU_ITEM, MENU_POPUP } from "@/composer";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { PRIMARY, SECONDARY } from "@/settings/controls";
 import { BACKDROP, POPUP, Title } from "@/workspaces/new-workspace";
 import type { AgentId, SshIncludeState, WorkspaceId } from "@maxhq/shared/bindings";
@@ -54,8 +52,7 @@ import { errorText } from "@maxhq/shared/timeline/store";
 import { linkForDevice } from "@maxhq/shared/view/select";
 
 import { useRow } from "@maxhq/shared/agent-view/context";
-import { editorPrefsOf, setLast } from "./editor-prefs";
-import { MENU_KEY } from "./run-menu";
+import { setLast, useDefaultEditor, useLastEditor } from "./editor-prefs";
 import { nameOf } from "@maxhq/shared/folders/path";
 import { viewerKind } from "@maxhq/shared/agent-view/viewer-files";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
@@ -104,7 +101,8 @@ export const useOpenIn = (workspace: WorkspaceId | undefined): OpenIn | null => 
 	const editors = useEditors()?.available;
 	const found = useView((s) => (workspace ? s.view.tables.workspace.get(workspace) : undefined));
 	const link = useView((s) => (found ? linkForDevice(s.view, found.device) : undefined));
-	const { last, fixed } = useStore(editorPrefsOf(services));
+	const last = useLastEditor();
+	const fixed = useDefaultEditor();
 	// A container's alias comes once it runs and its guest reports a host
 	// key, and a distro's follows its link's route and maxd, so the state is
 	// asked again when any of them changes.
@@ -208,8 +206,6 @@ const reachDetail = (reach: EditorReach): string | null => {
 	}
 };
 
-const LABEL = "text-[12.5px] font-[550]";
-const DETAIL = "text-[11px] text-muted-foreground";
 const MONO =
 	"max-h-[200px] overflow-auto rounded-[7px] border border-border bg-subpanel px-2.5 py-2 font-mono text-xs whitespace-pre text-foreground select-text";
 
@@ -432,29 +428,16 @@ const EditorItems = ({
 	const why = blocked(openIn.reach);
 	const detail = reachDetail(openIn.reach);
 	return editors.map((editor) => (
-		<Menu.Item
+		<MenuItem
 			key={editor.id}
+			icon={SquareArrowOutUpRight}
+			label={translate("Open in {{label}}", { label: editor.label })}
+			detail={detail}
 			disabled={why !== null}
 			onClick={() => choose(editor)}
-			className={MENU_ITEM}
-		>
-			<SquareArrowOutUpRight
-				aria-hidden
-				size={13}
-				strokeWidth={2}
-				className="shrink-0 text-secondary-foreground"
-			/>
-			<span className="flex min-w-0 flex-1 flex-col gap-px">
-				<span className={LABEL}>
-					{translate("Open in {{label}}", { label: editor.label })}
-				</span>
-				{detail ? <span className={cn(DETAIL, "truncate")}>{detail}</span> : null}
-			</span>
-		</Menu.Item>
+		/>
 	));
 };
-
-const POSITIONER = { side: "bottom", align: "end", sideOffset: 6, className: "z-[130]" } as const;
 
 /** The item that opens the agent's shell in the terminal panel. */
 const TerminalItem = ({ agent }: { agent: AgentId }) => {
@@ -463,32 +446,20 @@ const TerminalItem = ({ agent }: { agent: AgentId }) => {
 	const view = useSteadyView();
 	const place = runPlace(view, agent);
 	return (
-		<Menu.Item
+		<MenuItem
+			icon={SquareTerminal}
 			label={translate("Terminal")}
-			onClick={() => actions.openAgentShell(agent)}
-			className={MENU_ITEM}
-		>
-			<SquareTerminal
-				aria-hidden
-				size={13}
-				strokeWidth={2}
-				className="shrink-0 text-secondary-foreground"
-			/>
-			<span className="flex min-w-0 flex-1 flex-col gap-px">
-				<span className={LABEL}>{translate("Terminal")}</span>
-				{place ? (
-					<span className={cn(DETAIL, "truncate")}>
-						{translate("The agent's shell, in {{folder}} on {{device}}", {
+			detail={
+				place
+					? translate("The agent's shell, in {{folder}} on {{device}}", {
 							folder: place.folder,
 							device: place.deviceName,
-						})}
-					</span>
-				) : null}
-			</span>
-			<kbd aria-hidden className={MENU_KEY}>
-				{keyHint(SHORTCUTS.terminal)}
-			</kbd>
-		</Menu.Item>
+						})
+					: null
+			}
+			keys={keyHint(SHORTCUTS.terminal)}
+			onClick={() => actions.openAgentShell(agent)}
+		/>
 	);
 };
 
@@ -501,8 +472,8 @@ const PART =
 const TerminalOnly = ({ agent, labelClassName }: { agent: AgentId; labelClassName?: string }) => {
 	useI18n();
 	return (
-		<Menu.Root>
-			<Menu.Trigger
+		<Menu>
+			<MenuTrigger
 				aria-label={translate("Open in")}
 				className={cn(
 					SPLIT,
@@ -513,15 +484,11 @@ const TerminalOnly = ({ agent, labelClassName }: { agent: AgentId; labelClassNam
 				<SquareArrowOutUpRight aria-hidden size={11} strokeWidth={2} />
 				<span className={labelClassName}>{translate("Open in")}</span>
 				<ChevronDown aria-hidden size={11} strokeWidth={2.2} />
-			</Menu.Trigger>
-			<Menu.Portal>
-				<Menu.Positioner {...POSITIONER}>
-					<Menu.Popup className={cn(MENU_POPUP, "w-[260px]")}>
-						<TerminalItem agent={agent} />
-					</Menu.Popup>
-				</Menu.Positioner>
-			</Menu.Portal>
-		</Menu.Root>
+			</MenuTrigger>
+			<MenuPopup align="end">
+				<TerminalItem agent={agent} />
+			</MenuPopup>
+		</Menu>
 	);
 };
 
@@ -589,8 +556,8 @@ export const OpenInButton = ({
 			{others.length > 0 || terminal ? (
 				<>
 					<span aria-hidden className="w-px bg-track" />
-					<Menu.Root>
-						<Menu.Trigger
+					<Menu>
+						<MenuTrigger
 							aria-label={translate("Choose editor")}
 							className={cn(
 								PART,
@@ -598,23 +565,17 @@ export const OpenInButton = ({
 							)}
 						>
 							<ChevronDown aria-hidden size={11} strokeWidth={2.2} />
-						</Menu.Trigger>
-						<Menu.Portal>
-							<Menu.Positioner {...POSITIONER}>
-								<Menu.Popup className={cn(MENU_POPUP, "w-[240px]")}>
-									<EditorItems
-										openIn={openIn}
-										editors={others}
-										choose={(editor) => choose(editor, at)}
-									/>
-									{terminal && others.length > 0 ? (
-										<Menu.Separator className="mx-1 my-[5px] h-px bg-border" />
-									) : null}
-									{terminal ? <TerminalItem agent={terminal} /> : null}
-								</Menu.Popup>
-							</Menu.Positioner>
-						</Menu.Portal>
-					</Menu.Root>
+						</MenuTrigger>
+						<MenuPopup align="end">
+							<EditorItems
+								openIn={openIn}
+								editors={others}
+								choose={(editor) => choose(editor, at)}
+							/>
+							{terminal && others.length > 0 ? <MenuSeparator /> : null}
+							{terminal ? <TerminalItem agent={terminal} /> : null}
+						</MenuPopup>
+					</Menu>
 				</>
 			) : null}
 			{dialog}
@@ -646,22 +607,18 @@ export const OpenInMenu = ({
 	if (!openIn) return null;
 	return (
 		<>
-			<Menu.Root>
-				<Menu.Trigger
+			<Menu>
+				<MenuTrigger
 					aria-label={translate("More for {{name}}", { name: name })}
 					title={translate("More")}
 					className="grid size-6 shrink-0 place-items-center rounded-[5px] text-muted-foreground outline-none hover:bg-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-border data-popup-open:text-foreground"
 				>
 					<Ellipsis aria-hidden size={14} strokeWidth={2.2} />
-				</Menu.Trigger>
-				<Menu.Portal>
-					<Menu.Positioner {...POSITIONER}>
-						<Menu.Popup className={cn(MENU_POPUP, "w-[260px]")}>
-							<EditorItems openIn={openIn} editors={openIn.editors} choose={choose} />
-						</Menu.Popup>
-					</Menu.Positioner>
-				</Menu.Portal>
-			</Menu.Root>
+				</MenuTrigger>
+				<MenuPopup align="end">
+					<EditorItems openIn={openIn} editors={openIn.editors} choose={choose} />
+				</MenuPopup>
+			</Menu>
 			{dialog}
 		</>
 	);
@@ -810,8 +767,8 @@ const ShowFileButton = ({ agent, path, line }: FileAt) => {
 				<Eye size={12} strokeWidth={1.9} aria-hidden />
 			</button>
 			{openIn && editors.length > 0 ? (
-				<Menu.Root>
-					<Menu.Trigger
+				<Menu>
+					<MenuTrigger
 						aria-label={translate("Open {{name}} in an editor", { name: name })}
 						title={failure ?? translate("Open in an editor")}
 						className={cn(
@@ -825,22 +782,18 @@ const ShowFileButton = ({ agent, path, line }: FileAt) => {
 						) : (
 							<ChevronDown size={11} strokeWidth={2.2} aria-hidden />
 						)}
-					</Menu.Trigger>
-					<Menu.Portal>
-						<Menu.Positioner {...POSITIONER}>
-							<Menu.Popup className={cn(MENU_POPUP, "w-[240px]")}>
-								<EditorItems
-									openIn={openIn}
-									editors={editors}
-									choose={(editor) => {
-										setFailure(null);
-										choose(editor, { path, line });
-									}}
-								/>
-							</Menu.Popup>
-						</Menu.Positioner>
-					</Menu.Portal>
-				</Menu.Root>
+					</MenuTrigger>
+					<MenuPopup align="end">
+						<EditorItems
+							openIn={openIn}
+							editors={editors}
+							choose={(editor) => {
+								setFailure(null);
+								choose(editor, { path, line });
+							}}
+						/>
+					</MenuPopup>
+				</Menu>
 			) : null}
 			{dialog}
 		</>

@@ -16,6 +16,7 @@ import { shallow } from "zustand/shallow";
 
 import { useViewKept } from "@/app/kept";
 import { type Services, useServices, useUi } from "@/app/services";
+import { MenuItem, RightClickMenu } from "@/components/ui/menu";
 import { requestConfirm } from "@/components/confirm";
 import { RenameInput } from "@/components/rename-input";
 import { paneId } from "@/layout/pane-id";
@@ -34,7 +35,7 @@ import { addVisualToNote } from "@/visuals/add-to-note";
 import { Chevron } from "./agent-row";
 import { pressNote } from "./drag";
 import { noticesOf } from "./notices";
-import { MenuItem, NewNoteItem, RightClickMenu } from "./project-menu";
+import { NewNoteItem } from "./project-menu";
 
 const ROW =
 	"flex h-6 w-full shrink-0 items-center gap-2 rounded-md pr-2 text-left text-[12.5px] text-secondary-foreground hover:bg-accent hover:text-foreground";
@@ -152,6 +153,7 @@ const NoteItem = ({
 					<MenuItem
 						icon={Trash2}
 						label={t("Delete…")}
+						danger
 						onClick={() => void askToDelete(services, project, row)}
 					/>
 				</>

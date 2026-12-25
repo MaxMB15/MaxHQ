@@ -9,17 +9,27 @@
 // stream, newer than the one it held. Then the next one starts. The Mac and
 // the phone both run it from here and only draw it their own way.
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { DeviceId, ForgeHostSetup, SignInId, Timestamp } from "../bindings";
+import type { DeviceId, ForgeHostSetup, Timestamp } from "../bindings";
 import type { ActionResult, DataSource } from "../data/source";
 import { t } from "../i18n";
 import { useNow } from "../lib/clock";
-import { errorText } from "../timeline/store";
 import { all, type ViewState } from "../view/replica";
 
+import {
+	CODE_CHECK_MS,
+	type CodeAnswer,
+	type CodeFailed,
+	codeFrom,
+	codeShown,
+	type CodeShown,
+	type DeviceCode,
+	useCodeCheck,
+} from "./device-code";
+
 /** How often a waiting sign-in asks its device whether GitLab refused it. */
-export const GITLAB_CHECK_MS = 2000;
+export const GITLAB_CHECK_MS = CODE_CHECK_MS;
 
 /**
  * When `device` stored its own sign-in to `host`, or null when it holds
@@ -40,66 +50,26 @@ export const signedInAt = (view: ViewState, device: DeviceId, host: string): Tim
 };
 
 /** Whether the device a code waits on stored a newer sign-in to `host` since. */
-const signedInSince = (view: ViewState, code: GitlabCode, host: string): boolean => {
+const signedInSince = (view: ViewState, code: DeviceCode, host: string): boolean => {
 	const at = signedInAt(view, code.device, host);
 	return at !== null && at !== code.before;
 };
 
-/** A code waiting to be entered on the host. */
-export type GitlabCode = {
-	readonly device: DeviceId;
-	readonly signIn: SignInId;
-	readonly userCode: string;
-	readonly verificationUri: string;
-	readonly expiresAt: Timestamp;
-	/** When the device stored the sign-in to the host it held before, if it held one. */
-	readonly before: Timestamp | null;
-};
-
-/** What a device's answer to a begin comes to: a code to enter, or why not. */
-export type GitlabStarted =
-	| { readonly state: "waiting"; readonly code: GitlabCode }
-	| { readonly state: "failed"; readonly device: DeviceId; readonly reason: string };
-
 /**
- * What the device's answer to a begin means. The app opens the page the
- * device names, so it has to be on the host you're signing in to.
+ * What the device's answer to a begin means. The page it names has to be on
+ * the host you're signing in to.
  */
 export const gitlabStartedFrom = (
 	result: ActionResult,
 	device: DeviceId,
 	host: string,
 	before: Timestamp | null
-): GitlabStarted => {
-	if (result.status === "error")
-		return { state: "failed", device, reason: errorText(result.error) };
-	if (result.data.status === "device_code") {
-		const code = result.data;
-		if (!onHost(code.verification_uri, host)) {
-			return {
-				state: "failed",
-				device,
-				reason: t("The device named a page that isn't on {{host}}.", {
-					host: host.toLowerCase(),
-				}),
-			};
-		}
-		return {
-			state: "waiting",
-			code: {
-				device,
-				signIn: code.sign_in,
-				userCode: code.user_code,
-				verificationUri: code.verification_uri,
-				expiresAt: code.expires_at,
-				before,
-			},
-		};
-	}
-	const reason =
-		result.data.status === "refused" ? result.data.reason : t("The device didn't give a code.");
-	return { state: "failed", device, reason };
-};
+): CodeAnswer =>
+	codeFrom(result, device, before, (page) =>
+		onHost(page, host)
+			? null
+			: t("The device named a page that isn't on {{host}}.", { host: host.toLowerCase() })
+	);
 
 /** An https address's host, with any port after it. */
 const HTTPS_HOST = /^https:\/\/([^/:?#@\s]+)(?::\d{1,5})?(?:[/?#]\S*)?$/u;
@@ -112,20 +82,10 @@ const onHost = (url: string, host: string): boolean =>
 export type GitlabSignInState =
 	| { readonly state: "idle" }
 	| { readonly state: "starting"; readonly device: DeviceId }
-	/** Waiting for you to enter `userCode` at `verificationUri`. */
-	| {
-			readonly state: "waiting";
-			readonly device: DeviceId;
-			readonly userCode: string;
-			readonly verificationUri: string;
-			readonly expiresAt: Timestamp;
-	  }
+	| CodeShown
 	/** Every device you picked holds a sign-in now. */
 	| { readonly state: "done"; readonly devices: readonly DeviceId[] }
-	/** A code ran out with no sign-in. Try again starts that device again. */
-	| { readonly state: "expired"; readonly device: DeviceId }
-	/** A device wouldn't start one, or GitLab turned it down. */
-	| { readonly state: "failed"; readonly device: DeviceId; readonly reason: string };
+	| CodeFailed;
 
 /** The host, its setup and the devices a run signs in, with how far it got. */
 type Run = {
@@ -137,7 +97,7 @@ type Run = {
 	readonly done: readonly DeviceId[];
 	readonly step:
 		| { readonly state: "starting"; readonly device: DeviceId }
-		| GitlabStarted
+		| CodeAnswer
 		| { readonly state: "done" };
 };
 
@@ -151,15 +111,13 @@ export const gitlabStateOf = (run: Run | null, view: ViewState, now: number): Gi
 	const { step } = run;
 	if (step.state === "done") return { state: "done", devices: run.done };
 	if (step.state !== "waiting") return step;
-	const { device, userCode, verificationUri, expiresAt } = step.code;
 	if (signedInSince(view, step.code, run.host)) {
 		const next = run.left[1];
 		return next === undefined
-			? { state: "done", devices: [...run.done, device] }
+			? { state: "done", devices: [...run.done, step.code.device] }
 			: { state: "starting", device: next };
 	}
-	if (now >= expiresAt) return { state: "expired", device };
-	return { state: "waiting", device, userCode, verificationUri, expiresAt };
+	return codeShown(step.code, now);
 };
 
 /** The calls a GitLab sign-in makes. */
@@ -235,22 +193,16 @@ export const useGitlabSignIn = (source: GitlabSignInSource, view: ViewState) => 
 
 	const waitingOn =
 		state.state === "waiting" && run?.step.state === "waiting" ? run.step.code : null;
-	useEffect(() => {
-		if (!waitingOn) return;
-		const { device, signIn } = waitingOn;
-		const timer = setInterval(() => {
-			void source.checkForgeSignIn(device, signIn).then((result) => {
-				if (result.status !== "ok" || result.data.status !== "refused") return;
-				const reason = result.data.reason;
-				setRun((current) =>
-					current?.step.state === "waiting" && current.step.code.signIn === signIn
-						? { ...current, step: { state: "failed", device, reason } }
-						: current
-				);
-			});
-		}, GITLAB_CHECK_MS);
-		return () => clearInterval(timer);
-	}, [source, waitingOn]);
+	const refused = useCallback(
+		({ device, signIn }: DeviceCode, reason: string) =>
+			setRun((current) =>
+				current?.step.state === "waiting" && current.step.code.signIn === signIn
+					? { ...current, step: { state: "failed", device, reason } }
+					: current
+			),
+		[]
+	);
+	useCodeCheck(waitingOn, source.checkForgeSignIn, refused);
 
 	/** Signs `devices` in to `host` with `setup`, in that order. */
 	const begin = (host: string, setup: ForgeHostSetup, devices: readonly DeviceId[]) =>

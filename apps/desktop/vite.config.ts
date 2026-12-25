@@ -178,6 +178,9 @@ export default defineConfig({
 			),
 		},
 	},
+	// The words of a language are half a megabyte, which reads faster as JSON
+	// than as a script.
+	json: { stringify: true },
 	build: {
 		rollupOptions: {
 			input: {

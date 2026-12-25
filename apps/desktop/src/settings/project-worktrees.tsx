@@ -8,7 +8,7 @@
 // apart from the project's other settings, and maxd says in words what it
 // won't keep.
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import type { DeviceId, ProjectId } from "@maxhq/shared/bindings";
@@ -36,7 +36,7 @@ const SUB = "text-xs text-muted-foreground";
 export const ProjectWorktrees = ({ project, device }: { project: ProjectId; device: DeviceId }) => {
 	useI18n();
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(5000);
 	const name = deviceName(view, device);
 	const live = isLive(view, device, now);

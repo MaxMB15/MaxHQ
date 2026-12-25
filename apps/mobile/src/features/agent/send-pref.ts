@@ -5,31 +5,20 @@
 // Steer. It stays in a file in the app's documents, as the dispatcher's
 // settings do.
 
-import { File, Paths } from "expo-file-system";
-import { createStore } from "zustand";
-
 import { type BusySend, busySendOf } from "@maxhq/shared/composer/send";
+import { keptPref } from "@maxhq/shared/lib/kept-pref";
 
-const kept = () => new File(Paths.document, "busy-send.txt");
+import { documentStorage } from "../../platform/storage";
 
-const load = (): BusySend => {
-	try {
-		const file = kept();
-		return busySendOf(file.exists ? file.textSync().trim() : null);
-	} catch {
-		return busySendOf(null);
-	}
-};
+const pref = keptPref<{ readonly pick: BusySend }>({
+	storage: documentStorage("busy-send.txt"),
+	read: (text) => ({ pick: busySendOf(text?.trim() ?? null) }),
+	write: ({ pick }) => pick,
+	what: () => "what the send button does",
+});
 
 /** This phone's pick. */
-export const busySendPref = createStore<{ readonly pick: BusySend }>(() => ({ pick: load() }));
+export const busySendPref = pref.store;
 
 /** Keeps the pick. */
-export const keepBusySend = (pick: BusySend) => {
-	busySendPref.setState({ pick });
-	try {
-		kept().write(pick);
-	} catch {
-		// Kept for this run only; the next launch queues again.
-	}
-};
+export const keepBusySend = (pick: BusySend) => pref.set({ pick });

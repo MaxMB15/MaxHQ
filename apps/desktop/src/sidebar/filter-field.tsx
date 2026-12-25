@@ -2,10 +2,12 @@
 // Copyright (c) 2026 Max Boksem
 
 // The field at the top of the agents that filters them as you type. Enter
-// opens the first agent shown, Esc clears it, and a second Esc leaves it.
+// opens the first agent shown, Esc clears it, and a second Esc leaves it for
+// the pane you were in.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
+import { focusActivePane } from "@/agent-view/pane-focus";
 import { useServices } from "@/app/services";
 import { ariaKeys, keyHint, SHORTCUTS } from "@/layout/shortcuts";
 import { cn } from "@/lib/utils";
@@ -45,8 +47,9 @@ export const FilterField = () => {
 				if (e.key !== "Escape") return;
 				// One Esc does one thing, so it doesn't also end a selection.
 				e.preventDefault();
-				if (query !== "") setFilter(services, "");
-				else e.currentTarget.blur();
+				if (query !== "") return setFilter(services, "");
+				e.currentTarget.blur();
+				focusActivePane(services);
 			}}
 			className={cn(FIELD, "mx-1 mb-1.5 h-7 w-auto shrink-0 text-xs")}
 		/>

@@ -11,7 +11,7 @@
 
 import { useState } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { CopyButton } from "@/components/copy-button";
 import type { AccountId, DeviceId } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -38,7 +38,7 @@ import { t as translate, useI18n } from "@maxhq/shared/i18n";
 const Send = ({ device }: { device?: DeviceId }) => {
 	useI18n();
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(5000);
 	const logins = macAccounts(view, "claude");
 	const targets = loginTargets(view, now).map((t) =>
@@ -167,7 +167,7 @@ export const CLAUDE_LOGIN_TERMS: readonly string[] = [
  */
 export const ClaudeLogin = ({ device }: { device?: DeviceId }) => {
 	useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(5000);
 	return (
 		<div className="flex flex-col gap-[18px]">

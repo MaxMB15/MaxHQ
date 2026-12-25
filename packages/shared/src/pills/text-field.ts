@@ -52,6 +52,8 @@ export const tokensOf = (
 				return middleTruncate(oneLine(pill.command));
 			case "session":
 				return t("Agent shell");
+			case "snippet":
+				return middleTruncate(pill.title);
 		}
 	};
 };

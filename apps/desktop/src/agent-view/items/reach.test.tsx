@@ -111,7 +111,9 @@ const sent = (label: string) => ({
 	answers: [{ id: REACH_QUESTION, values: [label] }],
 });
 
-const buttons = () => screen.getAllByRole("button").map((button) => button.textContent);
+// Each button's words, less the number that picks it.
+const buttons = () =>
+	screen.getAllByRole("button").map((button) => button.textContent?.replace(/^\d/, ""));
 
 describe("the reach card", () => {
 	it("offers Allow once, Always and Deny for an agent you named", () => {

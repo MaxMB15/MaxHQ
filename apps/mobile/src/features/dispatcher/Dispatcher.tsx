@@ -66,7 +66,7 @@ import { attentionOf, deviceName } from "@maxhq/shared/view/select";
 
 import { useBackPress } from "../../platform/back";
 import { shownDispatcher } from "../../push/PushSetup";
-import { type Services, useServices, useView } from "../../services";
+import { type Services, useServices, useSteadyView, useView } from "../../services";
 import { color, radius, size, tint, TOUCH } from "../../theme";
 import { Button } from "../../ui/Button";
 import { Chevron } from "../../ui/Icon";
@@ -176,7 +176,7 @@ export const Dispatcher = ({
 	const flow = flowOf(services);
 	const state = useStore(flow.store);
 	const prefs = useStore(dispatcherPrefs);
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const [open, setOpen] = useState(false);
 	// Whether the sheet is on screen: open, dragged, or sliding shut.
 	const [live, setLive] = useState(false);
@@ -523,7 +523,7 @@ const Conversation = ({ agent, device }: { agent: Agent; device: string }) => {
 const PlanItems = ({ plan, lets }: { plan: Plan; lets: boolean }) => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const [opened, setOpened] = useState<ReadonlySet<number>>(() => new Set());
 	const onToggle = (index: number) => setOpened(toggled(opened, index));
 	return (
@@ -575,7 +575,7 @@ const PlanItems = ({ plan, lets }: { plan: Plan; lets: boolean }) => {
 const Results = ({ run, onOpenAgent }: { run: PlanRun; onOpenAgent: (agent: AgentId) => void }) => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const rows = resultRows(view, run.plan, run.results);
 	return (
 		<View style={styles.section} accessibilityLabel={t("Plan results")}>

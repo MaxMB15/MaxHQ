@@ -14,56 +14,33 @@
 
 import { formatNumber, useI18n } from "@maxhq/shared/i18n";
 
-import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { formatBytes } from "@maxhq/shared/agent-view/format";
-import type { DeviceId } from "@maxhq/shared/bindings";
-import { copySize } from "@maxhq/shared/copy/defaults";
 import type { CopiedProject, IgnoredFile } from "@maxhq/shared/data/source";
-import { useNow } from "@maxhq/shared/lib/clock";
 import { sentence } from "@maxhq/shared/status/format";
-import { all } from "@maxhq/shared/view/replica";
 import { deviceName } from "@maxhq/shared/view/select";
 import {
 	checkoutOf,
 	containerHint,
-	type CopyChoices,
 	copyLanded,
-	firstChoices,
-	planCopy,
 	projectsToCopy,
 	sourceChoices,
 	targetChoices,
 } from "@maxhq/shared/workspaces/copy";
 import {
-	allOrNone,
 	allTicked,
 	COPY_KINDS,
-	copyBlocked,
-	type CopyFormChoices,
 	type CopyRequest,
-	type CopyRun,
 	copyTitle,
 	kindLabel,
-	listedFiles,
-	type ListingFor,
-	listsIgnored,
-	loadListing,
-	openingChoices,
-	runCopy,
-	shownListing,
 	type StartedCopy,
-	tickedFor,
-	tickedPaths,
 	tickedText,
-	type TicksFor,
 	transferPercent,
 	transferText,
-	withTick,
 } from "@maxhq/shared/workspaces/copy-form";
-import { keepMissed } from "@maxhq/shared/workspaces/missed";
-import { cloneOf, isLive } from "@maxhq/shared/workspaces/state";
+import { cloneOf } from "@maxhq/shared/workspaces/state";
+import { useCopyForm } from "@maxhq/shared/workspaces/use-copy-form";
 
 import type { ScreenProps } from "../../navigation";
 import { useServices, useView } from "../../services";
@@ -267,59 +244,24 @@ const Form = ({ request, close }: { request: CopyRequest; close: () => void }) =
 	const { t } = useI18n();
 
 	const services = useServices();
-	const { source } = services;
 	const view = useView((s) => s.view);
-	const now = useNow(5000);
-	const live = (id: DeviceId) => isLive(view, id, now);
-	const [choices, setChoices] = useState<CopyFormChoices>(() =>
-		openingChoices(view, request, live)
-	);
-	const [listing, setListing] = useState<ListingFor>({
-		for: null,
-		listing: { state: "loading" },
-	});
-	const [ticks, setTicks] = useState<TicksFor>({ for: null, ticked: new Set() });
-	const [started, setStarted] = useState<StartedCopy | null>(null);
-
-	const from = choices.from ? view.tables.workspace.get(choices.from) : undefined;
-	const fromDevice = from?.device ?? null;
-	const lists = listsIgnored(view, choices.from);
-	const letsTarget = useLetsPhone(choices.device);
+	const form = useCopyForm(services, view, request);
+	const fields = form.started ? null : form;
+	const fromDevice = fields?.from?.device ?? null;
+	const letsTarget = useLetsPhone(fields?.choices.device ?? null);
 	const letsSource = useLetsPhone(fromDevice);
 
-	// The list follows the checkout picked. A device whose maxd predates
-	// copies can't list, so only the repo goes.
-	useEffect(() => {
-		const id = choices.from;
-		if (!id || !lists) return;
-		let current = true;
-		void loadListing(source, id).then((listing) => {
-			if (current) setListing({ for: id, listing });
-		});
-		return () => {
-			current = false;
-		};
-	}, [source, choices.from, lists]);
-
-	if (started) {
-		return <Progress started={started} onBack={() => setStarted(null)} close={close} />;
+	if (form.started) {
+		return <Progress started={form.started} onBack={form.back} close={close} />;
 	}
 
+	const { choices, set, live, from, shown, files, ticked, size: sized, tick, tickAll } = form;
+	const { blocked } = form;
 	const chosen = choices.project ? view.tables.project.get(choices.project) : undefined;
-	const shown = shownListing(view, choices.from, listing);
-	const files = listedFiles(shown);
-	const ticked = tickedFor(choices.from, ticks, files);
-	const sized = copySize(files, ticked);
-	const plan = planCopy(view, choices, live);
-	const blocked = copyBlocked(plan, shown, sized);
 	const gates = copyGates(choices.device, fromDevice, sized.files);
 	const lets = { target: letsTarget, source: letsSource };
 	const open = gatesOpen(gates, lets);
 	const closed = closedGates(view, gates, lets);
-
-	const set = (change: Partial<CopyChoices>) => setChoices((c) => ({ ...c, ...change }));
-	const tick = (path: string, on: boolean) =>
-		setTicks({ for: choices.from, ticked: withTick(ticked, path, on) });
 
 	const pickProject = () =>
 		choose(
@@ -330,12 +272,7 @@ const Form = ({ request, close }: { request: CopyRequest; close: () => void }) =
 						? `${option.label}: ${option.detail}`
 						: option.label,
 				disabled: option.disabled || option.value === choices.project,
-				pick: () =>
-					setChoices((c) => ({
-						...c,
-						project: option.value,
-						...firstChoices(view, option.value, { device: c.device }, live),
-					})),
+				pick: () => form.pickProject(option.value),
 			}))
 		);
 	const pickSource = () =>
@@ -365,17 +302,6 @@ const Form = ({ request, close }: { request: CopyRequest; close: () => void }) =
 				pick: () => set({ kind }),
 			}))
 		);
-
-	const start = async () => {
-		if (!plan.ok || blocked || !open || !choices.from) return;
-		const paths = tickedPaths(files, ticked);
-		const before = new Set(all(view, "workspace").map((w) => w.id));
-		const begun: Omit<StartedCopy, "run"> = { plan, before, files: paths.length };
-		const placed = await runCopy(source, choices.from, plan, paths, (run: CopyRun) =>
-			setStarted({ ...begun, run })
-		);
-		keepMissed(source, services.view.getState().view, plan, before, placed);
-	};
 
 	return (
 		<ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -479,9 +405,7 @@ const Form = ({ request, close }: { request: CopyRequest; close: () => void }) =
 								label={allTicked(files, sized) ? t("None") : t("All")}
 								tone="link"
 								small
-								onPress={() =>
-									setTicks({ for: choices.from, ticked: allOrNone(files, sized) })
-								}
+								onPress={tickAll}
 							/>
 						</>
 					) : null}
@@ -548,7 +472,7 @@ const Form = ({ request, close }: { request: CopyRequest; close: () => void }) =
 						tone="primary"
 						grow={1}
 						disabled={blocked !== null || !open}
-						onPress={() => void start()}
+						onPress={() => void form.start()}
 					/>
 				</Buttons>
 				{open ? null : (

@@ -17,7 +17,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import type {
 	DeviceId,
 	MergeMethod,
@@ -69,7 +69,11 @@ export const useBranches = (project: ProjectId | undefined) => {
 	});
 };
 
-/** One PR in full, read on `device`. */
+// How often an open PR that shows is read again, so Merge knows of a check
+// that failed or a review that came in since.
+const OPEN_EVERY_MS = 60_000;
+
+/** One PR in full, read on `device`, and again while it's open and shows. */
 export const usePull = (device: DeviceId | undefined, key: PullKey | undefined) => {
 	const { source } = useServices();
 	return useQuery({
@@ -77,6 +81,8 @@ export const usePull = (device: DeviceId | undefined, key: PullKey | undefined) 
 		queryFn: async () =>
 			readOf(await source.getPull(device!, key!.repo, key!.number, key!.host), "pull").pull,
 		enabled: device !== undefined && key !== undefined,
+		refetchInterval: ({ state }) =>
+			state.data?.summary.pull.state === "open" ? OPEN_EVERY_MS : false,
 	});
 };
 
@@ -162,6 +168,6 @@ export const useApprovePull = () => {
  */
 export const useGithubSignIn = () => {
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	return useGithubSignInOn(source, view);
 };

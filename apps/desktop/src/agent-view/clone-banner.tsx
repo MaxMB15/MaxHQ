@@ -8,7 +8,7 @@
 // the clone is done.
 
 import { Download, FileX } from "lucide-react";
-import { useState } from "react";
+import { useCallback } from "react";
 
 import { useServices, useView } from "@/app/services";
 import type { WorkspaceId } from "@maxhq/shared/bindings";
@@ -18,7 +18,7 @@ import { sentence } from "@maxhq/shared/status/format";
 import { dismissMissed, missedTitle, useMissed } from "@maxhq/shared/workspaces/missed";
 import { cloneOf, cloneWording } from "@maxhq/shared/workspaces/state";
 
-import { failureOf, type SendState } from "@maxhq/shared/agent-view/answer";
+import { useSend } from "@maxhq/shared/agent-view/answer";
 import { Spinner } from "./icons";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
@@ -140,28 +140,25 @@ const Missed = ({
 	);
 };
 
+/** What a button does to the clone, and what it says when that got lost on the way. */
+type CloneStep = {
+	readonly call: (id: WorkspaceId) => Promise<ActionResult>;
+	readonly lost: string;
+};
+
+const notDone = ({ lost }: CloneStep): string => lost;
+
 /** The clone's state, with what you can do about it. */
 const Clone = ({ workspace, clone }: { workspace: WorkspaceId; clone: CloneState }) => {
 	useI18n();
 	const { source } = useServices();
-	const [state, setState] = useState<SendState>({ state: "idle" });
+	const [state, run] = useSend<CloneStep>(
+		useCallback(({ call }) => call(workspace), [workspace]),
+		notDone
+	);
 	const busy = state.state === "sending";
 	const { title, body } = cloneWording(clone);
 
-	const run = (action: (id: WorkspaceId) => Promise<ActionResult>, fallback: string) => {
-		setState({ state: "sending" });
-		action(workspace).then(
-			(result) => {
-				const failure = failureOf(result);
-				setState(failure ? { state: "failed", message: failure } : { state: "idle" });
-			},
-			(error: unknown) =>
-				setState({
-					state: "failed",
-					message: error instanceof Error ? error.message : fallback,
-				})
-		);
-	};
 	const spinner = busy ? (
 		<Spinner size={11} className="border-primary-foreground/30 border-t-primary-foreground" />
 	) : null;
@@ -179,7 +176,10 @@ const Clone = ({ workspace, clone }: { workspace: WorkspaceId; clone: CloneState
 						className={QUIET}
 						disabled={busy}
 						onClick={() =>
-							run(source.cancelClone, translate("Couldn't cancel the clone."))
+							run({
+								call: source.cancelClone,
+								lost: translate("Couldn't cancel the clone."),
+							})
 						}
 					>
 						{translate("Cancel")}
@@ -191,7 +191,10 @@ const Clone = ({ workspace, clone }: { workspace: WorkspaceId; clone: CloneState
 							className={QUIET}
 							disabled={busy}
 							onClick={() =>
-								run(source.removeClone, translate("Couldn't remove the folder."))
+								run({
+									call: source.removeClone,
+									lost: translate("Couldn't remove the folder."),
+								})
 							}
 						>
 							{translate("Remove")}
@@ -201,7 +204,10 @@ const Clone = ({ workspace, clone }: { workspace: WorkspaceId; clone: CloneState
 							className={LOUD}
 							disabled={busy}
 							onClick={() =>
-								run(source.retryClone, translate("Couldn't retry the clone."))
+								run({
+									call: source.retryClone,
+									lost: translate("Couldn't retry the clone."),
+								})
 							}
 						>
 							{spinner}

@@ -12,7 +12,7 @@
 // doesn't come back.
 
 import { Pause } from "lucide-react";
-import { useState } from "react";
+import { useCallback } from "react";
 
 import { useServices, useView } from "@/app/services";
 import { CopyButton } from "@/components/copy-button";
@@ -21,42 +21,29 @@ import { cn } from "@/lib/utils";
 import { agentOfAccount, signInCommand } from "@maxhq/shared/settings/acp-agents";
 import { deviceName } from "@maxhq/shared/view/select";
 
-import { failureOf, type SendState } from "@maxhq/shared/agent-view/answer";
+import { useSend } from "@maxhq/shared/agent-view/answer";
 import { resumeWording } from "@maxhq/shared/agent-view/resume";
 import { Spinner } from "./icons";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
 export { canResume } from "@maxhq/shared/agent-view/resume";
 
+const notResumed = (): string => translate("Couldn't resume the agent.");
+
 /** Over the composer of a stopped agent that MaxHQ holds, or one that needs a sign-in. */
 export const ResumeBanner = ({ agent }: { agent: Agent }) => {
 	useI18n();
 	const { source } = useServices();
-	const [state, setState] = useState<SendState>({ state: "idle" });
+	const [state, resume] = useSend<void>(
+		useCallback(() => source.continueHere(agent.id), [source, agent.id]),
+		notResumed
+	);
 	const account = useView((s) =>
 		agent.account ? s.view.tables.account.get(agent.account) : undefined
 	);
 	const definition = useView((s) => (account ? agentOfAccount(s.view, account) : undefined));
 	const where = useView((s) => (account ? deviceName(s.view, account.device) : ""));
 	const { signIn, title, body, methods } = resumeWording(agent, account, where);
-
-	const resume = () => {
-		setState({ state: "sending" });
-		source.continueHere(agent.id).then(
-			(result) => {
-				const failure = failureOf(result);
-				setState(failure ? { state: "failed", message: failure } : { state: "sent" });
-			},
-			(error: unknown) =>
-				setState({
-					state: "failed",
-					message:
-						error instanceof Error
-							? error.message
-							: translate("Couldn't resume the agent."),
-				})
-		);
-	};
 
 	return (
 		<div className="shrink-0 px-7 pb-2">
@@ -104,7 +91,7 @@ export const ResumeBanner = ({ agent }: { agent: Agent }) => {
 				<button
 					type="button"
 					disabled={state.state === "sending" || state.state === "sent"}
-					onClick={resume}
+					onClick={() => resume()}
 					className={cn(
 						"inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-primary px-2.5 text-[12px] font-semibold whitespace-nowrap text-primary-foreground shadow-lit",
 						"hover:bg-primary/90 disabled:cursor-default disabled:opacity-60"

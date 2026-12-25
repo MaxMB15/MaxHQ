@@ -8,7 +8,9 @@
 // another saves.
 
 import { useStore } from "zustand";
-import { createStore } from "zustand/vanilla";
+
+import { storageAt } from "@/lib/window-storage";
+import { keptPref } from "@maxhq/shared/lib/kept-pref";
 
 /** Where the pick is kept. */
 export const APPROVAL_PREFS_KEY = "maxhq.approval-prefs";
@@ -22,49 +24,23 @@ export type ApprovalPrefs = {
 /** The default: ask first. */
 export const DEFAULT_APPROVAL_PREFS: ApprovalPrefs = { confirm: true };
 
-/** The pick as kept, or the default for what doesn't read. */
-export const approvalPrefsOf = (raw: string | null): ApprovalPrefs => {
-	if (raw === null) return DEFAULT_APPROVAL_PREFS;
-	try {
-		const kept: unknown = JSON.parse(raw);
-		const confirm = (kept as { confirm?: unknown } | null)?.confirm;
-		return typeof confirm === "boolean" ? { confirm } : DEFAULT_APPROVAL_PREFS;
-	} catch {
-		return DEFAULT_APPROVAL_PREFS;
-	}
-};
-
-const load = (): ApprovalPrefs => {
-	try {
-		return approvalPrefsOf(localStorage.getItem(APPROVAL_PREFS_KEY));
-	} catch {
-		return DEFAULT_APPROVAL_PREFS;
-	}
-};
-
-const store = createStore<ApprovalPrefs>(() => load());
+const pref = keptPref<ApprovalPrefs>({
+	storage: storageAt(APPROVAL_PREFS_KEY),
+	read: (text) => {
+		const saved = text === null ? null : (JSON.parse(text) as { confirm?: unknown } | null);
+		return typeof saved?.confirm === "boolean"
+			? { confirm: saved.confirm }
+			: DEFAULT_APPROVAL_PREFS;
+	},
+	write: JSON.stringify,
+	what: () => "the approval settings",
+});
 
 /** Changes the pick and saves it. */
-export const setApprovalPrefs = (prefs: ApprovalPrefs): void => {
-	store.setState(prefs, true);
-	try {
-		localStorage.setItem(APPROVAL_PREFS_KEY, JSON.stringify(prefs));
-	} catch (error) {
-		console.warn("Couldn't save the approval settings", error);
-	}
-};
+export const setApprovalPrefs = (prefs: ApprovalPrefs): void => pref.set(prefs);
 
-/**
- * Takes up the pick another window saves. Returns a function that stops.
- */
-export const watchApprovalPrefs = (): (() => void) => {
-	store.setState(load(), true);
-	const onStorage = (e: StorageEvent) => {
-		if (e.key === APPROVAL_PREFS_KEY) store.setState(approvalPrefsOf(e.newValue), true);
-	};
-	window.addEventListener("storage", onStorage);
-	return () => window.removeEventListener("storage", onStorage);
-};
+/** Takes up the pick another window saves. Returns a function that stops. */
+export const watchApprovalPrefs = pref.follow;
 
 /** The pick. */
-export const useApprovalPrefs = (): ApprovalPrefs => useStore(store, (prefs) => prefs);
+export const useApprovalPrefs = (): ApprovalPrefs => useStore(pref.store);

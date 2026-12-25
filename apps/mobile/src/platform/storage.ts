@@ -6,10 +6,10 @@
 
 import { File, Paths } from "expo-file-system";
 
-import type { DraftStorage } from "@maxhq/shared/composer/saved-drafts";
+import type { PrefStorage } from "@maxhq/shared/lib/kept-pref";
 
 /** The storage in the documents' file called `name`. */
-export const documentStorage = (name: string): DraftStorage => {
+export const documentStorage = (name: string): PrefStorage => {
 	const kept = () => new File(Paths.document, name);
 	return {
 		read: () => {
@@ -17,5 +17,9 @@ export const documentStorage = (name: string): DraftStorage => {
 			return file.exists ? file.textSync() : null;
 		},
 		write: (text) => kept().write(text),
+		clear: () => {
+			const file = kept();
+			if (file.exists) file.delete();
+		},
 	};
 };

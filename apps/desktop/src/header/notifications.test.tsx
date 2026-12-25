@@ -2,16 +2,19 @@
 // Copyright (c) 2026 Max Boksem
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ServicesProvider } from "@/app/services";
+import { type Services, ServicesProvider, useServices } from "@/app/services";
 import { mockSource } from "@/data/mock-source";
 import { setBadgePrefs } from "@/native/dock-badge";
 import { useSettings } from "@/settings/store";
+import { noticesOf } from "@/sidebar/notices";
 import { openRunGateNow, resetRunGateOpen } from "@/sidebar/run-gate-store";
 import { gate, GATE_TITLE, withGates } from "@/sidebar/run-gate-testing";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import { NOW } from "@maxhq/shared/test/build";
+import { dismissNotice } from "@maxhq/shared/ui/inbox-notice";
 import { createUiStore } from "@maxhq/shared/ui/store";
 import { DEFAULT_BADGE_PREFS } from "@maxhq/shared/view/badge";
 
@@ -24,8 +27,17 @@ beforeEach(() => {
 	resetRunGateOpen();
 });
 
+// The services of the window under test.
+let services: Services | null = null;
+
 /** Says when Settings is open, so a test can tell a row opened it. */
-const SettingsProbe = () => (useSettings((state) => state.open) ? <p>Settings open</p> : null);
+const SettingsProbe = () => {
+	const own = useServices();
+	useEffect(() => {
+		services = own;
+	}, [own]);
+	return useSettings((state) => state.open) ? <p>Settings open</p> : null;
+};
 
 /** The bell over the sample agents, once it counts the ones that need you. */
 const renderBell = async (source = mockSource({ now: () => NOW, tick: false })) => {
@@ -39,7 +51,7 @@ const renderBell = async (source = mockSource({ now: () => NOW, tick: false })) 
 			</FixedNow>
 		);
 	});
-	return screen.findByRole("button", { name: /^\d+ agents? needs? you$/ });
+	return screen.findByRole("button", { name: /^\d+ notifications?/ });
 };
 
 describe("the bell", () => {
@@ -58,7 +70,7 @@ describe("the bell", () => {
 
 		act(() => setBadgePrefs({ show: true }));
 		expect(bell).toHaveTextContent(count);
-		expect(bell).toHaveAccessibleName(/^\d+ agents? needs? you$/);
+		expect(bell).toHaveAccessibleName(/^\d+ notifications, \d+ agents need you$/);
 	});
 
 	it("lets one row go with its Dismiss, and the count follows", async () => {
@@ -73,6 +85,41 @@ describe("the bell", () => {
 		});
 		expect(within(now).getAllByRole("listitem")).toHaveLength(count - 1);
 		expect(bell).toHaveTextContent(String(count - 1));
+	});
+
+	it("opens on the first row, moves with the arrows, and Return twice clears nothing", async () => {
+		const bell = await renderBell();
+		fireEvent.click(bell);
+		const now = await screen.findByRole("region", { name: "Now" });
+		const [first, second] = within(now)
+			.getAllByRole("listitem")
+			.map((row) => within(row).getAllByRole("button")[0]!);
+		await waitFor(() => expect(first).toHaveFocus());
+		fireEvent.keyDown(first!, { key: "ArrowDown" });
+		expect(second).toHaveFocus();
+		fireEvent.keyDown(second!, { key: "ArrowUp" });
+		expect(first).toHaveFocus();
+	});
+
+	it("puts every row back with Undo, and nothing reached a device", async () => {
+		const source = mockSource({ now: () => NOW, tick: false });
+		const calls = [
+			vi.spyOn(source, "markSeen"),
+			vi.spyOn(source, "setInbox"),
+			vi.spyOn(source, "readNotices"),
+			vi.spyOn(source, "clearNotices"),
+			vi.spyOn(source, "clearRunaway"),
+		];
+		const bell = await renderBell(source);
+		const count = bell.textContent;
+		fireEvent.click(bell);
+		for (const name of ["Mark all as read", "Clear"]) {
+			fireEvent.click(await screen.findByRole("button", { name }));
+			expect(bell).toHaveTextContent("");
+			fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+			expect(bell).toHaveTextContent(count);
+		}
+		for (const call of calls) expect(call).not.toHaveBeenCalled();
 	});
 
 	it("takes every row out with Mark all as read, waiting and failed ones too", async () => {
@@ -90,7 +137,7 @@ describe("the bell", () => {
 		});
 		expect(within(now).queryAllByRole("listitem")).toEqual([]);
 		expect(within(now).getByText("Nothing needs you right now")).toBeInTheDocument();
-		expect(bell).toHaveAccessibleName("No agent needs you");
+		expect(bell).toHaveAccessibleName(/^No notifications, \d+ agents need you$/);
 	});
 });
 
@@ -158,8 +205,12 @@ describe("runaway rows", () => {
 		await act(async () => {
 			fireEvent.click(screen.getByRole("button", { name: "Mark all as read" }));
 		});
-		expect(clear).toHaveBeenCalledTimes(2);
 		const now = screen.getByRole("region", { name: "Now" });
+		expect(within(now).queryByText(RELEASE)).toBeNull();
+		// The devices hear of it once the Undo has gone.
+		expect(clear).not.toHaveBeenCalled();
+		act(() => dismissNotice(noticesOf(services!)));
+		expect(clear).toHaveBeenCalledTimes(2);
 		await waitFor(() => expect(within(now).queryByText(RELEASE)).toBeNull());
 		expect(within(now).queryByText(TIDY)).toBeNull();
 	});
@@ -218,7 +269,7 @@ describe("runs that wait for your review", () => {
 
 	it("keeps its rows through Mark all as read", async () => {
 		await renderBell(source());
-		fireEvent.click(screen.getByRole("button", { name: /needs? you$/ }));
+		fireEvent.click(screen.getByRole("button", { name: /^\d+ notifications?/ }));
 		await act(async () => {
 			fireEvent.click(await screen.findByRole("button", { name: "Mark all as read" }));
 		});
@@ -228,7 +279,7 @@ describe("runs that wait for your review", () => {
 
 	it("opens a run's card from Earlier rather than Accounts", async () => {
 		await renderBell(source());
-		fireEvent.click(screen.getByRole("button", { name: /needs? you$/ }));
+		fireEvent.click(screen.getByRole("button", { name: /^\d+ notifications?/ }));
 		const earlier = await screen.findByRole("region", { name: "Earlier" });
 		const row = await within(earlier).findByText(GATE_TITLE);
 		fireEvent.click(row);
@@ -238,7 +289,7 @@ describe("runs that wait for your review", () => {
 
 	it("does nothing from Earlier once the run moved on", async () => {
 		await renderBell(source([]));
-		fireEvent.click(screen.getByRole("button", { name: /needs? you$/ }));
+		fireEvent.click(screen.getByRole("button", { name: /^\d+ notifications?/ }));
 		const earlier = await screen.findByRole("region", { name: "Earlier" });
 		fireEvent.click(await within(earlier).findByText(GATE_TITLE));
 		expect(openRunGateNow()).toBeNull();
@@ -292,7 +343,7 @@ describe("a device's restart", () => {
 				</FixedNow>
 			);
 		});
-		fireEvent.click(await screen.findByRole("button", { name: /needs? you$/ }));
+		fireEvent.click(await screen.findByRole("button", { name: /^\d+ notifications?/ }));
 		const earlier = await screen.findByRole("region", { name: "Earlier" });
 		fireEvent.click(
 			await within(earlier).findByText("Restarted while 2 agents were busy. 1 waits for you.")

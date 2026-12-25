@@ -10,6 +10,7 @@
 import { createContext, type ReactNode, useContext, useState } from "react";
 
 import { CopyIcon } from "@/components/copy-field";
+import { useAskFocus } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 
 import type { Note } from "./result";
@@ -130,6 +131,7 @@ export const Part = ({
 	return (
 		<section
 			aria-label={label ?? title}
+			data-setting={title}
 			className="border-t border-sidebar-border [&>header+*]:border-t-0"
 		>
 			<header className="flex items-baseline gap-3 px-4 pt-3 pb-1">
@@ -145,25 +147,50 @@ export const Part = ({
 	);
 };
 
+/** How a save went. A note that passes fades by itself. */
+export const StatusNote = ({ note, className }: { note: Note | null; className?: string }) => {
+	useI18n();
+	return note ? (
+		<span
+			role="status"
+			className={cn(
+				"selectable text-[11.5px]",
+				note.error ? "text-status-error-text" : "text-muted-foreground",
+				note.passing && "animate-[mx-pass_2s_linear_forwards]",
+				className
+			)}
+		>
+			{note.text}
+		</span>
+	) : null;
+};
+
 /**
  * One row in a card: its name and what it means, then its control. The line
  * under the name often holds a value, such as an address or an error, so it
- * selects. The name doesn't.
+ * selects. The name doesn't. The row says itself how its last save went:
+ * under the control in the room the row has there, so nothing moves, or
+ * for one that failed, in full under its own words. The settings search
+ * finds a row on its card by its name.
  */
 export const Row = ({
 	title,
 	sub,
+	note,
 	children,
 	className,
 }: {
 	title: ReactNode;
 	sub?: ReactNode;
+	/** How the last save of what's in the row went. */
+	note?: Note | null;
 	children?: ReactNode;
 	className?: string;
 }) => {
 	useI18n();
 	return (
 		<div
+			data-setting={typeof title === "string" ? title : undefined}
 			className={cn(
 				"flex items-center gap-4 border-t border-sidebar-border px-4 py-3 first:border-t-0",
 				className
@@ -174,27 +201,21 @@ export const Row = ({
 				{sub ? (
 					<span className="selectable text-xs text-muted-foreground">{sub}</span>
 				) : null}
+				{note?.error ? <StatusNote note={note} /> : null}
 			</div>
-			{children ? <div className="flex shrink-0 items-center gap-2.5">{children}</div> : null}
+			{children ? (
+				<div className="relative flex shrink-0 items-center gap-2.5">
+					{children}
+					{note && !note.error ? (
+						<StatusNote
+							note={note}
+							className="absolute top-full right-0 text-[11px] leading-3 whitespace-nowrap"
+						/>
+					) : null}
+				</div>
+			) : null}
 		</div>
 	);
-};
-
-/** How a save went. */
-export const StatusNote = ({ note, className }: { note: Note | null; className?: string }) => {
-	useI18n();
-	return note ? (
-		<span
-			role="status"
-			className={cn(
-				"selectable text-[11.5px]",
-				note.error ? "text-status-error-text" : "text-muted-foreground",
-				className
-			)}
-		>
-			{note.text}
-		</span>
-	) : null;
 };
 
 /**
@@ -211,7 +232,8 @@ export const ErrorCopy = ({ text }: { text: string }) => {
 /**
  * A button that asks once more before it acts: the first click shows the
  * question with a second button that goes ahead, and a Keep button that
- * puts things back.
+ * puts things back, as Esc does. Keep has the focus while it asks, and the
+ * button has it back after.
  */
 export const ConfirmButton = ({
 	label,
@@ -228,9 +250,12 @@ export const ConfirmButton = ({
 }) => {
 	useI18n();
 	const [asking, setAsking] = useState(false);
+	const { ask, button } = useAskFocus<HTMLButtonElement>(asking);
+	const answer = () => setAsking(false);
 	if (!asking) {
 		return (
 			<button
+				ref={button}
 				type="button"
 				className={SECONDARY}
 				disabled={disabled}
@@ -241,9 +266,18 @@ export const ConfirmButton = ({
 		);
 	}
 	return (
-		<span className="flex items-center gap-2">
+		<span
+			className="flex items-center gap-2"
+			onKeyDown={(e) => {
+				if (e.key !== "Escape") return;
+				// The window behind the question stays as it is.
+				e.preventDefault();
+				e.stopPropagation();
+				answer();
+			}}
+		>
 			<span className="text-[11.5px] text-secondary-foreground">{question}</span>
-			<button type="button" className={SECONDARY} onClick={() => setAsking(false)}>
+			<button ref={ask} type="button" className={SECONDARY} onClick={answer}>
 				{translate("Keep")}
 			</button>
 			<button
@@ -251,7 +285,7 @@ export const ConfirmButton = ({
 				className={DANGER}
 				disabled={disabled}
 				onClick={() => {
-					setAsking(false);
+					answer();
 					onConfirm();
 				}}
 			>

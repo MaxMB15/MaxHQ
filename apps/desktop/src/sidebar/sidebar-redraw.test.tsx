@@ -11,6 +11,7 @@ import { mockSource } from "@/data/mock-source";
 import { countRenders } from "@/test/renders";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import { NOW } from "@maxhq/shared/test/build";
+import type { Agent } from "@maxhq/shared/bindings";
 import { createUiStore } from "@maxhq/shared/ui/store";
 
 import { ROW_CLOCK_MS } from "./clock";
@@ -98,11 +99,29 @@ describe("the sidebar's clock", () => {
 	});
 });
 
-describe("a busy agent's changes", () => {
-	it("redraw neither the project entries nor the other groups", async () => {
+describe("an agent's changes", () => {
+	// Sends `change` for the agent three times, each a new object as from the wire.
+	const send = (
+		services: Services,
+		id: string,
+		change: (agent: Agent, n: number) => Partial<Agent>
+	) => {
+		const store = services.view;
+		for (let n = 1; n <= 3; n++) {
+			act(() => {
+				const { view } = store.getState();
+				const agents = new Map(view.tables.agent);
+				const agent = agents.get(id)!;
+				agents.set(id, { ...agent, ...change(agent, n) });
+				store.setState({ view: { ...view, tables: { ...view.tables, agent: agents } } });
+			});
+		}
+	};
+
+	it("redraw its row, and neither the project entries nor the other groups", async () => {
 		const { services, count, reset } = renderShell(true);
 		const shown = await rows();
-		const busy = shown[0]!.dataset.agentRow!;
+		const changed = shown[0]!.dataset.agentRow!;
 		await within(screen.getByRole("navigation", { name: "Agents" })).findByRole("button", {
 			name: /^Notes/,
 		});
@@ -110,20 +129,58 @@ describe("a busy agent's changes", () => {
 		expect(count(["GroupView"])).toBeGreaterThan(1);
 
 		reset();
-		const store = services.current!.view;
-		for (let i = 1; i <= 3; i++) {
-			act(() => {
-				const { view } = store.getState();
-				const agents = new Map(view.tables.agent);
-				const agent = agents.get(busy)!;
-				agents.set(busy, { ...agent, last_activity_at: NOW - i });
-				store.setState({ view: { ...view, tables: { ...view.tables, agent: agents } } });
-			});
-		}
+		send(services.current!, changed, (_, n) => ({ title: `Title ${n}` }));
+		expect(shown[0]).toHaveTextContent("Title 3");
 		expect(count(ENTRIES)).toBe(0);
 		expect(count(["NeedsYou", "ShelfSection"])).toBe(0);
 		// At most the group that holds it, once per change.
 		expect(count(["GroupView"])).toBeLessThanOrEqual(3);
 		expect(count(ROWS)).toBeGreaterThan(0);
+	});
+
+	it("redraw nothing while it only works on, and its row says so at the next tick", async () => {
+		vi.useFakeTimers({ now: NOW, toFake: ["Date", "setInterval", "clearInterval"] });
+		const { services, count, reset } = renderShell(false);
+		const shown = await rows();
+		const idle = shown.find((row) => minutesOf(row) !== null)!;
+
+		reset();
+		send(services.current!, idle.dataset.agentRow!, (agent, n) => ({
+			last_activity_at: NOW + n,
+			context: agent.context && {
+				...agent.context,
+				used_tokens: agent.context.used_tokens + n,
+			},
+		}));
+		expect(count(ROWS)).toBe(0);
+		expect(count(LISTS)).toBe(0);
+		expect(count(ENTRIES)).toBe(0);
+		expect(count(["NotificationBell", "UsageMeter"])).toBe(0);
+
+		act(() => {
+			vi.advanceTimersByTime(ROW_CLOCK_MS);
+		});
+		expect(minutesOf(idle)).toBeNull();
+		// Only its words moved on, not the row that holds them.
+		expect(count(ROWS)).toBe(0);
+		expect(count(LISTS)).toBe(0);
+	});
+});
+
+describe("picking another agent", () => {
+	it("redraws only the rows it moves between", async () => {
+		const { services, count, reset } = renderShell(true);
+		const shown = await rows();
+		const [first, second] = shown.map((row) => row.dataset.agentRow!);
+		act(() => services.current!.ui.getState().selectAgent(first!, false));
+		expect(shown[0]).toHaveAttribute("aria-current", "true");
+
+		reset();
+		act(() => services.current!.ui.getState().selectAgent(second!, false));
+		expect(shown[0]).not.toHaveAttribute("aria-current");
+		expect(shown[1]).toHaveAttribute("aria-current", "true");
+		expect(count(["AgentRowView"])).toBe(0);
+		// Each row holds one menu. The timeline's rows share the row's own name.
+		expect(count(["RowMenu"])).toBe(2);
 	});
 });

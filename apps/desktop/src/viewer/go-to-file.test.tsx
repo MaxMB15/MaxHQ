@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Max Boksem
+
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import { type Services, ServicesProvider, useServices } from "@/app/services";
+import { mockSource } from "@/data/mock-source";
+import { panesOf } from "@/layout/panes";
+import { NOW } from "@maxhq/shared/test/build";
+
+import { GoToFileHost, readFileQuery } from "./go-to-file";
+import { goToFile } from "./go-to-file-store";
+
+beforeEach(() => void vi.useFakeTimers({ shouldAdvanceTime: true }));
+afterEach(() => {
+	vi.useRealTimers();
+	vi.restoreAllMocks();
+});
+
+it("reads a line after the name, and only a number", () => {
+	expect(readFileQuery(" app.ts:42 ")).toEqual({ name: "app.ts", line: 42 });
+	expect(readFileQuery("a:b")).toEqual({ name: "a:b", line: undefined });
+});
+
+it("opens the file you pick in the agent's folder, at the line you typed", async () => {
+	let services: Services | null = null;
+	const Take = () => {
+		services = useServices();
+		return null;
+	};
+	const findPaths = vi.fn(async () => [
+		{ path: "src", kind: "folder" as const },
+		{ path: "src/cache.rs", kind: "file" as const },
+		{ path: "tests/cache.rs", kind: "file" as const },
+	]);
+	const source = { ...mockSource({ now: () => NOW, tick: false }), findPaths };
+	render(
+		<ServicesProvider source={source}>
+			<Take />
+			<GoToFileHost />
+		</ServicesProvider>
+	);
+	await act(() => vi.advanceTimersByTimeAsync(50));
+	const openFile = vi.spyOn(panesOf(services!), "openFile").mockImplementation(() => {});
+	const agent = [...services!.view.getState().view.tables.agent.keys()][0]!;
+	act(() => goToFile(services!, agent));
+	const field = await screen.findByRole("combobox", { name: "Go to a file" });
+	fireEvent.change(field, { target: { value: "cache:12" } });
+	const found = await screen.findAllByRole("option");
+	// A folder has nothing to open.
+	expect(found.map((one) => one.title)).toEqual(["src/cache.rs", "tests/cache.rs"]);
+	expect(findPaths).toHaveBeenLastCalledWith(agent, "cache");
+	fireEvent.keyDown(field, { key: "ArrowDown" });
+	fireEvent.keyDown(field, { key: "Enter" });
+	expect(openFile).toHaveBeenCalledWith(agent, "tests/cache.rs", { line: 12, split: false });
+	expect(screen.queryByRole("combobox", { name: "Go to a file" })).toBeNull();
+});

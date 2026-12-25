@@ -20,7 +20,9 @@ A scheduled task sends a prompt to an agent each time it runs. Its device runs i
 5. Under Where it goes, pick the agent and the device.
 6. Click Make task.
 
-With more than one device, the row at the top picks the device whose tasks show. Each task shows its next and last run. A switch turns one on or off, and Edit opens it again. Delete removes a task with its runs and requests.
+A new agent for a task never starts in Full access because its device does. It starts in Auto, or in the next mode down for an agent without Auto, until you pick a Mode yourself.
+
+With more than one device, the row at the top picks the device whose tasks show, and a new task starts out on that device. Each task shows its next and last run. A switch turns one on or off, and Edit opens it again. Delete removes a task with its runs and requests.
 
 ## Run a task every few minutes or at set times
 <!-- id: scheduled-tasks/schedule -->

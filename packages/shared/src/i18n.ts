@@ -4,26 +4,7 @@
 import { createInstance, type TOptions } from "i18next";
 import { useMemo, useSyncExternalStore } from "react";
 import { initReactI18next } from "react-i18next";
-import enShared from "./i18n/locales/en/shared.json";
-import enDesktop from "./i18n/locales/en/desktop.json";
-import enSettings from "./i18n/locales/en/settings.json";
-import enMobile from "./i18n/locales/en/mobile.json";
-import nlShared from "./i18n/locales/nl/shared.json";
-import nlDesktop from "./i18n/locales/nl/desktop.json";
-import nlSettings from "./i18n/locales/nl/settings.json";
-import nlMobile from "./i18n/locales/nl/mobile.json";
-import deShared from "./i18n/locales/de/shared.json";
-import deDesktop from "./i18n/locales/de/desktop.json";
-import deSettings from "./i18n/locales/de/settings.json";
-import deMobile from "./i18n/locales/de/mobile.json";
-import frShared from "./i18n/locales/fr/shared.json";
-import frDesktop from "./i18n/locales/fr/desktop.json";
-import frSettings from "./i18n/locales/fr/settings.json";
-import frMobile from "./i18n/locales/fr/mobile.json";
-import esShared from "./i18n/locales/es/shared.json";
-import esDesktop from "./i18n/locales/es/desktop.json";
-import esSettings from "./i18n/locales/es/settings.json";
-import esMobile from "./i18n/locales/es/mobile.json";
+import en from "./i18n/words/en";
 import { wordingFor, type InterfaceOs, type OsWording } from "./lib/os";
 
 export const LANGUAGES = ["en", "nl", "de", "fr", "es"] as const;
@@ -52,16 +33,39 @@ void i18n.use(initReactI18next).init({
 	keySeparator: false,
 	nsSeparator: false,
 	interpolation: { escapeValue: false },
-	resources: {
-		en: { translation: { ...enShared, ...enDesktop, ...enSettings, ...enMobile } },
-		nl: { translation: { ...nlShared, ...nlDesktop, ...nlSettings, ...nlMobile } },
-		de: { translation: { ...deShared, ...deDesktop, ...deSettings, ...deMobile } },
-		fr: { translation: { ...frShared, ...frDesktop, ...frSettings, ...frMobile } },
-		es: { translation: { ...esShared, ...esDesktop, ...esSettings, ...esMobile } },
-	},
+	// The other languages come through `addLanguage`. English is where a
+	// missing word falls back to, so it's always here.
+	resources: { en: { translation: en } },
 });
 
+/** A language's words, by their keys. */
+export type Words = Readonly<Record<string, string>>;
+
+/** Holds a language's words, so picking it changes the text at once. */
+export const addLanguage = (language: Language, words: Words): void => {
+	i18n.addResourceBundle(language, "translation", words);
+	said.clear();
+};
+
+const hasLanguage = (language: Language) => i18n.hasResourceBundle(language, "translation");
+
+let load: ((language: Language) => Promise<Words>) | null = null;
+let loading: Promise<void> = Promise.resolve();
+
+/** Has a language's words come through `from` the first time it's picked. */
+export const loadLanguages = (from: (language: Language) => Promise<Words>): void => {
+	load = from;
+};
+
+/** Settles once the words of the language picked last are in. */
+export const languageReady = (): Promise<void> => loading;
+
 let osWording: OsWording | undefined;
+
+// The text of each key asked for without options. Looking one up takes
+// i18next several microseconds, and the sidebar and an open conversation
+// ask for hundreds as they draw. It starts over when the words change.
+const said = new Map<string, string>();
 
 /**
  * Words the interface for the system the app runs on, once at start-up:
@@ -73,9 +77,19 @@ let osWording: OsWording | undefined;
  */
 export const setInterfaceOs = (os: InterfaceOs | null): void => {
 	osWording = wordingFor(os);
+	said.clear();
 };
 
 export const t = (key: string, options?: TOptions): string => {
+	if (options !== undefined) return lookUp(key, options);
+	const held = said.get(key);
+	if (held !== undefined) return held;
+	const text = lookUp(key);
+	said.set(key, text);
+	return text;
+};
+
+const lookUp = (key: string, options?: TOptions): string => {
 	const values: Record<string, unknown> = Object.fromEntries(
 		Object.entries(options ?? {}).map(([name, value]) => [
 			name,
@@ -100,27 +114,57 @@ let preferences: LanguagePreferences = {
 };
 let choice: LanguageChoice = "system";
 const listeners = new Set<() => void>();
+// How often the texts were drawn again, which makes each time a new one.
+let refreshed = 0;
 const notify = () => {
 	for (const listener of listeners) listener();
 };
-i18n.on("languageChanged", notify);
+i18n.on("languageChanged", () => {
+	said.clear();
+	notify();
+});
+/**
+ * Draws every text again, for when something in the texts changed besides
+ * the language, such as the keys the hints name.
+ */
+export const refreshTexts = (): void => {
+	said.clear();
+	refreshed += 1;
+	notify();
+};
+
 const subscribe = (listener: () => void) => {
 	listeners.add(listener);
 	return () => {
 		listeners.delete(listener);
 	};
 };
-const snapshot = () => `${choice}:${i18n.resolvedLanguage ?? i18n.language}`;
+const snapshot = () => `${refreshed}:${choice}:${i18n.resolvedLanguage ?? i18n.language}`;
 
-const apply = () => {
+const apply = (): Promise<void> => {
 	let system: readonly string[] = [];
 	try {
 		system = preferences.systemLanguages();
 	} catch {
 		/* Use English when the platform has no locale. */
 	}
-	void i18n.changeLanguage(languageFor(choice, system));
+	const language = languageFor(choice, system);
+	if (load && !hasLanguage(language)) {
+		// The text changes once the words are in, to the language picked by then.
+		loading = load(language)
+			.then((words) => addLanguage(language, words))
+			.catch((error: unknown) => {
+				// English under the language's own numbers and dates.
+				console.warn(`Couldn't load the words for ${language}`, error);
+				addLanguage(language, {});
+			})
+			.then(apply);
+	} else {
+		loading = Promise.resolve();
+		void i18n.changeLanguage(language);
+	}
 	notify();
+	return loading;
 };
 
 export const configureLanguage = (adapter: LanguagePreferences): (() => void) => {
@@ -130,7 +174,7 @@ export const configureLanguage = (adapter: LanguagePreferences): (() => void) =>
 	} catch {
 		choice = "system";
 	}
-	apply();
+	void apply();
 	return () => {
 		if (preferences === adapter)
 			preferences = { read: () => null, write: () => {}, systemLanguages: () => ["en"] };
@@ -144,10 +188,10 @@ export const setLanguageChoice = (value: LanguageChoice): void => {
 	} catch {
 		/* Keep the choice for this session. */
 	}
-	apply();
+	void apply();
 };
 
-export const refreshLanguage = (): void => apply();
+export const refreshLanguage = (): void => void apply();
 
 /**
  * MaxHQ's `language` in the platform's `region`, such as "nl-US" for Dutch

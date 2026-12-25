@@ -9,8 +9,10 @@ import { ConfirmHost } from "@/components/confirm";
 import { mockSource } from "@/data/mock-source";
 import type { Changes, ChangesAsk, OpenedPull, PullLink } from "@maxhq/shared/bindings";
 import { readMockChanges } from "@maxhq/shared/data/mock-changes";
-import { OPENROUTER_AGENT } from "@maxhq/shared/data/mock-local-models";
+import { DEVBOX_LOCAL_AGENT, OPENROUTER_AGENT } from "@maxhq/shared/data/mock-local-models";
+import { SIGNED_IN } from "@maxhq/shared/data/mock-pulls";
 import type { DataSource } from "@maxhq/shared/data/source";
+import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
 import { NOW } from "@maxhq/shared/test/build";
 
 import { ChangesPaneFor } from "./changes-pane";
@@ -39,9 +41,10 @@ const opened = (over: Partial<OpenedPull> = {}): OpenedPull => ({
 const show = (
 	over: Partial<Changes> = {},
 	agent = OPENROUTER_AGENT,
-	pulls: readonly PullLink[] = []
+	pulls: readonly PullLink[] = [],
+	scenario = SIGNED_IN.id
 ) => {
-	const sample = mockSource({ now: () => NOW, tick: false });
+	const sample = mockSource({ now: () => NOW, tick: false, scenario });
 	const sessionRun = vi.fn<DataSource["sessionRun"]>(sample.sessionRun);
 	const openTerminal = vi.fn<DataSource["openTerminal"]>(sample.openTerminal);
 	const readChanges = vi.fn(async (_agent: string, ask: ChangesAsk) => {
@@ -177,6 +180,36 @@ describe("Commit", () => {
 		expect(
 			await screen.findByText("This agent is in a terminal, so commit and push there.")
 		).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Ask the agent to commit" })).toBeNull();
+	});
+
+	it("has the agent do it where MaxHQ can't, through your message", async () => {
+		show({}, DEVBOX_LOCAL_AGENT);
+		fireEvent.click(await button("Commit"));
+		expect(
+			await screen.findByText(/^MaxHQ runs no commands in containers yet/)
+		).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Ask the agent to commit" }));
+		expect(quoteInbox.take(DEVBOX_LOCAL_AGENT)).toEqual([
+			{ text: "Commit your changes with a message that says what they do.", focus: true },
+		]);
+	});
+
+	it("isn't offered when everything is committed", async () => {
+		show({ files: [], files_total: 0 });
+		expect(await button("Commit")).toBeDisabled();
+		expect(await button("Commit")).toHaveAttribute("title", "Everything is committed.");
+	});
+
+	it("closes with Escape, and keeps the message", async () => {
+		show();
+		const message = await openCommit();
+		expect(await screen.findByRole("button", { name: "Commit", expanded: true })).toBeVisible();
+		fireEvent.change(message, { target: { value: "Keep it" } });
+		fireEvent.keyDown(message, { key: "Escape" });
+		expect(screen.queryByRole("textbox", { name: "Commit message" })).toBeNull();
+		expect(await button("Commit")).toHaveFocus();
+		expect(await openCommit()).toHaveValue("Keep it");
 	});
 });
 
@@ -248,6 +281,30 @@ describe("Open PR", () => {
 		});
 		expect(ran()).toHaveLength(0);
 		expect(screen.queryByRole("region", { name: "Open PR" })).toBeNull();
+	});
+
+	it("shows what the branch adds to the base you pick, and takes the focus", async () => {
+		const { readChanges } = show(pushed);
+		fireEvent.click(await button("Open PR"));
+		expect(await screen.findByRole("textbox", { name: "Title" })).toHaveFocus();
+		expect(await screen.findByText("Compared with origin/main")).toBeInTheDocument();
+		fireEvent.change(screen.getByRole("combobox", { name: "Into which branch" }), {
+			target: { value: "dev" },
+		});
+		expect(readChanges.mock.lastCall?.[1].of).toEqual({ kind: "branch", base: "origin/dev" });
+		expect(screen.getByRole("combobox", { name: "Into which branch" })).toHaveValue("dev");
+	});
+
+	it("asks for a sign-in before it pushes anything", async () => {
+		const { openPull, ran } = show({}, OPENROUTER_AGENT, [], "connected");
+		fireEvent.click(await button("Open PR"));
+		const form = await screen.findByRole("region", { name: "Open PR" });
+		expect(form).toHaveTextContent("Sign in to GitHub in Settings to open pull requests here.");
+		expect(within(form).queryByRole("button", { name: "Push and open PR" })).toBeNull();
+		fireEvent.submit(form.querySelector("form")!);
+		fireEvent.click(within(form).getByRole("button", { name: "Sign in to GitHub" }));
+		expect(ran()).toHaveLength(0);
+		expect(openPull).not.toHaveBeenCalled();
 	});
 
 	it("shows the one that's open for this branch in the button's place", async () => {

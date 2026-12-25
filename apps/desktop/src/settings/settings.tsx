@@ -8,25 +8,34 @@
 
 import { Dialog } from "@base-ui/react/dialog";
 import { Settings } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 import { useServices } from "@/app/services";
-import { ariaKeys, holdsCommand, SHORTCUTS } from "@/layout/shortcuts";
+import { ariaKeys, matches, SHORTCUTS } from "@/layout/shortcuts";
 import { onMac } from "@/native/platform";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
 import { SettingsWindow } from "./page/window";
 import { closeSettings, escapeSettings, openSettings, settingsOf, useSettings } from "./store";
 
+// Whether another window shows over `popup`: dialogs join the page in the
+// order they open, so one that comes after it and isn't inside is on top.
+const covered = (popup: HTMLElement | null): boolean =>
+	popup !== null &&
+	[...document.querySelectorAll("[role=dialog], [role=alertdialog]")].some(
+		(other) => popup.compareDocumentPosition(other) === Node.DOCUMENT_POSITION_FOLLOWING
+	);
+
 /** The header's gear, with the settings window it opens. */
 export const SettingsButton = () => {
 	useI18n();
 	const services = useServices();
 	const open = useSettings((s) => s.open);
+	const popup = useRef<HTMLDivElement>(null);
 
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
-			if (e.key !== "," || !holdsCommand(e) || e.shiftKey || e.altKey || e.repeat) return;
+			if (e.repeat || !matches(e, SHORTCUTS.settings)) return;
 			e.preventDefault();
 			if (!settingsOf(services).getState().open) openSettings(services);
 		};
@@ -40,6 +49,8 @@ export const SettingsButton = () => {
 			onOpenChange={(next, details) => {
 				if (next) return;
 				if (details.reason !== "escape-key") return closeSettings(services);
+				// A window over the settings, such as a sign-in, takes its own Esc.
+				if (covered(popup.current)) return details.cancel();
 				if (escapeSettings(services)) details.cancel();
 			}}
 		>
@@ -56,6 +67,7 @@ export const SettingsButton = () => {
 			<Dialog.Portal>
 				<Dialog.Backdrop className="fixed inset-0 z-[120] bg-scrim transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
 				<Dialog.Popup
+					ref={popup}
 					aria-label={translate("Settings")}
 					className="fixed top-1/2 left-1/2 z-[121] h-[min(720px,calc(100vh-64px))] w-[min(980px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-xl border border-input bg-card shadow-popup outline-none"
 				>

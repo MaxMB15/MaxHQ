@@ -19,6 +19,7 @@ export const PILL_NODES = {
 	note: "notePill",
 	output: "outputPill",
 	session: "sessionPill",
+	snippet: "snippetPill",
 } as const satisfies Record<PlacedPill["type"], string>;
 
 /** The staged file a node's pill stands for, or null when it stands for none. */
@@ -66,6 +67,7 @@ export const pillOf = (node: ProseNode): PlacedPill | null => {
 		case PILL_NODES.note:
 		case PILL_NODES.output:
 		case PILL_NODES.session:
+		case PILL_NODES.snippet:
 			return node.attrs.ref as PlacedPill;
 		default:
 			return null;

@@ -105,14 +105,16 @@ describe("App", () => {
 
 	it("lists what needs you and past notifications from the bell", async () => {
 		const { ui } = renderApp();
-		const bell = await screen.findByRole("button", { name: /agents need you$/ });
+		const bell = await screen.findByRole("button", {
+			name: /notifications, 5 agents need you$/,
+		});
 		fireEvent.click(bell);
 
 		const popup = await screen.findByRole("dialog", { name: "Notifications" });
 		const now = within(popup).getByRole("region", { name: "Now" });
 		const earlier = within(popup).getByRole("region", { name: "Earlier" });
 		expect(bell).toHaveAccessibleName(
-			`${within(now).getAllByRole("listitem").length} agents need you`
+			`${within(now).getAllByRole("listitem").length} notifications, 5 agents need you`
 		);
 		// Every row can go, a prompt waiting on you too.
 		expect(within(now).getAllByRole("button", { name: "Dismiss" })).toHaveLength(
@@ -138,7 +140,9 @@ describe("App", () => {
 
 	it("dismisses a prompt from the bell, while the agent still asks in the sidebar", async () => {
 		renderApp();
-		const bell = await screen.findByRole("button", { name: /agents need you$/ });
+		const bell = await screen.findByRole("button", {
+			name: /notifications, 5 agents need you$/,
+		});
 		fireEvent.click(bell);
 		const popup = await screen.findByRole("dialog", { name: "Notifications" });
 		const now = within(popup).getByRole("region", { name: "Now" });
@@ -153,7 +157,7 @@ describe("App", () => {
 			expect(within(now).queryByRole("button", { name: RELEASE_PROMPT })).toBeNull()
 		);
 		expect(within(now).getAllByRole("listitem")).toHaveLength(count - 1);
-		expect(bell).toHaveAccessibleName(`${count - 1} agents need you`);
+		expect(bell).toHaveAccessibleName(`${count - 1} notifications, 5 agents need you`);
 
 		const row = within(agentsNav()).getByRole("option", { name: /Release checklist/ });
 		expect(within(row).getByRole("img", { name: "Needs input" })).toBeInTheDocument();

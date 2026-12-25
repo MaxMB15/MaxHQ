@@ -11,8 +11,8 @@
 
 import { t } from "../i18n";
 
-import { failureOf } from "../agent-view/answer";
-import type { AgentId, Forge, PullLink } from "../bindings";
+import type { AgentId, Forge, PullKey, PullLink } from "../bindings";
+import { failureLine } from "../data/failure";
 import type { DataSource } from "../data/source";
 import { forgeTerms } from "../forge/terms";
 
@@ -149,7 +149,7 @@ export const linkPullNumber = async (
 	const shown = String(number);
 	const gitlab = forge === "gitlab";
 	try {
-		const why = failureOf(await source.linkPull(agent, number));
+		const why = failureLine(await source.linkPull(agent, number));
 		if (!why) return null;
 		return gitlab
 			? t("Couldn't link !{{number}}. {{reason}}", { number: shown, reason: why })
@@ -161,6 +161,19 @@ export const linkPullNumber = async (
 			: t("Couldn't link #{{number}}. Try again.", { number: shown });
 	}
 };
+
+/** A PR as a message to an agent names it, in English like the rest of the message. */
+export const pullInWords = ({ repo, number, forge }: PullKey): string =>
+	forge === "gitlab"
+		? `merge request !${number} in ${repo}`
+		: `pull request #${number} in ${repo}`;
+
+const ON_ITS_BRANCH =
+	"First make sure you're on its branch, and check it out in its own worktree if you aren't.";
+
+/** The message that has an agent fix `which` checks of a PR, such as "the failing checks". */
+export const fixChecks = (key: PullKey, which: string): string =>
+	`Fix ${which} on ${pullInWords(key)}. ${ON_ITS_BRANCH} Read the latest check results, confirm each failure before you change code, keep the fixes focused, and run the checks that failed before you push.`;
 
 /** A message a chip can send the agent about its PR. */
 export type PullPrompt = {
@@ -176,32 +189,26 @@ export type PullPrompt = {
  * merge conflicts while it's open and has them, and explaining it always.
  */
 export const pullPrompts = (link: PullLink): PullPrompt[] => {
-	const { repo, number } = link.key;
-	const gitlab = onGitlab(link);
-	const pr = gitlab
-		? `merge request !${number} in ${repo}`
-		: `pull request #${number} in ${repo}`;
-	const branch =
-		"First make sure you're on its branch, and check it out in its own worktree if you aren't.";
+	const pr = pullInWords(link.key);
 	const open = link.snapshot?.state === "open";
 	const prompts: PullPrompt[] = [];
 	if (open && link.snapshot?.checks === "failing") {
 		prompts.push({
 			task: "checks",
 			label: t("Fix the failing checks"),
-			text: `Fix the failing checks on ${pr}. ${branch} Read the latest check results, confirm each failure before you change code, keep the fixes focused, and run the checks that failed before you push.`,
+			text: fixChecks(link.key, "the failing checks"),
 		});
 	}
 	if (open && link.snapshot?.mergeable === "conflicting") {
 		prompts.push({
 			task: "conflicts",
 			label: t("Fix the merge conflicts"),
-			text: `Resolve the merge conflicts between ${pr} and its base branch. ${branch} Bring it up to date the way this repository does, keep what both sides meant, and run the relevant checks before you push.`,
+			text: `Resolve the merge conflicts between ${pr} and its base branch. ${ON_ITS_BRANCH} Bring it up to date the way this repository does, keep what both sides meant, and run the relevant checks before you push.`,
 		});
 	}
 	prompts.push({
 		task: "explain",
-		label: gitlab ? t("Explain the MR") : t("Explain the PR"),
+		label: onGitlab(link) ? t("Explain the MR") : t("Explain the PR"),
 		text: `Explain ${pr}. Read its diff and walk me through what it's for, what it changes, its risks, and what I should read closely before approving it. Don't change any code.`,
 	});
 	return prompts;

@@ -294,7 +294,11 @@ describe("a file pane", () => {
 		const lines = Array.from({ length: 210 }, (_, i) =>
 			i === 199 || i === 200 ? "" : `line ${i + 1}`
 		);
-		render(<CodeLines agent={AGENT} path="/tmp/example/gaps.txt" lines={lines} bytes={2000} />);
+		render(
+			<ServicesProvider source={mockSource({ tick: false })}>
+				<CodeLines agent={AGENT} path="/tmp/example/gaps.txt" lines={lines} bytes={2000} />
+			</ServicesProvider>
+		);
 		const pres = [...document.querySelectorAll("pre")];
 		expect(pres).toHaveLength(2);
 		// A pre draws no line for a break it ends on, so the empty line has two.

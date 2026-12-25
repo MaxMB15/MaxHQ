@@ -5,7 +5,7 @@
 // They live in localStorage, so a line you dismissed stays away after a
 // restart.
 
-import { storageAt } from "@/changes/state";
+import { storageAt } from "@/lib/window-storage";
 import { createDismissedSetups } from "@maxhq/shared/agent-view/use-setup";
 
 /** The ones you dismissed, in every window. */

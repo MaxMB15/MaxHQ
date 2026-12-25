@@ -14,7 +14,7 @@ import { useKept } from "@maxhq/shared/agent-view/kept";
 import { type ActionItem, actionCard } from "@maxhq/shared/dispatch/action";
 import { type StepItem, stepCard } from "@maxhq/shared/dispatch/plan";
 
-import { useServices, useView } from "../../services";
+import { useServices, useSteadyView } from "../../services";
 import { color, radius, size } from "../../theme";
 import { Button } from "../../ui/Button";
 import { Check } from "../../ui/glyphs";
@@ -24,7 +24,7 @@ import { NoteLine, useAction } from "../devices/section";
 export const DispatcherChange = ({ item }: { item: ActionItem | StepItem }) => {
 	const { t } = useI18n();
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const card = item.kind === "dispatcher_action" ? actionCard(view, item) : stepCard(view, item);
 	const { busy, note, run } = useAction();
 	const [undone, setUndone] = useKept(`undone:${item.id}`, false);

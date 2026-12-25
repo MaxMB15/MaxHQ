@@ -16,7 +16,7 @@ export const color = {
 	secondary: "#1a1f27",
 	secondaryForeground: "#b8c0cc",
 	mutedForeground: "#8b94a3",
-	subtleForeground: "#5b6472",
+	subtleForeground: "#828b9b",
 	accent: "#1c2129",
 	primary: "#4692f6",
 	primaryForeground: "#071225",

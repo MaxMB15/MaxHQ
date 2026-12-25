@@ -16,7 +16,7 @@ import type { AgentId } from "@maxhq/shared/bindings";
 import { chipOf, type RunChip } from "@maxhq/shared/workflow/select";
 
 import type { Screens } from "../../navigation";
-import { useView } from "../../services";
+import { useSteadyView } from "../../services";
 import { color, radius, size, TOUCH } from "../../theme";
 import { Workflow } from "../../ui/glyphs";
 import { chipLook } from "./runs";
@@ -65,7 +65,7 @@ export const RowRunChip = ({ chip }: { chip: RunChip }) => {
 /** The chip under the agent screen's header, while the agent leads a run. */
 export const RunChipBar = ({ agent }: { agent: AgentId }) => {
 	const { t } = useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const open = useOpenRun();
 	const chip = useMemo(() => chipOf(view, agent), [view, agent]);
 	if (!chip) return null;

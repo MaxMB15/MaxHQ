@@ -7,7 +7,7 @@
 import { render } from "@testing-library/react";
 import type { ComponentType } from "react";
 
-import { ServicesProvider, useView } from "@/app/services";
+import { ServicesProvider, useSteadyView } from "@/app/services";
 import { mockSource } from "@/data/mock-source";
 import type { DeviceId } from "@maxhq/shared/bindings";
 import type { DataSource } from "@maxhq/shared/data/source";
@@ -32,7 +32,7 @@ export const renderSection = (
 	source: DataSource = mockSource({ now: () => NOW, tick: false, scenario: "connected" })
 ) => {
 	const Fed = () => {
-		const view = useView((s) => s.view);
+		const view = useSteadyView();
 		return <Section device={device} name={name} live view={view} />;
 	};
 	render(

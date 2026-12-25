@@ -12,15 +12,16 @@
 // A long reply can name dozens, so its commands share one Tab stop: Tab goes
 // to the first, and ← and → go from one to the next.
 
-import { Menu } from "@base-ui/react/menu";
 import { createContext, type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 
 import type { AgentId } from "@maxhq/shared/bindings";
 import { t, useI18n } from "@maxhq/shared/i18n";
 
+import { Menu, MenuPopup } from "@/components/ui/menu";
+
 import { CopyItem } from "./header-menu";
 import { MESSAGE } from "./markdown-link";
-import { RunEntries, RunPanel } from "./run-menu";
+import { RunEntries } from "./run-menu";
 import "./inline-command.css";
 
 /**
@@ -91,17 +92,12 @@ export const InlineCommand = ({
 				{children}
 			</span>
 			{open === null ? null : (
-				<Menu.Root open={open} onOpenChange={setOpen}>
-					<RunPanel
-						anchor={place}
-						align="start"
-						label={t("Run this command")}
-						className="max-w-[320px]"
-					>
+				<Menu open={open} onOpenChange={setOpen}>
+					<MenuPopup anchor={place} width="fit" aria-label={t("Run this command")}>
 						<RunEntries agent={agent} command={() => command} />
 						<CopyItem label={t("Copy")} text={command} />
-					</RunPanel>
-				</Menu.Root>
+					</MenuPopup>
+				</Menu>
 			)}
 		</>
 	);

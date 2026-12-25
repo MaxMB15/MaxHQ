@@ -86,7 +86,7 @@ describe("the Local models page in the settings", () => {
 		expect(
 			await within(dialog).findByRole("region", { name: "Hardware of Mac" })
 		).toBeInTheDocument();
-	}, 20_000);
+	});
 });
 
 describe("the Local models page", () => {

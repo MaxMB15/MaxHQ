@@ -15,6 +15,7 @@ import type { FolderCalls } from "../folders/requests";
 import type { ViewState } from "../view/replica";
 
 import type { RepoBranches } from "./branch";
+import { filledChoices, type LastStarts } from "./last-starts";
 import { type Choices, pickChoices, type Plan, planStart, type Resolved } from "./spec";
 import {
 	folderOf,
@@ -29,23 +30,34 @@ import {
 } from "./worktree";
 
 /**
- * Takes a pick into the form's choices, against the view and the balancer's
- * pick as they are then. It keeps its identity, so an effect that picks
- * runs once for each change.
+ * Takes a pick into the form's choices, against the view, the last starts
+ * and the balancer's pick as they are then. It keeps its identity, so an
+ * effect that picks runs once for each change.
  */
 export const usePick = (
 	view: ViewState,
 	balanced: DeviceId | null,
+	starts: LastStarts,
 	setChoices: Dispatch<SetStateAction<Choices>>
 ): ((patch: Partial<Choices>) => void) => {
-	const latest = useRef({ view, balanced });
+	const latest = useRef({ view, balanced, starts });
 	useEffect(() => {
-		latest.current = { view, balanced };
+		latest.current = { view, balanced, starts };
 	});
 	return useCallback(
 		(patch) => {
-			const { view, balanced } = latest.current;
-			setChoices((choices) => pickChoices(view, choices, patch, balanced));
+			const { view, balanced, starts } = latest.current;
+			setChoices((choices) => {
+				const next = { ...choices, ...patch };
+				// What the last start fills in counts for where a branch applies.
+				const { branch, base } = pickChoices(
+					view,
+					filledChoices(view, next, starts, balanced),
+					{},
+					balanced
+				);
+				return { ...next, branch, base };
+			});
 		},
 		[setChoices]
 	);
@@ -88,7 +100,7 @@ export const useWorktreeForm = (
 	return {
 		at,
 		folder,
-		tree: worktreeSwitch(view, at, inside, choices.worktree),
+		tree: worktreeSwitch(view, at, inside, choices.worktree === true),
 		plan,
 		makesTree: plan.ok && plan.spec.worktree != null,
 	};

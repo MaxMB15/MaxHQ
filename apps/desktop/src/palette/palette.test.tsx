@@ -26,7 +26,7 @@ const start = async () => {
 		</FixedNow>
 	);
 	await screen.findByRole("option", { name: /Sidebar sort order/ });
-	return { ui, setInbox, search };
+	return { ui, source, setInbox, search };
 };
 
 const commandK = (target: Element = document.body) =>
@@ -233,16 +233,66 @@ describe("the command palette", () => {
 		expect(list().queryAllByRole("option")).toHaveLength(0);
 	});
 
-	it("offers nothing that stops or deletes", async () => {
+	it("offers nothing that ends or deletes an agent", async () => {
 		const { ui } = await start();
 		act(() => ui.getState().selectAgent("agent-cursor-seek", false));
 		await open();
-		for (const word of ["> stop", "> delete", "> end"]) {
+		for (const word of ["> stop agent", "> delete", "> end"]) {
 			type(word);
 			const found = list()
 				.queryAllByRole("option")
 				.map((line) => line.textContent);
-			expect(found.filter((text) => /^(stop|delete|end)\b/i.test(text ?? ""))).toEqual([]);
+			expect(found.filter((text) => /^(stop agent|delete|end)\b/i.test(text ?? ""))).toEqual(
+				[]
+			);
+		}
+	});
+
+	it("stops the turn of the agent you're looking at, and offers none in a terminal", async () => {
+		const { ui, source } = await start();
+		const interrupt = vi.spyOn(source, "interrupt");
+		act(() => ui.getState().selectAgent("agent-m1-lead", false));
+		await open();
+		type("> stop turn");
+		expect(list().queryAllByRole("option")).toHaveLength(0);
+		press("Escape");
+		await gone();
+
+		act(() => ui.getState().selectAgent("agent-release", false));
+		await open();
+		type("> stop turn");
+		expect(active()).toHaveTextContent("Stop the agent's turn");
+		expect(active()).toHaveTextContent("⌘.");
+		press("Enter");
+		await waitFor(() => expect(interrupt).toHaveBeenCalledWith("agent-release"));
+	});
+
+	it("splits with one tab open too, putting the agent you were on before beside it", async () => {
+		const { ui } = await start();
+		localStorage.setItem(RECENT_KEY, JSON.stringify(["agent-release"]));
+		act(() => ui.getState().selectAgent("agent-cursor-seek", false));
+		await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(1));
+		await open();
+		type("> split right");
+		expect(active()).toHaveTextContent("Split right");
+		press("Enter");
+		await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(2));
+		expect(ui.getState().selectedAgent).toBe("agent-release");
+	});
+
+	it("offers a note in each project, a task, the dispatcher and the tab", async () => {
+		const { ui } = await start();
+		act(() => ui.getState().selectAgent("agent-cursor-seek", false));
+		await open();
+		for (const [word, title] of [
+			["> new note", "New note"],
+			["> scheduled", "New scheduled task"],
+			["> dispatcher", "Ask the dispatcher"],
+			["> close tab", "Close the tab"],
+			["> copy markdown", "Copy as Markdown"],
+		]) {
+			type(word!);
+			expect(active()).toHaveTextContent(title!);
 		}
 	});
 

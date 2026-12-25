@@ -9,10 +9,10 @@
 import { t } from "../i18n";
 
 import type { Account, AgentId, TimelineItem, Timestamp } from "../bindings";
+import { failureFrom } from "../data/failure";
 import type { ActionResult, DataSource } from "../data/source";
 import { formatClock, formatDuration } from "../status/format";
 import { accountName, blockingWindow, windowNoun } from "../status/usage";
-import { failureOf } from "./answer";
 
 /** What a wait that has ended says. */
 export const limitWaitEnded = (took: number | null): string =>
@@ -64,22 +64,13 @@ export const limitWaitBody = (
 			);
 };
 
-/** Why an action failed, or null when it went through. */
-export const attempt = async (action: () => Promise<ActionResult>): Promise<string | null> => {
-	try {
-		return failureOf(await action());
-	} catch (error) {
-		return error instanceof Error && error.message ? error.message : t("It didn't go through.");
-	}
-};
-
 /** Takes back the waiting messages one at a time, and says why one stayed. */
 export const takeBack = async (
 	cancel: (item: string) => Promise<ActionResult>,
 	waiting: readonly TimelineItem[]
 ): Promise<string | null> => {
 	for (const message of waiting) {
-		const failure = await attempt(() => cancel(message.id));
+		const failure = await failureFrom(() => cancel(message.id));
 		if (failure) return failure;
 	}
 	return null;
@@ -97,7 +88,7 @@ export const stopResume = async (
 	carriesOn: boolean
 ): Promise<string | null> => {
 	if (carriesOn) {
-		const failure = await attempt(async () => {
+		const failure = await failureFrom(async () => {
 			const [result] = await source.setInbox([agent], {
 				change: "continue_at_limit",
 				on: false,

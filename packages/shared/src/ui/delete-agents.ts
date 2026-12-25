@@ -11,9 +11,10 @@
 import { formatList, t } from "../i18n";
 
 import type { Agent, AgentId } from "../bindings";
+import { whyNot } from "../data/failure";
 import type { DataSource } from "../data/source";
 import { plural, sentence } from "../status/format";
-import { type Failed, inboxFailureOf, inboxTargets, triedLines } from "../view/inbox-actions";
+import { type Failed, inboxTargets, triedLines } from "../view/inbox-actions";
 import { all, type ViewState } from "../view/replica";
 import { byRank } from "../view/select";
 import type { ViewStore } from "../view/store";
@@ -117,7 +118,7 @@ export const deleteAgents = async (
 			const result = await (worktrees
 				? source.deleteAgent(agent.id, true)
 				: source.deleteAgent(agent.id));
-			reason = inboxFailureOf(result);
+			reason = whyNot(result);
 			if (result.status === "ok" && result.data.status === "worktree_kept")
 				kept.push({
 					text: t('Deleted "{{title}}", but its worktree stays. {{reason}}', {

@@ -10,12 +10,12 @@
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { PanelLeft, PanelLeftClose } from "lucide-react";
-import type { KeyboardEvent, PointerEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { useServices } from "@/app/services";
 import { ErrorBoundary } from "@/components/error-boundary";
+import { ResizeEdge } from "@/components/resize-edge";
 import { ariaKeys, keyHint, SHORTCUTS } from "@/layout/shortcuts";
-import { followPointer } from "@/lib/drag";
 
 import {
 	clampWidth,
@@ -28,50 +28,23 @@ import {
 } from "./prefs";
 import { TOGGLE_ID, toggleSidebar } from "./toggle";
 
-// How far an arrow key moves the edge.
-const STEP = 16;
-
-const ResizeEdge = () => {
+const SidebarEdge = () => {
 	const { t } = useI18n();
 
 	const services = useServices();
 	const width = usePrefs((p) => p.width);
-	const show = (next: number) => prefsOf(services).setState({ width: clampWidth(next) });
-	const save = (next: number) => setPrefs(services, { width: clampWidth(next) });
-
-	const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-		if (e.button !== 0) return;
-		e.preventDefault();
-		const from = e.clientX - width;
-		followPointer(
-			e,
-			"col-resize",
-			(m) => show(m.clientX - from),
-			() => save(prefsOf(services).getState().width)
-		);
-	};
-
-	const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-		const by = { ArrowLeft: -STEP, ArrowRight: STEP }[e.key];
-		if (by === undefined) return;
-		e.preventDefault();
-		save(width + by);
-	};
-
+	const shown = () => prefsOf(services).getState().width;
+	const save = (next = shown()) => setPrefs(services, { width: clampWidth(next) });
 	return (
-		<div
-			role="separator"
-			aria-orientation="vertical"
-			aria-label={t("Resize the sidebar")}
-			aria-valuenow={width}
-			aria-valuemin={MIN_WIDTH}
-			aria-valuemax={MAX_WIDTH}
-			tabIndex={0}
-			title={t("Drag to resize, double-click for the default width")}
-			onPointerDown={onPointerDown}
-			onDoubleClick={() => save(DEFAULT_WIDTH)}
-			onKeyDown={onKeyDown}
-			className="absolute inset-y-0 -right-[3px] z-10 w-1.5 cursor-col-resize outline-none hover:bg-primary/40 focus-visible:bg-primary/60"
+		<ResizeEdge
+			label={t("Resize the sidebar")}
+			side="right"
+			width={width}
+			min={MIN_WIDTH}
+			max={MAX_WIDTH}
+			onDrag={(next) => prefsOf(services).setState({ width: clampWidth(next) })}
+			onDone={save}
+			onReset={() => save(DEFAULT_WIDTH)}
 		/>
 	);
 };
@@ -97,7 +70,7 @@ export const SidebarFrame = ({ children }: { children: ReactNode }) => {
 			>
 				{children}
 			</ErrorBoundary>
-			<ResizeEdge />
+			<SidebarEdge />
 		</div>
 	);
 };

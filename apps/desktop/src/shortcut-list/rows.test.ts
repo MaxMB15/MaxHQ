@@ -3,6 +3,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { resetBindings, setBinding } from "@/keys/bindings";
 import { keyHint, SHORTCUTS, type Shortcut } from "@/layout/shortcuts";
 import type { UsualForms } from "@/raw-clipboard/forms";
 import { DEFAULT_RAW_KEYS } from "@/raw-clipboard/keys";
@@ -32,6 +33,7 @@ const withMore = (more: Record<string, Shortcut>, run: () => void) => {
 };
 
 afterEach(() => {
+	resetBindings();
 	vi.restoreAllMocks();
 });
 
@@ -47,6 +49,7 @@ describe("the shortcut list", () => {
 			keys: ["⇧⌘D"],
 			group: "Panes",
 			projectsOnly: true,
+			id: "splitDown",
 		});
 		expect(rowOf("Show keyboard shortcuts")?.keys).toEqual(["⌘/"]);
 		expect(rowOf("Show or hide the terminal panel")).toMatchObject({
@@ -108,7 +111,7 @@ describe("the shortcut list", () => {
 			group: "Notes",
 		});
 		expect(rowOf("Copy the lines up or down, in a note")?.keys).toEqual(["⌥⇧↑", "⌥⇧↓"]);
-		expect(rowOf("Pick that option, on a question card with focus")?.keys).toEqual(["1–9"]);
+		expect(rowOf("Pick that answer, on a card that waits on you")?.keys).toEqual(["1–9"]);
 		expect(rowOf("Move to the pane on that side")).toMatchObject({
 			keys: ["⌥⌘←→↑↓"],
 			projectsOnly: true,
@@ -122,6 +125,7 @@ describe("the shortcut list", () => {
 			keys: ["⌘B"],
 			group: "Sidebar",
 			projectsOnly: false,
+			id: "sidebar",
 		});
 		expect(rowOf("Filter the agents")).toMatchObject({ keys: ["⌥⌘F"], group: "Sidebar" });
 		expect(rowOf("Open the first agent the filter shows")?.keys).toEqual(["⏎"]);
@@ -183,16 +187,39 @@ describe("the shortcut list", () => {
 				keys: ["⇧⌘E"],
 				group: "Other",
 				projectsOnly: false,
+				id: "focusSidebar",
 			});
 		});
 	});
 
-	it("shows a key written out here once when SHORTCUTS has it too", () => {
+	it("shows the key you gave a shortcut, and keeps the line of one without any", () => {
+		onMac();
+		setBinding("splitDown", {
+			code: "KeyG",
+			control: true,
+			alt: true,
+			shift: false,
+			meta: false,
+		});
+		setBinding("pin", null);
+		expect(rowOf("Split down")?.keys).toEqual(["⌃⌥G"]);
+		expect(rowOf("Pin or unpin the chosen agents")).toMatchObject({ keys: [], id: "pin" });
+		resetBindings();
+		expect(rowOf("Split down")?.keys).toEqual(["⇧⌘D"]);
+	});
+
+	it("lists New agent once", () => {
 		onMac();
 		expect(SHORTCUTS).toHaveProperty("newAgent");
 		const rows = shortcutRows().filter((row) => row.keys.includes("⌘N"));
 		expect(rows).toEqual([
-			{ what: "New agent", keys: ["⌘N"], group: "Agents", projectsOnly: false },
+			{
+				what: "New agent",
+				keys: ["⌘N"],
+				group: "Agents",
+				projectsOnly: false,
+				id: "newAgent",
+			},
 		]);
 	});
 });

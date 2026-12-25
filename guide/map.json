@@ -15,7 +15,8 @@
         "Nederlands",
         "Deutsch",
         "Français",
-        "Español"
+        "Español",
+        "Interface size"
       ],
       "title": "Appearance"
     },
@@ -537,6 +538,7 @@
         "Sidebar",
         "Inbox",
         "Panes",
+        "Changes",
         "Find",
         "Composer",
         "Notes",
@@ -547,11 +549,16 @@
         "Copy as raw text",
         "Cut as raw text",
         "Paste as raw text",
+        "Make the interface larger",
+        "Make the interface smaller",
+        "Put the interface back to its usual size",
+        "Go to the header, the sidebar or the main area, or back with Shift",
         "New agent",
+        "Go round the agents you opened last while you hold it, or back with Shift",
         "Open the next agent waiting on you",
         "Start the agent, in the New agent form",
-        "Pick the main option, on an approval card with focus",
-        "Pick that option, on a question card with focus",
+        "Send the picked answer, on a card that waits on you",
+        "Pick that answer, on a card that waits on you",
         "Show or hide the sidebar",
         "Filter the agents",
         "Open the first agent the filter shows",
@@ -574,6 +581,13 @@
         "Show the agent's changes",
         "Show or hide the terminal panel",
         "Jump to the previous or next command, in a terminal",
+        "Go from file to file, on a file's name",
+        "Go into the file's lines, on a file's name",
+        "Mark the file as viewed, on a file's name",
+        "Go from line to line, in a file's lines",
+        "Pick more lines, in a file's lines",
+        "Comment on the lines, in a file's lines",
+        "Back to the file's name, in a file's lines",
         "Find in the conversation",
         "Next or previous match",
         "Close find",
@@ -876,6 +890,42 @@
       "title": "Paste as raw text"
     },
     {
+      "group": "General",
+      "id": "shortcut/make-the-interface-larger",
+      "keys": [
+        "⌘+"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Make the interface larger"
+    },
+    {
+      "group": "General",
+      "id": "shortcut/make-the-interface-smaller",
+      "keys": [
+        "⌘-"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Make the interface smaller"
+    },
+    {
+      "group": "General",
+      "id": "shortcut/put-the-interface-back-to-its-usual-size",
+      "keys": [
+        "⌘0"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Put the interface back to its usual size"
+    },
+    {
+      "group": "General",
+      "id": "shortcut/go-to-the-header-the-sidebar-or-the-main-area-or-back-with-shift",
+      "keys": [
+        "F6"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Go to the header, the sidebar or the main area, or back with Shift"
+    },
+    {
       "group": "Agents",
       "id": "shortcut/new-agent",
       "keys": [
@@ -883,6 +933,15 @@
       ],
       "link": "maxhq://settings/shortcuts",
       "title": "New agent"
+    },
+    {
+      "group": "Agents",
+      "id": "shortcut/go-round-the-agents-you-opened-last-while-you-hold-it-or-back-with-shift",
+      "keys": [
+        "⌃Tab"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Go round the agents you opened last while you hold it, or back with Shift"
     },
     {
       "group": "Agents",
@@ -904,21 +963,21 @@
     },
     {
       "group": "Agents",
-      "id": "shortcut/pick-the-main-option-on-an-approval-card-with-focus",
+      "id": "shortcut/send-the-picked-answer-on-a-card-that-waits-on-you",
       "keys": [
         "⏎"
       ],
       "link": "maxhq://settings/shortcuts",
-      "title": "Pick the main option, on an approval card with focus"
+      "title": "Send the picked answer, on a card that waits on you"
     },
     {
       "group": "Agents",
-      "id": "shortcut/pick-that-option-on-a-question-card-with-focus",
+      "id": "shortcut/pick-that-answer-on-a-card-that-waits-on-you",
       "keys": [
         "1–9"
       ],
       "link": "maxhq://settings/shortcuts",
-      "title": "Pick that option, on a question card with focus"
+      "title": "Pick that answer, on a card that waits on you"
     },
     {
       "group": "Sidebar",
@@ -1118,6 +1177,75 @@
       ],
       "link": "maxhq://settings/shortcuts",
       "title": "Jump to the previous or next command, in a terminal"
+    },
+    {
+      "group": "Changes",
+      "id": "shortcut/go-from-file-to-file-on-a-file-s-name",
+      "keys": [
+        "↑",
+        "↓"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Go from file to file, on a file's name"
+    },
+    {
+      "group": "Changes",
+      "id": "shortcut/go-into-the-file-s-lines-on-a-file-s-name",
+      "keys": [
+        "→"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Go into the file's lines, on a file's name"
+    },
+    {
+      "group": "Changes",
+      "id": "shortcut/mark-the-file-as-viewed-on-a-file-s-name",
+      "keys": [
+        "V"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Mark the file as viewed, on a file's name"
+    },
+    {
+      "group": "Changes",
+      "id": "shortcut/go-from-line-to-line-in-a-file-s-lines",
+      "keys": [
+        "↑",
+        "↓",
+        "J",
+        "K"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Go from line to line, in a file's lines"
+    },
+    {
+      "group": "Changes",
+      "id": "shortcut/pick-more-lines-in-a-file-s-lines",
+      "keys": [
+        "⇧↑",
+        "⇧↓"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Pick more lines, in a file's lines"
+    },
+    {
+      "group": "Changes",
+      "id": "shortcut/comment-on-the-lines-in-a-file-s-lines",
+      "keys": [
+        "C",
+        "⏎"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Comment on the lines, in a file's lines"
+    },
+    {
+      "group": "Changes",
+      "id": "shortcut/back-to-the-file-s-name-in-a-file-s-lines",
+      "keys": [
+        "Esc"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Back to the file's name, in a file's lines"
     },
     {
       "group": "Find",

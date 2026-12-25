@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "@/App";
 import type { Services } from "@/app/services";
 import { mockSource } from "@/data/mock-source";
+import { paneId } from "@/layout/pane-id";
 import { panesOf } from "@/layout/panes";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import { NOW } from "@maxhq/shared/test/build";
@@ -125,14 +126,14 @@ describe("what a pane hands your keys to", () => {
 		`<section tabindex="-1" data-waiting-card id="${id}">${answerField}</section>`;
 
 	/** Moves to a window whose active pane holds `html`, and says what has focus. */
-	const landsOn = (html: string): string | undefined => {
+	const landsOn = (html: string, id = "agent-1"): string | undefined => {
 		vi.useFakeTimers();
 		const group = document.createElement("div");
 		group.innerHTML = `<div class="dv-content-container" tabindex="-1" id="pane">${html}</div>`;
 		document.body.append(group);
 		const services = {} as Services;
 		vi.spyOn(panesOf(services), "api").mockReturnValue({
-			activeGroup: { element: group },
+			activeGroup: { element: group, activePanel: { id } },
 		} as unknown as DockviewApi);
 		focusActivePane(services);
 		vi.runAllTimers();
@@ -154,6 +155,14 @@ describe("what a pane hands your keys to", () => {
 	it("leaves a card in the conversation to the list, which scrolls to it", () => {
 		const row = `<div data-quote-item="i1">${card("approval")}</div>`;
 		expect(landsOn(`${row}${box("composer")}`)).toBe("composer");
+	});
+
+	it("types into a terminal only in its own pane, not in a command's card", () => {
+		const terminal = '<textarea class="xterm-helper-textarea" id="terminal"></textarea>';
+		const own = paneId({ kind: "terminal", agent: "agent-1", terminal: "term-1" });
+		expect(landsOn(terminal, own)).toBe("terminal");
+		const changes = paneId({ kind: "changes", agent: "agent-1" });
+		expect(landsOn(terminal, changes)).toBe("pane");
 	});
 
 	it("picks a note's text, and the pane itself when there's nowhere to type", () => {

@@ -82,27 +82,32 @@ const pointAt = (chunks: readonly Chunk[], index: number): { node: Text; offset:
 	return { node: chunk.node, offset: index - chunk.start };
 };
 
-/**
- * The matches of `query` in a row, in the order maxd counts them: field
- * by field, line by line. `query` is find's query, already trimmed.
- */
+/** The matches of `query` in one field, line by line. `query` is find's query, already trimmed. */
+export const fieldRanges = (field: Element, query: string): Range[] => {
+	const ranges: Range[] = [];
+	if (query.length === 0) return ranges;
+	for (const line of fieldLines(field)) {
+		for (const offset of findOccurrences(line.text, query)) {
+			// A trimmed query starts and ends on a character the nodes have.
+			const start = pointAt(line.chunks, line.at[offset]!);
+			const end = pointAt(line.chunks, line.at[offset + query.length - 1]!);
+			const range = field.ownerDocument.createRange();
+			range.setStart(start.node, start.offset);
+			range.setEnd(end.node, end.offset + 1);
+			ranges.push(range);
+		}
+	}
+	return ranges;
+};
+
+/** The matches of `query` in a row, in the order maxd counts them: field by field, line by line. */
 export const collectRowRanges = (row: Element, query: string): Range[] => {
 	const ranges: Range[] = [];
 	if (query.length === 0) return ranges;
 	for (const field of row.querySelectorAll(FIELD_SELECTOR)) {
 		// A field inside another counts as part of it.
 		if (field.parentElement?.closest(FIELD_SELECTOR)) continue;
-		for (const line of fieldLines(field)) {
-			for (const offset of findOccurrences(line.text, query)) {
-				// A trimmed query starts and ends on a character the nodes have.
-				const start = pointAt(line.chunks, line.at[offset]!);
-				const end = pointAt(line.chunks, line.at[offset + query.length - 1]!);
-				const range = row.ownerDocument.createRange();
-				range.setStart(start.node, start.offset);
-				range.setEnd(end.node, end.offset + 1);
-				ranges.push(range);
-			}
-		}
+		for (const range of fieldRanges(field, query)) ranges.push(range);
 	}
 	return ranges;
 };

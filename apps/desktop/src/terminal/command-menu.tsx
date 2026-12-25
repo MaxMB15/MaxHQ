@@ -5,10 +5,8 @@
 // commands: Send to agent sends what the command printed as an Output pill,
 // and the copy items copy that or the command you typed.
 
-import { Menu } from "@base-ui/react/menu";
-
 import { useServices } from "@/app/services";
-import { MENU_ITEM, MENU_POPUP } from "@/composer/pickers";
+import { Menu, MenuItem, MenuPopup } from "@/components/ui/menu";
 import { cn } from "@/lib/utils";
 import { t, useI18n } from "@maxhq/shared/i18n";
 import type { TerminalEntity } from "@maxhq/shared/terminal/select";
@@ -46,80 +44,57 @@ export const CommandMenu = ({
 			? null
 			: t("Exit {{exit_code}}", { exit_code: mark.exit });
 	return (
-		<Menu.Root
+		<Menu
 			open
 			onOpenChange={(open) => {
 				if (!open) close();
 			}}
 		>
-			<Menu.Portal>
-				<Menu.Positioner
-					anchor={marked.anchor}
-					side="bottom"
-					align="start"
-					sideOffset={4}
-					// Output that scrolls the mark away takes the menu with it.
-					className="z-[130] data-[anchor-hidden]:hidden"
-				>
-					<Menu.Popup
-						className={cn(
-							MENU_POPUP,
-							"w-auto max-w-[320px] min-w-[200px] font-sans text-[12.5px]"
-						)}
-					>
-						{mark.command || status ? (
-							<div className="flex items-center gap-3 px-2 pt-[5px] pb-1 text-[11px]">
-								<span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">
-									{mark.command}
-								</span>
-								{status ? (
-									<span
-										className={cn(
-											"shrink-0",
-											mark.exit
-												? "text-status-error-text"
-												: "text-subtle-foreground"
-										)}
-									>
-										{status}
-									</span>
-								) : null}
-							</div>
-						) : null}
-						{own ? (
-							<Menu.Item
-								className={MENU_ITEM}
-								onClick={() =>
-									addPicked(
-										services,
-										terminal.agent,
-										terminal,
-										output,
-										view.text(0).total,
-										true
-									)
-								}
+			{/* Output that scrolls the mark away takes the menu with it. */}
+			<MenuPopup anchor={marked.anchor} width="fit" hidesWithAnchor>
+				{mark.command || status ? (
+					<div className="flex items-center gap-3 px-2 pt-[5px] pb-1 text-detail">
+						<span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">
+							{mark.command}
+						</span>
+						{status ? (
+							<span
+								className={cn(
+									"shrink-0",
+									mark.exit ? "text-status-error-text" : "text-subtle-foreground"
+								)}
 							>
-								{t("Send to agent")}
-							</Menu.Item>
+								{status}
+							</span>
 						) : null}
-						<Menu.Item
-							className={MENU_ITEM}
-							disabled={output.text === ""}
-							onClick={() => copyText(output.text)}
-						>
-							{t("Copy output")}
-						</Menu.Item>
-						<Menu.Item
-							className={MENU_ITEM}
-							disabled={mark.command === ""}
-							onClick={() => copyText(mark.command)}
-						>
-							{t("Copy command")}
-						</Menu.Item>
-					</Menu.Popup>
-				</Menu.Positioner>
-			</Menu.Portal>
-		</Menu.Root>
+					</div>
+				) : null}
+				{own ? (
+					<MenuItem
+						label={t("Send to agent")}
+						onClick={() =>
+							addPicked(
+								services,
+								terminal.agent,
+								terminal,
+								output,
+								view.text(0).total,
+								true
+							)
+						}
+					/>
+				) : null}
+				<MenuItem
+					label={t("Copy output")}
+					disabled={output.text === ""}
+					onClick={() => copyText(output.text)}
+				/>
+				<MenuItem
+					label={t("Copy command")}
+					disabled={mark.command === ""}
+					onClick={() => copyText(mark.command)}
+				/>
+			</MenuPopup>
+		</Menu>
 	);
 };

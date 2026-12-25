@@ -8,6 +8,7 @@
 import type { ReactNode } from "react";
 
 import { t, useI18n } from "@maxhq/shared/i18n";
+import { withParts } from "@/lib/parts";
 import { cn } from "@/lib/utils";
 
 import { PullSize } from "./look";
@@ -18,6 +19,7 @@ export const FileLine = ({
 	path,
 	from,
 	size,
+	quiet = false,
 	children,
 }: {
 	/** How it changed, in words, or empty for nothing to say. */
@@ -29,6 +31,8 @@ export const FileLine = ({
 	from?: string | null;
 	/** How many lines it adds and deletes, when that's known. */
 	size?: { readonly additions: number; readonly deletions: number };
+	/** Whether its name steps back, as one you're done with does. */
+	quiet?: boolean;
 	/** What goes before the size. */
 	children?: ReactNode;
 }) => {
@@ -48,15 +52,22 @@ export const FileLine = ({
 			) : null}
 			{/* Where it's narrow the folder gives way first, and the name last. */}
 			<span
-				className="flex min-w-0 flex-1 text-left font-mono whitespace-pre text-foreground"
+				className={cn(
+					"flex min-w-0 flex-1 text-left font-mono whitespace-pre",
+					quiet ? "text-muted-foreground" : "text-foreground"
+				)}
 				title={from ? t("{{path}}, moved from {{from}}", { path, from }) : path}
 			>
-				<span className="min-w-0 truncate">{path.slice(0, cut)}</span>
-				<span className="max-w-full shrink-0 truncate">{path.slice(cut)}</span>
+				<span data-find="plain" className="contents">
+					<span className="min-w-0 truncate">{path.slice(0, cut)}</span>
+					<span className="max-w-full shrink-0 truncate">{path.slice(cut)}</span>
+				</span>
 				{from ? (
 					<span className="ml-[1ch] min-w-0 shrink-[1000] truncate text-muted-foreground">
 						{" "}
-						{t("moved from {{from}}", { from })}
+						{withParts("moved from {{from}}", {
+							from: <span data-find="plain">{from}</span>,
+						})}
 					</span>
 				) : null}
 			</span>

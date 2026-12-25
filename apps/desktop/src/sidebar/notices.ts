@@ -7,24 +7,10 @@
 
 import { useStore } from "zustand";
 
-import { type Services, useServices } from "@/app/services";
-import {
-	createInboxNotices,
-	type InboxNotices,
-	type InboxNoticeState,
-} from "@maxhq/shared/ui/inbox-notice";
+import { useServices } from "@/app/services";
+import { type InboxNoticeState, noticesOf } from "@maxhq/shared/ui/inbox-notice";
 
-const byServices = new WeakMap<Services, InboxNotices>();
-
-/** The notices for one window. */
-export const noticesOf = (services: Services): InboxNotices => {
-	let notices = byServices.get(services);
-	if (!notices) {
-		notices = createInboxNotices(services.source, services.view);
-		byServices.set(services, notices);
-	}
-	return notices;
-};
+export { noticesOf };
 
 /** Reads the window's notice and failures. */
 export const useNotices = <T>(selector: (state: InboxNoticeState) => T): T =>

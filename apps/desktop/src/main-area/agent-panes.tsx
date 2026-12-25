@@ -41,7 +41,7 @@ import {
 import { AgentView } from "@/agent-view";
 import { FinishedView } from "@/agent-view/finished-view";
 import { SessionMoved } from "@/agent-view/outside-banner";
-import { useServices, useUi, useView } from "@/app/services";
+import { useServices, useSteady, useUi, useView } from "@/app/services";
 import { ChangesPaneFor } from "@/changes/changes-pane";
 import { useTheme } from "@/app/theme";
 import { ErrorBoundary } from "@/components/error-boundary";
@@ -263,7 +263,7 @@ type AgentParams = { readonly agent: AgentId };
 const AgentTab = ({ api, params }: IDockviewPanelHeaderProps<AgentParams>) => {
 	const { t } = useI18n();
 
-	const agent = useView((s) => s.view.tables.agent.get(params.agent));
+	const agent = useSteady((view) => view.tables.agent.get(params.agent));
 	const now = useNow(5000);
 	const visible = usePanelVisible(api);
 	const title = agent?.title ?? api.title ?? t("Agent");
@@ -525,7 +525,8 @@ const TerminalPane = ({ params }: IDockviewPanelProps<TerminalParams>) => (
 const AgentPane = ({ api, params }: IDockviewPanelProps<AgentParams>) => {
 	const { t } = useI18n();
 
-	const agent = useView((s) => s.view.tables.agent.get(params.agent));
+	// The parts that show its context or last activity read those themselves.
+	const agent = useSteady((view) => view.tables.agent.get(params.agent));
 	const moved = useView((s) => (agent ? null : movedTo(s.view.tables.agent, params.agent)));
 	const [sending, setSending] = useState(false);
 	const panelVisible = usePanelVisible(api);
@@ -585,7 +586,7 @@ const RunPane = ({ params }: IDockviewPanelProps<Extract<PaneParams, { kind: "wo
 const HiddenWaiting = ({ activePanel, panels }: IDockviewHeaderActionsProps) => {
 	const { t } = useI18n();
 
-	const agents = useView((s) => s.view.tables.agent);
+	const agents = useSteady((view) => view.tables.agent);
 	const waiting = panels.filter(
 		(p) =>
 			p !== activePanel && agents.get(paneAgent(p.id) ?? "")?.activity.state === "needs_input"

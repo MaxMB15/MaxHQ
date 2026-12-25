@@ -223,9 +223,10 @@ describe("a repository whose own git settings name programs", () => {
 		expect(token).not.toBeNull();
 		await waitFor(() => expect(screen.queryByRole("dialog", { name: "New agent" })).toBeNull());
 
-		// The next one from that checkout sends your yes along.
+		// The next one from that checkout starts in a worktree again, and
+		// sends your yes along.
 		await openForm("Comet");
-		fireEvent.click(await toggle());
+		expect(await toggle()).toBeChecked();
 		submit();
 		await waitFor(() => expect(start).toHaveBeenCalledTimes(4));
 		expect(start.mock.calls[3]![0].worktree!.trusted).toBe(token);

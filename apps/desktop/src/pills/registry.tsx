@@ -42,6 +42,7 @@ import {
 	Folder,
 	Image,
 	LoaderCircle,
+	MessageSquareText,
 	Quote,
 	SquareTerminal,
 	StickyNote,
@@ -65,6 +66,7 @@ export const PILL_KINDS = [
 	"git_item",
 	"output",
 	"session",
+	"snippet",
 ] as const;
 
 export type PillKind = (typeof PILL_KINDS)[number];
@@ -88,6 +90,7 @@ const DEFINITIONS = [
 	{ kind: "git_item", capabilities: { details: "popover" } },
 	{ kind: "output", capabilities: { details: "none" } },
 	{ kind: "session", capabilities: { details: "popover" } },
+	{ kind: "snippet", capabilities: { details: "popover" } },
 ] as const satisfies readonly PillDefinition[];
 
 const buildDefinitions = (
@@ -226,6 +229,12 @@ export type PillRecord =
 			readonly look: SessionPillLook | null;
 			/** Its card's commands, with ticks while you may change them. */
 			readonly preview?: ReactNode;
+	  }
+	| {
+			readonly kind: "snippet";
+			readonly title: string;
+			/** What goes to the agent, made only once the preview opens. */
+			readonly preview: ReactNode;
 	  };
 
 export type PillContext = { readonly now: Timestamp };
@@ -763,6 +772,24 @@ export const pillRegistry = createPillRegistry<PillRecord, PillContext, PillPres
 						.filter(Boolean)
 						.join(", "),
 					preview: preview ?? null,
+				};
+			},
+		},
+		{
+			kind: "snippet",
+			canRender: (record) => record.kind === "snippet",
+			render: (record) => {
+				const { title, preview } = record as Extract<PillRecord, { kind: "snippet" }>;
+				return {
+					family: "quote",
+					state: "ready",
+					progress: null,
+					icon: <MessageSquareText aria-hidden className={ICON_CLASS} />,
+					label: middleTruncate(title),
+					aria: title,
+					preview: (
+						<div className="max-h-60 max-w-96 overflow-y-auto text-left">{preview}</div>
+					),
 				};
 			},
 		},

@@ -7,8 +7,11 @@
 // an answer field. A pane that waits on you hands the keys to the card
 // itself, whose main button says what Enter does.
 
+import type { DockviewGroupPanel } from "dockview-react";
+
 import { goToWaiting } from "@/app/open-agent";
 import type { Services } from "@/app/services";
+import { paneParams } from "@/layout/pane-id";
 import { panesOf } from "@/layout/panes";
 import type { AgentId } from "@maxhq/shared/bindings";
 
@@ -43,22 +46,31 @@ const cardOver = (pane: HTMLElement): HTMLElement | undefined =>
 		(card) => !card.closest("[data-quote-item]")
 	);
 
+// The terminal of a terminal's own pane. A command's card in another pane
+// draws one too, and what you type there would go to the command.
+const terminalIn = ({ element, activePanel }: DockviewGroupPanel): HTMLElement | null =>
+	activePanel && paneParams(activePanel.id).kind === "terminal"
+		? element.querySelector<HTMLElement>(".xterm-helper-textarea")
+		: null;
+
 /**
  * Hands your keys to the active pane once it has drawn, after a shortcut or
  * a command moved to it: to the card that waits on you, or else to the
- * composer or note you type in there. A pane with neither takes the focus
- * itself, so what you type never goes to the pane you left.
+ * composer, note or terminal you type in there. A pane with none of them
+ * takes the focus itself, so what you type never goes to the pane you left.
  */
 export const focusActivePane = (services: Services): void => {
 	setTimeout(() => {
-		const pane = panesOf(services).api()?.activeGroup?.element;
-		if (!pane) return;
+		const group = panesOf(services).api()?.activeGroup;
+		if (!group) return;
+		const pane = group.element;
 		const card = cardOver(pane);
 		if (card) return card.focus();
 		const agent = pane.querySelector<HTMLElement>("[data-agent-pane]")?.dataset.agentPane;
 		const into =
 			typedIn(pane, ".composer-editor") ??
 			typedIn(pane, '[contenteditable="true"]') ??
+			terminalIn(group) ??
 			pane.querySelector<HTMLElement>(".dv-content-container");
 		into?.focus();
 		if (agent !== undefined) goToWaiting(services, agent);

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { detail } from "../test/pulls";
 
 import type { GithubSignIn } from "./devices";
-import { allowedMergeMethods, MERGE_CONFLICT_REASON, mergeUnavailableReason } from "./merge";
+import { allowedMergeMethods, mergeUnavailableReason } from "./merge";
 
 const READY: GithubSignIn = { state: "ready", device: "dev-mac", name: "Mac", login: "you" };
 
@@ -30,7 +30,9 @@ describe("mergeUnavailableReason", () => {
 		expect(reason(detail(1, { draft: true }))).toBe(
 			"Mark this draft ready for review before merging."
 		);
-		expect(reason(detail(1, { mergeable: "conflicting" }))).toBe(MERGE_CONFLICT_REASON);
+		expect(reason(detail(1, { mergeable: "conflicting" }))).toBe(
+			"Resolve the branch conflicts before merging."
+		);
 		expect(reason(detail(1, {}, { merge_methods: [] }))).toBe(
 			"This repository has no available merge methods."
 		);

@@ -13,7 +13,7 @@ import { useI18n } from "@maxhq/shared/i18n";
 
 import { useState } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { FIELD, PRIMARY, SECONDARY, Section, StatusNote } from "@/settings/controls";
@@ -77,7 +77,7 @@ const SMALL = cn(SECONDARY, "h-[26px] px-2 text-xs");
 const OutsideBanner = ({ project }: { project: ProjectId }) => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const found = outsideOf(view, project);
 	if (found.length === 0) return null;
 	return (
@@ -109,7 +109,7 @@ const DriftBanner = ({ project }: { project: ProjectId }) => {
 	const { t } = useI18n();
 
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const { note, busy, run } = useSkillAction();
 	const drift = driftOf(view, project);
 	if (drift.length === 0) return null;
@@ -156,7 +156,7 @@ const Proposals = ({
 }) => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(60_000);
 	const proposals = skillProposals(view, project);
 	if (proposals.length === 0) return null;
@@ -344,7 +344,7 @@ const Effective = ({
 	const { t } = useI18n();
 
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const scan = useSkillScan(source, place ? device : null, place);
 	const os = view.tables.device.get(device)?.os;
 	const skills = scan?.skills ?? null;
@@ -410,7 +410,7 @@ const OnDevice = ({
 	const { t } = useI18n();
 
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const { note, busy, run } = useSkillAction();
 	const skills = projectSkillsOn(view, project, device);
 	const lock = skills?.lock ?? EMPTY_LOCK;
@@ -652,7 +652,7 @@ export const PROJECT_SKILLS_TERMS: readonly string[] = [
 export const ProjectSkillsTab = ({ project }: { project: ProjectId }) => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const devices = skillDevices(view, project);
 	const library = skillLibrary(view);
 	const [picked, setPicked] = useState<DeviceId | null>(null);

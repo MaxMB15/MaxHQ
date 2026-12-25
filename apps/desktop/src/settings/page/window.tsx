@@ -34,6 +34,7 @@ import { Marked } from "@/components/marked";
 import { holdsCommand, keyHint, SHORTCUTS } from "@/layout/shortcuts";
 import { cn } from "@/lib/utils";
 import { onMac } from "@/native/platform";
+import { togglePalette } from "@/palette/store";
 import { SkillsSettingsPage } from "@/skills/library-page";
 import type { DeviceId, ProjectId } from "@maxhq/shared/bindings";
 import type { SettingsDetail, SettingsGroup } from "@maxhq/shared/guide/settings-link";
@@ -55,6 +56,7 @@ import { ProjectSettingsPage } from "../project-settings";
 import { ScheduledTasksSettingsPage } from "../scheduled-tasks-settings";
 import {
 	back,
+	closeSettings,
 	groupId,
 	keepScroll,
 	pageCardId,
@@ -90,6 +92,26 @@ const offsetIn = (box: HTMLElement, el: HTMLElement): number =>
 	box.getBoundingClientRect().top +
 	box.scrollTop -
 	(parseFloat(getComputedStyle(el).scrollMarginTop) || 0);
+
+/** The room over a row a search leads to, for the group's heading and a line before it. */
+const ROW_ROOM = 96;
+
+// The row in `card` for the setting a search found, by its name.
+const rowFor = (card: Element, setting: string | null): HTMLElement | null =>
+	setting === null
+		? null
+		: ([...card.querySelectorAll<HTMLElement>("[data-setting]")].find(
+				(row) => row.dataset.setting === setting
+			) ?? null);
+
+// Lights a row up for a moment, so the eye finds it.
+const flash = (row: HTMLElement): void => {
+	const lit = "color-mix(in srgb, var(--primary) 18%, transparent)";
+	row.animate?.([{ backgroundColor: lit }, { backgroundColor: "transparent" }], {
+		duration: 1600,
+		easing: "ease-in",
+	});
+};
 
 // The view while you search, and nothing otherwise, so the page doesn't
 // render again for every change while you aren't searching.
@@ -128,15 +150,20 @@ const GroupButton = ({ group, label, spy }: { group: HitGroup; label: string; sp
 
 // Where a hit leads.
 const follow = (services: ReturnType<typeof useServices>, hit: Hit): void => {
+	const { label } = hit.found;
 	switch (hit.kind) {
 		case "card":
-			return showPlace(services, { kind: "page", at: hit.card });
+			return showPlace(services, { kind: "page", at: hit.card }, label);
 		case "detail":
 			return showPlace(services, hit.place);
 		case "device":
-			return showPlace(services, { kind: "device", device: hit.device, card: hit.card });
+			return showPlace(
+				services,
+				{ kind: "device", device: hit.device, card: hit.card },
+				label
+			);
 		case "phones":
-			return showPlace(services, { kind: "phones", card: hit.card });
+			return showPlace(services, { kind: "phones", card: hit.card }, label);
 	}
 };
 
@@ -292,9 +319,24 @@ const Nav = ({
 				</div>
 			) : null}
 			{results && results.hits.length === 0 ? (
-				<p role="status" className="px-2.5 text-xs text-muted-foreground">
-					{translate("No settings match")}
-				</p>
+				<div className="flex flex-col items-start gap-2 px-2.5">
+					<p role="status" className="text-xs text-muted-foreground">
+						{translate("No settings match")}
+					</p>
+					<button
+						type="button"
+						className={SECONDARY}
+						onClick={() => {
+							closeSettings(services);
+							togglePalette(services);
+						}}
+					>
+						{translate("Search everything")}
+						<kbd className="font-mono text-[11px] text-muted-foreground">
+							{keyHint(SHORTCUTS.palette)}
+						</kbd>
+					</button>
+				</div>
 			) : null}
 		</nav>
 	);
@@ -385,6 +427,7 @@ const Page = memo(function Page({
 	useI18n();
 	const services = useServices();
 	const reveal = useSettings((s) => s.reveal);
+	const setting = useSettings((s) => s.setting);
 	const box = useRef<HTMLDivElement>(null);
 	const first = useRef(true);
 	// When the page last scrolled to what was asked for, so the left
@@ -406,10 +449,13 @@ const Page = memo(function Page({
 			const group = el.closest("[data-group]")?.getAttribute("data-group");
 			if (group) spy.setState({ at: group as HitGroup });
 			jumped.current = Date.now();
-			scrollBoxTo(scroller, offsetIn(scroller, el), !mounting && glides());
+			const row = rowFor(el, setting);
+			const top = row ? offsetIn(scroller, row) - ROW_ROOM : offsetIn(scroller, el);
+			scrollBoxTo(scroller, top, !mounting && glides());
+			if (row) flash(row);
 		}
 		revealed(services);
-	}, [reveal, services, spy]);
+	}, [reveal, setting, services, spy]);
 
 	useLayoutEffect(() => {
 		if (lastSearch.current === searched || !box.current) return;

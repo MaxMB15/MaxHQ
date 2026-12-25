@@ -11,7 +11,7 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView, useView } from "@/app/services";
 import { CopyIcon } from "@/components/copy-field";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -292,7 +292,7 @@ export const SkillsSettingsPage = () => {
 	const { t } = useI18n();
 
 	const queries = useQueryClient();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const library = skillLibrary(view);
 	const devices = devicesWithSkills(view);
 	const [tidying, setTidying] = useState<DeviceId | null>(null);

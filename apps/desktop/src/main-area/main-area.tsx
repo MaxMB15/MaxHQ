@@ -5,7 +5,8 @@
 // page over them, the selected device in devices mode, or a line saying
 // what's wrong. The panes stay mounted under the Pulls page and the device
 // view, so coming back finds them as you left them. In projects mode, the
-// PR viewer sits on the right of it all.
+// PR you opened beside the agent or the Pulls page you look at sits on the
+// right of it all.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -16,6 +17,7 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { AddDeviceButton } from "@/sidebar/add-device";
 import { shownDevice } from "@/sidebar/devices";
+import { shownPullOf } from "@maxhq/shared/ui/store";
 import { deviceGroups } from "@maxhq/shared/view/select";
 
 import { PullViewer } from "@/pulls/pull-viewer";
@@ -58,7 +60,7 @@ export const MainArea = () => {
 
 	const mode = useUi((s) => s.mode);
 	const pullsOf = useUi((s) => (s.mode === "projects" ? s.pullsOf : null));
-	const shownPull = useUi((s) => (s.mode === "projects" ? s.shownPull : null));
+	const shownPull = useUi(shownPullOf);
 	const status = useView((s) => s.status);
 	if (status.state === "loading") return <ViewLoading />;
 	if (status.state === "failed") {
@@ -69,7 +71,7 @@ export const MainArea = () => {
 			<div className="relative min-w-0 flex-1">
 				<AgentPanes hidden={mode !== "projects" || pullsOf !== null} />
 				{pullsOf ? (
-					<div className="absolute inset-0 bg-canvas">
+					<div className="absolute inset-0 bg-background">
 						<ErrorBoundary part="pull requests">
 							<PullsPage key={pullsOf} project={pullsOf} />
 						</ErrorBoundary>

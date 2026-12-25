@@ -16,7 +16,7 @@ import { openAgent } from "@/app/open-agent";
 import { panesOf } from "@/layout/panes";
 import { useServices, useUi, useView } from "@/app/services";
 import { useRunHeader, useRunLoad, useRunLoops, useRunNodes, useRunShape } from "@/app/use-run";
-import { MenuItem } from "@/sidebar/project-menu";
+import { MenuItem } from "@/components/ui/menu";
 import { SlideOut, slideOutWidth, SubAgentList } from "@/sidebar/sub-agents";
 import type {
 	Agent,

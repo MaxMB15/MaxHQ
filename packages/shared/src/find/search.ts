@@ -36,11 +36,13 @@ export const foldFindCase = (text: string): string => {
 export const findQueryOf = (typed: string): string => typed.trim();
 
 /** Where each match of `query` starts in `text`, ignoring case. Matches don't overlap. */
-export const findOccurrences = (text: string, query: string): number[] => {
+export const findOccurrences = (text: string, query: string): number[] =>
+	foldedOccurrences(foldFindCase(text), foldFindCase(query));
+
+/** Where each match of `needle` starts in `folded`, when both have their case folded already. */
+export const foldedOccurrences = (folded: string, needle: string): number[] => {
 	const offsets: number[] = [];
-	if (text.length === 0 || query.length === 0) return offsets;
-	const folded = foldFindCase(text);
-	const needle = foldFindCase(query);
+	if (folded.length === 0 || needle.length === 0) return offsets;
 	let cursor = 0;
 	while (cursor <= folded.length - needle.length) {
 		const offset = folded.indexOf(needle, cursor);

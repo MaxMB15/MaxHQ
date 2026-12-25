@@ -5,7 +5,8 @@
 // It loads on its own, the first time you open a file change. The portable
 // worker carries everything it needs in one file, so it builds as a plain
 // script and needs no WebAssembly. With `comments`, a click on a line number
-// or a drag across some picks lines, and notes sit under theirs.
+// or a drag across some picks lines, and notes sit under theirs. The diff
+// draws in a shadow root of its own, so find's colors go in with it.
 
 import { PatchDiff, WorkerPoolContextProvider } from "@pierre/diffs/react";
 import DiffsWorker from "@pierre/diffs/worker/worker-portable.js?worker";
@@ -16,6 +17,7 @@ import { useTheme } from "@/app/theme";
 import type { DiffSpot } from "@maxhq/shared/changes/comments";
 
 import type { DiffComments } from "./diff-view";
+import findColors from "./find/find.css?inline";
 
 const THEME = { dark: "github-dark-default", light: "github-light-default" };
 
@@ -30,12 +32,12 @@ const HIGHLIGHTER = {
 const OPTIONS = {
 	theme: THEME,
 	preferredHighlighter: "shiki-js" as const,
-	diffStyle: "unified" as const,
 	diffIndicators: "classic" as const,
 	hunkSeparators: "simple" as const,
 	overflow: "scroll" as const,
 	disableFileHeader: true,
 	tokenizeMaxLineLength: 1000,
+	unsafeCSS: findColors,
 };
 
 // The app's colors, handed into the diff's shadow root.
@@ -67,20 +69,37 @@ const spotOf = (line: number, side: SelectionSide | undefined): DiffSpot => ({
 	line,
 });
 
-/** One file's unified diff, highlighted in the app's theme. */
-const PierreDiff = ({ patch, comments }: { patch: string; comments?: DiffComments }) => {
+/** One file's diff, highlighted in the app's theme, in one column or side by side. */
+const PierreDiff = ({
+	patch,
+	comments,
+	split = false,
+	onDrawn,
+}: {
+	patch: string;
+	comments?: DiffComments;
+	split?: boolean;
+	onDrawn?: () => void;
+}) => {
 	const theme = useTheme();
 	// The options keep their functions, since new ones draw the whole diff
 	// again, so those read what to call from here.
 	const latest = useRef(comments);
+	const drawn = useRef(onDrawn);
 	useLayoutEffect(() => {
 		latest.current = comments;
+		drawn.current = onDrawn;
 	});
 	// The lines under a drag, until it ends.
 	const [dragged, setDragged] = useState<SelectedLineRange | null>(null);
 	const takes = comments !== undefined;
 	const options = useMemo(() => {
-		const base = { ...OPTIONS, themeType: theme };
+		const base = {
+			...OPTIONS,
+			themeType: theme,
+			diffStyle: split ? ("split" as const) : ("unified" as const),
+			onPostRender: () => drawn.current?.(),
+		};
 		if (!takes) return base;
 		const pick = (range: SelectedLineRange | null) => {
 			setDragged(null);
@@ -100,7 +119,7 @@ const PierreDiff = ({ patch, comments }: { patch: string; comments?: DiffComment
 			onLineSelectionChange: setDragged,
 			onLineSelectionEnd: pick,
 		};
-	}, [theme, takes]);
+	}, [theme, takes, split]);
 	const notes = comments?.notes;
 	const annotations = useMemo(
 		() =>

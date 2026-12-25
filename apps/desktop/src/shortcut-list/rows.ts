@@ -2,10 +2,10 @@
 // Copyright (c) 2026 Max Boksem
 
 // The keyboard shortcuts the list shows, in groups. The pane, inbox and
-// find shortcuts come from `SHORTCUTS`, so one added there shows up without
-// a change here, under Other until it gets words. The keys that other parts
-// of the app listen for, such as Cmd+N and the composer's keys, are written
-// out here. Enter and Cmd+Enter read as this Mac's pick for a working agent,
+// find shortcuts come from `SHORTCUTS` with the keys they have now, so one
+// added there shows up without a change here, under Other until it gets
+// words. The keys that other parts of the app listen for, such as the
+// composer's, are written out here, and those keep their key. Enter and Cmd+Enter read as this Mac's pick for a working agent,
 // and the raw text keys as they're set in Settings, with what they do.
 
 import { type BusySend, DEFAULT_BUSY_SEND } from "@maxhq/shared/composer/send";
@@ -18,12 +18,14 @@ import {
 	plainHint as plain,
 	SHORTCUTS,
 	type Shortcut,
+	type ShortcutId,
 	terminalFind,
 	terminalPalette,
 } from "@/layout/shortcuts";
 import { onMac } from "@/native/platform";
 import { DEFAULT_FORMS, otherLabel, type UsualForms } from "@/raw-clipboard/forms";
-import { chordHint, DEFAULT_RAW_KEYS, RAW_EDITS, type RawKeys } from "@/raw-clipboard/keys";
+import { chordHint } from "@/keys/chord";
+import { DEFAULT_RAW_KEYS, RAW_EDITS, type RawKeys } from "@/raw-clipboard/keys";
 
 /** The groups, in the order the list shows them. */
 export const SHORTCUT_GROUPS = [
@@ -32,6 +34,7 @@ export const SHORTCUT_GROUPS = [
 	"Sidebar",
 	"Inbox",
 	"Panes",
+	"Changes",
 	"Find",
 	"Composer",
 	"Notes",
@@ -49,19 +52,17 @@ export type ShortcutRow = {
 	readonly group: ShortcutGroup;
 	/** Whether the key works only in projects mode, where the panes show. */
 	readonly projectsOnly: boolean;
+	/** The shortcut whose key you can change, for a line that is one. */
+	readonly id?: ShortcutId;
 };
 
-type Id = keyof typeof SHORTCUTS;
-
 // A line of the list: a shortcut from `SHORTCUTS` by its name, or a key
-// another part of the app listens for. A key that holds Command and works
-// anywhere names itself, so if `SHORTCUTS` gets the same key later, that
-// entry takes this line rather than showing twice.
+// another part of the app listens for.
 type Line = {
 	readonly what: string;
 	readonly group: ShortcutGroup;
 	readonly projectsOnly?: boolean;
-} & ({ readonly id: Id } | { readonly keys: readonly string[]; readonly anywhere?: Shortcut });
+} & ({ readonly id: ShortcutId } | { readonly keys: readonly string[] });
 
 const ENTER: KeyName = { mac: "⏎", other: "Enter" };
 const UP: KeyName = {
@@ -82,7 +83,6 @@ const ESCAPE: KeyName = { mac: "Esc", other: "Esc" };
 const command = (key: KeyName, mods: Mods = {}): string =>
 	keyHint({ label: onMac() ? key.mac : key.other, code: "", ...mods });
 
-const NEW_AGENT: Shortcut = { label: "N", code: "KeyN" };
 const ATTACH: Shortcut = { label: "U", code: "KeyU" };
 
 // The list in order. The projects-only shortcuts are the ones `commandFor`
@@ -103,16 +103,29 @@ const lines = (pick: BusySend, raw: RawKeys, forms: UsualForms): readonly Line[]
 		group: "General",
 		keys: [chordHint(raw[edit])],
 	})),
-	{ what: t("New agent"), group: "Agents", keys: [keyHint(NEW_AGENT)], anywhere: NEW_AGENT },
+	{ what: t("Make the interface larger"), group: "General", id: "larger" },
+	{ what: t("Make the interface smaller"), group: "General", id: "smaller" },
+	{ what: t("Put the interface back to its usual size"), group: "General", id: "actualSize" },
+	{
+		what: t("Go to the header, the sidebar or the main area, or back with Shift"),
+		group: "General",
+		keys: [plain("F6")],
+	},
+	{ what: t("New agent"), group: "Agents", id: "newAgent" },
+	{
+		what: t("Go round the agents you opened last while you hold it, or back with Shift"),
+		group: "Agents",
+		id: "recent",
+	},
 	{ what: t("Open the next agent waiting on you"), group: "Agents", id: "nextWaiting" },
 	{ what: t("Start the agent, in the New agent form"), group: "Agents", keys: [command(ENTER)] },
 	{
-		what: t("Pick the main option, on an approval card with focus"),
+		what: t("Send the picked answer, on a card that waits on you"),
 		group: "Agents",
 		keys: [plain(ENTER)],
 	},
 	{
-		what: t("Pick that option, on a question card with focus"),
+		what: t("Pick that answer, on a card that waits on you"),
 		group: "Agents",
 		keys: [plain({ mac: "1–9", other: "1–9" })],
 	},
@@ -170,6 +183,48 @@ const lines = (pick: BusySend, raw: RawKeys, forms: UsualForms): readonly Line[]
 		projectsOnly: true,
 		// Control alone with an arrow goes to the shell off a Mac.
 		keys: [command(UP, { shift: !onMac() }), command(DOWN, { shift: !onMac() })],
+	},
+	{
+		what: t("Go from file to file, on a file's name"),
+		group: "Changes",
+		projectsOnly: true,
+		keys: [plain(UP), plain(DOWN)],
+	},
+	{
+		what: t("Go into the file's lines, on a file's name"),
+		group: "Changes",
+		projectsOnly: true,
+		keys: [plain({ mac: "→", other: t("Right") })],
+	},
+	{
+		what: t("Mark the file as viewed, on a file's name"),
+		group: "Changes",
+		projectsOnly: true,
+		keys: ["V"],
+	},
+	{
+		what: t("Go from line to line, in a file's lines"),
+		group: "Changes",
+		projectsOnly: true,
+		keys: [plain(UP), plain(DOWN), "J", "K"],
+	},
+	{
+		what: t("Pick more lines, in a file's lines"),
+		group: "Changes",
+		projectsOnly: true,
+		keys: [plain(UP, { shift: true }), plain(DOWN, { shift: true })],
+	},
+	{
+		what: t("Comment on the lines, in a file's lines"),
+		group: "Changes",
+		projectsOnly: true,
+		keys: ["C", plain(ENTER)],
+	},
+	{
+		what: t("Back to the file's name, in a file's lines"),
+		group: "Changes",
+		projectsOnly: true,
+		keys: [plain(ESCAPE)],
 	},
 	{ what: t("Find in the conversation"), group: "Find", projectsOnly: true, id: "find" },
 	{
@@ -231,16 +286,16 @@ const lines = (pick: BusySend, raw: RawKeys, forms: UsualForms): readonly Line[]
 	},
 ];
 
-const sameKey = (a: Shortcut, b: Shortcut): boolean =>
-	a.code === b.code &&
-	!!a.shift === !!b.shift &&
-	!!a.alt === !!b.alt &&
-	!!a.control === !!b.control;
-
 // "nextTab" as "Next tab", for a shortcut with no words yet.
 const nameOf = (id: string): string => {
 	const spaced = id.replace(/([A-Z])/g, " $1").toLowerCase();
 	return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+};
+
+// A shortcut's own key, or none once you took it off.
+const keyed = (id: ShortcutId) => {
+	const hint = keyHint(SHORTCUTS[id]);
+	return { id, keys: hint === "" ? [] : [hint] };
 };
 
 /**
@@ -254,33 +309,19 @@ export const shortcutRows = (
 	raw: RawKeys = DEFAULT_RAW_KEYS,
 	forms: UsualForms = DEFAULT_FORMS
 ): readonly ShortcutRow[] => {
-	const all = Object.entries(SHORTCUTS) as [Id, Shortcut][];
-	const used = new Set<Id>();
+	const all = Object.keys(SHORTCUTS) as ShortcutId[];
+	const used = new Set<ShortcutId>();
 	const rows: ShortcutRow[] = lines(pick, raw, forms).map((line) => {
 		const row = { what: line.what, group: line.group, projectsOnly: !!line.projectsOnly };
-		const found =
-			"id" in line
-				? all.find(([id]) => id === line.id)
-				: line.anywhere
-					? all.find(([, s]) => sameKey(s, line.anywhere!))
-					: undefined;
-		if (found) {
-			used.add(found[0]);
-			return { ...row, keys: [keyHint(found[1])] };
-		}
-		return { ...row, keys: "keys" in line ? line.keys : [] };
+		if ("keys" in line) return { ...row, keys: line.keys };
+		used.add(line.id);
+		return { ...row, ...keyed(line.id) };
 	});
-	for (const [id, s] of all) {
-		if (!used.has(id)) {
-			rows.push({
-				what: nameOf(id),
-				keys: [keyHint(s)],
-				group: "Other",
-				projectsOnly: false,
-			});
-		}
+	for (const id of all) {
+		if (!used.has(id))
+			rows.push({ what: nameOf(id), group: "Other", projectsOnly: false, ...keyed(id) });
 	}
 	return SHORTCUT_GROUPS.flatMap((group) =>
-		rows.filter((row) => row.group === group && row.keys.length > 0)
+		rows.filter((row) => row.group === group && (row.id !== undefined || row.keys.length > 0))
 	);
 };

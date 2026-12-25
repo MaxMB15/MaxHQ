@@ -16,13 +16,13 @@ import { leaseChip, leaseLine } from "@maxhq/shared/test-hosts/format";
 import { leasesOf } from "@maxhq/shared/test-hosts/hosts";
 
 import type { Screens } from "../../navigation";
-import { useView } from "../../services";
+import { useSteadyView } from "../../services";
 import { color, radius, size } from "../../theme";
 
 const SLOP = { top: 11, bottom: 11, left: 4, right: 4 };
 
 export const LeaseChips = ({ agent, bar }: { agent: AgentId; bar?: boolean }) => {
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(30_000);
 	const navigation = useNavigation<NativeStackNavigationProp<Screens>>();
 	const leases = useMemo(() => leasesOf(view, { kind: "agent", agent }), [view, agent]);

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The viewer's Summary tab: the PR's description, each reviewer's latest
-// verdict, whether it merges cleanly, and Merge and Approve as you. Each
-// action is disabled with its reason on a line under the buttons. With no
-// sign-in, with one that only reads, or with the device holding it offline,
+// The viewer's Summary tab: the PR's description, then what a merge depends
+// on, its checks, each reviewer's latest verdict and conflicts, right over
+// Merge and Approve as you. While a check failed or still runs, or a
+// reviewer asked for changes, Merge names that and asks first; otherwise
+// one click merges. Each action is disabled with its reason on a line under
+// the buttons. With no sign-in, with one that only reads, or with the device holding it offline,
 // the two become one button that opens the PR on its forge, GitHub or
 // GitLab. A merge request merges and approves through a device signed in
 // to its GitLab host, not through your GitHub sign-in.
@@ -13,10 +15,11 @@ import { useI18n } from "@maxhq/shared/i18n";
 
 import { Menu } from "@base-ui/react/menu";
 import { Check, ChevronDown } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
-import { useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { Markdown } from "@/agent-view/markdown";
+import { requestConfirm } from "@/components/confirm";
 import { MENU_ITEM, MENU_POPUP } from "@/composer";
 import { cn } from "@/lib/utils";
 import { PRIMARY, SECONDARY, StatusNote } from "@/settings/controls";
@@ -25,6 +28,7 @@ import type { MergeMethod, PullDetail, PullReview } from "@maxhq/shared/bindings
 import { useNow } from "@maxhq/shared/lib/clock";
 import { termsFor } from "@maxhq/shared/forge/terms";
 import { approveUnavailableReason, type PullActed } from "@maxhq/shared/pulls/act";
+import { checksLine, mergeConcerns, mergeQuestion } from "@maxhq/shared/pulls/concerns";
 import { pullSignIn } from "@maxhq/shared/pulls/devices";
 import {
 	allowedMergeMethods,
@@ -34,24 +38,28 @@ import {
 import { actedNote, latestVerdicts, mergeability, VERDICT } from "@maxhq/shared/pulls/review";
 import { pullPage } from "@maxhq/shared/forge/forges";
 
+import { ChecksMark } from "./look";
 import { useApprovePull, useMergePull } from "./queries";
 
-const Heading = ({ children }: { children: string }) => {
-	useI18n();
-	return <h3 className="text-[11.5px] font-[650] text-secondary-foreground">{children}</h3>;
-};
+/** One thing a merge depends on, and how it stands. */
+const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
+	<div className="contents">
+		<dt className="text-muted-foreground">{label}</dt>
+		<dd className="min-w-0 text-foreground">{children}</dd>
+	</div>
+);
 
 const Reviews = ({ reviews }: { reviews: readonly PullReview[] }) => {
 	const { t } = useI18n();
 
 	const shown = latestVerdicts(reviews);
 	if (shown.length === 0)
-		return <p className="text-[12px] text-muted-foreground">{t("No reviews yet")}</p>;
+		return <span className="text-muted-foreground">{t("No reviews yet")}</span>;
 	return (
 		<ul aria-label={t("Reviews")} className="flex flex-col gap-1">
 			{shown.map((review) => (
-				<li key={review.author} className="flex items-center gap-2 text-[12px]">
-					<span className="text-foreground">{review.author}</span>
+				<li key={review.author} className="flex flex-wrap items-center gap-x-2">
+					<span>{review.author}</span>
 					<span
 						className={cn(
 							review.verdict === "approved" && "text-status-ready-text",
@@ -71,7 +79,8 @@ const Reviews = ({ reviews }: { reviews: readonly PullReview[] }) => {
 const Actions = ({ pr }: { pr: PullDetail }) => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
+	const services = useServices();
+	const view = useSteadyView();
 	const now = useNow(5000);
 	const signIn = pullSignIn(view, now, pr.summary.key);
 	const merge = useMergePull();
@@ -84,6 +93,9 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 	const mergeWhy = mergeUnavailableReason(pr, signIn);
 	const approveWhy = approveUnavailableReason(pr, signIn);
 	const busy = merge.isPending || approve.isPending;
+	// With something against it, Merge isn't the button to reach for.
+	const warned = mergeConcerns(pr).length > 0;
+	const mergeLook = warned ? SECONDARY : PRIMARY;
 	const at = { key: pr.summary.key, headSha: pr.summary.pull.head_sha };
 
 	const run = (act: "merge" | "approve", acting: Promise<PullActed>) => {
@@ -118,6 +130,11 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 		);
 	}
 
+	const mergeWith = async (method: MergeMethod) => {
+		if (warned && !(await requestConfirm(services, mergeQuestion(pr, method)))) return;
+		run("merge", merge.mutateAsync({ pull: at, method }));
+	};
+
 	const reasons = [...new Set([mergeWhy, approveWhy].filter((why) => why !== null))];
 	return (
 		<div className="flex flex-col gap-1.5">
@@ -125,12 +142,9 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 				<span className="inline-flex">
 					<button
 						type="button"
-						className={cn(PRIMARY, "rounded-r-none")}
+						className={cn(mergeLook, "rounded-r-none")}
 						disabled={mergeWhy !== null || busy || !method}
-						onClick={() => {
-							if (!method) return;
-							run("merge", merge.mutateAsync({ pull: at, method }));
-						}}
+						onClick={() => method && void mergeWith(method)}
 					>
 						{merge.isPending
 							? t("Merging")
@@ -143,8 +157,9 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 							aria-label={t("Merge method")}
 							disabled={mergeWhy !== null || busy}
 							className={cn(
-								PRIMARY,
-								"rounded-l-none border-l border-primary-foreground/20 px-2"
+								mergeLook,
+								"rounded-l-none px-2",
+								warned ? "border-l-0" : "border-l border-primary-foreground/20"
 							)}
 						>
 							<ChevronDown aria-hidden size={13} />
@@ -212,10 +227,18 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 };
 
 /** The Summary tab of `pr`. */
-export const PullSummaryTab = ({ pr }: { pr: PullDetail }) => {
+export const PullSummaryTab = ({
+	pr,
+	onChecks,
+}: {
+	pr: PullDetail;
+	/** Goes to the Checks tab. */
+	onChecks: () => void;
+}) => {
 	const { t } = useI18n();
 
-	const mergeWords = mergeability(pr);
+	const { checks, mergeable } = pr.summary.pull;
+	const conflicts = mergeability(pr);
 	return (
 		<div className="flex flex-col gap-4">
 			{pr.body?.trim() ? (
@@ -223,26 +246,47 @@ export const PullSummaryTab = ({ pr }: { pr: PullDetail }) => {
 			) : (
 				<p className="text-[12.5px] text-muted-foreground">{t("No description.")}</p>
 			)}
-			<section aria-label={t("Reviews")} className="flex flex-col gap-1.5">
-				<Heading>{t("Reviews")}</Heading>
-				<Reviews reviews={pr.reviews} />
+			<section
+				aria-label={t("Merging")}
+				className="flex flex-col gap-3 border-t border-sidebar-border pt-3"
+			>
+				<dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[12px]">
+					<Fact label={t("Checks")}>
+						<span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+							<span className="inline-flex items-center gap-1.5">
+								<ChecksMark state={checks} />
+								{checksLine(pr)}
+							</span>
+							{checks === "none" ? null : (
+								<button
+									type="button"
+									onClick={onChecks}
+									className="text-primary hover:underline"
+								>
+									{t("Show checks")}
+								</button>
+							)}
+						</span>
+					</Fact>
+					<Fact label={t("Reviews")}>
+						<Reviews reviews={pr.reviews} />
+					</Fact>
+					{conflicts ? (
+						<Fact label={t("Conflicts")}>
+							<span
+								className={
+									mergeable === "conflicting"
+										? "text-status-error-text"
+										: "text-muted-foreground"
+								}
+							>
+								{conflicts}
+							</span>
+						</Fact>
+					) : null}
+				</dl>
+				<Actions pr={pr} />
 			</section>
-			{mergeWords ? (
-				<section aria-label={t("Merging")} className="flex flex-col gap-1.5">
-					<Heading>{t("Merging")}</Heading>
-					<p
-						className={cn(
-							"text-[12px]",
-							pr.summary.pull.mergeable === "conflicting"
-								? "text-status-error-text"
-								: "text-muted-foreground"
-						)}
-					>
-						{mergeWords}
-					</p>
-				</section>
-			) : null}
-			<Actions pr={pr} />
 		</div>
 	);
 };

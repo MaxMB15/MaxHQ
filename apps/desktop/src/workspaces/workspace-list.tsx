@@ -7,7 +7,7 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import type { DeviceId, ProjectId } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { SECONDARY, Section } from "@/settings/controls";
@@ -41,7 +41,7 @@ const CopyButton = ({ request, disabled }: { request: CopyRequest; disabled: boo
 export const DeviceWorkspaces = ({ device }: { device: DeviceId }) => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(5000);
 	const section = deviceWorkspaces(view, device, now);
 	if (!section) return null;
@@ -81,7 +81,7 @@ export const DeviceWorkspaces = ({ device }: { device: DeviceId }) => {
 export const ProjectWorkspaces = ({ project }: { project: ProjectId }) => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const made = madeWorkspaces(view, { project });
 	const hosts = workspaceHosts(view);
 	const name = view.tables.project.get(project)?.name ?? project;

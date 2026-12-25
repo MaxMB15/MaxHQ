@@ -93,7 +93,10 @@ describe("mockPulls", () => {
 	it("names the agents each PR is linked to, leaving out dismissed links", async () => {
 		const mock = sample();
 		const rows = await list(mock, "open");
-		expect(rows.find((row) => row.key.number === 142)?.agents).toEqual(["agent-usage-popover"]);
+		expect(rows.find((row) => row.key.number === 142)?.agents).toEqual([
+			"agent-usage-popover",
+			"agent-weekly-report",
+		]);
 		expect(rows.find((row) => row.key.number === 144)?.agents).toEqual([]);
 		expect(mock.linksOf("agent-bindings")?.[0]?.source).toBe("dismissed");
 		expect(mock.linksOf("agent-hdr")).toBeUndefined();

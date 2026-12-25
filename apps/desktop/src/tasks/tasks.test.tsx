@@ -226,6 +226,46 @@ describe("the task editor", () => {
 		expect(await editor().findByText("Run it every 1 minute or more.")).toBeInTheDocument();
 	});
 
+	it("starts on the device you're looking at, and never in Full access by itself", async () => {
+		const source = renderApp();
+		const save = vi.spyOn(source, "saveTask");
+		await openTasks();
+		section("Mac");
+		fireEvent.click(screen.getByRole("button", { name: "New task" }));
+		const shows = (label: string) =>
+			editor().getByRole("combobox", { name: new RegExp(`^${label},`) });
+		expect(shows("Runs on")).toHaveTextContent("Mac");
+		expect(shows("Lives on")).toHaveTextContent("Mac");
+		fireEvent.click(editor().getByRole("button", { name: "Cancel" }));
+		await waitFor(() =>
+			expect(screen.queryByRole("dialog", { name: "New scheduled task" })).toBeNull()
+		);
+
+		section("devbox");
+		fireEvent.click(screen.getByRole("button", { name: "New task" }));
+		expect(shows("Runs on")).toHaveTextContent("devbox");
+		expect(shows("Lives on")).toHaveTextContent("devbox");
+		expect(shows("Mode")).toHaveTextContent("Auto");
+		expect(editor().getByText(/^devbox starts agents in Full access\./)).toBeInTheDocument();
+		fireEvent.change(editor().getByRole("textbox", { name: "Name" }), {
+			target: { value: "Nightly" },
+		});
+		fireEvent.change(editor().getByRole("textbox", { name: "Prompt" }), {
+			target: { value: "Run the tests" },
+		});
+		fireEvent.click(editor().getByRole("button", { name: "Make task" }));
+		await waitFor(() => expect(save).toHaveBeenCalled());
+		expect(save).toHaveBeenCalledWith(
+			"dev-devbox",
+			expect.objectContaining({
+				target: expect.objectContaining({
+					device: "dev-devbox",
+					spec: expect.objectContaining({ permission: "auto" }),
+				}),
+			})
+		);
+	});
+
 	it("makes a timed task that reaches an agent, on the agent's device", async () => {
 		const source = renderApp();
 		const save = vi.spyOn(source, "saveTask");

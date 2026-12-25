@@ -13,14 +13,27 @@ Every key MaxHQ listens for, by group, and how to see the list in the app. The k
 
 Press `⌘/`, Show keyboard shortcuts, to see the list over any view. Settings has the same list on its Keyboard shortcuts page.
 
-- The groups are General, Agents, Sidebar, Inbox, Panes, Find, Composer and Notes. Other holds a key that has no words yet.
+- The groups are General, Agents, Sidebar, Inbox, Panes, Changes, Find, Composer and Notes. Other holds a key that has no words yet.
 - A key marked Projects only works only in projects mode.
 - Off a Mac, `⌘` reads Ctrl, `⌥` reads Alt, `⇧` reads Shift, `⏎` reads Enter, and the arrows read Up and Down. So `⇧⌘D` is `Ctrl+Shift+D` there.
-- Show or hide the terminal panel holds Control everywhere: `` ⌃` ``.
+- Show or hide the terminal panel holds Control everywhere: `` ⌃` ``. So does the key that goes round your agents, `⌃Tab`.
+
+## Change a shortcut
+<!-- id: shortcuts/change -->
+<!-- covers: settings/shortcuts -->
+
+1. Open the list with `⌘/`, or the Keyboard shortcuts page in Settings.
+2. Press the shortcut's key in the list. It reads Press the new keys….
+3. Press the new keys. Hold Control, Option or Command with a letter, a digit or a punctuation key. `Esc` keeps the old one, and Backspace takes the key off.
+
+- A key that MaxHQ or the system already uses says by name what for. The shortcut you gave it to takes it first.
+- The arrow beside a key you changed brings its own back, and Reset all brings back every one.
+- Your keys are kept on this computer. The menus, the tooltips and the command palette show them at once.
+- Enter, Esc, the arrows, the numbers and the keys the composer types with stay as they are. The raw text keys have their own card in Settings, Keyboard.
 
 ## General
 <!-- id: shortcuts/general -->
-<!-- covers: settings/shortcuts shortcut/open-the-command-palette shortcut/show-keyboard-shortcuts shortcut/open-settings shortcut/copy-as-raw-text shortcut/cut-as-raw-text shortcut/paste-as-raw-text -->
+<!-- covers: settings/shortcuts shortcut/open-the-command-palette shortcut/show-keyboard-shortcuts shortcut/open-settings shortcut/copy-as-raw-text shortcut/cut-as-raw-text shortcut/paste-as-raw-text shortcut/make-the-interface-larger shortcut/make-the-interface-smaller shortcut/put-the-interface-back-to-its-usual-size shortcut/go-to-the-header-the-sidebar-or-the-main-area-or-back-with-shift -->
 
 General keys work in any view. The raw text keys hold Control on every system. The Keyboard card in Settings changes them, and can swap them with `⌘C`, `⌘X` and `⌘V`. See [Settings](settings.md).
 
@@ -32,22 +45,30 @@ General keys work in any view. The raw text keys hold Control on every system. T
 | Copy as raw text | `⌃⇧C` |
 | Cut as raw text | `⌃⇧X` |
 | Paste as raw text | `⌃⇧V` |
+| Make the interface larger | `⌘+` |
+| Make the interface smaller | `⌘-` |
+| Put the interface back to its usual size | `⌘0` |
+| Go to the header, the sidebar or the main area, or back with Shift | `F6` |
 
 Off a Mac, a terminal keeps Ctrl+K for its shell, so there the palette opens with `Ctrl+Shift+K`. In the palette, `↑` and `↓` move through the list, `⏎` opens a line, `⌘⏎` opens an agent, a message or a note in a split, and `Esc` closes it. See [Getting started](getting-started.md).
 
 ## Agents
 <!-- id: shortcuts/agents -->
-<!-- covers: settings/shortcuts shortcut/new-agent shortcut/open-the-next-agent-waiting-on-you shortcut/start-the-agent-in-the-new-agent-form shortcut/pick-the-main-option-on-an-approval-card-with-focus shortcut/pick-that-option-on-a-question-card-with-focus -->
+<!-- covers: settings/shortcuts shortcut/new-agent shortcut/open-the-next-agent-waiting-on-you shortcut/start-the-agent-in-the-new-agent-form shortcut/send-the-picked-answer-on-a-card-that-waits-on-you shortcut/pick-that-answer-on-a-card-that-waits-on-you shortcut/go-round-the-agents-you-opened-last-while-you-hold-it-or-back-with-shift -->
 
-`⌘N` starts a new agent, and `⌘J` opens the next agent waiting on you. Approval and question cards take keys while they have focus.
+`⌘N` starts a new agent, and `⌘J` opens the next agent waiting on you. A card that waits on you takes keys while it has focus, and it gets the focus when you go to its pane.
 
 | What it does | Keys |
 | --- | --- |
 | New agent | `⌘N` |
 | Open the next agent waiting on you | `⌘J` |
 | Start the agent, in the New agent form | `⌘⏎` |
-| Pick the main option, on an approval card with focus | `⏎` |
-| Pick that option, on a question card with focus | `1` to `9` |
+| Go round the agents you opened last while you hold it, or back with Shift | `⌃Tab` |
+| Send the picked answer, on a card that waits on you | `⏎` |
+| Pick that answer, on a card that waits on you | `1` to `9` |
+
+- On a card, a number picks the answer that shows it and `⏎` sends the one marked `⏎`, so a number alone never answers. An approval starts on Allow once. A card that asks for access, consent or a move starts with none picked.
+- Hold `⌃` and press Tab again to go further back, and let go to open the agent. Shift goes the other way and `Esc` stays where you are. A quick press goes to the agent you were on before.
 
 With an agent's conversation in focus, not its composer, `⌥↑` and `⌥↓` step to your prompt before or after. The list in the app doesn't show this key yet. See [Agents and the composer](agents-composer.md).
 
@@ -102,11 +123,27 @@ With an agent's conversation in focus, not its composer, `⌥↑` and `⌥↓` s
 
 Off a Mac, jump between commands with `Ctrl+Shift+Up` or `Ctrl+Shift+Down`.
 
+## Changes
+<!-- id: shortcuts/changes -->
+<!-- covers: settings/shortcuts shortcut/go-from-file-to-file-on-a-file-s-name shortcut/go-into-the-file-s-lines-on-a-file-s-name shortcut/mark-the-file-as-viewed-on-a-file-s-name shortcut/go-from-line-to-line-in-a-file-s-lines shortcut/pick-more-lines-in-a-file-s-lines shortcut/comment-on-the-lines-in-a-file-s-lines shortcut/back-to-the-file-s-name-in-a-file-s-lines -->
+
+These work in an agent's Changes pane, on the file or the lines that have focus, and the pane names them at its bottom while they do. See [Agents and the composer](agents-composer.md).
+
+| What it does | Keys |
+| --- | --- |
+| Go from file to file, on a file's name | `↑` `↓` |
+| Go into the file's lines, on a file's name | `→` |
+| Mark the file as viewed, on a file's name | `V` |
+| Go from line to line, in a file's lines | `↑` `↓` or `K` `J` |
+| Pick more lines, in a file's lines | `⇧↑` `⇧↓` |
+| Comment on the lines, in a file's lines | `C` or `⏎` |
+| Back to the file's name, in a file's lines | `Esc` |
+
 ## Find
 <!-- id: shortcuts/find -->
 <!-- covers: settings/shortcuts shortcut/find-in-the-conversation shortcut/next-or-previous-match shortcut/close-find -->
 
-`⌘F` finds words in the conversation of the agent in view, or in the terminal that has focus. Off a Mac, Find in the terminal is `Ctrl+Shift+F`, since Ctrl+F belongs to the shell there. These keys work only in projects mode.
+`⌘F` finds words in the conversation of the agent in view, in its Changes pane, or in the terminal that has focus. Off a Mac, Find in the terminal is `Ctrl+Shift+F`, since Ctrl+F belongs to the shell there. These keys work only in projects mode.
 
 | What it does | Keys |
 | --- | --- |

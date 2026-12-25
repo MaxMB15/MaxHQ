@@ -8,15 +8,12 @@
 import { useEffect, useState } from "react";
 
 import type { DeviceId, ProjectId, SavedSpace } from "../bindings";
-import { failureOf } from "../data/failure";
+import { failureOf, type Note } from "../data/failure";
 import type { DataSource } from "../data/source";
 import { t } from "../i18n";
 import type { ViewState } from "../view/replica";
 
 import { savesFiles, savesLarge } from "./saved-files";
-
-/** How a change went, in words. */
-type Note = { readonly text: string; readonly error: boolean };
 
 /** What a device's saved files take, and the button that deletes them. */
 export type SavedSpaceLook = {

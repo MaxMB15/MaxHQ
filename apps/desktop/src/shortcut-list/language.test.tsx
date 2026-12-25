@@ -27,7 +27,7 @@ it("updates rendered shortcut groups and descriptions when the language changes"
 
 it("translates complete bell labels with singular and plural grammar", () => {
 	setLanguageChoice("nl");
-	expect(bellLabel(0)).toBe("Geen agent heeft je nodig");
-	expect(bellLabel(1)).toBe("1 agent heeft je nodig");
-	expect(bellLabel(3)).toBe("3 agents hebben je nodig");
+	expect(bellLabel(0, 0)).toBe("Geen meldingen");
+	expect(bellLabel(1, 1)).toBe("1 melding, 1 agent heeft je nodig");
+	expect(bellLabel(13, 3)).toBe("13 meldingen, 3 agents hebben je nodig");
 });

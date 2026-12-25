@@ -8,7 +8,7 @@
 // fresh snapshot. An entity or change of a kind this build doesn't hold,
 // such as one from a newer core, is left out and the rest still applies.
 
-import type { EntityKey as GeneratedKey, Seq } from "../bindings";
+import type { Agent, EntityKey as GeneratedKey, Seq } from "../bindings";
 import type { Delta, Entity, EntityKey, Snapshot } from "../fleet/wire";
 
 /** The kinds of entity the view holds. */
@@ -260,8 +260,6 @@ const sameData = (a: unknown, b: unknown): boolean => {
 	);
 };
 
-type Agent = EntityOf<"agent">;
-
 /** `agent` with the paced fields `was` holds, where it can take them. */
 const withPaceOf = (agent: Agent, was: Agent): Agent => ({
 	...agent,
@@ -271,6 +269,10 @@ const withPaceOf = (agent: Agent, was: Agent): Agent => ({
 			? { ...agent.context, used_tokens: was.context.used_tokens }
 			: agent.context,
 });
+
+/** Whether an agent is as it was, apart from the paced fields, see `samePastPace`. */
+export const sameAgentPastPace = (was: Agent, now: Agent): boolean =>
+	was === now || sameData(was, withPaceOf(now, was));
 
 /**
  * Whether `next` holds what `view` holds apart from agents' last activity
@@ -292,8 +294,7 @@ export const samePastPace = (view: ViewState, next: ViewState): boolean => {
 	if (before.size !== after.size) return false;
 	for (const [id, agent] of after) {
 		const was = before.get(id);
-		if (was === agent) continue;
-		if (was === undefined || !sameData(was, withPaceOf(agent, was))) return false;
+		if (was === undefined || !sameAgentPastPace(was, agent)) return false;
 	}
 	return true;
 };

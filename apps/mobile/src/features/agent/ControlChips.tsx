@@ -13,7 +13,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { takeBack } from "@maxhq/shared/agent-access/control";
 import type { AgentId } from "@maxhq/shared/bindings";
 
-import { useServices, useView } from "../../services";
+import { useServices, useSteadyView } from "../../services";
 import { color, radius, size, tint } from "../../theme";
 import { confirm } from "../../ui/choose";
 import { controlChips, type TakeBackOf } from "./control-chips";
@@ -40,7 +40,7 @@ export const useTakeBack = () => {
 
 export const ControlChips = ({ agent }: { agent: AgentId }) => {
 	useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const chips = useMemo(() => controlChips(view, agent), [view, agent]);
 	const { busy, error, ask } = useTakeBack();
 	if (chips.length === 0 && error === null) return null;

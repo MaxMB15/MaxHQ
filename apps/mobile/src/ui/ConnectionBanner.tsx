@@ -15,7 +15,7 @@ import { useNow } from "@maxhq/shared/lib/clock";
 import { phoneOnline } from "@maxhq/shared/status/phone-network";
 import { connectionBanner } from "@maxhq/shared/status/reach";
 
-import { useView } from "../services";
+import { useViewOf } from "../services";
 import { color, radius, size, tint } from "../theme";
 import { ConnectionDot } from "./Dot";
 
@@ -25,10 +25,13 @@ const TONE = {
 	cached: { look: "unknown", hue: color.off, text: color.secondaryForeground },
 } as const;
 
+// The only table the banner reads.
+const LINKS = ["device_link"] as const;
+
 export const ConnectionBanner = () => {
 	useI18n();
 
-	const view = useView((s) => s.view);
+	const view = useViewOf(LINKS);
 	const now = useNow(10_000);
 	const online = phoneOnline(useNetInfo());
 	const banner = connectionBanner(view, { online, now });

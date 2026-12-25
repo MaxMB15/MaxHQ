@@ -116,13 +116,14 @@ const ActivityDotHover = ({
 			dot={<ActivityDot look={look} decorative />}
 			card={(at) => {
 				const latest = read(view);
+				const shown = latest.tables.agent.get(agent.id) ?? agent;
 				return activityCard({
-					agent,
-					account: agent.account ? latest.tables.account.get(agent.account) : undefined,
-					localLabel: agentKindLabel(latest, agent),
+					agent: shown,
+					account: shown.account ? latest.tables.account.get(shown.account) : undefined,
+					localLabel: agentKindLabel(latest, shown),
 					servers: latest.tables.model_server,
-					attention: attentionOf(latest, agent),
-					children: childrenOf(latest, agent.id),
+					attention: attentionOf(latest, shown),
+					children: childrenOf(latest, shown.id),
 					now: at,
 				});
 			}}

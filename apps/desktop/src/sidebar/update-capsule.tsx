@@ -15,7 +15,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useStore } from "zustand";
 
-import { type Services, useServices, useView } from "@/app/services";
+import { type Services, useServices, useSteadyView } from "@/app/services";
 import { requestConfirm } from "@/components/confirm";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -281,7 +281,7 @@ export const UpdateCapsule = () => {
 
 	const services = useServices();
 	const now = useNow(1000);
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const run = useStore(updateRunOf(services), (s) => s.run);
 	const info = useAppInfo();
 	const plan = useUpdatePlan(view);

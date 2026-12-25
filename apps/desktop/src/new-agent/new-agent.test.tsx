@@ -158,6 +158,7 @@ describe("the new-agent form", () => {
 
 		press(await option("Project", "Use a local folder"));
 		expect(picker("Device")).toHaveTextContent("Mac");
+		expect(picker("Agent")).toHaveTextContent("Claude");
 		const folder = within(form()).getByRole("textbox", { name: "Folder" });
 		expect(within(form()).getByRole("status")).toHaveTextContent(
 			"Type the folder's full path, starting with /"
@@ -167,6 +168,8 @@ describe("the new-agent form", () => {
 			target: { value: "Look around" },
 		});
 		fireEvent.click(within(form()).getByRole("button", { name: /Start agent/ }));
+		const asked = await screen.findByRole("alertdialog");
+		fireEvent.click(within(asked).getByRole("button", { name: "Use Auto" }));
 
 		await waitFor(() => expect(tabs()).toContain("Look around"));
 		expect(start).toHaveBeenCalledWith(
@@ -346,6 +349,91 @@ describe("the new-agent form", () => {
 				"Mac: most free CPU and memory. Pick a place to choose yourself."
 			)
 		).toBeInTheDocument();
+	});
+});
+
+describe("a form you come back to", () => {
+	const field = (name: string) => within(form()).getByRole("textbox", { name });
+	const type = (name: string, value: string) =>
+		fireEvent.change(field(name), { target: { value } });
+	const open = async (project = "MaxHQ") => {
+		fireEvent.click(await screen.findByRole("button", { name: `New agent in ${project}` }));
+		await screen.findByRole("dialog", { name: "New agent" });
+	};
+	const closed = () =>
+		waitFor(() => expect(screen.queryByRole("dialog", { name: "New agent" })).toBeNull());
+	const leave = async () => {
+		fireEvent.keyDown(field("First message"), { key: "Escape" });
+		await closed();
+	};
+	/** Starts what the form holds with Command and Enter in `name`. */
+	const startFrom = async (name: string) => {
+		fireEvent.keyDown(field(name), { key: "Enter", metaKey: true });
+		const asked = await screen.findByRole("alertdialog");
+		fireEvent.click(within(asked).getByRole("button", { name: "Use Auto" }));
+		await closed();
+	};
+
+	it("keeps what you typed when you close it, until you clear it", async () => {
+		renderApp();
+		await open();
+		await waitFor(() => expect(field("First message")).toHaveFocus());
+		expect(within(form()).queryByRole("button", { name: "Clear" })).toBeNull();
+		type("First message", "Look at the flaky test");
+		press(await option("Agent", "Codex CLI"));
+		await leave();
+
+		await open();
+		expect(field("First message")).toHaveValue("Look at the flaky test");
+		expect(picker("Agent")).toHaveTextContent("Codex Pro");
+		await leave();
+
+		// Another project takes the words along, and its own picks.
+		await open("Comet");
+		expect(field("First message")).toHaveValue("Look at the flaky test");
+		expect(picker("Project")).toHaveTextContent("Comet");
+		expect(picker("Agent")).toHaveTextContent("Claude");
+
+		fireEvent.click(within(form()).getByRole("button", { name: "Clear" }));
+		expect(field("First message")).toHaveValue("");
+		await leave();
+		await open("Comet");
+		expect(field("First message")).toHaveValue("");
+	});
+
+	it("starts from any field, puts the caret in the new agent's composer, and opens empty", async () => {
+		renderApp();
+		await open();
+		type("Title", "Fix the build");
+		await startFrom("Title");
+		await waitFor(() => expect(tabs()).toContain("Fix the build"));
+		await waitFor(() => {
+			expect(document.activeElement).toHaveClass("composer-editor");
+			expect(document.activeElement?.closest("[data-agent-pane]")).not.toBeNull();
+		});
+		await open();
+		expect(field("Title")).toHaveValue("");
+	});
+
+	it("starts from the last agent you picked there", async () => {
+		const { source } = renderApp();
+		const start = vi.spyOn(source, "startAgent");
+		await open();
+		press(await option("Runs on", "Mac"));
+		press(await option("Agent", "Codex CLI"));
+		type("First message", "Go");
+		await startFrom("First message");
+		expect(start).toHaveBeenLastCalledWith(
+			expect.objectContaining({ account: "acct-codex-mac" })
+		);
+
+		await open();
+		expect(picker("Runs on")).toHaveTextContent("Mac");
+		expect(picker("Agent")).toHaveTextContent("Codex Pro");
+		await leave();
+		// A project you haven't started one in takes the device's last agent.
+		await open("Comet");
+		expect(picker("Agent")).toHaveTextContent("Codex Pro");
 	});
 });
 

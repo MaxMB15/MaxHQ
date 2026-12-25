@@ -20,6 +20,7 @@ import { ConsentFacts } from "@/components/consent-facts";
 
 import { PrimaryButton, SecondaryButton, SendNote, WaitingCard } from "./card";
 import { TimeLimitDialog } from "./time-limit-dialog";
+import { useOptionKeys } from "./option-keys";
 import type { ItemOf } from "./types";
 
 const ICON = <ShieldAlert size={15} strokeWidth={1.9} aria-hidden />;
@@ -41,6 +42,11 @@ export const AccessCard = ({ item, ask }: { item: ItemOf<"question">; ask: Acces
 		if (option.answer === null) setTiming(true);
 		else submit(option.answer);
 	};
+	const keys = useOptionKeys({
+		count: card.options.length,
+		off: busy,
+		onSend: (index) => pick(card.options[index]!),
+	});
 
 	return (
 		<WaitingCard
@@ -49,6 +55,7 @@ export const AccessCard = ({ item, ask }: { item: ItemOf<"question">; ask: Acces
 			title={card.title}
 			name={name}
 			since={item.started_at}
+			onKeyDown={keys.onKeyDown}
 		>
 			<div className="flex flex-col gap-2.5">
 				<p className="text-[13px] font-[600] text-foreground select-text">{card.what}</p>
@@ -59,32 +66,25 @@ export const AccessCard = ({ item, ask }: { item: ItemOf<"question">; ask: Acces
 				<ConsentFacts facts={card.facts} />
 			</div>
 			<div className="grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-2.5 gap-y-1.5">
-				{card.options.map((option, index) => (
-					<Fragment key={option.kind}>
-						{index === 0 ? (
-							<PrimaryButton
-								hint={false}
-								busy={busy}
+				{card.options.map((option, index) => {
+					const Button = index === 0 ? PrimaryButton : SecondaryButton;
+					return (
+						<Fragment key={option.kind}>
+							<Button
+								busy={busy && index === 0}
 								disabled={busy}
+								option={keys.keyOf(index)}
 								title={option.description}
 								onClick={() => pick(option)}
 							>
 								{option.label}
-							</PrimaryButton>
-						) : (
-							<SecondaryButton
-								disabled={busy}
-								title={option.description}
-								onClick={() => pick(option)}
-							>
-								{option.label}
-							</SecondaryButton>
-						)}
-						<span className="text-[11.5px] text-muted-foreground">
-							{option.description}
-						</span>
-					</Fragment>
-				))}
+							</Button>
+							<span className="text-[11.5px] text-muted-foreground">
+								{option.description}
+							</span>
+						</Fragment>
+					);
+				})}
 			</div>
 			<SendNote state={state} name={name} />
 			<TimeLimitDialog

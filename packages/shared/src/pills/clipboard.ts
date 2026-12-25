@@ -81,7 +81,8 @@ export const encodeClipboardHtml = (text: string, fragment: string): string =>
  * a fragment from HTML may come from any app or web page. A visual whose
  * page goes along keeps its pill, with only the page: a page runs in a
  * sandbox wherever it came from, while a path or a staged file could name
- * anything.
+ * anything. A snippet becomes its text, since its title could hide what it
+ * holds.
  */
 const withoutFiles = (fragment: ClipboardFragment): ClipboardFragment => {
 	const files = new Map(fragment.files.map((file) => [file.key, file]));
@@ -97,6 +98,7 @@ const withoutFiles = (fragment: ClipboardFragment): ClipboardFragment => {
 			kept.push({ key, name, kind: "file", source: null, ref: null, device: null, page });
 			return segment;
 		}
+		if (pill.type === "snippet") return { type: "text", text: pill.text };
 		if (pill.type !== "attachment") return segment;
 		const file = files.get(pill.key);
 		const text = file ? fileMarker(file, numbers.get(pill.key)) : "";
@@ -167,6 +169,8 @@ export const isPill = (value: unknown): value is PlacedPill => {
 				isString(value.title) &&
 				isNullableString(value.copy)
 			);
+		case "snippet":
+			return isString(value.title) && isString(value.text);
 		default:
 			return false;
 	}

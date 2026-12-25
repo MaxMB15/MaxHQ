@@ -8,87 +8,53 @@
 // comes, so a change works at once.
 
 import { useStore } from "zustand";
-import { createStore, type StoreApi } from "zustand/vanilla";
+import type { StoreApi } from "zustand/vanilla";
 
+import { storageAt } from "@/lib/window-storage";
 import { t as translate } from "@maxhq/shared/i18n";
+import { keptPref } from "@maxhq/shared/lib/kept-pref";
+
+import type { Chord } from "@/keys/chord";
 
 import { readForms, type UsualForms, writeForms } from "./forms";
-import { type Chord, type ClipboardEdit, type RawKeys, readRawKeys, writeRawKeys } from "./keys";
+import { type ClipboardEdit, type RawKeys, readRawKeys, writeRawKeys } from "./keys";
 
 /** The raw text keys' storage key. */
 export const RAW_KEYS_KEY = "maxhq.raw-text-keys";
 /** The usual keys' storage key. */
 export const FORMS_KEY = "maxhq.usual-clipboard";
 
-/** Settings kept under one storage key, which reads as the defaults without it. */
-const kept = <T extends object>(
-	key: string,
-	read: (raw: string | null) => T,
-	write: (value: T) => string,
-	what: () => string
-) => {
-	const load = (): string | null => {
-		try {
-			return localStorage.getItem(key);
-		} catch {
-			return null;
-		}
-	};
-	let store: StoreApi<T> | null = null;
-	const get = (): StoreApi<T> => (store ??= createStore<T>(() => read(load())));
-	return {
-		/** The store, read from storage the first time. */
-		store: get,
-		/** Changes some of the settings and saves them all. */
-		set: (change: Partial<T>): void => {
-			get().setState(change);
-			try {
-				localStorage.setItem(key, write(get().getState()));
-			} catch (error) {
-				console.warn(translate("Couldn't save {{what}}", { what: what() }), error);
-			}
-		},
-		/** Puts the defaults back. */
-		reset: (): void => {
-			get().setState(read(null), true);
-			try {
-				localStorage.removeItem(key);
-			} catch {
-				// Nothing was saved to take away.
-			}
-		},
-		/** Takes up what another window saved. */
-		take: (event: StorageEvent): void => {
-			if (event.key === key) get().setState(read(event.newValue), true);
-		},
-	};
-};
-
-const keptKeys = kept<RawKeys>(RAW_KEYS_KEY, readRawKeys, writeRawKeys, () =>
-	translate("the raw text keys")
-);
-const keptForms = kept<UsualForms>(FORMS_KEY, readForms, writeForms, () =>
-	translate("what the usual copy and paste keys do")
-);
+const keptKeys = keptPref<RawKeys>({
+	storage: storageAt(RAW_KEYS_KEY),
+	read: readRawKeys,
+	write: writeRawKeys,
+	what: () => translate("the raw text keys"),
+});
+const keptForms = keptPref<UsualForms>({
+	storage: storageAt(FORMS_KEY),
+	read: readForms,
+	write: writeForms,
+	what: () => translate("what the usual copy and paste keys do"),
+});
 
 /** The raw text keys' store. */
-export const rawKeysStore = keptKeys.store;
+export const rawKeysStore = (): StoreApi<RawKeys> => keptKeys.store;
 
 /** The raw text keys now. */
-export const rawKeys = (): RawKeys => rawKeysStore().getState();
+export const rawKeys = (): RawKeys => keptKeys.store.getState();
 
 /** Reads the raw text keys. */
-export const useRawKeys = (): RawKeys => useStore(rawKeysStore());
+export const useRawKeys = (): RawKeys => useStore(keptKeys.store);
 
 /** Sets the key for one of the three and saves it. */
 export const setRawKey = (edit: ClipboardEdit, chord: Chord): void =>
 	keptKeys.set({ [edit]: chord });
 
 /** What the usual keys do now. */
-export const usualForms = (): UsualForms => keptForms.store().getState();
+export const usualForms = (): UsualForms => keptForms.store.getState();
 
 /** Reads what the usual keys do. */
-export const useUsualForms = (): UsualForms => useStore(keptForms.store());
+export const useUsualForms = (): UsualForms => useStore(keptForms.store);
 
 /** Sets what the usual keys do and saves it. */
 export const setUsualForms = keptForms.set;
@@ -101,10 +67,6 @@ export const resetClipboardPrefs = (): void => {
 
 /** Takes up what another window saves. Returns a function that stops. */
 export const watchClipboardPrefs = (): (() => void) => {
-	const onStorage = (event: StorageEvent) => {
-		keptKeys.take(event);
-		keptForms.take(event);
-	};
-	window.addEventListener("storage", onStorage);
-	return () => window.removeEventListener("storage", onStorage);
+	const stops = [keptKeys.follow(), keptForms.follow()];
+	return () => stops.forEach((stop) => stop());
 };

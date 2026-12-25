@@ -10,14 +10,14 @@ import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 import { ShieldAlert } from "lucide-react";
 import { useMemo } from "react";
 
-import { useUi, useView } from "@/app/services";
+import { useSteadyView, useUi } from "@/app/services";
 import { admissionCard, admissionLink, openAdmissions } from "@maxhq/shared/ui/admission";
 
 /** The programs waiting for an answer, each opening its device's page. */
 export const Admissions = () => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const selectLink = useUi((s) => s.selectLink);
 	const rows = useMemo(
 		() =>

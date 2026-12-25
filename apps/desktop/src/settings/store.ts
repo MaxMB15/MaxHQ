@@ -45,6 +45,8 @@ export type SettingsState = {
 	readonly tab: DeviceTab;
 	/** The element the page scrolls to once it shows, then forgets. */
 	readonly reveal: string | null;
+	/** The row in that element to scroll to instead and mark, by its name. */
+	readonly setting: string | null;
 };
 
 const stores = new WeakMap<Services, StoreApi<SettingsState>>();
@@ -63,6 +65,7 @@ export const settingsOf = (services: Services): StoreApi<SettingsState> => {
 			detail: null,
 			tab: null,
 			reveal: null,
+			setting: null,
 		}));
 		stores.set(services, store);
 	}
@@ -132,10 +135,17 @@ export const openSettings = (services: Services, place?: SettingsPlace | null): 
 	}));
 };
 
-/** Shows another place while the settings are open. */
-export const showPlace = (services: Services, place: SettingsPlace): void => {
+/**
+ * Shows another place while the settings are open, at the row named
+ * `setting` when it has one.
+ */
+export const showPlace = (
+	services: Services,
+	place: SettingsPlace,
+	setting: string | null = null
+): void => {
 	if (place.kind === "shortcuts") return openSettings(services, place);
-	settingsOf(services).setState(placed(place));
+	settingsOf(services).setState({ ...placed(place), setting });
 };
 
 /** Leaves a view of its own for the page, scrolled where it was. */
@@ -170,7 +180,7 @@ export const showDeviceCard = (
 
 /** Forgets the element to scroll to, once the page has. */
 export const revealed = (services: Services): void =>
-	settingsOf(services).setState({ reveal: null });
+	settingsOf(services).setState({ reveal: null, setting: null });
 
 /** Remembers where the page is scrolled. */
 export const keepScroll = (services: Services, top: number): void => {

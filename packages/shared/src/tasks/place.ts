@@ -20,7 +20,7 @@ import {
 	type Task,
 } from "../bindings";
 import { gitlabSignIns, projectRepoRef } from "../forge/sign-ins";
-import type { Option } from "../new-agent/spec";
+import { type Option, resolve } from "../new-agent/spec";
 import { all, type ViewState } from "../view/replica";
 import { deviceName, dispatcherHomes, linkForDevice } from "../view/select";
 import {
@@ -211,10 +211,12 @@ export const gitlabHomeNote = (
 /** Where the draft's task lives until you pick: the default home for its trigger and target. */
 export const draftHome = (view: ViewState, draft: TaskDraft): DeviceId | null => {
 	const target = targetFrom(view, draft);
+	// A new agent's device counts before the rest of its choices are right.
+	const unfinished = draft.target === "new" ? resolve(view, draft.choices).device : null;
 	return defaultHome(
 		view,
 		draft.kind,
-		typeof target === "string" ? null : target.device,
+		typeof target === "string" ? unfinished : target.device,
 		draft.kind === "gitlab_events" ? draft.project : draft.repo
 	);
 };

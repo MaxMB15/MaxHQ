@@ -9,7 +9,8 @@
 
 import { t } from "../i18n";
 import { agentDevice } from "../agent-view/move-agent";
-import { attempt, failureOf } from "../composer/send";
+import { attempt } from "../composer/send";
+import { whyNot } from "../data/failure";
 import { deviceName } from "../view/select";
 
 import type { AgentId, ControlGrant, DeviceId, PermissionMode } from "../bindings";
@@ -150,7 +151,7 @@ export const takeBackGrant = (
 export const controlFailure = (result: ActionResult): string | null =>
 	result.status === "ok" && result.data.status === "refused"
 		? shownControlRefusal(result.data.reason)
-		: failureOf(result);
+		: whyNot(result);
 
 /** Why it didn't go through, as a sentence with its period, or null when it did. */
 export const controlReason = (result: ActionResult): string | null => {

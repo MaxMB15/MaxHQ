@@ -27,12 +27,12 @@ import {
 import type { ScreenProps } from "../../navigation";
 import { useServices, useView } from "../../services";
 import { color, size, TOUCH } from "../../theme";
+import { Badge } from "../../ui/Badge";
 import { choose } from "../../ui/choose";
 import { ChevronRight } from "../../ui/glyphs";
 import { Header, IconButton } from "../../ui/Header";
 import { More } from "../../ui/Icon";
 import { Tabs } from "../pulls/Tabs";
-import { Badge } from "../test-hosts/parts";
 import { NodeGlyph } from "./NodeGlyph";
 import { openRunMenu } from "./RunMenu";
 import { nodeSheet, TONE_TEXT } from "./runs";
@@ -164,7 +164,12 @@ export const RunScreen = ({ navigation, route }: ScreenProps<"Run">) => {
 				{lines.length > 0 ? (
 					<View style={styles.lines}>
 						{lines.map((line) => (
-							<Badge key={line.text} label={line.text} tone={badgeTone(line.tone)} />
+							<Badge
+								small
+								key={line.text}
+								label={line.text}
+								tone={badgeTone(line.tone)}
+							/>
 						))}
 					</View>
 				) : null}

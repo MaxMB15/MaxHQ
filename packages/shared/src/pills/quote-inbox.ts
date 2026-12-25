@@ -1,21 +1,25 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Quotes, command output, visuals and text on their way to an agent's
-// composer, from Add to chat, the timeline's menu, a command you ran with
-// `!`, a drop on the agent in the sidebar or comments on its changes, and
-// the message you took the agent back to. A draft lives in its composer,
+// Quotes, command output, snippets, visuals and text on their way to an
+// agent's composer, from Add to chat, the timeline's menu, a command you ran
+// with `!`, a drop on the agent in the sidebar, comments on its changes or a
+// pull request, and the message you took the agent back to. A draft lives in its composer,
 // so each waits here until that composer takes it: right away when it's
 // mounted, or when it mounts.
 
 import type { AgentId } from "../bindings";
-import type { OutputRef, QuoteRef, SessionRef } from "./draft";
+import { agentListeners } from "../lib/agent-listeners";
+import type { OutputRef, QuoteRef, SessionRef, SnippetPill } from "./draft";
 import type { SentInput } from "./sent";
 import type { VisualTransfer } from "../visuals/transfer";
 
+/** A pill another view makes for a composer. */
+export type InboundPill = QuoteRef | OutputRef | SessionRef | SnippetPill;
+
 /** What an inbound quote holds, one at most. */
 type Inbound = {
-	readonly quote: QuoteRef | OutputRef | SessionRef;
+	readonly quote: InboundPill;
 	readonly visual: VisualTransfer;
 	/** Markdown that goes after the draft, as if you typed it there. */
 	readonly text: string;
@@ -40,12 +44,11 @@ export type InboundQuote = (
 
 /** The quotes and visuals waiting for each agent's composer. */
 export type QuoteInbox = {
-	/** Queues a quote, a command's output or a session for an agent's composer, and tells it. */
-	readonly send: (
-		agent: AgentId,
-		quote: QuoteRef | OutputRef | SessionRef,
-		focus: boolean
-	) => void;
+	/**
+	 * Queues a quote, a command's output, a session or a snippet for an
+	 * agent's composer, and tells it.
+	 */
+	readonly send: (agent: AgentId, quote: InboundPill, focus: boolean) => void;
 	/** Queues a visual for an agent's composer, and tells it. */
 	readonly sendVisual: (agent: AgentId, visual: VisualTransfer, focus: boolean) => void;
 	/** Queues Markdown for the end of an agent's draft, and tells its composer. */
@@ -65,13 +68,13 @@ export type QuoteInbox = {
 
 export const createQuoteInbox = (): QuoteInbox => {
 	const waiting = new Map<AgentId, InboundQuote[]>();
-	const listeners = new Map<AgentId, Set<() => void>>();
+	const listeners = agentListeners();
 
 	const queue = (agent: AgentId, inbound: InboundQuote) => {
 		const waits = waiting.get(agent) ?? [];
 		waits.push(inbound);
 		waiting.set(agent, waits);
-		for (const listener of [...(listeners.get(agent) ?? [])]) listener();
+		listeners.tell(agent);
 	};
 
 	return {
@@ -85,15 +88,7 @@ export const createQuoteInbox = (): QuoteInbox => {
 			waiting.delete(agent);
 			return queue;
 		},
-		watch: (agent, listener) => {
-			const set = listeners.get(agent) ?? new Set();
-			set.add(listener);
-			listeners.set(agent, set);
-			return () => {
-				set.delete(listener);
-				if (set.size === 0 && listeners.get(agent) === set) listeners.delete(agent);
-			};
-		},
+		watch: listeners.watch,
 	};
 };
 

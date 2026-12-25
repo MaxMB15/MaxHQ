@@ -9,8 +9,7 @@
 import { t } from "../i18n";
 
 import type { Agent, AgentId, Inbox, InboxChange, Timestamp } from "../bindings";
-import type { ActionResult } from "../data/source";
-import { formatWhen, plural, sentence } from "../status/format";
+import { formatWhen, plural } from "../status/format";
 import { canContinueAtLimit, continuesAfterLimit } from "../settings/limits";
 import { keptByAutomation } from "../tasks/place";
 import { atLimit, blockingWindow } from "../status/usage";
@@ -325,30 +324,8 @@ export const newlyAutoSettled = (before: ViewState, after: ViewState): Agent[] =
 	});
 };
 
-/** Why one agent's change didn't go through, or null when it did. */
-export const inboxFailureOf = (result: ActionResult): string | null => {
-	if (result.status === "error") {
-		const { error } = result;
-		switch (error.kind) {
-			case "not_found":
-				return t("{{sentence_error_what}} isn't there anymore", {
-					sentence_error_what: sentence(error.what),
-				});
-			case "not_connected":
-				return t("{{error_device}} isn't connected", { error_device: error.device });
-			case "failed":
-				return sentence(error.message);
-		}
-	}
-	switch (result.data.status) {
-		case "refused":
-			return sentence(result.data.reason);
-		case "unknown_agent":
-			return t("MaxHQ no longer knows this agent");
-		default:
-			return null;
-	}
-};
+// The phone's memory and CPU page still reads it under this name.
+export { whyNot as inboxFailureOf } from "../data/failure";
 
 const TRIED: Record<InboxChange["change"], string> = {
 	settle: "settle",

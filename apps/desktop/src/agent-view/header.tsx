@@ -27,14 +27,14 @@ import { ControlChips, useControlChipCount } from "@/agent-tools/control-chips";
 import { ReachersSheet, useReachers } from "@/agent-tools/reachers-sheet";
 import { confirmAndDelete } from "@/app/delete-agents";
 import { renamesOf, useShownTitle } from "@/app/rename";
-import { useServices, useSteadyView } from "@/app/services";
+import { useServices, useSteadyView, useView } from "@/app/services";
 import { ChangesChip, useChangedFiles } from "@/changes/chip";
 import { copyLabel, CopyStatus, useCopy } from "@/components/copy-button";
 import { RenameInput } from "@/components/rename-input";
 import { ModelPicker } from "@/composer";
 import { localMenu } from "@/composer/local-menu";
 import type { ActionResult } from "@maxhq/shared/data/source";
-import type { Agent, AgentId, Permission } from "@maxhq/shared/bindings";
+import type { Agent, AgentId, ContextUsage, Permission } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { panesOf } from "@/layout/panes";
 import { useFold } from "@/lib/use-fold";
@@ -81,19 +81,23 @@ const useFolded = (strip: RefObject<HTMLElement | null>, chips: number) =>
 	foldedAt(useFold(strip, { needs: headerNeeds(chips) }));
 
 // How full the context window is, with a tick where the agent compacts
-// when that comes before the window's end.
+// when that comes before the window's end. It reads the tokens itself, as
+// they move several times a second while the agent works.
 const ContextMeter = ({
-	used,
-	window,
+	agent,
+	context,
 	compactsAt,
 	folded,
 }: {
-	used: number;
-	window: number;
+	agent: AgentId;
+	/** The context as the header has it. */
+	context: ContextUsage;
 	compactsAt: number | null;
 	folded: boolean;
 }) => {
 	useI18n();
+	const live = useView((s) => s.view.tables.agent.get(agent)?.context) ?? context;
+	const { used_tokens: used, window_tokens: window } = live;
 	const percent = window > 0 ? Math.min(100, (used / window) * 100) : 0;
 	const text = formatContext(used, window);
 	const tick = compactTick(compactsAt, window);
@@ -267,6 +271,8 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 			const ask = headerAsks.take(agent.id);
 			if (ask?.what === "rename") setRenaming(agent.id);
 			if (ask?.what === "move") setMoving(true);
+			if (ask?.what === "access") setAllowing(true);
+			if (ask?.what === "link") setLinking(true);
 		};
 		take();
 		return headerAsks.watch(agent.id, take);
@@ -291,7 +297,6 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 			>
 				<HeaderActivityDot
 					agent={agent}
-					view={view}
 					onShowRunning={workspace ? () => setPortsOpen(true) : undefined}
 				/>
 				{renaming === agent.id ? (
@@ -388,8 +393,8 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 					{agent.context ? (
 						<>
 							<ContextMeter
-								used={agent.context.used_tokens}
-								window={agent.context.window_tokens}
+								agent={agent.id}
+								context={agent.context}
 								compactsAt={agentCompactsAt(view, agent)}
 								folded={folded.has("context")}
 							/>

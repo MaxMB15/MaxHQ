@@ -11,7 +11,7 @@ import type { DataSource } from "@maxhq/shared/data/source";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import { NOW } from "@maxhq/shared/test/build";
 import { summary } from "@maxhq/shared/test/pulls";
-import { createUiStore } from "@maxhq/shared/ui/store";
+import { createUiStore, shownPullOf } from "@maxhq/shared/ui/store";
 
 const renderApp = (source: DataSource = mockSource({ now: () => NOW, tick: false })) => {
 	const ui = createUiStore();
@@ -229,7 +229,7 @@ describe("the Pulls page", () => {
 		const { ui } = renderApp();
 		await openPage();
 		fireEvent.click(await screen.findByRole("button", { name: /#142/ }));
-		expect(ui.getState().shownPull?.key).toEqual({ repo: MOCK_REPO, number: 142 });
+		expect(shownPullOf(ui.getState())?.key).toEqual({ repo: MOCK_REPO, number: 142 });
 		expect(
 			await screen.findByRole("complementary", { name: "Pull request #142" })
 		).toBeInTheDocument();

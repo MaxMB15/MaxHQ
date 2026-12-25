@@ -363,3 +363,32 @@ describe("reading patches", () => {
 		expect(held.has(`f${all.length - 1}`)).toBe(true);
 	});
 });
+
+describe("what the diffs show", () => {
+	const paths = Array.from({ length: PATCHES_AT_ONCE + 5 }, (_, i) => `f${i}.ts`);
+	const listed = async () => {
+		const made = device();
+		made.reader.refresh();
+		made.asks[0]!.give(files(...paths.map((path) => file(path))));
+		await settle();
+		return made;
+	};
+
+	it("reads every file's patch for find, the ones near the view first", async () => {
+		const { asks, reader } = await listed();
+		reader.want(["f40.ts"]);
+		reader.wantAll(true);
+		expect(askedPaths(asks[1]?.ask)).toEqual(["f40.ts"]);
+		asks[1]!.give(patches(["f40.ts"]));
+		await settle();
+		expect(askedPaths(asks[2]?.ask)).toHaveLength(PATCHES_AT_ONCE);
+		asks[2]!.give(patches(askedPaths(asks[2]?.ask)!));
+		await settle();
+		// Once find closes, the rest waits for the view.
+		reader.wantAll(false);
+		asks[3]!.give(patches(askedPaths(asks[3]?.ask)!));
+		await settle();
+		expect(asks).toHaveLength(4);
+		expect(reader.store.getState().patches.size).toBe(paths.length);
+	});
+});

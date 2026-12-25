@@ -13,7 +13,7 @@
 
 import { Menu } from "@base-ui/react/menu";
 import { ClipboardCheck, MessageCircleQuestionMark, Plus, X } from "lucide-react";
-import { type KeyboardEvent, useId, useState } from "react";
+import { type KeyboardEvent, useId, useRef, useState } from "react";
 
 import { usePromptPrefs, setPromptPrefs } from "@/app/prompt-prefs";
 import { useServices, useViewOf } from "@/app/services";
@@ -29,13 +29,13 @@ import { type PromptSlot, PROMPT_SLOTS } from "@maxhq/shared/actions/colors";
 import {
 	ACTION_SETTING_WORDS,
 	type ActionFields,
-	actionSettingsOf,
 	checkOptions,
 	DEFAULT_ACTION_SETTINGS,
 	DEFAULT_PROMPT_PREFS,
 	expiryOptions,
 	fallbackOptions,
 	fallbackReminderOptions,
+	filledActionSettings,
 	holdOptions,
 	isDefaultActionSettings,
 	maxOpenOptions,
@@ -47,7 +47,6 @@ import {
 	pulseOptions,
 	REMINDER_PRESETS,
 	rememberOptions,
-	sameActionSettings,
 	secretOptions,
 	swatchText,
 } from "@maxhq/shared/actions/settings";
@@ -57,13 +56,14 @@ import { t as translate, useI18n } from "@maxhq/shared/i18n";
 import { useNow } from "@maxhq/shared/lib/clock";
 import type { Option } from "@maxhq/shared/new-agent/spec";
 import { accountDevices } from "@maxhq/shared/settings/accounts";
-import { deviceSettingsOf, settingsWhy } from "@maxhq/shared/settings/device-settings";
+import { settingsWhy } from "@maxhq/shared/settings/device-settings";
 import { minutesText } from "@maxhq/shared/settings/minutes";
+import { savePart, useDeviceSave } from "@maxhq/shared/settings/use-device-save";
 import { deviceLive } from "@maxhq/shared/test-hosts/place";
 import type { Theme } from "@maxhq/shared/theme/theme";
 
 import { FIELD, Part, Row, SECONDARY, SEG, SEG_ITEM, Section, StatusNote } from "./controls";
-import { failureOf, type Note } from "./result";
+import type { Note } from "./result";
 
 /** The card's headings and labels, as their keys, for the settings search and the guide. */
 export const PROMPTS_TERMS: readonly string[] = [
@@ -349,6 +349,36 @@ const typedNumber = (
 	return { ok: true, value };
 };
 
+/**
+ * Whether a field for a custom value shows in place of the list it was
+ * picked from, and who has the focus around that. A list that closes gives
+ * the focus back to its button, and with the button gone to whatever had it
+ * before, such as the composer behind the window. So it keeps out of the
+ * way once `start` ran, and the field takes the focus as it shows. After the
+ * field the button takes it back.
+ */
+const useTyping = () => {
+	const [typing, setTyping] = useState(false);
+	const [typed, setTyped] = useState(false);
+	const started = useRef(false);
+	return {
+		typing,
+		start: () => {
+			started.current = true;
+			setTyping(true);
+		},
+		stop: () => {
+			started.current = false;
+			setTyping(false);
+			setTyped(true);
+		},
+		/** For the list, which asks as it closes. */
+		finalFocus: () => !started.current,
+		/** For the list's button. */
+		autoFocus: typed,
+	};
+};
+
 /** A number typed in place of a picker, for Custom…. Enter keeps it and Esc leaves it. */
 const CustomNumber = ({
 	label,
@@ -426,7 +456,7 @@ export const PresetPick = ({
 	disabled?: boolean;
 }) => {
 	useI18n();
-	const [typing, setTyping] = useState(false);
+	const { typing, start, stop, finalFocus, autoFocus } = useTyping();
 	if (typing && !disabled) {
 		return (
 			<CustomNumber
@@ -434,10 +464,10 @@ export const PresetPick = ({
 				start={value}
 				custom={custom}
 				onDone={(typed) => {
-					setTyping(false);
+					stop();
 					onPick(typed);
 				}}
-				onCancel={() => setTyping(false)}
+				onCancel={stop}
 			/>
 		);
 	}
@@ -447,9 +477,11 @@ export const PresetPick = ({
 			value={String(value)}
 			options={[...options, { value: CUSTOM, label: PROMPT_PREF_WORDS.custom }]}
 			onChange={(picked) => {
-				if (picked === CUSTOM) setTyping(true);
+				if (picked === CUSTOM) start();
 				else onPick(Number(picked));
 			}}
+			finalFocus={finalFocus}
+			autoFocus={autoFocus}
 			disabled={disabled}
 		/>
 	);
@@ -479,7 +511,7 @@ const MinutesList = ({
 	disabled?: boolean;
 }) => {
 	useI18n();
-	const [typing, setTyping] = useState(false);
+	const { typing, start, stop, finalFocus, autoFocus } = useTyping();
 	const add = (value: number) => onChange([...new Set([...values, value])].sort((a, b) => a - b));
 	const left = presets.filter((preset) => !values.includes(preset));
 	return (
@@ -514,14 +546,15 @@ const MinutesList = ({
 					start={values[values.length - 1] ?? 30}
 					custom={minutes(1, WEEK_MINUTES)}
 					onDone={(typed) => {
-						setTyping(false);
+						stop();
 						add(typed);
 					}}
-					onCancel={() => setTyping(false)}
+					onCancel={stop}
 				/>
 			) : values.length < most ? (
 				<Menu.Root>
 					<Menu.Trigger
+						autoFocus={autoFocus}
 						disabled={disabled}
 						className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border border-dashed border-input px-2.5 text-[12px] text-secondary-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-60"
 					>
@@ -536,6 +569,7 @@ const MinutesList = ({
 							className="z-[140]"
 						>
 							<Menu.Popup
+								finalFocus={finalFocus}
 								className={cn(MENU_POPUP, "w-auto min-w-[160px] text-[12.5px]")}
 							>
 								{left.map((preset) => (
@@ -551,7 +585,7 @@ const MinutesList = ({
 								<Menu.Item
 									className={MENU_ITEM}
 									label={PROMPT_PREF_WORDS.custom}
-									onClick={() => setTyping(true)}
+									onClick={start}
 								>
 									{PROMPT_PREF_WORDS.custom}
 								</Menu.Item>
@@ -620,47 +654,6 @@ const NeedsYouPart = ({ prefs }: { prefs: PromptPrefs }) => {
 	);
 };
 
-/**
- * One device's timings as you change them: what to show, which is your
- * pick until the view moves on from what it had then, the save that sends
- * them with the device's other settings as they are, and how it went.
- */
-const useTiming = (view: ViewState, device: DeviceId) => {
-	const { source } = useServices();
-	const current = actionSettingsOf(view, device);
-	const [pending, setPending] = useState<{ fields: ActionFields; from: ActionFields } | null>(
-		null
-	);
-	const [note, setNote] = useState<Note | null>(null);
-	const shown = pending && sameActionSettings(pending.from, current) ? pending.fields : current;
-	const save = async (change: Partial<ActionFields>) => {
-		const next: ActionFields = { ...shown, ...change };
-		if (sameActionSettings(next, shown)) return;
-		setPending({ fields: next, from: current });
-		setNote({ text: translate("Saving"), error: false });
-		try {
-			const failure = failureOf(
-				await source.setDeviceSettings({
-					device,
-					...deviceSettingsOf(view, device),
-					actions: next,
-				})
-			);
-			if (failure) {
-				setPending(null);
-				setNote({ text: failure, error: true });
-			} else {
-				setNote({ text: translate("Saved"), error: false });
-			}
-		} catch (error) {
-			console.warn(translate("Couldn't save the device settings"), error);
-			setPending(null);
-			setNote({ text: translate("Couldn't save it. Try again."), error: true });
-		}
-	};
-	return { shown, save, note };
-};
-
 /** The timings one device's maxd acts on. */
 const TimingRows = ({
 	view,
@@ -675,7 +668,11 @@ const TimingRows = ({
 	const now = useNow(5000);
 	const live = deviceLive(view, device, now);
 	const why = settingsWhy(view, device, name, live).actions;
-	const { shown, save, note } = useTiming(view, device);
+	const saver = useDeviceSave(useServices().source, view, device);
+	const actions = savePart(saver, "actions");
+	const shown = filledActionSettings(saver.shown.actions);
+	const save = <Key extends keyof ActionFields>(key: Key, value: ActionFields[Key]) =>
+		actions.save({ ...shown, [key]: value }, key);
 	const off = why !== null;
 	const W = ACTION_SETTING_WORDS;
 	return (
@@ -685,13 +682,13 @@ const TimingRows = ({
 					{why}
 				</p>
 			) : null}
-			<Row title={W.reminders} sub={W.remindersHint}>
+			<Row title={W.reminders} sub={W.remindersHint} note={actions.noteFor("reminders")}>
 				<MinutesList
 					label={W.reminders}
 					values={shown.reminders}
 					presets={REMINDER_PRESETS}
 					most={MAX_REMINDERS}
-					onChange={(reminders) => void save({ reminders })}
+					onChange={(reminders) => save("reminders", reminders)}
 					disabled={off}
 				/>
 				<Switch
@@ -699,95 +696,101 @@ const TimingRows = ({
 					checked={shown.reminders.length > 0}
 					disabled={off}
 					onCheckedChange={(on) =>
-						void save({ reminders: on ? [...DEFAULT_ACTION_SETTINGS.reminders] : [] })
+						save("reminders", on ? [...DEFAULT_ACTION_SETTINGS.reminders] : [])
 					}
 				/>
 			</Row>
-			<Row title={W.fallback} sub={W.fallbackHint}>
+			<Row title={W.fallback} sub={W.fallbackHint} note={actions.noteFor("fallback_minutes")}>
 				<PresetPick
 					label={W.fallback}
 					value={shown.fallback_minutes}
 					options={fallbackOptions(shown.fallback_minutes)}
 					custom={minutes(1, 1440)}
-					onPick={(fallback_minutes) => void save({ fallback_minutes })}
+					onPick={(fallback_minutes) => save("fallback_minutes", fallback_minutes)}
 					disabled={off}
 				/>
 			</Row>
-			<Row title={W.fallbackReminder} sub={W.fallbackReminderHint}>
+			<Row
+				title={W.fallbackReminder}
+				sub={W.fallbackReminderHint}
+				note={actions.noteFor("fallback_reminder_minutes")}
+			>
 				<PresetPick
 					label={W.fallbackReminder}
 					value={shown.fallback_reminder_minutes}
 					options={fallbackReminderOptions(shown.fallback_reminder_minutes)}
 					custom={minutes(0, 1440)}
-					onPick={(fallback_reminder_minutes) => void save({ fallback_reminder_minutes })}
+					onPick={(fallback_reminder_minutes) =>
+						save("fallback_reminder_minutes", fallback_reminder_minutes)
+					}
 					disabled={off}
 				/>
 			</Row>
-			<Row title={W.expiry} sub={W.expiryHint}>
+			<Row title={W.expiry} sub={W.expiryHint} note={actions.noteFor("expiry_hours")}>
 				<PresetPick
 					label={W.expiry}
 					value={shown.expiry_hours}
 					options={expiryOptions(shown.expiry_hours)}
 					custom={hours(0, 24 * 365)}
-					onPick={(expiry_hours) => void save({ expiry_hours })}
+					onPick={(expiry_hours) => save("expiry_hours", expiry_hours)}
 					disabled={off}
 				/>
 			</Row>
-			<Row title={W.hold} sub={W.holdHint}>
+			<Row title={W.hold} sub={W.holdHint} note={actions.noteFor("hold_seconds")}>
 				<PresetPick
 					label={W.hold}
 					value={shown.hold_seconds}
 					options={holdOptions(shown.hold_seconds)}
 					custom={seconds(0, 300)}
-					onPick={(hold_seconds) => void save({ hold_seconds })}
+					onPick={(hold_seconds) => save("hold_seconds", hold_seconds)}
 					disabled={off}
 				/>
 			</Row>
-			<Row title={W.secret} sub={W.secretHint}>
+			<Row title={W.secret} sub={W.secretHint} note={actions.noteFor("secret_hours")}>
 				<PresetPick
 					label={W.secret}
 					value={shown.secret_hours}
 					options={secretOptions(shown.secret_hours)}
 					custom={hours(1, 24 * 30)}
-					onPick={(secret_hours) => void save({ secret_hours })}
+					onPick={(secret_hours) => save("secret_hours", secret_hours)}
 					disabled={off}
 				/>
 			</Row>
-			<Row title={W.check} sub={W.checkHint}>
+			<Row title={W.check} sub={W.checkHint} note={actions.noteFor("check_seconds")}>
 				<PresetPick
 					label={W.check}
 					value={shown.check_seconds}
 					options={checkOptions(shown.check_seconds)}
 					custom={seconds(2, 300)}
-					onPick={(check_seconds) => void save({ check_seconds })}
+					onPick={(check_seconds) => save("check_seconds", check_seconds)}
 					disabled={off}
 				/>
 			</Row>
-			<Row title={W.maxOpen} sub={W.maxOpenHint}>
+			<Row title={W.maxOpen} sub={W.maxOpenHint} note={actions.noteFor("max_open")}>
 				<PresetPick
 					label={W.maxOpen}
 					value={shown.max_open}
 					options={maxOpenOptions(shown.max_open)}
 					custom={{ unit: "", least: 1, most: 10 }}
-					onPick={(max_open) => void save({ max_open })}
+					onPick={(max_open) => save("max_open", max_open)}
 					disabled={off}
 				/>
 			</Row>
-			<Row title={W.remember} sub={W.rememberHint}>
+			<Row title={W.remember} sub={W.rememberHint} note={actions.noteFor("remember_hours")}>
 				<PresetPick
 					label={W.remember}
 					value={shown.remember_hours}
 					options={rememberOptions(shown.remember_hours)}
 					custom={hours(1, 24 * 30)}
-					onPick={(remember_hours) => void save({ remember_hours })}
+					onPick={(remember_hours) => save("remember_hours", remember_hours)}
 					disabled={off}
 				/>
 			</Row>
 			<ResetRow
-				note={note}
+				note={actions.noteFor()}
 				disabled={off || isDefaultActionSettings(shown)}
 				onReset={() =>
-					void save({
+					actions.save({
 						...DEFAULT_ACTION_SETTINGS,
 						reminders: [...DEFAULT_ACTION_SETTINGS.reminders],
 					})

@@ -9,7 +9,7 @@
 // and sends it to each ticked device, and once every device has it the
 // page offers to move the file to the Trash.
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { fcmLine } from "@maxhq/shared/settings/login-parts";
 import { FCM_STEPS } from "@maxhq/shared/settings/login-steps";
@@ -53,7 +53,7 @@ export const FCM_LOGIN_TERMS: readonly string[] = [
 /** The Android pushes card. */
 export const FcmLogin = () => {
 	useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(5000);
 	return (
 		<div className="flex flex-col gap-[18px]">

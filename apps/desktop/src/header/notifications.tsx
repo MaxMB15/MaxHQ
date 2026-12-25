@@ -6,9 +6,11 @@
 // off the bell shows no count, though Now still lists them. Earlier is the log
 // of past notifications from every device, newest first. Opening the
 // popover marks nothing read; opening an agent does, as Mark all as read
-// does for every notification. Mark all as read, Clear and each Now row's
+// does for every notification. It opens with focus on the first row, and Up
+// and Down move between the rows. Mark all as read, Clear and each Now row's
 // Dismiss take the rows out of Now, waiting and failed agents too, while
-// each agent keeps its card. Now also lists each process an agent let run
+// each agent keeps its card. No device can take the first two back, so the
+// rows go here at once and the devices hear of it when the Undo runs out. Now also lists each process an agent let run
 // away, newest first, and the bell and the Dock count those rows too: they
 // go the same way, and on every device, as `maxd` keeps their clears. Then
 // comes a row for each run that waits for your review, which opens the
@@ -20,11 +22,11 @@
 import { formatNumber, t, useI18n } from "@maxhq/shared/i18n";
 
 import { X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { type KeyboardEvent, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 
 import { goToWaiting, openAgent } from "@/app/open-agent";
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { useBadgePrefs } from "@/native/dock-badge";
@@ -38,20 +40,42 @@ import {
 	earlierRows,
 	hasMore,
 	type InboxRow,
+	type Leaving,
 	nowRows,
+	stillEarlier,
+	stillNow,
 } from "@maxhq/shared/notices/inbox";
 import { openRunGates } from "@maxhq/shared/run-gates/gates";
 import { runGateOfRow, runGateRows } from "@maxhq/shared/run-gates/rows";
 import { formatAgoShort } from "@maxhq/shared/status/format";
+import { noticesOf } from "@/sidebar/notices";
 import { showRunGate } from "@/sidebar/run-gate-store";
+import { offerUndo, undoNotice } from "@maxhq/shared/ui/inbox-notice";
+import { needsYou } from "@maxhq/shared/view/select";
 import { restartOf, restartOfNotice } from "@maxhq/shared/notices/restart";
 import { showRestart } from "./restart-list";
 
-/** What the bell's screen reader label says, with no count while the badge is off. */
-export const bellLabel = (count: number | null): string => {
+/**
+ * What the bell's screen reader label says: how many rows Now has, with no
+ * count while the badge is off, and how many agents need you, as the
+ * sidebar counts them. Now lists finished agents and more besides.
+ */
+export const bellLabel = (count: number | null, needing: number): string => {
 	if (count === null) return t("Notifications");
-	if (count === 0) return t("No agent needs you");
-	return t("{{countText}} agents need you", { count, countText: formatNumber(count) });
+	const words = [
+		count === 0
+			? t("No notifications")
+			: t("{{countText}} notifications", { count, countText: formatNumber(count) }),
+	];
+	if (needing > 0) {
+		words.push(
+			t("{{countText}} agents need you", {
+				count: needing,
+				countText: formatNumber(needing),
+			})
+		);
+	}
+	return words.join(", ");
 };
 
 const BellIcon = () => (
@@ -73,6 +97,19 @@ const BellIcon = () => (
 const TEXT_BUTTON =
 	"rounded-[5px] px-1.5 py-0.5 text-[11.5px] text-muted-foreground enabled:hover:bg-accent enabled:hover:text-foreground disabled:opacity-50";
 
+// Marks a row's button, which Up and Down go between.
+const ROW = "data-inbox-row";
+
+/** Moves focus one row on, or one back. */
+const stepRow = (event: KeyboardEvent<HTMLElement>): void => {
+	if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+	const rows = [...event.currentTarget.querySelectorAll<HTMLElement>(`[${ROW}]`)];
+	const at = rows.findIndex((row) => row.parentElement?.contains(document.activeElement));
+	const next = event.key === "ArrowDown" ? rows[at + 1] : rows[Math.max(at - 1, 0)];
+	event.preventDefault();
+	next?.focus();
+};
+
 /**
  * One row: the agent, where it runs, what it wants and when, with a Dismiss
  * that shows as you point at or tab to a row that can go.
@@ -90,6 +127,7 @@ const Row = ({
 }) => (
 	<li className="group relative">
 		<button
+			{...{ [ROW]: "" }}
 			type="button"
 			aria-disabled={row.gone || undefined}
 			onClick={row.gone ? undefined : onOpen}
@@ -173,26 +211,41 @@ export const NotificationBell = () => {
 	useI18n();
 
 	const services = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const prefs = useBadgePrefs((p) => p);
 	const { counts } = prefs;
 	const now = useNow(30_000);
 	const log = useMemo(() => createNoticeLog(services.source), [services.source]);
-	const { page, failed } = useStore(log.store);
+	const { page, failed, leaving } = useStore(log.store);
 	const [open, setOpen] = useState(false);
 
 	const runaways = useRunawayRows(view, now, services.source);
 	const gates = useMemo(() => runGateRows(view, now), [view, now]);
 	const notices = useMemo(() => nowRows(view, now, counts), [view, now, counts]);
 	const current = useMemo(
-		() => [...runaways.rows, ...gates, ...notices],
-		[runaways.rows, gates, notices]
+		() => stillNow([...runaways.rows, ...gates, ...notices], leaving),
+		[runaways.rows, gates, notices, leaving]
 	);
 	const earlier = useMemo(
-		() => earlierRows(view, page?.notices ?? [], now, counts),
-		[view, page, now, counts]
+		() => stillEarlier(earlierRows(view, page?.notices ?? [], now, counts), leaving),
+		[view, page, now, counts, leaving]
 	);
 	const count = bellCount(current, prefs);
+	const needing = useMemo(() => needsYou(view, now).length, [view, now]);
+	const inbox = noticesOf(services);
+	// The Undo stays offered after the popover closes, under the sidebar's list.
+	const undoing = useStore(inbox.store, (s) => s.notice !== null) && leaving !== null;
+	const list = useRef<HTMLDivElement>(null);
+	const takeAway = (what: Leaving["what"]) => {
+		const { go, back } = log.leave(what, [...runaways.rows, ...notices]);
+		offerUndo(inbox, what === "read" ? t("Marked all as read") : t("Cleared notifications"), {
+			go: () => {
+				runaways.clear(runaways.rows);
+				void go();
+			},
+			back,
+		});
+	};
 
 	const onOpenChange = (next: boolean) => {
 		setOpen(next);
@@ -230,12 +283,12 @@ export const NotificationBell = () => {
 	};
 	// Rows that can go make both buttons work, though no notice is unread.
 	const dismissible = current.some((row) => row.dismissible);
-	const unread = (page?.unread ?? 0) > 0 || dismissible;
+	const unread = (leaving === null && (page?.unread ?? 0) > 0) || dismissible;
 
 	return (
 		<Popover open={open} onOpenChange={onOpenChange}>
 			<PopoverTrigger
-				aria-label={bellLabel(count)}
+				aria-label={bellLabel(count, needing)}
 				title={t("Notifications")}
 				className="relative grid size-[30px] place-items-center rounded-[7px] text-secondary-foreground hover:bg-secondary data-popup-open:bg-secondary"
 			>
@@ -243,7 +296,7 @@ export const NotificationBell = () => {
 				{count ? (
 					<span
 						aria-hidden
-						className="absolute top-[3px] right-0.5 h-[15px] min-w-[15px] rounded-lg bg-status-ready px-1 text-center text-[10px] leading-[15px] font-bold text-status-ready-foreground"
+						className="absolute -top-px -right-0.5 h-[15px] min-w-[15px] rounded-lg bg-status-ready px-1 text-center text-[10px] leading-[15px] font-bold text-status-ready-foreground"
 					>
 						{formatNumber(count)}
 					</span>
@@ -253,36 +306,40 @@ export const NotificationBell = () => {
 				side="bottom"
 				align="end"
 				sideOffset={6}
+				// Not on Mark all as read, which a second Return would press.
+				initialFocus={() =>
+					list.current?.querySelector<HTMLElement>(`[${ROW}]`) ?? list.current
+				}
 				className="flex max-h-[min(560px,var(--available-height))] w-[380px] flex-col overflow-hidden rounded-xl border-input shadow-large"
 			>
 				<div className="flex items-center gap-1 border-b border-track px-3.5 pt-3 pb-2">
 					<PopoverTitle className="mr-auto text-[13.5px] leading-tight font-[650] text-foreground">
 						{t("Notifications")}
 					</PopoverTitle>
+					{/* One button, so a second Return takes back what the first did. */}
 					<button
 						type="button"
-						disabled={!unread}
-						onClick={() => {
-							runaways.clear(runaways.rows);
-							void log.readAll(notices);
-						}}
-						className={TEXT_BUTTON}
+						disabled={!undoing && !unread}
+						onClick={() => (undoing ? undoNotice(inbox) : takeAway("read"))}
+						className={cn(TEXT_BUTTON, undoing && "font-semibold text-foreground")}
 					>
-						{t("Mark all as read")}
+						{undoing ? t("Undo") : t("Mark all as read")}
 					</button>
 					<button
 						type="button"
 						disabled={earlier.length === 0 && !dismissible}
-						onClick={() => {
-							runaways.clear(runaways.rows);
-							void log.clear(notices);
-						}}
+						onClick={() => takeAway("clear")}
 						className={TEXT_BUTTON}
 					>
 						{t("Clear")}
 					</button>
 				</div>
-				<div className="min-h-0 overflow-y-auto">
+				<div
+					ref={list}
+					tabIndex={-1}
+					onKeyDown={stepRow}
+					className="min-h-0 overflow-y-auto outline-none"
+				>
 					<Section
 						title={t("Now")}
 						rows={current}

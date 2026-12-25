@@ -33,13 +33,14 @@ import { readOf } from "@maxhq/shared/pulls/read";
 import { formatAgoShort } from "@maxhq/shared/status/format";
 
 import type { ScreenProps } from "../../navigation";
-import { useServices, useView } from "../../services";
+import { useServices, useSteadyView } from "../../services";
 import { color, font, size } from "../../theme";
+import { Badge } from "../../ui/Badge";
 import { choose } from "../../ui/choose";
 import { ArrowUpDown, ChevronDown } from "../../ui/glyphs";
 import { Header } from "../../ui/Header";
 import { usePullToRefresh } from "../../ui/Refresh";
-import { Badge, ChecksMark, PullSize, ReviewMark, UnknownChecksBanner } from "./look";
+import { ChecksMark, PullSize, ReviewMark, UnknownChecksBanner } from "./look";
 import { pullId, pullMark, pullProjects, pullWords } from "./pulls";
 import { usePullDrops, useRead } from "./read";
 import { Tabs } from "./Tabs";
@@ -69,7 +70,7 @@ const PullRow = memo(({ row, device, agents, ago, onOpen, onAgent }: RowProps) =
 					<Text style={styles.title} numberOfLines={2}>
 						{pull.title}
 					</Text>
-					{pull.draft ? <Badge tone="plain">{t("Draft")}</Badge> : null}
+					{pull.draft ? <Badge tone="plain" label={t("Draft")} /> : null}
 				</View>
 				<View style={styles.meta}>
 					<Text style={styles.author} numberOfLines={1}>
@@ -124,7 +125,7 @@ const PullList = ({
 	useI18n();
 
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(60_000);
 	const drops = usePullDrops();
 	const list = useRead(
@@ -192,7 +193,7 @@ const PullList = ({
 export const PullsScreen = ({ navigation, route }: ScreenProps<"Pulls">) => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(60_000);
 	const projects = useMemo(() => pullProjects(view, now), [view, now]);
 	const [picked, setPicked] = useState<ProjectId | undefined>(route.params?.project);

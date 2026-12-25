@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// A PR's Files, Checks and Conversation tabs, read only, as on the
-// desktop. Files come a page at a time, each with its diff in the phone's
-// diff view. Checks group as failing, pending, passing and skipped; a
-// GitLab merge request has one per job of its pipeline. Replying and line
+// A PR's Files, Checks and Conversation tabs, as on the desktop. Files come
+// a page at a time, each with its diff in the phone's diff view. Checks
+// group as failing, pending, passing and skipped; a GitLab merge request has
+// one per job of its pipeline. A failing check or a comment goes in the
+// message of an agent linked to the PR. Replying and line
 // reviews go through the forge, in its own words. Pulling a tab down reads
 // it again.
 
 import { formatNumber, t, useI18n } from "@maxhq/shared/i18n";
 
-import { memo, type ReactNode, useMemo } from "react";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { memo, type ReactNode, useCallback, useMemo } from "react";
 import { FlatList, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import type { DeviceId, PullCheck, PullComment, PullFile, PullKey } from "@maxhq/shared/bindings";
@@ -25,11 +28,16 @@ import {
 import { readOf } from "@maxhq/shared/pulls/read";
 import { pullPage } from "@maxhq/shared/forge/forges";
 import { termsFor } from "@maxhq/shared/forge/terms";
+import type { SnippetPill } from "@maxhq/shared/pills/draft";
+import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
+import { checksSnippet, commentSnippet, pullReaders } from "@maxhq/shared/pulls/to-agent";
 import { formatWhen } from "@maxhq/shared/status/format";
 
-import { useServices } from "../../services";
+import type { Screens } from "../../navigation";
+import { useServices, useView } from "../../services";
 import { color, font, radius, size } from "../../theme";
 import { Button } from "../../ui/Button";
+import { choose } from "../../ui/choose";
 import { MarkdownText } from "../../ui/MarkdownText";
 import { usePullToRefresh } from "../../ui/Refresh";
 import { PatchView } from "../agent/PatchView";
@@ -148,7 +156,37 @@ export const PullFilesTab = ({ device, pull, page }: PageProps) => {
 	);
 };
 
-const CheckRow = ({ check }: { check: PullCheck }) => {
+type AddSnippet = (snippet: SnippetPill) => void;
+
+/**
+ * Puts something of the PR in the message of an agent linked to it, one you
+ * pick when there are several, and goes there. Null when none takes messages.
+ */
+const useAddToMessage = (pull: PullKey): AddSnippet | null => {
+	const { t } = useI18n();
+	const navigation = useNavigation<NativeStackNavigationProp<Screens>>();
+	const view = useView((s) => s.view);
+	const readers = useMemo(() => pullReaders(view, pull), [view, pull]);
+	const add = useCallback<AddSnippet>(
+		(snippet) => {
+			const to = (agent: string) => {
+				quoteInbox.send(agent, snippet, true);
+				navigation.popTo("Agent", { agent });
+			};
+			const [only] = readers;
+			if (only && readers.length === 1) to(only.id);
+			else
+				choose(
+					t("Add to message"),
+					readers.map(({ id, title }) => ({ label: title, pick: () => to(id) }))
+				);
+		},
+		[navigation, readers, t]
+	);
+	return readers.length > 0 ? add : null;
+};
+
+const CheckRow = ({ check, onAdd }: { check: PullCheck; onAdd?: () => void }) => {
 	const { t } = useI18n();
 	return (
 		<View style={styles.check}>
@@ -159,6 +197,7 @@ const CheckRow = ({ check }: { check: PullCheck }) => {
 				{CHECK_STATE[check.state]}
 			</Text>
 			{check.url ? <OutLink url={check.url}>{t("Details")}</OutLink> : null}
+			{onAdd ? <Button small label={t("Add to message")} onPress={onAdd} /> : null}
 		</View>
 	);
 };
@@ -180,6 +219,7 @@ export const PullChecksTab = ({ device, pull }: TabProps) => {
 		usePullDrops()
 	);
 	const refresh = usePullToRefresh(checks.reload);
+	const add = useAddToMessage(pull);
 
 	const body = (): ReactNode => {
 		if (!checks.data) return <Status error={checks.error} what="checks" />;
@@ -203,7 +243,15 @@ export const PullChecksTab = ({ device, pull }: TabProps) => {
 								{title} {formatNumber(inGroup.length)}
 							</Text>
 							{inGroup.map((check) => (
-								<CheckRow key={`${check.name}:${check.url ?? ""}`} check={check} />
+								<CheckRow
+									key={`${check.name}:${check.url ?? ""}`}
+									check={check}
+									onAdd={
+										add && group === "failing"
+											? () => add(checksSnippet(pull, [check]))
+											: undefined
+									}
+								/>
 							))}
 						</View>
 					);
@@ -218,8 +266,15 @@ export const PullChecksTab = ({ device, pull }: TabProps) => {
 	);
 };
 
-const CommentCard = memo(({ comment, now }: { comment: PullComment; now: number }) => {
-	useI18n();
+type CommentCardProps = {
+	comment: PullComment;
+	now: number;
+	pull: PullKey;
+	onAdd: AddSnippet | null;
+};
+
+const CommentCard = memo(({ comment, now, pull, onAdd }: CommentCardProps) => {
+	const { t } = useI18n();
 	return (
 		<View style={styles.comment}>
 			<View style={styles.commentHead}>
@@ -234,6 +289,15 @@ const CommentCard = memo(({ comment, now }: { comment: PullComment; now: number 
 				) : null}
 			</View>
 			<MarkdownText text={comment.body} />
+			{onAdd ? (
+				<View style={styles.more}>
+					<Button
+						small
+						label={t("Add to message")}
+						onPress={() => onAdd(commentSnippet(pull, comment))}
+					/>
+				</View>
+			) : null}
 		</View>
 	);
 });
@@ -255,6 +319,7 @@ export const PullConversationTab = ({ device, pull, page }: PageProps) => {
 		usePullDrops()
 	);
 	const refresh = usePullToRefresh(comments.reload);
+	const add = useAddToMessage(pull);
 	return (
 		<FlatList
 			data={comments.data ?? []}
@@ -266,7 +331,9 @@ export const PullConversationTab = ({ device, pull, page }: PageProps) => {
 					{pullWords(pull.forge).reply()}
 				</OutLink>
 			}
-			renderItem={({ item }) => <CommentCard comment={item} now={now} />}
+			renderItem={({ item }) => (
+				<CommentCard comment={item} now={now} pull={pull} onAdd={add} />
+			)}
 			ListEmptyComponent={
 				comments.data ? (
 					<Quiet>{t("No comments yet")}</Quiet>

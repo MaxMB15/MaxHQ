@@ -32,7 +32,7 @@ import { useI18n } from "@maxhq/shared/i18n";
 
 import { AlarmClock, Check, CloudUpload } from "lucide-react";
 import { type MouseEvent, memo, useState } from "react";
-import { shallow } from "zustand/shallow";
+import { shallow, useShallow } from "zustand/shallow";
 
 import { useClock, useViewAt } from "@/app/kept";
 import { openAgent } from "@/app/open-agent";
@@ -61,8 +61,8 @@ import { showFailure } from "@maxhq/shared/ui/inbox-notice";
 import { renameAgent } from "@maxhq/shared/ui/rename-agent";
 import { foldKey, shownRows } from "@maxhq/shared/ui/rows";
 import { inboxOf, isSnoozed } from "@maxhq/shared/view/inbox";
-import type { ViewState } from "@maxhq/shared/view/replica";
-import { slideLead } from "@maxhq/shared/ui/store";
+import { sameAgentPastPace, type ViewState } from "@maxhq/shared/view/replica";
+import { slideLead, type UiState } from "@maxhq/shared/ui/store";
 import {
 	type StartedRow,
 	agentLinkContext,
@@ -110,12 +110,10 @@ const STRONG = new Set([
 	"done_unread",
 ]);
 
-/** Whether a row shows as the one you're looking at. A lead does while you look at one of its sub-agents. */
-export const useLookingAt = (): ((agent: Agent) => boolean) => {
-	const selected = useUi((s) => s.selectedAgent);
-	const lead = useUi(slideLead);
-	return (agent) => selected === agent.id || lead === agent.id;
-};
+// Whether a row shows as the one you're looking at. A lead does while you look
+// at one of its sub-agents, and none does while a Pulls page shows.
+const lookingAt = (ui: UiState, agent: Agent): boolean =>
+	ui.pullsOf === null && (ui.selectedAgent === agent.id || slideLead(ui) === agent.id);
 
 /** How far each level of started agents sits in from its caller. */
 const LEVEL_INDENT = 14;
@@ -127,19 +125,16 @@ const ROW = "relative flex h-6 w-full shrink-0 items-center gap-2 rounded-md pr-
 
 const sameStarted = (a: readonly StartedRow[], b: readonly StartedRow[]): boolean =>
 	a.length === b.length &&
-	a.every((row, i) => row.agent === b[i]?.agent && row.level === b[i]?.level);
+	a.every((row, i) => row.level === b[i]?.level && sameAgentPastPace(row.agent, b[i]!.agent));
 
 /** One agent in a project group, the pins or a shelf, and the agents it started. */
 const AgentRowView = (props: {
 	agent: Agent;
-	selected: boolean;
 	/** Whether it sits among the pins, where dragging reorders them. */
 	pinned?: boolean;
 }) => {
 	useI18n();
 
-	const lookingAt = useLookingAt();
-	const picked = useUi((s) => s.picked);
 	const openKey = startedOpenKey(props.agent.id);
 	const stored = useUi((s) => s.collapsed.has(openKey));
 	const toggleFold = useUi((s) => s.toggleProject);
@@ -152,7 +147,14 @@ const AgentRowView = (props: {
 		sameStarted,
 		[props.agent.id]
 	);
-	const fold = foldStarted(started, open, (agent) => lookingAt(agent) || picked.has(agent.id));
+	const kept = useUi(
+		useShallow((s) =>
+			started.flatMap(({ agent }) =>
+				lookingAt(s, agent) || s.picked.has(agent.id) ? [agent.id] : []
+			)
+		)
+	);
+	const fold = foldStarted(started, open, (agent) => kept.includes(agent.id));
 	return (
 		<>
 			<Row {...props} />
@@ -171,7 +173,7 @@ const AgentRowView = (props: {
 				</button>
 			) : null}
 			{fold.rows.map(({ agent, level }) => (
-				<Row key={agent.id} agent={agent} selected={lookingAt(agent)} level={level} />
+				<Row key={agent.id} agent={agent} level={level} />
 			))}
 		</>
 	);
@@ -267,7 +269,8 @@ const RowWordsView = ({ agent }: { agent: Agent }) => {
 	const { t } = useI18n();
 	const { meta, loading, onAction, woke, snoozed } = useViewAt(
 		ROW_CLOCK_MS,
-		(view, now) => wordsOf(view, agent, now),
+		// The row's agent can be from before its last activity.
+		(view, now) => wordsOf(view, view.tables.agent.get(agent.id) ?? agent, now),
 		sameWords,
 		[agent]
 	);
@@ -310,12 +313,10 @@ const RowWords = memo(RowWordsView);
 
 const RowView = ({
 	agent,
-	selected,
 	pinned = false,
 	level = 0,
 }: {
 	agent: Agent;
-	selected: boolean;
 	pinned?: boolean;
 	level?: number;
 }) => {
@@ -323,6 +324,7 @@ const RowView = ({
 
 	const services = useServices();
 	const clock = useClock(ROW_CLOCK_MS);
+	const selected = useUi((s) => lookingAt(s, agent));
 	const picked = useUi((s) => s.picked.has(agent.id));
 	const { look, woke, waiting, toDo } = useViewAt(
 		ROW_CLOCK_MS,

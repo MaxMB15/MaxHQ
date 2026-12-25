@@ -160,6 +160,17 @@ describe("gitRunner", () => {
 		expect(why(view({ protocol: null }))).toBe("Mac isn't connected.");
 		expect(why(view(), "gone")).toMatch(/isn't here/);
 	});
+
+	it("says whether the agent can still do it itself", () => {
+		const can = (state: ViewState, id = "lead") => {
+			const runner = gitRunner(state, id);
+			return runner.blocked !== undefined && runner.agentCan === true;
+		};
+		expect(can(view({ container: true }))).toBe(true);
+		expect(can(view({ protocol: 40 }))).toBe(true);
+		expect(can(view({ protocol: null }))).toBe(false);
+		expect(can(view(), "seen")).toBe(false);
+	});
 });
 
 const exited = (code: number | null, over: Partial<ExitedStatus> = {}): ExitedStatus =>

@@ -11,7 +11,7 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { Dialog } from "@base-ui/react/dialog";
 import { useState } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView, useView } from "@/app/services";
 import { ConnectionDot } from "@/components/status/dots";
 import { Switch } from "@/components/ui/switch";
 import type { DeviceId, ProjectId, WorkspaceId } from "@maxhq/shared/bindings";
@@ -168,7 +168,7 @@ const Form = ({ project, device }: { project: ProjectId | null; device: DeviceId
 	const { t } = useI18n();
 
 	const services = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(5000);
 	const live = (id: DeviceId) => isLive(view, id, now);
 	const [choices, setChoices] = useState<WorkspaceChoices>(() => ({

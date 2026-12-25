@@ -12,20 +12,18 @@
 
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
-import { ContextMenu } from "@base-ui/react/context-menu";
-import { Menu } from "@base-ui/react/menu";
 import {
 	AlarmClock,
 	AlarmClockOff,
-	Check,
 	ChevronDown,
-	ChevronRight,
 	CircleCheck,
 	Copy,
 	Ellipsis,
+	Hourglass,
 	Pencil,
 	Pin,
 	PinOff,
+	StepForward,
 	Trash2,
 	Undo2,
 	X,
@@ -37,7 +35,16 @@ import { CopyItem } from "@/agent-view/header-menu";
 import { type EditorChoice, OpenInItem, OpenInSetup } from "@/agent-view/open-in";
 import { confirmAndDelete } from "@/app/delete-agents";
 import { useServices, useUi, useView } from "@/app/services";
-import { MENU_ITEM, MENU_POPUP } from "@/composer";
+import {
+	Menu,
+	MenuCheckboxItem,
+	MenuItem,
+	MenuPopup,
+	MenuSeparator,
+	MenuSubmenu,
+	MenuTrigger,
+	RightClickMenu,
+} from "@/components/ui/menu";
 import { keyHint, SHORTCUTS } from "@/layout/shortcuts";
 import { cn } from "@/lib/utils";
 import type { AgentId, Timestamp } from "@maxhq/shared/bindings";
@@ -52,62 +59,6 @@ import { runChoice } from "./commands";
 import { noticesOf } from "./notices";
 import { usePrefs } from "./prefs";
 import { snoozeChoices } from "./snooze-choices";
-
-const ICON = "shrink-0 text-secondary-foreground";
-const LABEL = "min-w-0 flex-1 truncate text-[12.5px] font-[550]";
-const HINT = "shrink-0 text-[11px] text-muted-foreground";
-const SEPARATOR = "mx-1 my-[5px] h-px bg-border";
-const POPUP = cn(MENU_POPUP, "w-[250px]");
-
-const Item = ({
-	icon,
-	label,
-	hint,
-	danger,
-	onClick,
-}: {
-	icon?: ReactNode;
-	label: string;
-	hint?: string;
-	/** Whether it throws something away. */
-	danger?: boolean;
-	onClick: () => void;
-}) => {
-	useI18n();
-	return (
-		<Menu.Item onClick={onClick} className={MENU_ITEM}>
-			{icon ?? <span aria-hidden className="size-[13px] shrink-0" />}
-			<span className={cn(LABEL, danger && "text-status-error-text")}>{label}</span>
-			{hint ? <span className={HINT}>{hint}</span> : null}
-		</Menu.Item>
-	);
-};
-
-const Submenu = ({
-	icon,
-	label,
-	children,
-}: {
-	icon: ReactNode;
-	label: string;
-	children: ReactNode;
-}) => {
-	useI18n();
-	return (
-		<Menu.SubmenuRoot>
-			<Menu.SubmenuTrigger className={MENU_ITEM}>
-				{icon}
-				<span className={LABEL}>{label}</span>
-				<ChevronRight aria-hidden size={12} strokeWidth={2.4} className={ICON} />
-			</Menu.SubmenuTrigger>
-			<Menu.Portal>
-				<Menu.Positioner side="right" align="start" sideOffset={4} className="z-[130]">
-					<Menu.Popup className={POPUP}>{children}</Menu.Popup>
-				</Menu.Positioner>
-			</Menu.Portal>
-		</Menu.SubmenuRoot>
-	);
-};
 
 /**
  * The menu's items for these agents. `now` is the render's clock, which the
@@ -132,17 +83,13 @@ export const InboxMenuItems = ({
 	const presets = usePrefs((p) => p.snoozePresets);
 	const targets = inboxTargets(view, ids);
 	const rename = onRename ? (
-		<Item
-			icon={<Pencil aria-hidden size={13} strokeWidth={2} className={ICON} />}
-			label={t("Rename")}
-			onClick={onRename}
-		/>
+		<MenuItem icon={Pencil} label={t("Rename")} onClick={onRename} />
 	) : null;
 	if (targets.length === 0)
 		return (
 			<>
 				{rename}
-				{rename && children ? <Menu.Separator className={SEPARATOR} /> : null}
+				{rename && children ? <MenuSeparator /> : null}
 				{children}
 			</>
 		);
@@ -165,33 +112,27 @@ export const InboxMenuItems = ({
 			{rename ? (
 				<>
 					{rename}
-					<Menu.Separator className={SEPARATOR} />
+					<MenuSeparator />
 				</>
 			) : null}
 			{menu.settle ? (
-				<Item
-					icon={
-						settling ? (
-							<CircleCheck aria-hidden size={13} strokeWidth={2} className={ICON} />
-						) : (
-							<Undo2 aria-hidden size={13} strokeWidth={2} className={ICON} />
-						)
-					}
+				<MenuItem
+					icon={settling ? CircleCheck : Undo2}
 					label={menu.settle.label}
-					hint={settling ? keyHint(SHORTCUTS.settle) : undefined}
+					keys={settling ? keyHint(SHORTCUTS.settle) : undefined}
 					onClick={() => runChoice(services, menu.settle)}
 				/>
 			) : null}
 			{menu.wake ? (
-				<Item
-					icon={<AlarmClockOff aria-hidden size={13} strokeWidth={2} className={ICON} />}
+				<MenuItem
+					icon={AlarmClockOff}
 					label={menu.wake.label}
 					onClick={() => runChoice(services, menu.wake)}
 				/>
 			) : null}
 			{menu.snooze && snoozes ? (
-				<Submenu
-					icon={<AlarmClock aria-hidden size={13} strokeWidth={2} className={ICON} />}
+				<MenuSubmenu
+					icon={AlarmClock}
 					label={
 						several
 							? t("Snooze ({{length}})", { length: formatNumber(menu.snooze.length) })
@@ -199,91 +140,53 @@ export const InboxMenuItems = ({
 					}
 				>
 					{snoozes.times.map((choice) => (
-						<Item key={choice.id} label={choice.label} onClick={choice.run} />
+						<MenuItem key={choice.id} label={choice.label} onClick={choice.run} />
 					))}
-					{snoozes.times.length > 0 ? <Menu.Separator className={SEPARATOR} /> : null}
-					<Item label={snoozes.custom.label} onClick={snoozes.custom.run} />
-				</Submenu>
+					{snoozes.times.length > 0 ? <MenuSeparator /> : null}
+					<MenuItem label={snoozes.custom.label} onClick={snoozes.custom.run} />
+				</MenuSubmenu>
 			) : null}
 			{menu.pin ? (
-				<Item
-					icon={
-						pinning ? (
-							<Pin aria-hidden size={13} strokeWidth={2} className={ICON} />
-						) : (
-							<PinOff aria-hidden size={13} strokeWidth={2} className={ICON} />
-						)
-					}
+				<MenuItem
+					icon={pinning ? Pin : PinOff}
 					label={menu.pin.label}
-					hint={keyHint(SHORTCUTS.pin)}
+					keys={keyHint(SHORTCUTS.pin)}
 					onClick={() => runChoice(services, menu.pin)}
 				/>
 			) : null}
-			<Menu.Separator className={SEPARATOR} />
-			<Menu.CheckboxItem
-				closeOnClick
+			<MenuSeparator />
+			<MenuCheckboxItem
+				icon={Hourglass}
+				label={t("Auto-settle when idle")}
+				detail={menu.keptActive}
+				end={menu.autoSettle === "mixed" ? t("Some") : null}
 				checked={menu.autoSettle === "on"}
-				onCheckedChange={(on: boolean) =>
+				onCheckedChange={(on) =>
 					runChoice(services, on ? menu.autoSettleOn : menu.autoSettleOff)
 				}
-				className={MENU_ITEM}
-			>
-				<span className="flex size-[13px] shrink-0 items-center justify-center">
-					<Menu.CheckboxItemIndicator>
-						<Check aria-hidden size={13} strokeWidth={2.6} className="text-primary" />
-					</Menu.CheckboxItemIndicator>
-				</span>
-				<span className="flex min-w-0 flex-1 flex-col">
-					<span className={LABEL}>{t("Auto-settle when idle")}</span>
-					{menu.keptActive ? (
-						<span className="text-[11px] text-muted-foreground">{menu.keptActive}</span>
-					) : null}
-				</span>
-				{menu.autoSettle === "mixed" ? <span className={HINT}>{t("Some")}</span> : null}
-			</Menu.CheckboxItem>
+			/>
 			{menu.continueOn || menu.continueOff ? (
-				<Menu.CheckboxItem
-					closeOnClick
+				<MenuCheckboxItem
+					icon={StepForward}
+					label={t("Continue after the limit")}
+					end={menu.continueAtLimit === "mixed" ? t("Some") : null}
 					checked={menu.continueAtLimit === "on"}
-					onCheckedChange={(on: boolean) =>
+					onCheckedChange={(on) =>
 						runChoice(services, on ? menu.continueOn : menu.continueOff)
 					}
-					className={MENU_ITEM}
-				>
-					<span className="flex size-[13px] shrink-0 items-center justify-center">
-						<Menu.CheckboxItemIndicator>
-							<Check
-								aria-hidden
-								size={13}
-								strokeWidth={2.6}
-								className="text-primary"
-							/>
-						</Menu.CheckboxItemIndicator>
-					</span>
-					<span className={LABEL}>{t("Continue after the limit")}</span>
-					{menu.continueAtLimit === "mixed" ? (
-						<span className={HINT}>{t("Some")}</span>
-					) : null}
-				</Menu.CheckboxItem>
+				/>
 			) : null}
 			{children ? (
 				<>
-					<Menu.Separator className={SEPARATOR} />
+					<MenuSeparator />
 					{children}
 				</>
 			) : null}
 			{deletable.length > 0 ? (
 				<>
-					<Menu.Separator className={SEPARATOR} />
-					<Item
-						icon={
-							<Trash2
-								aria-hidden
-								size={13}
-								strokeWidth={2}
-								className="shrink-0 text-status-error-text"
-							/>
-						}
+					<MenuSeparator />
+					<MenuItem
+						icon={Trash2}
 						label={
 							several
 								? t("Delete ({{length}})", {
@@ -328,16 +231,13 @@ const AgentItems = ({
 				/>
 			) : null}
 			{path || found.branch || session ? (
-				<Submenu
-					icon={<Copy aria-hidden size={13} strokeWidth={2} className={ICON} />}
-					label={t("Copy")}
-				>
+				<MenuSubmenu icon={Copy} label={t("Copy")}>
 					{path ? <CopyItem label={t("Folder path")} text={path} /> : null}
 					{found.branch ? <CopyItem label={t("Branch")} text={found.branch} /> : null}
 					{session ? (
 						<CopyItem label={sessionIdLabel(found.vendor)} text={session} />
 					) : null}
-				</Submenu>
+				</MenuSubmenu>
 			) : null}
 		</>
 	);
@@ -418,17 +318,12 @@ export const RowMenu = ({
 				setOpen(true);
 			}}
 		>
-			<ContextMenu.Root>
-				<ContextMenu.Trigger render={children} />
-				<ContextMenu.Portal>
-					<ContextMenu.Positioner className="z-[130]">
-						<ContextMenu.Popup className={POPUP}>{items}</ContextMenu.Popup>
-					</ContextMenu.Positioner>
-				</ContextMenu.Portal>
-			</ContextMenu.Root>
-			<Menu.Root open={open} onOpenChange={setOpen}>
+			<RightClickMenu items={items} width="md">
+				{children}
+			</RightClickMenu>
+			<Menu open={open} onOpenChange={setOpen}>
 				{/* For the pointer only: the keyboard has Shift+F10 on the row. */}
-				<Menu.Trigger
+				<MenuTrigger
 					aria-hidden
 					tabIndex={-1}
 					title={t("More")}
@@ -439,22 +334,18 @@ export const RowMenu = ({
 					)}
 				>
 					<Ellipsis aria-hidden size={13} strokeWidth={2.2} />
-				</Menu.Trigger>
-				<Menu.Portal>
-					<Menu.Positioner side="bottom" align="end" sideOffset={4} className="z-[130]">
-						<Menu.Popup
-							className={POPUP}
-							// Back to the row, since the ⋯ hides once the pointer leaves.
-							finalFocus={() => {
-								const row = wrapper.current?.firstElementChild;
-								return row instanceof HTMLElement ? row : false;
-							}}
-						>
-							{items}
-						</Menu.Popup>
-					</Menu.Positioner>
-				</Menu.Portal>
-			</Menu.Root>
+				</MenuTrigger>
+				<MenuPopup
+					align="end"
+					// Back to the row, since the ⋯ hides once the pointer leaves.
+					finalFocus={() => {
+						const row = wrapper.current?.firstElementChild;
+						return row instanceof HTMLElement ? row : false;
+					}}
+				>
+					{items}
+				</MenuPopup>
+			</Menu>
 			{asking && workspace ? (
 				<OpenInSetup
 					workspace={workspace}
@@ -487,19 +378,15 @@ export const SelectionBar = () => {
 					countText: formatNumber(picked.size),
 				})}
 			</span>
-			<Menu.Root>
-				<Menu.Trigger className="inline-flex h-[22px] shrink-0 items-center gap-1 rounded-md px-1.5 text-secondary-foreground outline-none hover:bg-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-border data-popup-open:text-foreground">
+			<Menu>
+				<MenuTrigger className="inline-flex h-[22px] shrink-0 items-center gap-1 rounded-md px-1.5 text-secondary-foreground outline-none hover:bg-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-border data-popup-open:text-foreground">
 					{t("Actions")}
 					<ChevronDown aria-hidden className="size-[9px]" strokeWidth={2.6} />
-				</Menu.Trigger>
-				<Menu.Portal>
-					<Menu.Positioner side="top" align="end" sideOffset={6} className="z-[130]">
-						<Menu.Popup className={POPUP}>
-							<SelectionItems ids={[...picked]} />
-						</Menu.Popup>
-					</Menu.Positioner>
-				</Menu.Portal>
-			</Menu.Root>
+				</MenuTrigger>
+				<MenuPopup side="top" align="end">
+					<SelectionItems ids={[...picked]} />
+				</MenuPopup>
+			</Menu>
 			<button
 				type="button"
 				aria-label={t("Clear the selection")}

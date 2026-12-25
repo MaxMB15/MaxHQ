@@ -34,9 +34,9 @@ An agent can also be in Auto because its device's Default mode is Auto. Its firs
 
 ## Answer a permission request
 <!-- id: permissions/approval-card -->
-<!-- covers: shortcut/pick-the-main-option-on-an-approval-card-with-focus -->
+<!-- covers: shortcut/send-the-picked-answer-on-a-card-that-waits-on-you -->
 
-A permission request card shows in the agent's feed when it wants to edit or run something. Click an option, or press Return to pick the main one on the blue button.
+A permission request card shows in the agent's feed when it wants to edit or run something. Click an option, or press Return for the main one on the blue button. With the card in focus, 1 to 9 pick another first, and Return sends the one marked ⏎.
 
 - Claude offers Allow once, Allow for this session when its CLI gives a rule, and Deny.
 - Codex calls it an approval request, with Approve, Approve for this session, Decline and Decline and stop.
@@ -48,7 +48,7 @@ To say no with a reason, type it in "Why not, or what to do instead" and deny. C
 
 ## Answer an agent's question
 <!-- id: permissions/questions -->
-<!-- covers: shortcut/pick-that-option-on-a-question-card-with-focus -->
+<!-- covers: shortcut/pick-that-answer-on-a-card-that-waits-on-you -->
 
 A question card shows when an agent asks you to choose. Click an option, or press its number with the card in focus, then send.
 

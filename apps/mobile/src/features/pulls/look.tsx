@@ -14,10 +14,10 @@ import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import type { ChecksState, DeviceId, PullSnapshot, ReviewState } from "@maxhq/shared/bindings";
 import { appInstallUrl, githubAppOn } from "@maxhq/shared/pulls/app";
 import { checksLabel, PULL_STATE, pullStateKey, reviewLabel } from "@maxhq/shared/pulls/look";
-import type { Tone } from "@maxhq/shared/tasks/format";
 
 import { useView } from "../../services";
 import { color, font, radius, size, tint } from "../../theme";
+import { Badge } from "../../ui/Badge";
 import {
 	CircleCheck,
 	CircleDashed,
@@ -32,31 +32,11 @@ import {
 } from "../../ui/glyphs";
 import { opensInBrowser } from "../../ui/markdown";
 
-const TONE: Record<Tone, { readonly box: string; readonly text: string }> = {
-	good: { box: tint(color.ready, 0.15), text: color.readyText },
-	warn: { box: tint(color.busy, 0.15), text: color.busyText },
-	bad: { box: tint(color.error, 0.15), text: color.errorText },
-	info: { box: tint(color.primary, 0.15), text: color.primary },
-	plain: { box: color.secondary, text: color.mutedForeground },
-};
-
-/** A short word with a tone behind it. */
-export const Badge = ({ tone, children }: { tone: Tone; children: string }) => (
-	<View style={[styles.badge, { backgroundColor: TONE[tone].box }]}>
-		<Text numberOfLines={1} style={[styles.badgeText, { color: TONE[tone].text }]}>
-			{children}
-		</Text>
-	</View>
-);
-
-/** The text color of a tone, for a line that says how something went. */
-export const toneText = (tone: Tone): string => TONE[tone].text;
-
 /** Open, draft, merged or closed. */
 export const PullStateBadge = ({ pull }: { pull: Pick<PullSnapshot, "state" | "draft"> }) => {
 	useI18n();
 	const look = PULL_STATE[pullStateKey(pull)];
-	return <Badge tone={look.tone}>{look.label}</Badge>;
+	return <Badge tone={look.tone} label={look.label} />;
 };
 
 type Mark = { readonly icon: typeof CircleCheck; readonly color: string };
@@ -158,14 +138,6 @@ export const UnknownChecksBanner = ({
 };
 
 const styles = StyleSheet.create({
-	badge: {
-		minHeight: 20,
-		justifyContent: "center",
-		paddingHorizontal: 6,
-		borderRadius: 5,
-		flexShrink: 0,
-	},
-	badgeText: { fontSize: size.pill, fontWeight: "600" },
 	size: { flexDirection: "row", gap: 4 },
 	sizeText: { fontFamily: font.mono, fontSize: size.pill },
 	out: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start" },

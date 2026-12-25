@@ -7,7 +7,7 @@
 
 import { useState } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import type { DeviceId } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { codexStatus, sessionLine } from "@maxhq/shared/settings/login-parts";
@@ -34,7 +34,7 @@ const SIGN_OUT: ForgetWords = {
 const SignIn = () => {
 	useI18n();
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(5000);
 	const targets = loginTargets(view, now);
 	const held = heldOf(view, "chat_gpt");
@@ -121,7 +121,7 @@ export const CODEX_LOGIN_TERMS: readonly string[] = [
 /** The Codex in workspaces page. */
 export const CodexLogin = () => {
 	useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(5000);
 	return (
 		<div className="flex flex-col gap-[18px]">

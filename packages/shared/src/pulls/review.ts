@@ -9,7 +9,7 @@ import { t } from "../i18n";
 import type { PullDetail, PullReview, ReviewVerdict } from "../bindings";
 
 import type { PullActed } from "./act";
-import { MERGE_CONFLICT_REASON } from "./merge";
+import { conflictReason } from "./merge";
 
 /** Each verdict, in words. */
 export const VERDICT: Record<ReviewVerdict, string> = {
@@ -46,7 +46,7 @@ export const latestVerdicts = (reviews: readonly PullReview[]): PullReview[] => 
 export const mergeability = (pr: PullDetail): string | null => {
 	const pull = pr.summary.pull;
 	if (pull.state !== "open") return null;
-	if (pull.mergeable === "conflicting") return MERGE_CONFLICT_REASON;
+	if (pull.mergeable === "conflicting") return conflictReason();
 	if (pull.mergeable === "unknown")
 		return pr.summary.key.forge === "gitlab"
 			? t("GitLab is still checking for conflicts.")

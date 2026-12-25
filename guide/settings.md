@@ -34,15 +34,16 @@ Each card has a tag that says where it applies.
 - A device's name: the card is on that device's tab under Devices and phones, and a change goes to that device only. See [Devices and links](devices.md).
 - A project's settings and its skills open from the projects list. See [Projects and workspaces](projects.md).
 
-## Appearance: theme and language
+## Appearance: theme, language and size
 
 <!-- id: settings/appearance -->
 <!-- covers: settings/appearance -->
 
-The Appearance card, under General, sets the app's colors and the language of its interface. Both are kept on this computer and apply at once.
+The Appearance card, under General, sets the app's colors, the language of its interface and how big it draws. All three are kept on this computer and apply at once.
 
 - Colors, Theme: System, Light or Dark. System follows your computer's appearance as it changes through the day.
 - Language, Interface language: System, English, Nederlands, Deutsch, Français or Español. System follows this device's language.
+- Interface size: 80% to 150%, for the text and everything around it. `⌘+` and `⌘-` go one step up or down from anywhere, and `⌘0` goes back to 100%. A window too small for the size draws smaller until it has room.
 
 ## Keyboard: copy, cut and paste as raw text
 
@@ -257,7 +258,7 @@ The Phones card, on the Phones tab under Devices and phones, pairs a new phone w
 <!-- id: settings/shortcuts -->
 <!-- covers: settings/shortcuts -->
 
-Keyboard shortcuts, under Their own views, shows every key MaxHQ listens for over any view. Show keyboard shortcuts, `⌘/`, shows the same list.
+Keyboard shortcuts, under Their own views, shows every key MaxHQ listens for over any view. Show keyboard shortcuts, `⌘/`, shows the same list. Press a shortcut's key there to give it another.
 
 The list has groups: General, Agents, Sidebar, Inbox, Panes, Find, Composer and Notes, and Other for a key that has no words yet. Keys marked Projects only work only in projects mode. Every key is on [Keyboard shortcuts](shortcuts.md).
 

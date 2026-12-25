@@ -7,7 +7,7 @@
 import { Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { useView } from "@/app/services";
+import { useSteadyView } from "@/app/services";
 import type { SkillProposalId } from "@maxhq/shared/bindings";
 import { plural } from "@maxhq/shared/status/format";
 import { skillProposals } from "@maxhq/shared/skills/library";
@@ -17,7 +17,7 @@ import { ProposalViewer } from "./proposal-viewer";
 
 /** The proposals waiting for you, each opening its viewer. */
 export const SkillChanges = () => {
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const proposals = useMemo(() => skillProposals(view), [view]);
 	const [viewing, setViewing] = useState<SkillProposalId | null>(null);
 	const open = proposals.find((p) => p.id === viewing) ?? null;

@@ -25,6 +25,7 @@ export const Button = ({
 	tone = "secondary",
 	small,
 	grow,
+	whole,
 	icon,
 	hint,
 	disabled,
@@ -36,6 +37,8 @@ export const Button = ({
 	small?: boolean;
 	/** How much of a row's width it takes, beside its other buttons. */
 	grow?: number;
+	/** Whether its label is never cut, for a choice you can't take back: it takes the width its words need, or more lines. */
+	whole?: boolean;
 	icon?: ReactNode;
 	/** What it does, when its label doesn't say it all, which VoiceOver reads after it. */
 	hint?: string;
@@ -56,23 +59,25 @@ export const Button = ({
 			style={({ pressed }) => [
 				styles.box,
 				{
-					height,
+					minHeight: height,
 					paddingHorizontal: small ? 12 : 14,
 					backgroundColor: TONE[tone].box,
 					borderColor: TONE[tone].border,
 				},
-				grow !== undefined && { flexGrow: grow, flexBasis: 0 },
+				grow !== undefined && { flexGrow: grow, flexBasis: whole ? "auto" : 0 },
+				whole && styles.whole,
 				pressed && (tone === "primary" ? styles.pressedPrimary : styles.pressed),
 				disabled && styles.dim,
 			]}
 		>
 			{icon ? <View>{icon}</View> : null}
 			<Text
-				numberOfLines={1}
+				numberOfLines={whole ? undefined : 1}
 				style={[
 					styles.label,
 					{ color: TONE[tone].text, fontSize: small ? 12.5 : 13.5 },
 					tone === "primary" && styles.strong,
+					whole && styles.wholeLabel,
 				]}
 			>
 				{label}
@@ -95,4 +100,6 @@ const styles = StyleSheet.create({
 	dim: { opacity: 0.55 },
 	label: { fontSize: size.small, fontWeight: "500" },
 	strong: { fontWeight: "600" },
+	whole: { maxWidth: "100%", paddingVertical: 6 },
+	wholeLabel: { flexShrink: 1, textAlign: "center" },
 });

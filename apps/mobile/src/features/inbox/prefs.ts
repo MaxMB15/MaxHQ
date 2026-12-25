@@ -5,34 +5,25 @@
 // snooze menu's choices. They stay in a file in the app's documents, as
 // the Macs choice does.
 
-import { File, Paths } from "expo-file-system";
-import { createStore, useStore } from "zustand";
+import { useStore } from "zustand";
 
-import { DEFAULT_INBOX_PREFS, type InboxPrefs, inboxPrefsOf } from "./inbox-prefs";
+import { keptPref } from "@maxhq/shared/lib/kept-pref";
 
-const kept = () => new File(Paths.document, "inbox.json");
+import { documentStorage } from "../../platform/storage";
+import { type InboxPrefs, inboxPrefsOf } from "./inbox-prefs";
 
-const load = (): InboxPrefs => {
-	try {
-		const file = kept();
-		return inboxPrefsOf(file.exists ? file.textSync() : null);
-	} catch {
-		return DEFAULT_INBOX_PREFS;
-	}
-};
+const pref = keptPref<InboxPrefs>({
+	storage: documentStorage("inbox.json"),
+	read: inboxPrefsOf,
+	write: JSON.stringify,
+	what: () => "the agent list's settings",
+});
 
 /** This phone's agent list settings. */
-export const inboxPrefs = createStore<InboxPrefs>(load);
+export const inboxPrefs = pref.store;
 
 /** Reads part of the settings, following changes. */
 export const useInboxPrefs = <T>(pick: (prefs: InboxPrefs) => T): T => useStore(inboxPrefs, pick);
 
 /** Keeps a change to the settings. */
-export const keepInboxPrefs = (change: Partial<InboxPrefs>) => {
-	inboxPrefs.setState(change);
-	try {
-		kept().write(JSON.stringify(inboxPrefs.getState()));
-	} catch {
-		// Kept for this run only; the next launch starts from the defaults.
-	}
-};
+export const keepInboxPrefs = pref.set;

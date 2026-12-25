@@ -10,7 +10,6 @@
 // shows what it uses of memory and CPU with their settings, and deletes an
 // agent MaxHQ holds.
 
-import { Menu } from "@base-ui/react/menu";
 import {
 	Bot,
 	Check,
@@ -32,25 +31,26 @@ import { useEffect, useState } from "react";
 import { AgentLimitsItems } from "@/agent-limits/menu-items";
 import { useServices, useView } from "@/app/services";
 import { copyLabel, CopyStatus, useCopy } from "@/components/copy-button";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { agentRepoRef } from "@maxhq/shared/forge/sign-ins";
-import { MENU_ITEM, MENU_POPUP } from "@/composer";
 import { keyHint, SHORTCUTS } from "@/layout/shortcuts";
 import { inApp } from "@/native/platform";
 import { canEnd, sessionIdName, STOP_AGENT } from "@maxhq/shared/agent-view/controls";
 import { viewNames } from "@maxhq/shared/agent-view/agent-tools";
 import type { Agent } from "@maxhq/shared/bindings";
 import { agentKind } from "@maxhq/shared/status/agent-kind";
-import { cn } from "@/lib/utils";
 
 import { conversationText, copyWhenReady, saveWhenReady } from "./export-conversation";
 import { Spinner } from "./icons";
-import { MENU_KEY } from "./run-menu";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
 export { sessionIdName } from "@maxhq/shared/agent-view/controls";
 
-const LABEL = "text-[12.5px] font-[550]";
-const DETAIL = "text-[11px] text-muted-foreground";
+// What an entry shows in its icon's place once it did its work, or couldn't.
+const DONE = <Check aria-hidden className="size-icon shrink-0 text-primary" strokeWidth={2.4} />;
+const FAILED = (
+	<CircleAlert aria-hidden className="size-icon shrink-0 stroke-icon text-status-error-text" />
+);
 
 /**
  * A menu item that copies `text`, shown under its label. It stays open
@@ -60,32 +60,19 @@ export const CopyItem = ({ label, text }: { label: string; text: string }) => {
 	useI18n();
 	const [copied, copy] = useCopy();
 	return (
-		<Menu.Item closeOnClick={false} onClick={() => copy(text)} className={MENU_ITEM}>
-			{copied === "copied" ? (
-				<Check aria-hidden size={13} strokeWidth={2.4} className="shrink-0 text-primary" />
-			) : copied === "failed" ? (
-				<CircleAlert
-					aria-hidden
-					size={13}
-					strokeWidth={2}
-					className="shrink-0 text-status-error-text"
-				/>
-			) : (
-				<Copy
-					aria-hidden
-					size={13}
-					strokeWidth={2}
-					className="shrink-0 text-secondary-foreground"
-				/>
-			)}
-			<span className="flex min-w-0 flex-1 flex-col gap-px">
-				<span className={LABEL}>{copyLabel(copied, label)}</span>
-				<span title={text} className={cn(DETAIL, "truncate font-mono")}>
+		<MenuItem
+			closeOnClick={false}
+			onClick={() => copy(text)}
+			icon={copied === "copied" ? DONE : copied === "failed" ? FAILED : Copy}
+			label={copyLabel(copied, label)}
+			detail={
+				<span title={text} className="block truncate font-mono">
 					{text}
 				</span>
-			</span>
+			}
+		>
 			<CopyStatus state={copied} />
-		</Menu.Item>
+		</MenuItem>
 	);
 };
 
@@ -191,36 +178,24 @@ const ExportItem = ({ agent, to }: { agent: Agent; to: "save" | "copy" }) => {
 				: state.step === "saving"
 					? translate("Choose where the file goes.")
 					: words.detail;
-	const Idle = to === "save" ? FileDown : Copy;
+	const icon =
+		state.step === "loading" || state.step === "saving" ? (
+			<Spinner size={13} />
+		) : state.step === "done" ? (
+			DONE
+		) : state.step === "failed" ? (
+			FAILED
+		) : to === "save" ? (
+			FileDown
+		) : (
+			Copy
+		);
 	return (
-		<Menu.Item closeOnClick={false} onClick={run} className={MENU_ITEM}>
-			{state.step === "loading" || state.step === "saving" ? (
-				<Spinner size={13} />
-			) : state.step === "done" ? (
-				<Check aria-hidden size={13} strokeWidth={2.4} className="shrink-0 text-primary" />
-			) : state.step === "failed" ? (
-				<CircleAlert
-					aria-hidden
-					size={13}
-					strokeWidth={2}
-					className="shrink-0 text-status-error-text"
-				/>
-			) : (
-				<Idle
-					aria-hidden
-					size={13}
-					strokeWidth={2}
-					className="shrink-0 text-secondary-foreground"
-				/>
-			)}
-			<span className="flex min-w-0 flex-1 flex-col gap-px">
-				<span className={LABEL}>{label}</span>
-				<span className={DETAIL}>{detail}</span>
-			</span>
+		<MenuItem closeOnClick={false} onClick={run} icon={icon} label={label} detail={detail}>
 			<span role="status" className="sr-only">
 				{state.step === "idle" ? "" : label}
 			</span>
-		</Menu.Item>
+		</MenuItem>
 	);
 };
 
@@ -278,203 +253,113 @@ export const AgentMenu = ({
 	const gitlab = useView((s) => agentRepoRef(s.view, agent.id)?.forge === "gitlab");
 
 	return (
-		<Menu.Root>
-			<Menu.Trigger
+		<Menu>
+			<MenuTrigger
 				aria-label={translate("More")}
 				className="grid size-6 shrink-0 place-items-center rounded-[5px] text-muted-foreground outline-none hover:bg-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-border data-popup-open:text-foreground"
 			>
 				<Ellipsis aria-hidden size={14} strokeWidth={2.2} />
-			</Menu.Trigger>
-			<Menu.Portal>
-				<Menu.Positioner side="bottom" align="end" sideOffset={6} className="z-[130]">
-					<Menu.Popup className={cn(MENU_POPUP, "w-[260px]")}>
-						<Menu.Item
-							label={translate("Show changes")}
-							onClick={onChanges}
-							className={MENU_ITEM}
-						>
-							<FileDiff
-								aria-hidden
-								size={13}
-								strokeWidth={2}
-								className="shrink-0 text-secondary-foreground"
-							/>
-							<span className="flex min-w-0 flex-1 flex-col gap-px">
-								<span className={LABEL}>{translate("Show changes")}</span>
-								<span className={DETAIL}>
-									{translate("The files it changed, each with its diff.")}
-								</span>
-							</span>
-							<kbd aria-hidden className={MENU_KEY}>
-								{keyHint(SHORTCUTS.changes)}
-							</kbd>
-						</Menu.Item>
-						{onTerminal ? (
-							<>
-								<Menu.Item
-									label={translate("Open terminal")}
-									onClick={onTerminal}
-									className={MENU_ITEM}
-								>
-									<SquareTerminal
-										aria-hidden
-										size={13}
-										strokeWidth={2}
-										className="shrink-0 text-secondary-foreground"
-									/>
-									<span className="flex min-w-0 flex-1 flex-col gap-px">
-										<span className={LABEL}>{translate("Open terminal")}</span>
-										<span className={DETAIL}>
-											{translate("Work by hand where the agent works.")}
-										</span>
-									</span>
-									<kbd aria-hidden className={MENU_KEY}>
-										{keyHint(SHORTCUTS.terminal)}
-									</kbd>
-								</Menu.Item>
-								<Menu.Separator className="mx-1 my-[5px] h-px bg-border" />
-							</>
-						) : null}
-						{id ? (
-							<CopyItem
-								label={translate("Copy {{sessionIdName}}", {
-									sessionIdName: sessionIdName(agent),
-								})}
-								text={id}
-							/>
-						) : null}
-						{inApp() ? <ExportItem agent={agent} to="save" /> : null}
-						<ExportItem agent={agent} to="copy" />
-						{onAllow ? (
-							<Menu.Item onClick={onAllow} className={MENU_ITEM}>
-								<Bot
-									aria-hidden
-									size={13}
-									strokeWidth={2}
-									className="shrink-0 text-secondary-foreground"
-								/>
-								<span className="flex min-w-0 flex-1 flex-col gap-px">
-									<span className={LABEL}>
-										{access !== undefined
-											? translate("Agent access")
-											: allowed
-												? translate("Change what it can run")
-												: translate("Allow to run agents")}
-									</span>
-									<span className={DETAIL}>
-										{access !== undefined
-											? access
-											: allowed
-												? translate("Change or revoke its permission.")
-												: translate(
-														"Let it start and manage other agents."
-													)}
-									</span>
-								</span>
-							</Menu.Item>
-						) : null}
-						{onReachers ? (
-							<Menu.Item onClick={onReachers} className={MENU_ITEM}>
-								<Users
-									aria-hidden
-									size={13}
-									strokeWidth={2}
-									className="shrink-0 text-secondary-foreground"
-								/>
-								<span className={cn(LABEL, "min-w-0 flex-1")}>
-									{translate("Who can reach this agent")}
-								</span>
-								<span className="text-[11px] text-muted-foreground tabular-nums">
-									{reachers}
-								</span>
-							</Menu.Item>
-						) : null}
-						{onLink ? (
-							<Menu.Item onClick={onLink} className={MENU_ITEM}>
-								<GitPullRequest
-									aria-hidden
-									size={13}
-									strokeWidth={2}
-									className="shrink-0 text-secondary-foreground"
-								/>
-								<span className="flex min-w-0 flex-1 flex-col gap-px">
-									<span className={LABEL}>
-										{gitlab
-											? translate("Link a merge request")
-											: translate("Link a pull request")}
-									</span>
-									<span className={DETAIL}>
-										{translate("Show its state and checks here.")}
-									</span>
-								</span>
-							</Menu.Item>
-						) : null}
-						{onMove ? (
-							<Menu.Item
-								onClick={onMove}
-								disabled={moveOff != null}
-								className={MENU_ITEM}
-							>
-								<MonitorUp
-									aria-hidden
-									size={13}
-									strokeWidth={2}
-									className="shrink-0 text-secondary-foreground"
-								/>
-								<span className="flex min-w-0 flex-1 flex-col gap-px">
-									<span className={LABEL}>{translate("Move to…")}</span>
-									<span className={DETAIL}>
-										{moveOff ??
-											translate(
-												"Go on in a new agent on another device, from a summary."
-											)}
-									</span>
-								</span>
-							</Menu.Item>
-						) : null}
-						<AgentLimitsItems
-							agent={agent.id}
-							separators="around"
-							details
-							onFail={onFail}
+			</MenuTrigger>
+			<MenuPopup align="end">
+				<MenuItem
+					icon={FileDiff}
+					label={translate("Show changes")}
+					detail={translate("The files it changed, each with its diff.")}
+					keys={keyHint(SHORTCUTS.changes)}
+					onClick={onChanges}
+				/>
+				{onTerminal ? (
+					<>
+						<MenuItem
+							icon={SquareTerminal}
+							label={translate("Open terminal")}
+							detail={translate("Work by hand where the agent works.")}
+							keys={keyHint(SHORTCUTS.terminal)}
+							onClick={onTerminal}
 						/>
-						{end ? (
-							<Menu.Item onClick={onEnd} className={MENU_ITEM}>
-								<Power
-									aria-hidden
-									size={13}
-									strokeWidth={2}
-									className="shrink-0 text-secondary-foreground"
-								/>
-								<span className="flex min-w-0 flex-1 flex-col gap-px">
-									<span className={LABEL}>{STOP_AGENT.label}</span>
-									<span className={DETAIL}>{STOP_AGENT.detail}</span>
-								</span>
-							</Menu.Item>
-						) : null}
-						{onDelete ? (
-							<Menu.Item onClick={onDelete} className={MENU_ITEM}>
-								<Trash2
-									aria-hidden
-									size={13}
-									strokeWidth={2}
-									className="shrink-0 text-status-error-text"
-								/>
-								<span className="flex min-w-0 flex-1 flex-col gap-px">
-									<span className={cn(LABEL, "text-status-error-text")}>
-										{translate("Delete agent")}
-									</span>
-									<span className={DETAIL}>
-										{translate(
-											"Stops it and removes it from MaxHQ. Its folder stays."
-										)}
-									</span>
-								</span>
-							</Menu.Item>
-						) : null}
-					</Menu.Popup>
-				</Menu.Positioner>
-			</Menu.Portal>
-		</Menu.Root>
+						<MenuSeparator />
+					</>
+				) : null}
+				{id ? (
+					<CopyItem
+						label={translate("Copy {{sessionIdName}}", {
+							sessionIdName: sessionIdName(agent),
+						})}
+						text={id}
+					/>
+				) : null}
+				{inApp() ? <ExportItem agent={agent} to="save" /> : null}
+				<ExportItem agent={agent} to="copy" />
+				{onAllow ? (
+					<MenuItem
+						icon={Bot}
+						label={
+							access !== undefined
+								? translate("Agent access")
+								: allowed
+									? translate("Change what it can run")
+									: translate("Allow to run agents")
+						}
+						detail={
+							access ??
+							(allowed
+								? translate("Change or revoke its permission.")
+								: translate("Let it start and manage other agents."))
+						}
+						onClick={onAllow}
+					/>
+				) : null}
+				{onReachers ? (
+					<MenuItem
+						icon={Users}
+						label={translate("Who can reach this agent")}
+						end={reachers}
+						onClick={onReachers}
+					/>
+				) : null}
+				{onLink ? (
+					<MenuItem
+						icon={GitPullRequest}
+						label={
+							gitlab
+								? translate("Link a merge request")
+								: translate("Link a pull request")
+						}
+						detail={translate("Show its state and checks here.")}
+						onClick={onLink}
+					/>
+				) : null}
+				{onMove ? (
+					<MenuItem
+						icon={MonitorUp}
+						label={translate("Move to…")}
+						detail={
+							moveOff ??
+							translate("Go on in a new agent on another device, from a summary.")
+						}
+						disabled={moveOff != null}
+						onClick={onMove}
+					/>
+				) : null}
+				<AgentLimitsItems agent={agent.id} separators="around" details onFail={onFail} />
+				{end ? (
+					<MenuItem
+						icon={Power}
+						label={STOP_AGENT.label}
+						detail={STOP_AGENT.detail}
+						onClick={onEnd}
+					/>
+				) : null}
+				{onDelete ? (
+					<MenuItem
+						icon={Trash2}
+						label={translate("Delete agent")}
+						detail={translate("Stops it and removes it from MaxHQ. Its folder stays.")}
+						danger
+						onClick={onDelete}
+					/>
+				) : null}
+			</MenuPopup>
+		</Menu>
 	);
 };

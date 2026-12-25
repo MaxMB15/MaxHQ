@@ -18,7 +18,7 @@ import { useStore } from "zustand";
 import { PROTOCOL_VERSION } from "@maxhq/shared/bindings";
 
 import { platform } from "../../platform";
-import { useAppActive, useView } from "../../services";
+import { useAppActive, useViewOf } from "../../services";
 import { color, radius, size, tint } from "../../theme";
 import { Button } from "../../ui/Button";
 import { checkIfDue, dismiss, downloading, openUpdate, thisBuild, updates } from "./store";
@@ -53,6 +53,9 @@ const Banner = ({
 	</View>
 );
 
+// The only table the banners read.
+const LINKS = ["device_link"] as const;
+
 export const UpdateBanners = () => {
 	const { t } = useI18n();
 
@@ -66,7 +69,7 @@ export const UpdateBanners = () => {
 	);
 	const download = useStore(downloading);
 	const update = installs ? t("Install update") : t("Update in TestFlight");
-	const view = useView((s) => s.view);
+	const view = useViewOf(LINKS);
 	const mismatched = useMemo(() => mismatches(view), [view]);
 	const active = useAppActive();
 	useEffect(() => {

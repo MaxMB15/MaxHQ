@@ -1424,9 +1424,9 @@ const ComposerBody = ({
 	);
 
 	// Quotes sent here from a timeline's menu or the sidebar, now and later,
-	// go in at the caret the way a dropped one does. Text, such as comments
-	// on the agent's changes, goes after the draft, and the message you took
-	// the agent back to before it.
+	// go in at the caret the way a dropped one does, and so do comments on
+	// the agent's changes or a pull request. Text goes after the draft, and
+	// the message you took the agent back to before it.
 	useEffect(() => {
 		const take = () => {
 			const handle = editor.current;
@@ -1446,6 +1446,8 @@ const ComposerBody = ({
 							: []),
 				]);
 			const focus = quotes.some((quote) => quote.focus);
+			// A snippet is for the message too, and no command takes it.
+			if (quotes.some(({ quote }) => quote?.type === "snippet")) leaveShell();
 			if (pills.length > 0) handle.dropSegments(pills, focus);
 			if (texts.length > 0) {
 				leaveShell();

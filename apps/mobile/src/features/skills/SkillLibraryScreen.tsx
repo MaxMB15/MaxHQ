@@ -32,6 +32,7 @@ import type { ScreenProps } from "../../navigation";
 import { useServices, useView } from "../../services";
 import { color, font, radius, size } from "../../theme";
 import { Button } from "../../ui/Button";
+import { Badge } from "../../ui/Badge";
 import { Card, CardRow } from "../../ui/Card";
 import { confirm } from "../../ui/choose";
 import { Header } from "../../ui/Header";
@@ -40,7 +41,7 @@ import { Buttons, CardBody, Muted, NoteLine, useAction } from "../devices/sectio
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
 import { useRead } from "../pulls/read";
 import { Hint, TextField } from "../tasks/fields";
-import { Badge, GatedToggle } from "../test-hosts/parts";
+import { GatedToggle } from "../test-hosts/parts";
 import { ProposalRow, SkillBadges, SkillName } from "./look";
 import { TidySheet } from "./TidySheet";
 
@@ -85,6 +86,7 @@ const SourceBlock = ({
 						{source.name}
 					</Text>
 					<Badge
+						small
 						label={source.trust === "own" ? t("Yours") : t("Third party")}
 						tone={source.trust === "own" ? "good" : "plain"}
 					/>

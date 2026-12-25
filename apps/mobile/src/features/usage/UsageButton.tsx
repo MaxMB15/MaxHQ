@@ -13,21 +13,27 @@ import { formatPercent } from "@maxhq/shared/status/format";
 import { type MeterRow, meterRows } from "@maxhq/shared/status/usage";
 import { meterRowLabel, usageAccounts } from "@maxhq/shared/status/usage-text";
 
-import { useView } from "../../services";
+import { useSteadyView } from "../../services";
 import { color, radius, size } from "../../theme";
 import { Bar } from "./Bar";
 
 const Meter = ({ row }: { row: MeterRow }) => {
 	return (
 		<View style={styles.meter}>
-			<Text style={styles.vendor}>{row.label}</Text>
+			<Text numberOfLines={1} maxFontSizeMultiplier={1} style={styles.vendor}>
+				{row.label}
+			</Text>
 			<Bar
 				percent={row.percent}
 				under={row.weekPercent}
 				full={row.usedUp}
 				style={styles.bar}
 			/>
-			<Text style={[styles.percent, row.usedUp && styles.usedUp]}>
+			<Text
+				numberOfLines={1}
+				maxFontSizeMultiplier={1}
+				style={[styles.percent, row.usedUp && styles.usedUp]}
+			>
 				{row.percent === null ? "" : formatPercent(row.percent)}
 			</Text>
 		</View>
@@ -37,7 +43,7 @@ const Meter = ({ row }: { row: MeterRow }) => {
 export const UsageButton = ({ onPress }: { onPress: () => void }) => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const rows = meterRows(usageAccounts(view));
 	return (
 		<Pressable
@@ -76,7 +82,7 @@ const styles = StyleSheet.create({
 	vendor: { width: 36, color: color.secondaryForeground, fontSize: 10, lineHeight: 12 },
 	bar: { width: 28, height: 3, borderRadius: 2 },
 	percent: {
-		width: 26,
+		width: 30,
 		textAlign: "right",
 		color: color.secondaryForeground,
 		fontSize: 10,

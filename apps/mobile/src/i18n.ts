@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 import "./intl";
+import "@maxhq/shared/i18n/every-language";
 
 import { File, Paths } from "expo-file-system";
 import { getLocales } from "expo-localization";

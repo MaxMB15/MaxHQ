@@ -16,9 +16,11 @@ Press ⌘N, or click **New agent** at the foot of the sidebar or in a project's 
 
 1. Pick the **Project**, or **Use a local folder** to pick a **Folder** on any connected device.
 2. Pick where it runs: **Runs on** for a project's workspace, or **Device** for a folder. A container workspace also takes a branch. For a folder in a git checkout, turn on **In its own worktree** to keep the agent's work apart from that checkout, see [Projects and workspaces](projects.md).
-3. Pick the **Agent**, which is the account it uses, then its **Model** and **Mode**. **Local** runs it on a model on your own hardware, see [Local models](local-models.md).
+3. Pick the **Agent**, which is the account it uses, then its **Model**, **Effort** and **Mode**. **Local** runs it on a model on your own hardware, see [Local models](local-models.md).
 4. Give it a **Title** and a **First message** if you like. Without a title, the CLI or the first message names it.
-5. Click **Start agent**, or press ⌘Enter.
+5. Click **Start agent**, or press ⌘Enter in any field.
+
+What you leave alone starts as you picked it the last time in that project, or on that device for a project you haven't started one in. A mode comes back only in the workspace you picked it for. Closing the form keeps what you typed for the next time you open it, until you click **Clear** or quit MaxHQ.
 
 When you leave the place open, MaxHQ picks the device with the most free CPU and memory. A device's **New agents you don't place** setting, under **Placement** in its **New agents** card, can make it preferred.
 
@@ -48,7 +50,7 @@ The levels come from the CLI, for each model, so not every model has every one. 
 
 A change applies from the next message you send. Only agents MaxHQ holds have it, not sub-agents or sessions started in a terminal.
 
-New agents start at the level their device sets. To change that, open the device's tab in Settings, under **Devices and phones**, and use **Claude Code effort** or **Codex effort** in its **New agents** card. **Settings** on the device's page opens the same tab.
+New agents start at the level their device sets. To change that, open the device's tab in Settings, under **Devices and phones**, and use **Claude Code effort** or **Codex effort** in its **New agents** card. **Effort** in the New agent form picks another for one agent. **Settings** on the device's page opens the same tab.
 
 ## Pick when an agent compacts
 
@@ -196,21 +198,21 @@ A picture zooms from 10% to 800%.
 ## Answer an approval card
 
 <!-- id: agents-composer/approval -->
-<!-- covers: shortcut/pick-the-main-option-on-an-approval-card-with-focus -->
+<!-- covers: shortcut/send-the-picked-answer-on-a-card-that-waits-on-you -->
 
 When an agent wants to run a command or make an edit its mode doesn't allow, it shows a **Permission request** (Claude Code) or **Approval request** (Codex) card, and waits.
 
 1. Read what it wants to do.
-2. Click one of the options the CLI offers. With the card in focus, Enter picks the main one.
+2. Click one of the options the CLI offers. With the card in focus, 1 to 9 pick one and Enter sends the one marked ⏎, which is the main one until you pick another.
 
-To turn it down and say why, type in **Reason for denying** (or **Reason for declining**), next to the button that refuses, then click that button. Claude Code reads the reason and the turn continues. Codex gets it as your next message.
+To turn it down and say why, type in **Reason for denying** (or **Reason for declining**), next to the button that refuses, then press Enter or click that button. Enter in an empty field does nothing. Claude Code reads the reason and the turn continues. Codex gets it as your next message.
 
 The card then reads **Request allowed** or **Request turned down**. For a session started in a terminal, answer in the terminal; MaxHQ can't answer a session it doesn't hold.
 
 ## Answer a question
 
 <!-- id: agents-composer/question -->
-<!-- covers: shortcut/pick-that-option-on-a-question-card-with-focus -->
+<!-- covers: shortcut/pick-that-answer-on-a-card-that-waits-on-you -->
 
 When an agent asks you something, it shows **A question for you** (or several questions) and waits.
 
@@ -451,6 +453,13 @@ Agents often write a file as code, such as `src/main.rs:12`. Once a reply is fin
 - The device has to run a maxd new enough to say which files are there. With an older one, every path stays plain.
 - On the phone a tap opens it the same way.
 
+To open another file in the agent's folder, of a kind the viewer opens, press ⌘K and pick **Go to a file**, or click **Go to a file** at the top of a file you have open.
+
+1. Type part of its name. Add a line, as in `main.rs:12`, to go there.
+2. Press Enter to open it, or ⌘Enter to open it in a split.
+
+To ask about lines of a file, select them in the viewer and click **Add to chat**. They go in the agent's message with the file's name and their numbers, and you write what you want under them. Nothing is sent until you send the message.
+
 A command written as code, such as `pnpm test`, has a bar at its start instead, and a click offers to run or copy it. See [Terminals](terminals.md).
 
 ## Fork an agent from a reply
@@ -528,13 +537,22 @@ The top names the branch, what it's compared with, how many files and lines chan
 - **Not committed** shows what isn't in a commit yet, new files included.
 - **Branch** shows everything the branch adds to the one it left, commits included. Pick another branch to compare with in the menu beside it.
 
-Click a file to fold it. The arrows move between files and Return folds one. Each file has buttons to show it in MaxHQ, open it in an editor and **Copy path**. With many files, a list of their names at the side, or behind **Go to a file** in a narrow pane, takes you to one.
+
+Click a file to fold it. Each file has buttons to show it in MaxHQ, open it in an editor and **Copy path**. With many files, a list of their names at the side, or behind **Go to a file** in a narrow pane, takes you to one.
+
+Tick **Viewed** on a file you're done with. It folds, the top counts how many you've viewed, and the tick goes when the agent changes the file again.
+
+**Side by side**, at the top right, puts the old lines beside the new ones in a pane that's wide enough. MaxHQ remembers it for every pane.
+
+Press ⌘F to search the changes. It looks through every file's name and diff, also in files that are folded or further down, and Enter goes from match to match.
+
+You can review with the keys alone, and the line at the bottom of the pane names them. The arrows move between files, Return folds one and V marks it as viewed. The right arrow goes into a file's lines, where the arrows go from line to line, with Shift to pick more of them. C opens a comment on them, and Esc goes back to the file. See [Keyboard shortcuts](shortcuts.md).
 
 The pane reads again when you come back to it, when the agent changes a file and when its turn ends. **Refresh** reads it now.
 
 To comment on lines for the agent:
 
-1. Click a line number, or drag across several.
+1. Click a line number, or drag across several. With the keys, go to the lines and press C.
 2. Type what you want and click **Comment**, or press ⌘⏎. Esc drops it.
 3. When you have them all, click **Add to message**. Each comment goes in the agent's message with its file, its lines and your words. Nothing is sent until you send the message.
 

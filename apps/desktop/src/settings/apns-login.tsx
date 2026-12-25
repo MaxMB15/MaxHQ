@@ -10,7 +10,7 @@
 
 import { useState } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { cn } from "@/lib/utils";
 import { apnsLine } from "@maxhq/shared/settings/login-parts";
@@ -106,7 +106,7 @@ export const APNS_LOGIN_TERMS: readonly string[] = [
 /** The phone pushes page. */
 export const ApnsLogin = () => {
 	useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(5000);
 	return (
 		<div className="flex flex-col gap-[18px]">

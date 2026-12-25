@@ -10,15 +10,11 @@
 // from here.
 
 import { useStore } from "zustand";
-import { createStore } from "zustand/vanilla";
 
+import { storageAt } from "@/lib/window-storage";
 import { pickVars } from "@maxhq/shared/actions/colors";
-import {
-	DEFAULT_PROMPT_PREFS,
-	PROMPT_PREFS_KEY,
-	type PromptPrefs,
-	promptPrefsOf,
-} from "@maxhq/shared/actions/settings";
+import { PROMPT_PREFS_KEY, type PromptPrefs, promptPrefsOf } from "@maxhq/shared/actions/settings";
+import { keptPref } from "@maxhq/shared/lib/kept-pref";
 import type { Theme } from "@maxhq/shared/theme/theme";
 
 import { themeTokens } from "./theme-tokens";
@@ -28,24 +24,12 @@ import { themeTokens } from "./theme-tokens";
 // as it is.
 const groundOf = (theme: Theme): string => themeTokens(theme)["--background"] ?? "";
 
-const read = (raw: string | null): PromptPrefs => {
-	if (raw === null) return DEFAULT_PROMPT_PREFS;
-	try {
-		return promptPrefsOf(JSON.parse(raw));
-	} catch {
-		return DEFAULT_PROMPT_PREFS;
-	}
-};
-
-const load = (): PromptPrefs => {
-	try {
-		return read(localStorage.getItem(PROMPT_PREFS_KEY));
-	} catch {
-		return DEFAULT_PROMPT_PREFS;
-	}
-};
-
-const store = createStore<PromptPrefs>(() => load());
+const pref = keptPref<PromptPrefs>({
+	storage: storageAt(PROMPT_PREFS_KEY),
+	read: (text) => promptPrefsOf(text === null ? null : JSON.parse(text)),
+	write: JSON.stringify,
+	what: () => "the prompt colors",
+});
 
 /** Puts the picks' colors on the page's root. */
 const paint = (prefs: PromptPrefs): void => {
@@ -56,40 +40,24 @@ const paint = (prefs: PromptPrefs): void => {
 		else style.setProperty(name, value);
 	}
 };
+pref.store.subscribe(paint);
 
 /** Changes the picks and saves them. */
-export const setPromptPrefs = (prefs: PromptPrefs): void => {
-	store.setState(prefs, true);
-	paint(prefs);
-	try {
-		localStorage.setItem(PROMPT_PREFS_KEY, JSON.stringify(prefs));
-	} catch (error) {
-		console.warn("Couldn't save the prompt colors", error);
-	}
-};
+export const setPromptPrefs = (prefs: PromptPrefs): void => pref.set(prefs);
 
 /**
  * Shows the saved picks and keeps them up as another window saves its
  * own. Returns a function that stops.
  */
 export const watchPromptPrefs = (): (() => void) => {
-	const prefs = load();
-	store.setState(prefs, true);
-	paint(prefs);
-	const onStorage = (e: StorageEvent) => {
-		if (e.key !== PROMPT_PREFS_KEY) return;
-		const next = read(e.newValue);
-		store.setState(next, true);
-		paint(next);
-	};
-	window.addEventListener("storage", onStorage);
-	return () => window.removeEventListener("storage", onStorage);
+	paint(promptPrefs());
+	return pref.follow();
 };
 
 /** The picks, or a part of them. */
 export const usePromptPrefs = <T = PromptPrefs>(
 	pick: (prefs: PromptPrefs) => T = (p) => p as T
-): T => useStore(store, pick);
+): T => useStore(pref.store, pick);
 
 /** The picks now, outside React. */
-export const promptPrefs = (): PromptPrefs => store.getState();
+export const promptPrefs = (): PromptPrefs => pref.store.getState();

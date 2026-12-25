@@ -9,10 +9,10 @@
 import { t } from "../i18n";
 
 import type { Agent, AgentId, Timestamp } from "../bindings";
+import { whyNot } from "../data/failure";
 import type { DataSource } from "../data/source";
 
 import { inboxOf } from "./inbox";
-import { inboxFailureOf } from "./inbox-actions";
 import type { ViewStore } from "./store";
 
 /** What looking needs: the source to tell and the view to read. */
@@ -66,7 +66,7 @@ const dismissWoke = (source: DataSource, lead: Agent, again: boolean): void => {
 	source.setInbox([lead.id], { change: "dismiss_woke" }).then(
 		([result]) => {
 			pending.delete(lead.id);
-			const failure = result ? inboxFailureOf(result) : null;
+			const failure = result ? whyNot(result) : null;
 			if (failure !== null) fail(failure);
 		},
 		(error: unknown) => {

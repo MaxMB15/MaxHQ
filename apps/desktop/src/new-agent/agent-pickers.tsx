@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Max Boksem
 
 // The pickers that say where a new agent runs and as what: the project or
-// a local folder, the workspace or device, the login, model and mode. The
-// new agent form and a scheduled task's editor both start agents from them.
+// a local folder, the workspace or device, the login, model, effort and
+// mode. The new agent form and a scheduled task's editor both start agents
+// from them; only the form offers the effort.
 
 import type { PermissionMode } from "@maxhq/shared/bindings";
 import {
@@ -47,6 +48,7 @@ export const AgentPickers = ({
 	resolved: r,
 	now,
 	onPick,
+	effort,
 	children,
 }: {
 	view: ViewState;
@@ -54,6 +56,8 @@ export const AgentPickers = ({
 	resolved: Resolved;
 	now: number;
 	onPick: (patch: Partial<Choices>) => void;
+	/** The effort levels and the one picked, for a form that offers them. */
+	effort?: { readonly options: readonly Option[]; readonly value: string };
 	/** What shows between the pickers and the folder's field. */
 	children?: React.ReactNode;
 }) => {
@@ -132,6 +136,14 @@ export const AgentPickers = ({
 						if (!setUp(model)) onPick(modelChoice(model));
 					}}
 				/>
+				{effort && effort.options.length > 0 ? (
+					<Picker
+						label={translate("Effort")}
+						value={effort.value}
+						options={effort.options}
+						onChange={(effort) => onPick({ effort })}
+					/>
+				) : null}
 				<Picker
 					label={translate("Mode")}
 					value={r.mode}

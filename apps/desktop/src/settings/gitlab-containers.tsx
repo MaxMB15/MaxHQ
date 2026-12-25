@@ -13,7 +13,7 @@
 
 import { useState } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import type { DeviceId } from "@maxhq/shared/bindings";
@@ -38,6 +38,7 @@ import { ConfirmButton, FIELD, Label, Row, Section, StatusNote } from "./control
 import { SecretField, SendFooter, useSecretSend } from "./login-parts";
 import { type Custom, PresetPick, ResetRow } from "./prompts-settings";
 import type { Note } from "./result";
+import type { PartSave } from "@maxhq/shared/settings/use-device-save";
 import { deviceCardId } from "./store";
 
 /** Days typed after Custom… for how long a token lasts. */
@@ -132,7 +133,7 @@ const TokenRow = ({ token }: { token: ContainerToken }) => {
 const GiveForm = ({ device, disabled }: { device: DeviceId; disabled: boolean }) => {
 	useI18n();
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const hosts = [
 		...new Set(
 			gitlabSignIns(view)
@@ -233,8 +234,7 @@ export const GitlabContainersCard = ({
 	name,
 	shown,
 	why,
-	note,
-	onSave,
+	saver,
 }: {
 	device: DeviceId;
 	/** The device's name, as the sidebar shows it. */
@@ -243,13 +243,15 @@ export const GitlabContainersCard = ({
 	shown: ContainerTokenFields;
 	/** Why they can't change now, such as the device being offline. */
 	why: string | null;
-	note: Note | null;
-	onSave: (settings: ContainerTokenFields) => void;
+	saver: PartSave<"gitlab_containers">;
 }) => {
 	useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const off = why !== null;
-	const save = (change: Partial<ContainerTokenFields>) => onSave({ ...shown, ...change });
+	const save = <Key extends keyof ContainerTokenFields>(
+		key: Key,
+		value: ContainerTokenFields[Key]
+	) => saver.save({ ...shown, [key]: value }, key);
 	const tokens = containerTokens(view, device);
 	return (
 		<Section
@@ -261,38 +263,38 @@ export const GitlabContainersCard = ({
 			<p className="selectable px-4 pb-2.5 text-xs text-muted-foreground">
 				{why ?? WORDS.groupHint}
 			</p>
-			<Row title={WORDS.days} sub={WORDS.daysHint}>
-				<StatusNote note={note} />
+			<Row title={WORDS.days} sub={WORDS.daysHint} note={saver.noteFor("token_days")}>
 				<PresetPick
 					label={WORDS.days}
 					value={shown.token_days}
 					options={tokenDayOptions(shown.token_days)}
 					custom={days(CONTAINER_TOKEN_LIMITS.days)}
-					onPick={(value) => save({ token_days: value })}
+					onPick={(value) => save("token_days", value)}
 					disabled={off}
 				/>
 			</Row>
-			<Row title={WORDS.rotate} sub={WORDS.rotateHint}>
+			<Row title={WORDS.rotate} sub={WORDS.rotateHint} note={saver.noteFor("rotate_hours")}>
 				<PresetPick
 					label={WORDS.rotate}
 					value={shown.rotate_hours}
 					options={rotateHourOptions(shown.rotate_hours)}
 					custom={hours(CONTAINER_TOKEN_LIMITS.hours)}
-					onPick={(value) => save({ rotate_hours: value })}
+					onPick={(value) => save("rotate_hours", value)}
 					disabled={off}
 				/>
 			</Row>
-			<Row title={WORDS.api} sub={WORDS.apiHint}>
+			<Row title={WORDS.api} sub={WORDS.apiHint} note={saver.noteFor("api")}>
 				<Switch
 					aria-label={WORDS.api}
 					checked={shown.api}
 					disabled={off}
-					onCheckedChange={(api) => save({ api })}
+					onCheckedChange={(api) => save("api", api)}
 				/>
 			</Row>
 			<ResetRow
+				note={saver.noteFor()}
 				disabled={off || isDefaultContainerTokens(shown)}
-				onReset={() => onSave(DEFAULT_CONTAINER_TOKENS)}
+				onReset={() => saver.save(DEFAULT_CONTAINER_TOKENS)}
 			/>
 			<div role="list" aria-label={WORDS.tokens} className="border-t border-sidebar-border">
 				<div className="px-4 pt-3 text-[12.5px] text-foreground">{WORDS.tokens}</div>
