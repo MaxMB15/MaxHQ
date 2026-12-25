@@ -9,7 +9,8 @@
 // once, after the save, and a signing secret goes to the device on its own
 // call, never into the task. Saving needs the Mac's switch for this phone
 // on the task's device, so Save stays in view, off, until the Mac turns it
-// on. A new URL for a webhook comes from the Mac only.
+// on. A new URL for a webhook comes from the Mac only. What you typed
+// waits when you swipe the sheet away, and Clear starts over.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -39,6 +40,7 @@ import {
 	targetValue,
 	taskById,
 } from "@maxhq/shared/tasks/place";
+import { createUnsavedTasks } from "@maxhq/shared/tasks/unsaved";
 import { useTaskEditor } from "@maxhq/shared/tasks/use-editor";
 import { deviceName } from "@maxhq/shared/view/select";
 
@@ -65,6 +67,9 @@ import {
 } from "./request-fields";
 import { onTheComputer, tcOwn } from "../macs/wording";
 
+/** The editors you closed without saving, until the app closes. */
+const unsaved = createUnsavedTasks();
+
 const Form = ({
 	saved,
 	on,
@@ -86,6 +91,8 @@ const Form = ({
 	const {
 		draft,
 		edit,
+		changed,
+		clear,
 		agent,
 		modeNote,
 		pick,
@@ -108,7 +115,7 @@ const Form = ({
 		made,
 		save,
 		remove,
-	} = useTaskEditor({ source, view, saved, on, onDone });
+	} = useTaskEditor({ source, view, saved, on, onDone, unsaved });
 	const allowed = useLetsPhone(home);
 	const blocked = home !== null && !allowed;
 
@@ -363,6 +370,9 @@ const Form = ({
 					</View>
 				</View>
 				{blocked ? <NeedsSwitch /> : null}
+				{changed ? (
+					<Button label={t("Clear")} tone="link" disabled={busy} onPress={clear} />
+				) : null}
 			</ScrollView>
 		</>
 	);

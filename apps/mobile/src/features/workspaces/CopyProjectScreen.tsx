@@ -51,6 +51,7 @@ import { CheckBox } from "../../ui/CheckBox";
 import { choose } from "../../ui/choose";
 import { Input } from "../../ui/Field";
 import { Header } from "../../ui/Header";
+import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { CloneBanner } from "../agent/CloneBanner";
 import { Buttons } from "../devices/section";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
@@ -304,7 +305,12 @@ const Form = ({ request, close }: { request: CopyRequest; close: () => void }) =
 		);
 
 	return (
-		<ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+		<ScrollView
+			contentContainerStyle={styles.content}
+			keyboardShouldPersistTaps="handled"
+			keyboardDismissMode="interactive"
+			automaticallyAdjustKeyboardInsets
+		>
 			<Text style={styles.body}>
 				{t(
 					"Clones the project's repo on the device and brings the files you tick, which git doesn't track."
@@ -495,14 +501,14 @@ export const CopyProjectScreen = ({ navigation, route }: ScreenProps<"CopyProjec
 
 	const close = () => navigation.goBack();
 	return (
-		<View style={styles.screen}>
+		<KeyboardScreen style={styles.screen}>
 			<Header
 				title={t("Copy to another device")}
 				sheet
 				back={{ label: t("Close"), onPress: close, close: true }}
 			/>
 			<Form request={route.params ?? {}} close={close} />
-		</View>
+		</KeyboardScreen>
 	);
 };
 

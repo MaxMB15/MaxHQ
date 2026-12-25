@@ -42,6 +42,10 @@ The app opens on Agents, the inbox, with the agents that need you first, then ea
 - App has Agent list, Composer, Above the conversation, In the conversation, Notifications, Prompts, Approvals, Dispatcher, Agent tools, Memory and Skills, which opens the skill library. Logins has Claude in workspaces, Codex in workspaces, Cursor in workspaces, GitHub App, GitLab, Phone pushes and Android pushes. OpenRouter isn't on the phone.
 - Settings, App, Memory, Unload hidden conversations after: how long a screen you left keeps its agent's conversation loaded in the phone's memory, from 2 minutes to 1 hour, or Never. It's 10 minutes by default. It loads again when you go back.
 
+What you pick or type on a prompt's card stays until you send it, also when you leave the screen or close the app, except what you type for a password or another secret. A scheduled task you haven't saved waits too, until you close the app: open Scheduled tasks and New task again, or tap Clear to start over. A card that just moved up into another's place takes no taps for half a second, so a second tap can't answer a request you haven't read.
+
+When a screen runs into a problem, it says what went wrong, with Go back, Try again and Copy the details. Your agents and the other screens carry on.
+
 The phone reaches each device through maxd, the same service the desktop app uses. Some of these need Let this phone do everything; see below.
 
 ## Search every conversation on the phone

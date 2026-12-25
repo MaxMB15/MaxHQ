@@ -11,7 +11,9 @@
 // choices do. In the inbox the agent's title leads the card, the steps fold
 // away and Done takes no note. Once it ends it shrinks to a line or two
 // that say how, with where the answer came from when yours lost to it, and
-// Done anyway for a day after an optional one went with its fallback.
+// Done anyway for a day after an optional one went with its fallback. What
+// you type stays when the card goes, until it ends, but a secret goes with
+// its card.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -73,6 +75,7 @@ import {
 } from "../../ui/glyphs";
 import { MarkdownText } from "../../ui/MarkdownText";
 import { useReduceMotion } from "../../ui/motion";
+import { StillCard } from "../../ui/StillCard";
 import {
 	type ActionCardData,
 	actionOfEvent,
@@ -86,6 +89,7 @@ import {
 	valueKeys,
 	waitingLine,
 } from "./action";
+import { typedAnswers, useTyped } from "./kept";
 import { usePromptPrefs, usePromptTones } from "./prompt-prefs";
 import type { PromptTone } from "./prompt-tones";
 
@@ -160,6 +164,10 @@ export const ActionCard = ({
 	readOnly?: boolean;
 }) => {
 	const tones = usePromptTones();
+	const over = data.end !== null;
+	useEffect(() => {
+		if (over) typedAnswers.drop(data.attention);
+	}, [over, data.attention]);
 	return data.end ? (
 		<EndedAction data={data} agent={agent} readOnly={readOnly} tone={tones.action} />
 	) : (
@@ -257,6 +265,10 @@ const OpenAction = ({
 	useEffect(() => {
 		if (lost) keep(lostKey(attention), true);
 	}, [lost, attention]);
+	const sent = state.state === "sent";
+	useEffect(() => {
+		if (sent || lost) typedAnswers.drop(attention);
+	}, [sent, lost, attention]);
 	// You feel whether an answer went, without looking.
 	useEffect(() => {
 		const { Success, Warning } = Haptics.NotificationFeedbackType;
@@ -264,10 +276,9 @@ const OpenAction = ({
 		if (state.state === "failed") void Haptics.notificationAsync(Warning);
 	}, [state.state]);
 
-	const [value, setValue] = useState("");
-	const [note, setNote] = useState("");
-	const [reason, setReason] = useState("");
-	const [cant, setCant] = useState(false);
+	const [typed, type] = useTyped(attention);
+	const { note, text: reason } = typed;
+	const [cant, setCant] = useState(reason !== "");
 	const [steps, setSteps] = useState(!inbox);
 	const busy = state.state === "sending" || state.state === "sent" || changed.state === "sending";
 	const open = state.state !== "late" && state.state !== "sent" && !readOnly;
@@ -277,7 +288,10 @@ const OpenAction = ({
 	const later = putOff(data, now);
 	const asked = ask.value ?? null;
 	const keys = asked ? valueKeys(asked.kind) : null;
-	const typed = asked && value.trim() ? checkValue(asked.kind, value) : null;
+	// A secret is never kept.
+	const [secret, setSecret] = useState("");
+	const value = keys?.secure ? secret : typed.value;
+	const checked = asked && value.trim() ? checkValue(asked.kind, value) : null;
 	const pulsing = inbox && !optional && !later && now - data.since < pulseMinutes * MINUTE;
 	const side = inbox
 		? left !== null
@@ -298,7 +312,7 @@ const OpenAction = ({
 		);
 
 	return (
-		<View
+		<StillCard
 			style={[
 				styles.card,
 				inbox ? styles.inboxCard : styles.feedCard,
@@ -421,7 +435,7 @@ const OpenAction = ({
 					<Text style={[styles.fieldLabel, { color: tone.text }]}>{asked.label}</Text>
 					<Input
 						value={value}
-						onChangeText={setValue}
+						onChangeText={(value) => (keys.secure ? setSecret(value) : type({ value }))}
 						placeholder={asked.placeholder ?? undefined}
 						accessibilityLabel={asked.label}
 						keyboardType={keys.keyboardType}
@@ -433,13 +447,13 @@ const OpenAction = ({
 						editable={!busy}
 						returnKeyType="send"
 						onSubmitEditing={() => {
-							if (typed?.ok) submit(doneAnswer(null, typed.value));
+							if (checked?.ok) submit(doneAnswer(null, checked.value));
 						}}
 						style={[styles.input, keys.mono && styles.mono]}
 					/>
-					{typed && !typed.ok ? (
+					{checked && !checked.ok ? (
 						<Text style={styles.wrong} accessibilityLiveRegion="polite">
-							{typed.reason}
+							{checked.reason}
 						</Text>
 					) : null}
 					{keys.secure ? (
@@ -452,7 +466,7 @@ const OpenAction = ({
 			{open && !asked && !inbox ? (
 				<Input
 					value={note}
-					onChangeText={setNote}
+					onChangeText={(note) => type({ note })}
 					placeholder={t("Add a note, or just press Done")}
 					accessibilityLabel={t("Note")}
 					editable={!busy}
@@ -466,11 +480,11 @@ const OpenAction = ({
 							label={asked ? t("Send") : ACTION_WORDS.done}
 							tone="primary"
 							grow={1}
-							disabled={busy || (asked !== null && !typed?.ok)}
+							disabled={busy || (asked !== null && !checked?.ok)}
 							onPress={() =>
 								submit(
 									asked
-										? doneAnswer(null, typed?.ok ? typed.value : "")
+										? doneAnswer(null, checked?.ok ? checked.value : "")
 										: doneAnswer(note)
 								)
 							}
@@ -516,7 +530,7 @@ const OpenAction = ({
 					{cant && !optional ? (
 						<AttachedField
 							value={reason}
-							onChange={setReason}
+							onChange={(text) => type({ text })}
 							placeholder={t("Why not, or what to do instead")}
 							label={ACTION_WORDS.cant}
 							button={t("Send")}
@@ -545,7 +559,7 @@ const OpenAction = ({
 			{changed.state === "failed" ? (
 				<Text style={styles.wrong}>{changed.message}</Text>
 			) : null}
-		</View>
+		</StillCard>
 	);
 };
 
