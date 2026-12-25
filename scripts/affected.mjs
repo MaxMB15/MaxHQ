@@ -165,6 +165,7 @@ export const BUILDS = {
 			"scripts/release/updater-config.mjs",
 			"scripts/release/version.mjs",
 			"scripts/release/check-linux-packages.sh",
+			"scripts/release/start-app.sh",
 			"scripts/release/lib.sh",
 		],
 	},
