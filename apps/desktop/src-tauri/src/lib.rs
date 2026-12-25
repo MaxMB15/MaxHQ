@@ -360,6 +360,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         )
         .constant("DEFAULT_COPIED", maxhq_protocol::worktrees::DEFAULT_COPIED)
         .constant("CLEAN_UP_SINCE", maxhq_protocol::message::CLEAN_UP_SINCE)
+        .constant("CLEAN_UP_A_DAY", maxhq_protocol::clean_up::CLEAN_UP_A_DAY)
         .constant(
             "CLEAN_UP_BY_ITSELF",
             maxhq_protocol::clean_up::CLEAN_UP_BY_ITSELF,

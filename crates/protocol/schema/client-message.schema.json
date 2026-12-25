@@ -11630,7 +11630,7 @@
           ]
         },
         {
-          "description": "Clears the build folders of these worktrees, only the parts a build\nmade.",
+          "description": "Deletes the build folders of these worktrees for good, only the parts\na build or an install made. Nothing does this by itself.",
           "type": "object",
           "properties": {
             "kind": {
@@ -11926,6 +11926,14 @@
             "$ref": "#/$defs/CleanUpStayed"
           }
         },
+        "unread": {
+          "description": "The repositories whose worktrees it couldn't list, each with why, or\n`git` itself when that's too old.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/CleanUpStayed"
+          }
+        },
         "working": {
           "description": "What it's doing now, if anything.",
           "anyOf": [
@@ -12092,7 +12100,7 @@
           ]
         },
         {
-          "description": "It changed within the days the settings say.",
+          "description": "It changed or was used within the days the settings say.",
           "type": "object",
           "properties": {
             "kind": {
@@ -12178,7 +12186,7 @@
           ]
         },
         {
-          "description": "Its commits are on no branch, so they'd be lost.",
+          "description": "Its commits are on no branch here, so they'd be lost.",
           "type": "object",
           "properties": {
             "commits": {
@@ -12386,7 +12394,7 @@
       "type": "object",
       "properties": {
         "after_days": {
-          "description": "How many days nothing in a worktree may have changed before it\ncounts as finished, within [`CLEAN_UP_DAYS`].",
+          "description": "How many days nothing may have changed or used a worktree before it\ncounts as finished, within [`CLEAN_UP_DAYS`].",
           "type": "integer",
           "format": "uint16",
           "default": 3,
@@ -12402,7 +12410,7 @@
           "minimum": 0
         },
         "hold_days": {
-          "description": "How many days a worktree that went is held before it's deleted for\ngood, within [`CLEAN_UP_DAYS`]. Off deletes none.",
+          "description": "How many days a worktree that went is held before it's deleted for\ngood, within [`CLEAN_UP_DAYS`]. For one that went by itself they start\nonce a notice named it. Off deletes none.",
           "type": "integer",
           "format": "uint16",
           "default": 14,
@@ -12514,6 +12522,14 @@
           "format": "uint64",
           "minimum": 0
         },
+        "builds": {
+          "description": "Those folders, from its top, when it is.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
         "bytes": {
           "description": "Bytes in it, once measured.",
           "type": [
@@ -12524,7 +12540,7 @@
           "minimum": 0
         },
         "changed_at": {
-          "description": "When something in it last changed, as far as git's own files and its\ntop folder say.",
+          "description": "When something in it last changed or used it, as far as MaxHQ can\ntell.",
           "$ref": "#/$defs/Timestamp"
         },
         "clear_builds": {

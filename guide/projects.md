@@ -191,7 +191,7 @@ When the repository's own git settings name programs that git would run, MaxHQ a
 
 The agent's header shows the worktree's folder and branch. Point at the folder to see its full path and the checkout it was made from. A fork of the agent works in the same worktree, and Runs on lists it last, marked Worktree, to start another agent there.
 
-Deleting the agent leaves its worktree. Tick Delete its worktree too to take it along. It goes only when everything in it is committed and pushed and nothing else uses it, and its branch stays. MaxHQ keeps it for some days, so you can still bring it back in the device's settings. When it can't go, the sidebar says why and where it is.
+Deleting the agent leaves its worktree, and no clean-up takes it by itself after that. Tick Delete its worktree too to take it along. It goes only when everything in it is committed and pushed and nothing else uses it, and its branch stays. MaxHQ keeps it for some days, so you can still bring it back in the device's settings. When it can't go, the sidebar says why and where it is.
 
 A scheduled task can't start an agent in a worktree. The phone can, see [Phones](phones.md).
 

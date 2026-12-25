@@ -90,7 +90,7 @@ export const cleanUpRows = (shown: CleanUp): readonly CleanUpRow[] => {
 			label: t("Clean up finished worktrees"),
 			sub: CLEAN_UP_BY_ITSELF
 				? t(
-						"Looks at the git worktrees of the repositories you use here, whoever made them. Automatic removes the ones MaxHQ made for agents once they're certainly finished and you've checked the first list. It suggests the rest."
+						"Looks at the git worktrees of the repositories you use here, whoever made them. Automatic removes the ones MaxHQ made for agents once they're certainly finished, a few a day, after you've checked the first list. It suggests the rest."
 					)
 				: t(
 						"Looks at the git worktrees of the repositories you use here, whoever made them, and suggests which ones you can remove. Nothing goes by itself."
@@ -108,7 +108,7 @@ export const cleanUpRows = (shown: CleanUp): readonly CleanUpRow[] => {
 			{
 				label: t("Finished after"),
 				sub: t(
-					"How long nothing in a worktree may have changed before it counts as finished."
+					"How long nothing may have changed or used a worktree before it counts as finished."
 				),
 			},
 			[1, 3, 7, 14, 30],
@@ -120,7 +120,7 @@ export const cleanUpRows = (shown: CleanUp): readonly CleanUpRow[] => {
 			{
 				label: t("Suggest clearing build folders after"),
 				sub: t(
-					"For worktrees that aren't finished and that nothing changed in for this long. Only what a build made goes, such as node_modules."
+					"For worktrees that aren't finished and that nothing used for this long. Only what a build or an install made goes, such as node_modules, and only when you say so."
 				),
 			},
 			[7, 14, 30, 60, 90],
@@ -144,7 +144,7 @@ export const cleanUpRows = (shown: CleanUp): readonly CleanUpRow[] => {
 			{
 				label: t("Tell me from"),
 				sub: t(
-					"One notice a week at most, once there's this much to clean up. A disk that's almost full says so sooner."
+					"One notice a week at most, once there's this much to clean up. A disk that's almost full says so sooner, and what went by itself is named the same day."
 				),
 			},
 			[5, 10, 25, 50, 100],

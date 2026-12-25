@@ -10,13 +10,16 @@
 //! config can't hide one. A folder counts as made again only where its tool
 //! makes it, by its exact name and with the tool's own mark: `node_modules`
 //! beside a `package.json`, cargo's parts of a `target` beside a
-//! `Cargo.toml`, the caches in [`CACHES`], and what a virtual environment
-//! installed. A name such as `build` or `dist` says nothing, since people
-//! keep signing keys and reports there, and so does a mark in a folder of
-//! another name, since people tag their own folders to keep them out of
+//! `Cargo.toml`, the caches in [`CACHES`], and what the tools of a virtual
+//! environment wrote. A name such as `build` or `dist` says nothing, since
+//! people keep signing keys and reports there, and so does a mark in a folder
+//! of another name, since people tag their own folders to keep them out of
 //! backups. A repository or another disk anywhere in such a folder may hold
 //! work, so then none of it counts. Any other file is compared with the main
 //! checkout's, byte by byte, and one that differs counts as work.
+//!
+//! None of these files is git's, so only their own times say that a build, a
+//! test or a program used the worktree. The newest of them is kept too.
 
 use std::ffi::OsString;
 use std::fs;
@@ -24,11 +27,14 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use maxhq_core::skills::disk::DiskFs;
+use maxhq_core::skills::{lock, tree, LOCK_MIRROR, SKILLS_DIR};
 use maxhq_os::fsmode;
 use maxhq_protocol::clean_up::{CleanUpReason, MAX_CLEAN_UP_NAMES};
+use maxhq_protocol::skills::SkillLock;
 use maxhq_transfer::folder_bytes;
 
-use super::hold;
+use super::{hold, venv};
 use crate::changes::git::Git;
 use crate::worktrees::there;
 
@@ -43,7 +49,7 @@ const MAX_READ: u64 = 4 * 1024 * 1024 * 1024;
 
 /// What a `CACHEDIR.TAG` starts with, by which a tool says that everything
 /// beside it is a cache.
-const CACHE_TAG: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
+pub(super) const CACHE_TAG: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
 
 /// The folders a tool fills again, each with the file it marks them with. The
 /// first three have a cache's tag, `Pods` is CocoaPods' and `.build` the
@@ -56,25 +62,10 @@ const CACHES: [(&str, &str); 5] = [
     (".build", "workspace-state.json"),
 ];
 
-const CACHE_MARK: &str = "CACHEDIR.TAG";
+pub(super) const CACHE_MARK: &str = "CACHEDIR.TAG";
 
-/// What a virtual environment has of its own at its top. Anything else in one
-/// was put there, or is a package's source that may be edited in place.
-const VENV: [&str; 10] = [
-    "bin",
-    "include",
-    "lib",
-    "lib64",
-    "share",
-    "Scripts",
-    "pyvenv.cfg",
-    ".gitignore",
-    ".lock",
-    CACHE_MARK,
-];
-
-/// The folder MaxHQ puts the project's skills in, from a worktree's top.
-const SKILLS: &str = ".maxhq/skills";
+/// The folder where `pnpm patch` has you change a package, in `node_modules`.
+const PATCHES: &str = ".pnpm_patches";
 
 /// What Finder's `.DS_Store` starts with. It holds where icons are.
 const FINDER: &[u8] = b"\0\0\0\x01Bud1";
@@ -123,11 +114,15 @@ pub(super) struct Loose {
 pub(super) struct Leftovers {
     /// The parts made again that are large enough to clear on their own.
     pub(super) builds: Vec<PathBuf>,
+    /// The folders those are in, from the worktree's top.
+    pub(super) folders: Vec<String>,
     /// The files nothing makes again, by path.
     pub(super) loose: Vec<Loose>,
     /// The folders that hold a repository of their own, which may have
     /// commits nobody else has.
     holds: Vec<String>,
+    /// When any of these files last changed, also ones that are made again.
+    pub(super) newest: Option<SystemTime>,
 }
 
 /// Something to look at: where it is, where the main checkout has its own,
@@ -179,6 +174,7 @@ impl Leftovers {
         }
         found.loose.sort_by(|a, b| a.path.cmp(&b.path));
         found.holds.sort_unstable();
+        found.folders.sort_unstable();
         Ok(found)
     }
 
@@ -191,13 +187,16 @@ impl Leftovers {
             Err(err) => return Err(err),
         };
         let last = item.path.file_name().and_then(|name| name.to_str());
+        if meta.is_file() {
+            self.newest = self.newest.max(Some(meta.modified()?));
+        }
         if meta.is_symlink() {
             let points = fs::read_link(&item.path)?;
             // An install often shares the main checkout's packages this way,
             // and MaxHQ puts its skills where each CLI looks.
             let shares = last == Some("node_modules") && beside(&item.path, "package.json")?;
             let to = points.to_string_lossy().replace('\\', "/");
-            let skill = to.contains(&format!("{SKILLS}/"));
+            let skill = to.contains(&format!("{SKILLS_DIR}/"));
             if !shares && !skill {
                 let twin = fs::read_link(&item.main).is_ok_and(|main| main == points);
                 self.loose.push(item.loose(&meta, twin));
@@ -205,7 +204,8 @@ impl Leftovers {
             return Ok(());
         }
         if !meta.is_dir() {
-            if !made_file(&item.path, &meta)? {
+            let mirror = item.name == LOCK_MIRROR && lock_at(&item.path).is_some();
+            if !mirror && !made_file(&item.path, &meta)? {
                 let twin = meta.is_file() && same(&item.path, &item.main, &meta, budget)?;
                 self.loose.push(item.loose(&meta, twin));
             }
@@ -217,15 +217,21 @@ impl Leftovers {
             return Ok(());
         }
         let (made, inside) = made_again(&item.path, &item.name)?;
+        let before = self.builds.len();
         for part in made {
             // Taken whole, so nobody else looks through it.
-            if let Some(more) = hold::holds_more(&part)? {
+            let (more, newest) = hold::holds_more(&part)?;
+            self.newest = self.newest.max(Some(newest));
+            if let Some(more) = more {
                 let more = more.strip_prefix(&item.path).unwrap_or(&more);
                 let more = with_slashes(&more.to_string_lossy());
                 self.holds.push(format!("{}/{more}/", item.name));
             } else if matches!(last, Some("node_modules" | "target")) {
                 self.builds.push(part);
             }
+        }
+        if self.builds.len() > before {
+            self.folders.push(item.name.clone());
         }
         for name in inside {
             let shown = name
@@ -296,16 +302,21 @@ fn made_again(dir: &Path, name: &str) -> io::Result<(Vec<PathBuf>, Vec<OsString>
         Ok(has(CACHE_MARK) && starts_with(&dir.join(CACHE_MARK), CACHE_TAG)?)
     };
     let whole = |dir: &Path| (vec![dir.to_path_buf()], Vec::new());
-    if (last == "node_modules" && beside(dir, "package.json")?) || name == SKILLS {
-        return Ok(whole(dir));
+    if last == "node_modules" && beside(dir, "package.json")? {
+        if !all.iter().any(|name| name == PATCHES) {
+            return Ok(whole(dir));
+        }
+        let (work, made): (Vec<_>, Vec<_>) = all.into_iter().partition(|name| name == PATCHES);
+        return Ok((made.into_iter().map(|name| dir.join(name)).collect(), work));
+    }
+    if name == SKILLS_DIR {
+        return Ok(skill_copies(dir, all));
     }
     if last == "target" && beside(dir, "Cargo.toml")? && tagged()? {
         return cargo_parts(dir);
     }
     if has("pyvenv.cfg") {
-        let own = |name: &OsString| VENV.iter().any(|one| name == *one);
-        let (own, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(own);
-        return Ok((own.into_iter().map(|name| dir.join(name)).collect(), rest));
+        return venv::parts(dir, all);
     }
     if let Some((_, mark)) = CACHES.iter().find(|(cache, _)| *cache == last) {
         let marked = if *mark == CACHE_MARK {
@@ -318,6 +329,28 @@ fn made_again(dir: &Path, name: &str) -> io::Result<(Vec<PathBuf>, Vec<OsString>
         }
     }
     Ok((Vec::new(), all))
+}
+
+/// Tells the skills in the folder at `dir` that are as MaxHQ put them there
+/// from the names of the ones that were changed, by the lock beside it.
+fn skill_copies(dir: &Path, all: Vec<OsString>) -> (Vec<PathBuf>, Vec<OsString>) {
+    let beside = Path::new(LOCK_MIRROR).file_name().unwrap_or_default();
+    let lock = lock_at(&dir.with_file_name(beside));
+    let same = |name: &OsString| {
+        let skills = lock.iter().flat_map(|lock| &lock.skills);
+        let locked = skills.into_iter().find(|skill| *name == *skill.name);
+        locked.is_some_and(|one| tree::of(&DiskFs, &dir.join(name)).as_ref() == Ok(&one.tree))
+    };
+    let (made, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(same);
+    (made.into_iter().map(|name| dir.join(name)).collect(), rest)
+}
+
+/// The lock of the project's skills in the file at `path`, when that's exactly
+/// what MaxHQ writes there.
+fn lock_at(path: &Path) -> Option<SkillLock> {
+    let text = fs::read_to_string(path).ok()?;
+    let found: SkillLock = serde_json::from_str(&text).ok()?;
+    (lock::mirror(&found) == text).then_some(found)
 }
 
 /// Whether a file called `name` is beside the one at `path`.
@@ -350,7 +383,7 @@ fn made_file(path: &Path, meta: &fs::Metadata) -> io::Result<bool> {
         .is_some_and(|(dir, module)| dir.join(format!("{module}.py")).is_file()))
 }
 
-fn starts_with(path: &Path, start: &[u8]) -> io::Result<bool> {
+pub(super) fn starts_with(path: &Path, start: &[u8]) -> io::Result<bool> {
     let mut read = Vec::new();
     fs::File::open(path)?
         .take(start.len() as u64)
@@ -358,7 +391,7 @@ fn starts_with(path: &Path, start: &[u8]) -> io::Result<bool> {
     Ok(read == start)
 }
 
-fn names_in(dir: &Path) -> io::Result<Vec<OsString>> {
+pub(super) fn names_in(dir: &Path) -> io::Result<Vec<OsString>> {
     fs::read_dir(dir)?
         .map(|entry| Ok(entry?.file_name()))
         .collect()

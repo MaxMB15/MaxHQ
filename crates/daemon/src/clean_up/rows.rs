@@ -5,7 +5,7 @@
 //! and how to bring it back, what to leave alone, what agents said they're
 //! done with, how large things are, and whether you confirmed a list.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use maxhq_protocol::clean_up::CleanedUp;
@@ -29,6 +29,7 @@ const MAX_BRANCHES: usize = 200;
 const REMOVED: &str = "removed";
 const KEPT: &str = "kept";
 const DONE: &str = "done";
+const USED: &str = "used";
 const SIZE: &str = "size";
 const STATE: &str = "state";
 
@@ -50,21 +51,12 @@ pub(super) struct State {
     /// When the last notice went out.
     #[serde(default)]
     pub(super) told_at: Option<Timestamp>,
-    /// What went by itself since.
+    /// When worktrees last went by themselves.
     #[serde(default)]
-    pub(super) since: Tally,
+    pub(super) went_at: Option<Timestamp>,
     /// How long `maxd` had run in all at the last look, in milliseconds.
     #[serde(default)]
     pub(super) ran: u64,
-}
-
-/// How much went.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct Tally {
-    pub(super) worktrees: u32,
-    /// The worktrees that stay and had their build folders cleared.
-    pub(super) builds: u32,
-    pub(super) bytes: u64,
 }
 
 /// The rows, in the device's database.
@@ -205,6 +197,22 @@ impl Rows {
         self.folders(DONE)
     }
 
+    /// Notes that something worked in the worktree at `path`.
+    pub(super) fn used(&self, path: &Path, now: Timestamp) {
+        if let Err(err) = self.put(USED, &path.to_string_lossy(), &now) {
+            warn!(%err, "couldn't note that a worktree is used");
+        }
+    }
+
+    /// When something was last found at work in each worktree.
+    pub(super) fn all_used(&self) -> rusqlite::Result<HashMap<PathBuf, Timestamp>> {
+        let rows = self.all(USED)?;
+        Ok(rows
+            .into_iter()
+            .map(|(path, at)| (path.into(), at))
+            .collect())
+    }
+
     pub(super) fn size(&self, path: &Path) -> Option<Size> {
         self.one(SIZE, &path.to_string_lossy())
     }
@@ -223,6 +231,7 @@ impl Rows {
         if whole {
             self.drop(DONE, &id);
             self.drop(KEPT, &id);
+            self.drop(USED, &id);
         }
     }
 

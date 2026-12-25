@@ -50,13 +50,17 @@ pub enum CleanUpMode {
 /// `pnpm bindings` after a change.
 pub const CLEAN_UP_BY_ITSELF: bool = false;
 
+/// The most worktrees that go by themselves in a day, so there's time to
+/// notice when it takes one you'd have kept.
+pub const CLEAN_UP_A_DAY: usize = 5;
+
 /// When a device cleans up after finished work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CleanUpSettings {
     /// How much goes by itself.
     #[serde(default)]
     pub mode: CleanUpMode,
-    /// How many days nothing in a worktree may have changed before it
+    /// How many days nothing may have changed or used a worktree before it
     /// counts as finished, within [`CLEAN_UP_DAYS`].
     #[serde(default = "after_days")]
     pub after_days: u16,
@@ -66,7 +70,8 @@ pub struct CleanUpSettings {
     #[serde(default = "build_days")]
     pub build_days: u16,
     /// How many days a worktree that went is held before it's deleted for
-    /// good, within [`CLEAN_UP_DAYS`]. Off deletes none.
+    /// good, within [`CLEAN_UP_DAYS`]. For one that went by itself they start
+    /// once a notice named it. Off deletes none.
     #[serde(default = "hold_days")]
     pub hold_days: u16,
     /// How many gigabytes there have to be to clean up before a notice says
@@ -147,8 +152,8 @@ pub enum CleanUpCall {
         /// The worktrees, as the list gave them.
         worktrees: Vec<CleanUpPick>,
     },
-    /// Clears the build folders of these worktrees, only the parts a build
-    /// made.
+    /// Deletes the build folders of these worktrees for good, only the parts
+    /// a build or an install made. Nothing does this by itself.
     ClearBuilds {
         /// The worktrees' folders.
         paths: Vec<String>,
@@ -221,6 +226,10 @@ pub struct CleanUpList {
     pub free: Option<u64>,
     /// The worktrees, without the ones whose folder is gone.
     pub worktrees: Vec<CleanUpWorktree>,
+    /// The repositories whose worktrees it couldn't list, each with why, or
+    /// `git` itself when that's too old.
+    #[serde(default)]
+    pub unread: Vec<CleanUpStayed>,
     /// The merged branches no worktree has checked out, by repository.
     pub branches: Vec<MergedBranches>,
     /// What was removed lately, newest first.
@@ -269,8 +278,8 @@ pub struct CleanUpWorktree {
     pub landed: Option<CleanUpLanded>,
     /// What else there is to know about it, what matters most first.
     pub reasons: Vec<CleanUpReason>,
-    /// When something in it last changed, as far as git's own files and its
-    /// top folder say.
+    /// When something in it last changed or used it, as far as MaxHQ can
+    /// tell.
     pub changed_at: Timestamp,
     /// Bytes in it, once measured.
     #[specta(type = Option<specta_typescript::Number>)]
@@ -280,6 +289,9 @@ pub struct CleanUpWorktree {
     pub build_bytes: Option<u64>,
     /// Whether clearing its build folders is worth suggesting.
     pub clear_builds: bool,
+    /// Those folders, from its top, when it is.
+    #[serde(default)]
+    pub builds: Vec<String>,
     /// Whether an agent said it's done with it.
     pub said_done: bool,
     /// Whether you said to leave it alone.
@@ -379,7 +391,7 @@ pub enum CleanUpReason {
         /// The reason the lock gives, which may be empty.
         reason: String,
     },
-    /// It changed within the days the settings say.
+    /// It changed or was used within the days the settings say.
     Recent,
     /// It has changes that aren't committed.
     Changed {
@@ -399,7 +411,7 @@ pub enum CleanUpReason {
         /// How many of them.
         commits: u32,
     },
-    /// Its commits are on no branch, so they'd be lost.
+    /// Its commits are on no branch here, so they'd be lost.
     NoBranch {
         /// How many of them.
         commits: u32,
@@ -631,6 +643,7 @@ mod tests {
                 bytes: Some(5),
                 build_bytes: None,
                 clear_builds: false,
+                builds: Vec::new(),
                 said_done: false,
                 kept: false,
             }],

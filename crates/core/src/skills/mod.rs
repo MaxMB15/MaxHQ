@@ -31,7 +31,8 @@ pub const SKILLS_DIR: &str = ".maxhq/skills";
 pub const PROPOSALS_DIR: &str = ".maxhq/proposals";
 
 /// Where `maxd` mirrors the lock for you and for tools to read, from a
-/// checkout's root. It's never read back.
+/// checkout's root. Only the clean-up reads it back, to tell a skill that was
+/// changed in place.
 pub const LOCK_MIRROR: &str = ".maxhq/skills.lock.json";
 
 /// The set an Incus workspace mounts read only, as the guest sees it.
