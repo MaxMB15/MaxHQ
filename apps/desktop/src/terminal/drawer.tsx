@@ -52,6 +52,7 @@ import {
 	useDrawers,
 } from "./drawer-prefs";
 import { registryOf } from "./live";
+import { useMakesWay } from "./make-way";
 import { usePopped } from "./shown";
 import { TerminalBody } from "./terminal-body";
 
@@ -265,7 +266,7 @@ const Tab = ({
 	);
 };
 
-const Drawer = ({ agent, device }: { agent: AgentId; device: DeviceId }) => {
+const Drawer = ({ agent, device, waits }: { agent: AgentId; device: DeviceId; waits: boolean }) => {
 	useI18n();
 	const services = useServices();
 	const frame = useRef<HTMLDivElement>(null);
@@ -298,6 +299,8 @@ const Drawer = ({ agent, device }: { agent: AgentId; device: DeviceId }) => {
 		drawersOf(services).setState({ focusing: null });
 	}, [services, focusing, active]);
 
+	const folded = useMakesWay(frame, waits, focusing || dragged !== null);
+
 	const hide = translate("Hide");
 	return (
 		<div
@@ -305,11 +308,15 @@ const Drawer = ({ agent, device }: { agent: AgentId; device: DeviceId }) => {
 			role="region"
 			aria-label={translate("Terminal")}
 			className="flex shrink-0 flex-col"
-			style={{
-				height: `min(${dragged ?? height}px, max(${MIN_HEIGHT}px, 100% - ${ROOM}px))`,
-			}}
+			style={
+				folded
+					? undefined
+					: {
+							height: `min(${dragged ?? height}px, max(${MIN_HEIGHT}px, 100% - ${ROOM}px))`,
+						}
+			}
 		>
-			<Edge agent={agent} frame={frame} onDrag={setDragged} />
+			{folded ? null : <Edge agent={agent} frame={frame} onDrag={setDragged} />}
 			<div className="flex h-8 shrink-0 items-center gap-0.5 border-b border-border bg-card pr-1.5 pl-2">
 				<div
 					role="tablist"
@@ -327,7 +334,17 @@ const Drawer = ({ agent, device }: { agent: AgentId; device: DeviceId }) => {
 					onClick={() => void openTab(services, agent)}
 				/>
 				<span className="mr-1.5 ml-auto min-w-0 shrink-[20] truncate pl-3 font-mono text-[11px] text-subtle-foreground">
-					{whereLine(active?.cwd ?? "", name)}
+					{folded && active ? (
+						<button
+							type="button"
+							onClick={() => drawersOf(services).setState({ focusing: agent })}
+							className="max-w-full cursor-pointer truncate font-sans outline-none hover:text-foreground focus-visible:text-foreground"
+						>
+							{translate("Folded while the agent waits for you. Click to open.")}
+						</button>
+					) : (
+						whereLine(active?.cwd ?? "", name)
+					)}
 				</span>
 				<IconButton
 					icon={Columns2}
@@ -353,12 +370,14 @@ const Drawer = ({ agent, device }: { agent: AgentId; device: DeviceId }) => {
 				/>
 			</div>
 			<div
+				hidden={folded}
 				className={cn(
 					"grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] bg-(--terminal-background)",
-					shown.length > 1 ? "grid-cols-2" : "grid-cols-1"
+					shown.length > 1 ? "grid-cols-2" : "grid-cols-1",
+					folded && "hidden"
 				)}
 			>
-				{shown.map((tab, at) => (
+				{(folded ? [] : shown).map((tab, at) => (
 					<div
 						key={tab.id}
 						role="tabpanel"
@@ -382,13 +401,22 @@ const Drawer = ({ agent, device }: { agent: AgentId; device: DeviceId }) => {
  * The agent's terminal drawer while it's open, on a device whose `maxd`
  * has terminals.
  */
-export const TerminalDrawer = ({ agent, device }: { agent: AgentId; device: DeviceId }) => {
+export const TerminalDrawer = ({
+	agent,
+	device,
+	waits = false,
+}: {
+	agent: AgentId;
+	device: DeviceId;
+	/** Whether something in its pane waits for you. */
+	waits?: boolean;
+}) => {
 	const supported = useView((s) => supportsTerminals(s.view, device));
 	const open = useDrawers((s) => drawerOf(s, agent).open);
 	if (!supported || !open) return null;
 	return (
 		<ErrorBoundary key={`${agent}:terminal`} part="terminal drawer" look="strip">
-			<Drawer agent={agent} device={device} />
+			<Drawer agent={agent} device={device} waits={waits} />
 		</ErrorBoundary>
 	);
 };

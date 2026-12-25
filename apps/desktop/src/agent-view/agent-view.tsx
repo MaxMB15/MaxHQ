@@ -191,7 +191,7 @@ export const AgentView = ({
 						/>
 					</ErrorBoundary>
 				) : null}
-				{device ? <TerminalDrawer agent={agent.id} device={device} /> : null}
+				{device ? <TerminalDrawer agent={agent.id} device={device} waits={waits} /> : null}
 			</section>
 		</PaneFilesContext>
 	);

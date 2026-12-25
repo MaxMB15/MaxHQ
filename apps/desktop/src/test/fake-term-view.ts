@@ -37,6 +37,7 @@ export type FakeView = TermView & {
 
 export const fakeView = (): FakeView => {
 	const element = document.createElement("div");
+	element.tabIndex = -1;
 	const written: string[] = [];
 	const pasted: string[] = [];
 	const data = new Set<(data: string) => void>();
@@ -99,7 +100,7 @@ export const fakeView = (): FakeView => {
 		fit: () => ({ cols: 100, rows: 30 }),
 		size: () => size,
 		usedRows: () => text().split("\n").length,
-		focus: () => {},
+		focus: () => element.focus(),
 		setInteractive: () => {},
 		selection: () => picked,
 		clearSelection: () => {

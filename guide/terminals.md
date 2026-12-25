@@ -18,6 +18,8 @@ The terminal panel sits under an agent's composer. Press `` ⌃` `` to show or h
 3. Drag the panel's top edge to resize it. Double-click the edge for the default height.
 4. Click Hide, or press `` ⌃` `` again, to put it away. The shells keep running.
 
+While the agent waits for you in a low pane, the panel folds to its tabs so the request shows. It stays open while you're in the terminal. Click a tab, or press `` ⌃` ``, to open it again.
+
 These open the panel on the Agent shell too, and start it when there's none yet:
 
 - Open in ▾ in the agent's header lists Terminal, "The agent's shell" in its folder on its device.
