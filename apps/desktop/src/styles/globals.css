@@ -407,6 +407,10 @@
 	/* A switch's knob while it's on, over the primary color. */
 	--switch-thumb: #ffffff;
 
+	/* A label over a chart's or a calendar's mark, clear of its colors. */
+	--tip: #323a46;
+	--tip-foreground: #f3f6fa;
+
 	--radius: 8px;
 
 	/* The fonts, the bundled names first and then the system's own. These
@@ -470,6 +474,8 @@
 	--color-selected: var(--selected);
 	--color-selected-ring: var(--selected-ring);
 	--color-switch-thumb: var(--switch-thumb);
+	--color-tip: var(--tip);
+	--color-tip-foreground: var(--tip-foreground);
 	--color-scrollbar-thumb: var(--scrollbar-thumb);
 	--color-scrollbar-thumb-hover: var(--scrollbar-thumb-hover);
 	--color-status-busy: var(--status-busy);

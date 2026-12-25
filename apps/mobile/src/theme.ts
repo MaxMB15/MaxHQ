@@ -45,6 +45,9 @@ export const color = {
 	connectingText: "#f5b88a",
 	errorText: "#f4a3aa",
 	actionText: "#f8bd94",
+	/** The box over a tapped mark, such as a calendar's day. */
+	tip: "#323a46",
+	tipForeground: "#f3f6fa",
 	findActiveBg: "#eea52b",
 	findMatchBg: "#8c6c1f",
 	findMatchText: "#f5f5f5",

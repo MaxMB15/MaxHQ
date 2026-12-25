@@ -68,6 +68,8 @@ const PAIRS: readonly Pair[] = [
 	]),
 	["--highlight", "--popover", APART],
 	["--switch-thumb", "--primary", PART],
+	["--tip-foreground", "--tip", TEXT],
+	["--tip", "--card", APART],
 	// Filled buttons and badges, and links and errors written in an accent.
 	["--primary-foreground", "--primary", TEXT],
 	// The composer's Run button, its Shell tag on the composer, and
