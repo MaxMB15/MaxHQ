@@ -26,6 +26,7 @@ fn service(dir: &Path, prefs: SpeechPrefs) -> Arc<Speech> {
     Speech::new(Setup {
         files: Files::new(dir.to_owned(), None),
         helper: env!("CARGO_BIN_EXE_maxhq-speech").into(),
+        here: true,
         prefs,
         save: Box::new(|_| Ok(())),
         changed: Arc::new(|_| {}),

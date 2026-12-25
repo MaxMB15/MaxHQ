@@ -104,6 +104,33 @@ impl Files {
         }
     }
 
+    /// Whether the engine is there and whole. One that lost a library to a
+    /// virus scanner, or gained one, counts as missing and downloads again.
+    /// macOS checks the one an app carries.
+    fn has_engine(&self, build: &Build) -> bool {
+        match &self.bundled {
+            Some(bundled) => bundled.engine.is_dir(),
+            None => match build.check(&self.engine()) {
+                Ok(()) => true,
+                Err(reason) => {
+                    if self.engine().exists() {
+                        tracing::warn!(reason, "getting the speech engine again");
+                    }
+                    false
+                }
+            },
+        }
+    }
+
+    /// Whether the voice detection model is there and whole.
+    fn has_voice(&self) -> bool {
+        let voice = self.voice();
+        match &self.bundled {
+            Some(_) => voice.is_file(),
+            None => pins::sha256(&voice).is_ok_and(|hash| hash == pins::pins().voice.sha256),
+        }
+    }
+
     /// The downloads still needed to run `model`, or a model already here
     /// for none.
     fn missing(&self, build: &Build, model: Option<&Pin>) -> Vec<Wanted> {
@@ -114,11 +141,11 @@ impl Files {
             sha256: pin.sha256.clone(),
         };
         let mut missing = Vec::new();
-        if !self.engine().is_dir() {
+        if !self.has_engine(build) {
             let archive = self.root.join(build.archive.name());
             missing.push(wanted(&build.archive, archive));
         }
-        if !self.voice().is_file() {
+        if !self.has_voice() {
             missing.push(wanted(&pins::pins().voice, self.voice()));
         }
         if let Some(pin) = model
@@ -180,7 +207,7 @@ impl Files {
             done.store(before + wanted.size, Ordering::Relaxed);
         }
         let archive = self.root.join(build.archive.name());
-        if !self.engine().is_dir() {
+        if archive.is_file() {
             self.unpack(build, &archive)
                 .map_err(|err| format!("Couldn't unpack the speech engine: {err}"))?;
         }
@@ -313,6 +340,30 @@ mod tests {
         let failed = files.unpack(&build, &path).unwrap_err().to_string();
         assert!(failed.contains("c.so is missing"), "{failed}");
         assert!(!files.engine().exists());
+    }
+
+    #[test]
+    fn a_damaged_engine_downloads_again_and_unpacks_over_the_old_one() {
+        let home = Scratch::new();
+        let files = Files::new(home.path().join("speech"), None);
+        let (build, bytes) = archive(&[("a.so", "a"), ("b.so", "b")]);
+        let path = files.root.join(build.archive.name());
+        std::fs::create_dir_all(&files.root).unwrap();
+        std::fs::write(&path, &bytes).unwrap();
+        files.unpack(&build, &path).unwrap();
+        assert!(files.has_engine(&build));
+        for damage in ["lose", "change", "add"] {
+            match damage {
+                "lose" => std::fs::remove_file(files.engine().join("a.so")).unwrap(),
+                "change" => std::fs::write(files.engine().join("a.so"), "x").unwrap(),
+                _ => std::fs::write(files.engine().join("c.so"), "c").unwrap(),
+            }
+            let missing = files.missing(&build, None);
+            assert!(missing.iter().any(|wanted| wanted.path == path), "{damage}");
+            std::fs::write(&path, &bytes).unwrap();
+            files.unpack(&build, &path).unwrap();
+            assert!(files.has_engine(&build), "{damage}");
+        }
     }
 
     #[cfg(target_os = "macos")]

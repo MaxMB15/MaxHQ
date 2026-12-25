@@ -8,6 +8,8 @@
 
 import { createStore, type StoreApi } from "zustand/vanilla";
 
+import type { StopReason } from "../bindings";
+
 import { landing } from "./landing";
 import { IDLE, nextRecording, type Recording, type RecordingEvent } from "./session";
 import { vocabulary } from "./vocabulary";
@@ -16,7 +18,8 @@ import { vocabulary } from "./vocabulary";
 export type Heard =
 	| { readonly kind: "level"; readonly level: number }
 	| { readonly kind: "text"; readonly settled: string; readonly live: string }
-	| { readonly kind: "quiet" }
+	/** The microphone closed by itself. The text so far still comes. */
+	| { readonly kind: "stopped"; readonly why: StopReason }
 	| { readonly kind: "done"; readonly text: string }
 	| { readonly kind: "failed"; readonly reason: string };
 
@@ -26,7 +29,7 @@ export type SpeechHost = {
 	readonly start: (
 		words: readonly string[],
 		tell: (heard: Heard) => void
-	) => Promise<"listening" | "needs_model" | "no_access">;
+	) => Promise<"listening" | "needs_model" | "no_access" | "canceled">;
 	readonly finish: () => Promise<unknown>;
 	readonly cancel: () => Promise<unknown>;
 };
@@ -58,9 +61,17 @@ export type DictationView = {
 	readonly level: number;
 	/** Why the last one didn't work, until the next press. */
 	readonly trouble: string | null;
+	/** Why it ended by itself, until the next press. */
+	readonly stopped: StopReason | null;
 };
 
-const REST: DictationView = { recording: IDLE, target: null, level: 0, trouble: null };
+const REST: DictationView = {
+	recording: IDLE,
+	target: null,
+	level: 0,
+	trouble: null,
+	stopped: null,
+};
 
 export type Dictation = {
 	readonly view: StoreApi<DictationView>;
@@ -94,6 +105,9 @@ export const createDictation = ({
 	// Counts recordings, so what a canceled one still tells is left out.
 	let turn = 0;
 	let sending = false;
+	// Settles once the recordings before are open or closed. A start waits
+	// for it, so there's never an open one the view has lost sight of.
+	let before: Promise<unknown> = Promise.resolve();
 
 	const fail = (error: unknown) => {
 		const trouble = error instanceof Error ? error.message : String(error);
@@ -101,20 +115,21 @@ export const createDictation = ({
 	};
 
 	const over = (text: string) => {
-		const { target } = view.getState();
-		view.setState(REST);
+		const { target, stopped } = view.getState();
+		view.setState({ ...REST, stopped });
 		if (target === null) return;
 		const words = landing(...target.around(), text);
 		if (words !== "") target.land(words);
 		// Send, pressed while you spoke, also sends what was typed before.
-		if (sending || (settings().send && words !== "")) target.send?.();
+		// One that ended by itself waits for you, since you didn't end it.
+		if (sending || (settings().send && words !== "" && stopped === null)) target.send?.();
 	};
 
 	const step = (event: RecordingEvent) => {
 		const [recording, ask] = nextRecording(view.getState().recording, event);
 		view.setState({ recording });
 		if (ask === "finish") host.finish().catch(fail);
-		if (ask === "cancel") host.cancel().catch(() => undefined);
+		if (ask === "cancel") before = Promise.allSettled([before, host.cancel()]);
 		return ask;
 	};
 
@@ -127,8 +142,11 @@ export const createDictation = ({
 			case "text":
 				step({ type: "text", settled: told.settled, live: told.live });
 				return;
-			case "quiet":
-				step({ type: "quiet" });
+			case "stopped":
+				// After your own end it changes nothing.
+				if (view.getState().recording.at === "listening")
+					view.setState({ stopped: told.why });
+				step({ type: "stopped" });
 				return;
 			case "done":
 				turn += 1;
@@ -153,7 +171,15 @@ export const createDictation = ({
 		view.setState({ ...REST, target });
 		step({ type: "press", now: now() });
 		const words = vocabulary({ yours: settings().words, names: target.names() });
-		host.start(words, heard(mine)).then(
+		const start = async () => {
+			const started = mine === turn ? await host.start(words, heard(mine)) : "canceled";
+			// You canceled before the app knew of it, so its cancel did nothing.
+			if (started === "listening" && mine !== turn) await host.cancel();
+			return started;
+		};
+		const starting = before.then(start);
+		before = Promise.allSettled([starting]);
+		starting.then(
 			(started) => {
 				if (mine !== turn) return;
 				if (started === "listening") {
@@ -167,7 +193,7 @@ export const createDictation = ({
 				turn += 1;
 				view.setState(REST);
 				if (started === "needs_model") needsModel(target);
-				else noAccess();
+				else if (started === "no_access") noAccess();
 			},
 			(error: unknown) => {
 				if (mine === turn) fail(error);

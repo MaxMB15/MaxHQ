@@ -126,8 +126,8 @@ fn open(dir: &Path) -> Result<Rc<Library>, String> {
 }
 
 /// Opens the engine this program's app carries and runs its voice
-/// detection model on a moment of silence. The release runs it on the
-/// signed app, where a library with the wrong signature doesn't load.
+/// detection model on a moment of silence. RELEASING.md has you run it on
+/// the signed app, where a library with the wrong signature doesn't load.
 pub fn check_carried() -> Result<String, String> {
     let bundled = std::env::current_exe()
         .ok()

@@ -11,6 +11,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, ErrorKind, FromSample, Sample, SampleFormat, SizedSample, StreamConfig};
 use thiserror::Error;
 
+use crate::recorder::Sound;
 use crate::resample::{level, Resampler};
 use crate::wire::RATE;
 
@@ -34,15 +35,6 @@ pub enum MicError {
     /// It didn't start.
     #[error("The microphone didn't start: {0}")]
     Failed(String),
-}
-
-/// What the microphone tells.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Sound {
-    /// It heard this, with how loud it was from 0 to 1.
-    Heard(Vec<i16>, f32),
-    /// It stopped, such as when a headset disconnects.
-    Stopped(String),
 }
 
 /// An open microphone, which closes when it's dropped.

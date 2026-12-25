@@ -10,9 +10,10 @@
 #
 #   sh scripts/release/package-macos.sh [build|assemble|all|maxd] [options]
 #
-# build      cargo build of maxd, maxd-vm and maxhq-speech, the pinned speech
-#            engine (speech-engine.mjs), then `tauri build --bundles app`.
-#            It never sees a signing key or Apple secret.
+# build      cargo build of maxd and maxd-vm, on Apple silicon also
+#            maxhq-speech with the pinned speech engine (speech-engine.mjs),
+#            then `tauri build --bundles app`. It never sees a signing key or
+#            Apple secret.
 # assemble   puts the binaries in the app and signs everything, in this order:
 #            codesign maxd, maxd-vm, maxhq-speech and the speech engine's
 #            libraries, add the Linux maxd and SHA256SUMS to Resources, write and sign maxd-release.json, codesign the app,
@@ -119,7 +120,9 @@ x86_64)
 esac
 
 app=$target_dir/release/bundle/macos/MaxHQ.app
-speech_engine=$target_dir/release/speech-engine
+# The speech helper with its engine. Empty on an Intel Mac, whose CPU is too
+# slow for speech to text (crates/speech/src/pins.json).
+speech=$target_dir/release/speech
 
 # Runs a build command in the checkout. No signing key or Apple secret
 # reaches it, since a build runs every package's scripts. Tauri would sign
@@ -132,9 +135,15 @@ without_keys() {
 }
 
 build() {
-	note "Building maxd, maxd-vm, maxhq-speech and MaxHQ.app"
-	without_keys cargo build --release --locked -p maxd -p maxhq-vm -p maxhq-speech
-	without_keys node "$RELEASE/speech-engine.mjs" fetch --target "$mac_target" --out "$speech_engine"
+	note "Building maxd, maxd-vm and MaxHQ.app"
+	without_keys cargo build --release --locked -p maxd -p maxhq-vm
+	rm -rf "$speech"
+	mkdir -p "$speech"
+	if [ "$arch" = aarch64 ]; then
+		without_keys cargo build --release --locked -p maxhq-speech
+		without_keys node "$RELEASE/speech-engine.mjs" fetch --target "$mac_target" --out "$speech"
+		install -m 0755 "$target_dir/release/maxhq-speech" "$speech/maxhq-speech"
+	fi
 	# The updater archive is made in assemble, after the app is signed.
 	# updater-config.mjs checks the updater's endpoint and key.
 	config=$(node "$RELEASE/updater-config.mjs") || exit 1
@@ -244,26 +253,28 @@ add_library() {
 # app. An ad hoc signature has no team, so a local build's helper goes
 # without the hardened runtime.
 add_speech() {
-	install -m 0755 "$target_dir/release/maxhq-speech" "$macos/maxhq-speech"
+	install -m 0755 "$speech/maxhq-speech" "$macos/maxhq-speech"
 	if [ -n "$team" ]; then
 		sign_code com.maxagenthq.maxhq-speech "$macos/maxhq-speech"
 	else
 		sign --identifier com.maxagenthq.maxhq-speech "$macos/maxhq-speech"
 	fi
-	for lib in "$speech_engine"/lib/*.dylib; do add_library "$lib"; done
-	rm -rf "$resources/speech"
+	for lib in "$speech"/lib/*.dylib; do add_library "$lib"; done
 	mkdir -p "$resources/speech"
-	cp "$speech_engine"/*.gguf "$resources/speech/"
-	cp -R "$speech_engine/licenses" "$resources/speech/licenses"
+	cp "$speech"/*.gguf "$resources/speech/"
+	cp -R "$speech/licenses" "$resources/speech/licenses"
 }
 
 assemble() {
 	[ -d "$app" ] || die "$app doesn't exist; run the build phase first"
-	for bin in maxd maxd-vm maxhq-speech; do
+	for bin in maxd maxd-vm; do
 		[ -f "$target_dir/release/$bin" ] || die "$target_dir/release/$bin doesn't exist; run the build phase first"
 	done
-	# Nothing gets our signature but the bytes the engine's makers released.
-	node "$RELEASE/speech-engine.mjs" check --target "$mac_target" --out "$speech_engine"
+	if [ "$arch" = aarch64 ]; then
+		[ -f "$speech/maxhq-speech" ] || die "$speech/maxhq-speech doesn't exist; run the build phase first"
+		# Nothing gets our signature but the bytes the engine's makers released.
+		node "$RELEASE/speech-engine.mjs" check --target "$mac_target" --out "$speech"
+	fi
 	ready_to_sign
 	macos=$app/Contents/MacOS
 	resources=$app/Contents/Resources
@@ -277,9 +288,9 @@ assemble() {
 	sign_code com.maxagenthq.maxd-vm \
 		--entitlements "$ROOT/crates/vm/maxd-vm.entitlements" "$macos/maxd-vm"
 	# Each part that brings libraries adds its own after this.
-	rm -rf "$frameworks"
+	rm -rf "$frameworks" "$resources/speech" "$macos/maxhq-speech"
 	mkdir -p "$frameworks"
-	add_speech
+	if [ "$arch" = aarch64 ]; then add_speech; fi
 
 	set -- "maxd-$mac_target=$macos/maxd"
 	rm -f "$resources"/maxd-*-unknown-linux-musl "$resources/SHA256SUMS"

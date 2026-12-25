@@ -10,7 +10,9 @@
 # The bundle folder is target/<triple>/debug/bundle or
 # target/<triple>/release/bundle, holding deb/, rpm/ and appimage/. Each
 # package must carry maxd and name WebKitGTK 4.1 and the SSH client, which
-# the app needs to reach other devices. Tauri adds WebKitGTK and GTK itself,
+# the app needs to reach other devices. The app must not need ALSA's
+# library, which nothing on Linux uses: without it installed, the app
+# wouldn't start at all. Tauri adds WebKitGTK and GTK itself,
 # as a deb package and as the libraries an rpm needs, so
 # tauri.linux.conf.json names only the SSH client.
 # The desktop entry must be MaxHQ.desktop, the name the dock's launcher count
@@ -50,6 +52,11 @@ files="$(dpkg-deb --fsys-tarfile "${deb[0]}" | tar -t | sed -E 's#^\.?/##')"
 echo "deb programs:"
 grep '^usr/bin/' <<<"$files" || true
 grep -qx 'usr/bin/maxd' <<<"$files" || die "The .deb has no maxd."
+app="$(mktemp)"
+dpkg-deb --fsys-tarfile "${deb[0]}" | tar -xO --wildcards '*usr/bin/maxhq-desktop' >"$app"
+needed="$(readelf -d "$app" | grep NEEDED)" || die "Can't read what the app links."
+rm -f "$app"
+! grep -q libasound <<<"$needed" || die "The app links libasound."
 grep -qx 'usr/share/applications/MaxHQ.desktop' <<<"$files" ||
 	die "The .deb has no MaxHQ.desktop."
 entry="$(dpkg-deb --fsys-tarfile "${deb[0]}" |

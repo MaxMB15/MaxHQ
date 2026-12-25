@@ -248,9 +248,9 @@ jobs:
     permissions:
       contents: read
 
-  # One build for each Mac CPU: maxd, maxd-vm, maxhq-speech and the unsigned
-  # app. It gets no secret and no token it could write with, and hands the
-  # build to sign-macos as an artifact.
+  # One build for each Mac CPU: maxd, maxd-vm, the unsigned app, and on Apple
+  # silicon maxhq-speech. It gets no secret and no token it could write with,
+  # and hands the build to sign-macos as an artifact.
   build-macos:
     name: build-macos (${{ matrix.arch }})
     needs: [prepare-release]
@@ -280,7 +280,7 @@ jobs:
       - name: Install Rust
         uses: ./.github/actions/setup-rust
 
-      - name: Build maxd, maxd-vm, maxhq-speech and the app
+      - name: Build maxd, maxd-vm and the app
         env:
           # Where the app looks for its updates, written in at build time.
           MAXHQ_RELEASES_REPO: ${{ github.repository }}
@@ -302,7 +302,7 @@ jobs:
         run: |
           COPYFILE_DISABLE=1 tar -cf macos-build.tar -C target \
             release/bundle/macos/MaxHQ.app release/maxd release/maxd-vm \
-            release/maxhq-speech release/speech-engine
+            release/speech
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -378,7 +378,7 @@ jobs:
           path: ${{ runner.temp }}/download
 
       # Outside the checkout, so nothing in the build can replace a script
-      # this job runs. Only the five paths are taken, and tar refuses names
+      # this job runs. Only the four paths are taken, and tar refuses names
       # with .. in them and writes through no symlink.
       - name: Unpack the build
         run: |
@@ -386,7 +386,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/build/target"
           tar -xf "$RUNNER_TEMP/download/macos-build.tar" -C "$RUNNER_TEMP/build/target" \
             release/bundle/macos/MaxHQ.app release/maxd release/maxd-vm \
-            release/maxhq-speech release/speech-engine
+            release/speech
           rm -rf "$RUNNER_TEMP/download"
 
       - name: Download the Linux maxd

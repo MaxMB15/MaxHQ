@@ -11,7 +11,7 @@
 // leaves in <dir>: lib/ with the libraries, their licenses in licenses/ and
 // the model. check fails unless lib/ and the model are still exactly what's
 // pinned. The signing job runs it first, so it never puts our signature on
-// anything else. Off the Mac, the app downloads the same files itself.
+// anything else. A dev build downloads the same files itself.
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";

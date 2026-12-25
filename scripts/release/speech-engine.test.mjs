@@ -9,7 +9,6 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { MACS } from "./bundles.mjs";
 import { buildFor, download, problemsIn, readPins, unpack, voiceName } from "./speech-engine.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "maxhq-speech-test-"));
@@ -38,13 +37,11 @@ const engine = () => {
 	return { archive: readFileSync(file), build, pins };
 };
 
-test("the pins have an engine for every Mac a release builds for", () => {
+test("the pins have an engine for the Mac app that carries one", () => {
 	const pins = readPins();
-	for (const { target } of Object.values(MACS)) {
-		const names = buildFor(pins, target).libraries.map(({ name }) => name);
-		assert.ok(names.includes("libtranscribe.dylib"), target);
-	}
-	assert.throws(() => buildFor(pins, "riscv64-apple-darwin"), /no speech engine/);
+	const names = buildFor(pins, "aarch64-apple-darwin").libraries.map(({ name }) => name);
+	assert.ok(names.includes("libtranscribe.dylib"));
+	assert.throws(() => buildFor(pins, "x86_64-apple-darwin"), /no speech engine/);
 	assert.match(voiceName(pins), /^silero.*\.gguf$/);
 });
 

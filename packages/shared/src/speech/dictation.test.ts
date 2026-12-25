@@ -25,11 +25,16 @@ const box = (text: string) => {
 	return { target, text: () => value };
 };
 
+/** Lets everything that's waiting go on. */
+const settle = () => new Promise((resolve) => setTimeout(resolve));
+
 const setUp = ({ started = "listening" as Started, send = false } = {}) => {
 	const calls: string[] = [];
 	let tell: (heard: Heard) => void = () => undefined;
 	let words: readonly string[] = [];
 	let time = 0;
+	// What the app answers next, for a test that makes it wait.
+	let answers: Promise<Started> | null = null;
 	const needsModel = vi.fn();
 	const noAccess = vi.fn();
 	const dictation = createDictation({
@@ -38,7 +43,7 @@ const setUp = ({ started = "listening" as Started, send = false } = {}) => {
 				calls.push("start");
 				words = wanted;
 				tell = listener;
-				return Promise.resolve(started);
+				return answers ?? Promise.resolve(started);
 			},
 			finish: () => {
 				calls.push("finish");
@@ -67,7 +72,19 @@ const setUp = ({ started = "listening" as Started, send = false } = {}) => {
 			time += 100;
 			dictation.release();
 			time += 1000;
-			await Promise.resolve();
+			await settle();
+		},
+		/** Makes the next start wait, and gives what answers it. */
+		hold: () => {
+			let answer: (started: Started) => void = () => undefined;
+			answers = new Promise((resolve) => {
+				answer = resolve;
+			});
+			return async (started: Started) => {
+				answers = null;
+				answer(started);
+				await settle();
+			};
 		},
 		wait: (ms: number) => {
 			time += ms;
@@ -116,9 +133,61 @@ describe("dictating into a box", () => {
 		wait(800);
 		dictation.release();
 		expect(at()).toBe("finishing");
-		await Promise.resolve();
+		await settle();
 		// Once for the release, and once more for a microphone that opened after it.
-		expect(calls).toEqual(["start", "finish", "finish"]);
+		expect(calls.filter((call) => call !== "start")).toEqual(["finish", "finish"]);
+	});
+
+	it("closes a microphone that opened after you canceled", async () => {
+		const { dictation, calls, at, click, hold } = setUp();
+		const { target } = box("|");
+		const answer = hold();
+		await click(target);
+		dictation.cancel();
+		expect(calls).toEqual(["start", "cancel"]);
+		// The app heard of the cancel before it knew of the recording.
+		await answer("listening");
+		expect(calls).toEqual(["start", "cancel", "cancel"]);
+		expect(at()).toBe("idle");
+	});
+
+	it("starts the next recording only once a canceled one is closed", async () => {
+		const { dictation, calls, at, click, hold } = setUp();
+		const { target } = box("|");
+		const answer = hold();
+		await click(target);
+		dictation.cancel();
+		await click(target);
+		expect(calls).toEqual(["start", "cancel"]);
+		await answer("listening");
+		expect(calls).toEqual(["start", "cancel", "cancel", "start"]);
+		expect(at()).toBe("listening");
+	});
+
+	it("goes back to rest when the app canceled it", async () => {
+		const { dictation, at, needsModel, noAccess, click } = setUp({ started: "canceled" });
+		const { target } = box("Typed |");
+		await click(target);
+		expect(at()).toBe("idle");
+		expect(dictation.view.getState().trouble).toBeNull();
+		expect(needsModel).not.toHaveBeenCalled();
+		expect(noAccess).not.toHaveBeenCalled();
+	});
+
+	it("keeps the words but never sends when it ended by itself", async () => {
+		for (const why of ["quiet", "out_of_sight", "too_long"] as const) {
+			const { dictation, tell, at, click } = setUp({ send: true });
+			const { target, text } = box("|");
+			await click(target);
+			tell({ kind: "stopped", why });
+			expect(at()).toBe("finishing");
+			tell({ kind: "done", text: "Push it." });
+			expect(text()).toBe("Push it.|");
+			expect(target.send).not.toHaveBeenCalled();
+			expect(dictation.view.getState().stopped).toBe(why);
+			await click(target);
+			expect(dictation.view.getState().stopped).toBeNull();
+		}
 	});
 
 	it("sends only when you ask it to", async () => {
@@ -135,8 +204,6 @@ describe("dictating into a box", () => {
 		const setting = setUp({ send: true });
 		const second = box("|");
 		await setting.click(second.target);
-		setting.tell({ kind: "quiet" });
-		expect(setting.at()).toBe("finishing");
 		setting.tell({ kind: "done", text: "" });
 		expect(second.target.send).not.toHaveBeenCalled();
 		await setting.click(second.target);

@@ -29,8 +29,8 @@ export type RecordingEvent =
 	| { readonly type: "press"; readonly now: number }
 	| { readonly type: "release"; readonly now: number }
 	| { readonly type: "text"; readonly settled: string; readonly live: string }
-	/** Nobody spoke for as long as Settings allows, so the microphone closed. */
-	| { readonly type: "quiet" }
+	/** The app closed the microphone by itself. */
+	| { readonly type: "stopped" }
 	| { readonly type: "cancel" }
 	/** It's over: its text landed, or it failed. */
 	| { readonly type: "over" };
@@ -66,7 +66,7 @@ export const nextRecording = (
 			return event.now - recording.heldSince >= HOLD
 				? [finishing, "finish"]
 				: [{ ...recording, heldSince: null }, null];
-		case "quiet":
+		case "stopped":
 			return [finishing, null];
 	}
 };

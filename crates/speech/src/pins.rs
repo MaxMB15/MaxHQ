@@ -235,7 +235,6 @@ mod tests {
     fn each_kind_of_computer_gets_its_own_engine() {
         for (os, arch, library) in [
             ("macos", "aarch64", "libtranscribe.dylib"),
-            ("macos", "x86_64", "libtranscribe.dylib"),
             ("linux", "x86_64", "libtranscribe.so"),
             ("linux", "aarch64", "libtranscribe.so"),
             ("windows", "x86_64", "transcribe.dll"),
@@ -243,6 +242,9 @@ mod tests {
             let build = build_for(os, arch).unwrap();
             assert!(build.libraries.iter().any(|found| found.name == library));
         }
+        // On the processor alone, a sentence would take longer to write
+        // down than to say, so an Intel Mac has none.
+        assert!(build_for("macos", "x86_64").is_none());
         assert!(build_for("windows", "aarch64").is_none());
         assert!(build_for("ios", "aarch64").is_none());
     }

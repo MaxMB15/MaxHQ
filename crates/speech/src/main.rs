@@ -12,6 +12,7 @@ use std::sync::mpsc;
 
 use maxhq_speech::dictation::Dictation;
 use maxhq_speech::engine;
+use maxhq_speech::sandbox;
 use maxhq_speech::wire::{read_frame, Ask, Frame, Said};
 
 fn main() -> ExitCode {
@@ -44,7 +45,9 @@ fn main() -> ExitCode {
         eprintln!("maxhq-speech is part of MaxHQ and does nothing on its own");
         return ExitCode::FAILURE;
     };
-    let mut dictation = match engine::load(&load) {
+    // From here on it reads what may be somebody else's file.
+    let loaded = sandbox::shut_in(&load).and_then(|()| engine::load(&load));
+    let mut dictation = match loaded {
         Ok((ears, voice, loaded)) => {
             say(&Said::Loaded(loaded));
             Dictation::new(ears, voice)

@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::files::Files;
-use crate::find::{self, Check, FoundSpeechModel};
+use crate::find::{self, FoundSpeechModel};
 use crate::helper::{Heard, Helper};
 use crate::pins;
 use crate::resample::level;
@@ -38,6 +38,9 @@ pub struct SpeechPrefs {
     pub on: bool,
     /// The model's file, once you picked one.
     pub model: Option<PathBuf>,
+    /// The file's SHA-256 when it was picked, for one the size of a model
+    /// MaxHQ knows. Only this makes it that model.
+    pub model_hash: Option<String>,
     /// The microphone's name, or none for the system's own choice.
     pub microphone: Option<String>,
     /// The language you speak, or none to leave it to the model.
@@ -58,6 +61,7 @@ impl Default for SpeechPrefs {
         Self {
             on: true,
             model: None,
+            model_hash: None,
             microphone: None,
             language: None,
             words: Vec::new(),
@@ -89,6 +93,8 @@ pub struct SpeechState {
     /// Whether there's an engine for this computer at all, and the helper
     /// that runs it.
     pub supported: bool,
+    /// Whether this is an Intel Mac, whose Settings say why it has none.
+    pub intel_mac: bool,
     /// The settings.
     pub prefs: SpeechPrefs,
     /// The model in use, or none until you pick one.
@@ -159,9 +165,12 @@ pub enum DictationEvent {
         /// The words after them, which may still change.
         live: String,
     },
-    /// Nobody has spoken for as long as Settings allows, so the recording
-    /// ends. Its text follows.
-    Quiet,
+    /// The recording ends by itself, and the microphone is off. Its text
+    /// follows, and nothing sends it.
+    Stopped {
+        /// Why.
+        why: StopReason,
+    },
     /// It's over, with its text, which is empty when nobody spoke.
     Done {
         /// The text.
@@ -172,6 +181,19 @@ pub enum DictationEvent {
         /// Why, in words.
         reason: String,
     },
+}
+
+/// Why a recording ended by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum StopReason {
+    /// Nobody has spoken for as long as Settings allows.
+    Quiet,
+    /// You couldn't see that the microphone was on: the screen locked, the
+    /// computer slept, or the window was hidden, covered or stuck.
+    OutOfSight,
+    /// It was as long as a recording may be.
+    TooLong,
 }
 
 /// Told what a recording tells.
@@ -189,6 +211,8 @@ pub struct Setup {
     pub files: Files,
     /// The helper's program.
     pub helper: PathBuf,
+    /// Whether this build of the app offers speech to text at all.
+    pub here: bool,
     /// The settings as saved.
     pub prefs: SpeechPrefs,
     /// Saves them.
@@ -206,6 +230,7 @@ pub struct Speech {
     me: Weak<Self>,
     files: Files,
     program: PathBuf,
+    here: bool,
     save: Save,
     changed: Changed,
     client: reqwest::Client,
@@ -247,11 +272,12 @@ impl Speech {
             .prefs
             .model
             .as_deref()
-            .map(|path| in_use(&setup.files, path));
+            .map(|path| in_use(&setup.files, path, setup.prefs.model_hash.as_deref()));
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
             files: setup.files,
             program: setup.helper,
+            here: setup.here,
             save: setup.save,
             changed: setup.changed,
             client: setup.client,
@@ -273,11 +299,45 @@ impl Speech {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Whether speech to text works on this computer: this build offers it,
+    /// there's an engine for the processor, and the helper came along.
+    fn supported(&self) -> bool {
+        self.here && pins::engine().is_some() && self.program.is_file()
+    }
+
+    /// Refuses where [`Speech::supported`] says no, so nothing downloads a
+    /// model no helper could run.
+    fn only_here(&self) -> Result<(), String> {
+        if self.supported() {
+            Ok(())
+        } else {
+            Err("Speech to text isn't available on this computer yet.".to_owned())
+        }
+    }
+
+    /// Whether there's a model to record with.
+    pub fn has_model(&self) -> Result<bool, String> {
+        self.only_here()?;
+        let mut inner = self.lock();
+        let Some(model) = &mut inner.model else {
+            return Ok(false);
+        };
+        if model.found.is_some() && model.path.is_file() {
+            return Ok(true);
+        }
+        // It went since it was picked, which the dialog says.
+        model.found = None;
+        drop(inner);
+        self.publish();
+        Ok(false)
+    }
+
     /// How it stands.
     pub fn state(&self) -> SpeechState {
         let inner = self.lock();
         SpeechState {
-            supported: pins::engine().is_some() && self.program.is_file(),
+            supported: self.supported(),
+            intel_mac: cfg!(all(target_os = "macos", target_arch = "x86_64")),
             prefs: inner.prefs.clone(),
             model: inner.model.clone(),
             download: inner.download.clone(),
@@ -290,7 +350,7 @@ impl Speech {
 
     /// The models MaxHQ can download, the recommended one first.
     pub fn offers(&self) -> Vec<SpeechOffer> {
-        if pins::engine().is_none() {
+        if !self.supported() {
             return Vec::new();
         }
         pins::pins()
@@ -315,8 +375,11 @@ impl Speech {
         (self.save)(&prefs)?;
         {
             let mut inner = self.lock();
-            if inner.prefs.model != prefs.model {
-                inner.model = prefs.model.as_deref().map(|path| in_use(&self.files, path));
+            if inner.prefs.model != prefs.model || inner.prefs.model_hash != prefs.model_hash {
+                inner.model = prefs
+                    .model
+                    .as_deref()
+                    .map(|path| in_use(&self.files, path, prefs.model_hash.as_deref()));
             }
             inner.prefs = prefs;
             if !inner.prefs.on && inner.recording.is_none() {
@@ -363,6 +426,7 @@ impl Speech {
         wanted: Option<(&str, &'static pins::Pin)>,
         path: PathBuf,
     ) -> Result<(), String> {
+        self.only_here()?;
         let me = self.me.upgrade().ok_or("MaxHQ is closing.")?;
         let model = wanted.map(|(id, _)| id.to_owned());
         let pin = wanted.map(|(_, pin)| pin);
@@ -403,10 +467,15 @@ impl Speech {
                 None => return Ok(()),
             }
         }
+        let hashing = path.clone();
+        let hash = tokio::task::spawn_blocking(move || find::known_hash(&hashing))
+            .await
+            .map_err(|err| err.to_string())?;
         self.try_out(&path).await?;
         let prefs = SpeechPrefs {
             on: true,
             model: Some(path),
+            model_hash: hash,
             ..self.lock().prefs.clone()
         };
         self.set_prefs(prefs)
@@ -477,6 +546,7 @@ impl Speech {
             inner.download = None;
             let prefs = SpeechPrefs {
                 model: None,
+                model_hash: None,
                 ..inner.prefs.clone()
             };
             (prefs, inner.downloading.clone())
@@ -508,6 +578,7 @@ impl Speech {
     /// `tell` hears about it until it's over. Audio comes through
     /// [`Speech::audio`].
     pub fn start(&self, words: Vec<String>, tell: Tell) -> Result<u32, String> {
+        self.only_here()?;
         let mut inner = self.lock();
         let model = inner
             .prefs
@@ -639,7 +710,8 @@ impl Speech {
                 if let Some(running) = &inner.helper {
                     running.helper.ask(&Ask::Finish);
                 }
-                (DictationEvent::Quiet, false)
+                let why = StopReason::Quiet;
+                (DictationEvent::Stopped { why }, false)
             }
             Heard::Said(Said::Done { run, text }) if inner.is(run) => {
                 (DictationEvent::Done { text }, true)
@@ -722,11 +794,11 @@ impl Inner {
 /// What the dialog calls the folder MaxHQ downloads to.
 const OURS: &str = "MaxHQ";
 
-/// What the picked file is, from its header.
-fn in_use(files: &Files, path: &Path) -> SpeechModelInUse {
+/// What the picked file is, from its header and the hash it had then.
+fn in_use(files: &Files, path: &Path, hash: Option<&str>) -> SpeechModelInUse {
     let downloaded = files.owns(path);
     SpeechModelInUse {
-        found: find::recognize(path, if downloaded { OURS } else { "" }, Check::Name),
+        found: find::describe(path, if downloaded { OURS } else { "" }, hash),
         path: path.to_owned(),
         downloaded,
     }

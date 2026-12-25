@@ -34,7 +34,8 @@ tokio.workspace = true
 tracing.workspace = true
 cpal = { workspace = true, optional = true }
 
-# Tells macOS that somebody waits for the helper.
+# Tells macOS that somebody waits for the helper, and finds the folder of
+# compiled graphics programs its sandbox leaves open.
 [target.'cfg(target_os = "macos")'.dependencies]
 libc.workspace = true
 

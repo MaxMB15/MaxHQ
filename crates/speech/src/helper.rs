@@ -20,6 +20,10 @@ use crate::wire::{write_ask, write_audio, Ask, Load, Said};
 /// tenth of a second, unless its graphics driver hangs.
 const GRACE: Duration = Duration::from_millis(if cfg!(test) { 500 } else { 5_000 });
 
+/// The environment the helper gets: where home and the temporary folder
+/// are, and what Windows needs to start any program.
+const KEPT: [&str; 5] = ["HOME", "TMPDIR", "SystemRoot", "TEMP", "TMP"];
+
 /// What the helper told, or that it's gone.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Heard {
@@ -43,6 +47,14 @@ impl Helper {
         heard: impl Fn(Heard) + Send + 'static,
     ) -> std::io::Result<Self> {
         let mut command = Command::new(program);
+        // The engine reads settings from the environment, such as one more
+        // library to load and a folder to write its work to.
+        command.env_clear();
+        for name in KEPT {
+            if let Some(value) = std::env::var_os(name) {
+                command.env(name, value);
+            }
+        }
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -135,7 +147,7 @@ async fn follow(mut child: Child, end: oneshot::Receiver<()>, heard: impl Fn(Hea
 }
 
 #[cfg(all(test, unix))]
-mod tests {
+pub mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
 
@@ -146,7 +158,7 @@ mod tests {
     const PATIENCE: Duration = Duration::from_secs(60);
 
     /// A helper that's a shell script.
-    fn script(dir: &Scratch, text: &str) -> PathBuf {
+    pub fn script(dir: &Scratch, text: &str) -> PathBuf {
         let path = dir.path().join("helper");
         std::fs::write(&path, format!("#!/bin/sh\n{text}\n")).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -180,6 +192,21 @@ echo '{"said":"tried"}'; echo nonsense; echo '{"said":"quiet","run":4}'; exit 3"
         assert_eq!(told.recv().await, Some(Heard::Said(Said::Quiet { run: 4 })));
         assert_eq!(told.recv().await, Some(Heard::Gone));
         assert_eq!(told.recv().await, None);
+    }
+
+    #[tokio::test]
+    async fn the_helper_gets_no_environment_but_what_it_needs() {
+        let dir = Scratch::new();
+        // Cargo sets it for every test, as anybody could set the engine's.
+        assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
+        let program = script(
+            &dir,
+            r#"echo "{\"said\":\"failed\",\"run\":0,\"reason\":\"[$CARGO_MANIFEST_DIR] [${HOME:+home}]\"}""#,
+        );
+        let (_helper, mut told) = start(&program);
+        let reason = "[] [home]".to_owned();
+        let said = Said::Failed { run: 0, reason };
+        assert_eq!(told.recv().await, Some(Heard::Said(said)));
     }
 
     #[tokio::test]

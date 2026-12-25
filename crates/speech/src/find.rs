@@ -81,7 +81,7 @@ pub fn look(places: &[Place]) -> Vec<FoundSpeechModel> {
         let mut files = Vec::new();
         walk(&place.dir, DEPTH, &mut left, &mut files);
         for path in files {
-            let Some(model) = recognize(&path, place.name, Check::Hash) else {
+            let Some(model) = recognize(&path, place.name) else {
                 continue;
             };
             // The cache links one file under several names.
@@ -104,57 +104,50 @@ pub fn look(places: &[Place]) -> Vec<FoundSpeechModel> {
     found
 }
 
-/// How sure [`recognize`] is about a known model.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Check {
-    /// By its SHA-256, which takes up to a second.
-    Hash,
-    /// By its size and the name it gives, for showing a file that was
-    /// checked when it was picked.
-    Name,
+/// What the file at `path` is, when it's a speech model. A file the size of
+/// one MaxHQ knows is hashed, which takes up to a second.
+pub fn recognize(path: &Path, place: &str) -> Option<FoundSpeechModel> {
+    describe(path, place, known_hash(path).as_deref())
 }
 
-/// What the file at `path` is, when it's a speech model.
-pub fn recognize(path: &Path, place: &str, check: Check) -> Option<FoundSpeechModel> {
-    let about = gguf::read(path).ok()?;
+/// The SHA-256 of a file the size of a model MaxHQ knows. No other size can
+/// be one, so any other gives none.
+pub fn known_hash(path: &Path) -> Option<String> {
     let bytes = std::fs::metadata(path).ok()?.len();
-    let known = known(path, bytes, check, about.name.as_deref());
+    pins::pins()
+        .models
+        .iter()
+        .flat_map(|model| &model.files)
+        .any(|file| file.pin.bytes == bytes)
+        .then(|| pins::sha256(path).ok())
+        .flatten()
+}
+
+/// What the file at `path` is, when it's a speech model. It's one MaxHQ
+/// knows only when `hash`, its SHA-256, says so. Any other goes by the name
+/// of its file, since what it calls itself could be anything.
+pub fn describe(path: &Path, place: &str, hash: Option<&str>) -> Option<FoundSpeechModel> {
+    let about = gguf::read(path).ok()?;
+    let known = pins::pins()
+        .models
+        .iter()
+        .flat_map(|model| model.files.iter().map(move |file| (model, file)))
+        .find(|(_, file)| Some(file.pin.sha256.as_str()) == hash);
     Some(FoundSpeechModel {
-        name: known
-            .map(|(model, _)| model.name.clone())
-            .or(about.name)
-            .unwrap_or_else(|| {
+        name: known.map_or_else(
+            || {
                 let stem = path.file_stem().unwrap_or_default();
                 stem.to_string_lossy().into_owned()
-            }),
+            },
+            |(model, _)| model.name.clone(),
+        ),
         model: known.map(|(model, _)| model.id.clone()),
         quant: known.map(|(_, file)| file.quant.clone()),
         languages: known.map_or(about.languages, |(model, _)| model.languages.clone()),
         path: path.to_owned(),
-        bytes,
+        bytes: std::fs::metadata(path).ok()?.len(),
         place: place.to_owned(),
     })
-}
-
-/// The known file this is. Only a file of a known one's size is hashed.
-fn known(
-    path: &Path,
-    bytes: u64,
-    check: Check,
-    name: Option<&str>,
-) -> Option<(&'static pins::Model, &'static pins::File)> {
-    let mut sized = pins::pins()
-        .models
-        .iter()
-        .flat_map(|model| model.files.iter().map(move |file| (model, file)))
-        .filter(|(_, file)| file.pin.bytes == bytes)
-        .peekable();
-    sized.peek()?;
-    if check == Check::Name {
-        return sized.find(|(model, _)| Some(model.name.as_str()) == name);
-    }
-    let hash = pins::sha256(path).ok()?;
-    sized.find(|(_, file)| file.pin.sha256 == hash)
 }
 
 fn walk(dir: &Path, depth: usize, left: &mut usize, files: &mut Vec<PathBuf>) {
@@ -209,17 +202,30 @@ mod tests {
         let home = Scratch::new();
         let places = places(home.path(), |_| None);
         let hub = &places[0].dir;
-        let file = "models--someone--model/snapshots/abc/model.gguf";
-        write(&hub.join(file), &speech("Zulu"));
+        let file = "models--someone--model/snapshots/abc/zulu.gguf";
+        write(&hub.join(file), &speech("Parakeet Unified EN 0.6B"));
         write(&hub.join("models--a--chat/snapshots/1/chat.gguf"), b"GGUF");
         write(&places[1].dir.join("alpha.GGUF"), &speech("Alpha"));
         write(&places[1].dir.join("notes.txt"), &speech("Notes"));
         let found = look(&places);
         let names: Vec<_> = found.iter().map(|f| (&*f.name, &*f.place)).collect();
-        assert_eq!(names, [("Alpha", "Handy"), ("Zulu", "Hugging Face cache")]);
+        assert_eq!(names, [("alpha", "Handy"), ("zulu", "Hugging Face cache")]);
         assert_eq!(found[1].path, hub.join(file));
         assert_eq!(found[1].model, None);
         assert_eq!(found[1].languages, ["en"]);
+    }
+
+    #[test]
+    fn only_its_hash_makes_a_file_one_maxhq_knows() {
+        let home = Scratch::new();
+        let path = home.path().join("gift.gguf");
+        write(&path, &speech("Parakeet Unified EN 0.6B"));
+        let pin = &pins::model(pins::RECOMMENDED).unwrap().files[0].pin;
+        let gift = describe(&path, "", Some("0123")).unwrap();
+        assert_eq!((gift.name.as_str(), gift.model), ("gift", None));
+        let real = describe(&path, "", Some(&pin.sha256)).unwrap();
+        assert_eq!(real.name, "Parakeet Unified EN 0.6B");
+        assert_eq!(real.model.as_deref(), Some(pins::RECOMMENDED));
     }
 
     #[cfg(unix)]

@@ -43,10 +43,10 @@ describe("a recording", () => {
 		expect(asks).toEqual(["start", "finish"]);
 	});
 
-	it("ends by itself when nobody speaks, and is forgotten when you cancel", () => {
-		const quiet = play(press(0), release(100), { type: "quiet" });
-		expect(quiet.recording.at).toBe("finishing");
-		expect(quiet.asks).toEqual(["start"]);
+	it("ends when the app stops it, and is forgotten when you cancel", () => {
+		const stopped = play(press(0), release(100), { type: "stopped" });
+		expect(stopped.recording.at).toBe("finishing");
+		expect(stopped.asks).toEqual(["start"]);
 		const canceled = play(press(0), release(100), { type: "cancel" });
 		expect(canceled).toEqual({ recording: IDLE, asks: ["start", "cancel"] });
 	});
@@ -64,7 +64,7 @@ describe("a recording", () => {
 		const late: RecordingEvent[] = [
 			release(1),
 			{ type: "text", settled: "", live: "late" },
-			{ type: "quiet" },
+			{ type: "stopped" },
 			{ type: "over" },
 			{ type: "cancel" },
 		];

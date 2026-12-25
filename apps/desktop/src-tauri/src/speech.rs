@@ -2,20 +2,19 @@
 // Copyright (c) 2026 Max Boksem
 
 //! Speech to text for the window: the commands behind the microphone
-//! button, its dialog and its settings. The microphone is open only while
-//! a recording is on. It closes when the recording ends for any reason,
-//! and when the page that started it reloads or closes.
+//! button, its dialog and its settings. The [`Recorder`] owns the
+//! microphone, and says when it's on.
 
 mod access;
+mod room;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
 
 use maxhq_app::App;
 use maxhq_speech::files::{self, Bundled, Files};
 use maxhq_speech::find::FoundSpeechModel;
-use maxhq_speech::mic::{self, Mic, Sound};
+use maxhq_speech::recorder::{DictationStart, Pace, Recorder};
 use maxhq_speech::service::{
     DictationEvent, Setup, Speech, SpeechOffer, SpeechPrefs, SpeechState, Tell,
 };
@@ -23,41 +22,51 @@ use maxhq_speech::wire;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::ipc::Channel;
+use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{AppHandle, Manager, State, Webview, Window};
 use tauri_plugin_dialog::DialogExt;
 use tauri_specta::Event;
 
 use crate::native::NativeError;
 
+use room::Computer;
+
 pub use access::MicrophoneAccess;
 
 /// The setting speech to text is saved under.
 const SETTING: &str = "speech";
 
-/// How long the microphone stays open after you stop, since people press
-/// the button on their last word.
-const LAST_WORD: Duration = Duration::from_millis(150);
+/// Whether this build offers speech to text. An Intel Mac would take longer
+/// to write a sentence down than you to say it, and Windows and Linux carry
+/// no helper yet.
+const HERE: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+
+/// The answer to a page that asks for `kind`. It gets no microphone,
+/// camera or screen: only the [`Recorder`] records, which shows that it's
+/// on. MaxHQ has the system's leave for the microphone, so without this a
+/// script in the page would have it too.
+pub fn page_permission(kind: PermissionKind) -> PermissionResponse {
+    match kind {
+        PermissionKind::Microphone | PermissionKind::Camera | PermissionKind::DisplayCapture => {
+            tracing::warn!(?kind, "kept a recording from the page");
+            PermissionResponse::Deny
+        }
+        _ => PermissionResponse::Default,
+    }
+}
 
 /// Sent when speech to text changes: its settings, its model or its
 /// download.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, Event)]
 pub struct SpeechChanged(pub SpeechState);
 
-/// Speech to text and the microphone while it's open.
+/// Speech to text, and the one recording there can be.
 pub struct Dictating {
     speech: Arc<Speech>,
-    open: Arc<Mutex<Option<Open>>>,
+    recorder: Arc<Recorder<Computer>>,
     /// The files the last look found, which are the only ones the page can
     /// pick by path.
     found: Mutex<Vec<PathBuf>>,
-}
-
-struct Open {
-    run: u32,
-    /// The window that dictates.
-    window: String,
-    /// The microphone, once it opened.
-    mic: Option<Mic>,
 }
 
 fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -71,18 +80,6 @@ pub struct SpeechChoices {
     pub found: Vec<FoundSpeechModel>,
     /// Models MaxHQ can download.
     pub offers: Vec<SpeechOffer>,
-}
-
-/// How a recording started, or why it didn't.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "snake_case")]
-pub enum DictationStart {
-    /// The microphone is open.
-    Listening,
-    /// There's no model yet, so the dialog shows.
-    NeedsModel,
-    /// The system doesn't let MaxHQ use the microphone.
-    NoAccess,
 }
 
 /// Starts speech to text for the app, which loads nothing until you
@@ -118,6 +115,7 @@ pub fn start(app: &AppHandle) {
     let speech = Speech::new(Setup {
         files: Files::new(home.join(files::DIR), Bundled::beside(&helper)),
         helper,
+        here: HERE,
         prefs,
         save: Box::new(move |prefs| {
             saving
@@ -136,8 +134,8 @@ pub fn start(app: &AppHandle) {
         runtime: tauri::async_runtime::handle().inner().clone(),
     });
     app.manage(Dictating {
+        recorder: Recorder::new(speech.clone(), Computer(app.clone()), Pace::default()),
         speech,
-        open: Arc::default(),
         found: Mutex::default(),
     });
 }
@@ -145,12 +143,7 @@ pub fn start(app: &AppHandle) {
 /// Forgets the recording of a window that reloads or closes.
 pub fn left(window: &str, app: &AppHandle) {
     if let Some(dictating) = app.try_state::<Dictating>() {
-        let mut open = lock(&dictating.open);
-        if open.as_ref().is_some_and(|open| open.window == window) {
-            *open = None;
-            drop(open);
-            dictating.speech.cancel();
-        }
+        dictating.recorder.left(window);
     }
 }
 
@@ -256,21 +249,28 @@ pub fn pause_speech_download(dictating: State<'_, Dictating>) {
 #[tauri::command]
 #[specta::specta]
 pub async fn remove_speech_model(dictating: State<'_, Dictating>) -> Result<(), NativeError> {
-    lock(&dictating.open).take();
+    dictating.recorder.cancel();
     dictating.speech.remove().await.map_err(NativeError::failed)
 }
 
-/// Changes the settings. The model stays the one that was picked.
+/// Changes the settings. The model stays the one that was picked, whatever
+/// the page sends.
 #[tauri::command]
 #[specta::specta]
 pub fn set_speech_prefs(
     dictating: State<'_, Dictating>,
     prefs: SpeechPrefs,
 ) -> Result<(), NativeError> {
-    let model = dictating.speech.state().prefs.model;
+    let SpeechPrefs {
+        model, model_hash, ..
+    } = dictating.speech.state().prefs;
     dictating
         .speech
-        .set_prefs(SpeechPrefs { model, ..prefs })
+        .set_prefs(SpeechPrefs {
+            model,
+            model_hash,
+            ..prefs
+        })
         .map_err(NativeError::failed)
 }
 
@@ -279,9 +279,12 @@ pub fn set_speech_prefs(
 #[tauri::command]
 #[specta::specta]
 pub async fn microphones() -> Result<Vec<String>, NativeError> {
-    tauri::async_runtime::spawn_blocking(mic::names)
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    return tauri::async_runtime::spawn_blocking(maxhq_speech::mic::names)
         .await
-        .map_err(NativeError::failed)
+        .map_err(NativeError::failed);
+    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+    Ok(Vec::new())
 }
 
 /// Whether the system lets MaxHQ use the microphone.
@@ -309,84 +312,48 @@ pub async fn start_dictation(
     words: Vec<String>,
     channel: Channel<DictationEvent>,
 ) -> Result<DictationStart, NativeError> {
-    let state = dictating.speech.state();
-    if state.model.and_then(|model| model.found).is_none() {
-        return Ok(DictationStart::NeedsModel);
-    }
-    if !access::ask().await {
-        return Ok(DictationStart::NoAccess);
-    }
-    dictating
-        .speech
-        .ready()
-        .await
-        .map_err(NativeError::failed)?;
-    let open = dictating.open.clone();
     let tell: Tell = Arc::new(move |event| {
-        // The recording ends itself on these, so the microphone is off by
-        // the time the page hears.
-        if !matches!(
-            event,
-            DictationEvent::Level { .. } | DictationEvent::Text { .. }
-        ) {
-            lock(&open).take();
-        }
         let _ = channel.send(event);
     });
-    let run = dictating
-        .speech
-        .start(words, tell)
-        .map_err(NativeError::failed)?;
-    *lock(&dictating.open) = Some(Open {
-        run,
-        window: webview.label().to_owned(),
-        mic: None,
-    });
-    let speech = dictating.speech.clone();
-    let opened = tauri::async_runtime::spawn_blocking(move || {
-        Mic::open(state.prefs.microphone, move |sound| match sound {
-            Sound::Heard(samples, level) => speech.audio(run, &samples, level),
-            Sound::Stopped(reason) => speech.microphone_stopped(run, &reason),
-        })
-    })
-    .await
-    .map_err(NativeError::failed)?;
-    match opened {
-        Ok(mic) => {
-            // Without a match it was canceled while the microphone opened,
-            // and dropping it closes it.
-            if let Some(open) = lock(&dictating.open).as_mut().filter(|on| on.run == run) {
-                open.mic = Some(mic);
-            }
-            Ok(DictationStart::Listening)
-        }
-        Err(error) => {
-            lock(&dictating.open).take();
-            dictating.speech.cancel();
-            Err(NativeError::failed(error))
-        }
-    }
+    dictating
+        .recorder
+        .start(webview.label(), words, tell)
+        .await
+        .map_err(NativeError::failed)
 }
 
 /// Ends the recording. Its text comes through its channel.
 #[tauri::command]
 #[specta::specta]
 pub async fn finish_dictation(dictating: State<'_, Dictating>) -> Result<(), NativeError> {
-    let run = lock(&dictating.open).as_ref().map(|open| open.run);
-    tokio::time::sleep(LAST_WORD).await;
-    let mut open = lock(&dictating.open);
-    if run.is_some() && open.as_ref().map(|open| open.run) == run {
-        *open = None;
-        drop(open);
-        dictating.speech.finish();
-    }
+    dictating.recorder.finish().await;
     Ok(())
 }
 
-/// Forgets the recording.
+/// Forgets the recording, also while it waits for the microphone.
 #[tauri::command]
 #[specta::specta]
 pub fn cancel_dictation(dictating: State<'_, Dictating>) {
-    lock(&dictating.open).take();
-    dictating.speech.cancel();
+    dictating.recorder.cancel();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_page_records_nothing_itself() {
+        for kind in [
+            PermissionKind::Microphone,
+            PermissionKind::Camera,
+            PermissionKind::DisplayCapture,
+        ] {
+            assert!(matches!(page_permission(kind), PermissionResponse::Deny));
+        }
+        // Pasting on Windows reads the clipboard.
+        assert!(matches!(
+            page_permission(PermissionKind::ClipboardRead),
+            PermissionResponse::Default
+        ));
+    }
 }

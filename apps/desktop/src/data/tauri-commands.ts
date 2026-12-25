@@ -255,7 +255,10 @@ export const commands = {
 	pauseSpeechDownload: () => __TAURI_INVOKE<void>("pause_speech_download"),
 	/**  Stops using the model and deletes what MaxHQ downloaded. */
 	removeSpeechModel: () => typedError<null, NativeError>(__TAURI_INVOKE("remove_speech_model")),
-	/**  Changes the settings. The model stays the one that was picked. */
+	/**
+	 *  Changes the settings. The model stays the one that was picked, whatever
+	 *  the page sends.
+	 */
 	setSpeechPrefs: (prefs: SpeechPrefs) => typedError<null, NativeError>(__TAURI_INVOKE("set_speech_prefs", { prefs })),
 	/**
 	 *  The names of this computer's microphones, the system's own choice
@@ -274,7 +277,7 @@ export const commands = {
 	startDictation: (words: string[], channel: Channel<DictationEvent>) => typedError<DictationStart, NativeError>(__TAURI_INVOKE("start_dictation", { words, channel })),
 	/**  Ends the recording. Its text comes through its channel. */
 	finishDictation: () => typedError<null, NativeError>(__TAURI_INVOKE("finish_dictation")),
-	/**  Forgets the recording. */
+	/**  Forgets the recording, also while it waits for the microphone. */
 	cancelDictation: () => __TAURI_INVOKE<void>("cancel_dictation"),
 	/**  This app's version, where its update stands and your settings for it. */
 	appUpdate: () => __TAURI_INVOKE<AppUpdate>("app_update"),

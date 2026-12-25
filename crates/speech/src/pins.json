@@ -33,32 +33,6 @@
 				]
 			},
 			{
-				"target": "x86_64-apple-darwin",
-				"archive": {
-					"url": "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/transcribe-native-0.6.0-macos-x86_64-cpu.tar.gz",
-					"bytes": 1913238,
-					"sha256": "0b5382a82b973c6d2bed58a6fb309af0eb863fc3296a220d5f548dc2c7c3967f"
-				},
-				"libraries": [
-					{
-						"name": "libggml-base.dylib",
-						"sha256": "3dc63037175c5b87ed9faecbfbc48bc1164db131c3188e8a655f3ec320b7fd5e"
-					},
-					{
-						"name": "libggml-cpu.dylib",
-						"sha256": "db56312997c88e106b06c042aea7b97b88f3e1de3a4f54d3ba6dcf4ba8b7da04"
-					},
-					{
-						"name": "libggml.dylib",
-						"sha256": "2b6e51d70fefc87644da70a1ebd0b538ec90ac24f617d7ddb3f0a798a9bd3b19"
-					},
-					{
-						"name": "libtranscribe.dylib",
-						"sha256": "db011aa87ed6c2d22d3d8425cf1c6e64894da40d232d84f544810a1006b04dfb"
-					}
-				]
-			},
-			{
 				"target": "x86_64-unknown-linux-gnu",
 				"archive": {
 					"url": "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/transcribe-native-0.6.0-linux-x86_64-cpu-vulkan.tar.gz",

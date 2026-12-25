@@ -7648,10 +7648,12 @@ settled: string;
 /**  The words after them, which may still change. */
 live: string } | 
 /**
- *  Nobody has spoken for as long as Settings allows, so the recording
- *  ends. Its text follows.
+ *  The recording ends by itself, and the microphone is off. Its text
+ *  follows, and nothing sends it.
  */
-{ kind: "quiet" } | 
+{ kind: "stopped"; 
+/**  Why. */
+why: StopReason } | 
 /**  It's over, with its text, which is empty when nobody spoke. */
 { kind: "done"; 
 /**  The text. */
@@ -7668,7 +7670,9 @@ export type DictationStart =
 /**  There's no model yet, so the dialog shows. */
 "needs_model" | 
 /**  The system doesn't let MaxHQ use the microphone. */
-"no_access";
+"no_access" | 
+/**  It was canceled, or let go of, before the microphone opened. */
+"canceled";
 
 /**  How a signature's digest is written. */
 export type DigestEncoding = 
@@ -16910,6 +16914,11 @@ export type SpeechPrefs = {
 	on: boolean,
 	/**  The model's file, once you picked one. */
 	model: string | null,
+	/**
+	 *  The file's SHA-256 when it was picked, for one the size of a model
+	 *  MaxHQ knows. Only this makes it that model.
+	 */
+	model_hash: string | null,
 	/**  The microphone's name, or none for the system's own choice. */
 	microphone: string | null,
 	/**  The language you speak, or none to leave it to the model. */
@@ -16934,6 +16943,8 @@ export type SpeechState = {
 	 *  that runs it.
 	 */
 	supported: boolean,
+	/**  Whether this is an Intel Mac, whose Settings say why it has none. */
+	intel_mac: boolean,
 	/**  The settings. */
 	prefs: SpeechPrefs,
 	/**  The model in use, or none until you pick one. */
@@ -16999,6 +17010,18 @@ export type SshIncludeState =
 { type: "declined"; alias: string; block: string } | 
 /**  No editor reaches the workspace now, with why. */
 { type: "unavailable"; reason: string };
+
+/**  Why a recording ended by itself. */
+export type StopReason = 
+/**  Nobody has spoken for as long as Settings allows. */
+"quiet" | 
+/**
+ *  You couldn't see that the microphone was on: the screen locked, the
+ *  computer slept, or the window was hidden, covered or stuck.
+ */
+"out_of_sight" | 
+/**  It was as long as a recording may be. */
+"too_long";
 
 /**  One connection through a forward. */
 export type StreamId = string;

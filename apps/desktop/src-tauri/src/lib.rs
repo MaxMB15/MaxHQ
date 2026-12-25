@@ -591,6 +591,7 @@ fn open_main_window(app: &tauri::App, stopped: bool) -> tauri::Result<()> {
             }
             false
         })
+        .on_permission_request(|_, kind| speech::page_permission(kind))
         .on_new_window(move |url, _| {
             if editors::page_link_allowed(url.as_str()) {
                 let opening = desktop.open_url(url.to_string());
