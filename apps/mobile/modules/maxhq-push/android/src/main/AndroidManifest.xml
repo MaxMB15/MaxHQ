@@ -5,7 +5,8 @@
      The app's config removes expo-notifications' own messaging service, so
      FCM hands every message to this one. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-  <!-- Keeps the phone awake while Deny answers from a notification. -->
+  <!-- Keeps the phone awake while Deny answers from a notification, or
+       while a message you just sent is still on its way. -->
   <uses-permission android:name="android.permission.WAKE_LOCK" />
 
   <application>
@@ -29,6 +30,10 @@
 
     <service
       android:name="dev.maxhq.push.DenyTask"
+      android:exported="false" />
+
+    <service
+      android:name="dev.maxhq.push.HoldTask"
       android:exported="false" />
   </application>
 </manifest>

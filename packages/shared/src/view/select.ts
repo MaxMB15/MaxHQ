@@ -14,6 +14,7 @@ import type {
 	Agent,
 	AgentId,
 	AttentionEvent,
+	DeviceId,
 	DeviceLink,
 	ModelChoice,
 	Network,
@@ -129,6 +130,10 @@ export const linkForDevice = (view: ViewState, device: string): DeviceLink | und
 	const links = all(view, "device_link").filter((l) => l.device === device && !l.claim);
 	return links.find((l) => l.state.state === "connected") ?? links[0];
 };
+
+/** Whether `device` answers now, over any of its links. */
+export const isConnected = (view: ViewState, device: DeviceId): boolean =>
+	linkForDevice(view, device)?.state.state === "connected";
 
 /** The name a device goes by in the sidebar: your name for its link, or its own. */
 export const deviceName = (view: ViewState, device: string): string =>

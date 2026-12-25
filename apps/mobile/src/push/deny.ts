@@ -20,7 +20,6 @@
 import { t } from "@maxhq/shared/i18n";
 
 import NetInfo from "@react-native-community/netinfo";
-import * as Notifications from "expo-notifications";
 import { AppRegistry, AppState } from "react-native";
 
 import { answerActionButton, isActionButton } from "@maxhq/shared/push/action-buttons";
@@ -30,7 +29,6 @@ import {
 	DENY_ACTION,
 	type PushTarget,
 	pushTarget,
-	targetPayload,
 	UNREACHED_TITLE,
 } from "@maxhq/shared/push/push";
 import { phoneNetworkOf } from "@maxhq/shared/status/phone-network";
@@ -39,8 +37,9 @@ import { connectView, createViewStore } from "@maxhq/shared/view/store";
 import { createSource } from "../data";
 import type { PhoneCalls } from "../data/native-source";
 import { OS } from "../platform";
+import { links } from "../platform/links";
 import type { Services } from "../services";
-import { PROMPT_CHANNEL } from "./channels";
+import { showNote } from "./note";
 
 /** The task's name, as DenyTask.kt starts it. */
 export const DENY_TASK = "MaxhqDeny";
@@ -62,16 +61,13 @@ const wakeLinks = async (phone: PhoneCalls) => {
 	if (kind) phone.networkChanged(kind);
 };
 
-/** Shows a note at once, on Android in the prompts' channel, that opens `target`. */
-const note = (target: PushTarget, body?: string) =>
-	Notifications.scheduleNotificationAsync({
-		content: {
-			title: t(UNREACHED_TITLE),
-			...(body ? { body } : {}),
-			data: targetPayload(target),
-		},
-		trigger: { channelId: PROMPT_CHANNEL },
-	});
+/** Lets the links go again after an answer in the background, as when the app leaves the screen. */
+const rest = (phone: PhoneCalls | null) => {
+	if (phone && AppState.currentState !== "active") links.rest((state) => phone.appState(state));
+};
+
+/** Says that an answer didn't go, in a note that opens `target`. */
+const note = (target: PushTarget, body?: string) => showNote(target, t(UNREACHED_TITLE), body);
 
 /**
  * Answers what `target` is about with the button `action`, through
@@ -90,14 +86,14 @@ export const answerInPlace = async (
 		const outcome = await rejectFromButton(target, source);
 		if (outcome.outcome === "unreached") await note(target);
 		if (outcome.outcome === "refused") await note(target, outcome.reason);
-		if (phone && AppState.currentState !== "active") phone.appState("background");
+		rest(phone);
 		return;
 	}
 	if (isActionButton(action)) {
 		const outcome = await answerActionButton(action, text, target, source, Date.now());
 		if (outcome.outcome === "unreached") await note(target);
 		if (outcome.outcome === "refused") await note(target, outcome.reason);
-		if (phone && AppState.currentState !== "active") phone.appState("background");
+		rest(phone);
 		return;
 	}
 	const inView = () => {
@@ -112,8 +108,7 @@ export const answerInPlace = async (
 		source.answer(id, answer)
 	);
 	if (outcome === "unreached") await note(target);
-	// Lets the links go again, as when the app leaves the screen.
-	if (phone && AppState.currentState !== "active") phone.appState("background");
+	rest(phone);
 };
 
 /**

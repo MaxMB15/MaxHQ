@@ -43,7 +43,7 @@ import type { Screens } from "../navigation";
 import { focusGate } from "../features/attention/run-gate-focus";
 import { type Services, useServices } from "../services";
 import { platform } from "../platform";
-import { withBackgroundTime } from "./background";
+import { withBackgroundTime } from "../platform/background";
 import { answersInPlace, pushCategories } from "./categories";
 import { makeChannels } from "./channels";
 import { pushOpens } from "./open-target";

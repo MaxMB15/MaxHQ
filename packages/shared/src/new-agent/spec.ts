@@ -55,7 +55,7 @@ import { formatClock, plural } from "../status/format";
 import type { Tone } from "../tasks/format";
 import { accountName, accountWindows, blockingWindow, type WindowView } from "../status/usage";
 import { all, type ViewState } from "../view/replica";
-import { deviceName, linkForDevice, modelsOf } from "../view/select";
+import { deviceName, isConnected, modelsOf } from "../view/select";
 import { isAgentWorktree, makesWorktrees, worktreesLast } from "../workspaces/worktrees";
 
 import { isAbsolutePath } from "../folders/path";
@@ -154,12 +154,9 @@ export const openingChoices = (view: ViewState, project: ProjectId | null): Choi
 	return projectOptions(view).length > 0 ? empty : { ...empty, place: "folder" };
 };
 
-const connected = (view: ViewState, device: DeviceId): boolean =>
-	linkForDevice(view, device)?.state.state === "connected";
-
 // Whether an agent could start on the device right now.
 const ready = (view: ViewState, device: DeviceId): boolean =>
-	connected(view, device) && all(view, "account").some((a) => a.device === device);
+	isConnected(view, device) && all(view, "account").some((a) => a.device === device);
 
 // A project's places, with the worktrees made for agents last, so none of
 // them is the default while there's another.
@@ -201,7 +198,7 @@ export const projectOptions = (view: ViewState): Option[] =>
 /** The project's checkouts, each on its device. */
 export const workspaceOptions = (view: ViewState, project: ProjectId): Option[] =>
 	workspacesOf(view, project).map((w) => {
-		const up = connected(view, w.device);
+		const up = isConnected(view, w.device);
 		return {
 			value: w.id,
 			label: deviceName(view, w.device),
@@ -214,7 +211,7 @@ export const workspaceOptions = (view: ViewState, project: ProjectId): Option[] 
 /** Every device the client knows, with the ones that aren't connected turned off. */
 export const deviceOptions = (view: ViewState): Option[] =>
 	all(view, "device")
-		.map((device) => ({ device, up: connected(view, device.id) }))
+		.map((device) => ({ device, up: isConnected(view, device.id) }))
 		.sort((a, b) => Number(b.up) - Number(a.up) || a.device.id.localeCompare(b.device.id))
 		.map(({ device, up }) => {
 			const name = deviceName(view, device.id);
@@ -355,7 +352,7 @@ const firstUsable = (options: readonly Option[]): string | undefined =>
 const folderDevice = (view: ViewState, wanted: DeviceId | null): DeviceId | null => {
 	if (wanted && view.tables.device.has(wanted)) return wanted;
 	const local = all(view, "device_link").find(
-		(l) => l.route.type === "local" && l.device && connected(view, l.device)
+		(l) => l.route.type === "local" && l.device && isConnected(view, l.device)
 	);
 	if (local?.device) return local.device;
 	return firstUsable(deviceOptions(view)) ?? null;
@@ -410,7 +407,7 @@ const wantedVendor = (view: ViewState, choices: Choices): Vendor | null => {
 export const balanceCandidates = (view: ViewState, choices: Choices): DeviceId[] => {
 	const vendor = wantedVendor(view, choices);
 	const fits = (device: DeviceId) =>
-		connected(view, device) &&
+		isConnected(view, device) &&
 		all(view, "account").some(
 			(a) => a.device === device && (vendor === null || a.vendor === vendor)
 		);
@@ -585,7 +582,7 @@ export const planStart = (
 	}
 	if (!r.device) return { ok: false, reason: t("Connect a device first") };
 	const name = deviceName(view, r.device);
-	if (!connected(view, r.device))
+	if (!isConnected(view, r.device))
 		return { ok: false, reason: t("{{name}} isn't connected", { name: name }) };
 	if (r.place === "folder" && !isAbsolutePath(r.path)) {
 		return { ok: false, reason: t("Type the folder's full path, starting with /") };

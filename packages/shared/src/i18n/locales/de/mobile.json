@@ -716,5 +716,17 @@
 	"Copy the details": "Details kopieren",
 	"{{at, number}} of {{total, number}}": "{{at, number}} von {{total, number}}",
 	"Previous file": "Vorherige Datei",
-	"Next file": "Nächste Datei"
+	"Next file": "Nächste Datei",
+	"Sends once {{device}} is connected": "Wird gesendet, sobald {{device}} verbunden ist",
+	"MaxHQ was closed before the message went, so it's still here. Send it again.": "MaxHQ wurde geschlossen, bevor die Nachricht rausging, sie steht also noch hier. Sende sie noch einmal.",
+	"Not sent: {{titles}}": "Nicht gesendet: {{titles}}",
+	"The phone closed MaxHQ's connection before the message went. It's still in the box.": "Das Telefon hat die Verbindung von MaxHQ geschlossen, bevor die Nachricht rausging. Sie steht noch im Eingabefeld.",
+	"Check what you sent: {{titles}}": "Prüfe, was du gesendet hast: {{titles}}",
+	"MaxHQ closed while the message was on its way. If it isn't in the conversation, send it again from the box.": "MaxHQ wurde geschlossen, während die Nachricht unterwegs war. Steht sie nicht im Gespräch, sende sie noch einmal aus dem Eingabefeld.",
+	"Your message didn't go": "Deine Nachricht ging nicht raus",
+	"{{agent}}: open MaxHQ to send it.": "{{agent}}: Öffne MaxHQ, um sie zu senden.",
+	"the messages on their way": "die Nachrichten, die unterwegs sind",
+	"This note isn't saved yet": "Diese Notiz ist noch nicht gespeichert",
+	"It saves once {{device}} is connected. If you leave now, you lose what you typed since the last save.": "Sie wird gespeichert, sobald {{device}} verbunden ist. Wenn du jetzt gehst, verlierst du, was du seit dem letzten Speichern getippt hast.",
+	"Leave without saving": "Ohne Speichern gehen"
 }

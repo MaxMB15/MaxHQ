@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { AgentId, AttachmentRef, DeviceId } from "@maxhq/shared/bindings";
 import { createStaging, type PickedFile } from "@maxhq/shared/composer/staging";
+import { RETRY_MS } from "@maxhq/shared/data/patience";
 import type { ActionResult, DataSource } from "@maxhq/shared/data/source";
 import { OBJECT_MARK } from "@maxhq/shared/pills/draft";
 import { createGitPills } from "@maxhq/shared/pills/git-pills";
@@ -101,6 +102,57 @@ const setupOf = (
 const words: PhoneDraft = { segments: [{ type: "text", text: "Fix the meter" }], loose: [] };
 
 describe("sendDraft", () => {
+	const DOWN: ActionResult = {
+		status: "error",
+		error: { kind: "not_connected", device: "devbox" },
+	};
+	const TOO_LATE = "MaxHQ was closed before the message went, so it's still here. Send it again.";
+
+	it("keeps a message whose photo wasn't in before the phone closed the app", async () => {
+		const source = phone();
+		// The photo's upload stands still, as it does once the links close.
+		source.stagePasted.mockReturnValue(new Promise(() => undefined));
+		const setup = setupOf(source, memory(), "auto");
+		const added = setup.staging.getState().addPicked(picked, false);
+		if (!("key" in added)) throw new Error("refused");
+		let close!: () => void;
+		let closed = false;
+		const when = new Promise<void>((resolve) => {
+			close = () => {
+				closed = true;
+				resolve();
+			};
+		});
+		const sent = sendDraft(
+			{ ...setup, keepOn: (rest) => rest({ happened: () => closed, when }) },
+			{ ...words, loose: [added.key] },
+			"queue"
+		);
+		close();
+		expect(await sent).toEqual({ sent: false, failure: TOO_LATE });
+		expect(source.sendInput).not.toHaveBeenCalled();
+	});
+
+	it("sends a message that never left again, once the link is back, but not a Send now", async () => {
+		vi.useFakeTimers();
+		try {
+			const source = phone();
+			source.sendInput.mockResolvedValueOnce(DOWN);
+			const sent = sendDraft(setupOf(source, memory(), "auto"), words, "queue");
+			await vi.advanceTimersByTimeAsync(RETRY_MS);
+			expect(await sent).toEqual({ sent: true, failure: null });
+			expect(source.sendInput).toHaveBeenCalledTimes(2);
+
+			const now = phone({ send: DOWN });
+			expect(
+				await sendDraft(setupOf(now, memory(), "auto"), words, "interrupt")
+			).toMatchObject({ sent: false });
+			expect(now.sendInput).toHaveBeenCalledTimes(1);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("sends in Auto once you say Use Auto, and asks once per install", async () => {
 		const source = phone();
 		const consent = memory();

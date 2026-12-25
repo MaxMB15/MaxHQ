@@ -31,7 +31,7 @@ import { noteLabel } from "../pills/label";
 import { formatWhen } from "../status/format";
 import { newestNotes, projectsWithNotes, reportsOf } from "./note-heads";
 import { all, type ViewState } from "./replica";
-import { deviceName, linkForDevice } from "./select";
+import { deviceName, isConnected, linkForDevice } from "./select";
 
 export { projectsWithNotes } from "./note-heads";
 
@@ -115,9 +115,6 @@ export type NotesReach =
 	/** Nowhere, since no device that holds them is connected. */
 	| { readonly device: null; readonly readOnly: true; readonly why: string };
 
-const connected = (view: ViewState, device: DeviceId): boolean =>
-	linkForDevice(view, device)?.state.state === "connected";
-
 /**
  * The device a client reads and writes a project's notes through: this
  * Mac's own `maxd` while it's connected, since it keeps a copy of every
@@ -128,14 +125,14 @@ const connected = (view: ViewState, device: DeviceId): boolean =>
 export const notesReach = (view: ViewState, project: ProjectId): NotesReach => {
 	const links = all(view, "device_link");
 	const here = links.find((l) => l.route.type === "local")?.device ?? null;
-	if (here && connected(view, here)) return { device: here, readOnly: false, why: null };
+	if (here && isConnected(view, here)) return { device: here, readOnly: false, why: null };
 	const holders = new Set(reportsOf(view, project).map((list) => list.device));
 	const other = links.find(
 		(l) =>
 			l.device !== null &&
 			l.device !== here &&
 			holders.has(l.device) &&
-			connected(view, l.device)
+			isConnected(view, l.device)
 	)?.device;
 	const mac = here
 		? t("This Mac's maxd isn't connected")
@@ -165,7 +162,7 @@ export const notesReach = (view: ViewState, project: ProjectId): NotesReach => {
  */
 export const remoteNotesReach = (view: ViewState, project: ProjectId): NotesReach => {
 	const up = all(view, "device_link").flatMap((l) =>
-		l.device !== null && connected(view, l.device) ? [l.device] : []
+		l.device !== null && isConnected(view, l.device) ? [l.device] : []
 	);
 	const holders = new Set(reportsOf(view, project).map((list) => list.device));
 	const homes = new Set(

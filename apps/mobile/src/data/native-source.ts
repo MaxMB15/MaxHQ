@@ -143,8 +143,11 @@ export type PhoneKey = {
 	readonly push_public: string;
 };
 
-/** Whether the app is on screen. */
-export type AppState = "active" | "background";
+/**
+ * Whether the app is on screen, or off it with its links kept, as something
+ * you sent is still on its way.
+ */
+export type AppState = "active" | "sending" | "background";
 
 /** Reads a reply. One that isn't JSON comes back as a failure. */
 export const readReply = <T>(json: string): Result<T> => {

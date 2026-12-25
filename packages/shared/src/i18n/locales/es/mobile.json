@@ -741,5 +741,17 @@
 	"Next file": "Archivo siguiente",
 	"{{devices}} stay, since another Mac lists them._windows_many": "{{devices}} se quedan, porque otro PC también los incluye.",
 	"{{devices}} stay, since another Mac lists them._linux_many": "{{devices}} se quedan, porque otro equipo también los incluye.",
-	"+{{count, number}} more_many": "+{{count, number}} más"
+	"+{{count, number}} more_many": "+{{count, number}} más",
+	"Sends once {{device}} is connected": "Se envía cuando {{device}} esté conectado",
+	"MaxHQ was closed before the message went, so it's still here. Send it again.": "MaxHQ se cerró antes de que saliera el mensaje, así que sigue aquí. Envíalo de nuevo.",
+	"Not sent: {{titles}}": "Sin enviar: {{titles}}",
+	"The phone closed MaxHQ's connection before the message went. It's still in the box.": "El teléfono cerró la conexión de MaxHQ antes de que saliera el mensaje. Sigue en el redactor.",
+	"Check what you sent: {{titles}}": "Comprueba lo que enviaste: {{titles}}",
+	"MaxHQ closed while the message was on its way. If it isn't in the conversation, send it again from the box.": "MaxHQ se cerró mientras el mensaje estaba en camino. Si no está en la conversación, envíalo de nuevo desde el redactor.",
+	"Your message didn't go": "Tu mensaje no salió",
+	"{{agent}}: open MaxHQ to send it.": "{{agent}}: abre MaxHQ para enviarlo.",
+	"the messages on their way": "los mensajes en camino",
+	"This note isn't saved yet": "Esta nota aún no está guardada",
+	"It saves once {{device}} is connected. If you leave now, you lose what you typed since the last save.": "Se guarda cuando {{device}} esté conectado. Si sales ahora, pierdes lo que escribiste desde la última vez que se guardó.",
+	"Leave without saving": "Salir sin guardar"
 }

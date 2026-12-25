@@ -232,6 +232,14 @@ describe("saveText", () => {
 		);
 		expect(saveText({ kind: "saved" }, true)).toBe("Read-only");
 	});
+
+	it("says a change isn't saved yet while its device is out of reach", () => {
+		expect(saveText({ kind: "saving" }, false, false)).toBe("Not saved yet");
+		expect(saveText({ kind: "failed", reason: "devbox isn't connected." }, false, false)).toBe(
+			"Not saved yet"
+		);
+		expect(saveText({ kind: "saved" }, false, false)).toBe("Saved");
+	});
 });
 
 describe("incomingText", () => {

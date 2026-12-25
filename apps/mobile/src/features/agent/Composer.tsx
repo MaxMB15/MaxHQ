@@ -40,6 +40,7 @@ import type {
 	SendMode,
 	TimelineItem,
 } from "@maxhq/shared/bindings";
+import { clearToSend } from "@maxhq/shared/composer/clear-to-send";
 import { agentCommands } from "@maxhq/shared/composer/commands";
 import { imageNote } from "@maxhq/shared/composer/images";
 import { type Rewound, takenBack, untouched } from "@maxhq/shared/composer/rewound";
@@ -63,9 +64,10 @@ import type { SentInput } from "@maxhq/shared/pills/sent";
 import type { TriggerKind } from "@maxhq/shared/pills/trigger";
 import { agreeToSend } from "@maxhq/shared/settings/auto-mode";
 import { notePillBlocked } from "@maxhq/shared/view/notes";
-import { modelsOf } from "@maxhq/shared/view/select";
+import { isConnected, modelsOf } from "@maxhq/shared/view/select";
 
 import type { Screens } from "../../navigation";
+import { whileLinked } from "../../platform/background";
 import { useServices, useSteadyView } from "../../services";
 import { color, font, size, TOUCH } from "../../theme";
 import { Button } from "../../ui/Button";
@@ -94,6 +96,7 @@ import { usePillField } from "../composer/PillField";
 import { PillLevels } from "../composer/PillLevels";
 import { heldFiles, withRewound } from "../composer/rewound";
 import { sendDraft } from "../composer/send";
+import { whileSending } from "../composer/sending";
 import { useLetsPhone } from "../phone/everything";
 import { askAutoDefault, autoConsent } from "./auto-consent";
 import {
@@ -382,7 +385,8 @@ export const Composer = ({
 	};
 
 	/**
-	 * Sends the message as `mode` says. A Control pill not held yet asks
+	 * Sends the message as `mode` says, once the device is in reach, as it
+	 * isn't yet right after the app opens. A Control pill not held yet asks
 	 * first; once you allow it, `allowed` is granted before the message goes,
 	 * and a refusal keeps the message in the box.
 	 */
@@ -400,6 +404,16 @@ export const Composer = ({
 			if (!filled(now)) return;
 			setError(null);
 			const viewNow = () => services.view.getState().view;
+			if (home !== null) {
+				const clear = await whileSending(agent, async () => {
+					const why = await clearToSend(services.view, agent.id, home, mode);
+					return { sent: why === null, failure: why };
+				});
+				if (!clear.sent) {
+					setError(clear.failure);
+					return;
+				}
+			}
 			if (allowed === null) {
 				const asks = await asksFor(now.segments);
 				if (asks.length > 0) {
@@ -444,6 +458,7 @@ export const Composer = ({
 					// An Auto you didn't pick, as the device's default, asks first.
 					agree: () => agreeToSend(agent, autoConsent, askAutoDefault, source, viewNow()),
 					onWait: setWaitingFiles,
+					keepOn: (rest) => whileSending(agent, rest),
 				},
 				{ ...now, segments },
 				mode
@@ -462,8 +477,9 @@ export const Composer = ({
 	// A device that takes uploads gets a file of any size; another, only its bytes.
 	const uploadsNow = () => takesFiles(services.view.getState().view, on);
 
+	// Android's pickers cover the app, which would close the links.
 	const attach = (from: PickFrom) =>
-		picking.getState().start(() => pickFiles(from, uploadsNow()));
+		picking.getState().start(() => whileLinked(() => pickFiles(from, uploadsNow())));
 
 	// What you picked goes in once it has come, also when that's after you
 	// left the agent and came back.
@@ -560,6 +576,8 @@ export const Composer = ({
 		: null;
 	const busy = !open || sending;
 	const shutAttach = busy || home === null || awaited.going;
+	// A message on its way waits for the device's link.
+	const away = sending && home !== null && !isConnected(view, home);
 	const picked = commandLine(markedText(draft.segments), commands.commands);
 
 	return (
@@ -656,12 +674,17 @@ export const Composer = ({
 						</Pressable>
 					) : null}
 					<Text
-						style={[styles.hint, !waitingFiles && picked !== null && styles.picked]}
+						style={[
+							styles.hint,
+							!away && !waitingFiles && picked !== null && styles.picked,
+						]}
 						numberOfLines={1}
 					>
-						{waitingFiles
-							? t("Sends when the files are ready")
-							: (picked ?? hint ?? "")}
+						{away
+							? t("Sends once {{device}} is connected", { device })
+							: waitingFiles
+								? t("Sends when the files are ready")
+								: (picked ?? hint ?? "")}
 					</Text>
 					{other ? (
 						<Button

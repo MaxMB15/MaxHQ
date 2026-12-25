@@ -5,7 +5,8 @@
 // current and the drafts saved while the app runs, and lets a deleted
 // agent's box, what you left on its changes and its commit message go. On the
 // phone's core, it also tells the core when the app comes to the screen or
-// leaves it, and when the phone changes networks.
+// leaves it, and when the phone changes networks. When a message didn't go
+// before the app closed, it says so as the app opens.
 
 import NetInfo from "@react-native-community/netinfo";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
@@ -29,6 +30,8 @@ import { savedDrafts, watchDrafts } from "./features/agent/saved-drafts";
 import { watchGitWork } from "./features/changes/git";
 import { changesComments, changesViewed, watchComments } from "./features/changes/kept";
 import { dropGoneBoxes } from "./features/composer/box";
+import { watchUnsent } from "./features/composer/sending";
+import { links } from "./platform/links";
 
 /** What every screen reaches through `useServices`. */
 export type Services = {
@@ -64,6 +67,7 @@ export const ServicesProvider = ({
 	useEffect(() => watchGitWork(services), [services]);
 	useEffect(() => watchComments(services.view), [services]);
 	useEffect(() => dropGoneBoxes(services.view, services.source), [services]);
+	useEffect(watchUnsent, []);
 	useEffect(() => {
 		const { phone } = services;
 		if (!phone) return;
@@ -71,14 +75,18 @@ export const ServicesProvider = ({
 			(kind) => phone.networkChanged(kind),
 			AppState.currentState === "active"
 		);
+		const unfollow = links.follow((state) => phone.appState(state));
 		const watch = AppState.addEventListener("change", (state) => {
-			if (state === "active" || state === "background") phone.appState(state);
+			if (state === "active") links.changed(state);
+			// After every other listener, so a note that saves as you leave holds the links first.
+			else if (state === "background") queueMicrotask(() => links.changed(state));
 			network.active(state === "active");
 		});
 		const stop = NetInfo.addEventListener(network.network);
 		return () => {
 			watch.remove();
 			stop();
+			unfollow();
 		};
 	}, [services]);
 	return <ServicesContext value={services}>{children}</ServicesContext>;

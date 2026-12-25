@@ -30,6 +30,7 @@ import {
 } from "../bindings";
 import { FOR_HOUR_ID } from "../agent-access/time-limit";
 import { approvalChoices } from "../agent-view/answer";
+import { neverLeft, withPatience } from "../data/patience";
 import type { ActionResult } from "../data/source";
 import { agentSynced, linkSynced } from "../status/reach";
 import { inboxOf, isCleared } from "../view/inbox";
@@ -382,15 +383,9 @@ export const buttonAnswer = (
 	return null;
 };
 
-/** How long a button's answer keeps trying while the links come up. */
-export const ANSWER_PATIENCE_MS = 20_000;
-
-const RETRY_MS = 1_000;
-
 /** Whether a failure may clear once the device's link is up and its view in. */
 const mayClear = (result: ActionResult): boolean =>
-	result.status === "error" &&
-	(result.error.kind === "not_connected" || result.error.kind === "not_found");
+	neverLeft(result) || (result.status === "error" && result.error.kind === "not_found");
 
 /** How a button's answer went. */
 export type ButtonOutcome =
@@ -407,21 +402,14 @@ export type ButtonOutcome =
  */
 export const answerFromButton = async (
 	send: () => Promise<ActionResult>,
-	patience: number = ANSWER_PATIENCE_MS,
-	wait: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms))
+	patience?: number,
+	wait?: (ms: number) => Promise<void>
 ): Promise<ButtonOutcome> => {
-	let waited = 0;
-	for (;;) {
-		let result: ActionResult;
-		try {
-			result = await send();
-		} catch {
-			return "unreached";
-		}
-		if (!mayClear(result)) return result.status === "error" ? "unreached" : "sent";
-		if (waited >= patience) return "unreached";
-		await wait(RETRY_MS);
-		waited += RETRY_MS;
+	try {
+		const result = await withPatience(send, { again: mayClear, patience, wait });
+		return result.status === "error" ? "unreached" : "sent";
+	} catch {
+		return "unreached";
 	}
 };
 

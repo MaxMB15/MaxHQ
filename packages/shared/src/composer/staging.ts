@@ -20,6 +20,7 @@ import { formatBytes } from "../agent-view/format";
 import type { AgentId, AttachmentKind, AttachmentRef, DeviceId, TransferId } from "../bindings";
 import { MAX_INLINE_ATTACHMENT } from "../bindings";
 import { failureOf } from "../data/failure";
+import { neverLeft, withPatience } from "../data/patience";
 import type { ActionResult, DataSource, TransferProgress } from "../data/source";
 import { t } from "../i18n";
 import type { ClipboardFile, ClipboardFound } from "../pills/clipboard";
@@ -144,6 +145,9 @@ let made = 0;
 /** A key no other file in this run has. */
 const newKey = (): string => `phone-${Date.now().toString(36)}-${(made += 1)}`;
 
+/** What a call that gave no result for its file counts as. */
+const NOTHING: ActionResult = { status: "error", error: { kind: "failed", message: "" } };
+
 const couldntReady = () => t("Couldn't get it ready");
 
 /** The facts a file's pill and marker show. */
@@ -239,8 +243,8 @@ export const createStaging = (
 			}
 		};
 
-		const settle = (target: string, result: ActionResult | undefined) => {
-			if (result?.status === "ok" && result.data.status === "staged") {
+		const settle = (target: string, result: ActionResult) => {
+			if (result.status === "ok" && result.data.status === "staged") {
 				const ref = result.data.attachment;
 				// A photo's picture is the picker's copy, which goes now the
 				// device has the file. A video's poster is a picture of its own.
@@ -260,7 +264,7 @@ export const createStaging = (
 				discard(target);
 				return;
 			}
-			const error = (result && failureOf(result)) || couldntReady();
+			const error = failureOf(result) || couldntReady();
 			patch(target, (file) => ({ ...file, state: "failed", error }));
 		};
 
@@ -271,9 +275,29 @@ export const createStaging = (
 				error: error instanceof Error && error.message ? error.message : couldntReady(),
 			}));
 
+		/**
+		 * Readies a file, waiting for the device's link when that's down, as
+		 * it is once Android's own picker covered the app. A file taken out
+		 * meanwhile doesn't go.
+		 */
+		const ready = (target: string, send: () => Promise<ActionResult | undefined>) =>
+			withPatience(async () => (await send()) ?? NOTHING, {
+				again: (result) => {
+					const file = find(target);
+					if (file?.state !== "staging" || !neverLeft(result)) return false;
+					const { upload } = file;
+					if (upload && upload.state !== "paused")
+						patch(target, (each) => ({
+							...each,
+							upload: { ...upload, state: "paused" },
+						}));
+					return true;
+				},
+			});
+
 		const stageFound = (target: string, found: ClipboardFound) =>
-			source.stageFound(found.agent, [found.path]).then(
-				(results) => settle(target, results[0]),
+			ready(target, async () => (await source.stageFound(found.agent, [found.path]))[0]).then(
+				(result) => settle(target, result),
 				(error: unknown) => fail(target, error)
 			);
 
@@ -307,8 +331,12 @@ export const createStaging = (
 						: files,
 				});
 			};
-			source.upload(device, { type: "agent", agent }, [path], onProgress).then(
-				([result]) => {
+			ready(
+				target,
+				async () =>
+					(await source.upload(device, { type: "agent", agent }, [path], onProgress))[0]
+			).then(
+				(result) => {
 					if (find(target)?.state === "staging") settle(target, result);
 				},
 				(error: unknown) => {
@@ -371,9 +399,9 @@ export const createStaging = (
 							}));
 							return undefined;
 						}
-						return source
-							.stagePasted(device, picked.name, picked.mime, bytes, agent)
-							.then((result) => settle(target, result));
+						return ready(target, () =>
+							source.stagePasted(device, picked.name, picked.mime, bytes, agent)
+						).then((result) => settle(target, result));
 					})
 					.catch((error: unknown) => fail(target, error));
 				return { key: target };

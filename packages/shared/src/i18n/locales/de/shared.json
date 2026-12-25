@@ -2814,5 +2814,7 @@
 	"Queued switch": "Eingereihter Wechsel",
 	"Effort after this turn": "Aufwand nach dieser Runde",
 	"Runs at {{level}}, then at {{next}} after this turn.": "Läuft auf {{level}}, nach dieser Runde auf {{next}}.",
-	"Switch now or take it back": "Jetzt wechseln oder zurücknehmen"
+	"Switch now or take it back": "Jetzt wechseln oder zurücknehmen",
+	"The request changed while MaxHQ was reconnecting, so nothing was sent. Look at it again.": "Die Anfrage hat sich geändert, während MaxHQ die Verbindung wiederherstellte. Es wurde nichts gesendet. Sieh sie dir noch einmal an.",
+	"Not saved yet": "Noch nicht gespeichert"
 }

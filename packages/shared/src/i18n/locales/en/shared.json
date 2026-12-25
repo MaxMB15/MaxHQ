@@ -2814,5 +2814,7 @@
 	"Queued switch": "Queued switch",
 	"Effort after this turn": "Effort after this turn",
 	"Runs at {{level}}, then at {{next}} after this turn.": "Runs at {{level}}, then at {{next}} after this turn.",
-	"Switch now or take it back": "Switch now or take it back"
+	"Switch now or take it back": "Switch now or take it back",
+	"The request changed while MaxHQ was reconnecting, so nothing was sent. Look at it again.": "The request changed while MaxHQ was reconnecting, so nothing was sent. Look at it again.",
+	"Not saved yet": "Not saved yet"
 }

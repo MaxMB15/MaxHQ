@@ -2933,5 +2933,7 @@
 	"{{count, number}} job_many": "{{count, number}} trabajos",
 	"{{accounts}} hasn't accepted Actions: Read for the GitHub App yet, so its repositories go unwatched. On GitHub, open Settings, Applications, Installed GitHub Apps, click Configure next to the App, and accept the request._many": "{{accounts}} aún no han aceptado Actions: Read para la GitHub App, así que sus repositorios no se vigilan. En GitHub, abre Settings, Applications, Installed GitHub Apps, pulsa Configure junto a la App y acepta la solicitud.",
 	"Reading {{count}} more diffs…_many": "Leyendo {{count, number}} diffs más…",
-	"{{count}} diffs can't be searched. They're too long or didn't come through._many": "No se puede buscar en {{count, number}} diffs. Son demasiado largos o no se han cargado."
+	"{{count}} diffs can't be searched. They're too long or didn't come through._many": "No se puede buscar en {{count, number}} diffs. Son demasiado largos o no se han cargado.",
+	"The request changed while MaxHQ was reconnecting, so nothing was sent. Look at it again.": "La solicitud cambió mientras MaxHQ se volvía a conectar, así que no se envió nada. Vuelve a mirarla.",
+	"Not saved yet": "Aún sin guardar"
 }

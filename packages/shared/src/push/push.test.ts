@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { setInterfaceOs } from "../i18n";
 
+import { RETRY_MS } from "../data/patience";
 import type { ActionResult } from "../data/source";
 import { SYNC_GRACE_MS } from "../status/reach";
 import { agent, attention, entities, link, MIN, NOW, workspace } from "../test/build";
@@ -295,7 +296,7 @@ describe("answerFromButton", () => {
 	it("gives up once its patience runs out, or on any other failure", async () => {
 		const down = sequence(DOWN);
 		expect(await answerFromButton(down.send, 3_000, noWait)).toBe("unreached");
-		expect(down.calls()).toBe(4);
+		expect(down.calls()).toBe(3_000 / RETRY_MS + 1);
 		const failed = sequence({ status: "error", error: { kind: "failed", message: "no" } });
 		expect(await answerFromButton(failed.send, 3_000, noWait)).toBe("unreached");
 		expect(await answerFromButton(() => Promise.reject(new Error("gone")))).toBe("unreached");
