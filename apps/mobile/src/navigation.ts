@@ -162,6 +162,13 @@ const SHEETS: ReadonlySet<string> = new Set<keyof Screens>([
 export const isSheet = (name: string): boolean => SHEETS.has(name);
 
 /**
+ * How a screen opens. One that isn't a sheet says nothing: with a
+ * presentation of its own, one that opens over a sheet goes under it.
+ */
+export const presentationOf = (name: string): { readonly presentation?: "modal" } =>
+	isSheet(name) ? { presentation: "modal" } : {};
+
+/**
  * Whether `route` is in a sheet, given the stack's routes: it is one, or it
  * opened over one, as from a notification, and iOS shows it in that sheet.
  */
