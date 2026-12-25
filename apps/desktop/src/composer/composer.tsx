@@ -1658,11 +1658,7 @@ const ComposerBody = ({
 						placeholder={placeholderFor(activity, agent.title, where)}
 						menuAttributes={pillMenu.attributes}
 						commandHint={hint === null ? null : { text: draft.text, hint }}
-						suggestion={
-							suggestion.text === null || hint !== null
-								? null
-								: { after: draft.text, text: suggestion.text }
-						}
+						suggestion={hint === null ? suggestion.shown : null}
 						onHideSuggestion={suggestion.hide}
 						initial={initial}
 						onEnter={(withModifier) =>
@@ -1685,10 +1681,10 @@ const ComposerBody = ({
 					/>
 					{/* The whole reply, which stays the same while you type along, so it's said once. */}
 					<span role="status" className="sr-only">
-						{suggestion.text === null
+						{suggestion.shown === null
 							? ""
 							: translate("Suggested reply: {{text}}. Press Tab to use it.", {
-									text: draft.text + suggestion.text,
+									text: suggestion.shown.typed + suggestion.shown.text,
 								})}
 					</span>
 					<GitPillPreview

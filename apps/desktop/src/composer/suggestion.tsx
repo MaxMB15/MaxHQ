@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import type { AgentId, ModelState } from "@maxhq/shared/bindings";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 import { askOf } from "@maxhq/shared/suggest/ask";
+import type { Suggestion } from "@maxhq/shared/suggest/fit";
 import { lastReplyOf } from "@maxhq/shared/suggest/last-reply";
 import { createSuggester } from "@maxhq/shared/suggest/suggester";
 import type { TimelineStore } from "@maxhq/shared/timeline/store";
@@ -33,8 +34,8 @@ const NO_MODEL: SuggestionModel = {
 
 /** A composer's suggestion as it stands. */
 export type ShownSuggestion = {
-	/** What to show after the caret, or null for nothing. */
-	readonly text: string | null;
+	/** The suggestion that fits what's typed, or null for none. */
+	readonly shown: Suggestion | null;
 	/** Hides suggestions until the agent's next reply. */
 	readonly hide: () => void;
 	/** Whether to offer suggestions, since one could have shown here. */
@@ -95,7 +96,7 @@ export const useSuggestion = ({
 		() => undecided && supported && askOf(reply.text) !== null,
 		[undecided, supported, reply]
 	);
-	return { text: useStore(suggester.shown), hide: suggester.hide, offer };
+	return { shown: useStore(suggester.shown), hide: suggester.hide, offer };
 };
 
 const BUTTON =

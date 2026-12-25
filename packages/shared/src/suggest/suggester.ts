@@ -12,7 +12,7 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 import type { AgentId, ItemId, ModelTurn } from "../bindings";
-import { askOf } from "./ask";
+import { type Ask, askOf } from "./ask";
 import { cleanSuggestion } from "./clean";
 import { restOf, type Suggestion } from "./fit";
 import { promptFor } from "./prompt";
@@ -49,7 +49,7 @@ const KEPT_AGENTS = 50;
 /** What one reply has got so far, by the words typed when it was asked. */
 type Answers = {
 	readonly reply: ItemId;
-	readonly ask: string | null;
+	readonly ask: Ask | null;
 	/** Null where the model had nothing worth showing. */
 	readonly byTyped: Map<string, Suggestion | null>;
 	hidden: boolean;
@@ -98,8 +98,11 @@ const NOTHING_YET: Situation = { reply: null, typed: null };
 
 /** One composer's suggestions. */
 export type Suggester = {
-	/** What to show after the caret, or null for nothing. */
-	readonly shown: StoreApi<string | null>;
+	/**
+	 * The suggestion that fits what's typed, or null for none. It stays the
+	 * same one while you type along, and `restOf` gives what's left of it.
+	 */
+	readonly shown: StoreApi<Suggestion | null>;
 	/** Takes the composer as it stands, after each change to it. */
 	readonly update: (now: Situation) => void;
 	/** Hides suggestions until the agent's next reply. */
@@ -110,7 +113,7 @@ export type Suggester = {
 
 /** Suggestions for one agent's composer. `pause` reads the setting. */
 export const createSuggester = (agent: AgentId, run: RunModel, pause: () => number): Suggester => {
-	const shown = createStore<string | null>(() => null);
+	const shown = createStore<Suggestion | null>(() => null);
 	let now = NOTHING_YET;
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	let mine: ModelRun | null = null;
@@ -122,15 +125,15 @@ export const createSuggester = (agent: AgentId, run: RunModel, pause: () => numb
 		mine = null;
 	};
 
-	/** What's left of the best suggestion for what's typed, or undefined when none was made. */
-	const found = ({ byTyped }: Answers, typed: string): string | null | undefined => {
-		let latest: string | null | undefined = byTyped.has(typed) ? null : undefined;
+	/** The latest suggestion that fits what's typed, or undefined when none was made for it. */
+	const found = ({ byTyped }: Answers, typed: string): Suggestion | null | undefined => {
+		let latest: Suggestion | null | undefined = byTyped.has(typed) ? null : undefined;
 		for (const suggestion of byTyped.values())
-			latest = (suggestion && restOf(suggestion, typed)) ?? latest;
+			if (suggestion !== null && restOf(suggestion, typed) !== null) latest = suggestion;
 		return latest;
 	};
 
-	const ask = async (answers: Answers, asked: string, typed: string) => {
+	const ask = async (answers: Answers, asked: Ask, typed: string) => {
 		stopRun(running);
 		const started = run(promptFor(asked, typed));
 		running = started;
@@ -141,7 +144,7 @@ export const createSuggester = (agent: AgentId, run: RunModel, pause: () => numb
 		running = null;
 		// One that couldn't run may be asked again.
 		if (raw === null) return;
-		const text = cleanSuggestion(raw, { ask: asked, typed });
+		const text = cleanSuggestion(raw, asked, typed);
 		answers.byTyped.set(typed, text === null ? null : { typed, text });
 		show();
 	};

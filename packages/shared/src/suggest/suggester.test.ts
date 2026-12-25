@@ -4,7 +4,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentId, ItemId, ModelTurn } from "../bindings";
-import { createSuggester, forgetSuggestions, type LastReply, type RunModel } from "./suggester";
+import { restOf } from "./fit";
+import {
+	createSuggester,
+	forgetSuggestions,
+	type LastReply,
+	type RunModel,
+	type Suggester,
+} from "./suggester";
 
 const AGENT = "agent-1" as AgentId;
 const OTHER = "agent-2" as AgentId;
@@ -38,6 +45,12 @@ const model = () => {
 	};
 };
 
+/** What's left to show after `typed`. */
+const left = ({ shown }: Suggester, typed = ""): string | null => {
+	const suggestion = shown.getState();
+	return suggestion && restOf(suggestion, typed);
+};
+
 const make = (run: RunModel, agent = AGENT) => createSuggester(agent, run, () => 1500);
 
 describe("createSuggester", () => {
@@ -53,7 +66,7 @@ describe("createSuggester", () => {
 		first.update({ reply: reply("1"), typed: "" });
 		expect(first.shown.getState()).toBeNull();
 		await answer("yes, push the work to dev");
-		expect(first.shown.getState()).toBe("yes, push the work to dev");
+		expect(left(first)).toBe("yes, push the work to dev");
 		first.dispose();
 		// It ended by itself, so there was nothing to stop.
 		expect(asked[0]?.stopped).toBe(false);
@@ -61,7 +74,7 @@ describe("createSuggester", () => {
 		// Back at the agent later, with nothing new said.
 		const again = make(run);
 		again.update({ reply: reply("1"), typed: "" });
-		expect(again.shown.getState()).toBe("yes, push the work to dev");
+		expect(left(again)).toBe("yes, push the work to dev");
 		expect(run).toHaveBeenCalledTimes(1);
 	});
 
@@ -71,7 +84,7 @@ describe("createSuggester", () => {
 		composer.update({ reply: reply("1"), typed: "" });
 		await answer("yes, push the work to dev");
 		composer.update({ reply: reply("1"), typed: "Yes, push" });
-		expect(composer.shown.getState()).toBe(" the work to dev");
+		expect(left(composer, "Yes, push")).toBe(" the work to dev");
 		await vi.advanceTimersByTimeAsync(5000);
 		expect(run).toHaveBeenCalledTimes(1);
 	});
@@ -91,7 +104,7 @@ describe("createSuggester", () => {
 		expect(run).toHaveBeenCalledTimes(2);
 		expect(asked[1]?.turns.at(-1)).toEqual({ role: "assistant", content: "no," });
 		await answer(" not to dev");
-		expect(composer.shown.getState()).toBe(" not to dev");
+		expect(left(composer, "no,")).toBe(" not to dev");
 	});
 
 	it("doesn't ask twice for the same words, even when there was nothing to show", async () => {
@@ -159,7 +172,7 @@ describe("createSuggester", () => {
 		expect(run).toHaveBeenCalledTimes(1);
 		composer.update({ reply: reply("2"), typed: "" });
 		await answer("yes, push the work to dev");
-		expect(composer.shown.getState()).toBe("yes, push the work to dev");
+		expect(left(composer)).toBe("yes, push the work to dev");
 	});
 
 	it("starts over after a dispose, as when a view mounts twice", () => {
