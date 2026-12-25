@@ -27,8 +27,8 @@ const openInBrowser = (url: string) => {
 
 /**
  * Asks `question` over the whole of `url`, and opens it in the browser on
- * Open. Nothing is asked while another question waits, which it would
- * otherwise close.
+ * Open. Nothing is asked while another question waits, so an agent's page
+ * can't line up more of them.
  */
 export const askToOpen = async (
 	services: Services,

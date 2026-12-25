@@ -81,8 +81,8 @@ describe("a device's saved files", () => {
 		expect(remove).not.toHaveBeenCalled();
 
 		fireEvent.click(button);
-		const again = within(await screen.findByRole("alertdialog"));
-		fireEvent.click(again.getByRole("button", { name: "Delete" }));
+		// The next question comes a moment after the one before it closed.
+		fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
 		await waitFor(() => expect(remove).toHaveBeenCalledExactlyOnceWith("dev-mac"));
 		expect(await card.findByText("Nothing is saved.")).toBeInTheDocument();
 		expect(button).toBeDisabled();
