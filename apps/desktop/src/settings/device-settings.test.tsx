@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import App from "@/App";
 import { mockSource } from "@/data/mock-source";
@@ -36,6 +36,15 @@ import { LOCAL_MODEL_DEFAULTS } from "@maxhq/shared/local-models/models";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import { NOW } from "@maxhq/shared/test/build";
 import { createUiStore } from "@maxhq/shared/ui/store";
+
+// "Saved" passes after two seconds, and a busy machine can take longer than
+// that to find the card it's on. Here it stays until a test moves the clock.
+const HELD_MS = vi.hoisted(() => 600_000);
+vi.mock("@maxhq/shared/lib/note-time", () => ({ NOTE_MS: HELD_MS }));
+
+afterEach(() => {
+	vi.useRealTimers();
+});
 
 // The mock source with devbox on `os`, its maxd speaking `protocol`.
 const devboxAs =
@@ -752,10 +761,12 @@ describe("device settings", () => {
 		const region = await limits("devbox");
 		const row = (name: string) =>
 			region.querySelector<HTMLElement>(`[data-setting="${name}"]`)!;
+		vi.useFakeTimers({ shouldAdvanceTime: true });
 		fireEvent.click(within(region).getByRole("switch", { name: "Snooze at the limit" }));
 		expect(await within(row("Snooze at the limit")).findByText("Saved")).toBeInTheDocument();
 		expect(within(row("Codex agents continue")).queryByRole("status")).toBeNull();
-		await waitFor(() => expect(within(region).queryByText("Saved")).toBeNull());
+		act(() => vi.advanceTimersByTime(HELD_MS));
+		expect(within(region).queryByText("Saved")).toBeNull();
 	});
 
 	it("takes 0 for never, on Enter", async () => {

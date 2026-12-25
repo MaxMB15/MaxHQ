@@ -8,9 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Note } from "../data/failure";
-
-/** How long a passing note stays, in milliseconds. */
-export const NOTE_MS = 2000;
+import { NOTE_MS } from "./note-time";
 
 /** One note at a time, and what it's about, such as the setting a save changed. */
 export const useNote = <At>() => {

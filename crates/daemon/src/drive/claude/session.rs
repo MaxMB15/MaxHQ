@@ -697,9 +697,8 @@ impl ClaudeSession {
                 if self.title.is_none()
                     && let Some(ItemBody::UserMessage { text, .. }) =
                         self.convo.book.get(&id).map(|item| &item.body)
-                    && !text.trim().is_empty()
                 {
-                    self.title = Some(clip(text.trim(), TITLE_CHARS));
+                    self.title = maxhq_core::line::first(text, TITLE_CHARS);
                 }
             }
             // A message the CLI already started stays sent, even when its

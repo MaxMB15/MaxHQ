@@ -26,6 +26,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use maxhq_core::cli_versions;
+use maxhq_core::moving::sentence;
 use maxhq_protocol::clis::CliUpdateMode;
 use maxhq_protocol::ids::WorkspaceId;
 use maxhq_protocol::message::{ActionOutcome, ToolTarget};
@@ -579,12 +580,14 @@ impl Tools {
                 Err(match back {
                     Ok(None) => UpdateError::Failed(reason),
                     Ok(Some(version)) => {
-                        UpdateError::Failed(format!("{reason} {} {version} is back.", def.binary))
+                        let reason = sentence(&reason);
+                        UpdateError::Failed(format!("{reason} Version {version} is back."))
                     }
                     // It's tried again, as `put_right` finds it.
                     Err(err) => {
                         return Err(UpdateError::Failed(format!(
-                            "{reason} Putting the version before back failed too: {err}"
+                            "{} Putting the version before back failed too: {err}",
+                            sentence(&reason)
                         )));
                     }
                 })

@@ -36,6 +36,7 @@ pub mod host_spec;
 pub mod ignored_files;
 pub mod inbox;
 pub mod leases;
+pub mod line;
 pub mod mask;
 pub mod moving;
 pub mod names;

@@ -1753,11 +1753,7 @@ fn keep_hook_state(hook: &mut Hook, old: Option<&Hook>) {
 
 /// A task's name from the first line of its prompt.
 fn name_from(prompt: &str) -> String {
-    let line = prompt.lines().map(str::trim).find(|line| !line.is_empty());
-    match line {
-        Some(line) => line.chars().take(60).collect(),
-        None => "Scheduled task".into(),
-    }
+    maxhq_core::line::first(prompt, 60).unwrap_or_else(|| "Scheduled task".to_owned())
 }
 
 /// This device's IANA time zone, for a time an agent gives, or UTC when

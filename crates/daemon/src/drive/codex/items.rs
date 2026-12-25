@@ -559,16 +559,7 @@ fn marker(
 
 /// A title from the first line of a prompt.
 pub fn title(prompt: &str) -> Option<String> {
-    let line = prompt
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())?;
-    let mut title: String = line.chars().take(TITLE_CHARS).collect();
-    if line.chars().nth(TITLE_CHARS).is_some() {
-        title.truncate(title.trim_end().len());
-        title.push('…');
-    }
-    Some(title)
+    maxhq_core::line::first(prompt, TITLE_CHARS)
 }
 
 /// What you typed in a user message, its attachments and its pills. The
@@ -1736,16 +1727,5 @@ mod tests {
         // A read that doesn't know the account names none.
         let item = failure(agent, None, "t1", &error, None, false, None);
         assert!(matches!(item.body, ItemBody::Error { sign_in: None, .. }));
-    }
-
-    #[test]
-    fn titles_take_the_first_line() {
-        assert_eq!(
-            title("\n  Fix the build \nnow").as_deref(),
-            Some("Fix the build")
-        );
-        let long = "x".repeat(80);
-        assert_eq!(title(&long).unwrap().chars().count(), TITLE_CHARS + 1);
-        assert_eq!(title("  "), None);
     }
 }
