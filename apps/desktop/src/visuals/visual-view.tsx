@@ -11,6 +11,7 @@ import { t, useI18n, formatNumber } from "@maxhq/shared/i18n";
 
 import { useEffect, useMemo, useState } from "react";
 
+import { Button, buttonLook } from "@/components/ui/button";
 import { CopyButton } from "@/components/copy-button";
 import { cn } from "@/lib/utils";
 import { inApp } from "@/native/platform";
@@ -51,9 +52,6 @@ export const VISUAL_ZOOMS = [0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2] a
 const percent = (zoom: number) =>
 	formatNumber(zoom, { style: "percent", maximumFractionDigits: 0 });
 
-const BUTTON =
-	"inline-flex h-[24px] shrink-0 items-center gap-1 rounded-[6px] border border-border px-2 text-[12px] text-secondary-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-selected aria-pressed:text-foreground";
-
 /** A visual filling a pane, with its bar. */
 export const VisualView = ({ visual }: { visual: VisualTransfer }) => {
 	const { t } = useI18n();
@@ -87,23 +85,26 @@ export const VisualView = ({ visual }: { visual: VisualTransfer }) => {
 				) : null}
 				<span className="flex-1" />
 				{VISUAL_WIDTHS.map((preset) => (
-					<button
+					<Button
+						size="sm"
+						className="aria-pressed:bg-selected aria-pressed:text-foreground"
 						key={preset.label}
-						type="button"
 						aria-pressed={!source && width === preset.width}
 						disabled={source}
 						onClick={() => setWidth(preset.width)}
-						className={cn(BUTTON, "disabled:opacity-50")}
 					>
 						{preset.label}
-					</button>
+					</Button>
 				))}
 				<select
 					aria-label={t("Zoom")}
 					value={zoom}
 					disabled={source}
 					onChange={(event) => setZoom(Number(event.target.value))}
-					className={cn(BUTTON, "bg-background disabled:opacity-50")}
+					className={cn(
+						buttonLook({ size: "sm" }),
+						"aria-pressed:bg-selected aria-pressed:text-foreground bg-background"
+					)}
 				>
 					{VISUAL_ZOOMS.map((step) => (
 						<option key={step} value={step}>
@@ -111,28 +112,31 @@ export const VisualView = ({ visual }: { visual: VisualTransfer }) => {
 						</option>
 					))}
 				</select>
-				<button
-					type="button"
+				<Button
+					size="sm"
+					className="aria-pressed:bg-selected aria-pressed:text-foreground"
 					aria-pressed={source}
 					onClick={() => setSource((shown) => !shown)}
-					className={BUTTON}
 				>
 					&lt;/&gt; {t("Source")}
-				</button>
+				</Button>
 				<CopyButton
 					text={fence}
 					icon={false}
 					title={t("Copy the visual")}
-					className={BUTTON}
+					className={cn(
+						buttonLook({ size: "sm" }),
+						"aria-pressed:bg-selected aria-pressed:text-foreground"
+					)}
 				/>
 				{inApp() ? (
-					<button
-						type="button"
+					<Button
+						size="sm"
+						className="aria-pressed:bg-selected aria-pressed:text-foreground"
 						onClick={() => saveVisual({ html, title })}
-						className={BUTTON}
 					>
 						{t("Save as .html…")}
-					</button>
+					</Button>
 				) : null}
 				<VisualMenu actions={actions} />
 			</div>

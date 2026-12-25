@@ -11,10 +11,17 @@
 
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
-import { Dialog } from "@base-ui/react/dialog";
-
 import { useServices, useSteadyView, useView } from "@/app/services";
 import { Bar, CloneBanner } from "@/agent-view/clone-banner";
+import { Button } from "@/components/ui/button";
+import {
+	Dialog,
+	DialogBody,
+	DialogClose,
+	DialogFooter,
+	DialogForm,
+	DialogHeader,
+} from "@/components/ui/dialog";
 import { formatBytes } from "@maxhq/shared/agent-view/format";
 import { ClippedValue } from "@/components/copy-field";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -22,7 +29,7 @@ import type { CopiedProject, IgnoredFile } from "@maxhq/shared/data/source";
 import { cn } from "@/lib/utils";
 import { Picker } from "@/new-agent/picker";
 import { PathField } from "@/paths/path-field";
-import { FIELD, Label, PRIMARY, SECONDARY } from "@/settings/controls";
+import { FIELD, Label } from "@/settings/controls";
 import { sendFirstSettings } from "@/settings/project";
 import { sentence } from "@maxhq/shared/status/format";
 import { deviceName } from "@maxhq/shared/view/select";
@@ -48,7 +55,7 @@ import { cloneOf } from "@maxhq/shared/workspaces/state";
 import { useCopyForm } from "@maxhq/shared/workspaces/use-copy-form";
 
 import { closeCopyProject, type CopyRequest, useCopy } from "./copy-store";
-import { BACKDROP, CreationSteps, POPUP, Title } from "./new-workspace";
+import { CreationSteps } from "./new-workspace";
 
 /** One ignored file you can tick, with its size. */
 const FileRow = ({
@@ -180,17 +187,17 @@ const Progress = ({ started, onBack }: { started: StartedCopy; onBack: () => voi
 	const { plan, run } = started;
 	const title = copyTitle(view, plan, run);
 	return (
-		<div className="flex flex-col gap-4">
-			<div className="flex flex-col gap-1">
-				<Title>{title}</Title>
-				<Dialog.Description className="text-[12.5px] text-muted-foreground">
-					{run.phase === "copying" ? (
+		<DialogBody>
+			<DialogHeader
+				title={title}
+				description={
+					run.phase === "copying" ? (
 						t("It keeps going if you close this.")
 					) : (
 						<span className="selectable font-mono text-xs">{plan.where}</span>
-					)}
-				</Dialog.Description>
-			</div>
+					)
+				}
+			/>
 
 			{run.phase === "done" ? (
 				<Result placed={run.placed} files={started.files} />
@@ -202,17 +209,13 @@ const Progress = ({ started, onBack }: { started: StartedCopy; onBack: () => voi
 				<Copying started={started} />
 			)}
 
-			<div className="flex justify-end gap-2">
-				{run.phase === "failed" ? (
-					<button type="button" className={SECONDARY} onClick={onBack}>
-						{t("Back")}
-					</button>
-				) : null}
-				<Dialog.Close className={run.phase === "copying" ? SECONDARY : PRIMARY}>
+			<DialogFooter>
+				{run.phase === "failed" ? <Button onClick={onBack}>{t("Back")}</Button> : null}
+				<DialogClose tone={run.phase === "copying" ? "secondary" : "primary"}>
 					{run.phase === "copying" ? t("Close") : t("Done")}
-				</Dialog.Close>
-			</div>
-		</div>
+				</DialogClose>
+			</DialogFooter>
+		</DialogBody>
 	);
 };
 
@@ -246,21 +249,13 @@ const Form = ({ request }: { request: CopyRequest }) => {
 	} = form;
 
 	return (
-		<form
-			className="flex flex-col gap-4"
-			onSubmit={(e) => {
-				e.preventDefault();
-				void start();
-			}}
-		>
-			<div className="flex flex-col gap-1">
-				<Title>{t("Copy to another device")}</Title>
-				<Dialog.Description className="text-[12.5px] text-muted-foreground">
-					{t(
-						"Clones the project's repo on the device and brings the files you tick, which git doesn't track."
-					)}
-				</Dialog.Description>
-			</div>
+		<DialogForm onSubmit={() => void start()}>
+			<DialogHeader
+				title={t("Copy to another device")}
+				description={t(
+					"Clones the project's repo on the device and brings the files you tick, which git doesn't track."
+				)}
+			/>
 
 			<div className="flex flex-wrap gap-2">
 				<Picker
@@ -441,13 +436,13 @@ const Form = ({ request }: { request: CopyRequest }) => {
 				</p>
 			) : null}
 
-			<div className="flex items-center justify-end gap-2">
-				<Dialog.Close className={SECONDARY}>{t("Cancel")}</Dialog.Close>
-				<button type="submit" className={PRIMARY} disabled={blocked !== null}>
+			<DialogFooter>
+				<DialogClose>{t("Cancel")}</DialogClose>
+				<Button tone="primary" type="submit" disabled={blocked !== null}>
 					{t("Copy")}
-				</button>
-			</div>
-		</form>
+				</Button>
+			</DialogFooter>
+		</DialogForm>
 	);
 };
 
@@ -460,18 +455,13 @@ export const CopyProjectHost = () => {
 	const opened = useCopy((s) => s.opened);
 	const request = useCopy((s) => s.request);
 	return (
-		<Dialog.Root
+		<Dialog
 			open={open}
 			onOpenChange={(next) => {
 				if (!next) closeCopyProject(services);
 			}}
 		>
-			<Dialog.Portal>
-				<Dialog.Backdrop className={BACKDROP} />
-				<Dialog.Popup className={POPUP}>
-					<Form key={opened} request={request} />
-				</Dialog.Popup>
-			</Dialog.Portal>
-		</Dialog.Root>
+			<Form key={opened} request={request} />
+		</Dialog>
 	);
 };

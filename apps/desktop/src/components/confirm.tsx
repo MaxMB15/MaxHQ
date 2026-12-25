@@ -13,17 +13,21 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { useEffect } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 import { type Services, useServices } from "@/app/services";
 import { LineList } from "@/components/line-list";
+import { Button } from "@/components/ui/button";
+import {
+	Dialog,
+	DialogBody,
+	DialogClose,
+	DialogFooter,
+	DialogHeader,
+} from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
-import { cn } from "@/lib/utils";
-import { DANGER, SECONDARY } from "@/settings/controls";
-import { BACKDROP, POPUP } from "@/workspaces/new-workspace";
 
 /** What a confirmation asks. */
 export type Question = {
@@ -118,95 +122,71 @@ export const ConfirmHost = () => {
 	// A question left open when the host goes away answers no.
 	useEffect(() => () => answer(services, null), [services]);
 	return (
-		<AlertDialog.Root
+		<Dialog
+			alert
+			size="sm"
 			open={request !== null}
 			onOpenChange={(open) => {
 				if (!open) answer(services, null);
 			}}
 		>
-			<AlertDialog.Portal>
-				<AlertDialog.Backdrop className={BACKDROP} />
-				<AlertDialog.Popup className={cn(POPUP, "w-[min(420px,calc(100vw-32px))]")}>
-					{request ? (
-						<div className="flex flex-col gap-4">
-							<div className="flex flex-col gap-1">
-								<AlertDialog.Title className="text-[15px] font-[650] text-foreground-strong">
-									{request.title}
-								</AlertDialog.Title>
-								<AlertDialog.Description className="text-[12.5px] text-muted-foreground">
-									{request.detail}
-								</AlertDialog.Description>
-							</div>
-							{request.link === undefined ? null : (
-								<p className="max-h-[120px] overflow-y-auto rounded-[6px] border border-border bg-subpanel px-2 py-1.5 font-mono text-[11.5px] break-all text-foreground select-text">
-									{request.link}
-								</p>
-							)}
-							{request.lines === undefined ? null : (
-								<div className="flex flex-col gap-1.5">
-									<LineList
-										label={request.lines.label}
-										items={request.lines.items}
-										className="max-h-[30vh] overflow-y-auto"
-									/>
-									<p className="text-[11.5px] text-muted-foreground">
-										{request.lines.note}
-									</p>
-								</div>
-							)}
-							{request.box === undefined ? null : (
-								<label className="flex items-start gap-2.5">
-									<Checkbox
-										aria-label={request.box.label}
-										checked={ticked}
-										onCheckedChange={(on) => store.setState({ ticked: on })}
-										className="mt-px"
-									/>
-									<span className="flex min-w-0 flex-col gap-0.5">
-										<span className="text-[12.5px] text-foreground">
-											{request.box.label}
-										</span>
-										<span className="text-[11.5px] text-muted-foreground">
-											{request.box.detail}
-										</span>
-									</span>
-								</label>
-							)}
-							<div className="flex items-center justify-end gap-2">
-								{request.other === undefined ? (
-									<AlertDialog.Close className={SECONDARY}>
-										{t("Cancel")}
-									</AlertDialog.Close>
-								) : (
-									<button
-										type="button"
-										className={SECONDARY}
-										onClick={() => answer(services, "other")}
-									>
-										{request.other}
-									</button>
-								)}
-								{request.alternative === undefined ? null : (
-									<button
-										type="button"
-										className={DANGER}
-										onClick={() => answer(services, "alternative")}
-									>
-										{request.alternative}
-									</button>
-								)}
-								<button
-									type="button"
-									className={DANGER}
-									onClick={() => answer(services, "action")}
-								>
-									{request.action}
-								</button>
-							</div>
+			{request ? (
+				<DialogBody>
+					<DialogHeader title={request.title} description={request.detail} />
+					{request.link === undefined ? null : (
+						<p className="max-h-[120px] overflow-y-auto rounded-[6px] border border-border bg-subpanel px-2 py-1.5 font-mono text-[11.5px] break-all text-foreground select-text">
+							{request.link}
+						</p>
+					)}
+					{request.lines === undefined ? null : (
+						<div className="flex flex-col gap-1.5">
+							<LineList
+								label={request.lines.label}
+								items={request.lines.items}
+								className="max-h-[30vh] overflow-y-auto"
+							/>
+							<p className="text-[11.5px] text-muted-foreground">
+								{request.lines.note}
+							</p>
 						</div>
-					) : null}
-				</AlertDialog.Popup>
-			</AlertDialog.Portal>
-		</AlertDialog.Root>
+					)}
+					{request.box === undefined ? null : (
+						<label className="flex items-start gap-2.5">
+							<Checkbox
+								aria-label={request.box.label}
+								checked={ticked}
+								onCheckedChange={(on) => store.setState({ ticked: on })}
+								className="mt-px"
+							/>
+							<span className="flex min-w-0 flex-col gap-0.5">
+								<span className="text-[12.5px] text-foreground">
+									{request.box.label}
+								</span>
+								<span className="text-[11.5px] text-muted-foreground">
+									{request.box.detail}
+								</span>
+							</span>
+						</label>
+					)}
+					<DialogFooter>
+						{request.other === undefined ? (
+							<DialogClose>{t("Cancel")}</DialogClose>
+						) : (
+							<Button onClick={() => answer(services, "other")}>
+								{request.other}
+							</Button>
+						)}
+						{request.alternative === undefined ? null : (
+							<Button tone="danger" onClick={() => answer(services, "alternative")}>
+								{request.alternative}
+							</Button>
+						)}
+						<Button tone="danger" onClick={() => answer(services, "action")}>
+							{request.action}
+						</Button>
+					</DialogFooter>
+				</DialogBody>
+			) : null}
+		</Dialog>
 	);
 };

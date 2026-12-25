@@ -8,13 +8,19 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { Dialog } from "@base-ui/react/dialog";
 import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
+import {
+	Dialog,
+	DialogBody,
+	DialogClose,
+	DialogFooter,
+	DialogHeader,
+} from "@/components/ui/dialog";
 import { ClippedValue } from "@/components/copy-field";
 import { cn } from "@/lib/utils";
-import { FIELD, PRIMARY, SECONDARY } from "@/settings/controls";
-import { BACKDROP, POPUP, Title } from "@/workspaces/new-workspace";
+import { FIELD } from "@/settings/controls";
 import type { CheckoutSkills, SkillLibrary, SkillLock } from "@maxhq/shared/bindings";
 import {
 	PACK_LEFT_FILES,
@@ -23,8 +29,6 @@ import {
 	packStateText,
 	withPack,
 } from "@maxhq/shared/skills/pack";
-
-const SMALL = cn(SECONDARY, "h-[26px] px-2 text-xs");
 
 /** Asks before the pack comes out of the checkouts. */
 const RemoveDialog = ({
@@ -38,40 +42,35 @@ const RemoveDialog = ({
 }) => {
 	const { t } = useI18n();
 	return (
-		<Dialog.Root open={open} onOpenChange={onOpenChange}>
-			<Dialog.Portal>
-				<Dialog.Backdrop className={BACKDROP} />
-				<Dialog.Popup className={cn(POPUP, "w-[min(460px,calc(100vw-32px))]")}>
-					<div className="flex flex-col gap-3">
-						<Title>{t("Remove the devflow pack")}</Title>
-						<p className="text-[12px] text-secondary-foreground">
-							{t(
-								"This takes the pack, its links and its exclude lines out of each checkout. These stay, since you may have changed them. Delete them by hand if you don't want them:"
-							)}
-						</p>
-						<ul
-							aria-label={t("Left for you to delete")}
-							className="flex flex-col gap-0.5 rounded-[7px] border border-border bg-subpanel px-2.5 py-2"
+		<Dialog open={open} onOpenChange={onOpenChange}>
+			<DialogBody>
+				<DialogHeader
+					title={t("Remove the devflow pack")}
+					description={t(
+						"This takes the pack, its links and its exclude lines out of each checkout. These stay, since you may have changed them. Delete them by hand if you don't want them:"
+					)}
+				/>
+				<ul
+					aria-label={t("Left for you to delete")}
+					className="flex flex-col gap-0.5 rounded-[7px] border border-border bg-subpanel px-2.5 py-2"
+				>
+					{PACK_LEFT_FILES.map((path) => (
+						<li
+							key={path}
+							className="selectable font-mono text-[11.5px] text-foreground"
 						>
-							{PACK_LEFT_FILES.map((path) => (
-								<li
-									key={path}
-									className="selectable font-mono text-[11.5px] text-foreground"
-								>
-									{path}
-								</li>
-							))}
-						</ul>
-						<div className="flex items-center justify-end gap-2.5">
-							<Dialog.Close className={SECONDARY}>{t("Cancel")}</Dialog.Close>
-							<button type="button" className={PRIMARY} onClick={onRemove}>
-								{t("Remove")}
-							</button>
-						</div>
-					</div>
-				</Dialog.Popup>
-			</Dialog.Portal>
-		</Dialog.Root>
+							{path}
+						</li>
+					))}
+				</ul>
+				<DialogFooter>
+					<DialogClose>{t("Cancel")}</DialogClose>
+					<Button tone="danger" onClick={onRemove}>
+						{t("Remove")}
+					</Button>
+				</DialogFooter>
+			</DialogBody>
+		</Dialog>
 	);
 };
 
@@ -103,10 +102,9 @@ export const PackRow = ({
 					{t("Devflow pack")}
 				</span>
 				{packHasUpdate(library, lock) ? (
-					<button
-						type="button"
+					<Button
+						size="md"
 						aria-label={t("Update the pack")}
-						className={SMALL}
 						disabled={busy}
 						onClick={() =>
 							onSave(
@@ -117,7 +115,7 @@ export const PackRow = ({
 						}
 					>
 						{t("Update")}
-					</button>
+					</Button>
 				) : null}
 				<select
 					aria-label={t("Devflow pack")}
@@ -166,17 +164,17 @@ export const PackRow = ({
 									<pre className="selectable max-h-32 overflow-auto rounded bg-muted px-2 py-1 font-mono text-[11px] whitespace-pre-wrap text-muted-foreground">
 										{checkout.pack.lines.join("\n")}
 									</pre>
-									<button
-										type="button"
+									<Button
+										size="md"
+										className="self-start"
 										aria-label={t("Retry the pack in {{path}}", {
 											path: checkout.path,
 										})}
-										className={cn(SMALL, "self-start")}
 										disabled={busy}
 										onClick={onRetry}
 									>
 										{t("Retry")}
-									</button>
+									</Button>
 								</>
 							) : null}
 						</li>

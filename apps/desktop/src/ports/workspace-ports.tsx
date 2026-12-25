@@ -17,6 +17,7 @@ import { Box, ExternalLink, Folder, Laptop, Plug, Server, Unplug } from "lucide-
 
 import { useSteadyView } from "@/app/services";
 import { AgentConnectionDot } from "@/components/status/agent-dots";
+import { IconButton } from "@/components/ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import type { Agent, Forward, ListeningPort, Workspace } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -36,9 +37,6 @@ import {
 } from "@maxhq/shared/ports/select";
 import { dismissPort } from "@maxhq/shared/ports/store";
 
-const ICON_BUTTON =
-	"grid size-6 cursor-pointer place-items-center rounded-[5px] text-muted-foreground outline-none hover:bg-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-60";
-
 const ForwardedRow = ({
 	port,
 	forward,
@@ -57,29 +55,23 @@ const ForwardedRow = ({
 			<Process port={port} />
 			<span className="truncate font-mono text-[11.5px] text-status-ready-text">{local}</span>
 			<span className="flex justify-end gap-0.5">
-				<button
-					type="button"
-					aria-label={t("Open {{local}} in the browser", { local: local })}
-					className={ICON_BUTTON}
+				<IconButton
+					icon={ExternalLink}
+					label={t("Open {{local}} in the browser", { local: local })}
 					onClick={() => actions.open(port, forward.local_port)}
-				>
-					<ExternalLink aria-hidden size={12} strokeWidth={2.2} />
-				</button>
-				<button
-					type="button"
-					aria-label={t("Stop forwarding {{port}}", {
+				/>
+				<IconButton
+					icon={Unplug}
+					label={t("Stop forwarding {{port}}", {
 						port: formatNumber(port.port, { useGrouping: false }),
 					})}
-					className={ICON_BUTTON}
 					disabled={actions.busy(port.id)}
 					onClick={() => {
 						// Once stopped, the port's prompt stays away. This list still has it.
 						dismissPort(port.id);
 						actions.stop(port, forward.id);
 					}}
-				>
-					<Unplug aria-hidden size={12} strokeWidth={2.2} />
-				</button>
+				/>
 			</span>
 			{forward.local_port !== port.port ? (
 				<span className="col-start-2 col-end-[-1] text-[11px] text-status-busy-text">

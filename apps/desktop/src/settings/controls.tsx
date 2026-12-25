@@ -10,33 +10,22 @@
 import { createContext, type ReactNode, useContext, useState } from "react";
 
 import { CopyIcon } from "@/components/copy-field";
+import { buttonLook } from "@/components/ui/button";
 import { useAskFocus } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 
 import type { Note } from "./result";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
-/** The look every settings button shares. */
-export const BUTTON =
-	"inline-flex h-[30px] shrink-0 items-center justify-center gap-1.5 rounded-[7px] px-3 text-[12.5px] whitespace-nowrap disabled:opacity-50";
-
+// The looks of `Button` at its largest, for a button that spells itself out.
 /** The button that does the form's job. */
-export const PRIMARY = cn(
-	BUTTON,
-	"bg-primary font-[650] text-primary-foreground shadow-lit enabled:hover:brightness-110"
-);
+export const PRIMARY = buttonLook({ tone: "primary" });
 
 /** Any other button. */
-export const SECONDARY = cn(
-	BUTTON,
-	"border border-input bg-secondary text-foreground enabled:hover:bg-accent"
-);
+export const SECONDARY = buttonLook();
 
 /** A button that throws something away. */
-export const DANGER = cn(
-	BUTTON,
-	"border border-status-error/45 bg-status-error/12 font-[600] text-status-error-text enabled:hover:bg-status-error/20"
-);
+export const DANGER = buttonLook({ tone: "danger" });
 
 /** A text field. */
 export const FIELD =

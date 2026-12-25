@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { useServices } from "@/app/services";
 import { startNowFor } from "@maxhq/shared/agent-limits/actions";
+import { Button } from "@/components/ui/button";
 import { useSetupLook } from "@maxhq/shared/agent-view/use-setup";
 import { setupText } from "@maxhq/shared/agent-view/worktree-setup";
 import type { Agent, ItemId } from "@maxhq/shared/bindings";
@@ -20,9 +21,6 @@ import type { TimelineStore } from "@maxhq/shared/timeline/store";
 import { Spinner } from "./icons";
 import { flashRow, type JumpTarget, seekItem } from "./jump";
 import { dismissedSetups } from "./setup-prefs";
-
-const BUTTON =
-	"h-[22px] shrink-0 rounded-[5px] border border-input bg-secondary px-2 text-[11.5px] text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 
 /** The line for `agent`, or nothing while there's nothing to say. */
 export const WorktreeSetupLine = ({
@@ -95,14 +93,13 @@ export const WorktreeSetupLine = ({
 				</span>
 				<span className="ml-auto flex shrink-0 items-center gap-1.5">
 					{target !== null && card !== null ? (
-						<button type="button" className={BUTTON} onClick={() => show(target, card)}>
+						<Button size="sm" onClick={() => show(target, card)}>
 							{translate("Show output")}
-						</button>
+						</Button>
 					) : null}
 					{running ? (
-						<button
-							type="button"
-							className={BUTTON}
+						<Button
+							size="sm"
 							disabled={starting}
 							title={translate(
 								"The agent starts without waiting. The setup command keeps running."
@@ -110,7 +107,7 @@ export const WorktreeSetupLine = ({
 							onClick={() => void start()}
 						>
 							{translate("Start now")}
-						</button>
+						</Button>
 					) : card !== null ? (
 						<button
 							type="button"

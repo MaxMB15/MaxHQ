@@ -12,16 +12,24 @@
 
 import { t, useI18n, formatNumber } from "@maxhq/shared/i18n";
 
-import { Dialog } from "@base-ui/react/dialog";
-import { type FormEvent, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useServices, useSteadyView } from "@/app/services";
 import { CopyButton } from "@/components/copy-button";
+import { Button, buttonLook } from "@/components/ui/button";
+import {
+	Dialog,
+	DialogBody,
+	DialogClose,
+	DialogFooter,
+	DialogForm,
+	DialogHeader,
+} from "@/components/ui/dialog";
 import { CopyIcon } from "@/components/copy-field";
 import { ConnectionDot } from "@/components/status/dots";
 import { cn } from "@/lib/utils";
 import { Picker } from "@/new-agent/picker";
-import { FIELD, Label, PRIMARY, SECONDARY } from "@/settings/controls";
+import { FIELD, Label } from "@/settings/controls";
 import { scrub } from "@/settings/result";
 import type { AccountId, DeviceId, LinkId } from "@maxhq/shared/bindings";
 import type {
@@ -95,24 +103,6 @@ const hintText = (kind: SetupHint, host: string): readonly string[] => {
 	}
 };
 
-const Title = ({ children }: { children: string }) => {
-	useI18n();
-	return (
-		<Dialog.Title className="text-[15px] font-[650] text-foreground-strong">
-			{children}
-		</Dialog.Title>
-	);
-};
-
-const Description = ({ children }: { children: string }) => {
-	useI18n();
-	return (
-		<Dialog.Description className="text-[12.5px] text-muted-foreground">
-			{children}
-		</Dialog.Description>
-	);
-};
-
 const fromText = (host: SetupHost) => {
 	if (host.wsl) return wslText(host.wsl);
 	const from = host.from === "ssh_config" ? t("From your SSH config") : t("On your tailnet");
@@ -164,18 +154,17 @@ const Pick = ({
 	const { t } = useI18n();
 
 	const listed = hosts?.some((h) => h.host === host) ?? false;
-	const submit = (event: FormEvent) => {
-		event.preventDefault();
+	const submit = () => {
 		if (host.trim() !== "") onNext();
 	};
 	return (
-		<form onSubmit={submit} className="flex flex-col gap-4">
-			<div className="flex flex-col gap-1">
-				<Title>{t("Add a device")}</Title>
-				<Description>
-					{t("Pick the machine to set up. MaxHQ signs in with your own SSH login.")}
-				</Description>
-			</div>
+		<DialogForm onSubmit={submit}>
+			<DialogHeader
+				title={t("Add a device")}
+				description={t(
+					"Pick the machine to set up. MaxHQ signs in with your own SSH login."
+				)}
+			/>
 			<div role="radiogroup" aria-label={t("Hosts")} className="flex flex-col gap-1.5">
 				{hosts === null ? (
 					<p className="text-xs text-muted-foreground">{t("Looking for hosts")}</p>
@@ -231,13 +220,13 @@ const Pick = ({
 					className={FIELD}
 				/>
 			</label>
-			<div className="flex justify-end gap-2">
-				<Dialog.Close className={SECONDARY}>{t("Cancel")}</Dialog.Close>
-				<button type="submit" className={PRIMARY} disabled={host === ""}>
+			<DialogFooter>
+				<DialogClose>{t("Cancel")}</DialogClose>
+				<Button tone="primary" type="submit" disabled={host === ""}>
 					{t("Next")}
-				</button>
-			</div>
-		</form>
+				</Button>
+			</DialogFooter>
+		</DialogForm>
 	);
 };
 
@@ -263,15 +252,13 @@ const Logins = ({
 }) => {
 	const { t } = useI18n();
 	return (
-		<div className="flex flex-col gap-4">
-			<div className="flex flex-col gap-1">
-				<Title>{t("Logins for {{host}}", { host: host })}</Title>
-				<Description>
-					{t(
-						"For personal use, paste a Claude token from claude setup-token. This turns setup-tokens on for the device: it stores your token and gives it to Claude Code agents when they start there. MaxHQ keeps no copy. Leave it empty to sign in with claude on the device instead."
-					)}
-				</Description>
-			</div>
+		<DialogBody>
+			<DialogHeader
+				title={t("Logins for {{host}}", { host: host })}
+				description={t(
+					"For personal use, paste a Claude token from claude setup-token. This turns setup-tokens on for the device: it stores your token and gives it to Claude Code agents when they start there. MaxHQ keeps no copy. Leave it empty to sign in with claude on the device instead."
+				)}
+			/>
 			{accounts.length > 1 ? (
 				<Picker
 					label={t("Claude account")}
@@ -292,15 +279,13 @@ const Logins = ({
 					className={FIELD}
 				/>
 			</label>
-			<div className="flex justify-end gap-2">
-				<button type="button" className={SECONDARY} onClick={onBack}>
-					{t("Back")}
-				</button>
-				<button type="button" className={PRIMARY} onClick={onStart}>
+			<DialogFooter>
+				<Button onClick={onBack}>{t("Back")}</Button>
+				<Button tone="primary" onClick={onStart}>
 					{t("Set up {{host}}", { host: host })}
-				</button>
-			</div>
-		</div>
+				</Button>
+			</DialogFooter>
+		</DialogBody>
 	);
 };
 
@@ -385,19 +370,19 @@ const Running = ({
 	const ended = state.done !== null || state.failed !== null;
 	const left = STEPS.length - state.steps.filter((s) => s.step !== "pick").length;
 	return (
-		<div className="flex flex-col gap-4">
-			<div className="flex flex-col gap-1">
-				<Title>
-					{state.done
+		<DialogBody>
+			<DialogHeader
+				title={
+					state.done
 						? t("{{host}} is set up", { host: host })
-						: t("Setting up {{host}}", { host: host })}
-				</Title>
-				<Description>
-					{state.done
+						: t("Setting up {{host}}", { host: host })
+				}
+				description={
+					state.done
 						? t("Its agents and settings show under Devices.")
-						: t("Nothing runs on the host until you trust its key.")}
-				</Description>
-			</div>
+						: t("Nothing runs on the host until you trust its key.")
+				}
+			/>
 
 			<ol aria-label={t("Steps")} className="flex flex-col gap-2">
 				{state.steps.map(({ step, phase }) => (
@@ -440,12 +425,10 @@ const Running = ({
 						<CopyIcon text={state.hostKey.fingerprint} />
 					</div>
 					<div className="flex justify-end gap-2">
-						<button type="button" className={SECONDARY} onClick={() => onTrust(false)}>
-							{t("Don't trust")}
-						</button>
-						<button type="button" className={PRIMARY} onClick={() => onTrust(true)}>
+						<Button onClick={() => onTrust(false)}>{t("Don't trust")}</Button>
+						<Button tone="primary" onClick={() => onTrust(true)}>
 							{t("Trust this key")}
-						</button>
+						</Button>
 					</div>
 				</div>
 			) : null}
@@ -476,7 +459,7 @@ const Running = ({
 							text={state.hint.command}
 							label={t("Copy command")}
 							icon={false}
-							className={SECONDARY}
+							className={buttonLook()}
 						/>
 					</div>
 				</div>
@@ -488,26 +471,18 @@ const Running = ({
 				</p>
 			) : null}
 
-			<div className="flex justify-end gap-2">
-				{state.failed ? (
-					<button type="button" className={SECONDARY} onClick={onAgain}>
-						{t("Try again")}
-					</button>
-				) : null}
+			<DialogFooter>
+				{state.failed ? <Button onClick={onAgain}>{t("Try again")}</Button> : null}
 				{state.done ? (
-					<button
-						type="button"
-						className={SECONDARY}
-						onClick={() => onOpen(state.done!.link)}
-					>
+					<Button onClick={() => onOpen(state.done!.link)}>
 						{t("Show {{host}}", { host: host })}
-					</button>
+					</Button>
 				) : null}
-				<Dialog.Close className={ended ? PRIMARY : SECONDARY}>
+				<DialogClose tone={ended ? "primary" : "secondary"}>
 					{ended ? t("Done") : t("Close")}
-				</Dialog.Close>
-			</div>
-		</div>
+				</DialogClose>
+			</DialogFooter>
+		</DialogBody>
 	);
 };
 
@@ -657,7 +632,7 @@ export const AddDeviceButton = ({ className }: { className: string }) => {
 	const [open, setOpen] = useState(false);
 	const [opened, setOpened] = useState(0);
 	return (
-		<Dialog.Root open={open} onOpenChange={setOpen}>
+		<>
 			<button
 				type="button"
 				className={className}
@@ -682,12 +657,9 @@ export const AddDeviceButton = ({ className }: { className: string }) => {
 				</svg>
 				{t("Add device")}
 			</button>
-			<Dialog.Portal>
-				<Dialog.Backdrop className="fixed inset-0 z-[130] bg-scrim transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-				<Dialog.Popup className="fixed top-[12vh] left-1/2 z-[131] w-[min(520px,calc(100vw-32px))] -translate-x-1/2 rounded-xl border border-input bg-card p-5 shadow-popup outline-none">
-					<Wizard key={opened} onClose={() => setOpen(false)} />
-				</Dialog.Popup>
-			</Dialog.Portal>
-		</Dialog.Root>
+			<Dialog open={open} onOpenChange={setOpen}>
+				<Wizard key={opened} onClose={() => setOpen(false)} />
+			</Dialog>
+		</>
 	);
 };

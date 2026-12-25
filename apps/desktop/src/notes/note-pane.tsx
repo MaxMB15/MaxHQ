@@ -23,10 +23,10 @@ import {
 
 import { type Services, useServices, useSteadyView, useView } from "@/app/services";
 import { requestConfirm } from "@/components/confirm";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Empty } from "@/main-area/empty";
 import { LocalMaxdNotice } from "@/main-area/local-maxd";
-import { SECONDARY } from "@/settings/controls";
 import { VisualNoteContext } from "@/visuals/add-to-note";
 import type { NoteId, NoteVersion, NoteVersionInfo, ProjectId } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -38,9 +38,6 @@ import { useFieldTyping } from "@/composer/typing-prefs";
 import { NoteEditor, type NoteEditorHandle } from "./editor";
 import { keepOpen, takeFresh } from "./open";
 import { useNoteHistory, useNoteVersion } from "./queries";
-
-const HEADER_BUTTON =
-	"inline-flex h-6 items-center gap-1.5 rounded-[5px] px-2 text-[12px] text-secondary-foreground hover:bg-accent hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground";
 
 /** Asks first, then deletes the note and closes its pane. */
 const deleteNote = async (
@@ -142,18 +139,14 @@ const Preview = ({
 				<span className="min-w-0 flex-1 truncate">
 					{version.data ? versionHeading(version.data, now) : t("Reading the version…")}
 				</span>
-				<button type="button" className={SECONDARY} onClick={onBack}>
-					{t("Back to current")}
-				</button>
+				<Button onClick={onBack}>{t("Back to current")}</Button>
 				{readOnly ? null : (
-					<button
-						type="button"
-						className={SECONDARY}
+					<Button
 						disabled={!version.data}
 						onClick={() => version.data && onRestore(version.data)}
 					>
 						{t("Restore")}
-					</button>
+					</Button>
 				)}
 			</div>
 			<div className="min-h-0 flex-1 overflow-y-auto">
@@ -256,13 +249,9 @@ const NoteBody = ({
 						{t("“{{title}}” was deleted.", { title: state.title })}
 					</p>
 					{readOnly ? null : (
-						<button
-							type="button"
-							className={SECONDARY}
-							onClick={() => void saving.replace({})}
-						>
+						<Button onClick={() => void saving.replace({})}>
 							{t("Bring it back")}
-						</button>
+						</Button>
 					)}
 				</div>
 			</div>
@@ -284,10 +273,11 @@ const NoteBody = ({
 				>
 					{saveText(state.save, readOnly)}
 				</span>
-				<button
-					type="button"
+				<Button
+					tone="ghost"
+					size="sm"
+					className="aria-pressed:bg-accent aria-pressed:text-foreground"
 					aria-pressed={showHistory}
-					className={HEADER_BUTTON}
 					onClick={() => {
 						setShowHistory((on) => !on);
 						setPicked(null);
@@ -295,16 +285,17 @@ const NoteBody = ({
 				>
 					<History aria-hidden size={13} strokeWidth={2} />
 					{t("History")}
-				</button>
+				</Button>
 				{readOnly ? null : (
-					<button
-						type="button"
-						className={HEADER_BUTTON}
+					<Button
+						tone="ghost"
+						size="sm"
+						className="aria-pressed:bg-accent aria-pressed:text-foreground"
 						onClick={() => void deleteNote(services, saving, state.title, close)}
 					>
 						<Trash2 aria-hidden size={13} strokeWidth={2} />
 						{t("Delete")}
-					</button>
+					</Button>
 				)}
 			</header>
 			{readOnly && why ? (

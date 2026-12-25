@@ -9,12 +9,19 @@
 import { useI18n } from "@maxhq/shared/i18n";
 import { useNow } from "@maxhq/shared/lib/clock";
 
-import { Dialog } from "@base-ui/react/dialog";
 import { useState } from "react";
 
 import { useServices, useSteadyView } from "@/app/services";
 import { Picker } from "@/new-agent/picker";
-import { Label, PRIMARY, SECONDARY } from "@/settings/controls";
+import { Button } from "@/components/ui/button";
+import {
+	Dialog,
+	DialogBody,
+	DialogClose,
+	DialogFooter,
+	DialogHeader,
+} from "@/components/ui/dialog";
+import { Label } from "@/settings/controls";
 import type { AccessLevel, Agent } from "@maxhq/shared/bindings";
 import type { ActionResult } from "@maxhq/shared/data/source";
 import { controlFailure, takeBackGrant } from "@maxhq/shared/agent-access/control";
@@ -55,7 +62,7 @@ const Body = ({ agent }: { agent: Agent }) => {
 	const defaults = useAgentDefaults().data;
 	const keys = useKeys().data;
 	const refresh = useRefreshAgentTools();
-	const now = Date.now();
+	const now = useNow(60_000);
 	const rows = reachersOf(view, permissions, agent, now, keys?.status === "ok" ? keys.data : []);
 	const candidates = reachCandidates(view, permissions, rows, agent);
 	const [chosen, setChosen] = useState<string | null>(null);
@@ -101,9 +108,7 @@ const Body = ({ agent }: { agent: Agent }) => {
 			case "remove": {
 				const permission = row.permission;
 				return permission ? (
-					<button
-						type="button"
-						className={SECONDARY}
+					<Button
 						disabled={busy}
 						onClick={() =>
 							void act(t("save it"), () =>
@@ -112,25 +117,18 @@ const Body = ({ agent }: { agent: Agent }) => {
 						}
 					>
 						{t("Remove")}
-					</button>
+					</Button>
 				) : null;
 			}
 			case "narrow":
 				return row.permission ? (
-					<button type="button" className={SECONDARY} onClick={() => narrow(row)}>
-						{t("Narrow")}
-					</button>
+					<Button onClick={() => narrow(row)}>{t("Narrow")}</Button>
 				) : null;
 			case "take_back":
 				return (
-					<button
-						type="button"
-						className={SECONDARY}
-						disabled={busy}
-						onClick={() => takeBack(row)}
-					>
+					<Button disabled={busy} onClick={() => takeBack(row)}>
 						{t("Take back")}
-					</button>
+					</Button>
 				);
 			case null:
 				return null;
@@ -152,7 +150,7 @@ const Body = ({ agent }: { agent: Agent }) => {
 	};
 
 	return (
-		<div className="flex flex-col gap-4">
+		<>
 			{rows.length === 0 ? (
 				<p className="text-[12.5px] text-muted-foreground">
 					{t("Only you can reach it now.")}
@@ -183,14 +181,9 @@ const Body = ({ agent }: { agent: Agent }) => {
 							onChange={setChosen}
 						/>
 						<LevelChoice name={holder.title} level={level} onChange={setLevel} />
-						<button
-							type="button"
-							className={PRIMARY}
-							disabled={busy || !defaults}
-							onClick={allow}
-						>
+						<Button tone="primary" disabled={busy || !defaults} onClick={allow}>
 							{t("Allow")}
-						</button>
+						</Button>
 					</div>
 					<p className="text-[11.5px] text-muted-foreground">
 						{pickNote(permissions, holder, agent)}
@@ -202,9 +195,9 @@ const Body = ({ agent }: { agent: Agent }) => {
 					{error}
 				</p>
 			) : null}
-			<div className="flex justify-end">
-				<Dialog.Close className={SECONDARY}>{t("Done")}</Dialog.Close>
-			</div>
+			<DialogFooter>
+				<DialogClose>{t("Done")}</DialogClose>
+			</DialogFooter>
 			{narrowing ? (
 				<AccessSheet
 					holder={narrowing}
@@ -214,7 +207,7 @@ const Body = ({ agent }: { agent: Agent }) => {
 					}}
 				/>
 			) : null}
-		</div>
+		</>
 	);
 };
 
@@ -232,24 +225,14 @@ export const ReachersSheet = ({
 
 	const title = t("Who can reach {{name}}", { name: agent.title || t("This agent") });
 	return (
-		<Dialog.Root open={open} onOpenChange={onOpenChange}>
-			<Dialog.Portal>
-				<Dialog.Backdrop className="fixed inset-0 z-[120] bg-scrim transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-				<Dialog.Popup
-					aria-label={title}
-					className="fixed top-1/2 left-1/2 z-[121] max-h-[calc(100vh-64px)] w-[min(520px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-input bg-card p-5 shadow-popup outline-none"
-				>
-					<div className="mb-4 flex flex-col gap-1">
-						<Dialog.Title className="text-[15px] font-[650] text-foreground-strong">
-							{title}
-						</Dialog.Title>
-						<Dialog.Description className="text-[12.5px] text-muted-foreground">
-							{t("The agents, keys and tasks that reach it, besides you.")}
-						</Dialog.Description>
-					</div>
-					<Body agent={agent} />
-				</Dialog.Popup>
-			</Dialog.Portal>
-		</Dialog.Root>
+		<Dialog open={open} onOpenChange={onOpenChange} aria-label={title}>
+			<DialogBody>
+				<DialogHeader
+					title={title}
+					description={t("The agents, keys and tasks that reach it, besides you.")}
+				/>
+				<Body agent={agent} />
+			</DialogBody>
+		</Dialog>
 	);
 };

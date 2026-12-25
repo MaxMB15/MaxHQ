@@ -8,17 +8,27 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { Dialog } from "@base-ui/react/dialog";
 import { useState } from "react";
 
 import { useServices, useSteadyView, useView } from "@/app/services";
 import { ConnectionDot } from "@/components/status/dots";
+import { Button } from "@/components/ui/button";
+import {
+	BACKDROP,
+	Dialog,
+	DialogBody,
+	DialogClose,
+	DialogFooter,
+	DialogForm,
+	DialogHeader,
+	POPUP,
+} from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import type { DeviceId, ProjectId, WorkspaceId } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { cn } from "@/lib/utils";
 import { Picker } from "@/new-agent/picker";
-import { FIELD, Label, PRIMARY, SECONDARY } from "@/settings/controls";
+import { FIELD, Label } from "@/settings/controls";
 import { sendFirstSettings } from "@/settings/project";
 import { failureOf } from "@/settings/result";
 import { plural, sentence } from "@maxhq/shared/status/format";
@@ -47,23 +57,7 @@ import {
 	workspaceHosts,
 } from "@maxhq/shared/workspaces/state";
 
-/** A dialog's title, as the workspace forms set it. */
-export const Title = ({ children }: { children: string }) => {
-	useI18n();
-	return (
-		<Dialog.Title className="text-[15px] font-[650] text-foreground-strong">
-			{children}
-		</Dialog.Title>
-	);
-};
-
-/** The dimmed page behind a workspace form. */
-export const BACKDROP =
-	"fixed inset-0 z-[130] bg-scrim transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0";
-
-/** A workspace form's box. */
-export const POPUP =
-	"fixed top-[12vh] left-1/2 z-[131] w-[min(520px,calc(100vw-32px))] -translate-x-1/2 rounded-xl border border-input bg-card p-5 shadow-popup outline-none";
+export { BACKDROP, POPUP };
 
 /** A workspace being made, step by step, then its state, guest and egress. */
 export const CreationSteps = ({ id, planned }: { id: WorkspaceId; planned: string }) => {
@@ -141,26 +135,24 @@ const Progress = ({ id, planned }: { id: WorkspaceId; planned: string }) => {
 	const workspace = useView((s) => s.view.tables.workspace.get(id));
 	const ended = madeOrFailed(workspace);
 	return (
-		<div className="flex flex-col gap-4">
-			<div className="flex flex-col gap-1">
-				<Title>
-					{t("Making {{value1}}", { value1: madeInstance(workspace, planned) })}
-				</Title>
-				<Dialog.Description className="text-[12.5px] text-muted-foreground">
-					{ended
+		<DialogBody>
+			<DialogHeader
+				title={t("Making {{value1}}", { value1: madeInstance(workspace, planned) })}
+				description={
+					ended
 						? t("The device has finished.")
-						: t("It keeps going on the device if you close this.")}
-				</Dialog.Description>
-			</div>
+						: t("It keeps going on the device if you close this.")
+				}
+			/>
 
 			<CreationSteps id={id} planned={planned} />
 
-			<div className="flex justify-end">
-				<Dialog.Close className={ended ? PRIMARY : SECONDARY}>
+			<DialogFooter>
+				<DialogClose tone={ended ? "primary" : "secondary"}>
 					{ended ? t("Done") : t("Close")}
-				</Dialog.Close>
-			</div>
-		</div>
+				</DialogClose>
+			</DialogFooter>
+		</DialogBody>
 	);
 };
 
@@ -216,21 +208,13 @@ const Form = ({ project, device }: { project: ProjectId | null; device: DeviceId
 	};
 
 	return (
-		<form
-			className="flex flex-col gap-4"
-			onSubmit={(e) => {
-				e.preventDefault();
-				void create();
-			}}
-		>
-			<div className="flex flex-col gap-1">
-				<Title>{t("New workspace")}</Title>
-				<Dialog.Description className="text-[12.5px] text-muted-foreground">
-					{t(
-						"A container on a device with Incus, with the project's repo cloned in it. MaxHQ checks what the container can reach before any agent starts there."
-					)}
-				</Dialog.Description>
-			</div>
+		<DialogForm onSubmit={() => void create()}>
+			<DialogHeader
+				title={t("New workspace")}
+				description={t(
+					"A container on a device with Incus, with the project's repo cloned in it. MaxHQ checks what the container can reach before any agent starts there."
+				)}
+			/>
 
 			<div className="flex flex-wrap gap-2">
 				<Picker
@@ -289,13 +273,13 @@ const Form = ({ project, device }: { project: ProjectId | null; device: DeviceId
 				</p>
 			) : null}
 
-			<div className="flex items-center justify-end gap-2">
-				<Dialog.Close className={SECONDARY}>{t("Cancel")}</Dialog.Close>
-				<button type="submit" className={PRIMARY} disabled={!plan.ok || busy}>
+			<DialogFooter>
+				<DialogClose>{t("Cancel")}</DialogClose>
+				<Button tone="primary" type="submit" disabled={!plan.ok || busy}>
 					{busy ? t("Creating") : t("Create")}
-				</button>
-			</div>
-		</form>
+				</Button>
+			</DialogFooter>
+		</DialogForm>
 	);
 };
 
@@ -314,10 +298,8 @@ export const NewWorkspaceButton = ({
 	const [open, setOpen] = useState(false);
 	const [opened, setOpened] = useState(0);
 	return (
-		<Dialog.Root open={open} onOpenChange={setOpen}>
-			<button
-				type="button"
-				className={SECONDARY}
+		<>
+			<Button
 				disabled={disabled}
 				onClick={() => {
 					setOpened((n) => n + 1);
@@ -325,13 +307,10 @@ export const NewWorkspaceButton = ({
 				}}
 			>
 				{t("New workspace")}
-			</button>
-			<Dialog.Portal>
-				<Dialog.Backdrop className={BACKDROP} />
-				<Dialog.Popup className={POPUP}>
-					<Form key={opened} project={project} device={device} />
-				</Dialog.Popup>
-			</Dialog.Portal>
-		</Dialog.Root>
+			</Button>
+			<Dialog open={open} onOpenChange={setOpen}>
+				<Form key={opened} project={project} device={device} />
+			</Dialog>
+		</>
 	);
 };

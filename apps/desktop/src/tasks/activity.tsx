@@ -7,14 +7,14 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { Dialog } from "@base-ui/react/dialog";
 import { Tabs } from "@base-ui/react/tabs";
 import { RefreshCw } from "lucide-react";
 
+import { Button, IconButton } from "@/components/ui/button";
+import { Dialog, DialogHeader } from "@/components/ui/dialog";
 import { openAgent } from "@/app/open-agent";
 import { useServices, useView } from "@/app/services";
 import { cn } from "@/lib/utils";
-import { SECONDARY } from "@/settings/controls";
 import { closeSettings } from "@/settings/store";
 import type { Run, Task, TaskDelivery } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -91,9 +91,7 @@ const RunRow = ({ run, onLeave }: { run: Run; onLeave: () => void }) => {
 			</div>
 			{run.agent ? (
 				agent ? (
-					<button
-						type="button"
-						className={SECONDARY}
+					<Button
 						onClick={() => {
 							onLeave();
 							closeSettings(services);
@@ -101,7 +99,7 @@ const RunRow = ({ run, onLeave }: { run: Run; onLeave: () => void }) => {
 						}}
 					>
 						{agent.title}
-					</button>
+					</Button>
 				) : (
 					<span className="text-xs text-muted-foreground">{t("Agent gone")}</span>
 				)
@@ -201,57 +199,50 @@ export const TaskActivity = ({ task, onClose }: { task: Task | null; onClose: ()
 	const refresh = useRefreshActivity();
 	const requests = task ? takesRequests(task.trigger.type) : false;
 	return (
-		<Dialog.Root
+		<Dialog
+			size="lg"
 			open={task !== null}
 			onOpenChange={(next) => {
 				if (!next) onClose();
 			}}
+			className="flex flex-col overflow-hidden"
 		>
-			<Dialog.Portal>
-				<Dialog.Backdrop className="fixed inset-0 z-[120] bg-scrim transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-				<Dialog.Popup className="fixed top-1/2 left-1/2 z-[121] flex max-h-[calc(100vh-64px)] w-[min(600px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-hidden rounded-xl border border-input bg-card p-5 shadow-popup outline-none">
-					{task ? (
-						<Tabs.Root
-							defaultValue={requests ? "requests" : "runs"}
-							className="flex min-h-0 flex-col gap-3"
-						>
-							<div className="flex items-center gap-3">
-								<Dialog.Title
-									title={task.name}
-									className="min-w-0 flex-1 truncate text-[15px] font-[650] text-foreground-strong"
-								>
-									{task.name}
-								</Dialog.Title>
-								<button
-									type="button"
-									aria-label={t("Refresh")}
-									className={SECONDARY}
-									onClick={() => void refresh(task.id)}
-								>
-									<RefreshCw aria-hidden size={13} />
-								</button>
-								<Dialog.Close className={SECONDARY}>{t("Close")}</Dialog.Close>
-							</div>
-							<Tabs.List className="flex gap-1">
-								<Tabs.Tab value="requests" className={TAB}>
-									{t("Deliveries")}
-								</Tabs.Tab>
-								<Tabs.Tab value="runs" className={TAB}>
-									{t("Runs")}
-								</Tabs.Tab>
-							</Tabs.List>
-							<div className="min-h-0 overflow-y-auto">
-								<Tabs.Panel value="requests">
-									<Deliveries task={task} />
-								</Tabs.Panel>
-								<Tabs.Panel value="runs">
-									<Runs task={task} onLeave={onClose} />
-								</Tabs.Panel>
-							</div>
-						</Tabs.Root>
-					) : null}
-				</Dialog.Popup>
-			</Dialog.Portal>
-		</Dialog.Root>
+			{task ? (
+				<Tabs.Root
+					defaultValue={requests ? "requests" : "runs"}
+					className="flex min-h-0 flex-col gap-3"
+				>
+					<DialogHeader
+						closes
+						title={task.name}
+						end={
+							<IconButton
+								icon={RefreshCw}
+								label={t("Refresh")}
+								size="lg"
+								className="-my-1"
+								onClick={() => void refresh(task.id)}
+							/>
+						}
+					/>
+					<Tabs.List className="flex gap-1">
+						<Tabs.Tab value="requests" className={TAB}>
+							{t("Deliveries")}
+						</Tabs.Tab>
+						<Tabs.Tab value="runs" className={TAB}>
+							{t("Runs")}
+						</Tabs.Tab>
+					</Tabs.List>
+					<div className="min-h-0 overflow-y-auto">
+						<Tabs.Panel value="requests">
+							<Deliveries task={task} />
+						</Tabs.Panel>
+						<Tabs.Panel value="runs">
+							<Runs task={task} onLeave={onClose} />
+						</Tabs.Panel>
+					</div>
+				</Tabs.Root>
+			) : null}
+		</Dialog>
 	);
 };

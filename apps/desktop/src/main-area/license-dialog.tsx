@@ -7,14 +7,19 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { Dialog } from "@base-ui/react/dialog";
 import { useState } from "react";
 
 import { useServices } from "@/app/services";
-import { cn } from "@/lib/utils";
-import { PRIMARY, SECONDARY, StatusNote } from "@/settings/controls";
+import { StatusNote } from "@/settings/controls";
+import { Button } from "@/components/ui/button";
+import {
+	Dialog,
+	DialogBody,
+	DialogClose,
+	DialogFooter,
+	DialogHeader,
+} from "@/components/ui/dialog";
 import { failureOf, type Note } from "@/settings/result";
-import { BACKDROP, POPUP, Title } from "@/workspaces/new-workspace";
 import type { DeviceId } from "@maxhq/shared/bindings";
 import { type LicenseAsk, pendingLicenses, toolName } from "@maxhq/shared/hosts/tools";
 import type { ViewState } from "@maxhq/shared/view/replica";
@@ -58,15 +63,14 @@ const License = ({ ask }: { ask: LicenseAsk }) => {
 			</pre>
 			<div className="flex items-center justify-end gap-2.5">
 				<StatusNote note={note} className="mr-auto" />
-				<button
-					type="button"
-					className={PRIMARY}
+				<Button
+					tone="primary"
 					aria-label={t("Accept {{id}}", { id: license.id })}
 					disabled={busy}
 					onClick={() => void accept()}
 				>
 					{t("Accept")}
-				</button>
+				</Button>
 			</div>
 		</section>
 	);
@@ -88,35 +92,30 @@ export const LicenseDialog = ({
 
 	const asks = pendingLicenses(view).filter((ask) => ask.device === device);
 	return (
-		<Dialog.Root open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
-			<Dialog.Portal>
-				<Dialog.Backdrop className={BACKDROP} />
-				<Dialog.Popup className={cn(POPUP, "w-[min(640px,calc(100vw-32px))]")}>
-					<div className="flex flex-col gap-4">
-						<Title>{t("Licenses to accept")}</Title>
-						<p className="text-[12.5px] text-secondary-foreground">
-							{t(
-								"The install goes on once you accept each one. MaxHQ keeps which text you accepted, and asks again if it changes."
-							)}
-						</p>
-						{asks.length === 0 ? (
-							<p className="text-[12.5px] text-muted-foreground">
-								{t("Nothing waits on a license.")}
-							</p>
-						) : (
-							asks.map((ask) => (
-								<License
-									key={`${ask.license.id}-${ask.tool.place.type === "host" ? "host" : ask.tool.place.workspace}`}
-									ask={ask}
-								/>
-							))
-						)}
-						<div className="flex justify-end">
-							<Dialog.Close className={SECONDARY}>{t("Close")}</Dialog.Close>
-						</div>
-					</div>
-				</Dialog.Popup>
-			</Dialog.Portal>
-		</Dialog.Root>
+		<Dialog size="lg" open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
+			<DialogBody>
+				<DialogHeader
+					title={t("Licenses to accept")}
+					description={t(
+						"The install goes on once you accept each one. MaxHQ keeps which text you accepted, and asks again if it changes."
+					)}
+				/>
+				{asks.length === 0 ? (
+					<p className="text-[12.5px] text-muted-foreground">
+						{t("Nothing waits on a license.")}
+					</p>
+				) : (
+					asks.map((ask) => (
+						<License
+							key={`${ask.license.id}-${ask.tool.place.type === "host" ? "host" : ask.tool.place.workspace}`}
+							ask={ask}
+						/>
+					))
+				)}
+				<DialogFooter>
+					<DialogClose>{t("Close")}</DialogClose>
+				</DialogFooter>
+			</DialogBody>
+		</Dialog>
 	);
 };

@@ -9,12 +9,10 @@ import { useI18n } from "@maxhq/shared/i18n";
 
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const MESSAGE = "This part of MaxHQ hit an error.";
-
-const BUTTON =
-	"inline-flex h-7 shrink-0 cursor-pointer items-center rounded-md border border-input bg-secondary px-2.5 text-[12px] text-foreground hover:bg-accent";
 
 type Props = {
 	/** What the part is, such as `composer`, for the log. */
@@ -75,9 +73,9 @@ const ErrorFallback = ({
 }: Pick<Props, "look" | "className"> & { retry: () => void }) => {
 	const { t } = useI18n();
 	const button = (
-		<button type="button" className={BUTTON} onClick={retry}>
+		<Button size="md" onClick={retry}>
 			{t("Try again")}
-		</button>
+		</Button>
 	);
 	if (look === "strip") {
 		return (

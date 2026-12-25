@@ -28,6 +28,7 @@ import {
 
 import { useEffect, useState } from "react";
 
+import { IconButton } from "@/components/ui/button";
 import { AgentLimitsItems } from "@/agent-limits/menu-items";
 import { useServices, useView } from "@/app/services";
 import { copyLabel, CopyStatus, useCopy } from "@/components/copy-button";
@@ -254,12 +255,7 @@ export const AgentMenu = ({
 
 	return (
 		<Menu>
-			<MenuTrigger
-				aria-label={translate("More")}
-				className="grid size-6 shrink-0 place-items-center rounded-[5px] text-muted-foreground outline-none hover:bg-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-border data-popup-open:text-foreground"
-			>
-				<Ellipsis aria-hidden size={14} strokeWidth={2.2} />
-			</MenuTrigger>
+			<MenuTrigger render={<IconButton icon={Ellipsis} label={translate("More")} />} />
 			<MenuPopup align="end">
 				<MenuItem
 					icon={FileDiff}

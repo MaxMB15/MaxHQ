@@ -9,8 +9,9 @@ import { useI18n } from "@maxhq/shared/i18n";
 
 import { useServices, useSteadyView } from "@/app/services";
 import type { DeviceId, ProjectId } from "@maxhq/shared/bindings";
+import { Button } from "@/components/ui/button";
 import { useNow } from "@maxhq/shared/lib/clock";
-import { SECONDARY, Section } from "@/settings/controls";
+import { Section } from "@/settings/controls";
 import { deviceName } from "@maxhq/shared/view/select";
 
 import { type CopyRequest, openCopyProject } from "./copy-store";
@@ -26,14 +27,9 @@ const CopyButton = ({ request, disabled }: { request: CopyRequest; disabled: boo
 
 	const services = useServices();
 	return (
-		<button
-			type="button"
-			className={SECONDARY}
-			disabled={disabled}
-			onClick={() => openCopyProject(services, request)}
-		>
+		<Button disabled={disabled} onClick={() => openCopyProject(services, request)}>
 			{t("Copy to another device…")}
-		</button>
+		</Button>
 	);
 };
 

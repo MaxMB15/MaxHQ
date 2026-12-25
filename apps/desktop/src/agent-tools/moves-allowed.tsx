@@ -10,7 +10,8 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { useState } from "react";
 
 import { useServices, useSteadyView } from "@/app/services";
-import { Label, SECONDARY } from "@/settings/controls";
+import { Label } from "@/settings/controls";
+import { Button } from "@/components/ui/button";
 import { agentName } from "@maxhq/shared/agent-access/grant";
 import {
 	allMovesAllowed,
@@ -65,18 +66,16 @@ export const MovesAllowed = ({ agent }: { agent: AgentId | null }) => {
 									: moveAllowedWhere(row)
 							}
 						>
-							<button
-								type="button"
+							<Button
 								aria-label={t("Take back moving {{agent}} to {{device}}", {
 									agent: name,
 									device: row.device,
 								})}
-								className={SECONDARY}
 								disabled={busy}
 								onClick={() => void takeBack(row)}
 							>
 								{t("Take back")}
-							</button>
+							</Button>
 						</ReachRow>
 					);
 				})}

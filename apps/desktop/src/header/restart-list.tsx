@@ -8,17 +8,21 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { Dialog } from "@base-ui/react/dialog";
 import { ChevronRight } from "lucide-react";
 import { useMemo } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
+import {
+	Dialog,
+	DialogBody,
+	DialogClose,
+	DialogFooter,
+	DialogHeader,
+} from "@/components/ui/dialog";
 import { openAgent } from "@/app/open-agent";
 import { type Services, useServices, useSteadyView } from "@/app/services";
 import { cn } from "@/lib/utils";
-import { SECONDARY } from "@/settings/controls";
-import { BACKDROP, POPUP } from "@/workspaces/new-workspace";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { formatAgo } from "@maxhq/shared/status/format";
 import {
@@ -111,15 +115,11 @@ const Body = ({ shown }: { shown: RestartShown }) => {
 	};
 	const empty = list.waiting.length === 0 && list.carrying.length === 0;
 	return (
-		<div className="flex flex-col gap-4">
-			<div className="flex flex-col gap-1">
-				<Dialog.Title className="text-[15px] font-[650] text-foreground-strong">
-					{title}
-				</Dialog.Title>
-				<Dialog.Description className="text-[12.5px] text-muted-foreground">
-					{`${restartText(restart.resumed.length, restart.stopped.length)} ${formatAgo(restart.at, now)}`}
-				</Dialog.Description>
-			</div>
+		<DialogBody>
+			<DialogHeader
+				title={title}
+				description={`${restartText(restart.resumed.length, restart.stopped.length)} ${formatAgo(restart.at, now)}`}
+			/>
 			{empty ? (
 				<p className="text-[12.5px] text-muted-foreground">{RESTART_WORDS.none}</p>
 			) : (
@@ -138,12 +138,10 @@ const Body = ({ shown }: { shown: RestartShown }) => {
 					/>
 				</div>
 			)}
-			<div className="flex justify-end">
-				<button type="button" className={SECONDARY} onClick={() => close(services)}>
-					{t("Close")}
-				</button>
-			</div>
-		</div>
+			<DialogFooter>
+				<DialogClose>{t("Close")}</DialogClose>
+			</DialogFooter>
+		</DialogBody>
 	);
 };
 
@@ -153,18 +151,13 @@ export const RestartListHost = () => {
 	const services = useServices();
 	const shown = useStore(storeOf(services), (s) => s.shown);
 	return (
-		<Dialog.Root
+		<Dialog
 			open={shown !== null}
 			onOpenChange={(open) => {
 				if (!open) close(services);
 			}}
 		>
-			<Dialog.Portal>
-				<Dialog.Backdrop className={BACKDROP} />
-				<Dialog.Popup className={POPUP}>
-					{shown ? <Body shown={shown} /> : null}
-				</Dialog.Popup>
-			</Dialog.Portal>
-		</Dialog.Root>
+			{shown ? <Body shown={shown} /> : null}
+		</Dialog>
 	);
 };

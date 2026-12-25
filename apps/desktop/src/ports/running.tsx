@@ -18,6 +18,7 @@ import { Fragment, useState } from "react";
 
 import { useServices } from "@/app/services";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 import type { AgentId, AgentProcess } from "@maxhq/shared/bindings";
 import { formatMemory } from "@maxhq/shared/fleet/memory";
 import {
@@ -33,7 +34,7 @@ import { type Stops, useProcesses, useStops } from "@maxhq/shared/ports/running"
 import { formatDuration } from "@maxhq/shared/status/format";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
-import { Failure, Section, TEXT_BUTTON } from "./parts";
+import { Failure, Section } from "./parts";
 
 const Ports = ({ ports }: { ports: readonly number[] }) => {
 	const { t } = useI18n();
@@ -64,25 +65,24 @@ const StopButton = ({
 }) => {
 	const { t } = useI18n();
 	return stops.state(id) === "kill" ? (
-		<button
-			type="button"
+		<Button
+			tone="danger"
+			size="sm"
 			aria-label={t("Kill {{name}}", { name: name })}
 			title={t("Still running after Stop. Kill ends it at once.")}
-			className={cn(TEXT_BUTTON, "text-status-error-text")}
 			onClick={() => stops.signal(id, processes(), "kill")}
 		>
 			{t("Kill")}
-		</button>
+		</Button>
 	) : (
-		<button
-			type="button"
+		<Button
+			size="sm"
 			aria-label={t("Stop {{name}}", { name: name })}
-			className={TEXT_BUTTON}
 			disabled={stops.state(id) === "stopping"}
 			onClick={() => stops.signal(id, processes(), "term")}
 		>
 			{stops.state(id) === "stopping" ? t("Stopping") : t("Stop")}
-		</button>
+		</Button>
 	);
 };
 

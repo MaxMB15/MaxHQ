@@ -9,10 +9,10 @@ import { extendTailwindMerge } from "tailwind-merge";
 const twMerge = extendTailwindMerge({
 	extend: {
 		theme: {
-			text: ["control", "detail"],
-			radius: ["panel"],
+			text: ["title", "control", "control-md", "control-sm", "detail"],
+			radius: ["chip", "control", "panel", "dialog"],
 			container: ["menu-sm", "menu-md", "menu-lg"],
-			spacing: ["icon"],
+			spacing: ["icon", "control-sm", "control-md", "control-lg"],
 		},
 	},
 });
