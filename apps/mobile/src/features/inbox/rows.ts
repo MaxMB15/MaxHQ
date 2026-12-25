@@ -3,11 +3,12 @@
 
 // The line under an inbox row's title: which agent, where, and a word for
 // a state its dot alone shows, or first what a waiting agent waits on, what
-// a done one serves or its update. Also the words at the row's end, and the
-// actions only VoiceOver offers on the row.
+// a done one serves or its update. Also the words at the row's end, what a
+// screen reader says of the row, and the actions only it offers there.
 
 import { t } from "@maxhq/shared/i18n";
 
+import { toDoText } from "@maxhq/shared/actions/actions";
 import {
 	type ActivityLook,
 	agentLook,
@@ -15,15 +16,18 @@ import {
 	agentStatusText,
 	type RowMeta,
 } from "@maxhq/shared/status/activity";
+import { spokenAgo } from "@maxhq/shared/status/format";
 import { servingOf } from "@maxhq/shared/status/running";
 import type { Agent, Timestamp, Vendor } from "@maxhq/shared/bindings";
 import { VENDOR_NAME } from "@maxhq/shared/status/usage";
+import { toDoOf } from "@maxhq/shared/view/badge";
 import { inboxOf } from "@maxhq/shared/view/inbox";
 import type { ViewState } from "@maxhq/shared/view/replica";
 import { snoozeWakeLabel } from "@maxhq/shared/view/snooze";
 import type { RunChip } from "@maxhq/shared/workflow/select";
 
 import type { SpokenAction } from "../../ui/SwipeRow";
+import { chipLook } from "../agent/limits";
 
 const NOTE: Partial<Record<ActivityLook, string>> = {
 	done_unread: "done",
@@ -45,6 +49,9 @@ export const rowStatus = (agent: Agent, now: Timestamp): string | null => {
 		: null;
 };
 
+const placeText = (vendor: Vendor, device: string): string =>
+	t("{{vendor}} on {{device}}", { vendor: VENDOR_NAME[vendor], device });
+
 /**
  * Such as "Claude on devbox, done", or with a `status` from
  * {@link rowStatus}, "Waiting on 2 agents · Claude on devbox".
@@ -55,11 +62,43 @@ export const rowSubtitle = (
 	look: ActivityLook,
 	status: string | null = null
 ): string => {
-	const where = t("{{vendor}} on {{device}}", { vendor: VENDOR_NAME[vendor], device });
+	const where = placeText(vendor, device);
 	if (status) return `${status} · ${where}`;
 	const key = NOTE[look];
 	const note = key ? t(key) : undefined;
 	return note ? `${where}, ${note}` : where;
+};
+
+/**
+ * What a screen reader says of the row, which it reads as one: its title,
+ * how the agent is and what it asks, where it runs, what stands out of its
+ * memory and CPU, and how long ago it last did something. `mac` is its
+ * Mac's name while several Macs show together.
+ */
+export const spokenRow = (
+	view: ViewState,
+	agent: Agent,
+	now: Timestamp,
+	place: string,
+	mac: string | null
+): string => {
+	const meta = phoneRowMeta(view, agent, now);
+	const toDo = toDoOf(view, agent, now).length;
+	const until = inboxOf(agent).snoozed_until;
+	const sleeps =
+		meta.kind === "asleep" || (meta.kind === "text" && until !== null && until > now);
+	return [
+		agent.title,
+		meta.kind === "input" ? t("Needs input") : agentStatusText(agent, now),
+		toDo > 0 ? toDoText(toDo) : null,
+		placeText(agent.vendor, place),
+		mac === null ? null : t("On {{mac}}", { mac }),
+		chipLook(agent.usage)?.spoken,
+		sleeps ? meta.text : null,
+		spokenAgo(agent.last_activity_at, now),
+	]
+		.filter(Boolean)
+		.join(". ");
 };
 
 /** Whether the row's title shows bright: it has news for you. */

@@ -16,7 +16,7 @@ import { StyleSheet, Text } from "react-native";
 
 import { failureOf, type SendState } from "@maxhq/shared/agent-view/answer";
 import { resumeWording, showsResume } from "@maxhq/shared/agent-view/resume";
-import type { Agent } from "@maxhq/shared/bindings";
+import type { Account, Agent } from "@maxhq/shared/bindings";
 import { agentOfAccount, signInCommand } from "@maxhq/shared/settings/acp-agents";
 import { deviceName } from "@maxhq/shared/view/select";
 
@@ -27,17 +27,22 @@ import { Button } from "../../ui/Button";
 import { notify, notifyError } from "../../ui/notice";
 
 export const ResumeBanner = ({ agent }: { agent: Agent }) => {
+	const account = useView((s) =>
+		agent.account ? s.view.tables.account.get(agent.account) : undefined
+	);
+	// One that moved away has the moved banner instead.
+	if (agent.moved?.to || !showsResume(agent, account)) return null;
+	return <StoppedBanner agent={agent} account={account} />;
+};
+
+/** The banner while it shows. It goes once the agent runs, so the next stop starts with a fresh Resume. */
+const StoppedBanner = ({ agent, account }: { agent: Agent; account: Account | undefined }) => {
 	const { t } = useI18n();
 
 	const { source } = useServices();
 	const [state, setState] = useState<SendState>({ state: "idle" });
-	const account = useView((s) =>
-		agent.account ? s.view.tables.account.get(agent.account) : undefined
-	);
 	const definition = useView((s) => (account ? agentOfAccount(s.view, account) : undefined));
 	const where = useView((s) => (account ? deviceName(s.view, account.device) : ""));
-	// One that moved away has the moved banner instead.
-	if (agent.moved?.to || !showsResume(agent, account)) return null;
 	const { signIn, title, body, methods } = resumeWording(agent, account, where);
 	const command = signIn && definition ? signInCommand(definition) : null;
 

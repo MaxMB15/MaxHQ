@@ -493,7 +493,7 @@ const Conversation = ({ agent, device }: { agent: Agent; device: string }) => {
 					<FeedItem key={row.id} id={row.id} gap={row.gap} />
 				))}
 				{pending ? (
-					<View style={styles.pending}>
+					<View key={pending.id} style={styles.pending}>
 						{isAction(pending) ? (
 							<ActionEventCard
 								event={pending}
