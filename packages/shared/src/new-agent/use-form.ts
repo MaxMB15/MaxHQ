@@ -7,7 +7,7 @@
 // from the last start there, and what you typed waits as a draft when you
 // close the form without starting.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 import type {
@@ -44,11 +44,16 @@ import { worktreeTrustQuestion } from "./worktree";
 /** A form you closed without starting: what it held, and the project it was opened for. */
 export type FormDraft = { readonly project: ProjectId | null; readonly choices: Choices };
 
-/** Where the draft waits while the app runs, or null when there's none. */
-export type FormDrafts = StoreApi<{ readonly draft: FormDraft | null }>;
+/** Where what you typed waits while the app runs. */
+export type FormDrafts = StoreApi<{
+	/** What the open form holds, or the last one you closed. */
+	readonly draft: FormDraft | null;
+	/** What forms held whose start failed once they were closed, for the next ones without a draft. */
+	readonly failed: readonly FormDraft[];
+}>;
 
 /** No draft yet. */
-export const createFormDrafts = (): FormDrafts => createStore(() => ({ draft: null }));
+export const createFormDrafts = (): FormDrafts => createStore(() => ({ draft: null, failed: [] }));
 
 /**
  * What the form opens with for `project`: the draft as you left it. One you
@@ -87,6 +92,8 @@ export type StartWith = {
 	readonly trustOf: (checkout: () => WorkspaceId | undefined) => KeptTrust;
 	/** Asks a question, and gives whether you said yes. */
 	readonly ask: (question: LinesQuestion) => Promise<boolean>;
+	/** Says why it didn't start, once the form that would say so is closed. */
+	readonly missed: (failure: string) => void;
 };
 
 /** What the form opens with, and what it needs of the app. */
@@ -104,21 +111,33 @@ export type NewAgentFormOf = {
 /** The form for a new agent. */
 export const useNewAgentForm = ({ source, view, project, drafts, starts }: NewAgentFormOf) => {
 	const now = useNow(30_000);
-	const [choices, setChoices] = useState<Choices>(() =>
-		reopenedChoices(view, project, drafts.getState().draft)
-	);
+	const [kept] = useState(() => {
+		const { draft, failed } = drafts.getState();
+		return draft ?? failed[0] ?? null;
+	});
+	const [choices, setChoices] = useState<Choices>(() => reopenedChoices(view, project, kept));
 	const [last] = useState(starts.load);
 	const [busy, setBusy] = useState(false);
 	const [failure, setFailure] = useState<string | null>(null);
 
-	// Only a form you changed leaves a draft.
+	const shows = useRef(false);
+	useEffect(() => {
+		shows.current = true;
+		drafts.setState(({ failed }) => ({ failed: failed.filter((one) => one !== kept) }));
+		return () => {
+			shows.current = false;
+		};
+	}, [drafts, kept]);
+
+	// Only a form you changed leaves a draft, and none once it's on its way,
+	// so the next form can't start the same agent twice.
 	const [opened] = useState(() => openingChoices(view, project));
 	const changed = (Object.keys(opened) as (keyof Choices)[]).some(
 		(part) => choices[part] !== opened[part]
 	);
 	useEffect(
-		() => drafts.setState({ draft: changed ? { project, choices } : null }),
-		[drafts, changed, project, choices]
+		() => drafts.setState({ draft: changed && !busy ? { project, choices } : null }),
+		[drafts, changed, busy, project, choices]
 	);
 
 	const open = useMemo(() => withProjectPicks(view, choices, last), [view, choices, last]);
@@ -160,8 +179,17 @@ export const useNewAgentForm = ({ source, view, project, drafts, starts }: NewAg
 		[change]
 	);
 
-	/** Starts the agent, and gives its ID once it did. What went wrong shows in `status`. */
-	const start = async ({ agree, before, trustOf, ask }: StartWith): Promise<AgentId | null> => {
+	/**
+	 * Starts the agent, and gives its ID once it did. What went wrong shows
+	 * in `status`, or goes to `missed` once the form is closed.
+	 */
+	const start = async ({
+		agree,
+		before,
+		trustOf,
+		ask,
+		missed,
+	}: StartWith): Promise<AgentId | null> => {
 		if (!plan.ok || busy || !device) return null;
 		setBusy(true);
 		setFailure(null);
@@ -185,13 +213,24 @@ export const useNewAgentForm = ({ source, view, project, drafts, starts }: NewAg
 		});
 		// It stays busy, since the form goes once its agent shows.
 		if ("agent" in outcome) {
-			drafts.setState({ draft: null });
 			// Read again, since another window can have started one meanwhile.
 			starts.save(withStart(starts.load(), filled, resolved));
 			return outcome.agent;
 		}
-		setFailure(outcome.failure);
-		setBusy(false);
+		if (shows.current) {
+			setFailure(outcome.failure);
+			setBusy(false);
+			return null;
+		}
+		// A form you opened since may hold a draft of its own.
+		if (changed)
+			drafts.setState(({ failed }) => ({ failed: [...failed, { project, choices }] }));
+		if (outcome.failure !== null)
+			missed(
+				t("The new agent didn't start, and its form kept what you typed. {{why}}", {
+					why: outcome.failure,
+				})
+			);
 		return null;
 	};
 

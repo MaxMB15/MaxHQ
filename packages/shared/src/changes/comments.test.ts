@@ -106,6 +106,50 @@ describe("the comments", () => {
 		expect(commentsOf(again.store.getState(), "a2")).toEqual([]);
 	});
 
+	it("keeps the one you're writing through a restart, and a change to one", () => {
+		const storage = memory();
+		const comments = createComments(storage);
+		comments.begin("a1", target());
+		expect(createComments(storage).store.getState().drafts).toEqual({});
+		comments.type("a1", "Half a tho");
+		const again = createComments(storage);
+		expect(again.store.getState().drafts.a1).toMatchObject({ text: "Half a tho", was: null });
+		again.type("a1", "Half a thought");
+		again.keep("a1");
+		expect(createComments(storage).store.getState()).toMatchObject({
+			comments: { a1: [{ text: "Half a thought" }] },
+			drafts: {},
+		});
+		const { id } = commentsOf(again.store.getState(), "a1")[0]!;
+		again.edit("a1", id);
+		again.type("a1", "A whole one");
+		const last = createComments(storage);
+		last.cancel("a1");
+		expect(commentsOf(last.store.getState(), "a1")).toMatchObject([{ text: "Half a thought" }]);
+		expect(createComments(storage).store.getState().drafts).toEqual({});
+	});
+
+	it("leaves a box you just opened alone when another window writes", () => {
+		const storage = memory();
+		const one = createComments(storage);
+		const two = createComments(storage);
+		one.begin("a1", target());
+		two.begin("a2", target());
+		two.type("a2", "From two");
+		one.reload();
+		expect(one.store.getState().drafts).toMatchObject({
+			a1: { text: "" },
+			a2: { text: "From two" },
+		});
+		one.type("a1", "From one");
+		two.reload();
+		two.drop(["a2"]);
+		expect(createComments(storage).store.getState().drafts).toMatchObject({
+			a1: { text: "From one" },
+		});
+		expect(Object.keys(two.store.getState().drafts)).toEqual(["a1"]);
+	});
+
 	it("keeps what you wrote when you pick other lines, and drops an empty box", () => {
 		const comments = createComments(memory());
 		comments.begin("a1", target());

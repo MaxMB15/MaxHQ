@@ -395,6 +395,20 @@ describe("comments on lines", () => {
 		).toBeInTheDocument();
 	});
 
+	it("come back half written after a restart, and leave the focus where you type by then", async () => {
+		const { unmount } = show();
+		await write("Half a tho");
+		unmount();
+		const composer = document.body.appendChild(document.createElement("input"));
+		composer.focus();
+		show();
+		const box = await screen.findByRole("textbox", { name: "Comment on lines 14 to 15" });
+		expect(box).toHaveValue("Half a tho");
+		await act(() => new Promise((done) => requestAnimationFrame(() => done(undefined))));
+		expect(composer).toHaveFocus();
+		composer.remove();
+	});
+
 	it("drop with Esc and stay with Command-Return", async () => {
 		show();
 		await write("Never mind");

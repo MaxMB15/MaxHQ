@@ -10,6 +10,7 @@ import { connectView, createViewStore } from "../view/store";
 import type { ExitedStatus } from "../terminal/ended";
 import { watchRunEnd } from "../terminal/run-end";
 import { agent, device, entities, link, workspace } from "../test/build";
+import { BRANCH_MOVED } from "./git-commands";
 import { baseName, gitRunner, pushPlan, pushTarget } from "./git-state";
 import {
 	createGitWork,
@@ -184,7 +185,7 @@ describe("the work", () => {
 		branch: "b",
 		first: true,
 	};
-	const push: GitStep = { kind: "push", command: "git push" };
+	const push: GitStep = { kind: "push", command: "git push", branch: "b" };
 	const set = (start?: () => Promise<{ error: string }>) => {
 		const held: { text: string | null } = { text: null };
 		const ends: ((status: ExitedStatus | null) => void)[] = [];
@@ -259,6 +260,34 @@ describe("the work", () => {
 		expect(runText(work.store.getState().runs.a!)).toBe(
 			"Committed. The push didn't go through: Stopped."
 		);
+	});
+
+	it("says so when another branch was checked out since you looked", async () => {
+		const { work, ends, ran } = set();
+		const said = () => runText(work.store.getState().runs.a!);
+		work.setMessage("a", "Fix it");
+		work.run("a", "a", [commit, push]);
+		await tick();
+		ends[0]!(exited(BRANCH_MOVED));
+		await tick();
+		expect(ran).toEqual(["git commit"]);
+		expect(said()).toBe(
+			"Nothing was committed, since b isn't checked out any more. Look at the changes again first."
+		);
+		expect(draftOf(work.store.getState(), "a").message).toBe("Fix it");
+		// It was switched as the commit's hooks ran.
+		work.run("a", "a", [commit, push]);
+		await tick();
+		ends[1]!(exited(0));
+		await tick();
+		ends[2]!(exited(BRANCH_MOVED));
+		expect(said()).toBe(
+			"Committed. Nothing was pushed, since b isn't checked out any more. Look at the changes again first."
+		);
+		work.run("a", "a", [{ ...commit, branch: null }]);
+		await tick();
+		ends[3]!(exited(BRANCH_MOVED));
+		expect(said()).toMatch(/^Nothing was committed, since a branch is checked out now/);
 	});
 
 	it("keeps a message you went on typing, and takes no second start while one runs", async () => {

@@ -237,7 +237,9 @@ export const NotificationBell = () => {
 	const undoing = useStore(inbox.store, (s) => s.notice !== null) && leaving !== null;
 	const list = useRef<HTMLDivElement>(null);
 	const takeAway = (what: Leaving["what"]) => {
-		const { go, back } = log.leave(what, [...runaways.rows, ...notices]);
+		const { go, back } = log.leave(what, [...runaways.rows, ...notices], (logged) =>
+			earlierRows(services.view.getState().view, logged, Date.now(), counts)
+		);
 		offerUndo(inbox, what === "read" ? t("Marked all as read") : t("Cleared notifications"), {
 			go: () => {
 				runaways.clear(runaways.rows);

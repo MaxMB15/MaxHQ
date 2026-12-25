@@ -14,6 +14,7 @@ import {
 	groupAside,
 	groupName,
 	menuContents,
+	type MenuFound,
 	type MenuInputs,
 	menuGroups,
 	menuLabel,
@@ -72,18 +73,36 @@ describe("menuContents", () => {
 	it("offers found paths, other agents and notes for @", () => {
 		const contents = menuContents(inputs({ notes: [note] }), {
 			kind: "path",
+			query: "",
 			paths: [{ path: "src/main.rs", kind: "file" }] as never,
 		});
 		expect(contents.options.map((option) => option.kind)).toEqual(["path", "agent", "note"]);
 		expect(contents.loading).toBe(false);
 	});
 
-	it("waits for the first answer", () => {
+	it("waits for the answer to each word, and narrows the one before meanwhile", () => {
 		expect(menuContents(inputs(), null).loading).toBe(true);
+		const found: MenuFound = {
+			kind: "path",
+			query: "main",
+			paths: [{ path: "src/main.rs", kind: "file" }],
+		};
+		const at = (query: string, last: MenuFound = found) =>
+			menuContents(inputs({ agents: [], trigger: { kind: "path", query } }), last);
+		expect(at("main")).toMatchObject({ loading: false, options: [{ path: "src/main.rs" }] });
+		expect(at("mainr")).toMatchObject({ loading: true, options: [{ path: "src/main.rs" }] });
+		expect(menuStatus("path", at("cache"))).toBe("Searching");
+		expect(menuStatus("path", at("cache", { ...found, query: "cache", paths: [] }))).toMatch(
+			/^No files.* match$/
+		);
+		// So does one that failed for another word.
+		const failed: MenuFound = { kind: "failed", query: "main", for: "path" };
+		expect(at("main", failed)).toMatchObject({ loading: false });
+		expect(menuStatus("path", at("cache", failed))).toBe("Searching");
 	});
 
 	it("says when the folder couldn't be searched", () => {
-		const contents = menuContents(inputs(), { kind: "failed", for: "path" });
+		const contents = menuContents(inputs(), { kind: "failed", query: "", for: "path" });
 		expect(contents.notice).toBe("Couldn't search this agent's folder");
 	});
 
@@ -92,6 +111,7 @@ describe("menuContents", () => {
 			inputs({ trigger: { kind: "git-item", query: "412" }, keep: 412 }),
 			{
 				kind: "git-item",
+				query: "412",
 				search: { repo: "owner/repo", items: [item], unavailable: null },
 			}
 		);

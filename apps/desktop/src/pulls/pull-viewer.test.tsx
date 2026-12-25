@@ -147,6 +147,29 @@ describe("the PR viewer", () => {
 		expect(merge).toHaveBeenCalledOnce();
 	});
 
+	it("keeps what it read, and the method you picked, when a later read fails", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const { source } = renderApp({ scenario: SIGNED_IN.id });
+		const panel = await openPull(141);
+		fireEvent.click(await within(panel).findByRole("button", { name: "Merge method" }));
+		fireEvent.click(
+			await screen.findByRole("menuitemradio", { name: /Create a merge commit/ })
+		);
+		const read = vi.spyOn(source, "getPull").mockRejectedValue(new Error("Mac is asleep."));
+		await act(() => vi.advanceTimersByTimeAsync(60_000));
+		expect(read).toHaveBeenCalled();
+		expect(await within(panel).findByRole("alert")).toHaveTextContent(
+			"Couldn't read the pull request. Mac is asleep."
+		);
+		expect(within(panel).getByRole("list", { name: "Reviews" })).toBeInTheDocument();
+		expect(
+			within(panel).getByRole("button", { name: "Create a merge commit" })
+		).toBeInTheDocument();
+		read.mockRestore();
+		await act(() => vi.advanceTimersByTimeAsync(60_000));
+		await waitFor(() => expect(within(panel).queryByRole("alert")).toBeNull());
+	});
+
 	it("goes from the checks in the Summary to their tab", async () => {
 		renderApp();
 		const panel = await openPull(142);

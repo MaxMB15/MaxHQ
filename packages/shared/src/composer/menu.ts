@@ -50,16 +50,17 @@ export type MenuOption =
 /** The menus that look their word up on the device. */
 type LookupKind = Exclude<Trigger["kind"], "skill" | "command">;
 
-/** What the last lookup found, for which kind of menu. */
-export type MenuFound =
+/** What the last lookup found, for which kind of menu and which word. */
+export type MenuFound = { readonly query: string } & (
 	| { readonly kind: "path"; readonly paths: readonly PathMatch[] }
 	| { readonly kind: "git-item"; readonly search: GitItemSearch }
-	| { readonly kind: "failed"; readonly for: LookupKind };
+	| { readonly kind: "failed"; readonly for: LookupKind }
+);
 
 /** A menu's options and what it says while it has none. */
 export type MenuContents = {
 	readonly options: readonly MenuOption[];
-	/** True until the first answer for this kind of menu comes back. */
+	/** True until the answer for this word comes back. The one before narrows meanwhile. */
 	readonly loading: boolean;
 	/** Why there's nothing to find, such as an agent with no GitHub repository. */
 	readonly notice: string | null;
@@ -137,8 +138,9 @@ export const menuContents = (inputs: MenuInputs, found: MenuFound | null): MenuC
 			borrowed: commands.borrowed,
 		};
 	}
-	const failed = looks && found?.kind === "failed" && found.for === kind;
-	const loading = looks && (found === null || (found.kind !== kind && !failed));
+	const answered = looks && found?.query === query;
+	const failed = answered && found.kind === "failed" && found.for === kind;
+	const loading = looks && !failed && !(answered && found.kind === kind);
 	if (kind === "path") {
 		const wanted = query.toLowerCase();
 		const paths = looks && found?.kind === "path" ? found.paths : [];
@@ -189,14 +191,14 @@ export const useMenuContents = (inputs: MenuInputs & { source: DataSource }): Me
 		const timer = setTimeout(() => {
 			const answer: Promise<MenuFound> =
 				kind === "path"
-					? source.findPaths(agent, query).then((paths) => ({ kind, paths }))
-					: source.findGitItems(agent, query).then((search) => ({ kind, search }));
+					? source.findPaths(agent, query).then((paths) => ({ kind, query, paths }))
+					: source.findGitItems(agent, query).then((search) => ({ kind, query, search }));
 			answer.then(
 				(next) => {
 					if (asked.current === ask) setFound(next);
 				},
 				() => {
-					if (asked.current === ask) setFound({ kind: "failed", for: kind });
+					if (asked.current === ask) setFound({ kind: "failed", query, for: kind });
 				}
 			);
 		}, MENU_DELAY_MS);

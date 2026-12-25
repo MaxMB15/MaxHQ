@@ -15,6 +15,9 @@
 // - `git add -A` would also take in another repository that sits in an
 //   untracked folder, such as a worktree, which the list never shows. So
 //   `git add -u` takes the tracked files, and the new ones go by name.
+//
+// The agent may switch branches while you look, so each command first
+// checks that the branch you saw is still the one checked out.
 
 import { shellQuote } from "../agent-tools/scope";
 import type { ChangedFile, Changes, WindowsShell } from "../bindings";
@@ -57,8 +60,9 @@ const PLAIN = /^[\w./-]+$/;
 
 // PowerShell ends a single-quoted string at a curly quote too, and reads
 // any of them doubled as one.
-const psWord = (word: string): string =>
-	PLAIN.test(word) ? word : `'${word.replace(/['\u2018-\u201B]/g, "$&$&")}'`;
+const psText = (text: string): string => `'${text.replace(/['\u2018-\u201B]/g, "$&$&")}'`;
+
+const psWord = (word: string): string => (PLAIN.test(word) ? word : psText(word));
 
 /** One word of a command for a shell, which gets it exactly as it is. */
 export const quoteFor = (shell: CommandShell, word: string): string =>
@@ -98,14 +102,37 @@ const inTurn = (shell: CommandShell, commands: readonly string[]): string =>
 // can't read a lone `[`, and Git Bash can't read a leading `&`.
 const guarded = (shell: CommandShell, command: string): string =>
 	shell === "git_bash"
-		? `[ -n "$BASH_VERSION" ] && ${command}`
+		? `[ -n "$BASH_VERSION" ] && { ${command}; }`
 		: shell === "powershell"
 			? `& { ${command} }`
 			: command;
 
+/**
+ * The code a command ends with when another branch is checked out than the
+ * one you saw, and it did nothing. git gives it no meaning of its own.
+ */
+export const BRANCH_MOVED = 86;
+
+// Ends the command unless `branch` is checked out, or no branch when it's
+// null. git names it the way maxd read it, so the two compare as they are.
+const stillOn = (shell: CommandShell, git: Git, branch: string | null): string => {
+	const now = git("symbolic-ref", "-q", "--short", "HEAD");
+	const stop = `exit ${BRANCH_MOVED}`;
+	if (shell !== "powershell")
+		return branch === null
+			? `${now} && ${stop}`
+			: `${now} | grep -qxF ${quoteFor(shell, branch)} || ${stop}`;
+	if (branch === null) return `if (${now}) { ${stop} }`;
+	// Windows PowerShell reads what git prints in an old encoding.
+	const utf8 = /^[ -~]*$/.test(branch)
+		? ""
+		: "[Console]::OutputEncoding = [Text.Encoding]::UTF8; ";
+	return `${utf8}if ((${now}) -cne ${psText(branch)}) { ${stop} }`;
+};
+
 /** What to commit. */
 export type CommitAsk = {
-	readonly changes: Pick<Changes, "root" | "files" | "files_total">;
+	readonly changes: Pick<Changes, "root" | "branch" | "files" | "files_total">;
 	/** The ticked files' paths. */
 	readonly picked: ReadonlySet<string>;
 	readonly message: string;
@@ -149,7 +176,8 @@ export const commitCommand = (
 	// With no names after it, the command would commit whatever is staged.
 	if (files.length === 0) throw new Error("No file is picked");
 	const everything = files.length === changes.files.length;
-	const made = (...commands: string[]) => guarded(shell, inTurn(shell, commands));
+	const check = stillOn(shell, git, changes.branch);
+	const made = (...commands: string[]) => guarded(shell, `${check}; ${inTurn(shell, commands)}`);
 	if (everything) {
 		const all = git("add", "-A");
 		const commit = commitWith(shell, git, text, []);
@@ -193,5 +221,6 @@ export const pushCommand = (
 	const plain = to === branch && !branch.startsWith("+");
 	const refs = plain ? branch : `refs/heads/${branch}:refs/heads/${to}`;
 	const git = gitIn(shell, root);
-	return guarded(shell, git("push", ...(follow ? ["-u"] : []), remote, refs));
+	const push = git("push", ...(follow ? ["-u"] : []), remote, refs);
+	return guarded(shell, `${stillOn(shell, git, branch)}; ${push}`);
 };

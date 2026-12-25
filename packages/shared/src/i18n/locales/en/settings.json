@@ -1136,6 +1136,7 @@
 	"Making the worktree. A big repository takes a while.": "Making the worktree. A big repository takes a while.",
 	"Couldn't read the devices' load": "Couldn't read the devices' load",
 	"It didn't start. Try again.": "It didn't start. Try again.",
+	"The new agent didn't start, and its form kept what you typed. {{why}}": "The new agent didn't start, and its form kept what you typed. {{why}}",
 	"{{value1}} is the default on {{deviceName}}.": "{{value1}} is the default on {{deviceName}}.",
 	"Codex has no plan mode, so it asks first.": "Codex has no plan mode, so it asks first.",
 	"New agent": "New agent",

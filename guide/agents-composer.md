@@ -20,7 +20,7 @@ Press ⌘N, or click **New agent** at the foot of the sidebar or in a project's 
 4. Give it a **Title** and a **First message** if you like. Without a title, the CLI or the first message names it.
 5. Click **Start agent**, or press ⌘Enter in any field.
 
-What you leave alone starts as you picked it the last time in that project, or on that device for a project you haven't started one in. A mode comes back only in the workspace you picked it for. Closing the form keeps what you typed for the next time you open it, until you click **Clear** or quit MaxHQ.
+What you leave alone starts as you picked it the last time in that project, or on that device for a project you haven't started one in. A mode comes back only in the workspace you picked it for. Closing the form keeps what you typed for the next time you open it, until you click **Clear** or quit MaxHQ. You can also close it while the agent starts, and the agent then shows in the sidebar once it's up. If it doesn't start, the sidebar says why, and the form has what you typed again.
 
 When you leave the place open, MaxHQ picks the device with the most free CPU and memory. A device's **New agents you don't place** setting, under **Placement** in its **New agents** card, can make it preferred.
 
@@ -586,7 +586,7 @@ To comment on lines for the agent:
 2. Type what you want and click **Comment**, or press ⌘⏎. Esc drops it.
 3. When you have them all, click **Add to message**. Each comment goes in the agent's message with its file, its lines and your words. Nothing is sent until you send the message.
 
-Comments wait in the pane, through a restart too, until you add or remove them. One whose lines changed in the meantime says so. An agent that runs in a terminal takes no messages from MaxHQ, so there's no **Add to message** for it.
+Comments wait in the pane, through a restart too, until you add or remove them, and so does one you're still writing. One whose lines changed in the meantime says so. An agent that runs in a terminal takes no messages from MaxHQ, so there's no **Add to message** for it.
 
 A repository's own git settings can name programs git runs to show changes, and an agent can write those settings. The pane then lists them and waits. Click **Show the changes** only if you know them. MaxHQ asks again when one of them changes. In a container it doesn't ask.
 
@@ -602,7 +602,7 @@ Click **Commit** at the top of an agent's **Changes** pane to commit its work yo
 2. Untick the files you want to leave out. They stay as they are. A file in conflict can't be ticked until you resolve it.
 3. Click **Commit**, or press ⌘⏎. **Commit and push** pushes too, once the commit worked.
 
-A commit takes each ticked file as it is on disk, whatever is staged. The command runs in a shell of its own in the agent's conversation, kept from the agent, and the pane shows it as it runs: what the repository's hooks print, and any question, such as a passphrase. If it fails, your message and ticks stay.
+A commit takes each ticked file as it is on disk, whatever is staged. The command runs in a shell of its own in the agent's conversation, kept from the agent, and the pane shows it as it runs: what the repository's hooks print, and any question, such as a passphrase. If it fails, your message and ticks stay. When the agent switched to another branch since the pane showed its changes, nothing is committed or pushed, and the pane says so.
 
 **Push** shows when the branch has commits to send. It goes to the remote branch yours follows. A branch that follows none, or follows the one it was made from, gets its own name on the remote. MaxHQ never force pushes. When the remote has commits yours doesn't, it says so instead. A push to a branch others start from, such as main, asks first.
 

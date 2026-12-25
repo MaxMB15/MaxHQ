@@ -7,8 +7,13 @@
 import type { TimelineState } from "../timeline/apply";
 import type { LastReply } from "./suggester";
 
-/** The agent's newest finished reply with nothing from you after it, or null. */
-export const lastReplyOf = ({ rows, items }: TimelineState): LastReply | null => {
+/**
+ * The agent's newest finished reply with nothing from you after it, or null.
+ * A message that waits, such as for memory, is no row yet, and its agent
+ * reads as idle meanwhile.
+ */
+export const lastReplyOf = ({ rows, items, queued }: TimelineState): LastReply | null => {
+	if (queued.length > 0) return null;
 	for (let at = rows.length - 1; at >= 0; at -= 1) {
 		const id = rows[at]!;
 		const item = items.get(id);

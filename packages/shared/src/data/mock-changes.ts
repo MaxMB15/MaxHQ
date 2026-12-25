@@ -208,7 +208,7 @@ export const leftAfterRuns = (entities: Iterable<Entity>, agent: AgentId): Left 
 		if (e.status.state !== "exited" || e.status.code !== 0) continue;
 		const { command } = e.kind;
 		const { loose, unpushed } = left;
-		if (/^git -C \S+ push /.test(command)) left = { loose, unpushed: 0 };
+		if (/; git -C \S+ push /.test(command)) left = { loose, unpushed: 0 };
 		else if (/^git -C \S+ .*\bcommit -m /s.test(command)) {
 			// Only a commit of some of the files names them.
 			const some = command.includes(" --literal-pathspecs commit ");

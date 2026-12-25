@@ -1138,6 +1138,7 @@
 	"Making the worktree. A big repository takes a while.": "Création du worktree. Un gros dépôt prend un moment.",
 	"Couldn't read the devices' load": "Impossible de lire la charge des appareils",
 	"It didn't start. Try again.": "Démarrage impossible. Réessayez.",
+	"The new agent didn't start, and its form kept what you typed. {{why}}": "Le nouvel agent n'a pas démarré, et son formulaire a gardé ce que vous avez saisi. {{why}}",
 	"{{value1}} is the default on {{deviceName}}.": "{{value1}} est le mode par défaut sur {{deviceName}}.",
 	"Codex has no plan mode, so it asks first.": "Codex n'a pas de mode Plan, il demande donc d'abord.",
 	"New agent": "Nouvel agent",

@@ -15,7 +15,7 @@ import { type ForgeTerms, forgeTerms } from "../forge/terms";
 import { t } from "../i18n";
 import { endedText, type ExitedStatus } from "../terminal/ended";
 import type { Started } from "../terminal/start-run";
-import { cleanMessage } from "./git-commands";
+import { BRANCH_MOVED, cleanMessage } from "./git-commands";
 import { type MadeCommits, openedText } from "./pull-offer";
 
 /** One thing to do, in turn. */
@@ -28,9 +28,12 @@ export type GitStep =
 			/** Whether the branch has no commits of its own yet. */
 			readonly first: boolean;
 	  }
-	| { readonly kind: "push"; readonly command: string }
+	| { readonly kind: "push"; readonly command: string; readonly branch: string }
 	/** Opens a pull or merge request, on the forge and not in a shell. */
 	| { readonly kind: "open"; readonly pull: NewPull };
+
+/** A step that runs a command. */
+type ShellStep = Exclude<GitStep, { kind: "open" }>;
 
 /** The work an agent's view started last. */
 export type GitRun = {
@@ -158,11 +161,29 @@ const parse = (text: string | null): Readonly<Record<AgentId, GitDraft>> => {
 	}
 };
 
-const failedText = (kind: "commit" | "push", status: ExitedStatus | null): string => {
+// The command stopped before it did anything, since the agent had switched.
+const movedText = ({ kind, branch }: ShellStep): string => {
+	if (branch === null)
+		return t(
+			"Nothing was committed, since a branch is checked out now. Look at the changes again first."
+		);
+	return kind === "commit"
+		? t(
+				"Nothing was committed, since {{branch}} isn't checked out any more. Look at the changes again first.",
+				{ branch }
+			)
+		: t(
+				"Nothing was pushed, since {{branch}} isn't checked out any more. Look at the changes again first.",
+				{ branch }
+			);
+};
+
+const failedText = (step: ShellStep, status: ExitedStatus | null): string => {
 	if (status === null)
 		return t("The device lost track of the command. Look at the files to see how it went.");
+	if (status.code === BRANCH_MOVED) return movedText(step);
 	const how = endedText(status, null);
-	return kind === "commit"
+	return step.kind === "commit"
 		? t("The commit didn't go through: {{how}}.", { how })
 		: t("The push didn't go through: {{how}}.", { how });
 };
@@ -296,7 +317,7 @@ export const createGitWork = (host: GitWorkHost): GitWork => {
 					...run,
 					terminal,
 					state: "failed",
-					error: failedText(step.kind, status),
+					error: failedText(step, status),
 				});
 				return;
 			}
