@@ -4,7 +4,8 @@
 // One agent's conversation, the same for Claude and Codex: the header, the
 // prompts for the ports its processes listen on, the timeline with its find
 // bar, and the composer or, for a session in a terminal, the banner that
-// says why there's none. A stopped agent gets a Resume banner over its
+// says why there's none. The prompts and banners float over the timeline's
+// ends, see conversation-cards. A stopped agent gets a Resume banner over its
 // composer, or one that opens the agent it moved to, and a local ACP agent
 // that needs a sign-in gets its sign-in card there. So does a folder still
 // cloning or missing files a copy brought, and a notice while this Mac's
@@ -40,6 +41,7 @@ import { type RowContext, RowProvider } from "@maxhq/shared/agent-view/context";
 import { subAgentLead, useKeepSubAgent } from "@maxhq/shared/agent-view/finished";
 import { AwayAskCard } from "./away-ask";
 import { CloneBanner } from "./clone-banner";
+import { ConversationCards } from "./conversation-cards";
 import { FindBar } from "./find/bar";
 import { FindProvider } from "@maxhq/shared/agent-view/find-context";
 import { useFind } from "./find/use-find";
@@ -95,6 +97,7 @@ export const AgentView = ({
 	const waits = useView(
 		(s) => agent.activity.state === "needs_input" || awayAskOf(s.view, agent.id) !== null
 	);
+	const moved = movedAway(agent);
 	// The whole pane takes file drops for the composer, not only its box.
 	const [pane, setPane] = useState<HTMLElement | null>(null);
 	// And its answer fields hand their files to the composer.
@@ -159,8 +162,48 @@ export const AgentView = ({
 				className="[container:pane/size] flex h-full min-h-0 w-full min-w-0 flex-col bg-background"
 			>
 				<AgentHeader agent={agent} />
-				<PortOffers agent={agent} />
-				<div className="relative flex min-h-0 flex-1 flex-col">
+				<ConversationCards
+					scroller={scroller}
+					top={<PortOffers agent={agent} />}
+					stays={
+						<>
+							<RowProvider value={row}>
+								<AwayAskCard agent={agent.id} />
+							</RowProvider>
+							{observed ? <OutsideBanner agent={agent} /> : null}
+							{signIn && !moved ? <ResumeBanner agent={agent} /> : null}
+						</>
+					}
+					asks={<RunawayCards agent={agent} />}
+					folds={
+						<>
+							<CloneBanner
+								workspace={agent.workspace}
+								className="shrink-0 px-7 pb-2"
+							/>
+							<MakingBanner agent={agent.id} />
+							{moved ? (
+								<MovedBanner agent={agent} />
+							) : canResume(agent) && !signIn ? (
+								<ResumeBanner agent={agent} />
+							) : null}
+							{device ? (
+								<div className="shrink-0 px-7 pb-3.5 empty:hidden">
+									<LocalMaxdNotice
+										device={device}
+										className="mx-auto max-w-[744px]"
+									/>
+								</div>
+							) : null}
+							<LoadingModel agent={agent} />
+							<WorktreeSetupLine
+								agent={agent}
+								timeline={timeline.store}
+								target={target}
+							/>
+						</>
+					}
+				>
 					<ErrorBoundary
 						key={`${agent.id}:timeline`}
 						part="timeline"
@@ -182,27 +225,8 @@ export const AgentView = ({
 						</FindProvider>
 					</ErrorBoundary>
 					<FindBar find={find} />
-				</div>
+				</ConversationCards>
 				<TimelineQuotes agent={agent} viewport={scroller} store={timeline.store} />
-				<RowProvider value={row}>
-					<AwayAskCard agent={agent.id} />
-				</RowProvider>
-				<CloneBanner workspace={agent.workspace} className="shrink-0 px-7 pb-2" />
-				<MakingBanner agent={agent.id} />
-				{observed ? <OutsideBanner agent={agent} /> : null}
-				{movedAway(agent) ? (
-					<MovedBanner agent={agent} />
-				) : canResume(agent) || signIn ? (
-					<ResumeBanner agent={agent} />
-				) : null}
-				{device ? (
-					<div className="shrink-0 px-7 pb-3.5 empty:hidden">
-						<LocalMaxdNotice device={device} className="mx-auto max-w-[744px]" />
-					</div>
-				) : null}
-				<RunawayCards agent={agent} />
-				<LoadingModel agent={agent} />
-				<WorktreeSetupLine agent={agent} timeline={timeline.store} target={target} />
 				{device ? (
 					<ErrorBoundary key={`${agent.id}:composer`} part="composer" look="strip">
 						<Composer

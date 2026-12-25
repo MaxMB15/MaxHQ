@@ -95,7 +95,12 @@ export const usePromptSteps = ({
 		prompts.map((prompt) => ({
 			top: virtualizer.measurementsCache[prompt.row + 1]?.start ?? 0,
 		}));
-	const where = () => ({ top: virtualizer.scrollOffset ?? 0, older: hasOlder, atEnd: atEnd() });
+	const where = () => ({
+		// Where the conversation shows from, under the cards that float over its top.
+		top: (virtualizer.scrollOffset ?? 0) + virtualizer.options.scrollPaddingStart,
+		older: hasOlder,
+		atEnd: atEnd(),
+	});
 	const placeOf = () => promptPlace(marksOf(), where());
 	// Scrolling only draws again when the place among the prompts changes.
 	const [, setKey] = useState("");

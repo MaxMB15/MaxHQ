@@ -104,7 +104,10 @@
         "Show all steps",
         "Fold steps",
         "Only the answer",
-        "Files a turn edited"
+        "Files a turn edited",
+        "Cards over the conversation",
+        "Floating over the text",
+        "In their own strip"
       ],
       "title": "In the conversation"
     },

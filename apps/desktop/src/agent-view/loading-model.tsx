@@ -37,7 +37,8 @@ export const LoadingModel = ({ agent }: { agent: Agent }) => {
 			<div
 				role="status"
 				data-loading-model
-				className="mx-auto flex max-w-[744px] min-w-0 items-center gap-2 px-1 text-[12px] text-muted-foreground"
+				data-card={[loadingLabel(percent), model].join(" ").trim()}
+				className="card-line mx-auto flex max-w-[744px] min-w-0 items-center gap-2 px-1 text-[12px] text-muted-foreground"
 			>
 				<Spinner size={11} />
 				<span className="shrink-0 font-medium text-secondary-foreground">

@@ -19,7 +19,7 @@ import { t as translate, useI18n } from "@maxhq/shared/i18n";
 import type { TimelineStore } from "@maxhq/shared/timeline/store";
 
 import { Spinner } from "./icons";
-import { flashRow, type JumpTarget, seekItem } from "./jump";
+import { bringIntoView, flashRow, type JumpTarget, seekItem } from "./jump";
 import { dismissedSetups } from "./setup-prefs";
 
 /** The line for `agent`, or nothing while there's nothing to say. */
@@ -55,6 +55,7 @@ export const WorktreeSetupLine = ({
 			card,
 			(row) => {
 				done();
+				bringIntoView(target.scroller, row.getBoundingClientRect());
 				flashRow(row);
 			},
 			done
@@ -70,7 +71,8 @@ export const WorktreeSetupLine = ({
 		<div className="shrink-0 px-7 pb-2">
 			<div
 				data-worktree-setup={look.state}
-				className="mx-auto flex max-w-[744px] min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-1 text-[12px] text-muted-foreground"
+				data-card={setupText(look)}
+				className="card-line mx-auto flex max-w-[744px] min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-1 text-[12px] text-muted-foreground"
 			>
 				<span className="flex min-w-0 flex-[1_1_240px] items-center gap-2">
 					{running ? (

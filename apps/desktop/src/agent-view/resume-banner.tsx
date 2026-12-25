@@ -51,6 +51,7 @@ export const ResumeBanner = ({ agent }: { agent: Agent }) => {
 				aria-label={
 					signIn ? translate("Agent needs a sign-in") : translate("Agent stopped")
 				}
+				data-card={title}
 				className="mx-auto flex max-w-[744px] items-center gap-[11px] rounded-[10px] border border-input bg-card py-2.5 pr-3 pl-3.5"
 			>
 				<span

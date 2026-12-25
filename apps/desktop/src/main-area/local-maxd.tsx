@@ -90,6 +90,7 @@ export const LocalMaxdNotice = ({
 	return (
 		<section
 			aria-label={t("maxd on this Mac")}
+			data-card={t("Can't reach maxd on this Mac")}
 			className={cn(
 				"flex flex-col gap-2 rounded-[10px] border border-status-error/35 bg-status-error/6 px-3.5 py-3",
 				className

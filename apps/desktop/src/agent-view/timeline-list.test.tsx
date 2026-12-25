@@ -13,6 +13,7 @@ import { agent, entities, NOW } from "@maxhq/shared/test/build";
 import { timelineItem, wentBack } from "@maxhq/shared/timeline/build";
 import { openTimeline, type Timeline } from "@maxhq/shared/timeline/store";
 
+import { type Covered, CoveredContext } from "./conversation-cards";
 import { type JumpTarget, seekItem } from "./jump";
 import { askForRequest, clearRequests } from "./request";
 import { STEPS_KEY } from "./steps-pref";
@@ -158,10 +159,10 @@ const openList = (busy = false) => {
 		subAgentsShown: false,
 		toggleSubAgents: () => {},
 	};
-	const mount = (container?: HTMLElement) =>
-		render(
-			<ServicesProvider source={source}>
-				<RowProvider value={row}>
+	const list = (covered: Covered) => (
+		<ServicesProvider source={source}>
+			<RowProvider value={row}>
+				<CoveredContext value={covered}>
 					<TimelineList
 						agent="a1"
 						timeline={timeline}
@@ -171,10 +172,18 @@ const openList = (busy = false) => {
 						endedAt={null}
 						onTarget={setTarget}
 					/>
-				</RowProvider>
-			</ServicesProvider>,
-			{ container }
-		);
+				</CoveredContext>
+			</RowProvider>
+		</ServicesProvider>
+	);
+	const mount = (container?: HTMLElement, covered: Covered = { top: 0, bottom: 0 }) => {
+		const shown = render(list(covered), { container });
+		return {
+			unmount: shown.unmount,
+			/** Has cards float over the list's ends. */
+			cover: (covered: Covered) => shown.rerender(list(covered)),
+		};
+	};
 	return { mount, push: (update: TimelineUpdate) => act(() => push(update)), loadOlder };
 };
 
@@ -238,13 +247,13 @@ const atEnd = (scroller: HTMLElement) =>
 // the items arrive after.
 const showList = async (hasOlder = false, container?: HTMLElement) => {
 	const { mount, push, loadOlder } = openList();
-	mount(container);
+	const { cover } = mount(container);
 	// Let the source open, then send the newest page.
 	await act(async () => {});
 	push(reset(200, hasOlder));
 	const scroller = screen.getByRole("region", { name: "Conversation" });
 	await waitFor(() => expect(atEnd(scroller)).toBe(true));
-	return { scroller, push, loadOlder };
+	return { scroller, push, loadOlder, cover };
 };
 
 const scrollUp = (scroller: HTMLElement, by: number) =>
@@ -317,14 +326,15 @@ const askFirst = () =>
 
 const following = () => screen.queryByRole("button", { name: "Jump to latest" }) === null;
 
+// Where the list put a row, from its start.
+const topOf = (row: HTMLElement) =>
+	Number(/translate3d\(0(?:px)?, ([\d.]+)px/.exec(row.style.transform)?.[1] ?? NaN);
+
 // Rows that cover some of the window.
 const rowsInView = (scroller: HTMLElement) =>
-	[...scroller.querySelectorAll<HTMLElement>("[data-index]")].filter((row) => {
-		const top = Number(
-			/translate3d\(0(?:px)?, ([\d.]+)px/.exec(row.style.transform)?.[1] ?? NaN
-		);
-		return top < scroller.scrollTop + height && top + ROW > scroller.scrollTop;
-	});
+	[...scroller.querySelectorAll<HTMLElement>("[data-index]")].filter(
+		(row) => topOf(row) < scroller.scrollTop + height && topOf(row) + ROW > scroller.scrollTop
+	);
 
 describe("timeline list", () => {
 	it("is back where you left it when its pane shows again", async () => {
@@ -642,6 +652,101 @@ const promptAbove = (top: number) => {
 	return row;
 };
 
+describe("cards that float over the list's ends", () => {
+	// How far a message sits from the top of the window.
+	const placeOf = (scroller: HTMLElement, text: string) => {
+		const row = rowsInView(scroller).find((each) => each.textContent.includes(text));
+		return row ? topOf(row) - scroller.scrollTop : null;
+	};
+	const lastRow = "Message 1199";
+
+	it("keeps the last message clear of them, and stays at the end as they come and go", async () => {
+		const { scroller, cover } = await showList();
+		const place = placeOf(scroller, lastRow);
+
+		cover({ top: 0, bottom: 90 });
+		expect(atEnd(scroller)).toBe(true);
+		expect(placeOf(scroller, lastRow)).toBe(place! - 90);
+
+		cover({ top: 60, bottom: 40 });
+		expect(atEnd(scroller)).toBe(true);
+		expect(placeOf(scroller, lastRow)).toBe(place! - 40);
+
+		cover({ top: 0, bottom: 0 });
+		expect(atEnd(scroller)).toBe(true);
+		expect(placeOf(scroller, lastRow)).toBe(place);
+		expect(following()).toBe(true);
+	});
+
+	it("leaves what you read where it is as they come and go", async () => {
+		const { scroller, cover } = await showList();
+		await settle();
+		scrollUp(scroller, 3000);
+		await settle();
+		const text = rowsInView(scroller)[3]!.textContent;
+		const place = placeOf(scroller, text);
+
+		cover({ top: 80, bottom: 90 });
+		await settle();
+		expect(placeOf(scroller, text)).toBe(place);
+
+		cover({ top: 0, bottom: 90 });
+		await settle();
+		expect(placeOf(scroller, text)).toBe(place);
+		expect(following()).toBe(false);
+	});
+
+	it("moves the first message out from under one that comes while you're at the top", async () => {
+		const { scroller, cover } = await showList();
+		await settle();
+		scrollUp(scroller, scroller.scrollTop);
+		await settle();
+		expect(scroller.scrollTop).toBe(0);
+		const place = placeOf(scroller, "Message 1000");
+
+		cover({ top: 80, bottom: 0 });
+		await settle();
+		expect(scroller.scrollTop).toBe(0);
+		expect(placeOf(scroller, "Message 1000")).toBe(place! + 80);
+	});
+
+	it("is back at what you read when it mounts again with other cards over it", async () => {
+		const { mount, push } = openList();
+		const first = mount(undefined, { top: 80, bottom: 0 });
+		await act(async () => {});
+		push(reset(200, false));
+		const before = screen.getByRole("region", { name: "Conversation" });
+		await waitFor(() => expect(atEnd(before)).toBe(true));
+		await settle();
+		scrollUp(before, 3000);
+		await settle();
+		const text = rowsInView(before)[3]!.textContent;
+		const place = placeOf(before, text);
+		first.unmount();
+
+		mount();
+		const after = screen.getByRole("region", { name: "Conversation" });
+		await settle();
+		// The card is gone, and the line you read is where it was.
+		expect(placeOf(after, text)).toBe(place);
+	});
+
+	it("puts a prompt you step to under them, not behind", async () => {
+		const { mount, push } = openList();
+		mount(undefined, { top: 80, bottom: 0 });
+		await act(async () => {});
+		push(withPrompts(20));
+		const scroller = screen.getByRole("region", { name: "Conversation" });
+		await waitFor(() => expect(atEnd(scroller)).toBe(true));
+
+		fireEvent.keyDown(scroller, { key: "ArrowUp", altKey: true });
+		await waitFor(() => expect(placeOf(scroller, "Prompt 10")).toBe(80));
+		// The step after goes on from there, to the prompt before it.
+		fireEvent.keyDown(scroller, { key: "ArrowUp", altKey: true });
+		await waitFor(() => expect(placeOf(scroller, "Prompt 9")).toBe(80));
+	});
+});
+
 describe("prompt steps", () => {
 	it("steps to the prompt before the view's top from the pill and lights it", async () => {
 		const scroller = await showPrompts(20);
@@ -780,10 +885,7 @@ describe("a finished turn's steps", () => {
 		return { scroller, push };
 	};
 	const folds = () => screen.getAllByRole("button", { name: /^Worked for 6 min · 17 steps/ });
-	const topOf = (element: Element) => {
-		const row = element.closest<HTMLElement>("[data-index]")!;
-		return Number(/translate3d\(0(?:px)?, ([\d.]+)px/.exec(row.style.transform)?.[1]);
-	};
+	const lineTop = (line: Element) => topOf(line.closest<HTMLElement>("[data-index]")!);
 
 	afterEach(() => localStorage.clear());
 
@@ -798,12 +900,12 @@ describe("a finished turn's steps", () => {
 
 		const line = folds().at(-1)!;
 		expect(line).toHaveAttribute("aria-expanded", "false");
-		const place = topOf(line) - scroller.scrollTop;
+		const place = lineTop(line) - scroller.scrollTop;
 		fireEvent.click(line);
 		await settle();
 		expect(folds().at(-1)).toHaveAttribute("aria-expanded", "true");
 		expect(screen.getByText("query 9-1")).toBeInTheDocument();
-		expect(topOf(folds().at(-1)!) - scroller.scrollTop).toBe(place);
+		expect(lineTop(folds().at(-1)!) - scroller.scrollTop).toBe(place);
 
 		fireEvent.click(folds().at(-1)!);
 		await settle();

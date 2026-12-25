@@ -294,8 +294,17 @@ const ClosedLine = ({
 	joined: boolean;
 }) => {
 	const { t } = useI18n();
+	const text = t(
+		"Port {{port}} closed on {{device}}. Forwarding to localhost:{{localPort}} stopped.",
+		{
+			port: formatNumber(notice.port, { useGrouping: false }),
+			device: device,
+			localPort: formatNumber(notice.localPort, { useGrouping: false }),
+		}
+	);
 	return (
 		<div
+			data-card={joined ? undefined : text}
 			className={cn(
 				"flex items-center gap-2 py-1.5 pr-1.5 pl-3 text-[12px] text-muted-foreground",
 				joined
@@ -304,16 +313,7 @@ const ClosedLine = ({
 			)}
 		>
 			<Plug aria-hidden size={12} strokeWidth={2.2} className="shrink-0" />
-			<p className="min-w-0 flex-1 truncate">
-				{t(
-					"Port {{port}} closed on {{device}}. Forwarding to localhost:{{localPort}} stopped.",
-					{
-						port: formatNumber(notice.port, { useGrouping: false }),
-						device: device,
-						localPort: formatNumber(notice.localPort, { useGrouping: false }),
-					}
-				)}
-			</p>
+			<p className="min-w-0 flex-1 truncate">{text}</p>
 			<button
 				type="button"
 				aria-label={t("Dismiss the notice about port {{port}}", {
@@ -366,7 +366,10 @@ export const PortOffers = ({ agent }: { agent: Agent }) => {
 	const open = behind && listed;
 
 	return (
-		<section aria-label={t("Ports")} className="shrink-0 border-b border-row-divider px-7 py-3">
+		<section
+			aria-label={t("Ports")}
+			className="shrink-0 border-row-divider px-7 py-3 in-data-[cards=strips]:border-b"
+		>
 			{stack ? (
 				<div className={cn("relative mx-auto max-w-[744px]", behind && !open && "pb-3")}>
 					{behind && !open ? (
@@ -381,7 +384,12 @@ export const PortOffers = ({ agent }: { agent: Agent }) => {
 							/>
 						</>
 					) : null}
-					<div className="relative overflow-hidden rounded-xl border border-input bg-card shadow-hover">
+					<div
+						data-card={`${t("Port {{port}}", {
+							port: formatNumber(stack.newest.port, { useGrouping: false }),
+						})}, ${place.subject}`}
+						className="relative overflow-hidden rounded-xl border border-input bg-card shadow-hover"
+					>
 						{remote ? (
 							<OfferCard
 								key={stack.newest.id}

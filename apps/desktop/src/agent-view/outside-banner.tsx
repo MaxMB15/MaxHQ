@@ -82,6 +82,7 @@ const Frame = ({
 }) => (
 	<section
 		aria-label={label}
+		data-card={title}
 		className="relative mx-auto flex max-w-[744px] items-start gap-[11px] rounded-[10px] border border-input bg-card py-3 pr-3 pl-3.5"
 	>
 		<span

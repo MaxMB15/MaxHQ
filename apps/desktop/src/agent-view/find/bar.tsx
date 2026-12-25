@@ -6,7 +6,8 @@
 // top right of the conversation, with the query, where the active match sits
 // among all of them, and buttons to move between them. The rest is MaxHQ's:
 // the bar reads its agent view's find, Escape closes it from anywhere in it,
-// and closing hands focus back to where it was before the bar took it.
+// and closing hands focus back to where it was before the bar took it. It
+// sits under the cards that float over the conversation's top.
 
 import { useEffect, useRef, type KeyboardEvent } from "react";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
@@ -17,6 +18,8 @@ import { type Find, findLabel } from "@maxhq/shared/find/store";
 
 import { cn } from "@/lib/utils";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
+
+import { useCovered } from "../conversation-cards";
 
 export const ICON_BUTTON =
 	"grid size-6 shrink-0 cursor-pointer place-items-center rounded-[5px] text-muted-foreground outline-none hover:bg-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground";
@@ -35,6 +38,7 @@ export const FindBar = ({
 }) => {
 	useI18n();
 	const state = useStore(find.store);
+	const { top } = useCovered();
 	const input = useRef<HTMLInputElement>(null);
 	const bar = useRef<HTMLDivElement>(null);
 	// What had focus before the bar took it, to hand it back on close.
@@ -84,7 +88,8 @@ export const FindBar = ({
 			aria-label={name}
 			aria-busy={state.status === "searching"}
 			onKeyDown={onKeyDown}
-			className="absolute top-2 right-3 z-20 flex h-8 w-[min(340px,calc(100%-1.5rem))] items-center gap-1 rounded-lg border border-input bg-popover pr-1 pl-2.5 shadow-md"
+			style={{ top: top + 8 }}
+			className="absolute right-3 z-20 flex h-8 w-[min(340px,calc(100%-1.5rem))] items-center gap-1 rounded-lg border border-input bg-popover pr-1 pl-2.5 shadow-md"
 		>
 			<input
 				ref={input}

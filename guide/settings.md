@@ -88,7 +88,8 @@ Four cards under Chat and agents set how you type to agents, where files open, a
 - Open in, Editor, Default editor: the editor the Open in button and the buttons on file rows use. Pick Last used, Cursor, VS Code or None. Last used is the one you opened last. None hides those buttons. An editor your computer doesn't have says "not found".
 - Above the conversation, Conversation, Port prompts: offers to forward or open a port an agent starts listening on, at the top of its view. Off, ports still show in each agent's header. See [Ports and forwards](ports.md).
 - In the conversation, Steps of a finished turn: Show all steps keeps every step where it is, which is how it starts. Fold steps folds a turn's tool calls and thinking into one line once it ends. Only the answer folds what the agent wrote on the way too. Each choice shows a small example. See [Agents and the composer](agents-composer.md).
-- Files a turn edited: at the end of a turn, shows how many files the agent's edit tools edited, with each file's diff. It's on by default. See [Agents and the composer](agents-composer.md).
+- In the conversation, Files a turn edited: at the end of a turn, shows how many files the agent's edit tools edited, with each file's diff. It's on by default. See [Agents and the composer](agents-composer.md).
+- In the conversation, Cards over the conversation: where port prompts, a process that uses too much memory, a stopped agent's **Resume** and cards like them sit. Floating over the text is the default. The conversation scrolls behind them and keeps room for them at both ends, so nothing stays covered. While an approval, a question or an action shows, they fold into one line with their names, and in a small pane the ones that can wait do too. Click the line to open them. In their own strip gives them a band above and below the conversation instead.
 
 ## Dispatcher: its account and whether it acts directly
 

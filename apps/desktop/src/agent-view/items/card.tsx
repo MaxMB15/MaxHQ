@@ -11,6 +11,7 @@ import type { Timestamp } from "@maxhq/shared/bindings";
 import { cn } from "@/lib/utils";
 import { formatDuration, showHidden } from "@maxhq/shared/status/format";
 
+import { useWaitingCard } from "../conversation-cards";
 import { Elapsed } from "../elapsed";
 import { Spinner } from "../icons";
 import { lateText, type SendState } from "@maxhq/shared/agent-view/answer";
@@ -66,7 +67,8 @@ export const ACCENT: Record<Accent, { frame: string; mark: string; text: string 
 
 /**
  * The frame of a card that waits on you. Going to the request focuses it,
- * so the keys it handles work without a click.
+ * so the keys it handles work without a click. While it shows, the cards
+ * that float over the conversation fold.
  */
 export const WaitingCard = ({
 	label,
@@ -100,8 +102,10 @@ export const WaitingCard = ({
 }) => {
 	useI18n();
 	const look = ACCENT[accent];
+	const waiting = useWaitingCard();
 	return (
 		<section
+			ref={still ? undefined : waiting}
 			aria-label={label}
 			tabIndex={still ? undefined : -1}
 			data-waiting-card={still ? undefined : ""}
