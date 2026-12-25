@@ -11,10 +11,10 @@
 #                   ─> build-ios (iPhone archive) ──────────────────────────────────────────────┤
 #                   ─> build-android (APK, App Bundle) ─────────────────────────────────────────┴─> resume
 #
-#   ci (every check in ci.yml), resume ─┬─> sign-macos (aarch64, x64) ─┬─> publish-latest-json ─> sync-dev
-#                                       ├─> release-testflight ────────┤
-#                                       ├─> sign-desktop ──────────────┤
-#                                       └─> sign-android ──────────────┘
+#   ci (every check in ci.yml), resume ─┬─> sign-macos (aarch64, x64) ─> check-macos ─┬─> publish-latest-json ─> sync-dev
+#                                       ├─> release-testflight ───────────────────────┤
+#                                       ├─> sign-desktop ─────────────────────────────┤
+#                                       └─> sign-android ─────────────────────────────┘
 #
 # The ci job runs every check on the tag while the builds run. It's the one
 # run that checks a release's commit: ci.yml skips that commit's push to
@@ -52,9 +52,9 @@
 # Nothing ships unless the Mac and iPhone pass. sign-macos and
 # release-testflight run only once ci and the Linux maxd, Mac and iPhone
 # builds have succeeded, and publish-latest-json publishes the draft only
-# after both Macs are signed and the iPhone build is in TestFlight. A failed
-# Mac signing doesn't hold back the TestFlight upload, but it holds back the
-# release.
+# after both Macs are signed, check-macos has opened both apps and the iPhone
+# build is in TestFlight. A failed Mac signing doesn't hold back the
+# TestFlight upload, but it holds back the release.
 #
 # The Windows, Linux and Android jobs hold none of that up: the signing
 # jobs wait for those builds to finish, not to pass, publish-latest-json
@@ -250,70 +250,16 @@ jobs:
 
   # One build for each Mac CPU: maxd, maxd-vm, the unsigned app, and on Apple
   # silicon maxhq-speech. It gets no secret and no token it could write with,
-  # and hands the build to sign-macos as an artifact.
+  # and hands the build to sign-macos as an artifact. release-macos.yml holds
+  # the job, which the dry run calls too.
   build-macos:
-    name: build-macos (${{ matrix.arch }})
     needs: [prepare-release]
-    strategy:
-      # Each CPU's build carries on when the other fails.
-      fail-fast: false
-      matrix:
-        include:
-          - arch: aarch64
-            runner: macos-15
-          # Tauri and the release assets call the Intel build x64.
-          - arch: x64
-            runner: macos-15-intel
-    runs-on: ${{ matrix.runner }}
+    uses: ./.github/workflows/release-macos.yml
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up the frontend
-        uses: ./.github/actions/setup-frontend
-        with:
-          cache: "false"
-
-      - name: Install Rust
-        uses: ./.github/actions/setup-rust
-
-      - name: Build maxd, maxd-vm and the app
-        env:
-          # Where the app looks for its updates, written in at build time.
-          MAXHQ_RELEASES_REPO: ${{ github.repository }}
-          # During an update key change: the manifest the app reads and the
-          # key it trusts. Otherwise latest.json and tauri.conf.json's key.
-          MAXHQ_UPDATE_MANIFEST: ${{ needs.prepare-release.outputs.update-manifest }}
-          MAXHQ_UPDATE_PUBKEY: ${{ needs.prepare-release.outputs.next-pubkey }}
-          # Where maxd refreshes its model catalog, written in at build time.
-          MAXHQ_CATALOG_URL: https://github.com/${{ github.repository }}/releases/latest/download/model-catalog.json
-          # Suggested replies use the model in macOS 26, whose framework only
-          # a newer Xcode has. Its library builds with that one, and the app
-          # keeps the image's own Xcode and so its look.
-          MAXHQ_MODEL_XCODE: /Applications/Xcode_26.3.app/Contents/Developer
-        run: sh scripts/release/package-macos.sh build
-
-      # sign-macos runs nothing from the build, so maxd runs here.
-      - name: Check that maxd runs
-        run: target/release/maxd --version
-
-      # Artifacts keep neither the execute bit nor symlinks, so the build
-      # travels as a tar.
-      - name: Pack the build
-        run: |
-          COPYFILE_DISABLE=1 tar -cf macos-build.tar -C target \
-            release/bundle/macos/MaxHQ.app release/maxd release/maxd-vm \
-            release/speech release/libmaxhq_system_model.dylib
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: macos-build-${{ matrix.arch }}
-          path: macos-build.tar
-          retention-days: 7
-          if-no-files-found: error
+    with:
+      update-manifest: ${{ needs.prepare-release.outputs.update-manifest }}
+      update-pubkey: ${{ needs.prepare-release.outputs.next-pubkey }}
 
   # Signs each Mac build: maxd, maxd-vm and maxhq-speech, maxd-release.json
   # with the update key, the app, notarizing, the DMG, and the updater
@@ -525,6 +471,17 @@ jobs:
           gh release upload "v$VERSION" --repo "$GITHUB_REPOSITORY" --clobber \
             "$OUT/MaxHQ_$ARCH.dmg" "$archive" "$archive.sig"
 
+      # For check-macos, also in a later attempt of the run. Its token can't
+      # read a draft.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-app-${{ matrix.arch }}
+          path: ${{ env.OUT }}/MaxHQ_${{ env.VERSION }}_${{ matrix.arch }}.app.tar.gz
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+
       # For resume: this Mac is signed and on the draft, so a later attempt
       # of the run leaves it as it is.
       - name: Mark this Mac signed
@@ -548,6 +505,70 @@ jobs:
             security delete-keychain "$keychain" || echo "::warning::The signing keychain couldn't be deleted."
           fi
           rm -f "$RUNNER_TEMP"/AuthKey_*.p8 "$RUNNER_TEMP/certificate.p12"
+
+  # Opens what sign-macos signed, as a user's Mac does: it runs the parts the
+  # app carries, then starts the app, which has to open its window and last a
+  # minute. A part macOS doesn't let the app load, or a build that's broken on
+  # one CPU, stops here instead of on someone's Mac. sign-macos can't do it,
+  # since it holds the keys and runs nothing it signs. This job holds none.
+  # The Apple silicon one runs macOS 26, the first with the model.
+  check-macos:
+    name: check-macos (${{ matrix.arch }})
+    needs: [prepare-release, sign-macos, resume]
+    if: >-
+      ${{ !cancelled() && (needs.sign-macos.result == 'success' ||
+      needs.resume.outputs.macos == 'true') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: aarch64
+            runner: macos-26
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Node only: no pnpm and no packages.
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+
+      - name: Download the app
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: signed-app-${{ matrix.arch }}
+          path: ${{ runner.temp }}/download
+
+      - name: Unpack the app
+        run: tar -xzf "$RUNNER_TEMP"/download/MaxHQ_*.app.tar.gz -C /Applications
+
+      - name: Run its parts
+        env:
+          MAXHQ_UPDATE_MANIFEST: ${{ needs.prepare-release.outputs.update-manifest }}
+          MAXHQ_UPDATE_PUBKEY: ${{ needs.prepare-release.outputs.next-pubkey }}
+        run: |
+          sh scripts/release/smoke-test.sh /Applications/MaxHQ.app \
+            --require-linux --require-sig --require-updates
+
+      - name: Start the app
+        run: bash scripts/release/start-app.sh smoke /Applications/MaxHQ.app/Contents/MacOS/maxhq-desktop
+
+      - name: Upload the screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-app-screenshots-${{ matrix.arch }}
+          path: smoke/
+          retention-days: 14
+          if-no-files-found: warn
+          overwrite: true
 
   # The iPhone app, archived with no App Store Connect key: Xcode signs it ad
   # hoc, which keeps its entitlements for the export. It needs only the
@@ -1174,6 +1195,7 @@ jobs:
       - prepare-release
       - linux-maxd
       - sign-macos
+      - check-macos
       - build-ios
       - release-testflight
       - windows-maxd
@@ -1188,6 +1210,7 @@ jobs:
       ${{ !cancelled() && needs.ci.result == 'success' && needs.prepare-release.result == 'success' &&
       needs.linux-maxd.result == 'success' && needs.build-ios.result == 'success' &&
       (needs.sign-macos.result == 'success' || needs.resume.outputs.macos == 'true') &&
+      needs.check-macos.result == 'success' &&
       (needs.release-testflight.result == 'success' || needs.resume.outputs.testflight == 'true') }}
     runs-on: ubuntu-24.04
     permissions:

@@ -8,7 +8,8 @@
 # - a Mac binary in the app has no code for this Mac's CPU
 # - a Mac binary links a library from Homebrew, MacPorts or /usr/local by its
 #   full path, which a user's Mac won't have
-# - Contents/MacOS/maxd doesn't print its version, unless --no-run
+# - Contents/MacOS/maxd doesn't print its version, maxhq-speech can't load its
+#   engine, or the model's library doesn't open, unless --no-run
 # - a Linux maxd isn't listed in SHA256SUMS with its own sum, or isn't in
 #   maxd-release.json with it
 # - with --require-updates, the app has no update endpoint for
@@ -124,6 +125,17 @@ if [ "$run" = 1 ] && [ -x "$macos/maxd" ]; then
 		echo "maxhq-speech: $engine"
 	else
 		fail "Contents/MacOS/maxhq-speech can't load the engine in Contents/Frameworks"
+	fi
+fi
+# The app opens this library only once suggested replies are on, on a Mac with
+# the model, so starting the app says nothing about it. The state it gives is
+# a number, also on a Mac without the model.
+if [ "$run" = 1 ] && [ -f "$model_library" ]; then
+	if state=$(xcrun python3 -c 'import ctypes, sys
+print(ctypes.CDLL(sys.argv[1]).maxhq_system_model_state())' "$model_library"); then
+		echo "the model's library opens, and gives state $state"
+	else
+		fail "${model_library#"$app"/} doesn't open"
 	fi
 fi
 

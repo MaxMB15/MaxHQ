@@ -25,7 +25,7 @@
 #            the app, the app's signed maxd-release.json and a .pkg.
 # all        both (the default).
 # maxd       builds maxd alone and makes only those last files, with a list
-#            that names only it. The release dry run uses it.
+#            that names only it, to try the .pkg.
 #
 # Options:
 #   --linux-dir DIR   folder holding maxd-x86_64-unknown-linux-musl and
@@ -150,8 +150,10 @@ build() {
 		install -m 0755 "$target_dir/release/maxhq-speech" "$speech/maxhq-speech"
 	fi
 	without_keys sh crates/system-model/build-model.sh "$model_library"
-	otool -L "$model_library" | grep -q FoundationModels.framework ||
+	if ! otool -L "$model_library" | grep -q FoundationModels.framework; then
+		[ -z "${MAXHQ_MODEL_XCODE:-}" ] || die "$MAXHQ_MODEL_XCODE has no macOS 26 SDK"
 		warn "this Xcode has no macOS 26 SDK, so the app can't suggest replies"
+	fi
 	# The updater archive is made in assemble, after the app is signed.
 	# updater-config.mjs checks the updater's endpoint and key.
 	config=$(node "$RELEASE/updater-config.mjs") || exit 1

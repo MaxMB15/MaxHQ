@@ -1,18 +1,22 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Max Boksem
 
-# The release's Windows, Linux and Android builds, run as release.yml runs
-# them, then signed and written up as the signing and publishing jobs would,
-# with throwaway keys: the updater's two, a current and a next one as in a
-# key change, which also sign the fleet's maxd-release.json as sign-desktop
-# does, and an Android upload key. The Mac and iPhone apps aren't built, only
-# what a release carries for a Mac without the app, signed ad hoc: maxd, its
-# list and the .pkg, which the runner installs. It makes no release, uses no
-# environment and holds no secret. What a release would upload ends up in the
-# dry-run-release artifact, and the fleet the installers carry, without its
-# signature, in the fleet artifact.
+# The release's Mac, Windows, Linux and Android builds, run as release.yml
+# runs them, then signed and written up as the signing and publishing jobs
+# would, with throwaway keys: the updater's two, a current and a next one as
+# in a key change, which also sign the fleet's maxd-release.json as
+# sign-desktop does, and an Android upload key. The Mac apps are signed ad
+# hoc, since only the release holds that certificate, and then their parts
+# run and they start, as check-macos does it. The runner also installs what a
+# release carries for a Mac without the app, the .pkg. The iPhone app isn't
+# built. It makes no release, uses no environment and holds no secret. What a
+# release would upload, but for the Mac apps, ends up in the dry-run-release
+# artifact, and the fleet the installers carry, without its signature, in the
+# fleet artifact.
 #
-# It runs on pushes to dev that change a release file, and on demand.
+# It runs on pushes to dev that change a release file, on demand, and once a
+# week (release-dry-run-weekly.yml). An Intel Mac takes an hour, so a push
+# builds for it only when a file the Mac app depends on changed (macs).
 
 name: Release dry run
 
@@ -23,15 +27,20 @@ on:
       - .github/workflows/release*.yml
       - .github/actions/**
       - scripts/release/**
+      - crates/speech/**
+      - crates/system-model/**
+      - apps/desktop/src-tauri/tauri.conf.json
+      - apps/desktop/src-tauri/Info.plist
+      - "**.entitlements"
       - apps/mobile/scripts/**
       - apps/mobile/package.json
   workflow_dispatch:
 
 permissions: {}
 
-# A new push replaces the run it would only repeat.
+# A new push replaces the run it would only repeat, but not the weekly one.
 concurrency:
-  group: release-dry-run-${{ github.ref }}
+  group: release-dry-run-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -116,27 +125,75 @@ jobs:
     with:
       release: false
 
-  # A Mac's maxd on its own, as sign-macos makes it for the release, but
-  # signed ad hoc, not notarized, and with a list check signs. Then it
-  # installs the .pkg the way a person does and takes maxd off again. The
-  # runner is a throwaway Mac, so this is where the .pkg really runs.
-  macos-maxd:
-    name: macos-maxd (${{ matrix.arch }})
+  # The CPUs to build the Mac app for: Apple silicon always, and Intel too
+  # unless this is a push and nothing the app depends on has changed since the
+  # last dry run on this branch that passed.
+  macs:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      arches: ${{ steps.pick.outputs.arches }}
+    steps:
+      # The whole history, for the last commit that passed, without the files'
+      # older contents.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Pick the CPUs
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          BRANCH: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          depends=(
+            .github/workflows/release-dry-run.yml .github/workflows/release-macos.yml
+            scripts/release/{package-macos,mac-maxd,try-mac-service,smoke-test,start-app}.sh
+            scripts/release/maxd-pkg scripts/release/speech-engine.mjs
+            crates/speech crates/system-model '*.entitlements'
+            apps/desktop/src-tauri/tauri.conf.json apps/desktop/src-tauri/Info.plist
+          )
+          arches='["aarch64", "x64"]'
+          if [[ "$EVENT" == push ]] &&
+            passed=$(bash scripts/last-passed.sh release-dry-run.yml "$BRANCH") &&
+            git diff --quiet "$passed" HEAD -- "${depends[@]}"; then
+            arches='["aarch64"]'
+          fi
+          echo "Building the Mac app for $arches." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "arches=$arches" >> "$GITHUB_OUTPUT"
+
+  build-macos:
+    needs: [macs]
+    uses: ./.github/workflows/release-macos.yml
+    permissions:
+      contents: read
+    with:
+      arches: ${{ needs.macs.outputs.arches }}
+      update-manifest: latest-v2.json
+
+  # What sign-macos and check-macos do with each Mac build, but signed ad hoc,
+  # not notarized, and with a list check signs. Then it installs the .pkg the
+  # way a person does, takes maxd off again and starts the app. The runner is
+  # a throwaway Mac, so this is where all of it really runs.
+  macos-app:
+    name: macos-app (${{ matrix.arch }})
+    needs: [macs, linux-maxd, build-macos]
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - arch: aarch64
-            runner: macos-15
-          - arch: x64
-            runner: macos-15-intel
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+        arch: ${{ fromJSON(needs.macs.outputs.arches) }}
+    runs-on: ${{ matrix.arch == 'x64' && 'macos-15-intel' || 'macos-15' }}
+    timeout-minutes: 30
     permissions:
       contents: read
     env:
       ARCH: ${{ matrix.arch }}
-      MAXHQ_UNSIGNED_UPDATES: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -146,11 +203,34 @@ jobs:
         with:
           node-version: 24
 
-      - name: Install Rust
-        uses: ./.github/actions/setup-rust
+      - name: Download the build
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: macos-build-${{ matrix.arch }}
+          path: ${{ runner.temp }}/download
 
-      - name: Make maxd, its list and the .pkg
-        run: sh scripts/release/package-macos.sh maxd --out dist
+      - name: Download the Linux maxd
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: release-maxd-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/linux
+
+      - name: Sign ad hoc and package
+        env:
+          MAXHQ_UNSIGNED_UPDATES: "1"
+        run: |
+          set -euo pipefail
+          mkdir target
+          tar -xf "$RUNNER_TEMP/download/macos-build.tar" -C target
+          sh scripts/release/package-macos.sh assemble --linux-dir "$RUNNER_TEMP/linux" --require-linux --out dist
+
+      - name: Run the app's parts
+        env:
+          MAXHQ_UPDATE_MANIFEST: latest-v2.json
+        run: |
+          sh scripts/release/smoke-test.sh target/release/bundle/macos/MaxHQ.app \
+            --require-linux --require-updates
 
       # Without sudo, since it installs into the home folder as its user.
       - name: Install the .pkg
@@ -187,10 +267,26 @@ jobs:
       - name: Start maxd each way it can, then uninstall it
         run: sh scripts/release/try-mac-service.sh
 
+      # After maxd is gone again, since the app installs its own.
+      - name: Start the app
+        run: |
+          bash scripts/release/start-app.sh smoke \
+            target/release/bundle/macos/MaxHQ.app/Contents/MacOS/maxhq-desktop
+
+      - name: Upload the screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-app-screenshots-${{ matrix.arch }}
+          path: smoke/
+          retention-days: 14
+          if-no-files-found: warn
+          overwrite: true
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-maxd-${{ matrix.arch }}
-          path: dist/
+          path: dist/maxd*
           retention-days: 7
           if-no-files-found: error
           overwrite: true
@@ -198,7 +294,8 @@ jobs:
   # What sign-desktop, sign-android and publish-latest-json do with the
   # builds, run on whatever built, with throwaway keys made here.
   check:
-    needs: [linux-maxd, windows-maxd, macos-maxd, fleet, build-windows, build-linux, build-android]
+    needs:
+      [macs, linux-maxd, windows-maxd, macos-app, fleet, build-windows, build-linux, build-android]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     permissions:
@@ -326,10 +423,19 @@ jobs:
             "$RELEASE/"
 
       # sign-macos's: each Mac's list, which the Mac jobs left unsigned, signed
-      # with the same key as the fleet's.
+      # with the same key as the fleet's. A run that built nothing for Intel
+      # has a stand-in for that maxd.
       - name: Sign the Macs' lists
+        env:
+          ARCHES: ${{ needs.macs.outputs.arches }}
         run: |
           set -euo pipefail
+          if [[ "$ARCHES" != *x64* ]]; then
+            intel="$RUNNER_TEMP/macs/maxd-x86_64-apple-darwin"
+            echo "stand-in for the Intel maxd" > "$intel"
+            node scripts/release/maxd-release.mjs --version "$(node scripts/release/version.mjs get)" \
+              --out "$RUNNER_TEMP/macs/maxd-release-x86_64-apple-darwin.json" "$(basename "$intel")=$intel"
+          fi
           for list in "$RUNNER_TEMP"/macs/maxd-release-*.json; do node scripts/release/sign.mjs "$list"; done
           cp "$RUNNER_TEMP"/macs/maxd* "$RUNNER_TEMP/maxd/"
 
