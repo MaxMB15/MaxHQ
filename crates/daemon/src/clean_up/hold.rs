@@ -879,8 +879,11 @@ pub(crate) async fn due(db: &Db, days: u16, ran: u64) -> Vec<String> {
         }
         let over = (one.shown.counts_from).is_some_and(|from| from.0 <= before);
         let since = one.due_at.filter(|at| over && *at <= ran);
-        let waited = !over && one.shown.waits.take().is_some();
-        if waited || since != one.due_at || (over && since.is_none()) {
+        if since != one.due_at || (over && since.is_none()) {
+            if !over {
+                // They're longer now, so what held it past them doesn't.
+                one.shown.waits = None;
+            }
             one.due_at = over.then_some(ran);
             if let Err(err) = rows.removing(&one) {
                 warn!(%err, "couldn't note that a held worktree's days are over");

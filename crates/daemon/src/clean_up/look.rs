@@ -19,17 +19,19 @@ use std::time::{Duration, Instant, SystemTime};
 
 use maxhq_core::fs_ext;
 use maxhq_core::git::shared_dir;
+use maxhq_core::names;
 use maxhq_os::proc;
 use maxhq_protocol::clean_up::{
     CleanUpLanded, CleanUpReason, CleanUpSettings, CleanUpStanding, CleanUpWorktree, MergedBranch,
     MAX_CLEAN_UP_NAMES, MAX_CLEAN_UP_PICKS,
 };
+use maxhq_protocol::model::Vendor;
 use maxhq_protocol::pulls::PullState;
 use maxhq_protocol::time::Timestamp;
 
 use super::around::{plain, unmerged, Around};
 use super::hold;
-use super::leftovers::{with_slashes, Leftovers, Loose};
+use super::leftovers::{later, with_slashes, Leftovers, Loose};
 use super::maker::{Made, Makers};
 use crate::changes::git::{Git, Scratch};
 use crate::changes::programs_of;
@@ -86,7 +88,8 @@ pub(super) struct Found {
     pub(super) loose: Vec<Loose>,
     /// Whether MaxHQ made it.
     pub(super) ours: bool,
-    /// Whether a process or an agent was found at work in it.
+    /// Whether it counts as used at this look: a process or an agent was
+    /// found at work in it, or none of its times can be right.
     pub(super) used: bool,
     /// The sub-agent Claude Code made it for, by its own record.
     pub(super) made: Option<Made>,
@@ -299,11 +302,20 @@ impl<'a> Look<'a> {
         self.found.row.builds = left.folders;
         self.found.builds = left.builds;
         self.found.loose = left.loose;
-        if said.left.contains(&self.one.path) {
+        let made = match self.found.ours {
+            true => None,
+            false => around.makers.of(&self.one.repo, &self.one.path),
+        };
+        // Nothing is heard of a session you deleted, so it couldn't get its
+        // worktree back by itself.
+        let deleted = made.as_ref().is_some_and(|made| {
+            let session = names::agent(Vendor::Claude, &made.session);
+            around.deleted.contains(&session)
+        });
+        if deleted || said.left.contains(&self.one.path) {
             self.reason(CleanUpReason::AgentDeleted);
         }
         if !self.found.ours {
-            let made = around.makers.of(&self.one.repo, &self.one.path);
             let idle = |made: &Made| {
                 let since = now.0.saturating_sub(made.last.0);
                 Duration::from_millis(since) >= days(said.settings.after_days)
@@ -311,6 +323,10 @@ impl<'a> Look<'a> {
             };
             match &made {
                 None => self.reason(CleanUpReason::NotOurs),
+                // A session of your own was in it too.
+                Some(_) if around.others_in(&self.one.path) => {
+                    self.reason(CleanUpReason::NotOurs);
+                }
                 // It may still give its sub-agent more to do.
                 Some(made) if !idle(made) => self.reason(CleanUpReason::SessionLately),
                 Some(_) => {}
@@ -339,18 +355,20 @@ impl<'a> Look<'a> {
         let git = Git::new(path, None, until);
         // The settings come first, since every later call goes by them. A
         // filter is one more thing git runs.
-        if programs_of(&git, false)?.is_some() {
-            return Err("git would run programs its repository's settings name".to_owned());
-        }
+        let known =
+            runs_nothing(&git)?.ok_or("git would run programs its repository's settings name")?;
         rewrites(&git)?;
         let git = (HIDE_NOTHING.iter()).fold(git.without_filters()?, |git, (name, value)| {
             git.with(name, value)
         });
-        let checkout = Checkout::open(path, |_| false, until).map_err(|err| match err {
-            NotOpen::NoCheckout => "it isn't a checkout any more".to_owned(),
-            NotOpen::NeedsYes(_) => "its repository's git settings wait for your yes".to_owned(),
-            NotOpen::Failed(reason) => reason,
-        })?;
+        let checkout =
+            Checkout::open(path, |settings| settings == known, until).map_err(|err| match err {
+                NotOpen::NoCheckout => "it isn't a checkout any more".to_owned(),
+                NotOpen::NeedsYes(_) => {
+                    "its repository's git settings wait for your yes".to_owned()
+                }
+                NotOpen::Failed(reason) => reason,
+            })?;
         // A folder where another repository was put isn't this worktree.
         let same = shared_dir(&self.one.repo)
             .is_some_and(|shared| shared == plain(checkout.repository().to_owned()));
@@ -417,16 +435,19 @@ impl<'a> Look<'a> {
         }
         let places = git.own_paths(&["HEAD", "index", "logs/HEAD", "ORIG_HEAD"])?;
         let failed = |err: io::Error| format!("MaxHQ couldn't tell when it last changed: {err}");
-        let when = |place: &Path| place.symlink_metadata().and_then(|meta| meta.modified());
+        // A time that's still to come says nothing: the clock was ahead then.
+        let when = |last: Option<SystemTime>, place: &Path| {
+            let written = place.symlink_metadata().and_then(|meta| meta.modified());
+            Ok::<_, String>(later(last, written.map_err(failed)?))
+        };
         // Its folder and HEAD are always there. The others come in time.
         let (head, others) = places
             .split_first()
             .ok_or("git didn't say where it keeps what it knows")?;
-        let mut last = when(&self.one.path).map_err(failed)?;
-        last = last.max(when(head).map_err(failed)?);
+        let mut last = when(when(None, &self.one.path)?, head)?;
         for place in others {
             if there(place).map_err(failed)? {
-                last = last.max(when(place).map_err(failed)?);
+                last = when(last, place)?;
             }
         }
         if let Some(own) = head.parent() {
@@ -435,12 +456,14 @@ impl<'a> Look<'a> {
             // Git may keep its refs and their logs in tables instead.
             let tables = own.join("reftable/tables.list");
             if there(&tables).map_err(failed)? {
-                last = last.max(when(&tables).map_err(failed)?);
+                last = when(last, &tables)?;
             }
         }
-        let last = stamp(last);
-        let used = said.used.get(&self.one.path);
-        self.last_used(used.map_or(last, |used| last.max(*used)), said, now);
+        let used = said.used.get(&self.one.path).copied();
+        let last = last.map(stamp).max(used);
+        // With every time still to come, its days count from the first look.
+        self.found.used = last.is_none();
+        self.last_used(last.unwrap_or(now), said, now);
         Ok(())
     }
 
@@ -615,7 +638,7 @@ impl<'a> Look<'a> {
     }
 }
 
-fn stamp(at: SystemTime) -> Timestamp {
+pub(super) fn stamp(at: SystemTime) -> Timestamp {
     let since = at.duration_since(SystemTime::UNIX_EPOCH);
     Timestamp(since.map_or(0, |since| {
         u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
@@ -732,6 +755,7 @@ pub(super) fn lost(repo: &Path, path: &Path, copied: impl Fn(&str) -> bool) -> O
         pulls: Vec::new(),
         makers: Makers::default(),
         at_work: HashSet::new(),
+        deleted: HashSet::new(),
     };
     let mut look = Look::new(&one, &around, &Said::default(), Timestamp::now());
     let found = look.open().and_then(|(git, checkout)| {
@@ -769,6 +793,17 @@ fn said_of(reason: &CleanUpReason) -> String {
         }
         _ => "It isn't finished.".to_owned(),
     }
+}
+
+/// What stands for the settings of the repository that name a program, when git
+/// runs none of them here. Those are hooks, which any git but one is told to
+/// leave alone. None when it would run one.
+fn runs_nothing(git: &Git<'_>) -> Result<Option<String>, String> {
+    let Some(programs) = programs_of(git, false)? else {
+        return Ok(Some(String::new()));
+    };
+    let hooks = (programs.settings.iter()).all(|setting| setting.starts_with("hook."));
+    Ok((hooks && !git.runs_hooks()?).then_some(programs.token))
 }
 
 /// Makes sure that git has each file as it is on disk. A filter in your own
@@ -941,7 +976,7 @@ pub(super) fn merged_branches(
     now: Timestamp,
 ) -> Result<Vec<MergedBranch>, String> {
     let git = Git::new(repo, None, Instant::now() + WITHIN);
-    if programs_of(&git, false)?.is_some() {
+    if runs_nothing(&git)?.is_none() {
         return Ok(Vec::new());
     }
     let mains = git.mains()?;

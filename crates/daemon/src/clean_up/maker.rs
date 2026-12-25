@@ -26,6 +26,8 @@ use maxhq_protocol::attention::show_hidden;
 use maxhq_protocol::time::Timestamp;
 
 use super::around::plain;
+use super::leftovers::later;
+use super::look::stamp;
 use crate::observe::claude::subagent::Meta;
 
 /// Where Claude Code makes them, in a repository's main folder.
@@ -41,7 +43,8 @@ pub(super) struct Made {
     pub(super) session: String,
     /// What the sub-agent was for, in a few words.
     pub(super) title: Option<String>,
-    /// When the session or the sub-agent last wrote something.
+    /// When the session or the sub-agent last wrote something, as far as the
+    /// clock can be right.
     pub(super) last: Timestamp,
 }
 
@@ -99,7 +102,7 @@ impl Makers {
         Some(Made {
             session,
             title: (meta.description).map(|text| show_hidden(&text).chars().take(TITLE).collect()),
-            last: of_session.max(own),
+            last: stamp(later(later(None, of_session), own)?),
         })
     }
 }
@@ -112,8 +115,6 @@ fn is_id(id: &str) -> bool {
         && (id.bytes()).all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-fn written(path: &Path) -> Option<Timestamp> {
-    let at = path.metadata().ok()?.modified().ok()?;
-    let since = at.duration_since(SystemTime::UNIX_EPOCH).ok()?;
-    Some(Timestamp(u64::try_from(since.as_millis()).ok()?))
+fn written(path: &Path) -> Option<SystemTime> {
+    path.metadata().ok()?.modified().ok()
 }

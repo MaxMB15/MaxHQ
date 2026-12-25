@@ -107,6 +107,8 @@ pub(super) struct Around {
     pub(super) makers: Makers,
     /// The Claude sessions that are at work or wait for an answer.
     pub(super) at_work: HashSet<String>,
+    /// The agents you deleted. Nothing is heard of one that goes on.
+    pub(super) deleted: HashSet<AgentId>,
 }
 
 impl Around {
@@ -137,7 +139,16 @@ impl Around {
                 })
                 .filter_map(|agent| agent.vendor_session_id)
                 .collect(),
+            deleted: hub.deleted(),
         }
+    }
+
+    /// Whether an agent that MaxHQ doesn't run was in `folder`, also one that
+    /// ended. It can't go on without the folder, and nothing brings that back
+    /// for it.
+    pub(super) fn others_in(&self, folder: &Path) -> bool {
+        let agents = self.agents.as_deref().unwrap_or_default();
+        (agents.iter()).any(|agent| !agent.held && agent.folder.starts_with(folder))
     }
 
     /// What uses `folder` now, each once, and what couldn't be checked.

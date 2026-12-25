@@ -232,6 +232,17 @@ async fn a_file_from_the_future_doesnt_keep_it_in_use() {
     set_modified(&tree.join("node_modules/pkg/index.js"), later).unwrap();
     let row = bench.row(&tree).await;
     assert_eq!(row.standing, CleanUpStanding::Certain, "{:?}", row.reasons);
+
+    // When all of its times are, its days count from the first look.
+    let git = PathBuf::from(git_in(&tree, &["rev-parse", "--absolute-git-dir"]));
+    let own = ["HEAD", "index", "logs/HEAD", "ORIG_HEAD"].map(|name| git.join(name));
+    for place in own.iter().filter(|place| place.exists()).chain([&tree]) {
+        set_modified(place, later).unwrap();
+    }
+    assert_eq!(bench.row(&tree).await.reasons, [Reason::Recent]);
+    bench.unused(&tree);
+    let row = bench.row(&tree).await;
+    assert_eq!(row.standing, CleanUpStanding::Certain, "{:?}", row.reasons);
 }
 
 #[tokio::test]

@@ -678,6 +678,11 @@ impl Hub {
         self.lock().deleted.contains(&agent)
     }
 
+    /// The agents you deleted, whose observers may still see them work.
+    pub fn deleted(&self) -> HashSet<AgentId> {
+        self.lock().deleted.clone()
+    }
+
     /// Forgets an account's models, once the account itself is gone.
     pub fn forget_models(&self, account: AccountId) {
         let mut state = self.lock();
