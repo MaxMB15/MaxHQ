@@ -48,6 +48,9 @@ const env = {
 const has = (program: string) => spawnSync(program, ["-c", "exit 0"], { env }).status === 0;
 const SHELLS = ["sh", "bash", "dash", "zsh", "fish"].filter(has);
 const PWSH = has("pwsh");
+// What maxd puts after a command for PowerShell, which must leave its own exit code alone.
+const PWSH_END = `
+if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }`;
 
 let temp: string;
 let root: string;
@@ -61,7 +64,7 @@ const write = (path: string, text: string) => {
 const run = (command: string, shell = "sh") => {
 	// The way maxd starts a fresh shell, and not in the checkout, since one
 	// may start elsewhere. An empty home keeps your own startup files out.
-	const args = shell === "pwsh" ? ["-NoLogo", "-Command", command] : ["-ilc", command];
+	const args = shell === "pwsh" ? ["-NoLogo", "-Command", command + PWSH_END] : ["-ilc", command];
 	const ran = spawnSync(shell, args, {
 		env: { ...env, HOME: temp },
 		cwd: temp,
@@ -394,6 +397,23 @@ describe("a message with everything in it", () => {
 		expect(git("log", "-1", "--format=%B").trimEnd()).toBe(HARD);
 		expect(committed()).toEqual(["M edited", "A it's new"]);
 		expect(status()).toEqual([" M kept"]);
+		// PowerShell reads these as sums or as nothing it knows when they're bare.
+		for (const message of ["Fix", "2026-12-25", "007", "1kb", "-5"]) {
+			write("edited", `${message}\n`);
+			const ran = run(
+				commit([file("edited"), file("kept")], ["edited"], message, "powershell"),
+				"pwsh"
+			);
+			expect(ran).toMatchObject({ code: 0 });
+			expect(git("log", "-1", "--format=%B").trimEnd()).toBe(message);
+		}
+		// It splits a bare word with a dash before a dot in two.
+		write("-dash.ts", "x\n");
+		const dashed = [file("-dash.ts", { status: "added", untracked: true }), file("kept")];
+		expect(run(commit(dashed, ["-dash.ts"], "x", "powershell"), "pwsh")).toMatchObject({
+			code: 0,
+		});
+		expect(committed()).toEqual(["A -dash.ts"]);
 		// Git Bash's command stops PowerShell before it runs any of it.
 		expect(run(commit([file("kept")], ["kept"], "x", "git_bash"), "pwsh").code).not.toBe(0);
 		expect(status()).toEqual([" M kept"]);
@@ -412,6 +432,10 @@ describe("on Windows", () => {
 		expect(quoteFor("powershell", "it's ‘so’")).toBe("'it''s ‘‘so’’'");
 		const command = commit([file("a b")], ["a b"], 'Say "hi"', "powershell");
 		expect(command).toContain(`WriteAllText($m, 'Say "hi"')`);
+		const word = commit([file("-a.ts")], ["-a.ts"], "Fix", "powershell");
+		expect(word).toContain("WriteAllText($m, 'Fix')");
+		expect(quoteFor("powershell", "-a.ts")).toBe("'-a.ts'");
+		expect(quoteFor("powershell", "src/a.ts")).toBe("src/a.ts");
 		expect(command).not.toContain("&&");
 	});
 

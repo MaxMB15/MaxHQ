@@ -55,8 +55,9 @@ const shWord = (word: string): string =>
 				.join("\\\\")
 		: shellQuote(word);
 
-// Words PowerShell hands on as they are, with none of its own marks.
-const PLAIN = /^[\w./-]+$/;
+// Words PowerShell hands a program as they are, with none of its own marks.
+// It splits one that starts with a dash at its first dot.
+const PLAIN = /^(?!-.*\.)[\w./-]+$/;
 
 // PowerShell ends a single-quoted string at a curly quote too, and reads
 // any of them doubled as one.
@@ -152,6 +153,8 @@ const pathsOf = (file: ChangedFile): string[] =>
 
 // Windows PowerShell drops quote marks from what it hands a program, and
 // pipes text in an old encoding. So there the message goes through a file.
+// It's always in quotes, since a bare one is an expression there: Fix is an
+// error and 2026-12-25 is 1989.
 const commitWith = (shell: CommandShell, git: Git, message: string, paths: readonly string[]) => {
 	const only = paths.length > 0 ? ["--", ...paths] : [];
 	// The message stays as you wrote it, lines that start with # too.
@@ -161,7 +164,7 @@ const commitWith = (shell: CommandShell, git: Git, message: string, paths: reado
 		" $m",
 		only.length > 0 ? ` -- ${paths.map(psWord).join(" ")}` : ""
 	);
-	return `$m = [IO.Path]::GetTempFileName(); [IO.File]::WriteAllText($m, ${psWord(message)}); ${words}; $c = $LASTEXITCODE; Remove-Item $m; exit $c`;
+	return `$m = [IO.Path]::GetTempFileName(); [IO.File]::WriteAllText($m, ${psText(message)}); ${words}; $c = $LASTEXITCODE; Remove-Item $m; exit $c`;
 };
 
 /** The command that commits the picked files as they are on disk, and nothing else. */
