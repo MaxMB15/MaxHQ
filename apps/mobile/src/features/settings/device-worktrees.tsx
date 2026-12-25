@@ -65,7 +65,7 @@ export const WorktreesCard = ({ name, lets, why, saver }: CardProps) => {
 			<SwitchRow
 				label={t("Remove the worktree when an agent settles")}
 				sub={t(
-					"Only when everything in it is committed and pushed and nothing else uses it. Its branch stays, and a message to the agent makes the worktree again."
+					"Only when everything in it is committed and pushed and nothing else uses it. MaxHQ keeps it whole for some days before it's deleted for good, and a message to the agent brings it back. Its branch stays."
 				)}
 				value={shown.remove_settled}
 				off={off}

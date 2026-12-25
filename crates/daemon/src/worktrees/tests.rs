@@ -53,9 +53,11 @@ impl Bench {
         repo.git(&["init", "-q", "--bare", remote.to_str().unwrap()]);
         repo.git(&["remote", "add", "origin", remote.to_str().unwrap()]);
         repo.git(&["push", "-q", "-u", "origin", "main"]);
+        let db = Db::open_in_memory().unwrap();
+        db.hold_in(repo.temp.path().join(hold::DIR));
         Self {
             root: repo.root.with_file_name("worktrees"),
-            db: Db::open_in_memory().unwrap(),
+            db,
             repo,
         }
     }
@@ -87,13 +89,32 @@ impl Bench {
         remove(&self.db, Arc::new(AllSaved), &tree.path, &[], true).await
     }
 
-    /// How many worktrees git lists besides the main checkout.
+    /// How many worktrees git lists besides the main checkout and those in
+    /// the holding place.
     fn listed(&self) -> usize {
+        self.places().filter(|held| !held).count() - 1
+    }
+
+    /// Deletes what's held for good, as when its days are over.
+    async fn let_go(&self) {
+        for id in hold::due(&self.db, 0) {
+            hold::let_go(&self.db, &id).await.unwrap();
+        }
+        assert_eq!(self.held(), 0);
+    }
+
+    /// How many worktrees are held.
+    fn held(&self) -> usize {
+        self.places().filter(|held| *held).count()
+    }
+
+    /// Whether each worktree git lists is held.
+    fn places(&self) -> impl Iterator<Item = bool> {
         let list = self.repo.git(&["worktree", "list", "--porcelain"]);
-        list.lines()
-            .filter(|line| line.starts_with("worktree "))
-            .count()
-            - 1
+        let trees = list.lines().filter(|line| line.starts_with("worktree "));
+        let place = format!("/{}/", hold::DIR);
+        let held: Vec<bool> = trees.map(|line| line.contains(&place)).collect();
+        held.into_iter()
     }
 
     fn has_branch(&self, branch: &str) -> bool {
@@ -457,9 +478,13 @@ mod planted {
         assert_eq!(bench.remove(&tree).await, Removed::Gone);
         let (program, ran) = plant(&bench, "late");
         bench.repo.git(&["config", "filter.x.smudge", &program]);
-        let err = again(&bench.db, &tree.path, &ProjectWorktrees::default())
-            .await
-            .unwrap_err();
+        // One that's held only moves back, which runs nothing.
+        let kept_along = ProjectWorktrees::default();
+        let back = again(&bench.db, &tree.path, &kept_along).await.unwrap();
+        assert!(back.whole && !ran.exists());
+        assert_eq!(bench.remove(&tree).await, Removed::Gone);
+        bench.let_go().await;
+        let err = again(&bench.db, &tree.path, &kept_along).await.unwrap_err();
         assert!(err.contains(&program), "{err}");
         assert!(!ran.exists());
         assert!(!tree.path.exists());
@@ -482,7 +507,7 @@ async fn a_saved_worktree_goes_and_its_branch_stays() {
     let removed = remove(&bench.db, Arc::new(Real), &tree.path, &[], true).await;
     assert_eq!(removed, Removed::Gone);
     assert!(!tree.path.exists());
-    assert_eq!(bench.listed(), 0);
+    assert_eq!((bench.listed(), bench.held()), (0, 1));
     assert!(bench.has_branch("done"));
     assert!(
         !bench.root.join("My-app").exists(),
@@ -505,8 +530,11 @@ async fn anything_unsaved_or_unknown_keeps_it() {
         kept(real().await),
         "It has changes or commits that aren't pushed."
     );
-    // Git looks again itself, should the check have missed something.
-    assert!(kept(bench.remove(&tree).await).contains("git failed"));
+    // Should the check have missed something, that comes back too.
+    assert_eq!(bench.remove(&tree).await, Removed::Gone);
+    let kept_along = ProjectWorktrees::default();
+    let back = again(&bench.db, &tree.path, &kept_along).await.unwrap();
+    assert!(back.whole);
     assert!(tree.path.join("new.txt").exists());
 
     // Commits on a branch that follows nothing may be pushed elsewhere.
@@ -589,9 +617,22 @@ async fn one_that_went_is_made_again_on_the_branch_it_was_on_last() {
 
     repo.write(".env", "TOKEN=1\n");
     let kept = ProjectWorktrees::default();
-    let (record, missed) = again(&bench.db, &tree.path, &kept).await.unwrap();
+    let back = again(&bench.db, &tree.path, &kept).await.unwrap();
+    assert!(back.whole, "it's still held");
+    assert_eq!(head_branch(&tree.path).as_deref(), Some("second"));
+    assert!(!tree.path.join(".env").exists(), "it's just as it was");
+    assert_eq!(bench.held(), 0);
+
+    assert_eq!(bench.remove(&tree).await, Removed::Gone);
+    bench.let_go().await;
+    let Again {
+        record,
+        whole,
+        missed,
+        ..
+    } = again(&bench.db, &tree.path, &kept).await.unwrap();
     assert_eq!(record.branch, "second");
-    assert!(!record.making && missed.is_empty());
+    assert!(!whole && !record.making && missed.is_empty());
     assert_eq!(head_branch(&tree.path).as_deref(), Some("second"));
     assert!(tree.path.join(".env").exists());
 
@@ -600,8 +641,18 @@ async fn one_that_went_is_made_again_on_the_branch_it_was_on_last() {
     again(&bench.db, &tree.path, &kept).await.unwrap();
     assert!(tree.path.join("a.txt").exists());
 
-    // A branch that's elsewhere now says so, and can be tried again.
+    // A branch that's elsewhere now says so.
     assert_eq!(bench.remove(&tree).await, Removed::Gone);
+    repo.git(&["switch", "-q", "second"]);
+    let back = again(&bench.db, &tree.path, &kept).await.unwrap();
+    assert!(back.said.unwrap().contains("second"));
+    assert_eq!(head_branch(&tree.path), None);
+    repo.git(&["switch", "-q", "main"]);
+    crate::changes::tests::git_in(&tree.path, &["switch", "-q", "second"]);
+
+    // One that has to be made again can be tried another time.
+    assert_eq!(bench.remove(&tree).await, Removed::Gone);
+    bench.let_go().await;
     repo.git(&["switch", "-q", "second"]);
     let err = again(&bench.db, &tree.path, &kept).await.unwrap_err();
     assert!(err.contains("second"), "{err}");
@@ -620,6 +671,7 @@ async fn one_that_went_is_made_again_on_the_branch_it_was_on_last() {
 async fn a_start_after_a_stop_clears_only_what_was_half_made() {
     let bench = Bench::new();
     let half = bench.made(bench.ask("half")).await;
+    fs::write(half.path.join("mine.txt"), "mine").unwrap();
     let mut whole = bench.made(bench.ask("whole")).await;
     finished(&bench.db, &whole.path, &mut whole.record);
     let mut gone = bench.made(bench.ask("gone")).await;
@@ -632,9 +684,51 @@ async fn a_start_after_a_stop_clears_only_what_was_half_made() {
     let used = settled.path.clone();
     clean_up(&bench.db, |path| path == used).await;
     assert!(!half.path.exists());
+    // Only a record says that nobody worked in it, so what's in it is held.
+    let held: Vec<PathBuf> = fs::read_dir(bench.db.holding().unwrap())
+        .unwrap()
+        .map(|entry| entry.unwrap().path().join("tree/mine.txt"))
+        .collect();
+    assert_eq!(held.iter().filter(|mine| mine.exists()).count(), 1);
+    assert_eq!(hold::held_from(&bench.db, &half.path), None);
     assert!(whole.path.join("a.txt").exists());
     let rows = bench.db.worktrees().unwrap();
     let left: Vec<&Path> = rows.iter().map(|(path, _)| path.as_path()).collect();
     assert_eq!(left, [settled.path.as_path(), whole.path.as_path()]);
     assert!(bench.has_branch("half"), "a branch never goes");
+}
+
+#[tokio::test]
+async fn an_agents_worktree_stays_when_the_word_that_it_was_made_got_lost() {
+    let bench = Bench::new();
+    let tree = bench.made(bench.ask("work")).await;
+    assert!(bench.db.worktree(&tree.path).unwrap().making);
+    fs::write(tree.path.join("a.txt"), "hours of work\n").unwrap();
+    clean_up(&bench.db, |path| path == tree.path).await;
+    let text = fs::read_to_string(tree.path.join("a.txt")).unwrap();
+    assert_eq!(text, "hours of work\n");
+    assert!(!bench.db.worktree(&tree.path).unwrap().making);
+}
+
+#[tokio::test]
+async fn a_start_that_fails_never_deletes_what_is_in_its_folder() {
+    let bench = Bench::new();
+    let tree = bench.made(bench.ask("work")).await;
+    fs::write(tree.path.join("new.txt"), "x").unwrap();
+    discard(&bench.db, &tree.path, &tree.record).await;
+    bench.nothing_left();
+    assert_eq!(bench.held(), 1);
+
+    // On a device with no place to hold it, it stays where it is.
+    let tree = bench.made(bench.ask("more")).await;
+    fs::write(tree.path.join("new.txt"), "x").unwrap();
+    let nowhere = Db::open_in_memory().unwrap();
+    discard(&nowhere, &tree.path, &tree.record).await;
+    assert!(tree.path.join("new.txt").exists());
+    // What isn't a worktree is nobody's to clear.
+    let other = bench.repo.temp.path().join("other");
+    fs::create_dir(&other).unwrap();
+    fs::write(other.join("photo.jpg"), "mine").unwrap();
+    discard(&bench.db, &other, &tree.record).await;
+    assert!(other.join("photo.jpg").exists());
 }

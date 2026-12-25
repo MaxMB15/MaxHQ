@@ -15,14 +15,15 @@
 //! [`look`] says which is which. Of a finished worktree that waits, the
 //! build folders are cleared, only the parts a build made ([`leftovers`]).
 //!
-//! Every worktree is looked at again right before it goes. Git removes it,
-//! without force, and its branch stays. The removal is written down first,
-//! with the commit, so it can be brought back.
+//! Every worktree is looked at again right before it goes. Nothing is deleted
+//! then: its folder is held, whole, for some days ([`hold`]), and Bring back
+//! puts it back.
 //!
 //! An agent can't remove anything here. Its tool only notes that it's done
 //! with a worktree, which the list shows.
 
 mod around;
+pub(crate) mod hold;
 mod leftovers;
 mod look;
 mod rows;
@@ -51,14 +52,13 @@ use tokio::sync::OwnedMutexGuard;
 use tracing::{info, warn};
 
 use self::around::{plain, Around, Checked, Lister};
+use self::hold::Removal;
 use self::look::{Found, Listed, Said};
 use self::rows::{Rows, Size, Tally};
-use crate::changes;
 use crate::db::Db;
-use crate::guest::worktree as guest;
 use crate::hub::Hub;
 use crate::notices::{self, Raised};
-use crate::worktrees::{blocking, ours, take_away, there, within, Removed};
+use crate::worktrees::{blocking, ours, there, within};
 
 /// When the first look is after a start, and how often then. Nothing goes
 /// before it's days old, so there's no hurry.
@@ -169,6 +169,8 @@ enum Work {
     ByItself,
     Remove(Vec<CleanUpPick>),
     ClearBuilds(Vec<PathBuf>),
+    /// Held worktrees, for good.
+    DeleteNow(Vec<String>),
     DeleteBranches(PathBuf, Vec<MergedBranch>),
 }
 
@@ -194,11 +196,14 @@ impl CleanUp {
 
     /// Looks now and then, and removes what may go by itself.
     pub async fn watch(self) {
+        let turn = self.next_turn().await;
+        hold::go_on(&self.inner.rows.0).await;
+        drop(turn);
         tokio::time::sleep(FIRST).await;
         loop {
             if self.settings().mode != CleanUpMode::Off {
-                let held = self.inner.turn.clone().lock_owned().await;
-                let _turn = Turn::of(self.clone(), held);
+                let _turn = self.next_turn().await;
+                self.let_go_old().await;
                 self.look().await;
                 // Before anything goes, so its note says how large it was.
                 self.measure().await;
@@ -207,6 +212,39 @@ impl CleanUp {
             }
             tokio::time::sleep(EVERY).await;
         }
+    }
+
+    /// Deletes for good what has been held for as long as the settings say.
+    /// Until they're there nothing goes, since they may say longer.
+    async fn let_go_old(&self) {
+        let days = || {
+            let settings = self.device_settings()?.clean_up;
+            // Turning it off stops this too.
+            (settings.mode != CleanUpMode::Off).then_some(settings.hold_days)
+        };
+        let Some(held) = days() else { return };
+        for id in hold::due(&self.inner.rows.0, held) {
+            // You can change it while they go.
+            if days() != Some(held) {
+                return;
+            }
+            if let Err(reason) = self.let_go(&id).await {
+                info!(reason, id, "a held worktree stays longer");
+            }
+        }
+    }
+
+    /// Deletes one held worktree for good, unless something works in it.
+    async fn let_go(&self, id: &str) -> Result<(), String> {
+        let db = &self.inner.rows.0;
+        if let Some(folder) = hold::folder_of(db, id) {
+            let clean_up = self.clone();
+            let uses = blocking(move || clean_up.around().uses(&plain(folder))).await?;
+            if !uses.is_empty() {
+                return Err("Something may be working in it.".to_owned());
+            }
+        }
+        hold::let_go(db, id).await
     }
 
     async fn answer(&self, device: DeviceId, call: CleanUpCall) -> ActionOutcome {
@@ -255,9 +293,11 @@ impl CleanUp {
                 self.show_kept();
                 return self.listed().await;
             }
-            CleanUpCall::BringBack { id } => {
-                if let Err(reason) = self.bring_back(&id).await {
-                    return refused(&reason);
+            CleanUpCall::BringBack { id, beside } => {
+                match self.bring_back(&id, beside).await {
+                    Err(reason) => return refused(&reason),
+                    Ok(None) => self.seen().stayed.clear(),
+                    Ok(Some(said)) => self.seen().stayed = vec![said],
                 }
                 // It's a worktree again, which the list doesn't have yet.
                 if let Ok(turn) = self.turn() {
@@ -266,6 +306,7 @@ impl CleanUp {
                 return self.listed().await;
             }
             CleanUpCall::Remove { worktrees } => Work::Remove(worktrees),
+            CleanUpCall::DeleteNow { ids } => Work::DeleteNow(ids),
             CleanUpCall::ClearBuilds { paths } => {
                 Work::ClearBuilds(paths.into_iter().map(PathBuf::from).collect())
             }
@@ -277,6 +318,7 @@ impl CleanUp {
             Work::Look | Work::ByItself => 0,
             Work::Remove(picks) => picks.len(),
             Work::ClearBuilds(paths) => paths.len(),
+            Work::DeleteNow(ids) => ids.len(),
             Work::DeleteBranches(_, branches) => branches.len(),
         };
         if picked > MAX_CLEAN_UP_PICKS {
@@ -289,6 +331,12 @@ impl CleanUp {
             }
             Err(reason) => refused(reason),
         }
+    }
+
+    /// The turn to work, once nothing else does.
+    async fn next_turn(&self) -> Turn {
+        let held = self.inner.turn.clone().lock_owned().await;
+        Turn::of(self.clone(), held)
     }
 
     /// The turn to work, unless something works already.
@@ -304,6 +352,7 @@ impl CleanUp {
             Work::ByItself => (CleanUpDoing::Removing, 0),
             Work::Remove(picks) => (CleanUpDoing::Removing, picks.len()),
             Work::ClearBuilds(paths) => (CleanUpDoing::Removing, paths.len()),
+            Work::DeleteNow(ids) => (CleanUpDoing::Removing, ids.len()),
             Work::DeleteBranches(_, branches) => (CleanUpDoing::Removing, branches.len()),
         };
         self.working(Some((what, 0, total)));
@@ -319,6 +368,7 @@ impl CleanUp {
                 Work::ClearBuilds(paths) => {
                     clean_up.clear_builds(paths).await;
                 }
+                Work::DeleteNow(ids) => clean_up.delete_now(ids).await,
                 Work::DeleteBranches(repo, branches) => {
                     clean_up.delete_branches(&repo, branches).await;
                 }
@@ -430,6 +480,30 @@ impl CleanUp {
         repos.into_iter().collect()
     }
 
+    /// Every worktree of `repos` that isn't held, and their folders. Those
+    /// are an error when a repository couldn't be listed, since one of its may
+    /// be inside another's.
+    fn every(&self, repos: &[PathBuf]) -> (Vec<Listed>, Checked<Vec<PathBuf>>) {
+        let held = self.inner.rows.0.holding().map(plain);
+        let is_held = |one: &Listed| held.as_ref().is_some_and(|held| one.path.starts_with(held));
+        let mut all = Vec::new();
+        let mut missed = None;
+        for repo in repos {
+            match look::listed(repo) {
+                Ok(listed) => all.extend(listed.into_iter().filter(|one| !is_held(one))),
+                Err(reason) => {
+                    info!(repo = %repo.display(), reason, "couldn't list its worktrees");
+                    missed = Some(format!(
+                        "the worktrees of {} couldn't be listed, and one may be in here",
+                        repo.display()
+                    ));
+                }
+            }
+        }
+        let paths = all.iter().map(|one: &Listed| one.path.clone()).collect();
+        (all, missed.map_or(Ok(paths), Err))
+    }
+
     fn around(&self) -> Around {
         let worktrees = self.device_settings().map(|settings| settings.worktrees);
         Around::read(
@@ -447,7 +521,7 @@ impl CleanUp {
         let started = blocking(move || {
             let said = clean_up.said()?;
             let repos = clean_up.repos();
-            let (all, paths) = every(&repos);
+            let (all, paths) = clean_up.every(&repos);
             Ok::<_, String>((said, repos, all, paths, clean_up.around()))
         });
         let (said, repos, all, paths, around) = match started.await.and_then(|started| started) {
@@ -561,7 +635,7 @@ impl CleanUp {
                 .find(|one| Path::new(&one.row.path) == path)
                 .map(|one| PathBuf::from(&one.row.repo))
                 .ok_or("It isn't on the list any more.")?;
-            let (all, paths) = every(&clean_up.repos());
+            let (all, paths) = clean_up.every(&clean_up.repos());
             let one = (all.iter())
                 .find(|one: &&Listed| one.path == path && one.repo == repo)
                 .cloned()
@@ -626,49 +700,28 @@ impl CleanUp {
             .map_err(sentence)?
             .iter()
             .any(|agent| agent.folder.starts_with(&path));
-        let bytes = self.sized(found.clone()).row.bytes;
-        let gone = CleanedUp {
-            id: uuid::Uuid::now_v7().to_string(),
-            at: Timestamp::now(),
-            repo: row.repo.clone(),
-            path: Some(row.path.clone()),
-            branch: row.branch.clone(),
-            commit: row.commit.clone(),
-            bytes,
-            by_itself,
-        };
-        // Written down first, so nothing ever goes without a way back.
-        if let Err(err) = self.inner.rows.removing(&gone) {
-            warn!(%err, "couldn't write a removal down");
-            return Err("MaxHQ couldn't write down that it goes.".to_owned());
-        }
         let repo = PathBuf::from(&row.repo);
-        let git = ours(&repo);
         let mut record = self.inner.rows.0.worktree(&path);
         if let (Some(record), Some(branch), true) = (&mut record, &row.branch, comes_back) {
             record.branch.clone_from(branch);
             if let Err(err) = self.inner.rows.0.put_worktree(&path, record) {
                 warn!(%err, "couldn't note the branch an agent comes back to");
-                self.inner.rows.not_removed(&gone.id);
                 return Err("MaxHQ couldn't write down that it goes.".to_owned());
             }
         }
         if found.lock_left {
             let unlock = ["worktree".as_ref(), "unlock".as_ref(), path.as_os_str()];
             // One that stays locked is refused below.
-            let _ = within(git.run(unlock)).await;
+            let _ = within(ours(&repo).run(unlock)).await;
         }
-        if let Removed::Kept(reason) = take_away(&repo, &path).await {
-            // One that went halfway needs its note to come back.
-            if !matches!(there(&path.join(".git")), Ok(false)) {
-                self.inner.rows.not_removed(&gone.id);
-            }
-            return Err(reason);
-        }
-        info!(
-            path = %path.display(), repo = %repo.display(), branch = gone.branch,
-            commit = gone.commit, by_itself, "removed a finished worktree"
-        );
+        let ask = hold::Ask {
+            repo: &repo,
+            path: &path,
+            bytes: self.sized(found.clone()).row.bytes,
+            by_itself,
+            half_made: false,
+        };
+        let bytes = hold::hold(&self.inner.rows.0, ask).await?.bytes;
         self.inner.rows.forget(&path, true);
         if !comes_back {
             if let Err(err) = self.inner.rows.0.remove_worktree(&path) {
@@ -779,7 +832,7 @@ impl CleanUp {
     }
 
     async fn delete_branch(&self, repo: &Path, branch: &MergedBranch) -> Result<(), String> {
-        let gone = CleanedUp {
+        let shown = CleanedUp {
             id: uuid::Uuid::now_v7().to_string(),
             at: Timestamp::now(),
             repo: repo.display().to_string(),
@@ -788,6 +841,13 @@ impl CleanUp {
             commit: branch.commit.clone(),
             bytes: None,
             by_itself: false,
+            held: false,
+            taken: false,
+        };
+        let gone = Removal {
+            shown,
+            going: false,
+            half_made: false,
         };
         if let Err(err) = self.inner.rows.removing(&gone) {
             warn!(%err, "couldn't write a deleted branch down");
@@ -795,71 +855,59 @@ impl CleanUp {
         }
         // Git takes the name only while it's at that commit.
         let name = format!("refs/heads/{}", branch.name);
-        let deleted = within(ours(repo).run(["update-ref", "-d", &name, &branch.commit])).await;
+        let deleted =
+            within(ours(repo).run(["update-ref", "--no-deref", "-d", &name, &branch.commit])).await;
         if deleted.is_err() {
-            self.inner.rows.not_removed(&gone.id);
+            self.inner.rows.not_removed(&gone.shown.id);
         }
         deleted.map(|_| ()).map_err(sentence)
     }
 
-    /// Makes a removed worktree again on its branch, at the commit it was on
-    /// when the branch is gone, or a deleted branch.
-    async fn bring_back(&self, id: &str) -> Result<(), String> {
-        let _turn = self.turn()?;
-        let gone = self
-            .inner
-            .rows
-            .removal(id)
-            .ok_or("MaxHQ has no note of that any more.")?;
-        let repo = PathBuf::from(&gone.repo);
-        let git = ours(&repo);
-        if let Some(path) = &gone.path {
-            let path = Path::new(path);
-            if !matches!(there(path), Ok(false)) {
-                return Err("Something else is in its folder now.".to_owned());
+    /// Deletes these held worktrees for good, and keeps why others stayed.
+    async fn delete_now(&self, ids: Vec<String>) {
+        let total = ids.len();
+        let mut stayed = Vec::new();
+        for (at, id) in ids.into_iter().enumerate() {
+            self.working(Some((CleanUpDoing::Removing, at, total)));
+            let was = self.inner.rows.removal(&id).and_then(|one| one.shown.path);
+            if let Err(reason) = self.let_go(&id).await {
+                stayed.push(CleanUpStayed {
+                    name: was.unwrap_or(id),
+                    reason,
+                });
             }
-            // Writing a checkout's files can run what the repository's
-            // settings name, which nobody agreed to here.
-            let looked = repo.clone();
-            let programs = blocking(move || changes::programs(&looked)).await??;
-            if programs.is_some() {
-                return Err(format!(
-                    "Git would run programs this repository's settings name. Make it yourself \
-                     with git worktree add {} {}.",
-                    path.display(),
-                    gone.branch.as_deref().unwrap_or(&gone.commit)
-                ));
-            }
-            let made = async {
-                match &gone.branch {
-                    Some(branch) => guest::add(&git, path, branch, Some(&gone.commit), None).await,
-                    None => {
-                        let args = ["worktree", "add", "--detach"].map(std::ffi::OsStr::new);
-                        let place = [path.as_os_str(), gone.commit.as_ref()];
-                        git.run(args.iter().chain(&place)).await.map(|_| ())
-                    }
-                }
-            };
-            within(made).await.map_err(sentence)?;
-        } else if let Some(branch) = &gone.branch {
-            let name = format!("refs/heads/{branch}");
-            // Forty zeros say that it isn't there now.
-            let args = [
-                "update-ref",
-                &name,
-                &gone.commit,
-                &"0".repeat(gone.commit.len()),
-            ];
-            within(git.run(args)).await.map_err(sentence)?;
         }
+        self.seen().stayed = stayed;
+    }
+
+    /// Puts a held worktree back where it was, or `beside` that, or makes a
+    /// deleted branch again. Gives what to know about it, if anything.
+    async fn bring_back(&self, id: &str, beside: bool) -> Result<Option<CleanUpStayed>, String> {
+        let _turn = self.turn()?;
+        let gone = (self.inner.rows.removal(id))
+            .ok_or("MaxHQ has no note of that any more.")?
+            .shown;
+        if let Some(path) = &gone.path {
+            let to = match beside {
+                true => free_beside(Path::new(path)).ok_or("There's no free name beside it.")?,
+                false => PathBuf::from(path),
+            };
+            let said = hold::put_back(&self.inner.rows.0, id, &to).await?;
+            return Ok(said.map(|reason| CleanUpStayed {
+                name: to.display().to_string(),
+                reason,
+            }));
+        }
+        let branch = gone.branch.as_deref().unwrap_or_default();
+        let name = format!("refs/heads/{branch}");
+        // Zeros say that it isn't there now.
+        let none = "0".repeat(gone.commit.len());
+        let args = ["update-ref", "--no-deref", &name, &gone.commit, &none];
+        let repo = PathBuf::from(&gone.repo);
+        within(ours(&repo).run(args)).await.map_err(sentence)?;
         self.inner.rows.not_removed(id);
-        info!(
-            repo = gone.repo,
-            path = gone.path,
-            branch = gone.branch,
-            "brought back"
-        );
-        Ok(())
+        info!(repo = gone.repo, branch, "brought a branch back");
+        Ok(None)
     }
 
     /// Removes what's certain, and clears the build folders of what's
@@ -939,7 +987,8 @@ impl CleanUp {
         if !due {
             return;
         }
-        let summary = summary(state.since, waits, free.filter(|_| low));
+        let days = settings.hold_days;
+        let summary = summary(state.since, waits, free.filter(|_| low), days);
         let raised = Raised::clean_up(&self.inner.hub.device().name, summary, now);
         // Noted first, so a log that can't be written to isn't tried at
         // every look.
@@ -990,27 +1039,6 @@ impl CleanUp {
     }
 }
 
-/// Every worktree of `repos`, and their folders. Those are an error when a
-/// repository couldn't be listed, since one of its may be inside another's.
-fn every(repos: &[PathBuf]) -> (Vec<Listed>, Checked<Vec<PathBuf>>) {
-    let mut all = Vec::new();
-    let mut missed = None;
-    for repo in repos {
-        match look::listed(repo) {
-            Ok(listed) => all.extend(listed),
-            Err(reason) => {
-                info!(repo = %repo.display(), reason, "couldn't list its worktrees");
-                missed = Some(format!(
-                    "the worktrees of {} couldn't be listed, and one may be in here",
-                    repo.display()
-                ));
-            }
-        }
-    }
-    let paths = all.iter().map(|one: &Listed| one.path.clone()).collect();
-    (all, missed.map_or(Ok(paths), Err))
-}
-
 /// Why a worktree that counts as used stays: what couldn't be checked, or
 /// that something uses it.
 fn why_used(found: &Found) -> String {
@@ -1032,6 +1060,14 @@ fn row_of<'a>(seen: &'a mut Seen, path: &Path) -> Option<&'a mut Found> {
     seen.found
         .iter_mut()
         .find(|one| Path::new(&one.row.path) == path)
+}
+
+/// A free name beside `path`, with a number behind it.
+fn free_beside(path: &Path) -> Option<PathBuf> {
+    let name = path.file_name()?.to_string_lossy().into_owned();
+    (2..100)
+        .map(|n| path.with_file_name(format!("{name}-{n}")))
+        .find(|path| matches!(there(path), Ok(false)))
 }
 
 /// What git or a check said, as a sentence.
@@ -1064,7 +1100,7 @@ fn waiting<'a>(found: impl Iterator<Item = &'a Found>) -> Tally {
 }
 
 /// A notice's words: what went, what waits, and how full the disk is.
-fn summary(went: Tally, waits: Tally, low: Option<u64>) -> String {
+fn summary(went: Tally, waits: Tally, low: Option<u64>, days: u16) -> String {
     let count = |n: u32, one: &str, more: &str| match n {
         1 => format!("1 {one}"),
         n => format!("{n} {more}"),
@@ -1089,6 +1125,12 @@ fn summary(went: Tally, waits: Tally, low: Option<u64>) -> String {
             what(went),
             human(went.bytes)
         ));
+        if went.worktrees > 0 {
+            said.push(format!(
+                "You can bring a worktree back for {}, and its disk space is free after that.",
+                count(days.into(), "day", "days")
+            ));
+        }
     }
     if waits != Tally::default() {
         said.push(format!(

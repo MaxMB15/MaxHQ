@@ -22,6 +22,8 @@ use maxhq_protocol::pulls::{
 };
 use maxhq_protocol::state::Change;
 
+mod held;
+
 use super::around::{processes, whole, AgentAt, Process, Row};
 use super::*;
 use crate::changes::tests::{git_in, Repo};
@@ -60,7 +62,9 @@ impl Bench {
         let hub = hub_for("devbox");
         hub.first_pass().done();
         hub.locate_folder(&repo.root);
-        let clean_up = CleanUp::new(hub, Db::open_in_memory().unwrap());
+        let db = Db::open_in_memory().unwrap();
+        db.hold_in(repo.temp.path().join(hold::DIR));
+        let clean_up = CleanUp::new(hub, db);
         let bench = Self { repo, clean_up };
         bench.set(|_| {});
         bench
@@ -284,12 +288,12 @@ async fn a_removed_worktree_comes_back_on_its_branch() {
     // Even when someone deleted its branch since.
     bench.repo.git(&["branch", "-D", "fix"]);
     let id = bench.removed()[0].id.clone();
-    bench.clean_up.bring_back(&id).await.unwrap();
+    bench.clean_up.bring_back(&id, false).await.unwrap();
     assert_eq!(git_in(&tree, &["rev-parse", "HEAD"]), commit);
     assert_eq!(git_in(&tree, &["branch", "--show-current"]), "fix");
     assert!(tree.join("fix.txt").exists());
     assert!(bench.removed().is_empty());
-    assert!(bench.clean_up.bring_back(&id).await.is_err());
+    assert!(bench.clean_up.bring_back(&id, false).await.is_err());
 }
 
 #[tokio::test]
@@ -932,7 +936,7 @@ async fn merged_branches_can_go_and_come_back() {
         .unwrap();
     assert!(!bench.has_branch("merged"));
     let id = bench.removed()[0].id.clone();
-    clean_up.bring_back(&id).await.unwrap();
+    clean_up.bring_back(&id, false).await.unwrap();
     assert_eq!(bench.repo.git(&["rev-parse", "merged"]), commit);
 }
 
@@ -991,7 +995,8 @@ async fn a_notice_comes_once_a_week_when_theres_enough_to_say() {
     assert_eq!(
         notices()[1],
         "Removed 3 finished worktrees and the build folders of 1 worktree, about 1.9 GiB. You \
-         can remove 1 finished worktree, about 0 bytes."
+         can bring a worktree back for 14 days, and its disk space is free after that. You can \
+         remove 1 finished worktree, about 0 bytes."
     );
 }
 
@@ -1057,14 +1062,20 @@ async fn a_file_that_came_since_you_saw_the_list_keeps_it() {
 }
 
 #[tokio::test]
-async fn a_folder_that_isnt_a_worktree_any_more_is_never_cleared() {
+async fn a_folder_that_isnt_a_worktree_any_more_is_never_held() {
     let bench = Bench::new();
     let tree = bench.finished("fix");
     fs::remove_dir_all(&tree).unwrap();
     fs::create_dir(&tree).unwrap();
     fs::write(tree.join("photo.jpg"), "mine").unwrap();
-    let kept = take_away(&bench.repo.root, &tree).await;
-    assert!(matches!(kept, Removed::Kept(_)));
+    let ask = hold::Ask {
+        repo: &bench.repo.root,
+        path: &tree,
+        bytes: None,
+        by_itself: false,
+        half_made: false,
+    };
+    assert!(hold::hold(bench.db(), ask).await.is_err());
     assert!(tree.join("photo.jpg").exists());
 }
 

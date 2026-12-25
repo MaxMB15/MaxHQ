@@ -18,7 +18,7 @@ export const ARTIFACTS_SINCE = 55 as const;
 
 export const CHECK_FILES_MOST = 64 as const;
 
-export const CLEAN_UP_DEFAULTS = {"after_days":3,"build_days":14,"mode":"automatic","notice_gb":10} as const;
+export const CLEAN_UP_DEFAULTS = {"after_days":3,"build_days":14,"hold_days":14,"mode":"automatic","notice_gb":10} as const;
 
 export const CLEAN_UP_SINCE = 122 as const;
 
@@ -3446,10 +3446,22 @@ branches: MergedBranch[] } |
 path: string; 
 /**  Whether to leave it alone. */
 keep: boolean } | 
-/**  Makes a removed worktree again on its branch, or a deleted branch. */
+/**
+ *  Puts a held worktree back with everything in it, or makes a deleted
+ *  branch again.
+ */
 { kind: "bring_back"; 
 /**  The removal, by [`CleanedUp::id`]. */
-id: string };
+id: string; 
+/**
+ *  Puts it beside its old place, under another name, since something
+ *  else is there now.
+ */
+beside?: boolean } | 
+/**  Deletes held worktrees for good, now. */
+{ kind: "delete_now"; 
+/**  The removals, by [`CleanedUp::id`]. */
+ids: string[] };
 
 /**  A check of what uses a worktree. */
 export type CleanUpCheck = 
@@ -3641,6 +3653,11 @@ export type CleanUpSettings = {
 	 */
 	build_days?: number,
 	/**
+	 *  How many days a worktree that went is held before it's deleted for
+	 *  good, within [`CLEAN_UP_DAYS`]. Off deletes none.
+	 */
+	hold_days?: number,
+	/**
 	 *  How many gigabytes there have to be to clean up before a notice says
 	 *  so, within [`CLEAN_UP_NOTICE_GB`].
 	 */
@@ -3730,6 +3747,13 @@ export type CleanedUp = {
 	bytes: number | null,
 	/**  Whether it went by itself. */
 	by_itself: boolean,
+	/**
+	 *  Whether its folder is held, whole, for
+	 *  [`CleanUpSettings::hold_days`]. A deleted branch has none.
+	 */
+	held?: boolean,
+	/**  Whether something else is where it was, so it can only go beside it. */
+	taken?: boolean,
 };
 
 /**  What keeps an idle agent's CLI running past its time. */

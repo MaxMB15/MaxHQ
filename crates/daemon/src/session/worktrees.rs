@@ -50,7 +50,7 @@ use crate::drive::Message;
 use crate::hub::Hub;
 use crate::terminals::access::Opener;
 use crate::terminals::OpenRequest;
-use crate::worktrees::{self, Made, Record, Removed, Tree};
+use crate::worktrees::{self, Again, Made, Record, Removed, Tree};
 
 /// The refusal for a container, whose agents have one each already.
 const IN_GUEST: &str = "An agent in a container has a worktree of its own already.";
@@ -115,12 +115,11 @@ pub(super) enum Later {
         start: Box<TreeStart>,
         made: Result<(Made, Option<WorkspaceId>), String>,
     },
-    /// An agent's worktree was made again, with the files that couldn't
-    /// come along, or wasn't.
+    /// An agent's worktree is there again, or isn't.
     Again {
         lead: AgentId,
         path: PathBuf,
-        made: Result<(Record, Vec<String>), String>,
+        made: Result<Again, String>,
     },
     /// A worktree was removed or stayed. `key` is the delete that waits
     /// for it, or none for one a settle asked for.
@@ -546,27 +545,30 @@ impl Manager {
         });
     }
 
-    /// An agent's worktree was made again, or wasn't. Its setup command
-    /// runs again too, since what it made went with the folder.
-    fn made_again(
-        &mut self,
-        lead: AgentId,
-        path: &Path,
-        made: Result<(Record, Vec<String>), String>,
-    ) {
+    /// An agent's worktree is there again, or isn't. The setup command runs
+    /// in one that was made again, since what it made went with the folder,
+    /// and not in one that came back whole, where it could undo the agent's
+    /// own changes.
+    fn made_again(&mut self, lead: AgentId, path: &Path, made: Result<Again, String>) {
         self.worktrees.busy.remove(path);
         if !self.held.contains_key(&lead) {
             return;
         }
         match made {
-            Ok((record, missed)) => {
-                info!(agent = %lead, path = %path.display(), "made the agent's worktree again");
+            Ok(again) => {
+                let whole = again.whole;
+                info!(agent = %lead, path = %path.display(), whole, "the agent's worktree is back");
                 let workspace = self.held.get(&lead).map(|held| held.agent.workspace);
-                let setup = workspace.and_then(|workspace| self.setup_for(&record, workspace));
+                let setup = workspace
+                    .filter(|_| !whole)
+                    .and_then(|workspace| self.setup_for(&again.record, workspace));
                 if let Some(held) = self.held.get_mut(&lead) {
-                    held.branch = Some(record.branch);
+                    held.branch = Some(again.record.branch);
                 }
-                self.tree_there(lead, &missed, setup);
+                if let Some(said) = again.said {
+                    self.notice(lead, &said);
+                }
+                self.tree_there(lead, &again.missed, setup);
             }
             Err(reason) => {
                 // Its messages stay queued, and another one tries again.

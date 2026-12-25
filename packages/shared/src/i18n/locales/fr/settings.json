@@ -665,7 +665,6 @@
 	"Choose the folder for worktrees": "Choisissez le dossier des worktrees",
 	"Agents you start in their own worktree get a folder in here, under their project and named after their branch. Ones made before stay where they are. Pick a folder outside your repositories.": "Les agents que vous démarrez dans leur propre worktree y reçoivent un dossier, sous leur projet et au nom de leur branche. Les worktrees déjà créés restent où ils sont. Choisissez un dossier hors de vos dépôts.",
 	"Remove the worktree when an agent settles": "Supprimer le worktree quand un agent est classé",
-	"Only when everything in it is committed and pushed and nothing else uses it. Its branch stays, and a message to the agent makes the worktree again.": "Seulement si tout son contenu est commité et poussé et que rien d'autre ne l'utilise. Sa branche reste, et un message à l'agent recrée le worktree.",
 	"Ignored files that come along": "Fichiers ignorés à copier",
 	"A new worktree has the files git tracks. These kinds of file that git ignores are copied in too, one on each line. * stands for anything, so *.pem is any file that ends that way. A line with a / is a path from the top of the repository. Empty copies none.": "Un nouveau worktree contient les fichiers suivis par git. Ces types de fichiers ignorés par git y sont aussi copiés, un par ligne. * remplace n'importe quoi, donc *.pem désigne tout fichier qui se termine ainsi. Une ligne avec un / est un chemin depuis la racine du dépôt. Vide ne copie rien.",
 	"Setup command": "Commande de préparation",
@@ -1652,7 +1651,6 @@
 	"Stop keeping {{name}}": "Ne plus conserver {{name}}",
 	"Stop keeping": "Ne plus conserver",
 	"Removed lately": "Supprimés récemment",
-	"Kept for 90 days": "Conservés 90 jours",
 	"Bring back {{name}}": "Rétablir {{name}}",
 	"Bring back": "Rétablir",
 	"Merged branches": "Branches fusionnées",
@@ -1684,5 +1682,14 @@
 	"How long you stop typing before it suggests again. The first one is there when the agent finishes.": "Durée sans saisie avant une nouvelle suggestion. La première est là dès que l'agent a terminé.",
 	"This Mac has no model of its own. That takes Apple silicon, macOS 26 and Apple Intelligence.": "Ce Mac n'a pas de modèle intégré. Il faut une puce Apple, macOS 26 et Apple Intelligence.",
 	"The model comes with Apple Intelligence, which is off. Turn it on in System Settings, and suggestions start by themselves.": "Le modèle fait partie d'Apple Intelligence, qui est désactivé. Activez-le dans Réglages Système et les suggestions commenceront d'elles-mêmes.",
-	"macOS is still downloading its model. Suggestions start by themselves once it's there.": "macOS télécharge encore son modèle. Les suggestions commenceront d'elles-mêmes dès qu'il sera là."
+	"macOS is still downloading its model. Suggestions start by themselves once it's there.": "macOS télécharge encore son modèle. Les suggestions commenceront d'elles-mêmes dès qu'il sera là.",
+	"Removed, and still here": "Supprimés, mais encore ici",
+	"{{worktrees}}. Bring one back from the list, or delete them now to free the disk.": "{{worktrees}}. Rétablissez-en un depuis la liste, ou supprimez-les maintenant pour libérer le disque.",
+	"Delete now…": "Supprimer maintenant…",
+	"Bringing a worktree back also brings the files git ignores.": "Rétablir un worktree rétablit aussi les fichiers que git ignore.",
+	"{{worktrees}} still here": "{{worktrees}} encore ici",
+	"Their disk space is free once they're deleted for good.": "Leur espace disque se libère une fois qu'ils sont supprimés définitivement.",
+	"Put {{name}} beside it": "Mettre {{name}} à côté",
+	"Put beside it": "Mettre à côté",
+	"Only when everything in it is committed and pushed and nothing else uses it. MaxHQ keeps it whole for some days before it's deleted for good, and a message to the agent brings it back. Its branch stays.": "Seulement si tout son contenu est commité et poussé et que rien d'autre ne l'utilise. MaxHQ le garde en entier quelques jours avant de le supprimer définitivement, et un message à l'agent le rétablit. Sa branche reste."
 }

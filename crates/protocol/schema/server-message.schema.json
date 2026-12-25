@@ -8189,6 +8189,14 @@
           "maximum": 65535,
           "minimum": 0
         },
+        "hold_days": {
+          "description": "How many days a worktree that went is held before it's deleted for\ngood, within [`CLEAN_UP_DAYS`]. Off deletes none.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 14,
+          "maximum": 65535,
+          "minimum": 0
+        },
         "mode": {
           "description": "How much goes by itself.",
           "$ref": "#/$defs/CleanUpMode",
@@ -8398,6 +8406,11 @@
           "description": "The commit it was on.",
           "type": "string"
         },
+        "held": {
+          "description": "Whether its folder is held, whole, for\n[`CleanUpSettings::hold_days`]. A deleted branch has none.",
+          "type": "boolean",
+          "default": false
+        },
         "id": {
           "description": "Names it for [`CleanUpCall::BringBack`].",
           "type": "string"
@@ -8412,6 +8425,11 @@
         "repo": {
           "description": "The repository's main folder.",
           "type": "string"
+        },
+        "taken": {
+          "description": "Whether something else is where it was, so it can only go beside it.",
+          "type": "boolean",
+          "default": false
         }
       },
       "required": [

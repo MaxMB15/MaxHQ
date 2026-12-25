@@ -2800,9 +2800,7 @@
 	"Measuring": "Wird gemessen",
 	"Removing, {{done}} of {{total}}": "Wird entfernt, {{done}} von {{total}}",
 	"Remove {{worktrees}}?": "{{worktrees}} entfernen?",
-	"MaxHQ looks at each again first, and one that changed stays. Their branches and commits stay, and Removed lately brings a worktree back.": "MaxHQ sieht sich zuerst jeden noch einmal an, und einer, der sich geändert hat, bleibt. Ihre Branches und Commits bleiben, und Kürzlich entfernt holt einen Worktree zurück.",
 	"Files that are nowhere else": "Dateien, die es nirgendwo sonst gibt",
-	"Git ignores these, so bringing a worktree back doesn't bring them.": "Git ignoriert diese, daher kommen sie nicht mit, wenn du einen Worktree zurückholst.",
 	"Let finished worktrees go by themselves?": "Fertige Worktrees von selbst entfernen lassen?",
 	"{{worktrees}} under Finished go now. From then on, a worktree goes once its work is merged, nothing in it would be lost and nothing used it for {{days}}. The others that are finished wait for you, and only their build folders are cleared.": "{{worktrees}} unter Fertig werden jetzt entfernt. Danach geht ein Worktree, sobald seine Arbeit gemergt ist, nichts darin verloren ginge und ihn {{days}} lang nichts verwendet hat. Die anderen fertigen warten auf dich, und nur ihre Build-Ordner werden geleert.",
 	"Went by itself {{ago}}": "{{ago}} von selbst entfernt",
@@ -2930,5 +2928,15 @@
 	"Fix the header": "Repariere die Kopfzeile",
 	"It wraps in a small window.": "Sie bricht in einem kleinen Fenster um.",
 	"Fixed. It stays on one line now.": "Behoben. Sie bleibt jetzt in einer Zeile.",
-	"the finished turns setting": "die Einstellung für beendete Runden"
+	"the finished turns setting": "die Einstellung für beendete Runden",
+	"MaxHQ looks at each again first, and one that changed stays. It keeps the others whole for {{days}}, and Removed lately brings one back with every file in it. Their branches stay.": "MaxHQ sieht sich zuerst jeden noch einmal an, und einer, der sich geändert hat, bleibt. Die anderen bewahrt es {{days}} lang vollständig auf, und Kürzlich entfernt holt einen mit jeder Datei darin zurück. Ihre Branches bleiben.",
+	"After {{days}} these are gone for good.": "Sie bleiben noch {{days}}, dann sind sie endgültig weg.",
+	"Delete {{worktrees}} for good?": "{{worktrees}} endgültig löschen?",
+	"Everything in them goes now, also files that were never committed. Nothing brings them back after this. Their branches stay.": "Alles darin wird jetzt gelöscht, auch Dateien, die nie committet wurden. Danach holt sie nichts mehr zurück. Ihre Branches bleiben.",
+	"{{worktrees}} under Finished go now. From then on, a worktree goes once its work is merged, nothing in it would be lost and nothing used it for {{days}}. The others that are finished wait for you, and only their build folders are cleared. MaxHQ keeps each worktree that went for {{kept}}, so you can bring it back.": "{{worktrees}} unter Fertig werden jetzt entfernt. Danach geht ein Worktree, sobald seine Arbeit gemergt ist, nichts darin verloren ginge und ihn {{days}} lang nichts verwendet hat. Die anderen fertigen warten auf dich, und nur ihre Build-Ordner werden geleert. MaxHQ bewahrt jeden entfernten Worktree {{kept}} lang auf, damit du ihn zurückholen kannst.",
+	"{{gone}}. Something else is in its place now.": "{{gone}}. An seiner Stelle liegt jetzt etwas anderes.",
+	"{{gone}}, deleted for good in {{days}}": "{{gone}}, noch {{days}} bis zum endgültigen Löschen",
+	"{{gone}}, deleted for good soon": "{{gone}}, bald endgültig gelöscht",
+	"Keep removed worktrees for": "Entfernte Worktrees aufbewahren",
+	"With every file in them, so you can bring one back as it was. Then they're deleted for good, which is when their disk space is free.": "Mit jeder Datei darin, damit du einen so zurückholen kannst, wie er war. Danach werden sie endgültig gelöscht, und erst dann wird ihr Speicherplatz frei."
 }

@@ -494,6 +494,7 @@ impl Harness {
         let folder = dir.path().join("project");
         fs::create_dir_all(&folder).expect("the project folder can be made");
         let db = Db::open_in_memory().expect("the database opens");
+        db.hold_in(dir.path().join(crate::clean_up::hold::DIR));
         let holders = FakeHolders::new();
         let clock = Arc::new(FakeClock::new());
         let vendors = FakeVendors::new(clock.clone());

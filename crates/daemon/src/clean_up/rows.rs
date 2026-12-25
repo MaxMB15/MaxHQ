@@ -15,13 +15,15 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
+use super::hold::Removal;
 use crate::db::{Db, RecordError};
+use crate::worktrees::there;
 
-/// How long a removal stays on the list.
+/// How long a deleted branch stays on the list.
 const REMOVED_KEPT_DAYS: u64 = 90;
 
-/// The most removals a list carries.
-const MAX_REMOVED: usize = 200;
+/// The most deleted branches a list carries. Held worktrees all show.
+const MAX_BRANCHES: usize = 200;
 
 /// What a row is about, as the table's first column has it.
 const REMOVED: &str = "removed";
@@ -122,8 +124,8 @@ impl Rows {
     }
 
     /// Writes down a removal, before it's made.
-    pub(super) fn removing(&self, one: &CleanedUp) -> Result<(), RecordError> {
-        self.put(REMOVED, &one.id, one)
+    pub(super) fn removing(&self, one: &Removal) -> Result<(), RecordError> {
+        self.put(REMOVED, &one.shown.id, one)
     }
 
     /// Takes back a removal that didn't come to pass, or that was undone.
@@ -131,24 +133,41 @@ impl Rows {
         self.drop(REMOVED, id);
     }
 
-    pub(super) fn removal(&self, id: &str) -> Option<CleanedUp> {
+    pub(super) fn removal(&self, id: &str) -> Option<Removal> {
         self.one(REMOVED, id)
     }
 
-    /// What was removed, newest first. Old ones are forgotten.
-    pub(super) fn removed(&self, now: Timestamp) -> rusqlite::Result<Vec<CleanedUp>> {
-        let oldest = now
-            .0
-            .saturating_sub(REMOVED_KEPT_DAYS * 24 * 60 * 60 * 1_000);
-        let (mut kept, old): (Vec<CleanedUp>, Vec<CleanedUp>) = (self.all(REMOVED)?.into_iter())
+    /// Every removal, newest first.
+    pub(super) fn removals(&self) -> rusqlite::Result<Vec<Removal>> {
+        let mut all: Vec<Removal> = (self.all(REMOVED)?.into_iter())
             .map(|(_, one)| one)
-            .partition(|one: &CleanedUp| one.at.0 >= oldest);
-        for one in old {
-            self.drop(REMOVED, &one.id);
+            .collect();
+        all.sort_by(|a, b| (b.shown.at.0, &a.shown.id).cmp(&(a.shown.at.0, &b.shown.id)));
+        Ok(all)
+    }
+
+    /// What was removed, newest first: every held worktree, and the newest
+    /// deleted branches. The branches that are too old are forgotten.
+    pub(super) fn removed(&self, now: Timestamp) -> rusqlite::Result<Vec<CleanedUp>> {
+        let oldest = (now.0).saturating_sub(REMOVED_KEPT_DAYS * 24 * 60 * 60 * 1_000);
+        let mut branches = 0;
+        let mut shown = Vec::new();
+        for mut one in self.removals()? {
+            if one.shown.held {
+                // One whose deletion began can't come back.
+                if !one.going {
+                    let was = one.shown.path.as_deref().map(Path::new);
+                    one.shown.taken = was.is_some_and(|path| !matches!(there(path), Ok(false)));
+                    shown.push(one.shown);
+                }
+            } else if one.shown.at.0 < oldest {
+                self.drop(REMOVED, &one.shown.id);
+            } else if branches < MAX_BRANCHES {
+                branches += 1;
+                shown.push(one.shown);
+            }
         }
-        kept.sort_by(|a, b| b.at.0.cmp(&a.at.0).then_with(|| a.id.cmp(&b.id)));
-        kept.truncate(MAX_REMOVED);
-        Ok(kept)
+        Ok(shown)
     }
 
     pub(super) fn keep(&self, path: &Path, keep: bool, now: Timestamp) -> Result<(), RecordError> {

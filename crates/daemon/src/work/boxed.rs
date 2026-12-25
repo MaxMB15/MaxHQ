@@ -29,6 +29,7 @@ use tokio::sync::mpsc;
 use tracing::warn;
 
 use super::{landing, lock, look, private, Expected, Home, Look, Where, Works, GONE, KEPT};
+use crate::clean_up::hold;
 use crate::db::Db;
 use crate::guest::worktree;
 use crate::worktrees::{self, Tree};
@@ -69,6 +70,13 @@ impl Inside {
         private(dir).map_err(|err| format!("couldn't make {}: {err}", dir.display()))?;
         let db = Db::open(&dir.join("notes.db"))
             .map_err(|err| format!("couldn't open the notes on landed work: {err}"))?;
+        db.hold_in(dir.join(hold::DIR));
+        hold::go_on(&db).await;
+        for id in hold::due(&db, hold::DAYS) {
+            if let Err(reason) = hold::let_go(&db, &id).await {
+                warn!(reason, id, "a held worktree stays longer");
+            }
+        }
         worktrees::clean_up(&db, |_| false).await;
         Ok(Self {
             works: Works::new(dir.join("packed"), db.clone()),

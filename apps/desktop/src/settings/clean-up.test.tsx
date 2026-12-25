@@ -75,6 +75,62 @@ describe("a device's finished work", () => {
 		await waitFor(() => expect(calls()).toHaveLength(1));
 		expect(await list.findByRole("button", { name: "Bring back billing" })).toBeInTheDocument();
 		expect(box("login-timeout")).toBeNull();
+
+		// They're still there, and only a second yes deletes them.
+		expect(list.getByText("3 worktrees, about 28.4 GB still here")).toBeInTheDocument();
+		fireEvent.click(list.getByRole("button", { name: "Delete now…" }));
+		const last = within(await screen.findByRole("alertdialog", { name: /for good\?$/ }));
+		expect(calls()).toHaveLength(1);
+		fireEvent.click(last.getByRole("button", { name: "Delete" }));
+		await waitFor(() => expect(calls().at(-1)).toMatchObject({ kind: "delete_now" }));
+		await waitFor(() =>
+			expect(list.queryByRole("button", { name: "Bring back billing" })).toBeNull()
+		);
+	});
+
+	it("still shows what it holds, with a way to free the disk, when it's turned off", async () => {
+		const { card, calls } = await openCard((source) => {
+			const removed = {
+				id: "one",
+				at: NOW,
+				repo: "/work/app",
+				path: "/work/app-fix",
+				branch: "fix",
+				commit: "abc",
+				bytes: 2_000_000_000,
+				by_itself: true,
+				held: true,
+				taken: false,
+			};
+			const list = {
+				looked_at: null,
+				working: null,
+				confirmed: false,
+				free: null,
+				worktrees: [],
+				branches: [],
+				removed: [removed],
+				stayed: [],
+			};
+			return {
+				...source,
+				cleanUp: async () => ({ status: "ok", data: { status: "listed", list } }),
+				snapshot: async () => {
+					const snapshot = await source.snapshot();
+					const entities = snapshot.entities.map((e): Entity =>
+						e.entity === "device_settings"
+							? { ...e, clean_up: { ...CLEAN_UP_DEFAULTS, mode: "off" } }
+							: e
+					);
+					return { ...snapshot, entities };
+				},
+			};
+		});
+		expect(await card.findByText(/^1 worktree, about 2 GB\. Bring one back/)).toBeVisible();
+		fireEvent.click(card.getByRole("button", { name: "Delete now…" }));
+		const ask = within(await screen.findByRole("alertdialog", { name: /for good\?$/ }));
+		fireEvent.click(ask.getByRole("button", { name: "Delete" }));
+		await waitFor(() => expect(calls()).toEqual([{ kind: "delete_now", ids: ["one"] }]));
 	});
 
 	it("lets worktrees go by themselves only after you agreed to the first list", async () => {

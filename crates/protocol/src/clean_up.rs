@@ -10,8 +10,8 @@
 //! [`crate::ClientMessage::CleanUp`]. Only you can: an agent's tools may say
 //! that a worktree is done with, which the list shows and nothing more.
 //!
-//! A removal goes through git, leaves the branch, and is written down with
-//! its commit, so [`CleanUpCall::BringBack`] makes the worktree again.
+//! A removal deletes nothing at first. The worktree's whole folder is held in
+//! MaxHQ's own for some days, and [`CleanUpCall::BringBack`] puts it back.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -60,6 +60,10 @@ pub struct CleanUpSettings {
     /// [`CLEAN_UP_DAYS`].
     #[serde(default = "build_days")]
     pub build_days: u16,
+    /// How many days a worktree that went is held before it's deleted for
+    /// good, within [`CLEAN_UP_DAYS`]. Off deletes none.
+    #[serde(default = "hold_days")]
+    pub hold_days: u16,
     /// How many gigabytes there have to be to clean up before a notice says
     /// so, within [`CLEAN_UP_NOTICE_GB`].
     #[serde(default = "notice_gb")]
@@ -72,6 +76,7 @@ impl Default for CleanUpSettings {
             mode: CleanUpMode::default(),
             after_days: after_days(),
             build_days: build_days(),
+            hold_days: hold_days(),
             notice_gb: notice_gb(),
         }
     }
@@ -92,6 +97,7 @@ impl CleanUpSettings {
             mode: self.mode,
             after_days: days(self.after_days),
             build_days: days(self.build_days),
+            hold_days: days(self.hold_days),
             notice_gb: (self.notice_gb).clamp(CLEAN_UP_NOTICE_GB.0, CLEAN_UP_NOTICE_GB.1),
         }
     }
@@ -102,6 +108,10 @@ const fn after_days() -> u16 {
 }
 
 const fn build_days() -> u16 {
+    14
+}
+
+const fn hold_days() -> u16 {
     14
 }
 
@@ -153,10 +163,20 @@ pub enum CleanUpCall {
         /// Whether to leave it alone.
         keep: bool,
     },
-    /// Makes a removed worktree again on its branch, or a deleted branch.
+    /// Puts a held worktree back with everything in it, or makes a deleted
+    /// branch again.
     BringBack {
         /// The removal, by [`CleanedUp::id`].
         id: String,
+        /// Puts it beside its old place, under another name, since something
+        /// else is there now.
+        #[serde(default)]
+        beside: bool,
+    },
+    /// Deletes held worktrees for good, now.
+    DeleteNow {
+        /// The removals, by [`CleanedUp::id`].
+        ids: Vec<String>,
     },
 }
 
@@ -469,6 +489,13 @@ pub struct CleanedUp {
     pub bytes: Option<u64>,
     /// Whether it went by itself.
     pub by_itself: bool,
+    /// Whether its folder is held, whole, for
+    /// [`CleanUpSettings::hold_days`]. A deleted branch has none.
+    #[serde(default)]
+    pub held: bool,
+    /// Whether something else is where it was, so it can only go beside it.
+    #[serde(default)]
+    pub taken: bool,
 }
 
 /// A worktree or branch that stayed.
@@ -560,7 +587,11 @@ mod tests {
             looked_at: Timestamp(1),
         };
         assert!(confirm.changes());
-        assert!(CleanUpCall::BringBack { id: "a".into() }.changes());
+        assert!(CleanUpCall::BringBack {
+            id: "a".into(),
+            beside: false
+        }
+        .changes());
     }
 
     #[test]

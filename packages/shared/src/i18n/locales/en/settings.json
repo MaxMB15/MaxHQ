@@ -664,7 +664,6 @@
 	"Choose the folder for worktrees": "Choose the folder for worktrees",
 	"Agents you start in their own worktree get a folder in here, under their project and named after their branch. Ones made before stay where they are. Pick a folder outside your repositories.": "Agents you start in their own worktree get a folder in here, under their project and named after their branch. Ones made before stay where they are. Pick a folder outside your repositories.",
 	"Remove the worktree when an agent settles": "Remove the worktree when an agent settles",
-	"Only when everything in it is committed and pushed and nothing else uses it. Its branch stays, and a message to the agent makes the worktree again.": "Only when everything in it is committed and pushed and nothing else uses it. Its branch stays, and a message to the agent makes the worktree again.",
 	"Ignored files that come along": "Ignored files that come along",
 	"A new worktree has the files git tracks. These kinds of file that git ignores are copied in too, one on each line. * stands for anything, so *.pem is any file that ends that way. A line with a / is a path from the top of the repository. Empty copies none.": "A new worktree has the files git tracks. These kinds of file that git ignores are copied in too, one on each line. * stands for anything, so *.pem is any file that ends that way. A line with a / is a path from the top of the repository. Empty copies none.",
 	"Setup command": "Setup command",
@@ -1647,7 +1646,6 @@
 	"Stop keeping {{name}}": "Stop keeping {{name}}",
 	"Stop keeping": "Stop keeping",
 	"Removed lately": "Removed lately",
-	"Kept for 90 days": "Kept for 90 days",
 	"Bring back {{name}}": "Bring back {{name}}",
 	"Bring back": "Bring back",
 	"Merged branches": "Merged branches",
@@ -1679,5 +1677,14 @@
 	"How long you stop typing before it suggests again. The first one is there when the agent finishes.": "How long you stop typing before it suggests again. The first one is there when the agent finishes.",
 	"This Mac has no model of its own. That takes Apple silicon, macOS 26 and Apple Intelligence.": "This Mac has no model of its own. That takes Apple silicon, macOS 26 and Apple Intelligence.",
 	"The model comes with Apple Intelligence, which is off. Turn it on in System Settings, and suggestions start by themselves.": "The model comes with Apple Intelligence, which is off. Turn it on in System Settings, and suggestions start by themselves.",
-	"macOS is still downloading its model. Suggestions start by themselves once it's there.": "macOS is still downloading its model. Suggestions start by themselves once it's there."
+	"macOS is still downloading its model. Suggestions start by themselves once it's there.": "macOS is still downloading its model. Suggestions start by themselves once it's there.",
+	"Removed, and still here": "Removed, and still here",
+	"{{worktrees}}. Bring one back from the list, or delete them now to free the disk.": "{{worktrees}}. Bring one back from the list, or delete them now to free the disk.",
+	"Delete now…": "Delete now…",
+	"Bringing a worktree back also brings the files git ignores.": "Bringing a worktree back also brings the files git ignores.",
+	"{{worktrees}} still here": "{{worktrees}} still here",
+	"Their disk space is free once they're deleted for good.": "Their disk space is free once they're deleted for good.",
+	"Put {{name}} beside it": "Put {{name}} beside it",
+	"Put beside it": "Put beside it",
+	"Only when everything in it is committed and pushed and nothing else uses it. MaxHQ keeps it whole for some days before it's deleted for good, and a message to the agent brings it back. Its branch stays.": "Only when everything in it is committed and pushed and nothing else uses it. MaxHQ keeps it whole for some days before it's deleted for good, and a message to the agent brings it back. Its branch stays."
 }

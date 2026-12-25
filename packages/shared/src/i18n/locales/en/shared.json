@@ -2800,9 +2800,7 @@
 	"Measuring": "Measuring",
 	"Removing, {{done}} of {{total}}": "Removing, {{done}} of {{total}}",
 	"Remove {{worktrees}}?": "Remove {{worktrees}}?",
-	"MaxHQ looks at each again first, and one that changed stays. Their branches and commits stay, and Removed lately brings a worktree back.": "MaxHQ looks at each again first, and one that changed stays. Their branches and commits stay, and Removed lately brings a worktree back.",
 	"Files that are nowhere else": "Files that are nowhere else",
-	"Git ignores these, so bringing a worktree back doesn't bring them.": "Git ignores these, so bringing a worktree back doesn't bring them.",
 	"Let finished worktrees go by themselves?": "Let finished worktrees go by themselves?",
 	"{{worktrees}} under Finished go now. From then on, a worktree goes once its work is merged, nothing in it would be lost and nothing used it for {{days}}. The others that are finished wait for you, and only their build folders are cleared.": "{{worktrees}} under Finished go now. From then on, a worktree goes once its work is merged, nothing in it would be lost and nothing used it for {{days}}. The others that are finished wait for you, and only their build folders are cleared.",
 	"Went by itself {{ago}}": "Went by itself {{ago}}",
@@ -2930,5 +2928,15 @@
 	"Fix the header": "Fix the header",
 	"It wraps in a small window.": "It wraps in a small window.",
 	"Fixed. It stays on one line now.": "Fixed. It stays on one line now.",
-	"the finished turns setting": "the finished turns setting"
+	"the finished turns setting": "the finished turns setting",
+	"MaxHQ looks at each again first, and one that changed stays. It keeps the others whole for {{days}}, and Removed lately brings one back with every file in it. Their branches stay.": "MaxHQ looks at each again first, and one that changed stays. It keeps the others whole for {{days}}, and Removed lately brings one back with every file in it. Their branches stay.",
+	"After {{days}} these are gone for good.": "After {{days}} these are gone for good.",
+	"Delete {{worktrees}} for good?": "Delete {{worktrees}} for good?",
+	"Everything in them goes now, also files that were never committed. Nothing brings them back after this. Their branches stay.": "Everything in them goes now, also files that were never committed. Nothing brings them back after this. Their branches stay.",
+	"{{worktrees}} under Finished go now. From then on, a worktree goes once its work is merged, nothing in it would be lost and nothing used it for {{days}}. The others that are finished wait for you, and only their build folders are cleared. MaxHQ keeps each worktree that went for {{kept}}, so you can bring it back.": "{{worktrees}} under Finished go now. From then on, a worktree goes once its work is merged, nothing in it would be lost and nothing used it for {{days}}. The others that are finished wait for you, and only their build folders are cleared. MaxHQ keeps each worktree that went for {{kept}}, so you can bring it back.",
+	"{{gone}}. Something else is in its place now.": "{{gone}}. Something else is in its place now.",
+	"{{gone}}, deleted for good in {{days}}": "{{gone}}, deleted for good in {{days}}",
+	"{{gone}}, deleted for good soon": "{{gone}}, deleted for good soon",
+	"Keep removed worktrees for": "Keep removed worktrees for",
+	"With every file in them, so you can bring one back as it was. Then they're deleted for good, which is when their disk space is free.": "With every file in them, so you can bring one back as it was. Then they're deleted for good, which is when their disk space is free."
 }

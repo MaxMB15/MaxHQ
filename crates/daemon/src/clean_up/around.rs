@@ -48,9 +48,14 @@ pub(super) type Lister = fn(&[u32]) -> Checked<Vec<Process>>;
 /// after all.
 const SETTLES_IN: Duration = Duration::from_millis(300);
 
-/// Programs that hide where they are on Linux, since they hold keys. They
-/// all go to the root folder as they start.
-const HIDE: [&str; 3] = ["ssh-agent", "gpg-agent", "(sd-pam)"];
+/// Programs of yours that Linux says nothing of, since they hold keys or
+/// rights of their own. They all go to the root folder as they start.
+/// `systemd` is the one that runs your services, `maxd` among them.
+const HIDE_ON_LINUX: [&str; 4] = ["ssh-agent", "gpg-agent", "(sd-pam)", "systemd"];
+
+/// The same on Windows: the helper that Microsoft Defender runs as you in
+/// each session. It's part of the system, and works in no folder of yours.
+const HIDE_ON_WINDOWS: [&str; 1] = ["DefenderSessionHelper.exe"];
 
 /// A process and the places it works in.
 #[derive(Clone, Debug)]
@@ -229,11 +234,37 @@ pub(super) fn processes(expected: &[u32]) -> Checked<Vec<Process>> {
 }
 
 impl Row {
-    /// Whether it's this user's and didn't say where it is, though it could.
+    /// Whether it's this user's and didn't say where it is, though it could
+    /// be anywhere.
     fn hides(&self) -> bool {
-        let excused = cfg!(target_os = "linux") && HIDE.contains(&self.process.name.as_str());
-        self.mine && !self.placed && !excused
+        self.mine && !self.placed && !excused(std::env::consts::OS, &self.process.name)
     }
+}
+
+/// Whether a program called `name` never says where it is on the system `os`
+/// and is known to be in no worktree.
+fn excused(os: &str, name: &str) -> bool {
+    match os {
+        "linux" => HIDE_ON_LINUX.contains(&name),
+        "windows" => HIDE_ON_WINDOWS.contains(&name),
+        _ => false,
+    }
+}
+
+/// Whether a process is this user's, `me`, by the user who started it and
+/// the one it runs as, where the system tells them apart. `sudo` starts as
+/// you and runs as root, so it's root's. What another user runs, root and
+/// the system above all, is never your agents' work, and says nothing of
+/// where it is.
+///
+/// Windows gives one user, and none for a process that has more rights than
+/// this one. That's the system's, or one you started as administrator, and
+/// which of the two can't be told. It counts as another's, since the system
+/// always has some, also in your session. Should it be yours and in a
+/// worktree, that stays all the same: Windows doesn't let a folder move while
+/// a process is in it.
+fn is_mine<T: PartialEq>(me: Option<&T>, started: Option<&T>, runs_as: Option<&T>) -> bool {
+    me.is_some() && started == me && (runs_as.is_none() || runs_as == me)
 }
 
 /// The processes in `rows`, once the list can be told to be whole: it has
@@ -305,7 +336,11 @@ fn rows(which: ProcessesToUpdate<'_>) -> Vec<Row> {
                         .map(|arg| arg.to_string_lossy().into_owned())
                         .collect(),
                 },
-                mine: user.is_some() && process.user_id() == user.as_ref(),
+                mine: is_mine(
+                    user.as_ref(),
+                    process.user_id(),
+                    process.effective_user_id(),
+                ),
                 placed: cwd.is_some(),
                 parent: process.parent().map(Pid::as_u32),
             }
@@ -446,6 +481,47 @@ mod tests {
             process(&["/tmp"], &["vite", "/code/app-wt/fix-2/web"]),
         ] {
             assert!(!one.uses(tree), "{one:?}");
+        }
+    }
+
+    /// The names of `rows` that keep everything in use on the system `os`.
+    fn hiding(os: &str, rows: &[(&str, bool)]) -> Vec<String> {
+        (rows.iter())
+            .filter(|(name, mine)| *mine && !excused(os, name))
+            .map(|(name, _)| (*name).to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn linux_has_sudo_and_systemd_in_every_list() {
+        let me = Some(&1001);
+        assert!(is_mine(me, Some(&1001), Some(&1001)));
+        assert!(!is_mine(me, Some(&1001), Some(&0)), "sudo runs as root");
+        assert!(!is_mine(me, Some(&0), Some(&0)));
+        assert!(!is_mine(me, None, None), "nobody knows whose it is");
+        let rows = [("systemd", true), ("(sd-pam)", true), ("sudo", false)];
+        assert_eq!(hiding("linux", &rows), Vec::<String>::new());
+        // Anything else of yours could be an agent's.
+        assert_eq!(hiding("linux", &[("node", true)]), ["node"]);
+    }
+
+    #[test]
+    fn windows_has_defenders_helper_and_processes_of_nobody() {
+        let me = Some(&"S-1-5-21-7");
+        assert!(is_mine(me, Some(&"S-1-5-21-7"), None), "it gives only one");
+        assert!(!is_mine(me, Some(&"S-1-5-18"), None), "the system's");
+        assert!(!is_mine(me, None, None), "it has more rights than this one");
+        let rows = [("DefenderSessionHelper.exe", true), ("winlogon.exe", false)];
+        assert_eq!(hiding("windows", &rows), Vec::<String>::new());
+        assert_eq!(hiding("windows", &[("node.exe", true)]), ["node.exe"]);
+    }
+
+    #[test]
+    fn a_mac_excuses_nothing_of_yours() {
+        let me = Some(&501);
+        assert!(!is_mine(me, Some(&501), Some(&0)), "sudo runs as root");
+        for name in ["ssh-agent", "systemd", "DefenderSessionHelper.exe"] {
+            assert_eq!(hiding("macos", &[(name, true)]), [name]);
         }
     }
 

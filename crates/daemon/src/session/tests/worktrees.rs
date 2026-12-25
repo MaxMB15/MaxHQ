@@ -15,6 +15,7 @@ use maxhq_protocol::worktrees::{NewWorktree, ProjectWorktrees, WorktreeSettings,
 use super::fork::{fork, two_turns};
 use super::*;
 use crate::changes::tests::git_in;
+use crate::clean_up::hold;
 use crate::session::holders::Checkout;
 use crate::terminals::RunNote;
 
@@ -494,17 +495,29 @@ async fn a_settled_agents_worktree_goes_and_a_message_brings_it_back() {
     assert!(h.db.worktree(&h.tree("fix")).is_some());
     assert!(h.agent(agent).inbox.settled.is_some());
 
+    // It's whole, so the setup command would only undo the agent's changes.
     assert_eq!(h.send(agent, "One more").await, ActionOutcome::Done);
-    let terminal = h.setup_opens(agent, 1).await;
+    eventually("the new CLI", || h.holders.sessions().len() == 2).await;
     assert!(h.tree("fix").join("a.txt").exists());
     assert!(h.agent(agent).inbox.settled.is_none());
-    h.setup_ends(agent, terminal, Some(0));
-    eventually("the new CLI", || h.holders.sessions().len() == 2).await;
     let session = h.holders.last();
     eventually("the message", || h.sent(session) == ["One more"]).await;
     let launch = h.holders.launch(session);
     assert_eq!(launch.args[0], "--resume");
     assert_eq!(launch.cwd, h.tree("fix"));
+
+    // Once it's deleted for good, it's made again with its setup.
+    h.idle(agent).await;
+    h.settle(agent).await;
+    eventually("the worktree going again", || !h.tree("fix").exists()).await;
+    for id in hold::due(&h.db, 0) {
+        hold::let_go(&h.db, &id).await.unwrap();
+    }
+    assert_eq!(h.send(agent, "And more").await, ActionOutcome::Done);
+    let terminal = h.setup_opens(agent, 1).await;
+    assert!(h.tree("fix").join("a.txt").exists());
+    h.setup_ends(agent, terminal, Some(0));
+    eventually("another CLI", || h.holders.sessions().len() == 3).await;
 }
 
 #[tokio::test]

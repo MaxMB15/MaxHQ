@@ -129,6 +129,8 @@ const after = (list: CleanUpList, call: CleanUpCall, now: number): CleanUpList =
 				commit: one.commit,
 				bytes: one.bytes,
 				by_itself,
+				held: true,
+				taken: false,
 			})),
 			...list.removed,
 		],
@@ -166,6 +168,11 @@ const after = (list: CleanUpList, call: CleanUpCall, now: number): CleanUpList =
 							}
 						: one
 				),
+			};
+		case "delete_now":
+			return {
+				...list,
+				removed: list.removed.filter((one) => !call.ids.includes(one.id)),
 			};
 		case "delete_branches":
 			return { ...list, branches: list.branches.filter((one) => one.repo !== call.repo) };

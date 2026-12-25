@@ -21,7 +21,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use maxhq_core::db::{self, OpenError};
 use maxhq_protocol::agents::{AgentAt, MoveBounds, MoveRight};
@@ -465,6 +465,9 @@ pub struct UserRunRow<T> {
 #[derive(Clone)]
 pub struct Db {
     conn: Arc<Mutex<Connection>>,
+    /// The folder that holds the worktrees its rows say went, once `maxd`
+    /// says. None in tests that hold none.
+    holding: Arc<OnceLock<PathBuf>>,
 }
 
 impl Db {
@@ -491,7 +494,18 @@ impl Db {
     fn wrap(conn: Connection) -> Self {
         Self {
             conn: Arc::new(Mutex::new(conn)),
+            holding: Arc::default(),
         }
+    }
+
+    /// Says which folder holds the worktrees that went. The first call counts.
+    pub fn hold_in(&self, folder: PathBuf) {
+        let _ = self.holding.set(folder);
+    }
+
+    /// The folder [`Db::hold_in`] said.
+    pub fn holding(&self) -> Option<PathBuf> {
+        self.holding.get().cloned()
     }
 
     /// When you last looked at each agent. A row that doesn't hold an agent

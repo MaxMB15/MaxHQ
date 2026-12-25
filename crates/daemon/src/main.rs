@@ -615,6 +615,7 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
         path: db_path.clone(),
         source,
     })?;
+    db.hold_in(data.join(clean_up::hold::DIR));
     let seen = db.seen().map_err(|source| RunError::Seen {
         path: db_path,
         source,

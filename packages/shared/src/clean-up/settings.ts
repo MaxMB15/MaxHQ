@@ -23,6 +23,7 @@ export const sameCleanUp = (a: CleanUp, b: CleanUp): boolean =>
 	a.mode === b.mode &&
 	a.after_days === b.after_days &&
 	a.build_days === b.build_days &&
+	a.hold_days === b.hold_days &&
 	a.notice_gb === b.notice_gb;
 
 const MODES: readonly CleanUpMode[] = ["automatic", "suggest", "off"];
@@ -52,7 +53,7 @@ export type CleanUpRow = {
 /** A row that picks a number, with one set elsewhere among the choices. */
 const numberRow = (
 	shown: CleanUp,
-	key: "after_days" | "build_days" | "notice_gb",
+	key: "after_days" | "build_days" | "hold_days" | "notice_gb",
 	words: { readonly label: string; readonly sub: string },
 	offered: readonly number[],
 	name: (value: number) => string
@@ -105,6 +106,18 @@ export const cleanUpRows = (shown: CleanUp): readonly CleanUpRow[] => {
 				),
 			},
 			[7, 14, 30, 60, 90],
+			days
+		),
+		numberRow(
+			shown,
+			"hold_days",
+			{
+				label: t("Keep removed worktrees for"),
+				sub: t(
+					"With every file in them, so you can bring one back as it was. Then they're deleted for good, which is when their disk space is free."
+				),
+			},
+			[3, 7, 14, 30, 60],
 			days
 		),
 		numberRow(

@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { CLEAN_UP_DEFAULTS, CLEAN_UP_SINCE, type CleanUpReason } from "../bindings";
+import { CLEAN_UP_DEFAULTS, CLEAN_UP_SINCE, type CleanedUp, type CleanUpReason } from "../bindings";
 import { mockCleanUp, noCleanUp, sampleCleanUp, sampleWorktree } from "../data/mock-clean-up";
 import { MAC } from "../data/mock-view";
 import { device, entities, link, NOW } from "../test/build";
@@ -12,10 +12,15 @@ import { applySnapshot } from "../view/replica";
 import {
 	cleansUp,
 	confirmQuestion,
+	deleteCall,
+	deleteQuestion,
+	heldIn,
 	picksOf,
 	reasonText,
 	removable,
+	removedText,
 	removeQuestion,
+	sumText,
 	waitingText,
 	worktreeFacts,
 	worktreeLines,
@@ -98,13 +103,15 @@ describe("a device's clean-up list", () => {
 		expect(waitingText({ ...list, worktrees: [], looked_at: null })).toBe("Not looked yet");
 	});
 
-	it("names every file that would go for good before a removal", () => {
+	it("names every file that is nowhere else before a removal", () => {
 		const list = sampleCleanUp(NOW);
 		const [certain, suggested] = [worktreesIn(list, "certain"), worktreesIn(list, "suggested")];
-		expect(removeQuestion(certain).lines).toBeUndefined();
-		const question = removeQuestion([...certain, ...suggested]);
+		expect(removeQuestion(certain, 14).lines).toBeUndefined();
+		const question = removeQuestion([...certain, ...suggested], 14);
 		expect(question.title).toBe("Remove 4 worktrees, about 34.7 GB?");
+		expect(question.detail).toContain("It keeps the others whole for 14 days");
 		expect(question.lines?.items).toEqual(["billing: Only here: .env.local"]);
+		expect(question.lines?.note).toBe("After 14 days these are gone for good.");
 		expect(picksOf(certain)[0]).toEqual({
 			path: certain[0]?.path,
 			commit: certain[0]?.commit,
@@ -113,10 +120,44 @@ describe("a device's clean-up list", () => {
 	});
 
 	it("says what turning it on removes now and what goes after", () => {
-		const question = confirmQuestion(sampleCleanUp(NOW), 3);
+		const question = confirmQuestion(sampleCleanUp(NOW), filledCleanUp({ hold_days: 30 }));
 		expect(question.detail).toContain("2 worktrees, about 27.5 GB under Finished go now.");
 		expect(question.detail).toContain("nothing used it for 3 days");
 		expect(question.detail).toContain("only their build folders are cleared");
+		expect(question.detail).toContain("MaxHQ keeps each worktree that went for 30 days");
+	});
+
+	it("says what a device still holds, for how long, and that deleting it is final", () => {
+		const day = 24 * 60 * 60 * 1000;
+		const gone = (change: Partial<CleanedUp>): CleanedUp => ({
+			id: "one",
+			at: NOW - 3 * day,
+			repo: "/work/app",
+			path: "/work/app-fix",
+			branch: "fix",
+			commit: "abc",
+			bytes: 2_000_000_000,
+			by_itself: false,
+			held: true,
+			taken: false,
+			...change,
+		});
+		const shown = filledCleanUp({ mode: "suggest" });
+		const text = (change: Partial<CleanedUp>, settings = shown) =>
+			removedText(gone(change), settings, NOW);
+		expect(text({})).toBe("Removed 3 d ago, 2 GB, deleted for good in 11 days");
+		expect(text({ at: NOW - 20 * day })).toContain("deleted for good soon");
+		// Turned off, it deletes nothing.
+		expect(text({}, { ...shown, mode: "off" })).toBe("Removed 3 d ago, 2 GB");
+		expect(text({ taken: true })).toContain("Something else is in its place now.");
+		expect(text({ held: false, path: null })).toBe("Removed 3 d ago, 2 GB");
+
+		const branch = gone({ id: "two", held: false, path: null });
+		const held = heldIn({ ...sampleCleanUp(NOW), removed: [gone({}), branch] });
+		expect(sumText(held)).toBe("1 worktree, about 2 GB");
+		expect(deleteCall(held)).toEqual({ kind: "delete_now", ids: ["one"] });
+		expect(deleteQuestion(held).title).toBe("Delete 1 worktree, about 2 GB for good?");
+		expect(deleteQuestion(held).lines.items).toEqual(["/work/app-fix"]);
 	});
 
 	it("says how far the device is", () => {

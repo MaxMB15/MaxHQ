@@ -4,8 +4,9 @@
 // The list of what a device could clean up after finished work: each
 // worktree with where it stands, why, and what it takes. What's finished
 // has a box to tick and one button removes them all, after a question that
-// names every file that would go for good. The first time it also offers to
-// let what's certain go by itself.
+// names every file that's nowhere else. What went is held for some days, and
+// can come back or be deleted for good. The first time it also offers to let
+// what's certain go by itself.
 
 import { Dialog } from "@base-ui/react/dialog";
 import { useState } from "react";
@@ -19,7 +20,10 @@ import {
 	CLEAN_UP_GROUPS,
 	confirmCall,
 	confirmQuestion,
+	deleteCall,
+	deleteQuestion,
 	groupWords,
+	heldIn,
 	picksOf,
 	removable,
 	removedText,
@@ -104,25 +108,73 @@ const WorktreeRow = ({
 	);
 };
 
+/** The button that deletes what a device holds for good, after a question. */
+export const DeleteHeld = ({ list, busy, act }: { list: Found; busy: boolean; act: Act }) => {
+	const { t } = useI18n();
+	const services = useServices();
+	const held = heldIn(list);
+	const ask = async () => {
+		if (await requestConfirm(services, deleteQuestion(held))) act(deleteCall(held));
+	};
+	return (
+		<button
+			type="button"
+			className={SECONDARY}
+			disabled={busy || held.length === 0}
+			onClick={() => void ask()}
+		>
+			{t("Delete now…")}
+		</button>
+	);
+};
+
 /** What was removed lately, each with a way back. */
-const Removed = ({ list, busy, act }: { list: Found; busy: boolean; act: Act }) => {
+const Removed = ({
+	list,
+	shown,
+	busy,
+	act,
+}: {
+	list: Found;
+	shown: CleanUp;
+	busy: boolean;
+	act: Act;
+}) => {
 	const { t } = useI18n();
 	const now = useNow(60_000);
 	if (list.removed.length === 0) return null;
+	const held = heldIn(list);
 	return (
-		<Part title={t("Removed lately")} hint={t("Kept for 90 days")}>
+		<Part
+			title={t("Removed lately")}
+			hint={t("Bringing a worktree back also brings the files git ignores.")}
+		>
+			{held.length > 0 ? (
+				<Row
+					title={t("{{worktrees}} still here", { worktrees: sumText(held) })}
+					sub={t("Their disk space is free once they're deleted for good.")}
+				>
+					<DeleteHeld list={list} busy={busy} act={act} />
+				</Row>
+			) : null}
 			{list.removed.map((one) => {
 				const name = one.path ? nameOf(one.path) : (one.branch ?? one.commit.slice(0, 8));
 				return (
-					<Row key={one.id} title={name} sub={removedText(one, now)}>
+					<Row key={one.id} title={name} sub={removedText(one, shown, now)}>
 						<button
 							type="button"
 							className={SECONDARY}
 							disabled={busy}
-							aria-label={t("Bring back {{name}}", { name })}
-							onClick={() => act({ kind: "bring_back", id: one.id })}
+							aria-label={
+								one.taken
+									? t("Put {{name}} beside it", { name })
+									: t("Bring back {{name}}", { name })
+							}
+							onClick={() =>
+								act({ kind: "bring_back", id: one.id, beside: one.taken })
+							}
 						>
-							{t("Bring back")}
+							{one.taken ? t("Put beside it") : t("Bring back")}
 						</button>
 					</Row>
 				);
@@ -192,14 +244,14 @@ const Body = ({ list, look, shown }: { list: Found; look: CleanUpLook; shown: Cl
 	const ticked = list.worktrees.filter(isTicked);
 
 	const remove = async () => {
-		if (await requestConfirm(services, removeQuestion(ticked))) {
+		if (await requestConfirm(services, removeQuestion(ticked, shown.hold_days))) {
 			act({ kind: "remove", worktrees: picksOf(ticked) });
 		}
 	};
 	const confirm = async () => {
 		// The yes is to the list the question was about, whatever comes after.
 		const yes = confirmCall(list);
-		if (yes && (await requestConfirm(services, confirmQuestion(list, shown.after_days)))) {
+		if (yes && (await requestConfirm(services, confirmQuestion(list, shown)))) {
 			act(yes);
 		}
 	};
@@ -219,7 +271,7 @@ const Body = ({ list, look, shown }: { list: Found; look: CleanUpLook; shown: Cl
 				<button
 					type="button"
 					className={SECONDARY}
-					disabled={busy}
+					disabled={busy || shown.mode === "off"}
 					onClick={() => act({ kind: "look_again" })}
 				>
 					{t("Look again")}
@@ -284,7 +336,7 @@ const Body = ({ list, look, shown }: { list: Found; look: CleanUpLook; shown: Cl
 					);
 				})}
 				<Branches list={list} busy={busy} act={act} />
-				<Removed list={list} busy={busy} act={act} />
+				<Removed list={list} shown={shown} busy={busy} act={act} />
 			</div>
 			<footer className="flex items-center justify-end gap-2.5 border-t border-sidebar-border px-4 py-3">
 				<span className="mr-auto text-xs text-muted-foreground">

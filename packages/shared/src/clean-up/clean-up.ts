@@ -29,6 +29,10 @@ import { formatAgo, listInWords, plural } from "../status/format";
 import type { ViewState } from "../view/replica";
 import { linkForDevice } from "../view/select";
 
+import type { CleanUp } from "./settings";
+
+const DAY = 24 * 60 * 60 * 1000;
+
 /** The clean-up calls of a data source. */
 export type CleanUpCalls = {
 	/**
@@ -208,8 +212,11 @@ export const worktreeFacts = (one: CleanUpWorktree, now: Timestamp): string => {
 		: t("{{size}}, {{changed}}", { size: formatSize(one.bytes), changed });
 };
 
+/** Something with a size, once that's measured. */
+type Sized = { readonly bytes: number | null };
+
 /** The bytes of some worktrees, those that were measured. */
-export const bytesOf = (worktrees: readonly CleanUpWorktree[]): number =>
+export const bytesOf = (worktrees: readonly Sized[]): number =>
 	worktrees.reduce((sum, one) => sum + (one.bytes ?? 0), 0);
 
 /** What's ready to go, in a line, such as "31 worktrees, about 84.2 GB". */
@@ -222,7 +229,7 @@ export const waitingText = (list: CleanUpList): string => {
 };
 
 /** How many worktrees and what they take, once that's measured. */
-export const sumText = (worktrees: readonly CleanUpWorktree[]): string => {
+export const sumText = (worktrees: readonly Sized[]): string => {
 	const count = plural(worktrees.length, "worktree");
 	const bytes = bytesOf(worktrees);
 	return bytes > 0
@@ -259,13 +266,14 @@ const lostWith = (worktrees: readonly CleanUpWorktree[]): string[] =>
 		)
 	);
 
-/** What to ask before these worktrees go, with each file that goes for good. */
-export const removeQuestion = (worktrees: readonly CleanUpWorktree[]) => {
+/** What to ask before these worktrees go, with each file that's nowhere else. Each is held for `days`. */
+export const removeQuestion = (worktrees: readonly CleanUpWorktree[], days: number) => {
 	const lost = lostWith(worktrees);
 	return {
 		title: t("Remove {{worktrees}}?", { worktrees: sumText(worktrees) }),
 		detail: t(
-			"MaxHQ looks at each again first, and one that changed stays. Their branches and commits stay, and Removed lately brings a worktree back."
+			"MaxHQ looks at each again first, and one that changed stays. It keeps the others whole for {{days}}, and Removed lately brings one back with every file in it. Their branches stay.",
+			{ days: plural(days, "day") }
 		),
 		action: t("Remove"),
 		...(lost.length > 0
@@ -273,37 +281,69 @@ export const removeQuestion = (worktrees: readonly CleanUpWorktree[]) => {
 					lines: {
 						label: t("Files that are nowhere else"),
 						items: lost,
-						note: t(
-							"Git ignores these, so bringing a worktree back doesn't bring them."
-						),
+						note: t("After {{days}} these are gone for good.", {
+							days: plural(days, "day"),
+						}),
 					},
 				}
 			: {}),
 	};
 };
 
+/** The removed worktrees a device still holds. They take disk until they're deleted for good. */
+export const heldIn = (list: CleanUpList): CleanedUp[] => list.removed.filter((one) => one.held);
+
+/** What to ask before held worktrees are deleted for good. */
+export const deleteQuestion = (held: readonly CleanedUp[]) => ({
+	title: t("Delete {{worktrees}} for good?", { worktrees: sumText(held) }),
+	detail: t(
+		"Everything in them goes now, also files that were never committed. Nothing brings them back after this. Their branches stay."
+	),
+	action: t("Delete"),
+	lines: {
+		label: t("Worktrees"),
+		items: held.map((one) => one.path ?? one.id),
+		note: "",
+	},
+});
+
+/** What deletes held worktrees for good. */
+export const deleteCall = (held: readonly CleanedUp[]): CleanUpCall => ({
+	kind: "delete_now",
+	ids: held.map((one) => one.id),
+});
+
 /** What says yes to the list on screen, or null before there's one. */
 export const confirmCall = (list: CleanUpList): CleanUpCall | null =>
 	list.looked_at === null ? null : { kind: "confirm", looked_at: list.looked_at };
 
 /** What to ask before what's certain may go by itself. */
-export const confirmQuestion = (list: CleanUpList, days: number) => ({
+export const confirmQuestion = (list: CleanUpList, shown: CleanUp) => ({
 	title: t("Let finished worktrees go by themselves?"),
 	detail: t(
-		"{{worktrees}} under Finished go now. From then on, a worktree goes once its work is merged, nothing in it would be lost and nothing used it for {{days}}. The others that are finished wait for you, and only their build folders are cleared.",
+		"{{worktrees}} under Finished go now. From then on, a worktree goes once its work is merged, nothing in it would be lost and nothing used it for {{days}}. The others that are finished wait for you, and only their build folders are cleared. MaxHQ keeps each worktree that went for {{kept}}, so you can bring it back.",
 		{
 			worktrees: sumText(worktreesIn(list, "certain").filter(removable)),
-			days: plural(days, "day"),
+			days: plural(shown.after_days, "day"),
+			kept: plural(shown.hold_days, "day"),
 		}
 	),
 	action: t("Turn on"),
 });
 
-/** What was removed, as a row under Removed lately. */
-export const removedText = (one: CleanedUp, now: Timestamp): string => {
+/** What was removed, as a row under Removed lately: when, what it takes, and when it goes for good. */
+export const removedText = (one: CleanedUp, shown: CleanUp, now: Timestamp): string => {
 	const ago = formatAgo(one.at, now);
 	const when = one.by_itself
 		? t("Went by itself {{ago}}", { ago })
 		: t("Removed {{ago}}", { ago });
-	return one.bytes ? t("{{when}}, {{size}}", { when, size: formatSize(one.bytes) }) : when;
+	const gone = one.bytes ? t("{{when}}, {{size}}", { when, size: formatSize(one.bytes) }) : when;
+	if (!one.held) return gone;
+	if (one.taken) return t("{{gone}}. Something else is in its place now.", { gone });
+	// Turned off, a device deletes nothing by itself.
+	if (shown.mode === "off") return gone;
+	const left = Math.ceil((one.at + shown.hold_days * DAY - now) / DAY);
+	return left > 0
+		? t("{{gone}}, deleted for good in {{days}}", { gone, days: plural(left, "day") })
+		: t("{{gone}}, deleted for good soon", { gone });
 };

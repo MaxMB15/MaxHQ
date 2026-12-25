@@ -43,6 +43,7 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 
 use crate::changes::{self, Programs};
+use crate::clean_up::hold;
 use crate::db::Db;
 use crate::guest::worktree::{self as guest, Git};
 use crate::hub::Hub;
@@ -68,6 +69,9 @@ pub const END_WITHIN: Duration = if cfg!(test) {
 } else {
     Duration::from_secs(15)
 };
+
+/// How long until a record that couldn't be stored is tried again.
+const STORE_AGAIN: Duration = Duration::from_secs(30);
 
 /// What's kept about a worktree made here.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -224,13 +228,22 @@ pub async fn make(db: &Db, ask: Ask) -> Result<Made, String> {
     })))
 }
 
-/// Makes a worktree that went again, at `path` on its branch as that
-/// stands now. Returns its record and the files that couldn't come along.
-pub async fn again(
-    db: &Db,
-    path: &Path,
-    kept: &ProjectWorktrees,
-) -> Result<(Record, Vec<String>), String> {
+/// A worktree that went and is there again.
+#[derive(Debug)]
+pub struct Again {
+    pub record: Record,
+    /// Whether it came back whole, with what its setup command made and
+    /// what an agent changed since.
+    pub whole: bool,
+    /// The files that couldn't come along to one made again.
+    pub missed: Vec<String>,
+    /// What to know about how it came back, as a sentence.
+    pub said: Option<String>,
+}
+
+/// Brings a worktree that went back to `path`: whole when it's still held,
+/// and else made again on its branch as that stands now.
+pub async fn again(db: &Db, path: &Path, kept: &ProjectWorktrees) -> Result<Again, String> {
     let mut record = db
         .worktree(path)
         .ok_or("MaxHQ has no record of the agent's worktree, so it can't make it again")?;
@@ -241,6 +254,15 @@ pub async fn again(
             "the folder that held the agent's worktree isn't there: {}",
             holds.unwrap_or(path).display()
         ));
+    }
+    if let Some(id) = hold::held_from(db, path) {
+        let said = hold::put_back(db, &id, path).await?;
+        return Ok(Again {
+            record,
+            whole: true,
+            missed: Vec::new(),
+            said,
+        });
     }
     let repo = record.repo.clone();
     let programs = blocking(move || changes::programs(&repo)).await??;
@@ -262,9 +284,10 @@ pub async fn again(
     let repo = record.repo.clone();
     let git = ours(&repo);
     // One whose folder went some other way is still on git's list.
-    let _ = git
-        .run(["worktree".as_ref(), "remove".as_ref(), path.as_os_str()])
-        .await;
+    if matches!(self::there(path), Ok(false)) {
+        let args = ["worktree".as_ref(), "remove".as_ref(), path.as_os_str()];
+        let _ = git.run(args).await;
+    }
     let local = format!("refs/heads/{}", record.branch);
     let there = git
         .run(["rev-parse", "--verify", "--quiet", &local])
@@ -278,14 +301,19 @@ pub async fn again(
     };
     if let Err(reason) = within(added).await {
         // Nothing was in the folder, and the record stays for another try.
-        clear(&record.repo, path).await;
+        clear(db, &record.repo, path).await;
         record.making = false;
         let _ = db.put_worktree(path, &record);
         return Err(reason);
     }
     let missed = bring_along(&repo, path, kept, &mut record).await;
     finished(db, path, &mut record);
-    Ok((record, missed))
+    Ok(Again {
+        record,
+        whole: false,
+        missed,
+        said: None,
+    })
 }
 
 /// Tells the hub which project each worktree made here belongs to, before
@@ -305,15 +333,33 @@ pub fn show(db: &Db, hub: &Hub) {
 pub fn finished(db: &Db, path: &Path, record: &mut Record) {
     record.making = false;
     record.landed = None;
-    if let Err(err) = db.put_worktree(path, record) {
-        warn!(%err, path = %path.display(), "couldn't store the worktree");
+    let Err(err) = db.put_worktree(path, record) else {
+        return;
+    };
+    warn!(%err, path = %path.display(), "couldn't store the worktree");
+    // Until it's stored, the next start takes it for one that's half made.
+    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+        let (db, path, record) = (db.clone(), path.to_owned(), record.clone());
+        runtime.spawn(async move {
+            loop {
+                tokio::time::sleep(STORE_AGAIN).await;
+                match db.worktree(&path) {
+                    // Something else has been stored since, or it went.
+                    Some(now) if now.making => {}
+                    _ => return,
+                }
+                if db.put_worktree(&path, &record).is_ok() {
+                    return;
+                }
+            }
+        });
     }
 }
 
 /// Removes a worktree nothing ran in yet, with its record. One that an
 /// agent's work landed in takes its branch back too.
 pub async fn discard(db: &Db, path: &Path, record: &Record) {
-    clear(&record.repo, path).await;
+    clear(db, &record.repo, path).await;
     put_back(record).await;
     if let Err(err) = db.remove_worktree(path) {
         warn!(%err, path = %path.display(), "couldn't forget the worktree");
@@ -330,7 +376,13 @@ pub async fn clean_up(db: &Db, used: impl Fn(&Path) -> bool) {
     });
     for (path, mut record) in rows {
         if record.making {
-            clear(&record.repo, &path).await;
+            // An agent that has it was working in it, and only the word that
+            // it was made got lost.
+            if used(&path) && matches!(there(&path.join(".git")), Ok(true)) {
+                finished(db, &path, &mut record);
+                continue;
+            }
+            clear(db, &record.repo, &path).await;
             put_back(&record).await;
             if used(&path) {
                 finished(db, &path, &mut record);
@@ -351,10 +403,10 @@ pub async fn clean_up(db: &Db, used: impl Fn(&Path) -> bool) {
     }
 }
 
-/// Removes the worktree at `path` when nothing in it would be lost, once
-/// the processes in `pids` ended. `again` says an agent may come back to
-/// it, so it has to be on a branch it can be made from. The caller made
-/// sure nothing else uses it.
+/// Moves the worktree at `path` into the holding place ([`hold`]) once the
+/// processes in `pids` ended, when nothing in it looks like you'd miss it.
+/// `again` says an agent may come back to it, so it has to be on a branch it
+/// can be made from. The caller made sure nothing else uses it.
 pub async fn remove(
     db: &Db,
     unsaved: Arc<dyn Unsaved>,
@@ -373,7 +425,11 @@ pub async fn remove(
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    if path.exists() {
+    let there = match there(path) {
+        Ok(there) => there,
+        Err(err) => return Removed::Kept(format!("MaxHQ couldn't look at its folder: {err}.")),
+    };
+    if there {
         match head_branch(path) {
             Some(branch) => record.branch = branch,
             None if again => {
@@ -399,14 +455,24 @@ pub async fn remove(
     if let Err(err) = db.put_worktree(path, &record) {
         return Removed::Kept(format!("MaxHQ couldn't note that it goes: {err}."));
     }
-    let removed = take_away(&record.repo, path).await;
-    if removed == Removed::Gone
-        && let Some(project) = path.parent()
-    {
+    if there {
+        // Whatever the checks missed is held with the rest.
+        let ask = hold::Ask {
+            repo: &record.repo,
+            path,
+            bytes: None,
+            by_itself: again,
+            half_made: false,
+        };
+        if let Err(reason) = hold::hold(db, ask).await {
+            return Removed::Kept(reason);
+        }
+    }
+    if let Some(project) = path.parent() {
         // It only goes when it's empty.
         let _ = std::fs::remove_dir(project);
     }
-    removed
+    Removed::Gone
 }
 
 /// Whether something is at `path`. Not being allowed to look isn't a no.
@@ -418,37 +484,6 @@ pub(crate) fn there(path: &Path) -> io::Result<bool> {
             _ => Err(err),
         },
     }
-}
-
-/// Has git take the worktree at `path` of the repository at `repo` away.
-/// The caller made sure nothing in it would be lost. Without --force, git
-/// looks for changes once more and refuses.
-pub(crate) async fn take_away(repo: &Path, path: &Path) -> Removed {
-    // Below, a folder with no `.git` is what git left of a worktree. One that
-    // has none now is something else that was put there.
-    if path.exists() && !path.join(".git").exists() {
-        return Removed::Kept("Something else is in its folder now.".to_owned());
-    }
-    let top = path.to_owned();
-    // Skills are kept in folders that are read-only.
-    let _ = blocking(move || Dir::open(&top).map(|top| open_up(&top))).await;
-    let args = ["worktree".as_ref(), "remove".as_ref(), path.as_os_str()];
-    let removed = within(ours(repo).run(args)).await;
-    if let Err(reason) = removed {
-        // Git takes its own note of a worktree away even when a file in it
-        // wouldn't go. What's left then was saved, as the checks found.
-        if !matches!(there(&path.join(".git")), Ok(false)) {
-            return Removed::Kept(format!("{}.", reason.trim_end_matches('.')));
-        }
-        let rest = path.to_owned();
-        let cleared = blocking(move || remove_tree(&rest)).await;
-        if path.exists() {
-            let why = cleared.and_then(|done| done.map_err(|err| err.to_string()));
-            let why = why.err().unwrap_or(reason);
-            return Removed::Kept(format!("Some of it couldn't be removed: {why}."));
-        }
-    }
-    Removed::Gone
 }
 
 /// What looking at the folder came to.
@@ -732,20 +767,31 @@ fn open_up(dir: &Dir) {
     }
 }
 
-/// Takes the folder of a worktree nothing ran in away, with git's note of
-/// it.
-async fn clear(repo: &Path, path: &Path) {
-    let args = [
-        "worktree".as_ref(),
-        "remove".as_ref(),
-        "--force".as_ref(),
-        path.as_os_str(),
-    ];
-    let _ = within(ours(repo).run(args)).await;
-    let path = path.to_owned();
-    let cleared = blocking(move || remove_tree(&path).map_err(|err| (path, err))).await;
-    if let Ok(Err((path, err))) = cleared {
-        warn!(%err, path = %path.display(), "couldn't clear a half-made worktree");
+/// Takes the folder of a worktree nothing ran in away. What's in it is held
+/// all the same, since all that says so is a record.
+async fn clear(db: &Db, repo: &Path, path: &Path) {
+    // Git locks one while it makes it.
+    let unlock = ["worktree".as_ref(), "unlock".as_ref(), path.as_os_str()];
+    let _ = within(ours(repo).run(unlock)).await;
+    // An empty folder is what claims a name.
+    let _ = std::fs::remove_dir(path);
+    let cleared = if matches!(there(path), Ok(false)) {
+        // Only git's note of it is left, if that.
+        let args = ["worktree".as_ref(), "remove".as_ref(), path.as_os_str()];
+        let _ = within(ours(repo).run(args)).await;
+        Ok(())
+    } else {
+        let ask = hold::Ask {
+            repo,
+            path,
+            bytes: None,
+            by_itself: true,
+            half_made: true,
+        };
+        hold::hold(db, ask).await.map(|_| ())
+    };
+    if let Err(reason) = cleared {
+        warn!(reason, path = %path.display(), "a half-made worktree stays");
     }
 }
 
@@ -766,8 +812,9 @@ async fn put_back(record: &Record) {
     }
 }
 
-/// Removes a folder and what's in it, if it's there.
-fn remove_tree(path: &Path) -> io::Result<()> {
+/// Removes a folder and what's in it, if it's there. Only for what's in the
+/// holding place and past its days.
+pub(crate) fn remove_tree(path: &Path) -> io::Result<()> {
     if let Ok(top) = Dir::open(path) {
         open_up(&top);
     }
