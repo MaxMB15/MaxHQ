@@ -88,7 +88,7 @@ macOS hides the Dock badge when notifications or badges for MaxHQ are off in Sys
 <!-- id: notifications/prompts -->
 <!-- covers: settings/colors settings/needs-you settings/action-timing -->
 
-Three cards in Settings are about the cards and rows that wait on you: Colors, under Notifications, and Needs you and Action timing, under Actions and approvals. Each has its own **Reset to default**.
+Three cards in Settings are about what waits on you: Colors, under Notifications, and Needs you and Action timing, under Actions and approvals. Each has its own **Reset to default**.
 
 **Colors** pick the color of **Questions**, the cards and rows that wait for your answer, green at first, and of **Actions**, the ones that ask you to do something, orange at first. Pick a swatch from the app's palette, or the last circle for **Custom…**, a color of your own. The **Preview** draws both cards in the light and the dark theme as you pick. The colors are this computer's, like the theme.
 

@@ -5,8 +5,9 @@
 // detail panel: the PR's number, title, state, author and branches, a link to
 // it on its forge, four tabs, and the bar you review it from. Its left edge
 // drags it wider. The close button and Escape close it. Where the main area
-// has no room for both, the panel lies over it. A GitLab merge request reads
-// in GitLab's words: "!12" and Open on GitLab.
+// has no room for both, the panel lies over it, unless an agent there waits
+// for you. A GitLab merge request reads in GitLab's words: "!12" and Open on
+// GitLab.
 
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
@@ -16,10 +17,12 @@ import { type CSSProperties, useCallback, useEffect, useRef, useState } from "re
 import { useStore } from "zustand";
 
 import { focusActivePane } from "@/agent-view/pane-focus";
-import { useServices } from "@/app/services";
+import { useServices, useUi, useView } from "@/app/services";
 import { ResizeEdge } from "@/components/resize-edge";
 import { CutText } from "@/components/ui/cut-text";
 import { useFocusHandOff } from "@/lib/focus";
+import { cn } from "@/lib/utils";
+import { waitsInPane } from "@maxhq/shared/agent-access/away-ask";
 import { type ShownPull, shownPullOf } from "@maxhq/shared/ui/store";
 import { pullPage } from "@maxhq/shared/forge/forges";
 import { termsFor } from "@maxhq/shared/forge/terms";
@@ -34,7 +37,16 @@ import { PullChecksTab, PullFilesTab } from "./tabs";
 import { DEFAULT_WIDTH, keepWidth, MIN_WIDTH, pullWidth, ROOM_BESIDE, showWidth } from "./width";
 
 const TAB =
-	"h-[26px] rounded-[6px] px-2 text-[12px] text-secondary-foreground hover:bg-secondary data-active:bg-selected data-active:text-foreground";
+	"h-[26px] min-w-0 truncate rounded-[6px] px-2 text-[12px] text-secondary-foreground hover:bg-secondary data-active:bg-selected data-active:text-foreground";
+
+// Under twice their least width there's no room for the panel and the main
+// area both, so it lies over that.
+const OVER =
+	"@max-[680px]/main:absolute @max-[680px]/main:inset-y-0 @max-[680px]/main:right-0 @max-[680px]/main:z-20 @max-[680px]/main:w-[min(520px,calc(100%-40px))] @max-[680px]/main:shadow-popup";
+// But an agent there that waits for you keeps its answers in sight, so the
+// panel stays beside it and leaves it the room they need.
+const BESIDE_WAITING =
+	"min-w-[340px] @max-[680px]/main:w-[max(300px,calc(100%-330px))] @max-[680px]/main:min-w-0";
 
 type PullTab = "summary" | "files" | "checks" | "conversation";
 
@@ -49,6 +61,12 @@ export const PullViewer = ({ shown }: { shown: ShownPull }) => {
 	const terms = termsFor(key);
 	const gitlab = key.forge === "gitlab";
 	const number = formatNumber(key.number, { useGrouping: false });
+	// Whether the agent it's open beside waits for you. The list of PRs has none.
+	const beside = useUi((s) => (s.pullsOf === null ? s.selectedAgent : null));
+	const waits = useView((s) => {
+		const agent = beside === null ? undefined : s.view.tables.agent.get(beside);
+		return agent !== undefined && waitsInPane(s.view, agent);
+	});
 	const [tab, setTab] = useState<PullTab>("summary");
 	const [panel, setPanel] = useState<HTMLElement | null>(null);
 	const width = useStore(pullWidth, (s) => s.width);
@@ -92,11 +110,13 @@ export const PullViewer = ({ shown }: { shown: ShownPull }) => {
 						width === null
 							? `min(${DEFAULT_WIDTH}px, 46%)`
 							: `min(${width}px, calc(100% - ${ROOM_BESIDE}px))`,
-					minWidth: MIN_WIDTH,
+					minWidth: waits ? undefined : MIN_WIDTH,
 				} as CSSProperties
 			}
-			// Under twice their least width there's no room for both.
-			className="relative flex w-(--beside) shrink-0 animate-slide-in flex-col border-l border-sidebar-border bg-subpanel @max-[680px]/main:absolute @max-[680px]/main:inset-y-0 @max-[680px]/main:right-0 @max-[680px]/main:z-20 @max-[680px]/main:w-[min(520px,calc(100%-40px))] @max-[680px]/main:shadow-popup"
+			className={cn(
+				"relative flex w-(--beside) shrink-0 animate-slide-in flex-col border-l border-sidebar-border bg-subpanel",
+				waits ? BESIDE_WAITING : OVER
+			)}
 		>
 			<ResizeEdge
 				label={gitlab ? t("Resize the merge request") : t("Resize the pull request")}

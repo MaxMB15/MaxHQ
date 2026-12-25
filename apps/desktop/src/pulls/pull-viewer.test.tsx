@@ -73,6 +73,20 @@ const tab = (panel: HTMLElement, name: string) =>
 	fireEvent.click(within(panel).getByRole("tab", { name }));
 
 describe("the PR viewer", () => {
+	it("lies over a narrow main area, but stays beside an agent that waits for you", async () => {
+		const { ui } = renderApp({ agent: "agent-usage-popover" });
+		const pull = { key: { repo: MOCK_REPO, number: 142 }, device: MAC };
+		act(() => ui.getState().openPull(pull));
+		const over = "@max-[680px]/main:absolute";
+		const panel = () => screen.findByRole("complementary", { name: "Pull request #142" });
+		expect(await panel()).toHaveClass(over);
+		act(() => {
+			ui.getState().selectAgent("agent-release", false);
+			ui.getState().openPull(pull);
+		});
+		expect(await panel()).not.toHaveClass(over);
+	});
+
 	it("shows the PR, and sends you to GitHub until you sign in", async () => {
 		renderApp();
 		const panel = await openPull(141);

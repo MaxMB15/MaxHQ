@@ -38,7 +38,14 @@ import {
 import { useKept } from "@maxhq/shared/agent-view/kept";
 import { type AnswerPlace, shownAnswer, takesAnswerPills } from "@maxhq/shared/pills/answer";
 import type { InlineRef } from "@maxhq/shared/pills/wire";
-import { EndedCard, PrimaryButton, SecondaryButton, SendNote, WaitingCard } from "./card";
+import {
+	CardAnswers,
+	EndedCard,
+	PrimaryButton,
+	SecondaryButton,
+	SendNote,
+	WaitingCard,
+} from "./card";
 import { ConsentCard } from "./consent";
 import { AccessCard } from "./access";
 import { MoveCard } from "./move";
@@ -184,7 +191,7 @@ const OneQuestion = ({
 			<p
 				id={`${id}-text`}
 				data-find="plain"
-				className="max-h-[60vh] overflow-y-auto text-[13px] leading-normal break-words whitespace-pre-wrap text-foreground-strong select-text"
+				className="max-h-[60vh] overflow-y-auto text-[13px] leading-normal break-words whitespace-pre-wrap text-foreground-strong select-text low:max-h-[40cqh]"
 			>
 				{question.text}
 			</p>
@@ -232,7 +239,7 @@ const OneQuestion = ({
 								{keys && index < 9 ? (
 									<kbd
 										aria-hidden
-										className="hidden shrink-0 font-sans text-[10.5px] leading-[18px] text-muted-foreground tabular-nums group-focus-within/card:inline"
+										className="invisible shrink-0 font-sans text-[10.5px] leading-[18px] text-muted-foreground tabular-nums group-focus-within/card:visible"
 									>
 										{index + 1}
 									</kbd>
@@ -406,7 +413,7 @@ const LiveQuestion = ({ item }: { item: ItemOf<"question"> }) => {
 						)}
 					</p>
 				) : (
-					<div className="flex flex-wrap items-center gap-2">
+					<CardAnswers>
 						<PrimaryButton submit busy={busy && !skipping} disabled={!ready || busy}>
 							{many ? translate("Send answers") : translate("Send answer")}
 						</PrimaryButton>
@@ -418,7 +425,7 @@ const LiveQuestion = ({ item }: { item: ItemOf<"question"> }) => {
 									: translate("Pick an answer to send.")}
 							</span>
 						) : null}
-					</div>
+					</CardAnswers>
 				)}
 				<SendNote state={state} name={name} dismissed={skipping} />
 			</form>
@@ -514,7 +521,7 @@ export const QuestionCard = ({ item }: { item: ItemOf<"question"> }) => {
 							? moveTitle(move)
 							: (first?.consent?.title ?? first?.text ?? translate("A question"))
 			}
-			meta={dismissed ? SKIP_WORDS.dismissed : "Closed without an answer"}
+			meta={dismissed ? SKIP_WORDS.dismissed : translate("Closed without an answer")}
 		/>
 	);
 };

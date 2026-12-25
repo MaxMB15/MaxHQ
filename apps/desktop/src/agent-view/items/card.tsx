@@ -60,15 +60,18 @@ const waited = (ms: number): string =>
 /** What a waiting card asks for: an answer, or something you do. */
 export type Accent = "question" | "action";
 
-/** Each kind's frame, mark and words, in the colors Settings picked. */
+/**
+ * Each kind's frame, mark and words, in the colors Settings picked. Its
+ * surface lets nothing through, as its answers can lie over the rest of it.
+ */
 export const ACCENT: Record<Accent, { frame: string; mark: string; text: string }> = {
 	question: {
-		frame: "border-prompt-question/45 bg-prompt-question/7 focus:border-prompt-question focus:ring-prompt-question/25",
+		frame: "border-prompt-question/45 bg-(--card-surface) [--card-surface:color-mix(in_srgb,var(--prompt-question)_7%,var(--background))] focus:border-prompt-question focus:ring-prompt-question/25",
 		mark: "text-prompt-question",
 		text: "text-prompt-question-text",
 	},
 	action: {
-		frame: "border-prompt-action/45 bg-prompt-action/7 focus:border-prompt-action focus:ring-prompt-action/25",
+		frame: "border-prompt-action/45 bg-(--card-surface) [--card-surface:color-mix(in_srgb,var(--prompt-action)_7%,var(--background))] focus:border-prompt-action focus:ring-prompt-action/25",
 		mark: "text-prompt-action",
 		text: "text-prompt-action-text",
 	},
@@ -173,17 +176,18 @@ export const WaitingCard = ({
 			onKeyDown={onKey}
 			onBlur={onBlur}
 			className={cn(
-				"group/card flex flex-col gap-2.5 rounded-lg border p-3 outline-none focus:ring-2",
+				"group/card flex flex-col gap-2.5 rounded-lg border p-3 outline-none focus:ring-2 low:gap-2 low:p-2.5",
 				look.frame
 			)}
 		>
-			<header className="flex items-start gap-[9px]">
+			{/* How long it waits goes under the title before it squeezes it. */}
+			<header className="flex flex-wrap items-start gap-x-[9px]">
 				<span className={cn("grid h-5 shrink-0 place-items-center", look.mark)}>
 					{icon}
 				</span>
 				<h3
 					className={cn(
-						"min-w-0 flex-1 text-[13px] leading-5 font-semibold break-words text-foreground-strong",
+						"min-w-0 flex-[1_1_min(14rem,calc(100%-24px))] text-[13px] leading-5 font-semibold wrap-anywhere text-foreground-strong",
 						!still && "select-text"
 					)}
 				>
@@ -205,7 +209,7 @@ export const WaitingCard = ({
 				</h3>
 				<span
 					className={cn(
-						"shrink-0 pt-px text-[11.5px] leading-5 whitespace-nowrap tabular-nums",
+						"ml-6 max-w-[calc(100%-24px)] truncate pt-px text-[11.5px] leading-5 tabular-nums",
 						look.text
 					)}
 				>
@@ -226,12 +230,29 @@ export const WaitingCard = ({
 	);
 };
 
-/** The digit that picks an answer, while the card has the focus. */
+/**
+ * A waiting card's answers. They stick to the end of what shows of the card,
+ * so they're in sight also while the card is taller than its pane.
+ */
+export const CardAnswers = ({ children }: { children: ReactNode }) => (
+	<div className="sticky bottom-0 z-[1] -mx-2 -my-1.5 flex flex-wrap items-center gap-1.5 bg-(--card-surface) px-2 py-1.5">
+		{children}
+	</div>
+);
+
+/** The room a button keeps at its start for its `Digit`. */
+export const DIGIT_ROOM = "relative pl-4";
+
+/**
+ * The digit that picks an answer, while the card has the focus. It shows in
+ * room its button keeps for it, so pressing an answer, which gives the card
+ * the focus, never moves the answers.
+ */
 export const Digit = ({ of }: { of: OptionKey | undefined }) =>
 	of?.digit ? (
 		<kbd
 			aria-hidden
-			className="hidden font-sans text-[10.5px] font-medium tabular-nums opacity-70 group-focus-within/card:inline"
+			className="invisible absolute left-1.5 font-sans text-[10.5px] font-medium tabular-nums opacity-70 group-focus-within/card:visible"
 		>
 			{of.digit}
 		</kbd>
@@ -279,7 +300,10 @@ export const PrimaryButton = ({
 			title={title}
 			tabIndex={0}
 			aria-keyshortcuts={option?.digit ? String(option.digit) : undefined}
-			className="inline-flex h-7 cursor-pointer items-center gap-2 rounded-md bg-primary px-2.5 text-[12px] font-semibold text-primary-foreground shadow-lit hover:bg-primary/90 disabled:cursor-default disabled:opacity-60"
+			className={cn(
+				"inline-flex min-h-7 max-w-full cursor-pointer items-center gap-2 rounded-md bg-primary px-2.5 py-1 text-left text-[12px] font-semibold wrap-anywhere text-primary-foreground shadow-lit hover:bg-primary/90 disabled:cursor-default disabled:opacity-60",
+				option?.digit && DIGIT_ROOM
+			)}
 		>
 			{busy ? (
 				<Spinner
@@ -325,8 +349,9 @@ export const SecondaryButton = ({
 			tabIndex={0}
 			aria-keyshortcuts={keys ?? (option?.digit ? String(option.digit) : undefined)}
 			className={cn(
-				"inline-flex h-7 cursor-pointer items-center rounded-md border border-input bg-secondary px-2.5 text-[12px] text-foreground hover:bg-accent disabled:cursor-default disabled:opacity-60",
+				"inline-flex min-h-7 max-w-full cursor-pointer items-center rounded-md border border-input bg-secondary px-2.5 py-1 text-left text-[12px] wrap-anywhere text-foreground hover:bg-accent disabled:cursor-default disabled:opacity-60",
 				option && "gap-2",
+				option?.digit && DIGIT_ROOM,
 				option?.picked && "border-selected-ring bg-selected",
 				className
 			)}

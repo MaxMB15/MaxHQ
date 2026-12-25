@@ -4,7 +4,7 @@
 // Looks for layout trouble all over the desktop app: text cut with no way to
 // read it, things over each other or out of their box, controls too small or
 // out of reach, uneven rows, scroll bars nobody wants, and a waiting card
-// whose answer is out of sight. It opens every view of
+// whose answer is out of sight or moves as you press it. It opens every view of
 // apps/desktop/src/dev/stress-views.ts with names of one letter or eighty, at
 // the sizes people use, and layout-check.mjs finds the trouble. From the root,
 // with Playwright's folder in PLAYWRIGHT:
@@ -86,6 +86,7 @@ const SETUPS = {
 
 /** The kinds of trouble, the worst first. */
 const KINDS = [
+	"answer moves",
 	"answer out of sight",
 	"waiting card hidden",
 	"no room to read",
@@ -147,6 +148,10 @@ const slug = (text) =>
 /** Counts what the page has wrong now, with a picture of each thing the first time it shows. */
 const look = async (page, setup, view, scrolled = false) => {
 	const found = await page.evaluate((away) => window.layoutCheck(away), scrolled);
+	await note(page, setup, view, found);
+};
+
+const note = async (page, setup, view, found) => {
 	const [width, height] = SETUPS[setup].size;
 	for (const one of found) {
 		const key = [one.kind, one.owners.slice(0, 2).join("<"), one.look].join("|");
@@ -190,6 +195,38 @@ const look = async (page, setup, view, scrolled = false) => {
 		}
 		kept.set(key, held);
 	}
+};
+
+// Presses each button of a waiting card from the composer, and looks whether
+// it's still under the pointer a moment later. It lets go somewhere else, so
+// nothing gets answered.
+const press = async (page, setup, view) => {
+	const answers = (compose) => page.evaluate((go) => window.layoutAnswers(go), compose);
+	const moved = [];
+	for (let n = 0; n < (await answers(true)).length; n++) {
+		await page.waitForTimeout(120);
+		const before = (await answers(false))[n];
+		if (!before?.shows) continue;
+		const { x, y, width, height } = before.at;
+		await page.mouse.move(x + width / 2, y + height / 2);
+		await page.mouse.down();
+		await page.waitForTimeout(300);
+		const after = (await answers(false))[n]?.at;
+		await page.mouse.move(1, 1);
+		await page.mouse.up();
+		const by = after ? [after.x - x, after.y - y].map(Math.round) : null;
+		if (by === null || by.some((px) => px !== 0))
+			moved.push({
+				...before,
+				kind: "answer moves",
+				look: "button",
+				label: "",
+				detail: by
+					? `${by[0]} by ${by[1]} px while it's pressed from the composer`
+					: "it goes while it's pressed",
+			});
+	}
+	await note(page, setup, view, moved);
 };
 
 const steps = (page) =>
@@ -250,6 +287,7 @@ for (const setup of wanted) {
 			await page.evaluate((view) => window.stress.open(view), name);
 			await page.waitForTimeout(500);
 			await look(page, setup, name);
+			await press(page, setup, name);
 			if (flags.get("shots") === "all") {
 				const file = `view-${slug(setup)}-${slug(name)}.png`;
 				await page.screenshot({ path: path.join(out, "shots", file) });

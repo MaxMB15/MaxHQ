@@ -116,8 +116,9 @@ export const isServed = (agent: Agent): boolean =>
 	agent.account !== null &&
 	agent.pid === null;
 
-const FOLLOWS =
-	" in a terminal. Answer it and send messages in that terminal. This view follows along.";
+// Read each time, as the language can change after this loads.
+const follows = (): string =>
+	t(" in a terminal. Answer it and send messages in that terminal. This view follows along.");
 
 /** "It last answered at 14:36, 12 min ago. ", when the view knows. */
 const lastAnswered = (reach: OutsideReach | undefined): string => {
@@ -206,7 +207,7 @@ export const outsideNote = (
 		title: error
 			? t("Stopped with an error in a terminal{{on}}. Read only here.", { on: on })
 			: t("Running in a terminal{{on}}. Read only here.", { on: on }),
-		body: [...started, { text: error ? t(" in a terminal.") : FOLLOWS }],
+		body: [...started, { text: error ? t(" in a terminal.") : follows() }],
 		wait: WAIT_NOTE,
 	};
 };

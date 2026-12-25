@@ -985,6 +985,17 @@ describe("approval card", () => {
 		).toBeInTheDocument();
 	});
 
+	// A press gives the card the focus, which shows the digits. A button that
+	// grew for its digit would move the next one from under the pointer.
+	it("keeps room for each answer's digit before it shows", () => {
+		show(approval());
+		for (const name of [/Allow once/, /Deny/]) {
+			const button = screen.getByRole("button", { name });
+			expect(button).toHaveClass("relative", "pl-4");
+			expect(button.querySelector("kbd")).toHaveClass("invisible", "absolute");
+		}
+	});
+
 	it("says which folder the command runs in, and on which device", async () => {
 		const command = timelineItem(
 			{ ...(SAMPLES.command[0] as Body<"command">), cwd: "/Users/max/Code/MaxHQ" },
