@@ -3391,7 +3391,7 @@
 	"{{gone}}. New in it since MaxHQ last looked: {{names}}": "{{gone}}. Nouveau depuis la dernière vérification de MaxHQ : {{names}}",
 	"Clear the build folders of {{name}}?": "Vider les dossiers de build de {{name}} ?",
 	"MaxHQ deletes them now, and nothing brings them back. An install and a build make most of what's in them again. What you or an agent changed or kept there is gone, such as a package patched by hand or a result. Everything else in the worktree stays.": "MaxHQ les supprime maintenant, et rien ne les rétablit. Une installation et un build recréent la plus grande partie de leur contenu. Ce que vous ou un agent y avez modifié ou gardé est perdu, comme un paquet corrigé à la main ou un résultat. Tout le reste du worktree est conservé.",
-	"Clear": "Vider",
+	"Clear": "Effacer",
 	"Deleted for good": "Supprimés définitivement",
 	"About {{size}} in all.": "Environ {{size}} au total.",
 	"{{level}}, as you ignored its place": "{{level}}, car vous ignorez cet emplacement",
