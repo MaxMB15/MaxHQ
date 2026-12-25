@@ -180,6 +180,8 @@ fn agent(id: &str, workspace: WorkspaceId, activity: Activity) -> Entity {
         update: None,
         worktree: None,
         ended_with: None,
+        cli: None,
+        queued_switch: None,
     })
 }
 

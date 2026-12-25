@@ -114,6 +114,7 @@ import { commandOffers } from "./more";
 import { QueuedList } from "./Queued";
 import { savedDrafts } from "./saved-drafts";
 import { busySendPref } from "./send-pref";
+import { SwitchPill } from "./SwitchPill";
 
 /** The words that open a menu in the box, as on the desktop. */
 const KINDS: readonly TriggerKind[] = ["path", "git-item", "skill", "command"];
@@ -557,6 +558,7 @@ export const Composer = ({
 			{folded ? null : (
 				<>
 					<MemoryStrip agent={agent} />
+					<SwitchPill agent={agent} onAsk={controlPages.switchNow} />
 					<QueuedList
 						messages={waiting}
 						now={nowMode(turnOf(activity))}

@@ -285,6 +285,7 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 	setModel: (agent, model, account) =>
 		ask({ kind: "set_model", agent, model, account: account ?? null }),
 	setEffort: (agent, effort) => ask({ kind: "set_effort", agent, effort }),
+	switchAgent: (agent, change) => ask({ kind: "switch_agent", agent, ask: change }),
 	stopAgent: (agent) => ask({ kind: "stop_agent", agent }),
 	deleteAgent: (agent, worktree) =>
 		ask({ kind: "delete_agent", agent, ...(worktree ? { worktree } : {}) }),
@@ -478,6 +479,8 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 		return { status: "ok", data: { buckets, top, containers, error } };
 	},
 	updateTools: (device, tools) => ask({ kind: "update_tools", device, tools }),
+	checkTools: (device) => ask({ kind: "check_tools", device }),
+	rollBackTool: (device, target) => ask({ kind: "roll_back_tool", device, target }),
 	confirmHostKey: (setup, ok) => ask({ kind: "confirm_host_key", setup, ok }),
 	setRoutes: (link, hosts) => ask({ kind: "set_routes", link, hosts }),
 	answerLinkClaim: (link, same) => ask({ kind: "answer_link_claim", link, same }),

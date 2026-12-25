@@ -28,6 +28,8 @@ use hyper::body::{Bytes, Incoming};
 use hyper::header::{HeaderName, HeaderValue, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, HOST};
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
+use maxhq_core::fs::read_tail;
+use maxhq_os::proc::{self, Stop};
 use maxhq_protocol::local_models::{GpuMemory, KvCacheType, KvShape, ModelLoad};
 use maxhq_protocol::secret::Secret;
 use maxhq_protocol::time::Timestamp;
@@ -489,14 +491,7 @@ impl Runner {
     /// Serves the proxy on `listener` until `maxd` stops.
     pub async fn serve(self: Arc<Self>, listener: TcpListener) {
         loop {
-            let stream = match listener.accept().await {
-                Ok((stream, _)) => stream,
-                Err(err) => {
-                    tracing::warn!(%err, "the model proxy couldn't take a connection");
-                    tokio::time::sleep(Duration::from_millis(100)).await;
-                    continue;
-                }
-            };
+            let (stream, _) = maxhq_os::net::accept(&listener).await;
             tokio::spawn(self.clone().connection(stream, false));
         }
     }
@@ -895,7 +890,7 @@ pub async fn launch(
         .map_err(|err| format!("couldn't start llama-server: {err}"))?;
     let pid_file = child.id().and_then(|pid| {
         let file = logs.join(format!("{name}.pid"));
-        std::fs::write(&file, pid.to_string()).ok().map(|()| file)
+        std::fs::write(&file, process_line(pid)).ok().map(|()| file)
     });
     let mut backend = Backend {
         port,
@@ -988,8 +983,33 @@ fn resident(_pid: u32) -> Option<u64> {
     None
 }
 
+/// The program's name, as the system gives it.
+const PROGRAM: &str = "llama-server";
+
+/// What a server's process file says: its ID and when it started, since a
+/// later process can get the same ID.
+fn process_line(pid: u32) -> String {
+    match proc::started(pid) {
+        Some(started) => format!("{pid} {started}"),
+        None => pid.to_string(),
+    }
+}
+
+/// The process a [`process_line`] names, while it's still that one.
+fn still_running(line: &str) -> Option<u32> {
+    let mut words = line.split_whitespace();
+    let pid = words.next()?.parse().ok()?;
+    let same = match words.next() {
+        Some(started) => proc::started(pid)?.to_string() == started,
+        // `maxd` 1.0 wrote the ID alone, so the program's name has to do.
+        None => proc::exe_of(pid)?.file_name()? == PROGRAM,
+    };
+    same.then_some(pid)
+}
+
 /// Stops the llama-servers a `maxd` that ended without stopping them left
-/// running, from the process files in `logs`.
+/// running, from the process files in `logs`. The user can run one of
+/// their own, so only the very process a file names is stopped.
 pub fn stop_leftovers(logs: &Path) {
     let Ok(entries) = std::fs::read_dir(logs) else {
         return;
@@ -999,25 +1019,12 @@ pub fn stop_leftovers(logs: &Path) {
         if path.extension().is_none_or(|ext| ext != "pid") {
             continue;
         }
-        let pid = std::fs::read_to_string(&path)
+        let left = std::fs::read_to_string(&path)
             .ok()
-            .and_then(|text| text.trim().parse::<u32>().ok());
+            .and_then(|line| still_running(&line));
         let _ = std::fs::remove_file(&path);
-        let Some(pid) = pid else { continue };
-        // Only a llama-server: the number may name another process now.
-        let named = std::process::Command::new("ps")
-            .args(["-p", &pid.to_string(), "-o", "comm="])
-            .output()
-            .ok()
-            .is_some_and(|out| {
-                String::from_utf8_lossy(&out.stdout)
-                    .trim()
-                    .ends_with("llama-server")
-            });
-        if named {
-            let _ = std::process::Command::new("kill")
-                .arg(pid.to_string())
-                .status();
+        if let Some(pid) = left {
+            let _ = proc::stop(pid, Stop::GENTLEST);
         }
     }
 }
@@ -1028,9 +1035,9 @@ fn free_port() -> io::Result<u16> {
         .port())
 }
 
-/// The last lines of a log.
+/// The last lines of a log, which can be long and hold any bytes.
 fn tail(path: &Path) -> String {
-    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let text = read_tail(path, 16 * 1024).unwrap_or_default();
     let lines: Vec<&str> = text.lines().collect();
     lines[lines.len().saturating_sub(15)..].join("\n")
 }
@@ -1710,5 +1717,57 @@ pub(crate) mod tests {
         );
         assert_eq!(kv_bytes(&kv, 65_536, KvCacheType::F16), 1_342_177_280);
         assert_eq!(kv_bytes(&kv, 65_536, KvCacheType::Q8_0), 713_031_680);
+    }
+
+    /// Whether `child` ends within a while.
+    #[cfg(unix)]
+    fn ends(child: &mut std::process::Child) -> bool {
+        let until = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < until {
+            if child.try_wait().unwrap().is_some() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        false
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_leftover_server_is_stopped_and_a_later_process_with_its_id_isnt() {
+        let dir = crate::testing::TempDir::new();
+        let sleep = || {
+            std::process::Command::new("sleep")
+                .arg("30")
+                .spawn()
+                .unwrap()
+        };
+        let (mut left, mut later) = (sleep(), sleep());
+        std::fs::write(dir.path().join("left.pid"), process_line(left.id())).unwrap();
+        // The process this file means started at another time.
+        std::fs::write(dir.path().join("later.pid"), format!("{} 1", later.id())).unwrap();
+        // A file from before start times were written, whose ID is now
+        // something other than llama-server.
+        std::fs::write(dir.path().join("old.pid"), later.id().to_string()).unwrap();
+
+        stop_leftovers(dir.path());
+        assert!(ends(&mut left));
+        assert!(later.try_wait().unwrap().is_none(), "it was stopped");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        later.kill().unwrap();
+        later.wait().unwrap();
+    }
+
+    #[test]
+    fn the_end_of_a_log_shows_whatever_bytes_it_holds() {
+        let dir = crate::testing::TempDir::new();
+        let log = dir.path().join("m.log");
+        let mut bytes = b"an early line\n".repeat(100_000);
+        bytes.extend_from_slice(b"\xff\xfe bad bytes\nout of memory\n");
+        std::fs::write(&log, bytes).unwrap();
+        let said = tail(&log);
+        assert_eq!(said.lines().count(), 15);
+        assert!(said.ends_with("bad bytes\nout of memory"), "{said}");
+        assert_eq!(tail(&dir.path().join("none.log")), "");
     }
 }

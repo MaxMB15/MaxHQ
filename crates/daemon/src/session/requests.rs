@@ -27,6 +27,7 @@ use maxhq_protocol::model::{
     Vendor, WorkspaceLocation,
 };
 use maxhq_protocol::state::{Change, Entity, EntityKey, Seq};
+use maxhq_protocol::switching::SwitchChange;
 use maxhq_protocol::timeline::{
     AttachmentRef, Delivery, ItemBody, ItemId, ItemStatus, TimelineEvent, TimelineUpdate,
 };
@@ -38,6 +39,7 @@ use super::held::{
 };
 use super::idem::{Outcome, Seen};
 use super::loading::Later;
+use super::queued_switch::waits_for_switch;
 use super::reach::read_only;
 use super::reads::{ReadKind, Reader, Source, Subagent};
 use super::revive::{AgentSpawn, Cli};
@@ -52,7 +54,7 @@ use crate::secrets;
 use crate::transfer::disk;
 
 /// What a client is told when it acts on an agent MaxHQ doesn't hold.
-const OUTSIDE: &str = "this agent runs outside MaxHQ. Continue it in MaxHQ first";
+pub(super) const OUTSIDE: &str = "this agent runs outside MaxHQ. Continue it in MaxHQ first";
 
 /// What a client is told when it deletes a sub-agent, which goes only with
 /// its lead.
@@ -62,7 +64,7 @@ const SUB_AGENT: &str = "this is a sub-agent. Delete the agent that started it";
 pub(super) const STOPPING: &str = "the agent is still stopping. Send again once it has stopped";
 
 /// What a message to an agent in the middle of its own move reads.
-const MOVING: &str =
+pub(super) const MOVING: &str =
     "The agent is moving to another device right now. Send again in a moment, to it there.";
 
 /// What a client is told when a session is still running elsewhere.
@@ -110,7 +112,7 @@ pub(super) struct GuestStart {
 }
 
 /// One request to act on a held agent.
-enum Ask {
+pub(super) enum Ask {
     /// Send a message.
     Send {
         text: String,
@@ -290,6 +292,7 @@ impl Manager {
             | ClientMessage::SetPermission { key, .. }
             | ClientMessage::SetModel { key, .. }
             | ClientMessage::SetEffort { key, .. }
+            | ClientMessage::SwitchAgent { key, .. }
             | ClientMessage::StopAgent { key, .. }
             | ClientMessage::DeleteAgent { key, .. }
             | ClientMessage::RenameAgent { key, .. }
@@ -353,6 +356,8 @@ impl Manager {
             | ClientMessage::SetGuestSshKey { .. }
             | ClientMessage::InstallUpdate { .. }
             | ClientMessage::UpdateTools { .. }
+            | ClientMessage::CheckTools { .. }
+            | ClientMessage::RollBackTool { .. }
             | ClientMessage::ReadLoad { .. }
             | ClientMessage::ReadDiagnostics { .. }
             | ClientMessage::SetHookOn { .. }
@@ -578,6 +583,25 @@ impl Manager {
             ClientMessage::SetPermission { agent, mode, .. } => {
                 self.route(key, agent, Ask::Mode(mode))
             }
+            // One that has a switch queued already, or whose CLI is too old
+            // to know the model, takes the change as a switch.
+            ClientMessage::SetModel {
+                agent,
+                model,
+                account,
+                ..
+            } if self.takes_as_switch(agent, Some(&model)) => {
+                let model = Some(model);
+                Some(self.queue_switch(agent, SwitchChange::Model { model, account }))
+            }
+            ClientMessage::SetEffort { agent, effort, .. } if self.takes_as_switch(agent, None) => {
+                let effort = effort.or_else(|| {
+                    let held = self.held.get(&agent)?;
+                    self.model_effort(held.vendor(), held.account, held.model.as_deref())
+                });
+                Some(self.queue_switch(agent, SwitchChange::Effort { effort }))
+            }
+            ClientMessage::SwitchAgent { agent, ask, .. } => Some(self.switch_agent(agent, ask)),
             ClientMessage::SetModel {
                 agent,
                 model,
@@ -1309,7 +1333,12 @@ impl Manager {
 
     /// Acts on a held agent. A stopped or paused agent comes back for a
     /// message, and settings changed while it's down apply when it does.
-    fn route(&mut self, key: IdempotencyKey, agent: AgentId, ask: Ask) -> Option<ActionOutcome> {
+    pub(super) fn route(
+        &mut self,
+        key: IdempotencyKey,
+        agent: AgentId,
+        ask: Ask,
+    ) -> Option<ActionOutcome> {
         let lead = self.lead_of(agent);
         let Some(held) = self.held.get(&lead) else {
             return Some(if self.hub.get(&EntityKey::Agent(agent)).is_some() {
@@ -1420,6 +1449,9 @@ impl Manager {
             }
             Ask::Cancel(item) if self.memory.waits(lead, &item) => {
                 return Some(self.cancel_waiting(lead, &item));
+            }
+            Ask::Cancel(item) if waits_for_switch(&item) => {
+                return Some(self.cancel_parked(lead, &item));
             }
             Ask::Interrupt if parked => return Some(refused("the agent isn't running")),
             Ask::Interrupt | Ask::Cancel(_) if unreachable => return Some(refused(UNREACHABLE)),
@@ -2237,7 +2269,9 @@ impl Manager {
         if settings.device != self.device {
             return refused("those settings are for another device");
         }
-        let settings = settings.clamped();
+        let mut settings = settings.clamped();
+        // A whole save can name ticks that don't go with its modes.
+        settings.normalize_tool_updates();
         let before = self.device_settings();
         if let Err(reason) = check_settings(&before, &settings) {
             return refused(reason);

@@ -6,7 +6,8 @@
 // wait on you, come back for editing, or be taken back. One that waits for
 // memory says its place in line, and the first of them can start now. One
 // that waits for the agent's worktree says so, and the line above says what
-// it's waiting on.
+// it's waiting on. One that waits for a switch says that, under the switch's
+// pill.
 //
 // However many wait, they never push the conversation or the box out of the
 // pane: a bubble shows six lines until Show more opens it, and the list
@@ -20,7 +21,7 @@ import { plural } from "@maxhq/shared/status/format";
 
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { waitsForMemory, waitsForWorktree } from "@maxhq/shared/agent-limits/actions";
+import { queuedText, waitsForMemory, waitsForWorktree } from "@maxhq/shared/agent-limits/actions";
 import { waitingText } from "@maxhq/shared/agent-limits/usage";
 import { SKIP_WORDS } from "@maxhq/shared/agent-view/dismiss";
 import { worktreeWaitText } from "@maxhq/shared/agent-view/worktree-setup";
@@ -89,6 +90,7 @@ const QueuedBubble = ({
 	busy,
 	memory,
 	worktree,
+	waits,
 	onSteer,
 	onStart,
 	onEdit,
@@ -97,6 +99,8 @@ const QueuedBubble = ({
 	message: QueuedMessage;
 	now: Now;
 	busy: boolean;
+	/** What it says it waits for, such as the turn's end. */
+	waits: string;
 	/** Its place in the memory line, when it waits for memory. */
 	memory: MemoryLine | null;
 	/** What it says when it waits for the agent's worktree. */
@@ -142,9 +146,7 @@ const QueuedBubble = ({
 				) : (
 					<>
 						<Clock aria-hidden className="size-[11px] shrink-0" strokeWidth={2.2} />
-						<span className="mr-1.5">
-							{worktree ?? translate("Queued, sends when this turn ends")}
-						</span>
+						<span className="mr-1.5">{worktree ?? waits}</span>
 					</>
 				)}
 				{now !== null && !memory && !worktree && (
@@ -187,7 +189,7 @@ export const QueuedList = ({
 	/** The messages an action is under way for. */
 	pending: ReadonlySet<string>;
 	/** The agent they're for, with its place in the memory line and its worktree. */
-	agent: Pick<Agent, "usage" | "worktree">;
+	agent: Pick<Agent, "usage" | "worktree" | "queued_switch">;
 	onSteer: (message: QueuedMessage) => void;
 	/** Starts the agent's messages that wait for memory now. */
 	onStart: (message: QueuedMessage) => void;
@@ -227,6 +229,7 @@ export const QueuedList = ({
 					busy={pending.has(message.id)}
 					memory={forMemory(message) ? { text, start: message === first } : null}
 					worktree={waitsForWorktree(message, agent) ? worktreeWaitText(agent) : null}
+					waits={queuedText(message, agent)}
 					onSteer={() => onSteer(message)}
 					onStart={() => onStart(message)}
 					onEdit={() => onEdit(message)}

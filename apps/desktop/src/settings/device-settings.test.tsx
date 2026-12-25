@@ -26,6 +26,7 @@ import { DEFAULT_GITLAB_SETTINGS } from "@maxhq/shared/forge/gitlab-settings";
 import { MOCK_TEST_HOST_SETTINGS } from "@maxhq/shared/data/mock-test-hosts";
 import { NO_LIMIT_WARNING } from "@maxhq/shared/settings/memory";
 import { filledPictures } from "@maxhq/shared/settings/pictures";
+import { MOCK_CLI_UPDATES } from "@maxhq/shared/data/mock-clis";
 import { LOADED_MODEL, MAC_SERVER } from "@maxhq/shared/data/mock-local-models";
 import { DEVBOX, MAC } from "@maxhq/shared/data/mock-view";
 import { LOCAL_MODEL_DEFAULTS } from "@maxhq/shared/local-models/models";
@@ -74,6 +75,12 @@ const twoOfEach = (source: DataSource): DataSource => ({
 const LOCAL_MODELS = {
 	[MAC]: { ...LOCAL_MODEL_DEFAULTS, default_model: { server: MAC_SERVER, model: LOADED_MODEL } },
 	[DEVBOX]: LOCAL_MODEL_DEFAULTS,
+};
+
+// How each device keeps its CLIs current, which no save here changes.
+const CLI_UPDATES = {
+	[MAC]: { cli_updates: MOCK_CLI_UPDATES[MAC], tool_updates: ["claude", "codex"] },
+	[DEVBOX]: { cli_updates: MOCK_CLI_UPDATES[DEVBOX], tool_updates: ["claude", "codex"] },
 };
 
 // The device's page, which keeps its routes, ACP agents and device links.
@@ -168,7 +175,7 @@ describe("device settings", () => {
 			claude_compact_at: 0,
 			codex_compact_at: 0,
 			placement: "normal",
-			tool_updates: [],
+			...CLI_UPDATES[MAC],
 			cursor_usage: false,
 			keep_awake: "charger",
 			idle_release_minutes: 60,
@@ -229,7 +236,7 @@ describe("device settings", () => {
 			claude_compact_at: 0,
 			codex_compact_at: 0,
 			placement: "normal",
-			tool_updates: [],
+			...CLI_UPDATES[MAC],
 			cursor_usage: false,
 			keep_awake: "charger",
 			idle_release_minutes: 60,
@@ -314,7 +321,7 @@ describe("device settings", () => {
 			claude_compact_at: 0,
 			codex_compact_at: 0,
 			placement: "normal",
-			tool_updates: [],
+			...CLI_UPDATES[DEVBOX],
 			cursor_usage: false,
 			keep_awake: "charger",
 			idle_release_minutes: 60,
@@ -487,7 +494,7 @@ describe("device settings", () => {
 			claude_compact_at: 0,
 			codex_compact_at: 0,
 			placement: "normal",
-			tool_updates: [],
+			...CLI_UPDATES[DEVBOX],
 			cursor_usage: false,
 			keep_awake: "charger",
 			idle_release_minutes: 60,
@@ -553,7 +560,7 @@ describe("device settings", () => {
 			claude_compact_at: 0,
 			codex_compact_at: 0,
 			placement: "normal",
-			tool_updates: [],
+			...CLI_UPDATES[DEVBOX],
 			cursor_usage: false,
 			keep_awake: "charger",
 			idle_release_minutes: 60,
@@ -633,7 +640,7 @@ describe("device settings", () => {
 			claude_compact_at: 0,
 			codex_compact_at: 0,
 			placement: "normal",
-			tool_updates: [],
+			...CLI_UPDATES[DEVBOX],
 			cursor_usage: false,
 			keep_awake: "charger",
 			idle_release_minutes: 60,
@@ -833,7 +840,7 @@ describe("device settings", () => {
 			claude_compact_at: 0,
 			codex_compact_at: 0,
 			placement: "normal",
-			tool_updates: [],
+			...CLI_UPDATES[MAC],
 			cursor_usage: false,
 			keep_awake: "charger",
 			idle_release_minutes: 60,

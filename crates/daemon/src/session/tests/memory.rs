@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Max Boksem
 
 //! A benchmark of `maxd` coming back over long Claude transcripts: its
-//! memory footprint at its peak and once settled, how long until it
-//! answers, and how long until every agent shows the end of its history.
+//! memory footprint at its peak, once settled with every agent open and
+//! once nobody has one open, how long until it answers, and how long until
+//! every agent shows the end of its history.
 //! Each run goes in a process of its own, so no other test's memory counts.
 //! [`ITEMS_VAR`] sets how many items each agent keeps in memory.
 
@@ -64,8 +65,12 @@ struct Measured {
     base: Option<f64>,
     /// The most the process ever held.
     peak: Option<f64>,
-    /// A second after every agent was ready.
+    /// A second after every agent was ready, with each one open.
     settled: Option<f64>,
+    /// Once no client had one open for two looks.
+    rested: Option<f64>,
+    /// How long opening one takes then, with a client's usual page.
+    reopen_ms: u128,
     /// From the restart until the manager answered a client.
     answer_ms: u128,
     /// From the restart until every agent showed its newest item.
@@ -196,6 +201,11 @@ fn bench(size: Size, limits: &Limits) {
         assert!(settled <= limits.settled, "{settled:.0} MiB stayed");
     }
     assert!(
+        measured.reopen_ms <= limits.answer.as_millis(),
+        "opening an agent again took {} ms",
+        measured.reopen_ms
+    );
+    assert!(
         measured.answer_ms <= limits.answer.as_millis(),
         "the first answer took {} ms",
         measured.answer_ms
@@ -301,10 +311,22 @@ async fn one_run() {
     let ready = booted.elapsed();
     tokio::time::sleep(Duration::from_secs(1)).await;
     let now = footprint();
+
+    for (agent, _, _) in &agents {
+        client.send(ClientMessage::CloseTimeline { agent: *agent });
+    }
+    for _ in 0..3 {
+        super::idle::look(&h).await;
+    }
+    let rested = footprint();
+    let reopened = Instant::now();
+    open(&mut client, agents[0].0, None, 200).await;
     let measured = Measured {
         base: base.map(mib),
         peak: now.map(|(_, peak)| mib(peak)),
         settled: now.map(|(now, _)| mib(now)),
+        rested: rested.map(|(now, _)| mib(now)),
+        reopen_ms: reopened.elapsed().as_millis(),
         answer_ms: answer.unwrap_or(ready).as_millis(),
         ready_ms: ready.as_millis(),
     };

@@ -58,6 +58,23 @@ fn left_row(agent: &str, name: &str) -> String {
     format!("{agent}/{name}")
 }
 
+/// Stores a held agent's record.
+fn put_held(conn: &Connection, agent: AgentId, record: &str) -> rusqlite::Result<usize> {
+    conn.prepare_cached(
+        "INSERT INTO held (agent, record) VALUES (?1, ?2)
+         ON CONFLICT (agent) DO UPDATE SET record = excluded.record",
+    )?
+    .execute(params![agent.to_string(), record])
+}
+
+/// Stores how far a holder was read.
+fn put_holder_read(conn: &Connection, read: &HolderRead) -> rusqlite::Result<usize> {
+    let last_seq = i64::try_from(read.last_seq).unwrap_or(i64::MAX);
+    let checkpoint = read.checkpoint.and_then(|seq| i64::try_from(seq).ok());
+    conn.prepare_cached("UPDATE holders SET last_seq = ?2, checkpoint = ?3 WHERE session = ?1")?
+        .execute(params![read.session.to_string(), last_seq, checkpoint])
+}
+
 /// Stores the items of one row of `earlier`.
 fn put_items(conn: &Connection, row: &str, items: &str) -> rusqlite::Result<usize> {
     conn.execute(
@@ -377,6 +394,17 @@ pub enum RecordError {
     Json(#[from] serde_json::Error),
 }
 
+/// How far a holder was read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HolderRead {
+    /// The holder's session.
+    pub session: SessionId,
+    /// The last seq read from it.
+    pub last_seq: u64,
+    /// The seq of the line that started the turn still open, if one is.
+    pub checkpoint: Option<u64>,
+}
+
 /// The first answer to an attention event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AnswerRow {
@@ -554,7 +582,9 @@ impl Db {
         Ok(())
     }
 
-    /// The device's stored settings, if any were stored.
+    /// The device's stored settings, if any were stored, with the CLIs it
+    /// may update as their modes say. A row from before the modes has only
+    /// the ticks, and reads as the default modes.
     pub fn device_settings(&self, device: DeviceId) -> Result<Option<DeviceSettings>, RecordError> {
         let record: Option<String> = self
             .lock()
@@ -564,9 +594,13 @@ impl Db {
                 |row| row.get(0),
             )
             .optional()?;
-        Ok(record
+        let mut settings: Option<DeviceSettings> = record
             .map(|record| serde_json::from_str(&record))
-            .transpose()?)
+            .transpose()?;
+        if let Some(settings) = &mut settings {
+            settings.normalize_tool_updates();
+        }
+        Ok(settings)
     }
 
     /// Whether the device's stored settings name `field`. A row stored by a
@@ -789,12 +823,27 @@ impl Db {
     /// Stores a held agent's record.
     pub fn put_held(&self, agent: AgentId, record: &impl Serialize) -> Result<(), RecordError> {
         let record = serde_json::to_string(record)?;
-        self.lock().execute(
-            "INSERT INTO held (agent, record) VALUES (?1, ?2)
-             ON CONFLICT (agent) DO UPDATE SET record = excluded.record",
-            params![agent.to_string(), record],
-        )?;
+        put_held(&self.lock(), agent, &record)?;
         Ok(())
+    }
+
+    /// Stores each of `agents`' records, as JSON, and how far each of
+    /// `holders` was read, in one transaction: while agents work this runs
+    /// every second, and a commit costs far more than the rows in it.
+    pub fn put_progress(
+        &self,
+        agents: &[(AgentId, String)],
+        holders: &[HolderRead],
+    ) -> rusqlite::Result<()> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        for (agent, record) in agents {
+            put_held(&tx, *agent, record)?;
+        }
+        for holder in holders {
+            put_holder_read(&tx, holder)?;
+        }
+        tx.commit()
     }
 
     /// Forgets a held agent, with the timeline items it kept from other
@@ -1138,23 +1187,6 @@ impl Db {
             "INSERT INTO holders (session, record, last_seq) VALUES (?1, ?2, 0)
              ON CONFLICT (session) DO UPDATE SET record = excluded.record",
             params![session.to_string(), record],
-        )?;
-        Ok(())
-    }
-
-    /// Records the last seq read from a holder, and the seq of the line
-    /// that started the turn still open, if one is.
-    pub fn set_holder_seq(
-        &self,
-        session: SessionId,
-        last_seq: u64,
-        checkpoint: Option<u64>,
-    ) -> rusqlite::Result<()> {
-        let last_seq = i64::try_from(last_seq).unwrap_or(i64::MAX);
-        let checkpoint = checkpoint.and_then(|seq| i64::try_from(seq).ok());
-        self.lock().execute(
-            "UPDATE holders SET last_seq = ?2, checkpoint = ?3 WHERE session = ?1",
-            params![session.to_string(), last_seq, checkpoint],
         )?;
         Ok(())
     }
@@ -2798,6 +2830,35 @@ mod tests {
         assert!(!db.settings_name(device, "claude_artifacts").unwrap());
     }
 
+    #[test]
+    fn a_row_from_before_the_update_modes_updates_clis_by_itself() {
+        use maxhq_protocol::clis::CliUpdateMode;
+        use maxhq_protocol::model::Tool;
+
+        let db = Db::open_in_memory().unwrap();
+        let device = DeviceId::derive("d");
+        let mut older = serde_json::to_value(settings(device)).unwrap();
+        let row = older.as_object_mut().unwrap();
+        row.remove("cli_updates");
+        row.insert("tool_updates".into(), serde_json::json!([]));
+        db.lock()
+            .execute(
+                "INSERT INTO device_settings (device, record) VALUES (?1, ?2)",
+                params![device.to_string(), older.to_string()],
+            )
+            .unwrap();
+        let mut read = db.device_settings(device).unwrap().unwrap();
+        assert_eq!(read.cli_updates.claude, CliUpdateMode::Automatic);
+        assert_eq!(read.tool_updates, [Tool::Claude, Tool::Codex]);
+
+        // Once you turn one off, it stays off.
+        read.cli_updates.codex = CliUpdateMode::Off;
+        db.set_device_settings(&read).unwrap();
+        let read = db.device_settings(device).unwrap().unwrap();
+        assert_eq!(read.cli_updates.codex, CliUpdateMode::Off);
+        assert_eq!(read.tool_updates, [Tool::Claude]);
+    }
+
     /// Settings that differ from the defaults here and there.
     fn settings(device: DeviceId) -> DeviceSettings {
         DeviceSettings {
@@ -2814,7 +2875,7 @@ mod tests {
             claude_compact_at: maxhq_protocol::model::DEFAULT_COMPACT_AT,
             codex_compact_at: maxhq_protocol::model::DEFAULT_COMPACT_AT,
             placement: Default::default(),
-            tool_updates: Vec::new(),
+            tool_updates: maxhq_protocol::clis::CliUpdates::default().ticked(),
             cursor_usage: false,
             keep_awake: Default::default(),
             test_hosts: Default::default(),
@@ -2848,6 +2909,7 @@ mod tests {
             gitlab_containers: Default::default(),
             saved_files: Default::default(),
             checkout_folder: None,
+            cli_updates: Default::default(),
         }
     }
 
@@ -2950,10 +3012,18 @@ mod tests {
             checkpoint,
         };
         assert_eq!(db.holders::<u32>().unwrap(), [row(7, 0, None)]);
-        db.set_holder_seq(session, 42, Some(30)).unwrap();
+        let read = |last_seq, checkpoint| HolderRead {
+            session,
+            last_seq,
+            checkpoint,
+        };
+        let (one, two) = (AgentId::generate(), AgentId::generate());
+        let agents = [(one, "\"one\"".to_owned()), (two, "\"two\"".to_owned())];
+        db.put_progress(&agents, &[read(42, Some(30))]).unwrap();
+        assert_eq!(db.held::<String>().unwrap().len(), 2);
         db.put_holder(session, &8_u32).unwrap();
         assert_eq!(db.holders::<u32>().unwrap(), [row(8, 42, Some(30))]);
-        db.set_holder_seq(session, 50, None).unwrap();
+        db.put_progress(&[], &[read(50, None)]).unwrap();
         assert_eq!(db.holders::<u32>().unwrap(), [row(8, 50, None)]);
         assert!(db.has_holder(session).unwrap());
         db.remove_holder(session).unwrap();

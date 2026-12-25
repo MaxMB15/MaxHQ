@@ -99,6 +99,16 @@ pub fn continue_message(cut: &[TimelineItem]) -> String {
 pub const LIMIT_MESSAGE: &str = "Your last turn stopped at the usage limit, which has reset now. \
                                  Carry on from where you were.";
 
+/// The message an agent gets when you switched it partway through a turn,
+/// which stopped the turn, and asked it to go on. Like
+/// [`continue_message`], it names each cut-off tool.
+pub fn switched_message(cut: &[TimelineItem]) -> String {
+    explain(
+        "The user stopped your turn to change how you run, and wants you to go on.",
+        cut,
+    )
+}
+
 /// Why an agent's device or container went down before it came back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Downtime {

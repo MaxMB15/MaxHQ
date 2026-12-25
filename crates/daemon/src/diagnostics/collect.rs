@@ -13,6 +13,7 @@
 //! holder's.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -54,8 +55,9 @@ pub struct ProcessSample {
     /// When it started, in milliseconds since 1970.
     pub start_time_ms: u64,
     /// Its command line with credentials taken out, cut to
-    /// [`MAX_PROCESS_COMMAND_BYTES`].
-    pub command: String,
+    /// [`MAX_PROCESS_COMMAND_BYTES`]. Every sample of a process shares it,
+    /// since history keeps hundreds and it's most of what one holds.
+    pub command: Arc<str>,
     /// Its CPU, in percent of one CPU.
     pub cpu_percent: f32,
     /// Its resident memory, in bytes.
@@ -67,7 +69,8 @@ pub struct ProcessSample {
 }
 
 impl ProcessSample {
-    /// Roughly what keeping it in history costs.
+    /// The most that keeping it in history costs, as if no other sample
+    /// shared its command.
     pub fn estimated_history_bytes(&self) -> usize {
         std::mem::size_of::<Self>().saturating_add(self.command.len())
     }
@@ -118,6 +121,9 @@ pub struct Collector {
     /// holder it descends from. One that leaves the tree still counts for
     /// that holder while it runs.
     known: HashMap<(u32, u64), u32>,
+    /// The command line of each process in the last sample, by pid and
+    /// start time, for the next one to share.
+    commands: HashMap<(u32, u64), Arc<str>>,
 }
 
 impl Default for Collector {
@@ -133,6 +139,7 @@ impl Collector {
             system: System::new(),
             cpu_baseline_refreshed_at: None,
             known: HashMap::new(),
+            commands: HashMap::new(),
         }
     }
 
@@ -234,12 +241,19 @@ impl Collector {
                 } else {
                     masked_args(details.cmd().iter().map(|part| part.to_string_lossy()))
                 };
+                let command = truncate_utf8(command, MAX_PROCESS_COMMAND_BYTES);
+                let start_time_ms = process.start_time().saturating_mul(1_000);
+                // A process that ran another program since has a new one.
+                let command = match self.commands.get(&(pid, start_time_ms)) {
+                    Some(last) if **last == *command => last.clone(),
+                    _ => command.into(),
+                };
                 Some(ProcessSample {
                     pid,
                     ppid: process.parent().map(Pid::as_u32).unwrap_or(0),
                     root,
-                    start_time_ms: process.start_time().saturating_mul(1_000),
-                    command: truncate_utf8(command, MAX_PROCESS_COMMAND_BYTES),
+                    start_time_ms,
+                    command,
                     cpu_percent: process.cpu_usage(),
                     resident_bytes: details.memory(),
                     detached: detached.contains(&pid),
@@ -247,6 +261,15 @@ impl Collector {
             })
             .collect::<Vec<_>>();
         drop(process_details);
+        self.commands = processes
+            .iter()
+            .map(|process| {
+                (
+                    (process.pid, process.start_time_ms),
+                    process.command.clone(),
+                )
+            })
+            .collect();
         processes.sort_by_key(|process| process.pid);
         Sample {
             sampled_at_ms: unix_time_ms(),
@@ -600,5 +623,13 @@ mod tests {
         assert_eq!(mine.root, me);
         assert!(mine.resident_bytes > 0);
         assert_eq!(sample.roots.len(), 1);
+
+        let next = collector.sample(&sample.roots);
+        let again = next.processes.iter().find(|process| process.pid == me);
+        let again = again.expect("the test process is still in its own sample");
+        assert!(
+            Arc::ptr_eq(&mine.command, &again.command),
+            "both samples share the command line"
+        );
     }
 }

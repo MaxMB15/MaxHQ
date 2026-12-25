@@ -33,6 +33,7 @@ use maxhq_core::forge::{Forge, RepoRef};
 use maxhq_core::git::{find_checkout, main_checkout, Checkout};
 use maxhq_core::names;
 use maxhq_core::store::Store;
+use maxhq_protocol::clis::CliUpdates;
 use maxhq_protocol::ids::{AccountId, AgentId, InstanceId, ProjectId, WorkspaceId};
 use maxhq_protocol::model::{
     Account, Activity, Agent, AgentLink, CloneProgress, Control, Device, DeviceSettings, Inbox,
@@ -1154,6 +1155,7 @@ impl Hub {
 /// The settings a device starts with: Auto on a Mac and Full access
 /// everywhere else.
 pub fn default_settings(device: &Device) -> DeviceSettings {
+    let cli_updates = CliUpdates::default();
     DeviceSettings {
         device: device.id,
         default_permission: if device.os == "macos" {
@@ -1172,7 +1174,7 @@ pub fn default_settings(device: &Device) -> DeviceSettings {
         claude_compact_at: maxhq_protocol::model::DEFAULT_COMPACT_AT,
         codex_compact_at: maxhq_protocol::model::DEFAULT_COMPACT_AT,
         placement: Default::default(),
-        tool_updates: Vec::new(),
+        tool_updates: cli_updates.ticked(),
         cursor_usage: false,
         keep_awake: Default::default(),
         test_hosts: Default::default(),
@@ -1206,6 +1208,7 @@ pub fn default_settings(device: &Device) -> DeviceSettings {
         gitlab_containers: Default::default(),
         saved_files: Default::default(),
         checkout_folder: None,
+        cli_updates,
     }
 }
 
@@ -1633,6 +1636,8 @@ mod tests {
             update: None,
             worktree: None,
             ended_with: None,
+            cli: None,
+            queued_switch: None,
         })
     }
 
@@ -1941,6 +1946,7 @@ mod tests {
             origin: None,
             model_server: None,
             reset_notice: None,
+            models_version: None,
         });
         let listed = vec![ModelChoice {
             id: "gpt-6.1-sol".into(),
@@ -2018,6 +2024,7 @@ mod tests {
                 origin: None,
                 model_server: None,
                 reset_notice: None,
+                models_version: None,
             }),
         }
     }

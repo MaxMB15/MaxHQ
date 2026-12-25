@@ -54,6 +54,7 @@ use crate::skills::{
     SkillLock, SkillProposal, SkillSource, SourceKind, SourceTrust, TreeHash,
 };
 use crate::state::{Delta, Seq, Snapshot, ToolKind, ToolPlace};
+use crate::switching::SwitchAsk;
 use crate::tasks::{HookAddress, Run, Task, TaskDelivery, TaskTarget, Trigger};
 use crate::terminal::TerminalKind;
 use crate::time::Timestamp;
@@ -571,6 +572,18 @@ pub enum ClientMessage {
         /// on to the CLI.
         #[serde(default)]
         effort: Option<String>,
+    },
+    /// Queues a change of a lead agent's model, effort level or CLI for when
+    /// its turn ends, takes one back, or makes it now. `maxd` keeps it as
+    /// [`crate::model::Agent::queued_switch`]. Only the app and phones may
+    /// ask. Since [`QUEUED_SWITCH_SINCE`].
+    SwitchAgent {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The agent to change.
+        agent: AgentId,
+        /// What to do.
+        ask: SwitchAsk,
     },
     /// Ends an agent's process. The conversation stays and can be resumed.
     StopAgent {
@@ -1409,6 +1422,27 @@ pub enum ClientMessage {
         key: IdempotencyKey,
         /// The CLIs to update.
         tools: Vec<ToolTarget>,
+    },
+    /// Looks up the latest version of each agent CLI now, rather than at
+    /// the next regular check, and what's installed. Both show in
+    /// [`crate::state::DeviceTools`]. The outcome is
+    /// [`ActionOutcome::Done`] once it looked, or a refusal. Since
+    /// [`CLI_UPDATES_SINCE`].
+    CheckTools {
+        /// Matches the result.
+        key: IdempotencyKey,
+    },
+    /// Puts an agent CLI back on [`crate::state::ToolInfo::previous`], and
+    /// has automatic updates leave out the version it was on, as
+    /// [`crate::clis::CliUpdates::skipped`] says. Its progress shows in
+    /// [`crate::state::DeviceTools`]. The outcome is
+    /// [`ActionOutcome::Done`] once it started, or a refusal. Since
+    /// [`CLI_UPDATES_SINCE`].
+    RollBackTool {
+        /// Matches the result.
+        key: IdempotencyKey,
+        /// The CLI to put back.
+        target: ToolTarget,
     },
     /// Reads the device's free CPU and memory. The outcome is
     /// [`ActionOutcome::Load`].
@@ -2995,6 +3029,7 @@ impl ClientMessage {
             }
             Self::Watching { .. } => WATCHING_SINCE,
             Self::RestartCli { .. } => RESTART_CLI_SINCE,
+            Self::CheckTools { .. } | Self::RollBackTool { .. } => CLI_UPDATES_SINCE,
             Self::ClearRunaway { .. } => CLEAR_RUNAWAY_SINCE,
             Self::UpdateDeviceSettings { changes, .. } => changes
                 .iter()
@@ -3039,6 +3074,7 @@ impl ClientMessage {
                 ..
             } => AGENT_LIMITS_SINCE,
             Self::SetEffort { .. } => EFFORT_SINCE,
+            Self::SwitchAgent { .. } => QUEUED_SWITCH_SINCE,
             Self::Answer {
                 answer: AttentionAnswer::Dismiss,
                 ..
@@ -3174,6 +3210,7 @@ impl ClientMessage {
             | Self::SetPermission { key, .. }
             | Self::SetModel { key, .. }
             | Self::SetEffort { key, .. }
+            | Self::SwitchAgent { key, .. }
             | Self::StopAgent { key, .. }
             | Self::DeleteAgent { key, .. }
             | Self::RenameAgent { key, .. }
@@ -3237,6 +3274,8 @@ impl ClientMessage {
             | Self::CloneRemove { key, .. }
             | Self::InstallUpdate { key, .. }
             | Self::UpdateTools { key, .. }
+            | Self::CheckTools { key }
+            | Self::RollBackTool { key, .. }
             | Self::ReadLoad { key }
             | Self::ReadDiagnostics { key, .. }
             | Self::AuthKey { key, .. }
@@ -3423,7 +3462,8 @@ pub struct SignedRelease {
     pub signature: String,
 }
 
-/// One CLI in one place, for [`ClientMessage::UpdateTools`].
+/// One CLI in one place, for [`ClientMessage::UpdateTools`] and
+/// [`ClientMessage::RollBackTool`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ToolTarget {
     /// Which CLI.
@@ -4330,6 +4370,27 @@ pub const CONTAINER_WORK_SINCE: u32 = 115;
 /// [`crate::model::DeviceSettings::checkout_folder`]. To an older one the
 /// move is refused, as it was. Since protocol 116.
 pub const MOVE_MAKES_SINCE: u32 = 116;
+
+/// The first protocol whose `maxd` keeps its agent CLIs current by itself,
+/// as [`crate::model::DeviceSettings::cli_updates`] says. It takes
+/// [`ClientMessage::CheckTools`] and [`ClientMessage::RollBackTool`], says
+/// more of each CLI in [`crate::state::ToolInfo::previous`],
+/// [`crate::state::ToolInfo::others`] and
+/// [`crate::state::ToolInfo::checked_at`], names the version an agent's CLI
+/// runs in [`crate::model::Agent::cli`] and the one an account's models came
+/// from in [`crate::model::Account::models_version`], and logs
+/// [`crate::notices::NoticeKind::CliUpdate`]. To an older `maxd` the app
+/// sends only [`crate::model::DeviceSettings::tool_updates`], and an older
+/// client gets no such notice from the log. Since protocol 117.
+pub const CLI_UPDATES_SINCE: u32 = 117;
+
+/// The first protocol whose `maxd` keeps a change of an agent's model,
+/// effort level or CLI until its turn ends, with
+/// [`ClientMessage::SwitchAgent`], and shows it as
+/// [`crate::model::Agent::queued_switch`]. An older one takes a change
+/// during a turn as its CLI does, so the app then sends
+/// [`ClientMessage::SetModel`] and [`ClientMessage::SetEffort`] as before.
+pub const QUEUED_SWITCH_SINCE: u32 = 118;
 
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -5657,6 +5718,36 @@ mod tests {
     }
 
     #[test]
+    fn a_queued_switch_skips_an_older_maxd() {
+        use crate::switching::SwitchChange;
+
+        let ask = |ask| ClientMessage::SwitchAgent {
+            key: key(),
+            agent: agent(),
+            ask,
+        };
+        let queue = ask(SwitchAsk::Queue {
+            change: SwitchChange::Model {
+                model: Some("opus".into()),
+                account: None,
+            },
+        });
+        let wire = round_trip(&queue);
+        assert_eq!(wire["type"], "switch_agent");
+        assert_eq!(wire["ask"]["ask"], "queue");
+        assert_eq!(wire["ask"]["change"]["change"], "model");
+        assert_eq!(wire["ask"]["change"]["model"], "opus");
+        assert_eq!(queue.since(), QUEUED_SWITCH_SINCE);
+        assert!(!queue.reaches(Some(QUEUED_SWITCH_SINCE - 1)));
+        assert_eq!(queue.action_key(), Some(key()));
+        let restart = SwitchChange::Restart { on: true };
+        round_trip(&ask(SwitchAsk::Queue { change: restart }));
+        round_trip(&ask(SwitchAsk::Cancel));
+        let now = round_trip(&ask(SwitchAsk::Now { go_on: true }));
+        assert_eq!(now["ask"]["go_on"], true);
+    }
+
+    #[test]
     fn a_message_with_a_visual_pill_skips_an_older_maxd() {
         let visual = InlineRef::Visual {
             attachment: "0199a7c2-0000-7000-8000-00000000000a".parse().unwrap(),
@@ -6197,6 +6288,7 @@ mod tests {
                         gitlab_containers: Default::default(),
                         saved_files: Default::default(),
                         checkout_folder: None,
+                        cli_updates: Default::default(),
                     }),
                 },
             ),
@@ -7991,7 +8083,8 @@ mod tests {
             claude_compact_at: crate::model::DEFAULT_COMPACT_AT,
             codex_compact_at: crate::model::DEFAULT_COMPACT_AT,
             placement: Default::default(),
-            tool_updates: Vec::new(),
+            // As the default modes have them.
+            tool_updates: vec![Tool::Claude, Tool::Codex],
             cursor_usage: false,
             keep_awake: Default::default(),
             test_hosts: Default::default(),
@@ -8025,6 +8118,7 @@ mod tests {
             gitlab_containers: Default::default(),
             saved_files: Default::default(),
             checkout_folder: None,
+            cli_updates: Default::default(),
         };
         assert_eq!(old.changes_from(Some(&old)), []);
         let new = DeviceSettings {

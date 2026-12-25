@@ -65,7 +65,7 @@ use serde::{Deserialize, Serialize};
 pub use crate::client::{Connection, Events, Writer};
 pub use crate::end::Ended;
 pub use crate::error::{ConnectError, SpawnError, WriteError};
-pub use crate::find::{Ensured, Found};
+pub use crate::find::{Ensured, Found, Proven};
 pub use crate::holder::run_holder;
 pub use crate::scope::unit_name;
 pub use crate::secret::Secret;
@@ -458,6 +458,14 @@ impl Holds {
     /// having seen the end yet.
     pub fn list(&self) -> io::Result<Vec<SessionId>> {
         files::list(&self.dirs.sessions)
+    }
+
+    /// Every session with a running holder, and the holder's process ID,
+    /// for a caller that looks again and again. It asks a holder to prove
+    /// itself only the first time, as [`Holds::find`] does, and `proven`
+    /// remembers that it did.
+    pub async fn running(&self, proven: &mut Proven) -> io::Result<Vec<(SessionId, u32)>> {
+        find::running(self, proven).await
     }
 
     /// Deletes the files of each session `keep` turns down whose holder has

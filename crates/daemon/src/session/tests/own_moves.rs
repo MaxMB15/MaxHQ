@@ -71,6 +71,9 @@ impl Harness {
             method: "native".into(),
             update: ToolUpdate::Never,
             state: maxhq_protocol::state::ToolState::Idle,
+            previous: None,
+            others: Vec::new(),
+            checked_at: None,
         });
         self.keep(Entity::DeviceTools(DeviceTools {
             device: self.host.id,

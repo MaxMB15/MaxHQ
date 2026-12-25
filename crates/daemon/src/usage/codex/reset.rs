@@ -236,6 +236,7 @@ fn refused(reason: &str) -> ActionOutcome {
 mod tests {
     use super::super::app_server::tests::FakeHome;
     use super::*;
+    use crate::testing::settles;
     use maxhq_protocol::model::Account;
     use maxhq_protocol::state::Change;
 
@@ -262,6 +263,7 @@ mod tests {
                 origin: None,
                 model_server: None,
                 reset_notice: None,
+                models_version: None,
             }),
         }]);
         (hub, fake, id)
@@ -496,17 +498,12 @@ mod tests {
             }
         });
         // Wait until the first one's request is out.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while !methods(&fake)
-            .iter()
-            .any(|method| method.ends_with("consume"))
-        {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the spend never went out"
-            );
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
+        let sent = || {
+            methods(&fake)
+                .iter()
+                .any(|method| method.ends_with("consume"))
+        };
+        assert!(settles(sent).await, "the spend never went out");
 
         let second = spend(&hub, &fake, IdempotencyKey::generate(), id).await;
         assert_eq!(second, refused(BUSY));

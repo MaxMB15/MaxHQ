@@ -241,6 +241,7 @@ describe("settingsWhy", () => {
 			containerTokens: offline,
 			savedFiles: offline,
 			checkouts: offline,
+			clis: offline,
 		});
 	});
 
@@ -274,6 +275,7 @@ describe("settingsWhy", () => {
 			containerTokens: null,
 			savedFiles: null,
 			checkouts: null,
+			clis: null,
 		});
 	});
 

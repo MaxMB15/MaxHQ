@@ -12,13 +12,14 @@
 //! The two are told apart by age: a holder that hasn't taken the lock long
 //! after the spawn gave up on it never will.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, OpenOptions, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
+use maxhq_os::proc;
 use maxhq_protocol::ids::SessionId;
 use tokio::time::Instant;
 
@@ -197,6 +198,42 @@ pub(crate) async fn find(holds: &Holds, session: SessionId) -> io::Result<Found>
         Look::Found(found) => Ok(found),
         Look::AskHolder => ask(&dir, session).await,
     }
+}
+
+/// The holders a caller found running before. Each one proved it's its
+/// session's own, and that holds for as long as its process runs, so
+/// [`Holds::running`] asks it no more.
+#[derive(Debug, Default)]
+pub struct Proven(HashMap<SessionId, Process>);
+
+/// A holder's process: its ID and when it started, which tells it from a
+/// later one with that ID.
+type Process = (u32, u64);
+
+pub(crate) async fn running(
+    holds: &Holds,
+    proven: &mut Proven,
+) -> io::Result<Vec<(SessionId, u32)>> {
+    let sessions = files::sessions(&holds.dirs.sessions)?;
+    proven.0.retain(|session, (pid, started)| {
+        sessions.binary_search(session).is_ok() && proc::started(*pid) == Some(*started)
+    });
+    let mut running = Vec::with_capacity(sessions.len());
+    for session in sessions {
+        if let Some((pid, _)) = proven.0.get(&session) {
+            running.push((session, *pid));
+            continue;
+        }
+        // One that can't be read or asked now gets another look next time.
+        let Ok(Found::Live { holder_pid }) = find(holds, session).await else {
+            continue;
+        };
+        if let Some(started) = proc::started(holder_pid) {
+            proven.0.insert(session, (holder_pid, started));
+        }
+        running.push((session, holder_pid));
+    }
+    Ok(running)
 }
 
 /// Asks the holder in `dir` to prove it's the session's own.

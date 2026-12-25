@@ -56,6 +56,9 @@ impl Manager {
             self.wait_for(lead, Later::Dispatch(target, Box::new(action)));
             return;
         }
+        let Some(action) = self.behind_switch(lead, action) else {
+            return;
+        };
         let Some(held) = self.held.get(&lead) else {
             self.result(key, ActionOutcome::UnknownAgent, Written::default());
             return;
@@ -378,6 +381,9 @@ impl Manager {
             self.hub.set_usage(account, usage);
         }
         for (account, models) in fx.models {
+            if let Some(hold) = self.holds.get_mut(&session) {
+                hold.models.clone_from(&models);
+            }
             self.hub.set_models(account, models);
         }
         for (agent, commands) in fx.commands {
@@ -776,6 +782,7 @@ impl Manager {
             self.forget_env_card(held.workflow_env.take());
         }
         self.forget_task_cards(lead);
+        self.switches.forget(lead);
         self.dirty.remove(&lead);
         self.forget_restricted(lead);
         self.agent_tools.notes.remove(&lead);
@@ -872,6 +879,8 @@ impl Manager {
                     }
                 }
                 Internal::Reload(lead) => self.reloaded(lead, ok),
+                Internal::Switch => self.switch_answered(key, &outcome),
+                Internal::PullBack => self.pulled_back(key, ok),
             }
             return;
         }
@@ -900,7 +909,7 @@ impl Manager {
     }
 
     /// Records what a confirmed action changed on the agent.
-    fn record_after(&mut self, lead: AgentId, after: After) {
+    pub(super) fn record_after(&mut self, lead: AgentId, after: After) {
         let Some(held) = self.held.get_mut(&lead) else {
             return;
         };

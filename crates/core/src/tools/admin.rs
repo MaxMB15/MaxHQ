@@ -337,6 +337,7 @@ fn setting(change: &DeviceSettingChange) -> Risk {
         | S::WorkspaceNetwork { .. }
         | S::WorkspacePool { .. }
         | S::ToolUpdates { .. }
+        | S::CliUpdates { .. }
         | S::TestHosts { .. }
         | S::SkillLibrary { .. }
         | S::ShellIntegration { .. }
@@ -535,6 +536,12 @@ pub fn settings_now(
     changes
         .iter()
         .filter_map(|change| {
+            // Ticks can't say which mode a CLI had, so its mode goes back.
+            if matches!(change, DeviceSettingChange::ToolUpdates { .. }) {
+                return Some(DeviceSettingChange::CliUpdates {
+                    value: settings.cli_updates.clone(),
+                });
+            }
             let field = std::mem::discriminant(change);
             all.iter()
                 .find(|now| std::mem::discriminant(*now) == field)
@@ -1062,6 +1069,7 @@ fn project_changes(args: &Map<String, Value>) -> Result<Vec<ProjectSettingChange
 mod tests {
     use super::*;
 
+    use maxhq_protocol::clis::CliUpdateMode;
     use maxhq_protocol::ids::{ProjectId, TaskId, WorkspaceId};
     use maxhq_protocol::local_models::KvCacheType;
     use maxhq_protocol::model::KeepAwake;
@@ -1638,6 +1646,17 @@ mod tests {
             settings_now(&settings, &changes),
             [DeviceSettingChange::ChatGapMinutes { value: 30 }]
         );
+    }
+
+    #[test]
+    fn undoing_a_tick_puts_the_mode_back() {
+        let settings = settings();
+        let unticked = vec![DeviceSettingChange::ToolUpdates { value: Vec::new() }];
+        let back = settings_now(&settings, &unticked);
+        let mut after = changed(&settings, &unticked);
+        assert_eq!(after.cli_updates.claude, CliUpdateMode::Off);
+        after = changed(&after, &back);
+        assert_eq!(after.cli_updates, settings.cli_updates);
     }
 
     #[test]

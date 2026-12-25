@@ -110,6 +110,7 @@ impl Login {
             origin: None,
             model_server: None,
             reset_notice: None,
+            models_version: None,
         };
         Self { config, account }
     }

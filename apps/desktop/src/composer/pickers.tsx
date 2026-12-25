@@ -3,7 +3,8 @@
 
 // The footer's model and permission pickers. The labels are the same for
 // every vendor, and a change applies from the agent's next message. A
-// model of another vendor moves the agent there. The agent view's header
+// model of another vendor moves the agent there. A model picked while a turn
+// runs waits for its end: the menu marks it and offers to switch now. The agent view's header
 // draws the model picker too, as a smaller chip that opens downward. In a
 // narrow footer the permission picker folds to its icon and the model's
 // name gets cut short, and their tooltips and accessible names keep the
@@ -37,6 +38,7 @@ import {
 	runningMode,
 } from "@maxhq/shared/agent-view/controls";
 import { filterModels, showsModelSearch } from "@maxhq/shared/agent-view/model-search";
+import type { QueuedModel, SwitchAction, SwitchLook } from "@maxhq/shared/agent-view/switching";
 import type {
 	Account,
 	AccountId,
@@ -44,6 +46,7 @@ import type {
 	AgentPermission,
 	ModelChoice,
 	PermissionMode,
+	SwitchAsk,
 	Vendor,
 } from "@maxhq/shared/bindings";
 import { MENU_ITEM, MENU_POPUP } from "@/components/ui/menu";
@@ -257,6 +260,32 @@ export const Tick = () => {
 
 export const GROUP_LABEL = "px-2 pt-[5px] pb-1 text-[11px] text-muted-foreground";
 
+/** What you can do about a queued switch, as items of a menu. */
+export const SwitchItems = ({
+	actions,
+	onAsk,
+}: {
+	actions: readonly SwitchAction[];
+	onAsk: (ask: SwitchAsk) => void;
+}) => (
+	<>
+		{actions.map((action) => (
+			<Menu.Item key={action.id} className={MENU_ITEM} onClick={() => onAsk(action.ask)}>
+				<span className="flex flex-1 flex-col gap-px">
+					<span className="text-[12.5px] font-[550]">{action.label}</span>
+					<span className="text-[11px] text-muted-foreground">{action.detail}</span>
+				</span>
+			</Menu.Item>
+		))}
+	</>
+);
+
+/** What a model picked for later says beside it, such as "After this turn". */
+const QueuedTag = ({ queued, model }: { queued: QueuedModel | null; model: string }) =>
+	queued?.model === model ? (
+		<span className="shrink-0 text-[11px] font-[550] text-primary">{queued.tag}</span>
+	) : null;
+
 /**
  * A model under another account, which moves the agent there. A local
  * account's models name their server, such as "Move to Local, This Mac",
@@ -266,12 +295,15 @@ const MoveGroup = ({
 	move,
 	models,
 	local,
+	queued,
 	onPick,
 }: {
 	move: Move;
 	/** The models it lists, `moveModels` or those a search left. */
 	models: readonly Pick<ModelChoice, "id" | "label">[];
 	local: LocalMenu | undefined;
+	/** The model of this account picked for later, or null. */
+	queued: QueuedModel | null;
 	onPick: (model: string, account: AccountId) => void;
 }) => {
 	useI18n();
@@ -299,6 +331,7 @@ const MoveGroup = ({
 				>
 					<Icon aria-hidden className="size-3 text-muted-foreground" strokeWidth={2.4} />
 					<span className="flex-1 text-[12.5px] font-[550]">{choice.label}</span>
+					<QueuedTag queued={queued} model={choice.id} />
 					{kind === "local" && (
 						<TagPill tag={local?.tag(move.account, choice.id) ?? null} />
 					)}
@@ -335,7 +368,8 @@ const SetupItem = ({ onSetup, apart }: { onSetup: () => void; apart: boolean }) 
  * a last item that opens the Local models settings. Past a dozen models in
  * all, as `showsModelSearch` says, a search field narrows every group to
  * the models whose name or ID has each word typed, as `filterModels` says,
- * and leaves out a group with none.
+ * and leaves out a group with none. `queued` marks the model picked for
+ * later, and `switching` lists what you can do about it over the models.
  */
 export const ModelPicker = ({
 	kind,
@@ -346,8 +380,11 @@ export const ModelPicker = ({
 	place = "footer",
 	folded = false,
 	local,
+	queued = null,
+	switching = null,
 	opens,
 	onPick,
+	onSwitch,
 }: {
 	kind: AgentKind;
 	model: string | null;
@@ -357,8 +394,11 @@ export const ModelPicker = ({
 	place?: PickerPlace;
 	folded?: boolean;
 	local?: LocalMenu;
+	queued?: QueuedModel | null;
+	switching?: SwitchLook | null;
 	opens?: PickerOpen;
 	onPick?: (model: string, account?: AccountId) => void;
+	onSwitch?: (ask: SwitchAsk) => void;
 }) => {
 	useI18n();
 	const [query, setQuery] = useState("");
@@ -452,11 +492,21 @@ export const ModelPicker = ({
 					: null
 			}
 		>
+			{switching && onSwitch && (
+				<>
+					<Menu.Group>
+						<Menu.GroupLabel className={GROUP_LABEL}>{switching.text}</Menu.GroupLabel>
+						<SwitchItems actions={switching.actions} onAsk={onSwitch} />
+					</Menu.Group>
+					{!none && <Menu.Separator className="mx-1 my-[5px] h-px bg-border" />}
+				</>
+			)}
 			{ownShown.length > 0 && (
 				<Menu.RadioGroup
 					value={current}
 					onValueChange={(value: string) => {
-						if (value !== current) onPick(value);
+						// The one it runs takes back a model picked for later.
+						if (value !== current || queued !== null) onPick(value);
 					}}
 				>
 					<Menu.GroupLabel className={GROUP_LABEL}>
@@ -470,10 +520,19 @@ export const ModelPicker = ({
 						)}
 					</Menu.GroupLabel>
 					{ownShown.map((choice) => (
-						<Menu.RadioItem key={choice.id} value={choice.id} className={MENU_ITEM}>
+						<Menu.RadioItem
+							key={choice.id}
+							value={choice.id}
+							closeOnClick
+							className={MENU_ITEM}
+						>
 							<span className="flex-1 text-[12.5px] font-[550] [[data-checked]_&]:font-semibold">
 								{choice.label}
 							</span>
+							<QueuedTag
+								queued={queued?.account === null ? queued : null}
+								model={choice.id}
+							/>
 							{choice.default && (
 								<span className="text-[11px] text-muted-foreground">
 									{translate("Default")}
@@ -490,7 +549,13 @@ export const ModelPicker = ({
 					{(ownShown.length > 0 || at > 0) && (
 						<Menu.Separator className="mx-1 my-[5px] h-px bg-border" />
 					)}
-					<MoveGroup move={move} models={models} local={local} onPick={onPick} />
+					<MoveGroup
+						move={move}
+						models={models}
+						local={local}
+						queued={queued?.account === move.account.id ? queued : null}
+						onPick={onPick}
+					/>
 				</Fragment>
 			))}
 			{setup && <SetupItem onSetup={setup} apart={!none} />}

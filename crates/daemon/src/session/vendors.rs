@@ -277,6 +277,13 @@ pub fn takes_effort(vendor: Vendor) -> bool {
     matches!(vendor, Vendor::Claude | Vendor::Codex)
 }
 
+/// Whether `vendor`'s CLI takes a new model partway through a turn, from
+/// the turn's next step on. The others take it with the next turn, whatever
+/// they're told.
+pub fn takes_model_mid_turn(vendor: Vendor) -> bool {
+    matches!(vendor, Vendor::Claude)
+}
+
 /// Whether `vendor`'s CLI speaks the Agent Client Protocol.
 pub fn speaks_acp(vendor: Vendor) -> bool {
     match vendor {

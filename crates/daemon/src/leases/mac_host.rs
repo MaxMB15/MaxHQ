@@ -490,13 +490,13 @@ impl MacHost {
         let agent = self.agent(false).await?;
         let session = agent_device::session(on.lease);
         let folder = self.places.state.join(APPS_DIR).join(&session);
-        let _ = std::fs::remove_dir_all(&folder);
+        let _ = tokio::fs::remove_dir_all(&folder).await;
         let copy = folder.join(name);
         let installed = match copy_app(source, &copy, CHANGE_WAIT).await {
             Ok(()) => agent.install_app(&target(on), &session, &copy).await,
             Err(error) => Err(error),
         };
-        let _ = std::fs::remove_dir_all(&folder);
+        let _ = tokio::fs::remove_dir_all(&folder).await;
         installed?;
         Ok(format!(
             "Installed {} on the Simulator.",

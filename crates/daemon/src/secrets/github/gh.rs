@@ -478,7 +478,7 @@ mod tests {
             r#"printf 'HTTP/2.0 200 OK\nEtag: "e1"\r\n\r\n'
 printf '{"args":"%s","token":"%s","prompt":"%s","notifier":"%s"}' "$*" "${GH_TOKEN-none}" "$GH_PROMPT_DISABLED" "$GH_NO_UPDATE_NOTIFIER""#,
         );
-        let gh = Gh::at(&program, Duration::from_secs(5));
+        let gh = Gh::at(&program, crate::testing::PROGRAM_WITHIN);
         let Ok(Fetched::Fresh { value, etag }) = gh.get_if_changed("/repos/o/r/pulls", None).await
         else {
             panic!("expected a fresh reply");

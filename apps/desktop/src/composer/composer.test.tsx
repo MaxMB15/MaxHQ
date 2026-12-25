@@ -11,7 +11,8 @@ import { NativeFailure } from "@/native";
 import { AUTO_CONSENT_KEY } from "@/settings/auto-consent";
 import { OBJECT_MARK as MARK, type QuoteRef } from "@maxhq/shared/pills/draft";
 import { QUOTE_MIME } from "@maxhq/shared/pills/quote";
-import { account, entities, workspace } from "@maxhq/shared/test/build";
+import { QUEUED_SWITCH_SINCE } from "@maxhq/shared/bindings";
+import { account, entities, link, workspace } from "@maxhq/shared/test/build";
 
 import { attachFailure, intakeFailure } from "./failure";
 import { PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES } from "./paste";
@@ -1389,6 +1390,79 @@ describe("footer pickers", () => {
 			expect(source.setPermission).toHaveBeenCalledWith(AGENT, "accept_edits")
 		);
 		expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+	});
+
+	it("queues a model picked during a turn, and shows it over what waits behind it", async () => {
+		const claude = account({
+			id: "acc",
+			models: [
+				{ id: "opus", label: "Opus 5.5", default: true },
+				{ id: "sonnet", label: "Sonnet 5.6", default: false },
+			],
+		});
+		const working = heldAgent({ account: "acc", activity: { state: "busy" } });
+		const { source, update } = renderComposer({
+			agent: working,
+			account: claude,
+			links: [link({ id: "local", device: DEVICE, protocol: QUEUED_SWITCH_SINCE })],
+			more: entities({ workspaces: [workspace({ id: working.workspace, device: DEVICE })] }),
+			queued: [queuedMessage("maxhq-switch-1", "Then test it", 4)],
+		});
+		await findTextbox();
+		fireEvent.click(screen.getByRole("button", { name: /^Model/ }));
+		fireEvent.click(await screen.findByRole("menuitemradio", { name: /Sonnet 5\.6/ }));
+		await waitFor(() =>
+			expect(source.switchAgent).toHaveBeenCalledWith(AGENT, {
+				ask: "queue",
+				change: { change: "model", model: "sonnet" },
+			})
+		);
+		expect(source.setModel).not.toHaveBeenCalled();
+		expect(screen.queryByRole("group", { name: "Queued switch" })).not.toBeInTheDocument();
+
+		update({
+			...working,
+			queued_switch: {
+				model: "sonnet",
+				model_label: "Sonnet 5.6",
+				stops_turn: true,
+				stage: { stage: "turn" },
+			},
+		});
+		const pill = await screen.findByRole("group", { name: "Queued switch" });
+		expect(pill).toHaveTextContent("Sonnet 5.6 after this turn");
+		expect(screen.getByRole("listitem", { name: "Queued message" })).toHaveTextContent(
+			"Queued, sends after the switch"
+		);
+		fireEvent.click(within(pill).getByRole("button", { name: /Sonnet 5\.6/ }));
+		fireEvent.click(
+			await screen.findByRole("menuitem", { name: /^Switch now, then continue/ })
+		);
+		await waitFor(() =>
+			expect(source.switchAgent).toHaveBeenLastCalledWith(AGENT, { ask: "now", go_on: true })
+		);
+		fireEvent.click(within(pill).getByRole("button", { name: "Don't switch" }));
+		await waitFor(() =>
+			expect(source.switchAgent).toHaveBeenLastCalledWith(AGENT, { ask: "cancel" })
+		);
+	});
+
+	it("says why a switch failed", async () => {
+		renderComposer({
+			agent: heldAgent({
+				queued_switch: {
+					model: "sonnet",
+					model_label: "Sonnet 5.6",
+					stage: { stage: "failed", reason: "No such model." },
+				},
+			}),
+		});
+		const pill = await screen.findByRole("group", { name: "Queued switch" });
+		expect(pill).toHaveTextContent("Couldn't switch to Sonnet 5.6");
+		fireEvent.click(within(pill).getByRole("button", { name: /^Couldn't switch/ }));
+		const menu = await screen.findByRole("menu");
+		expect(menu).toHaveTextContent("No such model.");
+		expect(within(menu).getByRole("menuitem", { name: /^Try again/ })).toBeInTheDocument();
 	});
 
 	it("asks before Auto the first time, and not once you said yes", async () => {

@@ -124,13 +124,7 @@ pub(super) async fn serve(hooks: Webhooks, listener: TcpListener) {
         let Ok(permit) = open.clone().acquire_owned().await else {
             return;
         };
-        let stream = match listener.accept().await {
-            Ok((stream, _)) => stream,
-            Err(err) => {
-                tracing::debug!(%err, "a webhook connection failed");
-                continue;
-            }
-        };
+        let (stream, _) = maxhq_os::net::accept(&listener).await;
         let hooks = hooks.clone();
         tokio::spawn(async move {
             let _permit = permit;

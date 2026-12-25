@@ -24,8 +24,11 @@ use super::held::{internal_key, Handoff, Internal, Native, Server, ServerKey, Ta
 use super::requests::{guest_folder, STOPPING, UNREACHABLE};
 use super::vendors::one_process_per_agent;
 use super::{refused, Manager};
-use crate::drive::{Action, ActionKey, Effects};
+use crate::drive::{Action, ActionKey, Effects, Login};
 use crate::skills::deliver;
+
+/// Why an agent that's gone can't move.
+const NOT_HELD: &str = "MaxHQ no longer runs this agent";
 
 impl Manager {
     /// Whether a model picked under `account` moves the agent off the
@@ -49,23 +52,71 @@ impl Manager {
         if lead != agent {
             return refused("a sub-agent runs on its lead's vendor");
         }
-        let Some(held) = self.held.get(&lead) else {
+        if !self.held.contains_key(&lead) {
             return ActionOutcome::UnknownAgent;
-        };
+        }
+        match self.move_vendor(lead, account, model) {
+            Ok(running) => {
+                if running {
+                    self.revive(lead);
+                }
+                ActionOutcome::Done
+            }
+            Err(reason) => refused(reason),
+        }
+    }
+
+    /// The account a held agent may move to, with its config folder and the
+    /// login the agent gets there, or why it can't move.
+    pub(super) fn account_to(
+        &self,
+        lead: AgentId,
+        account: AccountId,
+    ) -> Result<(Account, PathBuf, Login), String> {
+        const ELSEWHERE: &str = "that account isn't on the agent's device";
         let Some(Entity::Account(to)) = self.hub.get(&EntityKey::Account(account)) else {
-            return refused("that account isn't on the agent's device");
+            return Err(ELSEWHERE.to_owned());
         };
         if to.device != self.device {
-            return refused("that account isn't on the agent's device");
+            return Err(ELSEWHERE.to_owned());
         }
         if self.is_dispatcher(lead) && !matches!(to.vendor, Vendor::Claude | Vendor::Codex) {
-            return refused(super::dispatcher::NO_DISPATCHER_ACCOUNT);
+            return Err(super::dispatcher::NO_DISPATCHER_ACCOUNT.to_owned());
         }
+        let guest = self.held.get(&lead).and_then(|held| held.guest);
+        let config_dir = match guest {
+            Some(_) => guest_folder(to.vendor, to.id),
+            None => PathBuf::from(&to.config_dir),
+        };
+        let login = self.login_for(
+            to.vendor,
+            to.id,
+            config_dir.clone(),
+            to.login,
+            guest.is_some(),
+        )?;
+        self.check_sign_in(&login, guest.is_some())?;
+        Ok((to, config_dir, login))
+    }
+
+    /// Moves a held agent to `account` between turns, and says whether its
+    /// session ran, or why it can't move. [`Self::revive`] starts the new
+    /// one.
+    pub(super) fn move_vendor(
+        &mut self,
+        lead: AgentId,
+        account: AccountId,
+        model: String,
+    ) -> Result<bool, String> {
+        let (to, config_dir, login) = self.account_to(lead, account)?;
+        let Some(held) = self.held.get(&lead) else {
+            return Err(NOT_HELD.to_owned());
+        };
         if held.guest.is_some_and(|guest| !self.link_up(guest)) {
-            return refused(UNREACHABLE);
+            return Err(UNREACHABLE.to_owned());
         }
         if self.is_stopping(lead) {
-            return refused(STOPPING);
+            return Err(STOPPING.to_owned());
         }
         if self.cut(lead).busy {
             let to_name = if to.login == LoginKind::ModelServer {
@@ -73,28 +124,11 @@ impl Manager {
             } else {
                 to.vendor.name()
             };
-            return refused(format!(
+            return Err(format!(
                 "wait for the turn to end before moving the agent to {to_name}"
             ));
         }
         let guest = held.guest;
-        let config_dir = match guest {
-            Some(_) => guest_folder(to.vendor, to.id),
-            None => PathBuf::from(&to.config_dir),
-        };
-        let login = self
-            .login_for(
-                to.vendor,
-                to.id,
-                config_dir.clone(),
-                to.login,
-                guest.is_some(),
-            )
-            .and_then(|login| self.check_sign_in(&login, guest.is_some()).map(|()| login));
-        let login = match login {
-            Ok(login) => login,
-            Err(reason) => return refused(reason),
-        };
         // A Codex agent runs while its thread is loaded, the others while
         // their CLI does.
         let running = held.paused.is_none() && !held.adopt && self.session_of(held).is_some();
@@ -120,10 +154,7 @@ impl Manager {
                 .or_insert_with(|| Server::new(login));
         }
         self.arrive(lead, &to, config_dir, model);
-        if running {
-            self.revive(lead);
-        }
-        ActionOutcome::Done
+        Ok(running)
     }
 
     /// Stops the agent's session the way a provider switch does,

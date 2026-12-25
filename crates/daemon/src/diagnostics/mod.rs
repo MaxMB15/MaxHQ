@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use maxhq_hold::{Found, Holds};
+use maxhq_hold::{Holds, Proven};
 use maxhq_protocol::ids::{AgentId, SessionId, WorkspaceId};
 use maxhq_protocol::limits::Pressure;
 use maxhq_protocol::message::{ActionOutcome, ContainerUse, ProcessUse, UseBucket};
@@ -125,12 +125,13 @@ impl Monitor {
         }
         let tracker = Arc::new(Mutex::new(Tracker::default()));
         let total = total_memory();
+        let mut proven = Proven::default();
         let mut tick = tokio::time::interval(SAMPLE_EVERY);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         for count in 0u64.. {
             tick.tick().await;
             let agents = Running::all(&self.hub);
-            let (roots, holders) = roots(&holds).await;
+            let (roots, holders) = roots(&holds, &mut proven).await;
             let owners = owners(&holders, &agents);
             let measure = (count % SAMPLES_PER_MEASURE == 0).then(|| {
                 agents
@@ -293,17 +294,14 @@ fn total_memory() -> u64 {
 }
 
 /// `maxd` and every live holder, with each holder's session by its process
-/// ID.
-async fn roots(holds: &Holds) -> (Vec<Root>, HashMap<u32, SessionId>) {
+/// ID. `proven` remembers the holders found before.
+async fn roots(holds: &Holds, proven: &mut Proven) -> (Vec<Root>, HashMap<u32, SessionId>) {
     let mut roots = vec![Root {
         pid: std::process::id(),
         start_time_ms: None,
     }];
     let mut holders = HashMap::new();
-    for session in holds.list().unwrap_or_default() {
-        let Ok(Found::Live { holder_pid }) = holds.find(session).await else {
-            continue;
-        };
+    for (session, holder_pid) in holds.running(proven).await.unwrap_or_default() {
         roots.push(Root {
             pid: holder_pid,
             start_time_ms: None,
@@ -405,7 +403,7 @@ fn summarize(
     struct Seen {
         pid: u32,
         root: u32,
-        command: String,
+        command: Arc<str>,
         cpu_sum: f32,
         cpu_max: f32,
         samples: u32,
@@ -517,7 +515,7 @@ mod tests {
             ppid: root,
             root,
             start_time_ms: 1_000,
-            command: format!("process {pid} {}", "x".repeat(300)),
+            command: format!("process {pid} {}", "x".repeat(300)).into(),
             cpu_percent: cpu,
             resident_bytes: rss,
             detached: false,

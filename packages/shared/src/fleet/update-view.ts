@@ -12,11 +12,13 @@
 import { t } from "../i18n";
 
 import { SIGNED_UPDATES_SINCE, type DeviceId, type Timestamp } from "../bindings";
+import { filledCliUpdates, hasMode, skipsVersion } from "../settings/cli-updates";
 import { runByItsApp } from "../status/mac-service";
 import type { ViewState } from "../view/replica";
 import type {
 	BundledBuild,
 	Device,
+	DeviceSettings,
 	FleetProgress,
 	FleetStatus,
 	Tool,
@@ -111,21 +113,31 @@ export const isUnsigned = (device: Device, bundled: readonly BundledBuild[] | nu
 export const checksSignatures = (protocol: number | null): boolean =>
 	protocol !== null && protocol >= SIGNED_UPDATES_SINCE;
 
-/** Whether a CLI has a newer version than the one installed. */
-export const hasNewer = (tool: ToolInfo): boolean =>
-	tool.latest !== null && tool.version !== null && tool.latest !== tool.version;
+/**
+ * Whether a CLI has a newer version than the one installed. Two that can't
+ * be compared count when they differ.
+ */
+export const hasNewer = ({ version, latest }: ToolInfo): boolean => {
+	if (version === null || latest === null) return false;
+	return (compareVersions(latest, version) ?? Number(latest !== version)) > 0;
+};
 
 /**
- * Whether MaxHQ may update a CLI now: one it installed, one you allowed,
- * or one on the host whose tool you ticked in the device's settings.
+ * Whether MaxHQ may update a CLI as the device's settings are: one it
+ * installed or you allowed whose mode isn't Off, or one on the host that's
+ * ticked. A `maxd` from before the modes has none Off.
  */
-export const mayUpdate = (tool: AgentToolInfo, ticked: readonly Tool[]): boolean => {
-	switch (tool.update.type) {
+export const mayUpdate = (
+	{ kind: { tool }, update }: AgentToolInfo,
+	settings: Pick<DeviceSettings, "tool_updates" | "cli_updates"> | undefined
+): boolean => {
+	switch (update.type) {
 		case "auto":
+			return !hasMode(tool) || filledCliUpdates(settings?.cli_updates)[tool] !== "off";
 		case "allowed":
 			return true;
 		case "needs_tick":
-			return ticked.includes(tool.kind.tool);
+			return settings?.tool_updates?.includes(tool) ?? false;
 		case "manual":
 		case "never":
 			return false;
@@ -198,11 +210,20 @@ export const toolLabel = (view: ViewState, tool: AgentToolInfo): string => {
 	return t("{{value1}} in {{value2}}", { value1: name, value2: where });
 };
 
-/** The CLIs on a device that MaxHQ would update now. */
+/**
+ * The CLIs on a device that MaxHQ would update now, less those whose newest
+ * version you rolled back from.
+ */
 export const updatableTools = (view: ViewState, device: DeviceId): AgentToolInfo[] => {
 	const tools = agentTools(view.tables.device_tools.get(device)?.tools ?? []);
-	const ticked = view.tables.device_settings.get(device)?.tool_updates ?? [];
-	return tools.filter((t) => hasNewer(t) && mayUpdate(t, ticked) && t.state.type !== "running");
+	const settings = view.tables.device_settings.get(device);
+	return tools.filter(
+		(t) =>
+			hasNewer(t) &&
+			mayUpdate(t, settings) &&
+			!skipsVersion(settings?.cli_updates, t.kind.tool, t.latest) &&
+			t.state.type !== "running"
+	);
 };
 
 /**

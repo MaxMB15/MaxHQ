@@ -547,9 +547,29 @@ describe("memory and CPU in the sidebar", () => {
 		expect(within(menu).getByRole("menuitem", { name: /^Memory limit/ })).toHaveTextContent(
 			"Auto"
 		);
-		const restart = within(menu).getByRole("menuitem", { name: /^Restart CLI now/ });
-		expect(restart).toHaveAttribute("aria-disabled", "true");
-		expect(restart).toHaveTextContent("Not while a turn runs.");
+		// It works, so the restart waits for its turn to end.
+		expect(
+			within(menu).getByRole("menuitem", { name: /^Restart CLI after this turn/ })
+		).not.toHaveAttribute("aria-disabled");
+	});
+
+	it("queues a restart of the CLI while the agent works, and takes it back", async () => {
+		const source = changed("agent-release", { session: "sess-release" });
+		const switchAgent = vi.spyOn(source, "switchAgent");
+		renderApp(undefined, source);
+		let menu = await menuFor(/Release checklist/);
+		fireEvent.click(
+			within(menu).getByRole("menuitem", { name: /^Restart CLI after this turn/ })
+		);
+		const restart = (on: boolean) => ({ ask: "queue", change: { change: "restart", on } });
+		expect(switchAgent).toHaveBeenLastCalledWith("agent-release", restart(true));
+
+		menu = await menuFor(/Release checklist/);
+		const back = await within(menu).findByRole("menuitem", {
+			name: /^Don't restart CLI after this turn/,
+		});
+		fireEvent.click(back);
+		expect(switchAgent).toHaveBeenLastCalledWith("agent-release", restart(false));
 	});
 
 	it("can't restart a CLI that isn't running", async () => {

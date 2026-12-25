@@ -287,18 +287,20 @@ const OwnLimitsCard = ({ agent }: { agent: Agent }) => {
 
 /**
  * Restart CLI now: restarts the CLI in place to free its memory, on the
- * same conversation. Off, with why, while a turn runs or no CLI does.
+ * same conversation. While a turn runs it waits for the turn's end, and
+ * it's off, with why, when no CLI runs.
  */
 const Restart = ({ agent }: { agent: Agent }) => {
 	useI18n();
 	const { source } = useServices();
 	const [busy, setBusy] = useState(false);
 	const [note, setNote] = useState<Note | null>(null);
-	const { label, detail, off } = restartCli(agent);
+	const view = useSteadyView();
+	const { label, detail, off, ask } = restartCli(view, agent);
 	const restart = async () => {
 		setBusy(true);
 		setNote(null);
-		const failure = await restartCliFor(source, agent.id);
+		const failure = await restartCliFor(source, agent.id, ask);
 		setBusy(false);
 		if (failure !== null) setNote({ text: failure, error: true });
 	};

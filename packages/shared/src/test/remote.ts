@@ -113,6 +113,8 @@ type RemoteCalls = Pick<
 	| "readLoad"
 	| "readDiagnostics"
 	| "updateTools"
+	| "checkTools"
+	| "rollBackTool"
 	| "updateFleet"
 	| "setupDevice"
 	| "confirmHostKey"
@@ -270,6 +272,8 @@ export const remoteCalls = (): RemoteCalls => ({
 		data: { buckets: [], top: [], containers: [], error: null },
 	}),
 	updateTools: done,
+	checkTools: done,
+	rollBackTool: done,
 	updateFleet: async () => OK,
 	setupDevice: async () => ({ status: "ok", data: "link-new" }),
 	confirmHostKey: async () => OK,

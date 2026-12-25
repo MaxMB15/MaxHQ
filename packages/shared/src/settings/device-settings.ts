@@ -50,6 +50,7 @@ import type { ViewState } from "../view/replica";
 import { linkForDevice } from "../view/select";
 import { makesWorktrees } from "../workspaces/worktrees";
 import { DEFAULT_CHAT_GAP_MINUTES } from "./chat-gap";
+import { filledCliUpdates, sameCliUpdates, updatesClis } from "./cli-updates";
 import { knowsGuidance } from "./agent-guidance";
 import { knowsClaudeArtifacts } from "./claude-artifacts";
 import { DEFAULT_IDLE_RELEASE_MINUTES, releasesIdle } from "./idle-release";
@@ -133,6 +134,7 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		gitlab_containers: containerTokensOf(view, device),
 		saved_files: savedFilesOf(view, device),
 		checkout_folder: kept?.checkout_folder ?? null,
+		cli_updates: filledCliUpdates(kept?.cli_updates),
 	};
 };
 
@@ -181,6 +183,7 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	a.repeat_alert_minutes === b.repeat_alert_minutes &&
 	sameSavedFiles(a.saved_files, b.saved_files) &&
 	a.checkout_folder === b.checkout_folder &&
+	sameCliUpdates(a.cli_updates, b.cli_updates) &&
 	sameActionSettings(filledActionSettings(a.actions), filledActionSettings(b.actions)) &&
 	sameRunGateSettings(filledRunGateSettings(a.run_gates), filledRunGateSettings(b.run_gates)) &&
 	sameGitlabSettings(filledGitlabSettings(a.gitlab), filledGitlabSettings(b.gitlab)) &&
@@ -369,6 +372,8 @@ export type SettingsWhy = {
 	readonly savedFiles: string | null;
 	/** Where a move makes a checkout, which needs a `maxd` that makes them. */
 	readonly checkouts: string | null;
+	/** When an agent on an old CLI moves to the new, which needs a `maxd` that moves it. */
+	readonly clis: string | null;
 };
 
 /** Why each part of `device`'s settings can't change, given whether it answers. */
@@ -424,5 +429,6 @@ export const settingsWhy = (
 		containerTokens: tooOld(makesContainerTokens(view, device), true),
 		savedFiles: tooOld(savesFiles(view, device), true),
 		checkouts: tooOld(makesPlaces(view, device), false),
+		clis: tooOld(updatesClis(view, device), false),
 	};
 };

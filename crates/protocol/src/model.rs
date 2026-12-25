@@ -23,6 +23,7 @@ use specta::Type;
 
 use crate::acp::AcpFeatures;
 use crate::agents::AgentOrigin;
+use crate::clis::{AgentCli, CliUpdates};
 use crate::ids::{
     AccountId, AgentId, AttentionId, BootId, ClientId, CredentialId, DeviceId, ForwardId,
     ModelServerId, PortId, ProjectId, SessionId, WorkspaceId,
@@ -1009,6 +1010,17 @@ pub struct Agent {
     /// [`crate::message::TURN_ENDS_SINCE`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_with: Option<String>,
+    /// The version its CLI runs, and the newer one it moves to when it
+    /// starts again. Unset while no CLI runs, for sub-agents, for a CLI
+    /// that doesn't say, and from a `maxd` from before
+    /// [`crate::message::CLI_UPDATES_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cli: Option<Box<AgentCli>>,
+    /// The change that waits for its turn to end, such as another model.
+    /// Unset for sub-agents, and from a `maxd` from before
+    /// [`crate::message::QUEUED_SWITCH_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued_switch: Option<Box<crate::switching::QueuedSwitch>>,
 }
 
 /// An update an agent posted with `post_update`, which marks its row until
@@ -1480,8 +1492,10 @@ pub struct DeviceSettings {
     #[serde(default)]
     pub placement: Placement,
     /// The CLIs on the device itself that MaxHQ may update. Empty means you
-    /// update them yourself. CLIs in container workspaces MaxHQ made update
-    /// on their own.
+    /// update them yourself. A `maxd` from
+    /// [`crate::message::CLI_UPDATES_SINCE`] on lists each whose mode in
+    /// [`DeviceSettings::cli_updates`] isn't off, for clients from before
+    /// the modes.
     #[serde(default)]
     pub tool_updates: Vec<Tool>,
     /// Lets a Mac's `maxd` read the Cursor CLI's login from the Keychain
@@ -1713,6 +1727,13 @@ pub struct DeviceSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub checkout_folder: Option<String>,
+    /// Whether each agent CLI updates by itself, the versions it leaves
+    /// out, and when an idle agent on an old one moves to the new. A `maxd`
+    /// from before [`crate::message::CLI_UPDATES_SINCE`] leaves it out and
+    /// updates none by itself, though it reads as the defaults here. Its
+    /// [`DeviceSettings::tool_updates`] say which it may update.
+    #[serde(default, skip_serializing_if = "CliUpdates::is_default")]
+    pub cli_updates: CliUpdates,
 }
 
 impl DeviceSettings {
@@ -1770,6 +1791,7 @@ impl DeviceSettings {
             gitlab_containers,
             saved_files,
             checkout_folder,
+            cli_updates,
         } = self;
         let differs = |same: &dyn Fn(&Self) -> bool| old.is_none_or(|old| !same(old));
         let mut changes = Vec::new();
@@ -1997,6 +2019,12 @@ impl DeviceSettings {
                 value: checkout_folder.clone(),
             });
         }
+        // After the ticks, so the modes win where both differ.
+        if differs(&|old| old.cli_updates == *cli_updates) {
+            changes.push(Change::CliUpdates {
+                value: cli_updates.clone(),
+            });
+        }
         changes
     }
 
@@ -2019,7 +2047,10 @@ impl DeviceSettings {
             DeviceSettingChange::ClaudeCompactAt { value } => self.claude_compact_at = value,
             DeviceSettingChange::CodexCompactAt { value } => self.codex_compact_at = value,
             DeviceSettingChange::Placement { value } => self.placement = value,
-            DeviceSettingChange::ToolUpdates { value } => self.tool_updates = value,
+            DeviceSettingChange::ToolUpdates { value } => {
+                self.cli_updates.take_ticks(&value);
+                self.normalize_tool_updates();
+            }
             DeviceSettingChange::CursorUsage { value } => self.cursor_usage = value,
             DeviceSettingChange::KeepAwake { value } => self.keep_awake = value,
             DeviceSettingChange::TestHosts { value } => self.test_hosts = value,
@@ -2059,7 +2090,19 @@ impl DeviceSettings {
             DeviceSettingChange::GitlabContainers { value } => self.gitlab_containers = value,
             DeviceSettingChange::SavedFiles { value } => self.saved_files = value,
             DeviceSettingChange::CheckoutFolder { value } => self.checkout_folder = value,
+            DeviceSettingChange::CliUpdates { value } => {
+                self.cli_updates = value;
+                self.normalize_tool_updates();
+            }
         }
+    }
+
+    /// Brings [`DeviceSettings::tool_updates`] in line with the modes. A
+    /// `maxd` calls it on its own settings when it loads or takes them
+    /// whole. Settings from another device keep what it sent, since those of
+    /// an older `maxd` have only the ticks.
+    pub fn normalize_tool_updates(&mut self) {
+        self.tool_updates = self.cli_updates.ticked();
     }
 
     /// The settings with each value `maxd` keeps to a range brought into
@@ -2201,6 +2244,7 @@ impl DeviceSettingChange {
             Self::GitlabContainers { .. } => crate::message::CONTAINER_TOKENS_SINCE,
             Self::SavedFiles { .. } => crate::message::SAVED_FILES_SINCE,
             Self::CheckoutFolder { .. } => crate::message::MOVE_MAKES_SINCE,
+            Self::CliUpdates { .. } => crate::message::CLI_UPDATES_SINCE,
             _ => 26,
         }
     }
@@ -2453,6 +2497,11 @@ pub enum DeviceSettingChange {
     CheckoutFolder {
         /// What it becomes.
         value: Option<String>,
+    },
+    /// See [`DeviceSettings::cli_updates`].
+    CliUpdates {
+        /// What they become.
+        value: CliUpdates,
     },
 }
 
@@ -2711,6 +2760,11 @@ pub struct Account {
     /// [`crate::message::RESET_NOTICE_SINCE`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_notice: Option<ResetNotice>,
+    /// The version of the CLI that listed `models`. Unset when it didn't
+    /// say, and from a `maxd` from before
+    /// [`crate::message::CLI_UPDATES_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub models_version: Option<String>,
 }
 
 /// A notice that one of an account's banked resets expires soon. Since

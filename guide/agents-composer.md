@@ -94,6 +94,27 @@ A queued message waits above the composer with "Queued, sends when this turn end
 
 When the agent waits on an approval or a question, the composer reads "Queue a message for after this turn". **Send now** (⌘Enter) skips what's waiting and sends your message now. **Go to the request** scrolls to the card.
 
+## Switch model while the agent works
+
+<!-- id: agents-composer/queued-switch -->
+
+Pick another model or effort level while a turn runs, and the switch waits for the turn to end. A pill above the composer says so, such as "Opus 5.6 after this turn". A model of another account, which moves the agent there, waits the same way.
+
+1. Pick the model in the composer's footer or the agent's header. Pick again to replace it.
+2. Queue what the agent does next as usual. It says "Queued, sends after the switch", and goes once the agent runs the new model. With nothing queued, the agent waits on the new model.
+
+Click the pill, or open the model picker again, for more:
+
+- **Switch now** doesn't wait. Claude Code takes a new model from the turn's next step. For anything else the turn stops, and the line under the button says so.
+- **Switch now, then continue** stops the turn, switches, and asks the agent to go on with it.
+- **Don't switch**, or the pill's ×, takes the switch back. Queued messages then go to the agent as it is.
+
+An agent's CLI keeps running the version it started with, which may be too old to know a new model. The CLI then restarts first, on the same conversation. That waits for anything the agent left running, such as a dev server, and on Codex for the account's other agents to finish their turns, since they share a CLI. **Switch now** ends what the agent left running, but never another agent's turn.
+
+When a switch fails, the conversation says why and the pill reads "Couldn't switch to Opus 5.6". Queued messages wait until you pick **Try again**, another model or **Don't switch**, so none runs on the wrong model.
+
+To restart the CLI alone once the turn ends, right-click the agent, or open the **More** menu in its header, and pick **Restart CLI after this turn**.
+
 ## Add context with pills
 
 <!-- id: agents-composer/pills -->
@@ -110,6 +131,7 @@ To quote part of a conversation, select the text and choose **Add to chat**.
 A message that starts with `!` runs as a shell command instead, and `!!` keeps it from the agent. See [Terminals](terminals.md).
 
 ## Use an agent's / commands
+
 <!-- id: agents-composer/slash-commands -->
 
 Type `/` as the first word of a message to list the commands the agent's CLI offers, such as `/compact` or `/review`. Each row shows the command, what it takes in dim text, such as `[instructions]`, and what it does. A tag says where it comes from: Project, User, Plugin, Skill or MCP. The CLI's own commands have no tag.
@@ -421,6 +443,7 @@ Press ⌘F in an agent's pane to search its conversation.
 The **Next match** and **Previous match** buttons beside the field do the same as Enter and Shift-Enter. To find an agent rather than words inside one, use **Filter** at the top of the sidebar (⌥⌘F).
 
 ## Step between your prompts
+
 <!-- id: agents-composer/prompt-rail -->
 
 A conversation with two or more of your prompts has a rail along its right edge, with a tick for each prompt. The tick of the prompt at the top of the view is longer and colored.
@@ -432,6 +455,7 @@ A conversation with two or more of your prompts has a rail along its right edge,
 Scroll up and a **Jump to latest** pill shows at the bottom. It reads "3 new items" instead when that many came in since. Click it to go back to the end, where the view follows the agent again. Its arrows step between prompts too, next to where you are, such as 4 / 12.
 
 ## Copy from a reply
+
 <!-- id: agents-composer/copy -->
 
 Select part of an agent's reply and copy it with ⌘C. It goes on the clipboard twice: as Markdown, for a composer, a terminal or an editor, and as plain HTML, for a document, a chat or a mail.
@@ -444,6 +468,7 @@ Select part of an agent's reply and copy it with ⌘C. It goes on the clipboard 
 - **Copy as raw text**, `⌃⇧C`, copies the Markdown alone. The **Keyboard** card in Settings can swap it with ⌘C. See [Settings](settings.md).
 
 ## Open a file an agent names
+
 <!-- id: agents-composer/open-file -->
 
 Agents often write a file as code, such as `src/main.rs:12`. Once a reply is finished, a dotted line appears under each one that's there, and a click opens the file in MaxHQ's file viewer, at its line.
@@ -463,6 +488,7 @@ To ask about lines of a file, select them in the viewer and click **Add to chat*
 A command written as code, such as `pnpm test`, has a bar at its start instead, and a click offers to run or copy it. See [Terminals](terminals.md).
 
 ## Fork an agent from a reply
+
 <!-- id: agents-composer/fork -->
 
 A fork is a new agent with the conversation up to a point you pick. Use one to try another way, or to ask something on the side, while the first agent keeps its own conversation.
@@ -484,6 +510,7 @@ You can fork agents on Claude Code and Codex, local models included. A sub-agent
 On the phone, it's behind **More** under the reply. See [Phones](phones.md).
 
 ## Edit from one of your messages
+
 <!-- id: agents-composer/rewind -->
 
 Take an agent back to just before one of your messages, change the message and send it again. What came after it leaves the conversation, and the agent no longer knows about it.
@@ -514,6 +541,7 @@ The button is on the messages that started a turn, not on one you steered in or 
 **Edit from here or Fork from here?** Edit from here when the agent took a wrong turn and you don't need what came after: the same agent carries on. Fork from a reply when you want to keep both: a new agent starts with a copy, and this one stays as it is.
 
 ## Download a remote agent's files
+
 <!-- id: agents-composer/download -->
 
 A file an agent on another device shows you, as a file row, an attachment or a picture, has a download button, **Download to this Mac**. It reads Download to this PC on Windows and Download to this computer on Linux.

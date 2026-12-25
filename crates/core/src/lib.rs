@@ -10,6 +10,7 @@ pub mod agents;
 pub mod attached;
 pub mod authorized_keys;
 pub mod bounded;
+pub mod cli_versions;
 pub mod clone_progress;
 pub mod context;
 pub mod conversation_find;

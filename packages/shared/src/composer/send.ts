@@ -203,7 +203,7 @@ export const attempt = (action: () => Promise<ActionResult>): Promise<ActionResu
 
 /** What the composer asked maxd to do, which its failure text names. */
 export type ComposerAction =
-	"send" | "steer" | "unqueue" | "start" | "stop" | "model" | "effort" | "permission";
+	"send" | "steer" | "unqueue" | "start" | "stop" | "model" | "effort" | "switch" | "permission";
 
 const TRIED: Record<ComposerAction, string> = {
 	get send() {
@@ -226,6 +226,9 @@ const TRIED: Record<ComposerAction, string> = {
 	},
 	get effort() {
 		return t("change the effort level");
+	},
+	get switch() {
+		return t("switch the agent");
 	},
 	get permission() {
 		return t("change the permission mode");

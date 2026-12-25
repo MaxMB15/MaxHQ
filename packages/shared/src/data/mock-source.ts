@@ -72,6 +72,7 @@ import { MOCK_GITHUB_LOGIN, mockGithubUser, mockPulls, SIGNED_IN } from "./mock-
 import { MOCK_TEST_HOST_SETTINGS, mockTestHosts } from "./mock-test-hosts";
 import { isSkillScenario, mockSkills, SKILL_SCENARIOS } from "./mock-skills";
 import { mockStarted } from "./mock-started";
+import { mockSwitched } from "./mock-switch";
 import { mockNotes } from "./mock-notes";
 import { mockTasks } from "./mock-tasks";
 import { createMockTimelines } from "./mock-timeline";
@@ -128,6 +129,13 @@ import {
 } from "./mock-rewind-files";
 import { mockLinks } from "./mock-links";
 import { mockNetworkAccess, mockPhone, mockPhones } from "./mock-phones";
+import {
+	CLI_SCENARIO,
+	MOCK_CLI_UPDATES,
+	mockCliStates,
+	savedCliUpdates,
+	tickedFor,
+} from "./mock-clis";
 import { type FleetContext, mockFleet, mockTools } from "./mock-fleet";
 import { mockHostCalls } from "./mock-host-calls";
 import { mockHosts } from "./mock-hosts";
@@ -297,6 +305,8 @@ const SETTINGS: Entity[] = [
 			default_model: { server: MAC_SERVER, model: LOADED_MODEL },
 		},
 		test_hosts: MOCK_TEST_HOST_SETTINGS[MAC],
+		cli_updates: MOCK_CLI_UPDATES[MAC],
+		tool_updates: tickedFor(MOCK_CLI_UPDATES[MAC]!),
 	},
 	{
 		entity: "device_settings",
@@ -336,6 +346,8 @@ const SETTINGS: Entity[] = [
 			default_model: null,
 		},
 		test_hosts: MOCK_TEST_HOST_SETTINGS[DEVBOX],
+		cli_updates: MOCK_CLI_UPDATES[DEVBOX],
+		tool_updates: tickedFor(MOCK_CLI_UPDATES[DEVBOX]!),
 	},
 	mockNetworkAccess(MAC),
 	mockNetworkAccess(DEVBOX),
@@ -445,7 +457,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		...SETTINGS,
 		mockPhone(now()),
 		...mockAppKeyEntities(now()),
-		...mockTools(),
+		...mockTools(now()),
 		...mockHosts(now()),
 		...mockWorkflowRuns(now()),
 		...dispatcherEntities(now()),
@@ -534,7 +546,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 	let scenarioAt = now();
 	// The sample skills, whose scenarios touch only them.
 	const skills = mockSkills({ now, scenario: () => scenario, changed: () => commit() });
-	const scenarios = [...SCENARIOS, SIGNED_IN, ...SKILL_SCENARIOS];
+	const scenarios = [...SCENARIOS, CLI_SCENARIO, SIGNED_IN, ...SKILL_SCENARIOS];
 	const retrying = new Map<LinkId, LinkState>();
 	// The agents whose inbox changes wait for a link that's down, the way
 	// the app's outbox keeps them until the device takes them.
@@ -587,14 +599,14 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 	let setups: MockSetups | null = null;
 
 	const build = (): Map<string, Entity> => {
-		const fleet =
-			scenario === SIGNED_IN.id || isSkillScenario(scenario) ? "connected" : scenario;
+		const clis = scenario === CLI_SCENARIO.id;
+		const signedIn = scenario === SIGNED_IN.id;
+		const fleet = clis || signedIn || isSkillScenario(scenario) ? "connected" : scenario;
 		const entities = [
 			...base,
 			...skills.entities(scenario),
-			...(scenario === SIGNED_IN.id
-				? [mockGithubUser(MAC, MOCK_GITHUB_LOGIN, scenarioAt)]
-				: []),
+			...(clis ? mockCliStates(scenarioAt) : []),
+			...(signedIn ? [mockGithubUser(MAC, MOCK_GITHUB_LOGIN, scenarioAt)] : []),
 		];
 		const view = applyScenario(entities, fleet, scenarioAt).map((e): Entity => {
 			if (e.entity !== "device_link") return e;
@@ -1926,6 +1938,16 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		setPermission: done,
 		setModel: done,
 		setEffort: done,
+		switchAgent: async (id, ask) => {
+			const account = (of: AccountId) => {
+				const found = current.get(`account:${of}`);
+				return found?.entity === "account" ? found : undefined;
+			};
+			update((e) =>
+				e.entity === "agent" && e.id === id ? { ...e, ...mockSwitched(e, ask, account) } : e
+			);
+			return DONE;
+		},
 		stopAgent: done,
 		...limitCalls,
 		deleteAgent,
@@ -2007,7 +2029,15 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		stagePasted: async (_device, name, mime, bytes) => staged(name, mime, bytes.byteLength),
 		setDeviceSettings: async (settings) => {
 			if (!has("device", settings.device)) return missing(`device ${settings.device}`);
-			const entity: Entity = { entity: "device_settings", ...settings };
+			const before = current.get(`device_settings:${settings.device}`);
+			const entity: Entity = {
+				entity: "device_settings",
+				...settings,
+				...savedCliUpdates(
+					before?.entity === "device_settings" ? before : undefined,
+					settings
+				),
+			};
 			base = [...base.filter((e) => keyOf(e) !== keyOf(entity)), entity];
 			testHosts.place(settings.device, settings.test_hosts?.kinds ?? []);
 			const access = mockNetworkAccess(settings.device, settings.network);

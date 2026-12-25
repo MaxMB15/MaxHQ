@@ -13,10 +13,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use maxhq_core::notify::{project_name, Alert, Notification, NotificationSender, Notifier, Panes};
 use maxhq_core::store::Store;
 use maxhq_protocol::attention::{show_hidden, AttentionKind};
+use maxhq_protocol::clis::CliUpdateNotice;
 use maxhq_protocol::ids::{AgentId, DeviceId};
 use maxhq_protocol::message::{
-    ActionOutcome, ACTIONS_SINCE, RESET_NOTICE_SINCE, RESTART_NOTICES_SINCE, RUN_GATES_SINCE,
-    STATUSES_SINCE,
+    ActionOutcome, ACTIONS_SINCE, CLI_UPDATES_SINCE, RESET_NOTICE_SINCE, RESTART_NOTICES_SINCE,
+    RUN_GATES_SINCE, STATUSES_SINCE,
 };
 use maxhq_protocol::model::DeviceRestart;
 use maxhq_protocol::notices::{Notice, NoticeCall, NoticeKind, NoticePage, NOTICES_KEPT};
@@ -49,6 +50,9 @@ struct Record {
     /// The agents a restart cut off, for a restart's notice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     restart: Option<DeviceRestart>,
+    /// Which CLI updated to what, for an update's notice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cli_update: Option<CliUpdateNotice>,
 }
 
 /// A notice before it has a row.
@@ -79,6 +83,7 @@ impl Raised {
                 project: project.map(|name| show_hidden(&name)),
                 summary: summary.map(|summary| show_hidden(summary.trim())),
                 restart: None,
+                cli_update: None,
             },
         }
     }
@@ -95,6 +100,7 @@ impl Raised {
                 project: None,
                 summary: Some(show_hidden(&summary)),
                 restart: None,
+                cli_update: None,
             },
         }
     }
@@ -111,6 +117,7 @@ impl Raised {
                 project: None,
                 summary: Some(show_hidden(summary)),
                 restart: None,
+                cli_update: None,
             },
         }
     }
@@ -127,6 +134,7 @@ impl Raised {
                 project: None,
                 summary: None,
                 restart: None,
+                cli_update: None,
             },
         }
     }
@@ -143,6 +151,27 @@ impl Raised {
                 project: None,
                 summary: Some(show_hidden(&summary)),
                 restart: Some(restart),
+                cli_update: None,
+            },
+        }
+    }
+
+    /// The notice for an `update` of an agent CLI: `title` names the CLI
+    /// and the device, and `summary` says what happened, such as the models
+    /// it brought or why it failed.
+    // Until maxd updates CLIs by itself, only its test raises one.
+    #[cfg_attr(not(test), expect(dead_code))]
+    pub fn cli_update(title: &str, summary: &str, update: CliUpdateNotice, at: Timestamp) -> Self {
+        Self {
+            agent: None,
+            at,
+            record: Record {
+                kind: NoticeKind::CliUpdate,
+                title: show_hidden(title),
+                project: None,
+                summary: Some(show_hidden(summary)),
+                restart: None,
+                cli_update: Some(update),
             },
         }
     }
@@ -211,6 +240,9 @@ fn page(
     if protocol < RESTART_NOTICES_SINCE {
         hidden.push("json_extract(record, '$.kind') IS NOT 'restart'");
     }
+    if protocol < CLI_UPDATES_SINCE {
+        hidden.push("json_extract(record, '$.kind') IS NOT 'cli_update'");
+    }
     let only = match hidden.is_empty() {
         true => String::new(),
         false => format!(" WHERE {}", hidden.join(" AND ")),
@@ -254,6 +286,7 @@ fn page(
             at: time(at),
             read_at: read_at.map(time),
             restart: record.restart,
+            cli_update: record.cli_update,
         });
     }
     Ok(NoticePage {
@@ -461,6 +494,7 @@ impl Log {
                         project: project_name(agent, &self.store).map(|name| show_hidden(&name)),
                         summary,
                         restart: None,
+                        cli_update: None,
                     },
                 })
             })

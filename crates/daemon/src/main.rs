@@ -11,10 +11,11 @@
 use std::ffi::OsString;
 use std::future::Future;
 use std::io::{self, IsTerminal, Write};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use maxhq_core::db::OpenError;
 use maxhq_core::paths;
@@ -30,6 +31,7 @@ use maxhq_protocol::{ProtocolRange, ServerMessage};
 use thiserror::Error;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::runtime::Runtime;
+use tokio::task::JoinHandle;
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 
@@ -124,6 +126,7 @@ mod transfer;
 mod tunnel;
 mod turns;
 mod usage;
+mod vital;
 mod work;
 mod workflow;
 mod workspace;
@@ -449,6 +452,9 @@ enum RunError {
     /// A test instance couldn't start as one.
     #[error("{0}")]
     TestInstance(String),
+    /// Something `maxd` can't serve without panicked.
+    #[error("maxd stopped because {0} crashed")]
+    Crashed(&'static str),
 }
 
 /// `maxd run`. Serves until SIGINT or SIGTERM, or on Windows a request to
@@ -480,9 +486,11 @@ fn run(instance: Instance) -> ExitCode {
         Ok(runtime) => runtime,
         Err(err) => return fail(&RunError::Runtime(err)),
     };
-    let result = runtime.block_on(serve(instance));
+    let started = Instant::now();
+    let served = catch_unwind(AssertUnwindSafe(|| runtime.block_on(serve(instance))));
     runtime.shutdown_timeout(SHUTDOWN_WAIT);
-    match result {
+    // A panic that didn't come from a task of its own came from `serve`.
+    match served.unwrap_or(Ok(Stopped::Crashed("its main task"))) {
         Ok(Stopped::Asked) => ExitCode::SUCCESS,
         // 0 on Unix, where the service manager starts it again anyway.
         Ok(Stopped::Restart) => {
@@ -491,6 +499,11 @@ fn run(instance: Instance) -> ExitCode {
         Ok(Stopped::AppDeleted) => {
             remove_self();
             ExitCode::SUCCESS
+        }
+        Ok(Stopped::Crashed(name)) => {
+            let code = fail(&RunError::Crashed(name));
+            vital::stay_down(started.elapsed());
+            code
         }
         Err(err) => fail(&err),
     }
@@ -555,7 +568,6 @@ fn init_logging() {
         .init();
 }
 
-/// Sets up the hub and serves until asked to stop.
 /// Makes the data folder, or closes one that's open to others. It holds the
 /// database and the sessions' records, so only its owner may read it. One left
 /// by an older maxd or made by another program can be wider, and `create` leaves
@@ -577,6 +589,7 @@ fn private_data_dir(data: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Sets up the hub and serves until asked to stop.
 async fn serve(instance: Instance) -> Result<Stopped, RunError> {
     // A test instance keeps everything, its socket included, in a folder
     // of its own, so it checks that folder before it takes the socket.
@@ -1042,6 +1055,7 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
             info!("the app maxd came in was deleted, so maxd stops and uninstalls itself");
             Stopped::AppDeleted
         }
+        name = vital::crashed() => Stopped::Crashed(name),
     };
     // Held agents keep running in their holders, and the next maxd
     // reconnects to them.
@@ -1116,6 +1130,8 @@ enum Stopped {
     Restart,
     /// The app this `maxd` came in was deleted.
     AppDeleted,
+    /// The task named, which `maxd` can't serve without, panicked.
+    Crashed(&'static str),
 }
 
 /// Uninstalls the service of a `maxd` whose app was deleted, and ends the
@@ -1228,9 +1244,6 @@ fn link_guests(
     }
 }
 
-/// Runs `task` and logs how it ends. Observers return at once on a device
-/// with nothing for them to watch, and a panic in one leaves the rest
-/// running.
 /// Starts pushing to phones. A device that can't keeps running without it.
 fn start_push(hub: &Hub, data: &Path) {
     let apns = match push::Apns::new() {
@@ -1335,15 +1348,25 @@ fn start_network_access(
     );
 }
 
+/// Runs `task` and logs how it ends. Observers return at once on a device
+/// with nothing for them to watch, and a panic in one leaves the rest
+/// running. [`vital::spawn`] runs what the rest can't do without.
 fn spawn_task(name: &'static str, task: impl Future<Output = ()> + Send + 'static) {
-    let handle = tokio::spawn(task);
-    tokio::spawn(async move {
-        match handle.await {
-            Ok(()) => info!("{name} has nothing more to do"),
-            Err(err) if err.is_panic() => error!("{name} crashed and has stopped"),
-            Err(_) => {}
+    tokio::spawn(panicked(name, tokio::spawn(task)));
+}
+
+/// Waits for the task called `name` to end and logs how. Answers whether it
+/// panicked.
+async fn panicked(name: &'static str, task: JoinHandle<()>) -> bool {
+    match task.await {
+        Ok(()) => info!("{name} has nothing more to do"),
+        Err(err) if err.is_panic() => {
+            error!("{name} crashed and has stopped");
+            return true;
         }
-    });
+        Err(_) => {}
+    }
+    false
 }
 
 /// `maxd proxy`. As a key's forced command, it runs only the proxy the
@@ -1855,6 +1878,26 @@ mod testing {
     use std::io;
     use std::path::{Path, PathBuf};
     use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    /// How long a test gives a program it wrote itself to start and answer,
+    /// unless that limit is what it tests. macOS checks each new executable
+    /// before its first run, one after another, and that took over a second
+    /// each while builds kept it busy.
+    pub const PROGRAM_WITHIN: Duration = Duration::from_secs(60);
+
+    /// Waits until `check` holds, for at most [`PROGRAM_WITHIN`], and says
+    /// whether it did.
+    pub async fn settles(mut check: impl FnMut() -> bool) -> bool {
+        let until = Instant::now() + PROGRAM_WITHIN;
+        while !check() {
+            if Instant::now() > until {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        true
+    }
 
     /// A valid PNG of 69 bytes whose header claims 16,777,216 pixels a side.
     /// Its pixels would take a petabyte, and failing to allocate them aborts

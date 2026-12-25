@@ -558,6 +558,34 @@
       ]
     },
     {
+      "description": "Queues a change of a lead agent's model, effort level or CLI for when\nits turn ends, takes one back, or makes it now. `maxd` keeps it as\n[`crate::model::Agent::queued_switch`]. Only the app and phones may\nask. Since [`QUEUED_SWITCH_SINCE`].",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent to change.",
+          "$ref": "#/$defs/AgentId"
+        },
+        "ask": {
+          "description": "What to do.",
+          "$ref": "#/$defs/SwitchAsk"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "type": {
+          "type": "string",
+          "const": "switch_agent"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "agent",
+        "ask"
+      ]
+    },
+    {
       "description": "Ends an agent's process. The conversation stays and can be resumed.",
       "type": "object",
       "properties": {
@@ -2700,6 +2728,47 @@
         "type",
         "key",
         "tools"
+      ]
+    },
+    {
+      "description": "Looks up the latest version of each agent CLI now, rather than at\nthe next regular check, and what's installed. Both show in\n[`crate::state::DeviceTools`]. The outcome is\n[`ActionOutcome::Done`] once it looked, or a refusal. Since\n[`CLI_UPDATES_SINCE`].",
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "Matches the result.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "type": {
+          "type": "string",
+          "const": "check_tools"
+        }
+      },
+      "required": [
+        "type",
+        "key"
+      ]
+    },
+    {
+      "description": "Puts an agent CLI back on [`crate::state::ToolInfo::previous`], and\nhas automatic updates leave out the version it was on, as\n[`crate::clis::CliUpdates::skipped`] says. Its progress shows in\n[`crate::state::DeviceTools`]. The outcome is\n[`ActionOutcome::Done`] once it started, or a refusal. Since\n[`CLI_UPDATES_SINCE`].",
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "Matches the result.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "target": {
+          "description": "The CLI to put back.",
+          "$ref": "#/$defs/ToolTarget"
+        },
+        "type": {
+          "type": "string",
+          "const": "roll_back_tool"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "target"
       ]
     },
     {
@@ -11016,6 +11085,89 @@
         }
       ]
     },
+    "CliUpdateMode": {
+      "description": "How a device updates one agent CLI.",
+      "oneOf": [
+        {
+          "description": "It installs each new version by itself.",
+          "type": "string",
+          "const": "automatic"
+        },
+        {
+          "description": "It shows when a new version is out, and installs it when you press\nUpdate.",
+          "type": "string",
+          "const": "ask"
+        },
+        {
+          "description": "MaxHQ doesn't update it.",
+          "type": "string",
+          "const": "off"
+        }
+      ]
+    },
+    "CliUpdateNotice": {
+      "description": "What a [`crate::notices::NoticeKind::CliUpdate`] is about: an update\nthat brought new models, or an automatic one that failed.",
+      "type": "object",
+      "properties": {
+        "failed": {
+          "description": "Why the update failed, or none when it went through.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "new_models": {
+          "description": "The names of the models the update brought, newest first.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tool": {
+          "description": "The CLI.",
+          "$ref": "#/$defs/Tool"
+        },
+        "version": {
+          "description": "The version it updated to, or tried to.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool",
+        "version"
+      ]
+    },
+    "CliUpdates": {
+      "description": "How a device keeps its agent CLIs current, on the device itself and in\nthe container workspaces MaxHQ made there. Cursor's has no mode, since\nit updates itself.",
+      "type": "object",
+      "properties": {
+        "claude": {
+          "description": "How Claude Code updates.",
+          "$ref": "#/$defs/CliUpdateMode",
+          "default": "automatic"
+        },
+        "codex": {
+          "description": "How the Codex CLI updates.",
+          "$ref": "#/$defs/CliUpdateMode",
+          "default": "automatic"
+        },
+        "restart_idle_minutes": {
+          "description": "Minutes an agent whose CLI runs an older version than the device has\nsits idle before `maxd` stops that CLI, so its next message starts\nthe new one, or 0 to leave it until you restart it. An agent with a\nturn, a prompt or a job of its own running keeps its CLI.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 10,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "skipped": {
+          "description": "The versions you rolled back from, at most one for each CLI, which\nautomatic updates leave out. The next version installs as usual.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SkippedVersion"
+          }
+        }
+      }
+    },
     "ClientHello": {
       "description": "The first message a client sends.",
       "type": "object",
@@ -12466,6 +12618,24 @@
           "required": [
             "field"
           ]
+        },
+        {
+          "description": "See [`DeviceSettings::cli_updates`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "cli_updates"
+            },
+            "value": {
+              "description": "What they become.",
+              "$ref": "#/$defs/CliUpdates"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
         }
       ]
     },
@@ -12532,6 +12702,10 @@
           "description": "Whether this device takes a Claude setup-token: stores it and hands\nit to Claude Code agents when they start. It's meant for personal\nuse and is off unless you turn it on; signing in with `claude` on\nthe device needs no token. A `maxd` from before this leaves it out,\nand always takes one.",
           "type": "boolean",
           "default": false
+        },
+        "cli_updates": {
+          "description": "Whether each agent CLI updates by itself, the versions it leaves\nout, and when an idle agent on an old one moves to the new. A `maxd`\nfrom before [`crate::message::CLI_UPDATES_SINCE`] leaves it out and\nupdates none by itself, though it reads as the defaults here. Its\n[`DeviceSettings::tool_updates`] say which it may update.",
+          "$ref": "#/$defs/CliUpdates"
         },
         "codex_compact_at": {
           "description": "The same for Codex agents.",
@@ -12716,7 +12890,7 @@
           }
         },
         "tool_updates": {
-          "description": "The CLIs on the device itself that MaxHQ may update. Empty means you\nupdate them yourself. CLIs in container workspaces MaxHQ made update\non their own.",
+          "description": "The CLIs on the device itself that MaxHQ may update. Empty means you\nupdate them yourself. A `maxd` from\n[`crate::message::CLI_UPDATES_SINCE`] on lists each whose mode in\n[`DeviceSettings::cli_updates`] isn't off, for clients from before\nthe modes.",
           "type": "array",
           "default": [],
           "items": {
@@ -16655,6 +16829,17 @@
           "description": "When it was raised.",
           "$ref": "#/$defs/Timestamp"
         },
+        "cli_update": {
+          "description": "Which CLI updated to what, for a [`NoticeKind::CliUpdate`], so its\nrow can say it in your language. None for any other notice.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CliUpdateNotice"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "device": {
           "description": "The device that raised it.",
           "$ref": "#/$defs/DeviceId"
@@ -16852,6 +17037,11 @@
           "description": "A restart of the device cut agents off: the ones that were working,\nor waiting on you, when it went down. It's about no agent: the title\nnames the device, the summary says what became of them, and\n[`Notice::restart`] lists them. Since\n[`crate::message::RESTART_NOTICES_SINCE`]; an older client gets none\nfrom the log.",
           "type": "string",
           "const": "restart"
+        },
+        {
+          "description": "An update of an agent CLI brought new models, or an automatic one\nfailed. It's about no agent: the title names the CLI and the device,\nthe summary says what happened, and [`Notice::cli_update`] holds the\ndetails. Since [`crate::message::CLI_UPDATES_SINCE`]; an older client\ngets none from the log.",
+          "type": "string",
+          "const": "cli_update"
         }
       ]
     },
@@ -21472,6 +21662,24 @@
       "type": "string",
       "format": "uuid"
     },
+    "SkippedVersion": {
+      "description": "A version of a CLI that automatic updates leave out.",
+      "type": "object",
+      "properties": {
+        "tool": {
+          "description": "The CLI.",
+          "$ref": "#/$defs/Tool"
+        },
+        "version": {
+          "description": "The version, as [`crate::state::ToolInfo::version`] gives it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool",
+        "version"
+      ]
+    },
     "SourceKind": {
       "description": "Where a source's skills come from.",
       "oneOf": [
@@ -21547,6 +21755,136 @@
       "description": "One connection through a forward.",
       "type": "string",
       "format": "uuid"
+    },
+    "SwitchAsk": {
+      "description": "What to do with an agent's queued switch.",
+      "oneOf": [
+        {
+          "description": "Adds a change to it, made once the turn ends, or at once when none\nruns.",
+          "type": "object",
+          "properties": {
+            "ask": {
+              "type": "string",
+              "const": "queue"
+            },
+            "change": {
+              "description": "The change.",
+              "$ref": "#/$defs/SwitchChange"
+            }
+          },
+          "required": [
+            "ask",
+            "change"
+          ]
+        },
+        {
+          "description": "Takes it back. The messages that waited for it go to the agent as it\nis.",
+          "type": "object",
+          "properties": {
+            "ask": {
+              "type": "string",
+              "const": "cancel"
+            }
+          },
+          "required": [
+            "ask"
+          ]
+        },
+        {
+          "description": "Makes it now, or tries one that failed again. It stops the turn when\n[`QueuedSwitch::stops_turn`] says so, and ends what the agent left\nrunning when it needs a new CLI.",
+          "type": "object",
+          "properties": {
+            "ask": {
+              "type": "string",
+              "const": "now"
+            },
+            "go_on": {
+              "description": "Whether the agent then goes on with the turn this stopped.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "ask",
+            "go_on"
+          ]
+        }
+      ]
+    },
+    "SwitchChange": {
+      "description": "One change to queue.",
+      "oneOf": [
+        {
+          "description": "Another model, in place of one already queued.",
+          "type": "object",
+          "properties": {
+            "account": {
+              "description": "Another account on the agent's device, such as one of another\nvendor. The agent moves to it with its conversation, as with\n[`crate::ClientMessage::SetModel`].",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AccountId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "change": {
+              "type": "string",
+              "const": "model"
+            },
+            "model": {
+              "description": "A [`crate::model::ModelChoice::id`] from the agent's account, or\nfrom `account` when it's set. None keeps the model it runs,\nwhich takes back the one queued.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "change"
+          ]
+        },
+        {
+          "description": "Another effort level, in place of one already queued.",
+          "type": "object",
+          "properties": {
+            "change": {
+              "type": "string",
+              "const": "effort"
+            },
+            "effort": {
+              "description": "One of [`crate::model::ModelChoice::efforts`]. None keeps the\nlevel it runs at, which takes back the one queued.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "change"
+          ]
+        },
+        {
+          "description": "A restart of its CLI, on the same session.",
+          "type": "object",
+          "properties": {
+            "change": {
+              "type": "string",
+              "const": "restart"
+            },
+            "on": {
+              "description": "Whether it restarts. False takes a restart back.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "change",
+            "on"
+          ]
+        }
+      ]
     },
     "TakeOverMode": {
       "description": "When [`ClientMessage::TakeOver`] stops the terminal's CLI.",
@@ -22288,7 +22626,7 @@
       ]
     },
     "ToolTarget": {
-      "description": "One CLI in one place, for [`ClientMessage::UpdateTools`].",
+      "description": "One CLI in one place, for [`ClientMessage::UpdateTools`] and\n[`ClientMessage::RollBackTool`].",
       "type": "object",
       "properties": {
         "place": {

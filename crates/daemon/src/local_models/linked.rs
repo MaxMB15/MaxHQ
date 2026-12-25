@@ -14,7 +14,6 @@ use std::pin::Pin;
 use std::str::FromStr;
 use std::sync::Arc;
 use std::task::{Context, Poll};
-use std::time::Duration;
 
 use futures::future::BoxFuture;
 use http_body_util::{BodyExt, Limited};
@@ -97,14 +96,7 @@ impl Linked {
     /// Serves on `listener` until `maxd` stops.
     pub async fn serve(self: Arc<Self>, listener: TcpListener) {
         loop {
-            let stream = match listener.accept().await {
-                Ok((stream, _)) => stream,
-                Err(err) => {
-                    tracing::warn!(%err, "the linked model listener couldn't take a connection");
-                    tokio::time::sleep(Duration::from_millis(100)).await;
-                    continue;
-                }
-            };
+            let (stream, _) = maxhq_os::net::accept(&listener).await;
             let linked = self.clone();
             tokio::spawn(async move {
                 let service = hyper::service::service_fn(move |request| {

@@ -311,6 +311,7 @@ impl AcpAgents {
             acp: record.features.clone(),
             model_server: None,
             reset_notice: None,
+            models_version: None,
         };
         self.inner.hub.apply([
             Change::Upsert {

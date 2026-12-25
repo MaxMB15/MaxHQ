@@ -9,7 +9,8 @@
 // what it holds. `maxd` refuses a process that isn't the agent's, one
 // already gone and the agent's own CLI, and its words show as they come.
 
-import type { Agent, AgentId, ProcessUse, UsageProcess } from "../bindings";
+import { behindSwitchText, keepsSwitch, waitsForSwitch } from "../agent-view/switching";
+import type { Agent, AgentId, ProcessUse, SwitchAsk, UsageProcess } from "../bindings";
 import { failureOf, failureFrom } from "../data/failure";
 import type { DataSource } from "../data/source";
 import { t } from "../i18n";
@@ -203,32 +204,43 @@ export const waitsForWorktree = (
 	agent.worktree != null &&
 	(agent.worktree.setup === "running" || agent.usage?.waiting == null);
 
-/** What a queued message says it waits for: memory, or the turn to end. */
-export const queuedText = (message: { readonly id: string }): string =>
-	waitsForMemory(message) ? t("Waits for memory") : t("Queued, sends when this turn ends");
+/** What a queued message says it waits for: memory, the agent's switch, or the turn to end. */
+export const queuedText = (
+	message: { readonly id: string },
+	agent: Pick<Agent, "queued_switch">
+): string =>
+	waitsForMemory(message)
+		? t("Waits for memory")
+		: waitsForSwitch(message)
+			? behindSwitchText(agent)
+			: t("Queued, sends when this turn ends");
 
 /** What Stop says about the agent's own CLI, before asking `maxd`. */
 export const itsCliText = (): string => t("That's the agent's CLI. Stop the agent instead.");
 
-/** Restart CLI now: its words and why it can't now, if it can't. */
+/** Restart CLI: its words and why it can't restart, if it can't. */
 export type RestartCli = {
 	readonly label: string;
 	readonly detail: string;
 	/** Why it can't restart now, or null when it can. */
 	readonly off: string | null;
+	/** What it asks of the agent's queued switch, or null to restart it now. */
+	readonly ask: SwitchAsk | null;
 };
 
 /**
- * Restarts `agent`'s CLI in place: `maxd` ends it and starts it again on
- * the same conversation. Resolves with why it didn't, or null.
+ * Restarts `agent`'s CLI in place, as `restartCli` offers it: `maxd` ends
+ * it and starts it again on the same conversation, now or once its turn
+ * ends. Resolves with why it didn't, or null.
  */
 export const restartCliFor = async (
-	source: Pick<DataSource, "restartCli">,
-	agent: AgentId
+	source: Pick<DataSource, "restartCli" | "switchAgent">,
+	agent: AgentId,
+	ask: SwitchAsk | null
 ): Promise<string | null> => {
 	const what = t("restart its CLI");
 	const why = await failureFrom(
-		() => source.restartCli(agent),
+		() => (ask === null ? source.restartCli(agent) : source.switchAgent(agent, ask)),
 		(message) => message,
 		failureOf
 	);
@@ -237,21 +249,39 @@ export const restartCliFor = async (
 };
 
 /**
- * Restarts the agent's CLI to free its memory, on the same conversation.
- * Not while a turn runs, which it would cut off, nor when no CLI runs, as
- * while it's asleep.
+ * Restarts the agent's CLI, which frees its memory and starts the version
+ * installed now, on the same conversation. While a turn runs it's queued
+ * for the turn's end, where the device's `maxd` can, and picking it again
+ * takes it back. Not when no CLI runs, as while it's asleep.
  */
-export const restartCli = (agent: Agent): RestartCli => {
+export const restartCli = (view: ViewState, agent: Agent): RestartCli => {
 	const running = agent.control === "held" && agent.session !== null && agent.asleep !== true;
+	const detail = t("Frees its memory. It starts again at once and picks up the conversation.");
+	const restart = (on: boolean): SwitchAsk => ({
+		ask: "queue",
+		change: { change: "restart", on },
+	});
+	if (agent.queued_switch?.restart)
+		return {
+			label: t("Don't restart CLI after this turn"),
+			detail: t("A restart waits for the turn to end."),
+			off: null,
+			ask: restart(false),
+		};
+	if (!running || agent.link.state === "down")
+		return {
+			label: t("Restart CLI now"),
+			detail,
+			off: t("Its CLI isn't running."),
+			ask: null,
+		};
 	const turn = isWorking(agent.activity) || agent.activity.state === "needs_input";
-	return {
-		label: t("Restart CLI now"),
-		detail: t("Frees its memory. It starts again at once and picks up the conversation."),
-		off:
-			!running || agent.link.state === "down"
-				? t("Its CLI isn't running.")
-				: turn
-					? t("Not while a turn runs.")
-					: null,
-	};
+	return turn && keepsSwitch(view, agent)
+		? { label: t("Restart CLI after this turn"), detail, off: null, ask: restart(true) }
+		: {
+				label: t("Restart CLI now"),
+				detail,
+				off: turn ? t("Not while a turn runs.") : null,
+				ask: null,
+			};
 };

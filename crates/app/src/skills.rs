@@ -459,6 +459,7 @@ mod tests {
             gitlab_containers: Default::default(),
             saved_files: Default::default(),
             checkout_folder: None,
+            cli_updates: Default::default(),
         }
     }
 

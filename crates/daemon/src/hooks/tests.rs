@@ -19,6 +19,11 @@ use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+#[cfg(unix)]
+use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
+#[cfg(unix)]
+use tracing_subscriber::util::SubscriberInitExt;
+
 use super::funnel::{self, Cli};
 use super::listener::{self, OUTCOME_HEADER};
 use super::store::{Kept, Requests, Window};
@@ -1760,4 +1765,67 @@ async fn a_gitlab_task_that_keeps_to_the_projects_people_doesnt_run_for_others()
     let push = json!({ "object_kind": "push", "ref": "refs/heads/main" }).to_string();
     assert_eq!(rig.event(&task, &push).await, DeliveryOutcome::Accepted);
     assert_eq!(rig.prompts().len(), 2);
+}
+
+/// Counts what's logged.
+#[cfg(unix)]
+struct Count(Arc<std::sync::atomic::AtomicUsize>);
+
+#[cfg(unix)]
+impl<S: tracing::Subscriber> Layer<S> for Count {
+    fn on_event(&self, _event: &tracing::Event<'_>, _context: Context<'_, S>) {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Each try the listener makes without a file handle fails at once, and a
+/// loop that went straight on would log thousands of them a second.
+#[cfg(unix)]
+#[test]
+fn a_listener_out_of_file_handles_waits_for_one() {
+    use rustix::process::{getrlimit, setrlimit, Resource, Rlimit};
+
+    // It takes every handle its process may have, so it gets its own.
+    if crate::testing::apart("hooks::tests::a_listener_out_of_file_handles_waits_for_one") {
+        return;
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let rig = rig();
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        // The system takes the connection before the listener does.
+        let _waiting = TcpStream::connect(address).await.unwrap();
+        let few = Rlimit {
+            current: Some(256),
+            ..getrlimit(Resource::Nofile)
+        };
+        setrlimit(Resource::Nofile, few).unwrap();
+        let mut handles = Vec::new();
+        while let Ok(handle) = std::fs::File::open("/dev/null") {
+            handles.push(handle);
+        }
+
+        let count = Arc::default();
+        let _counting = tracing_subscriber::registry()
+            .with(Count(Arc::clone(&count)))
+            .set_default();
+        tokio::spawn(listener::serve(rig.hooks.clone(), listener));
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let logged = count.load(std::sync::atomic::Ordering::Relaxed);
+        assert!((1..50).contains(&logged), "it logged {logged} times");
+
+        // It takes connections once there are handles for them. macOS drops
+        // the one that waited when there was none, and Linux keeps it.
+        drop(handles);
+        let mut sender = TcpStream::connect(address).await.unwrap();
+        let request = b"GET / HTTP/1.1\r\nhost: localhost\r\n\r\n";
+        sender.write_all(request).await.unwrap();
+        let mut answer = String::new();
+        sender.read_to_string(&mut answer).await.unwrap();
+        assert!(answer.starts_with("HTTP/1.1 405"), "{answer}");
+    });
 }

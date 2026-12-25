@@ -17,7 +17,10 @@ use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
+use maxhq_core::bounded;
 use tracing::warn;
 
 use crate::host::system::cpu_max;
@@ -33,16 +36,27 @@ const AGENTS: &str = "agents";
 /// The subgroup `maxd` runs in, as `DelegateSubgroup=` names it.
 const SUBGROUP: &str = "maxd";
 
+/// How long systemd has to answer, which it's slow to do while the device
+/// starts.
+const SYSTEMD_WITHIN: Duration = Duration::from_secs(30);
+
+/// The most `systemctl` may print, where one word is expected.
+const SYSTEMD_BYTES: usize = 4096;
+
+/// Whether a stop of `maxd`'s service leaves the agents running, or why
+/// not.
+type Survives = Result<(), String>;
+
 /// The caps as applied, and the processes moved under them.
-#[derive(Debug)]
 pub struct Cgroup {
     /// Where cgroup v2 is mounted.
     root: PathBuf,
     /// `maxd`'s cgroup when it started, as `/proc/self/cgroup` names it.
     own: Option<String>,
-    /// Whether a restart of the service leaves the agents running, once
-    /// asked, or why not.
-    survives: Option<Result<(), String>>,
+    /// Asks systemd about a service, the user's when true.
+    ask: fn(&str, bool) -> Survives,
+    /// Systemd's answer, empty until it comes, or none before it's asked.
+    survives: Option<Arc<OnceLock<Survives>>>,
     /// The caps last written.
     applied: Option<(Option<u16>, Option<u64>)>,
     /// The processes moved in, by ID and start.
@@ -65,6 +79,7 @@ impl Cgroup {
         Self {
             root,
             own,
+            ask: kill_mode_spares_agents,
             survives: None,
             applied: None,
             adopted: HashSet::new(),
@@ -74,7 +89,8 @@ impl Cgroup {
 
     /// Caps the agents at `cores` and `memory` bytes, and moves `pids`, by
     /// ID and start, into their cgroup. Says why it can't when it can't.
-    /// No caps leaves every process where it is.
+    /// No caps leaves every process where it is. The first caps wait for
+    /// systemd's answer, so they go on with a later call.
     pub fn apply(
         &mut self,
         cores: Option<u16>,
@@ -88,9 +104,25 @@ impl Cgroup {
                 None => Ok(()),
             };
         }
+        self.apply_on_linux(cores, memory, pids)
+    }
+
+    fn apply_on_linux(
+        &mut self,
+        cores: Option<u16>,
+        memory: Option<u64>,
+        pids: &[(u32, u64)],
+    ) -> Result<(), String> {
         let capped = cores.is_some() || memory.is_some();
-        let result = if capped { self.survives() } else { Ok(()) }
-            .and_then(|()| self.apply_here(cores, memory, pids));
+        let survives = if capped {
+            self.survives()
+        } else {
+            Some(Ok(()))
+        };
+        let Some(survives) = survives else {
+            return Ok(());
+        };
+        let result = survives.and_then(|()| self.apply_here(cores, memory, pids));
         if let Err(err) = &result
             && self.failed.as_ref() != Some(err)
         {
@@ -100,32 +132,24 @@ impl Cgroup {
         result.map_err(|_| DELEGATION.to_owned())
     }
 
-    /// Asks systemd once whether a stop of `maxd`'s service leaves the
-    /// agents' processes running, as `KillMode=process` does.
-    fn survives(&mut self) -> Result<(), String> {
-        if let Some(survives) = &self.survives {
-            return survives.clone();
+    /// What systemd says about a stop of `maxd`'s service, or none until it
+    /// has. It's asked once, on a thread of its own: the session manager
+    /// applies the caps, and a systemd that hangs would stop every agent's
+    /// messages with it.
+    fn survives(&mut self) -> Option<Survives> {
+        if let Some(answer) = &self.survives {
+            return answer.get().cloned();
         }
-        let survives = self.service().and_then(|(unit, user)| {
-            let mut command = Command::new("systemctl");
-            if user {
-                command.arg("--user");
+        let answer = Arc::new(OnceLock::new());
+        self.survives = Some(answer.clone());
+        match self.service() {
+            Ok((unit, user)) => {
+                let ask = self.ask;
+                std::thread::spawn(move || answer.set(ask(&unit, user)));
+                None
             }
-            let out = command
-                .args(["show", "--property=KillMode", "--value", &unit])
-                .output()
-                .map_err(|err| format!("asking systemd about {unit}: {err}"))?;
-            let mode = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-            if mode == "process" {
-                Ok(())
-            } else {
-                Err(format!(
-                    "{unit} has KillMode={mode}, so its next stop would end the agents"
-                ))
-            }
-        });
-        self.survives = Some(survives.clone());
-        survives
+            Err(err) => Some(answer.get_or_init(|| Err(err)).clone()),
+        }
     }
 
     /// The service `maxd` runs in, and whether it's the user's.
@@ -179,6 +203,27 @@ impl Cgroup {
             }
         }
         Ok(())
+    }
+}
+
+/// Asks systemd whether a stop of `unit` leaves the agents' processes
+/// running, as `KillMode=process` does.
+fn kill_mode_spares_agents(unit: &str, user: bool) -> Survives {
+    let mut command = Command::new("systemctl");
+    if user {
+        command.arg("--user");
+    }
+    command.args(["show", "--property=KillMode", "--value", unit]);
+    let until = Instant::now() + SYSTEMD_WITHIN;
+    let ran = bounded::run(command, None, SYSTEMD_BYTES, until)
+        .map_err(|err| format!("asking systemd about {unit}: {err}"))?;
+    let mode = String::from_utf8_lossy(&ran.stdout).trim().to_owned();
+    if mode == "process" {
+        Ok(())
+    } else {
+        Err(format!(
+            "{unit} has KillMode={mode}, so its next stop would end the agents"
+        ))
     }
 }
 
@@ -307,6 +352,32 @@ mod tests {
         assert_eq!(read(&base.join("agents/cpu.max")), "max");
         assert_eq!(read(&base.join("agents/memory.high")), "max");
         assert_eq!(read(&base.join("agents/cgroup.procs")), "200\n201\n202\n");
+    }
+
+    #[test]
+    fn a_systemd_that_hangs_holds_up_nothing_but_the_caps() {
+        static ANSWER: OnceLock<()> = OnceLock::new();
+        let dir = TempDir::new();
+        let base = delegated(dir.path(), "cpu memory");
+        let mut cgroup = Cgroup::at(dir.path().to_owned(), Some(OWN.into()));
+        cgroup.ask = |unit, user| {
+            assert_eq!((unit, user), ("maxd.service", true));
+            ANSWER.wait();
+            Ok(())
+        };
+        let mut apply = || cgroup.apply_on_linux(Some(4), None, &[(200, 1)]);
+        for _ in 0..3 {
+            assert_eq!(apply(), Ok(()));
+        }
+        assert!(!base.join(AGENTS).exists(), "nothing moves before it says");
+        ANSWER.set(()).unwrap();
+        let until = Instant::now() + Duration::from_secs(20);
+        while read(&base.join("agents/cgroup.procs")) != "200\n" {
+            assert!(Instant::now() < until, "the caps never went on");
+            std::thread::sleep(Duration::from_millis(5));
+            assert_eq!(apply(), Ok(()));
+        }
+        assert_eq!(read(&base.join("agents/cpu.max")), cpu_max(4));
     }
 
     #[test]

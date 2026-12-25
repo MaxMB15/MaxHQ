@@ -759,6 +759,7 @@ async fn an_agent_waiting_for_its_limit_snoozes_until_the_reset_when_the_device_
         gitlab_containers: Default::default(),
         saved_files: Default::default(),
         checkout_folder: None,
+        cli_updates: Default::default(),
     };
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {

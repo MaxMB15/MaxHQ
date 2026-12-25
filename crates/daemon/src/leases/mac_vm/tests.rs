@@ -393,7 +393,8 @@ async fn a_lease_resumes_a_clone_of_the_base_and_deletes_it_at_the_end() {
     );
 
     let command = ["echo".to_owned(), "hi".to_owned()];
-    let ran = s.macos.run(&on, &command, Duration::from_secs(5)).await;
+    let within = crate::testing::PROGRAM_WITHIN;
+    let ran = s.macos.run(&on, &command, within).await;
     assert_eq!(ran.unwrap().exit_code, Some(0));
     assert_eq!(s.macos.screenshot(&on).await.unwrap(), b"PNG");
     s.macos.close(&on).await.unwrap();
