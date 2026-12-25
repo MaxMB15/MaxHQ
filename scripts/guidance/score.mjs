@@ -5,16 +5,26 @@
 // on a command block, a file that opens, a chart on the timeline. The rules
 // for commands and paths are the app's own, from packages/shared.
 
-import { registerHooks } from "node:module";
+import { readFileSync } from "node:fs";
+import { registerHooks, stripTypeScriptTypes } from "node:module";
+import { fileURLToPath } from "node:url";
 
 // The shared package leaves out what its bundler doesn't need and Node
-// does: the extension on an import, and the type of a JSON file.
+// does: the extension on an import, and the type of a JSON file. Node also
+// only strips types by itself, and the package has a class whose
+// constructor declares its fields.
 registerHooks({
-	load: (url, context, next) =>
-		next(
-			url,
-			url.endsWith(".json") ? { ...context, importAttributes: { type: "json" } } : context
-		),
+	load: (url, context, next) => {
+		if (url.endsWith(".json"))
+			return next(url, { ...context, importAttributes: { type: "json" } });
+		if (!url.endsWith(".ts")) return next(url, context);
+		const source = readFileSync(fileURLToPath(url), "utf8");
+		return {
+			format: "module",
+			shortCircuit: true,
+			source: stripTypeScriptTypes(source, { mode: "transform" }),
+		};
+	},
 	resolve: (specifier, context, next) => {
 		try {
 			return next(specifier, context);
