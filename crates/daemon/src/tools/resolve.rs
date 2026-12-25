@@ -14,6 +14,7 @@ use std::path::Path;
 
 use maxhq_core::shell::word;
 use maxhq_protocol::model::Tool;
+use serde::{Deserialize, Serialize};
 
 use super::defs::Def;
 
@@ -30,7 +31,7 @@ pub trait Probe {
 }
 
 /// The command an update runs.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Command {
     /// The program, as a path or a name on PATH.
     pub program: String,
@@ -40,9 +41,34 @@ pub struct Command {
     pub env: Vec<(String, String)>,
     /// Updates with the same lock never run at once.
     pub lock: String,
+    /// Whether it's the CLI's own updater. That one puts the new version
+    /// beside the old and then moves a link. A package manager takes the
+    /// old one away first, so the CLI is gone for a moment.
+    pub own: bool,
 }
 
 impl Command {
+    /// For npm, the command that installs the same in `folder`, and this one
+    /// made to take what that downloaded from npm's cache. npm on its own
+    /// takes the old version away before it downloads the new one.
+    pub fn download_first(&self, folder: &str) -> Option<(Command, Command)> {
+        if Path::new(&self.program).file_stem()? != "npm" {
+            return None;
+        }
+        let prefix = self.args.iter().position(|arg| arg == "--prefix")? + 1;
+        let with = |flags: &[&str]| {
+            let mut command = self.clone();
+            let package = command.args.len() - 1;
+            let flags = flags.iter().map(|flag| (*flag).to_owned());
+            command.args.splice(package..package, flags);
+            command
+        };
+        let mut download = with(&["--no-audit", "--no-fund"]);
+        folder.clone_into(download.args.get_mut(prefix)?);
+        let swap = with(&["--no-audit", "--no-fund", "--prefer-offline"]);
+        Some((download, swap))
+    }
+
     /// The command as you'd type it.
     pub fn display(&self) -> String {
         let program = Path::new(&self.program)
@@ -270,6 +296,7 @@ fn command(program: &str, args: &[&str], lock: &str) -> Command {
         args: args.iter().map(|arg| (*arg).to_owned()).collect(),
         env: Vec::new(),
         lock: lock.to_owned(),
+        own: false,
     }
 }
 
@@ -294,6 +321,7 @@ fn run_or_manual(
 fn native_command(def: &Def, resolved: &str, real: &str) -> Option<Command> {
     let args = def.self_update?;
     let mut command = command(resolved, args, &format!("{}-native", def.binary));
+    command.own = true;
     if def.tool == Tool::Codex {
         // Standalone updates find their install through CODEX_HOME.
         let home = codex_standalone_home(real).or_else(|| codex_standalone_home(resolved))?;

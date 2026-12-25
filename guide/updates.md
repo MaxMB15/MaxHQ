@@ -85,6 +85,8 @@ Pick how a CLI updates on a device:
 
 Check now looks for new versions at once. Update all updates every CLI that's behind.
 
+A CLI that npm or another package manager installed is gone for a moment while it's replaced. So MaxHQ waits until no agent on it is in the middle of a turn, and one you start then waits for it. With npm the download comes first. When a new version is missing or doesn't start afterward, MaxHQ puts the one before it back and tries again a day later.
+
 A CLI MaxHQ can't update, such as one from Homebrew, shows the command to run, with Copy command. Cursor's CLI updates itself. When a device has other copies of a CLI that agents don't use, the row lists where they are.
 
 If a new version gives you trouble, click Roll back to put the one before it back. MaxHQ then leaves that version out and installs the next one as usual. Not every CLI can roll back.

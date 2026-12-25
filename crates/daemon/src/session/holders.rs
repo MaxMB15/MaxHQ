@@ -101,6 +101,8 @@ impl Holders for Holds {
         let holds = self.clone();
         Box::pin(async move {
             own_mcp::add(&mut launch).await;
+            // An update has the CLI away for a moment.
+            let _there = crate::tools::starts::start(&mut launch.program).await;
             drive::programs::ready(&mut launch.program, &mut launch.args)
                 .map_err(|message| SpawnError::Holder { message })?;
             Holds::spawn(&holds, &launch).await

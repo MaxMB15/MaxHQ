@@ -16,21 +16,32 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use maxhq_core::cli_versions;
+use maxhq_os::proc::{self, GroupExt, Stop};
 use tokio::io::{AsyncRead, AsyncReadExt};
+use tokio::process::Child;
 
 use super::defs::{self, Def};
 use super::resolve::Command;
 
-/// How long an update may run.
+/// How long an update may run before it's asked to end.
 pub const UPDATE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+/// How long one that was asked to end gets to put back what it moved. npm
+/// does that once the step it's in is over.
+const PUT_BACK_WAIT: Duration = Duration::from_secs(2 * 60);
+/// How long a download on its own may run. It leaves the installed CLI
+/// alone, so only a stuck one has to end.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 /// How much of each stream an update keeps.
 pub const OUTPUT_MAX_BYTES: usize = 10_000;
 /// The longest progress line.
 const PROGRESS_MAX_CHARS: usize = 200;
 /// How often progress is passed on.
 const PROGRESS_EVERY: Duration = Duration::from_secs(1);
-/// How long `--version` may take afterward.
+/// How long `--version` may take.
 const VERSION_WAIT: Duration = Duration::from_secs(10);
+/// How long it may take the first time a version runs, when macOS checks
+/// the whole program first.
+const FIRST_RUN_WAIT: Duration = Duration::from_secs(60);
 
 /// Why a CLI didn't end up on the version it should.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -48,6 +59,9 @@ pub enum UpdateError {
         /// The version it's on.
         version: String,
     },
+    /// Agents on the CLI were in the middle of a turn all along.
+    #[error("Agents on {0} are still working, so it wasn't updated. Try again once they're done.")]
+    InUse(&'static str),
     /// Anything else, in words.
     #[error("{0}")]
     Failed(String),
@@ -92,7 +106,7 @@ pub struct Ran {
     pub stderr: String,
     /// Its exit code, or none if a signal ended it or it timed out.
     pub code: Option<i32>,
-    /// Whether it ran past the timeout and was killed.
+    /// Whether it ran past the timeout and was ended.
     pub timed_out: bool,
 }
 
@@ -134,7 +148,37 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// The processes an update started. Dropped while they run, as when `maxd`
+/// stops, they're asked to end, so nothing is left half in place.
+struct Started {
+    leader: Option<u32>,
+    _group: Option<proc::Group>,
+}
+
+impl Started {
+    fn new(child: &Child) -> std::io::Result<Self> {
+        let leader = child.id();
+        Ok(Self {
+            leader,
+            _group: leader.map(proc::adopt).transpose()?,
+        })
+    }
+
+    fn stop(&self, how: Stop) {
+        if let Some(leader) = self.leader {
+            let _ = proc::stop_group(leader, how);
+        }
+    }
+}
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        self.stop(Stop::Soft);
+    }
+}
+
 /// Runs `command`, passing on its latest output line about once a second.
+/// Past `timeout` it's asked to end, and killed only when it doesn't.
 pub async fn run(
     command: &Command,
     timeout: Duration,
@@ -150,10 +194,11 @@ pub async fn run(
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .kill_on_drop(true)
+            .own_group()
             .spawn()
     })
     .await?;
+    let mut started = Started::new(&child)?;
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let latest = Mutex::new((None::<String>, Instant::now() - PROGRESS_EVERY));
@@ -165,15 +210,30 @@ pub async fn run(
         );
         (stdout, stderr, status)
     };
-    let ran = match tokio::time::timeout(timeout, collect).await {
-        Ok((stdout, stderr, status)) => Ran {
-            stdout,
-            stderr,
-            code: status?.code(),
-            timed_out: false,
-        },
-        Err(_) => Ran {
-            timed_out: true,
+    tokio::pin!(collect);
+    let mut ended = tokio::time::timeout(timeout, &mut collect).await.ok();
+    let timed_out = ended.is_none();
+    if timed_out {
+        started.stop(Stop::Soft);
+        ended = (tokio::time::timeout(PUT_BACK_WAIT, &mut collect).await).ok();
+    }
+    if ended.is_none() {
+        started.stop(Stop::Hard);
+        ended = (tokio::time::timeout(VERSION_WAIT, &mut collect).await).ok();
+    }
+    let ran = match ended {
+        Some((stdout, stderr, status)) => {
+            // Its ID can be another process's now.
+            started.leader = None;
+            Ran {
+                stdout,
+                stderr,
+                code: status?.code(),
+                timed_out,
+            }
+        }
+        None => Ran {
+            timed_out,
             ..Ran::default()
         },
     };
@@ -300,47 +360,91 @@ pub fn failure_message(ran: &Ran) -> String {
 
 /// Runs `binary --version` and reads it.
 pub async fn read_version(def: &Def, binary: &Path) -> Option<String> {
+    version_within(def, binary, VERSION_WAIT).await
+}
+
+/// [`read_version`] for a version that may never have run here.
+pub async fn first_version(def: &Def, binary: &Path) -> Option<String> {
+    version_within(def, binary, FIRST_RUN_WAIT).await
+}
+
+async fn version_within(def: &Def, binary: &Path, wait: Duration) -> Option<String> {
     let output = crate::drive::programs::command(binary)
         .args(def.version_args)
         .stdin(Stdio::null())
         .kill_on_drop(true)
         .output();
-    let output = tokio::time::timeout(VERSION_WAIT, output)
-        .await
-        .ok()?
-        .ok()?;
+    let output = tokio::time::timeout(wait, output).await.ok()?.ok()?;
     if !output.status.success() {
         return None;
     }
     defs::version_text(&String::from_utf8_lossy(&output.stdout))
 }
 
-/// Updates one CLI: takes the command's lock, runs it, then checks the
-/// version `binary` reports against `goal`. Gives the new version, or why
-/// it failed.
-pub async fn update(
-    def: &Def,
+/// Runs `command`, and says why when it didn't end well.
+async fn run_well(
     command: &Command,
-    binary: &Path,
-    goal: &Goal,
-    locks: &Locks,
     timeout: Duration,
     progress: &(dyn Fn(String) + Send + Sync),
-) -> Result<String, UpdateError> {
-    let Some(_held) = locks.take(&command.lock) else {
-        return Err(UpdateError::Busy);
-    };
+) -> Result<(), UpdateError> {
     let ran = run(command, timeout, progress).await.map_err(|err| {
         UpdateError::Failed(format!(
             "Couldn't run the update command {}: {err}",
             command.display()
         ))
     })?;
-    if !ran.success() {
-        return Err(UpdateError::Failed(failure_message(&ran)));
+    match ran.success() {
+        true => Ok(()),
+        false => Err(UpdateError::Failed(failure_message(&ran))),
     }
+}
+
+/// Downloads what `command` installs into `folder`, when that can go first,
+/// and checks that it starts. The installed CLI stays as it is, whatever
+/// goes wrong. Gives the command that puts the new one in place.
+pub async fn download(
+    def: &Def,
+    command: Command,
+    goal: &Goal,
+    folder: &Path,
+    progress: &(dyn Fn(String) + Send + Sync),
+) -> Result<Command, UpdateError> {
+    let Some((download, swap)) = command.download_first(&folder.to_string_lossy()) else {
+        return Ok(command);
+    };
+    // One that was cut short can have left some.
+    let _ = tokio::fs::remove_dir_all(folder).await;
+    let checked = async {
+        run_well(&download, DOWNLOAD_TIMEOUT, progress).await?;
+        let binary = match cfg!(windows) {
+            true => folder.join(format!("{}.cmd", def.binary)),
+            false => folder.join("bin").join(def.binary),
+        };
+        match first_version(def, &binary).await {
+            Some(version) => goal.check(def, &version),
+            None => Err(UpdateError::Failed(
+                "The new version doesn't start here, so it wasn't installed.".to_owned(),
+            )),
+        }
+    }
+    .await;
+    let _ = tokio::fs::remove_dir_all(folder).await;
+    checked.map(|()| swap)
+}
+
+/// Updates one CLI: runs `command`, then checks the version `binary`
+/// reports against `goal`. Gives the new version, or why it failed.
+pub async fn update(
+    def: &Def,
+    command: &Command,
+    binary: &Path,
+    goal: &Goal,
+    timeout: Duration,
+    progress: &(dyn Fn(String) + Send + Sync),
+) -> Result<String, UpdateError> {
+    run_well(command, timeout, progress).await?;
     progress("Checking the installed version".to_owned());
-    let Some(version) = read_version(def, binary).await else {
+    let Some(version) = first_version(def, binary).await else {
         let reason = "The update finished, but MaxHQ couldn't read the new version.";
         return Err(UpdateError::Failed(reason.to_owned()));
     };
@@ -381,6 +485,7 @@ mod tests {
             args: vec!["update".to_owned()],
             env: Vec::new(),
             lock: "claude-native".to_owned(),
+            own: true,
         }
     }
 
@@ -395,12 +500,27 @@ mod tests {
             &update_command(&binary),
             &binary,
             &Goal::Newest(None),
-            &Locks::default(),
             Duration::from_millis(200),
             &quiet,
         )
         .await;
         assert_eq!(result, Err(UpdateError::Failed("Update timed out.".into())));
+    }
+
+    #[tokio::test]
+    async fn an_update_that_runs_too_long_gets_to_put_things_back() {
+        let dir = TempDir::new();
+        let version = dir.path().join("version");
+        let body = format!(
+            "trap 'echo 2.1.0 > {v}; exit 1' TERM; echo half > {v}; sleep 30 & wait",
+            v = version.display()
+        );
+        let binary = fake_cli(&dir, &body);
+        let command = update_command(&binary);
+        // Long enough for it to have started on a busy machine.
+        let ran = run(&command, Duration::from_secs(5), &quiet).await.unwrap();
+        assert!(ran.timed_out);
+        assert_eq!(fs::read_to_string(&version).unwrap(), "2.1.0\n");
     }
 
     #[tokio::test]
@@ -427,7 +547,6 @@ mod tests {
             &update_command(&binary),
             &binary,
             &Goal::Newest(None),
-            &Locks::default(),
             UPDATE_TIMEOUT,
             &quiet,
         )
@@ -449,7 +568,6 @@ mod tests {
             &update_command(&binary),
             &binary,
             &Goal::Newest(Some("2.2.0".into())),
-            &Locks::default(),
             UPDATE_TIMEOUT,
             &quiet,
         )
@@ -490,7 +608,6 @@ mod tests {
             &update_command(&binary),
             &binary,
             &Goal::Newest(Some("2.2.0".into())),
-            &Locks::default(),
             UPDATE_TIMEOUT,
             &progress,
         )

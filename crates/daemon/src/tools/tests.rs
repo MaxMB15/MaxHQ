@@ -642,3 +642,282 @@ async fn a_failed_install_says_why_and_others_are_refused() {
         ActionOutcome::Refused { .. }
     ));
 }
+
+/// What `npm` does, as far as the updates here go. It takes the CLI in the
+/// prefix away, downloads what its cache lacks and puts the new one in
+/// place, or the old one back when it's asked to end. Beside it are its
+/// `log`, its `cache`, the `prefix` whose CLI it says is there while it
+/// downloads, and `dies`, which has it killed with the CLI gone.
+const FAKE_NPM: &str = r#"#!/bin/sh
+me=$(cd "$(dirname "$0")" && pwd)
+while [ $# -gt 0 ]; do
+  if [ "$1" = --prefix ]; then prefix=$2; shift; fi
+  last=$1; shift
+done
+version=${last##*@}
+if [ "$version" = latest ]; then version=2.2.0; fi
+package=$prefix/lib/node_modules/@openai/codex
+link=$prefix/bin/codex
+back() { rm -rf "$package"; mv "$package.old" "$package"; ln -sf "$package/bin/codex" "$link"; exit 1; }
+if [ -d "$package" ]; then mv "$package" "$package.old"; rm -f "$link"; trap back TERM; fi
+if [ ! -e "$me/cache/$version" ]; then
+  if [ -x "$(cat "$me/prefix")/bin/codex" ]; then there=there; else there=gone; fi
+  echo "downloads $version while the CLI is $there" >> "$me/log"
+  mkdir -p "$me/cache"; touch "$me/cache/$version"
+fi
+if [ -e "$me/dies" ] && [ "$prefix" = "$(cat "$me/prefix")" ]; then rm "$me/dies"; kill -9 $$; fi
+mkdir -p "$package/bin" "$prefix/bin"
+printf '#!/bin/sh\necho codex-cli %s\n' "$version" > "$package/bin/codex"
+chmod +x "$package/bin/codex"
+ln -sf "$package/bin/codex" "$link"
+rm -rf "$package.old"
+"#;
+
+/// Codex on the device itself.
+const CODEX_HERE: ToolTarget = ToolTarget {
+    tool: Tool::Codex,
+    place: ToolPlace::Host,
+};
+
+/// A Codex 2.1.0 that npm installed, and an npm that knows 2.2.0.
+struct NpmCodex {
+    dir: TempDir,
+    tools: Arc<Tools>,
+    db: Db,
+}
+
+impl NpmCodex {
+    async fn new() -> Self {
+        let dir = TempDir::new();
+        // With links resolved, as npm's prefix is found through one.
+        let root = fs::canonicalize(dir.path()).unwrap();
+        let prefix = root.join("prefix");
+        let npm = root.join("npm/npm");
+        fs::create_dir_all(npm.parent().unwrap()).unwrap();
+        fs::write(&npm, FAKE_NPM).unwrap();
+        fs::set_permissions(&npm, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(root.join("npm/prefix"), prefix.to_str().unwrap()).unwrap();
+        let first = std::process::Command::new(&npm)
+            .args(["install", "--prefix", prefix.to_str().unwrap()])
+            .arg("@openai/codex@2.1.0")
+            .status()
+            .unwrap();
+        assert!(first.success());
+        fs::write(root.join("npm/log"), "").unwrap();
+        let db = Db::open_in_memory().unwrap();
+        let this = Self {
+            tools: tools_at(None, db.clone(), prefix.join("bin").into_os_string()),
+            db,
+            dir,
+        };
+        this.tools.check_latest().await;
+        this.look().await;
+        this
+    }
+
+    /// Scans, and has what it found run the npm here instead of the
+    /// machine's own.
+    async fn look(&self) {
+        self.tools.scan().await;
+        let mut known = lock(&self.tools.known);
+        let codex = known.host.get_mut(&Tool::Codex).expect("Codex is found");
+        let Action::Run(command) = &mut codex.action else {
+            panic!("npm installed it: {:?}", codex.action);
+        };
+        command.program = self.npm("npm").to_string_lossy().into_owned();
+    }
+
+    fn npm(&self, file: &str) -> PathBuf {
+        self.dir.path().join("npm").join(file)
+    }
+
+    /// The version the CLI in the prefix says, or none when it's gone.
+    fn version(&self) -> Option<String> {
+        let codex = self.dir.path().join("prefix/bin/codex");
+        let said = std::process::Command::new(codex).output().ok()?.stdout;
+        let said = String::from_utf8(said).unwrap();
+        Some(said.trim().trim_start_matches("codex-cli ").to_owned())
+    }
+
+    /// Codex's entry, as published.
+    fn info(&self) -> Option<ToolInfo> {
+        let mut found = published(&self.tools).tools.into_iter();
+        found.find(|info| info.tool() == Some(Tool::Codex))
+    }
+
+    /// Shows an agent on Codex that does `activity`.
+    fn agent_does(&self, activity: maxhq_protocol::model::Activity) {
+        let mut value = crate::server::tests::agent("codex", activity);
+        if let Entity::Agent(agent) = &mut value {
+            agent.vendor = Vendor::Codex;
+        }
+        self.tools.hub.apply([Change::Upsert { value }]);
+    }
+}
+
+#[tokio::test]
+async fn a_cli_from_npm_stays_until_the_new_one_is_downloaded() {
+    let codex = NpmCodex::new().await;
+    codex.tools.update_due().await;
+    assert_eq!(codex.version().as_deref(), Some("2.2.0"));
+    assert_eq!(
+        fs::read_to_string(codex.npm("log")).unwrap(),
+        "downloads 2.2.0 while the CLI is there\n"
+    );
+    let info = codex.info().unwrap();
+    assert_eq!(info.version.as_deref(), Some("2.2.0"));
+    assert_eq!(info.previous.as_deref(), Some("2.1.0"));
+}
+
+#[tokio::test]
+async fn an_update_that_loses_the_cli_puts_the_one_before_back() {
+    let codex = NpmCodex::new().await;
+    fs::write(codex.npm("dies"), "").unwrap();
+    codex.tools.update_due().await;
+    assert_eq!(codex.version().as_deref(), Some("2.1.0"));
+    let info = codex.info().unwrap();
+    assert!(
+        matches!(&info.state, ToolState::Failed { reason } if reason.contains("2.1.0 is back")),
+        "{info:?}"
+    );
+    assert_eq!(notices(&codex.tools).await, 1);
+    let now = Timestamp::now();
+    assert_eq!(codex.tools.due(CODEX_HERE, now), None, "it waits a day");
+}
+
+#[tokio::test]
+async fn a_cli_lost_as_maxd_stopped_is_back_after_its_next_start() {
+    let codex = NpmCodex::new().await;
+    // What an update keeps while it has the CLI away.
+    let command = {
+        let known = lock(&codex.tools.known);
+        let Action::Run(command) = &known.host[&Tool::Codex].action else {
+            panic!("npm installed it");
+        };
+        serde_json::json!({
+            "program": command.program,
+            "args": command.args,
+            "env": command.env,
+            "lock": command.lock,
+            "own": false,
+        })
+    };
+    let bin = codex.dir.path().join("prefix/bin");
+    let path = bin.join("codex");
+    let row = serde_json::json!({
+        "target": CODEX_HERE,
+        "swap": { "back_to": "2.1.0", "command": command, "path": path },
+    });
+    codex.db.put_cli_update("codex here", &row).unwrap();
+    fs::remove_file(&path).unwrap();
+
+    let restarted = tools_at(None, codex.db.clone(), bin.into_os_string());
+    restarted.scan().await;
+    assert!(published(&restarted).tools.is_empty());
+    restarted.update_due().await;
+    assert_eq!(codex.version().as_deref(), Some("2.1.0"));
+    let found = published(&restarted).tools;
+    assert_eq!(found[0].version.as_deref(), Some("2.1.0"), "{found:?}");
+    assert_eq!(found[0].state, ToolState::Idle);
+
+    // Once it's back, one you take away yourself stays away.
+    fs::remove_file(&path).unwrap();
+    restarted.update_due().await;
+    assert_eq!(codex.version(), None);
+}
+
+#[tokio::test]
+async fn an_update_that_takes_the_cli_away_waits_for_agents_to_end_their_turn() {
+    use maxhq_protocol::model::Activity;
+
+    let codex = NpmCodex::new().await;
+    for activity in [
+        Activity::Starting,
+        Activity::Busy,
+        Activity::BusyInSubagents,
+    ] {
+        codex.agent_does(activity.clone());
+        codex.tools.update_due().await;
+        assert_eq!(codex.version().as_deref(), Some("2.1.0"), "{activity:?}");
+    }
+    assert_eq!(notices(&codex.tools).await, 0);
+    assert_eq!(codex.info().unwrap().state, ToolState::Idle);
+
+    codex.agent_does(Activity::Idle);
+    codex.tools.update_due().await;
+    assert_eq!(codex.version().as_deref(), Some("2.2.0"));
+}
+
+/// [`home`] with a Claude whose 2.2.0 doesn't start, not even to install
+/// another version, and the 2.1.0 its updater keeps beside it.
+fn home_of_a_broken_release() -> (TempDir, OsString) {
+    let (dir, search) = home();
+    let claude = Path::new(&search).join("claude");
+    let script = fs::read_to_string(&claude).unwrap();
+    let versions = dir.path().join(".local/share/claude/versions");
+    fs::create_dir_all(&versions).unwrap();
+    fs::write(versions.join("2.1.0"), &script).unwrap();
+    fs::set_permissions(versions.join("2.1.0"), fs::Permissions::from_mode(0o755)).unwrap();
+    let broken = "\nif grep -q 2.2.0 \"$V\" && [ -e \"$V.broken\" ]; then exit 1; fi\n";
+    let start = script.find("\nif").unwrap();
+    fs::write(
+        &claude,
+        format!("{}{broken}{}", &script[..start], &script[start..]),
+    )
+    .unwrap();
+    (dir, search)
+}
+
+#[tokio::test]
+async fn a_version_that_cant_say_what_it_is_stays_away_once_you_rolled_back() {
+    let (dir, search) = home_of_a_broken_release();
+    let tools = tools(search);
+    let skipped = Arc::new(Skipped::default());
+    assert!(tools.follower.set(skipped.clone()).is_ok());
+    tools.check_latest().await;
+    tools.scan().await;
+    tools.update_due().await;
+    assert_eq!(claude(&tools).version.as_deref(), Some("2.2.0"));
+
+    fs::write(dir.path().join("version.broken"), "").unwrap();
+    tools.scan().await;
+    assert_eq!(claude(&tools).version, None);
+    // A newer one came out since, which may well work.
+    lock(&tools.known)
+        .latest
+        .insert(Tool::Claude, "2.3.0".into());
+    assert_eq!(tools.roll_back(CLAUDE_HERE).await, ActionOutcome::Done);
+    claude_until(&tools, |info| info.version.as_deref() == Some("2.1.0")).await;
+    assert_eq!(
+        lock(&skipped.0).as_slice(),
+        [(Tool::Claude, "2.2.0".to_owned())]
+    );
+}
+
+#[tokio::test]
+async fn an_update_whose_version_doesnt_start_goes_back_by_itself() {
+    let (dir, search) = home_of_a_broken_release();
+    fs::write(dir.path().join("version.broken"), "").unwrap();
+    let tools = tools(search);
+    tools.check_latest().await;
+    tools.scan().await;
+    tools.update_due().await;
+    let info = claude(&tools);
+    assert_eq!(info.version.as_deref(), Some("2.1.0"), "{info:?}");
+    assert!(
+        matches!(&info.state, ToolState::Failed { reason } if reason.contains("2.1.0 is back")),
+        "{info:?}"
+    );
+    assert_eq!(tools.due(CLAUDE_HERE, Timestamp::now()), None);
+}
+
+/// Keeps each version it's told to skip.
+#[derive(Default)]
+struct Skipped(Mutex<Vec<(Tool, String)>>);
+
+impl Follower for Skipped {
+    fn installed(&self) {}
+    fn skip(&self, tool: Tool, version: String) {
+        lock(&self.0).push((tool, version));
+    }
+}

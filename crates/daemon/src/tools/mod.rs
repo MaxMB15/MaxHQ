@@ -52,6 +52,7 @@ pub mod defs;
 pub mod install;
 pub mod resolve;
 pub mod run;
+pub mod starts;
 mod updates;
 
 use defs::Def;
@@ -62,6 +63,9 @@ use updates::Kept;
 /// How often the latest versions are checked, and installed where a CLI's
 /// mode is Automatic.
 const LATEST_EVERY: Duration = Duration::from_secs(60 * 60);
+/// How often an update that waits for agents to end their turn is looked at
+/// again.
+const WAITING_EVERY: Duration = Duration::from_secs(60);
 /// How long a registry lookup may take.
 const LATEST_WAIT: Duration = Duration::from_secs(4);
 /// The most of a file read to spot a mise wrapper.
@@ -346,13 +350,18 @@ impl Tools {
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(LATEST_EVERY);
             tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+            let mut waits = false;
             loop {
                 tokio::select! {
                     _ = tick.tick() => task.check_latest().await,
                     () = task.look.notified() => {}
+                    () = tokio::time::sleep(WAITING_EVERY), if waits => {
+                        waits = task.update_due().await;
+                        continue;
+                    }
                 }
                 task.scan().await;
-                task.update_due().await;
+                waits = task.update_due().await;
             }
         });
         tools
@@ -614,9 +623,7 @@ impl Tools {
         others
     }
 
-    /// Where `def`'s command is, as agents here find it: on `PATH`, in the
-    /// usual install folders, or on Windows in the folders its own
-    /// installer uses.
+    /// Where `def`'s command is, as agents here find it.
     fn find(&self, def: &Def) -> Option<PathBuf> {
         let name = def.binary;
         match &self.search {
@@ -627,11 +634,7 @@ impl Tools {
                 &which::Env::with_path(Some(search)),
                 &which::Host,
             ),
-            None if def.tool == Tool::Claude => crate::drive::claude::claude_here(),
-            None => crate::service::find_program(name).or_else(|| {
-                let path = std::env::var_os("PATH");
-                crate::drive::programs::find(name, path.as_deref(), &[], def.cli)
-            }),
+            None => find_here(def),
         }
     }
 
@@ -1063,6 +1066,18 @@ impl Tools {
             }
         }
     }
+}
+
+/// Where `def`'s command is on this device: on `PATH`, in the usual install
+/// folders, or on Windows in the folders its own installer uses.
+fn find_here(def: &Def) -> Option<PathBuf> {
+    if def.tool == Tool::Claude {
+        return crate::drive::claude::claude_here();
+    }
+    crate::service::find_program(def.binary).or_else(|| {
+        let path = std::env::var_os("PATH");
+        crate::drive::programs::find(def.binary, path.as_deref(), &[], def.cli)
+    })
 }
 
 /// The CLI and the place an entry is for, when it's an agent CLI's.
