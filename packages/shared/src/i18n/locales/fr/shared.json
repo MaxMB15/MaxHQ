@@ -859,6 +859,7 @@
 	"Message": "Message",
 	"Name": "Nom",
 	"Runs": "Exécutions",
+	"Runs_schedule": "S'exécute",
 	"Sends to": "Envoie à",
 	"Prompt": "Instruction",
 	"Sent": "Envoyé",

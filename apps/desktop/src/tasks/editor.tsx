@@ -209,7 +209,7 @@ const Form = ({
 
 			<Part title={t("When it runs")}>
 				<Picker
-					label={t("Runs")}
+					label={t("Runs", { context: "schedule" })}
 					value={sourceOf(draft.kind)}
 					options={TRIGGER_SOURCES.map((s) => ({ value: s.kind, label: s.label }))}
 					onChange={(value) => edit(kindPatch(draft, value as TriggerSource))}

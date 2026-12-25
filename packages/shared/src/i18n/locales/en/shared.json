@@ -1603,6 +1603,7 @@
 	"Message": "Message",
 	"Name": "Name",
 	"Runs": "Runs",
+	"Runs_schedule": "Runs",
 	"Sends to": "Sends to",
 	"Prompt": "Prompt",
 	"Sent": "Sent",

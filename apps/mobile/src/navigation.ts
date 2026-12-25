@@ -147,6 +147,33 @@ export type Screens = {
 		| undefined;
 };
 
+const SHEETS: ReadonlySet<string> = new Set<keyof Screens>([
+	"MoveAgent",
+	"NewAgent",
+	"TaskEditor",
+	"CopyProject",
+	"Licenses",
+	"Restart",
+	"NewWorkspace",
+	"Scan",
+]);
+
+/** Whether a screen opens as a sheet. */
+export const isSheet = (name: string): boolean => SHEETS.has(name);
+
+/**
+ * Whether `route` is in a sheet, given the stack's routes: it is one, or it
+ * opened over one, as from a notification, and iOS shows it in that sheet.
+ */
+export const inSheet = (
+	routes: readonly { readonly key: string; readonly name: string }[],
+	route: { readonly key: string; readonly name: string }
+): boolean => {
+	const at = routes.findIndex(({ key }) => key === route.key);
+	const under = at < 0 ? routes : routes.slice(0, at);
+	return [...under, route].some(({ name }) => isSheet(name));
+};
+
 /**
  * The Agent screen's ID, so each agent gets its own entry in the stack.
  * Without one, opening another agent from a push reuses the screen on top

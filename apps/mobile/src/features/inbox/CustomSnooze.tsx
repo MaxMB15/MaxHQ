@@ -11,7 +11,7 @@
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text } from "react-native";
 import { createStore, useStore } from "zustand";
 
 import type { Timestamp } from "@maxhq/shared/bindings";
@@ -24,7 +24,7 @@ import {
 
 import { color, size } from "../../theme";
 import { Button } from "../../ui/Button";
-import { DateTimeField } from "../../ui/DateTimeField";
+import { DateAndTime, DateTimeField } from "../../ui/DateTimeField";
 import { FormButtons, FormDialog } from "../../ui/FormDialog";
 import { Tabs } from "../pulls/Tabs";
 import { TextField } from "../tasks/fields";
@@ -94,25 +94,21 @@ const Form = ({ onEditOptions }: { onEditOptions: () => void }) => {
 				onChange={edit(setMode)}
 			/>
 			{mode === "date" ? (
-				<View style={styles.pair}>
-					<View style={styles.half}>
-						<DateTimeField
-							label={t("Date")}
-							mode="date"
-							value={when}
-							minimumDate={opened}
-							onChange={edit(setWhen)}
-						/>
-					</View>
-					<View style={styles.half}>
-						<DateTimeField
-							label={t("Time")}
-							mode="time"
-							value={when}
-							onChange={edit(setWhen)}
-						/>
-					</View>
-				</View>
+				<DateAndTime>
+					<DateTimeField
+						label={t("Date")}
+						mode="date"
+						value={when}
+						minimumDate={opened}
+						onChange={edit(setWhen)}
+					/>
+					<DateTimeField
+						label={t("Time")}
+						mode="time"
+						value={when}
+						onChange={edit(setWhen)}
+					/>
+				</DateAndTime>
 			) : (
 				<>
 					<TextField
@@ -171,7 +167,5 @@ export const CustomSnoozeHost = ({ onEditOptions }: { onEditOptions: () => void 
 };
 
 const styles = StyleSheet.create({
-	pair: { flexDirection: "row", gap: 10 },
-	half: { flex: 1 },
 	error: { color: color.errorText, fontSize: size.small },
 });

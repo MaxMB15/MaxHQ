@@ -53,7 +53,7 @@ import { useServices, useView } from "../../services";
 import { color, size } from "../../theme";
 import { Button } from "../../ui/Button";
 import { confirm } from "../../ui/choose";
-import { DateTimeField } from "../../ui/DateTimeField";
+import { DateAndTime, DateTimeField } from "../../ui/DateTimeField";
 import { Header } from "../../ui/Header";
 import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
@@ -202,7 +202,7 @@ const Form = ({
 
 				<Part title={t("When it runs")}>
 					<Picker
-						label={t("Runs")}
+						label={t("Runs", { context: "schedule" })}
 						value={sourceOf(draft.kind)}
 						options={TRIGGER_SOURCES.map((s) => ({ value: s.kind, label: s.label }))}
 						onChange={(value) => edit(kindPatch(draft, value as TriggerSource))}
@@ -216,7 +216,7 @@ const Form = ({
 					)}
 					{draft.kind === "once" ? (
 						<>
-							<View style={styles.moment}>
+							<DateAndTime>
 								<DateTimeField
 									label={t("Date")}
 									mode="date"
@@ -231,7 +231,7 @@ const Form = ({
 									value={once}
 									onChange={setOnce}
 								/>
-							</View>
+							</DateAndTime>
 							<Hint>{onceHint(draft, now)}</Hint>
 						</>
 					) : null}
@@ -496,7 +496,6 @@ export const TaskEditorScreen = ({ navigation, route }: ScreenProps<"TaskEditor"
 const styles = StyleSheet.create({
 	screen: { flex: 1, backgroundColor: color.background },
 	content: { padding: 14, gap: 14, paddingBottom: 40 },
-	moment: { flexDirection: "row", flexWrap: "wrap", gap: 18 },
 	rotate: { flexDirection: "row", alignItems: "center", gap: 12 },
 	grow: { flex: 1 },
 	onMac: { color: color.mutedForeground, fontSize: size.meta, fontWeight: "600" },

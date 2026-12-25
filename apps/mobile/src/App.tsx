@@ -63,6 +63,8 @@ import {
 	deviceScreenId,
 	fileScreenId,
 	leaseScreenId,
+	inSheet,
+	isSheet,
 	noteScreenId,
 	pullScreenId,
 	runScreenId,
@@ -73,6 +75,7 @@ import { ServicesProvider } from "./services";
 import { color } from "./theme";
 import { ChooseSheet } from "./ui/ChooseSheet";
 import { Guard } from "./ui/Guard";
+import { InSheet } from "./ui/Header";
 import { Notices } from "./ui/Notices";
 import { PictureViewer } from "./ui/Picture";
 
@@ -180,15 +183,22 @@ const Main = () => {
 				<KeepComputerWording />
 				<NavigationContainer ref={pushNavigation} theme={theme} linking={linking}>
 					<Stack.Navigator
-						screenOptions={SCREEN}
+						screenOptions={({ route }) => ({
+							...SCREEN,
+							presentation: isSheet(route.name) ? "modal" : "card",
+						})}
 						screenLayout={({ route, navigation, children }) => (
-							<Guard
-								onBack={
-									route.name === "Inbox" ? undefined : () => navigation.goBack()
-								}
-							>
-								{children}
-							</Guard>
+							<InSheet value={inSheet(navigation.getState().routes, route)}>
+								<Guard
+									onBack={
+										route.name === "Inbox"
+											? undefined
+											: () => navigation.goBack()
+									}
+								>
+									{children}
+								</Guard>
+							</InSheet>
 						)}
 					>
 						<Stack.Screen name="Inbox" component={InboxScreen} />
@@ -233,16 +243,8 @@ const Main = () => {
 							component={AgentAccessScreen}
 							getId={agentPageId}
 						/>
-						<Stack.Screen
-							name="MoveAgent"
-							component={MoveScreen}
-							options={{ presentation: "modal" }}
-						/>
-						<Stack.Screen
-							name="NewAgent"
-							component={NewAgentScreen}
-							options={{ presentation: "modal" }}
-						/>
+						<Stack.Screen name="MoveAgent" component={MoveScreen} />
+						<Stack.Screen name="NewAgent" component={NewAgentScreen} />
 						<Stack.Screen name="Usage" component={UsageScreen} />
 						<Stack.Screen name="Devices" component={DevicesScreen} />
 						<Stack.Screen name="Settings" component={PhoneScreen} />
@@ -261,11 +263,7 @@ const Main = () => {
 						<Stack.Screen name="MergeWait" component={MergeWaitScreen} />
 						<Stack.Screen name="Tasks" component={TasksScreen} />
 						<Stack.Screen name="TaskActivity" component={TaskActivityScreen} />
-						<Stack.Screen
-							name="TaskEditor"
-							component={TaskEditorScreen}
-							options={{ presentation: "modal" }}
-						/>
+						<Stack.Screen name="TaskEditor" component={TaskEditorScreen} />
 						<Stack.Screen
 							name="Device"
 							component={DeviceScreen}
@@ -274,31 +272,11 @@ const Main = () => {
 						<Stack.Screen name="Lease" component={LeaseScreen} getId={leaseScreenId} />
 						<Stack.Screen name="Workflows" component={WorkflowsScreen} />
 						<Stack.Screen name="Run" component={RunScreen} getId={runScreenId} />
-						<Stack.Screen
-							name="CopyProject"
-							component={CopyProjectScreen}
-							options={{ presentation: "modal" }}
-						/>
-						<Stack.Screen
-							name="Licenses"
-							component={LicensesScreen}
-							options={{ presentation: "modal" }}
-						/>
-						<Stack.Screen
-							name="Restart"
-							component={RestartScreen}
-							options={{ presentation: "modal" }}
-						/>
-						<Stack.Screen
-							name="NewWorkspace"
-							component={NewWorkspaceScreen}
-							options={{ presentation: "modal" }}
-						/>
-						<Stack.Screen
-							name="Scan"
-							component={ScanScreen}
-							options={{ presentation: "modal" }}
-						/>
+						<Stack.Screen name="CopyProject" component={CopyProjectScreen} />
+						<Stack.Screen name="Licenses" component={LicensesScreen} />
+						<Stack.Screen name="Restart" component={RestartScreen} />
+						<Stack.Screen name="NewWorkspace" component={NewWorkspaceScreen} />
+						<Stack.Screen name="Scan" component={ScanScreen} />
 					</Stack.Navigator>
 				</NavigationContainer>
 				<PromptAlerts />

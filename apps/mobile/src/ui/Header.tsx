@@ -7,13 +7,23 @@
 // status bar, or at the top of a sheet, which has none on iOS. Android
 // shows a sheet full screen, under the status bar like any other screen.
 
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { platform } from "../platform";
 import { color, size, TOUCH } from "../theme";
 import { Chevron, Close } from "./Icon";
+
+/** Whether the screen is in a sheet, as one or opened over one. The app's stack says. */
+export const InSheet = createContext(false);
+
+/** How much of a screen's top the status bar covers: nothing in a sheet on iOS. */
+export const useStatusBarHeight = (sheet = false): number => {
+	const insets = useSafeAreaInsets();
+	const inSheet = useContext(InSheet) || sheet;
+	return inSheet && platform.sheetsBelowStatusBar ? 0 : insets.top;
+};
 
 /** A 44 point square button with an icon in it. */
 export const IconButton = ({
@@ -57,17 +67,12 @@ export const Header = ({
 		readonly disabled?: boolean;
 	};
 	right?: ReactNode;
-	/** Set on a sheet or a modal screen, which starts below the status bar on iOS. */
+	/** Set on a sheet that isn't a screen of the stack, which starts below the status bar on iOS. */
 	sheet?: boolean;
 }) => {
-	const insets = useSafeAreaInsets();
+	const top = useStatusBarHeight(sheet);
 	return (
-		<View
-			style={[
-				styles.bar,
-				{ paddingTop: sheet && platform.sheetsBelowStatusBar ? 0 : insets.top },
-			]}
-		>
+		<View style={[styles.bar, { paddingTop: top }]}>
 			<View style={[styles.row, !back && styles.first]}>
 				{back ? (
 					<IconButton label={back.label} disabled={back.disabled} onPress={back.onPress}>
@@ -100,7 +105,13 @@ const styles = StyleSheet.create({
 		borderBottomColor: color.border,
 		borderBottomWidth: StyleSheet.hairlineWidth,
 	},
-	row: { height: 52, flexDirection: "row", alignItems: "center", gap: 2, paddingHorizontal: 6 },
+	row: {
+		minHeight: 52,
+		flexDirection: "row",
+		alignItems: "center",
+		gap: 2,
+		paddingHorizontal: 6,
+	},
 	first: { paddingLeft: 16, gap: 6 },
 	titles: { flex: 1, minWidth: 0 },
 	title: { color: color.foregroundStrong, fontSize: size.heading, fontWeight: "600" },

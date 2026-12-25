@@ -6,7 +6,7 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { color, size } from "../../theme";
 import { Button } from "../../ui/Button";
@@ -18,7 +18,8 @@ import { onTheComputer, tc } from "../macs/wording";
 export const FirstRun = ({ onScan, onByHand }: { onScan: () => void; onByHand: () => void }) => {
 	const { t } = useI18n();
 	return (
-		<View style={styles.screen}>
+		// It scrolls once large text makes it longer than the screen.
+		<ScrollView contentContainerStyle={styles.screen}>
 			<View style={styles.intro}>
 				<View style={styles.tile}>
 					<Corners size={22} tint={color.secondaryForeground} />
@@ -48,21 +49,23 @@ export const FirstRun = ({ onScan, onByHand }: { onScan: () => void; onByHand: (
 				<Button
 					label={t("Scan the code")}
 					tone="primary"
+					whole
 					icon={<Corners size={14} tint={color.primaryForeground} />}
 					onPress={onScan}
 				/>
-				<Button label={t("Add a device by hand")} tone="link" onPress={onByHand} />
+				<Button label={t("Add a device by hand")} tone="link" whole onPress={onByHand} />
 			</View>
-		</View>
+		</ScrollView>
 	);
 };
 
 const styles = StyleSheet.create({
 	screen: {
-		flex: 1,
+		flexGrow: 1,
 		justifyContent: "center",
 		gap: 20,
 		paddingHorizontal: 20,
+		paddingTop: 20,
 		paddingBottom: 40,
 	},
 	intro: { alignItems: "center", gap: 14 },

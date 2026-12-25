@@ -32,6 +32,7 @@ import { Input } from "../../ui/Field";
 import { Header } from "../../ui/Header";
 import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { reachSummary } from "../devices/summary";
+import { readsAsHostKey } from "./host-key";
 import { nameNote, phoneName } from "../macs/macs";
 import { PairedMacsCard } from "../macs/PairedMacsCard";
 import { type SettingsPage, settingsPageTitle } from "../settings/SettingsPageScreen";
@@ -284,6 +285,13 @@ const ByHand = ({
 	const [note, setNote] = useState<string | null>(null);
 
 	const add = () => {
+		// The key is only used once the phone connects, which would say it too late.
+		if (name.trim() && route.trim() && !readsAsHostKey(hostKey)) {
+			setNote(
+				t("That doesn't read as a host key. Paste all of it, such as ssh-ed25519 AAAA…")
+			);
+			return;
+		}
 		const result = phone.addDevice(name, route, hostKey);
 		setNote(
 			result.status === "ok"

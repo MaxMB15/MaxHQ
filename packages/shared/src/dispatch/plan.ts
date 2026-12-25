@@ -477,7 +477,7 @@ export const itemLines = (view: ViewState, plan: Plan, index: number): ItemLine[
 			return [
 				{ label: t("Name"), value: step.name },
 				{ label: t("Device"), value: deviceName(view, step.device) },
-				{ label: t("Runs"), value: triggerLine(trigger) },
+				{ label: t("Runs", { context: "schedule" }), value: triggerLine(trigger) },
 				...(rules ? ruleLines(rules) : []),
 				...(step.check ? [{ label: t("Checks first"), value: checkLine(step) ?? "" }] : []),
 				{ label: t("Sends to"), value: targetLine(view, plan, step.target) },

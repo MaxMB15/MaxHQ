@@ -3,7 +3,35 @@
 
 import { describe, expect, it } from "vitest";
 
-import { agentScreenId, fileScreenId, noteScreenId, pullScreenId, runScreenId } from "./navigation";
+import {
+	agentScreenId,
+	fileScreenId,
+	inSheet,
+	isSheet,
+	noteScreenId,
+	pullScreenId,
+	runScreenId,
+} from "./navigation";
+
+describe("inSheet", () => {
+	const inbox = { key: "Inbox-1", name: "Inbox" };
+	const editor = { key: "TaskEditor-1", name: "TaskEditor" };
+	const agent = { key: "Agent-1", name: "Agent" };
+
+	it("holds for a sheet and for what opens over one, as from a notification", () => {
+		expect(isSheet("TaskEditor")).toBe(true);
+		expect(inSheet([inbox, editor], editor)).toBe(true);
+		expect(inSheet([inbox, editor, agent], agent)).toBe(true);
+		// Before the stack lists it, too.
+		expect(inSheet([inbox, editor], agent)).toBe(true);
+	});
+
+	it("doesn't for a screen under a sheet, or with none", () => {
+		expect(isSheet("Agent")).toBe(false);
+		expect(inSheet([inbox, agent, editor], agent)).toBe(false);
+		expect(inSheet([inbox, agent], agent)).toBe(false);
+	});
+});
 
 describe("agentScreenId", () => {
 	it("gives each agent its own screen, and keeps one agent's screen for a new prompt", () => {

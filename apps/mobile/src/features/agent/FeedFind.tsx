@@ -14,7 +14,6 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { usePreventRemove } from "@react-navigation/native";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef } from "react";
 import { type ListViewToken, StyleSheet, Text, TextInput, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStore } from "zustand";
 import type { StoreApi } from "zustand/vanilla";
 
@@ -28,7 +27,7 @@ import type { Timeline } from "@maxhq/shared/timeline/store";
 import { useServices } from "../../services";
 import { color, radius, size, tint } from "../../theme";
 import { Button } from "../../ui/Button";
-import { IconButton } from "../../ui/Header";
+import { IconButton, useStatusBarHeight } from "../../ui/Header";
 import { Chevron, Search } from "../../ui/Icon";
 import type { FeedFollow } from "./FeedFollow";
 import { createFeedFind, type FeedGoal, NEAR_TOP } from "./find";
@@ -112,13 +111,13 @@ export const FindBar = ({ find }: { find: Find }) => {
 	const { t } = useI18n();
 
 	const state = useStore(find.store);
-	const insets = useSafeAreaInsets();
+	const top = useStatusBarHeight();
 	if (!state.open) return null;
 
 	const label = findLabel(state);
 	const stuck = state.result === null || state.result.total === 0;
 	return (
-		<View style={[styles.bar, { paddingTop: insets.top }]}>
+		<View style={[styles.bar, { paddingTop: top }]}>
 			<View style={styles.row}>
 				<View style={styles.field}>
 					<Search size={15} />

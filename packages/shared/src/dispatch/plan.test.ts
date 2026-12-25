@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { setLanguageChoice, t } from "../i18n";
 import type { PermissionMode, Plan, PlanItem, PlanStep } from "../bindings";
 import { mockTasks } from "../data/mock-tasks";
 import { DEVBOX, DEVBOX_CLAUDE, MAC, mockEntities } from "../data/mock-view";
@@ -227,6 +228,17 @@ describe("a plan in words", () => {
 			label: "Runs",
 			value: "Once tomorrow at 18:00",
 		});
+	});
+
+	it("says that a task runs, not its runs, in a language with a word for each", () => {
+		setLanguageChoice("de");
+		try {
+			const labels = itemLines(view, plan, 1).map((line) => line.label);
+			expect(labels).toContain("Läuft");
+			expect(labels).not.toContain(t("Runs"));
+		} finally {
+			setLanguageChoice("en");
+		}
 	});
 
 	it("opens a started agent to all it is", () => {
