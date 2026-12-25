@@ -128,7 +128,7 @@ const picture = (path: string): string => {
 		n
 	);
 	return `data:image/svg+xml,${encodeURIComponent(
-		`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="#3b6ea5"/></svg>`
+		`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="steelblue"/></svg>`
 	)}`;
 };
 
