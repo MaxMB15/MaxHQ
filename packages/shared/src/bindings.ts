@@ -8181,6 +8181,45 @@ export type DeviceTools = {
 	tools: ToolInfo[],
 };
 
+/**  What a recording tells the box you dictate in. */
+export type DictationEvent = 
+/**  How loud it is, from 0 to 1. */
+{ kind: "level"; 
+/**  The level. */
+level: number | null } | 
+/**  The words so far. */
+{ kind: "text"; 
+/**  The words that won't change any more. */
+settled: string; 
+/**  The words after them, which may still change. */
+live: string } | 
+/**
+ *  The recording ends by itself, and the microphone is off. Its text
+ *  follows, and nothing sends it.
+ */
+{ kind: "stopped"; 
+/**  Why. */
+why: StopReason } | 
+/**  It's over, with its text, which is empty when nobody spoke. */
+{ kind: "done"; 
+/**  The text. */
+text: string } | 
+/**  It failed. */
+{ kind: "failed"; 
+/**  Why, in words. */
+reason: string };
+
+/**  How a recording started, or why it didn't. */
+export type DictationStart = 
+/**  The microphone is open. */
+"listening" | 
+/**  There's no model yet, so the dialog shows. */
+"needs_model" | 
+/**  The system doesn't let MaxHQ use the microphone. */
+"no_access" | 
+/**  It was canceled, or let go of, before the microphone opened. */
+"canceled";
+
 /**  How a signature's digest is written. */
 export type DigestEncoding = 
 /**  Lowercase hex. */
@@ -9046,6 +9085,24 @@ export type Forward = {
 
 /**  A client's local port that carries connections to a [`PortId`]. */
 export type ForwardId = string;
+
+/**  A speech model on this computer. */
+export type FoundSpeechModel = {
+	/**  The model's name. */
+	name: string,
+	/**  The known model it is, checked by its hash, or none for another. */
+	model: string | null,
+	/**  Its precision, for a known model. */
+	quant: string | null,
+	/**  The languages it knows, when it says so. */
+	languages: string[],
+	/**  The file. */
+	path: string,
+	/**  Its size. */
+	bytes: number,
+	/**  Where it was, such as `Hugging Face cache`. */
+	place: string,
+};
 
 /**
  *  Why a command you ran with `!` ran in a fresh shell rather than the
@@ -11305,6 +11362,15 @@ export type MergedBranches = {
 	/**  The branches, at most [`MAX_CLEAN_UP_PICKS`]. */
 	branches: MergedBranch[],
 };
+
+/**  What the system says about the microphone. */
+export type MicrophoneAccess = 
+/**  MaxHQ may use it, or the system doesn't keep MaxHQ from it. */
+"allowed" | 
+/**  You haven't been asked yet. */
+"not_asked" | 
+/**  You or an administrator said no. */
+"denied";
 
 /**  What `maxd` does when an agent needs access it doesn't have. */
 export type MissingAccess = 
@@ -17584,6 +17650,105 @@ export type Speaker =
 "agent";
 
 /**
+ *  Sent when speech to text changes: its settings, its model or its
+ *  download.
+ */
+export type SpeechChanged = SpeechState;
+
+/**  What there is to pick from. */
+export type SpeechChoices = {
+	/**  Speech models already on this computer. */
+	found: FoundSpeechModel[],
+	/**  Models MaxHQ can download. */
+	offers: SpeechOffer[],
+};
+
+/**  A download. */
+export type SpeechDownload = {
+	/**  The model's ID in the catalog, or none for the engine alone. */
+	model: string | null,
+	/**  The bytes so far. */
+	done: number,
+	/**  The bytes in all. */
+	total: number,
+	/**  Why it stopped, when it did. What came is kept. */
+	failed: string | null,
+};
+
+/**  The model in use. */
+export type SpeechModelInUse = {
+	/**  What it is and where, or none when the file isn't there any more. */
+	found: FoundSpeechModel | null,
+	/**  The file as it was picked. */
+	path: string,
+	/**  Whether MaxHQ downloaded it, so it can also remove it. */
+	downloaded: boolean,
+};
+
+/**  A model MaxHQ can download. */
+export type SpeechOffer = {
+	/**  Its ID in the catalog. */
+	id: string,
+	/**  Its name. */
+	name: string,
+	/**  Who made it. */
+	maker: string,
+	/**  Its license's name. */
+	license: string,
+	/**  Where the license is. */
+	license_url: string,
+	/**  The languages it knows, as codes such as `en`. */
+	languages: string[],
+	/**  What's still to download for it, with the engine. */
+	bytes: number,
+};
+
+/**  Your settings for speech to text on this computer. */
+export type SpeechPrefs = {
+	/**  Whether the microphone button shows and its key works. */
+	on: boolean,
+	/**  The model's file, once you picked one. */
+	model: string | null,
+	/**
+	 *  The file's SHA-256 when it was picked, for one the size of a model
+	 *  MaxHQ knows. Only this makes it that model.
+	 */
+	model_hash: string | null,
+	/**  The microphone's name, or none for the system's own choice. */
+	microphone: string | null,
+	/**  The language you speak, or none to leave it to the model. */
+	language: string | null,
+	/**  Your own words to get right. */
+	words: string[],
+	/**
+	 *  Seconds without speech after which a recording ends, or none to
+	 *  let it run.
+	 */
+	stop_after: number | null,
+	/**  Minutes without a recording after which the model leaves memory. */
+	unload_after: number,
+	/**  Whether the text is sent as soon as it lands. */
+	send: boolean,
+};
+
+/**  Speech to text on this computer, for the dialog and Settings. */
+export type SpeechState = {
+	/**
+	 *  Whether there's an engine for this computer at all, and the helper
+	 *  that runs it.
+	 */
+	supported: boolean,
+	/**  Whether this is an Intel Mac, whose Settings say why it has none. */
+	intel_mac: boolean,
+	/**  The settings. */
+	prefs: SpeechPrefs,
+	/**  The model in use, or none until you pick one. */
+	model: SpeechModelInUse | null,
+	/**  The download that's on, or that failed. */
+	download: SpeechDownload | null,
+};
+
+/**
  *  What you picked in the spelling menu. Cut, copy and paste go straight
  *  to the focused text through the webview, so they come back as `none`.
  */
@@ -17640,6 +17805,18 @@ export type SshIncludeState =
 { type: "declined"; alias: string; block: string } | 
 /**  No editor reaches the workspace now, with why. */
 { type: "unavailable"; reason: string };
+
+/**  Why a recording ended by itself. */
+export type StopReason = 
+/**  Nobody has spoken for as long as Settings allows. */
+"quiet" | 
+/**
+ *  You couldn't see that the microphone was on: the screen locked, the
+ *  computer slept, or the window was hidden, covered or stuck.
+ */
+"out_of_sight" | 
+/**  It was as long as a recording may be. */
+"too_long";
 
 /**  One connection through a forward. */
 export type StreamId = string;

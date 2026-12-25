@@ -13,6 +13,8 @@ members = [
     "crates/client",
     "crates/wire",
     "crates/transfer",
+    "crates/fetch",
+    "crates/speech",
     "crates/workflow",
     "crates/fake-agent",
     "crates/vm",
@@ -208,6 +210,15 @@ keyring = { version = "3.6.3", default-features = false }
 # tao.
 dbus = "0.9.12"
 
+# Unpacks the speech engine's archive. Already in the build through the
+# updater.
+tar = { version = "0.4.46", default-features = false }
+# Loads the speech engine, which you download when you turn speech to text
+# on. Already in the build through GTK.
+libloading = "0.7.4"
+# The microphone, on macOS, Windows and Linux.
+cpal = "0.18.2"
+
 maxhq-os = { path = "crates/os" }
 maxhq-protocol = { path = "crates/protocol" }
 maxhq-core = { path = "crates/core" }
@@ -219,6 +230,8 @@ maxhq-transfer = { path = "crates/transfer" }
 maxhq-app = { path = "crates/app", default-features = false }
 maxhq-workflow = { path = "crates/workflow" }
 maxhq-vm = { path = "crates/vm" }
+maxhq-fetch = { path = "crates/fetch" }
+maxhq-speech = { path = "crates/speech" }
 maxhq-system-model = { path = "crates/system-model" }
 
 [workspace.lints.rust]

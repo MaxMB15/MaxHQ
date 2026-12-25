@@ -10,13 +10,15 @@
 #
 #   sh scripts/release/package-macos.sh [build|assemble|all|maxd] [options]
 #
-# build      cargo build of maxd and maxd-vm, the library that runs macOS's own
-#            model (crates/system-model), then `tauri build --bundles app`.
-#            It never sees a signing key or Apple secret.
+# build      cargo build of maxd and maxd-vm, on Apple silicon also
+#            maxhq-speech with the pinned speech engine (speech-engine.mjs),
+#            the library that runs macOS's own model (crates/system-model),
+#            then `tauri build --bundles app`. It never sees a signing key or
+#            Apple secret.
 # assemble   puts the binaries in the app and signs everything, in this order:
-#            codesign maxd, maxd-vm and the model's library, add the Linux
-#            maxd and SHA256SUMS to Resources, write and sign
-#            maxd-release.json, codesign the app,
+#            codesign maxd, maxd-vm, maxhq-speech and the libraries of the
+#            speech engine and the model, add the Linux maxd and SHA256SUMS
+#            to Resources, write and sign maxd-release.json, codesign the app,
 #            notarize and staple it, make the DMG (signed, notarized and
 #            stapled), then the updater archive and its .sig, and last
 #            this CPU's maxd on its own (mac-maxd.sh): the same bytes as in
@@ -122,6 +124,9 @@ x86_64)
 esac
 
 app=$target_dir/release/bundle/macos/MaxHQ.app
+# The speech helper with its engine. Empty on an Intel Mac, whose CPU is too
+# slow for speech to text (crates/speech/src/pins.json).
+speech=$target_dir/release/speech
 model_library=$target_dir/release/libmaxhq_system_model.dylib
 
 # Runs a build command in the checkout. No signing key or Apple secret
@@ -137,6 +142,13 @@ without_keys() {
 build() {
 	note "Building maxd, maxd-vm and MaxHQ.app"
 	without_keys cargo build --release --locked -p maxd -p maxhq-vm
+	rm -rf "$speech"
+	mkdir -p "$speech"
+	if [ "$arch" = aarch64 ]; then
+		without_keys cargo build --release --locked -p maxhq-speech
+		without_keys node "$RELEASE/speech-engine.mjs" fetch --target "$mac_target" --out "$speech"
+		install -m 0755 "$target_dir/release/maxhq-speech" "$speech/maxhq-speech"
+	fi
 	without_keys sh crates/system-model/build-model.sh "$model_library"
 	otool -L "$model_library" | grep -q FoundationModels.framework ||
 		warn "this Xcode has no macOS 26 SDK, so the app can't suggest replies"
@@ -234,15 +246,48 @@ maxd_alone() {
 	rm -rf "$stage"
 }
 
+# Puts a library in Contents/Frameworks with our signature in place of its
+# makers'. The hardened runtime lets a program load only libraries its own
+# team signed, so one signed here needs no entitlement to be loaded. Check
+# its bytes against a pinned SHA-256 first.
+add_library() {
+	lib_name=$(basename "$1")
+	[ ! -e "$frameworks/$lib_name" ] || die "two parts of the app bring a $lib_name"
+	install -m 0755 "$1" "$frameworks/$lib_name"
+	sign "$frameworks/$lib_name"
+}
+
+# Puts the speech helper, its engine and the voice detection model in the
+# app. An ad hoc signature has no team, so a local build's helper goes
+# without the hardened runtime.
+add_speech() {
+	install -m 0755 "$speech/maxhq-speech" "$macos/maxhq-speech"
+	if [ -n "$team" ]; then
+		sign_code com.maxagenthq.maxhq-speech "$macos/maxhq-speech"
+	else
+		sign --identifier com.maxagenthq.maxhq-speech "$macos/maxhq-speech"
+	fi
+	for lib in "$speech"/lib/*.dylib; do add_library "$lib"; done
+	mkdir -p "$resources/speech"
+	cp "$speech"/*.gguf "$resources/speech/"
+	cp -R "$speech/licenses" "$resources/speech/licenses"
+}
+
 assemble() {
 	[ -d "$app" ] || die "$app doesn't exist; run the build phase first"
 	for bin in maxd maxd-vm; do
 		[ -f "$target_dir/release/$bin" ] || die "$target_dir/release/$bin doesn't exist; run the build phase first"
 	done
+	if [ "$arch" = aarch64 ]; then
+		[ -f "$speech/maxhq-speech" ] || die "$speech/maxhq-speech doesn't exist; run the build phase first"
+		# Nothing gets our signature but the bytes the engine's makers released.
+		node "$RELEASE/speech-engine.mjs" check --target "$mac_target" --out "$speech"
+	fi
 	[ -f "$model_library" ] || die "$model_library doesn't exist; run the build phase first"
 	ready_to_sign
 	macos=$app/Contents/MacOS
 	resources=$app/Contents/Resources
+	frameworks=$app/Contents/Frameworks
 
 	# Inner code first, each signed on its own, so its bytes are final before
 	# they're hashed. maxd's enrollment check needs the hardened runtime.
@@ -251,12 +296,13 @@ assemble() {
 	install -m 0755 "$target_dir/release/maxd-vm" "$macos/maxd-vm"
 	sign_code com.maxagenthq.maxd-vm \
 		--entitlements "$ROOT/crates/vm/maxd-vm.entitlements" "$macos/maxd-vm"
+	# Each part that brings libraries adds its own after this.
+	rm -rf "$frameworks" "$resources/speech" "$macos/maxhq-speech"
+	mkdir -p "$frameworks"
+	if [ "$arch" = aarch64 ]; then add_speech; fi
 	# The app opens it when suggested replies are on. The hardened runtime
 	# takes it only with the app's own team, so not in an ad hoc build.
-	mkdir -p "$app/Contents/Frameworks"
-	install -m 0755 "$model_library" "$app/Contents/Frameworks/libmaxhq_system_model.dylib"
-	sign_code com.maxagenthq.maxhq-system-model \
-		"$app/Contents/Frameworks/libmaxhq_system_model.dylib"
+	add_library "$model_library"
 
 	set -- "maxd-$mac_target=$macos/maxd"
 	rm -f "$resources"/maxd-*-unknown-linux-musl "$resources/SHA256SUMS"
@@ -284,7 +330,8 @@ assemble() {
 	node "$RELEASE/maxd-release.mjs" --version "$version" --out "$manifest" "$@"
 	update_sign "$manifest"
 
-	sign_code com.maxagenthq.maxhq "$app"
+	sign_code com.maxagenthq.maxhq \
+		--entitlements "$ROOT/apps/desktop/src-tauri/maxhq.entitlements" "$app"
 	codesign --verify --deep --strict "$app"
 	if [ "$notarize" = 1 ]; then
 		sh "$RELEASE/notarize.sh" "$app"

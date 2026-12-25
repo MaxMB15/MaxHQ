@@ -60,7 +60,12 @@ manifest=$resources/maxd-release.json
 
 model_library=$app/Contents/Frameworks/libmaxhq_system_model.dylib
 
-for f in "$macos/maxhq-desktop" "$macos/maxd" "$macos/maxd-vm" "$model_library" "$manifest"; do
+set -- "$macos/maxhq-desktop" "$macos/maxd" "$macos/maxd-vm" "$model_library" "$manifest"
+# Only Apple silicon has speech to text.
+if [ "$cpu" = arm64 ]; then
+	set -- "$@" "$macos/maxhq-speech" "$app/Contents/Frameworks/libtranscribe.dylib"
+fi
+for f in "$@"; do
 	[ -f "$f" ] || fail "${f#"$app"/} is missing"
 done
 # An Xcode from before macOS 26 builds it without the framework, and then
@@ -111,6 +116,14 @@ if [ "$run" = 1 ] && [ -x "$macos/maxd" ]; then
 		echo "maxd --version: $version"
 	else
 		fail "Contents/MacOS/maxd --version failed"
+	fi
+	# Loads the engine as macOS lets the signed helper load it.
+	if [ "$cpu" != arm64 ]; then
+		echo "maxhq-speech: not on an Intel Mac"
+	elif engine=$("$macos/maxhq-speech" check); then
+		echo "maxhq-speech: $engine"
+	else
+		fail "Contents/MacOS/maxhq-speech can't load the engine in Contents/Frameworks"
 	fi
 fi
 
