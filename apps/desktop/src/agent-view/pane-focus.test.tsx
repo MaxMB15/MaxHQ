@@ -20,7 +20,7 @@ import { NOW } from "@maxhq/shared/test/build";
 import { createUiStore } from "@maxhq/shared/ui/store";
 import { focusOn, stopClock } from "@/test/keys";
 
-import { focusActivePane } from "./pane-focus";
+import { focusActivePane, paneOf } from "./pane-focus";
 
 const renderApp = () => {
 	const ui = createUiStore();
@@ -92,7 +92,11 @@ describe("moving to a pane that waits on you", () => {
 
 			go();
 			expect(ui.getState().selectedAgent).toBe("agent-release");
-			const card = await screen.findByRole("region", { name: "Permission request" });
+			// Prepare the launch shows the approval of an agent it started, which
+			// must not take the keys.
+			await waitFor(() => expect(paneOf("agent-release")).toBeDefined());
+			const pane = within(paneOf("agent-release")!);
+			const card = await pane.findByRole("region", { name: "Permission request" });
 			await waitFor(() => expect(card).toHaveFocus());
 
 			const reason = within(card).getByRole("textbox", { name: "Reason for denying" });
@@ -179,6 +183,12 @@ describe("what a pane hands your keys to", () => {
 	it("leaves a card in the conversation to the list, which scrolls to it", () => {
 		const row = `<div data-quote-item="i1">${card("approval")}</div>`;
 		expect(landsOn(`${row}${box("composer")}`)).toBe("composer");
+	});
+
+	it("leaves the card of an agent it started to you, so Return can't answer it", () => {
+		const asks = `<div data-started-asks>${card("child")}</div>`;
+		expect(landsOn(`${asks}${box("composer")}`)).toBe("composer");
+		expect(landsOn(`${asks}${card("move")}${box("composer")}`)).toBe("move");
 	});
 
 	it("types into a terminal only in its own pane, not in a command's card", () => {

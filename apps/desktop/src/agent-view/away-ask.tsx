@@ -12,17 +12,16 @@
 import { useMemo } from "react";
 
 import { awayAskOf, awayItem } from "@maxhq/shared/agent-access/away-ask";
-import type { AgentId } from "@maxhq/shared/bindings";
+import type { AgentId, AttentionEvent } from "@maxhq/shared/bindings";
 
 import { useServices, useView } from "@/app/services";
 
 import { RowProvider, useRow } from "@maxhq/shared/agent-view/context";
 import { QuestionCard } from "./items/question";
 
-/** The open question this Mac asks about `agent`, or nothing. Sits inside the agent's rows. */
-export const AwayAskCard = ({ agent }: { agent: AgentId }) => {
-	const event = useView((s) => awayAskOf(s.view, agent));
-	const item = useMemo(() => (event ? awayItem(event) : null), [event]);
+/** The question `event` holds, as a card. Sits inside the rows of the agent it's about. */
+export const AwayQuestion = ({ event }: { event: AttentionEvent }) => {
+	const item = useMemo(() => awayItem(event), [event]);
 	const { source } = useServices();
 	const row = useRow();
 	const own = useMemo<typeof row>(
@@ -34,11 +33,20 @@ export const AwayAskCard = ({ agent }: { agent: AgentId }) => {
 	);
 	if (!item) return null;
 	return (
+		<RowProvider value={own}>
+			<QuestionCard key={item.id} item={item} />
+		</RowProvider>
+	);
+};
+
+/** The open question this Mac asks about `agent`, or nothing. Sits inside the agent's rows. */
+export const AwayAskCard = ({ agent }: { agent: AgentId }) => {
+	const event = useView((s) => awayAskOf(s.view, agent));
+	if (!event?.away) return null;
+	return (
 		<div className="max-h-[calc(var(--conversation)*0.7)] shrink-0 overflow-y-auto px-7 pb-2">
-			<div data-card={item.questions[0]?.text} className="mx-auto max-w-[744px] rounded-lg">
-				<RowProvider value={own}>
-					<QuestionCard key={item.id} item={item} />
-				</RowProvider>
+			<div data-card={event.away.question.text} className="mx-auto max-w-[744px] rounded-lg">
+				<AwayQuestion event={event} />
 			</div>
 		</div>
 	);

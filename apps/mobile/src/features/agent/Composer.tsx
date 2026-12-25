@@ -41,6 +41,11 @@ import type {
 	TimelineItem,
 } from "@maxhq/shared/bindings";
 import { agentCommands } from "@maxhq/shared/composer/commands";
+import {
+	COMPACT_INPUT,
+	compactOfferText,
+	useCompactOffer,
+} from "@maxhq/shared/composer/compact-offer";
 import { imageNote } from "@maxhq/shared/composer/images";
 import { type Rewound, takenBack, untouched } from "@maxhq/shared/composer/rewound";
 import {
@@ -62,6 +67,7 @@ import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
 import type { SentInput } from "@maxhq/shared/pills/sent";
 import type { TriggerKind } from "@maxhq/shared/pills/trigger";
 import { agreeToSend } from "@maxhq/shared/settings/auto-mode";
+import type { TimelineStore } from "@maxhq/shared/timeline/store";
 import { notePillBlocked } from "@maxhq/shared/view/notes";
 import { modelsOf } from "@maxhq/shared/view/select";
 
@@ -144,20 +150,28 @@ const savedDraft = (box: Box, agent: AgentId): PhoneDraft => {
  * opens New agent. What
  * you write stays with the agent until it goes, pills and files too, and
  * the phone saves it, so it comes back after a restart. The message you took
- * the agent back to comes back here, before what you were typing.
+ * the agent back to comes back here, before what you were typing. Coming
+ * back to a large conversation that isn't cached anymore, it offers to
+ * compact first.
  */
 export const Composer = ({
 	agent,
 	device,
 	queued,
+	timeline,
 	folded,
+	onFocused,
 }: {
 	agent: Agent;
 	device: string;
 	/** The agent's messages that wait for the turn to end. */
 	queued: readonly TimelineItem[];
+	/** The agent's timeline, which says whether it was just compacted. */
+	timeline: TimelineStore;
 	/** Whether only the box shows, as while the keyboard takes half the screen. */
 	folded: boolean;
+	/** Hears whether the box has the focus. */
+	onFocused: (focused: boolean) => void;
 }) => {
 	const { t, language } = useI18n();
 
@@ -364,6 +378,16 @@ export const Composer = ({
 		const failure = failureOf(await attempt(action), what);
 		setError(failure);
 		return failure === null;
+	};
+
+	const compaction = useCompactOffer(services.view, agent, timeline);
+	const [compacting, setCompacting] = useState(false);
+	/** Compacts the conversation, and leaves your draft in the box for after it. */
+	const compact = async () => {
+		setCompacting(true);
+		if (await run("compact", () => source.sendInput(agent.id, COMPACT_INPUT, "queue")))
+			compaction.close();
+		setCompacting(false);
 	};
 
 	/**
@@ -595,6 +619,23 @@ export const Composer = ({
 			) : null}
 			{field.menu}
 			<View style={styles.box}>
+				{compaction.tokens !== null ? (
+					<View style={styles.offer}>
+						<Text accessibilityLiveRegion="polite" style={styles.offerText}>
+							{compactOfferText(compaction.tokens)}
+						</Text>
+						<View style={styles.offerAnswers}>
+							<Button label={t("Not now")} small onPress={compaction.close} />
+							<Button
+								label={t("Compact")}
+								tone="primary"
+								small
+								disabled={compacting || busy}
+								onPress={() => void compact()}
+							/>
+						</View>
+					</View>
+				) : null}
 				<AttachStrip
 					files={strip}
 					numbers={numbers}
@@ -618,7 +659,15 @@ export const Composer = ({
 				<TextInput
 					ref={inputRef}
 					style={styles.input}
-					onChangeText={field.input.onChangeText}
+					onChangeText={(text) => {
+						compaction.onUse();
+						field.input.onChangeText(text);
+					}}
+					onFocus={() => {
+						compaction.onUse();
+						onFocused(true);
+					}}
+					onBlur={() => onFocused(false)}
 					onSelectionChange={field.input.onSelectionChange}
 					editable={!busy}
 					multiline
@@ -699,6 +748,14 @@ const styles = StyleSheet.create({
 		paddingBottom: 8,
 		gap: 6,
 	},
+	offer: {
+		gap: 8,
+		paddingBottom: 8,
+		borderBottomWidth: StyleSheet.hairlineWidth,
+		borderBottomColor: color.border,
+	},
+	offerText: { color: color.mutedForeground, fontSize: size.meta, lineHeight: 17 },
+	offerAnswers: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
 	input: {
 		minHeight: 36,
 		maxHeight: 120,

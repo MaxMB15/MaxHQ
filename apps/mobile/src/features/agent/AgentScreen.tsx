@@ -18,7 +18,8 @@
 // second line opens the agent's details. Ports the agent's processes listen
 // on stack at the top of the feed, and the ones this phone forwards show as
 // chips under the header. Over the composer sit the clone, moved and resume
-// banners and the setup command of the agent's worktree, as on the desktop.
+// banners and the setup command of the agent's worktree, as on the desktop,
+// and what the agents it started wait on you for.
 // Whatever sits over and under the feed gives way to it, so a prompt always
 // shows what its buttons approve, and folds away while the keyboard is up.
 // Hidden under other screens for a while, it lets its feed go and loads it
@@ -43,7 +44,6 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStore } from "zustand";
 
-import { isAction } from "@maxhq/shared/actions/actions";
 import { canAllow } from "@maxhq/shared/agent-tools/scope";
 import { FindProvider } from "@maxhq/shared/agent-view/find-context";
 import {
@@ -72,11 +72,8 @@ import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { Header } from "../../ui/Header";
 import { notifyError } from "../../ui/notice";
 import { usePullToRefresh } from "../../ui/Refresh";
-import { ActionEventCard } from "../attention/ActionCard";
-import { AttentionCard } from "../attention/AttentionCard";
-import { promptWithoutCard } from "../attention/prompt";
+import { EventCard } from "../attention/EventCard";
 import { useBoxSending } from "../composer/open-boxes";
-import { useLetsPhone } from "../phone/everything";
 import { PullChips } from "../pulls";
 import { useLingerMs } from "../settings/linger-pref";
 import { Automations } from "../tasks";
@@ -108,6 +105,7 @@ import { useShownTitle } from "./renames";
 import { ResumeBanner } from "./ResumeBanner";
 import { useRewindSheet } from "./RewindSheet";
 import { RunawayCard } from "./RunawayCard";
+import { StartedAsks } from "./StartedAsks";
 import { WorktreeSetup } from "./WorktreeSetup";
 
 type Back = { label: string; onPress: () => void };
@@ -284,6 +282,8 @@ const AgentBody = ({
 	const title = useShownTitle(agent);
 	const insets = useSafeAreaInsets();
 	const keyboard = useKeyboardShown();
+	// Whether the keyboard is for the composer, and not for an answer in a card over it.
+	const [composing, setComposing] = useState(false);
 	// Opened for a prompt or a message, the feed waits there instead of the end.
 	const follow = useFeedFollow(rows, opensAtEnd(message ?? attention, went), folding);
 	const found = useFeedFind(agent.id, timeline, rows, follow, folding);
@@ -325,8 +325,6 @@ const AgentBody = ({
 
 	// The prompt the agent waits on, when the feed has no card for it yet.
 	const pending = asking && feedIndexOf(rows, asking.id) < 0 ? asking : undefined;
-	// The device that takes the answer says what this phone may answer.
-	const lasting = useLetsPhone(pending?.away?.home ?? workspace?.device ?? null);
 	const renderItem = useFeedItem(found.goal, folding, stop);
 	const observed = agent.control === "observed";
 	const headed =
@@ -427,22 +425,12 @@ const AgentBody = ({
 								<>
 									{pending ? (
 										<View style={styles.pending}>
-											{isAction(pending) ? (
-												<ActionEventCard
-													event={pending}
-													agent={agent.id}
-													vendor={agent.vendor}
-												/>
-											) : (
-												<AttentionCard
-													key={pending.id}
-													prompt={promptWithoutCard(pending)}
-													vendor={agent.vendor}
-													place={device}
-													lasting={lasting}
-													readOnly={observed}
-												/>
-											)}
+											<EventCard
+												key={pending.id}
+												event={pending}
+												agent={agent}
+												place={device}
+											/>
 										</View>
 									) : null}
 									{observed && agent.link.state === "down" ? (
@@ -487,13 +475,18 @@ const AgentBody = ({
 						onShow={(item) => goTo({ item, position: 0 }, () => {})}
 					/>
 				</Strips>
+				<Strips folded={keyboard && composing}>
+					<StartedAsks key={agent.id} lead={agent.id} />
+				</Strips>
 				{hasComposer(agent) ? (
 					<Composer
 						key={agent.id}
 						agent={agent}
 						device={device}
 						queued={queued}
+						timeline={timeline.store}
 						folded={keyboard}
+						onFocused={setComposing}
 					/>
 				) : (
 					<OutsideBanner agent={agent} device={device} />

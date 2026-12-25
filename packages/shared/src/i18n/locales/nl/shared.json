@@ -2814,5 +2814,14 @@
 	"Queued switch": "Overschakeling in wachtrij",
 	"Effort after this turn": "Inspanning na deze beurt",
 	"Runs at {{level}}, then at {{next}} after this turn.": "Draait op {{level}}, na deze beurt op {{next}}.",
-	"Switch now or take it back": "Nu overschakelen of annuleren"
+	"Switch now or take it back": "Nu overschakelen of annuleren",
+	"Waiting on you: {{names}}": "Wacht op jou: {{names}}",
+	"Answer this agent first. Also waiting: {{names}}": "Beantwoord eerst deze agent. Wacht ook: {{names}}",
+	"{{at}} of {{total}}": "{{at}} van {{total}}",
+	"Previous request": "Vorig verzoek",
+	"Next request": "Volgend verzoek",
+	"Hide until another agent asks": "Verbergen tot een andere agent iets vraagt",
+	"This conversation is {{tokens}} tokens and no longer cached. Compact first?": "Dit gesprek is {{tokens}} tokens groot en staat niet meer in de cache. Eerst compacteren?",
+	"Compact": "Compacteren",
+	"compact the conversation": "het gesprek compacteren"
 }

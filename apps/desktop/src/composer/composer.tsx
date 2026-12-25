@@ -149,6 +149,11 @@ import {
 	intakeFailure,
 } from "./failure";
 import { agentCommands, type CommandOffers, commandHint } from "@maxhq/shared/composer/commands";
+import {
+	COMPACT_INPUT,
+	compactOfferText,
+	useCompactOffer,
+} from "@maxhq/shared/composer/compact-offer";
 import { EXCERPT_BUDGET } from "@maxhq/shared/composer/copies";
 import { pictureExtension, pictureMime } from "@maxhq/shared/composer/images";
 import { isOver, timelineFileOf } from "./file-drop";
@@ -159,6 +164,7 @@ import { useOutputFill } from "./output-pill";
 import { useHeldOutputs } from "./held-pills";
 import { useSessionFill, useSessionPills } from "./session-pill";
 import { type PaneFile, usePaneFiles } from "./pane-files";
+import { OfferButton, OfferLine } from "./offer-line";
 import { nextPastedTextFileName, pastesAsFile } from "./paste";
 import { EffortPicker } from "./effort-picker";
 import { type Attached, AttachButton, FooterRow, SendButtons, type Sends } from "./footer";
@@ -779,6 +785,17 @@ const ComposerBody = ({
 		const failure = failureOf(await attempt(action), what);
 		setError(failure);
 		return failure === null;
+	};
+
+	const compaction = useCompactOffer(services.view, agent, timeline);
+	const [compacting, setCompacting] = useState(false);
+	/** Compacts the conversation, and leaves your draft in the box for after it. */
+	const compact = async () => {
+		setCompacting(true);
+		editor.current?.focus();
+		if (await run("compact", () => source.sendInput(agent.id, COMPACT_INPUT, "queue")))
+			compaction.close();
+		setCompacting(false);
 	};
 
 	/** The files the text names now. */
@@ -1585,6 +1602,8 @@ const ComposerBody = ({
 					ref={box}
 					data-shell={shell.mode === "message" ? undefined : shell.mode}
 					className="relative rounded-[10px] border border-input bg-subpanel focus-within:border-primary focus-within:shadow-focus"
+					onFocus={compaction.onUse}
+					onInput={compaction.onUse}
 					onBlur={(event) => {
 						// Clicking away closes the menu, though a click in it keeps the focus.
 						if (!event.currentTarget.contains(event.relatedTarget)) pillMenu.close();
@@ -1651,7 +1670,22 @@ const ComposerBody = ({
 							onGo={() => askForRequest(agent.id, actions[0]?.id ?? null)}
 						/>
 					) : null}
-					{suggestion.offer && <SuggestionOffer model={native.model} />}
+					{compaction.tokens !== null ? (
+						<OfferLine text={compactOfferText(compaction.tokens)}>
+							<OfferButton
+								primary
+								disabled={compacting || sending}
+								onClick={() => void compact()}
+							>
+								{translate("Compact")}
+							</OfferButton>
+							<OfferButton onClick={compaction.close}>
+								{translate("Not now")}
+							</OfferButton>
+						</OfferLine>
+					) : (
+						suggestion.offer && <SuggestionOffer model={native.model} />
+					)}
 					{shell.field}
 					<PromptEditor
 						ref={editor}

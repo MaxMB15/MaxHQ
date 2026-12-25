@@ -209,6 +209,20 @@ export const feedRowFor = (state: TimelineState, id: string): string | null =>
 export const feedIndexOf = (rows: readonly FeedRow[], attention: AttentionId): number =>
 	rows.findIndex((row) => row.attention === attention);
 
+/** The item whose card is for an attention event, or null while the timeline has none. */
+export const cardFor = (
+	{ rows, items }: Pick<TimelineState, "rows" | "items">,
+	attention: AttentionId
+): FeedCard | Extract<TimelineItem, { kind: "action" }> | null => {
+	// One that waits sits near the end.
+	for (let at = rows.length - 1; at >= 0; at -= 1) {
+		const item = items.get(rows[at]!);
+		if (item && (isCard(item) || item.kind === "action") && item.attention === attention)
+			return item;
+	}
+	return null;
+};
+
 /** Where you are in the feed: null at its end, or the last row there when you left it. */
 export type FeedAway = { readonly last: string | null } | null;
 

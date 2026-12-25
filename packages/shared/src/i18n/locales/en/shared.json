@@ -2814,5 +2814,14 @@
 	"Queued switch": "Queued switch",
 	"Effort after this turn": "Effort after this turn",
 	"Runs at {{level}}, then at {{next}} after this turn.": "Runs at {{level}}, then at {{next}} after this turn.",
-	"Switch now or take it back": "Switch now or take it back"
+	"Switch now or take it back": "Switch now or take it back",
+	"Waiting on you: {{names}}": "Waiting on you: {{names}}",
+	"Answer this agent first. Also waiting: {{names}}": "Answer this agent first. Also waiting: {{names}}",
+	"{{at}} of {{total}}": "{{at}} of {{total}}",
+	"Previous request": "Previous request",
+	"Next request": "Next request",
+	"Hide until another agent asks": "Hide until another agent asks",
+	"This conversation is {{tokens}} tokens and no longer cached. Compact first?": "This conversation is {{tokens}} tokens and no longer cached. Compact first?",
+	"Compact": "Compact",
+	"compact the conversation": "compact the conversation"
 }

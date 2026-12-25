@@ -232,7 +232,7 @@ export const Digit = ({ of }: { of: OptionKey | undefined }) =>
 
 /** The mark on the button Enter presses. */
 export const EnterMark = () => (
-	<span aria-hidden className="text-[10.5px] font-medium opacity-70">
+	<span aria-hidden data-enter-mark="" className="text-[10.5px] font-medium opacity-70">
 		⏎
 	</span>
 );

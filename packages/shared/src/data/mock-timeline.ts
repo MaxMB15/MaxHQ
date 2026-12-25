@@ -35,7 +35,7 @@ import { OBJECT_MARK } from "../pills/draft";
 import { withText } from "../timeline/apply";
 
 import { BINARY_SAMPLE, OUTSIDE_SAMPLE } from "./mock-files";
-import { callerCalls, LAUNCH } from "./mock-started";
+import { callerCalls, LAUNCH, TAG } from "./mock-started";
 import { MOCK_MEMORY_MESSAGE, MOCK_WAITING_AGENT } from "./mock-limits";
 import { CHECKLIST, NOTES_PROJECT } from "./mock-notes";
 import { SAMPLE_SESSION, SAMPLE_TOOK, sampleSessionCard } from "./mock-sessions";
@@ -2013,8 +2013,38 @@ const prepareLaunch = (now: Timestamp): TimelineItem[] => {
 	return s.end(now - 2 * MIN);
 };
 
+// "Tag the release", which the launch agent started and which asks before it
+// pushes, so its prompt also shows in the launch agent's view.
+const tagRelease = (now: Timestamp): TimelineItem[] => {
+	const s = story(TAG);
+	s.add(you("Tag 0.3.0 on main and push the tag. Don't touch the release itself."));
+	s.add(run("git tag -a v0.3.0 -m 'MaxHQ 0.3.0'", "", 0, MAXHQ_FOLDER), { took: 80 });
+	const push = s.add(run("git push origin v0.3.0", "", null, MAXHQ_FOLDER), {
+		status: "pending",
+	});
+	s.add(
+		{
+			kind: "approval",
+			attention: "att-launch-tag",
+			approval_kind: "command",
+			title: "Run `git push origin v0.3.0`?",
+			detail: "git push origin v0.3.0",
+			cwd: MAXHQ_FOLDER,
+			options: [
+				{ id: "allow", label: "Allow once" },
+				{ id: "deny", label: "Deny" },
+			],
+			decided: null,
+		},
+		{ status: "waiting", parent: push, gap: 0 }
+	);
+	return s.end(now - 4 * MIN);
+};
+
 const build = (agent: AgentId, now: Timestamp): TimelineItem[] => {
 	switch (agent) {
+		case TAG:
+			return tagRelease(now);
 		case LAUNCH:
 			return prepareLaunch(now);
 		case OPENS_LIVE:

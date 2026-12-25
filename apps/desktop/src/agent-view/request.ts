@@ -23,6 +23,12 @@ import { bringIntoView, type JumpTarget, seekItem } from "./jump";
  */
 export const WAITING_CARD = "data-waiting-card";
 
+/**
+ * Marks what a lead's view shows of the agents it started. Nothing ever
+ * focuses a card in there but you, so no key meant for the lead answers it.
+ */
+export const STARTED_ASKS = "data-started-asks";
+
 /** How long an ask waits for the list to mount, then for its card to come. */
 export { ASK_MS };
 
