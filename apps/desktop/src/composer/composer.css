@@ -25,13 +25,17 @@
 
 /* While a card waits for you in a low pane, the box is its text line until you
    go into it or open one of its menus. What you'd send waits for the card, so
-   the card gets the room. */
+   the card gets the room. Not while the pointer is down in the pane: pressing
+   the card takes the focus from the box, and folding it then would move the
+   button away before you let go. */
 @container pane (max-height: 560px) {
-	[data-waits] .composer:not(:focus-within, :has([data-popup-open])) .composer-editor {
+	[data-waits]:not(:active)
+		.composer:not(:focus-within, :has([data-popup-open]))
+		.composer-editor {
 		min-height: 36px;
 	}
 
-	[data-waits]
+	[data-waits]:not(:active)
 		.composer:not(:focus-within, :has([data-popup-open]))
 		:is([data-footer-row], [data-prompt-strip]) {
 		display: none;
