@@ -16,6 +16,7 @@ mod native;
 mod notify;
 mod privacy;
 mod screen;
+mod suggest;
 mod terminal;
 mod terminal_stream;
 mod updater;
@@ -123,6 +124,11 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             privacy::open_full_disk_access_settings,
             screen::screen_on,
             screen::set_screen_on,
+            suggest::suggestions_supported,
+            suggest::suggestion_model,
+            suggest::open_apple_intelligence_settings,
+            suggest::suggest_reply,
+            suggest::stop_suggesting,
             updater::app_update,
             updater::check_for_update,
             updater::install_update,
@@ -459,6 +465,7 @@ pub fn run() {
             app.manage(notifications);
             app.manage(updater::Updates::new(UpdatePrefs::load(&registry)));
             app.manage(ScreenOn::start(&registry));
+            app.manage(suggest::Suggesting::default());
             let view = View::new(emit, sender);
             // A restart's report the app showed before you opened it again
             // doesn't show twice.

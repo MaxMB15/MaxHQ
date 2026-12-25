@@ -1620,5 +1620,12 @@
 	"When a move makes a checkout of the agent's project here, it goes in this folder. The move's card names it, and nothing is made before you approve.": "When a move makes a checkout of the agent's project here, it goes in this folder. The move's card names it, and nothing is made before you approve.",
 	"Where your other checkouts are": "Where your other checkouts are",
 	"Interface size": "Interface size",
-	"Text and everything around it. {{larger}}, {{smaller}} and {{actual}} change it from anywhere. A window too small for it draws smaller.": "Text and everything around it. {{larger}}, {{smaller}} and {{actual}} change it from anywhere. A window too small for it draws smaller."
+	"Text and everything around it. {{larger}}, {{smaller}} and {{actual}} change it from anywhere. A window too small for it draws smaller.": "Text and everything around it. {{larger}}, {{smaller}} and {{actual}} change it from anywhere. A window too small for it draws smaller.",
+	"Suggest replies": "Suggest replies",
+	"When an agent asks something, show a likely answer after the cursor. Tab takes it, and nothing is sent until you press Enter. It runs on the model that's part of macOS, so nothing leaves this Mac.": "When an agent asks something, show a likely answer after the cursor. Tab takes it, and nothing is sent until you press Enter. It runs on the model that's part of macOS, so nothing leaves this Mac.",
+	"Wait before suggesting again": "Wait before suggesting again",
+	"How long you stop typing before it suggests again. The first one is there when the agent finishes.": "How long you stop typing before it suggests again. The first one is there when the agent finishes.",
+	"This Mac has no model of its own. That takes Apple silicon, macOS 26 and Apple Intelligence.": "This Mac has no model of its own. That takes Apple silicon, macOS 26 and Apple Intelligence.",
+	"The model comes with Apple Intelligence, which is off. Turn it on in System Settings, and suggestions start by themselves.": "The model comes with Apple Intelligence, which is off. Turn it on in System Settings, and suggestions start by themselves.",
+	"macOS is still downloading its model. Suggestions start by themselves once it's there.": "macOS is still downloading its model. Suggestions start by themselves once it's there."
 }

@@ -1761,5 +1761,8 @@
 	"Hides it until a time you pick.": "Verbergt hem tot een tijd die je kiest.",
 	"Keeps it at the top of the sidebar.": "Houdt hem boven aan de zijbalk.",
 	"{{action}}: {{choice}}": "{{action}}: {{choice}}",
-	"Couldn't copy it.": "Kopiëren is niet gelukt."
+	"Couldn't copy it.": "Kopiëren is niet gelukt.",
+	"Suggest a reply here when an agent asks something? The model is part of macOS: no download, and nothing leaves this Mac.": "Hier een antwoord voorstellen als een agent iets vraagt? Het model zit in macOS: geen download, en niets verlaat deze Mac.",
+	"Turn on": "Inschakelen",
+	"Suggested reply: {{text}}. Press Tab to use it.": "Voorgesteld antwoord: {{text}}. Druk op Tab om het te gebruiken."
 }

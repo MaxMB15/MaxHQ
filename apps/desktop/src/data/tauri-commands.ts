@@ -4,7 +4,7 @@
 import { invoke as __TAURI_INVOKE, Channel } from "@tauri-apps/api/core";
 import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
-import type { ActionOutcome, AgentId, AppUpdate, AppUpdateChanged, AttachmentPickerLabels, ClipboardEdit, CommandError, CopiedProject, CopyTarget, DeviceId, Downloaded, FleetProgress, FocusAgent, FullDiskAccess, KeyHome, KeyHomeState, LinkId, MediaFile, MissingDictionary, Misspelling, NativeError, NotificationAccess, NotificationPrefs, OpenAsked, PathInfo, Request, Response, RunKey, SavedExport, SetupProgress, SetupSecret, SpellingChoice, SpellingMenuLabels, TimelineMessage, TransferProgress, UpdatePrefs, UpdateStatus, UploadTarget, ViewChanged, WebviewPoint, WorkflowMessage, WorkspaceId } from "@maxhq/shared/bindings";
+import type { ActionOutcome, AgentId, AppUpdate, AppUpdateChanged, AttachmentPickerLabels, ClipboardEdit, CommandError, CopiedProject, CopyTarget, DeviceId, Downloaded, FleetProgress, FocusAgent, FullDiskAccess, KeyHome, KeyHomeState, LinkId, MediaFile, MissingDictionary, Misspelling, ModelState, ModelTurn, NativeError, NotificationAccess, NotificationPrefs, OpenAsked, PathInfo, Request, Response, RunKey, SavedExport, SetupProgress, SetupSecret, SpellingChoice, SpellingMenuLabels, TimelineMessage, TransferProgress, UpdatePrefs, UpdateStatus, UploadTarget, ViewChanged, WebviewPoint, WorkflowMessage, WorkspaceId } from "@maxhq/shared/bindings";
 
 /** Commands */
 export const commands = {
@@ -232,6 +232,23 @@ export const commands = {
 	screenOn: () => __TAURI_INVOKE<boolean | null>("screen_on"),
 	/**  Turns the sun on or off. It lasts across restarts. */
 	setScreenOn: (on: boolean) => typedError<null, NativeError>(__TAURI_INVOKE("set_screen_on", { on })),
+	/**
+	 *  Whether this computer may have a model of its own. It loads nothing, so
+	 *  it's fine to ask before you turned suggestions on.
+	 */
+	suggestionsSupported: () => __TAURI_INVOKE<boolean>("suggestions_supported"),
+	/**  Whether the model can suggest replies now, which loads its framework. */
+	suggestionModel: () => __TAURI_INVOKE<ModelState>("suggestion_model"),
+	/**  Opens Apple Intelligence & Siri in System Settings. */
+	openAppleIntelligenceSettings: () => typedError<null, NativeError>(__TAURI_INVOKE("open_apple_intelligence_settings")),
+	/**
+	 *  Goes on from a conversation in one short line. `run` is a number of the
+	 *  page's own to stop it by. Nothing comes back when another run took its
+	 *  place, or while the Mac saves power or is short of memory.
+	 */
+	suggestReply: (run: number, turns: ModelTurn[]) => typedError<string | null, NativeError>(__TAURI_INVOKE("suggest_reply", { run, turns })),
+	/**  Stops a run, since you typed on. */
+	stopSuggesting: (run: number) => __TAURI_INVOKE<void>("stop_suggesting", { run }),
 	/**  This app's version, where its update stands and your settings for it. */
 	appUpdate: () => __TAURI_INVOKE<AppUpdate>("app_update"),
 	/**  Looks for a newer version now, whatever the setting says. */

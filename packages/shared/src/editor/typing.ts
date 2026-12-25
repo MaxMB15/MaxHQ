@@ -4,7 +4,7 @@
 // How the boxes you type prompts and notes in check spelling, and whether
 // the system may correct it. Nothing corrects, capitalizes or curls quotes
 // by default. The same settings say what Enter does in the composer while
-// an agent works.
+// an agent works, and whether it suggests replies.
 //
 // A webview's own spell check also brings the system's automatic
 // corrections, smart quotes and dashes and text replacements with it,
@@ -15,6 +15,12 @@
 
 import { type BusySend, busySendOf, DEFAULT_BUSY_SEND } from "../composer/send";
 
+/** How long you may pause before the composer suggests again, in milliseconds. */
+export const SUGGEST_PAUSE = { least: 500, most: 5000, start: 1500 } as const;
+
+/** Whether the composer suggests replies, or `ask` until you said. */
+export type SuggestReplies = "ask" | "on" | "off";
+
 /** The typing settings, kept per Mac. */
 export type TypingPrefs = {
 	/** Whether misspelled words get underlined. */
@@ -23,13 +29,28 @@ export type TypingPrefs = {
 	readonly correctSpelling: boolean;
 	/** What Enter does while an agent works. */
 	readonly busySend: BusySend;
+	/** Whether the composer suggests a reply to what an agent asks. */
+	readonly suggestReplies: SuggestReplies;
+	/** How long you pause typing before it suggests again, in milliseconds. */
+	readonly suggestPause: number;
 };
 
 export const DEFAULT_TYPING: TypingPrefs = {
 	checkSpelling: true,
 	correctSpelling: false,
 	busySend: DEFAULT_BUSY_SEND,
+	suggestReplies: "ask",
+	suggestPause: SUGGEST_PAUSE.start,
 };
+
+const suggestRepliesOf = (value: unknown): SuggestReplies =>
+	value === "on" || value === "off" ? value : DEFAULT_TYPING.suggestReplies;
+
+/** A pause within its limits, or the default for anything else. */
+const suggestPauseOf = (value: unknown): number =>
+	typeof value === "number" && Number.isFinite(value)
+		? Math.min(SUGGEST_PAUSE.most, Math.max(SUGGEST_PAUSE.least, Math.round(value)))
+		: DEFAULT_TYPING.suggestPause;
 
 // Bump when the saved shape changes, so old settings read as the defaults.
 const VERSION = 1;
@@ -48,7 +69,8 @@ export const readTypingPrefs = (raw: string | null): TypingPrefs => {
 		return DEFAULT_TYPING;
 	}
 	if (typeof saved !== "object" || saved === null) return DEFAULT_TYPING;
-	const { version, checkSpelling, correctSpelling, busySend } = saved as Record<string, unknown>;
+	const { version, checkSpelling, correctSpelling, busySend, suggestReplies, suggestPause } =
+		saved as Record<string, unknown>;
 	if (version !== VERSION) return DEFAULT_TYPING;
 	return {
 		checkSpelling:
@@ -56,6 +78,8 @@ export const readTypingPrefs = (raw: string | null): TypingPrefs => {
 		correctSpelling:
 			typeof correctSpelling === "boolean" ? correctSpelling : DEFAULT_TYPING.correctSpelling,
 		busySend: busySendOf(busySend),
+		suggestReplies: suggestRepliesOf(suggestReplies),
+		suggestPause: suggestPauseOf(suggestPause),
 	};
 };
 

@@ -182,6 +182,7 @@ import { releasedFiles } from "./retained";
 import { draftsOf } from "./saved-drafts";
 import { useShellMode } from "./shell-mode";
 import { useStopKey } from "./stop-key";
+import { SuggestionOffer, useSuggestion } from "./suggestion";
 import { useTypingPrefs } from "./typing-prefs";
 import {
 	attempt,
@@ -1461,6 +1462,16 @@ const ComposerBody = ({
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [agent.id]);
 
+	// A reply to what the agent asked, while it waits for your message and
+	// nothing else in the pane asks you first.
+	const suggestion = useSuggestion({
+		agent: agent.id,
+		timeline,
+		draft,
+		open: turn === "idle" && actions.length === 0 && shell.mode === "message" && !sending,
+		model: native.model,
+	});
+
 	const pills = useMemo(
 		(): PillsContextValue => ({
 			attachments,
@@ -1618,6 +1629,7 @@ const ComposerBody = ({
 							onGo={() => askForRequest(agent.id, actions[0]?.id ?? null)}
 						/>
 					) : null}
+					{suggestion.offer && <SuggestionOffer model={native.model} />}
 					{shell.field}
 					<PromptEditor
 						ref={editor}
@@ -1627,6 +1639,12 @@ const ComposerBody = ({
 						placeholder={placeholderFor(activity, agent.title, where)}
 						menuAttributes={pillMenu.attributes}
 						commandHint={hint === null ? null : { text: draft.text, hint }}
+						suggestion={
+							suggestion.text === null || hint !== null
+								? null
+								: { after: draft.text, text: suggestion.text }
+						}
+						onHideSuggestion={suggestion.hide}
 						initial={initial}
 						onEnter={(withModifier) =>
 							void send(sendModeFor(turn, busySend, withModifier))
@@ -1646,6 +1664,14 @@ const ComposerBody = ({
 						}
 						onDropVisual={(visual) => editor.current?.dropSegments(placeVisual(visual))}
 					/>
+					{/* The whole reply, which stays the same while you type along, so it's said once. */}
+					<span role="status" className="sr-only">
+						{suggestion.text === null
+							? ""
+							: translate("Suggested reply: {{text}}. Press Tab to use it.", {
+									text: draft.text + suggestion.text,
+								})}
+					</span>
 					<GitPillPreview
 						store={gitPills}
 						shown={hover.shown}

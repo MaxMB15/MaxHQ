@@ -40,3 +40,4 @@ export {
 	type PageDrag,
 } from "./drop";
 export { contextMenu, type MenuEntry } from "./menu";
+export { model } from "./model";

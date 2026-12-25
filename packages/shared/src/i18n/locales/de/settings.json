@@ -1620,5 +1620,12 @@
 	"When a move makes a checkout of the agent's project here, it goes in this folder. The move's card names it, and nothing is made before you approve.": "Wenn ein Umzug hier einen Checkout des Projekts des Agenten anlegt, kommt er in diesen Ordner. Die Karte des Umzugs nennt ihn, und nichts wird angelegt, bevor du zustimmst.",
 	"Where your other checkouts are": "Wo deine anderen Checkouts liegen",
 	"Interface size": "Größe der Oberfläche",
-	"Text and everything around it. {{larger}}, {{smaller}} and {{actual}} change it from anywhere. A window too small for it draws smaller.": "Text und alles darum herum. {{larger}}, {{smaller}} und {{actual}} ändern sie überall. Ist ein Fenster dafür zu klein, wird kleiner gezeichnet."
+	"Text and everything around it. {{larger}}, {{smaller}} and {{actual}} change it from anywhere. A window too small for it draws smaller.": "Text und alles darum herum. {{larger}}, {{smaller}} und {{actual}} ändern sie überall. Ist ein Fenster dafür zu klein, wird kleiner gezeichnet.",
+	"Suggest replies": "Antworten vorschlagen",
+	"When an agent asks something, show a likely answer after the cursor. Tab takes it, and nothing is sent until you press Enter. It runs on the model that's part of macOS, so nothing leaves this Mac.": "Zeigt nach dem Cursor eine wahrscheinliche Antwort, wenn ein Agent etwas fragt. Tab übernimmt sie, und nichts wird gesendet, bis du Enter drückst. Dafür läuft das Modell, das zu macOS gehört, also verlässt nichts diesen Mac.",
+	"Wait before suggesting again": "Warten bis zum nächsten Vorschlag",
+	"How long you stop typing before it suggests again. The first one is there when the agent finishes.": "Wie lange du nicht tippst, bevor ein neuer Vorschlag kommt. Der erste ist da, sobald der Agent fertig ist.",
+	"This Mac has no model of its own. That takes Apple silicon, macOS 26 and Apple Intelligence.": "Dieser Mac hat kein eigenes Modell. Dafür braucht es einen Apple Chip, macOS 26 und Apple Intelligence.",
+	"The model comes with Apple Intelligence, which is off. Turn it on in System Settings, and suggestions start by themselves.": "Das Modell gehört zu Apple Intelligence, und das ist ausgeschaltet. Schalte es in den Systemeinstellungen ein, dann beginnen die Vorschläge von selbst.",
+	"macOS is still downloading its model. Suggestions start by themselves once it's there.": "macOS lädt sein Modell noch herunter. Die Vorschläge beginnen von selbst, sobald es da ist."
 }

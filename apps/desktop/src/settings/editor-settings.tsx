@@ -15,9 +15,12 @@ import { useEditors } from "@/agent-view/open-in";
 import { type DefaultEditor, editorOptions, LAST_USED } from "@maxhq/shared/editor/open";
 import { Switch } from "@/components/ui/switch";
 import { commandEnter } from "@/composer/footer";
-import { type MissingDictionary, useComposerNative } from "@/composer/native";
+import { type MissingDictionary, type SuggestionModel, useComposerNative } from "@/composer/native";
+import { MODEL_MISSING } from "@/composer/suggestion";
 import { setTypingPrefs, useTypingPrefs } from "@/composer/typing-prefs";
 import { BUSY_SEND_WORDS, type BusySend } from "@maxhq/shared/composer/send";
+import type { ModelState } from "@maxhq/shared/bindings";
+import { SUGGEST_PAUSE, type SuggestReplies } from "@maxhq/shared/editor/typing";
 
 import { Row, Section } from "./controls";
 import { HeicRow } from "./heic-setting";
@@ -51,6 +54,8 @@ export const COMPOSER_TERMS: readonly string[] = [
 	"Steer",
 	"Check spelling",
 	"Correct spelling automatically",
+	"Suggest replies",
+	"Wait before suggesting again",
 	"Convert HEIC photos to JPEG",
 ];
 
@@ -127,6 +132,107 @@ const languageName = (tag: string, language: string): string => {
 };
 
 /**
+ * Where the model stands. Asking it loads it, so while suggestions are off
+ * a Mac that may have one counts as ready. It looks again when you come
+ * back from System Settings.
+ */
+const useModelState = (model: SuggestionModel, on: boolean): ModelState | null => {
+	const [state, setState] = useState<ModelState | null>(null);
+	useEffect(() => {
+		let live = true;
+		const look = () =>
+			void model
+				.supported()
+				.then((yes) => (yes ? (on ? model.state() : "ready") : "none"))
+				.then(
+					(found) => live && setState(found),
+					() => {}
+				);
+		look();
+		window.addEventListener("focus", look);
+		return () => {
+			live = false;
+			window.removeEventListener("focus", look);
+		};
+	}, [model, on]);
+	return state;
+};
+
+/** The pauses to pick from, in milliseconds. */
+const PAUSES = [SUGGEST_PAUSE.least, 1000, SUGGEST_PAUSE.start, 2000, 3000, SUGGEST_PAUSE.most];
+
+/** Suggest replies, and how long you pause before it suggests again. */
+const SuggestRows = ({
+	model,
+	choice,
+	pause,
+}: {
+	model: SuggestionModel;
+	choice: SuggestReplies;
+	pause: number;
+}) => {
+	const services = useServices();
+	const { language } = useI18n();
+	const on = choice === "on";
+	const state = useModelState(model, on);
+	const note = state === null || state === "ready" ? null : MODEL_MISSING[state];
+	const seconds = new Intl.NumberFormat(language, {
+		style: "unit",
+		unit: "second",
+		unitDisplay: "long",
+	});
+	return (
+		<>
+			<Row
+				title={translate("Suggest replies")}
+				sub={
+					<>
+						{translate(
+							"When an agent asks something, show a likely answer after the cursor. Tab takes it, and nothing is sent until you press Enter. It runs on the model that's part of macOS, so nothing leaves this Mac."
+						)}
+						{note && <span className="block">{translate(note)}</span>}
+						{state === "off" && (
+							<button
+								type="button"
+								className="block cursor-pointer rounded-[4px] font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+								onClick={() => void model.openSettings().catch(() => {})}
+							>
+								{translate("Open System Settings")}
+							</button>
+						)}
+					</>
+				}
+			>
+				<Switch
+					aria-label={translate("Suggest replies")}
+					checked={on}
+					disabled={!on && state !== "ready"}
+					onCheckedChange={(next) =>
+						setTypingPrefs(services, { suggestReplies: next ? "on" : "off" })
+					}
+				/>
+			</Row>
+			<Row
+				title={translate("Wait before suggesting again")}
+				sub={translate(
+					"How long you stop typing before it suggests again. The first one is there when the agent finishes."
+				)}
+			>
+				<Picker
+					label={translate("Wait before suggesting again")}
+					value={String(pause)}
+					options={[...new Set([...PAUSES, pause])]
+						.toSorted((a, b) => a - b)
+						.map((ms) => ({ value: String(ms), label: seconds.format(ms / 1000) }))}
+					onChange={(value) => setTypingPrefs(services, { suggestPause: Number(value) })}
+					className="w-[180px]"
+				/>
+			</Row>
+		</>
+	);
+};
+
+/**
  * The Composer card: what Enter does while an agent works, Check spelling,
  * Correct spelling automatically, which needs it, and on a Mac the HEIC
  * switch.
@@ -134,7 +240,8 @@ const languageName = (tag: string, language: string): string => {
 export const ComposerSettings = () => {
 	const { language } = useI18n();
 	const services = useServices();
-	const { checkSpelling, correctSpelling, busySend } = useTypingPrefs();
+	const { checkSpelling, correctSpelling, busySend, suggestReplies, suggestPause } =
+		useTypingPrefs();
 	const native = useComposerNative();
 	// Only macOS fixes words as you type. Elsewhere the switch stays, off,
 	// with the reason.
@@ -201,6 +308,9 @@ export const ComposerSettings = () => {
 					onCheckedChange={(on) => setTypingPrefs(services, { correctSpelling: on })}
 				/>
 			</Row>
+			{native.model && (
+				<SuggestRows model={native.model} choice={suggestReplies} pause={suggestPause} />
+			)}
 			<HeicRow />
 		</Section>
 	);
