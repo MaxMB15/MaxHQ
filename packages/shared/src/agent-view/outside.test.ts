@@ -21,6 +21,7 @@ import {
 	takingOverNote,
 	WAIT_NOTE,
 } from "./outside";
+import { setLanguageChoice } from "../i18n";
 
 const text = (parts: readonly NotePart[]) => parts.map((part) => part.text).join("");
 
@@ -33,6 +34,16 @@ describe("outsideNote", () => {
 		expect(text(note.body)).toBe(
 			"Started with claude in a terminal. Answer it and send messages in that terminal. This view follows along."
 		);
+	});
+
+	it("is in the interface's language throughout", () => {
+		setLanguageChoice("de");
+		const { body, wait } = outsideNote(agent({ id: "a1" }), "devbox");
+		expect(text(body)).toBe(
+			"Gestartet mit claude in einem Terminal. Antworte und sende Nachrichten dort. Diese Ansicht zeigt den Verlauf mit an."
+		);
+		expect(text(wait)).not.toMatch(/session|place/i);
+		setLanguageChoice("en");
 	});
 
 	it("leaves out the place when it isn't known", () => {

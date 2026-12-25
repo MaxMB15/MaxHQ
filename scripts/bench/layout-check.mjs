@@ -348,13 +348,14 @@ export const inPage = () => {
 				.filter(({ r }) => width(r) > 2 && height(r) > 4)
 		);
 		lines.sort((a, b) => a.r.top - b.r.top);
-		// What lies over the rest on purpose: a heading that sticks, or a panel you
-		// opened over a main area with no room beside it.
+		// What lies over the rest on purpose: a heading that sticks, or something
+		// placed there with a level of its own, as a floating card or a panel is.
 		const sticky = (el) => {
 			for (let at = el; at; at = at.parentElement) {
-				const { position } = styleOf(at);
+				const { position, zIndex } = styleOf(at);
 				if (["sticky", "fixed"].includes(position)) return true;
-				if (position === "absolute" && at.matches("aside")) return true;
+				if (position === "absolute" && zIndex !== "auto" && Number(zIndex) >= 10)
+					return true;
 			}
 			return false;
 		};
@@ -588,6 +589,32 @@ export const inPage = () => {
 		return found;
 	};
 	window.layoutCheck = check;
+
+	/**
+	 * Goes into the composer beside a waiting card, as you are when it comes, and
+	 * gives the places of the card's buttons that show. The card's own fields
+	 * are the same kind of text box, so it asks for the composer's.
+	 */
+	window.layoutAnswers = (compose) => {
+		styles.clear();
+		const card = [...document.querySelectorAll("[data-waiting-card]")].find(
+			(el) => el.getClientRects().length > 0
+		);
+		if (compose)
+			card?.closest("[data-agent-pane]")
+				?.querySelector(".composer .composer-editor")
+				?.focus();
+		return [...(card?.querySelectorAll("button:not(:disabled)") ?? [])].map((el) => {
+			const { x, y, width: w, height: h } = el.getBoundingClientRect();
+			const at = document.elementFromPoint(x + w / 2, y + h / 2);
+			return {
+				at: { x, y, width: w, height: h },
+				shows: at !== null && el.contains(at),
+				owners: owners(el),
+				text: words(el),
+			};
+		});
+	};
 
 	/** Whether the app shows a cut text whole on hover, tried on one of its own. */
 	window.layoutHovers = async () => {

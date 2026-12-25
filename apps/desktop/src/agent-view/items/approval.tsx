@@ -60,8 +60,10 @@ import { isOpen } from "@maxhq/shared/agent-view/format";
 import { nameOf } from "@maxhq/shared/folders/path";
 import { useKept } from "@maxhq/shared/agent-view/kept";
 import {
+	CardAnswers,
 	CodeTitle,
 	Digit,
+	DIGIT_ROOM,
 	EndedCard,
 	EnterMark,
 	PrimaryButton,
@@ -115,7 +117,7 @@ const Reason = ({ text }: { text: string }) => {
 			<p
 				ref={ref}
 				onScroll={measure}
-				className="max-h-[54px] overflow-auto text-[12px] leading-[18px] break-words whitespace-pre-wrap text-muted-foreground select-text"
+				className="max-h-[54px] overflow-auto text-[12px] leading-[18px] break-words whitespace-pre-wrap text-muted-foreground select-text low:max-h-9"
 			>
 				{translate("Why it asks: {{reason}}", { reason: showHidden(text) })}
 			</p>
@@ -151,7 +153,7 @@ const Detail = ({ item }: { item: ItemOf<"approval"> }) => {
 				<pre
 					ref={ref}
 					onScroll={measure}
-					className="max-h-[220px] overflow-auto font-mono text-[12px] leading-[1.5] break-words whitespace-pre-wrap text-foreground select-text"
+					className="max-h-[220px] overflow-auto font-mono text-[12px] leading-[1.5] break-words whitespace-pre-wrap text-foreground select-text low:max-h-[max(36px,22cqh)]"
 				>
 					{command ? (
 						<>
@@ -288,7 +290,7 @@ const LiveApproval = ({ item }: { item: ItemOf<"approval"> }) => {
 		>
 			{why}
 			<Detail item={item} />
-			<div className="flex flex-wrap items-start gap-1.5">
+			<CardAnswers>
 				{primary ? (
 					<PrimaryButton
 						busy={busy}
@@ -313,7 +315,7 @@ const LiveApproval = ({ item }: { item: ItemOf<"approval"> }) => {
 					<>
 						<span className="flex-[1_1_24px]" />
 						<form
-							className="flex min-w-[220px] flex-[0_1_300px]"
+							className="flex min-w-[min(220px,100%)] flex-[0_1_300px]"
 							onSubmit={(event) => {
 								event.preventDefault();
 								turnDown();
@@ -345,6 +347,7 @@ const LiveApproval = ({ item }: { item: ItemOf<"approval"> }) => {
 											aria-keyshortcuts={String(keyOf(deny).digit ?? "")}
 											className={cn(
 												"inline-flex min-h-[26px] shrink-0 cursor-pointer items-center gap-2 self-stretch rounded-r-[5px] border-l border-input bg-secondary px-2.5 text-[12px] text-foreground hover:bg-accent disabled:cursor-default disabled:opacity-60",
+												keyOf(deny).digit && DIGIT_ROOM,
 												keyOf(deny).picked && "bg-selected"
 											)}
 										>
@@ -358,10 +361,10 @@ const LiveApproval = ({ item }: { item: ItemOf<"approval"> }) => {
 						</form>
 					</>
 				) : null}
-			</div>
+			</CardAnswers>
 			<SendNote state={state} name={name} />
 			{deny ? (
-				<p className="text-[11.5px] text-muted-foreground">
+				<p className="text-[11.5px] text-muted-foreground low:hidden">
 					{vendor === "codex"
 						? translate("{{label}} sends your reason to Codex as its next message.", {
 								label: deny.label,
@@ -421,7 +424,7 @@ export const ApprovalCard = ({ item }: { item: ItemOf<"approval"> }) => {
 				<Ban size={14} strokeWidth={1.9} aria-hidden className="text-subtle-foreground" />
 			}
 			title={<CodeTitle text={askTitle(item.title)} />}
-			meta={dismissed ? SKIP_WORDS.dismissed : "Closed without an answer"}
+			meta={dismissed ? SKIP_WORDS.dismissed : translate("Closed without an answer")}
 		/>
 	);
 };

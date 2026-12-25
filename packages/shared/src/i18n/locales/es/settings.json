@@ -871,6 +871,7 @@
 	"Request turned down": "Solicitud rechazada",
 	"Request allowed": "Solicitud permitida",
 	"Request closed": "Solicitud cerrada",
+	"Closed without an answer": "Cerrada sin respuesta",
 	" is waiting": " está esperando",
 	"Answer sent. Waiting for ": "Respuesta enviada. Esperando a ",
 	" to pick it up.": " que la reciba.",

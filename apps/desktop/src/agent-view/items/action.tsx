@@ -50,6 +50,7 @@ import type {
 import { useServices, useView } from "@/app/services";
 import { usePromptPrefs } from "@/app/prompt-prefs";
 import { MENU_ITEM, MENU_POPUP } from "@/composer/pickers";
+import { CutText } from "@/components/ui/cut-text";
 import { cn } from "@/lib/utils";
 import {
 	ACTION_WORDS,
@@ -92,7 +93,7 @@ import { formatClock, formatSpanShort, sentence } from "@maxhq/shared/status/for
 import { deviceName, linkForDevice } from "@maxhq/shared/view/select";
 
 import { Markdown } from "../markdown";
-import { EndedCard, PrimaryButton, SecondaryButton, WaitingCard } from "./card";
+import { CardAnswers, EndedCard, PrimaryButton, SecondaryButton, WaitingCard } from "./card";
 
 const ICON_PROPS = { size: 15, strokeWidth: 1.9, "aria-hidden": true } as const;
 
@@ -106,7 +107,7 @@ const iconFor = (ask: ActionAsk): ReactNode => {
 
 // A small rounded tag in the card's meta line.
 const PILL =
-	"inline-flex h-5 items-center gap-[5px] rounded-full border px-2 text-[11.5px] whitespace-nowrap";
+	"inline-flex h-5 max-w-full items-center gap-[5px] rounded-full border px-2 text-[11.5px]";
 
 /** What the card waits on now: the event when the view has it, else the card's own copy. */
 const useLive = (item: ActionItem) => {
@@ -452,7 +453,9 @@ const LiveAction = ({ item }: { item: ActionItem }) => {
 							)}
 						>
 							<Laptop aria-hidden size={11} strokeWidth={2} />
-							{translate("On {{device}}", { device: ask.device_name })}
+							<CutText
+								text={translate("On {{device}}", { device: ask.device_name })}
+							/>
 						</span>
 					)}
 					{askedBy ? (
@@ -462,7 +465,7 @@ const LiveAction = ({ item }: { item: ActionItem }) => {
 								"border-border bg-background/60 text-secondary-foreground"
 							)}
 						>
-							{translate("Asked by {{agent}}", { agent: askedBy })}
+							<CutText text={translate("Asked by {{agent}}", { agent: askedBy })} />
 						</span>
 					) : null}
 				</div>
@@ -560,7 +563,7 @@ const LiveAction = ({ item }: { item: ActionItem }) => {
 					busy={busy}
 				/>
 			) : (
-				<div className="flex flex-wrap items-center gap-1.5">
+				<CardAnswers>
 					<PrimaryButton
 						onClick={done}
 						disabled={!canDone}
@@ -604,7 +607,7 @@ const LiveAction = ({ item }: { item: ActionItem }) => {
 					<span className="ml-auto text-[11.5px] text-muted-foreground">
 						{required ? ACTION_CARD_WORDS.escDismisses : ACTION_CARD_WORDS.escFallback}
 					</span>
-				</div>
+				</CardAnswers>
 			)}
 			{state.state === "failed" || changing.state === "failed" ? (
 				<p role="alert" className="text-[11.5px] text-status-error-text">

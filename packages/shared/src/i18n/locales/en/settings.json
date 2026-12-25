@@ -869,6 +869,7 @@
 	"Request turned down": "Request turned down",
 	"Request allowed": "Request allowed",
 	"Request closed": "Request closed",
+	"Closed without an answer": "Closed without an answer",
 	" is waiting": " is waiting",
 	"Answer sent. Waiting for ": "Answer sent. Waiting for ",
 	" to pick it up.": " to pick it up.",

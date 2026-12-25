@@ -7,7 +7,7 @@
 // view shows it as the card it would be there. The answer goes to the
 // device that asks, never to the agent's own.
 
-import type { AttentionEvent, TimelineItem } from "../bindings";
+import type { Agent, AttentionEvent, TimelineItem } from "../bindings";
 import type { ViewState } from "../view/replica";
 
 /** A question as an agent's timeline holds it. */
@@ -37,3 +37,7 @@ export const awayAskOf = (view: ViewState, agent: string): AttentionEvent | null
 	[...view.tables.attention.values()]
 		.filter((event) => event.agent === agent && event.away)
 		.sort((a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id))[0] ?? null;
+
+/** Whether something in the agent's own pane waits for you: its request, or this computer's about it. */
+export const waitsInPane = (view: ViewState, agent: Agent): boolean =>
+	agent.activity.state === "needs_input" || awayAskOf(view, agent.id) !== null;

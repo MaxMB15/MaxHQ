@@ -36,7 +36,7 @@ import { LocalMaxdNotice } from "@/main-area/local-maxd";
 import { createPaneFiles, PaneFilesContext } from "@/composer/pane-files";
 import { isRemoteDevice, PortOffers } from "@/ports";
 import { TerminalDrawer } from "@/terminal/drawer";
-import { awayAskOf } from "@maxhq/shared/agent-access/away-ask";
+import { waitsInPane } from "@maxhq/shared/agent-access/away-ask";
 import { type RowContext, RowProvider } from "@maxhq/shared/agent-view/context";
 import { subAgentLead, useKeepSubAgent } from "@maxhq/shared/agent-view/finished";
 import { AwayAskCard } from "./away-ask";
@@ -94,9 +94,7 @@ export const AgentView = ({
 		needsSignIn(agent, agent.account ? s.view.tables.account.get(agent.account) : undefined)
 	);
 	const observed = agent.control === "observed";
-	const waits = useView(
-		(s) => agent.activity.state === "needs_input" || awayAskOf(s.view, agent.id) !== null
-	);
+	const waits = useView((s) => waitsInPane(s.view, agent));
 	const moved = movedAway(agent);
 	// The whole pane takes file drops for the composer, not only its box.
 	const [pane, setPane] = useState<HTMLElement | null>(null);
