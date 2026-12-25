@@ -37,7 +37,7 @@ export const SEG =
 
 /** One button of a `SEG` row, on while pressed or active. */
 export const SEG_ITEM =
-	"h-[22px] cursor-pointer rounded-[5px] px-[9px] text-[11.5px] whitespace-nowrap text-secondary-foreground hover:text-foreground aria-pressed:bg-secondary aria-pressed:text-foreground data-active:bg-secondary data-active:text-foreground";
+	"h-[22px] max-w-full cursor-pointer truncate rounded-[5px] px-[9px] text-[11.5px] text-secondary-foreground hover:text-foreground aria-pressed:bg-secondary aria-pressed:text-foreground data-active:bg-secondary data-active:text-foreground";
 
 /** A field's name above it. */
 export const Label = ({ children }: { children: ReactNode }) => {
@@ -81,19 +81,24 @@ export const Section = ({
 				className
 			)}
 		>
-			<header className="flex items-center gap-2 px-4 pt-3 pb-1.5">
-				<h3 className="min-w-0 flex-1 text-[11px] font-[650] tracking-[0.04em] text-muted-foreground uppercase">
+			{/* What doesn't fit beside the title goes under it as a whole. */}
+			<header className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-4 pt-3 pb-1.5">
+				<h3 className="max-w-full flex-[1_0_auto] text-[11px] font-[650] tracking-[0.04em] text-muted-foreground uppercase">
 					{title}
 				</h3>
-				{hint ? (
-					<span className="selectable text-right text-[11.5px] text-muted-foreground">
-						{hint}
-					</span>
-				) : null}
-				{scope ? (
-					<span className="shrink-0 rounded-full border border-input px-[7px] py-px text-[10.5px] text-secondary-foreground">
-						{scope}
-					</span>
+				{hint || scope ? (
+					<div className="ml-auto flex max-w-full items-center gap-2">
+						{hint ? (
+							<span className="selectable min-w-0 text-right text-[11.5px] text-muted-foreground">
+								{hint}
+							</span>
+						) : null}
+						{scope ? (
+							<span className="shrink-0 rounded-full border border-input px-[7px] py-px text-[10.5px] text-secondary-foreground">
+								{scope}
+							</span>
+						) : null}
+					</div>
 				) : null}
 			</header>
 			{children}
@@ -124,10 +129,12 @@ export const Part = ({
 			data-setting={title}
 			className="border-t border-sidebar-border [&>header+*]:border-t-0"
 		>
-			<header className="flex items-baseline gap-3 px-4 pt-3 pb-1">
-				<h4 className="min-w-0 flex-1 text-[12.5px] font-[600] text-foreground">{title}</h4>
+			<header className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 pt-3 pb-1">
+				<h4 className="max-w-full flex-[1_0_auto] text-[12.5px] font-[600] text-foreground">
+					{title}
+				</h4>
 				{hint ? (
-					<span className="selectable text-right text-[11.5px] text-muted-foreground">
+					<span className="selectable ml-auto max-w-full text-right text-[11.5px] text-muted-foreground">
 						{hint}
 					</span>
 				) : null}
@@ -158,7 +165,9 @@ export const StatusNote = ({ note, className }: { note: Note | null; className?:
 /**
  * One row in a card: its name and what it means, then its control. The line
  * under the name often holds a value, such as an address or an error, so it
- * selects. The name doesn't. The row says itself how its last save went:
+ * selects. The name doesn't. The words keep room for 24 letters a line, and
+ * a control too wide to leave them that goes under them. The row says itself
+ * how its last save went:
  * under the control in the room the row has there, so nothing moves, or
  * for one that failed, in full under its own words. The settings search
  * finds a row on its card by its name.
@@ -182,19 +191,21 @@ export const Row = ({
 		<div
 			data-setting={typeof title === "string" ? title : undefined}
 			className={cn(
-				"flex items-center gap-4 border-t border-sidebar-border px-4 py-3 first:border-t-0",
+				"flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-sidebar-border px-4 py-3 first:border-t-0",
 				className
 			)}
 		>
-			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-				<span className="text-[12.5px] text-foreground">{title}</span>
+			<div className="flex min-w-0 flex-[1_1_24ch] flex-col gap-0.5">
+				<span className="text-[12.5px] wrap-anywhere text-foreground">{title}</span>
 				{sub ? (
-					<span className="selectable text-xs text-muted-foreground">{sub}</span>
+					<span className="selectable text-xs wrap-anywhere text-muted-foreground">
+						{sub}
+					</span>
 				) : null}
 				{note?.error ? <StatusNote note={note} /> : null}
 			</div>
 			{children ? (
-				<div className="relative flex shrink-0 items-center gap-2.5">
+				<div className="relative ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2.5">
 					{children}
 					{note && !note.error ? (
 						<StatusNote

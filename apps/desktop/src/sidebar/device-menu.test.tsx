@@ -24,13 +24,21 @@ const show = async (name: string) => {
 		.map((text) => text.closest("button"))
 		.find((button) => button !== null);
 	fireEvent.contextMenu(row!);
-	const menu = await screen.findByRole("menu");
-	// It takes the focus a moment after it opens, before anyone can click in it.
-	await waitFor(() => expect(menu).toContainElement(document.activeElement as HTMLElement));
-	return { source, menu: within(menu) };
+	return { source, menu: within(await screen.findByRole("menu")) };
 };
 
 describe("a device's right-click menu", () => {
+	it("renames the device in its row", async () => {
+		const { source, menu } = await show("devbox");
+		const rename = vi.spyOn(source, "renameDevice");
+		fireEvent.click(menu.getByRole("menuitem", { name: "Rename" }));
+		const field = await screen.findByRole("textbox", { name: "Name of devbox" });
+		await waitFor(() => expect(field).toHaveFocus());
+		fireEvent.change(field, { target: { value: "build server" } });
+		fireEvent.keyDown(field, { key: "Enter" });
+		expect(rename).toHaveBeenCalledExactlyOnceWith("link-devbox", "build server");
+	});
+
 	it("asks before it removes a device, and never offers that for this Mac", async () => {
 		const { source, menu } = await show("devbox");
 		const remove = vi.spyOn(source, "removeDevice");

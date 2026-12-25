@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import App from "@/App";
@@ -66,6 +66,18 @@ describe("renaming an agent in the sidebar", () => {
 		expect(renameAgent).toHaveBeenCalledWith("agent-cursor-seek", "Thumbnail strip");
 		expect(await row(/Thumbnail strip/)).toBeInTheDocument();
 		expect(screen.queryByRole("textbox", { name: "Agent name" })).toBeNull();
+	});
+
+	it("stays open when the menu gives the focus back to the field you came from", async () => {
+		const { renameAgent } = renderApp();
+		const from = screen.getByRole("textbox", { name: "Ask the dispatcher" });
+		act(() => from.focus());
+		const input = await renameFromMenu(/Seek bar thumbnails/);
+		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+		expect(input).toHaveFocus();
+		type(input, "Thumbnail strip");
+		act(() => from.focus());
+		expect(renameAgent).toHaveBeenCalledWith("agent-cursor-seek", "Thumbnail strip");
 	});
 
 	it("opens on a double-click on the title, and leaving the field saves", async () => {
