@@ -2468,7 +2468,7 @@ pub(crate) mod tests {
         )
     }
 
-    fn agent(name: &str, activity: Activity) -> Entity {
+    pub(crate) fn agent(name: &str, activity: Activity) -> Entity {
         Entity::Agent(Agent {
             id: AgentId::derive(name),
             workspace: WorkspaceId::derive("w"),

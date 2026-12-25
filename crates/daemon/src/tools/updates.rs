@@ -5,6 +5,13 @@
 //! itself or when you press Update, and the one before it when you roll
 //! back.
 //!
+//! A package manager takes the old version away before the new one is in
+//! place, and an agent can't start or go on without its CLI. So the
+//! download goes first where it can, the swap waits until no agent on that
+//! CLI is mid-turn, and the ones that start then wait for it. What's being
+//! swapped is stored, so a CLI that's missing or doesn't start afterward
+//! goes back to the version before, also when `maxd` stopped halfway.
+//!
 //! A CLI whose mode is Automatic gets each new version once it's out, one
 //! CLI at a time. A version that wouldn't install is tried again a day
 //! later, and the first failure is a notice. Nothing is tried that needs
@@ -14,29 +21,38 @@
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use maxhq_core::cli_versions;
 use maxhq_protocol::clis::CliUpdateMode;
 use maxhq_protocol::ids::WorkspaceId;
 use maxhq_protocol::message::{ActionOutcome, ToolTarget};
-use maxhq_protocol::state::{ToolKind, ToolPlace, ToolState, ToolUpdate};
+use maxhq_protocol::model::{Activity, Tool};
+use maxhq_protocol::state::{Entity, ToolKind, ToolPlace, ToolState, ToolUpdate};
 use maxhq_protocol::time::Timestamp;
 use serde::{Deserialize, Serialize};
+use tokio::sync::RwLockWriteGuard;
 use tracing::{info, warn};
 
 use super::defs::{self, Def};
 use super::resolve::{Action, Command};
 use super::run::{self, Goal, UpdateError};
-use super::{lock, refused, target_of, Tools};
+use super::{lock, refused, starts, target_of, vendor_of, Tools};
 use crate::db::Db;
 use crate::incus::InstanceName;
 use crate::recipe::Exec as _;
 
 /// How long an automatic update leaves a version that wouldn't install.
 const RETRY_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// How long an update you pressed waits for agents to end their turn, once
+/// it's downloaded. One that runs by itself comes back later instead.
+const QUIET_WAIT: Duration = Duration::from_secs(60 * 60);
+
+/// How often it looks whether they have.
+const QUIET_EVERY: Duration = Duration::from_secs(5);
 
 /// What's kept of one CLI's updates, in one place.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,6 +66,26 @@ pub(super) struct Kept {
     /// The version that wouldn't install by itself.
     #[serde(default)]
     tried: Option<Tried>,
+    /// The version MaxHQ last put in place, which one that doesn't start
+    /// can't say itself.
+    #[serde(default)]
+    installed: Option<String>,
+    /// The swap under way, or one that was cut short.
+    #[serde(default)]
+    swap: Option<Swap>,
+}
+
+/// A CLI on this device being put on another version, stored until it says
+/// its version again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Swap {
+    /// The version to end on when it goes wrong: the one it had, if it said
+    /// so, or the one you're rolling back to.
+    back_to: Option<String>,
+    /// The command that installs its newest version.
+    command: Command,
+    /// Where the CLI is.
+    path: PathBuf,
 }
 
 /// An automatic update that left a CLI where it was.
@@ -68,6 +104,8 @@ impl Kept {
             target,
             previous: None,
             tried: None,
+            installed: None,
+            swap: None,
         }
     }
 
@@ -122,8 +160,13 @@ struct Job {
 /// How a version gets in place.
 enum Way {
     /// A command on the device: the CLI's own updater, or the package
-    /// manager that installed it.
-    Host { command: Command, path: PathBuf },
+    /// manager that installed it. `newest` is the one that installs the
+    /// newest version, whichever `command` does.
+    Host {
+        command: Command,
+        newest: Command,
+        path: PathBuf,
+    },
     /// The CLI's own updater in a container workspace, with what it takes.
     Container { instance: String, args: Vec<String> },
     /// MaxHQ's installer, at this version.
@@ -140,6 +183,35 @@ fn named(def: &Def, goal: &Goal) -> Result<String, String> {
         )),
     }
 }
+
+impl Way {
+    /// Whether the CLI is gone for a moment on this way.
+    fn takes_away(&self) -> bool {
+        matches!(self, Way::Host { command, .. } if !command.own)
+    }
+}
+
+/// The command that puts `version` of `def` back at `path`, given the one
+/// that installs the newest. A CLI's own updater runs as that version, when
+/// it's still beside the newer one, since the one to get away from may not
+/// start.
+fn back_to(def: &Def, newest: &Command, path: &Path, version: &str) -> Option<Command> {
+    let mut command = newest.at_version(def, version)?;
+    let kept = (path.parent().and_then(Path::parent))
+        .map(|root| root.join("share").join(def.binary).join("versions"))
+        .map(|versions| versions.join(version))
+        .filter(|kept| command.own && kept.is_file());
+    if let Some(kept) = kept {
+        command.program = kept.to_string_lossy().into_owned();
+    }
+    Some(command)
+}
+
+/// Runs `$0`'s own updater in a container workspace, as the version `$2`
+/// when it goes back to one that's still there.
+const RUN_UPDATER: &str = "kept=\"${0%/bin/*}/share/${0##*/}/versions/${2:-}\"
+if [ -n \"${2:-}\" ] && [ -x \"$kept\" ]; then exec \"$kept\" \"$@\"; fi
+exec \"$0\" \"$@\"";
 
 /// What a CLI's own updater takes to reach `goal`.
 fn own_updater(def: &Def, goal: &Goal) -> Option<Vec<String>> {
@@ -184,7 +256,12 @@ impl Tools {
         self.check_latest().await;
         self.scan().await;
         let tools = Arc::clone(self);
-        tokio::spawn(async move { tools.update_due().await });
+        tokio::spawn(async move {
+            if tools.update_due().await {
+                // The task that keeps them current comes back to it.
+                tools.look.notify_one();
+            }
+        });
         ActionOutcome::Done
     }
 
@@ -206,7 +283,7 @@ impl Tools {
             Err(reason) => return refused(reason),
         };
         // Before it starts, so no automatic update brings it right back.
-        if let (Some(from), Some(follower)) = (self.version_of(target), self.follower.get()) {
+        if let (Some(from), Some(follower)) = (self.leaves(target), self.follower.get()) {
             follower.skip(target.tool, from);
         }
         let tools = Arc::clone(self);
@@ -217,10 +294,13 @@ impl Tools {
         ActionOutcome::Done
     }
 
-    /// Installs the newest version of each CLI that's due one, one at a
-    /// time.
-    pub(super) async fn update_due(self: &Arc<Self>) {
+    /// Puts right each CLI an update was cut short on, then installs the
+    /// newest version of each one that's due it, one at a time. Says
+    /// whether one waits for agents to end their turn.
+    pub(super) async fn update_due(self: &Arc<Self>) -> bool {
         let _turn = self.turn.lock().await;
+        self.put_right().await;
+        let mut waits = false;
         let targets: Vec<ToolTarget> = lock(&self.known)
             .tools
             .iter()
@@ -232,10 +312,35 @@ impl Tools {
                 continue;
             };
             match self.job(target, Goal::Newest(Some(latest))) {
-                Ok(job) => self.run_job(job, By::Itself).await,
+                Ok(job) if job.way.takes_away() && self.in_use(target.tool) => waits = true,
+                Ok(job) => waits |= !self.run_job(job, By::Itself).await,
                 Err(reason) => info!(?target, reason, "a CLI can't update by itself"),
             }
         }
+        waits
+    }
+
+    /// Whether an agent on this device is starting on `tool`'s CLI or in
+    /// the middle of a turn, one in your own terminal included.
+    fn in_use(&self, tool: Tool) -> bool {
+        let boxed = self.container_workspaces();
+        let working = self.hub.pick(|entity| match entity {
+            Entity::Agent(agent)
+                if agent.vendor == vendor_of(tool)
+                    && !boxed.iter().any(|(id, _)| *id == agent.workspace) =>
+            {
+                matches!(
+                    agent.activity,
+                    Activity::Starting
+                        | Activity::Busy
+                        | Activity::BusyInSubagents
+                        | Activity::NeedsInput { .. }
+                )
+                .then_some(())
+            }
+            _ => None,
+        });
+        !working.is_empty()
     }
 
     /// The version `target` is due to get by itself, if it's due one.
@@ -277,30 +382,35 @@ impl Tools {
         let Some(host) = host else {
             return Err(format!("{} isn't installed on this device.", def.binary));
         };
-        let command = match (host.action, goal) {
-            (Action::Install, _) => {
+        let path = host.path;
+        let newest = match host.action {
+            Action::Install => {
                 let version = named(def, goal)?;
                 return Ok(Way::Installer { version });
             }
-            (Action::Run(command), Goal::Newest(_)) => command,
-            (Action::Run(command), Goal::Exactly(version)) => {
-                command.at_version(def, version).ok_or_else(|| {
-                    format!(
-                        "What installed {} can't put an earlier version back.",
-                        def.binary
-                    )
-                })?
-            }
-            (Action::Manual { command }, _) => {
+            Action::Run(command) => command,
+            Action::Manual { command } => {
                 return Err(format!(
                     "MaxHQ can't update {} here. Run `{command}` yourself.",
                     def.binary
                 ));
             }
-            (Action::Never, _) => return Err(format!("MaxHQ doesn't update {}.", def.binary)),
+            Action::Never => return Err(format!("MaxHQ doesn't update {}.", def.binary)),
         };
-        let path = host.path;
-        Ok(Way::Host { command, path })
+        let command = match goal {
+            Goal::Newest(_) => newest.clone(),
+            Goal::Exactly(version) => back_to(def, &newest, &path, version).ok_or_else(|| {
+                format!(
+                    "What installed {} can't put an earlier version back.",
+                    def.binary
+                )
+            })?,
+        };
+        Ok(Way::Host {
+            command,
+            newest,
+            path,
+        })
     }
 
     /// How `def` gets on the version `goal` names in a container workspace.
@@ -334,13 +444,24 @@ impl Tools {
         info.version.clone()
     }
 
-    /// Puts a CLI on another version, and keeps how it went.
-    async fn run_job(self: &Arc<Self>, job: Job, by: By) {
+    /// The version a roll back of `target` leaves. One that doesn't start
+    /// can't say, so then it's the one MaxHQ put there, or else the newest.
+    fn leaves(&self, target: ToolTarget) -> Option<String> {
+        self.version_of(target).or_else(|| {
+            let known = lock(&self.known);
+            let installed = (known.kept.get(&target)).and_then(|kept| kept.installed.clone());
+            installed.or_else(|| known.latest.get(&target.tool).cloned())
+        })
+    }
+
+    /// Puts a CLI on another version, and keeps how it went. Says false when
+    /// agents on it were busy, so it has to come back.
+    async fn run_job(self: &Arc<Self>, job: Job, by: By) -> bool {
         let Job { target, goal, way } = job;
         let def = defs::def(target.tool);
         let from = self.version_of(target);
         let result = match self.claim(target, &way, &goal) {
-            true => self.take_way(def, target, &goal, way).await,
+            true => self.take_way(def, target, &goal, way, by).await,
             false => Err(UpdateError::Busy),
         };
         let to = self.version_of(target);
@@ -358,8 +479,10 @@ impl Tools {
             }
             // The other one says how it goes.
             Err(UpdateError::Busy) => info!(tool = def.binary, "an update already runs"),
+            Err(UpdateError::InUse(_)) if by == By::Itself => return false,
             Err(err) => self.keep_failure(target, &goal, by, err),
         }
+        true
     }
 
     /// Marks `target` as being put on another version, unless something is
@@ -392,28 +515,178 @@ impl Tools {
         target: ToolTarget,
         goal: &Goal,
         way: Way,
+        by: By,
     ) -> Result<(), UpdateError> {
         let result = match way {
             // Scans by itself.
             Way::Installer { version } => return self.install_version(target, &version).await,
-            Way::Host { command, path } => {
-                let progress = {
-                    let tools = Arc::clone(self);
-                    move |message: String| tools.set_state(target, ToolState::running(message))
+            Way::Host {
+                command,
+                newest,
+                path,
+            } => {
+                let swap = Swap {
+                    back_to: match goal {
+                        Goal::Newest(_) => self.version_of(target),
+                        Goal::Exactly(version) => Some(version.clone()),
+                    },
+                    command: newest,
+                    path,
                 };
-                let timeout = run::UPDATE_TIMEOUT;
-                run::update(def, &command, &path, goal, &self.locks, timeout, &progress)
-                    .await
-                    .map(drop)
+                self.swap(def, target, goal, command, swap, by).await
             }
             Way::Container { instance, args } => self.run_in(def, &instance, &args).await,
         };
         lock(&self.known).states.remove(&target);
+        // A failed one can have changed what's there too.
         match result {
-            Ok(()) => self.scan().await,
-            Err(_) => self.publish(),
+            Err(UpdateError::Busy | UpdateError::InUse(_)) => self.publish(),
+            _ => self.scan().await,
         }
         result
+    }
+
+    /// Runs `command` on the CLI at `swap.path`, once its download is here
+    /// and no agent needs the CLI. One it leaves missing, or that doesn't
+    /// start, goes back to the version before.
+    async fn swap(
+        self: &Arc<Self>,
+        def: &'static Def,
+        target: ToolTarget,
+        goal: &Goal,
+        command: Command,
+        swap: Swap,
+        by: By,
+    ) -> Result<(), UpdateError> {
+        let progress = {
+            let tools = Arc::clone(self);
+            move |message: String| tools.set_state(target, ToolState::running(message))
+        };
+        let Some(_held) = self.locks.take(&command.lock) else {
+            return Err(UpdateError::Busy);
+        };
+        let command = run::download(def, command, goal, &self.downloads(def), &progress).await?;
+        let _away = match command.own {
+            true => None,
+            false => Some(self.take_away(def, by, &progress).await?),
+        };
+        self.keep(target, |kept| kept.swap = Some(swap.clone()));
+        let timeout = run::UPDATE_TIMEOUT;
+        let result = run::update(def, &command, &swap.path, goal, timeout, &progress).await;
+        let result = match result {
+            Err(UpdateError::Failed(reason)) => {
+                let back = self.put_back(def, &swap, &progress).await;
+                Err(match back {
+                    Ok(None) => UpdateError::Failed(reason),
+                    Ok(Some(version)) => {
+                        UpdateError::Failed(format!("{reason} {} {version} is back.", def.binary))
+                    }
+                    // It's tried again, as `put_right` finds it.
+                    Err(err) => {
+                        return Err(UpdateError::Failed(format!(
+                            "{reason} Putting the version before back failed too: {err}"
+                        )));
+                    }
+                })
+            }
+            result => result.map(drop),
+        };
+        self.keep(target, |kept| kept.swap = None);
+        result
+    }
+
+    /// The folder a new version of `def` downloads into.
+    fn downloads(&self, def: &Def) -> PathBuf {
+        let folder = format!(".download-{}", def.binary);
+        match self.host_layout() {
+            Some(layout) => PathBuf::from(layout.tools()).join(folder),
+            None => std::env::temp_dir().join(format!("{folder}-{}", uuid::Uuid::now_v7())),
+        }
+    }
+
+    /// Waits until no agent on `def` is mid-turn or starting, and then keeps
+    /// new ones from starting until the guard is dropped.
+    async fn take_away(
+        &self,
+        def: &'static Def,
+        by: By,
+        progress: &(dyn Fn(String) + Send + Sync),
+    ) -> Result<RwLockWriteGuard<'static, ()>, UpdateError> {
+        let until = Instant::now() + QUIET_WAIT;
+        loop {
+            let away = starts::take_away(def.tool).await;
+            if !self.in_use(def.tool) {
+                return Ok(away);
+            }
+            drop(away);
+            if by == By::Itself || Instant::now() >= until {
+                return Err(UpdateError::InUse(def.binary));
+            }
+            progress(format!("Waiting for agents on {} to finish", def.binary));
+            tokio::time::sleep(QUIET_EVERY).await;
+        }
+    }
+
+    /// Puts the version before back when the CLI `swap` was at is missing or
+    /// doesn't start, or its newest one when it never said which it was.
+    /// Gives that version, or none when the CLI is fine.
+    async fn put_back(
+        &self,
+        def: &Def,
+        swap: &Swap,
+        progress: &(dyn Fn(String) + Send + Sync),
+    ) -> Result<Option<String>, UpdateError> {
+        if run::first_version(def, &swap.path).await.is_some() {
+            return Ok(None);
+        }
+        let back = swap.back_to.as_ref().and_then(|version| {
+            let command = back_to(def, &swap.command, &swap.path, version)?;
+            Some((command, Goal::Exactly(version.clone())))
+        });
+        let (command, goal) = back.unwrap_or((swap.command.clone(), Goal::Newest(None)));
+        warn!(tool = def.binary, back_to = ?swap.back_to, "an update left no working CLI");
+        progress(format!("Putting {} back", def.binary));
+        let timeout = run::UPDATE_TIMEOUT;
+        run::update(def, &command, &swap.path, &goal, timeout, progress)
+            .await
+            .map(Some)
+    }
+
+    /// Puts back each CLI that an update was cut short on, as when `maxd`
+    /// stopped halfway, if it's missing or doesn't start.
+    async fn put_right(self: &Arc<Self>) {
+        let cut_short: Vec<(ToolTarget, Swap)> = lock(&self.known)
+            .kept
+            .iter()
+            .filter_map(|(target, kept)| Some((*target, kept.swap.clone()?)))
+            .collect();
+        for (target, swap) in cut_short {
+            let def = defs::def(target.tool);
+            let Some(_held) = self.locks.take(&swap.command.lock) else {
+                continue;
+            };
+            let _away = starts::take_away(target.tool).await;
+            // A CLI that's missing has no entry, and an install shows one.
+            let kind = ToolKind::Agent { tool: target.tool };
+            let progress = |message| self.show(kind.clone(), ToolState::running(message));
+            let result = self.put_back(def, &swap, &progress).await;
+            let key = (kind.clone(), target.place);
+            match result {
+                Ok(back) => {
+                    if let Some(version) = back {
+                        info!(tool = def.binary, %version, "put a CLI back");
+                    }
+                    self.keep(target, |kept| kept.swap = None);
+                    lock(&self.known).installs.remove(&key);
+                    self.scan().await;
+                }
+                Err(err) => {
+                    warn!(tool = def.binary, %err, "couldn't put a CLI back");
+                    let reason = format!("An update was cut short. {err}");
+                    self.show(kind, ToolState::Failed { reason });
+                }
+            }
+        }
     }
 
     /// Installs `version` of a CLI through MaxHQ's installer.
@@ -449,6 +722,9 @@ impl Tools {
             "env",
             "HOME=/home/agent",
             "PATH=/home/agent/.local/bin:/usr/local/bin:/usr/bin:/bin",
+            "sh",
+            "-c",
+            RUN_UPDATER,
             def.container_path,
         ];
         cmd.extend(args.iter().map(String::as_str));
@@ -483,7 +759,9 @@ impl Tools {
     ) {
         let previous = match goal {
             // It was current already, so what came before stands.
-            Goal::Newest(_) if from == to => return self.keep(target, |kept| kept.tried = None),
+            Goal::Newest(_) if from.is_some() && from == to => {
+                return self.keep(target, |kept| kept.tried = None);
+            }
             Goal::Newest(_) => {
                 from.filter(|from| self.job(target, Goal::Exactly(from.clone())).is_ok())
             }
@@ -492,6 +770,7 @@ impl Tools {
         self.keep(target, |kept| {
             kept.previous = previous;
             kept.tried = None;
+            kept.installed = to;
         });
     }
 
@@ -556,5 +835,40 @@ impl Tools {
                 warn!(%err, "couldn't forget what's kept of a CLI's updates");
             }
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+    use crate::testing::TempDir;
+
+    #[test]
+    fn a_workspaces_updater_runs_as_the_version_it_goes_back_to() {
+        let dir = TempDir::new();
+        let program = |path: &str, says: &str| {
+            let path = dir.path().join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, format!("#!/bin/sh\necho {says} \"$@\"\n")).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        };
+        let installed = program(".local/bin/claude", "installed");
+        program(".local/share/claude/versions/2.1.0", "kept");
+        let run = |args: &[&str]| {
+            let out = std::process::Command::new("sh")
+                .args(["-c", RUN_UPDATER])
+                .arg(&installed)
+                .args(args)
+                .output()
+                .unwrap();
+            String::from_utf8(out.stdout).unwrap()
+        };
+        assert_eq!(run(&["update"]), "installed update\n");
+        assert_eq!(run(&["install", "2.1.0"]), "kept install 2.1.0\n");
+        assert_eq!(run(&["install", "2.0.9"]), "installed install 2.0.9\n");
     }
 }
