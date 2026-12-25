@@ -430,7 +430,7 @@ const RowView = ({
 					/>
 				) : null}
 				<ClockedActivityDot agent={agent} view={latest} every={ROW_CLOCK_MS} />
-				{/* The run and usage chips show whole or not at all: once the title
+				{/* The pull request, run and usage chips show whole or not at all: once the title
 				    would drop below 40% of the row, the last one wraps onto a second
 				    line this box hides, and the title takes its room. */}
 				<span className="flex h-6 min-w-[40%] flex-1 flex-wrap items-center gap-x-2 overflow-hidden">
@@ -452,11 +452,11 @@ const RowView = ({
 					>
 						{title}
 					</span>
+					<SmallPullChips agent={agent} />
 					<RowRunChipFor agent={agent.id} />
 					<RowUsageChip usage={agent.usage} />
 				</span>
 				<QuietBell agent={agent} />
-				<SmallPullChips agent={agent} />
 				{toDo > 0 ? (
 					// Actions it asked of you, beside its spinner while it works on.
 					<span className="inline-flex h-4 shrink-0 items-center rounded-[4px] bg-prompt-action/16 px-[5px] text-[10.5px] font-semibold text-prompt-action-text">

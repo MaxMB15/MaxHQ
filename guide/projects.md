@@ -334,7 +334,7 @@ An agent's pull requests show as chips in its header and in its sidebar row. Cli
 
 - To link one by hand, open the header's menu and choose Link a pull request, then type the number, such as 142, and click Link.
 - A chip's menu has Open on GitHub, a message to the agent about the PR, Unlink and Link another PR.
-- In a narrow header the first chip stays and the rest fold into +N.
+- In a narrow header the first chip stays and the rest fold into +N. A chip with no room at all is left out, and the More menu still has what it does.
 - An agent in a GitLab project links merge requests: its menu says Link a merge request, the chips show !12, and their menu has Open on GitLab and Link another MR.
 
 With Settle an agent when its PR merges on in the project's settings, the agent settles once its linked PR merges.

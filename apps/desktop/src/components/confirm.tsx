@@ -179,7 +179,7 @@ export const ConfirmHost = () => {
 								items={request.lines.items}
 								className="max-h-[30vh] overflow-y-auto"
 							/>
-							<p className="text-[11.5px] text-muted-foreground">
+							<p className="text-[11.5px] wrap-anywhere text-muted-foreground">
 								{request.lines.note}
 							</p>
 						</div>

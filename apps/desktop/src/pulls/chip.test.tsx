@@ -122,30 +122,16 @@ describe("PR chips", () => {
 		});
 	});
 
-	it("scroll sideways in their own strip in the sidebar row, which still opens the agent", async () => {
+	it("show whole or not at all in the sidebar row, where a click opens the agent", async () => {
 		const { ui } = show("agent-usage-popover");
 		await header();
 		const nav = screen.getByRole("navigation", { name: "Agents" });
 		const chip = within(nav).getByText(", Pull request 145", { exact: false }).parentElement!;
-		const strip = chip.closest<HTMLElement>("[data-chip-strip]")!;
-		expect(within(strip).getByText("#145")).toBeInTheDocument();
-		// It grows with the title up to its chips' width, scrolls with no
-		// scrollbar, and the list around it never scrolls sideways.
-		expect(strip).toHaveClass("relative", "flex-1", "max-w-max", "min-w-0", "overflow-x-auto");
-		expect(strip).toHaveClass("[scrollbar-width:none]", "[&::-webkit-scrollbar]:hidden");
-		expect(strip.closest("[data-slot=scroll-area-viewport]")).toHaveClass("overflow-x-hidden!");
+		expect(within(chip).getByText("#145")).toBeInTheDocument();
+		// With no room beside the title it wraps onto a line the row hides.
+		expect(chip).toHaveClass("shrink-0");
+		expect(chip.parentElement).toHaveClass("h-6", "flex-wrap", "overflow-hidden");
 
-		Object.defineProperty(strip, "scrollWidth", { configurable: true, value: 90 });
-		Object.defineProperty(strip, "clientWidth", { configurable: true, value: 50 });
-		expect(fireEvent.wheel(strip, { deltaY: 30 })).toBe(false);
-		expect(strip.scrollLeft).toBe(30);
-		fireEvent.scroll(strip);
-		expect(strip.style.getPropertyValue("--fade-start")).not.toBe("");
-
-		fireEvent.pointerDown(chip, { pointerType: "touch" });
-		strip.scrollLeft = 40;
-		fireEvent.click(chip);
-		expect(ui.getState().selectedAgent).toBe("agent-usage-popover");
 		fireEvent.click(chip);
 		expect(ui.getState().selectedAgent).toBe("agent-release-notes");
 	});

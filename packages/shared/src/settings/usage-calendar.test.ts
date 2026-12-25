@@ -190,6 +190,17 @@ describe("the usage calendar", () => {
 		warn.mockRestore();
 	});
 
+	it("names three of many devices left out, and counts the rest", () => {
+		const left = ["one", "two", "three", "four", "five"].map((name) => ({
+			name,
+			why: "offline" as const,
+		}));
+		expect(leftOutText(left)).toBe("Not counted while offline: one, two, three and 2 more.");
+		expect(leftOutText(left.slice(0, 4))).toBe(
+			"Not counted while offline: one, two, three and four."
+		);
+	});
+
 	it("keeps a count a few minutes for the same days and devices", async () => {
 		let asked = 0;
 		const calls: UsageDayCalls = {

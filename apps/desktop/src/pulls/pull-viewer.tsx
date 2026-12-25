@@ -135,7 +135,7 @@ export const PullViewer = ({ shown }: { shown: ShownPull }) => {
 			/>
 			<header className="flex flex-col gap-1.5 border-b border-sidebar-border px-4 pt-3 pb-2.5">
 				<div className="flex items-start gap-2">
-					<h2 className="min-w-0 flex-1 text-[14px] font-[650] text-foreground-strong">
+					<h2 className="min-w-0 flex-1 text-[14px] wrap-anywhere font-[650] text-foreground-strong">
 						<span className="mr-1.5 font-mono font-normal text-muted-foreground">
 							{gitlab ? `!${number}` : `#${number}`}
 						</span>

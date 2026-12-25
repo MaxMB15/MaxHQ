@@ -154,7 +154,7 @@ export const DialogHeader = ({
 		<div className="flex min-w-0 flex-1 flex-col gap-1">
 			<DialogTitle>{title}</DialogTitle>
 			{description ? (
-				<DialogPrimitive.Description className="text-control text-muted-foreground">
+				<DialogPrimitive.Description className="text-control wrap-anywhere text-muted-foreground">
 					{description}
 				</DialogPrimitive.Description>
 			) : null}
