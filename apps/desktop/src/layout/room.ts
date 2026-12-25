@@ -65,8 +65,11 @@ export const hasRoom = (
 	const share = size(whole) / (parts.length + 1);
 	return (
 		share >= least &&
-		parts.every((part) =>
-			inside(part).every((one) => (size(one.element) / size(part)) * share >= least)
+		parts.every(
+			(part) =>
+				// Out of sight while another pane is maximized.
+				size(part) === 0 ||
+				inside(part).every((one) => (size(one.element) / size(part)) * share >= least)
 		)
 	);
 };
@@ -97,6 +100,8 @@ export const holdLeast = (root: HTMLElement, api: DockviewApi): (() => void) => 
 /** Keeps a tab dragged over a pane from splitting one that has no room for it. */
 export const refuseTightDrops = (api: DockviewApi): (() => void) => {
 	const watching = api.onWillShowOverlay((event) => {
+		// Beside another tab in the bar is a place among them, not a split.
+		if (event.kind !== "content" && event.kind !== "edge") return;
 		const direction = splitOf(event.position);
 		if (!direction) return;
 		const from = event.getData();

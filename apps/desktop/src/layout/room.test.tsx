@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { dockGroup, splitGroup } from "./commands";
 import { targetAt } from "./drop";
 import { AGENT_PANE, createPanes } from "./panes";
-import { hasRoom, holdLeast } from "./room";
+import { hasRoom, holdLeast, refuseTightDrops } from "./room";
 
 // A real dockview instance in a box of this size. jsdom lays nothing out, so
 // a part's box is what dockview wrote on it, or on the view it's in.
@@ -110,6 +110,18 @@ describe("room for another pane", () => {
 		expect(hasRoom(api, groupOf(api, "a"), "right", groupOf(api, "c"))).toBe(true);
 	});
 
+	it("still counts the panes a maximized one hides", () => {
+		const { api } = dock(800, 600);
+		add(api, "a");
+		add(api, "b", "a", "right");
+		act(() => groupOf(api, "a").api.maximize());
+		expect(hasRoom(api, groupOf(api, "a"), "right")).toBe(true);
+		act(() => groupOf(api, "a").api.exitMaximized());
+		add(api, "c", "b", "right");
+		act(() => groupOf(api, "a").api.maximize());
+		expect(hasRoom(api, groupOf(api, "a"), "right")).toBe(false);
+	});
+
 	it("says yes while nothing is on screen", () => {
 		const { api } = dock(0, 0);
 		add(api, "a");
@@ -153,6 +165,48 @@ describe("without room", () => {
 		const near = targetAt(api, root, 40, 250);
 		expect(near?.spot).toEqual({ group: groupOf(api, "a").id, side: "center" });
 		expect(targetAt(api, root, 160, 500)?.spot.side).toBe("bottom");
+	});
+
+	it("a tab you drag to a side stays where it was, and still moves among tabs", () => {
+		const { api } = dock(668, 515);
+		add(api, "a");
+		add(api, "b", "a", "right");
+		add(api, "c", "b");
+		type Over = Parameters<Parameters<DockviewApi["onWillShowOverlay"]>[0]>[0];
+		let over: (event: Over) => void = () => undefined;
+		const stop = refuseTightDrops(
+			Object.create(api, {
+				onWillShowOverlay: {
+					value: (listener: typeof over) => {
+						over = listener;
+						return { dispose: () => undefined };
+					},
+				},
+				groups: { get: () => api.groups },
+				getGroup: { value: (id: string) => api.getGroup(id) },
+			}) as DockviewApi
+		);
+		const refused = (panel: string, kind: string, position: string) => {
+			const preventDefault = vi.fn();
+			const { id: groupId } = groupOf(api, panel);
+			over({
+				kind,
+				position,
+				group: groupOf(api, "a"),
+				getData: () => ({ groupId, panelId: panel }),
+				preventDefault,
+			} as unknown as Over);
+			return preventDefault.mock.calls.length > 0;
+		};
+		expect(refused("c", "content", "left")).toBe(true);
+		expect(refused("c", "edge", "right")).toBe(true);
+		expect(refused("c", "content", "center")).toBe(false);
+		expect(refused("c", "content", "bottom")).toBe(false);
+		// Its own pane goes with a tab that's alone in it.
+		act(() => api.removePanel(api.getPanel("c")!));
+		expect(refused("b", "content", "left")).toBe(false);
+		for (const kind of ["tab", "header_space"]) expect(refused("a", kind, "left")).toBe(false);
+		stop();
 	});
 
 	it("a floating pane docks as a tab", () => {
