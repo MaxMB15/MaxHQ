@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Max Boksem
+
+name: Set up Rust
+description: >-
+  Install the one Rust version every workflow uses, so a release is built by
+  the compiler CI tested it with. It's pinned because each new Rust brings new
+  clippy lints, which fail a change that did nothing wrong, and empties every
+  Rust cache. CONTRIBUTING.md says how to raise it.
+
+inputs:
+  components:
+    description: Components to add, such as clippy, separated by commas
+    default: ""
+  targets:
+    description: Targets to add to the runner's own, separated by commas
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
+      with:
+        toolchain: 1.100.1
+        components: ${{ inputs.components }}
+        targets: ${{ inputs.targets }}

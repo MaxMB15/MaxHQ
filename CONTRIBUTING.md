@@ -48,6 +48,13 @@ Two more workflows feed the website. `quality.yml` measures `main` after each me
 
 CI can't run the private names check, since `docs/private-patterns.txt` stays on your machine. CI runs clippy on Linux and Windows. The hook runs it on your machine, so on a Mac it also covers code behind `cfg(target_os = "macos")`.
 
+### The Rust version
+
+Every workflow, a release's included, installs the Rust version that `.github/actions/setup-rust/action.yml` names. It's pinned because each new Rust brings new clippy lints, which would fail a change that did nothing wrong, and empties every Rust cache. To raise it:
+
+1. Run `rustup toolchain install <version> --component clippy`, then `cargo +<version> clippy --workspace --all-targets --locked -- -D warnings`, and fix what it finds.
+2. Change the version in that file, in the same commit. CI then checks everything and saves new caches.
+
 ## Text the apps show
 
 - The apps speak English, Dutch, German, French and Spanish. Every string a user sees goes through `t()`, keyed by its English text, and needs a translation in each language under `packages/shared/src/i18n/locales/<language>/`. `pnpm check:translations` (part of `pnpm lint`) fails on a missing one or a placeholder that differs.

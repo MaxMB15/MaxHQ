@@ -89,9 +89,7 @@ jobs:
           node-version: 24
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
-        with:
-          toolchain: stable
+        uses: ./.github/actions/setup-rust
 
       # Later pushes to dev don't change what's released.
       - name: Pin dev's commit
