@@ -538,6 +538,15 @@ export const inPage = () => {
 
 		// What waits for you --------------------------------------------------
 		for (const card of document.querySelectorAll("[data-waiting-card]")) {
+			// An answer over the title lets you allow what you can't read.
+			const title = card.querySelector("h3");
+			const seen = title && onScreen(title, box(title.getBoundingClientRect()));
+			for (let y = (seen?.top ?? 0) + 4; seen && y < seen.bottom - 4; y += 8) {
+				const over = document.elementFromPoint(seen.left + 8, y);
+				if (!over || !card.contains(over) || title.parentElement.contains(over)) continue;
+				add("question covered", title, `“${words(over).slice(0, 40)}” lies over it`);
+				break;
+			}
 			// You scrolled away from it yourself.
 			if (scrolled) break;
 			if (layers.length > 0 || card.getClientRects().length === 0 || unseen(card)) continue;

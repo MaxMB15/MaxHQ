@@ -22,6 +22,13 @@
 	}
 }
 
+/* In a pane too small for a question and its answers over the composer. */
+@custom-variant tight {
+	@container pane ((max-height: 340px) or (max-width: 340px)) {
+		@slot;
+	}
+}
+
 /* The colors from the approved mockups. The names follow shadcn's, so the
    components taken from a shadcn kit (U-6) pick them up unchanged. The dark
    theme is the default, and the light one below gives every name again. The

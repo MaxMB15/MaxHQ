@@ -130,11 +130,12 @@ const device = (name: string, link: string): StressView => ({
 
 const split = (
 	name: string,
-	more: readonly (readonly ["right" | "below", AgentId])[]
+	more: readonly (readonly ["right" | "below", AgentId])[],
+	first = BADGED
 ): StressView => ({
 	name,
 	open: async (services) => {
-		openAgent(services, BADGED);
+		openAgent(services, first);
 		await settled();
 		for (const [side, agent] of more) {
 			// A split needs a second tab to take along.
@@ -165,6 +166,17 @@ export const STRESS_VIEWS: readonly StressView[] = [
 		["below", "agent-sync-drift"],
 		["right", "agent-tidy-pages"],
 	]),
+	// Its card is of an agent it started.
+	split("A lead in a low pane", [["below", "agent-launch"]], "agent-gtfs"),
+	split(
+		"A lead in four panes",
+		[
+			["right", "agent-reboot-bracket"],
+			["below", "agent-sidebar-sort"],
+			["right", "agent-launch"],
+		],
+		"agent-gtfs"
+	),
 	{
 		name: "Eight tabs",
 		open: async (services) => {

@@ -87,6 +87,7 @@ const SETUPS = {
 /** The kinds of trouble, the worst first. */
 const KINDS = [
 	"answer moves",
+	"question covered",
 	"answer out of sight",
 	"waiting card hidden",
 	"no room to read",

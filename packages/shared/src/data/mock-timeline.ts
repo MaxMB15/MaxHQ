@@ -2085,6 +2085,7 @@ const tagRelease = (now: Timestamp): TimelineItem[] => {
 			cwd: MAXHQ_FOLDER,
 			options: [
 				{ id: "allow", label: "Allow once" },
+				{ id: "allow-session", label: "Allow for this session" },
 				{ id: "deny", label: "Deny" },
 			],
 			decided: null,
