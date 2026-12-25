@@ -47,6 +47,7 @@ const fakeSource = () => {
 		setPermission: done,
 		setModel: done,
 		setEffort: done,
+		switchAgent: done,
 		stopAgent: done,
 		setInbox: async (agents) => Promise.all(agents.map(done)),
 		continueHere: done,

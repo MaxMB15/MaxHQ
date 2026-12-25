@@ -9,8 +9,10 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
+use std::time::{Duration, Instant};
 
+use maxhq_core::bounded::{self, RunError};
 use maxhq_core::skills::disk::DiskFs;
 use maxhq_core::skills::frontmatter::{self, SkillDoc};
 use maxhq_core::skills::{ignored, pack, Node, SkillFs, SKILL_FILE};
@@ -33,9 +35,20 @@ const ALLOWED_PROTOCOLS: &str = if cfg!(test) {
     "http:https:ssh:git"
 };
 
+/// How long git may work on the files here. The library takes one action
+/// at a time, so git that hangs would hold up every later one.
+const LOCAL_WITHIN: Duration = Duration::from_secs(2 * 60);
+
+/// How long git may talk to a remote, enough for a big one on a slow line.
+/// One that takes the connection and then says nothing never ends it.
+const REMOTE_WITHIN: Duration = Duration::from_secs(10 * 60);
+
+/// The most git may print, which is a list of changed files at most.
+const MAX_OUTPUT: usize = 4 * 1024 * 1024;
+
 /// Clones `url` into `dir`, at `branch` when one is named.
 pub fn clone(url: &str, branch: Option<&str>, dir: &Path) -> Result<(), String> {
-    run(clone_command(url, branch, dir)).map(drop)
+    run(clone_command(url, branch, dir), REMOTE_WITHIN).map(drop)
 }
 
 fn clone_command(url: &str, branch: Option<&str>, dir: &Path) -> Command {
@@ -67,7 +80,7 @@ fn fetch_command(dir: &Path, branch: Option<&str>) -> Command {
 /// default branch. A clone with commits the remote doesn't have is left
 /// alone, since they're changes nobody pushed.
 pub fn update(dir: &Path, branch: Option<&str>) -> Result<(), String> {
-    run(fetch_command(dir, branch))?;
+    run(fetch_command(dir, branch), REMOTE_WITHIN)?;
     let ahead = in_repo(dir, &["rev-list", "--count", "FETCH_HEAD..HEAD"])?;
     if ahead.trim() != "0" {
         return Err("The clone has commits the remote doesn't, so it wasn't updated.".into());
@@ -94,29 +107,42 @@ pub fn push(dir: &Path) -> Result<(), String> {
     if in_repo(dir, &["remote"])?.trim().is_empty() {
         return Err("The source has no remote to push to.".into());
     }
-    in_repo(dir, &["push", "--quiet", "origin", "HEAD"]).map(drop)
+    let push = repo_command(dir, &["push", "--quiet", "origin", "HEAD"]);
+    run(push, REMOTE_WITHIN).map(drop)
 }
 
 /// Runs git in the repo at `dir` and gives what it printed.
 pub(super) fn in_repo(dir: &Path, args: &[&str]) -> Result<String, String> {
-    let mut command = git(None);
-    command.arg("-C").arg(dir).args(args);
-    run(command)
+    run(repo_command(dir, args), LOCAL_WITHIN)
 }
 
-fn run(mut command: Command) -> Result<String, String> {
-    command.env("LC_ALL", "C").stdin(Stdio::null());
-    let out = command
-        .output()
-        .map_err(|err| format!("Couldn't run git: {err}"))?;
-    if out.status.success() {
-        return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
+fn repo_command(dir: &Path, args: &[&str]) -> Command {
+    let mut command = git(None);
+    command.arg("-C").arg(dir).args(args);
+    command
+}
+
+/// Runs git and gives what it printed, or stops it once it has run for
+/// `within`.
+fn run(mut command: Command, within: Duration) -> Result<String, String> {
+    command.env("LC_ALL", "C");
+    let until = Instant::now() + within;
+    let ran = bounded::run(command, None, MAX_OUTPUT, until).map_err(|err| match err {
+        RunError::Start(err) => format!("Couldn't run git: {err}"),
+        RunError::TooLong => format!(
+            "Git didn't finish in {} minutes, so it was stopped.",
+            within.as_secs() / 60
+        ),
+    })?;
+    if ran.ok {
+        return Ok(String::from_utf8_lossy(&ran.stdout).into_owned());
     }
-    let said = String::from_utf8_lossy(&out.stderr);
-    let said = said.lines().rev().find(|line| !line.trim().is_empty());
-    Err(match said {
+    if ran.over {
+        return Err("Git printed too much, so it was stopped.".into());
+    }
+    Err(match ran.stderr.lines().next_back() {
         Some(line) => format!("git said: {}", line.trim()),
-        None => format!("git ended with {}", out.status),
+        None => "Git failed without saying why.".into(),
     })
 }
 
@@ -441,7 +467,7 @@ pub(super) mod tests {
         let (path, ran) = planted_helper(dir.path());
         let mut command = clone_command("evil::x", None, &dir.path().join("clone"));
         command.env("PATH", path);
-        assert!(run(command).is_err());
+        assert!(run(command, REMOTE_WITHIN).is_err());
         assert!(!ran.exists());
     }
 
@@ -456,8 +482,21 @@ pub(super) mod tests {
         let (path, ran) = planted_helper(dir.path());
         let mut command = fetch_command(&clone_dir, None);
         command.env("PATH", path);
-        assert!(run(command).is_err());
+        assert!(run(command, REMOTE_WITHIN).is_err());
         assert!(!ran.exists());
+    }
+
+    #[test]
+    fn a_remote_that_never_answers_ends_the_clone() {
+        let dir = TempDir::new();
+        // The system takes the connection, and nobody ever reads it.
+        let silent = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let url = format!("git://{}/skills.git", silent.local_addr().unwrap());
+        let command = clone_command(&url, None, &dir.path().join("clone"));
+        let started = Instant::now();
+        let failed = run(command, Duration::from_secs(1)).unwrap_err();
+        assert!(failed.contains("it was stopped"), "{failed}");
+        assert!(started.elapsed() < Duration::from_secs(30));
     }
 
     #[test]

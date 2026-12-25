@@ -118,7 +118,12 @@ const ToolRow = ({
 					type="button"
 					className={SECONDARY}
 					aria-label={t("Update {{label}}", { label: label })}
-					disabled={!live || busy || running || !mayUpdate(tool, ticked)}
+					disabled={
+						!live ||
+						busy ||
+						running ||
+						!mayUpdate(tool, view.tables.device_settings.get(device))
+					}
 					onClick={() => void update()}
 				>
 					{t("Update")}

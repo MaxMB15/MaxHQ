@@ -177,6 +177,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         )
         .constant("VISUALS_SINCE", maxhq_protocol::message::VISUALS_SINCE)
         .constant("EFFORT_SINCE", maxhq_protocol::message::EFFORT_SINCE)
+        .constant(
+            "QUEUED_SWITCH_SINCE",
+            maxhq_protocol::message::QUEUED_SWITCH_SINCE,
+        )
         .constant("TAKE_OVER_SINCE", maxhq_protocol::message::TAKE_OVER_SINCE)
         .constant("DISMISS_SINCE", maxhq_protocol::message::DISMISS_SINCE)
         .constant(
@@ -244,6 +248,14 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .constant(
             "RESTART_CLI_SINCE",
             maxhq_protocol::message::RESTART_CLI_SINCE,
+        )
+        .constant(
+            "CLI_UPDATES_SINCE",
+            maxhq_protocol::message::CLI_UPDATES_SINCE,
+        )
+        .constant(
+            "CLI_UPDATE_DEFAULTS",
+            maxhq_protocol::clis::CliUpdates::default(),
         )
         .constant(
             "CLEAR_RUNAWAY_SINCE",

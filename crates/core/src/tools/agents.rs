@@ -592,7 +592,7 @@ fn destination(args: &Map<String, Value>) -> Result<Destination, String> {
     Ok(Destination {
         device: device
             .parse()
-            .map_or_else(|_| DeviceRef::Name(device), DeviceRef::Id),
+            .map_or(DeviceRef::Name(device), DeviceRef::Id),
         account: id(args, "account")?,
         model: text(args, "model")?,
         place: place(args)?,

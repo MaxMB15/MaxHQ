@@ -273,7 +273,7 @@ mod tests {
             ppid: root,
             root,
             start_time_ms: 1_000,
-            command: command.to_owned(),
+            command: command.into(),
             cpu_percent: 0.0,
             resident_bytes: mib * MIB,
             detached: false,

@@ -34,15 +34,18 @@ import {
 	canSetEffort,
 	type EffortChoice,
 	effortChoices,
+	effortLabel,
 	effortLevel,
 	effortShown,
 } from "@maxhq/shared/agent-view/effort";
 import { canMove } from "@maxhq/shared/agent-view/move-agent";
+import { queuedModel, type SwitchLook, switchLook } from "@maxhq/shared/agent-view/switching";
 import type {
 	AccountId,
 	Agent,
 	AgentPermission,
 	PermissionMode,
+	SwitchAsk,
 	Timestamp,
 } from "@maxhq/shared/bindings";
 import { filesText } from "@maxhq/shared/changes/look";
@@ -383,21 +386,42 @@ export const pickPermission =
 	(mode: PermissionMode): void =>
 		whenModeAllowed(mode, consent, ask, () => set(mode));
 
+/** What you can do about a queued switch, as choices of a sheet. */
+const switchChoices = (look: SwitchLook, ask: (ask: SwitchAsk) => void): Choice[] =>
+	look.actions.map((action) => ({
+		label: action.label,
+		detail: action.detail,
+		pick: () => ask(action.ask),
+	}));
+
+/** The page the queued switch's pill opens: make it now, or take it back. */
+export const switchSheet = (look: SwitchLook, ask: (ask: SwitchAsk) => void): SheetPage => ({
+	title: look.text,
+	...(look.failure === null ? {} : { subtitle: look.failure }),
+	sections: [{ choices: switchChoices(look, ask) }],
+});
+
 /**
  * The model page: the models the agent's account can run, with the one it
  * runs checked and the default marked, then the accounts it can move to in
- * a group of their own. Each of those opens its models in place.
+ * a group of their own. Each of those opens its models in place. A model
+ * picked for when the turn ends is marked, with what you can do about it in
+ * a group of its own first.
  */
 export const modelSheet = (
 	view: ViewState,
 	agent: Agent,
-	pick: (model: string, account?: AccountId) => void
+	pick: (model: string, account?: AccountId) => void,
+	ask: (ask: SwitchAsk) => void
 ): SheetPage => {
 	const account = agent.account ? view.tables.account.get(agent.account) : undefined;
 	const models = modelsOf(view, account);
 	const current = currentModel(agent.model, models);
 	const runs = modelLabel(agent.model, models);
 	const moves = movesOf(view, agent);
+	const queued = queuedModel(agent);
+	const own = queued?.account === null ? queued : null;
+	const switching = switchLook(view, agent);
 	return {
 		title: t("Model"),
 		subtitle: account
@@ -407,14 +431,25 @@ export const modelSheet = (
 				})
 			: t("Runs {{model}}.", { model: runs }),
 		sections: [
+			...(switching
+				? [{ title: switching.text, choices: switchChoices(switching, ask) }]
+				: []),
 			...(models.length > 0
 				? [
 						{
 							choices: models.map((choice) => ({
 								label: choice.label,
-								...(choice.default ? { note: t("Default") } : {}),
+								...(own?.model === choice.id
+									? { note: own.tag }
+									: choice.default
+										? { note: t("Default") }
+										: {}),
 								checked: choice.id === current,
-								pick: choice.id === current ? () => {} : () => pick(choice.id),
+								// The one it runs takes back one picked for later.
+								pick:
+									choice.id === current && queued === null
+										? () => {}
+										: () => pick(choice.id),
 							})),
 						},
 					]
@@ -426,6 +461,9 @@ export const modelSheet = (
 							choices: moves.map((move) => ({
 								label: accountName(move.account, view.tables.model_server),
 								detail: t("The conversation moves with the agent."),
+								...(queued?.account === move.account.id
+									? { note: queued.tag }
+									: {}),
 								page: () => moveSheet(view, move, pick),
 							})),
 						},
@@ -444,17 +482,25 @@ export type EffortPick = {
 
 /**
  * The effort dialog: the levels the agent's model takes, in order, with the
- * one it runs at picked and the one its model runs at when told none
- * marked.
+ * one it runs at picked, or the one it runs at once its turn ends, and the
+ * one its model runs at when told none marked.
  */
 export const effortPick = (view: ViewState, agent: Agent): EffortPick => {
 	const account = agent.account ? view.tables.account.get(agent.account) : undefined;
 	const models = modelsOf(view, account);
 	const effort = agent.effort ?? null;
+	const level = effortShown(effort, agent.model, models);
+	const queued = agent.queued_switch?.effort ?? null;
 	return {
-		message: t("Runs at {{level}}.", { level: effortShown(effort, agent.model, models) }),
+		message:
+			queued === null
+				? t("Runs at {{level}}.", { level })
+				: t("Runs at {{level}}, then at {{next}} after this turn.", {
+						level,
+						next: effortLabel(queued),
+					}),
 		levels: effortChoices(effort, agent.model, models),
-		current: effortLevel(effort, agent.model, models),
+		current: queued ?? effortLevel(effort, agent.model, models),
 	};
 };
 

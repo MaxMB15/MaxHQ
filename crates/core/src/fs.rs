@@ -6,7 +6,7 @@
 //! never half of either.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -48,6 +48,22 @@ pub fn read_text(path: &Path, limit: u64) -> io::Result<String> {
     }
     String::from_utf8(bytes)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "it isn't text"))
+}
+
+/// The end of the file at `path`, at most `limit` bytes, as text, such as
+/// what a program logged last. A missing file has none.
+pub fn read_tail(path: &Path, limit: usize) -> io::Result<String> {
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(String::new()),
+        Err(err) => return Err(err),
+    };
+    let len = file.metadata()?.len();
+    let limit = u64::try_from(limit).unwrap_or(u64::MAX);
+    file.seek(SeekFrom::Start(len.saturating_sub(limit)))?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Tells apart the temporary files of writes running at once.

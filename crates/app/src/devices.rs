@@ -2716,6 +2716,7 @@ fn action_targets(merge: &Merge, action: &ClientMessage) -> Result<Vec<Target>, 
         | ClientMessage::SetPermission { agent, .. }
         | ClientMessage::SetModel { agent, .. }
         | ClientMessage::SetEffort { agent, .. }
+        | ClientMessage::SwitchAgent { agent, .. }
         | ClientMessage::StopAgent { agent, .. }
         | ClientMessage::DeleteAgent { agent, .. }
         | ClientMessage::RenameAgent { agent, .. }
@@ -2827,6 +2828,8 @@ fn action_targets(merge: &Merge, action: &ClientMessage) -> Result<Vec<Target>, 
         | ClientMessage::SearchConversations { .. }
         | ClientMessage::ReadDiagnostics { .. }
         | ClientMessage::InstallUpdate { .. }
+        | ClientMessage::CheckTools { .. }
+        | ClientMessage::RollBackTool { .. }
         | ClientMessage::ReadNote { .. }
         | ClientMessage::SaveNote { .. }
         | ClientMessage::NoteHistory { .. }
@@ -4072,6 +4075,7 @@ pub(crate) mod tests {
             origin: None,
             model_server: None,
             reset_notice: None,
+            models_version: None,
         })
     }
 
@@ -4670,6 +4674,7 @@ pub(crate) mod tests {
             gitlab_containers: Default::default(),
             saved_files: Default::default(),
             checkout_folder: None,
+            cli_updates: Default::default(),
         }
     }
 
@@ -4828,6 +4833,7 @@ pub(crate) mod tests {
                 gitlab_containers: Default::default(),
                 saved_files: Default::default(),
                 checkout_folder: None,
+                cli_updates: Default::default(),
             }),
         };
         act(settings("nl")).unwrap();

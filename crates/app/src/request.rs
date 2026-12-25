@@ -52,6 +52,7 @@ use maxhq_protocol::skills::{
     ProposalAction, ProposalSeen, SkillLock, SkillProposal, SourceKind, SourceTrust, TreeHash,
 };
 use maxhq_protocol::state::{Entity, EntityKey, Snapshot, ToolKind, ToolPlace};
+use maxhq_protocol::switching::SwitchAsk;
 use maxhq_protocol::tasks::{FunnelState, HookAddress, Run, Task, TaskDelivery};
 use maxhq_protocol::terminal::TerminalKind;
 use maxhq_protocol::time::Timestamp;
@@ -186,6 +187,9 @@ pub enum Request {
         #[serde(default)]
         effort: Option<String>,
     },
+    /// Queues a change of an agent's model, effort level or CLI for when
+    /// its turn ends, takes one back, or makes it now.
+    SwitchAgent { agent: AgentId, ask: SwitchAsk },
     /// Ends an agent's process. Its conversation stays.
     StopAgent { agent: AgentId },
     /// Deletes an agent MaxHQ holds, with its sub-agents, stopping it
@@ -785,6 +789,14 @@ pub enum Request {
         device: DeviceId,
         tools: Vec<ToolTarget>,
     },
+    /// Looks up the latest version of a device's agent CLIs now.
+    CheckTools { device: DeviceId },
+    /// Puts one of a device's agent CLIs back on the version before its
+    /// last update.
+    RollBackTool {
+        device: DeviceId,
+        target: ToolTarget,
+    },
     /// Answers a setup that waits for your OK on a host key.
     #[cfg(feature = "desktop")]
     ConfirmHostKey { setup: String, ok: bool },
@@ -1341,6 +1353,7 @@ pub enum Response {
     SetPermission(ActionOutcome),
     SetModel(ActionOutcome),
     SetEffort(ActionOutcome),
+    SwitchAgent(ActionOutcome),
     StopAgent(ActionOutcome),
     DeleteAgent(ActionOutcome),
     RenameAgent(ActionOutcome),
@@ -1454,6 +1467,8 @@ pub enum Response {
     ReadLoad(Vec<DeviceLoad>),
     ReadDiagnostics(ActionOutcome),
     UpdateTools(ActionOutcome),
+    CheckTools(ActionOutcome),
+    RollBackTool(ActionOutcome),
     #[cfg(feature = "desktop")]
     ConfirmHostKey,
     SetRoutes,
@@ -1607,6 +1622,7 @@ impl Request {
             Self::SetPermission { .. } => "set_permission",
             Self::SetModel { .. } => "set_model",
             Self::SetEffort { .. } => "set_effort",
+            Self::SwitchAgent { .. } => "switch_agent",
             Self::StopAgent { .. } => "stop_agent",
             Self::DeleteAgent { .. } => "delete_agent",
             Self::RenameAgent { .. } => "rename_agent",
@@ -1716,6 +1732,8 @@ impl Request {
             Self::ReadLoad { .. } => "read_load",
             Self::ReadDiagnostics { .. } => "read_diagnostics",
             Self::UpdateTools { .. } => "update_tools",
+            Self::CheckTools { .. } => "check_tools",
+            Self::RollBackTool { .. } => "roll_back_tool",
             #[cfg(feature = "desktop")]
             Self::ConfirmHostKey { .. } => "confirm_host_key",
             Self::SetRoutes { .. } => "set_routes",
@@ -1869,6 +1887,7 @@ impl Response {
             Self::SetPermission(_) => "set_permission",
             Self::SetModel(_) => "set_model",
             Self::SetEffort(_) => "set_effort",
+            Self::SwitchAgent(_) => "switch_agent",
             Self::StopAgent(_) => "stop_agent",
             Self::DeleteAgent(_) => "delete_agent",
             Self::RenameAgent(_) => "rename_agent",
@@ -1978,6 +1997,8 @@ impl Response {
             Self::ReadLoad(_) => "read_load",
             Self::ReadDiagnostics(_) => "read_diagnostics",
             Self::UpdateTools(_) => "update_tools",
+            Self::CheckTools(_) => "check_tools",
+            Self::RollBackTool(_) => "roll_back_tool",
             #[cfg(feature = "desktop")]
             Self::ConfirmHostKey => "confirm_host_key",
             Self::SetRoutes => "set_routes",
@@ -2234,6 +2255,10 @@ impl<C: Connector> App<C> {
             Request::SetEffort { agent, effort } => {
                 let action = ClientMessage::SetEffort { key, agent, effort };
                 Response::SetEffort(devices.act(action).await?)
+            }
+            Request::SwitchAgent { agent, ask } => {
+                let action = ClientMessage::SwitchAgent { key, agent, ask };
+                Response::SwitchAgent(devices.act(action).await?)
             }
             Request::StopAgent { agent } => {
                 Response::StopAgent(devices.act(ClientMessage::StopAgent { key, agent }).await?)
@@ -3068,6 +3093,14 @@ impl<C: Connector> App<C> {
                     .read(|merge| check_can(merge, device, Needs::Tools))?;
                 let action = ClientMessage::UpdateTools { key, tools };
                 Response::UpdateTools(devices.act_on(device, action).await?)
+            }
+            Request::CheckTools { device } => {
+                let action = ClientMessage::CheckTools { key };
+                Response::CheckTools(devices.act_on(device, action).await?)
+            }
+            Request::RollBackTool { device, target } => {
+                let action = ClientMessage::RollBackTool { key, target };
+                Response::RollBackTool(devices.act_on(device, action).await?)
             }
             #[cfg(feature = "desktop")]
             Request::ConfirmHostKey { setup: id, ok } => {
@@ -4570,6 +4603,8 @@ mod tests {
             json!({"kind": "let_process_run", "agent": a, "pid": 4242, "start": 1_700_000_000_u64}),
             json!({"kind": "start_now", "agent": a}),
             json!({"kind": "restart_cli", "agent": a}),
+            json!({"kind": "switch_agent", "agent": a, "ask": {"ask": "queue",
+                "change": {"change": "effort", "effort": "high"}}}),
             json!({"kind": "clear_runaway", "agent": a, "runaway": "leftover", "pid": 4242, "start": 1_700_000_000_u64}),
             json!({"kind": "read_note", "device": mac, "project": project,
                 "note": NoteId::derive("n")}),
@@ -4770,6 +4805,10 @@ mod tests {
             json!({"kind": "update_tools", "device": mac, "tools": [
                 {"tool": "claude", "place": {"type": "host"}},
             ]}),
+            json!({"kind": "check_tools", "device": mac}),
+            json!({"kind": "roll_back_tool", "device": mac, "target": {
+                "tool": "claude", "place": {"type": "host"},
+            }}),
             json!({"kind": "confirm_host_key", "setup": "setup-0", "ok": false}),
             json!({"kind": "set_routes", "link": devbox, "hosts": ["devbox", "devbox-tail"]}),
             json!({"kind": "answer_link_claim", "link": devbox, "same": false}),
@@ -5850,7 +5889,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 201);
+        assert_eq!(kinds.len() + mac_only.len(), 204);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting

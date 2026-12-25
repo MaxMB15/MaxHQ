@@ -389,7 +389,7 @@ async fn looking_at_a_timeline_that_isnt_open_keeps_nothing() {
 }
 
 /// Moves the clock on to the next look for idle agents.
-async fn look(h: &Harness) {
+pub(super) async fn look(h: &Harness) {
     wait(h, 1);
     tokio::time::sleep(QUIET).await;
 }

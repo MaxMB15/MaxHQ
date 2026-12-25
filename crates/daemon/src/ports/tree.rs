@@ -19,14 +19,14 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::IpAddr;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
-use maxhq_protocol::guest::{GuestPort, WatchedHolder};
+use maxhq_protocol::guest::WatchedHolder;
 use maxhq_protocol::ids::SessionId;
 use maxhq_protocol::processes::AgentProcess;
 
 use super::processes::{oldest_first, Seen};
-use super::{merge, port_numbers, process, Found};
+use super::{merge, port_numbers, process, Found, Polled};
 
 /// The most processes one poll looks at, over every tree.
 pub(super) const MAX_TREE: usize = 4096;
@@ -34,6 +34,14 @@ pub(super) const MAX_TREE: usize = 4096;
 /// When a process started, which tells it from a later one with its pid:
 /// seconds and microseconds since 1970.
 pub(super) type Start = (u64, u64);
+
+/// The time now, since 1970.
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+pub(super) fn since_1970() -> Duration {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default()
+}
 
 /// A start time as one number, in microseconds since 1970.
 fn micros(start: Start) -> u64 {
@@ -100,39 +108,20 @@ impl Memory {
         }
     }
 
-    pub(super) fn scan(&mut self, procs: &impl Procs, holders: &[WatchedHolder]) -> Vec<GuestPort> {
+    /// The ports and the processes in the trees of `holders` as of `now`,
+    /// since 1970, from one walk. The holders themselves, their CLIs' own
+    /// ports and this process never show.
+    pub(super) fn poll(
+        &mut self,
+        procs: &impl Procs,
+        holders: &[WatchedHolder],
+        now: Duration,
+    ) -> Polled {
         self.holders = holders.to_vec();
         let tree = self.tree(procs, holders);
-        // The holders themselves, and each one's CLI, which it starts
-        // first, never show.
-        let mut skip: HashSet<u32> = holders.iter().map(|holder| holder.pid).collect();
-        skip.insert(self.own);
-        skip.extend(
-            holders
-                .iter()
-                .filter_map(|holder| cli_of(&tree, holder.pid)),
-        );
-        let mut pids: Vec<u32> = tree
-            .keys()
-            .copied()
-            .filter(|pid| !skip.contains(pid))
-            .collect();
-        pids.sort_unstable();
-        let mut found = Vec::new();
-        for pid in pids {
-            let (session, info) = &tree[&pid];
-            for (ip, port) in procs.listeners(pid) {
-                let command = self.command(procs, pid, info);
-                found.push(Found {
-                    ip,
-                    port,
-                    session: Some(*session),
-                    process: Some(process(pid, &info.name, &command)),
-                });
-            }
-        }
+        let polled = self.look(procs, &tree, holders, now);
         self.remember(tree);
-        merge(found)
+        polled
     }
 
     /// The processes in `holder`'s tree as of `now`, since 1970. The
@@ -152,16 +141,51 @@ impl Memory {
             .collect();
         holders.push(holder.clone());
         let tree = self.tree(procs, &holders);
-        let cli = cli_of(&tree, holder.pid);
+        let mut polled = self.look(procs, &tree, std::slice::from_ref(holder), now);
+        self.remember(tree);
+        polled.processes.remove(&holder.session).unwrap_or_default()
+    }
+
+    /// What the processes in `tree` that `holders` run are, and what they
+    /// listen on.
+    fn look(
+        &mut self,
+        procs: &impl Procs,
+        tree: &Tree,
+        holders: &[WatchedHolder],
+        now: Duration,
+    ) -> Polled {
         let now = u64::try_from(now.as_micros()).unwrap_or(u64::MAX);
-        let mut processes = Vec::new();
-        for (&pid, (session, info)) in &tree {
-            if *session != holder.session || pid == holder.pid || pid == self.own {
+        let clis: HashMap<SessionId, (u32, Option<u32>)> = holders
+            .iter()
+            .map(|holder| (holder.session, (holder.pid, cli_of(tree, holder.pid))))
+            .collect();
+        let mut pids: Vec<u32> = tree.keys().copied().collect();
+        pids.sort_unstable();
+        let mut found = Vec::new();
+        let mut processes: HashMap<SessionId, Vec<AgentProcess>> = HashMap::new();
+        for pid in pids {
+            let (session, info) = &tree[&pid];
+            let Some(&(holder, cli)) = clis.get(session) else {
                 continue;
+            };
+            if pid == holder || pid == self.own {
+                continue;
+            }
+            let cli = cli == Some(pid);
+            let sockets = procs.listeners(pid);
+            let command = self.command(procs, pid, info);
+            if !cli {
+                found.extend(sockets.iter().map(|&(ip, port)| Found {
+                    ip,
+                    port,
+                    session: Some(*session),
+                    process: Some(process(pid, &info.name, &command)),
+                }));
             }
             let (cpu_ms, memory) = procs.usage(pid).unwrap_or_default();
             let start = micros(info.start);
-            processes.push(
+            processes.entry(*session).or_default().push(
                 Seen {
                     pid,
                     parent: info.ppid,
@@ -170,15 +194,20 @@ impl Memory {
                     cpu_ms,
                     memory,
                     name: &info.name,
-                    command: &self.command(procs, pid, info),
-                    cli: cli == Some(pid),
-                    ports: port_numbers(procs.listeners(pid)),
+                    command: &command,
+                    cli,
+                    ports: port_numbers(sockets),
                 }
                 .shown(),
             );
         }
-        self.remember(tree);
-        oldest_first(processes)
+        Polled {
+            ports: merge(found),
+            processes: processes
+                .into_iter()
+                .map(|(session, processes)| (session, oldest_first(processes)))
+                .collect(),
+        }
     }
 
     /// Walks the trees of `holders`, with what earlier polls found.
@@ -308,9 +337,23 @@ mod tests {
     use std::cell::RefCell;
     use std::net::Ipv4Addr;
 
+    use maxhq_protocol::guest::GuestPort;
     use maxhq_protocol::ids::AgentId;
 
     use super::*;
+
+    const NOW: Duration = Duration::from_secs(1000);
+
+    impl Memory {
+        /// The ports of one poll.
+        pub(crate) fn scan(
+            &mut self,
+            procs: &impl Procs,
+            holders: &[WatchedHolder],
+        ) -> Vec<GuestPort> {
+            self.poll(procs, holders, NOW).ports
+        }
+    }
 
     /// A process table, which notes each pid it's asked about.
     #[derive(Default)]
@@ -319,6 +362,8 @@ mod tests {
         /// Command lines that differ from `run <pid>`.
         commands: HashMap<u32, String>,
         asked: RefCell<HashSet<u32>>,
+        /// Whose children it was asked for, each time.
+        walked: RefCell<Vec<u32>>,
     }
 
     impl Table {
@@ -343,6 +388,7 @@ mod tests {
             self.procs.get(&pid).map(|(info, _)| info.clone())
         }
         fn children(&self, pid: u32) -> Vec<u32> {
+            self.walked.borrow_mut().push(pid);
             let mut pids: Vec<u32> = self
                 .procs
                 .iter()
@@ -403,6 +449,20 @@ mod tests {
         t
     }
 
+    /// [`table`] with a second holder, whose shell runs a server too.
+    fn two_trees() -> (Table, [WatchedHolder; 2]) {
+        let mut t = table();
+        t.add(90, 1, 90, 95, &[]);
+        t.add(91, 90, 91, 400, &[]);
+        t.add(92, 91, 91, 410, &[8080]);
+        let other = WatchedHolder {
+            session: SessionId::derive("o"),
+            agent: Some(AgentId::derive("b")),
+            pid: 90,
+        };
+        (t, [holder(), other])
+    }
+
     fn numbers(ports: &[GuestPort]) -> Vec<u16> {
         ports.iter().map(|port| port.port).collect()
     }
@@ -459,7 +519,7 @@ mod tests {
         let mut t = table();
         t.add(70, 1, 60, 300, &[3000]);
         let mut memory = Memory::new(99);
-        let listed = memory.processes(&t, &holder(), Duration::from_secs(1000));
+        let listed = memory.processes(&t, &holder(), NOW);
         let rows: Vec<(u32, bool, Vec<u16>)> = listed
             .iter()
             .map(|process| (process.pid, process.cli, process.ports.clone()))
@@ -494,7 +554,7 @@ mod tests {
         t.commands.insert(61, "sh -c serve".into());
         let mut memory = Memory::new(99);
         let command = |memory: &mut Memory, t: &Table| {
-            let listed = memory.processes(t, &holder(), Duration::from_secs(1000));
+            let listed = memory.processes(t, &holder(), NOW);
             listed[2].command.clone()
         };
         assert_eq!(command(&mut memory, &t), "sh -c serve");
@@ -508,22 +568,33 @@ mod tests {
     }
 
     #[test]
+    fn one_poll_walks_each_tree_once_for_every_holder() {
+        let (t, holders) = two_trees();
+        let mut memory = Memory::new(99);
+        let polled = memory.poll(&t, &holders, NOW);
+        let mut walked = t.walked.take();
+        walked.sort_unstable();
+        assert_eq!(walked, [50, 51, 60, 61, 90, 91, 92]);
+
+        assert_eq!(numbers(&polled.ports), [5173, 8080]);
+        for holder in &holders {
+            assert_eq!(
+                polled.processes[&holder.session],
+                memory.processes(&t, holder, NOW),
+                "as the Running list gives them"
+            );
+        }
+    }
+
+    #[test]
     fn listing_one_holder_keeps_what_the_poll_remembers_of_the_others() {
-        let mut t = table();
-        t.add(90, 1, 90, 95, &[]);
-        t.add(91, 90, 91, 400, &[]);
-        t.add(92, 91, 91, 410, &[8080]);
-        let other = WatchedHolder {
-            session: SessionId::derive("o"),
-            agent: Some(AgentId::derive("b")),
-            pid: 90,
-        };
+        let (mut t, [_, other]) = two_trees();
         let mut memory = Memory::new(99);
         memory.scan(&t, &[holder(), other.clone()]);
         // The shell exits between polls, and launchd takes the server.
         t.procs.remove(&60);
         t.add(61, 1, 61, 210, &[5173]);
-        let listed = memory.processes(&t, &other, Duration::from_secs(1000));
+        let listed = memory.processes(&t, &other, NOW);
         let pids: Vec<u32> = listed.iter().map(|process| process.pid).collect();
         assert_eq!(pids, [91, 92]);
         assert_eq!(numbers(&memory.scan(&t, &[holder(), other])), [5173, 8080]);

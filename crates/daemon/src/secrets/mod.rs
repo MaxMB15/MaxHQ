@@ -138,6 +138,7 @@ fn login_account(
         acp: None,
         model_server: None,
         reset_notice: None,
+        models_version: None,
     }
 }
 

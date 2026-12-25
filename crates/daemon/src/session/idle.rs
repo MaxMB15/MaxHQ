@@ -172,18 +172,28 @@ impl Manager {
             let Some(session) = self.running_hold(lead) else {
                 continue;
             };
-            let Some(held) = self.held.get(&lead).filter(|_| !self.in_use(lead, session)) else {
+            if self.in_use(lead, session) {
                 continue;
-            };
-            let (own, account) = (held.own_process(), held.account);
+            }
             info!(%lead, %session, "restarting an agent's CLI, as you asked");
-            if own {
-                self.idle.restarting.insert(lead, session);
-            }
-            self.release(lead, session).await;
-            if !own {
-                self.stop_unused_servers(Some(account));
-            }
+            self.restart_in_place(lead, session).await;
+        }
+    }
+
+    /// Stops an agent's CLI and starts it again on the same session. A
+    /// Codex agent's thread is let go instead, and comes back with its next
+    /// action.
+    pub(super) async fn restart_in_place(&mut self, lead: AgentId, session: SessionId) {
+        let Some(held) = self.held.get(&lead) else {
+            return;
+        };
+        let (own, account) = (held.own_process(), held.account);
+        if own {
+            self.idle.restarting.insert(lead, session);
+        }
+        self.release(lead, session).await;
+        if !own {
+            self.stop_unused_servers(Some(account));
         }
     }
 
@@ -310,10 +320,21 @@ impl Manager {
         Some(held.agent.last_activity_at.max(kept).0)
     }
 
-    /// Whether an agent's CLI has something to do: a turn, a message on
-    /// its way, a question for you, a session in a container that may
-    /// have nothing to resume, or work only the CLI holds.
+    /// Whether an agent's CLI has something to do: a message queued for it,
+    /// or what [`Self::holds_work`] names.
     pub(super) fn in_use(&self, lead: AgentId, session: SessionId) -> bool {
+        let queued = self.held.get(&lead).is_some_and(|held| {
+            held.queued
+                .iter()
+                .any(|item| !self.memory.waits(lead, &item.id))
+        });
+        queued || self.holds_work(lead, session)
+    }
+
+    /// Whether stopping an agent's CLI now would end something: a turn, a
+    /// message on its way, a question for you, a session in a container
+    /// that may have nothing to resume, or work only the CLI holds.
+    pub(super) fn holds_work(&self, lead: AgentId, session: SessionId) -> bool {
         let (Some(held), Some(hold)) = (self.held.get(&lead), self.holds.get(&session)) else {
             return true;
         };
@@ -332,10 +353,6 @@ impl Manager {
         let resumable = held.vendor() != Vendor::Claude
             || self.claude_session(lead) != super::unprompted::ClaudeSession::Unknown;
         self.mid_turn(lead)
-            || held
-                .queued
-                .iter()
-                .any(|item| !self.memory.waits(lead, &item.id))
             || !hold.parked.is_empty()
             || self.files_saved.holds_back(lead)
             || asking
@@ -404,20 +421,26 @@ impl Manager {
                 continue;
             }
             info!(%session, "stopping a Codex app-server none of whose threads is in use");
-            for lead in leads {
-                if let Some(held) = self.held.get_mut(&lead)
-                    && !held.released
-                {
-                    held.released = true;
-                    self.save(lead);
-                    self.publish(lead);
-                }
-            }
-            if let Some(hold) = self.holds.get_mut(&session) {
-                hold.release = true;
-            }
-            self.stop_hold(session);
+            self.release_server(key, session);
         }
+    }
+
+    /// Stops an idle Codex app-server with every thread on it let go. The
+    /// next action for one of them starts a new one.
+    pub(super) fn release_server(&mut self, key: ServerKey, session: SessionId) {
+        for lead in self.codex_leads(key) {
+            if let Some(held) = self.held.get_mut(&lead)
+                && !held.released
+            {
+                held.released = true;
+                self.save(lead);
+                self.publish(lead);
+            }
+        }
+        if let Some(hold) = self.holds.get_mut(&session) {
+            hold.release = true;
+        }
+        self.stop_hold(session);
     }
 
     /// Takes what came for a holder while it stopped to free its memory,

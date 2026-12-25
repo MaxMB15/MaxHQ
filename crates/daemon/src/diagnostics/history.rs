@@ -188,7 +188,7 @@ mod tests {
             ppid: 0,
             root: 1,
             start_time_ms: 0,
-            command: "x".repeat(128),
+            command: "x".repeat(128).into(),
             cpu_percent: 0.0,
             resident_bytes: 0,
             detached: false,

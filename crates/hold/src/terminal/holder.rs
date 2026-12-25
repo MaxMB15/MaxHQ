@@ -40,7 +40,7 @@ use maxhq_protocol::ids::TerminalId;
 use maxhq_protocol::time::Timestamp;
 use maxhq_term::Emulator;
 use tokio::io::BufReader;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, watch, Notify};
 
 use super::marker::Cutoff;
 use super::marks::{Filter, Kind, Mark};
@@ -51,8 +51,8 @@ use super::wire::{self, FromHolder, ToHolder, Typed, CHUNK};
 use super::{socket_name, LaunchFile, RunOutput, TermExit, TermHello, TermLook, TermModes};
 use crate::files::{self, HolderFile, EXIT, HOLDER, LAUNCH, LOCK};
 use crate::holder::{
-    quiet_stdin, read_stdin, say_ready, take_lock, DRAIN_WAIT, FLUSH_WAIT, HELLO_WAIT, QUIT_GRACE,
-    REAP_TICK,
+    quiet_stdin, read_stdin, reap_due, say_ready, take_lock, DRAIN_TICK, DRAIN_WAIT, FLUSH_WAIT,
+    HELLO_WAIT, QUIT_GRACE, REAP_LOOK,
 };
 use crate::pty::{self, Failed, Term};
 use crate::secret::{self, Secret};
@@ -60,8 +60,26 @@ use crate::socket::{self, Socket};
 use crate::sys;
 use crate::tree::{self, Sig, Tree};
 
-/// How often the holder looks for a password prompt and a busy shell.
+/// How often the holder looks for a password prompt and a busy shell
+/// while the terminal is in use.
 const POLL: Duration = Duration::from_millis(150);
+
+/// How often it looks once the terminal has been still for [`STILL`]. A
+/// command can still end or hide what you type without printing anything.
+const STILL_POLL: Duration = Duration::from_secs(1);
+
+/// How long after the last output and the last key a terminal counts as
+/// still. Most stay that way for hours, at the shell's prompt.
+const STILL: Duration = Duration::from_secs(3);
+
+/// How long until the next look, `since` the last output or key.
+fn look_after(since: Duration) -> Duration {
+    if since < STILL {
+        POLL
+    } else {
+        STILL_POLL
+    }
+}
 
 /// How much output the holder reads at once.
 const READ_SIZE: usize = 64 * 1024;
@@ -147,6 +165,7 @@ impl Started {
                     maxhq_term::screen(launch.cols, launch.rows)
                 },
                 last_output: Instant::now(),
+                last_typed: Instant::now(),
                 modes: TermModes::default(),
                 scanner: Scanner::new(),
                 filter: Filter::new(launch.nonce.as_deref()),
@@ -166,6 +185,7 @@ impl Started {
                 ending: false,
             }),
             changed: watch::Sender::new(0),
+            stirred: Notify::new(),
         });
         let record = HolderFile {
             holder_pid: holder.pid,
@@ -260,6 +280,8 @@ struct State {
     emulator: Box<dyn Emulator>,
     /// When the program last printed something.
     last_output: Instant,
+    /// When someone last typed something.
+    last_typed: Instant,
     /// How the program reads input, as the last look saw it.
     modes: TermModes,
     scanner: Scanner,
@@ -406,6 +428,8 @@ struct Holder {
     state: Mutex<State>,
     /// Counts changes, so tasks can wait for the next one.
     changed: watch::Sender<u64>,
+    /// Told of output and typing, so a still terminal gets a look at once.
+    stirred: Notify,
 }
 
 impl Holder {
@@ -458,6 +482,7 @@ impl Holder {
             return;
         }
         state.last_output = Instant::now();
+        self.stirred.notify_one();
         match state.cutoff.as_mut().map(|cutoff| cutoff.feed(bytes)) {
             None => state.keep(bytes),
             Some(None) => return,
@@ -523,6 +548,8 @@ impl Holder {
     /// Queues `typed` for the program, sent as a secret when `secret` says
     /// so.
     fn type_in(&self, typed: Typed, secret: bool) {
+        self.lock().last_typed = Instant::now();
+        self.stirred.notify_one();
         let _ = self.input.send(Input::Typed(typed, secret));
     }
 
@@ -540,49 +567,59 @@ impl Holder {
         self.master.resize(cols, rows);
     }
 
+    /// Looks at the terminal until the program has ended: often while it's
+    /// in use, and at once when that starts again.
+    async fn poll(self: Arc<Self>) {
+        while let Some(pause) = self.check() {
+            tokio::select! {
+                () = tokio::time::sleep(pause) => {}
+                () = self.stirred.notified(), if pause > POLL => {}
+            }
+        }
+    }
+
     /// Looks at the pty's modes, its foreground group and the screen, and
     /// bumps when the password prompt, the busy shell or the modes
     /// changed. A run that waits for input before its marker shows what it
-    /// held, since a startup file asks for something.
-    async fn poll(self: Arc<Self>) {
-        let mut tick = tokio::time::interval(POLL);
-        loop {
-            tick.tick().await;
-            if self.exited() {
-                return;
-            }
-            let hidden = self.master.password_mode();
-            let keys = self.master.key_mode();
-            let foreground = self.master.foreground();
-            let mut state = self.lock();
-            let running = matches!(state.phase, Phase::Running);
-            let busy = if self.run {
-                running
-            } else {
-                running && foreground.is_some_and(|group| !self.tree.leads(group))
-            };
-            let released = state.cutoff.is_some() && (hidden || keys) && state.release();
-            let pty = Pty {
-                busy,
-                hidden,
-                keys,
-                quiet: state.last_output.elapsed() >= QUIET,
-            };
-            let read = modes::read(pty, &state.emulator.look());
-            let changed = released
-                || (state.password, state.busy) != (read.password, busy)
-                || state.modes != read.modes;
-            state.password = read.password;
-            state.busy = busy;
-            state.modes = read.modes;
-            if !state.password {
-                state.noted = false;
-            }
-            drop(state);
-            if changed {
-                self.bump();
-            }
+    /// held, since a startup file asks for something. Gives how long until
+    /// the next look, or none once the program has ended.
+    fn check(&self) -> Option<Duration> {
+        if self.exited() {
+            return None;
         }
+        let hidden = self.master.password_mode();
+        let keys = self.master.key_mode();
+        let foreground = self.master.foreground();
+        let mut state = self.lock();
+        let running = matches!(state.phase, Phase::Running);
+        let busy = if self.run {
+            running
+        } else {
+            running && foreground.is_some_and(|group| !self.tree.leads(group))
+        };
+        let released = state.cutoff.is_some() && (hidden || keys) && state.release();
+        let pty = Pty {
+            busy,
+            hidden,
+            keys,
+            quiet: state.last_output.elapsed() >= QUIET,
+        };
+        let read = modes::read(pty, &state.emulator.look());
+        let changed = released
+            || (state.password, state.busy) != (read.password, busy)
+            || state.modes != read.modes;
+        state.password = read.password;
+        state.busy = busy;
+        state.modes = read.modes;
+        if !state.password {
+            state.noted = false;
+        }
+        let pause = look_after(state.last_output.max(state.last_typed).elapsed());
+        drop(state);
+        if changed {
+            self.bump();
+        }
+        Some(pause)
     }
 
     /// Reaps every child that has exited. Returns whether the program has.
@@ -604,16 +641,16 @@ impl Holder {
 
     async fn reap_loop(self: Arc<Self>) {
         let mut reaper = self.tree.reaper();
-        let mut tick = tokio::time::interval(REAP_TICK);
+        // The program may have exited before anything watched for it.
+        let mut pause = Duration::ZERO;
         let mut drain_until = None;
         loop {
-            tokio::select! {
-                () = reaper.next() => {}
-                _ = tick.tick() => {}
-            }
+            reap_due(&mut reaper, pause).await;
+            pause = REAP_LOOK;
             if !self.reap() || self.exited() {
                 continue;
             }
+            pause = DRAIN_TICK;
             // A pseudoconsole keeps its output open until it's closed, even
             // with nothing left in it.
             self.master.hang_up();
@@ -1018,6 +1055,15 @@ mod tests {
     }
 
     #[test]
+    fn a_still_terminal_is_looked_at_less_often() {
+        assert_eq!(look_after(Duration::ZERO), POLL);
+        // A prompt counts as waiting only once it's been quiet.
+        assert_eq!(look_after(QUIET), POLL);
+        assert_eq!(look_after(STILL), STILL_POLL);
+        assert_eq!(look_after(Duration::from_secs(3600)), STILL_POLL);
+    }
+
+    #[test]
     fn only_a_client_that_asked_hears_of_modes() {
         let waiting = View {
             modes: TermModes {
@@ -1040,6 +1086,7 @@ mod tests {
             cutoff: None,
             emulator: maxhq_term::screen(80, 24),
             last_output: Instant::now(),
+            last_typed: Instant::now(),
             modes: TermModes::default(),
             scanner: Scanner::new(),
             filter: Filter::new(nonce),

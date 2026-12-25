@@ -309,6 +309,7 @@ fn account(device: DeviceId, config_dir: &Path, login: Login) -> Account {
         acp: None,
         model_server: None,
         reset_notice: None,
+        models_version: None,
     }
 }
 

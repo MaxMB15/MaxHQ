@@ -17,7 +17,7 @@ use maxhq_protocol::ids::{
 };
 use maxhq_protocol::message::ServerMessage;
 use maxhq_protocol::model::{
-    Activity, Agent, ContextUsage, LoginKind, PauseReason, PermissionMode, Vendor,
+    Activity, Agent, ContextUsage, LoginKind, ModelChoice, PauseReason, PermissionMode, Vendor,
 };
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{ItemId, TimelineItem};
@@ -186,6 +186,10 @@ pub struct Held {
     /// may ask for it again, so it starts no second one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arrived: Option<IdempotencyKey>,
+    /// The change of its model, effort level or CLI that waits for its turn
+    /// to end. The messages you send it wait behind it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub switch: Option<super::queued_switch::Switch>,
 }
 
 /// A task's run that waits to start the agent's fresh session.
@@ -278,6 +282,7 @@ impl Held {
             apart: false,
             rewinds: Rewinds::default(),
             arrived: None,
+            switch: None,
         }
     }
 
@@ -503,6 +508,9 @@ pub struct Hold {
     /// agent's own model then. None for any other CLI, and for a holder an
     /// earlier run of `maxd` started, whose start this run didn't see.
     pub served: Option<Served>,
+    /// The models its CLI listed last. An older CLI lists older ones than
+    /// its account has.
+    pub models: Vec<ModelChoice>,
 }
 
 /// The model server a local agent's CLI started on. Only this run of
@@ -558,6 +566,7 @@ impl Hold {
             exit: None,
             awaiting_exit: false,
             served: None,
+            models: Vec::new(),
         }
     }
 }
@@ -688,6 +697,11 @@ pub enum Internal {
     /// Stops this Codex agent's thread so it loads again with the
     /// folder's files you trusted.
     Reload(AgentId),
+    /// Changes the model or effort level an agent's queued switch names.
+    Switch,
+    /// Takes a message back from the CLI, so it waits behind a queued
+    /// switch.
+    PullBack,
 }
 
 /// Something to record on the agent once the driver confirms an action.

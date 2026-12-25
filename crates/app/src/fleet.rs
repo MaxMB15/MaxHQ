@@ -29,13 +29,15 @@ use std::time::Duration;
 #[cfg(feature = "desktop")]
 use std::time::Instant;
 
+use maxhq_core::cli_versions;
 use maxhq_core::paths::BUILD_LEN;
+use maxhq_protocol::clis::CliUpdateMode;
 use maxhq_protocol::ids::{AttachmentId, DeviceId, IdempotencyKey};
 use maxhq_protocol::link::LinkState;
 #[cfg(feature = "desktop")]
 use maxhq_protocol::message::UploadTarget;
 use maxhq_protocol::message::{ActionOutcome, Capabilities, SignedRelease, ToolTarget, UpdateKind};
-use maxhq_protocol::model::Tool;
+use maxhq_protocol::model::DeviceSettings;
 use maxhq_protocol::state::{Entity, EntityKey, ToolInfo, ToolState, ToolUpdate};
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::ClientMessage;
@@ -682,21 +684,30 @@ pub fn plan(
 }
 
 /// The agent CLIs in `tools` that MaxHQ may update now and that are behind
-/// the latest release. One on the host waiting for a tick counts once it's
-/// in `ticked`, as the device's settings say. One already updating is left
-/// alone.
-pub fn tools_to_update(tools: &[ToolInfo], ticked: &[Tool]) -> Vec<ToolTarget> {
+/// the latest release, as the device's `settings` say. One on the host
+/// waiting for a tick counts once it's ticked there. One already updating
+/// is left alone, and so is one whose latest version you rolled back from.
+pub fn tools_to_update(tools: &[ToolInfo], settings: Option<&DeviceSettings>) -> Vec<ToolTarget> {
     tools
         .iter()
         .filter_map(|info| info.tool().map(|tool| (tool, info)))
         .filter(|(tool, info)| match info.update {
-            ToolUpdate::Auto | ToolUpdate::Allowed => true,
-            ToolUpdate::NeedsTick => ticked.contains(tool),
+            // A `maxd` from before the modes has none off.
+            ToolUpdate::Auto => settings.is_none_or(|settings| {
+                settings.cli_updates.mode(*tool) != Some(CliUpdateMode::Off)
+            }),
+            ToolUpdate::Allowed => true,
+            ToolUpdate::NeedsTick => {
+                settings.is_some_and(|settings| settings.tool_updates.contains(tool))
+            }
             ToolUpdate::Manual { .. } | ToolUpdate::Never => false,
         })
         .filter(|(_, info)| matches!(info.state, ToolState::Idle | ToolState::Failed { .. }))
-        .filter(|(_, info)| match (&info.version, &info.latest) {
-            (Some(version), Some(latest)) => version != latest,
+        .filter(|(tool, info)| match (&info.version, &info.latest) {
+            (Some(version), Some(latest)) => {
+                cli_versions::is_newer(latest, version)
+                    && !settings.is_some_and(|settings| settings.cli_updates.skips(*tool, latest))
+            }
             _ => false,
         })
         .map(|(tool, info)| ToolTarget {
@@ -876,12 +887,12 @@ pub fn machines(merge: &Merge, only: Option<&[DeviceId]>) -> Vec<Machine> {
         let connected = links
             .iter()
             .find(|link| matches!(link.state, LinkState::Connected { .. }));
-        let ticked = match store.get(&EntityKey::DeviceSettings(device.id)) {
-            Some(Entity::DeviceSettings(settings)) => settings.tool_updates.as_slice(),
-            _ => &[],
+        let settings = match store.get(&EntityKey::DeviceSettings(device.id)) {
+            Some(Entity::DeviceSettings(settings)) => Some(settings),
+            _ => None,
         };
         let tools = match store.get(&EntityKey::DeviceTools(device.id)) {
-            Some(Entity::DeviceTools(found)) => tools_to_update(&found.tools, ticked),
+            Some(Entity::DeviceTools(found)) => tools_to_update(&found.tools, settings),
             _ => Vec::new(),
         };
         let local = links

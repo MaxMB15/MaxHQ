@@ -39,6 +39,7 @@ use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 use uuid::Uuid;
 
+use super::agent_limits::FOR_MEMORY;
 use super::held::{internal_key, Held, Server, ServerKey, StartInfo};
 use super::idem::Outcome;
 use super::move_work::Landed;
@@ -298,7 +299,7 @@ impl Manager {
         self.held.insert(lead, held);
         self.timeline_mut(lead);
         if let Some(first) = first {
-            let shown = self.queued_item(lead, &first);
+            let shown = self.queued_item(lead, &first, FOR_MEMORY);
             self.timeline_events(vec![(lead, TimelineEvent::Upsert { item: shown })]);
         }
         self.save(lead);
@@ -512,7 +513,7 @@ impl Manager {
             return false;
         }
         self.owner_words.reached(key, lead);
-        let item = self.queued_item(lead, message);
+        let item = self.queued_item(lead, message, FOR_MEMORY);
         self.timeline_events(vec![(lead, TimelineEvent::Upsert { item })]);
         self.unpause(lead, false);
         self.message_sent(lead);

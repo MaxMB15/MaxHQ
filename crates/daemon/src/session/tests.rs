@@ -94,6 +94,7 @@ mod own_moves;
 mod pace;
 mod phone_switch;
 mod pulls;
+mod queued_switch;
 mod reach;
 mod renames;
 mod restarts;
@@ -160,6 +161,7 @@ fn make_hub(dir: &Path, db: &Db, host: &Device) -> Hub {
             origin: None,
             model_server: None,
             reset_notice: None,
+            models_version: None,
         }),
     }));
     hub
@@ -805,6 +807,7 @@ impl Harness {
             origin: None,
             model_server: None,
             reset_notice: None,
+            models_version: None,
         }));
         id
     }
@@ -845,6 +848,7 @@ impl Harness {
             origin: None,
             model_server: None,
             reset_notice: None,
+            models_version: None,
         }));
         account
     }
@@ -883,6 +887,8 @@ impl Harness {
             update: None,
             worktree: None,
             ended_with: None,
+            cli: None,
+            queued_switch: None,
         }
     }
 
@@ -1053,6 +1059,8 @@ impl Harness {
             update: None,
             worktree: None,
             ended_with: None,
+            cli: None,
+            queued_switch: None,
         };
         self.hub.apply([Change::Upsert {
             value: Entity::Agent(agent),
@@ -2465,7 +2473,7 @@ async fn device_settings_are_stored_and_published() {
         claude_compact_at: maxhq_protocol::model::DEFAULT_COMPACT_AT,
         codex_compact_at: maxhq_protocol::model::DEFAULT_COMPACT_AT,
         placement: Default::default(),
-        tool_updates: Vec::new(),
+        tool_updates: maxhq_protocol::clis::CliUpdates::default().ticked(),
         cursor_usage: false,
         keep_awake: Default::default(),
         test_hosts: Default::default(),
@@ -2505,6 +2513,7 @@ async fn device_settings_are_stored_and_published() {
         gitlab_containers: Default::default(),
         saved_files: Default::default(),
         checkout_folder: None,
+        cli_updates: Default::default(),
     };
     let outcome = h
         .act(|key| ClientMessage::SetDeviceSettings {

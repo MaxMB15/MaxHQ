@@ -45,6 +45,7 @@ pub use fake::FakeClock;
 
 #[cfg(test)]
 mod fake {
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
 
     use tokio::sync::watch;
@@ -56,6 +57,7 @@ mod fake {
         start: Instant,
         wall: u64,
         elapsed: watch::Sender<Duration>,
+        broken: AtomicBool,
     }
 
     impl FakeClock {
@@ -65,7 +67,20 @@ mod fake {
                 start: Instant::now(),
                 wall: 1_800_000_000_000,
                 elapsed: watch::Sender::new(Duration::ZERO),
+                broken: AtomicBool::new(false),
             }
+        }
+
+        /// Makes whoever reads the clock panic, or lets them read it again,
+        /// for a test of what a bug in a task leaves behind.
+        pub fn set_broken(&self, broken: bool) {
+            self.broken.store(broken, Ordering::SeqCst);
+        }
+
+        fn elapsed(&self) -> Duration {
+            let broken = self.broken.load(Ordering::SeqCst);
+            assert!(!broken, "a test broke this clock");
+            *self.elapsed.borrow()
         }
 
         /// Moves the clock forward and wakes every sleeper it passes.
@@ -82,11 +97,11 @@ mod fake {
 
     impl Clock for FakeClock {
         fn now(&self) -> Instant {
-            self.start + *self.elapsed.borrow()
+            self.start + self.elapsed()
         }
 
         fn wall(&self) -> Timestamp {
-            let elapsed = u64::try_from(self.elapsed.borrow().as_millis()).unwrap_or(u64::MAX);
+            let elapsed = u64::try_from(self.elapsed().as_millis()).unwrap_or(u64::MAX);
             Timestamp(self.wall + elapsed)
         }
 

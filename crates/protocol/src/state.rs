@@ -16,6 +16,7 @@ use crate::acp::AcpAgent;
 use crate::admission::{Admission, AppKey};
 use crate::agents::AgentControls;
 use crate::attention::AttentionEvent;
+use crate::clis::ToolCopy;
 use crate::dispatch::{Dispatcher, DispatcherChat};
 use crate::frame::MAX_FRAME_LEN;
 use crate::hosts::{AcpRegistry, HostReport, Move, PendingLicense};
@@ -39,6 +40,7 @@ use crate::skills::{ProjectSkills, SkillLibrary, SkillProposal};
 use crate::slash::AgentCommands;
 use crate::tasks::DeviceTasks;
 use crate::terminal::Terminal;
+use crate::time::Timestamp;
 use crate::workflow::WorkflowRun;
 use crate::PROTOCOL_VERSION;
 
@@ -444,6 +446,19 @@ pub struct ToolInfo {
     pub update: ToolUpdate,
     /// What it's doing now.
     pub state: ToolState,
+    /// The version it had before MaxHQ last updated it, which
+    /// [`crate::message::ClientMessage::RollBackTool`] puts back. None
+    /// when MaxHQ can't, and from a `maxd` from before
+    /// [`crate::message::CLI_UPDATES_SINCE`], as the two below.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous: Option<String>,
+    /// The other copies of an agent CLI on the `PATH` `maxd` searches.
+    /// `path` comes before them there, so agents run that one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub others: Vec<ToolCopy>,
+    /// When `maxd` last looked `latest` up, or none before it has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_at: Option<Timestamp>,
 }
 
 impl ToolInfo {
@@ -528,9 +543,10 @@ pub enum ToolOwner {
 pub enum ToolUpdate {
     /// MaxHQ installed it, so it updates it.
     Auto,
-    /// You ticked it for MaxHQ to update.
+    /// Its mode in [`crate::clis::CliUpdates`] lets MaxHQ update it.
     Allowed,
-    /// MaxHQ could update it once you tick it.
+    /// MaxHQ could update it, but its mode is
+    /// [`crate::clis::CliUpdateMode::Off`].
     NeedsTick,
     /// MaxHQ can't update it. Run the command yourself.
     Manual {
@@ -1306,6 +1322,7 @@ mod tests {
             gitlab_containers: Default::default(),
             saved_files: Default::default(),
             checkout_folder: None,
+            cli_updates: Default::default(),
         });
         assert_eq!(settings.key(), EntityKey::DeviceSettings(id));
         assert_eq!(
@@ -1517,6 +1534,12 @@ mod tests {
                 method: "native".into(),
                 update: ToolUpdate::NeedsTick,
                 state: ToolState::Idle,
+                previous: Some("2.0.9".into()),
+                others: vec![ToolCopy {
+                    path: "/usr/local/bin/claude".into(),
+                    version: Some("1.9.0".into()),
+                }],
+                checked_at: Some(Timestamp(5_000)),
             }],
         });
         assert_eq!(tools.key(), EntityKey::DeviceTools(id));
@@ -1784,6 +1807,7 @@ mod tests {
                     acp: None,
                     model_server: None,
                     reset_notice: None,
+                    models_version: None,
                 }),
             ),
         ];
@@ -1894,6 +1918,7 @@ mod tests {
             }),
             model_server: None,
             reset_notice: None,
+            models_version: None,
         });
         let value = round_trip(&account);
         assert_eq!(value["vendor"], "acp");

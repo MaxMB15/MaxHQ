@@ -382,25 +382,28 @@ describe("device CLIs", () => {
 		expect(await within(region).findByText("Downloading")).toBeInTheDocument();
 	});
 
-	it("updates the host's CLI only once you tick it", async () => {
+	it("updates the host's CLI only while it's ticked", async () => {
 		const { source } = renderDevice("link-devbox");
 		const save = vi.spyOn(source, "setDeviceSettings");
 		const region = await clis();
 		const update = within(region).getByRole("button", { name: "Update Claude" });
-		expect(update).toBeDisabled();
-		fireEvent.click(within(region).getByRole("switch", { name: "Let MaxHQ update Claude" }));
-		await waitFor(() => expect(update).toBeEnabled());
+		const tick = within(region).getByRole("switch", { name: "Let MaxHQ update Claude" });
+		expect(update).toBeEnabled();
+		fireEvent.click(tick);
+		await waitFor(() => expect(update).toBeDisabled());
 		expect(save).toHaveBeenCalledWith(
-			expect.objectContaining({ device: "dev-devbox", tool_updates: ["claude"] })
+			expect.objectContaining({ device: "dev-devbox", tool_updates: ["codex"] })
 		);
+		fireEvent.click(tick);
+		await waitFor(() => expect(update).toBeEnabled());
 	});
 
 	it("shows the command for a CLI you update yourself", async () => {
 		renderDevice("link-mac");
 		const region = await clis("Mac");
-		expect(within(region).getAllByText("claude update")[0]).toBeInTheDocument();
-		expect(within(region).queryByRole("button", { name: "Update Claude" })).toBeNull();
-		expect(within(region).getAllByRole("button", { name: "Copy command" })).toHaveLength(2);
+		expect(within(region).getAllByText("brew upgrade codex")[0]).toBeInTheDocument();
+		expect(within(region).queryByRole("button", { name: "Update Codex" })).toBeNull();
+		expect(within(region).getAllByRole("button", { name: "Copy command" })).toHaveLength(1);
 	});
 });
 

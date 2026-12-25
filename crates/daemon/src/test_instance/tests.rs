@@ -13,7 +13,7 @@ use crate::secrets::testing::hub_for;
 use crate::session::clock::FakeClock;
 use crate::testing::TempDir;
 
-const WAIT: Duration = Duration::from_secs(10);
+const WAIT: Duration = crate::testing::PROGRAM_WITHIN;
 
 /// A made-up certificate pin.
 fn pin() -> String {

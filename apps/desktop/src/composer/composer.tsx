@@ -47,6 +47,7 @@ import type {
 	DeviceId,
 	NoteId,
 	SendMode,
+	SwitchAsk,
 	TimelineItem,
 	UploadTarget,
 } from "@maxhq/shared/bindings";
@@ -103,6 +104,7 @@ import { noteCopyName, notePillBlocked, notesReach, shownTitle } from "@maxhq/sh
 import { deviceName, linkForDevice, modelsOf, movesOf } from "@maxhq/shared/view/select";
 import { canSetEffort } from "@maxhq/shared/agent-view/effort";
 import { runningMode } from "@maxhq/shared/agent-view/controls";
+import { pickEffort, pickModel, queuedModel, switchLook } from "@maxhq/shared/agent-view/switching";
 import { sendsVisuals } from "@maxhq/shared/view/visuals";
 import { fitsVisual, readVisual, visualFragment } from "@maxhq/shared/pills/visual";
 import { toVisualFence } from "@maxhq/shared/visuals/fence";
@@ -176,6 +178,7 @@ import {
 	sentLevels,
 } from "@maxhq/shared/agent-access/pill-level";
 import { QueuedList } from "./queued";
+import { SwitchPill } from "./switch-pill";
 import { quoteOfDrag, visualOfDrag } from "./quote-drop";
 import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
 import { releasedFiles } from "./retained";
@@ -443,6 +446,9 @@ const ActionStrip = ({ text, onGo }: { text: string; onGo: () => void }) => {
 		</div>
 	);
 };
+
+// What `pending` calls the agent's queued switch, beside the messages' IDs.
+const SWITCHING = "switch";
 
 const ComposerBody = ({
 	agent,
@@ -1155,6 +1161,14 @@ const ComposerBody = ({
 		mark(message.id, false);
 	};
 
+	const switching = switchLook(view, agent);
+	/** Makes the agent's queued switch now, or takes it back. */
+	const onSwitch = async (ask: SwitchAsk) => {
+		mark(SWITCHING, true);
+		await run("switch", () => source.switchAgent(agent.id, ask));
+		mark(SWITCHING, false);
+	};
+
 	const recall = (): boolean => {
 		const last = waiting.at(-1);
 		if (!last) return false;
@@ -1539,6 +1553,11 @@ const ComposerBody = ({
 	return (
 		<PillsContext value={pills}>
 			<div className="composer">
+				<SwitchPill
+					look={switching}
+					busy={pending.has(SWITCHING)}
+					onAsk={(ask) => void onSwitch(ask)}
+				/>
 				<QueuedList
 					messages={waiting}
 					now={nowMode(turn)}
@@ -1703,22 +1722,26 @@ const ComposerBody = ({
 									local={localMenu(services, view, device)}
 									folded={folded.has("model")}
 									opens={opens("model")}
+									queued={queuedModel(agent)}
+									switching={switching}
 									onPick={(model, to) =>
 										void run("model", () =>
-											source.setModel(agent.id, model, to)
+											pickModel(source, view, agent, model, to)
 										)
 									}
+									onSwitch={(ask) => void onSwitch(ask)}
 								/>
 								{effortShows && (
 									<EffortPicker
 										effort={agent.effort ?? null}
+										queued={agent.queued_switch?.effort ?? null}
 										model={agent.model}
 										choices={models}
 										folded={folded.has("effort")}
 										opens={opens("effort")}
 										onPick={(effort) =>
 											void run("effort", () =>
-												source.setEffort(agent.id, effort)
+												pickEffort(source, view, agent, effort)
 											)
 										}
 									/>

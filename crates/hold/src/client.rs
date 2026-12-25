@@ -19,12 +19,14 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use futures::Stream;
+use maxhq_core::fs::read_tail;
 use maxhq_os::ipc::{LocalStream, ReadHalf, WriteHalf};
 use maxhq_protocol::ids::SessionId;
 use maxhq_protocol::time::Timestamp;
 use tokio::io::BufReader;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
+use tracing::warn;
 
 use crate::files::{self, HolderFile, LaunchFile, EXIT, HOLDER, LAUNCH, SEEN, STDERR};
 use crate::log::{self, LogReader};
@@ -403,7 +405,17 @@ async fn read_holder(
 ) {
     let mut buf = Vec::new();
     let mut exited = false;
-    while let Ok(Some(message)) = wire::recv::<_, FromHolder>(&mut read, &mut buf).await {
+    loop {
+        let message = match wire::recv::<_, FromHolder>(&mut read, &mut buf).await {
+            Ok(Some(message)) => message,
+            Ok(None) => break,
+            Err(err) => {
+                // Without this, a line past the limit or one that doesn't
+                // parse looks like a holder that went away.
+                warn!(dir = %dir.display(), %err, "couldn't read what a holder sent");
+                break;
+            }
+        };
         let id = match &message {
             FromHolder::Line(line) => {
                 cursor = line.seq;
@@ -533,7 +545,7 @@ fn exit_from_files(dir: &Path) -> io::Result<Exit> {
         code: None,
         signal: None,
         at: Timestamp::now(),
-        stderr_tail: files::read_tail(&dir.join(STDERR), limit)?,
+        stderr_tail: read_tail(&dir.join(STDERR), limit)?,
     };
     // Without the file the next client makes up its own, which differs
     // only in when.

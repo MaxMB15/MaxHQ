@@ -50,6 +50,10 @@ const ITS_CLI: &str = "That's the agent's CLI. Stop the agent instead.";
 /// What a client is told for Start now when nothing waits.
 const NOT_WAITING: &str = "That agent isn't waiting for memory.";
 
+/// What the ID of a message starts with that waits for memory, or for its
+/// agent's worktree.
+pub(super) const FOR_MEMORY: &str = "maxhq-memory-";
+
 /// A runaway cleared from the bell: its agent, its kind, and its process's
 /// ID and start.
 type Cleared = (AgentId, RunawayKind, u32, u64);
@@ -285,7 +289,7 @@ impl Manager {
     /// Puts your message to `lead` in line for memory, shown as a queued
     /// message until it starts. `key` is the request it came under.
     pub(super) fn line_up(&mut self, key: IdempotencyKey, lead: AgentId, message: Message) {
-        let item = self.queued_item(lead, &message);
+        let item = self.queued_item(lead, &message, FOR_MEMORY);
         let id = item.id.clone();
         self.timeline_events(vec![(lead, TimelineEvent::Upsert { item })]);
         // Your words reach the agent with the message, under its own key.
@@ -305,10 +309,11 @@ impl Manager {
     }
 
     /// A message `maxd` keeps until its agent can take it, as the timeline
-    /// shows it: queued.
-    pub(super) fn queued_item(&self, lead: AgentId, message: &Message) -> TimelineItem {
+    /// shows it: queued. `what` starts its ID, which tells clients what it
+    /// waits for.
+    pub(super) fn queued_item(&self, lead: AgentId, message: &Message, what: &str) -> TimelineItem {
         TimelineItem {
-            id: ItemId(format!("maxhq-memory-{}", Uuid::now_v7())),
+            id: ItemId(format!("{what}{}", Uuid::now_v7())),
             agent: lead,
             turn: None,
             parent: None,

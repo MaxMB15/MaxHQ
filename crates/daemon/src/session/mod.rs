@@ -59,6 +59,7 @@ pub(crate) mod pictures;
 mod places;
 mod previews;
 mod pulls;
+mod queued_switch;
 mod reach;
 mod reads;
 mod recovery;
@@ -118,7 +119,7 @@ use tokio::sync::{mpsc, oneshot};
 use tracing::warn;
 use uuid::Uuid;
 
-use crate::db::{AnswerRow, Db};
+use crate::db::{AnswerRow, Db, HolderRead};
 use crate::drive::{ChildExit, Staged, ToolDone};
 use crate::hub::{self, Hub};
 use crate::work::Works;
@@ -235,6 +236,9 @@ pub struct Config {
 pub use actions::SystemChecker;
 pub use move_room::SystemGauge;
 
+/// What the log calls the manager.
+const NAME: &str = "the session manager";
+
 /// Starts the manager in a task of its own. It first reconnects to the
 /// holders a previous run left and brings back the agents that need it.
 pub fn start(config: Config) -> Sessions {
@@ -251,7 +255,7 @@ pub fn start(config: Config) -> Sessions {
     manager.load_command_rules();
     manager.load_names();
     let tasks = manager.tasks.watch();
-    crate::spawn_task("the session manager", manager.run());
+    crate::vital::spawn(NAME, manager.run());
     Sessions {
         tx,
         next: Arc::new(AtomicU64::new(0)),
@@ -1054,6 +1058,8 @@ struct Manager {
     /// What agents use, what low memory asks of them, and the turns
     /// waiting for memory.
     memory: agent_limits::Memory,
+    /// The agents a queued switch waits on, and the changes being made.
+    switches: queued_switch::Switches,
     /// What leads wait on among the agents they started.
     children: children::Children,
     /// When to store what's dirty.
@@ -1183,6 +1189,7 @@ impl Manager {
             idle_ends: HashMap::new(),
             idle: idle::Idle::default(),
             memory: agent_limits::Memory::default(),
+            switches: queued_switch::Switches::default(),
             children: children::Children::default(),
             flush_at: None,
             next_poll: None,
@@ -1249,12 +1256,14 @@ impl Manager {
             self.release_idle().await;
             self.restart_for_skills();
             let queued = self.work.len();
+            self.switches_due().await;
             self.restart_for_trust();
             self.own_moves_due();
             self.away_moves_due();
             self.makings_due();
             self.sync();
-            // A Codex thread let go to load its files goes before any wait.
+            // A switch's changes, and a Codex thread let go to load its
+            // files, go before any wait.
             if self.work.len() > queued {
                 continue;
             }
@@ -1552,17 +1561,37 @@ impl Manager {
     /// with its driver's checkpoint, so the two always match.
     fn flush(&mut self) {
         self.flush_at = None;
+        let mut agents = Vec::with_capacity(self.dirty.len());
         for agent in std::mem::take(&mut self.dirty) {
-            self.store(agent);
-        }
-        for session in std::mem::take(&mut self.dirty_seq) {
-            if let Some(hold) = self.holds.get(&session)
-                && let Err(err) =
-                    self.db
-                        .set_holder_seq(session, hold.last_seq, hold.driver.checkpoint())
-            {
-                warn!(%err, %session, "couldn't store how far the holder was read");
+            let Some(held) = self.with_queued(agent) else {
+                continue;
+            };
+            match serde_json::to_string(held) {
+                Ok(record) => agents.push((agent, record)),
+                Err(err) => warn!(%err, %agent, "couldn't store the agent"),
             }
+        }
+        let holders: Vec<HolderRead> = std::mem::take(&mut self.dirty_seq)
+            .into_iter()
+            .filter_map(|session| {
+                let hold = self.holds.get(&session)?;
+                Some(HolderRead {
+                    session,
+                    last_seq: hold.last_seq,
+                    checkpoint: hold.driver.checkpoint(),
+                })
+            })
+            .collect();
+        if agents.is_empty() && holders.is_empty() {
+            return;
+        }
+        if let Err(err) = self.db.put_progress(&agents, &holders) {
+            warn!(
+                %err,
+                agents = agents.len(),
+                holders = holders.len(),
+                "couldn't store the agents and how far their holders were read"
+            );
         }
     }
 
@@ -1572,9 +1601,19 @@ impl Manager {
         self.store(agent);
     }
 
-    /// Stores the agent with the messages queued on it, which are only
-    /// MaxHQ's until they're sent.
+    /// Stores the agent as it stands.
     fn store(&mut self, agent: AgentId) {
+        let db = self.db.clone();
+        if let Some(held) = self.with_queued(agent)
+            && let Err(err) = db.put_held(agent, held)
+        {
+            warn!(%err, %agent, "couldn't store the agent");
+        }
+    }
+
+    /// The agent's record with the messages queued on it, which are only
+    /// MaxHQ's until they're sent.
+    fn with_queued(&mut self, agent: AgentId) -> Option<&Held> {
         let queued: Vec<TimelineItem> = self
             .timelines
             .get(&agent)
@@ -1586,12 +1625,9 @@ impl Manager {
                     .collect()
             })
             .unwrap_or_default();
-        if let Some(held) = self.held.get_mut(&agent) {
-            held.queued = queued;
-            if let Err(err) = self.db.put_held(agent, held) {
-                warn!(%err, %agent, "couldn't store the agent");
-            }
-        }
+        let held = self.held.get_mut(&agent)?;
+        held.queued = queued;
+        Some(held)
     }
 
     /// Stores the agent within [`FLUSH_AFTER`].
@@ -1785,6 +1821,7 @@ impl Manager {
             agent.model.clone_from(&held.model);
         }
         agent.effort.clone_from(&held.effort);
+        agent.queued_switch = self.shown_switch(lead).map(Box::new);
         if let Some(title) = &held.title {
             agent.title.clone_from(title);
         }
@@ -1822,6 +1859,13 @@ impl Manager {
                 && let Some(attention) = self.held_card(lead)
             {
                 agent.activity = Activity::NeedsInput { attention };
+            }
+            // An idle agent whose messages wait behind a switch that failed
+            // goes nowhere without you.
+            if !held::is_busy(&agent.activity)
+                && let Some(reason) = self.stuck_on_switch(lead)
+            {
+                agent.activity = Activity::Error { reason };
             }
             // An idle agent that waits on an action you do shows as needing
             // you, never as finished.
@@ -2019,6 +2063,8 @@ impl Manager {
             update: None,
             worktree: None,
             ended_with: None,
+            cli: None,
+            queued_switch: None,
         }
     }
 

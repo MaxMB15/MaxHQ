@@ -47,6 +47,7 @@ pub(crate) const TESTS: &[(&str, TestFn)] = tests![
     a_holder_outlives_a_killed_spawner,
     a_holder_outlives_its_spawners_job,
     a_restarted_spawner_finds_the_holder_it_started,
+    a_running_holder_proves_itself_once,
     a_running_session_cant_be_forgotten,
     a_session_starts_once,
     a_missing_program_fails_the_spawn,

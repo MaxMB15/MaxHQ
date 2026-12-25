@@ -153,6 +153,7 @@ mod tests {
             at: Timestamp(at),
             read_at: None,
             restart: None,
+            cli_update: None,
         }
     }
 

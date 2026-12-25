@@ -64,7 +64,12 @@ impl Fixture {
 
 fn open(temp: &TempDir, hub: &Hub, db: &Db) -> AcpAgents {
     let secrets = Secrets::open(temp.path().join(DIR), hub.clone()).unwrap();
-    AcpAgents::with_timeout(hub.clone(), db.clone(), secrets, Duration::from_secs(5))
+    AcpAgents::with_timeout(
+        hub.clone(),
+        db.clone(),
+        secrets,
+        crate::testing::PROGRAM_WITHIN,
+    )
 }
 
 fn definition(program: &str, env: &[&str]) -> AcpAgent {
@@ -326,6 +331,8 @@ fn agent_on(account: AccountId, activity: Activity) -> Entity {
         update: None,
         worktree: None,
         ended_with: None,
+        cli: None,
+        queued_switch: None,
     })
 }
 

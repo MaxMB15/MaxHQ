@@ -419,7 +419,11 @@ pub(crate) mod tests {
             auth = fixture(auth).display(),
         );
         let program = crate::testing::fake_program(bin, "claude", &script);
-        Cli::new(program, Duration::from_secs(5), bin.join("probe-folder"))
+        Cli::new(
+            program,
+            crate::testing::PROGRAM_WITHIN,
+            bin.join("probe-folder"),
+        )
     }
 
     /// A probe script that answers like `claude` does, after checking it
@@ -682,7 +686,11 @@ cat > /dev/null
         )
         .unwrap();
         fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
-        let cli = Cli::new(program, Duration::from_secs(5), dir.join("probe-folder"));
+        let cli = Cli::new(
+            program,
+            crate::testing::PROGRAM_WITHIN,
+            dir.join("probe-folder"),
+        );
         (cli, mark)
     }
 

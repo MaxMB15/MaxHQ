@@ -737,6 +737,12 @@ struct Script {
     forks: Vec<SessionFork>,
     /// Why the next copy fails, if it does.
     fork_fails: Option<String>,
+    /// The actions drivers refuse, by the first word of their log entry,
+    /// and why.
+    refuses: HashMap<String, String>,
+    /// The action drivers leave for the test to answer, by the first word of
+    /// its log entry, and the keys of the ones they got.
+    left: Option<(String, Vec<IdempotencyKey>)>,
     /// Sessions some other terminal still runs.
     elsewhere: HashSet<String>,
     /// What the CLI's files say of each Claude session a test named. One
@@ -842,6 +848,32 @@ impl FakeVendors {
     /// Each copy of a Claude session asked for, here and in guests.
     pub fn forks(&self) -> Vec<SessionFork> {
         lock(&self.state).forks.clone()
+    }
+
+    /// Has drivers leave each action they log as `what`, such as `model`,
+    /// for the test to answer with [`Say::results`], as a CLI answers in its
+    /// own time and after what it printed before.
+    pub fn leave(&self, what: &str) {
+        lock(&self.state).left = Some((what.into(), Vec::new()));
+    }
+
+    /// The keys of the actions drivers left for the test to answer.
+    pub fn left(&self) -> Vec<IdempotencyKey> {
+        let state = lock(&self.state);
+        state
+            .left
+            .as_ref()
+            .map_or_else(Vec::new, |(_, keys)| keys.clone())
+    }
+
+    /// Has drivers refuse the action they log as `what`, such as `model`,
+    /// or take it again with no `reason`.
+    pub fn refuse(&self, what: &str, reason: Option<&str>) {
+        let mut state = lock(&self.state);
+        match reason {
+            Some(reason) => state.refuses.insert(what.into(), reason.into()),
+            None => state.refuses.remove(what),
+        };
     }
 
     /// Makes the next copy of a Claude session fail for this reason.
@@ -1117,6 +1149,11 @@ impl Scripted {
         lock(&self.state).log.push(entry);
     }
 
+    /// Why the script has the driver refuse the action it logs as `what`.
+    fn refuses(&self, what: &str) -> Option<String> {
+        lock(&self.state).refuses.get(what).cloned()
+    }
+
     fn report(&self, say: Say, fx: &mut Effects) {
         fx.agents.extend(say.agents);
         fx.timeline.extend(say.timeline);
@@ -1225,6 +1262,13 @@ impl Driver for Scripted {
 
     fn act(&mut self, action: Action, fx: &mut Effects) {
         let key = action.key();
+        let what = match &action {
+            Action::SetModel { .. } => "model",
+            Action::SetEffort { .. } => "effort",
+            Action::CancelQueued { .. } => "cancel",
+            _ => "",
+        };
+        let refused = self.refuses(what);
         match action {
             Action::Start { place, .. } if self.vendor == Vendor::Codex => {
                 self.log(trust_of(&place));
@@ -1302,7 +1346,16 @@ impl Driver for Scripted {
                 fx.stop = self.vendor != Vendor::Codex;
             }
         }
-        fx.results.push((key, ActionOutcome::Done));
+        if let Some((left, keys)) = &mut lock(&self.state).left
+            && left == what
+        {
+            keys.push(key);
+            return;
+        }
+        let outcome = refused.map_or(ActionOutcome::Done, |reason| ActionOutcome::Refused {
+            reason,
+        });
+        fx.results.push((key, outcome));
     }
 
     fn exited(&mut self, exit: &ChildExit, _fx: &mut Effects) {

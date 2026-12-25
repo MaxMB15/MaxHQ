@@ -93,6 +93,16 @@ pub fn pace(client_connected: bool, agent_running: bool) -> Pace {
     }
 }
 
+/// What one poll finds in the trees of the holders it's given.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Polled {
+    /// The ports, merged so each port shows once, in port order.
+    pub ports: Vec<GuestPort>,
+    /// The processes in each holder's tree by the holder's session, oldest
+    /// first, without the holder itself.
+    pub processes: HashMap<SessionId, Vec<AgentProcess>>,
+}
+
 /// Finds the ports listening now, and the processes in a holder's tree.
 pub trait Scanner: Send + 'static {
     /// One poll: the ports in the trees of `holders`, merged so each port
@@ -105,6 +115,19 @@ pub trait Scanner: Send + 'static {
         let _ = holder;
         Vec::new()
     }
+
+    /// What [`Scanner::scan`] and [`Scanner::processes`] find for `holders`,
+    /// in one go. A scanner that reads the system for each of those walks
+    /// it once here, however many holders there are.
+    fn poll(&mut self, holders: &[WatchedHolder]) -> Polled {
+        Polled {
+            ports: self.scan(holders),
+            processes: holders
+                .iter()
+                .map(|holder| (holder.session, self.processes(holder)))
+                .collect(),
+        }
+    }
 }
 
 impl<S: Scanner + ?Sized> Scanner for Box<S> {
@@ -114,6 +137,10 @@ impl<S: Scanner + ?Sized> Scanner for Box<S> {
 
     fn processes(&mut self, holder: &WatchedHolder) -> Vec<AgentProcess> {
         (**self).processes(holder)
+    }
+
+    fn poll(&mut self, holders: &[WatchedHolder]) -> Polled {
+        (**self).poll(holders)
     }
 }
 

@@ -47,10 +47,10 @@ const driven = (source: ReturnType<typeof renderSidebar>["source"]) => {
 describe("the Update everything capsule", () => {
 	it("offers the CLIs MaxHQ may update, with the app built from source", async () => {
 		show(renderSidebar());
-		fireEvent.click(await screen.findByRole("button", { name: "Update 1 CLI" }));
+		fireEvent.click(await screen.findByRole("button", { name: "Update 2 CLIs" }));
 		const popup = await screen.findByRole("dialog");
 		expect(within(popup).getByText("built from source")).toBeVisible();
-		expect(within(popup).getByText("Claude in mhq-maxhq")).toBeVisible();
+		expect(within(popup).getByText("Claude, Claude in mhq-maxhq")).toBeVisible();
 	});
 
 	it("counts a device's maxd once the app carries a newer build", async () => {
@@ -63,9 +63,9 @@ describe("the Update everything capsule", () => {
 			],
 		});
 		show(setup);
-		fireEvent.click(await screen.findByRole("button", { name: "Update 1 device and 1 CLI" }));
+		fireEvent.click(await screen.findByRole("button", { name: "Update 1 device and 2 CLIs" }));
 		const popup = await screen.findByRole("dialog");
-		expect(within(popup).getByText("maxd, Claude in mhq-maxhq")).toBeVisible();
+		expect(within(popup).getByText("maxd, Claude, Claude in mhq-maxhq")).toBeVisible();
 		expect(within(popup).getByText("version 0.4.0")).toBeVisible();
 		expect(within(popup).queryByText("doesn't check signatures")).toBeNull();
 	});
@@ -81,10 +81,10 @@ describe("the Update everything capsule", () => {
 		});
 		const fleet = driven(setup.source);
 		show(setup);
-		fireEvent.click(await screen.findByRole("button", { name: "Update 1 CLI" }));
+		fireEvent.click(await screen.findByRole("button", { name: "Update 2 CLIs" }));
 		const popup = await screen.findByRole("dialog");
-		expect(within(popup).getByText("Claude in mhq-maxhq")).toBeVisible();
-		expect(within(popup).queryByText("maxd, Claude in mhq-maxhq")).toBeNull();
+		expect(within(popup).getByText("Claude, Claude in mhq-maxhq")).toBeVisible();
+		expect(within(popup).queryByText(/^maxd/)).toBeNull();
 		fireEvent.click(within(popup).getByRole("button", { name: "Update everything" }));
 		await waitFor(() =>
 			expect(fleet.updateFleet).toHaveBeenCalledWith(
@@ -107,7 +107,7 @@ describe("the Update everything capsule", () => {
 		});
 		const fleet = driven(setup.source);
 		show(setup);
-		await screen.findByRole("button", { name: "Update 1 device and 1 CLI" });
+		await screen.findByRole("button", { name: "Update 1 device and 2 CLIs" });
 		fireEvent.click(screen.getByRole("button", { name: "Update everything" }));
 		await waitFor(() =>
 			expect(fleet.updateFleet).toHaveBeenCalledWith(
@@ -131,7 +131,7 @@ describe("the Update everything capsule", () => {
 		});
 		const fleet = driven(setup.source);
 		show(setup);
-		await screen.findByRole("button", { name: "Update 1 device and 1 CLI" });
+		await screen.findByRole("button", { name: "Update 1 device and 2 CLIs" });
 		fireEvent.click(screen.getByRole("button", { name: "Update everything" }));
 		const ask = await screen.findByRole("alertdialog");
 		expect(ask).toHaveTextContent(
@@ -221,6 +221,6 @@ describe("the Update everything capsule", () => {
 		await waitFor(() =>
 			expect(screen.queryByRole("status", { name: "Update everything" })).toBeNull()
 		);
-		expect(await screen.findByRole("button", { name: "Update 1 CLI" })).toBeVisible();
+		expect(await screen.findByRole("button", { name: "Update 2 CLIs" })).toBeVisible();
 	});
 });

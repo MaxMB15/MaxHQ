@@ -21,6 +21,7 @@ use super::held::{After, FreshRun};
 use super::idem::{Outcome, Seen};
 use super::inbox::in_turn;
 use super::loading::Later;
+use super::queued_switch::Switch;
 use super::{is_queued, refused, Manager};
 use crate::hub::Moved;
 
@@ -140,8 +141,9 @@ impl Manager {
     }
 
     /// Whether the agent's turn isn't over: it or a sub-agent works, needs
-    /// you or waits for a limit, a message to it is on its way or queued,
-    /// or its Codex thread is being adopted.
+    /// you or waits for a limit, a message to it is on its way or queued, a
+    /// switch waits for its turn to end, or its Codex thread is being
+    /// adopted.
     pub(super) fn turn_runs(&self, lead: AgentId) -> bool {
         let Some(held) = self.held.get(&lead) else {
             return false;
@@ -158,7 +160,8 @@ impl Manager {
                     activity,
                     Activity::NeedsInput { .. } | Activity::WaitingForLimitReset { .. }
                 )
-        }) || self.adopting.contains_key(&lead)
+        }) || held.switch.as_ref().is_some_and(Switch::is_pending)
+            || self.adopting.contains_key(&lead)
             || self
                 .after
                 .values()

@@ -5,7 +5,7 @@
 
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -331,24 +331,8 @@ pub(crate) fn holder_alive(dir: &Path) -> io::Result<bool> {
     }
 }
 
-/// The end of the file at `path`, at most `limit` bytes, as text.
-pub(crate) fn read_tail(path: &Path, limit: usize) -> io::Result<String> {
-    let mut file = match File::open(path) {
-        Ok(file) => file,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(String::new()),
-        Err(err) => return Err(err),
-    };
-    let len = file.metadata()?.len();
-    let limit = u64::try_from(limit).unwrap_or(u64::MAX);
-    file.seek(SeekFrom::Start(len.saturating_sub(limit)))?;
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
-}
-
-/// The sessions under `sessions` with a running holder, or finished and
-/// not yet seen by any client.
-pub(crate) fn list(sessions: &Path) -> io::Result<Vec<SessionId>> {
+/// Every session with a folder under `sessions`, in order.
+pub(crate) fn sessions(sessions: &Path) -> io::Result<Vec<SessionId>> {
     let entries = match fs::read_dir(sessions) {
         Ok(entries) => entries,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -356,17 +340,25 @@ pub(crate) fn list(sessions: &Path) -> io::Result<Vec<SessionId>> {
     };
     let mut found = Vec::new();
     for entry in entries {
-        let entry = entry?;
-        let Some(session) = entry.file_name().to_str().and_then(|n| n.parse().ok()) else {
-            continue;
-        };
-        let dir = entry.path();
+        if let Some(session) = entry?.file_name().to_str().and_then(|n| n.parse().ok()) {
+            found.push(session);
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+/// The sessions under `dir` with a running holder, or finished and not yet
+/// seen by any client.
+pub(crate) fn list(dir: &Path) -> io::Result<Vec<SessionId>> {
+    let mut found = Vec::new();
+    for session in sessions(dir)? {
+        let dir = session_dir(dir, &session);
         let unseen = dir.join(HOLDER).exists() && !dir.join(SEEN).exists();
         if unseen || holder_alive(&dir)? {
             found.push(session);
         }
     }
-    found.sort();
     Ok(found)
 }
 

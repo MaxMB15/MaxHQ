@@ -5,13 +5,23 @@
 //! them. It stores each process's start time as `LC_ALL=C TZ=UTC ps -o
 //! lstart= -p <pid>` prints it, so the same `ps` call both proves the PID
 //! runs and tells the session's process from a later one that reused the
-//! PID. `ps` only reads the process table and never signals anything.
+//! PID. `ps` only reads the process table and never signals anything. It's
+//! asked once for each process, since starting it every second costs more
+//! than the rest of a pass, and the system says for almost nothing whether
+//! that process is still the one with its PID ([`Lookups`]).
+//!
 //! Windows has no `ps` of its own, and Git's takes other options, so there
-//! the system says which PIDs run and their start times go unchecked.
+//! the system says which PIDs run and their start times go unchecked. The
+//! same goes for a `ps` that hangs, which would otherwise hold up every
+//! later look at the sessions.
 
 use std::collections::HashMap;
 use std::io::ErrorKind;
-use std::process::{Command, Stdio};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use maxhq_core::bounded::{self, RunError};
 
 /// Where to look for `ps` after `PATH`. NixOS has none in `/bin`.
 const PS: [&str; 4] = [
@@ -20,6 +30,68 @@ const PS: [&str; 4] = [
     "/usr/bin/ps",
     "/run/current-system/sw/bin/ps",
 ];
+
+/// How long `ps` has to answer.
+const PS_WITHIN: Duration = Duration::from_secs(10);
+
+/// The most `ps` may print, which is a short line for each process.
+const PS_BYTES: usize = 1024 * 1024;
+
+/// Whether the last `ps` failed. The observer looks every few seconds, and
+/// a `ps` that keeps failing is logged once until it works again.
+static FAILING: AtomicBool = AtomicBool::new(false);
+
+/// Looks PIDs up as [`Processes::lookup`] does, and remembers what `ps`
+/// said of each process for as long as it runs, so `ps` runs only when
+/// there's a new one.
+#[derive(Debug, Default)]
+pub struct Lookups {
+    /// Each process's start time as `ps` prints it, by its PID and the start
+    /// time the system gives, which a later process with that PID doesn't
+    /// share.
+    known: HashMap<(u32, u64), String>,
+}
+
+impl Lookups {
+    /// Which of `pids` run, and since when.
+    pub fn look(&mut self, pids: &[u32]) -> Processes {
+        self.look_with(pids, Processes::lookup)
+    }
+
+    /// [`Lookups::look`], with `lookup` for what isn't remembered.
+    fn look_with(&mut self, pids: &[u32], lookup: impl FnOnce(&[u32]) -> Processes) -> Processes {
+        let running = crate::observe::process::running(pids);
+        self.known
+            .retain(|(pid, started), _| running.get(pid) == Some(&Some(*started)));
+        let new: Vec<u32> = running
+            .iter()
+            .filter(|(pid, started)| {
+                started.is_none_or(|at| !self.known.contains_key(&(**pid, at)))
+            })
+            .map(|(pid, _)| *pid)
+            .collect();
+        let mut found = if new.is_empty() {
+            Processes::default()
+        } else {
+            lookup(&new)
+        };
+        for (&(pid, _), start) in &self.known {
+            found.started.insert(pid, Some(start.clone()));
+        }
+        for pid in new {
+            // A process that ended and gave its PID away between the two
+            // questions has another start time by now, so it's asked about
+            // again.
+            if let (Some(Some(at)), Some(Some(start))) =
+                (running.get(&pid), found.started.get(&pid))
+                && maxhq_os::proc::started(pid) == Some(*at)
+            {
+                self.known.insert((pid, *at), start.clone());
+            }
+        }
+        found
+    }
+}
 
 /// The processes that run among the PIDs asked about.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -34,20 +106,29 @@ impl Processes {
     /// the whole call, so then each one is asked about alone. Windows skips
     /// `ps`.
     pub fn lookup(pids: &[u32]) -> Self {
+        Self::lookup_with(&PS, PS_WITHIN, pids)
+    }
+
+    /// [`Self::lookup`], with where to find `ps` and how long it has.
+    fn lookup_with(ps: &[&str], within: Duration, pids: &[u32]) -> Self {
         let mut pids: Vec<u32> = pids.iter().copied().filter(|&pid| pid > 1).collect();
         pids.sort_unstable();
         pids.dedup();
         if pids.is_empty() {
             return Self::default();
         }
-        let listed = if cfg!(windows) { None } else { run_ps(&pids) };
+        let run = |pids: &[u32]| run_ps(ps, within, pids);
+        let listed = if cfg!(windows) { None } else { run(&pids) };
         match listed {
             Some(Ps::Listed(found)) => found,
             Some(Ps::Rejected) if pids.len() > 1 => {
                 let mut found = Self::default();
-                for pid in pids {
-                    if let Some(Ps::Listed(one)) = run_ps(&[pid]) {
-                        found.started.extend(one.started);
+                for &pid in &pids {
+                    match run(&[pid]) {
+                        Some(Ps::Listed(one)) => found.started.extend(one.started),
+                        Some(Ps::Rejected) => {}
+                        // Each of the rest would wait as long again.
+                        None => return Self::without_ps(&pids),
                     }
                 }
                 found
@@ -101,36 +182,36 @@ enum Ps {
     Rejected,
 }
 
-/// Runs `ps` for `pids`, or returns none when there's no `ps` to run.
-fn run_ps(pids: &[u32]) -> Option<Ps> {
+/// Runs `ps` for `pids`, or returns none when there's no `ps` to run or it
+/// didn't answer `within` this long.
+fn run_ps(programs: &[&str], within: Duration, pids: &[u32]) -> Option<Ps> {
     let list = pids
         .iter()
         .map(u32::to_string)
         .collect::<Vec<_>>()
         .join(",");
-    for ps in PS {
-        let output = Command::new(ps)
+    for ps in programs {
+        let mut command = Command::new(ps);
+        command
             .args(["-o", "pid=", "-o", "lstart=", "-p", &list])
             .env("LC_ALL", "C")
-            .env("TZ", "UTC")
-            .stdin(Stdio::null())
-            .output();
-        match output {
-            Ok(output) => {
+            .env("TZ", "UTC");
+        match bounded::run(command, None, PS_BYTES, Instant::now() + within) {
+            Ok(ran) => {
+                FAILING.store(false, Ordering::Relaxed);
                 // `ps` exits 1 both when no PID runs and when it refuses
                 // one. Only a refusal says why.
-                let listed = Processes::parse(&String::from_utf8_lossy(&output.stdout));
-                if !output.status.success()
-                    && listed.started.is_empty()
-                    && !output.stderr.is_empty()
-                {
+                let listed = Processes::parse(&String::from_utf8_lossy(&ran.stdout));
+                if !ran.ok && listed.started.is_empty() && !ran.stderr.is_empty() {
                     return Some(Ps::Rejected);
                 }
                 return Some(Ps::Listed(listed));
             }
-            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            Err(RunError::Start(error)) if error.kind() == ErrorKind::NotFound => continue,
             Err(error) => {
-                tracing::warn!(%error, "ps failed");
+                if !FAILING.swap(true, Ordering::Relaxed) {
+                    tracing::warn!(%error, "ps failed, so sessions are checked by PID alone");
+                }
                 return None;
             }
         }
@@ -195,6 +276,52 @@ mod tests {
             .expect("a start time");
         assert!(found.runs(me, Some(&start)));
         assert!(!found.runs(me, Some("Thu Jan  1 00:00:00 1970")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_ps_that_hangs_leaves_the_pids_to_the_system() {
+        let dir = crate::testing::TempDir::new();
+        let hangs = crate::testing::fake_program(dir.path(), "ps", "#!/bin/sh\nexec sleep 30\n");
+        let me = std::process::id();
+        let within = Duration::from_millis(500);
+        let asked = Instant::now();
+        let pids = [me, 4_000_000_000];
+        let found = Processes::lookup_with(&[hangs.to_str().unwrap()], within, &pids);
+        assert!(asked.elapsed() < Duration::from_secs(20));
+        assert!(found.runs(me, Some("its start time is unknown")));
+        assert!(!found.runs(4_000_000_000, None));
+    }
+
+    // Unix only, as above: without `ps` there's nothing to remember.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn ps_runs_once_for_each_process() {
+        let me = std::process::id();
+        let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+        let mut lookups = Lookups::default();
+        let mut asked = Vec::new();
+        let mut look = |pids: &[u32]| {
+            lookups.look_with(pids, |new| {
+                asked.push(new.to_vec());
+                Processes::lookup(new)
+            })
+        };
+
+        let first = look(&[me]);
+        assert_eq!(look(&[me]), first, "remembered as ps gave it");
+        let both = look(&[me, child.id()]);
+        assert!(both.runs(me, None) && both.runs(child.id(), None));
+        let start = both.started[&child.id()].clone().expect("a start time");
+        assert!(look(&[me, child.id()]).runs(child.id(), Some(&start)));
+
+        let ended = child.id();
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let after = look(&[me, ended]);
+        assert!(after.runs(me, None));
+        assert!(!after.runs(ended, None), "an ended process is forgotten");
+        assert_eq!(asked, [vec![me], vec![ended]]);
     }
 
     #[test]

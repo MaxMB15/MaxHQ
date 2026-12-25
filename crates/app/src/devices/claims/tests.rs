@@ -106,6 +106,7 @@ fn account_on(device: &str) -> Entity {
         origin: None,
         model_server: None,
         reset_notice: None,
+        models_version: None,
     })
 }
 

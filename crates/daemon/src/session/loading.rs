@@ -16,7 +16,7 @@ use maxhq_protocol::model::{Activity, Vendor};
 use maxhq_protocol::timeline::{ItemId, TimelineEvent, TimelineItem};
 use tracing::warn;
 
-use super::held::{is_busy, Reaching, Target};
+use super::held::{is_busy, Reaching, Target, Viewer};
 use super::idem::Outcome;
 use super::jobs::AT_ONCE;
 use super::places::source;
@@ -254,6 +254,10 @@ impl Manager {
                     timeline.apply(TimelineEvent::Upsert { item: row.record });
                 }
             }
+            let open = |viewer: &Viewer| viewer.open.contains_key(&agent);
+            if !self.clients.values().any(open) {
+                timeline.rest();
+            }
             self.timelines.insert(agent, timeline);
             self.reset_viewers(agent);
         } else {
@@ -403,6 +407,7 @@ fn acts_on(message: &ClientMessage) -> Option<AgentId> {
         | ClientMessage::SetPermission { agent, .. }
         | ClientMessage::SetModel { agent, .. }
         | ClientMessage::SetEffort { agent, .. }
+        | ClientMessage::SwitchAgent { agent, .. }
         | ClientMessage::StopAgent { agent, .. }
         | ClientMessage::DeleteAgent { agent, .. }
         | ClientMessage::StartNow { agent, .. }

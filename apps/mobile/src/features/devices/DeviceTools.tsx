@@ -114,7 +114,13 @@ const ToolRow = memo(function ToolRow({
 							label={t("Update")}
 							hint={t("Update {{label}}", { label: label })}
 							small
-							disabled={!live || busy || running || !lets || !mayUpdate(tool, ticked)}
+							disabled={
+								!live ||
+								busy ||
+								running ||
+								!lets ||
+								!mayUpdate(tool, view.tables.device_settings.get(device))
+							}
 							onPress={() =>
 								void run(t("Sending"), () =>
 									source.updateTools(device, [targetOf(tool)])

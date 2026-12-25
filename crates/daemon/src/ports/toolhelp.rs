@@ -192,15 +192,15 @@ impl<O: Os> Procs for Poll<'_, O> {
 #[cfg(windows)]
 mod system {
     use std::net::IpAddr;
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::time::UNIX_EPOCH;
 
     use maxhq_os::win::{ip, process};
     use maxhq_protocol::guest::{GuestPort, WatchedHolder};
     use maxhq_protocol::processes::AgentProcess;
     use tracing::debug;
 
-    use super::super::tree::{Memory, Start};
-    use super::super::Scanner;
+    use super::super::tree::{since_1970, Memory, Start};
+    use super::super::{Polled, Scanner};
     use super::{Entry, Os, Poll};
     use crate::diagnostics::mask::masked_args;
 
@@ -226,14 +226,16 @@ mod system {
 
     impl Scanner for Toolhelp {
         fn scan(&mut self, holders: &[WatchedHolder]) -> Vec<GuestPort> {
-            self.memory.scan(&Poll::new(&System), holders)
+            self.poll(holders).ports
         }
 
         fn processes(&mut self, holder: &WatchedHolder) -> Vec<AgentProcess> {
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default();
-            self.memory.processes(&Poll::new(&System), holder, now)
+            self.memory
+                .processes(&Poll::new(&System), holder, since_1970())
+        }
+
+        fn poll(&mut self, holders: &[WatchedHolder]) -> Polled {
+            self.memory.poll(&Poll::new(&System), holders, since_1970())
         }
     }
 

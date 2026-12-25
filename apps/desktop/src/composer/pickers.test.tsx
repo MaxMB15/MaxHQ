@@ -94,6 +94,40 @@ describe("ModelPicker", () => {
 		expect(screen.getByText("Opus 4.8")).toBeInTheDocument();
 	});
 
+	it("marks a model picked for later, and offers to switch now or take it back", async () => {
+		const onPick = vi.fn();
+		const onSwitch = vi.fn();
+		const now = {
+			id: "now",
+			label: "Switch now",
+			detail: "Stops this turn.",
+			ask: { ask: "now", go_on: false },
+		} as const;
+		render(
+			<ModelPicker
+				kind="claude"
+				model="opus"
+				account={claude}
+				choices={claude.models}
+				queued={{ model: "sonnet", account: null, tag: "After this turn" }}
+				switching={{ text: "Sonnet 4.6 after this turn", failure: null, actions: [now] }}
+				onPick={onPick}
+				onSwitch={onSwitch}
+			/>
+		);
+		let menu = await openMenu("Model: Opus 4.8");
+		const sonnet = within(menu).getByRole("menuitemradio", { name: /Sonnet 4\.6/ });
+		expect(sonnet).toHaveTextContent("After this turn");
+		expect(sonnet).toHaveAttribute("aria-checked", "false");
+		fireEvent.click(within(menu).getByRole("menuitem", { name: /^Switch now/ }));
+		expect(onSwitch).toHaveBeenCalledWith({ ask: "now", go_on: false });
+
+		// The model it runs now takes the other one back.
+		menu = await openMenu("Model: Opus 4.8");
+		fireEvent.click(within(menu).getByRole("menuitemradio", { name: /Opus 4\.8/ }));
+		expect(onPick).toHaveBeenCalledWith("opus");
+	});
+
 	it("offers the models of other vendors, which move the agent there", async () => {
 		const codex = account({
 			id: "acc-codex",

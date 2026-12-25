@@ -13,13 +13,12 @@ use std::ffi::{c_char, c_int};
 use std::mem::{size_of, MaybeUninit};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::OnceLock;
-use std::time::SystemTime;
 
 use maxhq_protocol::guest::{GuestPort, WatchedHolder};
 use maxhq_protocol::processes::AgentProcess;
 
-use super::tree::{Info, Memory, Procs, MAX_TREE};
-use super::Scanner;
+use super::tree::{since_1970, Info, Memory, Procs, MAX_TREE};
+use super::{Polled, Scanner};
 use crate::diagnostics::mask::masked_args;
 
 /// launchd, which takes a process whose parent exits.
@@ -64,14 +63,15 @@ impl Default for Libproc {
 
 impl Scanner for Libproc {
     fn scan(&mut self, holders: &[WatchedHolder]) -> Vec<GuestPort> {
-        self.memory.scan(&System, holders)
+        self.poll(holders).ports
     }
 
     fn processes(&mut self, holder: &WatchedHolder) -> Vec<AgentProcess> {
-        let now = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .unwrap_or_default();
-        self.memory.processes(&System, holder, now)
+        self.memory.processes(&System, holder, since_1970())
+    }
+
+    fn poll(&mut self, holders: &[WatchedHolder]) -> Polled {
+        self.memory.poll(&System, holders, since_1970())
     }
 }
 
@@ -400,6 +400,46 @@ mod tests {
 
     use super::*;
     use crate::testing::TempDir;
+
+    /// Times a poll of the holders whose pids `MAXD_HOLDERS` lists, split by
+    /// commas, beside asking for the ports and for each one's processes in
+    /// turn. Run it with `MAXD_HOLDERS=$(pgrep -f 'maxd hold' | paste -sd,
+    /// -) cargo test -p maxd -- --ignored --nocapture a_real_poll`.
+    #[test]
+    #[ignore = "reads this device's processes and only measures"]
+    fn a_real_poll() {
+        let pids = std::env::var("MAXD_HOLDERS").unwrap_or_default();
+        let holders: Vec<WatchedHolder> = pids
+            .split(',')
+            .filter_map(|pid| pid.trim().parse().ok())
+            .map(|pid| WatchedHolder {
+                session: SessionId::derive(&format!("{pid}")),
+                agent: Some(AgentId::derive(&format!("{pid}"))),
+                pid,
+            })
+            .collect();
+        let time = |what: &str, scanner: &mut Libproc, run: &dyn Fn(&mut Libproc)| {
+            run(scanner);
+            let started = Instant::now();
+            for _ in 0..10 {
+                run(scanner);
+            }
+            println!("{what}: {:?}", started.elapsed() / 10);
+        };
+        let mut scanner = Libproc::new();
+        let found = scanner.poll(&holders);
+        let processes: usize = found.processes.values().map(Vec::len).sum();
+        println!("{} holders, {processes} processes", holders.len());
+        time("one poll", &mut scanner, &|scanner| {
+            scanner.poll(&holders);
+        });
+        time("a scan and a list for each", &mut scanner, &|scanner| {
+            scanner.scan(&holders);
+            for holder in &holders {
+                scanner.processes(holder);
+            }
+        });
+    }
 
     #[test]
     fn listening_sockets_parse_from_socket_fdinfo() {

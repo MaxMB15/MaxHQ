@@ -770,6 +770,8 @@ fn agent_named(id: AgentId) -> Agent {
         update: None,
         worktree: None,
         ended_with: None,
+        cli: None,
+        queued_switch: None,
     }
 }
 

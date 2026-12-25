@@ -77,7 +77,8 @@ pub async fn ensure(tools: &Path, npm: &Path, version: &str) -> Result<Paths, St
         return Ok(paths);
     }
     let parent = paths.dir.parent().expect("a version has a parent folder");
-    match fs::remove_dir_all(&paths.dir) {
+    // An npm tree is big, so it's removed off the async threads.
+    match tokio::fs::remove_dir_all(&paths.dir).await {
         Ok(()) => {}
         Err(err) if err.kind() == io::ErrorKind::NotFound => {}
         Err(_) => return Err(failed("removing an incomplete install")),
@@ -86,7 +87,7 @@ pub async fn ensure(tools: &Path, npm: &Path, version: &str) -> Result<Paths, St
     let staging = parent.join(format!(".staging-{}", uuid::Uuid::now_v7().simple()));
     fs::create_dir(&staging).map_err(|_| failed("preparing the install folder"))?;
     let installed = stage(&staging, npm, version, &paths).await;
-    let _ = fs::remove_dir_all(&staging);
+    let _ = tokio::fs::remove_dir_all(&staging).await;
     installed.map(|()| paths)
 }
 

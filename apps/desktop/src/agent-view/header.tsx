@@ -64,6 +64,7 @@ import { picksModel } from "@maxhq/shared/agent-view/controls";
 import { nameOf } from "@maxhq/shared/folders/path";
 import { foldedAt, headerNeeds } from "@maxhq/shared/agent-view/header-fit";
 import { agentDevice, canMove, moveBlocked } from "@maxhq/shared/agent-view/move-agent";
+import { pickModel, queuedModel, switchLook } from "@maxhq/shared/agent-view/switching";
 import { accessChip, reachWord, takesAgentAccess } from "@maxhq/shared/agent-access/grant";
 import { AgentMenu } from "./header-menu";
 import { VendorIcon } from "./icons";
@@ -339,9 +340,16 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 							picks
 								? (model, to) =>
 										run(translate("change the model"), () =>
-											source.setModel(agent.id, model, to)
+											pickModel(source, view, agent, model, to)
 										)
 								: undefined
+						}
+						queued={queuedModel(agent)}
+						switching={switchLook(view, agent)}
+						onSwitch={(ask) =>
+							run(translate("switch the agent"), () =>
+								source.switchAgent(agent.id, ask)
+							)
 						}
 					/>
 				) : null}
