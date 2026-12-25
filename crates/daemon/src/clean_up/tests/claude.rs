@@ -4,6 +4,8 @@
 //! Worktrees that Claude Code made for sub-agents: only its own record
 //! proves that, and they come back with their session.
 
+use maxhq_core::names;
+
 use super::*;
 
 const SESSION: &str = "11111111-2222-4333-8444-555555555555";
@@ -71,14 +73,25 @@ impl Bench {
     /// The session as an agent in the main folder that did something at
     /// `last`.
     fn session(&self, activity: Activity, last: Timestamp) {
+        self.session_in(&self.repo.root, SESSION, AgentLink::Live, activity, last);
+    }
+
+    fn session_in(
+        &self,
+        folder: &Path,
+        session: &str,
+        link: AgentLink,
+        activity: Activity,
+        last: Timestamp,
+    ) {
         let hub = &self.clean_up.inner.hub;
         let agent: Agent = serde_json::from_value(serde_json::json!({
-            "id": AgentId::derive("lead"),
-            "workspace": hub.locate_folder(&self.repo.root),
+            "id": names::agent(Vendor::Claude, session),
+            "workspace": hub.locate_folder(folder),
             "vendor": Vendor::Claude,
-            "vendor_session_id": SESSION,
+            "vendor_session_id": session,
             "control": Control::Observed,
-            "link": AgentLink::Live,
+            "link": link,
             "title": "The lead",
             "activity": activity,
             "started_at": 1,
@@ -187,6 +200,74 @@ async fn its_session_has_to_be_quiet() {
     assert_eq!(reasons, [Reason::SessionLately]);
     bench.session(Activity::Idle, Timestamp(1));
     assert_eq!(bench.row(&tree).await.standing, CleanUpStanding::Certain);
+    // A time that's still to come says nothing of when it was at work.
+    let later = SystemTime::now() + Duration::from_secs(400 * DAY);
+    set_modified(&bench.transcripts(1)[0], later).unwrap();
+    assert_eq!(bench.row(&tree).await.standing, CleanUpStanding::Certain);
+    set_modified(&bench.transcripts(1)[1], later).unwrap();
+    assert_eq!(bench.row(&tree).await.reasons, [Reason::NotOurs]);
+}
+
+#[tokio::test]
+async fn one_that_couldnt_come_back_by_itself_waits_for_you() {
+    let bench = Bench::new();
+    let tree = bench.subagent(1);
+    // Another session of yours was in it, and ended.
+    let ended = AgentLink::Down {
+        reason: "exited".into(),
+        since: None,
+    };
+    let idle = Activity::Idle;
+    bench.session_in(&tree, "another", ended, idle, Timestamp(1));
+    let reasons = bench.stays(&tree, CleanUpStanding::Suggested).await;
+    assert_eq!(reasons, [Reason::NotOurs]);
+
+    // MaxHQ hears nothing more of a session you deleted.
+    let bench = Bench::new();
+    let tree = bench.subagent(1);
+    bench.session(Activity::Idle, Timestamp(1));
+    assert_eq!(bench.row(&tree).await.standing, CleanUpStanding::Certain);
+    let lead = names::agent(Vendor::Claude, SESSION);
+    bench.clean_up.inner.hub.hide_deleted([lead]);
+    let reasons = bench.stays(&tree, CleanUpStanding::Suggested).await;
+    assert_eq!(reasons, [Reason::AgentDeleted]);
+}
+
+#[tokio::test]
+async fn the_bell_says_once_why_one_cant_come_back() {
+    let bench = Bench::new();
+    let tree = bench.subagent(1);
+    bench.look().await;
+    assert_eq!(bench.remove(&tree).await, None);
+    let at = Timestamp(Timestamp::now().0 + 1);
+    bench.session(Activity::Busy, at);
+    // Another repository was put there.
+    fs::create_dir_all(tree.join(".git")).unwrap();
+    for _ in 0..3 {
+        bench.clean_up.put_back_used().await;
+    }
+    bench.look().await;
+    bench.clean_up.put_back_used().await;
+    let [line] = &bench.notices()[..] else {
+        panic!("{:?}", bench.notices());
+    };
+    assert!(
+        line.contains("The session that made Task 1 goes on"),
+        "{line}"
+    );
+    let waits = bench.removed()[0].waits.clone().unwrap();
+    assert!(line.contains(&waits) && waits.contains("Something else is at"));
+
+    // Once that's gone, the next look has it tried again. What a build left
+    // there meanwhile is put aside.
+    fs::remove_dir(tree.join(".git")).unwrap();
+    fs::write(tree.join("built.txt"), "x").unwrap();
+    bench.clean_up.put_back_used().await;
+    assert!(!tree.join("1.txt").exists());
+    bench.look().await;
+    bench.clean_up.put_back_used().await;
+    assert!(tree.join("1.txt").exists() && !tree.join("built.txt").exists());
+    assert!(bench.removed().is_empty() && bench.notices()[1].contains("-left now."));
 }
 
 #[tokio::test]

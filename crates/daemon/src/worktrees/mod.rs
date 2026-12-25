@@ -220,6 +220,7 @@ pub async fn make(db: &Db, ask: Ask) -> Result<Made, String> {
         let _ = std::fs::remove_dir(&path);
         return Err(format!("couldn't note the worktree: {err}"));
     }
+    clean_up::start_over(db, &path);
     let git = ours(&root);
     let (base, otherwise) = (start.base.as_deref(), start.otherwise.as_deref());
     let added = guest::add(&git, &path, &branch, base, otherwise);
@@ -287,13 +288,7 @@ pub async fn again(
             ));
         }
     }
-    let aside = put_aside(path)?.map(|aside| {
-        format!(
-            "Something made the worktree's folder again while it was gone. What was in it is in \
-             {} now.",
-            aside.display()
-        )
-    });
+    let aside = make_room(path)?;
     let also = |said: Option<String>| match (said, aside.clone()) {
         (Some(said), Some(aside)) => Some(format!("{said} {aside}")),
         (said, aside) => said.or(aside),
@@ -618,6 +613,19 @@ pub(crate) async fn branch_of(path: &Path) -> Result<Option<String>, String> {
 /// build that still runs does, leaves no `.git` in it.
 pub(crate) fn went(path: &Path) -> bool {
     matches!(there(&path.join(".git")), Ok(false))
+}
+
+/// Makes room at `path` for a worktree that comes back, and says where what was
+/// in the way is now, as a sentence.
+pub(crate) fn make_room(path: &Path) -> Result<Option<String>, String> {
+    let aside = put_aside(path)?;
+    Ok(aside.map(|aside| {
+        format!(
+            "Something made the worktree's folder again while it was gone. What was in it is in \
+             {} now.",
+            aside.display()
+        )
+    }))
 }
 
 /// Puts what's at `path` in the way of a worktree under a name of its own

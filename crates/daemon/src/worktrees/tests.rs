@@ -804,9 +804,14 @@ async fn an_agent_gets_its_own_worktree_back_and_nobody_elses() {
         lock_skills(&first.path);
     };
     mark("the first's\n");
+    let yours = || clean_up::is_yours(&bench.db, &bench.repo.root, &first.path);
+    clean_up::leave(&bench.db, &first.path);
+    assert!(yours());
     assert_eq!(bench.settle(&first, agent("one")).await, Removed::Gone);
-    // Another starts on the same branch, and so in the same folder.
+    // Another starts on the same branch, and so in the same folder. What was
+    // noted of the one before isn't about it.
     let mut second = bench.made(bench.ask("fix")).await;
+    assert!(!yours());
     assert_eq!(second.path, first.path);
     finished(&bench.db, &second.path, &mut second.record);
     let there = again(&bench.db, &first.path, &kept, agent("one")).await;

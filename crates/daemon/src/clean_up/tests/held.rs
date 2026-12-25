@@ -596,6 +596,16 @@ async fn a_repository_whose_config_names_a_hook_is_left_alone() {
     let row = bench.row(&tree).await;
     assert_eq!(row.standing, CleanUpStanding::LookFirst);
     assert!(tree.join("fix.txt").exists() && bench.removed().is_empty());
+    // Any other is told not to, so it's as finished as it was.
+    bench.repo.git(&["config", "maxhq.testgit", "2.55.0"]);
+    let row = bench.row(&tree).await;
+    assert_eq!(row.standing, CleanUpStanding::Certain, "{:?}", row.reasons);
+    assert_eq!(bench.remove(&tree).await, None);
+    // Not when the settings name another program as well.
+    let tree = bench.finished("two");
+    bench.repo.git(&["config", "filter.x.clean", "touch ran"]);
+    let row = bench.row(&tree).await;
+    assert_eq!(row.standing, CleanUpStanding::LookFirst);
 }
 
 #[tokio::test]

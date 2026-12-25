@@ -164,6 +164,9 @@ struct Inner {
     /// Held by the one piece of work that runs.
     turn: Arc<tokio::sync::Mutex<()>>,
     seen: Mutex<Seen>,
+    /// The held worktrees that couldn't come back since the last look. Each
+    /// is tried again after the next.
+    cant_come: Mutex<HashSet<String>>,
     /// Claude Code's config folders in a test. Otherwise they're looked up.
     claude: Option<Vec<PathBuf>>,
     /// Whether anything may go by itself: [`CLEAN_UP_BY_ITSELF`], and always
@@ -242,6 +245,7 @@ impl CleanUp {
                 folders,
                 turn: Arc::default(),
                 seen: Mutex::default(),
+                cant_come: Mutex::default(),
                 claude,
                 by_itself: CLEAN_UP_BY_ITSELF || cfg!(test),
                 counted: Mutex::new(Instant::now()),
@@ -642,6 +646,7 @@ impl CleanUp {
 
     /// Looks at every worktree, one at a time, and shows what it found.
     async fn look(&self) {
+        self.cant_come().clear();
         self.working(Some((CleanUpDoing::Looking, 0, 0)));
         let clean_up = self.clone();
         let started = blocking(move || {
@@ -1134,7 +1139,12 @@ impl CleanUp {
         }
     }
 
-    /// Puts back each worktree whose session did something since it went.
+    fn cant_come(&self) -> MutexGuard<'_, HashSet<String>> {
+        (self.inner.cant_come.lock()).unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Puts back each worktree whose session did something since it went. The
+    /// bell says once why one can't come back.
     async fn put_back_used(&self) {
         let db = &self.inner.rows.0;
         let waits: Vec<_> = (self.inner.rows.removals().unwrap_or_default().into_iter())
@@ -1150,18 +1160,32 @@ impl CleanUp {
                 lead.vendor_session_id.as_ref() == Some(&session)
                     && lead.last_activity_at.max(lead.started_at) > one.at
             });
-            let Some(path) = one.path.filter(|_| used) else {
+            let path = one.path.as_deref().map(PathBuf::from);
+            let Some(path) = path.filter(|_| used && !self.cant_come().contains(&one.id)) else {
                 continue;
             };
-            match hold::put_back(db, &one.id, Path::new(&path)).await {
+            let name = named(&one);
+            match come_back(db, &one.id, &path).await {
                 Ok(None) => info!(
-                    path,
+                    name,
                     "a session goes on, so its sub-agent's worktree is back"
                 ),
                 Ok(Some(said)) => {
-                    self.raise(format!("{path}: {said}"), Timestamp::now());
+                    self.raise(format!("{name}: {said}"), Timestamp::now());
                 }
-                Err(reason) => warn!(reason, path, "a sub-agent's worktree couldn't come back"),
+                Err(reason) => {
+                    self.cant_come().insert(one.id.clone());
+                    if one.waits.as_ref() == Some(&reason) {
+                        continue;
+                    }
+                    let said = format!(
+                        "The session that made {name} goes on, but its worktree couldn't come \
+                         back. {reason} Bring it back in this device's settings, under Finished \
+                         work."
+                    );
+                    self.raise(said, Timestamp::now());
+                    hold::waits(db, &one.id, reason).await;
+                }
             }
         }
     }
@@ -1315,6 +1339,12 @@ pub(crate) fn leave(db: &Db, path: &Path) {
     }
 }
 
+/// Forgets what was noted about the folder at `path`, since a new worktree is
+/// made there.
+pub(crate) fn start_over(db: &Db, path: &Path) {
+    Rows(db.clone()).forget(&plain(path.to_owned()), true);
+}
+
 /// Whether the worktree at `path` of the repository at `repo` may go only when
 /// you say so: you keep it, or you were told that it stays. Not knowing is a
 /// yes.
@@ -1412,17 +1442,33 @@ fn count(n: usize, one: &str, more: &str) -> String {
     }
 }
 
-/// A line that names the worktrees that went by themselves as the list does,
-/// by what a sub-agent was to do in it or by its folder, and says how one comes
-/// back.
+/// Puts the held worktree `id` back at `path`, with room made for it. Gives what
+/// to know about it, or why it couldn't, as sentences.
+async fn come_back(db: &Db, id: &str, path: &Path) -> Result<Option<String>, String> {
+    let mut aside = None;
+    if worktrees::went(path) {
+        let at = path.to_owned();
+        let room = blocking(move || worktrees::make_room(&at)).await;
+        aside = room.and_then(|room| room).map_err(sentence)?;
+    }
+    let said = hold::put_back(db, id, path).await?;
+    let said: Vec<String> = said.into_iter().chain(aside).collect();
+    Ok((!said.is_empty()).then(|| said.join(" ")))
+}
+
+/// What a worktree is called, as the list has it: what a sub-agent was to do in
+/// it, or its folder.
+fn named(one: &CleanedUp) -> String {
+    let path = one.path.as_deref().map(Path::new);
+    let folder = path.and_then(Path::file_name).unwrap_or_default();
+    (one.title.clone()).unwrap_or_else(|| folder.to_string_lossy().into_owned())
+}
+
+/// A line that names the worktrees that went by themselves, and says how one
+/// comes back.
 fn went_words(went: &[CleanedUp], days: Option<u16>) -> String {
-    let name = |one: &CleanedUp| {
-        let path = one.path.as_deref().map(Path::new);
-        let name = path.and_then(Path::file_name).unwrap_or_default();
-        (one.title.clone()).unwrap_or_else(|| name.to_string_lossy().into_owned())
-    };
-    let named: Vec<String> = went.iter().take(MAX_CLEAN_UP_NAMES).map(name).collect();
-    let more = match went.len() - named.len() {
+    let names: Vec<String> = went.iter().take(MAX_CLEAN_UP_NAMES).map(named).collect();
+    let more = match went.len() - names.len() {
         0 => String::new(),
         more => format!(" and {more} more"),
     };
@@ -1440,7 +1486,7 @@ fn went_words(went: &[CleanedUp], days: Option<u16>) -> String {
         "Removed {}: {}{more}. MaxHQ keeps {them} whole{}{size}. Bring {one} back in this \
          device's settings, under Finished work.",
         count(went.len(), "finished worktree", "finished worktrees"),
-        named.join(", "),
+        names.join(", "),
         days.unwrap_or_default(),
     )
 }

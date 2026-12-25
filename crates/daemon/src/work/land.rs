@@ -40,7 +40,7 @@ use super::{large, reason, ENV, LARGE, PACK, ROOM};
 use crate::changes::git::{Git, Scratch};
 use crate::changes::inside;
 use crate::changes::snapshot::{read_still, Difference, Name, State};
-use crate::clean_up::hold;
+use crate::clean_up::{self, hold};
 use crate::db::Db;
 use crate::guest::worktree::{self, check_name, WORKTREES};
 use crate::worktrees::{self, Came, LandedBranch, Record, Tree};
@@ -605,6 +605,7 @@ pub(super) async fn land(
         let _ = std::fs::remove_dir(&path);
         return Err(format!("couldn't note the worktree: {err}"));
     }
+    clean_up::start_over(db, &path);
     let root = unpacked.root.clone();
     let renamed = unpacked.chosen.renamed;
     let (from, wanted, to) = (staged.to_owned(), pack.clone(), path.clone());
