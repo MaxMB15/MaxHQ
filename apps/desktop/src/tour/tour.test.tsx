@@ -23,6 +23,7 @@ import { TOUR_MARKS, type TourMark } from "@maxhq/shared/tour/marks";
 import type { TourId } from "@maxhq/shared/tour/tour";
 import { createUiStore } from "@maxhq/shared/ui/store";
 
+import { SETTLE_MS } from "./hand-over";
 import { marked } from "./mark";
 import { startTour, tourPrefsOf, toursOf } from "./store";
 
@@ -55,6 +56,12 @@ const open = async (options: MockOptions = {}) => {
 const card = () => screen.getByRole("region", { name: /^Tour: / });
 const button = (name: string | RegExp) => within(card()).getByRole("button", { name });
 const says = (title: string) => within(card()).findByRole("heading", { name: title });
+
+/** Waits until what the tour gave the focus takes your keys. */
+const settled = () => {
+	const from = Date.now();
+	return waitFor(() => expect(Date.now() - from).toBeGreaterThan(SETTLE_MS));
+};
 
 /** Waits for the step `title` with its control lit, and gives the control. */
 const lit = async (title: string, mark: TourMark): Promise<HTMLElement> => {
@@ -119,6 +126,7 @@ describe("the first tour", () => {
 		const box = await lit(title, "dispatcher");
 		const field = within(box).getByRole("textbox", { name: "Ask the dispatcher" });
 		await waitFor(() => expect(field.textContent).toMatch(new RegExp(`^${start}`)));
+		await settled();
 		fireEvent.keyDown(field, { key: "Enter", code: "Enter" });
 		return box;
 	};
@@ -216,7 +224,10 @@ describe("the first tour", () => {
 		const field = within(box).getByRole("textbox", { name: "Ask the dispatcher" });
 		await waitFor(() => expect(field).toHaveFocus());
 		fireEvent.keyDown(field, { key: "Enter", repeat: true });
+		// Nor a quick second one, which was never for the box.
+		fireEvent.keyDown(field, { key: "Enter" });
 		expect(field.textContent).toMatch(/^What did my agent/);
+		await settled();
 		fireEvent.keyDown(field, { key: "Enter" });
 		await says("That's a small chat");
 	});
@@ -389,6 +400,18 @@ describe("a tour in the window", () => {
 		act(() => services.ui.getState().setMode("devices"));
 		fireEvent.click(await within(card()).findByRole("button", { name: "Take me there" }));
 		await lit("Open New agent", "new-agent");
+	});
+
+	it("keeps a quick second Return from the control it gives the focus", async () => {
+		await open({ scenario: "first_run" });
+		act(() => (document.activeElement as HTMLElement | null)?.blur());
+		act(() => startTour(services, "start-agent"));
+		const control = await lit("Open New agent", "new-agent");
+		await waitFor(() => expect(control).toHaveFocus());
+		// Not prevented, the key would press the button.
+		expect(fireEvent.keyDown(control, { key: "Enter" })).toBe(false);
+		await settled();
+		expect(fireEvent.keyDown(control, { key: "Enter" })).toBe(true);
 	});
 
 	it("is a stop for F6, and Esc goes back to the control", async () => {

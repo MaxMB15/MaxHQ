@@ -11,8 +11,7 @@
 // By keyboard a step is done with the control's own key, which the card
 // names. F6 goes to the card, Esc back to the control, and a step you
 // started from the card hands its control the focus. What asks for a yes
-// doesn't get it that way, since Return would then give one, and holding
-// Return on the card counts once.
+// doesn't get it that way, since Return would then give one.
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -30,6 +29,7 @@ import { t as translate, useI18n } from "@maxhq/shared/i18n";
 import type { TourMark } from "@maxhq/shared/tour/marks";
 import { TOUR_TITLE, type TourAct, type TourKey, type TourLook } from "@maxhq/shared/tour/tour";
 
+import { handedOver, useOnePress } from "./hand-over";
 import { DIALOG, marked, TOUR_CARD } from "./mark";
 import { type CardPlace, type CardSide, placeCard } from "./place";
 import { type TourCard, toursOf, useTour } from "./store";
@@ -278,6 +278,7 @@ const Card = ({ card }: { card: TourCard }) => {
 		if (!inCard.current && !focusNowhere()) return;
 		const asks = look.mark !== undefined && ASKS.has(look.mark);
 		if (asks || !focusControl(look)) box.current?.focus();
+		else handedOver();
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- once for each step, not for each word
 	}, [step]);
 
@@ -375,21 +376,7 @@ export const TourHost = () => {
 		};
 	}, [running, services, tours]);
 
-	// Held down, a Return that began on the card would go on in whatever the
-	// next step or the tour's end gives the focus, such as a box with a request.
-	useEffect(() => {
-		let onCard = false;
-		const onKey = (e: KeyboardEvent) => {
-			if (e.key !== "Enter") return;
-			if (!e.repeat) onCard = document.activeElement?.closest(`[${TOUR_CARD}]`) != null;
-			else if (onCard) {
-				e.preventDefault();
-				e.stopImmediatePropagation();
-			}
-		};
-		window.addEventListener("keydown", onKey, true);
-		return () => window.removeEventListener("keydown", onKey, true);
-	}, []);
+	useOnePress();
 
 	// The form reads its draft as it opens, whichever way you opened it.
 	useEffect(

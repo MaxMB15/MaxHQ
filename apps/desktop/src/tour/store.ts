@@ -56,6 +56,7 @@ import { t } from "@maxhq/shared/i18n";
 import { all, type ViewState } from "@maxhq/shared/view/replica";
 import { needsYou } from "@maxhq/shared/view/select";
 
+import { handedOver } from "./hand-over";
 import { DIALOG, fieldsInReach, marked, reachable, sidebarFoot } from "./mark";
 
 /** What the card and the light around the control show. */
@@ -235,6 +236,7 @@ const createTours = (services: Services): Tours => {
 		filled.add(text);
 		setDraft(flow, text);
 		focusDispatcher();
+		handedOver();
 	};
 
 	const look = () => {
@@ -264,6 +266,7 @@ const createTours = (services: Services): Tours => {
 		if (filled.has(flow.store.getState().text)) setDraft(flow, "");
 		filled.clear();
 		focusActivePane(services);
+		handedOver();
 	};
 
 	const go = (place: TourPlace) => {
@@ -302,6 +305,7 @@ const createTours = (services: Services): Tours => {
 		const step = run && currentStep(run);
 		if (!step) return;
 		go(card?.look.at ?? step.at);
+		handedOver();
 		const mark = card?.look.mark;
 		// Once it has drawn.
 		setTimeout(() => {
