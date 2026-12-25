@@ -1602,11 +1602,14 @@ const ComposerBody = ({
 						/>
 					)}
 					{turn === "prompt" && (
-						<div className="flex h-[30px] items-center gap-2 border-b border-secondary px-3 text-[11.5px] text-muted-foreground">
+						<div
+							data-prompt-strip=""
+							className="flex h-[30px] items-center gap-2 border-b border-secondary px-3 text-[11.5px] text-muted-foreground"
+						>
 							<Clock aria-hidden className="size-3 shrink-0" strokeWidth={2.2} />
 							<button
 								type="button"
-								className="shrink-0 cursor-pointer rounded-[4px] font-medium text-prompt-question-text outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+								className="hit shrink-0 cursor-pointer rounded-[4px] font-medium text-prompt-question-text outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
 								onClick={() =>
 									askForRequest(
 										agent.id,

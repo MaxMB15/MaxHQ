@@ -48,7 +48,7 @@ export const ChangesChip = ({
 			aria-keyshortcuts={ariaKeys(SHORTCUTS.changes)}
 			title={`${label} ${keyHint(SHORTCUTS.changes)}`}
 			onClick={() => panesOf(services).openChanges(agent)}
-			className="inline-flex shrink-0 items-center gap-[5px] tabular-nums hover:text-foreground"
+			className="hit inline-flex shrink-0 items-center gap-[5px] tabular-nums hover:text-foreground"
 		>
 			<FileDiff size={12} strokeWidth={2} aria-hidden className="shrink-0" />
 			{folded ? formatNumber(files) : filesText(files)}

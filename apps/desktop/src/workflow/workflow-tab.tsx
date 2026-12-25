@@ -404,7 +404,7 @@ export const NodeRow = memo(
 					<Popover open={open} onOpenChange={setOpen}>
 						<PopoverTrigger
 							aria-label={t("More about {{label}}", { label: shape.label })}
-							className="grid size-5 shrink-0 place-items-center rounded-[5px] text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-border hover:text-foreground focus-visible:opacity-100 data-popup-open:opacity-100"
+							className="hit grid size-5 shrink-0 place-items-center rounded-[5px] text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-border hover:text-foreground focus-visible:opacity-100 data-popup-open:opacity-100"
 						>
 							<Ellipsis aria-hidden size={12} strokeWidth={2.2} />
 						</PopoverTrigger>

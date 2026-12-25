@@ -4,13 +4,15 @@
 // The Automations under an agent's header: the scheduled tasks that send this
 // agent their prompt, each with when it runs next, a switch that pauses it and
 // Run now. It shows only when a task targets the agent. A task's name opens it
-// in the editor.
+// in the editor. In a low pane they fold to one line, which a click opens.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { useEffect, useState } from "react";
 
 import { useSteadyView } from "@/app/services";
+import { CutText } from "@/components/ui/cut-text";
+import { LowFold } from "@/components/ui/low-fold";
 import { Switch } from "@/components/ui/switch";
 import type { Agent } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -55,16 +57,19 @@ const Automation = ({
 	return (
 		<li className="flex flex-col gap-0.5">
 			<div className="flex items-center gap-2.5">
-				<span className="min-w-0 flex-1 truncate">
+				<span className="flex min-w-0 flex-1 items-center gap-1">
 					<button
 						type="button"
-						title={t("Edit task")}
 						onClick={() => onEdit({ task, home })}
-						className="rounded-[3px] text-foreground hover:underline"
+						className="h-[22px] min-w-0 rounded-[3px] text-foreground hover:underline"
 					>
-						{task.name}
-					</button>{" "}
-					{triggerLine(task.trigger, localZone())}. {nextRunLine(task, now)}
+						<CutText text={task.name} />
+					</button>
+					{/* When it runs gives way before what it's called. */}
+					<CutText
+						text={`${triggerLine(task.trigger, localZone())}. ${nextRunLine(task, now)}`}
+						className="shrink-[1000]"
+					/>
 				</span>
 				<button
 					type="button"
@@ -108,16 +113,18 @@ export const Automations = ({ agent }: { agent: Agent }) => {
 	return (
 		<section
 			aria-label={t("Automations")}
-			className="flex flex-col gap-1 pr-3 pb-2 pl-3.5 text-[11.5px] text-muted-foreground"
+			className="flex flex-col gap-1 pr-3 pb-2 pl-3.5 text-[11.5px] text-muted-foreground low:pb-1"
 		>
-			<h3 className="text-[11px] font-[650] tracking-[0.04em] uppercase">
+			<h3 className="text-[11px] font-[650] tracking-[0.04em] uppercase low:hidden">
 				{t("Automations")}
 			</h3>
-			<ul className="flex flex-col gap-1">
-				{homed.map((h) => (
-					<Automation key={h.task.id} homed={h} onEdit={setEditing} />
-				))}
-			</ul>
+			<LowFold label={t("Automations")} count={homed.length}>
+				<ul className="flex flex-col gap-1">
+					{homed.map((h) => (
+						<Automation key={h.task.id} homed={h} onEdit={setEditing} />
+					))}
+				</ul>
+			</LowFold>
 			<TaskEditor editing={editing} onClose={() => setEditing(null)} />
 		</section>
 	);

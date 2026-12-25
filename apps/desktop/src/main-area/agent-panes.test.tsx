@@ -17,12 +17,12 @@ import { HIDDEN_LINGER_MS } from "@maxhq/shared/data/shown-lately";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import { NOW } from "@maxhq/shared/test/build";
 import { createUiStore } from "@maxhq/shared/ui/store";
-import { revealTab } from "@/layout/tab-strip";
+import { keepTabInSight } from "@/layout/tab-strip";
 
 // The real helper, watched to see which tab each pane asks to show.
 vi.mock("@/layout/tab-strip", async (original) => {
 	const real = await original<typeof import("@/layout/tab-strip")>();
-	return { revealTab: vi.fn(real.revealTab) };
+	return { keepTabInSight: vi.fn(real.keepTabInSight) };
 });
 
 const renderApp = (source = mockSource({ now: () => NOW, tick: false })) => {
@@ -457,13 +457,13 @@ describe("the tab strip", () => {
 		renderApp();
 		fireEvent.click(await row(/M1 observe milestone/));
 		fireEvent.click(await row(/Release checklist/));
-		const shown = vi.mocked(revealTab).mock.lastCall![0];
+		const shown = vi.mocked(keepTabInSight).mock.lastCall![0];
 		expect(shown.closest(".dv-tabs-container > .dv-tab")).toBe(
 			screen.getByRole("tab", { name: "Release checklist" })
 		);
 
 		fireEvent.click(await row(/M1 observe milestone/));
-		expect(vi.mocked(revealTab).mock.lastCall![0].closest(".dv-tab")).toBe(
+		expect(vi.mocked(keepTabInSight).mock.lastCall![0].closest(".dv-tab")).toBe(
 			screen.getByRole("tab", { name: "M1 observe milestone" })
 		);
 	});

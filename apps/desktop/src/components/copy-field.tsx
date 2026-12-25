@@ -39,7 +39,7 @@ export const CopyIcon = ({
 				title={said}
 				onClick={() => copy(text)}
 				className={cn(
-					"inline-grid size-[22px] shrink-0 place-items-center rounded-[5px] align-middle text-muted-foreground hover:bg-accent hover:text-foreground",
+					"hit inline-grid size-[22px] shrink-0 place-items-center rounded-[5px] align-middle text-muted-foreground hover:bg-accent hover:text-foreground",
 					state === "copied" && "text-status-ready-text",
 					className
 				)}

@@ -660,7 +660,7 @@ describe("a narrow header", () => {
 	});
 
 	it("folds them to icons and keeps their names in tooltips", async () => {
-		reportWidth(400);
+		reportWidth(450);
 		showHeader(fakeSource());
 		expect(await screen.findByText("Open in Cursor")).toHaveClass("sr-only");
 		const folder = screen.getByText("comet");
@@ -668,6 +668,15 @@ describe("a narrow header", () => {
 		expect(folder.parentElement).toHaveAttribute("title", "/Users/someone/code/comet");
 		expect(place()).not.toHaveTextContent("Mac");
 		expect(place()).toHaveAttribute("title", expect.stringContaining("Mac"));
+	});
+
+	it("drops the icons where there's no room for them, and keeps the More menu", async () => {
+		reportWidth(400);
+		showHeader(fakeSource());
+		expect(await screen.findByRole("button", { name: "More" })).toBeInTheDocument();
+		expect(screen.queryByText("Open in Cursor")).not.toBeInTheDocument();
+		expect(screen.queryByText("comet")).not.toBeInTheDocument();
+		expect(place()).toBeInTheDocument();
 	});
 });
 

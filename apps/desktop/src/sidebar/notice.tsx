@@ -23,7 +23,7 @@ import {
 import { noticesOf, useNotices } from "./notices";
 
 const DISMISS =
-	"grid size-[18px] shrink-0 cursor-pointer place-items-center rounded-[5px] text-muted-foreground hover:bg-border hover:text-foreground";
+	"hit grid size-[18px] shrink-0 cursor-pointer place-items-center rounded-[5px] text-muted-foreground hover:bg-border hover:text-foreground";
 
 /** The failures, the worktrees that stayed and the notice, each hidden when there's none. */
 export const InboxNotice = () => {
