@@ -84,7 +84,7 @@ export const Shell = () => {
 				<SubAgents />
 				<main
 					aria-label={mode === "projects" ? t("Agent") : t("Device")}
-					className="min-w-0 flex-1 bg-canvas"
+					className="min-w-0 flex-[1_1_480px] bg-canvas"
 				>
 					<ErrorBoundary part="main area">
 						<MainArea />

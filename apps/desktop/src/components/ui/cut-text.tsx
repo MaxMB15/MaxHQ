@@ -9,7 +9,7 @@
 //
 // One `CutTextHost` in the window shows a text whole on hover, and on focus of
 // the control it's in, while it's cut. It does so for every element with the
-// `truncate` class, so nothing in the app is cut with no way to read it, and a
+// `truncate` class or a `line-clamp-` one, so nothing in the app is cut with no way to read it, and a
 // list of a hundred rows costs no more than its text. One with a `title`, or
 // in something with one, is left to that.
 
@@ -63,14 +63,16 @@ export const CutText = ({
 	);
 };
 
-const CUT = "[data-cut-text], .truncate";
+const CLAMPED = '[class*="line-clamp-"]';
+const CUT = `[data-cut-text], .truncate, ${CLAMPED}`;
 
 const wholeOf = (el: HTMLElement): string => el.dataset.cutText ?? el.textContent.trim();
 
 // Whether hovering it tells more than what shows.
 const isCut = (el: HTMLElement): boolean =>
 	(el.dataset.cutText !== undefined && el.dataset.cutText !== el.textContent) ||
-	([el, ...el.children].some((part) => part.scrollWidth > part.clientWidth + 1) &&
+	(([el, ...el.children].some((part) => part.scrollWidth > part.clientWidth + 1) ||
+		(el.matches(CLAMPED) && el.scrollHeight > el.clientHeight + 1)) &&
 		el.closest("[title]") === null);
 
 // The cut text the pointer is on, or the first one in what has the focus.
