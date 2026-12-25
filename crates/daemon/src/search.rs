@@ -315,7 +315,12 @@ impl Index {
         agents: &HashSet<AgentId>,
         stop: &AtomicBool,
     ) -> rusqlite::Result<ConversationSearch> {
-        look(&self.reader()?, query, agents, stop)
+        let conn = self.reader()?;
+        // Messages change and go while it looks, so all of it reads the index
+        // as it was at one moment. Otherwise one that matched may be gone
+        // once its text is read.
+        let moment = conn.unchecked_transaction()?;
+        look(&moment, query, agents, stop)
     }
 }
 
@@ -369,8 +374,11 @@ fn look(
         let Some(agent) = talks.get(&row.get(1)?) else {
             continue;
         };
-        let folded = conversation_find::fold(row.get_ref(3)?.as_str()?);
-        if let Some(fit) = query.fit(&folded) {
+        // One that can't be read, as in a damaged file, leaves out only itself.
+        let Ok(text) = row.get_ref(3)?.as_str() else {
+            continue;
+        };
+        if let Some(fit) = query.fit(&conversation_find::fold(text)) {
             matches.push(Match {
                 fit,
                 at: row.get(2)?,
@@ -982,6 +990,47 @@ mod tests {
         let found = bench.index.search(&query, &agents, &stop).unwrap();
         assert!(found.replaced);
         assert!(found.hits.is_empty());
+    }
+
+    #[test]
+    fn a_message_that_changes_while_it_looks_doesnt_stop_a_search() {
+        let bench = Bench::new();
+        let a = agent("a");
+        // Every message is replaced with its next text, all in one go.
+        for round in 0..200 {
+            let said = (1..=50).map(|n| reply(&format!("i{n}"), n, &format!("the login, {round}")));
+            bench.index.put(a, lines(&said.collect::<Vec<_>>()));
+        }
+        let index = bench.index.clone();
+        let writing = thread::spawn(move || futures::executor::block_on(index.flushed()));
+        let (query, agents) = (Query::read("login").unwrap(), HashSet::from([a]));
+        let stop = AtomicBool::new(false);
+        let mut found = Vec::new();
+        while !writing.is_finished() {
+            found.push(bench.index.search(&query, &agents, &stop).unwrap());
+        }
+        // At any moment it holds either nothing yet or all of them.
+        let seen: HashSet<usize> = found.iter().map(|found| found.hits.len()).collect();
+        assert!(
+            seen.is_subset(&HashSet::from([0, MAX_HITS_PER_AGENT])),
+            "{seen:?}"
+        );
+        assert!(
+            seen.contains(&MAX_HITS_PER_AGENT),
+            "it never looked in time"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_message_that_cant_be_read_leaves_out_only_itself() {
+        let bench = Bench::new();
+        let said = [reply("one", 1, "the login"), reply("two", 2, "a login")];
+        bench.index.put(agent("a"), lines(&said));
+        bench.index.flushed().await;
+        let conn = Connection::open(bench.dir.path().join(FILE)).unwrap();
+        conn.execute("UPDATE said SET text = x'ff' WHERE item = 'one'", [])
+            .unwrap();
+        assert_eq!(bench.items("login", &["a"]).await, ["two"]);
     }
 
     #[tokio::test]
