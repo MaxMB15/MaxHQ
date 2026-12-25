@@ -13,6 +13,7 @@ import {
 	formatContext,
 	formatDollars,
 	formatDuration,
+	formatLength,
 	formatWhen,
 	isClipped,
 	listInWords,
@@ -20,6 +21,15 @@ import {
 	sentence,
 	tryText,
 } from "./format";
+
+describe("formatLength", () => {
+	it("writes a video's length as a player does", () => {
+		expect(formatLength(400)).toBe("0:00");
+		expect(formatLength(42_300)).toBe("0:42");
+		expect(formatLength(725_000)).toBe("12:05");
+		expect(formatLength(3_729_000)).toBe("1:02:09");
+	});
+});
 
 describe("format", () => {
 	afterEach(() => setLanguageChoice("en"));

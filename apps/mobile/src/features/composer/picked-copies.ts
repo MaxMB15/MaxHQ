@@ -43,3 +43,21 @@ export const discarder = (
 		remove(path);
 	};
 };
+
+// The longest name a copy gets, well under what a file system takes, so a
+// few letters more on the device still fit.
+const LONGEST = 120;
+
+/**
+ * The name a picker's copy gets so its upload arrives as `name`: the same
+ * but for what no file name or URL holds as is, and cut before its
+ * extension when it's long.
+ */
+export const copyName = (name: string): string => {
+	const safe = name.replace(/[\p{Cc}/\\:#%?]/gu, "_").replace(/^\.+/, "");
+	if (safe === "") return "file";
+	if (safe.length <= LONGEST) return safe;
+	const dot = safe.lastIndexOf(".");
+	const extension = dot > 0 && safe.length - dot <= 12 ? safe.slice(dot) : "";
+	return `${safe.slice(0, LONGEST - extension.length)}${extension}`;
+};

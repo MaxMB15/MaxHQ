@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { discarder, ownCopy } from "./picked-copies";
+import { copyName, discarder, ownCopy } from "./picked-copies";
 
 const CACHE = "/var/mobile/Containers/Data/Application/APP/Library/Caches";
 
@@ -59,5 +59,28 @@ describe("discarder", () => {
 		};
 		expect(discarder("/var/mobile/Media/DCIM/IMG_0001.HEIC", CACHE, remove)).toBeUndefined();
 		expect(discarder(null, CACHE, remove)).toBeUndefined();
+	});
+});
+
+describe("copyName", () => {
+	it("keeps the name a file has", () => {
+		expect(copyName("RPReplay_Final1734000000.MP4")).toBe("RPReplay_Final1734000000.MP4");
+		expect(copyName("Schermopname 24-12 om 21.05 (é).mov")).toBe(
+			"Schermopname 24-12 om 21.05 (é).mov"
+		);
+	});
+
+	it("takes out what a path or a URL reads as something else", () => {
+		expect(copyName("a/b\\c:d#e%f?g\n.mov")).toBe("a_b_c_d_e_f_g_.mov");
+		expect(copyName("../.hidden")).toBe("_.hidden");
+		expect(copyName("...")).toBe("file");
+		expect(copyName("")).toBe("file");
+	});
+
+	it("cuts a long name before its extension", () => {
+		const cut = copyName(`${"x".repeat(300)}.mov`);
+		expect(cut).toHaveLength(120);
+		expect(cut.endsWith("x.mov")).toBe(true);
+		expect(copyName("y".repeat(300))).toHaveLength(120);
 	});
 });

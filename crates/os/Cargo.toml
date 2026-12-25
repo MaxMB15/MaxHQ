@@ -21,8 +21,10 @@ tracing.workspace = true
 libc.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 
-# The flag that keeps a folder out of backups.
+# ImageIO, which decodes HEIC pictures, and the flag that keeps a folder out
+# of backups.
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
+core-foundation.workspace = true
 objc2-core-foundation = { workspace = true, features = [
     "std",
     "CFError",
@@ -30,10 +32,6 @@ objc2-core-foundation = { workspace = true, features = [
     "CFString",
     "CFURL",
 ] }
-
-# ImageIO, which decodes HEIC pictures.
-[target.'cfg(target_os = "macos")'.dependencies]
-core-foundation.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 dbus = { workspace = true, optional = true }

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! HEIC photos turned into JPEGs on a Mac before they upload to a device
-//! whose `maxd` can't read them. Only a Mac decodes HEIC, through ImageIO,
-//! so a Linux or Windows `maxd` would hand its agents a picture none of
-//! them reads. The JPEG keeps the way the camera held the photo and drops
-//! what the camera noted, such as where it was. A switch in the Mac app's
-//! settings turns it off, and then the photo goes as it is.
+//! HEIC photos turned into JPEGs before they upload to a device whose `maxd`
+//! can't read them. Only a Mac and an iPhone decode HEIC, through ImageIO, so
+//! a Linux or Windows `maxd` would hand its agents a picture none of them
+//! reads. The JPEG keeps the way the camera held the photo and drops what the
+//! camera noted, such as where it was. A switch in the Mac app's settings
+//! turns it off, and then the photo goes as it is. The iPhone has no switch:
+//! its photo library gives each photo as it's kept, HEIC for most, and all of
+//! them go as JPEGs, to a Mac too.
 
 use std::fs::File;
 use std::io::Read;
@@ -47,14 +49,16 @@ pub fn set_enabled(registry: &Registry, on: bool) -> Result<(), RegistryError> {
 }
 
 /// Whether HEIC photos going to `target` on a device that runs `os` go as
-/// JPEGs: only from a Mac with the switch on, to a device known not to be
-/// a Mac, and only into a staging folder. A skill keeps its files as they
-/// are.
+/// JPEGs: always from an iPhone, and from a Mac only with the switch on, to a
+/// device known not to be a Mac. Only into a staging folder: a skill keeps
+/// its files as they are.
 pub fn wanted(on: bool, os: Option<&str>, target: &UploadTarget) -> bool {
-    cfg!(target_os = "macos")
-        && on
-        && os.is_some_and(|os| os != "macos")
-        && !matches!(target, UploadTarget::SkillStore { .. })
+    let from_here = if cfg!(target_os = "ios") {
+        true
+    } else {
+        cfg!(target_os = "macos") && on && os.is_some_and(|os| os != "macos")
+    };
+    from_here && !matches!(target, UploadTarget::SkillStore { .. })
 }
 
 /// The HEIC or HEIF photo in `bytes` as a JPEG, with `name` ending in

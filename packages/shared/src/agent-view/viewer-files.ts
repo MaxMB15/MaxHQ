@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // The files that open in MaxHQ's own file viewer rather than an editor:
-// Markdown, pictures, PDFs, 3D models, tables, Office documents, and code
-// and plain text, which the viewer shows read-only with the editor one
+// Markdown, pictures, videos, PDFs, 3D models, tables, Office documents, and
+// code and plain text, which the viewer shows read-only with the editor one
 // click away. The bytes come through the media cache, so the cache on each
 // client keeps every extension here (crates/client/src/media.rs). STEP and
 // other CAD formats stay out, since reading them takes code the app can't
@@ -14,12 +14,14 @@
 import { t } from "../i18n";
 import { nameOf } from "../folders/path";
 
-import { type AgentId, SHOW_ANYWAY_SINCE } from "../bindings";
+import { type AgentId, type AttachmentKind, SHOW_ANYWAY_SINCE } from "../bindings";
 import type { ViewState } from "../view/replica";
 import { deviceName, linkForDevice } from "../view/select";
+import { FULL_LIMIT } from "./media";
 
 /** What kind of viewer file a path names. */
-export type ViewerKind = "markdown" | "image" | "pdf" | "model" | "table" | "office" | "code";
+export type ViewerKind =
+	"markdown" | "image" | "video" | "pdf" | "model" | "table" | "office" | "code";
 
 const KINDS: Readonly<Record<ViewerKind, readonly string[]>> = {
 	markdown: ["md", "markdown"],
@@ -38,6 +40,8 @@ const KINDS: Readonly<Record<ViewerKind, readonly string[]>> = {
 		"tiff",
 		"webp",
 	],
+	// What the media cache keeps of videos. AVI and MKV don't play in a web view.
+	video: ["m4v", "mov", "mp4", "ogv", "webm"],
 	pdf: ["pdf"],
 	model: ["glb", "gltf", "stl", "obj", "3mf"],
 	table: ["csv", "tsv"],
@@ -116,15 +120,26 @@ export const extensionOf = (path: string): string => {
 export const viewerKind = (path: string): ViewerKind | null =>
 	BY_EXTENSION.get(extensionOf(path)) ?? null;
 
+/**
+ * Whether an attachment is a video MaxHQ plays. Its name tells, since maxd
+ * hands agents a video by its path, as it does any other file.
+ */
+export const isVideo = (file: {
+	readonly name: string;
+	readonly kind: AttachmentKind | "missing";
+}): boolean => file.kind === "file" && viewerKind(file.name) === "video";
+
 /** The largest file the viewer opens. A larger one opens in the editor. */
 export const VIEWER_LIMIT = 256 * 1024 * 1024;
 
 /** The largest code or text file the viewer shows. A larger one opens in the editor. */
 export const CODE_LIMIT = 4 * 1024 * 1024;
 
-/** The most bytes the viewer fetches for a file at `path`. */
-export const viewerLimit = (path: string): number =>
-	viewerKind(path) === "code" ? CODE_LIMIT : VIEWER_LIMIT;
+/** The most bytes the viewer fetches for a file at `path`. A video plays from the disk, so its size matters less. */
+export const viewerLimit = (path: string): number => {
+	const kind = viewerKind(path);
+	return kind === "code" ? CODE_LIMIT : kind === "video" ? FULL_LIMIT : VIEWER_LIMIT;
+};
 
 /** The first line a unified diff changes in the new file, if it says. */
 export const editLine = (patch: string | null): number | undefined => {

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Lines } from "@maxhq/shared/agent-view/highlight";
 import { FULL_LIMIT } from "@maxhq/shared/agent-view/media";
+import { CODE_LIMIT, VIEWER_LIMIT } from "@maxhq/shared/agent-view/viewer-files";
 import type { AgentId } from "@maxhq/shared/bindings";
 
 import { type PhoneOs, rulesFor } from "../../platform";
@@ -21,10 +22,12 @@ import {
 	mimeOf,
 	noteInPlace,
 	noViewNote,
+	phoneLimit,
 	saveText,
 	scrollTo,
 	shownLine,
 	shownTokens,
+	videoSource,
 	widestLine,
 } from "./file";
 
@@ -43,6 +46,8 @@ describe("lookOf", () => {
 		["shots/home.png", "ios", "image"],
 		["shots/home.JPG", "android", "image"],
 		["art/logo.svg", "ios", "text"],
+		["shots/flow.mov", "ios", "video"],
+		["shots/flow.MP4", "android", "video"],
 		["specs/report.pdf", "ios", "pdf"],
 		["specs/report.pdf", "android", "pdf"],
 		["models/part.glb", "ios", "none"],
@@ -50,6 +55,23 @@ describe("lookOf", () => {
 		["bin/tool", "ios", "none"],
 	])("draws %s on %s as %s", (path, os, look) => {
 		expect(lookOf(path, rulesFor(os).opensPdf)).toBe(look);
+	});
+});
+
+describe("a video", () => {
+	it("over what the phone opens on its own waits for Show anyway", () => {
+		expect(phoneLimit("shots/flow.mov")).toBe(VIEWER_LIMIT);
+		expect(phoneLimit("src/main.rs")).toBe(CODE_LIMIT);
+	});
+
+	it("opens as a page of its own on iOS, and in one made for it on Android", () => {
+		const url = "file:///data/cache/media/ab%20c.mov";
+		expect(videoSource(url, "ios")).toEqual({ uri: url });
+		const page = videoSource(`${url}?a&"b`, "android");
+		if (!("html" in page)) throw new Error("no page");
+		expect(page.baseUrl).toBe("file:///");
+		expect(page.html).toContain(`src="${url}?a&amp;&quot;b"`);
+		expect(page.html).toContain("controls");
 	});
 });
 
@@ -263,6 +285,8 @@ describe("mimeOf", () => {
 		["specs/report.pdf", "application/pdf"],
 		["src/main.rs", "text/plain"],
 		["data/rows.csv", "text/csv"],
+		["shots/flow.mov", "video/quicktime"],
+		["shots/flow.mp4", "video/mp4"],
 		[
 			"decks/plan.pptx",
 			"application/vnd.openxmlformats-officedocument.presentationml.presentation",

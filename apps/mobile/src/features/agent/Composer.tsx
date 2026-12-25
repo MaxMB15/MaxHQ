@@ -71,7 +71,7 @@ import { color, font, size, TOUCH } from "../../theme";
 import { Button } from "../../ui/Button";
 import { choose } from "../../ui/choose";
 import { CircleStop, Paperclip } from "../../ui/glyphs";
-import { pickFiles, type PickFrom } from "../composer/attach";
+import { type Picked, pickFiles, type PickFrom } from "../composer/attach";
 import { AttachStrip } from "../composer/AttachStrip";
 import { type Box, boxOf } from "../composer/box";
 import { ControlConfirm } from "../composer/ControlConfirm";
@@ -137,8 +137,8 @@ const savedDraft = (box: Box, agent: AgentId): PhoneDraft => {
  * you type, a second button beside it steers or queues, whichever the send
  * button doesn't, while a turn runs, and skips the prompt while one waits,
  * and Stop moves beside the paperclip.
- * The paperclip adds photos and files, which show in a strip above the
- * words, and `@`, `#` and `$` put in pills as the desktop's box does. `/`
+ * The paperclip adds photos, videos and files, which show in a strip above
+ * the words, and `@`, `#` and `$` put in pills as the desktop's box does. `/`
  * as the first word lists the agent's own commands; `/model`, `/effort`
  * and `/permissions` open the pages More opens, and `/clear` or `/new`
  * opens New agent. What
@@ -174,7 +174,7 @@ export const Composer = ({
 	const lets = useLetsPhone(home);
 	const holder: PillHolder = { agent: agent.id, device: home, lets };
 	const box = useMemo(() => boxOf(source, agent.id, on), [agent.id, on, source]);
-	const { staging, gitPills } = box;
+	const { staging, gitPills, picking } = box;
 	// What you wrote while the app ran, or else what the phone saved before.
 	const [first] = useState(
 		() => keptValue<PhoneDraft | null>(draftKey(agent.id), null) ?? savedDraft(box, agent.id)
@@ -182,6 +182,7 @@ export const Composer = ({
 	const [draft, keepDraft] = useKept<PhoneDraft>(draftKey(agent.id), first);
 	const files = useStore(staging, (state) => state.files);
 	const gitState = useStore(gitPills);
+	const awaited = useStore(picking);
 	// The draft as the last change left it, for a pick that ends after it.
 	const latest = useRef(draft);
 	useLayoutEffect(() => {
@@ -458,16 +459,22 @@ export const Composer = ({
 		}
 	};
 
-	const attach = async (from: PickFrom) => {
-		const picked = await pickFiles(from);
+	// A device that takes uploads gets a file of any size; another, only its bytes.
+	const uploadsNow = () => takesFiles(services.view.getState().view, on);
+
+	const attach = (from: PickFrom) =>
+		picking.getState().start(() => pickFiles(from, uploadsNow()));
+
+	// What you picked goes in once it has come, also when that's after you
+	// left the agent and came back.
+	const addPicked = useEffectEvent((picked: Picked) => {
 		if ("failure" in picked) {
 			setError(picked.failure);
 			return;
 		}
 		const added: string[] = [];
 		let refused: string | null = null;
-		// A device that takes uploads gets a file of any size; another, only its bytes.
-		const uploads = takesFiles(services.view.getState().view, on);
+		const uploads = uploadsNow();
 		for (const file of picked.files) {
 			const result = staging.getState().addPicked(file, uploads);
 			if ("key" in result) added.push(result.key);
@@ -477,13 +484,14 @@ export const Composer = ({
 		if (added.length === 0) return;
 		const now = latest.current;
 		setDraft({ ...now, loose: [...now.loose, ...added] });
-	};
+	});
+	useEffect(() => picking.getState().into((picked) => addPicked(picked)), [picking]);
 
 	const openAttach = () =>
-		choose(t("Add a photo or file"), [
-			{ label: t("Photo library"), pick: () => void attach("library") },
-			{ label: t("Take photo"), pick: () => void attach("camera") },
-			{ label: t("Choose file"), pick: () => void attach("files") },
+		choose(t("Add a photo, video or file"), [
+			{ label: t("Photos and videos"), pick: () => attach("library") },
+			{ label: t("Take photo"), pick: () => attach("camera") },
+			{ label: t("Choose file"), pick: () => attach("files") },
 		]);
 
 	// The strip's X keeps one callback, so its files draw again only when they change.
@@ -551,6 +559,7 @@ export const Composer = ({
 		? imageNote(account, agent.model, modelsOf(view, account))
 		: null;
 	const busy = !open || sending;
+	const shutAttach = busy || home === null || awaited.going;
 	const picked = commandLine(markedText(draft.segments), commands.commands);
 
 	return (
@@ -591,6 +600,7 @@ export const Composer = ({
 					numbers={numbers}
 					disabled={sending}
 					onRemove={removeFile}
+					onStopWaiting={awaited.shown ? awaited.stop : null}
 				/>
 				{note ? <Text style={styles.note}>{note}</Text> : null}
 				<PillLevels
@@ -622,14 +632,14 @@ export const Composer = ({
 					<Pressable
 						accessibilityRole="button"
 						accessibilityLabel={t("Attach")}
-						accessibilityState={{ disabled: busy || home === null }}
-						disabled={busy || home === null}
+						accessibilityState={{ disabled: shutAttach }}
+						disabled={shutAttach}
 						onPress={openAttach}
 						hitSlop={(TOUCH - CLIP) / 2}
 						style={({ pressed }) => [
 							styles.clip,
 							pressed && styles.pressed,
-							(busy || home === null) && styles.off,
+							shutAttach && styles.off,
 						]}
 					>
 						<Paperclip size={18} strokeWidth={1.8} color={color.mutedForeground} />
@@ -658,7 +668,7 @@ export const Composer = ({
 							label={other.label}
 							hint={other.hint}
 							small
-							disabled={busy}
+							disabled={busy || awaited.going}
 							onPress={() => void press(other.mode)}
 						/>
 					) : null}
@@ -666,7 +676,8 @@ export const Composer = ({
 						label={label}
 						tone={stop ? "secondary" : "primary"}
 						small
-						disabled={busy || (!stop && !full)}
+						// What you picked and is still on its way goes with the message.
+						disabled={busy || (!stop && (!full || awaited.going))}
 						onPress={() => void press(sendMode(activity, pick))}
 					/>
 				</View>

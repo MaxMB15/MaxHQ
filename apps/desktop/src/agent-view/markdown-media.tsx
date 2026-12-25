@@ -273,20 +273,25 @@ const DeviceImage = ({
 	}
 };
 
-// A video on the agent's device. Nothing is asked for until a click, since
-// even its size makes the device read the whole file, which can take a
-// while for a large one on another machine. The size shows once the device
-// has said it, with the progress.
-const DeviceVideo = ({
+/**
+ * A video on the agent's device. Nothing is asked for until a click, since
+ * even its size makes the device read the whole file, which can take a
+ * while for a large one on another machine. The size shows once the device
+ * has said it, with the progress.
+ */
+export const DeviceVideo = ({
 	path,
-	alt,
+	alt = "",
 	name,
-	fragment,
+	fragment = "",
+	captioned = true,
 }: {
 	path: string;
-	alt: string;
+	alt?: string;
 	name: string;
-	fragment: string;
+	fragment?: string;
+	/** Whether its frame names it until it plays, for one with no name beside it. */
+	captioned?: boolean;
 }) => {
 	useI18n();
 	const { agent } = useRow();
@@ -378,10 +383,12 @@ const DeviceVideo = ({
 	return (
 		<span className={cn(MEDIA_LAYOUT, IMAGE_FRAME, "relative align-middle")}>
 			<span className="absolute inset-0 flex items-center justify-center">{face}</span>
-			<span className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 truncate px-2.5 pb-1.5 text-[11px] text-muted-foreground">
-				<Film size={12} strokeWidth={1.9} aria-hidden className="shrink-0" />
-				<span className="truncate">{label}</span>
-			</span>
+			{captioned ? (
+				<span className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 truncate px-2.5 pb-1.5 text-[11px] text-muted-foreground">
+					<Film size={12} strokeWidth={1.9} aria-hidden className="shrink-0" />
+					<span className="truncate">{label}</span>
+				</span>
+			) : null}
 		</span>
 	);
 };
