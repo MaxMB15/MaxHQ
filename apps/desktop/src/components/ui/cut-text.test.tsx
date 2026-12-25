@@ -102,6 +102,21 @@ describe("CutTextHost", () => {
 		expect(shown()).toBe(NAME);
 	});
 
+	it("tells of the lines a clamped text leaves out", () => {
+		render(
+			<>
+				<p className="line-clamp-2">{NAME}</p>
+				<CutTextHost />
+			</>
+		);
+		const text = screen.getByText(NAME);
+		Object.defineProperty(text, "clientHeight", { value: 30 });
+		Object.defineProperty(text, "scrollHeight", { value: 60 });
+		fireEvent.pointerOver(text);
+		rest();
+		expect(shown()).toBe(NAME);
+	});
+
 	it("shows the cut text in what the keyboard focuses", () => {
 		render(
 			<>
