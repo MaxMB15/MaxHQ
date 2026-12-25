@@ -161,6 +161,7 @@ export const ChangedFileScreen = ({ navigation, route }: ScreenProps<"ChangedFil
 		return () => reader.want([]);
 	}, [path, reader]);
 	const shown = useStore(reader.store, (s) => s.shown);
+	const of = useStore(reader.store, (s) => s.shownOf ?? s.of);
 	const changes = shown?.kind === "files" ? shown.changes : null;
 	const file = changes?.files.find((one) => one.path === path);
 	useEffect(() => {
@@ -217,6 +218,7 @@ export const ChangedFileScreen = ({ navigation, route }: ScreenProps<"ChangedFil
 					agent={agent}
 					files={changes.files}
 					file={file}
+					of={of}
 					over={commented}
 					onShow={show}
 				/>

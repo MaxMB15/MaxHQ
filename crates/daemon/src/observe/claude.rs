@@ -28,6 +28,7 @@ use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
 use tokio::time::MissedTickBehavior;
 
+use super::once_found;
 use crate::hub::{FirstPass, Hub};
 use config::ConfigDir;
 use process::{Lookups, Processes};
@@ -45,14 +46,13 @@ const LOOK_AGAIN: Duration = Duration::from_secs(5);
 const SUBAGENT_TITLE: &str = "Sub-agent";
 
 /// Reports what it sees to the hub until the process exits, and says so
-/// through `first` after its first pass. Returns at once when this device
-/// has nothing to watch.
+/// through `first` after its first pass, or at once when this device has
+/// nothing to watch yet.
 pub async fn run(hub: Hub, mut first: FirstPass) {
-    let configs = config::config_dirs();
-    if configs.is_empty() {
+    if config::config_dirs().is_empty() {
         first.done();
-        return;
     }
+    let configs = once_found(config::config_dirs).await;
     let device = hub.device().id;
     let fresh = || (Observer::new(device, configs.clone()), Live::new(&hub));
     let mut last = Some(fresh());

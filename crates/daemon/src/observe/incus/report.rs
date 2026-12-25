@@ -144,6 +144,7 @@ pub fn report(
         location,
         managed: None,
         clone: None,
+        main: None,
     };
 
     let state = state(seen, id, title, history.get(&id).copied(), now);

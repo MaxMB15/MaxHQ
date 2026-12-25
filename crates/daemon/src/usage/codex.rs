@@ -29,6 +29,7 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 
 use crate::hub::Hub;
+use crate::observe::once_found;
 use limits::Reading;
 
 /// More `CODEX_HOME` folders to watch besides `~/.codex`, separated the way
@@ -131,11 +132,11 @@ pub fn rollout_reading(account: AccountId) -> Option<Reading> {
     ROLLOUTS.borrow().get(&account).cloned()
 }
 
-/// Keeps this vendor's account entities current until the process exits.
+/// Keeps this vendor's account entities current until the process exits. It
+/// waits while this device has no `CODEX_HOME` yet.
 pub async fn run(hub: Hub) {
-    let homes = homes();
     let mut tasks = JoinSet::new();
-    for home in homes {
+    for home in once_found(homes).await {
         tasks.spawn(account::watch(hub.clone(), home));
     }
     while tasks.join_next().await.is_some() {}

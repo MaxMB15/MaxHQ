@@ -25,7 +25,7 @@ use super::items;
 use super::locals::Locals;
 use crate::drive::pictures::Pictures;
 use crate::observe::claude::time::parse_iso8601;
-use crate::observe::codex::rollout::{thread_id, Tail, Tailed};
+use crate::observe::codex::rollout::{is_compressed, thread_id, Tail, Tailed};
 
 /// How deep the search for a rollout goes. Codex files them under
 /// `sessions/<year>/<month>/<day>`.
@@ -340,6 +340,15 @@ impl State {
     }
 }
 
+/// The thread a rollout is of, also when it's compressed.
+fn thread_of(path: &Path) -> Option<String> {
+    if is_compressed(path) {
+        thread_id(&path.with_extension(""))
+    } else {
+        thread_id(path)
+    }
+}
+
 /// Finds `thread`'s rollout under `dir`, going `depth` folders down at
 /// most.
 fn find(dir: &Path, thread: &str, depth: usize) -> Option<PathBuf> {
@@ -349,7 +358,7 @@ fn find(dir: &Path, thread: &str, depth: usize) -> Option<PathBuf> {
             continue;
         };
         let path = entry.path();
-        if kind.is_file() && thread_id(&path).as_deref() == Some(thread) {
+        if kind.is_file() && thread_of(&path).as_deref() == Some(thread) {
             return Some(path);
         }
         if kind.is_dir() {

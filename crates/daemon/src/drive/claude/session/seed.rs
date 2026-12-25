@@ -10,6 +10,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
+use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{ItemBody, ItemId, TimelineItem};
 use serde_json::Value;
 
@@ -60,9 +61,17 @@ impl ClaudeSession {
         let mut last_turn = std::mem::take(&mut self.last_turn);
         let config_dir = self.login.config_dir.clone();
         let session = session.to_owned();
+        let launched = self.launched_at;
         fx.jobs.push(Job::new(move || {
             let mut ends = Ends::default();
-            let older = seed(&config_dir, &session, &mut convo, &mut last_turn, &mut ends);
+            let older = seed(
+                &config_dir,
+                &session,
+                launched,
+                &mut convo,
+                &mut last_turn,
+                &mut ends,
+            );
             Box::new(Seeded {
                 convo,
                 last_turn,
@@ -104,6 +113,10 @@ impl ClaudeSession {
                 self.take_ends(&ends);
                 if let Some(older) = older {
                     self.seeded(older, fx);
+                }
+                // The CLI may have counted its tasks before the read began.
+                if let Some(at) = self.none_at {
+                    self.convo.end_commands_before(at);
                 }
             }
             None => {
@@ -169,11 +182,13 @@ impl ClaudeSession {
 }
 
 /// Reads the transcript of `session` into `convo`, and the lead's last
-/// reply into `last_turn`. Gives the items that didn't already go out
-/// live, or none when there's no transcript.
+/// reply into `last_turn`. A call the transcript says ended, or one from
+/// before the CLI `launched`, no longer counts as running. Gives the items
+/// that didn't already go out live, or none when there's no transcript.
 fn seed(
     config_dir: &Path,
     session: &str,
+    launched: Option<Timestamp>,
     convo: &mut Convo,
     last_turn: &mut LastTurn,
     ends: &mut Ends,
@@ -187,7 +202,12 @@ fn seed(
         }
         ends.read(record);
     };
-    let older = history::seed(config_dir, session, convo, lead).map(|()| {
+    let read = history::seed(config_dir, session, convo, lead);
+    ends.settle(convo);
+    if let Some(launched) = launched {
+        convo.end_calls_before(launched);
+    }
+    let older = read.map(|()| {
         convo
             .book
             .take_changed()

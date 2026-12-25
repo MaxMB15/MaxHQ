@@ -2,9 +2,14 @@
 // Copyright (c) 2026 Max Boksem
 
 //! Watches Codex sessions on this device. Every 2 seconds it lists the
-//! `codex` processes you started, asks which rollout files each holds open,
-//! and reads what was added to those files since the last look. Each open
-//! rollout is one thread, so one agent.
+//! Codex processes `maxd` didn't start, asks which rollout files each holds
+//! open, and reads what was added to those files since the last look. Each
+//! open rollout is one thread, so one agent.
+//!
+//! A terminal may run its one thread itself, but since 0.157 most hand it
+//! to a background server that every terminal shares, and editors and the
+//! ChatGPT app have servers of their own. So one process can hold many
+//! threads, and closing a terminal closes its thread about a minute later.
 
 mod clock;
 mod process;
@@ -18,14 +23,16 @@ use std::time::Duration;
 use maxhq_core::names;
 use maxhq_protocol::ids::{AccountId, AgentId, DeviceId};
 use maxhq_protocol::model::{Activity, Agent, AgentLink, Control, Vendor};
-use maxhq_protocol::state::Entity;
+use maxhq_protocol::state::{Change, Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
 use serde::Deserialize;
 use tokio::time::MissedTickBehavior;
 
+use super::once_found;
 use crate::hub::{FirstPass, Hub};
 use crate::usage::codex::{self as usage, limits::Reading, Home};
 use clock::SystemClock;
+use process::{Held, Looks};
 use rollout::{Rollout, Source, Tail, Tailed};
 
 /// How often the observer looks.
@@ -39,14 +46,13 @@ const UNTITLED: &str = "Codex";
 const MAX_DEPTH: usize = 16;
 
 /// Reports what it sees to the hub until the process exits, and says so
-/// through `first` after its first pass. Returns at once when this device
-/// has nothing to watch.
+/// through `first` after its first pass, or at once when this device has
+/// nothing to watch yet.
 pub async fn run(hub: Hub, mut first: FirstPass) {
-    let homes = usage::homes();
-    if homes.is_empty() {
+    if usage::homes().is_empty() {
         first.done();
-        return;
     }
+    let homes = once_found(usage::homes).await;
     let mut watcher = Some(Watcher::new(homes));
     let mut ticks = tokio::time::interval(POLL_EVERY);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -56,7 +62,8 @@ pub async fn run(hub: Hub, mut first: FirstPass) {
             return;
         };
         let hub = hub.clone();
-        // `ps` and `lsof` block, so each pass runs off the async threads.
+        // Asking the system about processes blocks, so each pass runs off
+        // the async threads.
         let pass = tokio::task::spawn_blocking(move || {
             let result = std::panic::catch_unwind(AssertUnwindSafe(|| {
                 current.pass(&hub, Timestamp::now());
@@ -86,8 +93,14 @@ struct Open {
     path: PathBuf,
     /// The process that holds it.
     pid: u32,
+    /// When that process started, when the system says.
+    started: Option<Timestamp>,
     /// That process's working folder.
     cwd: Option<PathBuf>,
+    /// Whether that process serves threads to other programs.
+    served: bool,
+    /// Whether the ChatGPT desktop app runs it.
+    in_chatgpt: bool,
 }
 
 /// Each open thread's rollout and the process holding it, by thread ID.
@@ -127,6 +140,8 @@ struct Watcher {
     homes: Vec<Home>,
     /// `maxd` itself, whose app-servers aren't sessions.
     own_pid: u32,
+    /// The looks at what each process holds open.
+    looks: Looks,
     /// The open rollouts, by path.
     rollouts: HashMap<PathBuf, Tracked>,
     /// The thread names in each home that has an open rollout.
@@ -143,6 +158,7 @@ impl Watcher {
         Self {
             homes,
             own_pid: std::process::id(),
+            looks: Looks::default(),
             rollouts: HashMap::new(),
             titles: HashMap::new(),
             reported: HashSet::new(),
@@ -152,23 +168,59 @@ impl Watcher {
 
     /// Looks at the device once and reports what it found.
     fn pass(&mut self, hub: &Hub, now: Timestamp) {
-        let processes = process::list();
-        let pids = process::sessions(&processes, self.own_pid);
-        let files = process::open_files(&pids, &self.homes);
-        let mut open: Vec<Open> = pids
-            .iter()
-            .filter_map(|pid| Some((*pid, files.get(pid)?)))
-            .flat_map(|(pid, files)| {
-                files.rollouts.iter().map(move |path| Open {
-                    path: path.clone(),
-                    pid,
-                    cwd: files.cwd.clone(),
+        let open = self.open_rollouts();
+        self.report_shown(hub, open, now);
+    }
+
+    /// Every rollout a Codex process holds open now.
+    fn open_rollouts(&mut self) -> Vec<Open> {
+        let codex = process::codex(&process::list(), self.own_pid);
+        let pids: Vec<u32> = codex.iter().map(|codex| codex.pid).collect();
+        let mut held = self.looks.look(&pids, &self.homes);
+        let mut open: Vec<Open> = codex
+            .into_iter()
+            .filter_map(|codex| Some((codex, held.remove(&codex.pid)?)))
+            .flat_map(|(codex, held)| {
+                let Held {
+                    started,
+                    cwd,
+                    served,
+                    rollouts,
+                } = held;
+                rollouts.into_iter().map(move |path| Open {
+                    path,
+                    pid: codex.pid,
+                    started,
+                    cwd: cwd.clone(),
+                    served,
+                    in_chatgpt: codex.in_chatgpt,
                 })
             })
             .collect();
         open.sort();
         open.dedup_by(|a, b| a.path == b.path);
+        open
+    }
+
+    /// Reports the open rollouts this device's settings show.
+    fn report_shown(&mut self, hub: &Hub, mut open: Vec<Open>, now: Timestamp) {
+        if !shows_chatgpt(hub) {
+            self.hide_chatgpt(hub, &mut open);
+        }
         self.report(hub, &open, now);
+    }
+
+    /// Leaves out the ChatGPT app's threads. The ones shown until now go at
+    /// once: they didn't end, so they don't stay as ended agents.
+    fn hide_chatgpt(&self, hub: &Hub, open: &mut Vec<Open>) {
+        let shown = open
+            .extract_if(.., |entry| entry.in_chatgpt)
+            .filter_map(|entry| rollout::thread_id(&entry.path))
+            .map(|thread| names::agent(Vendor::Codex, &thread))
+            .filter(|agent| self.reported.contains(agent));
+        hub.apply(shown.map(|agent| Change::Remove {
+            key: EntityKey::Agent(agent),
+        }));
     }
 
     /// Reads the open rollouts and makes the hub's Codex agents match them.
@@ -280,8 +332,11 @@ impl Watcher {
             None => names::agent(Vendor::Codex, thread),
         };
         // The session's own folder, since `codex -C` doesn't change the
-        // process's.
+        // process's, and a server's is wherever it was started.
         let cwd = meta.cwd.as_deref().or(entry.cwd.as_deref())?;
+        if entry.in_chatgpt && is_scratch(cwd) {
+            return None;
+        }
         let home = home_of(&entry.path);
         let named = home
             .and_then(|home| self.titles.get(home))
@@ -307,10 +362,16 @@ impl Watcher {
             session: None,
             vendor_session_id: Some(thread.to_owned()),
             control: Control::Observed,
-            pid: parent.is_none().then_some(entry.pid),
+            // Whoever stops this process to take the session over would
+            // end every other session it serves.
+            pid: (parent.is_none() && !entry.served).then_some(entry.pid),
             link: AgentLink::Live,
             title,
-            activity: rollout.activity(now),
+            activity: if entry.started.is_some_and(|at| rollout.cut_off(at)) {
+                Activity::Idle
+            } else {
+                rollout.activity(now)
+            },
             context: rollout.context,
             started_at,
             last_activity_at: rollout.active_at.unwrap_or(started_at).max(started_at),
@@ -361,6 +422,27 @@ impl Watcher {
             usage::report_rollout(account, reading.clone());
         }
     }
+}
+
+/// Whether this device shows the threads of the ChatGPT desktop app.
+fn shows_chatgpt(hub: &Hub) -> bool {
+    match hub.get(&EntityKey::DeviceSettings(hub.device().id)) {
+        Some(Entity::DeviceSettings(settings)) => settings.chatgpt_sessions,
+        _ => true,
+    }
+}
+
+/// Whether a folder is one the ChatGPT app made for a chat that's in no
+/// project, `~/Documents/Codex/<date>/<chat>`. Such a chat isn't work on
+/// anything MaxHQ lists, and on a Mac a look inside its folder makes macOS
+/// ask whether `maxd` may read Documents.
+fn is_scratch(folder: &Path) -> bool {
+    let name = |folder: &Path| Some(folder.file_name()?.to_str()?.to_owned());
+    let dated = |day: &Path| {
+        name(day).is_some_and(|day| day.parse::<jiff::civil::Date>().is_ok())
+            && day.parent().and_then(name).as_deref() == Some("Codex")
+    };
+    folder.parent().is_some_and(dated)
 }
 
 /// The agent ID of a thread. A sub-agent's ID comes from its parent's, so
@@ -518,8 +600,52 @@ mod tests {
         Open {
             path: path.to_path_buf(),
             pid,
+            started: None,
             cwd: Some(PathBuf::from("/Users/dev")),
+            served: false,
+            in_chatgpt: false,
         }
+    }
+
+    /// A rollout the background server that terminals share holds open.
+    fn served(path: &Path) -> Open {
+        Open {
+            served: true,
+            ..open(path, 50200)
+        }
+    }
+
+    /// A rollout the ChatGPT app's own server holds open.
+    fn in_chatgpt(path: &Path) -> Open {
+        Open {
+            served: true,
+            in_chatgpt: true,
+            ..open(path, 50300)
+        }
+    }
+
+    /// Writes a rollout under the ID its first line gives it.
+    fn write(temp: &TempHome, text: &str) -> PathBuf {
+        let meta: serde_json::Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+        let thread = meta["payload"]["id"].as_str().unwrap();
+        temp.rollout("10-00-00", thread, text)
+    }
+
+    /// Each agent shown, as its title and whether it runs.
+    fn shown(hub: &Hub) -> Vec<(String, bool)> {
+        agents(hub)
+            .into_iter()
+            .map(|agent| (agent.title, agent.link == AgentLink::Live))
+            .collect()
+    }
+
+    /// Turns the ChatGPT app's sessions on or off for the hub's device.
+    fn show_chatgpt(hub: &Hub, on: bool) {
+        let mut settings = crate::hub::default_settings(hub.device());
+        settings.chatgpt_sessions = on;
+        hub.apply([Change::Upsert {
+            value: Entity::DeviceSettings(settings),
+        }]);
     }
 
     #[test]
@@ -676,6 +802,145 @@ mod tests {
     }
 
     #[test]
+    fn sessions_of_every_kind_show_and_codexs_own_threads_do_not() {
+        let temp = TempHome::new("codex-kinds");
+        let shared = write(&temp, include_str!("codex/fixtures/shared.jsonl"));
+        let exec = write(&temp, include_str!("codex/fixtures/exec.jsonl"));
+        let editor = write(&temp, include_str!("codex/fixtures/editor.jsonl"));
+        let chatgpt = write(&temp, include_str!("codex/fixtures/chatgpt.jsonl"));
+        let scratch = write(&temp, include_str!("codex/fixtures/chatgpt-scratch.jsonl"));
+        let internal = write(&temp, include_str!("codex/fixtures/internal.jsonl"));
+        let hub = hub();
+        let mut watcher = Watcher::new(vec![temp.home.clone()]);
+        watcher.report(
+            &hub,
+            &[
+                served(&shared),
+                served(&internal),
+                open(&exec, 50100),
+                Open {
+                    pid: 50400,
+                    ..served(&editor)
+                },
+                in_chatgpt(&chatgpt),
+                in_chatgpt(&scratch),
+            ],
+            at("2026-10-24T14:00:30Z"),
+        );
+        let found: Vec<(String, Option<u32>)> = agents(&hub)
+            .into_iter()
+            .map(|agent| (agent.title, agent.pid))
+            .collect();
+        // Only a process that runs one session can be stopped for it.
+        assert_eq!(
+            found,
+            [
+                ("Explain this query".to_owned(), None),
+                ("Fix the login page".to_owned(), None),
+                ("Sort the orders by date".to_owned(), None),
+                ("Write the release notes".to_owned(), Some(50100)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_session_that_ends_in_a_shared_server_stays_while_others_go_on() {
+        let temp = TempHome::new("codex-shared");
+        let first = write(&temp, include_str!("codex/fixtures/shared.jsonl"));
+        let second = write(&temp, include_str!("codex/fixtures/editor.jsonl"));
+        let hub = hub();
+        let mut watcher = Watcher::new(vec![temp.home.clone()]);
+        let now = at("2026-10-24T14:01:00Z");
+        watcher.report(&hub, &[served(&first), served(&second)], now);
+        watcher.report(&hub, &[served(&second)], now);
+        assert_eq!(
+            shown(&hub),
+            [
+                ("Explain this query".to_owned(), true),
+                ("Sort the orders by date".to_owned(), false),
+            ]
+        );
+        // One terminal that runs its own session has only replaced it, as
+        // `/new` does.
+        let alone = |path: &Path| open(path, 50100);
+        let hub = self::hub();
+        let mut watcher = Watcher::new(vec![temp.home.clone()]);
+        watcher.report(&hub, &[alone(&first)], now);
+        watcher.report(&hub, &[alone(&second)], now);
+        assert_eq!(shown(&hub), [("Explain this query".to_owned(), true)]);
+    }
+
+    #[test]
+    fn the_chatgpt_apps_sessions_go_and_come_with_the_setting() {
+        let temp = TempHome::new("codex-chatgpt");
+        let chatgpt = write(&temp, include_str!("codex/fixtures/chatgpt.jsonl"));
+        let shared = write(&temp, include_str!("codex/fixtures/shared.jsonl"));
+        let open = [in_chatgpt(&chatgpt), served(&shared)];
+        let hub = hub();
+        let mut watcher = Watcher::new(vec![temp.home.clone()]);
+        let now = at("2026-10-24T14:01:00Z");
+        let mut look = |hub: &Hub| {
+            watcher.report_shown(hub, open.to_vec(), now);
+            shown(hub)
+        };
+        let app = ("Fix the login page".to_owned(), true);
+        let terminal = ("Sort the orders by date".to_owned(), true);
+        assert_eq!(look(&hub), [app.clone(), terminal.clone()], "on by default");
+        show_chatgpt(&hub, false);
+        // It didn't end, so it doesn't stay as a session that did.
+        assert_eq!(look(&hub), std::slice::from_ref(&terminal));
+        assert_eq!(look(&hub), std::slice::from_ref(&terminal));
+        show_chatgpt(&hub, true);
+        assert_eq!(look(&hub), [app, terminal]);
+    }
+
+    #[test]
+    fn a_turn_a_crash_cut_off_isnt_busy_once_you_resume_the_session() {
+        let temp = TempHome::new("codex-crash");
+        let text = include_str!("codex/fixtures/exec.jsonl");
+        // Codex dies after your prompt, and the file says no more.
+        let cut: String = text
+            .lines()
+            .take(4)
+            .map(|line| format!("{line}\n"))
+            .collect();
+        let path = write(&temp, &cut);
+        let hub = hub();
+        let mut watcher = Watcher::new(vec![temp.home.clone()]);
+        let mut activity = |started: &str| {
+            let entry = Open {
+                started: Some(at(started)),
+                ..open(&path, 50100)
+            };
+            watcher.report(&hub, &[entry], at("2026-10-24T14:30:00Z"));
+            agents(&hub)[0].activity.clone()
+        };
+        // A long step writes nothing for minutes, and it's still running.
+        assert_eq!(activity("2026-10-24T14:00:00Z"), Activity::Busy);
+        assert_eq!(activity("2026-10-24T14:20:00Z"), Activity::Idle);
+        // The next turn runs in the new process.
+        temp.append(
+            &path,
+            "{\"timestamp\":\"2026-10-24T14:25:00.000Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\"}}\n",
+        );
+        assert_eq!(activity("2026-10-24T14:20:00Z"), Activity::Busy);
+    }
+
+    #[test]
+    fn a_chat_in_no_project_is_told_by_its_folder() {
+        for (folder, scratch) in [
+            ("/Users/dev/Documents/Codex/2026-10-24/a-soup-for", true),
+            ("/Users/dev/Documents/Codex/2026-10-24", false),
+            ("/Users/dev/Documents/Codex/site/2026-10-24", false),
+            ("/Users/dev/Documents/notes/2026-10-24/a", false),
+            ("/Users/dev/src/codex", false),
+            ("/", false),
+        ] {
+            assert_eq!(is_scratch(Path::new(folder)), scratch, "{folder}");
+        }
+    }
+
+    #[test]
     fn a_rollout_names_its_home() {
         assert_eq!(
             home_of(Path::new("/h/.codex/sessions/2026/10/24/rollout-x.jsonl")),
@@ -695,28 +960,38 @@ mod tests {
     #[ignore = "reads this device's processes and Codex rollouts"]
     fn real_codex_sessions() {
         let processes = process::list();
-        let named = processes
-            .iter()
-            .filter(|process| process.command.rsplit('/').next() == Some("codex"))
-            .count();
-        let pids = process::sessions(&processes, std::process::id());
-        let files = process::open_files(&pids, &usage::homes());
-        let rollouts: usize = files.values().map(|files| files.rollouts.len()).sum();
-        println!(
-            "codex processes: {named}, sessions: {}, open rollouts: {rollouts}",
-            pids.len()
-        );
+        let codex = process::codex(&processes, std::process::id());
+        let pids: Vec<u32> = codex.iter().map(|codex| codex.pid).collect();
+        let held = Looks::default().look(&pids, &usage::homes());
+        println!("processes: {}, Codex: {}", processes.len(), codex.len());
+        for codex in &codex {
+            let held = held.get(&codex.pid);
+            println!(
+                "  {} in ChatGPT {}, a server {:?}, open rollouts {}",
+                codex.pid,
+                codex.in_chatgpt,
+                held.map(|held| held.served),
+                held.map_or(0, |held| held.rollouts.len())
+            );
+        }
         let hub = hub();
         let mut watcher = Watcher::new(usage::homes());
         watcher.pass(&hub, Timestamp::now());
         for agent in agents(&hub) {
             println!(
-                "agent: sub-agent {}, {:?}, context {:?}, account {}",
+                "agent: sub-agent {}, {:?}, process {:?}, context {:?}, account {}",
                 agent.parent.is_some(),
                 agent.activity,
+                agent.pid,
                 agent.context,
                 agent.account.is_some()
             );
         }
+        let passes = 50;
+        let started = std::time::Instant::now();
+        for _ in 0..passes {
+            watcher.pass(&hub, Timestamp::now());
+        }
+        println!("a pass takes {:?}", started.elapsed() / passes);
     }
 }

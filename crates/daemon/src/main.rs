@@ -52,6 +52,8 @@ mod agent_device;
 mod agents;
 mod changes;
 mod checkout;
+mod clean_up;
+mod cli_notices;
 mod clone;
 mod codesign;
 mod db;
@@ -82,11 +84,13 @@ mod limits;
 mod local_models;
 mod making;
 mod memory;
+mod model_lists;
 mod moves;
 mod netaccess;
 mod notes;
 mod notices;
 mod observe;
+mod own_projects;
 mod peers;
 mod phones;
 mod picture;
@@ -629,6 +633,11 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
     hub.remember_models(db.clone());
     hub.remember_deleted(&db);
     hub.remember_ended(db.clone());
+    // A test instance runs in temp folders, whose projects are its point.
+    if !instance.test() {
+        let home = maxhq_os::home::home_dir();
+        hub.scratch_folders(own_projects::scratch_folders(home.as_deref()));
+    }
     if instance.test() {
         let port = test_instance::free_port()
             .map_err(|err| RunError::TestInstance(format!("couldn't find a free port: {err}")))?;
@@ -660,6 +669,10 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
     spawn_task(
         "the reset notices",
         reset_notice::watch(hub.clone(), db.clone()),
+    );
+    spawn_task(
+        "the notices of CLI updates",
+        cli_notices::watch(hub.clone(), db.clone()),
     );
     // A test instance holds no sign-in, so it never watches.
     if !instance.test() {
@@ -765,8 +778,10 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
     let watched = !instance.test() && std::env::var_os(NO_OBSERVERS_ENV).is_none();
     let monitor = watched
         .then(|| diagnostics::Monitor::start(hub.clone(), holds.clone(), containers.clone()));
-    let agent_clis = watched
-        .then(|| tools::Tools::start(hub.clone(), containers.clone(), Arc::new(tools::Npm::new())));
+    let agent_clis = watched.then(|| {
+        let registry = Arc::new(tools::Npm::new());
+        tools::Tools::start(hub.clone(), db.clone(), containers.clone(), registry)
+    });
     let registry = acp_registry::Registry::open(
         hub.clone(),
         db.clone(),
@@ -895,6 +910,11 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
         .terminals
         .as_ref()
         .map(terminals::Terminals::restoring);
+    if watched {
+        let clean_up = clean_up::CleanUp::new(hub.clone(), db.clone());
+        clean_up::install(clean_up.clone());
+        spawn_task("the clean-up", clean_up.watch());
+    }
     let saves = saves::Saves::new(data.join(saves::DIR), db.clone());
     spawn_task("the saved files' upkeep", saves.clone().watch(hub.clone()));
     let sessions = session::start(session::Config {
@@ -1004,8 +1024,7 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
     sessions.follow_webhooks(gitlab_events::merged(github_hooks, gitlab_hooks));
 
     if let Some(agent_clis) = &agent_clis {
-        let sessions = sessions.clone();
-        agent_clis.on_codex_update(move || sessions.recycle_codex());
+        agent_clis.follow_with(Arc::new(sessions.clone()));
     }
     if let Some(monitor) = &monitor {
         let sessions = sessions.clone();

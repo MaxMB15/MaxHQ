@@ -3,9 +3,9 @@
 
 // The sidebar's settings that belong to this Mac rather than a device:
 // whether busy agents fold into a Working shelf, the snooze menu's
-// choices, and whether the sidebar shows and how wide. They live in
-// localStorage, which can hold anything, so every read checks what it got
-// and falls back to the defaults.
+// choices, whether you've read what Other places is, and whether the
+// sidebar shows and how wide. They live in localStorage, which can hold
+// anything, so every read checks what it got and falls back to the defaults.
 
 import { useStore } from "zustand";
 import type { StoreApi } from "zustand/vanilla";
@@ -32,6 +32,8 @@ export type SidebarPrefs = {
 	readonly workingShelf: boolean;
 	/** The snooze menu's choices, at most eight. */
 	readonly snoozePresets: readonly SnoozePresetSetting[];
+	/** Whether you've read what Other places is. */
+	readonly otherPlacesRead: boolean;
 	/** Whether the sidebar shows, or you hid it. */
 	readonly open: boolean;
 	/** The sidebar's width in pixels. */
@@ -56,6 +58,7 @@ export const clampWidth = (width: number): number =>
 export const DEFAULT_PREFS: SidebarPrefs = {
 	workingShelf: false,
 	snoozePresets: DEFAULT_SNOOZE_PRESETS,
+	otherPlacesRead: false,
 	open: true,
 	width: DEFAULT_WIDTH,
 };
@@ -73,12 +76,13 @@ export const readPrefs = (raw: string | null): SidebarPrefs => {
 		return DEFAULT_PREFS;
 	}
 	if (!isObject(saved) || saved.version !== VERSION) return DEFAULT_PREFS;
-	const { workingShelf, snoozePresets, open, width } = saved;
+	const { workingShelf, snoozePresets, otherPlacesRead, open, width } = saved;
 	return {
 		workingShelf: typeof workingShelf === "boolean" ? workingShelf : DEFAULT_PREFS.workingShelf,
 		snoozePresets: isSnoozePresetList(snoozePresets)
 			? snoozePresets
 			: DEFAULT_PREFS.snoozePresets,
+		otherPlacesRead: otherPlacesRead === true,
 		open: typeof open === "boolean" ? open : DEFAULT_PREFS.open,
 		width:
 			typeof width === "number" && Number.isFinite(width)

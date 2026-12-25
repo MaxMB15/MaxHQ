@@ -2,12 +2,12 @@
 // Copyright (c) 2026 Max Boksem
 
 //! Where a repository's pull requests are read from, and where a new one,
-//! a merge or an approval goes. Each forge has its own [`PullSource`], which reads
-//! that forge's API and answers in MaxHQ's own terms, and [`Forges`] picks
-//! the one for a repository's forge. So the watcher, the app's requests and
-//! the agent tools work on a [`RepoRef`] and never name a forge. GitHub's
-//! source is [`super::github::Github`], and GitLab's is
-//! [`super::gitlab::Gitlab`].
+//! a merge or anything else you do to one goes. Each forge has its own
+//! [`PullSource`], which reads that forge's API and answers in MaxHQ's own
+//! terms, and [`Forges`] picks the one for a repository's forge. So the
+//! watcher, the app's requests and the agent tools work on a [`RepoRef`] and
+//! never name a forge. GitHub's source is [`super::github::Github`], and
+//! GitLab's is [`super::gitlab::Gitlab`].
 
 use std::sync::Arc;
 
@@ -17,7 +17,7 @@ use maxhq_core::pulls::cadence::Budget;
 use maxhq_core::pulls::watch;
 use maxhq_protocol::pulls::{
     ChecksState, MergeMethod, NewPull, PullCheck, PullComment, PullDetail, PullFile, PullKey,
-    PullSnapshot, PullWatch,
+    PullSnapshot, PullWatch, ReviewAsk, ReviewLine,
 };
 use maxhq_protocol::time::Timestamp;
 
@@ -102,14 +102,60 @@ pub trait PullSource: Send + Sync {
         sha: &'a str,
     ) -> BoxFuture<'a, Result<(), ForgeError>>;
 
-    /// Approves a PR as `user` at `sha`, once it has checked the PR is
-    /// open, still at `sha`, and one the forge lets `user` approve. A
-    /// refusal says why in words.
-    fn approve<'a>(
+    /// Runs failed checks on a PR's head again as `user`, only while it's
+    /// still at `sha`: the one with ID `check`, or all of them. A refusal
+    /// says why in words.
+    fn rerun<'a>(
         &'a self,
         user: &'a UserToken,
         repo: &'a RepoRef,
         number: u64,
+        check: Option<&'a str>,
+        sha: &'a str,
+    ) -> BoxFuture<'a, Result<(), ForgeError>>;
+
+    /// Has the forge merge a PR by itself as `user` once what it asks for
+    /// is there, only while its head is still at `sha`, or stops that with
+    /// no `method`. A refusal says why in words.
+    fn auto_merge<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        number: u64,
+        method: Option<MergeMethod>,
+        sha: &'a str,
+    ) -> BoxFuture<'a, Result<(), ForgeError>>;
+
+    /// Comments on a PR as `user`, in `thread` or in its conversation. A
+    /// refusal says why in words.
+    fn comment<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        number: u64,
+        thread: Option<&'a str>,
+        body: &'a str,
+    ) -> BoxFuture<'a, Result<(), ForgeError>>;
+
+    /// Marks a thread on a PR resolved as `user`, or opens it again.
+    fn resolve<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        number: u64,
+        thread: &'a str,
+        resolved: bool,
+    ) -> BoxFuture<'a, Result<(), ForgeError>>;
+
+    /// Sends a review of a PR as `user`, once it has checked the PR is
+    /// open, still at `sha`, and one the forge lets `user` judge that way. A
+    /// refusal says why in words.
+    fn review<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        number: u64,
+        review: ReviewOf<'a>,
         sha: &'a str,
     ) -> BoxFuture<'a, Result<(), ForgeError>>;
 
@@ -132,6 +178,26 @@ pub trait PullSource: Send + Sync {
     /// Drops what's cached for the repository's list and, given a number,
     /// for that PR, so the next read asks the forge.
     fn forget(&self, repo: &RepoRef, number: Option<u64>);
+}
+
+/// A review to send.
+#[derive(Clone, Copy, Debug)]
+pub struct ReviewOf<'a> {
+    /// What it says of the PR.
+    pub verdict: ReviewAsk,
+    /// Its text, which may be empty.
+    pub body: &'a str,
+    /// Its comments on lines of the diff.
+    pub lines: &'a [ReviewLine],
+}
+
+impl ReviewOf<'static> {
+    /// An approval that says nothing else, as the Approve button sends.
+    pub const APPROVAL: Self = Self {
+        verdict: ReviewAsk::Approve,
+        body: "",
+        lines: &[],
+    };
 }
 
 /// A repository's branches by name, and its default branch where that can
@@ -337,14 +403,67 @@ impl PullSource for Forges {
         self.with(repo, |source| source.merge(user, repo, number, method, sha))
     }
 
-    fn approve<'a>(
+    fn rerun<'a>(
         &'a self,
         user: &'a UserToken,
         repo: &'a RepoRef,
         number: u64,
+        check: Option<&'a str>,
         sha: &'a str,
     ) -> BoxFuture<'a, Result<(), ForgeError>> {
-        self.with(repo, |source| source.approve(user, repo, number, sha))
+        self.with(repo, |source| source.rerun(user, repo, number, check, sha))
+    }
+
+    fn auto_merge<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        number: u64,
+        method: Option<MergeMethod>,
+        sha: &'a str,
+    ) -> BoxFuture<'a, Result<(), ForgeError>> {
+        self.with(repo, |source| {
+            source.auto_merge(user, repo, number, method, sha)
+        })
+    }
+
+    fn comment<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        number: u64,
+        thread: Option<&'a str>,
+        body: &'a str,
+    ) -> BoxFuture<'a, Result<(), ForgeError>> {
+        self.with(repo, |source| {
+            source.comment(user, repo, number, thread, body)
+        })
+    }
+
+    fn resolve<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        number: u64,
+        thread: &'a str,
+        resolved: bool,
+    ) -> BoxFuture<'a, Result<(), ForgeError>> {
+        self.with(repo, |source| {
+            source.resolve(user, repo, number, thread, resolved)
+        })
+    }
+
+    fn review<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        number: u64,
+        review: ReviewOf<'a>,
+        sha: &'a str,
+    ) -> BoxFuture<'a, Result<(), ForgeError>> {
+        self.with(repo, |source| {
+            source.review(user, repo, number, review, sha)
+        })
     }
 
     fn open<'a>(

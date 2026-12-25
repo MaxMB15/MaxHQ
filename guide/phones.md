@@ -125,7 +125,7 @@ Push goes where it does on your computer and never forces. When the remote has c
 
 To open a pull or merge request, tap Open PR, pick the branch it goes into, check the title and the description, turn on Draft if it isn't ready, and tap Open PR. With commits still to push the button reads Push and open PR and does both. It opens under your name, and its chip then shows in the bar.
 
-Commit and Push run commands on the device, so they need Let this phone do everything for it. Without it they're grayed out, and you can still open a request for a branch that's pushed. An agent that runs in a terminal or in a container can't commit this way. Commit in that terminal, or ask the agent.
+Commit and Push run commands on the device, so they need Let this phone do everything for it. Without it they're grayed out, and you can still open a request for a branch that's pushed. An agent that runs in a terminal or in a container can't commit this way. Commit in that terminal. In a container, Ask the agent to commit puts that in your message.
 
 ## Give an agent a git worktree on the phone
 
@@ -246,7 +246,7 @@ The phone's Notifications switches pick the kinds of push you get. Every kind is
 - Approvals: a run waits for your review on GitHub, such as a release at its signing step. Open it to see the run. See [Runs that wait for your review](approvals.md).
 - Error: an agent stopped on an error.
 - Finished: a turn ended while you were away, with nothing left for the agent to wait for.
-- Updates: an agent asks you to look while it keeps working.
+- Updates: an agent asks you to look while it keeps working. Also when an update of an agent CLI brought new models, or failed. A tap on that one opens the device's CLIs.
 - Limit: an agent waits for a usage limit to reset, or a process uses too much memory or CPU. The notice before a banked Codex reset expires comes under Limit too.
 
 None arrive for the agent on screen. Each button waits for the phone to be unlocked.

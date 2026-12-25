@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// One pick from the paperclip, for one agent's box. What you picked can
-// take a while to come after the picker closed, such as a video that's only
-// in iCloud, so the box says so and you can stop waiting for it. The pick
-// belongs to the box and not to its screen, so it still arrives once you
-// leave the agent and come back.
+// One pick from the paperclip, for one box: an agent's or the dispatcher's.
+// What you picked can take a while to come after the picker closed, such as
+// a video that's only in iCloud, so the box says so and you can stop
+// waiting for it. The pick belongs to the box's files and not to its
+// screen, so it still arrives once you leave the agent and come back.
 
 import { createStore, type StoreApi } from "zustand/vanilla";
+
+import type { Staging } from "@maxhq/shared/composer/staging";
 
 import type { Picked } from "./attach";
 
@@ -87,3 +89,15 @@ export const createPicking = (): Picking =>
 			},
 		};
 	});
+
+const picks = new WeakMap<Staging, Picking>();
+
+/** The picks of the box that holds `staging`, made the first time they're asked for. */
+export const pickingOf = (staging: Staging): Picking => {
+	let mine = picks.get(staging);
+	if (!mine) {
+		mine = createPicking();
+		picks.set(staging, mine);
+	}
+	return mine;
+};

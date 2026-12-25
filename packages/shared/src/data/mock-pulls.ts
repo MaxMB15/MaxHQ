@@ -11,6 +11,7 @@
 
 import type {
 	AgentId,
+	AutoMerge,
 	CheckState,
 	CredentialKind,
 	DeviceId,
@@ -26,6 +27,10 @@ import type {
 	PullReview,
 	PullSnapshot,
 	PullSummary,
+	PullThread,
+	ReviewAsk,
+	ReviewLine,
+	ReviewVerdict,
 	Timestamp,
 } from "../bindings";
 import { NOTES } from "./mock-started";
@@ -153,16 +158,34 @@ const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
-// The daemon's words for a merge or an approval it refuses.
+// The daemon's words for what it refuses to do to a PR.
 const MOVED_MERGE = "The PR changed since you looked. Reload it and merge again.";
 const MOVED_APPROVE = "The PR changed since you looked. Reload it and approve again.";
+const MOVED_REVIEW = "The PR changed since you looked. Reload it, then send your review again.";
+const NO_THREAD = "That thread isn't there anymore. Reload the conversation.";
+const MOVED_RERUN = "The PR changed since you looked. Reload it first.";
+const NOTHING_FAILED = "No failed check here can run again. It may have started again already.";
 const NOT_OPEN = "This PR isn't open anymore.";
 const YOUR_OWN = "GitHub doesn't let you approve your own PR.";
+const YOUR_OWN_CHANGES = "GitHub doesn't let you ask for changes on your own PR.";
 const NO_SIGN_IN = "Sign in to GitHub in Settings to merge and approve here.";
+
+/** A review as it's sent. */
+type MockReview = { verdict: ReviewAsk; body: string; lines: ReviewLine[] };
+const APPROVAL: MockReview = { verdict: "approve", body: "", lines: [] };
+
+/** What each review comes to in the list of them. */
+const VERDICTS = {
+	comment: "commented",
+	approve: "approved",
+	request_changes: "changes_requested",
+} as const satisfies Record<ReviewAsk, ReviewVerdict>;
 
 /** One sample PR and everything read of it. */
 type MockPull = {
 	number: number;
+	/** Whether it merges by itself. Off for one that's open unless it says. */
+	auto_merge?: AutoMerge;
 	pull: PullSnapshot;
 	body: string;
 	checks: PullCheck[];
@@ -175,6 +198,7 @@ const check = (name: string, state: CheckState, run: number): PullCheck => ({
 	name,
 	state,
 	url: `https://github.com/${MOCK_REPO}/actions/runs/${run}`,
+	...(state === "failing" ? { rerun: { state: "ready", id: `job/${run}` } } : {}),
 });
 
 const passing = (run: number): PullCheck[] => [
@@ -191,7 +215,8 @@ const comment = (
 	body: string,
 	at: Timestamp,
 	path: string | null = null,
-	line: number | null = null
+	line: number | null = null,
+	thread?: PullThread
 ): PullComment => ({
 	id,
 	author,
@@ -200,6 +225,7 @@ const comment = (
 	path,
 	line,
 	url: `https://github.com/${MOCK_REPO}/pull/${number}#issuecomment-${id}`,
+	...(thread ? { thread } : {}),
 });
 
 const METER_PATCH = `@@ -12,9 +12,15 @@ export const UsageMeter = ({ usage }: Props) => {
@@ -400,7 +426,8 @@ const samplePulls = (now: Timestamp): MockPull[] =>
 						"The reset test fails when the clock passes the hour.",
 						now - 30 * MIN,
 						"apps/desktop/src/usage/reset.ts",
-						4
+						4,
+						{ id: "thread-7101", resolved: false }
 					),
 					comment(
 						142,
@@ -632,6 +659,13 @@ export const mockPulls = ({
 		checks: p.checks,
 		reviews: p.reviews,
 		merge_methods: ["squash", "merge"],
+		auto_merge:
+			p.pull.state !== "open"
+				? null
+				: (p.auto_merge ??
+					(p.pull.checks === "passing"
+						? { state: "nothing_to_wait_for" }
+						: { state: "off" })),
 	});
 
 	const change = (number: number, edit: (p: MockPull) => MockPull) => {
@@ -663,17 +697,74 @@ export const mockPulls = ({
 		return { status: "ok", data: { status: "pull_merged", queued: false } };
 	};
 
-	const approve = (p: MockPull, you: string, expectSha: string): ActionResult => {
+	/** Runs the failed checks again, or the one with the ID `one`. */
+	const rerun = (p: MockPull, one: string | null, expectSha: string): ActionResult => {
+		if (p.pull.head_sha !== expectSha) return refused(MOVED_RERUN);
+		const again = (check: PullCheck) =>
+			check.rerun?.state === "ready" && (one === null || check.rerun.id === one);
+		if (!p.checks.some(again)) return refused(NOTHING_FAILED);
+		const checks = p.checks.map((check): PullCheck =>
+			again(check) ? { name: check.name, state: "pending", url: check.url } : check
+		);
+		const failing = checks.some((check) => check.state === "failing");
+		change(p.number, (q) => ({
+			...q,
+			checks,
+			pull: { ...q.pull, checks: failing ? "failing" : "pending" },
+		}));
+		return DONE;
+	};
+
+	let said = 9000;
+	/** Says `body` on a PR as you, in the thread it answers or on lines of its own. */
+	const say = (
+		p: MockPull,
+		you: string,
+		body: string,
+		on: Pick<PullComment, "path" | "line"> & { readonly thread?: PullThread }
+	): PullComment => {
+		said += 1;
+		const { path, line, thread } = on;
+		return comment(p.number, said, you, body, now(), path, line, thread);
+	};
+	const reply = (p: MockPull, you: string, thread: string | null, body: string): ActionResult => {
+		const first = p.comments.find((one) => thread !== null && one.thread?.id === thread);
+		if (thread !== null && !first?.thread) return refused(NO_THREAD);
+		const on = first?.thread
+			? { path: first.path, line: first.line, thread: first.thread }
+			: { path: null, line: null };
+		change(p.number, (q) => ({ ...q, comments: [...q.comments, say(q, you, body, on)] }));
+		return DONE;
+	};
+	const review = (
+		p: MockPull,
+		you: string,
+		{ verdict, body, lines }: MockReview,
+		expectSha: string
+	): ActionResult => {
 		if (p.pull.state !== "open") return refused(NOT_OPEN);
-		if (p.pull.head_sha !== expectSha) return refused(MOVED_APPROVE);
-		if (p.pull.author.toLowerCase() === you.toLowerCase()) return refused(YOUR_OWN);
+		const approves = verdict === "approve";
+		if (p.pull.head_sha !== expectSha) return refused(approves ? MOVED_APPROVE : MOVED_REVIEW);
+		const own = p.pull.author.toLowerCase() === you.toLowerCase();
+		if (own && verdict !== "comment") return refused(approves ? YOUR_OWN : YOUR_OWN_CHANGES);
+		const says = VERDICTS[verdict];
 		const at = now();
 		change(p.number, (q) => ({
 			...q,
-			pull: { ...q.pull, review: "approved", updated_at: at },
-			reviews: [
-				...q.reviews,
-				{ author: you, verdict: "approved", commit_sha: expectSha, at },
+			pull: {
+				...q.pull,
+				review: says === "commented" ? q.pull.review : says,
+				updated_at: at,
+			},
+			reviews: [...q.reviews, { author: you, verdict: says, commit_sha: expectSha, at }],
+			comments: [
+				...q.comments,
+				...(body.trim() ? [say(q, you, body, { path: null, line: null })] : []),
+				...lines.map((line) => {
+					const id = `thread-${said + 1}`;
+					const thread = { id, resolved: false };
+					return say(q, you, line.body, { path: line.path, line: line.end.line, thread });
+				}),
 			],
 		}));
 		return DONE;
@@ -733,9 +824,38 @@ export const mockPulls = ({
 			if (!you) return { status: "error", error: { kind: "failed", message: NO_SIGN_IN } };
 			const p = find(repo, number);
 			if (!p) return refused(NO_PULL);
-			return action.action === "merge"
-				? merge(p, action.method, expectSha)
-				: approve(p, you, expectSha);
+			switch (action.action) {
+				case "merge":
+					return merge(p, action.method, expectSha);
+				case "approve":
+					return review(p, you, APPROVAL, expectSha);
+				case "rerun":
+					return rerun(p, action.check, expectSha);
+				case "comment":
+					return reply(p, you, action.thread, action.body);
+				case "review":
+					return review(p, you, action, expectSha);
+				case "resolve": {
+					const { thread, resolved } = action;
+					change(p.number, (q) => ({
+						...q,
+						comments: q.comments.map((one) =>
+							one.thread?.id === thread
+								? { ...one, thread: { id: thread, resolved } }
+								: one
+						),
+					}));
+					return DONE;
+				}
+				case "auto_merge": {
+					const { method } = action;
+					change(p.number, (q) => ({
+						...q,
+						auto_merge: method ? { state: "on", method, by: you } : { state: "off" },
+					}));
+					return DONE;
+				}
+			}
 		},
 		openPull: async (agent, { head, base, title, body, draft }) => {
 			const you = login();

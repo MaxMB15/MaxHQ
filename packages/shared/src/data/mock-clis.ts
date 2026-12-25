@@ -18,7 +18,7 @@ import {
 	type Tool,
 } from "../bindings";
 import type { DeviceSettings, ToolInfo, ToolPlace, ToolTarget } from "../fleet/wire";
-import { filledCliUpdates, sameCliUpdates } from "../settings/cli-updates";
+import { filledCliUpdates, sameCliUpdates, tickedFor } from "../settings/cli-updates";
 import { DEVBOX, MAC, MHQ_WORKSPACE } from "./mock-view";
 
 const MIN = 60_000;
@@ -114,10 +114,6 @@ export const MOCK_CLI_UPDATES: Readonly<Record<DeviceId, CliUpdates>> = {
 		skipped: [{ tool: "codex", version: "0.180.0" }],
 	}),
 };
-
-/** The CLIs a client from before the modes sees ticked, as `maxd` lists them. */
-export const tickedFor = (updates: CliUpdates): Tool[] =>
-	(["claude", "codex"] as const).filter((tool) => filledCliUpdates(updates)[tool] !== "off");
 
 /**
  * The settings as `maxd` keeps them once saved: modes that changed decide

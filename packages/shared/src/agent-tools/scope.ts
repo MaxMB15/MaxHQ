@@ -24,11 +24,14 @@ import type {
 	TestKind,
 	Timestamp,
 	Vendor,
+	Workspace,
 } from "../bindings";
 import { formatWhen, listInWords, plural } from "../status/format";
 import { accountName } from "../status/usage";
+import { ownPlaces } from "../view/own-projects";
 import { all, type ViewState } from "../view/replica";
 import { accounts, deviceName, workspaceName } from "../view/select";
+import { mainFolders } from "../workspaces/worktrees";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -274,12 +277,15 @@ export const accountChoices = (view: ViewState, draft: ScopeDraft): Choice<Accou
 		}));
 
 /**
- * The places a form offers: the workspaces on the devices it picked, then
- * any folder the permission already names.
+ * The places a form offers: your projects' main folders and containers on
+ * the devices it picked, with what the permission already names.
  */
 export const placeChoices = (view: ViewState, draft: ScopeDraft): Choice<AgentPlace>[] => {
+	const mains = new Set(mainFolders(view, ownPlaces(view)));
+	const named = (w: Workspace) =>
+		draft.places?.some((p) => p.type === "workspace" && p.workspace === w.id);
 	const workspaces: Choice<AgentPlace>[] = all(view, "workspace")
-		.filter((w) => draft.devices.includes(w.device))
+		.filter((w) => draft.devices.includes(w.device) && (mains.has(w) || named(w)))
 		.map((w) => ({
 			value: { type: "workspace" as const, workspace: w.id },
 			label: t("{{value1}} on {{value2}}", {

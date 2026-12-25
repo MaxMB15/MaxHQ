@@ -78,8 +78,26 @@ export const isAgentWorktree = (view: ViewState, workspace: Workspace): boolean 
 	);
 };
 
-/** `workspaces` in their order, but with agents' worktrees after the rest. */
-export const worktreesLast = (view: ViewState, workspaces: readonly Workspace[]): Workspace[] => {
-	const trees = new Set(workspaces.filter((one) => isAgentWorktree(view, one)));
-	return [...workspaces.filter((one) => !trees.has(one)), ...trees];
+/**
+ * Whether a workspace is only a part of a project's main folder: a git
+ * worktree of it, whoever made that, or a folder inside it. An older `maxd`
+ * tells only the worktrees made for agents apart.
+ */
+export const isSideFolder = (view: ViewState, workspace: Workspace): boolean =>
+	!!workspace.main || isAgentWorktree(view, workspace);
+
+/** `workspaces` in their order, but with the main folders before what's part of them. */
+export const mainFoldersFirst = (
+	view: ViewState,
+	workspaces: readonly Workspace[]
+): Workspace[] => {
+	const sides = new Set(workspaces.filter((one) => isSideFolder(view, one)));
+	return [...workspaces.filter((one) => !sides.has(one)), ...sides];
+};
+
+/** The main folders alone, or every workspace of a project that shows no main one. */
+export const mainFolders = (view: ViewState, workspaces: readonly Workspace[]): Workspace[] => {
+	const mains = workspaces.filter((one) => !isSideFolder(view, one));
+	const shown = new Set(mains.map((one) => one.project));
+	return workspaces.filter((one) => mains.includes(one) || !shown.has(one.project));
 };

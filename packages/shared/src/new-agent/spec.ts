@@ -51,12 +51,14 @@ import {
 	shownLocalModel,
 } from "../local-models/select";
 import { accountKind, isLocalAccount, type KindMark } from "../status/agent-kind";
+import { hasWords, searchWords } from "../lib/words";
 import { formatClock, plural } from "../status/format";
 import type { Tone } from "../tasks/format";
 import { accountName, accountWindows, blockingWindow, type WindowView } from "../status/usage";
 import { all, type ViewState } from "../view/replica";
-import { deviceName, linkForDevice, modelsOf } from "../view/select";
-import { isAgentWorktree, makesWorktrees, worktreesLast } from "../workspaces/worktrees";
+import { deviceName, linkForDevice, modelsOf, workspaceName } from "../view/select";
+import { listedProjects } from "../view/own-projects";
+import { isSideFolder, mainFoldersFirst, makesWorktrees } from "../workspaces/worktrees";
 
 import { isAbsolutePath } from "../folders/path";
 /** What you picked in the form. Unset fields take their default. */
@@ -105,6 +107,12 @@ export type Option = {
 	readonly usage?: readonly WindowView[];
 	/** The mark an Agent entry shows, such as Codex's or a cloud service's. */
 	readonly mark?: KindMark;
+};
+
+/** The entries whose name or second line has every word of `query`. */
+export const filterOptions = (options: readonly Option[], query: string): Option[] => {
+	const words = searchWords(query);
+	return options.filter((o) => hasWords(`${o.label}\n${o.detail ?? ""}`, words));
 };
 
 /** The form's choices made consistent with the view. */
@@ -161,10 +169,10 @@ const connected = (view: ViewState, device: DeviceId): boolean =>
 const ready = (view: ViewState, device: DeviceId): boolean =>
 	connected(view, device) && all(view, "account").some((a) => a.device === device);
 
-// A project's places, with the worktrees made for agents last, so none of
-// them is the default while there's another.
+// A project's places, with its worktrees and inner folders last, so none
+// of them is the default while there's a main folder.
 const workspacesOf = (view: ViewState, project: ProjectId): Workspace[] =>
-	worktreesLast(
+	mainFoldersFirst(
 		view,
 		all(view, "workspace")
 			.filter((w) => w.project === project)
@@ -186,30 +194,85 @@ export const workspaceWhere = (workspace: Workspace): string =>
 		? t("{{value1}} container", { value1: workspace.location.instance })
 		: workspace.location.path;
 
-/** Projects that have a checkout somewhere, by name. */
-export const projectOptions = (view: ViewState): Option[] =>
-	all(view, "project")
+/** Your projects that have a checkout somewhere, by name, with the one `picked`, if any. */
+export const projectOptions = (view: ViewState, picked: ProjectId | null = null): Option[] =>
+	listedProjects(view, picked)
 		.map((project) => ({ project, places: workspacesOf(view, project.id) }))
 		.filter(({ places }) => places.length > 0)
-		.sort((a, b) => a.project.name.localeCompare(b.project.name))
 		.map(({ project, places }) => ({
 			value: project.id,
 			label: project.name,
 			detail: [...new Set(places.map((w) => deviceName(view, w.device)))].join(", "),
 		}));
 
-/** The project's checkouts, each on its device. */
-export const workspaceOptions = (view: ViewState, project: ProjectId): Option[] =>
-	workspacesOf(view, project).map((w) => {
-		const up = connected(view, w.device);
-		return {
-			value: w.id,
-			label: deviceName(view, w.device),
-			detail: up ? workspaceWhere(w) : t("Not connected"),
-			disabled: !up,
-			...(isAgentWorktree(view, w) ? { tag: t("Worktree") } : {}),
-		};
-	});
+/** The Runs on entry that stands for a project's worktrees, which no workspace ID can match. */
+export const IN_WORKTREE = "*worktree";
+
+const placeOption = (view: ViewState, workspace: Workspace, label: string): Option => {
+	const up = connected(view, workspace.device);
+	return {
+		value: workspace.id,
+		label,
+		detail: up ? workspaceWhere(workspace) : t("Not connected"),
+		disabled: !up,
+	};
+};
+
+/**
+ * Where a project's agent can run: its main folder on each device and its
+ * containers, then one entry for the worktrees and inner folders agents ran
+ * in, which {@link worktreeOptions} lists.
+ */
+export const workspaceOptions = (view: ViewState, project: ProjectId): Option[] => {
+	const places = workspacesOf(view, project);
+	const sides = places.filter((w) => isSideFolder(view, w));
+	return [
+		...places
+			.filter((w) => !sides.includes(w))
+			.map((w) => placeOption(view, w, deviceName(view, w.device))),
+		...(sides.length > 0
+			? [
+					{
+						value: IN_WORKTREE,
+						label: t("An existing worktree…"),
+						detail: t("{{count}} to pick from", { count: sides.length }),
+						disabled: !sides.some((w) => connected(view, w.device)),
+					},
+				]
+			: []),
+	];
+};
+
+/** A project's worktrees and inner folders, the one an agent last ran in first. */
+export const worktreeOptions = (view: ViewState, project: ProjectId): Option[] => {
+	const last = new Map<WorkspaceId, number>();
+	for (const agent of all(view, "agent")) {
+		const before = last.get(agent.workspace) ?? 0;
+		last.set(agent.workspace, Math.max(before, agent.last_activity_at));
+	}
+	return workspacesOf(view, project)
+		.filter((w) => isSideFolder(view, w))
+		.sort((a, b) => (last.get(b.id) ?? 0) - (last.get(a.id) ?? 0) || a.id.localeCompare(b.id))
+		.map((w) => ({
+			...placeOption(view, w, workspaceName(w)),
+			group: deviceName(view, w.device),
+		}))
+		.sort((a, b) => a.group.localeCompare(b.group));
+};
+
+/** What the Runs on picker shows for the place the form resolved to. */
+export const runsOnValue = (view: ViewState, workspace: Workspace | undefined): string =>
+	workspace === undefined ? "" : isSideFolder(view, workspace) ? IN_WORKTREE : workspace.id;
+
+/** The workspace a Runs on entry picks: its own, or the latest worktree for {@link IN_WORKTREE}. */
+export const runsOnPick = (
+	view: ViewState,
+	project: ProjectId | null,
+	value: string
+): WorkspaceId | null => {
+	if (value !== IN_WORKTREE) return value;
+	return (project && firstUsable(worktreeOptions(view, project))) || null;
+};
 
 /** Every device the client knows, with the ones that aren't connected turned off. */
 export const deviceOptions = (view: ViewState): Option[] =>
@@ -458,7 +521,7 @@ export const balanceNote = (view: ViewState, device: DeviceId): string =>
 	});
 
 const resolveProject = (view: ViewState, choices: Choices): ProjectId | null => {
-	const projects = choices.place === "folder" ? [] : projectOptions(view);
+	const projects = choices.place === "folder" ? [] : projectOptions(view, choices.project);
 	return (
 		projects.find((o) => o.value === choices.project)?.value ??
 		projects.find((o) => workspacesOf(view, o.value).some((w) => ready(view, w.device)))
@@ -485,17 +548,15 @@ export const resolve = (
 
 	let workspace: Workspace | undefined;
 	if (project) {
-		const places = workspaceOptions(view, project);
+		const places = workspacesOf(view, project);
 		const defaultWs = view.tables.project.get(project)?.default_workspace;
-		const id =
-			places.find((o) => o.value === choices.workspace)?.value ??
-			places.find((o) => o.value === defaultWs && !o.disabled)?.value ??
-			(weighed
-				? workspacesOf(view, project).find((w) => w.device === weighed)?.id
-				: undefined) ??
-			workspacesOf(view, project).find((w) => ready(view, w.device))?.id ??
-			firstUsable(places);
-		workspace = id ? view.tables.workspace.get(id) : undefined;
+		workspace =
+			places.find((w) => w.id === choices.workspace) ??
+			places.find((w) => w.id === defaultWs && connected(view, w.device)) ??
+			places.find((w) => w.device === weighed) ??
+			places.find((w) => ready(view, w.device)) ??
+			places.find((w) => connected(view, w.device)) ??
+			places[0];
 	}
 
 	const device = folder

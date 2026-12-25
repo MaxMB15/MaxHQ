@@ -113,8 +113,8 @@ describe("an action's card", () => {
 		expect(within(region).getByText("Required")).toBeInTheDocument();
 		expect(within(region).getByText("On build-box")).toBeInTheDocument();
 		expect(
-			within(region).getByText("Why: The build installs on a real phone.")
-		).toBeInTheDocument();
+			within(region).getByText("The build installs on a real phone.").parentElement
+		).toHaveTextContent("Why: The build installs on a real phone.");
 		expect(within(region).getByText("Trust")).toBeInTheDocument();
 		for (const name of [/^Done/, /^Can't do this/, /^Later/, /^Dismiss/, /^Add a note/])
 			expect(within(region).getByRole("button", { name })).toBeInTheDocument();

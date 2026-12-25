@@ -16,7 +16,7 @@ import { plural } from "../status/format";
 import {
 	foldStarted,
 	inboxSections,
-	projectGroups,
+	sidebarGroups,
 	type SectionOptions,
 	startedOpenKey,
 	startedRows,
@@ -60,6 +60,12 @@ export const shelfRows = (
 export const foldKey = (kind: "project" | "shelf" | "started", key: string): string =>
 	`${kind}:${key}`;
 
+/**
+ * The key in the window's folds that says the Other places row is open.
+ * It's closed by default, so only an open one is kept.
+ */
+export const OTHER_PLACES = "other-places-open";
+
 /** What the sidebar's filter holds: its words, and what was folded since. */
 export type RowsFilter = {
 	readonly words: readonly string[];
@@ -85,7 +91,7 @@ export const shownRows = (
 		view,
 		now,
 		{
-			groups: projectGroups(view, now, options),
+			...sidebarGroups(view, now, options),
 			sections: inboxSections(view, now, options),
 			hidden: [],
 		},
@@ -93,7 +99,9 @@ export const shownRows = (
 	);
 	const filtering = filter.words.length > 0;
 	const open = (key: string, left: boolean) => (filtering ? !filter.folded.has(key) : left);
-	const groups = lists.groups.flatMap((group) =>
+	// The other places' groups show while their row is open.
+	const others = open(OTHER_PLACES, ui.collapsed.has(OTHER_PLACES)) ? lists.others : [];
+	const groups = [...lists.groups, ...others].flatMap((group) =>
 		open(foldKey("project", group.key), !ui.collapsed.has(group.key))
 			? [...group.agents, ...(ui.showingOlder.has(group.key) ? group.older : [])]
 			: []

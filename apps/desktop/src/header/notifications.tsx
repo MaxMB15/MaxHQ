@@ -30,7 +30,7 @@ import { useServices, useSteadyView } from "@/app/services";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { useBadgePrefs } from "@/native/dock-badge";
-import { openSettings } from "@/settings/store";
+import { openSettings, showDeviceCard } from "@/settings/store";
 import { isRunawayRow, useRunawayRows } from "./runaway-rows";
 import type { Timestamp } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -274,6 +274,14 @@ export const NotificationBell = () => {
 			// opens; one that moved on has nothing left to show.
 			const newest = openRunGates(view).at(-1);
 			if (newest) showRunGate(services, newest.id);
+			return;
+		}
+		if (row.kind === "clean_up" && row.device) {
+			showDeviceCard(services, row.device, "clean-up");
+			return;
+		}
+		if (row.kind === "cli_update") {
+			openSettings(services, { kind: "clis", ...(row.device && { device: row.device }) });
 			return;
 		}
 		if (row.agent === null) {

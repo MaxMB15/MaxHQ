@@ -9,10 +9,11 @@ import { applySnapshot } from "../view/replica";
 
 import {
 	isAgentWorktree,
+	mainFolders,
+	mainFoldersFirst,
 	makesWorktrees,
 	worktreeKitOn,
 	worktreesFolder,
-	worktreesLast,
 } from "./worktrees";
 
 const settings = (id: string, folder: string): Entity => ({
@@ -97,11 +98,21 @@ describe("worktrees", () => {
 	it("are known by their agent, or by where they are once it's gone", () => {
 		const trees = [plain, named, left, onPc, near].filter((one) => isAgentWorktree(view, one));
 		expect(trees.map((one) => one.id)).toEqual(["named", "left", "pc"]);
-		expect(worktreesLast(view, [named, plain, left, near]).map((one) => one.id)).toEqual([
-			"plain",
-			"near",
-			"named",
-			"left",
-		]);
+		const sorted = mainFoldersFirst(view, [named, plain, left, near]);
+		expect(sorted.map((one) => one.id)).toEqual(["plain", "near", "named", "left"]);
+	});
+
+	it("and inner folders come after the main folder that maxd names", () => {
+		const part = (id: string, worktree: boolean) => ({
+			...folder(id, `/Users/me/code/app/${id}`),
+			project: "p1",
+			main: { path: "/Users/me/code/app", worktree },
+		});
+		const main = { ...plain, project: "p1" };
+		const all = [part("tree", true), part("inner", false), main];
+		expect(mainFoldersFirst(view, all)[0]).toBe(main);
+		expect(mainFolders(view, all)).toEqual([main]);
+		// With no main folder shown, what there is stands in for it.
+		expect(mainFolders(view, all.slice(0, 1))).toHaveLength(1);
 	});
 });

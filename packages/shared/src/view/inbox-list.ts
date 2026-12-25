@@ -22,8 +22,10 @@ import {
 	inboxSections,
 	type NeedsYouItem,
 	needsYouList,
-	projectGroups,
+	type ProjectGroup,
+	sidebarGroups,
 	startedRows,
+	workingIn,
 } from "./select";
 
 /** One row: an agent, and how many levels under its caller it sits. */
@@ -54,6 +56,10 @@ export type InboxList = {
 	readonly pinned: readonly InboxRow[];
 	/** Projects by name, the agents without one last. */
 	readonly groups: readonly InboxGroup[];
+	/** The other places an agent ran in, which one row under the groups holds. */
+	readonly others: readonly InboxGroup[];
+	/** How many agents in the other places work or need you. */
+	readonly othersWorking: number;
 	/** Busy, the newest first, while the Working shelf is on. */
 	readonly working: readonly InboxRow[];
 	/** Snoozed, the soonest to wake first. */
@@ -98,7 +104,7 @@ export const inboxList = (
 		view,
 		now,
 		{
-			groups: projectGroups(view, now, shelf),
+			...sidebarGroups(view, now, shelf),
 			sections: inboxSections(view, now, shelf),
 			hidden: hiddenProjectList(view),
 		},
@@ -106,18 +112,21 @@ export const inboxList = (
 	);
 	const { pinned, working, snoozed, settled } = lists.sections;
 	const needs = needsYouList(view, now);
+	const rowsOf = (group: ProjectGroup): InboxGroup => ({
+		key: group.key,
+		project: group.project?.id ?? null,
+		hidden: group.hidden,
+		name: group.name,
+		rows: withStarted(view, group.agents, now),
+		older: withStarted(view, group.older, now),
+	});
 	return {
 		waiting: needs.now,
 		later: needs.later,
 		pinned: withStarted(view, pinned, now),
-		groups: lists.groups.map((group) => ({
-			key: group.key,
-			project: group.project?.id ?? null,
-			hidden: group.hidden,
-			name: group.name,
-			rows: withStarted(view, group.agents, now),
-			older: withStarted(view, group.older, now),
-		})),
+		groups: lists.groups.map(rowsOf),
+		others: lists.others.map(rowsOf),
+		othersWorking: workingIn(lists.others),
 		working: withStarted(view, working, now),
 		snoozed,
 		settled: withStarted(view, settled, now).map((row) => row.agent),

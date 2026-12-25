@@ -83,6 +83,7 @@ impl Harness {
             },
             managed: None,
             clone: None,
+            main: None,
         }));
         self.fakes.workspaces.add(
             id,
@@ -121,6 +122,7 @@ impl Harness {
                 memory_soft: None,
             }),
             clone: None,
+            main: None,
         }));
     }
 

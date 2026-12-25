@@ -7,11 +7,13 @@ use std::time::Duration;
 use base64::Engine;
 use maxhq_core::prove::Kind;
 use maxhq_protocol::admission::{Admission, AppKeyOrigin};
+use maxhq_protocol::clean_up::CleanUpCall;
 use maxhq_protocol::cursor_rules::CursorRuleCall;
 use maxhq_protocol::ids::{AdmissionId, AgentId, ClientId, DeviceId, IdempotencyKey, PhoneId};
 use maxhq_protocol::message::{ActionOutcome, ErrorCode, ServerHello};
 use maxhq_protocol::state::Entity;
 use maxhq_protocol::terminal::TerminalKind;
+use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::{ClientMessage, ProtocolRange, ServerMessage};
 use tokio::time::{sleep, timeout};
 
@@ -22,7 +24,9 @@ use crate::app_keys::testing;
 use crate::server::proof::unproven;
 use crate::server::terminals::NOT_FOR_TERMINALS;
 use crate::server::tests::{hello, serve, Served, TestClient, WAIT};
-use crate::server::{NOT_FOR_CURSOR_RULES, NOT_FOR_FOLDERS, NOT_FOR_USAGE_DAYS, PHONE_NO_KEYS};
+use crate::server::{
+    NOT_FOR_CLEAN_UP, NOT_FOR_CURSOR_RULES, NOT_FOR_FOLDERS, NOT_FOR_USAGE_DAYS, PHONE_NO_KEYS,
+};
 use crate::terminals::access::Opener;
 use crate::testing::TempDir;
 
@@ -782,6 +786,33 @@ async fn a_program_let_in_from_its_card_still_cant_reach_cursor_rules() {
             call,
         };
         assert_eq!(ask(&mut other, rules).await, refused(NOT_FOR_CURSOR_RULES));
+    }
+}
+
+#[tokio::test]
+async fn a_program_let_in_from_its_card_still_cant_reach_the_clean_up() {
+    let served = served(QUICK, None);
+    let (mut app, _) = TestClient::greeted(&served.socket).await;
+    let mut other = stranger(&served).await;
+    let card = until_cards(&served, 1).await.remove(0);
+    assert_eq!(answer(&mut app, card.id, true).await, ActionOutcome::Done);
+    assert!(may_sync(&mut other).await);
+
+    for call in [
+        CleanUpCall::List,
+        CleanUpCall::Confirm {
+            looked_at: Timestamp(1),
+        },
+        CleanUpCall::Remove {
+            worktrees: Vec::new(),
+        },
+    ] {
+        let clean_up = ClientMessage::CleanUp {
+            key: IdempotencyKey::generate(),
+            device: served.hub.device().id,
+            call,
+        };
+        assert_eq!(ask(&mut other, clean_up).await, refused(NOT_FOR_CLEAN_UP));
     }
 }
 

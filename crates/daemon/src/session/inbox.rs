@@ -535,6 +535,7 @@ impl Manager {
         if from.as_ref().is_some_and(in_turn) && !in_turn(&to) {
             self.consider(agent, true);
             self.turn_ended_for_skills(agent);
+            self.look_for_new_repos(Some(agent));
             if let Some(held) = self.held.get(&agent)
                 && held.login == maxhq_protocol::model::LoginKind::ModelServer
             {

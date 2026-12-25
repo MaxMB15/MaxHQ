@@ -139,10 +139,7 @@ impl Manager {
 
     /// The project a workspace is in, if any.
     pub(super) fn project_in(&self, workspace: WorkspaceId) -> Option<ProjectId> {
-        match self.hub.get(&EntityKey::Workspace(workspace)) {
-            Some(Entity::Workspace(workspace)) => workspace.project,
-            _ => None,
-        }
+        self.hub.project_of(workspace)
     }
 
     /// The card that asks for `vars`. `before` holds what you last allowed,

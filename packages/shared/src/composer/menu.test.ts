@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { AgentId, NoteId, ProjectId, SlashCommand } from "../bindings";
 import type { AgentRef, GitItemRef } from "../pills/draft";
 import type { SkillFeed } from "../skills/feed";
 import { agent } from "../test/build";
 import type { NoteChoice } from "../view/notes";
+import type { ProjectChoice } from "../view/project-choices";
 
 import {
 	FINDS_EVERYTHING,
@@ -59,6 +60,51 @@ const note: NoteChoice = {
 	projectName: "Other",
 	own: false,
 };
+
+describe("projects in the @ menu", () => {
+	const projects: ProjectChoice[] = [
+		{ project: "p1", mention: "Comet", handle: "Comet", agent: "a9" },
+		{ project: "p2", mention: "Quiet", handle: "Quiet", agent: null },
+	];
+	const at = (query: string) =>
+		inputs({ agent: null, projects, trigger: { kind: "path", query } });
+
+	it("names each by its name, and says where its files are", () => {
+		const { options } = menuContents(at("com"), null);
+		expect(options).toEqual([{ kind: "project", project: projects[0] }]);
+		expect(optionText(options[0]!)).toEqual({ label: "Comet", detail: "Comet/ for its files" });
+		expect(menuPick(options[0]!, { onPath: null, agentPill: () => null })).toMatchObject({
+			segments: [{ type: "text", text: "Comet" }],
+			spaced: true,
+		});
+	});
+
+	it("finds a project's files through its agent once you type a slash", () => {
+		expect(menuLooks(at("comet"))).toBe(false);
+		expect(menuLooks(at("quiet/src"))).toBe(false);
+		expect(menuLooks(at("comet/ma"))).toBe(true);
+		const paths = [{ path: "src/main.rs", kind: "file" as const }];
+		const found = { kind: "path" as const, query: "ma", paths };
+		const elsewhere = menuContents(at("comet/ma"), { ...found, in: "other" });
+		expect(elsewhere).toMatchObject({ options: [], loading: true });
+		const { options, loading } = menuContents(at("comet/ma"), { ...found, in: "a9" });
+		expect(loading).toBe(false);
+		expect(options).toEqual([
+			{
+				kind: "path",
+				path: "Comet/src/main.rs",
+				folder: false,
+				from: { agent: "a9", path: "src/main.rs" },
+			},
+		]);
+		const onPath = vi.fn(() => []);
+		menuPick(options[0]!, { onPath, agentPill: () => null });
+		expect(onPath).toHaveBeenCalledWith("Comet/src/main.rs", {
+			agent: "a9",
+			path: "src/main.rs",
+		});
+	});
+});
 
 describe("menuLooks", () => {
 	it("looks up files only for a field that takes them, and nothing without an agent", () => {

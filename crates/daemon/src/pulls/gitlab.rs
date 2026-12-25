@@ -21,18 +21,21 @@ use futures::future::BoxFuture;
 use maxhq_core::forge::RepoRef;
 use maxhq_core::pulls::cadence::Budget;
 use maxhq_protocol::pulls::{
-    CheckState, ChecksState, MergeMethod, Mergeable, NewPull, PullCheck, PullComment, PullDetail,
-    PullFile, PullFileStatus, PullKey, PullReview, PullSnapshot, PullState, PullSummary,
-    ReviewState, ReviewVerdict,
+    AutoMerge, CheckRerun, CheckState, ChecksState, MergeMethod, Mergeable, NewPull, PullCheck,
+    PullComment, PullDetail, PullFile, PullFileStatus, PullKey, PullReview, PullSide, PullSnapshot,
+    PullSpot, PullState, PullSummary, PullThread, ReviewAsk, ReviewLine, ReviewState,
+    ReviewVerdict,
 };
 use maxhq_protocol::time::Timestamp;
 use reqwest::Method;
 use serde_json::{json, Value};
 
 use super::github::read::checks_state;
-use super::github::{MOVED_APPROVE, MOVED_MERGE, NOT_OPEN};
+use super::github::{
+    MOVED_APPROVE, MOVED_MERGE, MOVED_RERUN, MOVED_REVIEW, NOTHING_FAILED, NOT_OPEN, NO_THREAD,
+};
 use super::open::{self, encoded, sent_title, Found, Opened, Opening};
-use super::source::{Branches, Listed, PullSource, ReadPull};
+use super::source::{Branches, Listed, PullSource, ReadPull, ReviewOf};
 use crate::forge::{gitlab_open, ForgeError};
 use crate::observe::claude::time::parse_iso8601;
 use crate::secrets::{GitlabError, UserToken};
@@ -58,17 +61,33 @@ const NO_RIGHTS_MERGE: &str = "You need the Developer role or more on this proje
 const NOT_MERGEABLE: &str = "GitLab won't merge this MR as it is. It may be a draft, wait on approvals or a pipeline, or have threads to resolve.";
 const CONFLICTS: &str = "This MR conflicts with its target branch.";
 const NO_REBASE: &str = "GitLab merges here with Merge or Squash only.";
+/// Why jobs GitLab wouldn't run again didn't.
+const NO_RIGHTS_RERUN: &str =
+    "You need the Developer role or more on this project to run its jobs again.";
+/// Why GitLab won't merge an MR by itself.
+const NO_AUTO_MERGE: &str = "GitLab won't set this MR to merge by itself. Its pipeline may have nothing left to run, or it may be a draft.";
 /// Why an approval GitLab turned down didn't happen.
 const NO_APPROVE: &str = "GitLab didn't let you approve this MR. You may have approved it already, or the project doesn't let you.";
+
+/// Why GitLab turned down a comment, a thread's end or a review.
+const NO_RESOLVE: &str = "You need the Developer role or more on this project, or to have opened the MR, to resolve its threads.";
+const NOT_A_REVIEWER: &str = "GitLab takes a request for changes only from a reviewer of the MR. Add yourself as one there first.";
+const NO_REQUESTS: &str = "This GitLab is too old to ask for changes from here. Ask on its page.";
+const LINE_GONE: &str = "One of the lines you commented on isn't in the MR's diff anymore. Reload its files, then send your review again.";
+
+/// Asks for changes on an MR.
+const REQUEST_CHANGES: &str = "mutation($path: ID!, $iid: String!) { mergeRequestRequestChanges(input: {projectPath: $path, iid: $iid}) { errors } }";
+/// The most pages of a diff read to place a review's comments.
+const PLACED_PAGES: u32 = 20;
 
 /// The open MRs of a project, newest change first.
 const LIST: &str = "query($path: ID!) { project(fullPath: $path) { mergeRequests(state: opened, sort: UPDATED_DESC, first: 50) { nodes { iid title draft webUrl updatedAt sourceBranch targetBranch diffHeadSha author { username } sourceProject { fullPath } detailedMergeStatus approved approvedBy { nodes { username } } reviewers { nodes { username mergeRequestInteraction { reviewState } } } headPipeline { status } diffStatsSummary { additions deletions } } } } }";
 
 /// One MR, with its pipeline's jobs.
-const ONE: &str = "query($path: ID!, $iid: String!) { project(fullPath: $path) { mergeRequest(iid: $iid) { iid title state draft webUrl updatedAt mergedAt sourceBranch targetBranch diffHeadSha description author { username } sourceProject { fullPath } detailedMergeStatus approved approvedBy { nodes { username } } reviewers { nodes { username mergeRequestInteraction { reviewState } } } diffStatsSummary { additions deletions } headPipeline { status jobs(first: 100) { nodes { name status allowFailure webPath } } } } } }";
+const ONE: &str = "query($path: ID!, $iid: String!) { project(fullPath: $path) { mergeRequest(iid: $iid) { iid title state draft webUrl updatedAt mergedAt sourceBranch targetBranch diffHeadSha description author { username } sourceProject { fullPath } detailedMergeStatus approved approvedBy { nodes { username } } reviewers { nodes { username mergeRequestInteraction { reviewState } } } diffStatsSummary { additions deletions } autoMergeEnabled availableAutoMergeStrategies squashOnMerge mergeUser { username } headPipeline { id status jobs(first: 100) { nodes { id name status allowFailure webPath } } } } } }";
 
-/// Where a GitLab's merge requests are read from, and where a merge or an
-/// approval goes. The replies keep GitLab's shapes, so what reads GitLab
+/// Where a GitLab's merge requests are read from, and where what you do to
+/// one goes. The replies keep GitLab's shapes, so what reads GitLab
 /// only fetches and caches.
 pub trait GitlabReads: Send + Sync {
     /// `GET path` under the REST API on the repository's host, through a
@@ -99,6 +118,16 @@ pub trait GitlabReads: Send + Sync {
         method: Method,
         path: String,
         body: Value,
+    ) -> BoxFuture<'a, Result<Value, GitlabError>>;
+
+    /// The GraphQL `mutation` on the repository's host with `variables`, as
+    /// `user`. The reply is its data.
+    fn mutate<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        mutation: &'static str,
+        variables: Value,
     ) -> BoxFuture<'a, Result<Value, GitlabError>>;
 
     /// How fast the repository's host may be read now.
@@ -175,6 +204,228 @@ where
             .filter(|note| note["system"] != json!(true))
             .filter_map(|note| comment(note, url))
             .collect())
+    }
+
+    /// An MR's comments, oldest first, each with its thread, without
+    /// GitLab's own.
+    async fn discussions(
+        &self,
+        repo: &RepoRef,
+        number: u64,
+        url: &str,
+    ) -> Result<Vec<PullComment>, GitlabError> {
+        let path = format!(
+            "/projects/{}/merge_requests/{number}/discussions?per_page={NOTES_PAGE}",
+            project_id(repo)
+        );
+        let found = self.0.get(repo, path, DETAIL_FRESH).await?;
+        let mut said: Vec<PullComment> = list(&found)
+            .iter()
+            .flat_map(|one| thread(one, url))
+            .collect();
+        said.sort_by_key(|comment| comment.at);
+        Ok(said)
+    }
+
+    /// `method` on what `path` names under MR `number`, as `user`.
+    async fn on_mr(
+        &self,
+        user: &UserToken,
+        repo: &RepoRef,
+        number: u64,
+        method: Method,
+        path: &str,
+        body: Value,
+    ) -> Result<Value, GitlabError> {
+        let path = format!(
+            "/projects/{}/merge_requests/{number}{path}",
+            project_id(repo)
+        );
+        self.0.send(user, repo, method, path, body).await
+    }
+
+    /// Where each of `lines` sits in the MR's diff, as GitLab names a place.
+    async fn places(
+        &self,
+        user: &UserToken,
+        repo: &RepoRef,
+        number: u64,
+        lines: &[ReviewLine],
+    ) -> Result<Vec<Value>, ForgeError> {
+        if lines.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mr = self
+            .on_mr(user, repo, number, Method::GET, "", Value::Null)
+            .await?;
+        let mut files: Vec<Value> = Vec::new();
+        for page in 1..=PLACED_PAGES {
+            let path = diffs_path(repo, number, page);
+            let read = self.0.get(repo, path, DETAIL_FRESH).await?;
+            files.extend(list(&read).iter().cloned());
+            let found = |line: &ReviewLine| files.iter().any(|file| is_file(file, &line.path));
+            if list(&read).len() < FILES_PAGE || lines.iter().all(found) {
+                break;
+            }
+        }
+        let place = |line: &ReviewLine| {
+            let file = files.iter().find(|file| is_file(file, &line.path))?;
+            let (old, new) = line_numbers(file["diff"].as_str()?, line.end)?;
+            let mut place = json!({
+                "position_type": "text",
+                "base_sha": mr["diff_refs"]["base_sha"],
+                "start_sha": mr["diff_refs"]["start_sha"],
+                "head_sha": mr["diff_refs"]["head_sha"],
+                "old_path": file["old_path"],
+                "new_path": file["new_path"],
+            });
+            if let Some(old) = old {
+                place["old_line"] = json!(old);
+            }
+            if let Some(new) = new {
+                place["new_line"] = json!(new);
+            }
+            Some(place)
+        };
+        lines
+            .iter()
+            .map(|line| place(line).ok_or_else(|| said(LINE_GONE)))
+            .collect()
+    }
+
+    /// Writes `notes` as drafts only you see, and gives their IDs. Where
+    /// GitLab refuses one, the ones before it go again.
+    async fn draft(
+        &self,
+        user: &UserToken,
+        repo: &RepoRef,
+        number: u64,
+        notes: Vec<Value>,
+    ) -> Result<Vec<u64>, ForgeError> {
+        let mut drafts = Vec::new();
+        for note in notes {
+            let made = self
+                .on_mr(user, repo, number, Method::POST, "/draft_notes", note)
+                .await
+                .and_then(|draft| draft["id"].as_u64().ok_or(GitlabError::BadReply));
+            match made {
+                Ok(id) => drafts.push(id),
+                Err(err) => {
+                    self.drop_drafts(user, repo, number, &drafts).await;
+                    return Err(err.into());
+                }
+            }
+        }
+        Ok(drafts)
+    }
+
+    /// Takes back drafts nobody saw. One that stays is yours to delete on
+    /// GitLab.
+    async fn drop_drafts(&self, user: &UserToken, repo: &RepoRef, number: u64, drafts: &[u64]) {
+        for id in drafts {
+            let path = format!("/draft_notes/{id}");
+            let _ = self
+                .on_mr(user, repo, number, Method::DELETE, &path, Value::Null)
+                .await;
+        }
+    }
+
+    /// Says what a review says of the MR itself.
+    async fn give_verdict(
+        &self,
+        user: &UserToken,
+        repo: &RepoRef,
+        number: u64,
+        verdict: ReviewAsk,
+        sha: &str,
+    ) -> Result<(), ForgeError> {
+        match verdict {
+            ReviewAsk::Comment => Ok(()),
+            ReviewAsk::Approve => {
+                let body = json!({ "sha": sha });
+                match self
+                    .on_mr(user, repo, number, Method::POST, "/approve", body)
+                    .await
+                {
+                    Err(GitlabError::Refused { status: 409, .. }) => Err(said(MOVED_APPROVE)),
+                    Err(GitlabError::Refused {
+                        status: 401 | 403, ..
+                    }) => Err(said(NO_APPROVE)),
+                    done => Ok(done.map(drop)?),
+                }
+            }
+            ReviewAsk::RequestChanges => {
+                let variables = json!({ "path": repo.path(), "iid": number.to_string() });
+                let asked = self.0.mutate(user, repo, REQUEST_CHANGES, variables).await;
+                let reply = match asked {
+                    Err(GitlabError::Refused { message, .. })
+                        if message.contains("doesn't exist") =>
+                    {
+                        return Err(said(NO_REQUESTS));
+                    }
+                    asked => asked?,
+                };
+                match reply["mergeRequestRequestChanges"]["errors"][0].as_str() {
+                    Some(why) if why.contains("eviewer") => Err(said(NOT_A_REVIEWER)),
+                    Some(why) => Err(said(&format!("GitLab refused: {why}"))),
+                    None => Ok(()),
+                }
+            }
+        }
+    }
+
+    /// Merges an MR as `body` asks, now or once its pipeline passes.
+    /// `cant` is why GitLab wouldn't take it as it is.
+    async fn merge_with(
+        &self,
+        user: &UserToken,
+        repo: &RepoRef,
+        number: u64,
+        body: Value,
+        cant: &str,
+    ) -> Result<(), ForgeError> {
+        let path = format!(
+            "/projects/{}/merge_requests/{number}/merge",
+            project_id(repo)
+        );
+        match self.0.send(user, repo, Method::PUT, path, body).await {
+            Ok(_) => Ok(()),
+            Err(GitlabError::Refused { status: 409, .. }) => Err(said(MOVED_MERGE)),
+            Err(GitlabError::Refused {
+                status: 401 | 403, ..
+            }) => Err(said(NO_RIGHTS_MERGE)),
+            Err(GitlabError::Refused { status: 405, .. }) => Err(said(cant)),
+            Err(GitlabError::Refused { status: 406, .. }) => Err(said(CONFLICTS)),
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    /// Has GitLab no longer merge an MR by itself.
+    async fn keep_unmerged(
+        &self,
+        user: &UserToken,
+        repo: &RepoRef,
+        number: u64,
+    ) -> Result<(), ForgeError> {
+        let path = format!(
+            "/projects/{}/merge_requests/{number}/cancel_merge_when_pipeline_succeeds",
+            project_id(repo)
+        );
+        match self
+            .0
+            .send(user, repo, Method::POST, path, Value::Null)
+            .await
+        {
+            // GitLab says it couldn't in a reply that reads as a success.
+            Ok(reply) if reply["status"] == "error" => {
+                let message = reply["message"].as_str().unwrap_or("no reason given");
+                Err(said(&format!("GitLab refused: {message}")))
+            }
+            Err(GitlabError::Refused {
+                status: 401 | 403, ..
+            }) => Err(said(NO_RIGHTS_MERGE)),
+            done => Ok(done.map(drop)?),
+        }
     }
 
     /// The project's settings: its default branch and how it merges.
@@ -281,6 +532,7 @@ where
                 merge_methods: project
                     .map(|project| methods(&project))
                     .unwrap_or_else(|_| vec![MergeMethod::Merge, MergeMethod::Squash]),
+                auto_merge: auto_merge(&node),
             })
         })
     }
@@ -301,7 +553,11 @@ where
         repo: &'a RepoRef,
         number: u64,
     ) -> BoxFuture<'a, Result<Vec<PullComment>, ForgeError>> {
-        Box::pin(async move { Ok(self.notes(repo, number, &repo.pull_url(number)).await?) })
+        Box::pin(async move {
+            Ok(self
+                .discussions(repo, number, &repo.pull_url(number))
+                .await?)
+        })
     }
 
     fn files<'a>(
@@ -311,13 +567,9 @@ where
         page: u32,
     ) -> BoxFuture<'a, Result<(Vec<PullFile>, bool), ForgeError>> {
         Box::pin(async move {
-            let path = format!(
-                "/projects/{}/merge_requests/{number}/diffs?page={}&per_page={FILES_PAGE}",
-                project_id(repo),
-                page.max(1)
-            );
+            let path = diffs_path(repo, number, page.max(1));
             let diffs = self.0.get(repo, path, DETAIL_FRESH).await?;
-            let diffs = diffs.as_array().map(Vec::as_slice).unwrap_or_default();
+            let diffs = list(&diffs);
             Ok((diffs.iter().map(file).collect(), diffs.len() >= FILES_PAGE))
         })
     }
@@ -353,34 +605,68 @@ where
         sha: &'a str,
     ) -> BoxFuture<'a, Result<(), ForgeError>> {
         Box::pin(async move {
-            let squash = match method {
-                MergeMethod::Merge => false,
-                MergeMethod::Squash => true,
-                MergeMethod::Rebase => return Err(said(NO_REBASE)),
-            };
-            let path = format!(
-                "/projects/{}/merge_requests/{number}/merge",
-                project_id(repo)
-            );
-            let body = json!({ "sha": sha, "squash": squash });
-            match self.0.send(user, repo, Method::PUT, path, body).await {
-                Ok(_) => Ok(()),
-                Err(GitlabError::Refused { status: 409, .. }) => Err(said(MOVED_MERGE)),
-                Err(GitlabError::Refused {
-                    status: 401 | 403, ..
-                }) => Err(said(NO_RIGHTS_MERGE)),
-                Err(GitlabError::Refused { status: 405, .. }) => Err(said(NOT_MERGEABLE)),
-                Err(GitlabError::Refused { status: 406, .. }) => Err(said(CONFLICTS)),
-                Err(err) => Err(err.into()),
-            }
+            let body = json!({ "sha": sha, "squash": squash(method)? });
+            self.merge_with(user, repo, number, body, NOT_MERGEABLE)
+                .await
         })
     }
 
-    fn approve<'a>(
+    fn comment<'a>(
         &'a self,
         user: &'a UserToken,
         repo: &'a RepoRef,
         number: u64,
+        thread: Option<&'a str>,
+        body: &'a str,
+    ) -> BoxFuture<'a, Result<(), ForgeError>> {
+        Box::pin(async move {
+            let path = match thread {
+                Some(thread) => format!("{}/notes", thread_path(thread)?),
+                None => "/notes".to_owned(),
+            };
+            let body = json!({ "body": body });
+            match self
+                .on_mr(user, repo, number, Method::POST, &path, body)
+                .await
+            {
+                Err(GitlabError::Refused { status: 404, .. }) if thread.is_some() => {
+                    Err(said(NO_THREAD))
+                }
+                done => Ok(done.map(drop)?),
+            }
+        })
+    }
+
+    fn resolve<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        number: u64,
+        thread: &'a str,
+        resolved: bool,
+    ) -> BoxFuture<'a, Result<(), ForgeError>> {
+        Box::pin(async move {
+            let path = thread_path(thread)?;
+            let body = json!({ "resolved": resolved });
+            match self
+                .on_mr(user, repo, number, Method::PUT, &path, body)
+                .await
+            {
+                Err(GitlabError::Refused { status: 404, .. }) => Err(said(NO_THREAD)),
+                Err(GitlabError::Refused {
+                    status: 401 | 403, ..
+                }) => Err(said(NO_RESOLVE)),
+                done => Ok(done.map(drop)?),
+            }
+        })
+    }
+
+    fn review<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        number: u64,
+        review: ReviewOf<'a>,
         sha: &'a str,
     ) -> BoxFuture<'a, Result<(), ForgeError>> {
         Box::pin(async move {
@@ -389,24 +675,106 @@ where
                 return Err(said(NOT_OPEN));
             }
             if node["diffHeadSha"].as_str() != Some(sha) {
-                return Err(said(MOVED_APPROVE));
+                return Err(said(match review.verdict {
+                    ReviewAsk::Approve => MOVED_APPROVE,
+                    _ => MOVED_REVIEW,
+                }));
             }
-            let path = format!(
-                "/projects/{}/merge_requests/{number}/approve",
-                project_id(repo)
-            );
-            match self
-                .0
-                .send(user, repo, Method::POST, path, json!({ "sha": sha }))
+            // GitLab has no one request for all of it. So each comment is a
+            // draft first, which only you see, then comes the verdict, and
+            // only then the comments go out. A refusal on the way leaves
+            // nothing behind.
+            let places = self.places(user, repo, number, review.lines).await?;
+            let mut notes: Vec<Value> = review
+                .lines
+                .iter()
+                .zip(places)
+                .map(|(line, place)| json!({ "note": line.body, "position": place }))
+                .collect();
+            if !review.body.trim().is_empty() {
+                notes.push(json!({ "note": review.body }));
+            }
+            let drafts = self.draft(user, repo, number, notes).await?;
+            if let Err(err) = self
+                .give_verdict(user, repo, number, review.verdict, sha)
                 .await
             {
-                Ok(_) => Ok(()),
-                Err(GitlabError::Refused { status: 409, .. }) => Err(said(MOVED_APPROVE)),
+                self.drop_drafts(user, repo, number, &drafts).await;
+                return Err(err);
+            }
+            for id in drafts {
+                let path = format!("/draft_notes/{id}/publish");
+                self.on_mr(user, repo, number, Method::PUT, &path, Value::Null)
+                    .await?;
+            }
+            Ok(())
+        })
+    }
+
+    fn rerun<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        number: u64,
+        check: Option<&'a str>,
+        sha: &'a str,
+    ) -> BoxFuture<'a, Result<(), ForgeError>> {
+        Box::pin(async move {
+            let node = self.one(repo, number, Duration::ZERO).await?;
+            if node["diffHeadSha"].as_str() != Some(sha) {
+                return Err(said(MOVED_RERUN));
+            }
+            let (_, checks) = checks(repo, &node);
+            let mut failed = checks.iter().filter_map(|check| match &check.rerun {
+                Some(CheckRerun::Ready { id }) => Some(id.as_str()),
+                _ => None,
+            });
+            let retried = match check {
+                Some(one) => failed.find(|id| *id == one).map(str::to_owned),
+                // GitLab runs a pipeline's failed jobs again in one go.
+                None => failed
+                    .next()
+                    .and_then(|_| last_number(&node["headPipeline"]["id"]))
+                    .map(|id| format!("pipelines/{id}")),
+            };
+            let Some(retried) = retried else {
+                return Err(said(NOTHING_FAILED));
+            };
+            let path = format!("/projects/{}/{retried}/retry", project_id(repo));
+            match self
+                .0
+                .send(user, repo, Method::POST, path, Value::Null)
+                .await
+            {
                 Err(GitlabError::Refused {
                     status: 401 | 403, ..
-                }) => Err(said(NO_APPROVE)),
-                Err(err) => Err(err.into()),
+                }) => Err(said(NO_RIGHTS_RERUN)),
+                done => Ok(done.map(drop)?),
             }
+        })
+    }
+
+    fn auto_merge<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        number: u64,
+        method: Option<MergeMethod>,
+        sha: &'a str,
+    ) -> BoxFuture<'a, Result<(), ForgeError>> {
+        Box::pin(async move {
+            let Some(method) = method else {
+                return self.keep_unmerged(user, repo, number).await;
+            };
+            let body = json!({
+                "sha": sha,
+                "squash": squash(method)?,
+                "auto_merge": true,
+                // What a GitLab before 17.11 calls it.
+                "merge_when_pipeline_succeeds": true,
+            });
+            self.merge_with(user, repo, number, body, NO_AUTO_MERGE)
+                .await
         })
     }
 
@@ -541,6 +909,50 @@ fn found(mr: &Value) -> Option<Found> {
     })
 }
 
+/// Whether GitLab squashes for `method`, or why it can't merge that way.
+fn squash(method: MergeMethod) -> Result<bool, ForgeError> {
+    match method {
+        MergeMethod::Merge => Ok(false),
+        MergeMethod::Squash => Ok(true),
+        MergeMethod::Rebase => Err(said(NO_REBASE)),
+    }
+}
+
+/// The number a global ID ends in, such as 46 of
+/// "gid://gitlab/Ci::Pipeline/46", which REST names it by.
+fn last_number(id: &Value) -> Option<u64> {
+    id.as_str()?.rsplit('/').next()?.parse().ok()
+}
+
+/// Whether an open MR merges by itself, and whether GitLab offers that.
+fn auto_merge(node: &Value) -> Option<AutoMerge> {
+    if state(node) != PullState::Open {
+        return None;
+    }
+    // One GitLab can't say it of has neither.
+    let on = node["autoMergeEnabled"].as_bool()?;
+    if on {
+        return Some(AutoMerge::On {
+            method: node["squashOnMerge"].as_bool().map(|squash| {
+                if squash {
+                    MergeMethod::Squash
+                } else {
+                    MergeMethod::Merge
+                }
+            }),
+            by: node["mergeUser"]["username"].as_str().map(str::to_owned),
+        });
+    }
+    let offered = node["availableAutoMergeStrategies"]
+        .as_array()
+        .is_some_and(|strategies| !strategies.is_empty());
+    Some(if offered {
+        AutoMerge::Off
+    } else {
+        AutoMerge::NothingToWaitFor
+    })
+}
+
 /// A refusal in words.
 fn said(reason: &str) -> ForgeError {
     ForgeError::Failed(reason.to_owned())
@@ -564,6 +976,93 @@ fn nodes(connection: &Value) -> &[Value] {
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or_default()
+}
+
+/// What a REST list holds.
+fn list(reply: &Value) -> &[Value] {
+    reply.as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
+/// One page of the files an MR changes.
+fn diffs_path(repo: &RepoRef, number: u64, page: u32) -> String {
+    format!(
+        "/projects/{}/merge_requests/{number}/diffs?page={page}&per_page={FILES_PAGE}",
+        project_id(repo)
+    )
+}
+
+/// Whether a changed file is at `path`, which one that's gone had before.
+fn is_file(file: &Value, path: &str) -> bool {
+    file["new_path"] == path || file["old_path"] == path
+}
+
+/// Where a thread is under its MR. GitLab's IDs are hex, and nothing else
+/// goes in a path.
+fn thread_path(id: &str) -> Result<String, ForgeError> {
+    if id.is_empty() || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(said(NO_THREAD));
+    }
+    Ok(format!("/discussions/{id}"))
+}
+
+/// The numbers the line at `spot` has in the file before and after, as
+/// GitLab names a line of a diff: a line that's in both by both.
+fn line_numbers(patch: &str, spot: PullSpot) -> Option<(Option<u32>, Option<u32>)> {
+    let start = |part: &str| part.split([',', ' ']).next()?.parse::<u32>().ok();
+    let mut at: Option<(u32, u32)> = None;
+    for text in patch.lines() {
+        if let Some(hunk) = text.strip_prefix("@@ -") {
+            let (before, after) = hunk.split_once(" +")?;
+            at = Some((start(before)?, start(after)?));
+            continue;
+        }
+        let Some((old, new)) = at.as_mut() else {
+            continue;
+        };
+        let here = match text.as_bytes().first() {
+            Some(b'\\') => continue,
+            Some(b'+') => (None, Some(*new)),
+            Some(b'-') => (Some(*old), None),
+            _ => (Some(*old), Some(*new)),
+        };
+        let found = match spot.side {
+            PullSide::Old => here.0,
+            PullSide::New => here.1,
+        };
+        if found == Some(spot.line) {
+            return Some(here);
+        }
+        *old += u32::from(here.0.is_some());
+        *new += u32::from(here.1.is_some());
+    }
+    None
+}
+
+/// The comments of a thread, each with the thread, without GitLab's own
+/// notes. It's resolved once every comment that can be is.
+fn thread(discussion: &Value, url: &str) -> Vec<PullComment> {
+    let notes = list(&discussion["notes"]);
+    let mut resolvable = notes
+        .iter()
+        .filter(|note| note["resolvable"] == true)
+        .peekable();
+    let resolved = resolvable
+        .peek()
+        .is_some()
+        .then(|| resolvable.all(|note| note["resolved"] == true));
+    let id = discussion["id"].as_str();
+    notes
+        .iter()
+        .filter(|note| note["system"] != true)
+        .filter_map(|note| comment(note, url))
+        .map(|comment| PullComment {
+            thread: id.map(|id| PullThread {
+                id: id.to_owned(),
+                resolved,
+            }),
+            ..comment
+        })
+        .collect()
 }
 
 /// An MR's number, from its `iid`.
@@ -751,10 +1250,18 @@ fn checks(repo: &RepoRef, node: &Value) -> (ChecksState, Vec<PullCheck>) {
     let pipeline = &node["headPipeline"];
     let checks: Vec<PullCheck> = nodes(&pipeline["jobs"])
         .iter()
-        .map(|job| PullCheck {
-            name: job["name"].as_str().unwrap_or("job").to_owned(),
-            state: job_state(job),
-            url: job["webPath"].as_str().map(|path| page(repo, path)),
+        .map(|job| {
+            let state = job_state(job);
+            PullCheck {
+                name: job["name"].as_str().unwrap_or("job").to_owned(),
+                state,
+                url: job["webPath"].as_str().map(|path| page(repo, path)),
+                rerun: last_number(&job["id"])
+                    .filter(|_| state == CheckState::Failing)
+                    .map(|id| CheckRerun::Ready {
+                        id: format!("jobs/{id}"),
+                    }),
+            }
         })
         .collect();
     let state = if checks.is_empty() {
@@ -785,6 +1292,7 @@ fn comment(note: &Value, url: &str) -> Option<PullComment> {
             .as_u64()
             .and_then(|line| u32::try_from(line).ok()),
         url: format!("{url}#note_{id}"),
+        thread: None,
     })
 }
 

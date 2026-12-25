@@ -174,12 +174,16 @@ const OneQuestion = ({
 		// WebKit doesn't focus a clicked button, so a click counts too.
 		<div className="flex min-w-0 flex-col gap-1.5" onFocus={onUse} onPointerDown={onUse}>
 			{question.header ? (
-				<span className="text-[11.5px] font-medium text-prompt-question-text">
+				<span
+					data-find="plain"
+					className="text-[11.5px] font-medium text-prompt-question-text"
+				>
 					{question.header}
 				</span>
 			) : null}
 			<p
 				id={`${id}-text`}
+				data-find="plain"
 				className="max-h-[60vh] overflow-y-auto text-[13px] leading-normal break-words whitespace-pre-wrap text-foreground-strong select-text"
 			>
 				{question.text}
@@ -210,11 +214,17 @@ const OneQuestion = ({
 							>
 								<Indicator multi={question.multi} on={on} />
 								<span className="flex min-w-0 flex-1 flex-col gap-px">
-									<span className="text-[12.5px] text-foreground">
+									<span
+										data-find="plain"
+										className="text-[12.5px] text-foreground"
+									>
 										{option.label}
 									</span>
 									{option.description ? (
-										<span className="text-[11.5px] text-muted-foreground">
+										<span
+											data-find="plain"
+											className="text-[11.5px] text-muted-foreground"
+										>
 											{option.description}
 										</span>
 									) : null}
@@ -457,10 +467,13 @@ export const QuestionCard = ({ item }: { item: ItemOf<"question"> }) => {
 						const question = byId.get(answer.id);
 						return (
 							<div key={answer.id} className="flex min-w-0 flex-col">
-								<dt className="text-muted-foreground">
+								<dt data-find="plain" className="text-muted-foreground">
 									{question?.header ?? question?.text ?? answer.id}
 								</dt>
-								<dd className="break-words text-secondary-foreground select-text">
+								<dd
+									data-find="plain"
+									className="break-words text-secondary-foreground select-text"
+								>
 									{answerText(question, answer)}
 								</dd>
 							</div>

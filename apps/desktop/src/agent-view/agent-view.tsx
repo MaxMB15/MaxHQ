@@ -10,7 +10,8 @@
 // that needs a sign-in gets its sign-in card there. So does a folder still
 // cloning or missing files a copy brought, and a notice while this Mac's
 // maxd, which runs it, can't be reached. A question this Mac asks about an
-// agent elsewhere, as whether it may move, sits there too. A local agent shows Loading model
+// agent elsewhere, as whether it may move, sits there too, and so does a plan
+// of the dispatcher's in its own pane. A local agent shows Loading model
 // there while its model loads, and one in a worktree of its own the setup
 // command that runs first. A file dropped or pasted on an answer field
 // goes to the composer. It fills its parent and scrolls on its own, and any
@@ -32,6 +33,7 @@ import type {
 
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Composer } from "@/composer";
+import { PanePlan } from "@/header/dispatcher/plan";
 import { LocalMaxdNotice } from "@/main-area/local-maxd";
 import { createPaneFiles, PaneFilesContext } from "@/composer/pane-files";
 import { isRemoteDevice, PortOffers } from "@/ports";
@@ -174,6 +176,7 @@ export const AgentView = ({
 						<>
 							{observed ? <OutsideBanner agent={agent} /> : null}
 							{signIn && !moved ? <ResumeBanner agent={agent} /> : null}
+							<PanePlan agent={agent} />
 							<RunawayCards agent={agent} />
 						</>
 					}

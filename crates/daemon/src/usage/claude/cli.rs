@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! Runs `claude` to learn who a config folder's login is and how much of
-//! its limits it has used. Each run is a short child process that `maxd`
-//! starts, reads and waits for. None of them sends a prompt, and none of
-//! them touches a running session.
+//! Runs `claude` to learn who a config folder's login is, how much of its
+//! limits it has used and which models the CLI has for it. Each run is a
+//! short child process that `maxd` starts, reads and waits for. None of
+//! them sends a prompt, and none of them touches a running session.
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -23,8 +23,9 @@ use tokio::time::Instant;
 
 use super::windows::windows;
 use crate::drive::claude::entrypoint;
-use crate::drive::claude::find_claude;
+use crate::drive::claude::{claude_here, listed};
 use crate::drive::programs;
+use crate::model_lists::ModelList;
 use crate::observe::claude::config::ConfigDir;
 
 /// How long a run of `claude` gets before it's stopped.
@@ -60,14 +61,20 @@ const PROBE_ENV: [(&str, &str); 3] = [
     ("CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL", "1"),
 ];
 
-/// The ID of the probe's one request.
+/// The ID of the probe's request for usage.
 const REQUEST_ID: &str = "maxd-usage-1";
 
-/// The one line the probe writes to `claude`. It asks for usage and
-/// nothing else.
-const REQUEST: &str = concat!(
+/// The ID of the probe's request for the CLI's models.
+const MODELS_ID: &str = "maxd-models-1";
+
+/// The lines the probe writes to `claude`. They ask for usage, and for the
+/// models and the CLI's version, which the reply to `initialize` holds.
+const REQUESTS: &str = concat!(
     r#"{"request_id":"maxd-usage-1","type":"control_request","#,
     r#""request":{"subtype":"get_usage","skip_behaviors":true}}"#,
+    "\n",
+    r#"{"request_id":"maxd-models-1","type":"control_request","#,
+    r#""request":{"subtype":"initialize"}}"#,
     "\n"
 );
 
@@ -141,6 +148,25 @@ pub struct Identity {
     pub plan: Option<String>,
 }
 
+/// What one probe learned.
+#[derive(Debug, PartialEq)]
+pub struct Probed {
+    /// The login's usage, or why there's none.
+    pub usage: Result<Usage, String>,
+    /// The CLI's models, or none when it didn't list them.
+    pub models: Option<ModelList>,
+}
+
+impl Probed {
+    /// A probe that got nowhere.
+    pub fn failed(reason: String) -> Self {
+        Self {
+            usage: Err(reason),
+            models: None,
+        }
+    }
+}
+
 /// The `claude` program and how long each run of it gets.
 #[derive(Clone, Debug)]
 pub struct Cli {
@@ -164,10 +190,7 @@ impl Cli {
 
     /// The `claude` on this device, if there is one.
     pub fn find() -> Option<Self> {
-        let home = maxhq_os::home::home_dir();
-        let user = std::env::var_os("USER");
-        let path = std::env::var_os("PATH");
-        let program = find_claude(path.as_deref(), home.as_deref(), user.as_deref())?;
+        let program = claude_here()?;
         let folder = maxhq_core::paths::data_dir()?.join(PROBE_FOLDER);
         Some(Self::new(program, TIMEOUT, folder))
     }
@@ -194,8 +217,14 @@ impl Cli {
         parse_auth(&output.stdout)
     }
 
-    /// Asks `claude` for the usage of the login in `config`.
-    pub async fn probe(&self, config: &ConfigDir) -> Result<Usage, String> {
+    /// Asks `claude` for the usage of the login in `config` and the models
+    /// it has for it.
+    pub async fn probe(&self, config: &ConfigDir) -> Probed {
+        self.ask(config).await.unwrap_or_else(Probed::failed)
+    }
+
+    /// [`Cli::probe`], failing when `claude` can't be asked at all.
+    async fn ask(&self, config: &ConfigDir) -> Result<Probed, String> {
         let mut command = self.command(config);
         private_folder(&self.folder)?;
         command
@@ -215,26 +244,40 @@ impl Cli {
         let mut lines = BufReader::new(stdout).lines();
         let deadline = Instant::now() + self.timeout;
 
+        // Each answer stands on its own, so one that never comes doesn't
+        // cost the other.
+        let mut usage = None;
+        let mut models = None;
         let ask = async {
             stdin
-                .write_all(REQUEST.as_bytes())
+                .write_all(REQUESTS.as_bytes())
                 .await
                 .and(stdin.flush().await)
                 .map_err(|error| format!("couldn't write to claude: {error}"))?;
-            while let Some(line) = lines
-                .next_line()
-                .await
-                .map_err(|error| format!("couldn't read from claude: {error}"))?
-            {
+            while usage.is_none() || models.is_none() {
+                let line = lines
+                    .next_line()
+                    .await
+                    .map_err(|error| format!("couldn't read from claude: {error}"))?;
+                let Some(line) = line else {
+                    return Err("claude exited without answering the usage request".to_owned());
+                };
                 if let Some(reply) = read_reply(&line, Timestamp::now()) {
-                    return reply;
+                    usage = Some(reply);
+                } else if let Some(reply) = read_models(&line, &config.path) {
+                    models = Some(reply);
                 }
             }
-            Err("claude exited without answering the usage request".to_owned())
+            Ok(())
         };
-        let reply = tokio::time::timeout_at(deadline, ask)
+        let asked = tokio::time::timeout_at(deadline, ask)
             .await
             .unwrap_or_else(|_| Err("claude didn't answer the usage request in time".to_owned()));
+        let usage = match (usage, asked) {
+            (Some(usage), _) => usage,
+            (None, Err(reason)) => Err(reason),
+            (None, Ok(())) => Err("claude's usage reply was empty".to_owned()),
+        };
 
         // Closing stdin tells `claude` to exit. Reading on until it does
         // means it never writes into a closed pipe and can clean up its
@@ -248,7 +291,10 @@ impl Cli {
             tracing::debug!("the Claude usage probe didn't exit in time, so it was stopped");
             let _ = child.kill().await;
         }
-        reply
+        Ok(Probed {
+            usage,
+            models: models.flatten(),
+        })
     }
 
     /// A command that runs `claude` for `config` with nothing inherited
@@ -338,18 +384,33 @@ pub fn parse_auth(stdout: &[u8]) -> Result<Auth, String> {
     }
 }
 
+/// The answer to the probe's request `id` that one line of its output
+/// holds, if it does.
+fn answer(line: &str, id: &str) -> Option<Value> {
+    let mut message: Value = serde_json::from_str(line).ok()?;
+    if message.get("type")?.as_str()? != "control_response" {
+        return None;
+    }
+    let response = message.get_mut("response")?.take();
+    (response.get("request_id")?.as_str()? == id).then_some(response)
+}
+
+/// What one line of the probe's output says of the CLI's models: nothing
+/// when it isn't the answer to that, and none in it when the CLI listed
+/// none. `config_dir` is the login's folder, whose settings say what level
+/// a model runs at.
+fn read_models(line: &str, config_dir: &Path) -> Option<Option<ModelList>> {
+    let response = answer(line, MODELS_ID)?;
+    let listed = listed(response.get("response").unwrap_or(&Value::Null), config_dir);
+    let version = listed.version;
+    Some(listed.models.map(|models| ModelList { version, models }))
+}
+
 /// What one line of the probe's output says: nothing when it isn't the
 /// answer to the probe's request, and the usage or why there's none when it
 /// is. `now` becomes the reading's time.
 pub fn read_reply(line: &str, now: Timestamp) -> Option<Result<Usage, String>> {
-    let message: Value = serde_json::from_str(line).ok()?;
-    if message.get("type")?.as_str()? != "control_response" {
-        return None;
-    }
-    let response = message.get("response")?;
-    if response.get("request_id")?.as_str()? != REQUEST_ID {
-        return None;
-    }
+    let response = answer(line, REQUEST_ID)?;
     if response.get("subtype").and_then(Value::as_str) != Some("success") {
         let error = response
             .get("error")
@@ -394,6 +455,7 @@ pub(crate) mod tests {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
     use super::*;
+    use crate::drive::claude::find_claude;
     use crate::observe::claude::tests::{fixture, scratch, Scratch};
 
     /// The probe's reply in the fixture, which came from a real one.
@@ -436,9 +498,12 @@ case " $* " in *" --setting-sources user "*) ;; *) exit 7 ;; esac
 [ "$(basename "$PWD")" = probe-folder ] || exit 8
 read -r request
 case "$request" in *'"subtype":"get_usage"'*) ;; *) exit 6 ;; esac
+read -r request
+case "$request" in *'"subtype":"initialize"'*) ;; *) exit 9 ;; esac
 echo '{"type":"system","subtype":"status","status":null}'
 echo '{"type":"control_response","response":{"subtype":"success","request_id":"someone-else","response":{}}}'
 cat "$REPLY_FILE"
+echo '{"type":"control_response","response":{"subtype":"success","request_id":"maxd-models-1","response":{"claude_code_version":"2.1.358","models":[{"value":"default","resolvedModel":"claude-opus-5-6","displayName":"Default (recommended)"},{"value":"opus","resolvedModel":"claude-opus-5-6","displayName":"Opus 5.6"}]}}}'
 cat > /dev/null
 "#;
 
@@ -637,7 +702,13 @@ cat > /dev/null
         let dir = scratch();
         let cli = fake_claude(&dir.join("bin"), "cli/auth-status.json", ANSWERS);
         let before = Timestamp::now();
-        let usage = cli.probe(&config(&dir)).await.unwrap();
+        let probed = cli.probe(&config(&dir)).await;
+        let models = probed.models.unwrap();
+        assert_eq!(models.version.as_deref(), Some("2.1.358"));
+        assert_eq!(models.models.len(), 1);
+        assert_eq!(models.models[0].label, "Opus 5.6");
+        assert!(models.models[0].default);
+        let usage = probed.usage.unwrap();
         assert!(usage.checked_at >= before);
         assert_eq!(usage.source, UsageSource::ClaudeProbe);
         assert_eq!(usage.windows.len(), 2);
@@ -653,7 +724,7 @@ cat > /dev/null
         let dies = fake_claude(&dir.join("bin"), "cli/auth-status.json", FAILS);
         assert_eq!(
             dies.probe(&config(&dir)).await,
-            Err("claude exited without answering the usage request".to_owned())
+            Probed::failed("claude exited without answering the usage request".to_owned())
         );
 
         let mut hangs = fake_claude(
@@ -665,12 +736,36 @@ cat > /dev/null
         let started = std::time::Instant::now();
         assert_eq!(
             hangs.probe(&config(&dir)).await,
-            Err("claude didn't answer the usage request in time".to_owned())
+            Probed::failed("claude didn't answer the usage request in time".to_owned())
         );
         assert!(started.elapsed() < Duration::from_secs(5));
 
         let missing = Cli::new(dir.join("nothing-here"), TIMEOUT, dir.join("probe-folder"));
-        assert!(missing.probe(&config(&dir)).await.is_err());
+        assert!(missing.probe(&config(&dir)).await.usage.is_err());
+    }
+
+    #[tokio::test]
+    async fn one_answer_that_never_comes_doesnt_cost_the_other() {
+        let dir = scratch();
+        let no_models = fake_claude(
+            &dir.join("usage"),
+            "cli/auth-status.json",
+            "read -r a; read -r b; cat \"$REPLY_FILE\"",
+        );
+        let probed = no_models.probe(&config(&dir)).await;
+        assert_eq!(probed.usage.unwrap().windows.len(), 2);
+        assert_eq!(probed.models, None);
+
+        let no_usage = fake_claude(
+            &dir.join("models"),
+            "cli/auth-status.json",
+            r#"read -r a; read -r b
+echo '{"type":"control_response","response":{"subtype":"success","request_id":"maxd-models-1","response":{"models":[{"value":"opus","displayName":"Opus 5.5"}]}}}'"#,
+        );
+        let probed = no_usage.probe(&config(&dir)).await;
+        assert!(probed.usage.is_err());
+        let models = probed.models.unwrap();
+        assert_eq!((models.version, models.models.len()), (None, 1));
     }
 
     /// A `claude` that leaves a mark in `dir` as soon as it runs, for
@@ -711,7 +806,7 @@ cat > /dev/null
         let link = dir.join("link");
         std::os::unix::fs::symlink(&planted, &link).unwrap();
         cli.folder = link.clone();
-        let refused = cli.probe(&config(&dir)).await.unwrap_err();
+        let refused = cli.probe(&config(&dir)).await.usage.unwrap_err();
         assert!(refused.contains("isn't a real folder"), "{refused}");
         assert!(cli.auth_status(&config(&dir)).await.is_err());
 
@@ -719,18 +814,18 @@ cat > /dev/null
         let dangling = dir.join("dangling");
         std::os::unix::fs::symlink(dir.join("not-there"), &dangling).unwrap();
         cli.folder = dangling;
-        assert!(cli.probe(&config(&dir)).await.is_err());
+        assert!(cli.probe(&config(&dir)).await.usage.is_err());
 
         // A file in the folder's place.
         let file = dir.join("file");
         fs::write(&file, "").unwrap();
         cli.folder = file;
-        assert!(cli.probe(&config(&dir)).await.is_err());
+        assert!(cli.probe(&config(&dir)).await.usage.is_err());
 
         // A folder another user owns. Root owns `/`, unless root runs this.
         if !rustix::process::geteuid().is_root() {
             cli.folder = PathBuf::from("/");
-            let refused = cli.probe(&config(&dir)).await.unwrap_err();
+            let refused = cli.probe(&config(&dir)).await.usage.unwrap_err();
             assert!(refused.contains("another user"), "{refused}");
         }
 

@@ -29,7 +29,7 @@ import { watchEditorPrefs } from "@/agent-view/editor-prefs";
 import { stepsPref } from "@/agent-view/steps-pref";
 import { turnEditsPref } from "@/agent-view/turn-edits-pref";
 import { watchGitWork } from "@/changes/git-work";
-import { oneColumnPref } from "@/changes/look-prefs";
+import { oneColumnPref, whitespacePref } from "@/changes/look-prefs";
 import { watchReviews } from "@/changes/state";
 import { useComposerNative } from "@/composer/native";
 import { watchDocumentTyping, watchTypingPrefs } from "@/composer/typing-prefs";
@@ -160,6 +160,7 @@ export const ServicesProvider = ({
 
 	useEffect(() => watchReviews(services), [services]);
 	useEffect(() => oneColumnPref.watch(services), [services]);
+	useEffect(() => whitespacePref.watch(services), [services]);
 
 	useEffect(() => watchGitWork(services), [services]);
 

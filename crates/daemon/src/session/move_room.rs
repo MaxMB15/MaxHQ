@@ -14,7 +14,7 @@ use maxhq_core::moving;
 use maxhq_protocol::agents::{MoveCheck, MoveRoom};
 use maxhq_protocol::ids::{DeviceId, ProjectId, WorkspaceId};
 use maxhq_protocol::message::{ActionOutcome, HostLoad};
-use maxhq_protocol::model::{Account, LoginKind, Tool, Vendor};
+use maxhq_protocol::model::{Account, LoginKind, Vendor};
 use maxhq_protocol::state::{Entity, EntityKey, ToolPlace};
 use maxhq_protocol::work::WorkLanding;
 
@@ -90,12 +90,7 @@ impl Manager {
     /// device. None before the first look at what's installed, and for one
     /// that look doesn't cover.
     fn cli_here(&self, vendor: Vendor, guest: Option<WorkspaceId>) -> Option<bool> {
-        let tool = match vendor {
-            Vendor::Claude => Tool::Claude,
-            Vendor::Codex => Tool::Codex,
-            Vendor::Cursor => Tool::Cursor,
-            Vendor::Acp => return None,
-        };
+        let tool = super::clis::tool_of(vendor)?;
         let Some(Entity::DeviceTools(found)) = self.hub.get(&EntityKey::DeviceTools(self.device))
         else {
             return None;

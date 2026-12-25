@@ -59,7 +59,13 @@ describe("the settings page", () => {
 			within(views)
 				.getAllByRole("button")
 				.map((button) => button.querySelector("span")?.textContent)
-		).toEqual(["Skills", "Scheduled tasks", "Local models", "Keyboard shortcuts"]);
+		).toEqual([
+			"Skills",
+			"Scheduled tasks",
+			"Local models",
+			"Agent CLIs",
+			"Keyboard shortcuts",
+		]);
 		expect(within(nav).getByRole("button", { name: "General" })).toHaveAttribute(
 			"aria-current",
 			"location"
@@ -159,7 +165,7 @@ describe("what selects in the settings", () => {
 	it("holds on the views of their own", async () => {
 		const { nav, dialog } = await openSettings();
 		const views = within(nav).getByRole("group", { name: "More" });
-		for (const name of ["Skills", "Scheduled tasks", "Local models"]) {
+		for (const name of ["Skills", "Scheduled tasks", "Local models", "Agent CLIs"]) {
 			const open = within(views).getByRole("button", { name: new RegExp(`^${name}`) });
 			await visit(dialog, open, name);
 		}

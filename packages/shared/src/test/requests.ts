@@ -347,6 +347,16 @@ export const ACTIONS: Case[] = [
 		{ kind: "set_project_hidden", project: "project-1", hidden: true },
 	],
 	[
+		"setProjectOwn",
+		(s) => s.setProjectOwn("project-1", true),
+		{ kind: "set_project_own", project: "project-1", own: true },
+	],
+	[
+		"addProjectFolder",
+		(s) => s.addProjectFolder("dev-1", "/Users/you/code/comet"),
+		{ kind: "add_project_folder", device: "dev-1", path: "/Users/you/code/comet" },
+	],
+	[
 		"removeCommandRule",
 		(s) => s.removeCommandRule("device-1", "project-1", { command: "git show", exact: false }),
 		{
@@ -512,6 +522,27 @@ export const ACTIONS: Case[] = [
 			account: "account-1",
 			new: false,
 			refs: [AGENT_PILL],
+		},
+	],
+	[
+		"askDispatcher with a file",
+		(s) =>
+			s.askDispatcher(
+				"device-1",
+				"Fix \uFFFC",
+				"account-1",
+				false,
+				[{ type: "attachment", id: "att-1" }],
+				["att-1"]
+			),
+		{
+			kind: "ask_dispatcher",
+			device: "device-1",
+			text: "Fix \uFFFC",
+			account: "account-1",
+			new: false,
+			refs: [{ type: "attachment", id: "att-1" }],
+			attachments: ["att-1"],
 		},
 	],
 	[

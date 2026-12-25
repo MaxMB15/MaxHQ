@@ -868,6 +868,15 @@ impl Manager {
             let id = raw_call_id(&reply);
             return self.request_action(reply, agent, id, asked);
         }
+        // Your sidebar takes the project an agent of this device made for
+        // you.
+        if let Call::AddProject { folder } = call {
+            let agent = caller.agent.filter(|_| !here && caller.device.is_none());
+            return match agent {
+                Some(agent) => self.add_project(reply, agent, &folder),
+                None => self.reply_now(reply, Err(NOT_ALLOWED.into())),
+            };
+        }
         // The commands you ran and sent an agent are its own to follow.
         if matches!(call, Call::ReadCommand(_) | Call::WaitOn(_)) {
             let agent = caller.agent.filter(|_| !here && caller.device.is_none());
@@ -875,6 +884,11 @@ impl Manager {
                 Some(agent) => self.command_call(reply, agent, call),
                 None => self.reply_now(reply, Err(NOT_ALLOWED.into())),
             };
+        }
+        // And it only says how its own work stands.
+        if let Call::WorktreeDone(paths) = call {
+            let agent = caller.agent.filter(|_| !here && caller.device.is_none());
+            return self.worktree_done(reply, agent, paths);
         }
         if caller.mode == Some(PermissionMode::Plan) && self.plan_holds(&call) {
             return self.reply_now(reply, Err(IN_PLAN.into()));
@@ -1059,7 +1073,9 @@ impl Manager {
             | Call::WaitOn(_)
             | Call::PostUpdate(_)
             | Call::RequestAction(_)
-            | Call::ReadCommand(_) => {
+            | Call::ReadCommand(_)
+            | Call::AddProject { .. }
+            | Call::WorktreeDone(_) => {
                 self.reply_now(reply, Err(NOT_ALLOWED.into()));
             }
             Call::ScheduleTask(asked) => {
@@ -1296,9 +1312,13 @@ impl Manager {
             .collect();
         let mut accounts = Vec::new();
         let mut workspaces = Vec::new();
-        let entities = self.hub.pick(|entity| {
+        let mut entities = self.hub.pick(|entity| {
             matches!(entity, Entity::Account(_) | Entity::Workspace(_)).then(|| entity.clone())
         });
+        // The projects' main folders first, then what's part of them.
+        entities.sort_by_key(
+            |entity| matches!(entity, Entity::Workspace(place) if place.main.is_some()),
+        );
         for entity in entities {
             match entity {
                 Entity::Account(account)
@@ -2424,12 +2444,22 @@ pub(super) fn account_card(account: &maxhq_protocol::model::Account) -> Value {
 }
 
 /// A workspace as `list_targets` shows it.
+/// A folder that isn't a checkout's main one says which it's part of.
 pub(super) fn workspace_card(workspace: &maxhq_protocol::model::Workspace) -> Value {
-    json!({
+    let mut card = json!({
         "workspace": workspace.id,
         "device": workspace.device,
         "location": workspace.location,
-    })
+    });
+    if let Some(main) = &workspace.main {
+        let part = if main.worktree {
+            "worktree_of"
+        } else {
+            "inside"
+        };
+        card[part] = json!(main.path);
+    }
+    card
 }
 
 /// The same, saying when it's one of `trees`, the worktrees made for agents

@@ -9,33 +9,46 @@ use serde_json::json;
 use super::actions::Call;
 use super::thread::Thread;
 use super::{CodexServer, Phase};
-use crate::drive::Effects;
+use crate::drive::{Effects, Keeper};
+use maxhq_protocol::clis::CliKeeper;
 use maxhq_protocol::ids::AgentId;
 
 impl CodexServer {
-    /// Whether `agent`'s thread and its sub-agents' threads are idle: no
-    /// turn, message, prompt, open item or request of theirs is under way.
-    pub(super) fn releasable(&self, agent: AgentId) -> bool {
-        let Some(id) = self.agents.get(&agent) else {
-            return false;
+    /// Whether `agent`'s thread and its sub-agents' threads are idle.
+    fn releasable(&self, agent: AgentId) -> bool {
+        self.kept_by(agent).is_none()
+    }
+
+    /// What keeps `agent`'s thread and its sub-agents' threads loaded: a
+    /// turn, message, prompt, open item or request of theirs.
+    pub(super) fn kept_by(&self, agent: AgentId) -> Option<Keeper> {
+        let kept = |by, what: &str| Some(Keeper::new(by, what));
+        let family: Vec<&Thread> = match self.agents.get(&agent) {
+            Some(id) => self.family(id).collect(),
+            None => Vec::new(),
         };
-        if self.phase != Phase::Ready || !self.tool_calls.is_empty() {
-            return false;
+        let lead = family.iter().find(|thread| thread.agent == agent);
+        if self.phase != Phase::Ready || lead.is_none_or(|lead| lead.stopped) {
+            return kept(CliKeeper::Other, "its thread isn't loaded");
         }
-        let family: Vec<&Thread> = self.family(id).collect();
-        let Some(lead) = family.iter().find(|thread| &thread.id == id) else {
-            return false;
-        };
+        if !self.tool_calls.is_empty() {
+            return kept(CliKeeper::Other, "a call to MaxHQ's tools runs");
+        }
         let ids: Vec<&str> = family.iter().map(|thread| thread.id.as_str()).collect();
-        !lead.stopped
-            && family.iter().all(|thread| idle(thread))
-            && !self
-                .prompts
-                .values()
-                .any(|prompt| ids.contains(&prompt.thread.as_str()))
-            && !self
-                .rpc
-                .waiting(|call| call.thread().is_some_and(|thread| ids.contains(&thread)))
+        if (self.prompts.values()).any(|prompt| ids.contains(&prompt.thread.as_str())) {
+            return kept(CliKeeper::Prompt, "a prompt waits on you");
+        }
+        if let Some(busy) = family.iter().find(|thread| !idle(thread)) {
+            return match busy.agent == agent {
+                true => kept(CliKeeper::Turn, "a turn, message or command is under way"),
+                false => kept(CliKeeper::SubAgent, "a sub-agent of its runs"),
+            };
+        }
+        let asked = |call: &Call| call.thread().is_some_and(|thread| ids.contains(&thread));
+        if self.rpc.waiting(asked) {
+            return kept(CliKeeper::Message, "Codex hasn't answered a request yet");
+        }
+        None
     }
 
     /// Lets `agent`'s thread and its sub-agents' threads go. They stay

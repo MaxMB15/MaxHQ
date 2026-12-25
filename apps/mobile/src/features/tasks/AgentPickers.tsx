@@ -18,13 +18,18 @@ import {
 	type Option,
 	projectOptions,
 	type Resolved,
+	runsOnPick,
+	runsOnValue,
+	IN_WORKTREE,
 	workspaceOptions,
+	worktreeOptions,
 } from "@maxhq/shared/new-agent/spec";
 import { AUTO_QUESTION, whenModeAllowed } from "@maxhq/shared/settings/auto-mode";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
 import { confirm } from "../../ui/choose";
 import { autoConsent } from "../agent/auto-consent";
+import { NewerCliLine } from "../clis/NewerCliLine";
 import { TextField } from "./fields";
 import { Picker } from "./Picker";
 
@@ -49,8 +54,9 @@ export const AgentPickers = ({
 }) => {
 	const { t } = useI18n();
 	const folder = r.place === "folder";
+	const runsOn = runsOnValue(view, r.workspace);
 	const places: Option[] = [
-		...projectOptions(view).map((o) => ({ ...o, group: t("Projects") })),
+		...projectOptions(view, r.project).map((o) => ({ ...o, group: t("Projects") })),
 		{ value: FOLDER, label: t("Use a local folder"), detail: t("On any connected device") },
 	];
 	return (
@@ -75,12 +81,20 @@ export const AgentPickers = ({
 			) : (
 				<Picker
 					label={t("Runs on")}
-					value={r.workspace?.id ?? ""}
+					value={runsOn}
 					options={r.project ? workspaceOptions(view, r.project) : []}
-					onChange={(workspace) => onPick({ workspace })}
+					onChange={(value) => onPick({ workspace: runsOnPick(view, r.project, value) })}
 					disabled={!r.project}
 				/>
 			)}
+			{!folder && r.project && runsOn === IN_WORKTREE ? (
+				<Picker
+					label={t("Worktree")}
+					value={r.workspace?.id ?? ""}
+					options={worktreeOptions(view, r.project)}
+					onChange={(workspace) => onPick({ workspace })}
+				/>
+			) : null}
 			<Picker
 				label={t("Agent")}
 				value={r.account?.id ?? ""}
@@ -94,6 +108,9 @@ export const AgentPickers = ({
 				options={modelOptions(view, r.account)}
 				onChange={(model) => onPick({ model: model || null })}
 			/>
+			{r.account ? (
+				<NewerCliLine account={r.account} workspace={r.workspace?.id ?? null} />
+			) : null}
 			<Picker
 				label={t("Mode")}
 				value={r.mode}

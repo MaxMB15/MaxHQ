@@ -71,11 +71,6 @@ describe("a GitLab merge request in the viewer", () => {
 			within(panel).getByRole("button", { name: "Close the merge request" })
 		).toBeVisible();
 
-		fireEvent.click(within(panel).getByRole("tab", { name: "Conversation" }));
-		expect(await within(panel).findByRole("link", { name: /Reply on GitLab/ })).toHaveAttribute(
-			"href",
-			PAGE
-		);
 		fireEvent.click(within(panel).getByRole("tab", { name: "Checks" }));
 		expect(
 			await within(panel).findByText("No pipeline on this merge request")
@@ -108,6 +103,13 @@ describe("a GitLab merge request in the viewer", () => {
 			)
 		).toBeInTheDocument();
 		expect(within(panel).getAllByRole("link", { name: "Open on GitLab" })[0]).toHaveAttribute(
+			"href",
+			PAGE
+		);
+		// It can't comment from here either.
+		expect(within(panel).queryByRole("region", { name: "Review" })).toBeNull();
+		fireEvent.click(within(panel).getByRole("tab", { name: "Conversation" }));
+		expect(await within(panel).findByRole("link", { name: /Reply on GitLab/ })).toHaveAttribute(
 			"href",
 			PAGE
 		);

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The photos, videos and files the paperclip added, in a row above the
-// field, each with its picture or a file's mark, its name, a spinner while
+// The paperclip, and the photos, videos and files it added, in a row above
+// the field, each with its picture or a file's mark, its name, a spinner while
 // it gets ready on the agent's device, and an X that takes it out. A video
 // says how long and how large it is. One that uploads says how far it has
 // got under its name, and one that couldn't get ready shows in red with
@@ -21,10 +21,11 @@ import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-nati
 
 import { color, radius, size, TOUCH } from "../../theme";
 import { Spinner } from "../../ui/Dot";
-import { File as FileGlyph, Film } from "../../ui/glyphs";
+import { File as FileGlyph, Film, Paperclip } from "../../ui/glyphs";
 import { Close } from "../../ui/Icon";
 
 const FACE = 36;
+const CLIP = 32;
 
 // One place in the strip: a face, some words, a spinner while it waits, and an X.
 const Tile = ({
@@ -135,6 +136,41 @@ const Staged = memo(
 );
 Staged.displayName = "Staged";
 
+/** A round button in the row under the words, such as the paperclip or Stop. */
+export const RowButton = ({
+	label,
+	disabled = false,
+	onPress,
+	children,
+}: {
+	label: string;
+	disabled?: boolean;
+	onPress: () => void;
+	children: ReactNode;
+}) => (
+	<Pressable
+		accessibilityRole="button"
+		accessibilityLabel={label}
+		accessibilityState={{ disabled }}
+		disabled={disabled}
+		onPress={onPress}
+		hitSlop={(TOUCH - CLIP) / 2}
+		style={({ pressed }) => [styles.clip, pressed && styles.pressed, disabled && styles.off]}
+	>
+		{children}
+	</Pressable>
+);
+
+/** The paperclip, which adds photos, videos and files. */
+export const AttachClip = ({ disabled, onPress }: { disabled: boolean; onPress: () => void }) => {
+	const { t } = useI18n();
+	return (
+		<RowButton label={t("Attach")} disabled={disabled} onPress={onPress}>
+			<Paperclip size={18} strokeWidth={1.8} color={color.mutedForeground} />
+		</RowButton>
+	);
+};
+
 /** The files in the strip, in the order you added them. */
 export const AttachStrip = ({
 	files,
@@ -187,6 +223,15 @@ export const AttachStrip = ({
 };
 
 const styles = StyleSheet.create({
+	clip: {
+		width: CLIP,
+		height: CLIP,
+		marginLeft: -6,
+		borderRadius: CLIP / 2,
+		alignItems: "center",
+		justifyContent: "center",
+	},
+	off: { opacity: 0.4 },
 	row: { gap: 6 },
 	file: {
 		flexDirection: "row",

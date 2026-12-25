@@ -24,6 +24,7 @@ use super::recovery::Restarts;
 use super::vendors::one_process_per_agent;
 use super::{refused, wake_when_read, Input, Manager, MAX_STRAYS};
 use crate::drive::{Action, ActionKey, AttentionChange, Effects, Write};
+use crate::model_lists::ModelList;
 
 /// How long one write to a CLI may take before it counts as failed.
 const WRITE_LIMIT: Duration = Duration::from_secs(5);
@@ -380,11 +381,17 @@ impl Manager {
         for (account, usage) in fx.usage {
             self.hub.set_usage(account, usage);
         }
+        if let Some(version) = fx.cli_version {
+            self.cli_up(session, version);
+        }
         for (account, models) in fx.models {
-            if let Some(hold) = self.holds.get_mut(&session) {
+            // Its own list too, which a switch reads: the account's may be a
+            // newer CLI's.
+            let version = self.holds.get_mut(&session).and_then(|hold| {
                 hold.models.clone_from(&models);
-            }
-            self.hub.set_models(account, models);
+                hold.record.cli.clone()
+            });
+            self.hub.set_models(account, ModelList { version, models });
         }
         for (agent, commands) in fx.commands {
             self.hub.set_commands(agent, commands);
@@ -440,6 +447,7 @@ impl Manager {
                     });
                     let thread = agent.vendor_session_id.clone().unwrap_or_default();
                     self.held.insert(id, Held::new(agent, *info, thread));
+                    self.note_cli(id);
                     self.save_started(*key, id);
                     self.timeline_mut(id);
                     if let Some(fork) = self.forks.remove(key) {
@@ -459,6 +467,7 @@ impl Manager {
                     }
                     self.outside.remove(&id);
                     self.held.insert(id, *held);
+                    self.note_cli(id);
                     self.timeline_mut(id);
                     self.after_adopt(id);
                 }
@@ -649,6 +658,7 @@ impl Manager {
         };
         let was = std::mem::replace(&mut held.agent, agent);
         let now = held.agent.activity.clone();
+        self.note_cli(id);
         self.lead_reported(id, &was.activity, &now);
         self.turn_reported(id, &was.activity, &now);
         self.mark_dirty(id);

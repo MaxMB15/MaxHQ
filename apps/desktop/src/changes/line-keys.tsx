@@ -70,14 +70,18 @@ export const FileKeys = () => {
 };
 
 /** The keys that work in a file's lines. */
-export const LineKeys = () => {
+export const LineKeys = ({ comments }: { comments: boolean }) => {
 	useI18n();
 	return (
 		<Hint
 			keys={[
 				[UP_DOWN, t("Line")],
-				[plainHint(UP_DOWN, { shift: true }), t("Pick more")],
-				["C", t("Comment")],
+				...(comments
+					? ([
+							[plainHint(UP_DOWN, { shift: true }), t("Pick more")],
+							["C", t("Comment")],
+						] as const)
+					: []),
 				["Esc", t("Back to the file")],
 			]}
 		/>

@@ -64,7 +64,7 @@ pub struct Task {
 }
 
 /// How a task ended, from its status.
-fn ended(status: &str) -> Option<ItemStatus> {
+pub(super) fn ended(status: &str) -> Option<ItemStatus> {
     match status {
         "completed" => Some(ItemStatus::Completed),
         "failed" => Some(ItemStatus::Failed),
@@ -84,6 +84,11 @@ impl ClaudeSession {
             "task_progress" => self.task_progress(task, line, at),
             "task_notification" => {
                 if let Some(status) = text(line, "status").and_then(ended) {
+                    if !self.tasks.contains_key(task)
+                        && let Some(call) = text(line, "tool_use_id")
+                    {
+                        self.unseen_ended(call, status, at);
+                    }
                     self.task_ended(task, status, text(line, "summary"), at);
                 }
             }
@@ -267,14 +272,26 @@ impl ClaudeSession {
                     *result = Some(summary);
                 }
             });
-            if let Some(tool) = self.convo.tools.get_mut(call) {
-                tool.state = ToolState::Ended;
-            }
+            self.convo.end_call(call, status, at);
         }
         if let Some(sub) = task.sub {
             self.sub_done(sub);
         } else if task.agent {
             self.ended.push((names::subagent(self.lead(), id), at));
+        }
+    }
+
+    /// Ends the call of a background task this driver never saw start, as
+    /// one from before a restart of `maxd`. One still in the foreground
+    /// waits for its result.
+    fn unseen_ended(&mut self, call: &str, status: ItemStatus, at: Timestamp) {
+        let background = self
+            .convo
+            .tools
+            .get(call)
+            .is_some_and(|tool| tool.state == ToolState::Background);
+        if background {
+            self.convo.end_call(call, status, at);
         }
     }
 

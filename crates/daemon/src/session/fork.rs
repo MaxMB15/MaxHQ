@@ -135,6 +135,7 @@ impl Manager {
         if let Err(reason) = self.check_fork(agent, &from) {
             return Some(refused(reason));
         }
+        crate::own_projects::note_used(&self.hub, &self.db, from.agent.workspace, None);
         let title = from.title.clone().unwrap_or(from.agent.title.clone());
         let model = from.model.clone().or_else(|| from.agent.model.clone());
         let effort = from

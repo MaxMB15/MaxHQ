@@ -3,10 +3,9 @@
 
 // The PR reads and actions, shared by every screen that shows them: a
 // project's list on each tab and its repo's branches, one PR, its files
-// page by page, its conversation and its checks, merging and approving,
-// and signing in to GitHub. A read the device refuses fails with the
-// reason in words. A
-// merge or an approval drops what was read of the PR and the lists, so
+// page by page, its conversation and its checks, what you do to one, and
+// signing in to GitHub. A read the device refuses fails with the reason in
+// words. Anything you do to a PR drops what was read of it and the lists, so
 // they're read again.
 
 import {
@@ -24,11 +23,25 @@ import type {
 	ProjectId,
 	PullKey,
 	PullListState,
+	Timestamp,
 } from "@maxhq/shared/bindings";
+import type { DataSource } from "@maxhq/shared/data/source";
 import { keyHost } from "@maxhq/shared/forge/forges";
-import { approvePull, mergePull, type PullActed, type PullAt } from "@maxhq/shared/pulls/act";
+import {
+	approvePull,
+	commentOnPull,
+	mergePull,
+	type PullActed,
+	type PullAt,
+	rerunChecks,
+	resolveThread,
+	reviewPull,
+	type ReviewSent,
+	setAutoMerge,
+} from "@maxhq/shared/pulls/act";
 import { readOf } from "@maxhq/shared/pulls/read";
 import { useGithubSignIn as useGithubSignInOn } from "@maxhq/shared/settings/github-sign-in";
+import type { ViewState } from "@maxhq/shared/view/replica";
 
 export { type GithubSignInState, SIGN_IN_CHECK_MS } from "@maxhq/shared/settings/github-sign-in";
 
@@ -133,32 +146,68 @@ export const usePullChecks = (device: DeviceId | undefined, key: PullKey | undef
 };
 
 /**
- * Merges a PR as you at the head the viewer showed, then drops what was
- * read of it. The result says done, queued or why not.
+ * Does something to a PR as you, then drops what was read of it, so it's
+ * read again, and once more after `againMs` for something the forge takes a
+ * moment to show. The result says done or why not.
  */
-export const useMergePull = () => {
+const useActOnPull = <Asked extends { readonly pull: PullAt }>(
+	act: (source: DataSource, view: ViewState, now: Timestamp, asked: Asked) => Promise<PullActed>,
+	againMs?: number
+) => {
 	const { source, view } = useServices();
 	const queries = useQueryClient();
 	return useMutation({
-		mutationFn: ({ pull, method }: { pull: PullAt; method: MergeMethod }): Promise<PullActed> =>
-			mergePull(source, view.getState().view, Date.now(), pull, method),
-		onSettled: (_acted, _error, { pull }) => dropPull(queries, pull.key),
+		mutationFn: (asked: Asked) => act(source, view.getState().view, Date.now(), asked),
+		onSettled: (_acted, _error, { pull }) => {
+			if (againMs !== undefined) setTimeout(() => void dropPull(queries, pull.key), againMs);
+			return dropPull(queries, pull.key);
+		},
 	});
 };
 
-/**
- * Approves a PR's head as you, then drops what was read of it. The result
- * says done or why not.
- */
-export const useApprovePull = () => {
-	const { source, view } = useServices();
-	const queries = useQueryClient();
-	return useMutation({
-		mutationFn: ({ pull }: { pull: PullAt }): Promise<PullActed> =>
-			approvePull(source, view.getState().view, Date.now(), pull),
-		onSettled: (_acted, _error, { pull }) => dropPull(queries, pull.key),
-	});
-};
+/** Merges a PR at the head the viewer showed. */
+export const useMergePull = () =>
+	useActOnPull<{ pull: PullAt; method: MergeMethod }>((source, view, now, asked) =>
+		mergePull(source, view, now, asked.pull, asked.method)
+	);
+
+/** Approves a PR's head. */
+export const useApprovePull = () =>
+	useActOnPull<{ pull: PullAt }>((source, view, now, asked) =>
+		approvePull(source, view, now, asked.pull)
+	);
+
+/** Runs a PR's failed checks again, one by its rerun's ID or all of them with null. */
+export const useRerunChecks = () =>
+	useActOnPull<{ pull: PullAt; check: string | null }>(
+		(source, view, now, asked) => rerunChecks(source, view, now, asked.pull, asked.check),
+		6_000
+	);
+
+/** Has a PR's forge merge it by itself once its checks pass, or stops that with null. */
+export const useAutoMerge = () =>
+	useActOnPull<{ pull: PullAt; method: MergeMethod | null }>((source, view, now, asked) =>
+		setAutoMerge(source, view, now, asked.pull, asked.method)
+	);
+
+/** Comments on a PR, in a thread or in its conversation with null. */
+export const useCommentOnPull = () =>
+	useActOnPull<{ pull: PullAt; thread: string | null; body: string }>(
+		(source, view, now, asked) =>
+			commentOnPull(source, view, now, asked.pull, asked.thread, asked.body)
+	);
+
+/** Marks a thread resolved, or opens it again. */
+export const useResolveThread = () =>
+	useActOnPull<{ pull: PullAt; thread: string; resolved: boolean }>((source, view, now, asked) =>
+		resolveThread(source, view, now, asked.pull, asked.thread, asked.resolved)
+	);
+
+/** Sends a review of a PR's head. */
+export const useReviewPull = () =>
+	useActOnPull<{ pull: PullAt } & ReviewSent>((source, view, now, { pull, ...review }) =>
+		reviewPull(source, view, now, pull, review)
+	);
 
 /**
  * Signs you in to GitHub on a device you pick. `begin` asks it for a code

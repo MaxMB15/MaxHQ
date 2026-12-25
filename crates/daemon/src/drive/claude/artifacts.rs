@@ -13,12 +13,12 @@
 
 use std::path::Path;
 
+use maxhq_core::escapes::strip_vt;
 use maxhq_protocol::timeline::ArtifactCall;
 use serde_json::Value;
 
 use super::tools::{clip_middle, short_path, Card};
 use super::wire::{cap, clip, flag, text};
-use crate::doctext::strip_vt;
 
 /// The four tools, as `--disallowedTools` takes them.
 pub const TOOLS: &str = "Artifact,ArtifactComments,ArtifactData,ArtifactCheck";

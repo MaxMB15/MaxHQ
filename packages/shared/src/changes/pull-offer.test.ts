@@ -161,6 +161,17 @@ describe("signInBlock", () => {
 		});
 	});
 
+	it("says when the device that holds it is too old", () => {
+		const old = viewOf("owner/repo", [
+			githubUser("dev-mac"),
+			{ entity: "device_link", ...link({ id: "mac", name: "Mac", protocol: 94 }) },
+		]);
+		expect(signInBlock(old, NOW, "a1")).toEqual({
+			why: "The device that holds your sign-in needs a newer maxd to open one.",
+			signIn: null,
+		});
+	});
+
 	it("waits for the device that holds it, and is clear once it's there", () => {
 		expect(block("owner/repo", githubUser("dev-old"))).toEqual({
 			why: "Opening one needs old, which is offline.",

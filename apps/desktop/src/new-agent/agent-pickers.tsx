@@ -21,11 +21,16 @@ import {
 	type Option,
 	projectOptions,
 	type Resolved,
+	runsOnPick,
+	runsOnValue,
+	IN_WORKTREE,
 	workspaceOptions,
+	worktreeOptions,
 } from "@maxhq/shared/new-agent/spec";
 import { isLocalAccount } from "@maxhq/shared/status/agent-kind";
 import type { ViewState } from "@maxhq/shared/view/replica";
 import { useServices } from "@/app/services";
+import { NewerCliLine } from "@/clis/cli-lines";
 import { cn } from "@/lib/utils";
 import { PathField } from "@/paths/path-field";
 import { pickMode } from "@/settings/auto-consent";
@@ -64,6 +69,7 @@ export const AgentPickers = ({
 	useI18n();
 	const services = useServices();
 	const folder = r.place === "folder";
+	const runsOn = runsOnValue(view, r.workspace);
 	const local = r.account !== undefined && isLocalAccount(r.account);
 	// A Local entry or model that isn't ready opens the device's Local models settings.
 	const setUp = (value: string): boolean => {
@@ -76,7 +82,7 @@ export const AgentPickers = ({
 		return true;
 	};
 	const places: Option[] = [
-		...projectOptions(view).map((o) => ({ ...o, group: "Projects" })),
+		...projectOptions(view, r.project).map((o) => ({ ...o, group: "Projects" })),
 		{
 			value: FOLDER,
 			label: translate("Use a local folder"),
@@ -106,12 +112,26 @@ export const AgentPickers = ({
 				) : (
 					<Picker
 						label={translate("Runs on")}
-						value={r.workspace?.id ?? ""}
+						value={runsOn}
 						options={r.project ? workspaceOptions(view, r.project) : []}
-						onChange={(workspace) => onPick({ workspace })}
+						onChange={(value) =>
+							onPick({ workspace: runsOnPick(view, r.project, value) })
+						}
 						disabled={!r.project}
 					/>
 				)}
+				{!folder && r.project && runsOn === IN_WORKTREE ? (
+					<Picker
+						label={translate("Worktree")}
+						value={r.workspace?.id ?? ""}
+						options={worktreeOptions(view, r.project)}
+						onChange={(workspace) => onPick({ workspace })}
+						search={{
+							label: translate("Search worktrees"),
+							none: translate("No worktrees match"),
+						}}
+					/>
+				) : null}
 				<Picker
 					label={translate("Agent")}
 					value={r.account?.id ?? ""}
@@ -155,6 +175,9 @@ export const AgentPickers = ({
 					}}
 				/>
 			</div>
+			{r.account ? (
+				<NewerCliLine account={r.account} workspace={r.workspace?.id ?? null} />
+			) : null}
 			{children}
 			{folder ? (
 				<PathField

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! The PR viewer's reads, through the cache, and its merge and approve,
-//! with your own token. Reads go with the repo's installation token, or
+//! The PR viewer's reads, through the cache, and what you do to a PR, with
+//! your own token. Reads go with the repo's installation token, or
 //! through `gh` where the device has no App or its App doesn't reach the
 //! repo. Each kind of reply is used for its own time without asking,
 //! and asked for with its ETag after that.
@@ -11,19 +11,21 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 use maxhq_core::github_events::is_sha;
-use maxhq_protocol::pulls::{MergeMethod, NewPull};
+use maxhq_protocol::pulls::{MergeMethod, NewPull, PullSide, PullSpot, ReviewAsk, ReviewLine};
 use reqwest::Method;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use super::api::Access;
 use super::cache::Reader;
 use super::{lock, GithubError, RepoRef, UserToken};
 use crate::pulls::github::rest::{
-    CheckRuns, Comment, File, GithubPulls, Pacing, Pull, RepoSettings, Review, Runs, Statuses,
-    YourRepo,
+    Again, CheckRuns, Comment, File, GithubPulls, Nodes, Pacing, Pull, RepoSettings, Review, Runs,
+    Statuses, Thread, YourRepo,
 };
 use crate::pulls::open::encoded;
+use crate::pulls::source::ReviewOf;
 use crate::secrets::Secrets;
 
 /// How long the open list is used without asking.
@@ -58,10 +60,68 @@ fn pull_fresh(pull: &Value) -> Duration {
     }
 }
 
+/// Has a PR merge by itself, while its head is the one you saw.
+const AUTO_MERGE_ON: &str = "mutation($id: ID!, $method: PullRequestMergeMethod!, $sha: GitObjectID!) { enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: $method, expectedHeadOid: $sha}) { clientMutationId } }";
+
+/// Stops that.
+const AUTO_MERGE_OFF: &str = "mutation($id: ID!) { disablePullRequestAutoMerge(input: {pullRequestId: $id}) { clientMutationId } }";
+
+/// The threads on a PR's lines.
+const THREADS: &str = "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviewThreads(first: 100) { nodes { id isResolved path line originalLine comments(first: 100) { nodes { databaseId author { login } body createdAt url } } } } } } }";
+
+/// Resolves a thread, or opens it again.
+const RESOLVE: &str =
+    "mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { clientMutationId } }";
+const UNRESOLVE: &str =
+    "mutation($id: ID!) { unresolveReviewThread(input: {threadId: $id}) { clientMutationId } }";
+
+/// A line comment as a review sends it: under the last of its lines, and
+/// from the first where there's more than one.
+fn line_comment(line: &ReviewLine) -> Value {
+    let side = |spot: &PullSpot| match spot.side {
+        PullSide::Old => "LEFT",
+        PullSide::New => "RIGHT",
+    };
+    let mut comment = json!({
+        "path": line.path,
+        "body": line.body,
+        "line": line.end.line,
+        "side": side(&line.end),
+    });
+    if line.start != line.end {
+        comment["start_line"] = json!(line.start.line);
+        comment["start_side"] = json!(side(&line.start));
+    }
+    comment
+}
+
+/// The first error in a GraphQL reply, which comes with status 200.
+fn graphql_error(reply: &Value) -> Option<GithubError> {
+    let error = reply["errors"].as_array()?.first()?;
+    let message = error["message"].as_str().unwrap_or("no reason given");
+    Some(GithubError::Refused {
+        status: if error["type"] == "FORBIDDEN" {
+            403
+        } else {
+            422
+        },
+        message: message.chars().take(300).collect(),
+    })
+}
+
 /// A branch in GitHub's list.
 #[derive(Deserialize)]
 struct Listed {
     name: String,
+}
+
+/// A merge method as GitHub's REST API spells it.
+fn method_word(method: MergeMethod) -> &'static str {
+    match method {
+        MergeMethod::Merge => "merge",
+        MergeMethod::Squash => "squash",
+        MergeMethod::Rebase => "rebase",
+    }
 }
 
 /// Whether `path` is `under` or something below it.
@@ -269,29 +329,146 @@ impl GithubPulls for Secrets {
         Box::pin(async move {
             let (owner, name) = (repo.owner(), repo.name());
             let path = format!("/repos/{owner}/{name}/pulls/{number}/merge");
-            let method = match method {
-                MergeMethod::Merge => "merge",
-                MergeMethod::Squash => "squash",
-                MergeMethod::Rebase => "rebase",
-            };
-            let body = json!({ "merge_method": method, "sha": sha });
+            let body = json!({ "merge_method": method_word(method), "sha": sha });
             self.as_you(user, Method::PUT, &path, body).await.map(drop)
         })
     }
 
-    fn approve<'a>(
+    fn review<'a>(
         &'a self,
         user: &'a UserToken,
         repo: &'a RepoRef,
         number: u64,
+        review: ReviewOf<'a>,
         sha: &'a str,
     ) -> BoxFuture<'a, Result<(), GithubError>> {
         Box::pin(async move {
             let (owner, name) = (repo.owner(), repo.name());
             let path = format!("/repos/{owner}/{name}/pulls/{number}/reviews");
-            let body = json!({ "event": "APPROVE", "commit_id": sha });
+            let event = match review.verdict {
+                ReviewAsk::Comment => "COMMENT",
+                ReviewAsk::Approve => "APPROVE",
+                ReviewAsk::RequestChanges => "REQUEST_CHANGES",
+            };
+            let mut body = json!({ "event": event, "commit_id": sha });
+            if !review.body.trim().is_empty() {
+                body["body"] = json!(review.body);
+            }
+            if !review.lines.is_empty() {
+                body["comments"] = review.lines.iter().map(line_comment).collect();
+            }
             self.as_you(user, Method::POST, &path, body).await.map(drop)
         })
+    }
+
+    fn threads<'a>(
+        &'a self,
+        repo: &'a RepoRef,
+        number: u64,
+    ) -> BoxFuture<'a, Result<Vec<Thread>, GithubError>> {
+        Box::pin(async move {
+            let token = self.github(&repo.to_string()).await?;
+            let asked = json!({
+                "query": THREADS,
+                "variables": { "owner": repo.owner(), "name": repo.name(), "number": number },
+            });
+            let api = &self.inner.github.api;
+            let reply = api
+                .send(Method::POST, "/graphql", &token.value, &asked)
+                .await?;
+            if let Some(err) = graphql_error(&reply) {
+                return Err(err);
+            }
+            let threads = &reply["data"]["repository"]["pullRequest"]["reviewThreads"];
+            Nodes::deserialize(threads)
+                .map(|threads| threads.nodes)
+                .map_err(|_| GithubError::BadReply)
+        })
+    }
+
+    fn comment<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        number: u64,
+        reply_to: Option<u64>,
+        body: &'a str,
+    ) -> BoxFuture<'a, Result<(), GithubError>> {
+        Box::pin(async move {
+            let base = format!("/repos/{}/{}", repo.owner(), repo.name());
+            let path = match reply_to {
+                Some(comment) => format!("{base}/pulls/{number}/comments/{comment}/replies"),
+                None => format!("{base}/issues/{number}/comments"),
+            };
+            self.as_you(user, Method::POST, &path, json!({ "body": body }))
+                .await
+                .map(drop)
+        })
+    }
+
+    fn resolve<'a>(
+        &'a self,
+        user: &'a UserToken,
+        _: &'a RepoRef,
+        thread: &'a str,
+        resolved: bool,
+    ) -> BoxFuture<'a, Result<(), GithubError>> {
+        Box::pin(async move {
+            let query = if resolved { RESOLVE } else { UNRESOLVE };
+            let asked = json!({ "query": query, "variables": { "id": thread } });
+            let reply = self.as_you(user, Method::POST, "/graphql", asked).await?;
+            graphql_error(&reply).map_or(Ok(()), Err)
+        })
+    }
+
+    fn rerun<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        again: Again,
+    ) -> BoxFuture<'a, Result<(), GithubError>> {
+        Box::pin(async move {
+            let actions = format!("/repos/{}/{}/actions", repo.owner(), repo.name());
+            let path = match again {
+                Again::Job(job) => format!("{actions}/jobs/{job}/rerun"),
+                Again::FailedOf(run) => format!("{actions}/runs/{run}/rerun-failed-jobs"),
+            };
+            self.as_you(user, Method::POST, &path, Value::Null)
+                .await
+                .map(drop)
+        })
+    }
+
+    fn auto_merge<'a>(
+        &'a self,
+        user: &'a UserToken,
+        _: &'a RepoRef,
+        node: &'a str,
+        method: Option<MergeMethod>,
+        sha: &'a str,
+    ) -> BoxFuture<'a, Result<(), GithubError>> {
+        Box::pin(async move {
+            // Only GitHub's GraphQL API turns it on and off.
+            let body = match method {
+                Some(method) => json!({
+                    "query": AUTO_MERGE_ON,
+                    "variables": {
+                        "id": node,
+                        "method": method_word(method).to_ascii_uppercase(),
+                        "sha": sha,
+                    },
+                }),
+                None => json!({ "query": AUTO_MERGE_OFF, "variables": { "id": node } }),
+            };
+            let reply = self.as_you(user, Method::POST, "/graphql", body).await?;
+            graphql_error(&reply).map_or(Ok(()), Err)
+        })
+    }
+
+    fn may_rerun(&self, repo: &RepoRef) -> Option<bool> {
+        let app = self.inner.github.current()?;
+        let reach = lock(&app.found).installations.get(&repo.key()).copied()?;
+        Some(reach.actions == Some(Access::Write))
     }
 
     fn your_repo<'a>(
@@ -379,10 +556,13 @@ impl GithubPulls for Secrets {
     fn forget(&self, repo: &RepoRef, number: Option<u64>) {
         let base = format!("/repos/{}/{}", repo.owner(), repo.name()).to_ascii_lowercase();
         let list = format!("{base}/pulls?");
+        // Its checks are kept by commit, and one run again reads anew.
         let numbered = number.map(|number| {
             [
                 format!("{base}/pulls/{number}"),
                 format!("{base}/issues/{number}"),
+                format!("{base}/commits"),
+                format!("{base}/actions/runs"),
             ]
         });
         lock(&self.inner.github.cache_reads).forget(|path| {

@@ -134,6 +134,44 @@ pub async fn cmdline(pid: u32) -> io::Result<Option<String>> {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub use super::macos::{args_of, cwd_of, list, open_files, started_at};
+
+#[cfg(target_os = "linux")]
+pub use super::linux::{args_of, cwd_of, list, open_files, started_at};
+
+/// A phone's system lets an app see no process but its own.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+mod unseen {
+    use std::io;
+    use std::path::PathBuf;
+    use std::time::SystemTime;
+
+    use crate::proc::Listed;
+
+    pub fn list() -> io::Result<Vec<Listed>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    pub fn args_of(_pid: u32) -> Option<Vec<String>> {
+        None
+    }
+
+    pub fn started_at(_pid: u32) -> Option<SystemTime> {
+        None
+    }
+
+    pub fn cwd_of(_pid: u32) -> Option<PathBuf> {
+        None
+    }
+
+    pub fn open_files(_pid: u32) -> io::Result<Vec<PathBuf>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub use unseen::{args_of, cwd_of, list, open_files, started_at};
+
 /// How long `ps` has to answer.
 #[cfg(not(target_os = "linux"))]
 const PS_WAIT: std::time::Duration = std::time::Duration::from_secs(5);

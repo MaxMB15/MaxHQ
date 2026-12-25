@@ -8,10 +8,11 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { ServicesProvider } from "@/app/services";
 import { ANY_PLACE, NO_FILES, NOTHING_TYPED, type Typed } from "@maxhq/shared/pills/answer";
 import { OBJECT_MARK as MARK } from "@maxhq/shared/pills/draft";
-import { agent, entities, workspace } from "@maxhq/shared/test/build";
+import { agent, entities, project, workspace } from "@maxhq/shared/test/build";
 import { createTimelineStore } from "@maxhq/shared/timeline/store";
 
 import { AnswerField, answerMaxHeight } from "./answer-field";
+import { createAttachments } from "./attachments";
 import { Composer } from "./composer";
 import { ComposerNativeProvider } from "./native";
 import { createPaneFiles, PaneFilesContext } from "./pane-files";
@@ -124,6 +125,119 @@ const renderField = ({
 		shut: (next: boolean) => view.rerender(tree(next)),
 	};
 };
+
+describe("a field that takes files", () => {
+	/** The dispatcher's field alone, with its files and the source they stage through. */
+	const renderFiles = () => {
+		const native = fakeNative();
+		const { source } = fakeSource({
+			agent: heldAgent(),
+			more: entities({
+				agents: [
+					agent({
+						id: "a2",
+						title: "Sidebar sort",
+						workspace: "w1",
+						last_activity_at: Number.MAX_SAFE_INTEGER,
+					}),
+				],
+				projects: [project("p1", "Comet")],
+				workspaces: [workspace({ id: "w1", project: "p1", device: DEVICE })],
+			}),
+		});
+		source.findPaths.mockResolvedValue([{ path: "src/main.rs", kind: "file" }]);
+		const attachments = createAttachments();
+		const onChange = vi.fn<(typed: Typed) => void>();
+		const Field = () => {
+			const [value, setValue] = useState<Typed>(NOTHING_TYPED);
+			return (
+				<AnswerField
+					value={value}
+					onChange={(typed) => {
+						onChange(typed);
+						setValue(typed);
+					}}
+					onEnter={() => {}}
+					label="Ask the dispatcher"
+					placeholder="Ask anything"
+					agent={null}
+					place={ANY_PLACE}
+					device={DEVICE}
+					files={{ attachments, device: DEVICE, target: null }}
+					projectsOn={DEVICE}
+					look="bar"
+				/>
+			);
+		};
+		render(
+			<ServicesProvider source={source}>
+				<ComposerNativeProvider value={native.native}>
+					<Field />
+				</ComposerNativeProvider>
+			</ServicesProvider>
+		);
+		const box = screen.getByRole("textbox", { name: "Ask the dispatcher" });
+		return { box, source, native, attachments, onChange };
+	};
+
+	it("takes a dropped file as a pill that names it, and lets it go with the pill", async () => {
+		const { box, source, native, attachments, onChange } = renderFiles();
+		act(() => native.drop().onDrop(["/Users/me/shot.png"], { x: 0, y: 0 }));
+		await waitFor(() => expect(pillsIn(box)).toEqual([expect.stringContaining("shot.png")]));
+		expect(source.stageAttachments).toHaveBeenCalledWith(DEVICE, ["/Users/me/shot.png"], null);
+		const [chip] = attachments.getState().chips;
+		expect(onChange).toHaveBeenLastCalledWith(
+			expect.objectContaining({ refs: [{ type: "attachment", id: chip?.key }] })
+		);
+		// Undo could bring it back until the box is emptied.
+		act(() => {
+			editorOf(box).commands.clearContent(true);
+		});
+		expect(pillsIn(box)).toEqual([]);
+	});
+
+	it("takes the paperclip, a pasted file, a long paste and a picture from a timeline", async () => {
+		const { box, source, native } = renderFiles();
+		native.native.pickAttachments.mockResolvedValue(["/Users/me/notes.md"]);
+		fireEvent.click(screen.getByRole("button", { name: "Attach files" }));
+		await waitFor(() => expect(pillsIn(box)).toHaveLength(1));
+		const file = new File(["hello"], "log.txt", { type: "text/plain" });
+		fireEvent.paste(box, { clipboardData: clipboard({ files: [file], types: ["Files"] }) });
+		await waitFor(() => expect(pillsIn(box)).toHaveLength(2));
+		fireEvent.paste(box, { clipboardData: clipboard({ text: "x".repeat(40_000) }) });
+		await waitFor(() => expect(pillsIn(box)).toHaveLength(3));
+		act(() => native.drop().onPageDrop?.(SHOT_DRAG, { x: 0, y: 0 }));
+		await waitFor(() => expect(pillsIn(box)).toHaveLength(4));
+		expect(source.stagePasted).toHaveBeenCalledWith(
+			DEVICE,
+			"pasted-text.txt",
+			"text/plain",
+			expect.any(Uint8Array),
+			null
+		);
+		expect(screen.queryByRole("alert")).toBeNull();
+	});
+
+	it("shows where a drag lands while it's over", async () => {
+		const { native } = renderFiles();
+		act(() => native.drop().onHover?.(true));
+		expect(screen.getByText("Drop to attach")).toBeInTheDocument();
+		act(() => native.drop().onHover?.(false));
+		expect(screen.queryByText("Drop to attach")).toBeNull();
+	});
+
+	it("names a project, and finds its files through an agent of it", async () => {
+		const { box, source } = renderFiles();
+		await type(box, "Fix @com");
+		fireEvent.click(await screen.findByRole("option", { name: /^Comet/ }));
+		expect(textIn(box)).toBe("Fix Comet ");
+		await type(box, "in @comet/ma");
+		fireEvent.click(await screen.findByRole("option", { name: "Comet/src/main.rs" }));
+		await waitFor(() => expect(pillsIn(box)).toEqual([expect.stringContaining("main.rs")]));
+		expect(source.findPaths).toHaveBeenCalledWith("a2", "ma");
+		expect(source.stageFound).toHaveBeenCalledWith("a2", ["src/main.rs"]);
+	});
+});
 
 describe("the answer field", () => {
 	it("leaves spelling to the webview without native spell check", () => {

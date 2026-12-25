@@ -25,6 +25,7 @@ import { childrenOf, deviceName, linkForDevice } from "@maxhq/shared/view/select
 import {
 	CLI,
 	inTurn,
+	isServed,
 	MANUAL_NOTE,
 	movedNote,
 	type NotePart,
@@ -206,7 +207,9 @@ export const OutsideBanner = ({ agent }: { agent: Agent }) => {
 				label={
 					note.ended
 						? translate("Terminal session ended")
-						: translate("Running in a terminal")
+						: isServed(agent)
+							? note.title
+							: translate("Running in a terminal")
 				}
 				title={note.title}
 				actions={

@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use maxhq_core::bounded::{self, Ran, RunError};
 use maxhq_hold::RunAs;
-use maxhq_protocol::changes::{ChangedFile, ChangedPath, MAX_CHANGED_FILES};
+use maxhq_protocol::changes::{ChangedFile, ChangedPath, ChangesCommit, MAX_CHANGED_FILES};
 
 use super::parse;
 use crate::guest::worktree;
@@ -83,12 +83,31 @@ pub(crate) struct Tree {
     objects: PathBuf,
 }
 
+/// What a read compares.
+pub(super) struct Sides {
+    /// The commit or tree before.
+    pub(super) from: String,
+    /// The commit after, or none for the checkout's files as they are.
+    pub(super) to: Option<String>,
+    /// Whether the patches leave out lines that differ only in whitespace.
+    pub(super) ignore_space: bool,
+}
+
 /// New files git doesn't track.
+#[derive(Default)]
 pub(super) struct Untracked {
     /// At most [`MAX_CHANGED_FILES`].
     pub(super) paths: HashSet<String>,
     /// How many more there are.
     pub(super) left_out: usize,
+}
+
+/// The branches others start from and land on.
+pub(crate) struct Mains {
+    /// Them, such as `origin/main`, each once.
+    pub(crate) names: Vec<String>,
+    /// Whether they're a remote's. Otherwise they're only on this device.
+    pub(crate) remote: bool,
 }
 
 /// The remote branch a branch follows.
@@ -265,6 +284,24 @@ impl<'a> Git<'a> {
         Ok(ran.stdout)
     }
 
+    /// What a call that has to work printed, when git didn't say that
+    /// anything went wrong either. `git status` ends well when it couldn't
+    /// open a folder and only warns about it, so its answer isn't one to
+    /// remove anything on.
+    pub(crate) fn surely<S: AsRef<OsStr>>(
+        &self,
+        args: impl IntoIterator<Item = S>,
+    ) -> Result<Vec<u8>, String> {
+        let ran = self.ran(self.command(args), None, self.most)?;
+        if ran.over {
+            return Err("git had too much to say".to_owned());
+        }
+        if !ran.ok || !ran.stderr.trim().is_empty() {
+            return Err(words(&ran.stderr));
+        }
+        Ok(ran.stdout)
+    }
+
     /// The settings in the repository's own config that name a program or
     /// a place git would use during a read, or with `writes` as it writes a
     /// checkout's files, as `name = value`. No option turns these off.
@@ -354,12 +391,9 @@ impl<'a> Git<'a> {
         self.maybe(["symbolic-ref", "--quiet", "--short", "HEAD"])
     }
 
-    /// The branches to compare with, the one HEAD left last first. Remote
-    /// branches count when there are any, since a local one may be old.
-    pub(super) fn bases(&self, head: Option<&str>) -> Result<Vec<String>, String> {
-        let Some(head) = head else {
-            return Ok(Vec::new());
-        };
+    /// The branches others start from and land on: the remote's default one,
+    /// then its [`LIKELY`] ones, or the ones here when no remote has any.
+    pub(crate) fn mains(&self) -> Result<Mains, String> {
         let format = "--format=%(refname)%00%(symref)";
         let listed = self
             .maybe(["for-each-ref", format, "refs/remotes", "refs/heads"])?
@@ -386,9 +420,20 @@ impl<'a> Git<'a> {
             }
         }
         default.append(&mut remote);
-        let mut names = if default.is_empty() { local } else { default };
+        let remote = !default.is_empty();
+        let mut names = if remote { default } else { local };
         let mut seen = HashSet::new();
         names.retain(|name| seen.insert(name.clone()));
+        Ok(Mains { names, remote })
+    }
+
+    /// The branches to compare with, the one HEAD left last first. Remote
+    /// branches count when there are any, since a local one may be old.
+    pub(super) fn bases(&self, head: Option<&str>) -> Result<Vec<String>, String> {
+        let Some(head) = head else {
+            return Ok(Vec::new());
+        };
+        let mut names = self.mains()?.names;
         names.truncate(MAX_BASES);
         // The fewest commits of its own says which branch it left last. The
         // order above settles a tie.
@@ -407,7 +452,7 @@ impl<'a> Git<'a> {
 
     /// The commit a base names, on a remote or here. The name only ever
     /// follows `refs/`, so it can't pass for an option.
-    fn base_commit(&self, base: &str) -> Result<Option<String>, String> {
+    pub(crate) fn base_commit(&self, base: &str) -> Result<Option<String>, String> {
         for folder in ["refs/remotes", "refs/heads"] {
             if let Some(commit) = self.commit(&format!("{folder}/{base}"))? {
                 return Ok(Some(commit));
@@ -543,10 +588,27 @@ impl<'a> Git<'a> {
         Ok(())
     }
 
-    /// The files that differ from the commit or tree `from`.
-    pub(super) fn files(&self, scratch: &Scratch, from: &str) -> Result<Vec<ChangedFile>, String> {
+    /// The newest commits HEAD leads back to, the last one first.
+    pub(super) fn newest_commits(&self, most: usize) -> Result<Vec<ChangesCommit>, String> {
+        let most = format!("--max-count={most}");
+        // Before the first commit HEAD names nothing, and there are none.
+        let listed = self
+            .maybe(["rev-list", &most, "--format=%H%x00%ct%x00%s", "HEAD", "--"])?
+            .unwrap_or_default();
+        Ok(parse::commits(&listed))
+    }
+
+    /// The files that differ between `sides`.
+    pub(super) fn files(
+        &self,
+        scratch: &Scratch,
+        sides: &Sides,
+    ) -> Result<Vec<ChangedFile>, String> {
         let mut command = self.command(DIFF);
-        command.args(["-z", "--raw", "--numstat", from, "--"]);
+        command
+            .args(["-z", "--raw", "--numstat", &sides.from])
+            .args(&sides.to)
+            .arg("--");
         scratch.hand_to(&mut command);
         Ok(parse::files(&self.must(command, None)?))
     }
@@ -588,16 +650,22 @@ impl<'a> Git<'a> {
             .collect())
     }
 
-    /// The patch of `paths` against `from`, stopped after `limit` bytes.
+    /// The patch of `paths` between `sides`, stopped after `limit` bytes.
     pub(super) fn patch(
         &self,
         scratch: &Scratch,
-        from: &str,
+        sides: &Sides,
         paths: &[ChangedPath],
         limit: usize,
     ) -> Result<Patch, String> {
         let mut command = self.command(DIFF);
-        command.args(["--patch", from, "--"]);
+        if sides.ignore_space {
+            command.arg("--ignore-all-space");
+        }
+        command
+            .args(["--patch", &sides.from])
+            .args(&sides.to)
+            .arg("--");
         // A move shows as one only when both its names are asked for.
         for one in paths {
             command.args(one.from.iter().chain([&one.path]));

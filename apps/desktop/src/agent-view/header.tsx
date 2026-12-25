@@ -30,6 +30,7 @@ import { confirmAndDelete } from "@/app/delete-agents";
 import { renamesOf, useShownTitle } from "@/app/rename";
 import { useServices, useSteadyView, useView } from "@/app/services";
 import { ChangesChip, useChangedFiles } from "@/changes/chip";
+import { AgentCliItems } from "@/clis/cli-lines";
 import { copyLabel, CopyStatus, useCopy } from "@/components/copy-button";
 import { RenameInput } from "@/components/rename-input";
 import { CutText } from "@/components/ui/cut-text";
@@ -346,6 +347,7 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 						choices={models}
 						moves={moves}
 						local={localMenu(services, view, workspace?.device)}
+						foot={<AgentCliItems agent={agent} />}
 						onPick={
 							picks
 								? (model, to) =>

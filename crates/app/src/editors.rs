@@ -1454,6 +1454,7 @@ pub(crate) mod tests {
             },
             managed: None,
             clone: None,
+            main: None,
         };
         assert_eq!(
             reach(&container, Some(Route::Local)),

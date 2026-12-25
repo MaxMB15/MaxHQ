@@ -24,6 +24,7 @@ import {
 import { folderCalls } from "../folders/requests";
 import { openRouterCalls } from "../local-models/openrouter";
 import { noticeCalls } from "../notices/requests";
+import { cleanUpCalls } from "../clean-up/clean-up";
 import { cursorRuleCalls } from "../settings/cursor-rules";
 import { usageDayCalls } from "../settings/usage-calendar";
 import { resetCreditCalls } from "../status/reset-credits";
@@ -263,6 +264,7 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 	...folderCalls(ask),
 	...noticeCalls(ask),
 	...cursorRuleCalls(ask),
+	...cleanUpCalls(ask),
 	...usageDayCalls(ask),
 	...resetCreditCalls(ask),
 	...runGateCalls(ask),
@@ -397,6 +399,8 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 	readSavedFiles: (device) => ask({ kind: "read_saved_files", device }),
 	deleteSavedFiles: (device) => ask({ kind: "delete_saved_files", device }),
 	setProjectHidden: (project, hidden) => ask({ kind: "set_project_hidden", project, hidden }),
+	setProjectOwn: (project, own) => ask({ kind: "set_project_own", project, own }),
+	addProjectFolder: (device, path) => ask({ kind: "add_project_folder", device, path }),
 	removeCommandRule: (device, project, rule) =>
 		ask({ kind: "remove_command_rule", device, project, rule }),
 	removeAllowedEdit: (device, project, kind) =>
@@ -552,7 +556,7 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 	listRuns: (task) => ask({ kind: "list_runs", task }),
 	listDeliveries: (task) => ask({ kind: "list_deliveries", task }),
 	funnelState: (device) => ask({ kind: "funnel_state", device }),
-	askDispatcher: (device, text, account, fresh, refs = []) =>
+	askDispatcher: (device, text, account, fresh, refs = [], attachments = []) =>
 		ask({
 			kind: "ask_dispatcher",
 			device,
@@ -560,6 +564,7 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 			account,
 			new: fresh,
 			...(refs.length > 0 ? { refs: [...refs] } : {}),
+			...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
 		}),
 	confirmPlan: (device, plan) => ask({ kind: "confirm_plan", device, plan }),
 	dismissPlan: (device, plan) => ask({ kind: "dismiss_plan", device, plan }),

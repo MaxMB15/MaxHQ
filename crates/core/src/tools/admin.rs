@@ -332,6 +332,7 @@ fn setting(change: &DeviceSettingChange) -> Risk {
         | S::Gitlab { .. }
         | S::WorkflowQuietMinutes { .. }
         | S::AgentGuidance { .. }
+        | S::EveryProject { .. }
         | S::RepeatAlertMinutes { .. } => Risk::Direct,
         S::DefaultPermission { .. }
         | S::WorkspaceNetwork { .. }
@@ -344,6 +345,8 @@ fn setting(change: &DeviceSettingChange) -> Risk {
         // It picks the program `!` commands and drawer shells run in.
         | S::WindowsShell { .. }
         | S::ReadOtherAgents { .. }
+        // It decides whether agents can find the chats in another app.
+        | S::ChatgptSessions { .. }
         // They pick where checkouts go, and whether settling removes them.
         | S::Worktrees { .. }
         | S::CheckoutFolder { .. }
@@ -364,6 +367,8 @@ fn setting(change: &DeviceSettingChange) -> Risk {
         // way back to the device.
         | S::RememberedAddresses { .. } => Risk::Confirm,
         S::CursorUsage { .. }
+        // It decides what goes from your disk without asking you.
+        | S::CleanUp { .. }
         | S::Network { .. }
         | S::ClaudeSetupToken { .. }
         // It decides how long containers' GitLab tokens last and what they
@@ -721,7 +726,7 @@ pub(super) fn input_schema(tool: Tool) -> Value {
                     "items": {
                         "type": "object",
                         "properties": {
-                            "field": {"type": "string", "enum": ["default_permission", "workspace_network", "workspace_pool", "auto_settle_days", "snooze_at_limit", "continue_claude_at_limit", "continue_codex_at_limit", "claude_effort", "codex_effort", "placement", "tool_updates", "keep_awake", "idle_release_minutes", "memory_items", "history_mib", "chat_gap_minutes", "reset_notice_hours", "shell_integration", "windows_shell", "read_other_agents", "local_models", "skill_library", "agent_limits", "missing_access", "unmarked_work"]},
+                            "field": {"type": "string", "enum": ["default_permission", "workspace_network", "workspace_pool", "auto_settle_days", "snooze_at_limit", "continue_claude_at_limit", "continue_codex_at_limit", "claude_effort", "codex_effort", "placement", "tool_updates", "keep_awake", "idle_release_minutes", "memory_items", "history_mib", "chat_gap_minutes", "reset_notice_hours", "shell_integration", "windows_shell", "read_other_agents", "every_project", "local_models", "skill_library", "agent_limits", "missing_access", "unmarked_work"]},
                             "value": {"description": "The new value: true or false for a switch, a whole number for days, minutes (0 for never), hours (0 for none), items or MiB, a mode for default_permission, a level or null for an effort, prefer or normal for placement, charger, always, working or off for keep_awake, auto, git_bash, pwsh or power_shell for windows_shell, ask or refuse for missing_access, left_running or waiting for unmarked_work, a list of claude, codex or cursor for tool_updates, and for local_models an object with idle_unload_minutes (0 keeps a model loaded), kv_type (f16 or q8_0), context in tokens, fewer_tools, default_model ({server, model} or null) and linked_devices. Give only the fields to change; the rest keep their current values. On another device, give them all. For agent_limits, an object with memory_mode (off, gentle or firm), memory_cap_gib (GiB or null for no cap) and cores (a number or null for no cap); give all three. Limits looser than the user set ask first."},
                         },
                         "required": ["field", "value"],
@@ -1820,6 +1825,7 @@ mod tests {
         let start = |permission| PlanStep::StartAgent {
             device,
             spec: spec(permission),
+            files: Vec::new(),
         };
         let task = |permission| PlanStep::ScheduleTask {
             device,

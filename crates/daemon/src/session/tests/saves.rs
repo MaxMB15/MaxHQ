@@ -566,6 +566,7 @@ async fn saves_wait_for_your_yes_to_the_repositorys_git_settings() {
         of: ChangesOf::Uncommitted,
         part: ChangesPart::Files,
         trusted,
+        ignore_space: false,
     };
     let read = h
         .act(|key| ClientMessage::ReadChanges {

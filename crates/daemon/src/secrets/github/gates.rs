@@ -37,10 +37,6 @@ use crate::observe::claude::time::parse_iso8601;
 use crate::run_gates::source::{Found, GateSource, Held, Reach, Refusal, RunStanding, Waiting};
 use crate::secrets::Secrets;
 
-/// What GitHub says when the App lacks a permission a request needs, even
-/// for your own token, since that acts through the App.
-const NOT_BY_INTEGRATION: &str = "not accessible by integration";
-
 /// Items per page.
 const PAGE: usize = 100;
 
@@ -263,12 +259,10 @@ fn state_of(status: &str, conclusion: Option<&str>) -> RunState {
 /// A refusal for what GitHub said, telling a permission the App lacks
 /// from the rest.
 fn refusal(err: GithubError) -> Refusal {
-    match &err {
-        GithubError::Refused {
-            status: 403,
-            message,
-        } if message.to_ascii_lowercase().contains(NOT_BY_INTEGRATION) => Refusal::NotGranted,
-        _ => Refusal::Failed(err.into()),
+    if err.lacks_permission() {
+        Refusal::NotGranted
+    } else {
+        Refusal::Failed(err.into())
     }
 }
 

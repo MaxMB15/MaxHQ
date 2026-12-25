@@ -3,8 +3,11 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { AgentId, DeviceId } from "@maxhq/shared/bindings";
+import { createStaging } from "@maxhq/shared/composer/staging";
+
 import type { Picked } from "./attach";
-import { createPicking } from "./picking";
+import { createPicking, pickingOf } from "./picking";
 
 /** A pick the test ends by hand, of one file that counts how often its copy goes. */
 const pick = () => {
@@ -99,5 +102,17 @@ describe("createPicking", () => {
 		picking.getState().start(pick().start);
 		picking.getState().start(second);
 		expect(second).not.toHaveBeenCalled();
+	});
+});
+
+describe("pickingOf", () => {
+	it("keeps one box's picks apart from another's, for an agent and the dispatcher alike", () => {
+		const files = (agent: string | null) =>
+			createStaging({} as never, "mac" as DeviceId, agent as AgentId | null);
+		const [agent, dispatcher] = [files("agent-1"), files(null)];
+		expect(pickingOf(agent)).toBe(pickingOf(agent));
+		expect(pickingOf(dispatcher)).not.toBe(pickingOf(agent));
+		pickingOf(dispatcher).getState().start(pick().start);
+		expect(pickingOf(agent).getState().going).toBe(false);
 	});
 });

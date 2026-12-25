@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Max Boksem
 
 //! Whether processes run and when each started, asked of the system
-//! itself rather than of `ps`. The Claude observer falls back to it when
-//! there's no `ps`, and the Codex observer uses it on Windows, where the
-//! start times bound which session files it looks at.
+//! itself rather than of `ps`. The Claude observer uses it to tell whether
+//! a process is still the one `ps` told it about, and falls back to it when
+//! there's no `ps`. The Codex observer uses it on Windows, where the start
+//! times bound which session files it looks at.
 
 use std::collections::HashMap;
 

@@ -40,6 +40,7 @@ use tracing::{info, warn};
 use uuid::Uuid;
 
 use super::agent_limits::FOR_MEMORY;
+use super::agent_tools::Reply;
 use super::held::{internal_key, Held, Server, ServerKey, StartInfo};
 use super::idem::Outcome;
 use super::move_work::Landed;
@@ -875,6 +876,22 @@ impl Manager {
             .get(&lead)
             .map(|held| self.project_worktrees(held.agent.workspace))
             .unwrap_or_default()
+    }
+
+    /// Notes that an agent is done with the worktrees at `paths`, for the
+    /// list of what could be cleaned up. A container's worktrees aren't in
+    /// it.
+    pub(super) fn worktree_done(&self, reply: Reply, agent: Option<AgentId>, paths: Vec<String>) {
+        let held = agent.and_then(|agent| self.held.get(&self.lead_of(agent)));
+        let Some(held) = held.filter(|held| held.guest.is_none()) else {
+            let only = "Only an agent that works in a folder of this device can say that.";
+            return super::tools::shown(&self.tx, reply, Err(only.to_owned()));
+        };
+        let (folder, tx) = (held.cwd.clone(), self.tx.clone());
+        tokio::spawn(async move {
+            let noted = crate::clean_up::done_with(folder, paths).await;
+            super::tools::shown(&tx, reply, noted.map(crate::drive::ToolResult::Text));
+        });
     }
 
     /// The name of the project a workspace belongs to.

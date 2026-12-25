@@ -5,7 +5,7 @@
 // the usage calendar, this phone's name and language, the Macs it pairs
 // with, About, then the app's pages (the agent list, the composer, what
 // shows above the conversation, notifications, prompts, the dispatcher,
-// agent tools and the skill library), the logins, each project's
+// agent tools, the agent CLIs and the skill library), the logins, each project's
 // settings, and the devices with each one's settings and, by hand, the
 // line that lets the phone into a device and a form to add one. Opened from the first screen's "Add a
 // device by hand", the form starts open and in view.
@@ -18,6 +18,7 @@ import { ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import { describe } from "@maxhq/shared/data/request-source";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { deviceReach } from "@maxhq/shared/status/reach";
+import { listedProjects } from "@maxhq/shared/view/own-projects";
 import { all, type ViewState } from "@maxhq/shared/view/replica";
 
 import type { PhoneCalls } from "../../data/native-source";
@@ -51,6 +52,7 @@ const APP_PAGES: readonly SettingsPage[] = [
 	"approvals",
 	"dispatcher",
 	"agent-tools",
+	"clis",
 	"memory",
 ];
 
@@ -100,7 +102,7 @@ const LoginsCard = ({ navigation }: { navigation: Navigation }) => {
 /** A row for each project, opening its settings. */
 const ProjectsCard = ({ navigation, view }: { navigation: Navigation; view: ViewState }) => {
 	const { t } = useI18n();
-	const projects = all(view, "project").sort((a, b) => a.name.localeCompare(b.name));
+	const projects = listedProjects(view);
 	return (
 		<Card title={t("Projects")}>
 			{projects.length === 0 ? (

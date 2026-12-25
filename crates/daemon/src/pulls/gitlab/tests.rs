@@ -77,6 +77,16 @@ impl GitlabReads for Fake {
         Box::pin(async move { reply })
     }
 
+    fn mutate<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        _: &'static str,
+        variables: Value,
+    ) -> BoxFuture<'a, Result<Value, GitlabError>> {
+        self.send(user, repo, Method::POST, "graphql".to_owned(), variables)
+    }
+
     fn pacing(&self, _repo: &RepoRef) -> Budget {
         Budget::default()
     }
@@ -308,6 +318,108 @@ async fn a_merge_sends_the_head_you_saw_and_says_why_gitlab_refused() {
 }
 
 #[tokio::test]
+async fn failed_jobs_run_again_one_by_one_or_with_their_pipeline() {
+    let gitlab = source();
+    let repo = repo();
+    let mut mr = merge_request(4, "abc");
+    mr["headPipeline"] = json!({ "id": "gid://gitlab/Ci::Pipeline/46", "status": "FAILED", "jobs": { "nodes": [
+        { "id": "gid://gitlab/Ci::Build/1", "name": "test", "status": "FAILED", "allowFailure": false, "webPath": null },
+        { "id": "gid://gitlab/Ci::Build/2", "name": "lint", "status": "FAILED", "allowFailure": true, "webPath": null },
+        { "id": "gid://gitlab/Ci::Build/3", "name": "build", "status": "SUCCESS", "allowFailure": false, "webPath": null },
+    ] } });
+    gitlab.0.mrs.lock().unwrap().insert(4, mr.clone());
+    let (_, checks) = gitlab.checks(&repo, 4).await.unwrap();
+    assert_eq!(
+        checks[0].rerun,
+        Some(CheckRerun::Ready {
+            id: "jobs/1".to_owned()
+        })
+    );
+    assert_eq!((&checks[1].rerun, &checks[2].rerun), (&None, &None));
+
+    let you = you();
+    let rerun = |check, sha| gitlab.rerun(&you, &repo, 4, check, sha);
+    rerun(Some("jobs/1"), "abc").await.unwrap();
+    rerun(None, "abc").await.unwrap();
+    let paths: Vec<String> = {
+        let sent = gitlab.0.sent.lock().unwrap();
+        sent.iter().map(|(_, path, _)| path.clone()).collect()
+    };
+    assert_eq!(
+        paths,
+        [
+            "/projects/Group%2FApp/jobs/1/retry",
+            "/projects/Group%2FApp/pipelines/46/retry"
+        ]
+    );
+
+    let moved = rerun(None, "old").await.unwrap_err();
+    assert_eq!(moved.to_string(), MOVED_RERUN);
+    let passed = rerun(Some("jobs/3"), "abc").await.unwrap_err();
+    assert_eq!(passed.to_string(), NOTHING_FAILED);
+    let no = GitlabError::Refused {
+        status: 403,
+        message: "no".to_owned(),
+    };
+    gitlab.0.replies.lock().unwrap().push_back(Err(no));
+    let refused = rerun(None, "abc").await.unwrap_err();
+    assert_eq!(refused.to_string(), NO_RIGHTS_RERUN);
+}
+
+#[tokio::test]
+async fn an_mr_merges_by_itself_where_gitlab_offers_it() {
+    let gitlab = source();
+    let repo = repo();
+    let shown = async |auto: Value| {
+        let mut mr = merge_request(4, "abc");
+        for (name, value) in auto.as_object().unwrap() {
+            mr[name] = value.clone();
+        }
+        gitlab.0.mrs.lock().unwrap().insert(4, mr);
+        gitlab.detail(&repo, 4, None).await.unwrap().auto_merge
+    };
+    let offered = json!({ "autoMergeEnabled": false, "availableAutoMergeStrategies": ["merge_when_checks_pass"] });
+    assert_eq!(shown(offered).await, Some(AutoMerge::Off));
+    let not = json!({ "autoMergeEnabled": false, "availableAutoMergeStrategies": [] });
+    assert_eq!(shown(not).await, Some(AutoMerge::NothingToWaitFor));
+    let on = json!({ "autoMergeEnabled": true, "squashOnMerge": true, "mergeUser": { "username": "octo" } });
+    assert_eq!(
+        shown(on).await,
+        Some(AutoMerge::On {
+            method: Some(MergeMethod::Squash),
+            by: Some("octo".to_owned())
+        })
+    );
+    assert_eq!(shown(json!({})).await, None);
+
+    let you = you();
+    let set = |method| gitlab.auto_merge(&you, &repo, 4, method, "abc");
+    set(Some(MergeMethod::Merge)).await.unwrap();
+    set(None).await.unwrap();
+    {
+        let sent = gitlab.0.sent.lock().unwrap();
+        assert_eq!(sent[0].1, "/projects/Group%2FApp/merge_requests/4/merge");
+        assert_eq!(
+            sent[0].2,
+            json!({ "sha": "abc", "squash": false, "auto_merge": true, "merge_when_pipeline_succeeds": true })
+        );
+        assert_eq!(
+            sent[1].1,
+            "/projects/Group%2FApp/merge_requests/4/cancel_merge_when_pipeline_succeeds"
+        );
+    }
+
+    // GitLab answers some refusals as if they went through.
+    let error = json!({ "status": "error", "message": "Can't cancel the automatic merge" });
+    gitlab.0.replies.lock().unwrap().push_back(Ok(error));
+    let refused = set(None).await.unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "GitLab refused: Can't cancel the automatic merge"
+    );
+}
+
+#[tokio::test]
 async fn an_approval_checks_the_head_first() {
     let gitlab = source();
     let repo = repo();
@@ -317,10 +429,16 @@ async fn an_approval_checks_the_head_first() {
         .lock()
         .unwrap()
         .insert(4, merge_request(4, "abc"));
-    let moved = gitlab.approve(&you(), &repo, 4, "old").await.unwrap_err();
+    let moved = gitlab
+        .review(&you(), &repo, 4, ReviewOf::APPROVAL, "old")
+        .await
+        .unwrap_err();
     assert_eq!(moved.to_string(), MOVED_APPROVE);
     assert!(gitlab.0.sent.lock().unwrap().is_empty());
-    gitlab.approve(&you(), &repo, 4, "abc").await.unwrap();
+    gitlab
+        .review(&you(), &repo, 4, ReviewOf::APPROVAL, "abc")
+        .await
+        .unwrap();
     let (method, path, body) = gitlab.0.sent.lock().unwrap()[0].clone();
     assert_eq!(
         (method, path.as_str()),
@@ -333,9 +451,197 @@ async fn an_approval_checks_the_head_first() {
     let mut merged = merge_request(4, "abc");
     merged["state"] = json!("merged");
     gitlab.0.mrs.lock().unwrap().insert(4, merged);
-    let ended = gitlab.approve(&you(), &repo, 4, "abc").await.unwrap_err();
+    let ended = gitlab
+        .review(&you(), &repo, 4, ReviewOf::APPROVAL, "abc")
+        .await
+        .unwrap_err();
     assert_eq!(ended.to_string(), NOT_OPEN);
     assert!(gitlab.merged(&repo, 4).await);
+}
+
+#[tokio::test]
+async fn threads_show_as_gitlab_holds_them_and_take_replies() {
+    let gitlab = source();
+    let repo = repo();
+    let path = "/projects/Group%2FApp/merge_requests/4/discussions?per_page=100";
+    let note = |id: u64, minute: u64, more: Value| {
+        let mut note = json!({ "id": id, "body": "Why?", "author": { "username": "sam" }, "created_at": format!("2026-12-14T10:{minute:02}:00Z"), "system": false });
+        for (name, value) in more.as_object().unwrap() {
+            note[name] = value.clone();
+        }
+        note
+    };
+    let on_line = json!({ "resolvable": true, "resolved": false, "position": { "new_path": "a.rs", "new_line": 4 } });
+    let found = json!([
+        { "id": "6a9c", "notes": [note(1, 0, on_line.clone()), note(2, 5, on_line)] },
+        { "id": "7b0d", "notes": [note(3, 2, json!({}))] },
+        { "id": "8c1e", "notes": [note(4, 1, json!({ "system": true }))] },
+    ]);
+    gitlab.0.gets.lock().unwrap().insert(path.to_owned(), found);
+    let said = gitlab.conversation(&repo, 4).await.unwrap();
+    let shown: Vec<(u64, &str, Option<bool>)> = said
+        .iter()
+        .map(|one| {
+            let thread = one.thread.as_ref().unwrap();
+            (one.id, thread.id.as_str(), thread.resolved)
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (1, "6a9c", Some(false)),
+            (3, "7b0d", None),
+            (2, "6a9c", Some(false))
+        ]
+    );
+    assert_eq!(
+        (said[0].path.as_deref(), said[0].line),
+        (Some("a.rs"), Some(4))
+    );
+
+    let you = you();
+    gitlab
+        .comment(&you, &repo, 4, Some("6a9c"), "Fixed.")
+        .await
+        .unwrap();
+    gitlab.comment(&you, &repo, 4, None, "Hi.").await.unwrap();
+    gitlab.resolve(&you, &repo, 4, "6a9c", true).await.unwrap();
+    let sent = gitlab.0.sent.lock().unwrap().clone();
+    let mr = "/projects/Group%2FApp/merge_requests/4";
+    assert_eq!(
+        sent,
+        [
+            (
+                Method::POST,
+                format!("{mr}/discussions/6a9c/notes"),
+                json!({ "body": "Fixed." })
+            ),
+            (
+                Method::POST,
+                format!("{mr}/notes"),
+                json!({ "body": "Hi." })
+            ),
+            (
+                Method::PUT,
+                format!("{mr}/discussions/6a9c"),
+                json!({ "resolved": true })
+            ),
+        ]
+    );
+    // Nothing but an ID of GitLab's goes in a path.
+    let odd = gitlab.resolve(&you, &repo, 4, "../9", true).await;
+    assert_eq!(odd.unwrap_err().to_string(), NO_THREAD);
+}
+
+/// What a review of MR 4 needs: its diff, and each write's answer.
+fn reviewed(replies: Vec<Result<Value, GitlabError>>) -> Gitlab<Arc<Fake>> {
+    let gitlab = source();
+    let fake = &gitlab.0;
+    fake.mrs.lock().unwrap().insert(4, merge_request(4, "abc"));
+    let diffs = json!([{ "old_path": "a.rs", "new_path": "a.rs", "diff": "@@ -1,3 +1,4 @@\n one\n-two\n+2\n+2b\n three\n" }]);
+    fake.gets
+        .lock()
+        .unwrap()
+        .insert(diffs_path(&repo(), 4, 1), diffs);
+    fake.replies.lock().unwrap().extend(replies);
+    gitlab
+}
+
+fn on(side: PullSide, line: u32) -> ReviewLine {
+    let spot = PullSpot { side, line };
+    ReviewLine {
+        path: "a.rs".to_owned(),
+        start: spot,
+        end: spot,
+        body: "Why?".to_owned(),
+    }
+}
+
+#[tokio::test]
+async fn a_review_is_drafted_then_decided_then_published() {
+    let refs = json!({ "diff_refs": { "base_sha": "b", "start_sha": "s", "head_sha": "abc" } });
+    let draft = |id: u64| Ok(json!({ "id": id }));
+    let gitlab = reviewed(vec![Ok(refs), draft(1), draft(2)]);
+    let lines = [on(PullSide::New, 4)];
+    let review = ReviewOf {
+        verdict: ReviewAsk::Approve,
+        body: "Nice.",
+        lines: &lines,
+    };
+    gitlab
+        .review(&you(), &repo(), 4, review, "abc")
+        .await
+        .unwrap();
+    let sent = gitlab.0.sent.lock().unwrap().clone();
+    let steps: Vec<(&str, &str)> = sent
+        .iter()
+        .map(|(method, path, _)| {
+            let rest = path
+                .strip_prefix("/projects/Group%2FApp/merge_requests/4")
+                .unwrap();
+            (method.as_str(), rest)
+        })
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            ("GET", ""),
+            ("POST", "/draft_notes"),
+            ("POST", "/draft_notes"),
+            ("POST", "/approve"),
+            ("PUT", "/draft_notes/1/publish"),
+            ("PUT", "/draft_notes/2/publish"),
+        ]
+    );
+    // A line that's in both files goes by both numbers.
+    assert_eq!(
+        sent[1].2["position"],
+        json!({
+            "position_type": "text", "base_sha": "b", "start_sha": "s", "head_sha": "abc",
+            "old_path": "a.rs", "new_path": "a.rs", "old_line": 3, "new_line": 4,
+        })
+    );
+    assert_eq!(sent[2].2, json!({ "note": "Nice." }));
+}
+
+#[tokio::test]
+async fn a_review_gitlab_refuses_leaves_no_drafts() {
+    let not = json!({ "mergeRequestRequestChanges": { "errors": ["Reviewer not found"] } });
+    let gitlab = reviewed(vec![Ok(json!({ "id": 1 })), Ok(not)]);
+    let review = ReviewOf {
+        verdict: ReviewAsk::RequestChanges,
+        body: "Not yet.",
+        lines: &[],
+    };
+    let refused = gitlab.review(&you(), &repo(), 4, review, "abc").await;
+    assert_eq!(refused.unwrap_err().to_string(), NOT_A_REVIEWER);
+    let sent = gitlab.0.sent.lock().unwrap().clone();
+    let (method, path, _) = sent.last().unwrap();
+    assert_eq!(*method, Method::DELETE);
+    assert!(path.ends_with("/draft_notes/1"), "{path}");
+
+    // A line that isn't there is said before anything goes out.
+    let gitlab = reviewed(vec![Ok(json!({}))]);
+    let lines = [on(PullSide::Old, 9)];
+    let review = ReviewOf {
+        verdict: ReviewAsk::Comment,
+        body: "",
+        lines: &lines,
+    };
+    let gone = gitlab.review(&you(), &repo(), 4, review, "abc").await;
+    assert_eq!(gone.unwrap_err().to_string(), LINE_GONE);
+    assert_eq!(gitlab.0.sent.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_line_is_found_on_either_side_of_a_diff() {
+    let patch = "@@ -10,3 +20,3 @@ fn a()\n one\n-two\n+2\n three\n\\ No newline at end of file\n";
+    let at = |side, line| line_numbers(patch, PullSpot { side, line });
+    assert_eq!(at(PullSide::Old, 10), Some((Some(10), Some(20))));
+    assert_eq!(at(PullSide::Old, 11), Some((Some(11), None)));
+    assert_eq!(at(PullSide::New, 21), Some((None, Some(21))));
+    assert_eq!(at(PullSide::New, 22), Some((Some(12), Some(22))));
+    assert_eq!(at(PullSide::New, 11), None);
 }
 
 #[tokio::test]

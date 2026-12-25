@@ -110,7 +110,9 @@ const Comparison = ({ reader, changes }: { reader: ChangesReader; changes: Chang
 				value={of.kind}
 				onChange={(kind) => {
 					if (kind === of.kind) return;
-					reader.compare(kind === "branch" ? { kind, base: null } : { kind });
+					reader.compare(
+						kind === "branch" ? { kind, base: null } : { kind: "uncommitted" }
+					);
 				}}
 			/>
 			{base !== null && bases.length > 0 ? (
@@ -210,6 +212,7 @@ const ChangesBody = ({
 	const refresh = usePullToRefresh(() => readAgain(reader));
 	const title = useView((s) => s.view.tables.agent.get(agent)?.title ?? "");
 	const shown = useStore(reader.store, (s) => s.shown);
+	const of = useStore(reader.store, (s) => s.shownOf ?? s.of);
 	const switching = useStore(reader.store, (s) => s.shownOf !== null && !sameOf(s.of, s.shownOf));
 	const changes = shown?.kind === "files" ? shown.changes : null;
 	useEffect(() => {
@@ -231,15 +234,15 @@ const ChangesBody = ({
 		({ item }) => (
 			<FileRow
 				file={item}
-				viewed={isViewed(marks, item)}
+				viewed={isViewed(marks, item, of)}
 				comments={counts.get(item.path) ?? 0}
 				onOpen={open}
 			/>
 		),
-		[counts, marks, open]
+		[counts, marks, of, open]
 	);
 	const files = changes?.files ?? NO_FILES;
-	const seen = files.filter((file) => isViewed(marks, file)).length;
+	const seen = files.filter((file) => isViewed(marks, file, of)).length;
 
 	return (
 		<View style={styles.screen}>

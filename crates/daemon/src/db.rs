@@ -31,9 +31,7 @@ use maxhq_protocol::ids::{
     ModelServerId, MoveId, ProjectId, SessionId, SkillSourceId, TestHostId, WorkspaceId,
 };
 use maxhq_protocol::leases::{TestHost, TestLease};
-use maxhq_protocol::model::{
-    CommandRule, DeviceSettings, EditKind, Inbox, ModelChoice, ProjectSettings,
-};
+use maxhq_protocol::model::{CommandRule, DeviceSettings, EditKind, Inbox, ProjectSettings};
 use maxhq_protocol::pulls::{PullKey, PullLink};
 use maxhq_protocol::skills::{ProjectSkills, SkillSource};
 use maxhq_protocol::time::Timestamp;
@@ -42,6 +40,8 @@ use rusqlite_migration::{Migrations, M};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
+use crate::model_lists::ModelList;
+use crate::own_projects;
 use crate::saves::FilesRow;
 
 /// The database's file name in the data dir.
@@ -121,7 +121,7 @@ pub fn migrations() -> Migrations<'static> {
         // inbox: forgotten once its agent has been gone 30 days.
         M::up("CREATE TABLE inbox (agent TEXT PRIMARY KEY, record TEXT NOT NULL);"),
         M::up("ALTER TABLE inbox ADD COLUMN missing_since INTEGER;"),
-        // folders: one row per clone MaxHQ made, kept.
+        // folders: one row per clone MaxHQ made and project you added, kept.
         M::up("CREATE TABLE folders (path TEXT PRIMARY KEY, added_at INTEGER NOT NULL);"),
         // permissions and access_keys: go when you revoke them or delete
         // the task that holds them.
@@ -380,6 +380,22 @@ pub fn migrations() -> Migrations<'static> {
             "CREATE TABLE made_places (id TEXT PRIMARY KEY, record TEXT NOT NULL); \
              CREATE TABLE makings (id TEXT PRIMARY KEY, record TEXT NOT NULL);",
         ),
+        // The projects that are yours and the ones you took out, by the
+        // project's ID, as JSON. They stay, so one you took out stays out.
+        M::up("CREATE TABLE own_projects (id TEXT PRIMARY KEY, record TEXT NOT NULL);"),
+        // What `crate::clean_up` keeps, as JSON by its kind: the worktrees
+        // and branches it removed, for 90 days, the ones to leave alone,
+        // the ones agents said they're done with, how large they are, and
+        // whether you confirmed its first list.
+        M::up(
+            "CREATE TABLE clean_up (kind TEXT NOT NULL, id TEXT NOT NULL, \
+             record TEXT NOT NULL, PRIMARY KEY (kind, id));",
+        ),
+        // What `crate::tools` keeps of each agent CLI's updates, by the CLI
+        // and where it's installed: the version Roll back puts back, and the
+        // one that wouldn't install by itself. A row goes with its
+        // workspace.
+        M::up("CREATE TABLE cli_updates (id TEXT PRIMARY KEY, record TEXT NOT NULL);"),
     ])
 }
 
@@ -1725,6 +1741,40 @@ impl Db {
         Ok(())
     }
 
+    /// The projects that are yours and the ones you took out. A row that
+    /// won't read is skipped.
+    pub fn own_projects(&self) -> rusqlite::Result<Vec<own_projects::Row>> {
+        self.records("own_projects")
+    }
+
+    /// Whether `project` is yours or one you took out, or none when neither.
+    pub fn own_project(&self, project: ProjectId) -> rusqlite::Result<Option<own_projects::Row>> {
+        let rows = self.own_projects()?;
+        Ok(rows.into_iter().find(|row| row.own.project == project))
+    }
+
+    /// Stores a project of yours, or that you took it out.
+    pub fn put_own_project(&self, row: &own_projects::Row) -> Result<(), RecordError> {
+        self.put_record("own_projects", &row.own.project.to_string(), row)
+    }
+
+    /// Leaves the list as a database from before it has it.
+    #[cfg(test)]
+    pub fn forget_own_projects(&self) -> rusqlite::Result<()> {
+        self.lock().execute("DELETE FROM own_projects", [])?;
+        Ok(())
+    }
+
+    /// The projects with a note or with settings of their own.
+    pub fn marked_projects(&self) -> rusqlite::Result<Vec<ProjectId>> {
+        let conn = self.lock();
+        let mut query = conn
+            .prepare("SELECT project FROM note_heads UNION SELECT project FROM project_settings")?;
+        let rows = query.query_map([], |row| row.get::<_, String>(0))?;
+        let ids = rows.collect::<rusqlite::Result<Vec<String>>>()?;
+        Ok(ids.iter().filter_map(|id| id.parse().ok()).collect())
+    }
+
     /// Every project's command rules, in the order they were saved. A row
     /// that doesn't hold a project ID is skipped.
     pub fn command_rules(&self) -> rusqlite::Result<Vec<(ProjectId, CommandRule)>> {
@@ -1955,7 +2005,7 @@ impl Db {
 
     /// The models each account's CLI last listed. A row that doesn't hold
     /// an account ID or doesn't parse is skipped.
-    pub fn models(&self) -> rusqlite::Result<HashMap<AccountId, Vec<ModelChoice>>> {
+    pub fn models(&self) -> rusqlite::Result<HashMap<AccountId, ModelList>> {
         let conn = self.lock();
         let mut query = conn.prepare("SELECT account, record FROM models")?;
         let rows = query.query_map([], |row| {
@@ -1968,7 +2018,7 @@ impl Db {
                 tracing::warn!(account, "skipping a models row that isn't an account ID");
                 continue;
             };
-            match serde_json::from_str(&record) {
+            match ModelList::read(&record) {
                 Ok(list) => {
                     models.insert(id, list);
                 }
@@ -1980,15 +2030,11 @@ impl Db {
 
     /// Stores the models an account's CLI listed. An empty list isn't
     /// kept, so an account without models has no row.
-    pub fn put_models(
-        &self,
-        account: AccountId,
-        models: &[ModelChoice],
-    ) -> Result<(), RecordError> {
-        if models.is_empty() {
+    pub fn put_models(&self, account: AccountId, list: &ModelList) -> Result<(), RecordError> {
+        if list.models.is_empty() {
             return Ok(self.remove_models(account)?);
         }
-        let record = serde_json::to_string(models)?;
+        let record = serde_json::to_string(list)?;
         self.lock().execute(
             "INSERT INTO models (account, record) VALUES (?1, ?2)
              ON CONFLICT (account) DO UPDATE SET record = excluded.record",
@@ -2081,8 +2127,8 @@ impl Db {
         Ok(())
     }
 
-    /// The folders MaxHQ cloned, oldest first, which the hub shows again
-    /// at startup.
+    /// The folders MaxHQ cloned and the ones of projects you added, oldest
+    /// first, which the hub shows again at startup.
     pub fn folders(&self) -> rusqlite::Result<Vec<PathBuf>> {
         let conn = self.lock();
         let mut query = conn.prepare("SELECT path FROM folders ORDER BY added_at, path")?;
@@ -2097,7 +2143,7 @@ impl Db {
         Ok(())
     }
 
-    /// Stores a folder MaxHQ cloned. Storing it again keeps when it was
+    /// Stores a folder MaxHQ cloned, or of a project you added. Storing it again keeps when it was
     /// first added.
     pub fn add_folder(&self, path: &str, at: Timestamp) -> rusqlite::Result<()> {
         let at = i64::try_from(at.0).unwrap_or(i64::MAX);
@@ -2136,6 +2182,22 @@ impl Db {
     /// Forgets a test host.
     pub fn remove_test_host(&self, id: TestHostId) -> rusqlite::Result<()> {
         self.remove_record("test_hosts", &id.to_string())
+    }
+
+    /// What's kept of each agent CLI's updates.
+    pub fn cli_updates<T: DeserializeOwned>(&self) -> rusqlite::Result<Vec<T>> {
+        self.records("cli_updates")
+    }
+
+    /// Stores what's kept of one CLI's updates under `id`, in place of the
+    /// record it had.
+    pub fn put_cli_update(&self, id: &str, record: &impl Serialize) -> Result<(), RecordError> {
+        self.put_record("cli_updates", id, record)
+    }
+
+    /// Forgets one CLI's updates.
+    pub fn remove_cli_update(&self, id: &str) -> rusqlite::Result<()> {
+        self.remove_record("cli_updates", id)
     }
 
     /// The skill sources this device's library keeps.
@@ -2230,6 +2292,7 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model_lists::tests::listed;
     use crate::testing::TempDir;
     use maxhq_protocol::model::PermissionMode;
 
@@ -2892,6 +2955,7 @@ mod tests {
             missing_access: Default::default(),
             unmarked_work: Default::default(),
             read_other_agents: true,
+            every_project: false,
             dispatcher_acts: true,
             chat_gap_minutes: 30,
             reset_notice_hours: 24,
@@ -2908,8 +2972,10 @@ mod tests {
             repeat_alert_minutes: 10,
             gitlab_containers: Default::default(),
             saved_files: Default::default(),
+            clean_up: Default::default(),
             checkout_folder: None,
             cli_updates: Default::default(),
+            chatgpt_sessions: true,
         }
     }
 
@@ -3057,22 +3123,30 @@ mod tests {
     }
 
     #[test]
+    fn whats_kept_of_a_clis_updates_survives_a_reopen_until_its_forgotten() {
+        an_older_database_gains(48, "cli_updates");
+        let dir = TempDir::new();
+        let path = dir.path().join(FILE);
+        let db = Db::open(&path).unwrap();
+        db.put_cli_update("claude here", &"2.1.352").unwrap();
+        db.put_cli_update("claude here", &"2.1.353").unwrap();
+        db.put_cli_update("codex here", &"0.179.0").unwrap();
+        let kept: Vec<String> = Db::open(&path).unwrap().cli_updates().unwrap();
+        assert_eq!(kept, ["2.1.353", "0.179.0"]);
+        db.remove_cli_update("claude here").unwrap();
+        assert_eq!(db.cli_updates::<String>().unwrap(), ["0.179.0"]);
+    }
+
+    #[test]
     fn models_survive_a_reopen_and_an_empty_list_has_no_row() {
         let dir = TempDir::new();
         let path = dir.path().join(FILE);
         let db = Db::open(&path).unwrap();
         let (a, b) = (AccountId::derive("a"), AccountId::derive("b"));
-        let models = vec![ModelChoice {
-            id: "gpt-6.1-sol".into(),
-            label: "GPT-6.1 Sol".into(),
-            default: true,
-            efforts: Vec::new(),
-            default_effort: None,
-            no_images: false,
-        }];
+        let models = listed(Some("0.180.0"), &["GPT-6.1 Sol"]);
         db.put_models(a, &models).unwrap();
         db.put_models(b, &models).unwrap();
-        db.put_models(b, &[]).unwrap();
+        db.put_models(b, &ModelList::default()).unwrap();
         db.lock()
             .execute(
                 "INSERT INTO models (account, record) VALUES ('x', '[]')",

@@ -52,7 +52,12 @@ impl Repo {
     }
 
     fn ask(&self, of: ChangesOf, part: ChangesPart, trusted: Option<String>) -> ChangesRead {
-        let ask = ChangesAsk { of, part, trusted };
+        let ask = ChangesAsk {
+            of,
+            part,
+            trusted,
+            ignore_space: false,
+        };
         read(&self.root, &ask, &Place::Device).unwrap()
     }
 
@@ -252,6 +257,7 @@ fn it_reads_from_a_folder_inside_the_checkout_and_a_linked_worktree() {
         of: ChangesOf::Uncommitted,
         part: ChangesPart::Files,
         trusted: None,
+        ignore_space: false,
     };
     let read_at = |dir: &Path| match read(dir, &ask, &Place::Device).unwrap() {
         ChangesRead::Files { changes } => {
@@ -409,6 +415,7 @@ fn a_branch_compares_with_the_one_it_left_last() {
             of: branch(Some(base)),
             part: ChangesPart::Files,
             trusted: None,
+            ignore_space: false,
         };
         let refused = read(&repo.root, &ask, &Place::Device).unwrap_err();
         assert!(refused.contains("there's no branch"), "{refused}");
@@ -467,6 +474,7 @@ fn a_folder_outside_a_checkout_says_so_and_paths_stay_inside() {
         of: ChangesOf::Uncommitted,
         part,
         trusted: None,
+        ignore_space: false,
     };
     let root = real(&temp);
     assert_eq!(
@@ -687,8 +695,96 @@ pub(crate) mod planted {
             of: ChangesOf::Uncommitted,
             part: ChangesPart::Files,
             trusted: None,
+            ignore_space: false,
         };
         let read = read(&repo.root, &ask, &Place::Container(None)).unwrap();
         assert!(matches!(read, ChangesRead::Files { .. }));
     }
+}
+
+#[test]
+fn a_commit_shows_only_what_it_changed() {
+    let repo = Repo::new();
+    repo.write("a.txt", "one\n2\nthree\n");
+    repo.write("b.txt", "new\n");
+    repo.commit("second: a number");
+    repo.write("a.txt", "one\n2\n3\n");
+    repo.write("loose.txt", "not committed\n");
+
+    let commits = repo
+        .changes(ChangesOf::Uncommitted)
+        .commits
+        .expect("commits");
+    let titles: Vec<&str> = commits.iter().map(|one| one.title.as_str()).collect();
+    assert_eq!(titles, ["second: a number", "first"]);
+    assert_eq!(commits[0].id, repo.git(&["rev-parse", "HEAD"]).trim());
+    assert!(commits[0].at.0 > 0);
+
+    let of = |n: usize| ChangesOf::Commit {
+        id: commits[n].id.clone(),
+    };
+    let second = repo.changes(of(0));
+    let names = |changes: &Changes| -> Vec<String> {
+        changes.files.iter().map(|file| file.path.clone()).collect()
+    };
+    assert_eq!(names(&second), ["a.txt", "b.txt"]);
+    assert_eq!((second.additions, second.deletions), (2, 1));
+    assert!(second.files.iter().all(|file| file.stamp.is_none()));
+    let part = ChangesPart::Patches {
+        paths: vec![ChangedPath {
+            path: "a.txt".into(),
+            from: None,
+        }],
+    };
+    let ChangesRead::Patches { patches } = repo.ask(of(0), part, None) else {
+        panic!("expected patches");
+    };
+    let patch = patches[0].patch.as_deref().expect("a patch");
+    assert!(patch.contains("-two\n+2\n") && !patch.contains("+3"));
+
+    // The first commit has none before it, so it adds everything.
+    let first = repo.changes(of(1));
+    assert_eq!(names(&first), ["a.txt", "gone.txt", "move me.txt"]);
+    assert!(first.files.iter().all(|file| file.deletions == 0));
+
+    // Only a commit's full ID names one.
+    let ask = ChangesAsk {
+        of: ChangesOf::Commit { id: "HEAD".into() },
+        part: ChangesPart::Files,
+        trusted: None,
+        ignore_space: false,
+    };
+    assert!(read(&repo.root, &ask, &Place::Device).is_err());
+}
+
+#[test]
+fn whitespace_can_stay_out_of_the_patches() {
+    let repo = Repo::new();
+    repo.write("a.txt", "one\n\ttwo\nTHREE\n");
+    repo.write("gone.txt", "  bye\n");
+    let ask = |ignore_space| ChangesAsk {
+        of: ChangesOf::Uncommitted,
+        part: ChangesPart::Patches {
+            paths: ["a.txt", "gone.txt"]
+                .map(|path| ChangedPath {
+                    path: path.into(),
+                    from: None,
+                })
+                .to_vec(),
+        },
+        trusted: None,
+        ignore_space,
+    };
+    let patches = |ignore_space| match read(&repo.root, &ask(ignore_space), &Place::Device) {
+        Ok(ChangesRead::Patches { patches }) => patches,
+        other => panic!("expected patches, got {other:?}"),
+    };
+    let with = patches(false);
+    assert!(with[0].patch.as_deref().unwrap().contains("+\ttwo\n"));
+    assert!(with[1].patch.is_some());
+    let without = patches(true);
+    let text = without[0].patch.as_deref().unwrap();
+    assert!(text.contains("+THREE\n") && !text.contains("+\ttwo\n"));
+    // Nothing is left of a file where only whitespace changed.
+    assert_eq!(without[1].missing, Some(NoPatch::Same));
 }

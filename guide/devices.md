@@ -265,6 +265,33 @@ The Worktrees card on a device's tab is about the git worktrees MaxHQ makes for 
 
 A device whose maxd is too old for these says so on the card. Update it first.
 
+## Finished work: how a device cleans up old worktrees, branches and build folders
+
+<!-- id: devices/clean-up -->
+<!-- covers: settings/device/clean-up tool/worktree_done -->
+
+The Finished work card on a device's tab is about the git worktrees that pile up in the repositories you use there, whoever made them: agents, their CLIs or you. MaxHQ looks at them every six hours and when you open the list, and says which ones are finished.
+
+- Clean up finished worktrees: Automatic and suggest by default. Automatic removes the ones that are certainly finished and suggests the rest. Suggest only removes nothing unless you say so. Off doesn't look.
+- Finished after: 3 days by default. Nothing in a worktree may have changed for that long.
+- Suggest clearing build folders after: 14 days by default, for worktrees that aren't finished.
+- Tell me from: 10 GB by default. The bell gets one notice a week at most. A disk with less than 20 GB free says so sooner.
+- Ready to go: how many worktrees could go and what they take. Show the list… opens them all, by where they stand.
+
+Nothing goes by itself until you've seen the first list and clicked Turn on… in it. Keep leaves a worktree alone from then on.
+
+A worktree is under Finished when all of this holds: it's in a folder that a tool makes worktrees in, its commits are in the remote's main branch, everything in it is committed, it has no ignored files that are nowhere else, such as a .env you changed, nothing is stashed on its branch, git hasn't locked it, no process or agent works in it, and nothing in it changed for the days you set. One that's finished but fails the first of these, was squashed, or has files that would be lost is under Finished, up to you, with the reason. Under Look first are the ones with work that isn't committed or merged, also when another branch on the remote carries their commits on, and the ones MaxHQ can't tell about. It never removes those.
+
+When MaxHQ can't check what runs in a worktree or which agents work in it, such as right after a start, the worktree counts as in use and says so. Right before a worktree goes, MaxHQ looks at it again, and it stays when anything changed. Its branch stays too. Removed lately lists what went for 90 days, and Bring back makes a worktree again on its branch. Ignored files don't come back, which is why the question before a removal names them.
+
+Clear build folders removes only what a build made, such as node_modules and the parts of a target folder that cargo wrote. Other files in there stay. With Automatic, the build folders of finished worktrees that wait for you are cleared too.
+
+Merged branches lists branches whose every commit is in the remote's main branch and that no worktree has checked out. Delete… removes their names here, not on the remote.
+
+Agents are asked to remove their own worktrees once their work is merged. One that can't says so with worktree_done, and the list shows it. That removes nothing, and no agent can remove a worktree through MaxHQ or change this card.
+
+A device whose maxd is too old for this says so on the card. Update it first.
+
 ## Files saved for rewinding: what a device copies, where, and how to delete it
 
 <!-- id: devices/saved-files -->
@@ -315,6 +342,7 @@ The Inbox card sets when idle agents on the device settle by themselves. They se
 - Agent status: Background commands it didn't mark picks what a command the agent leaves running in the background counts as when it didn't say it waits on it. Left running, the default, shows the agent as Done · serving when its turn ends. Waiting gives it no Done until the commands end, so a dev server it forgot to mark keeps it Waiting. A device whose maxd is too old for this says so on the row. Update it first.
 - Repeated alerts: Skip an alert that repeats within sets how long an alert about one of the device's agents stays quiet when it says just what that agent's last alert said, on your Mac and on your phones. It's 10 minutes by default, with Off to show every one and Custom… for a time of your own, and Reset to default puts it back. A prompt that waits on you always alerts. A device whose maxd is too old for this says so on the row. Update it first.
 - Workflow runs: Show a run as quiet after sets how long a workflow run that may go on without its agents, such as one a script moves, can go without a change before it shows No updates since its last change instead of running. It's 1 hour by default, with Never and Custom… for a time of your own, and Reset to default puts it back. A run whose agents stopped shows as Stopped at once either way. A device whose maxd is too old for this says so on the row. Update it first.
+- Sessions outside MaxHQ: Show project chats from the ChatGPT app sets whether the chats in your projects in the ChatGPT desktop app show here too, on a Mac or a Windows PC. It's on by default. A chat shows while the app has it open, and stays as a stopped session after that. Chats outside a project never show. Turning it off takes the running ones away at once. A device whose maxd is too old for this says so on the row. Update it first.
 
 A project can set its own Auto-settle after for its agents on the device, in the project's settings. See [Projects and workspaces](projects.md).
 

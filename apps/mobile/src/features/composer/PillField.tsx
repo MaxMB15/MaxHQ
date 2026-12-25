@@ -13,7 +13,13 @@
 
 import type { Agent, AgentId, CommandRun, DeviceId, ProjectId } from "@maxhq/shared/bindings";
 import type { CommandFeed, CommandOffers } from "@maxhq/shared/composer/commands";
-import { menuPick, type MenuOption, menuWord, useMenuContents } from "@maxhq/shared/composer/menu";
+import {
+	menuPick,
+	type MenuOption,
+	menuWord,
+	type OnPath,
+	useMenuContents,
+} from "@maxhq/shared/composer/menu";
 import {
 	type AgentRef,
 	type FileFacts,
@@ -40,6 +46,7 @@ import {
 import type { TriggerKind } from "@maxhq/shared/pills/trigger";
 import { useSkillFeed } from "@maxhq/shared/skills/feed";
 import { noteChoices } from "@maxhq/shared/view/notes";
+import { projectChoices } from "@maxhq/shared/view/project-choices";
 import type { ViewState } from "@maxhq/shared/view/replica";
 import {
 	type ReactNode,
@@ -81,11 +88,13 @@ export type PillFieldSetup = {
 	/** The words that open a menu. */
 	readonly kinds: readonly TriggerKind[];
 	/** What a picked file or folder puts in, or null when `@` finds none. */
-	readonly onPath: ((path: string) => readonly Segment[]) | null;
+	readonly onPath: OnPath | null;
 	/** Set when `@` names only the agents on this device. */
 	readonly agentsOn: DeviceId | null;
 	/** The notes `@` finds, or null for none. */
 	readonly notes: MenuNotes | null;
+	/** Set when `@` names projects too, with their files as an agent on this device sees them. */
+	readonly projectsOn?: DeviceId | null;
 	/** An agent as the pill `@` puts in, or null for none. */
 	readonly agentPill: (agent: Agent) => AgentRef | null;
 	/** The agent pills that go at Control, which show in their own shade. */
@@ -142,6 +151,7 @@ export const usePillField = (setup: PillFieldSetup): PillField => {
 		kinds,
 		onPath,
 		agentsOn,
+		projectsOn,
 		agentPill,
 		controls,
 		commands,
@@ -247,11 +257,17 @@ export const usePillField = (setup: PillFieldSetup): PillField => {
 	const own = setup.notes?.own ?? null;
 	const only = setup.notes?.only ?? false;
 	const notes = useNoteChoices(view, noteQuery, own, only);
+	const wantsProjects = projectsOn !== undefined && menu?.kind === "path";
+	const projects = useMemo(
+		() => (wantsProjects ? projectChoices(view, projectsOn) : undefined),
+		[projectsOn, view, wantsProjects]
+	);
 	const contents = useMenuContents({
 		source,
 		agent,
 		agents: others,
 		notes,
+		projects,
 		files: onPath !== null,
 		trigger: menu,
 		keep,
@@ -329,7 +345,11 @@ export const usePillField = (setup: PillFieldSetup): PillField => {
 			<SuggestionList
 				kind={menu.kind}
 				contents={contents}
-				finds={{ files: onPath !== null, notes: setup.notes !== null }}
+				finds={{
+					files: onPath !== null,
+					notes: setup.notes !== null,
+					projects: projectsOn !== undefined,
+				}}
 				onPick={pick}
 			/>
 		),

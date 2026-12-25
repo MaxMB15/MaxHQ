@@ -41,6 +41,8 @@ export type PushKindInfo = {
 	readonly kind: PushKind;
 	readonly label: string;
 	readonly detail: string;
+	/** What else a phone gets with it, which a computer only lists in the bell. */
+	readonly phones?: string;
 };
 
 let denyOpens = false;
@@ -111,6 +113,9 @@ export const PUSH_KINDS: readonly PushKindInfo[] = [
 		},
 		get detail() {
 			return t("An agent asks you to look while it keeps working");
+		},
+		get phones() {
+			return t("An agent CLI's update brought new models, or failed.");
 		},
 	},
 	{

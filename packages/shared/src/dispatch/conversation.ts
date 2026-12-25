@@ -45,9 +45,15 @@ export const isWorking = (agent: Agent): boolean => WORKING.has(agent.activity.s
 /** Under the conversation while the dispatcher works. */
 export const WORKING_HINT = "The dispatcher is working";
 
+/** Under the conversation, or in place of one, while a request waits for its files. */
+export const WAITING_HINT = "Sends when the files are ready";
+
 /** In place of a conversation: one on its way, or what your next request does. */
 export const noConversationHint = (busy: boolean): string =>
 	busy ? "Starting the dispatcher" : "What you ask next starts a new conversation.";
+
+/** Where the dispatcher is out of sight while a plan of its waits for your confirm. */
+export const PLAN_WAITS = "A plan waits on you";
 
 /** Next to a plan's Confirm. */
 export const CONFIRM_HINT = "Nothing runs until you confirm.";

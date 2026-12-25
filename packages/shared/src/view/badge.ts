@@ -7,7 +7,8 @@
 // it asked of you waits does, as Needs you shows it, until you put the
 // action off. An agent counts once, for the first reason that fits it,
 // while it's in the inbox: not settled, not snoozed, not cleared from the
-// bell since it began to count and not in a hidden project. Only lead
+// bell since it began to count and not in a hidden project. One in another
+// place than your projects counts only while it needs you. Only lead
 // agents count, as only they alert, since a sub-agent's prompt shows on its
 // lead too. A prompt that is an error counts as a failure, as its
 // notification does. Each runaway process counts too, like its row in the
@@ -19,11 +20,12 @@ import type { StoreApi } from "zustand/vanilla";
 import { isPutOff, openActions } from "../actions/actions";
 import { openRunaways } from "../agent-limits/usage";
 import { openRunGates } from "../run-gates/gates";
-import type { Agent, AttentionEvent, ProjectId, Timestamp } from "../bindings";
+import type { Agent, AttentionEvent, Timestamp } from "../bindings";
 import { t } from "../i18n";
 
 import { inboxOf, isCleared, isSnoozed } from "./inbox";
 import { all, type ViewState } from "./replica";
+import { elsewhereCheck } from "./own-projects";
 import { hiddenProjects } from "./select";
 import type { ViewStore } from "./store";
 
@@ -202,20 +204,21 @@ export type BadgeItem = {
 };
 
 /**
- * Whether the agent can count now: it leads, and it's in the inbox, not
- * settled, snoozed or in one of the `hidden` projects.
+ * Tells of each agent whether it can count now: it leads, and it's in the
+ * inbox, not settled, snoozed or in a hidden project. One in another place
+ * than your projects can only while it needs you.
  */
-export const countsNow = (
-	view: ViewState,
-	agent: Agent,
-	hidden: ReadonlySet<ProjectId>,
-	now: Timestamp
-): boolean => {
-	if (agent.parent !== null) return false;
-	const inbox = inboxOf(agent);
-	if (inbox.settled !== null || isSnoozed(inbox, now)) return false;
-	const project = view.tables.workspace.get(agent.workspace)?.project;
-	return !project || !hidden.has(project);
+export const countsCheck = (view: ViewState, now: Timestamp): ((agent: Agent) => boolean) => {
+	const hidden = hiddenProjects(view);
+	const elsewhere = elsewhereCheck(view);
+	return (agent) => {
+		if (agent.parent !== null) return false;
+		const inbox = inboxOf(agent);
+		if (inbox.settled !== null || isSnoozed(inbox, now)) return false;
+		const project = view.tables.workspace.get(agent.workspace)?.project;
+		if (project && hidden.has(project)) return false;
+		return !elsewhere(agent) || needsYouNow(view, agent, now);
+	};
 };
 
 /**
@@ -228,10 +231,10 @@ export const wantingItems = (
 	counts: readonly BadgeReason[]
 ): BadgeItem[] => {
 	if (counts.length === 0) return [];
-	const hidden = hiddenProjects(view);
+	const counting = countsCheck(view, now);
 	const items: BadgeItem[] = [];
 	for (const agent of all(view, "agent")) {
-		if (!countsNow(view, agent, hidden, now)) continue;
+		if (!counting(agent)) continue;
 		const reason = badgeReason(view, agent, now);
 		if (reason === null || !counts.includes(reason)) continue;
 		const toDo = toDoOf(view, agent, now);

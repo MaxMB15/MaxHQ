@@ -12,7 +12,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStore } from "zustand";
 
-import type { AgentId, ChangedFile } from "@maxhq/shared/bindings";
+import type { AgentId, ChangedFile, ChangesOf } from "@maxhq/shared/bindings";
 import { isViewed, viewedOf } from "@maxhq/shared/changes/viewed";
 
 import { color, radius, size, TOUCH } from "../../theme";
@@ -25,6 +25,7 @@ export const ReviewBar = ({
 	agent,
 	files,
 	file,
+	of,
 	over,
 	onShow,
 }: {
@@ -33,6 +34,8 @@ export const ReviewBar = ({
 	files: readonly ChangedFile[];
 	/** The one of them that shows. */
 	file: ChangedFile;
+	/** The comparison they come from, which a mark holds for. */
+	of: ChangesOf;
 	/** Whether another bar sits under this one, clear of the home indicator. */
 	over: boolean;
 	/** Opens a file's diff. */
@@ -40,7 +43,7 @@ export const ReviewBar = ({
 }) => {
 	const { t } = useI18n();
 	const insets = useSafeAreaInsets();
-	const viewed = useStore(changesViewed.store, (s) => isViewed(viewedOf(s, agent), file));
+	const viewed = useStore(changesViewed.store, (s) => isViewed(viewedOf(s, agent), file, of));
 	const at = files.indexOf(file);
 	const before = files[at - 1];
 	const after = files[at + 1];
@@ -69,7 +72,7 @@ export const ReviewBar = ({
 					accessibilityState={{ checked: viewed }}
 					onPress={() => {
 						void Haptics.selectionAsync();
-						changesViewed.mark(agent, [file], !viewed);
+						changesViewed.mark(agent, [file], of, !viewed);
 					}}
 					style={({ pressed }) => [styles.viewed, pressed && styles.pressed]}
 				>

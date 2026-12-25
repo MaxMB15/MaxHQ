@@ -274,6 +274,20 @@ pub enum CheckState {
     Skipped,
 }
 
+/// How a failed check runs again, with [`PullAction::Rerun`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum CheckRerun {
+    /// By its ID, which only the `maxd` that asks the forge reads.
+    Ready {
+        /// The ID.
+        id: String,
+    },
+    /// The GitHub App on the device that read it may only read Actions,
+    /// and running a check again changes them.
+    NeedsPermission,
+}
+
 /// One check run or commit status on a PR's head.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PullCheck {
@@ -283,6 +297,32 @@ pub struct PullCheck {
     pub state: CheckState,
     /// Its page on its forge.
     pub url: Option<String>,
+    /// How it runs again, for a failed one its forge can run again. A
+    /// check of another service has none, and neither has any from a
+    /// `maxd` before [`crate::message::PULL_ACTS_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rerun: Option<CheckRerun>,
+}
+
+/// Whether a PR's forge merges it by itself once what the forge asks for
+/// is there, such as its required checks.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum AutoMerge {
+    /// It doesn't, and you can have it do so.
+    Off,
+    /// It does.
+    On {
+        /// How, where the forge says.
+        method: Option<MergeMethod>,
+        /// The login of whoever turned it on.
+        by: Option<String>,
+    },
+    /// The repository's settings don't allow it.
+    NotAllowed,
+    /// Nothing the forge asks for is missing, so it has nothing to wait
+    /// for, even while a check that isn't required fails or runs.
+    NothingToWaitFor,
 }
 
 /// A PR as the viewer shows it.
@@ -298,6 +338,10 @@ pub struct PullDetail {
     pub reviews: Vec<PullReview>,
     /// The merge methods the repository allows.
     pub merge_methods: Vec<MergeMethod>,
+    /// Whether its forge merges it by itself, while it's open. None from a
+    /// `maxd` before [`crate::message::PULL_ACTS_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_merge: Option<AutoMerge>,
 }
 
 /// How a file changed in a PR.
@@ -336,6 +380,17 @@ pub struct PullFile {
     pub patch: Option<String>,
 }
 
+/// The thread a comment is in: one on a line of the diff or, on GitLab,
+/// any.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct PullThread {
+    /// Its ID, which a reply and resolving name. Only the `maxd` that asks
+    /// the forge reads it.
+    pub id: String,
+    /// Whether it's resolved, or none for one that can't be.
+    pub resolved: Option<bool>,
+}
+
 /// A comment on a PR, on the conversation or on a line.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PullComment {
@@ -354,11 +409,63 @@ pub struct PullComment {
     pub line: Option<u32>,
     /// Its page on its forge.
     pub url: String,
+    /// The thread it's in, none for one on GitHub's conversation and from a
+    /// `maxd` before [`crate::message::PULL_ACTS_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<PullThread>,
 }
+
+/// What a review you send says of a PR.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewAsk {
+    /// Only what its text and its comments say.
+    Comment,
+    /// That it may go in.
+    Approve,
+    /// That it needs changes first.
+    RequestChanges,
+}
+
+/// A side of a diff.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PullSide {
+    /// The file before.
+    Old,
+    /// The file after.
+    New,
+}
+
+/// A line of a diff, by its number on one side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct PullSpot {
+    /// The side.
+    pub side: PullSide,
+    /// Its number there, from 1.
+    pub line: u32,
+}
+
+/// A comment on lines of a PR's diff, sent with a review.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct ReviewLine {
+    /// The file, by its path after the PR.
+    pub path: String,
+    /// The first line it's about.
+    pub start: PullSpot,
+    /// The last one, under which it shows. The same as `start` for one
+    /// line.
+    pub end: PullSpot,
+    /// What it says, as Markdown, at most [`MAX_PULL_BODY`] characters.
+    pub body: String,
+}
+
+/// The most line comments one review sends.
+pub const MAX_REVIEW_LINES: usize = 100;
 
 /// What you do to a PR, as yourself, through the device holding your
 /// sign-in on its forge.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum PullAction {
     /// Merge it.
@@ -368,6 +475,55 @@ pub enum PullAction {
     },
     /// Approve its head.
     Approve,
+    /// Run failed checks on its head again. Since
+    /// [`crate::message::PULL_ACTS_SINCE`].
+    Rerun {
+        /// The one check, by the ID in [`CheckRerun::Ready`], or none for
+        /// every failed one that can run again.
+        check: Option<String>,
+    },
+    /// Have its forge merge it by itself once what it asks for is there,
+    /// or stop that. Since [`crate::message::PULL_ACTS_SINCE`].
+    AutoMerge {
+        /// How it merges, or none to stop it.
+        method: Option<MergeMethod>,
+    },
+    /// Comment on it. Since [`crate::message::PULL_ACTS_SINCE`].
+    Comment {
+        /// The thread to reply in, by the ID in [`PullThread::id`], or none
+        /// for its conversation.
+        thread: Option<String>,
+        /// What it says, as Markdown, at most [`MAX_PULL_BODY`] characters.
+        body: String,
+    },
+    /// Mark a thread resolved, or open it again. Since
+    /// [`crate::message::PULL_ACTS_SINCE`].
+    Resolve {
+        /// The thread, by the ID in [`PullThread::id`].
+        thread: String,
+        /// Whether it's resolved.
+        resolved: bool,
+    },
+    /// Send a review of its head. Since
+    /// [`crate::message::PULL_ACTS_SINCE`].
+    Review {
+        /// What it says of the PR.
+        verdict: ReviewAsk,
+        /// Its text, as Markdown, at most [`MAX_PULL_BODY`] characters. An
+        /// approval or one with line comments may leave it empty.
+        body: String,
+        /// Its comments on lines, at most [`MAX_REVIEW_LINES`].
+        lines: Vec<ReviewLine>,
+    },
+}
+
+impl PullAction {
+    /// Whether it's one a `maxd` before
+    /// [`crate::message::PULL_ACTS_SINCE`] can't read.
+    #[must_use]
+    pub fn is_new(&self) -> bool {
+        !matches!(self, Self::Merge { .. } | Self::Approve)
+    }
 }
 
 /// The longest title a new PR may have, in characters. GitHub takes one
@@ -505,7 +661,7 @@ mod tests {
         let merge = PullAction::Merge {
             method: MergeMethod::Squash,
         };
-        let json = serde_json::to_value(merge).expect("it serializes");
+        let json = serde_json::to_value(&merge).expect("it serializes");
         assert_eq!(
             json,
             serde_json::json!({"action": "merge", "method": "squash"})
@@ -532,6 +688,7 @@ mod tests {
                 name: "test".into(),
                 state: CheckState::Failing,
                 url: None,
+                rerun: Some(CheckRerun::Ready { id: "job/7".into() }),
             }],
             reviews: vec![PullReview {
                 author: "octocat".into(),
@@ -540,10 +697,23 @@ mod tests {
                 at: Some(Timestamp(9)),
             }],
             merge_methods: vec![MergeMethod::Merge, MergeMethod::Rebase],
+            auto_merge: Some(AutoMerge::On {
+                method: Some(MergeMethod::Squash),
+                by: Some("octocat".into()),
+            }),
         };
         let json = serde_json::to_value(&detail).expect("it serializes");
         assert_eq!(json["reviews"][0]["verdict"], "changes_requested");
-        let back: PullDetail = serde_json::from_value(json).expect("it reads back");
+        assert_eq!(json["checks"][0]["rerun"]["state"], "ready");
+        assert_eq!(json["auto_merge"]["method"], "squash");
+        let back: PullDetail = serde_json::from_value(json.clone()).expect("it reads back");
         assert_eq!(back, detail);
+
+        // One from before either was known reads without them.
+        let mut old = json;
+        old.as_object_mut().unwrap().remove("auto_merge");
+        old["checks"][0].as_object_mut().unwrap().remove("rerun");
+        let back: PullDetail = serde_json::from_value(old).expect("it reads back");
+        assert_eq!((back.auto_merge, &back.checks[0].rerun), (None, &None));
     }
 }

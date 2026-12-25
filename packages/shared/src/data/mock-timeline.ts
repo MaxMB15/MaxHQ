@@ -31,8 +31,10 @@ import type {
 	TurnId,
 } from "../bindings";
 import { collapseSpace, countOccurrences, findQueryOf, selectFind } from "../find/search";
+import { nameOf, parentOf } from "../folders/path";
 import { OBJECT_MARK } from "../pills/draft";
 import { withText } from "../timeline/apply";
+import { editPath } from "../timeline/diff";
 
 import { BINARY_SAMPLE, OUTSIDE_SAMPLE } from "./mock-files";
 import { callerCalls, LAUNCH } from "./mock-started";
@@ -1825,6 +1827,10 @@ export type MockTimelines = {
 const findBlocks = (item: TimelineItem): string[] => {
 	// A match never crosses a line, so each line is a block of its own.
 	const lines = (text: string | null) => (text ? text.split("\n") : []);
+	const run = (command: string, output: string, hidden: boolean) => [
+		...lines(command),
+		...(hidden ? [] : lines(output)),
+	];
 	switch (item.kind) {
 		case "user_message":
 			// The app hides queued and canceled messages, and a pill's text doesn't count.
@@ -1838,9 +1844,56 @@ const findBlocks = (item: TimelineItem): string[] => {
 		case "plan":
 			return lines(item.markdown);
 		case "command":
-			return [...lines(item.command), ...lines(item.output)];
+			return run(item.command, item.output, false);
+		case "user_run":
+			return run(item.command, item.output, item.private);
+		case "user_session":
+			return item.blocks.flatMap((one) => run(one.command, one.output, one.private));
 		case "tool_call":
-			return [...lines(item.input), ...lines(item.output)];
+			return [
+				...(item.server === "maxhq"
+					? []
+					: [
+							item.server ? `${item.server}:${item.name}` : item.name,
+							...lines(item.title),
+						]),
+				...lines(item.input),
+				...lines(item.output),
+			];
+		case "file_change":
+			return item.changes.map(editPath);
+		case "file_read":
+			return [item.path];
+		case "agent_opened_file":
+			return [nameOf(item.path), parentOf(item.path) ?? ""];
+		case "agent_visual":
+			return [item.title];
+		case "search":
+			return [item.query, item.scope ?? ""];
+		case "web":
+			return [item.target];
+		case "todos":
+			return item.todos.map((todo) => todo.text);
+		case "approval":
+			return [
+				item.title.replaceAll("`", ""),
+				...(item.decided ? [] : [...lines(item.reason ?? null), ...lines(item.detail)]),
+			];
+		case "question":
+			return item.answers
+				? []
+				: item.questions.flatMap((one) =>
+						one.consent
+							? []
+							: [
+									...lines(one.header),
+									...lines(one.text),
+									...one.options.flatMap((option) => [
+										option.label,
+										...lines(option.description),
+									]),
+								]
+					);
 		case "subagent":
 			return [...lines(item.description), ...lines(item.result)];
 		case "error":

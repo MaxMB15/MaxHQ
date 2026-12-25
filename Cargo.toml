@@ -64,6 +64,9 @@ alacritty_terminal = { version = "0.26", default-features = false }
 # BMP into PNG or JPEG. HEIC goes through the system on a Mac instead.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "tiff", "bmp"] }
 fastrand = "2"
+# Reads the rollouts Codex compresses once they're a week old. It's all Rust,
+# so it needs no C compiler for the static Linux builds.
+ruzstd = { version = "0.9", default-features = false, features = ["std"] }
 # Edits the CLIs' TOML config in a guest and keeps the comments around it.
 toml_edit = "0.25"
 # Reads the host spec, maxhq-host.toml.

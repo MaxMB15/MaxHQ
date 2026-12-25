@@ -31,6 +31,7 @@ import type { KeepAwake, Placement } from "@maxhq/shared/fleet/wire";
 import { wordingFor } from "@maxhq/shared/lib/os";
 import { modeOptions } from "@maxhq/shared/new-agent/spec";
 import { GUIDANCE_WORDS, knowsGuidance } from "@maxhq/shared/settings/agent-guidance";
+import { CHATGPT_WORDS, knowsChatgptSessions } from "@maxhq/shared/settings/chatgpt-sessions";
 import { AUTO_QUESTION, whenModeAllowed } from "@maxhq/shared/settings/auto-mode";
 import {
 	cursorUsageText,
@@ -41,6 +42,7 @@ import {
 import { idleReleaseOptions } from "@maxhq/shared/settings/idle-release";
 import { parseSettleDays } from "@maxhq/shared/settings/inbox";
 import { MISSING_ACCESS, missingAccessTitle } from "@maxhq/shared/settings/missing-access";
+import { EVERY_PROJECT_WORDS, knowsEveryProject } from "@maxhq/shared/settings/every-project";
 import { moveLimitRows, moveLimitsHint } from "@maxhq/shared/settings/move-limits";
 import { resetNoticeOptions } from "@maxhq/shared/settings/reset-notice";
 import {
@@ -169,6 +171,42 @@ export const GuidanceCard = ({ view, device, lets, why, saver }: CardProps) => {
 				onChange={(on) => void save("guidance", { agent_guidance: on })}
 			/>
 			<PartNote note={noteFor("guidance")} />
+		</Card>
+	);
+};
+
+/** Whether the Codex sessions in the device's ChatGPT desktop app show. */
+export const OutsideCard = ({ view, device, lets, why, saver }: CardProps) => {
+	const { t } = useI18n();
+	const { shown, save, noteFor } = saver;
+	return (
+		<Card title={CHATGPT_WORDS.group} note={t("On by default")}>
+			<SwitchRow
+				label={CHATGPT_WORDS.label}
+				sub={why.chatgpt ?? CHATGPT_WORDS.sub}
+				value={knowsChatgptSessions(view, device) && shown.chatgpt_sessions}
+				off={isOff(why.chatgpt, lets)}
+				onChange={(on) => void save("chatgpt", { chatgpt_sessions: on })}
+			/>
+			<PartNote note={noteFor("chatgpt")} />
+		</Card>
+	);
+};
+
+/** Whether the sidebar lists every folder agents run in on the device as a project. */
+export const ProjectsCard = ({ view, device, lets, why, saver }: CardProps) => {
+	const { t } = useI18n();
+	const { shown, save, noteFor } = saver;
+	return (
+		<Card title={t("Projects")} note={t("Off by default")}>
+			<SwitchRow
+				label={EVERY_PROJECT_WORDS.label}
+				sub={why.projects ?? EVERY_PROJECT_WORDS.sub}
+				value={!knowsEveryProject(view, device) || shown.every_project}
+				off={isOff(why.projects, lets)}
+				onChange={(on) => void save("projects", { every_project: on })}
+			/>
+			<PartNote note={noteFor("projects")} />
 		</Card>
 	);
 };

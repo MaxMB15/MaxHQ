@@ -1305,6 +1305,7 @@ mod tests {
             missing_access: Default::default(),
             unmarked_work: Default::default(),
             read_other_agents: true,
+            every_project: false,
             dispatcher_acts: true,
             chat_gap_minutes: 30,
             reset_notice_hours: 24,
@@ -1321,8 +1322,10 @@ mod tests {
             repeat_alert_minutes: 10,
             gitlab_containers: Default::default(),
             saved_files: Default::default(),
+            clean_up: Default::default(),
             checkout_folder: None,
             cli_updates: Default::default(),
+            chatgpt_sessions: true,
         });
         assert_eq!(settings.key(), EntityKey::DeviceSettings(id));
         assert_eq!(
@@ -1358,12 +1361,14 @@ mod tests {
                 "claude_setup_token": false,
                 "shell_integration": true,
                 "read_other_agents": true,
+                "every_project": false,
                 "dispatcher_acts": true,
                 "chat_gap_minutes": 30,
                 "reset_notice_hours": 24,
                 "claude_artifacts": true,
                 "workflow_quiet_minutes": 60,
                 "agent_guidance": true,
+                "chatgpt_sessions": true,
                 "remembered_addresses": { "days": 30, "count": 8 },
                 "repeat_alert_minutes": 10,
                 "local_models": {
@@ -1388,6 +1393,7 @@ mod tests {
             .unwrap()
             .remove("workflow_quiet_minutes");
         old.as_object_mut().unwrap().remove("agent_guidance");
+        old.as_object_mut().unwrap().remove("chatgpt_sessions");
         old.as_object_mut().unwrap().remove("remembered_addresses");
         old.as_object_mut().unwrap().remove("repeat_alert_minutes");
         assert_eq!(serde_json::from_value::<Entity>(old).unwrap(), settings);
@@ -1639,6 +1645,7 @@ mod tests {
                         memory_soft: None,
                     }),
                     clone: None,
+                    main: None,
                 }),
             ),
             (
@@ -1657,6 +1664,10 @@ mod tests {
                             percent: Some(42),
                             stalled: false,
                         },
+                    }),
+                    main: Some(crate::model::MainFolder {
+                        path: "/home/dev/src/comet".into(),
+                        worktree: true,
                     }),
                 }),
             ),
@@ -1715,6 +1726,11 @@ mod tests {
                 Entity::HiddenProjects(HiddenProjects {
                     device: device_id,
                     projects: vec![project],
+                    own: Some(vec![crate::model::OwnProject {
+                        project,
+                        by: None,
+                        at,
+                    }]),
                 }),
             ),
             (

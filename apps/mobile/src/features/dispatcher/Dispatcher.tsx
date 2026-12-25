@@ -3,7 +3,9 @@
 
 // The dispatcher on the home screen: a bar at the foot with a box to ask
 // in, and a sheet that slides up over the list with the conversation, the
-// plan it hands back and how the plan went. A swipe up on the bar or a tap
+// plan it hands back and how the plan went. The paperclip adds photos,
+// videos and files, which go along to the agents it starts and messages, as each item
+// of a plan shows. A swipe up on the bar or a tap
 // on its grabber opens the sheet, a swipe down on either closes it. Nothing
 // in a plan runs until you confirm it. The dispatcher runs on the Mac, so
 // the bar says why it can't take a request while that Mac is out of reach.
@@ -13,10 +15,11 @@
 import { t, useI18n } from "@maxhq/shared/i18n";
 
 import { useIsFocused } from "@react-navigation/native";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
 	Animated,
 	FlatList,
+	Image,
 	Keyboard,
 	LayoutAnimation,
 	PanResponder,
@@ -31,7 +34,25 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStore } from "zustand";
 
-import type { Agent, AgentId, Plan, TimelineItem } from "@maxhq/shared/bindings";
+import { previewOf } from "@maxhq/shared/agent-view/pictures";
+import { isVideo } from "@maxhq/shared/agent-view/viewer-files";
+import type {
+	Agent,
+	AgentId,
+	AttachmentRef,
+	DeviceId,
+	Plan,
+	TimelineItem,
+} from "@maxhq/shared/bindings";
+import { imageNote } from "@maxhq/shared/composer/images";
+import {
+	createStaging,
+	factsOfStaged,
+	type StagedFile,
+	stagedFiles,
+	type Staging,
+	takesFiles,
+} from "@maxhq/shared/composer/staging";
 import { isAction } from "@maxhq/shared/actions/actions";
 import { useShownLately } from "@maxhq/shared/data/shown-lately";
 import {
@@ -39,17 +60,22 @@ import {
 	inConversation,
 	isWorking,
 	noConversationHint,
+	WAITING_HINT,
 	WORKING_HINT,
 } from "@maxhq/shared/dispatch/conversation";
+import { readyRequest, takesDispatcherFiles } from "@maxhq/shared/dispatch/files";
 import { FIELD_LINES, fieldMaxHeight } from "@maxhq/shared/dispatch/field";
 import {
 	ask,
 	confirm,
-	createDispatchFlow,
 	dismiss,
 	type DispatchFlow,
+	dispatchFlowOf,
+	type DispatchState,
+	draftFileKeys,
 	type PlanRun,
 	setDraft,
+	setLoose,
 	startOver,
 } from "@maxhq/shared/dispatch/flow";
 import {
@@ -59,13 +85,16 @@ import {
 	planSummary,
 	resultRows,
 	resultsTitle,
+	stepFiles,
 	stepNeedsSwitch,
 } from "@maxhq/shared/dispatch/plan";
-import { ANY_PLACE, takesAnswerPills, type Typed } from "@maxhq/shared/pills/answer";
+import { ANY_PLACE, draftOf, takesAnswerPills } from "@maxhq/shared/pills/answer";
+import { type Draft, fileNumbers, withFilesAfter } from "@maxhq/shared/pills/draft";
+import { fileLabel } from "@maxhq/shared/pills/label";
 import { sentence } from "@maxhq/shared/status/format";
 import { feedIndexOf, type FeedRow, rowsSince } from "@maxhq/shared/timeline/output";
 import { useTimeline } from "@maxhq/shared/timeline/use-timeline";
-import { attentionOf, deviceName } from "@maxhq/shared/view/select";
+import { attentionOf, deviceName, modelsOf } from "@maxhq/shared/view/select";
 
 import { useBackPress } from "../../platform/back";
 import { shownDispatcher } from "../../push/PushSetup";
@@ -73,6 +102,7 @@ import { type Services, useServices, useSteadyView, useView } from "../../servic
 import { color, radius, size, tint, TOUCH } from "../../theme";
 import { Button } from "../../ui/Button";
 import { FieldInSight } from "../../ui/FieldInSight";
+import { File as FileGlyph, Film } from "../../ui/glyphs";
 import { Chevron } from "../../ui/Icon";
 import { useReduceMotion } from "../../ui/motion";
 import { FeedProvider, useFeedRows } from "../agent/feed-context";
@@ -81,6 +111,8 @@ import { FeedItem } from "../agent/FeedRow";
 import { Latest } from "../agent/Latest";
 import { ActionEventCard } from "../attention/ActionCard";
 import { AttentionCard } from "../attention/AttentionCard";
+import { AttachClip, AttachStrip } from "../composer/AttachStrip";
+import { useAttach } from "../composer/choose-files";
 import { useTypedField } from "../composer/typed-field";
 import { promptOfEvent } from "../attention/prompt";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
@@ -89,16 +121,21 @@ import { ASK_PLACEHOLDER, type DispatcherBar, dispatcherBar, resultLine, sheetOp
 import { dispatcherPrefs } from "./prefs";
 import { tc } from "../macs/wording";
 
-const flows = new WeakMap<Services, DispatchFlow>();
+/** The files of what you're writing to each device's dispatcher, kept as the draft is. */
+const stagings = new WeakMap<DispatchFlow, Map<DeviceId, Staging>>();
 
-/** The app's one conversation with the dispatcher, kept while you move between screens. */
-const flowOf = (services: Services): DispatchFlow => {
-	let flow = flows.get(services);
-	if (!flow) {
-		flow = createDispatchFlow(services.source);
-		flows.set(services, flow);
+const filesOf = (services: Services, flow: DispatchFlow, device: DeviceId): Staging => {
+	let mine = stagings.get(flow);
+	if (!mine) {
+		mine = new Map();
+		stagings.set(flow, mine);
 	}
-	return flow;
+	let files = mine.get(device);
+	if (!files) {
+		files = createStaging(services.source, device, null);
+		mine.set(device, files);
+	}
+	return files;
 };
 
 // The swipe rows' spring, so the sheet moves as they do.
@@ -179,7 +216,7 @@ export const Dispatcher = ({
 	const { t } = useI18n();
 
 	const services = useServices();
-	const flow = flowOf(services);
+	const flow = dispatchFlowOf(services.source);
 	const state = useStore(flow.store);
 	const prefs = useStore(dispatcherPrefs);
 	const view = useSteadyView();
@@ -194,6 +231,12 @@ export const Dispatcher = ({
 		[slide, height, reduce]
 	);
 	const bar = dispatcherBar(view, state, prefs, open);
+	const { device } = bar.reach;
+	const takes = takesDispatcherFiles(view, device);
+	const files = useMemo(
+		() => (device !== null && takes ? filesOf(services, flow, device) : null),
+		[device, flow, services, takes]
+	);
 	const insets = useSafeAreaInsets();
 
 	// The open sheet's conversation counts as watched while this screen is
@@ -214,9 +257,21 @@ export const Dispatcher = ({
 		if (!bar.canSend) return;
 		Keyboard.dismiss();
 		setOpen(true);
-		const { device } = bar.reach;
 		const pills = device !== null && takesAnswerPills(view, device);
-		void ask(flow, { device, account: bar.reach.account?.id ?? null, pills });
+		const ready =
+			device !== null && files !== null
+				? (draft: Draft) =>
+						readyRequest(
+							{
+								source: services.source,
+								view: () => services.view.getState().view,
+								device,
+								files: stagedFiles(files),
+							},
+							draft
+						)
+				: undefined;
+		void ask(flow, { device, account: bar.reach.account?.id ?? null, pills, ready });
 	};
 
 	const openAgent = (agent: AgentId) => {
@@ -281,7 +336,7 @@ export const Dispatcher = ({
 					) : null}
 				</Pressable>
 				{bar.shows === "bar" ? (
-					<Box flow={flow} text={state.text} refs={state.refs} bar={bar} onSend={send} />
+					<Box flow={flow} state={state} files={files} bar={bar} onSend={send} />
 				) : null}
 			</View>
 		</>
@@ -292,25 +347,106 @@ export const Dispatcher = ({
 const LINE_HEIGHT = 20;
 const FIELD_PADDING = 8;
 
+const NO_STAGED: readonly StagedFile[] = [];
+const noChanges = () => () => {};
+
+/** The files staged in `staging`, as they change, or none without one. */
+const useStaged = (staging: Staging | null): readonly StagedFile[] =>
+	useSyncExternalStore(
+		staging?.subscribe ?? noChanges,
+		() => staging?.getState().files ?? NO_STAGED
+	);
+
+/** The photos, videos and files you added, over the box, and what your model does with a picture. */
+const Attached = ({
+	flow,
+	state,
+	files,
+	bar,
+	onStopWaiting,
+}: {
+	flow: DispatchFlow;
+	state: DispatchState;
+	files: readonly StagedFile[];
+	bar: DispatcherBar;
+	/** Stops waiting for what you picked and is still on its way, or null. */
+	onStopWaiting: (() => void) | null;
+}) => {
+	const view = useView((s) => s.view);
+	const { loose, busy } = state;
+	const { account } = bar.reach;
+	const whole = withFilesAfter(draftOf(state).segments, loose);
+	const factsOf = (key: string) => {
+		const file = files.find((each) => each.key === key);
+		return file && factsOfStaged(file);
+	};
+	const mine = new Set(draftFileKeys(state));
+	const picture = files.some(
+		(file) => mine.has(file.key) && factsOfStaged(file).kind === "image"
+	);
+	const note = picture
+		? imageNote(account, bar.talking?.model ?? null, modelsOf(view, account))
+		: null;
+	return (
+		<>
+			<AttachStrip
+				files={loose.flatMap((key) => files.find((file) => file.key === key) ?? [])}
+				numbers={fileNumbers(whole, factsOf)}
+				disabled={busy}
+				onRemove={(key) =>
+					setLoose(
+						flow,
+						flow.store.getState().loose.filter((each) => each !== key)
+					)
+				}
+				onStopWaiting={onStopWaiting}
+			/>
+			{note ? <Text style={styles.hint}>{note}</Text> : null}
+		</>
+	);
+};
+
 /**
  * The box to ask in, or why the dispatcher can't take a request now. While
  * you type in it, it shows the whole draft and grows to a few lines before
- * it scrolls; otherwise it keeps to one line. Return sends.
+ * it scrolls; otherwise it keeps to one line. Return sends. The files you
+ * add show in a strip above it, as in an agent's box.
  */
 const Box = ({
 	flow,
-	text,
-	refs,
+	state,
+	files,
 	bar,
 	onSend,
 }: {
 	flow: DispatchFlow;
-	text: string;
-	refs: Typed["refs"];
+	state: DispatchState;
+	/** The draft's files, or null when the dispatcher takes none. */
+	files: Staging | null;
 	bar: DispatcherBar;
 	onSend: () => void;
 }) => {
 	const { t } = useI18n();
+	const services = useServices();
+	const { text, refs, loose, busy } = state;
+	const staged = useStaged(files);
+	/** Why a file you picked stayed out. */
+	const [failure, setFailure] = useState<string | null>(null);
+	// A file goes once nothing in the draft names it, as after a send.
+	useEffect(() => {
+		files?.getState().keepOnly(new Set(draftFileKeys({ text, refs, loose })));
+	}, [files, loose, refs, text]);
+	const { device } = bar.reach;
+	const attach = useAttach({
+		staging: files,
+		uploads: () => device !== null && takesFiles(services.view.getState().view, device),
+		onAdded: (added) => setLoose(flow, [...flow.store.getState().loose, ...added]),
+		onFailure: setFailure,
+	});
+	// What you picked and is still on its way goes with the request.
+	const send = () => {
+		if (!attach.going) onSend();
+	};
 	// `@` names an agent, as in the desktop's box.
 	const input = useRef<TextInputInstance>(null);
 	const field = useTypedField({
@@ -320,6 +456,8 @@ const Box = ({
 		onChange: (typed) => setDraft(flow, typed.text, typed.refs),
 		place: ANY_PLACE,
 		device: bar.reach.device,
+		files,
+		projects: true,
 	});
 
 	const { off } = bar.reach;
@@ -332,10 +470,27 @@ const Box = ({
 	return (
 		<>
 			{field.menu}
+			{failure ? (
+				<Text accessibilityRole="alert" style={styles.note}>
+					{failure}
+				</Text>
+			) : null}
+			{files ? (
+				<Attached
+					flow={flow}
+					state={state}
+					files={staged}
+					bar={bar}
+					onStopWaiting={attach.onStopWaiting}
+				/>
+			) : null}
 			<View
 				style={[styles.box, focused && styles.boxFocused]}
 				accessibilityState={{ disabled: off !== null }}
 			>
+				{!off && files ? (
+					<AttachClip disabled={busy || attach.going} onPress={attach.open} />
+				) : null}
 				{off ? (
 					<Text style={styles.off} numberOfLines={2}>
 						{off}
@@ -346,7 +501,7 @@ const Box = ({
 						style={[styles.input, focused ? styles.inputOpen : styles.inputShut]}
 						onChangeText={field.input.onChangeText}
 						onSelectionChange={field.input.onSelectionChange}
-						onSubmitEditing={onSend}
+						onSubmitEditing={send}
 						onFocus={() => focus(true)}
 						onBlur={() => focus(false)}
 						multiline
@@ -366,8 +521,8 @@ const Box = ({
 					label={t("Send")}
 					tone="primary"
 					small
-					disabled={!bar.canSend}
-					onPress={onSend}
+					disabled={!bar.canSend || attach.going}
+					onPress={send}
 				/>
 			</View>
 		</>
@@ -388,7 +543,7 @@ const Sheet = ({
 }) => {
 	const { t } = useI18n();
 
-	const { busy, note, ran } = useStore(flow.store);
+	const { busy, waiting, note, ran } = useStore(flow.store);
 	const { talking, plan, reach } = bar;
 	// Under another screen, the conversation lets its feed go a while after
 	// it was hidden, as an agent's screen does, and opens it again when it
@@ -406,6 +561,11 @@ const Sheet = ({
 
 	const outcome = (stop: () => void) => (
 		<>
+			{waiting ? (
+				<Text accessibilityLiveRegion="polite" style={styles.hint}>
+					{t(WAITING_HINT)}
+				</Text>
+			) : null}
 			{ran ? (
 				<Results run={ran} onOpenAgent={onOpenAgent} />
 			) : plan ? (
@@ -447,7 +607,7 @@ const Sheet = ({
 					contentContainerStyle={styles.content}
 					keyboardShouldPersistTaps="handled"
 				>
-					<Text style={styles.hint}>{noConversationHint(busy)}</Text>
+					{waiting ? null : <Text style={styles.hint}>{noConversationHint(busy)}</Text>}
 					{outcome(() => {})}
 				</ScrollView>
 			)}
@@ -559,6 +719,33 @@ const Conversation = ({
 	);
 };
 
+/** The files of your request that go along with an item, each with its picture or a mark. */
+const StepFiles = ({ files }: { files: readonly AttachmentRef[] }) =>
+	files.length === 0 ? null : (
+		<View style={styles.files}>
+			{files.map((file) => {
+				const preview = previewOf(file);
+				const Glyph = isVideo(file) ? Film : FileGlyph;
+				return (
+					<View key={file.id} style={styles.file}>
+						{preview ? (
+							<Image
+								source={{ uri: preview }}
+								style={styles.fileFace}
+								accessibilityIgnoresInvertColors
+							/>
+						) : (
+							<Glyph size={12} strokeWidth={1.8} color={color.mutedForeground} />
+						)}
+						<Text style={styles.fileName} numberOfLines={1}>
+							{fileLabel(file, undefined)}
+						</Text>
+					</View>
+				);
+			})}
+		</View>
+	);
+
 /**
  * A plan waiting on you: its summary, and its items, each opening to its
  * lines. Unless the Mac `lets` this phone do everything, an item that
@@ -603,6 +790,7 @@ const PlanItems = ({
 									{sentence(itemPhrase(view, item))}
 								</Text>
 								<Text style={styles.reason}>{item.reason}</Text>
+								<StepFiles files={stepFiles(item.step)} />
 								{!lets && stepNeedsSwitch(item.step) ? (
 									<Text style={styles.reason}>{t("Needs the switch")}</Text>
 								) : null}
@@ -727,6 +915,21 @@ const styles = StyleSheet.create({
 	phrase: { color: color.foreground, fontSize: size.small },
 	reason: { color: color.mutedForeground, fontSize: size.meta },
 	failed: { color: color.errorText },
+	files: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 2 },
+	file: {
+		flexDirection: "row",
+		alignItems: "center",
+		gap: 5,
+		maxWidth: 200,
+		paddingHorizontal: 6,
+		paddingVertical: 3,
+		borderRadius: radius.sm,
+		borderWidth: StyleSheet.hairlineWidth,
+		borderColor: color.input,
+		backgroundColor: color.card,
+	},
+	fileFace: { width: 16, height: 16, borderRadius: 3 },
+	fileName: { flexShrink: 1, color: color.secondaryForeground, fontSize: size.tiny },
 	lines: {
 		gap: 6,
 		paddingHorizontal: 10,

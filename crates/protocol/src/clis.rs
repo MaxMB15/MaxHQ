@@ -165,6 +165,36 @@ pub struct AgentCli {
     /// agent moves to it once its CLI starts again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub newer: Option<String>,
+    /// What keeps the CLI running though the agent sat idle past the time
+    /// after which `maxd` stops it, to free its memory or to move the agent
+    /// to `newer`. None while it isn't due.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_by: Option<CliKeeper>,
+}
+
+/// What keeps an idle agent's CLI running past its time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CliKeeper {
+    /// A turn that has gone on without a word for that long.
+    Turn,
+    /// A prompt or a card that waits on you.
+    Prompt,
+    /// A sub-agent that works.
+    SubAgent,
+    /// A command or monitor the agent left running in the background, such
+    /// as a dev server, which would end with the CLI.
+    Command,
+    /// A wakeup or cron job the agent set, which only the running CLI
+    /// starts.
+    Schedule,
+    /// A message or action on its way to the agent.
+    Message,
+    /// You look at the agent. It keeps a CLI only from the stop that frees
+    /// memory.
+    Viewer,
+    /// Anything else, which `maxd`'s log names.
+    Other,
 }
 
 /// What a [`crate::notices::NoticeKind::CliUpdate`] is about: an update

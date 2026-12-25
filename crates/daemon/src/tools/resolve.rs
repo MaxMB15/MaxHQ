@@ -54,6 +54,30 @@ impl Command {
             .collect::<Vec<_>>()
             .join(" ")
     }
+
+    /// The command that puts `version` in place the way this one puts the
+    /// newest, or none when what installed `def` can't pick a version.
+    pub fn at_version(&self, def: &Def, version: &str) -> Option<Command> {
+        let latest = def.package.map(|package| format!("{package}@latest"));
+        let args = if self
+            .args
+            .last()
+            .is_some_and(|last| Some(last) == latest.as_ref())
+        {
+            let mut args = self.args.clone();
+            args.pop();
+            args.push(format!("{}@{version}", def.package?));
+            args
+        } else if def.self_update.is_some_and(|own| self.args == own) {
+            vec![def.self_install?.to_owned(), version.to_owned()]
+        } else {
+            return None;
+        };
+        Some(Command {
+            args,
+            ..self.clone()
+        })
+    }
 }
 
 /// How to update one install.
@@ -61,6 +85,9 @@ impl Command {
 pub enum Action {
     /// MaxHQ can run this.
     Run(Command),
+    /// MaxHQ's own installer put it in place, and updates it. Resolving
+    /// never finds it, since only the installer's folder tells.
+    Install,
     /// You have to. `command` is what to run, or how to go about it.
     Manual {
         /// What to run.
@@ -587,6 +614,27 @@ mod tests {
             &Fake::default(),
         );
         assert_eq!(manual(&resolved), "claude update");
+    }
+
+    #[test]
+    fn a_version_goes_back_the_way_it_came_where_that_can_pick_one() {
+        let command = |program: &str, args: &[&str]| command(program, args, "lock");
+        let at = |def: &Def, command: &Command| {
+            command
+                .at_version(def, "1.2.3")
+                .map(|command| command.args.join(" "))
+        };
+        // Claude Code's own installer takes a version, and Codex's doesn't.
+        let own = command("claude", &["update"]);
+        assert_eq!(at(&CLAUDE, &own).as_deref(), Some("install 1.2.3"));
+        assert_eq!(at(&CODEX, &command("codex", &["update"])), None);
+        let npm = command("npm", &["install", "-g", "@openai/codex@latest"]);
+        assert_eq!(
+            at(&CODEX, &npm).as_deref(),
+            Some("install -g @openai/codex@1.2.3")
+        );
+        let brew = command("brew", &["upgrade", "--cask", "claude-code"]);
+        assert_eq!(at(&CLAUDE, &brew), None);
     }
 
     #[test]

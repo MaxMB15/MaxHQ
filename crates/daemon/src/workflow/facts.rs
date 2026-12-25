@@ -301,6 +301,7 @@ mod tests {
                 },
                 managed: None,
                 clone: None,
+                main: None,
             }),
         }]);
         (id, project)

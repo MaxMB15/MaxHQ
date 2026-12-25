@@ -22,7 +22,7 @@ fn mid_turn() -> Run {
 
 /// Starts a sub-agent in the background, as the Agent call `call` that
 /// the CLI calls task `task`.
-fn launch(run: &mut Run, call: &str, task: &str, title: &str) -> AgentId {
+pub(super) fn launch(run: &mut Run, call: &str, task: &str, title: &str) -> AgentId {
     let input = json!({"description": title, "prompt": "Build it.", "run_in_background": true});
     run.feed(tool_use(call, "Agent", input));
     let started = json!({"task_id": task, "tool_use_id": call, "description": title,
@@ -38,7 +38,7 @@ fn launch(run: &mut Run, call: &str, task: &str, title: &str) -> AgentId {
 
 /// How the CLI tells a task was stopped with TaskStop: the task's status
 /// patched to killed, then its notification.
-fn stopped(run: &mut Run, call: &str, task: &str) -> Effects {
+pub(super) fn stopped(run: &mut Run, call: &str, task: &str) -> Effects {
     let mut fx = run.feed(system(
         "task_updated",
         json!({"task_id": task, "patch": {"status": "killed", "end_time": 1}}),
@@ -123,7 +123,7 @@ fn transcript_lines() -> Vec<Value> {
 
 /// A driver after a restart, over a config folder whose transcript has
 /// `lines`.
-fn restarted(lines: &[Value]) -> Run {
+pub(super) fn restarted(lines: &[Value]) -> Run {
     let config = TempDir::new();
     let folder = config.path().join("projects").join(PROJECT);
     fs::create_dir_all(&folder).expect("a projects folder");

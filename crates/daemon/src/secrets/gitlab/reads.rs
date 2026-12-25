@@ -316,6 +316,28 @@ impl GitlabReads for Secrets {
         })
     }
 
+    fn mutate<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        mutation: &'static str,
+        variables: Value,
+    ) -> BoxFuture<'a, Result<Value, GitlabError>> {
+        Box::pin(async move {
+            let host = repo.host();
+            self.not_held(host)?;
+            let api = self.session_api(host)?;
+            let (api, variables) = (&api, &variables);
+            let done = self
+                .again_if_refused_on(host, user.clone(), |token| async move {
+                    api.graphql(&token.value, mutation, variables).await
+                })
+                .await;
+            self.counted(host, &done);
+            done.map(|(value, _)| value)
+        })
+    }
+
     fn pacing(&self, repo: &RepoRef) -> Budget {
         let unix = self.now().0 / 1_000;
         lock(&self.gitlab().rates).budget(

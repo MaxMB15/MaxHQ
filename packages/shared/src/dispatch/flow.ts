@@ -1,22 +1,26 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Asking the dispatcher, the same on every client: what you've typed, the
-// call on its way, a note when something didn't go through, and how the last
-// plan you confirmed went. Asking, confirming and dismissing go through
-// here; each client keeps one of these and draws it its own way.
+// Asking the dispatcher, the same on every client: what you've typed and
+// the files with it, the call on its way, a note when something didn't go
+// through, and how the last plan you confirmed went. Asking, confirming and
+// dismissing go through here; each client keeps one of these and draws it
+// its own way.
 
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 import type { AccountId, Agent, DeviceId, Dispatcher, Plan, PlanOutcome } from "../bindings";
 import { failureOf } from "../data/failure";
 import type { ActionResult, DataSource } from "../data/source";
-import { typedFor } from "../pills/answer";
+import { perSource } from "../lib/per-source";
+import { draftOf, NOTHING_TYPED, typedFor, typedOf } from "../pills/answer";
+import { type Draft, fileKeys, withFilesAfter, withoutFiles } from "../pills/draft";
 import type { InlineRef } from "../pills/wire";
 import { sentence } from "../status/format";
 import type { ViewState } from "../view/replica";
 
 import { isWorking } from "./conversation";
+import type { ReadyRequest } from "./files";
 
 /** A plan you confirmed, and how each of its items went. */
 export type PlanRun = { readonly plan: Plan; readonly results: readonly PlanOutcome[] };
@@ -25,12 +29,16 @@ export type PlanRun = { readonly plan: Plan; readonly results: readonly PlanOutc
 export type DispatchState = {
 	/** What you've typed and not sent yet, with a mark where each pill sits. */
 	readonly text: string;
-	/** The pills in what you've typed. */
+	/** The pills in what you've typed. A file's names it by the client's own key. */
 	readonly refs: readonly InlineRef[];
+	/** The files beside the text, by key, such as in the phone's strip. They go after it. */
+	readonly loose: readonly string[];
 	/** Set once you ask for a new conversation, until your next request starts it. */
 	readonly fresh: boolean;
 	/** Set while a request, a confirm or a dismiss is on its way. */
 	readonly busy: boolean;
+	/** Set while a request waits for its files, before it goes. */
+	readonly waiting: boolean;
 	/** What went wrong last, as a sentence. */
 	readonly note: string | null;
 	/** The plan you confirmed last, until you ask again or start over. */
@@ -46,19 +54,63 @@ export type DispatchFlow = {
 /** Nothing typed, asked or confirmed yet. */
 export const createDispatchFlow = (source: DispatchFlow["source"]): DispatchFlow => ({
 	store: createStore<DispatchState>(() => ({
-		text: "",
-		refs: [],
+		...NOTHING_TYPED,
+		loose: [],
 		fresh: false,
 		busy: false,
+		waiting: false,
 		note: null,
 		ran: null,
 	})),
 	source,
 });
 
+/**
+ * The app's one flow over `source`, which everything that shows the
+ * dispatcher shares, such as the bar and the dispatcher's own pane.
+ */
+export const dispatchFlowOf: (source: DispatchFlow["source"]) => DispatchFlow =
+	perSource(createDispatchFlow);
+
 /** Keeps what you typed, and the pills in it. */
 export const setDraft = (flow: DispatchFlow, text: string, refs: readonly InlineRef[] = []): void =>
 	flow.store.setState({ text, refs });
+
+/** Keeps the files beside the text, by key. */
+export const setLoose = (flow: DispatchFlow, loose: readonly string[]): void =>
+	flow.store.setState({ loose });
+
+/** The draft with the files beside it, as one request. */
+const wholeDraft = (state: DispatchState): Draft => {
+	const { segments, gitItems } = draftOf({ text: state.text.trim(), refs: state.refs });
+	return { segments: withFilesAfter(segments, state.loose), gitItems };
+};
+
+/** The keys of the files the draft holds, in the text or beside it. */
+export const draftFileKeys = (state: Pick<DispatchState, "text" | "refs" | "loose">): string[] => [
+	...new Set([...fileKeys(draftOf(state).segments), ...state.loose]),
+];
+
+/** Whether the draft holds something to send. */
+export const hasDraft = (state: Pick<DispatchState, "text" | "loose">): boolean =>
+	state.text.trim() !== "" || state.loose.length > 0;
+
+/**
+ * What stays in the box once a request went: nothing, or when you typed on
+ * meanwhile, all of it but the files that went.
+ */
+const leftAfter = (
+	sent: DispatchState,
+	now: DispatchState
+): Pick<DispatchState, "text" | "refs" | "loose"> => {
+	if (now.text === sent.text && now.loose === sent.loose) return { ...NOTHING_TYPED, loose: [] };
+	const went = new Set(draftFileKeys(sent));
+	const { segments, gitItems } = draftOf(now);
+	return {
+		...typedOf({ segments: withoutFiles(segments, went), gitItems }, true),
+		loose: now.loose.filter((key) => !went.has(key)),
+	};
+};
 
 /** The note when there's no Mac account the dispatcher can run as. */
 export const SIGN_IN_NOTE = "Sign in to Claude or Codex on this Mac to use the dispatcher.";
@@ -69,6 +121,8 @@ export type DispatchTarget = {
 	readonly account: AccountId | null;
 	/** Set when the dispatcher's maxd takes pills; an older one gets them as words. */
 	readonly pills?: boolean;
+	/** Readies the draft's files and copies, set when the dispatcher's maxd takes files. */
+	readonly ready?: (draft: Draft) => Promise<ReadyRequest>;
 };
 
 /** A failure as the note under the box. */
@@ -87,30 +141,47 @@ export const tryCall = async (run: () => Promise<ActionResult>): Promise<ActionR
 export const failureIn = (result: ActionResult | string): string | null =>
 	typeof result === "string" ? result : failureOf(result);
 
+/** The request a draft makes for `target`, or why it can't go. */
+const requestOf = async (target: DispatchTarget, draft: Draft): Promise<ReadyRequest> => {
+	if (target.ready) return target.ready(draft);
+	const { text, refs } = typedFor(typedOf(draft), target.pills ?? false);
+	return { input: { text, refs: [...refs], attachments: [] } };
+};
+
 /**
- * Sends what you typed, in a new conversation once you started over.
- * Nothing goes while the box is blank or another call is on its way. The
- * box clears once the request is in. Returns whether it went.
+ * Sends what you typed, in a new conversation once you started over, once
+ * the files with it are ready. Nothing goes while the box is blank or
+ * another call is on its way. The box clears once the request is in.
+ * Returns whether it went.
  */
 export const ask = async (flow: DispatchFlow, target: DispatchTarget): Promise<boolean> => {
-	const { text, refs, fresh, busy } = flow.store.getState();
-	const asked = typedFor({ text: text.trim(), refs }, target.pills ?? false);
-	if (!asked.text || busy) return false;
+	const sent = flow.store.getState();
+	if (!hasDraft(sent) || sent.busy) return false;
 	const { device, account } = target;
 	if (!device || !account) {
 		flow.store.setState({ note: SIGN_IN_NOTE });
 		return false;
 	}
-	flow.store.setState({ busy: true, note: null, ran: null });
+	const waiting = draftFileKeys(sent).length > 0;
+	flow.store.setState({ busy: true, waiting, note: null, ran: null });
+	const request = await requestOf(target, wholeDraft(sent));
+	if ("failure" in request) {
+		flow.store.setState({ busy: false, waiting: false, note: request.failure });
+		return false;
+	}
+	flow.store.setState({ waiting: false });
+	const { text, refs = [], attachments } = request.input;
 	const failure = failureIn(
 		await tryCall(() =>
-			flow.source.askDispatcher(device, asked.text, account, fresh, asked.refs)
+			attachments.length > 0
+				? flow.source.askDispatcher(device, text, account, sent.fresh, refs, attachments)
+				: flow.source.askDispatcher(device, text, account, sent.fresh, refs)
 		)
 	);
-	flow.store.setState(
+	flow.store.setState((now) =>
 		failure
 			? { busy: false, note: noteOf(failure) }
-			: { busy: false, text: "", refs: [], fresh: false }
+			: { busy: false, fresh: false, ...leftAfter(sent, now) }
 	);
 	return failure === null;
 };

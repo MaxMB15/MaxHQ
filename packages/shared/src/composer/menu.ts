@@ -5,7 +5,9 @@
 // `@` finds files and folders in the agent's workspace, other agents in a
 // group of their own, and notes in another, the agent's own project's
 // first. A field that takes no files leaves them out, and one with no
-// agent of its own finds no pull requests either. `#` finds pull requests
+// agent of its own finds no pull requests either. The dispatcher's names
+// projects too, and finds a project's files once you type `/` after its
+// name, as an agent of the project sees them. `#` finds pull requests
 // and issues in the agent's repository, and with the caret in a shown
 // `#123` it offers Keep as text too. `$` lists the skills the agent's CLI
 // offers there, from the last scan, and `/` at the start the slash commands
@@ -25,6 +27,7 @@ import { detectTrigger, type Trigger } from "../pills/trigger";
 import type { SkillFeed } from "../skills/feed";
 import { skillHint, skillLabel, skillMenu } from "../skills/menu";
 import { sentence } from "../status/format";
+import { type ProjectChoice, projectPath, projectsNamed } from "../view/project-choices";
 import { type CommandFeed, type CommandOffers, commandMenu, NO_COMMANDS } from "./commands";
 import type { NoteChoice } from "../view/notes";
 
@@ -33,13 +36,22 @@ export const MENU_DELAY_MS = 180;
 
 const MAX_AGENTS = 5;
 
+const MAX_PROJECTS = 5;
+
 const MAX_NOTES = 6;
 
 const MAX_GIT_ITEMS = 8;
 
 /** One thing a menu offers. */
 export type MenuOption =
-	| { readonly kind: "path"; readonly path: string; readonly folder: boolean }
+	| {
+			readonly kind: "path";
+			readonly path: string;
+			readonly folder: boolean;
+			/** Where it is, when that's not the box's own agent's folder. */
+			readonly from?: FoundPath;
+	  }
+	| { readonly kind: "project"; readonly project: ProjectChoice }
 	| { readonly kind: "agent"; readonly agent: Agent }
 	| { readonly kind: "note"; readonly note: NoteChoice }
 	| { readonly kind: "git"; readonly item: GitItemRef }
@@ -47,15 +59,20 @@ export type MenuOption =
 	| { readonly kind: "skill"; readonly skill: EffectiveSkill }
 	| { readonly kind: "command"; readonly command: SlashCommand };
 
+/** A file or folder in an agent's folder, by its path there. */
+export type FoundPath = { readonly agent: AgentId; readonly path: string };
+
 /** The menus that look their word up on the device. */
 type LookupKind = Exclude<Trigger["kind"], "skill" | "command">;
 
 /** What the last lookup found, for which kind of menu and which word. */
-export type MenuFound = { readonly query: string } & (
-	| { readonly kind: "path"; readonly paths: readonly PathMatch[] }
-	| { readonly kind: "git-item"; readonly search: GitItemSearch }
-	| { readonly kind: "failed"; readonly for: LookupKind }
-);
+export type MenuFound = { readonly query: string } &
+	/** The paths found, and the agent whose folder they're in. */
+	(
+		| { readonly kind: "path"; readonly paths: readonly PathMatch[]; readonly in?: AgentId }
+		| { readonly kind: "git-item"; readonly search: GitItemSearch }
+		| { readonly kind: "failed"; readonly for: LookupKind }
+	);
 
 /** A menu's options and what it says while it has none. */
 export type MenuContents = {
@@ -85,6 +102,8 @@ export type MenuInputs = {
 	readonly notes?: readonly NoteChoice[];
 	/** Whether `@` finds files and folders. */
 	readonly files?: boolean;
+	/** The projects `@` names, and with `files` finds files in. */
+	readonly projects?: readonly ProjectChoice[];
 	/** The word the menu is for, or null while none is open. */
 	readonly trigger: Pick<Trigger, "kind" | "query"> | null;
 	/** The shown number the caret is in, if it's in one. */
@@ -104,17 +123,40 @@ const NO_CONTROLS: CommandOffers = {
 	newAgent: false,
 };
 
+/**
+ * Where the open menu looks its word up: the agent whose folder or repo it
+ * searches, what for, and the project's name that starts each path when it
+ * isn't the box's own agent's folder. Null when it looks nothing up.
+ */
+const lookupOf = ({
+	agent,
+	files = true,
+	projects = [],
+	trigger,
+}: MenuInputs): {
+	readonly agent: AgentId;
+	readonly query: string;
+	readonly under: string | null;
+} | null => {
+	if (trigger?.kind === "git-item")
+		return agent === null ? null : { agent, query: trigger.query, under: null };
+	if (trigger?.kind !== "path" || !files) return null;
+	if (agent !== null) return { agent, query: trigger.query, under: null };
+	const inside = projectPath(projects, trigger.query);
+	return inside && { agent: inside.agent, query: inside.path, under: inside.handle };
+};
+
 /** Whether the open menu looks its word up on the agent's device. */
-export const menuLooks = ({ agent, files = true, trigger }: MenuInputs): boolean =>
-	agent !== null && (trigger?.kind === "git-item" || (trigger?.kind === "path" && files));
+export const menuLooks = (inputs: MenuInputs): boolean => lookupOf(inputs) !== null;
 
 /** What the open menu offers, from the last lookup's answer. */
 export const menuContents = (inputs: MenuInputs, found: MenuFound | null): MenuContents => {
-	const { agent, agents, notes = [], trigger, keep, skills } = inputs;
+	const { agent, agents, notes = [], projects = [], trigger, keep, skills } = inputs;
 	const { commands = NO_COMMANDS, offers = NO_CONTROLS } = inputs;
 	const kind = trigger?.kind ?? null;
 	const query = trigger?.query ?? "";
-	const looks = menuLooks(inputs);
+	const lookup = lookupOf(inputs);
+	const looks = lookup !== null;
 	if (kind === null) return { options: [], loading: false, notice: null };
 	if (kind === "skill") {
 		return {
@@ -138,20 +180,35 @@ export const menuContents = (inputs: MenuInputs, found: MenuFound | null): MenuC
 			borrowed: commands.borrowed,
 		};
 	}
-	const answered = looks && found?.query === query;
+	// A project's files are looked up by what follows its name, in the folder of an agent of it.
+	const answered =
+		lookup !== null &&
+		found?.query === lookup.query &&
+		(found.kind !== "path" || lookup.under === null || found.in === lookup.agent);
 	const failed = answered && found.kind === "failed" && found.for === kind;
 	const loading = looks && !failed && !(answered && found.kind === kind);
 	if (kind === "path") {
 		const wanted = query.toLowerCase();
-		const paths = looks && found?.kind === "path" ? found.paths : [];
+		const under = lookup?.under ?? null;
+		const paths =
+			lookup && found?.kind === "path" && (under === null || found.in === lookup.agent)
+				? found.paths
+				: [];
+		const sought = lookup?.query.toLowerCase() ?? "";
 		const options: MenuOption[] = [
 			...paths
-				.filter((match) => fuzzy(match.path, wanted))
+				.filter((match) => fuzzy(match.path, sought))
 				.map((match): MenuOption => ({
 					kind: "path",
-					path: match.path,
+					path: under === null ? match.path : `${under}/${match.path}`,
 					folder: match.kind === "folder",
+					...(lookup && under !== null
+						? { from: { agent: lookup.agent, path: match.path } }
+						: {}),
 				})),
+			...projectsNamed(projects, wanted)
+				.slice(0, MAX_PROJECTS)
+				.map((project): MenuOption => ({ kind: "project", project })),
 			...agents
 				.filter((each) => each.id !== agent && each.title.toLowerCase().includes(wanted))
 				.slice(0, MAX_AGENTS)
@@ -178,32 +235,40 @@ export const menuContents = (inputs: MenuInputs, found: MenuFound | null): MenuC
 
 /** What the open menu offers, looking its word up after a pause in typing. */
 export const useMenuContents = (inputs: MenuInputs & { source: DataSource }): MenuContents => {
-	const { source, agent, agents, notes, files, trigger, keep, skills, commands, offers } = inputs;
+	const { source, agent, agents, notes, files, projects, trigger, keep, skills } = inputs;
+	const { commands, offers } = inputs;
 	const [found, setFound] = useState<MenuFound | null>(null);
 	const asked = useRef(0);
 	const kind = trigger?.kind ?? null;
 	const query = trigger?.query ?? "";
-	const looks = menuLooks(inputs);
+	const lookup = lookupOf(inputs);
+	const where = lookup?.agent ?? null;
+	const sought = lookup?.query ?? "";
 
 	useEffect(() => {
-		if (!looks || agent === null || (kind !== "path" && kind !== "git-item")) return;
+		if (where === null || (kind !== "path" && kind !== "git-item")) return;
 		const ask = ++asked.current;
 		const timer = setTimeout(() => {
 			const answer: Promise<MenuFound> =
 				kind === "path"
-					? source.findPaths(agent, query).then((paths) => ({ kind, query, paths }))
-					: source.findGitItems(agent, query).then((search) => ({ kind, query, search }));
+					? source
+							.findPaths(where, sought)
+							.then((paths) => ({ kind, query: sought, paths, in: where }))
+					: source
+							.findGitItems(where, sought)
+							.then((search) => ({ kind, query: sought, search }));
 			answer.then(
 				(next) => {
 					if (asked.current === ask) setFound(next);
 				},
 				() => {
-					if (asked.current === ask) setFound({ kind: "failed", query, for: kind });
+					if (asked.current === ask)
+						setFound({ kind: "failed", query: sought, for: kind });
 				}
 			);
 		}, MENU_DELAY_MS);
 		return () => clearTimeout(timer);
-	}, [agent, kind, looks, query, source]);
+	}, [kind, sought, source, where]);
 
 	return useMemo(
 		() =>
@@ -213,6 +278,7 @@ export const useMenuContents = (inputs: MenuInputs & { source: DataSource }): Me
 					agents,
 					notes,
 					files,
+					projects,
 					trigger: kind && { kind, query },
 					keep,
 					skills,
@@ -221,7 +287,7 @@ export const useMenuContents = (inputs: MenuInputs & { source: DataSource }): Me
 				},
 				found
 			),
-		[agent, agents, commands, files, found, keep, kind, notes, offers, query, skills]
+		[agent, agents, commands, files, found, keep, kind, notes, offers, projects, query, skills]
 	);
 };
 
@@ -250,6 +316,12 @@ export type MenuPick = {
 const NOTHING: MenuPick = { segments: null, spaced: false, seed: null, keep: null, run: null };
 
 /**
+ * What a picked file or folder puts in: `path` as the menu showed it, and
+ * where it is when that's not the box's own agent's folder.
+ */
+export type OnPath = (path: string, from?: FoundPath) => readonly Segment[];
+
+/**
  * What picking `option` does. `onPath` makes a picked file or folder's
  * segments, or is null when the box takes none, and `agentPill` makes an
  * agent's pill, or null for none.
@@ -260,15 +332,25 @@ export const menuPick = (
 		onPath,
 		agentPill,
 	}: {
-		readonly onPath: ((path: string) => readonly Segment[]) | null;
+		readonly onPath: OnPath | null;
 		readonly agentPill: (agent: Agent) => AgentRef | null;
 	}
 ): MenuPick => {
 	switch (option.kind) {
 		case "path": {
-			const segments = onPath?.(`${option.path}${option.folder ? "/" : ""}`) ?? [];
+			const shut = (path: string) => `${path}${option.folder ? "/" : ""}`;
+			const { from } = option;
+			const segments =
+				onPath?.(shut(option.path), from && { ...from, path: shut(from.path) }) ?? [];
 			return segments.length > 0 ? { ...NOTHING, segments } : NOTHING;
 		}
+		case "project":
+			// The dispatcher knows a project by its name, so it goes in as words.
+			return {
+				...NOTHING,
+				segments: [{ type: "text", text: option.project.mention }],
+				spaced: true,
+			};
 		case "agent": {
 			const pill = agentPill(option.agent);
 			return pill ? { ...NOTHING, segments: [{ type: "pill", pill }] } : NOTHING;
@@ -307,6 +389,13 @@ export const optionText = (option: MenuOption): { label: string; detail?: string
 	switch (option.kind) {
 		case "path":
 			return { label: option.folder ? `${option.path}/` : option.path };
+		case "project":
+			return {
+				label: option.project.mention,
+				...(option.project.agent === null
+					? {}
+					: { detail: t("{{name}}/ for its files", { name: option.project.handle }) }),
+			};
 		case "agent":
 			return { label: option.agent.title };
 		case "note":
@@ -329,6 +418,7 @@ export const optionText = (option: MenuOption): { label: string; detail?: string
 export const groupName = (kind: MenuOption["kind"]): string =>
 	({
 		path: () => t("Files and folders"),
+		project: () => t("Projects"),
 		agent: () => t("Agents"),
 		note: () => t("Notes"),
 		git: () => t("Pull requests and issues"),
@@ -356,7 +446,11 @@ export const menuGroups = (options: readonly MenuOption[]): MenuGroup[] => {
 };
 
 /** What a field's `@` menu finds, for the words that name it. */
-export type MenuFinds = { readonly files: boolean; readonly notes: boolean };
+export type MenuFinds = {
+	readonly files: boolean;
+	readonly notes: boolean;
+	readonly projects?: boolean;
+};
 
 export const FINDS_EVERYTHING: MenuFinds = { files: true, notes: true };
 
@@ -364,6 +458,7 @@ export const FINDS_EVERYTHING: MenuFinds = { files: true, notes: true };
 const pathFinds = (finds: MenuFinds, type: "conjunction" | "disjunction"): string =>
 	formatList(
 		[
+			...(finds.projects ? [t("projects")] : []),
 			...(finds.files ? [t("files"), t("folders")] : []),
 			t("agents"),
 			...(finds.notes ? [t("notes")] : []),

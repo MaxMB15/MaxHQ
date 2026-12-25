@@ -15,6 +15,7 @@ import {
 	FCM_SINCE,
 	type NetworkAccess,
 	PICTURE_SETTINGS_SINCE,
+	CLEAN_UP_DEFAULTS,
 	SAVED_FILES_DEFAULTS,
 	STATUSES_SINCE,
 	WINDOWS_SHELL_SINCE,
@@ -209,6 +210,7 @@ describe("device settings", () => {
 			claude_setup_token: false,
 			shell_integration: true,
 			read_other_agents: true,
+			every_project: false,
 			missing_access: "ask",
 			claude_artifacts: true,
 			dispatcher_acts: true,
@@ -229,11 +231,13 @@ describe("device settings", () => {
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
+			chatgpt_sessions: true,
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
 			repeat_alert_minutes: 10,
 			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			saved_files: SAVED_FILES_DEFAULTS,
+			clean_up: CLEAN_UP_DEFAULTS,
 			checkout_folder: null,
 			skill_library: null,
 			network: {},
@@ -270,6 +274,7 @@ describe("device settings", () => {
 			claude_setup_token: false,
 			shell_integration: true,
 			read_other_agents: true,
+			every_project: false,
 			missing_access: "ask",
 			claude_artifacts: true,
 			dispatcher_acts: true,
@@ -290,11 +295,13 @@ describe("device settings", () => {
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
+			chatgpt_sessions: true,
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
 			repeat_alert_minutes: 10,
 			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			saved_files: SAVED_FILES_DEFAULTS,
+			clean_up: CLEAN_UP_DEFAULTS,
 			checkout_folder: null,
 			skill_library: null,
 			network: {},
@@ -355,6 +362,7 @@ describe("device settings", () => {
 			claude_setup_token: true,
 			shell_integration: true,
 			read_other_agents: true,
+			every_project: false,
 			missing_access: "ask",
 			claude_artifacts: true,
 			dispatcher_acts: true,
@@ -375,11 +383,13 @@ describe("device settings", () => {
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
+			chatgpt_sessions: true,
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
 			repeat_alert_minutes: 10,
 			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			saved_files: SAVED_FILES_DEFAULTS,
+			clean_up: CLEAN_UP_DEFAULTS,
 			checkout_folder: null,
 			skill_library: null,
 			network: {},
@@ -530,6 +540,7 @@ describe("device settings", () => {
 			claude_setup_token: true,
 			shell_integration: true,
 			read_other_agents: true,
+			every_project: false,
 			missing_access: "ask",
 			claude_artifacts: true,
 			dispatcher_acts: true,
@@ -550,11 +561,13 @@ describe("device settings", () => {
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
+			chatgpt_sessions: true,
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
 			repeat_alert_minutes: 10,
 			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			saved_files: SAVED_FILES_DEFAULTS,
+			clean_up: CLEAN_UP_DEFAULTS,
 			checkout_folder: null,
 			skill_library: null,
 			network: {},
@@ -596,6 +609,7 @@ describe("device settings", () => {
 			claude_setup_token: true,
 			shell_integration: true,
 			read_other_agents: true,
+			every_project: false,
 			missing_access: "ask",
 			claude_artifacts: true,
 			dispatcher_acts: true,
@@ -616,11 +630,13 @@ describe("device settings", () => {
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
+			chatgpt_sessions: true,
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
 			repeat_alert_minutes: 10,
 			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			saved_files: SAVED_FILES_DEFAULTS,
+			clean_up: CLEAN_UP_DEFAULTS,
 			checkout_folder: null,
 			skill_library: null,
 			network: {},
@@ -676,6 +692,7 @@ describe("device settings", () => {
 			claude_setup_token: true,
 			shell_integration: true,
 			read_other_agents: true,
+			every_project: false,
 			missing_access: "ask",
 			claude_artifacts: true,
 			dispatcher_acts: true,
@@ -696,11 +713,13 @@ describe("device settings", () => {
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
+			chatgpt_sessions: true,
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
 			repeat_alert_minutes: 10,
 			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			saved_files: SAVED_FILES_DEFAULTS,
+			clean_up: CLEAN_UP_DEFAULTS,
 			checkout_folder: null,
 			skill_library: null,
 			network: {},
@@ -874,6 +893,7 @@ describe("device settings", () => {
 			claude_setup_token: false,
 			shell_integration: true,
 			read_other_agents: true,
+			every_project: false,
 			missing_access: "ask",
 			claude_artifacts: true,
 			dispatcher_acts: true,
@@ -894,11 +914,13 @@ describe("device settings", () => {
 			workflow_quiet_minutes: 60,
 			worktrees: { folder: DEFAULT_WORKTREES_FOLDER, remove_settled: false },
 			agent_guidance: true,
+			chatgpt_sessions: true,
 			remembered_addresses: { days: 30, count: 8 },
 			move_limits: DEFAULT_MOVE_LIMITS,
 			repeat_alert_minutes: 10,
 			gitlab_containers: DEFAULT_CONTAINER_TOKENS,
 			saved_files: SAVED_FILES_DEFAULTS,
+			clean_up: CLEAN_UP_DEFAULTS,
 			checkout_folder: null,
 			skill_library: null,
 			network: {},
@@ -1160,6 +1182,27 @@ describe("idle agents", () => {
 				"devbox's maxd is too old for this. Update it first."
 			)
 		).toBeInTheDocument();
+	});
+});
+
+describe("the ChatGPT app's Codex sessions", () => {
+	const name = "Show project chats from the ChatGPT app";
+
+	it("show until you turn them off", async () => {
+		const { source } = await renderDevice("link-mac");
+		const save = vi.spyOn(source, "setDeviceSettings");
+		const region = await screen.findByRole("region", { name: "Sessions outside MaxHQ on Mac" });
+		expect(within(region).getByRole("switch", { name })).toBeChecked();
+		fireEvent.click(within(region).getByRole("switch", { name }));
+		await waitFor(() =>
+			expect(save).toHaveBeenCalledWith(expect.objectContaining({ chatgpt_sessions: false }))
+		);
+	});
+
+	it("have no switch on a Linux device", async () => {
+		await renderDevice("link-devbox");
+		await screen.findByRole("region", { name: "Agent status on devbox" });
+		expect(screen.queryByRole("switch", { name })).toBeNull();
 	});
 });
 

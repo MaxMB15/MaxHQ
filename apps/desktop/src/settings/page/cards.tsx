@@ -9,6 +9,7 @@
 
 import type { ComponentType } from "react";
 
+import { CLIS_TERMS } from "@/clis/clis-page";
 import { keyHint, SHORTCUTS } from "@/layout/shortcuts";
 import { onMac } from "@/native/platform";
 import { SHORTCUT_GROUPS, shortcutRows } from "@/shortcut-list/rows";
@@ -24,7 +25,8 @@ import { LOGIN_VIEWS } from "@maxhq/shared/guide/settings-link";
 import { t as translate } from "@maxhq/shared/i18n";
 import { accountDevices } from "@maxhq/shared/settings/accounts";
 import { FCM_STEPS, LOGIN_HINT, type LoginPage } from "@maxhq/shared/settings/login-steps";
-import { all, type ViewState } from "@maxhq/shared/view/replica";
+import { listedProjects } from "@maxhq/shared/view/own-projects";
+import type { ViewState } from "@maxhq/shared/view/replica";
 
 import {
 	ACCESS_KEYS_TERMS,
@@ -363,11 +365,12 @@ export const ALSO: Partial<Record<PageCard | DeviceCardId | PhoneCard | OwnView[
 		"test-machines": "Simulator, emulator, virtual machine",
 		phones: "iPhone, Android, QR code",
 		"scheduled-tasks": "Cron, timer, webhook",
+		clis: "Update Claude Code, Codex CLI version, new models missing",
 	};
 
 /** A view of its own the left column lists, or the keyboard shortcuts. */
 export type OwnView = {
-	readonly kind: "skills" | "scheduled-tasks" | "local-models" | "shortcuts";
+	readonly kind: "skills" | "scheduled-tasks" | "local-models" | "clis" | "shortcuts";
 	readonly title: string;
 	readonly hint: string;
 	/** As their keys. */
@@ -398,6 +401,14 @@ export const ownViews = (): readonly OwnView[] => [
 			"Models each device runs with llama.cpp, and servers such as Ollama it reaches by URL"
 		),
 		terms: LOCAL_MODELS_TERMS,
+	},
+	{
+		kind: "clis",
+		title: translate("Agent CLIs"),
+		hint: translate(
+			"The versions of Claude, Codex and Cursor on each device, and how they update"
+		),
+		terms: CLIS_TERMS,
 	},
 	{
 		kind: "shortcuts",
@@ -436,27 +447,25 @@ export const buildIndex = (view: ViewState): SearchIndex => {
 	}));
 	// A project whose General tab lacks the words but whose Skills tab has
 	// them opens on Skills: both share the project's key, General first.
-	const projects: DetailEntry[] = all(view, "project")
-		.sort((a, b) => a.name.localeCompare(b.name))
-		.flatMap((project) => [
-			{
-				key: project.id,
-				group: "projects" as const,
-				place: { kind: "project" as const, project: project.id },
-				title: project.name,
-				terms: [
-					...(project.repo ? [project.repo] : []),
-					...translated(projectTerms(view, project.id)),
-				],
-			},
-			{
-				key: project.id,
-				group: "projects" as const,
-				place: { kind: "project" as const, project: project.id, tab: "skills" as const },
-				title: project.name,
-				terms: translated(PROJECT_SKILLS_TERMS),
-			},
-		]);
+	const projects: DetailEntry[] = listedProjects(view).flatMap((project) => [
+		{
+			key: project.id,
+			group: "projects" as const,
+			place: { kind: "project" as const, project: project.id },
+			title: project.name,
+			terms: [
+				...(project.repo ? [project.repo] : []),
+				...translated(projectTerms(view, project.id)),
+			],
+		},
+		{
+			key: project.id,
+			group: "projects" as const,
+			place: { kind: "project" as const, project: project.id, tab: "skills" as const },
+			title: project.name,
+			terms: translated(PROJECT_SKILLS_TERMS),
+		},
+	]);
 	const views: DetailEntry[] = ownViews().map((own) => ({
 		key: own.kind,
 		group: "views",

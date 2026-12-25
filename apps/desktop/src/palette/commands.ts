@@ -33,7 +33,8 @@ import { forgeTerms } from "@maxhq/shared/forge/terms";
 import { t } from "@maxhq/shared/i18n";
 import type { Entry } from "@maxhq/shared/palette/entries";
 import { pullsReach } from "@maxhq/shared/pulls/app";
-import { all, type ViewState } from "@maxhq/shared/view/replica";
+import { listedProjects } from "@maxhq/shared/view/own-projects";
+import type { ViewState } from "@maxhq/shared/view/replica";
 import { needsYou } from "@maxhq/shared/view/select";
 import { deviceTasks } from "@maxhq/shared/tasks/place";
 import { dispatcherDevice } from "@maxhq/shared/dispatch/reach";
@@ -160,8 +161,8 @@ const paneCommands = (services: Services): Entry[] => {
 // and the filter.
 const elsewhereCommands = (services: Services, { view, agent }: CommandContext): Entry[] => {
 	const own = agent && view.tables.workspace.get(agent.workspace)?.project;
-	const projects = all(view, "project").sort(
-		(a, b) => Number(b.id === own) - Number(a.id === own) || a.name.localeCompare(b.name)
+	const projects = listedProjects(view, own ?? null).sort(
+		(a, b) => Number(b.id === own) - Number(a.id === own)
 	);
 	return [
 		...projects.map((project) =>
@@ -223,16 +224,15 @@ export const commandEntries = (services: Services, context: CommandContext): Ent
 			hint: keyHint(SHORTCUTS.shortcuts),
 			common: true,
 		}),
-		...(updates && updates.summary !== null
+		...(updates && updates.rows.length > 0
 			? [
 					command("update", t("Update everything"), updateAll(services, updates), {
-						detail: updates.summary,
+						detail: updates.summary ?? "",
 					}),
 				]
 			: []),
-		...all(view, "project")
+		...listedProjects(view)
 			.filter((project) => pullsReach(view, project, now))
-			.sort((a, b) => a.name.localeCompare(b.name))
 			.map((project) =>
 				command(
 					`pulls:${project.id}`,

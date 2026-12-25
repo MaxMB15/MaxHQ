@@ -862,6 +862,7 @@ pub(crate) mod tests {
             },
             managed: None,
             clone: None,
+            main: None,
         })
     }
 
@@ -914,6 +915,7 @@ pub(crate) mod tests {
             location,
             managed: None,
             clone: None,
+            main: None,
         })
     }
 
@@ -1537,6 +1539,7 @@ pub(crate) mod tests {
             location,
             managed: None,
             clone: None,
+            main: None,
         });
         let guest_agent = agent_in("guest agent", &container, Activity::Busy);
         let gone = workspace_on("node", "/src/gone", "app");
@@ -1586,6 +1589,7 @@ pub(crate) mod tests {
             location: target,
             managed: None,
             clone: None,
+            main: None,
         });
         let moved_agent = agent_in("guest agent", &moved_to, Activity::Busy);
         let moving = a_move("node", "ws-app", &moved_to);

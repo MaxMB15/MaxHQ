@@ -1091,6 +1091,11 @@ async fn a_peer_link_carries_only_calls_wakes_and_answers() {
             device: b.id,
             call: maxhq_protocol::cursor_rules::CursorRuleCall::List,
         },
+        ClientMessage::CleanUp {
+            key: IdempotencyKey::generate(),
+            device: b.id,
+            call: maxhq_protocol::clean_up::CleanUpCall::List,
+        },
         ClientMessage::UsageDays {
             key: IdempotencyKey::generate(),
             device: b.id,

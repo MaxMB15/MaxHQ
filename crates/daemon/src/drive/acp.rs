@@ -66,6 +66,7 @@ use std::time::{Duration, Instant};
 
 use maxhq_protocol::acp::AcpFeatures;
 use maxhq_protocol::agents::McpCommand;
+use maxhq_protocol::clis::CliKeeper;
 use maxhq_protocol::ids::{AgentId, AttentionId, IdempotencyKey};
 use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::model::{
@@ -83,7 +84,7 @@ use self::rpc::{text, Ids, Incoming, RpcError, Wire};
 use self::subs::Sub;
 use crate::drive::{
     commands, slash, Action, ActionKey, AttentionChange, ChildExit, Driver, Effects, HeldLine, Job,
-    JobDone, Login, Place, PlaceHost, Write,
+    JobDone, Keeper, Login, Place, PlaceHost, Write,
 };
 
 /// What an exit reason keeps of stderr's last line.
@@ -1671,22 +1672,28 @@ impl Driver for AcpSession {
 
     /// Only a CLI that loads its sessions comes back whole, and only
     /// between turns, with nothing asked or sent still open.
-    fn can_release(&self, _agent: AgentId) -> bool {
-        self.phase == Phase::Ready
-            && self.can_load()
-            && self.session_id.is_some()
-            && !self.exited
-            && !self.stopping
-            && self.turn.is_none()
-            && !self.open
-            && self.loading.is_none()
-            && self.queue.is_empty()
-            && self.held.is_empty()
-            && self.calls.is_empty()
-            && self.prompts.is_empty()
-            && self.pending.is_empty()
-            && self.deadlines.is_empty()
-            && self.subs.iter().all(|sub| sub.done)
+    fn keeper(&self, _agent: AgentId) -> Option<Keeper> {
+        let kept = |by, what: &str| Some(Keeper::new(by, what));
+        let up = self.phase == Phase::Ready && !self.exited && !self.stopping;
+        if !up || self.loading.is_some() {
+            return kept(CliKeeper::Other, "its CLI starts or stops");
+        }
+        if !self.can_load() || self.session_id.is_none() {
+            return kept(CliKeeper::Other, "its CLI can't load the session again");
+        }
+        if self.turn.is_some() || self.open {
+            return kept(CliKeeper::Turn, "a turn runs");
+        }
+        if !self.prompts.is_empty() || !self.pending.is_empty() || !self.deadlines.is_empty() {
+            return kept(CliKeeper::Prompt, "a prompt waits on you");
+        }
+        if !self.queue.is_empty() || !self.held.is_empty() || !self.calls.is_empty() {
+            return kept(CliKeeper::Message, "a message or call is under way");
+        }
+        if self.subs.iter().any(|sub| !sub.done) {
+            return kept(CliKeeper::SubAgent, "a sub-agent of its runs");
+        }
+        None
     }
 }
 

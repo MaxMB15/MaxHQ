@@ -10,6 +10,7 @@ import { clearKept } from "./kept";
 import {
 	canTakeOver,
 	followLead,
+	isServed,
 	MANUAL_NOTE,
 	movedNote,
 	movedTo,
@@ -21,6 +22,9 @@ import {
 	takingOverNote,
 	WAIT_NOTE,
 } from "./outside";
+
+/** A Codex session in a server that runs others too, so `maxd` names no process. */
+const served = agent({ id: "a1", vendor: "codex", account: "acc", pid: null });
 
 const text = (parts: readonly NotePart[]) => parts.map((part) => part.text).join("");
 
@@ -45,6 +49,18 @@ describe("outsideNote", () => {
 		const note = outsideNote(agent({ id: "a1", vendor: "acp" }), "devbox");
 		expect(note.body.some((part) => part.code)).toBe(false);
 		expect(text(note.body)).toMatch(/^Started in a terminal\./);
+	});
+
+	it("points to Codex itself for a session one of its servers runs", () => {
+		const note = outsideNote(served, "devbox");
+		expect(note.ended).toBe(false);
+		expect(note.title).toBe("Open in Codex on devbox. Read only here.");
+		expect(text(note.body)).toBe(
+			"It's open in a terminal, an editor or the ChatGPT app. Answer it and send messages there. This view follows along."
+		);
+		// `/exit` would do nothing in an editor or the app.
+		expect(note.wait.some((part) => part.code)).toBe(false);
+		expect(text(note.wait)).toMatch(/^Turns on once you close the session there/);
 	});
 
 	it("offers to continue once the terminal let go", () => {
@@ -167,6 +183,22 @@ describe("canTakeOver", () => {
 		expect(canTakeOver(live, TAKE_OVER_SINCE, away)).toBe(false);
 	});
 
+	it("hides it for a session in a Codex server, which runs others too", () => {
+		expect(isServed(served)).toBe(true);
+		expect(canTakeOver(served, TAKE_OVER_SINCE, up)).toBe(false);
+		const ended = { state: "down", reason: "exited", since: null } as const;
+		for (const other of [
+			{ link: ended },
+			{ control: "held" } as const,
+			{ vendor: "claude" } as const,
+			{ pid: 4242 },
+			{ parent: "lead" },
+			// One in a container.
+			{ account: null },
+		])
+			expect(isServed({ ...served, ...other })).toBe(false);
+	});
+
 	it("hides it for a session MaxHQ already holds", () => {
 		expect(canTakeOver(agent({ id: "a1", control: "held" }), TAKE_OVER_SINCE, up)).toBe(false);
 	});
@@ -259,6 +291,16 @@ describe("outsideOffer", () => {
 			"Taking over needs a newer maxd on devbox.",
 		]);
 		for (const reason of reasons) expect(reason).not.toMatch(/exit|quit/i);
+	});
+
+	it("says to close the session in Codex when a server runs it", () => {
+		const running = lead({ account: "acc", pid: null });
+		expect(offer(running, running)).toEqual({
+			kind: "off",
+			button: "continue",
+			why: outsideNote(running, "devbox").wait,
+		});
+		expect(why(offer(sub(), running))).toMatch(/^Turns on once you close the session there/);
 	});
 
 	it("names the device when the place isn't known", () => {

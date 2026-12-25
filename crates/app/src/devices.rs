@@ -2778,6 +2778,7 @@ fn action_targets(merge: &Merge, action: &ClientMessage) -> Result<Vec<Target>, 
         | ClientMessage::MakeFolder { device, .. }
         | ClientMessage::Notices { device, .. }
         | ClientMessage::CursorRules { device, .. }
+        | ClientMessage::CleanUp { device, .. }
         | ClientMessage::UsageDays { device, .. } => device_targets(merge, *device),
         ClientMessage::StartWorkspace { workspace, .. }
         | ClientMessage::StopWorkspace { workspace, .. }
@@ -2793,7 +2794,9 @@ fn action_targets(merge: &Merge, action: &ClientMessage) -> Result<Vec<Target>, 
         ClientMessage::SetProjectSettings { settings, .. } => {
             device_targets(merge, settings.device)
         }
-        ClientMessage::SetProjectHidden { device, .. } => device_targets(merge, *device),
+        ClientMessage::SetProjectHidden { device, .. }
+        | ClientMessage::AddProject { device, .. }
+        | ClientMessage::RemoveProject { device, .. } => device_targets(merge, *device),
         ClientMessage::RemoveCommandRule { device, .. }
         | ClientMessage::RemoveAllowedEdit { device, .. } => device_targets(merge, *device),
         ClientMessage::SetDeviceSettings { settings, .. } => device_targets(merge, settings.device),
@@ -3571,6 +3574,12 @@ pub(crate) mod tests {
                             path: "~/.cursor/cli-config.json".to_owned(),
                             rules: Vec::new(),
                         },
+                    })),
+                    false,
+                ),
+                ClientMessage::CleanUp { .. } => (
+                    record.acts.pop_front().or(Some(ActionOutcome::CleanUp {
+                        list: Box::default(),
                     })),
                     false,
                 ),
@@ -4668,6 +4677,7 @@ pub(crate) mod tests {
             missing_access: Default::default(),
             unmarked_work: Default::default(),
             read_other_agents: true,
+            every_project: false,
             dispatcher_acts: true,
             chat_gap_minutes: 30,
             reset_notice_hours: 24,
@@ -4684,8 +4694,10 @@ pub(crate) mod tests {
             repeat_alert_minutes: 10,
             gitlab_containers: Default::default(),
             saved_files: Default::default(),
+            clean_up: Default::default(),
             checkout_folder: None,
             cli_updates: Default::default(),
+            chatgpt_sessions: true,
         }
     }
 
@@ -4827,6 +4839,7 @@ pub(crate) mod tests {
                 missing_access: Default::default(),
                 unmarked_work: Default::default(),
                 read_other_agents: true,
+                every_project: false,
                 dispatcher_acts: true,
                 chat_gap_minutes: 30,
                 reset_notice_hours: 24,
@@ -4843,8 +4856,10 @@ pub(crate) mod tests {
                 repeat_alert_minutes: 10,
                 gitlab_containers: Default::default(),
                 saved_files: Default::default(),
+                clean_up: Default::default(),
                 checkout_folder: None,
                 cli_updates: Default::default(),
+                chatgpt_sessions: true,
             }),
         };
         act(settings("nl")).unwrap();
@@ -6477,6 +6492,7 @@ pub(crate) mod tests {
                 memory_soft: None,
             }),
             clone: None,
+            main: None,
         })
     }
 

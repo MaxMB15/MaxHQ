@@ -205,7 +205,7 @@ impl Manager {
         call: Call,
     ) {
         let checked = admin::wants(call).and_then(|wants| match wants {
-            Wants::Step(step) => Ok((self.plan_step(step)?, false)),
+            Wants::Step(step) => Ok((self.plan_step(lead, step)?, false)),
             Wants::Act(act) => {
                 let device = act.device.unwrap_or(self.device);
                 let settings = self.device_settings();
@@ -272,7 +272,7 @@ impl Manager {
                                     step,
                                 };
                                 self.dispatcher.admin.steps.insert(key, direct);
-                                self.message(NO_CONN, message);
+                                self.send_step(key, message);
                             }
                             Err(reason) => self.reply_now(reply, Err(reason)),
                         }
@@ -556,7 +556,7 @@ impl Manager {
     }
 
     /// Ends a change that went, or didn't, at once.
-    fn act_now(&mut self, key: IdempotencyKey, outcome: ActionOutcome) {
+    pub(super) fn act_now(&mut self, key: IdempotencyKey, outcome: ActionOutcome) {
         self.keys.begin(key, NO_CONN);
         self.finish(key, Outcome::Action(outcome));
     }

@@ -17,11 +17,13 @@ import {
 	hasMode,
 	type ModedCli,
 	skipsVersion,
+	tickedFor,
 	updatesClis,
 } from "../settings/cli-updates";
-import { type DeviceFields, deviceSettingsOf } from "../settings/device-settings";
+import type { DeviceFields } from "../settings/device-settings";
 import { minutesText } from "../settings/minutes";
 import { isLocalAccount } from "../status/agent-kind";
+import { formatAgo, sentence } from "../status/format";
 import type { ViewState } from "../view/replica";
 import { linkForDevice } from "../view/select";
 
@@ -58,6 +60,8 @@ export type CliRow = {
 	readonly target: ToolTarget;
 	/** Such as "Claude", or "Codex in mhq-one" in a workspace. */
 	readonly label: string;
+	/** Where the copy agents run is, when it was found. */
+	readonly path: string | null;
 	/** The version installed, or null when it didn't say. */
 	readonly version: string | null;
 	/** The newest version, when it's known. */
@@ -107,6 +111,9 @@ export type CliDevice = {
 	readonly updates: FilledCliUpdates | null;
 };
 
+/** The settings that say how a device's CLIs update. */
+export type CliSettings = Pick<DeviceFields, "cli_updates" | "tool_updates">;
+
 /** Whether the device answers now. */
 const answers = (view: ViewState, device: DeviceId): boolean =>
 	linkForDevice(view, device)?.state.state === "connected";
@@ -115,22 +122,29 @@ const answers = (view: ViewState, device: DeviceId): boolean =>
  * How a CLI updates. A `maxd` from before the modes updates the ones you
  * ticked and the ones in its workspaces, each when you press Update.
  */
-export const modeOf = (
-	view: ViewState,
-	device: DeviceId,
-	tool: AgentToolInfo
+const modeOf = (
+	tool: AgentToolInfo,
+	settings: Partial<CliSettings> | undefined,
+	modes: boolean
 ): CliUpdateMode | null => {
 	const cli = tool.kind.tool;
 	if (!offersUpdate(tool) || !hasMode(cli)) return null;
-	const settings = view.tables.device_settings.get(device);
-	if (updatesClis(view, device)) return filledCliUpdates(settings?.cli_updates)[cli];
+	if (modes) return filledCliUpdates(settings?.cli_updates)[cli];
 	return mayUpdate(tool, settings) ? "ask" : "off";
 };
 
 const statusOf = (tool: AgentToolInfo, mode: CliUpdateMode | null, skipped: boolean): CliStatus => {
 	const { state, version, latest } = tool;
 	if (state.type === "running") return { tone: "busy", text: state.message };
-	if (state.type === "failed") return { tone: "failed", text: state.reason };
+	if (state.type === "failed") {
+		const reason = sentence(state.reason);
+		return {
+			tone: "failed",
+			text: hasNewer(tool)
+				? t("{{reason}}. {{version}} is out.", { reason, version: latest })
+				: `${reason}.`,
+		};
+	}
 	if (tool.update.type === "never") return { tone: "quiet", text: t("Updates itself") };
 	if (version === null) return { tone: "quiet", text: t("Its version is unknown") };
 	if (latest === null)
@@ -156,16 +170,19 @@ const statusOf = (tool: AgentToolInfo, mode: CliUpdateMode | null, skipped: bool
 	};
 };
 
-/** The CLIs on one device. */
-const rowsOf = (view: ViewState, device: DeviceId): CliRow[] => {
+/** The CLIs on one device, as `settings` has them update. */
+const rowsOf = (
+	view: ViewState,
+	device: DeviceId,
+	settings: Partial<CliSettings> | undefined = view.tables.device_settings.get(device)
+): CliRow[] => {
 	const live = answers(view, device);
 	const modes = updatesClis(view, device);
-	const settings = view.tables.device_settings.get(device);
 	const picked = new Set<Tool>();
 	return agentTools(view.tables.device_tools.get(device)?.tools ?? []).map((tool) => {
 		const target = targetOf(tool);
 		const { place } = target;
-		const mode = modeOf(view, device, tool);
+		const mode = modeOf(tool, settings, modes);
 		// An older maxd's ticks cover only the device's own CLIs.
 		const picksMode =
 			mode !== null && !picked.has(target.tool) && (modes || place.type === "host");
@@ -179,6 +196,7 @@ const rowsOf = (view: ViewState, device: DeviceId): CliRow[] => {
 			device,
 			target,
 			label: toolLabel(view, tool),
+			path: tool.path,
 			version: tool.version,
 			latest: tool.latest,
 			newer,
@@ -195,56 +213,150 @@ const rowsOf = (view: ViewState, device: DeviceId): CliRow[] => {
 	});
 };
 
+/**
+ * One device's CLIs, called `name`. `shown` has the settings as its page
+ * shows them, with a pick the device hasn't answered yet, so a row says
+ * what you just picked.
+ */
+export const cliDevice = (
+	view: ViewState,
+	device: DeviceId,
+	name: string,
+	shown?: CliSettings
+): CliDevice => {
+	const live = answers(view, device);
+	const modes = updatesClis(view, device);
+	const tools = agentTools(view.tables.device_tools.get(device)?.tools ?? []);
+	const checks = tools.flatMap((tool) => tool.checked_at ?? []);
+	return {
+		device,
+		name,
+		live,
+		rows: rowsOf(view, device, shown),
+		canCheck: live && modes,
+		checkedAt: checks.length > 0 ? Math.max(...checks) : null,
+		updatable: live ? updatableTools(view, device).map(targetOf) : [],
+		updates: modes
+			? filledCliUpdates((shown ?? view.tables.device_settings.get(device))?.cli_updates)
+			: null,
+	};
+};
+
 /** Every linked device's CLIs, this computer first and then by name. */
 export const cliDevices = (view: ViewState): CliDevice[] =>
-	accountDevices(view).map(({ device, name }) => {
-		const live = answers(view, device);
-		const modes = updatesClis(view, device);
-		const tools = agentTools(view.tables.device_tools.get(device)?.tools ?? []);
-		const checks = tools.flatMap((tool) => tool.checked_at ?? []);
-		return {
-			device,
-			name,
-			live,
-			rows: rowsOf(view, device),
-			canCheck: live && modes,
-			checkedAt: checks.length > 0 ? Math.max(...checks) : null,
-			updatable: live ? updatableTools(view, device).map(targetOf) : [],
-			updates: modes
-				? filledCliUpdates(view.tables.device_settings.get(device)?.cli_updates)
-				: null,
-		};
-	});
+	accountDevices(view).map(({ device, name }) => cliDevice(view, device, name));
 
 /**
- * A device's settings with `mode` for one CLI, to save. For a `maxd` from
- * before the modes it ticks the CLI, or unticks it for Off.
+ * Whether a CLI waits for you: its update failed, or it's behind and won't
+ * get the newest version by itself. One you turned off doesn't wait. On a
+ * `maxd` from before the modes, `modes` off, that's how each one started.
  */
-export const withCliMode = (
-	view: ViewState,
-	device: DeviceId,
+const waitsForYou = ({ status: { tone }, mode }: CliRow, modes: boolean): boolean =>
+	tone === "failed" || (tone === "behind" && mode !== "automatic" && !(modes && mode === "off"));
+
+/**
+ * How the CLIs on every device stand, in a line, such as "2 CLIs are
+ * behind", counted as the sidebar does. One that updates by itself counts
+ * only once that failed.
+ */
+export const clisLine = (view: ViewState): string => {
+	const devices = cliDevices(view);
+	const rows = devices.flatMap((device) => device.rows);
+	const waiting = devices.flatMap((device) =>
+		device.rows.filter((row) => waitsForYou(row, device.updates !== null))
+	).length;
+	if (waiting > 0) return t("{{count, number}} CLIs are behind", { count: waiting });
+	return rows.length === 0 ? t("No device reports its CLIs yet") : t("All up to date");
+};
+
+/**
+ * What picking `mode` for a CLI changes in a device's settings, `shown` as
+ * its page has them. `modes` says whether its `maxd` has modes. The ticks
+ * go along then as `maxd` works them out, so what it reports back is what
+ * was sent. One from before the modes gets a tick, or none for Off.
+ */
+export const cliModeChange = (
+	shown: CliSettings,
+	modes: boolean,
 	tool: ModedCli,
 	mode: CliUpdateMode
-): DeviceFields => {
-	const fields = deviceSettingsOf(view, device);
-	if (updatesClis(view, device))
-		return { ...fields, cli_updates: { ...fields.cli_updates, [tool]: mode } };
-	const others = fields.tool_updates.filter((ticked) => ticked !== tool);
-	return { ...fields, tool_updates: mode === "off" ? others : [...others, tool] };
+): Partial<CliSettings> => {
+	if (modes) {
+		const cli_updates = { ...shown.cli_updates, [tool]: mode };
+		return { cli_updates, tool_updates: tickedFor(cli_updates) };
+	}
+	const others = shown.tool_updates.filter((ticked) => ticked !== tool);
+	return { tool_updates: mode === "off" ? others : [...others, tool] };
 };
 
 /**
- * A device's settings with the idle minutes after which an agent on an old
- * CLI moves to the new one, to save, with 0 for never.
+ * What picking the idle minutes after which an agent on an old CLI moves
+ * to the new one changes in a device's settings, with 0 for never.
  */
-export const withRestartIdle = (
-	view: ViewState,
-	device: DeviceId,
-	minutes: number
-): DeviceFields => {
-	const fields = deviceSettingsOf(view, device);
-	return { ...fields, cli_updates: { ...fields.cli_updates, restart_idle_minutes: minutes } };
+export const restartIdleChange = (shown: CliSettings, minutes: number): Partial<CliSettings> => ({
+	cli_updates: { ...shown.cli_updates, restart_idle_minutes: minutes },
+});
+
+/** What both apps call the parts of a device's CLIs. */
+export const CLI_WORDS = {
+	get title() {
+		return t("Agent CLIs");
+	},
+	get idle() {
+		return t("Restart idle agents on a new version after");
+	},
+	/** The same in short, for the picker beside it. */
+	get idleTime() {
+		return t("Idle time");
+	},
+	get yourself() {
+		return t("Update it yourself with");
+	},
+	get copyCommand() {
+		return t("Copy command");
+	},
 };
+
+/** When a device's newest versions were last looked up, or null when they never were. */
+export const checkedText = ({ checkedAt }: CliDevice, now: Timestamp): string | null =>
+	checkedAt === null ? null : t("Checked {{ago}}", { ago: formatAgo(checkedAt, now) });
+
+/** What the idle time does, for the line under its picker. */
+export const restartIdleHint = (minutes: number): string =>
+	minutes === 0
+		? t("An agent keeps the CLI it started with until you restart it.")
+		: t(
+				"An agent keeps the CLI it started with. Once it has been idle this long, it moves to the new one with its conversation."
+			);
+
+/** Such as "Roll back to 2.1.352". */
+export const rollBackLabel = ({ previous }: CliRow): string =>
+	t("Roll back to {{version}}", { version: previous });
+
+/** The question before a roll back on the device called `where`. */
+export const rollBackQuestion = (
+	{ label, version, previous }: CliRow,
+	where: string
+): { readonly title: string; readonly detail: string; readonly action: string } => ({
+	title: t("Roll {{cli}} back to {{version}}?", { cli: label, version: previous }),
+	detail: t(
+		"{{device}} goes back to the version before its last update. {{version}} won't install by itself again, but the version after it will.",
+		{ device: where, version }
+	),
+	action: t("Roll back"),
+});
+
+/** Such as "2 other copies agents don't use". */
+export const othersLabel = ({ others }: CliRow): string =>
+	t("{{count, number}} other copies agents don't use", { count: others.length });
+
+/** The copy agents run, then the others, each with its version when it says. */
+export const copyLines = ({ path, version, others }: CliRow): string[] => [
+	...(path === null
+		? []
+		: [t("Agents run {{path}}", { path: version ? `${path} (${version})` : path })]),
+	...others.map((copy) => (copy.version ? `${copy.path} (${copy.version})` : copy.path)),
+];
 
 /** The model picker's line about a newer CLI, and the row to update it from. */
 export type NewerCli = { readonly text: string; readonly row: CliRow };
@@ -312,3 +424,11 @@ export const oldCliNote = (view: ViewState, agent: Agent): OldCliNote | null => 
 		restart: restartCli(view, agent),
 	};
 };
+
+/**
+ * What Restart CLI says under it: that the agent's CLI is old and when it
+ * moves by itself, else what a restart does, or that one waits already.
+ */
+export const restartDetail = (view: ViewState, agent: Agent): string =>
+	(agent.queued_switch?.restart ? undefined : oldCliNote(view, agent)?.text) ??
+	restartCli(view, agent).detail;

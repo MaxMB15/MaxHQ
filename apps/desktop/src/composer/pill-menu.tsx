@@ -12,12 +12,13 @@
 
 import type { Agent, AgentId, CommandRun, DeviceId, ProjectId } from "@maxhq/shared/bindings";
 import type { CommandFeed, CommandOffers } from "@maxhq/shared/composer/commands";
-import { menuPick, menuWord } from "@maxhq/shared/composer/menu";
-import { type AgentRef, gitKey, type Segment } from "@maxhq/shared/pills/draft";
+import { menuPick, menuWord, type OnPath } from "@maxhq/shared/composer/menu";
+import { type AgentRef, gitKey } from "@maxhq/shared/pills/draft";
 import { type GitPillsStore, shownItem } from "@maxhq/shared/pills/git-pills";
 import { detectTrigger, type TriggerKind } from "@maxhq/shared/pills/trigger";
 import { useSkillFeed } from "@maxhq/shared/skills/feed";
 import { noteChoices } from "@maxhq/shared/view/notes";
+import { projectChoices } from "@maxhq/shared/view/project-choices";
 import { type ReactNode, type RefObject, useId, useMemo, useState } from "react";
 import { useStore } from "zustand";
 
@@ -41,11 +42,13 @@ export type PillMenuSetup = {
 	/** The text whose last word starts shut, when not `text`, such as a draft the box opens with. */
 	readonly shut?: string;
 	/** What a picked file or folder puts in, or null when `@` finds none. */
-	readonly onPath: ((path: string) => readonly Segment[]) | null;
+	readonly onPath: OnPath | null;
 	/** Set when `@` names only the agents on this device. */
 	readonly agentsOn: DeviceId | null;
 	/** The notes `@` finds, or null for none. */
 	readonly notes: MenuNotes | null;
+	/** Set when `@` names projects too, with their files as an agent on this device sees them. */
+	readonly projectsOn?: DeviceId | null;
 	readonly gitPills: GitPillsStore;
 	/** An agent as the pill `@` puts in, or null for none. */
 	readonly agentPill: (agent: Agent) => AgentRef | null;
@@ -119,11 +122,18 @@ export const usePillMenu = (setup: PillMenuSetup): PillMenu => {
 				: noteChoices(view, own, noteQuery).filter((choice) => !only || choice.own),
 		[noteQuery, only, own, view]
 	);
+	const { projectsOn } = setup;
+	const wantsProjects = projectsOn !== undefined && menu?.kind === "path";
+	const projects = useMemo(
+		() => (wantsProjects ? projectChoices(view, projectsOn) : undefined),
+		[projectsOn, view, wantsProjects]
+	);
 	const contents = useMenuContents({
 		source,
 		agent,
 		agents: others,
 		notes,
+		projects,
 		files: onPath !== null,
 		trigger: menu,
 		keep,
@@ -194,7 +204,11 @@ export const usePillMenu = (setup: PillMenuSetup): PillMenu => {
 				onActive={(index) => setActive({ menu: menuKey, index })}
 				onPick={pick}
 				below={setup.below}
-				finds={{ files: onPath !== null, notes: setup.notes !== null }}
+				finds={{
+					files: onPath !== null,
+					notes: setup.notes !== null,
+					projects: projectsOn !== undefined,
+				}}
 			/>
 		),
 		attributes,

@@ -17,7 +17,7 @@ Click the gear at the top of the window, or press `⌘,` (`Ctrl+,` off a Mac). S
 At the top, Activity shows a year of agent turns on all your devices as a grid of days, with the total and your streaks. Point at a day to see its date and turns, or go there with Tab and the arrow keys. The phone's settings start with it too, and a tap says the day.
 
 - The left column lists the groups: General, Chat and agents, Notifications, Accounts, Devices and phones, Permissions and Projects. Click one to scroll the page to it. The group you're in is marked as you scroll.
-- Under More are Skills, Scheduled tasks, Local models and Keyboard shortcuts. Skills, Scheduled tasks and Local models open in place of the page, with Back at the top. Keyboard shortcuts shows its list over any view.
+- Under More are Skills, Scheduled tasks, Local models, Agent CLIs and Keyboard shortcuts. The first four open in place of the page, with Back at the top. Keyboard shortcuts shows its list over any view.
 - A login's Manage and a project's Open also open a view in place of the page. Back, or Esc, returns to the page where you were. A second Esc closes Settings.
 - Type in Search settings, or press `⌘F` while Settings is open, to show only the cards whose titles or labels have your words. Each match is marked, groups with no match hide, and the left column lists the matches under their groups.
 - A match on a device's tab lists the device's name. Pick it to open that device's tab at the card. Enter opens the first match.
@@ -157,6 +157,9 @@ The Devices and phones group has a tab for each linked device and one for Phones
 <!-- covers: settings/projects -->
 
 The Projects group lists your projects, each with its checkout's folder and the devices that hold one. Open shows the project's settings in place of the page, with General and Skills tabs. See [Projects and workspaces](projects.md).
+
+- Add a project adds one by its folder, on a device you pick. Starting an agent in a folder adds its project too.
+- List every folder an agent runs in is off by default, with a switch for each device. Off, the sidebar lists your projects and gathers the rest under Other places. On, every folder an agent ran in on that device shows as a project.
 
 ## Scheduled tasks: prompts on a timer or a webhook
 
@@ -353,7 +356,8 @@ The view's Steps card has these steps, with links and copy buttons. You do them 
 - Workspaces never see the key. A device hands a session only a one-hour token for one repo of its project.
 - An App made before MaxHQ asked for Issues still works, and the check says so. To add it, set Issues to "Read and write" on the App's Permissions & events page, then accept the request under Settings, Applications, Installed GitHub Apps, Configure.
 - An App made before MaxHQ watched for runs that wait for your review still works without that. To add it, tick "Enable Device Flow" on the App's page, set Actions to "Read-only" and Deployments to "Read and write" on its Permissions & events page, and save. Then accept the request under Settings, Applications, Installed GitHub Apps, Configure.
-- Merge and approve as you: Sign in to GitHub on one device, enter the code GitHub shows and press Authorize. Merges, approvals and the pull requests you open then go through your own sign-in. Sign out has that device forget it.
+- To run failed checks again from MaxHQ, set Actions to "Read and write" on that page and accept the request. Agents' tokens still only read Actions.
+- Merge and approve as you: Sign in to GitHub on one device, enter the code GitHub shows and press Authorize. Merges, approvals, reviews, comments and the pull requests you open then go through your own sign-in. Sign out has that device forget it.
 - A device without the App still finds pull requests and issues for `#` through `gh`, once `gh auth login` runs there.
 
 ## GitLab: merge requests on gitlab.com and your own GitLab

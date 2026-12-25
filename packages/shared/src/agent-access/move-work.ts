@@ -6,10 +6,9 @@
 // what to know before it goes. The card of a move an agent asks for and the
 // Move dialog say it with the same words, from what both devices found.
 
-import { formatBytes } from "../agent-view/format";
+import { formatSize } from "../agent-view/format";
 import type { MoveWork, WorkStays, WorkWarning } from "../bindings";
 import { t } from "../i18n";
-import { formatFileSize } from "../local-models/wording";
 
 /** The most files a line names. */
 const NAMED = 5;
@@ -26,15 +25,12 @@ export type WorkLines = {
 export const workGoes = (work: MoveWork | null | undefined): boolean =>
 	!!work?.lands && !work.stays;
 
-/** A size of work, such as "1.4 MB" or "2 GB". */
-const size = (bytes: number): string => (bytes >= 1e9 ? formatFileSize(bytes) : formatBytes(bytes));
-
 /** The most work a device takes when it doesn't say, in MB, as one transfer does. */
 const MOST_MB = 2000;
 
 /** The most the device it goes to takes of it, such as "1 GB". */
 export const workLimit = (work: MoveWork | null | undefined): string =>
-	size((work?.limit_mb ?? MOST_MB) * 1e6);
+	formatSize((work?.limit_mb ?? MOST_MB) * 1e6);
 
 const names = (all: readonly string[]): string => {
 	const first = all.slice(0, NAMED).join(", ");
@@ -92,13 +88,13 @@ const staysLine = (why: WorkStays, from: string, to: string): string => {
 			);
 		case "too_big":
 			return t("It's more than the {{limit}} {{device}} takes.", {
-				limit: size(why.limit_mb * 1e6),
+				limit: formatSize(why.limit_mb * 1e6),
 				device: to,
 			});
 		case "no_room":
 			return t(
 				"It takes {{needs}} of disk there with the checkout, and {{device}} has room for {{free}}.",
-				{ needs: size(why.needs), device: to, free: size(why.free) }
+				{ needs: formatSize(why.needs), device: to, free: formatSize(why.free) }
 			);
 		case "twin_names":
 			return t("{{device}} can't tell {{first}} and {{second}} apart.", {
@@ -206,7 +202,7 @@ const going = (work: MoveWork, from: string, to: string): string[] => {
 	return [
 		t("Goes along: {{work}}, about {{size}}, straight from {{from}} to {{to}}.", {
 			work: workText(work),
-			size: size(work.bytes),
+			size: formatSize(work.bytes),
 			from,
 			to,
 		}),

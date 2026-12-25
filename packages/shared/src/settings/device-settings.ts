@@ -52,6 +52,7 @@ import { makesWorktrees } from "../workspaces/worktrees";
 import { DEFAULT_CHAT_GAP_MINUTES } from "./chat-gap";
 import { filledCliUpdates, sameCliUpdates, updatesClis } from "./cli-updates";
 import { knowsGuidance } from "./agent-guidance";
+import { knowsChatgptSessions } from "./chatgpt-sessions";
 import { knowsClaudeArtifacts } from "./claude-artifacts";
 import { DEFAULT_IDLE_RELEASE_MINUTES, releasesIdle } from "./idle-release";
 import { DEFAULT_COMPACT_AT, knowsCompactAt } from "./compact-at";
@@ -63,11 +64,14 @@ import { makesPlaces } from "../agent-access/move-place";
 import { checksMoves, moveLimitsOf, sameMoveLimits } from "./move-limits";
 import { filledPictures, keepsPictureSettings, samePictures } from "./pictures";
 import { deviceDefault } from "./permission";
+import { knowsEveryProject } from "./every-project";
 import { knowsReadRights } from "./read-rights";
 import { filledRemembered, keepsRemembered, sameRemembered } from "./remembered-addresses";
 import { DEFAULT_RESET_NOTICE_HOURS, sendsResetNotices } from "./reset-notice";
 import { sameSavedFiles, savedFilesOf, savesFiles } from "./saved-files";
 import { knowsSetupTokens } from "./setup-tokens";
+import { cleansUp } from "../clean-up/clean-up";
+import { filledCleanUp, sameCleanUp } from "../clean-up/settings";
 import { knowsShellIntegration } from "./shell-integration";
 import { DEFAULT_UNMARKED_WORK, knowsUnmarkedWork } from "./unmarked-work";
 import { DEFAULT_QUIET_MINUTES, knowsWorkflowQuiet } from "./workflow-quiet";
@@ -109,6 +113,7 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		claude_setup_token: kept?.claude_setup_token ?? false,
 		shell_integration: kept?.shell_integration ?? true,
 		read_other_agents: kept?.read_other_agents ?? true,
+		every_project: kept?.every_project ?? false,
 		claude_artifacts: kept?.claude_artifacts ?? true,
 		dispatcher_acts: kept?.dispatcher_acts ?? true,
 		chat_gap_minutes: kept?.chat_gap_minutes ?? DEFAULT_CHAT_GAP_MINUTES,
@@ -133,8 +138,10 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		repeat_alert_minutes: kept?.repeat_alert_minutes ?? DEFAULT_REPEAT_MINUTES,
 		gitlab_containers: containerTokensOf(view, device),
 		saved_files: savedFilesOf(view, device),
+		clean_up: filledCleanUp(kept?.clean_up),
 		checkout_folder: kept?.checkout_folder ?? null,
 		cli_updates: filledCliUpdates(kept?.cli_updates),
+		chatgpt_sessions: kept?.chatgpt_sessions ?? true,
 	};
 };
 
@@ -165,6 +172,7 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	a.agent_limits.cores === b.agent_limits.cores &&
 	samePictures(filledPictures(a.pictures), filledPictures(b.pictures)) &&
 	a.read_other_agents === b.read_other_agents &&
+	a.every_project === b.every_project &&
 	a.missing_access === b.missing_access &&
 	a.claude_artifacts === b.claude_artifacts &&
 	a.dispatcher_acts === b.dispatcher_acts &&
@@ -175,6 +183,7 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	a.worktrees.folder === b.worktrees.folder &&
 	a.worktrees.remove_settled === b.worktrees.remove_settled &&
 	a.agent_guidance === b.agent_guidance &&
+	a.chatgpt_sessions === b.chatgpt_sessions &&
 	sameRemembered(
 		filledRemembered(a.remembered_addresses),
 		filledRemembered(b.remembered_addresses)
@@ -182,6 +191,7 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	sameMoveLimits(a.move_limits, b.move_limits) &&
 	a.repeat_alert_minutes === b.repeat_alert_minutes &&
 	sameSavedFiles(a.saved_files, b.saved_files) &&
+	sameCleanUp(filledCleanUp(a.clean_up), filledCleanUp(b.clean_up)) &&
 	a.checkout_folder === b.checkout_folder &&
 	sameCliUpdates(a.cli_updates, b.cli_updates) &&
 	sameActionSettings(filledActionSettings(a.actions), filledActionSettings(b.actions)) &&
@@ -370,10 +380,16 @@ export type SettingsWhy = {
 	readonly containerTokens: string | null;
 	/** The files saved around agents' turns, which an older `maxd` saves none of. */
 	readonly savedFiles: string | null;
+	/** What goes once its work is finished, which an older `maxd` never looks for. */
+	readonly cleanUp: string | null;
 	/** Where a move makes a checkout, which needs a `maxd` that makes them. */
 	readonly checkouts: string | null;
 	/** When an agent on an old CLI moves to the new, which needs a `maxd` that moves it. */
 	readonly clis: string | null;
+	/** Whether the ChatGPT app's Codex sessions show, which needs a `maxd` that finds them. */
+	readonly chatgpt: string | null;
+	/** Whether the sidebar lists every folder, which an older `maxd` always has it do. */
+	readonly projects: string | null;
 };
 
 /** Why each part of `device`'s settings can't change, given whether it answers. */
@@ -428,8 +444,11 @@ export const settingsWhy = (
 		repeatAlerts: tooOld(knowsRepeatAlerts(view, device), false),
 		containerTokens: tooOld(makesContainerTokens(view, device), true),
 		savedFiles: tooOld(savesFiles(view, device), true),
+		cleanUp: tooOld(cleansUp(view, device), true),
 		checkouts: tooOld(makesPlaces(view, device), false),
 		clis: tooOld(updatesClis(view, device), false),
+		chatgpt: tooOld(knowsChatgptSessions(view, device), false),
+		projects: tooOld(knowsEveryProject(view, device), false),
 	};
 };
 

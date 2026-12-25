@@ -4,6 +4,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { ServicesProvider } from "@/app/services";
+import { mockSource } from "@/data/mock-source";
 import type { UpdateStatus } from "@maxhq/shared/bindings";
 import { fakeApp, leaveApp, sendStatus, sent } from "@/updates/testing";
 
@@ -13,7 +15,11 @@ afterEach(leaveApp);
 
 const renderPage = async (status?: UpdateStatus) => {
 	fakeApp(status);
-	render(<UpdatesSettingsPage />);
+	render(
+		<ServicesProvider source={mockSource({ tick: false })}>
+			<UpdatesSettingsPage />
+		</ServicesProvider>
+	);
 	await screen.findByText("Version 1.3.0");
 };
 

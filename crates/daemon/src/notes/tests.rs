@@ -48,6 +48,7 @@ pub(crate) fn join(hub: &Hub, project: ProjectId) {
             },
             managed: None,
             clone: None,
+            main: None,
         }),
     }]);
 }

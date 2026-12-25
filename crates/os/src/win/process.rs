@@ -33,22 +33,12 @@ use windows_sys::Win32::System::Threading::{
 use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
 
 use super::{check, open_process, owned, raw};
-
-/// One process in a [`processes`] list.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Entry {
-    pub pid: u32,
-    /// The process that started it. Windows gives an orphan no new parent,
-    /// so this one may have ended, and its ID may name a later process.
-    pub parent: u32,
-    /// The program's file name, such as `node.exe`, without its folder.
-    pub exe: String,
-}
+use crate::proc::Listed;
 
 /// Every process that runs now, from one snapshot. Nothing is opened, so
 /// other users' processes are listed too.
 #[allow(unsafe_code)]
-pub fn processes() -> io::Result<Vec<Entry>> {
+pub fn processes() -> io::Result<Vec<Listed>> {
     // SAFETY: the call takes no pointers, and its handle is owned here.
     let snapshot = unsafe { owned(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)) }?;
     // SAFETY: the struct is plain data, for which zero is valid.
@@ -63,10 +53,10 @@ pub fn processes() -> io::Result<Vec<Entry>> {
             .iter()
             .position(|&unit| unit == 0)
             .unwrap_or(name.len());
-        found.push(Entry {
+        found.push(Listed {
             pid: entry.th32ProcessID,
             parent: entry.th32ParentProcessID,
-            exe: String::from_utf16_lossy(&name[..len]),
+            name: String::from_utf16_lossy(&name[..len]),
         });
         // SAFETY: as for `Process32FirstW`.
         more = unsafe { Process32NextW(raw(&snapshot), &mut entry) } != 0;
@@ -276,11 +266,11 @@ mod tests {
         let all = processes().unwrap();
         let entry = all.iter().find(|entry| entry.pid == me).unwrap();
         assert!(
-            std::path::Path::new(&entry.exe)
+            std::path::Path::new(&entry.name)
                 .extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("exe")),
             "{}",
-            entry.exe
+            entry.name
         );
         assert!(all.iter().any(|other| other.pid == entry.parent));
     }

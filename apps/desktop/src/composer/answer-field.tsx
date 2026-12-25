@@ -10,11 +10,13 @@
 // window. An answer carries no files, so a file pasted or dropped on it
 // goes to the composer in its pane, as if dropped there, or stays out with
 // a line that says why where there's none. A pill it can't take goes in as
-// its words, each with a line that says why. The dispatcher's field keeps
-// to one line while you're elsewhere. Enter sends, Shift+Enter breaks the
-// line, and Enter during an IME composition stays with the composition.
+// its words, each with a line that says why. The dispatcher's field takes
+// files the way the composer does, names projects and any note with `@`,
+// and keeps to one line while you're elsewhere. Enter sends, Shift+Enter
+// breaks the line, and Enter during an IME composition stays with the
+// composition.
 
-import type { Agent, AgentId, DeviceId } from "@maxhq/shared/bindings";
+import type { Agent, AgentId, DeviceId, UploadTarget } from "@maxhq/shared/bindings";
 import { FIELD_LINES, fieldMaxHeight } from "@maxhq/shared/dispatch/field";
 import { useNow } from "@maxhq/shared/lib/clock";
 import {
@@ -28,14 +30,16 @@ import {
 	typedOf,
 } from "@maxhq/shared/pills/answer";
 import { agentPillOf } from "@maxhq/shared/pills/agent-pill";
-import { encodeFragment, readFragment } from "@maxhq/shared/pills/clipboard";
+import { readFragment } from "@maxhq/shared/pills/clipboard";
 import {
 	type AgentRef,
 	type FileFacts,
+	fileKeys,
+	fileNumbers,
 	gitNumbers,
+	isBlank,
 	keyedGitItems,
 	markedText,
-	plainText,
 	type Segment,
 } from "@maxhq/shared/pills/draft";
 import type { TriggerKind } from "@maxhq/shared/pills/trigger";
@@ -45,6 +49,7 @@ import {
 	type CSSProperties,
 	type ReactNode,
 	type Ref,
+	type RefObject,
 	useEffect,
 	useImperativeHandle,
 	useLayoutEffect,
@@ -57,19 +62,25 @@ import { useServices, useSteadyView, useView } from "@/app/services";
 import { cn } from "@/lib/utils";
 
 import { agentDrops, draggedAgentsOf, draggedNoteOf } from "./agent-drop";
-import { createAttachments } from "./attachments";
+import { type AttachmentsStore, createAttachments, type StageContext } from "./attachments";
 import "./answer-field.css";
 import "./composer.css";
+import { type DragOver, DropOverlay } from "./drop-overlay";
 import { type EditorChange, PromptEditor, type PromptEditorHandle } from "./editor";
 import { timelineFileOf } from "./file-drop";
+import { AttachButton } from "./footer";
+import { copyOf, filePills, newOrigin, type Placing } from "./fragment";
 import { createGitPills, shownItems } from "@maxhq/shared/pills/git-pills";
 import { agentGitFinder, GitPillPreview, useGitHover } from "./git-pills";
+import { useIntake } from "./intake";
 import { useComposerNative } from "./native";
 import { type PaneFile, usePaneFiles } from "./pane-files";
 import { usePillMenu } from "./pill-menu";
 import { PILL_CLOCK_MS, PillsContext, type PillsContextValue } from "./pill-nodes";
-import { quoteOfDrag } from "./quote-drop";
+import { quoteOfDrag, visualOfDrag } from "./quote-drop";
+import { releasedFiles } from "./retained";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
+import { useStore } from "zustand";
 
 /** How each kind of field sets its text: a card's answer, or the bar at the top. */
 const LOOKS = {
@@ -97,6 +108,15 @@ export type AnswerFieldHandle = {
 	readonly blur: () => void;
 };
 
+/** Where the files of a field that takes them go. */
+export type FieldFiles = {
+	/** The files its pills stand for, kept by the field's owner. */
+	readonly attachments: AttachmentsStore;
+	/** The device they stage on, and where they upload to on one other than this. */
+	readonly device: DeviceId;
+	readonly target: UploadTarget | null;
+};
+
 type AnswerFieldProps = {
 	readonly ref?: Ref<AnswerFieldHandle>;
 	/** What you typed, which the field also takes from outside, as when a send clears it. */
@@ -112,6 +132,14 @@ type AnswerFieldProps = {
 	readonly place: AnswerPlace;
 	/** The device an agent's pill names while the view doesn't know its workspace. */
 	readonly device: DeviceId | null;
+	/** Set when it takes files, and with them any agent, note and visual. */
+	readonly files?: FieldFiles;
+	/** Set when `@` names projects, with their files as an agent on this device sees them. */
+	readonly projectsOn?: DeviceId | null;
+	/** What takes drops, such as a box around the field. Left out, the field does. */
+	readonly dropTarget?: RefObject<Element | null>;
+	/** A line under the field when it has nothing to say itself. */
+	readonly hint?: string | null;
 	readonly look: keyof typeof LOOKS;
 	readonly busy?: boolean;
 	/** Set to keep it to one line and cut the text off. */
@@ -124,9 +152,10 @@ type AnswerFieldProps = {
 	readonly className?: string;
 };
 
-/** What you typed, from the text box's change and the pull requests drawn in it. */
-const typedFrom = (segments: Segment[], text: string, items: Parameters<typeof shownItems>[0]) =>
-	typedOf({ segments, gitItems: shownItems(items, text) });
+/** The paperclip on its own, as a field this small has no room for a count. */
+const UNFOLDED: ReadonlySet<never> = new Set();
+
+const NOTHING_OVER: DragOver = { agents: null, note: null, quote: false };
 
 const sameTyped = (a: Typed, b: Typed): boolean =>
 	a.text === b.text && JSON.stringify(a.refs) === JSON.stringify(b.refs);
@@ -135,13 +164,17 @@ const sameTyped = (a: Typed, b: Typed): boolean =>
 export const AnswerField = (props: AnswerFieldProps) => {
 	useI18n();
 	const { ref, value, label, placeholder, agent, place, device, look, busy, shut } = props;
+	const { files, dropTarget } = props;
 	const services = useServices();
 	const native = useComposerNative();
 	const paneFiles = usePaneFiles();
 	const view = useSteadyView();
 	const now = useNow(PILL_CLOCK_MS);
 	// An answer holds no files, but the pills' views read their store.
-	const [attachments] = useState(createAttachments);
+	const [none] = useState(createAttachments);
+	const attachments = files?.attachments ?? none;
+	const chips = useStore(attachments, (state) => state.chips);
+	const [origin] = useState(newOrigin);
 	const [gitPills] = useState(() => {
 		const store = createGitPills(
 			agent === null ? async () => null : agentGitFinder(services, agent)
@@ -164,11 +197,23 @@ export const AnswerField = (props: AnswerFieldProps) => {
 	const [note, setNote] = useState<string | null>(null);
 	const [tall, setTall] = useState(false);
 	const [scrolls, setScrolls] = useState(false);
+	/** What's dragged over a field that takes files, or null for nothing. */
+	const [over, setOver] = useState<DragOver | null>(null);
+	const context: StageContext = {
+		source: services.source,
+		device: files?.device ?? "",
+		native,
+		target: files?.target ?? null,
+	};
+	const placing: Placing = { attachments, gitPills, context, origin };
+	// A link stays as typed, since a request has no repo to look it up in.
+	const intake = useIntake({ ...placing, editor, onError: setNote, onLink: () => false });
 
 	useEffect(() => () => gitPills.getState().dispose(), [gitPills]);
 
 	const report = (segments: Segment[], text: string) => {
-		const typed = typedFrom(segments, text, gitPills.getState());
+		const gitItems = shownItems(gitPills.getState(), text);
+		const typed = typedOf({ segments, gitItems }, files !== undefined);
 		if (sameTyped(typed, reported.current)) return;
 		reported.current = typed;
 		props.onChange(typed);
@@ -261,7 +306,9 @@ export const AnswerField = (props: AnswerFieldProps) => {
 	) => {
 		const box = editor.current;
 		if (!box) return;
-		const taken = takenPiece(services.view.getState().view, segments, place, factsOf);
+		const taken = files
+			? { segments: [...segments], why: null }
+			: takenPiece(services.view.getState().view, segments, place, factsOf);
 		setNote(taken.why);
 		if (at === "drop") box.dropSegments(taken.segments);
 		else box.insertSegments(taken.segments);
@@ -278,16 +325,29 @@ export const AnswerField = (props: AnswerFieldProps) => {
 	};
 
 	useEffect(() => {
-		const element = frame.current;
+		const element = dropTarget ? dropTarget.current : frame.current;
 		if (!element) return;
+		const takesFiles = files !== undefined;
 		const quotes = native.registerDropTarget(element, {
 			// A file has no place in an answer, so it goes on to the composer.
-			onDrop: (paths) => handOn({ type: "paths", paths }),
-			takesPageDrag: (drag) => quoteOfDrag(drag) !== null || timelineFileOf(drag) !== null,
+			onDrop: (paths) =>
+				takesFiles ? intake.dropPaths(paths) : handOn({ type: "paths", paths }),
+			onHover: (on) => setOver((now) => (on && takesFiles ? (now ?? NOTHING_OVER) : null)),
+			takesPageDrag: (drag) => {
+				const quote = quoteOfDrag(drag) !== null;
+				const visual = takesFiles && visualOfDrag(drag) !== null;
+				const takes = quote || visual || timelineFileOf(drag) !== null;
+				if (takes && takesFiles)
+					setOver((now) => (now?.quote === quote ? now : { ...NOTHING_OVER, quote }));
+				return takes;
+			},
 			onPageDrop: (drag) => {
+				const visual = takesFiles ? visualOfDrag(drag) : null;
 				const quote = quoteOfDrag(drag);
 				const file = timelineFileOf(drag);
-				if (quote) take([{ type: "pill", pill: quote }], "drop");
+				if (visual) intake.dropVisual(visual);
+				else if (quote) take([{ type: "pill", pill: quote }], "drop");
+				else if (file && takesFiles) intake.dropTimelineFile(file);
 				else if (file) handOn({ type: "timeline", file });
 			},
 		});
@@ -296,7 +356,16 @@ export const AnswerField = (props: AnswerFieldProps) => {
 				const carried = draggedAgentsOf(dragged);
 				return carried === null || carried.some((other) => other.id !== agent);
 			},
-			onHover: () => {},
+			onHover: (dragged) =>
+				setOver(
+					dragged && takesFiles
+						? {
+								agents: draggedAgentsOf(dragged),
+								note: draggedNoteOf(dragged),
+								quote: false,
+							}
+						: null
+				),
 			onDrop: (dragged) => {
 				const note = draggedNoteOf(dragged);
 				const others = (draggedAgentsOf(dragged) ?? []).filter(
@@ -317,11 +386,13 @@ export const AnswerField = (props: AnswerFieldProps) => {
 			quotes();
 			agents();
 		};
-		// The handlers read the place and the view as a drop lands.
+		// The handlers read the place and the view as a drop lands, and the
+		// files' own parts make up the context they stage with.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [agent, native, paneFiles]);
+	}, [agent, attachments, dropTarget, files?.device, files?.target?.type, native, paneFiles]);
 
 	const paste = (data: DataTransfer): boolean => {
+		if (files) return intake.paste(data);
 		const fragment = readFragment(data);
 		if (fragment) {
 			const files = new Map(fragment.files.map((file) => [file.key, file]));
@@ -338,21 +409,20 @@ export const AnswerField = (props: AnswerFieldProps) => {
 		return false;
 	};
 
-	const copy = (segments: Segment[]) => ({
-		plain: plainText(segments, () => undefined),
-		fragment: encodeFragment({
-			version: 1,
-			origin: "answer",
-			segments,
-			files: [],
-			gitItems: shownItems(gitPills.getState(), markedText(segments)),
-		}),
-	});
+	const copy = (segments: Segment[]) => copyOf(segments, placing);
 
 	const changed = (next: EditorChange) => {
 		setChange(next);
 		if (next.text !== change.text) setNote(null);
 		report(next.segments, next.text);
+		// A file whose pill is gone goes too, once undo can't bring it back.
+		const store = attachments.getState();
+		for (const key of releasedFiles({
+			keys: store.chips.map((chip) => chip.key),
+			placed: new Set(fileKeys(next.segments)),
+			held: next.held,
+		}))
+			store.remove(key);
 		if (agent !== null) gitPills.getState().want(gitNumbers(next.text));
 	};
 
@@ -363,9 +433,25 @@ export const AnswerField = (props: AnswerFieldProps) => {
 		caret: change.caret,
 		agent,
 		kinds,
-		onPath: null,
+		// A request searches a project's files through an agent of it, so
+		// they stage from there.
+		onPath: files
+			? (_path, from) =>
+					from
+						? filePills(
+								attachments
+									.getState()
+									.addPaths(context, [from.path], { foundIn: from.agent })
+							)
+						: []
+			: null,
 		agentsOn: place.device,
-		notes: place.project === null ? null : { own: place.project, only: true },
+		notes: files
+			? { own: null, only: false }
+			: place.project === null
+				? null
+				: { own: place.project, only: true },
+		projectsOn: props.projectsOn,
 		gitPills,
 		agentPill: pillOf,
 		below: look === "bar",
@@ -375,12 +461,15 @@ export const AnswerField = (props: AnswerFieldProps) => {
 		(): PillsContextValue => ({
 			attachments,
 			native,
-			numbers: new Map(),
+			numbers: fileNumbers(change.segments, (key) => {
+				const chip = chips.find((each) => each.key === key);
+				return chip && { name: chip.name, kind: chip.kind };
+			}),
 			now,
 			agentOf: (id) => view.tables.agent.get(id) ?? null,
 			deviceName: (id) => deviceName(view, id),
 		}),
-		[attachments, native, now, view]
+		[attachments, change.segments, chips, native, now, view]
 	);
 
 	const { line, pad, side, size } = LOOKS[look];
@@ -392,6 +481,11 @@ export const AnswerField = (props: AnswerFieldProps) => {
 		"--answer-max": `${answerMaxHeight(look)}px`,
 	} as CSSProperties;
 	const opens = !shut && (scrolls || tall);
+	// The bar's line lies over what's under it, so it gets a card of its own.
+	const under = cn(
+		"text-[11.5px]",
+		look === "bar" && "rounded-[7px] border border-input bg-card px-2.5 py-1.5 shadow-popup"
+	);
 
 	return (
 		<PillsContext value={pills}>
@@ -430,10 +524,19 @@ export const AnswerField = (props: AnswerFieldProps) => {
 							initial={initial}
 							onEnter={() => props.onEnter()}
 							onHistoryKey={() => false}
-							onAttach={noFiles}
+							onAttach={files ? () => void intake.pick() : noFiles}
 							onPaste={paste}
-							onDropFiles={(files) => handOn({ type: "dropped", files })}
-							onDropTimelineFile={(file) => handOn({ type: "timeline", file })}
+							onDropFiles={
+								files
+									? intake.dropFiles
+									: (dropped) => handOn({ type: "dropped", files: dropped })
+							}
+							onDropTimelineFile={(file) =>
+								files
+									? intake.dropTimelineFile(file)
+									: handOn({ type: "timeline", file })
+							}
+							onDropVisual={files ? intake.dropVisual : undefined}
 							onChange={changed}
 							onCopy={copy}
 							onMenuKey={menu.onKey}
@@ -459,6 +562,15 @@ export const AnswerField = (props: AnswerFieldProps) => {
 							)}
 						</button>
 					) : null}
+					{files ? (
+						<span className="mt-[2px] mr-[2px] flex shrink-0 self-start">
+							<AttachButton
+								attached={null}
+								folded={UNFOLDED}
+								onPick={() => void intake.pick()}
+							/>
+						</span>
+					) : null}
 					{props.trailing}
 					<GitPillPreview
 						store={gitPills}
@@ -467,11 +579,20 @@ export const AnswerField = (props: AnswerFieldProps) => {
 						onHold={hover.hold}
 						onClose={hover.close}
 					/>
+					{over ? (
+						<DropOverlay
+							over={over}
+							hasContent={!isBlank({ segments: change.segments, gitItems: [] })}
+							className="rounded-[9px]"
+						/>
+					) : null}
 				</div>
 				{note !== null ? (
-					<p role="alert" className="text-[11.5px] text-status-error-text">
+					<p role="alert" className={cn(under, "text-status-error-text")}>
 						{note}
 					</p>
+				) : props.hint ? (
+					<p className={cn(under, "text-muted-foreground")}>{props.hint}</p>
 				) : null}
 			</div>
 		</PillsContext>

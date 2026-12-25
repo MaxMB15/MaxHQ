@@ -5,16 +5,19 @@
 //! they are, what version they run, what the latest is, and updating them.
 //! [`Tools`] publishes all of it as one [`DeviceTools`] entity.
 //!
-//! On the device the CLIs are yours, so MaxHQ updates one only when you've
-//! ticked it in the device's settings, and only when it can without root.
-//! In the workspaces MaxHQ made, it installed them, so Claude updates
-//! itself there as the agent user. Codex there follows the recipe's pinned
-//! release, which moves with maxd updates.
+//! Each CLI has a mode in the device's settings, and [`updates`] installs
+//! new versions by it. On the device the CLIs are yours, so MaxHQ updates
+//! one only when it can without root, the way it was installed. In the
+//! workspaces MaxHQ made, it installed them, so Claude updates itself there
+//! as the agent user and the installer updates Codex. A new workspace
+//! starts on the release the recipe pins, and keeps it when a newer one
+//! can't be installed.
 //!
 //! Tools you ask MaxHQ to install go through [`install`]'s installer, in
 //! its own folders, so they never touch yours.
 
-use std::collections::HashMap;
+use std::cmp::Ordering::Less;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -23,17 +26,24 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 use futures::FutureExt;
+use maxhq_core::cli_versions;
 use maxhq_os::which;
+use maxhq_protocol::clis::{CliUpdateMode, CliUpdates, ToolCopy};
+use maxhq_protocol::ids::WorkspaceId;
 use maxhq_protocol::message::{ActionOutcome, ToolTarget};
-use maxhq_protocol::model::{Tool, WorkspaceLocation};
+use maxhq_protocol::model::{Tool, Vendor, Workspace, WorkspaceLocation, WorkspaceState};
 use maxhq_protocol::state::{
     Change, DeviceTools, Entity, EntityKey, ToolInfo, ToolKind, ToolOwner, ToolPlace, ToolState,
     ToolUpdate,
 };
+use maxhq_protocol::time::Timestamp;
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::Notify;
+use tokio::time::MissedTickBehavior;
 use tracing::{info, warn};
 
-use crate::hub::Hub;
+use crate::db::Db;
+use crate::hub::{Command as HubCommand, Hub};
 use crate::incus::{Incus, InstanceName};
 use crate::recipe::{Exec, ExecError, ExecOutput, ExecUser};
 
@@ -42,13 +52,16 @@ pub mod defs;
 pub mod install;
 pub mod resolve;
 pub mod run;
+mod updates;
 
 use defs::Def;
-use resolve::{Action, Command, Probe};
+use resolve::{Action, Probe};
 use run::Locks;
+use updates::Kept;
 
-/// How often the latest versions are checked.
-const LATEST_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+/// How often the latest versions are checked, and installed where a CLI's
+/// mode is Automatic.
+const LATEST_EVERY: Duration = Duration::from_secs(60 * 60);
 /// How long a registry lookup may take.
 const LATEST_WAIT: Duration = Duration::from_secs(4);
 /// The most of a file read to spot a mise wrapper.
@@ -248,6 +261,16 @@ fn folder_writable(path: &Path) -> bool {
             .is_ok_and(|meta| maxhq_os::fsmode::owner_of(&meta) != Some(0) || root)
 }
 
+/// What follows this device's CLIs as they change, which is the session
+/// manager.
+pub trait Follower: Send + Sync {
+    /// Another version of one is installed, on the device or in a workspace.
+    fn installed(&self);
+    /// You rolled `tool` back from `version`, so automatic updates leave
+    /// that one out. The device's settings keep it.
+    fn skip(&self, tool: Tool, version: String);
+}
+
 /// One CLI on the device, as last found.
 #[derive(Clone)]
 struct HostTool {
@@ -259,14 +282,20 @@ struct HostTool {
 struct Known {
     /// The latest version of each package.
     latest: HashMap<Tool, String>,
+    /// When those were last looked up.
+    checked_at: Option<Timestamp>,
+    /// What's kept of each CLI's updates across restarts.
+    kept: HashMap<ToolTarget, Kept>,
     /// The device's CLIs.
     host: HashMap<Tool, HostTool>,
     /// What each CLI in each place is doing.
     states: HashMap<ToolTarget, ToolState>,
-    /// Every entry, as last published.
+    /// Every entry, as last scanned.
     tools: Vec<ToolInfo>,
-    /// The CLIs you'd ticked when they were last published.
-    ticked: Vec<Tool>,
+    /// Whether a scan found them yet.
+    scanned: bool,
+    /// How they update, as it was when they were last published.
+    modes: CliUpdates,
     /// What each install or removal you asked for is doing.
     installs: HashMap<(ToolKind, ToolPlace), ToolState>,
 }
@@ -274,15 +303,20 @@ struct Known {
 /// The device's agent CLIs.
 pub struct Tools {
     hub: Hub,
+    db: Db,
     incus: Option<Incus>,
     registry: Arc<dyn Registry>,
     /// Where to look for CLIs, or PATH and the usual folders when none.
     search: Option<OsString>,
     locks: Locks,
     known: Mutex<Known>,
-    /// Told when this device's Codex is updated, so its app-servers move
-    /// onto the new binary.
-    codex_updated: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
+    /// Told as the installed versions change.
+    follower: std::sync::OnceLock<Arc<dyn Follower>>,
+    /// Held while automatic updates install, or a roll back does, so
+    /// neither undoes the other.
+    turn: tokio::sync::Mutex<()>,
+    /// Has the task that keeps them current look now.
+    look: Notify,
     /// Installs and removes tools, once [`Tools::start`] set it.
     installer: std::sync::OnceLock<Arc<dyn install::Installer>>,
     /// The home folder tools install into on this device, if it has one.
@@ -292,27 +326,33 @@ pub struct Tools {
 }
 
 impl Tools {
-    /// Calls `then` after each update of this device's own Codex.
-    pub fn on_codex_update(&self, then: impl Fn() + Send + Sync + 'static) {
-        let _ = self.codex_updated.set(Box::new(then));
+    /// Tells `follower` what's installed, from now on.
+    pub fn follow_with(&self, follower: Arc<dyn Follower>) {
+        let _ = self.follower.set(Arc::clone(&follower));
+        // A scan may have ended before this.
+        follower.installed();
     }
 
-    /// Finds the CLIs now and keeps the latest versions fresh.
-    pub fn start(hub: Hub, incus: Option<Incus>, registry: Arc<dyn Registry>) -> Arc<Self> {
-        let tools = Arc::new(Self::new(hub, incus, registry, None));
+    /// Finds the CLIs now, and keeps them current as their modes say.
+    pub fn start(hub: Hub, db: Db, incus: Option<Incus>, registry: Arc<dyn Registry>) -> Arc<Self> {
+        let tools = Arc::new(Self::new(hub, db, incus, registry, None));
         tools.set_installer(Arc::new(install::Setup::new(
             Arc::new(DevicePlaces(Arc::downgrade(&tools))),
             Arc::new(install::Publishers::default()),
             tools.listener(),
         )));
-        tools.follow_ticks();
+        tools.follow();
         let task = Arc::clone(&tools);
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(LATEST_EVERY);
+            tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
             loop {
-                tick.tick().await;
-                task.check_latest().await;
+                tokio::select! {
+                    _ = tick.tick() => task.check_latest().await,
+                    () = task.look.notified() => {}
+                }
                 task.scan().await;
+                task.update_due().await;
             }
         });
         tools
@@ -320,20 +360,28 @@ impl Tools {
 
     fn new(
         hub: Hub,
+        db: Db,
         incus: Option<Incus>,
         registry: Arc<dyn Registry>,
         search: Option<OsString>,
     ) -> Self {
         let home =
             maxhq_os::home::home_dir().and_then(|home| home.into_os_string().into_string().ok());
+        let known = Known {
+            kept: updates::kept(&db),
+            ..Known::default()
+        };
         Self {
             hub,
+            db,
             incus,
             registry,
             search,
             locks: Locks::default(),
-            known: Mutex::new(Known::default()),
-            codex_updated: std::sync::OnceLock::new(),
+            known: Mutex::new(known),
+            follower: std::sync::OnceLock::new(),
+            turn: tokio::sync::Mutex::new(()),
+            look: Notify::new(),
             installer: std::sync::OnceLock::new(),
             android: android::Sdk::for_host(home.as_deref()),
             home,
@@ -371,10 +419,13 @@ impl Tools {
             let Some(package) = def.package else {
                 continue;
             };
-            if let Some(version) = self.registry.latest(package).await {
+            // A version goes into commands, addresses and folder names.
+            let latest = self.registry.latest(package).await;
+            if let Some(version) = latest.filter(|it| crate::acp_registry::bounded_version(it)) {
                 lock(&self.known).latest.insert(def.tool, version);
             }
         }
+        lock(&self.known).checked_at = Some(Timestamp::now());
     }
 
     /// Finds every CLI and publishes what it found.
@@ -401,7 +452,7 @@ impl Tools {
                         latest: None,
                         owner: ToolOwner::MaxHq,
                         method: def.container_method.to_owned(),
-                        update: if def.updates_in_container() {
+                        update: if def.updates() {
                             ToolUpdate::Auto
                         } else {
                             ToolUpdate::Never
@@ -414,8 +465,62 @@ impl Tools {
                 }
             }
         }
-        lock(&self.known).tools = tools;
+        self.found(tools);
+    }
+
+    /// Takes in what a scan found, and passes on what changed.
+    fn found(&self, tools: Vec<ToolInfo>) {
+        let versions = |tools: &[ToolInfo]| -> HashMap<ToolTarget, Option<String>> {
+            tools
+                .iter()
+                .filter_map(|info| Some((target_of(info)?, info.version.clone())))
+                .collect()
+        };
+        let now = versions(&tools);
+        let (before, scanned) = {
+            let mut known = lock(&self.known);
+            let before = versions(&known.tools);
+            // One that's the newest now has nothing left that failed.
+            let latest = known.latest.clone();
+            let over = |target: ToolTarget, state: &ToolState| {
+                let version = now.get(&target).and_then(Option::as_ref);
+                matches!(state, ToolState::Failed { .. })
+                    && version.is_some()
+                    && version == latest.get(&target.tool)
+            };
+            known.states.retain(|target, state| !over(*target, state));
+            known.installs.retain(|(kind, place), state| match kind {
+                ToolKind::Agent { tool } => {
+                    let (tool, place) = (*tool, *place);
+                    !over(ToolTarget { tool, place }, state)
+                }
+                _ => true,
+            });
+            known.tools = tools;
+            (before, std::mem::replace(&mut known.scanned, true))
+        };
         self.publish();
+        if before == now {
+            return;
+        }
+        for (target, version) in &now {
+            let old = before.get(target).and_then(Option::as_ref);
+            // The usage checks ask the CLI for its models when they start,
+            // so the first scan has nothing to tell them.
+            let changed = scanned && version.is_some() && version.as_ref() != old;
+            if target.place != ToolPlace::Host || !changed {
+                continue;
+            }
+            let back = (version.as_ref().zip(old))
+                .is_some_and(|(version, old)| cli_versions::compare(version, old) == Some(Less));
+            if back {
+                self.hub.take_older_models(vendor_of(target.tool));
+            }
+            self.hub.send(HubCommand::CliChanged(target.tool));
+        }
+        if let Some(follower) = self.follower.get() {
+            follower.installed();
+        }
     }
 
     async fn scan_host(&self, def: &'static Def) -> Option<ToolInfo> {
@@ -431,30 +536,38 @@ impl Tools {
                 .ok()?
         };
         let version = run::read_version(def, &path).await;
-        let update = match &resolved.action {
-            // Publishing makes it allowed once you've ticked it.
+        let others = self.other_copies(def, &real).await;
+        let kind = ToolKind::Agent { tool: def.tool };
+        let layout = self.host_layout();
+        let owner = if (layout.as_ref()).is_some_and(|layout| ours(layout, &kind, &real)) {
+            ToolOwner::MaxHq
+        } else {
+            ToolOwner::User
+        };
+        let action = match resolved.action {
+            // Nothing else knows how a release MaxHQ unpacked itself got
+            // there.
+            Action::Manual { .. }
+                if (layout.as_ref()).is_some_and(|layout| unpacked(layout, &kind, &real)) =>
+            {
+                Action::Install
+            }
+            action => action,
+        };
+        let update = match &action {
+            // Publishing makes it allowed unless its mode is Off.
             Action::Run(_) => ToolUpdate::NeedsTick,
+            Action::Install => ToolUpdate::Auto,
             Action::Manual { command } => ToolUpdate::Manual {
                 command: command.clone(),
             },
             Action::Never => ToolUpdate::Never,
         };
-        lock(&self.known).host.insert(
-            def.tool,
-            HostTool {
-                path: path.clone(),
-                action: resolved.action,
-            },
-        );
-        let kind = ToolKind::Agent { tool: def.tool };
-        let owner = if self
-            .host_layout()
-            .is_some_and(|layout| ours(&layout, &kind, &real))
-        {
-            ToolOwner::MaxHq
-        } else {
-            ToolOwner::User
+        let host = HostTool {
+            path: path.clone(),
+            action,
         };
+        lock(&self.known).host.insert(def.tool, host);
         Some(ToolInfo {
             kind,
             place: ToolPlace::Host,
@@ -466,13 +579,44 @@ impl Tools {
             update,
             state: ToolState::Idle,
             previous: None,
-            others: Vec::new(),
+            others,
             checked_at: None,
         })
     }
 
-    /// Where `def`'s command is: on `PATH`, in the usual install folders,
-    /// or on Windows in the folders its own installer uses.
+    /// The copies of `def`'s command on `PATH` besides the one at `real`,
+    /// which comes first there. A link to a copy already named isn't
+    /// another.
+    async fn other_copies(&self, def: &Def, real: &Path) -> Vec<ToolCopy> {
+        let search = self.search.clone().or_else(|| std::env::var_os("PATH"));
+        let dirs: Vec<PathBuf> = std::env::split_paths(&search.unwrap_or_default()).collect();
+        let mut seen = vec![real.to_owned()];
+        let mut others = Vec::new();
+        for dir in dirs {
+            let env = which::Env::with_path(Some(dir.as_os_str()));
+            let Some(path) =
+                which::find_in(which::Rules::HOST, def.binary, &[], &env, &which::Host)
+            else {
+                continue;
+            };
+            let real = std::fs::canonicalize(&path)
+                .map(maxhq_os::path::plain)
+                .unwrap_or_else(|_| path.clone());
+            if seen.contains(&real) {
+                continue;
+            }
+            seen.push(real);
+            others.push(ToolCopy {
+                version: run::read_version(def, &path).await,
+                path: path.to_string_lossy().into_owned(),
+            });
+        }
+        others
+    }
+
+    /// Where `def`'s command is, as agents here find it: on `PATH`, in the
+    /// usual install folders, or on Windows in the folders its own
+    /// installer uses.
     fn find(&self, def: &Def) -> Option<PathBuf> {
         let name = def.binary;
         match &self.search {
@@ -483,6 +627,7 @@ impl Tools {
                 &which::Env::with_path(Some(search)),
                 &which::Host,
             ),
+            None if def.tool == Tool::Claude => crate::drive::claude::claude_here(),
             None => crate::service::find_program(name).or_else(|| {
                 let path = std::env::var_os("PATH");
                 crate::drive::programs::find(name, path.as_deref(), &[], def.cli)
@@ -490,48 +635,78 @@ impl Tools {
         }
     }
 
-    /// Whether you've ticked `tool` for MaxHQ to update on this device.
-    fn ticked(&self, tool: Tool) -> bool {
-        self.all_ticked().contains(&tool)
-    }
-
-    /// The CLIs you've ticked for MaxHQ to update on this device.
-    fn all_ticked(&self) -> Vec<Tool> {
-        match self.hub.get(&self.settings_key()) {
-            Some(Entity::DeviceSettings(settings)) => settings.tool_updates,
-            _ => Vec::new(),
+    /// How this device updates its CLIs. The store has the settings before
+    /// the hub does at start, and none updates while they can't be read.
+    fn modes(&self) -> CliUpdates {
+        match self.db.device_settings(self.hub.device().id) {
+            Ok(settings) => settings.map(|it| it.cli_updates).unwrap_or_default(),
+            Err(err) => {
+                warn!(%err, "couldn't read how this device updates its CLIs");
+                CliUpdates {
+                    claude: CliUpdateMode::Off,
+                    codex: CliUpdateMode::Off,
+                    ..CliUpdates::default()
+                }
+            }
         }
     }
 
-    fn settings_key(&self) -> EntityKey {
-        EntityKey::DeviceSettings(self.hub.device().id)
-    }
-
-    /// Publishes again whenever you tick or untick a CLI in this device's
-    /// settings, so what may update follows without a scan.
-    fn follow_ticks(self: &Arc<Self>) {
+    /// Publishes again whenever a mode changes, so what may update follows
+    /// without a scan, and looks what to install then. It looks when a
+    /// container workspace starts too, and forgets one that's gone.
+    fn follow(self: &Arc<Self>) {
         let mut deltas = self.hub.subscribe(None).deltas;
         let tools = Arc::clone(self);
         tokio::spawn(async move {
-            let key = tools.settings_key();
+            let mut running = HashSet::new();
             loop {
-                let settings = match deltas.recv().await {
-                    Ok(delta) => delta.changes.iter().any(|change| match change {
-                        Change::Upsert { value } => value.key() == key,
-                        _ => false,
-                    }),
-                    Err(RecvError::Lagged(_)) => true,
+                let changes = match deltas.recv().await {
+                    Ok(delta) => delta.changes,
+                    Err(RecvError::Lagged(_)) => {
+                        tools.modes_changed();
+                        tools.look.notify_one();
+                        continue;
+                    }
                     Err(RecvError::Closed) => return,
                 };
-                if settings && tools.all_ticked() != lock(&tools.known).ticked {
-                    tools.publish();
+                for change in changes {
+                    match change {
+                        Change::Upsert {
+                            value: Entity::DeviceSettings(settings),
+                        } if settings.device == tools.hub.device().id => tools.modes_changed(),
+                        Change::Upsert {
+                            value: Entity::Workspace(workspace),
+                        } => {
+                            if !container_runs(&workspace) {
+                                running.remove(&workspace.id);
+                            } else if running.insert(workspace.id) {
+                                tools.look.notify_one();
+                            }
+                        }
+                        Change::Remove {
+                            key: EntityKey::Workspace(workspace),
+                        } => {
+                            running.remove(&workspace);
+                            tools.forget_workspace(workspace);
+                        }
+                        _ => {}
+                    }
                 }
             }
         });
     }
 
+    /// Shows and acts on the modes when they changed.
+    fn modes_changed(&self) {
+        let modes = self.modes();
+        if modes != lock(&self.known).modes {
+            self.publish();
+            self.look.notify_one();
+        }
+    }
+
     /// Each container workspace MaxHQ made on this device, with its instance.
-    fn container_workspaces(&self) -> Vec<(maxhq_protocol::ids::WorkspaceId, String)> {
+    fn container_workspaces(&self) -> Vec<(WorkspaceId, String)> {
         self.hub
             .snapshot()
             .entities
@@ -552,7 +727,8 @@ impl Tools {
 
     /// Publishes every entry with its latest version and state.
     fn publish(&self) {
-        let ticked = self.all_ticked();
+        let modes = self.modes();
+        let ticked = modes.ticked();
         let entity = {
             let mut known = lock(&self.known);
             let mut tools: Vec<ToolInfo> = known
@@ -567,10 +743,15 @@ impl Tools {
                         return info;
                     };
                     info.latest = known.latest.get(&tool).cloned();
+                    info.checked_at = known.checked_at.filter(|_| defs::def(tool).updates());
                     let target = ToolTarget {
                         tool,
                         place: info.place,
                     };
+                    let previous = known.kept.get(&target).and_then(Kept::previous);
+                    info.previous = previous
+                        .filter(|it| info.version.as_ref() != Some(*it))
+                        .cloned();
                     if let Some(state) = known.states.get(&target) {
                         info.state = state.clone();
                     }
@@ -608,7 +789,7 @@ impl Tools {
                     });
                 }
             }
-            known.ticked = ticked;
+            known.modes = modes;
             Entity::DeviceTools(DeviceTools {
                 device: self.hub.device().id,
                 tools,
@@ -620,86 +801,6 @@ impl Tools {
     fn set_state(&self, target: ToolTarget, state: ToolState) {
         lock(&self.known).states.insert(target, state);
         self.publish();
-    }
-
-    /// Starts updating `targets`. Refuses them all when one can't be.
-    pub async fn update(self: &Arc<Self>, targets: Vec<ToolTarget>) -> ActionOutcome {
-        if targets.is_empty() {
-            return ActionOutcome::Done;
-        }
-        let mut jobs = Vec::new();
-        for target in targets {
-            let def = defs::def(target.tool);
-            match target.place {
-                ToolPlace::Host => {
-                    let host = lock(&self.known).host.get(&target.tool).cloned();
-                    let Some(host) = host else {
-                        return refused(format!("{} isn't installed on this device.", def.binary));
-                    };
-                    let command = match host.action {
-                        Action::Run(command) => command,
-                        Action::Manual { command } => {
-                            return refused(format!(
-                                "MaxHQ can't update {} here. Run `{command}` yourself.",
-                                def.binary
-                            ));
-                        }
-                        Action::Never => {
-                            return refused(format!("MaxHQ doesn't update {}.", def.binary));
-                        }
-                    };
-                    if !self.ticked(target.tool) {
-                        return refused(format!(
-                            "Tick {} in this device's settings first.",
-                            def.binary
-                        ));
-                    }
-                    jobs.push(Job::Host {
-                        target,
-                        command,
-                        path: host.path,
-                    });
-                }
-                ToolPlace::Workspace { workspace } => {
-                    if !def.updates_in_container() {
-                        return refused(format!(
-                            "{} in a workspace moves with maxd, not on its own.",
-                            def.binary
-                        ));
-                    }
-                    let Some((_, instance)) = self
-                        .container_workspaces()
-                        .into_iter()
-                        .find(|(id, _)| *id == workspace)
-                    else {
-                        return refused("That workspace isn't one MaxHQ made here.".to_owned());
-                    };
-                    if self.incus.is_none() {
-                        return refused("This device runs no container workspaces.".to_owned());
-                    }
-                    jobs.push(Job::Workspace { target, instance });
-                }
-            }
-        }
-        for job in jobs {
-            let tools = Arc::clone(self);
-            tokio::spawn(async move { tools.run_job(job).await });
-        }
-        ActionOutcome::Done
-    }
-
-    /// Looks up each CLI's latest version and what's installed, now.
-    pub async fn check_now(self: &Arc<Self>) -> ActionOutcome {
-        refused("This maxd can't check for new versions on request yet.".to_owned())
-    }
-
-    /// Starts putting `target` back on the version it had before MaxHQ last
-    /// updated it, and has automatic updates leave out the one it's on.
-    pub async fn roll_back(self: &Arc<Self>, target: ToolTarget) -> ActionOutcome {
-        refused(format!(
-            "This maxd can't roll {} back yet.",
-            defs::def(target.tool).binary
-        ))
     }
 
     /// Starts installing `kind` in `place`, at `version` or the latest. A
@@ -724,7 +825,7 @@ impl Tools {
         if kind == android::SDK {
             return self.install_android();
         }
-        let Some(def) = defs::plan(&kind, workspace) else {
+        let Some(def) = defs::plan_at(&kind, workspace, version.as_deref()) else {
             return refused("MaxHQ can't install that yet.".to_owned());
         };
         let version = version.or_else(|| defs::pin(&kind, workspace).map(str::to_owned));
@@ -962,109 +1063,29 @@ impl Tools {
             }
         }
     }
+}
 
-    async fn run_job(self: Arc<Self>, job: Job) {
-        let target = job.target();
-        let def = defs::def(target.tool);
-        self.set_state(
-            target,
-            ToolState::running(format!("Updating {}", def.binary)),
-        );
-        let result = match job {
-            Job::Host { command, path, .. } => {
-                let latest = lock(&self.known).latest.get(&target.tool).cloned();
-                let progress = {
-                    let tools = Arc::clone(&self);
-                    move |message: String| tools.set_state(target, ToolState::running(message))
-                };
-                run::update(
-                    def,
-                    &command,
-                    &path,
-                    latest.as_deref(),
-                    &self.locks,
-                    run::UPDATE_TIMEOUT,
-                    &progress,
-                )
-                .await
-                .map(drop)
-            }
-            Job::Workspace { instance, .. } => self.update_in_container(def, &instance).await,
-        };
-        match result {
-            Ok(()) => {
-                info!(tool = def.binary, "updated");
-                lock(&self.known).states.remove(&target);
-                if target.tool == Tool::Codex
-                    && target.place == ToolPlace::Host
-                    && let Some(then) = self.codex_updated.get()
-                {
-                    then();
-                }
-                self.scan().await;
-            }
-            Err(reason) => {
-                warn!(tool = def.binary, %reason, "an update failed");
-                self.set_state(target, ToolState::Failed { reason });
-            }
-        }
-    }
+/// The CLI and the place an entry is for, when it's an agent CLI's.
+fn target_of(info: &ToolInfo) -> Option<ToolTarget> {
+    let tool = info.tool()?;
+    let place = info.place;
+    Some(ToolTarget { tool, place })
+}
 
-    /// Runs the CLI's own updater in a container workspace.
-    async fn update_in_container(&self, def: &Def, instance: &str) -> Result<(), String> {
-        let incus = self.incus.clone().ok_or("No Incus here.")?;
-        let name = InstanceName::new(instance).map_err(|err| err.to_string())?;
-        let Some(args) = def.self_update else {
-            return Err(format!("{} has no updater of its own.", def.binary));
-        };
-        let exec = crate::workspace::IncusExec::new(incus, name);
-        let mut cmd = vec![
-            "env",
-            "HOME=/home/agent",
-            "PATH=/home/agent/.local/bin:/usr/local/bin:/usr/bin:/bin",
-            def.container_path,
-        ];
-        cmd.extend(args);
-        let lock_key = format!("{}-{instance}", def.binary);
-        let Some(_held) = self.locks.take(&lock_key) else {
-            return Err("An update is already running.".to_owned());
-        };
-        let run = exec.run(&cmd, def.container_user, None);
-        let output = tokio::time::timeout(run::UPDATE_TIMEOUT, run)
-            .await
-            .map_err(|_| "Update timed out.".to_owned())?
-            .map_err(|err| err.to_string())?;
-        if output.success() {
-            Ok(())
-        } else {
-            Err(run::failure_message(&run::Ran {
-                stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-                stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-                code: Some(output.status),
-                timed_out: false,
-            }))
-        }
+/// The vendor whose accounts a CLI lists models for.
+fn vendor_of(tool: Tool) -> Vendor {
+    match tool {
+        Tool::Claude => Vendor::Claude,
+        Tool::Codex => Vendor::Codex,
+        Tool::Cursor => Vendor::Cursor,
     }
 }
 
-enum Job {
-    Host {
-        target: ToolTarget,
-        command: Command,
-        path: PathBuf,
-    },
-    Workspace {
-        target: ToolTarget,
-        instance: String,
-    },
-}
-
-impl Job {
-    fn target(&self) -> ToolTarget {
-        match self {
-            Job::Host { target, .. } | Job::Workspace { target, .. } => *target,
-        }
-    }
+/// Whether `workspace` is a container MaxHQ made that runs now.
+fn container_runs(workspace: &Workspace) -> bool {
+    matches!(workspace.location, WorkspaceLocation::Container { .. })
+        && (workspace.managed.as_ref())
+            .is_some_and(|managed| managed.state == WorkspaceState::Running)
 }
 
 /// The version a container workspace's CLI reports.
@@ -1088,12 +1109,17 @@ const MAXHQ_METHOD: &str = "maxhq";
 /// ran, as its `script` or `vendor` record says.
 fn ours(layout: &install::Layout, kind: &ToolKind, real: &Path) -> bool {
     let dir = layout.dir(kind);
-    let inside = resolve::normalize(&real.to_string_lossy())
-        .starts_with(&format!("{}/", resolve::normalize(&dir)));
-    inside
+    unpacked(layout, kind, real)
         || ["script", "vendor"]
             .iter()
             .any(|record| Path::new(&dir).join(record).is_file())
+}
+
+/// True when `real` is a release MaxHQ unpacked into the tool's folder in
+/// `layout`.
+fn unpacked(layout: &install::Layout, kind: &ToolKind, real: &Path) -> bool {
+    resolve::normalize(&real.to_string_lossy())
+        .starts_with(&format!("{}/", resolve::normalize(&layout.dir(kind))))
 }
 
 /// The helpers MaxHQ installed in `layout`, as their records say, and on

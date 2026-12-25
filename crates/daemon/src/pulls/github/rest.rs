@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! Where a GitHub repository's pull requests are read from, and where a
-//! merge or an approval goes. The replies keep GitHub's REST shapes, so
+//! Where a GitHub repository's pull requests are read from, and where what
+//! you do to one goes. The replies keep GitHub's REST shapes, so
 //! what reads GitHub only fetches and caches, and GitHub's
 //! [`super::Github`] source reads these into MaxHQ's terms.
 
@@ -13,6 +13,7 @@ use maxhq_core::forge::RepoRef;
 use maxhq_protocol::pulls::{MergeMethod, NewPull};
 use serde::Deserialize;
 
+use crate::pulls::source::ReviewOf;
 use crate::secrets::{GithubError, UserToken};
 
 /// An account on GitHub.
@@ -54,6 +55,9 @@ pub struct RepoSettings {
     /// Whether a rebase merge is allowed.
     #[serde(default = "allowed")]
     pub allow_rebase_merge: bool,
+    /// Whether a PR may merge by itself, none where GitHub left it out.
+    #[serde(default)]
+    pub allow_auto_merge: Option<bool>,
     /// The branch a clone checks out.
     #[serde(default)]
     pub default_branch: Option<String>,
@@ -69,6 +73,7 @@ impl Default for RepoSettings {
             allow_merge_commit: true,
             allow_squash_merge: true,
             allow_rebase_merge: true,
+            allow_auto_merge: None,
             default_branch: None,
         }
     }
@@ -145,11 +150,43 @@ pub struct Pull {
     /// Lines removed.
     #[serde(default)]
     pub deletions: u32,
+    /// Its ID in GitHub's GraphQL API.
+    #[serde(default)]
+    pub node_id: String,
+    /// How it merges by itself, while that's on. The list leaves it out.
+    #[serde(default)]
+    pub auto_merge: Option<AutoMerging>,
+}
+
+/// A PR that merges by itself once what its branch's rules ask for is
+/// there.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+pub struct AutoMerging {
+    /// Who turned it on.
+    #[serde(default)]
+    pub enabled_by: Option<User>,
+    /// "merge", "squash" or "rebase".
+    #[serde(default)]
+    pub merge_method: Option<String>,
+}
+
+/// The app that made a check run.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+pub struct CheckApp {
+    /// Its URL name, "github-actions" for GitHub's own.
+    #[serde(default)]
+    pub slug: Option<String>,
 }
 
 /// A check run on a commit.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 pub struct CheckRun {
+    /// Its ID, which is its job's for one of GitHub Actions.
+    #[serde(default)]
+    pub id: u64,
+    /// The app that made it.
+    #[serde(default)]
+    pub app: Option<CheckApp>,
     /// Its name.
     pub name: String,
     /// "queued", "in_progress" or "completed".
@@ -190,6 +227,9 @@ pub struct Statuses {
 /// A workflow run.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 pub struct Run {
+    /// Its ID.
+    #[serde(default)]
+    pub id: u64,
     /// The workflow's name.
     pub name: Option<String>,
     /// "queued", "in_progress" or "completed".
@@ -248,6 +288,53 @@ pub struct Comment {
     pub html_url: String,
 }
 
+/// A thread on a line of a PR's diff, as GitHub's GraphQL API gives it.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Thread {
+    /// Its ID there.
+    pub id: String,
+    /// Whether it's resolved.
+    pub is_resolved: bool,
+    /// The file it's on.
+    pub path: String,
+    /// The line it's on now, none once the line is gone.
+    pub line: Option<u32>,
+    /// The line it was left on.
+    pub original_line: Option<u32>,
+    /// Its comments, oldest first.
+    pub comments: Nodes<Said>,
+}
+
+/// What a GraphQL connection holds.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct Nodes<T> {
+    /// One page of it.
+    pub nodes: Vec<T>,
+}
+
+impl<T> Default for Nodes<T> {
+    fn default() -> Self {
+        Self { nodes: Vec::new() }
+    }
+}
+
+/// A comment in a [`Thread`].
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Said {
+    /// Its ID in the REST API, which a reply goes to.
+    pub database_id: Option<u64>,
+    /// Who wrote it, none for a deleted account.
+    pub author: Option<User>,
+    /// What it says.
+    pub body: String,
+    /// When it was written, ISO 8601.
+    pub created_at: String,
+    /// Its page on GitHub.
+    pub url: String,
+}
+
 /// A file a PR changes.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 pub struct File {
@@ -263,6 +350,15 @@ pub struct File {
     pub patch: Option<String>,
 }
 
+/// What runs again on GitHub Actions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Again {
+    /// One job, with the jobs that wait on it.
+    Job(u64),
+    /// Every failed job of a workflow run.
+    FailedOf(u64),
+}
+
 /// How fast a repository may be read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Pacing {
@@ -276,8 +372,8 @@ pub struct Pacing {
     pub resets_in: Option<Duration>,
 }
 
-/// Where GitHub's pull requests are read from, and where merges and
-/// approvals go. Reads go through a cache, so asking twice in a row costs
+/// Where GitHub's pull requests are read from, and where what you do to
+/// one goes. Reads go through a cache, so asking twice in a row costs
 /// at most a request GitHub doesn't count.
 pub trait GithubPulls: Send + Sync {
     /// The repository's open PRs, one page.
@@ -354,14 +450,66 @@ pub trait GithubPulls: Send + Sync {
         sha: &'a str,
     ) -> BoxFuture<'a, Result<(), GithubError>>;
 
-    /// Approves a PR as you, at `sha`.
-    fn approve<'a>(
+    /// Reviews a PR as you, at `sha`.
+    fn review<'a>(
         &'a self,
         user: &'a UserToken,
         repo: &'a RepoRef,
         number: u64,
+        review: ReviewOf<'a>,
         sha: &'a str,
     ) -> BoxFuture<'a, Result<(), GithubError>>;
+
+    /// Runs failed jobs again as you.
+    fn rerun<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        again: Again,
+    ) -> BoxFuture<'a, Result<(), GithubError>>;
+
+    /// Has the PR with GraphQL ID `node` merge by itself, only while its
+    /// head is still at `sha`, or stops that with no `method`, as you.
+    fn auto_merge<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        node: &'a str,
+        method: Option<MergeMethod>,
+        sha: &'a str,
+    ) -> BoxFuture<'a, Result<(), GithubError>>;
+
+    /// The threads on a PR's lines, one page.
+    fn threads<'a>(
+        &'a self,
+        repo: &'a RepoRef,
+        number: u64,
+    ) -> BoxFuture<'a, Result<Vec<Thread>, GithubError>>;
+
+    /// Comments on a PR as you: a reply to the line comment `reply_to`, or
+    /// a comment on its conversation.
+    fn comment<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        number: u64,
+        reply_to: Option<u64>,
+        body: &'a str,
+    ) -> BoxFuture<'a, Result<(), GithubError>>;
+
+    /// Marks the thread with GraphQL ID `thread` resolved as you, or opens
+    /// it again.
+    fn resolve<'a>(
+        &'a self,
+        user: &'a UserToken,
+        repo: &'a RepoRef,
+        thread: &'a str,
+        resolved: bool,
+    ) -> BoxFuture<'a, Result<(), GithubError>>;
+
+    /// Whether the App may run the repository's jobs again, none while
+    /// this device doesn't know what the App was granted.
+    fn may_rerun(&self, repo: &RepoRef) -> Option<bool>;
 
     /// The repository as your sign-in sees it, asked anew.
     fn your_repo<'a>(

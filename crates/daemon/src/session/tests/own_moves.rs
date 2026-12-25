@@ -8,7 +8,6 @@
 use maxhq_protocol::agents::{AgentAt, MoveLimits, MoveRight, MoveShort};
 use maxhq_protocol::model::{Account, Tool};
 use maxhq_protocol::processes::AgentWait;
-use maxhq_protocol::state::{DeviceTools, ToolInfo, ToolKind, ToolOwner, ToolPlace, ToolUpdate};
 use maxhq_protocol::tasks::TaskTarget;
 use maxhq_protocol::timeline::{MoveAsk, NoticeLevel, Question};
 use maxhq_protocol::work::WorkStays;
@@ -61,24 +60,7 @@ impl Harness {
 
     /// Lists Claude's CLI as installed at `version`, or as not installed.
     pub(super) fn cli(&mut self, version: Option<&str>) {
-        let found = version.map(|version| ToolInfo {
-            kind: ToolKind::Agent { tool: Tool::Claude },
-            place: ToolPlace::Host,
-            path: Some("/usr/local/bin/claude".into()),
-            version: Some(version.into()),
-            latest: None,
-            owner: ToolOwner::User,
-            method: "native".into(),
-            update: ToolUpdate::Never,
-            state: maxhq_protocol::state::ToolState::Idle,
-            previous: None,
-            others: Vec::new(),
-            checked_at: None,
-        });
-        self.keep(Entity::DeviceTools(DeviceTools {
-            device: self.host.id,
-            tools: found.into_iter().collect(),
-        }));
+        self.installs(Tool::Claude, version);
     }
 
     /// Has its Claude account signed in.

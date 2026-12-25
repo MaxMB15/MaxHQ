@@ -76,6 +76,8 @@ export type ChangesState = {
 	readonly patchError: string | null;
 	/** The files folded to their names. */
 	readonly folded: ReadonlySet<string>;
+	/** Whether the patches leave out lines that differ only in whitespace. */
+	readonly ignoreSpace: boolean;
 };
 
 /** Asks the agent's device, and gives null when its maxd is too old. */
@@ -101,6 +103,8 @@ export type ChangesReader = {
 	readonly want: (paths: readonly string[]) => void;
 	/** Reads every file's patch while it's on, after the ones the view needs, for find. */
 	readonly wantAll: (on: boolean) => void;
+	/** Leaves whitespace out of the patches, or puts it back, and reads them again. */
+	readonly ignoreSpace: (on: boolean) => void;
 	/** Folds a file, or unfolds it. */
 	readonly fold: (path: string, folded: boolean) => void;
 	/** Stops, and drops any answer still to come. */
@@ -116,6 +120,8 @@ export const sameOf = (a: ChangesOf | null, b: ChangesOf | null): boolean => {
 			return b.kind === "uncommitted";
 		case "branch":
 			return b.kind === "branch" && a.base === b.base;
+		case "commit":
+			return b.kind === "commit" && a.id === b.id;
 	}
 };
 
@@ -224,6 +230,7 @@ export const openChanges = (
 		patches: new Map(),
 		patchError: null,
 		folded: new Set(),
+		ignoreSpace: false,
 	}));
 	let closed = false;
 	// Goes up with each read of the list that replaces the one before, so an
@@ -278,8 +285,13 @@ export const openChanges = (
 		const { shown, shownOf, patches } = store.getState();
 		const before = shown?.kind === "files" ? shown.changes : null;
 		const changes = reusing(before, read.changes);
-		// Another comparison's patches aren't an older version of these.
-		const other = !sameOf(shownOf, of) && before?.against !== changes.against;
+		// Another comparison's patches aren't an older version of these. A
+		// commit's never are, even when both sides start from the same one.
+		const other =
+			!sameOf(shownOf, of) &&
+			(of.kind === "commit" ||
+				shownOf?.kind === "commit" ||
+				before?.against !== changes.against);
 		return {
 			...ok,
 			shown: { kind: "files", changes },
@@ -289,7 +301,7 @@ export const openChanges = (
 	};
 
 	const pump = () => {
-		const { of, shownOf, shown, patches, patchError } = store.getState();
+		const { of, shownOf, shown, patches, patchError, ignoreSpace } = store.getState();
 		if (closed || readingPatches || patchError !== null) return;
 		if (shown?.kind !== "files" || !sameOf(of, shownOf)) return;
 		const { changes } = shown;
@@ -303,10 +315,16 @@ export const openChanges = (
 			readingPatches = false;
 			if (closed) return;
 			// Patches of a comparison you left would only be dropped again.
-			if (sameOf(store.getState().of, of)) store.setState(state);
+			const now = store.getState();
+			if (sameOf(now.of, of) && now.ignoreSpace === ignoreSpace) store.setState(state);
 			pump();
 		};
-		ask({ of, part: { kind: "patches", paths }, trusted: trust.read() }).then(
+		ask({
+			of,
+			part: { kind: "patches", paths },
+			trusted: trust.read(),
+			...(ignoreSpace ? { ignore_space: true } : {}),
+		}).then(
 			(read) => {
 				if (read === null) return done({ shown: { kind: "too_old" } });
 				if (read.kind === "needs_trust" || read.kind === "no_checkout")
@@ -371,6 +389,11 @@ export const openChanges = (
 		},
 		wantAll: (on) => {
 			everything = on;
+			pump();
+		},
+		ignoreSpace: (on) => {
+			if (closed || store.getState().ignoreSpace === on) return;
+			store.setState({ ignoreSpace: on, patches: new Map(), patchError: null });
 			pump();
 		},
 		fold: (path, fold) => {

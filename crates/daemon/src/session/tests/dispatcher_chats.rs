@@ -34,6 +34,7 @@ impl Harness {
             account,
             new,
             refs: Vec::new(),
+            attachments: Vec::new(),
         })
         .await
     }

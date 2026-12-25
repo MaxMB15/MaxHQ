@@ -399,14 +399,45 @@ pub async fn remove(
     if let Err(err) = db.put_worktree(path, &record) {
         return Removed::Kept(format!("MaxHQ couldn't note that it goes: {err}."));
     }
+    let removed = take_away(&record.repo, path).await;
+    if removed == Removed::Gone
+        && let Some(project) = path.parent()
+    {
+        // It only goes when it's empty.
+        let _ = std::fs::remove_dir(project);
+    }
+    removed
+}
+
+/// Whether something is at `path`. Not being allowed to look isn't a no.
+pub(crate) fn there(path: &Path) -> io::Result<bool> {
+    match path.symlink_metadata() {
+        Ok(_) => Ok(true),
+        Err(err) => match err.kind() {
+            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => Ok(false),
+            _ => Err(err),
+        },
+    }
+}
+
+/// Has git take the worktree at `path` of the repository at `repo` away.
+/// The caller made sure nothing in it would be lost. Without --force, git
+/// looks for changes once more and refuses.
+pub(crate) async fn take_away(repo: &Path, path: &Path) -> Removed {
+    // Below, a folder with no `.git` is what git left of a worktree. One that
+    // has none now is something else that was put there.
+    if path.exists() && !path.join(".git").exists() {
+        return Removed::Kept("Something else is in its folder now.".to_owned());
+    }
+    let top = path.to_owned();
+    // Skills are kept in folders that are read-only.
+    let _ = blocking(move || Dir::open(&top).map(|top| open_up(&top))).await;
     let args = ["worktree".as_ref(), "remove".as_ref(), path.as_os_str()];
-    let git = ours(&record.repo);
-    // Without --force, git looks for changes once more and refuses.
-    let removed = within(git.run(args)).await;
+    let removed = within(ours(repo).run(args)).await;
     if let Err(reason) = removed {
         // Git takes its own note of a worktree away even when a file in it
         // wouldn't go. What's left then was saved, as the checks found.
-        if path.join(".git").exists() {
+        if !matches!(there(&path.join(".git")), Ok(false)) {
             return Removed::Kept(format!("{}.", reason.trim_end_matches('.')));
         }
         let rest = path.to_owned();
@@ -416,10 +447,6 @@ pub async fn remove(
             let why = why.err().unwrap_or(reason);
             return Removed::Kept(format!("Some of it couldn't be removed: {why}."));
         }
-    }
-    if let Some(project) = path.parent() {
-        // It only goes when it's empty.
-        let _ = std::fs::remove_dir(project);
     }
     Removed::Gone
 }
@@ -643,8 +670,7 @@ fn copy_one(from: &Path, to: &Path, path: &str) -> io::Result<Option<String>> {
 }
 
 /// Why a worktree git calls clean still holds something to keep, or none.
-/// It also makes every folder in it one that can be emptied, since skills
-/// are kept in folders that are read-only. It blocks.
+/// It blocks.
 fn left_by_git(path: &Path, copied: &[Copied]) -> Option<String> {
     let top = match Dir::open(path) {
         Ok(top) => top,
@@ -662,7 +688,6 @@ fn left_by_git(path: &Path, copied: &[Copied]) -> Option<String> {
     if proposals.is_ok_and(|names| !names.is_empty()) {
         return Some("It has skill proposals you haven't answered.".to_owned());
     }
-    open_up(&top);
     None
 }
 
@@ -753,7 +778,7 @@ fn remove_tree(path: &Path) -> io::Result<()> {
 }
 
 /// Git on this device, in the checkout at `repo`.
-fn ours(repo: &Path) -> Git<'_> {
+pub(crate) fn ours(repo: &Path) -> Git<'_> {
     Git {
         repo,
         user: None,
@@ -762,7 +787,7 @@ fn ours(repo: &Path) -> Git<'_> {
 }
 
 /// What `work` gives, or an error once it took too long.
-async fn within<T>(work: impl Future<Output = Result<T, String>>) -> Result<T, String> {
+pub(crate) async fn within<T>(work: impl Future<Output = Result<T, String>>) -> Result<T, String> {
     tokio::time::timeout(GIT_TIMEOUT, work)
         .await
         .unwrap_or_else(|_| Err("git took too long".to_owned()))

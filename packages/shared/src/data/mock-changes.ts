@@ -6,8 +6,8 @@
 // Every agent shows the same checkout, but one whose checkout also has a
 // long file with wide lines, and one whose repository names git settings
 // you have to agree to first. The branch comparison adds a file the branch
-// committed before. A commit and a push you make show in it as they would
-// in a real one.
+// committed before, which one of the branch's commits shows by itself. A
+// commit and a push you make show in it as they would in a real one.
 
 import type {
 	AgentId,
@@ -184,11 +184,46 @@ const longSeed = (): Seed => {
 
 const LONG_SEEDS: readonly Seed[] = [...SEEDS, longSeed()];
 
-const patchOf = (seed: Seed): ChangedPatch => {
+const MINUTE = 60_000;
+
+/** The sample branch's commits, the last one first. */
+const COMMITS = [
+	{ id: "9f1c2d7a0b3e4f5061728394a5b6c7d8e9f00112", title: "Draw from the kept answer" },
+	{ id: "1d2c3b4a5f6e7d8c9b0a1f2e3d4c5b6a79880011", title: "Give the meter a view of its own" },
+	{ id: "5a4b3c2d1e0f9a8b7c6d5e4f30211203f4e5d6c7", title: "Poll each login on a timer" },
+];
+
+// The lines of a hunk without the pairs that differ only in whitespace, as
+// git leaves them out: the new line stays, and counts as unchanged.
+const withoutSpace = (body: string): string => {
+	const lines = body.split("\n");
+	const bare = (line: string) => line.slice(1).replace(/\s+/g, "");
+	const gone = new Set<number>();
+	return lines
+		.map((line, i) => {
+			if (!line.startsWith("+") || line.startsWith("+++")) return line;
+			const pair = lines.findIndex(
+				(one, j) =>
+					!gone.has(j) &&
+					one.startsWith("-") &&
+					!one.startsWith("---") &&
+					Math.abs(i - j) < 8 &&
+					bare(one) === bare(line)
+			);
+			if (pair < 0) return line;
+			gone.add(pair);
+			return ` ${line.slice(1)}`;
+		})
+		.filter((_, i) => !gone.has(i))
+		.join("\n");
+};
+
+const patchOf = (seed: Seed, ignoreSpace: boolean): ChangedPatch => {
 	const { path, from } = seed.file;
 	if (seed.body === null) return { path, patch: null, missing: "binary" };
 	const header = `diff --git a/${from ?? path} b/${path}`;
-	return { path, patch: `${header}\n${seed.body}\n`, missing: null };
+	const body = ignoreSpace ? withoutSpace(seed.body) : seed.body;
+	return { path, patch: `${header}\n${body}\n`, missing: null };
 };
 
 /** What the git commands you ran left of a sample checkout's work. */
@@ -230,15 +265,22 @@ export const readMockChanges = (
 	if (agent === UNTRUSTED_AGENT && ask.trusted !== UNTRUSTED.token)
 		return { kind: "needs_trust", ...UNTRUSTED };
 	const branch = ask.of.kind === "branch";
-	const seeds = (agent === LONG_CHANGES_AGENT ? LONG_SEEDS : SEEDS).filter(
-		(seed) => branch || (!seed.committed && loose(seed.file.path))
+	const commit = ask.of.kind === "commit" ? ask.of.id : null;
+	// The last commit has the file the branch committed, and the others the
+	// removed one, so picking another shows other files.
+	const inCommit = (seed: Seed) =>
+		commit === COMMITS[0]!.id ? seed.committed === true : seed.file.status === "removed";
+	const seeds = (agent === LONG_CHANGES_AGENT ? LONG_SEEDS : SEEDS).filter((seed) =>
+		commit !== null ? inCommit(seed) : branch || (!seed.committed && loose(seed.file.path))
 	);
 	if (ask.part.kind === "patches") {
 		return {
 			kind: "patches",
 			patches: ask.part.paths.map(({ path }) => {
 				const seed = seeds.find((one) => one.file.path === path);
-				return seed ? patchOf(seed) : { path, patch: null, missing: "same" };
+				return seed
+					? patchOf(seed, ask.ignore_space === true)
+					: { path, patch: null, missing: "same" };
 			}),
 		};
 	}
@@ -263,6 +305,7 @@ export const readMockChanges = (
 			files_total: files.length,
 			additions: files.reduce((sum, one) => sum + one.additions, 0),
 			deletions: files.reduce((sum, one) => sum + one.deletions, 0),
+			commits: COMMITS.map((one, n) => ({ ...one, at: Date.now() - (n * 50 + 20) * MINUTE })),
 		},
 	};
 };

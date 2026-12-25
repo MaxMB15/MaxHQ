@@ -11,6 +11,7 @@ import { useServices, useViewOf } from "@/app/services";
 import { TestMachines } from "@/test-hosts/device-test-hosts";
 
 import type { DeviceId } from "@maxhq/shared/bindings";
+import { filledCleanUp } from "@maxhq/shared/clean-up/settings";
 import { filledContainerTokens } from "@maxhq/shared/forge/container-tokens";
 import { filledGitlabSettings, runsGitlabEvents } from "@maxhq/shared/forge/gitlab-settings";
 import type { DeviceCardId } from "@maxhq/shared/guide/settings-link";
@@ -24,6 +25,7 @@ import { savePart, useDeviceSave } from "@maxhq/shared/settings/use-device-save"
 import { deviceLive } from "@maxhq/shared/test-hosts/place";
 import type { EntityKind, ViewState } from "@maxhq/shared/view/replica";
 
+import { CleanUpCard } from "./clean-up";
 import { CardScope, Section } from "./controls";
 import type { DeviceCardProps } from "./device/card";
 import { deviceCards } from "./device/cards";
@@ -115,6 +117,15 @@ export const DeviceSettings = ({
 					shown={filledWorktreeSettings(saver.shown.worktrees)}
 					why={why.worktrees}
 					saver={savePart(saver, "worktrees")}
+				/>
+			) : null}
+			{shows("clean-up") ? (
+				<CleanUpCard
+					device={device}
+					name={name}
+					shown={filledCleanUp(saver.shown.clean_up)}
+					why={why.cleanUp}
+					saver={savePart(saver, "clean_up")}
 				/>
 			) : null}
 			{shows("saved-files") ? (

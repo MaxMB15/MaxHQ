@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// What an agent's box holds besides its text: the files staged for it, a
-// pick from the paperclip on its way, and the pull requests and issues its
-// `#123`s show as. They stay with the
+// What an agent's box holds besides its text: the files staged for it and
+// the pull requests and issues its `#123`s show as. They stay with the
 // agent while the app runs, as its draft does, so leaving the agent and
 // coming back finds its files still ready. An agent that moved to another
 // device starts its files afresh there, and a deleted agent's box goes.
@@ -15,13 +14,12 @@ import type { DataSource } from "@maxhq/shared/data/source";
 import { createGitPills, gitFinder, type GitPillsStore } from "@maxhq/shared/pills/git-pills";
 import type { ViewStore } from "@maxhq/shared/view/store";
 
-import { createPicking, type Picking } from "./picking";
+import { pickingOf } from "./picking";
 
-/** An agent's staged files, its pick under way, and its pull requests and issues. */
+/** An agent's staged files and its pull requests and issues. */
 export type Box = {
 	readonly device: DeviceId;
 	readonly staging: Staging;
-	readonly picking: Picking;
 	readonly gitPills: GitPillsStore;
 };
 
@@ -39,7 +37,6 @@ export const boxOf = (source: DataSource, agent: AgentId, device: DeviceId): Box
 	const box: Box = {
 		device,
 		staging: createStaging(source, device, agent),
-		picking: createPicking(),
 		gitPills: known?.gitPills ?? createGitPills(gitFinder(source, agent)),
 	};
 	mine.set(agent, box);
@@ -58,7 +55,7 @@ export const dropGoneBoxes = (view: ViewStore, source: DataSource): (() => void)
 			const box = mine.get(agent);
 			if (!box) continue;
 			box.staging.getState().clear();
-			box.picking.getState().stop();
+			pickingOf(box.staging).getState().stop();
 			box.gitPills.getState().dispose();
 			mine.delete(agent);
 		}

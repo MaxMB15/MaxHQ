@@ -8,7 +8,7 @@
 // leave the device: all an app learns is what they take. A `maxd` from
 // before this saves none.
 
-import { formatBytes } from "../agent-view/format";
+import { formatSize } from "../agent-view/format";
 import {
 	type DeviceId,
 	type ProjectId,
@@ -17,7 +17,7 @@ import {
 	type SavedFilesSettings,
 	type SavedSpace,
 } from "../bindings";
-import { formatNumber, t } from "../i18n";
+import { t } from "../i18n";
 import { wordingFor } from "../lib/os";
 import type { Option } from "../new-agent/spec";
 import { plural } from "../status/format";
@@ -143,12 +143,7 @@ export const savedFilesRows = (shown: SavedFiles): readonly SavedFilesRow[] => [
 /** What the saved files take, in words. */
 export const savedSpaceText = ({ bytes, agents }: SavedSpace): string => {
 	if (bytes === 0) return t("Nothing is saved.");
-	const size =
-		bytes < 1_000_000_000
-			? formatBytes(bytes)
-			: t("{{value1}} GB", {
-					value1: formatNumber(bytes / 1_000_000_000, { maximumFractionDigits: 1 }),
-				});
+	const size = formatSize(bytes);
 	// A first save that's under way has no agent yet.
 	return agents === 0
 		? size

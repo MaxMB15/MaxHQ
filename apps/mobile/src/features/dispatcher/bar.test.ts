@@ -12,6 +12,7 @@ import {
 	createDispatchFlow,
 	dismiss,
 	setDraft,
+	setLoose,
 	startOver,
 } from "@maxhq/shared/dispatch/flow";
 import { resultRows } from "@maxhq/shared/dispatch/plan";
@@ -94,6 +95,10 @@ describe("the bar", () => {
 		expect(idle.reach.account?.id).toBe(CLAUDE);
 		setDraft(flow, REQUEST);
 		expect((await bar(ALWAYS)).canSend).toBe(true);
+		// A photo with no words is a request too, and keeps the bar shown.
+		setDraft(flow, "");
+		setLoose(flow, ["photo-1"]);
+		expect(await bar(IN_USE)).toMatchObject({ shows: "bar", canSend: true });
 	});
 
 	it("runs as the account you picked while the Mac has it", async () => {

@@ -3,14 +3,17 @@
 
 //! Runs a program for what it prints, with a limit on how much it may
 //! print and how long it may take. `maxd` reads repositories agents work
-//! in, so a program that hangs or never stops printing has to end.
+//! in, so a program that hangs or never stops printing has to end. A call
+//! to the system can hang too, and [`Calls`] stops waiting for one.
 
+use std::collections::HashMap;
 use std::fs::File;
+use std::hash::Hash;
 use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use maxhq_os::proc::{self, Group, GroupExt, Stop};
 use thiserror::Error;
@@ -189,6 +192,66 @@ fn finish(mut running: Running, limit: usize, until: Instant) -> Result<Ran, Run
     })
 }
 
+/// Why [`Calls::call`] has no answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Late {
+    /// The call took too long. This is the time to log it, once.
+    Now,
+    /// An earlier one with this key took too long and still hasn't come
+    /// back, so no other was made.
+    Still,
+}
+
+/// Calls that ask the system something and can hang, as one about a file
+/// on a dead network mount does. Nothing can stop such a call, so each runs
+/// on a thread of its own, and a poll that made one goes on without it.
+/// Until it comes back, no other is made with the same key, so a mount that
+/// stays dead costs one thread for each key.
+#[derive(Debug)]
+pub struct Calls<K, T> {
+    late: HashMap<K, Receiver<T>>,
+}
+
+impl<K, T> Default for Calls<K, T> {
+    fn default() -> Self {
+        Self {
+            late: HashMap::new(),
+        }
+    }
+}
+
+impl<K: Eq + Hash, T: Send + 'static> Calls<K, T> {
+    /// What `ask` answers `within` this long. An answer that comes later
+    /// is dropped, since it's old by then.
+    pub fn call(
+        &mut self,
+        key: K,
+        within: Duration,
+        ask: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T, Late> {
+        if let Some(late) = self.late.get(&key) {
+            if matches!(late.try_recv(), Err(TryRecvError::Empty)) {
+                return Err(Late::Still);
+            }
+            self.late.remove(&key);
+        }
+        let (tx, answer) = mpsc::sync_channel(1);
+        thread::spawn(move || {
+            let _ = tx.send(ask());
+        });
+        answer.recv_timeout(within).map_err(|_| {
+            self.late.insert(key, answer);
+            Late::Now
+        })
+    }
+
+    /// Forgets the calls whose key `keep` turns down, as for a process that
+    /// ended.
+    pub fn retain(&mut self, mut keep: impl FnMut(&K) -> bool) {
+        self.late.retain(|key, _| keep(key));
+    }
+}
+
 fn left(until: Instant) -> std::time::Duration {
     until.saturating_duration_since(Instant::now())
 }
@@ -205,6 +268,46 @@ fn reading(from: Option<impl Read + Send + 'static>, limit: u64) -> Receiver<Vec
         let _ = tx.send(out);
     });
     rx
+}
+
+#[cfg(test)]
+mod calls_tests {
+    use super::*;
+
+    const SHORT: Duration = Duration::from_millis(30);
+    const LONG: Duration = Duration::from_secs(20);
+
+    #[test]
+    fn a_call_that_hangs_is_left_alone_until_it_comes_back() {
+        let mut calls = Calls::default();
+        let (hang_up, hung) = mpsc::channel::<()>();
+        let stuck = calls.call(1, SHORT, move || {
+            let _ = hung.recv();
+            "old"
+        });
+        assert_eq!(stuck, Err(Late::Now));
+        assert_eq!(calls.call(1, LONG, || "again"), Err(Late::Still));
+        assert_eq!(calls.call(2, LONG, || "other"), Ok("other"));
+        hang_up.send(()).unwrap();
+        let until = Instant::now() + LONG;
+        let answer = loop {
+            match calls.call(1, LONG, || "new") {
+                Err(Late::Still) if Instant::now() < until => thread::sleep(SHORT),
+                answer => break answer,
+            }
+        };
+        assert_eq!(answer, Ok("new"), "the late answer is dropped");
+    }
+
+    #[test]
+    fn a_key_that_went_is_forgotten() {
+        let mut calls = Calls::default();
+        let (_hang_up, hung) = mpsc::channel::<()>();
+        let stuck = calls.call(1, SHORT, move || hung.recv().is_ok());
+        assert_eq!(stuck, Err(Late::Now));
+        calls.retain(|key| *key != 1);
+        assert_eq!(calls.call(1, LONG, || true), Ok(true));
+    }
 }
 
 // The tests run a shell, which only Unix always has.

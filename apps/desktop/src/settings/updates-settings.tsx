@@ -4,8 +4,11 @@
 // The Updates page: this app's version and where its update stands, the
 // switch that lets it look for a newer one on its own, and Check now. A
 // copy that doesn't update itself, such as one built from source or run
-// from its disk image, says why here. The switch is kept on this Mac.
+// from its disk image, says why here. The switch is kept on this Mac. The
+// last row leads to the agent CLIs on every device, which people look for
+// under updates too.
 
+import { useServices, useView } from "@/app/services";
 import { Switch } from "@/components/ui/switch";
 import { OutLink } from "@/components/out-link";
 import {
@@ -17,9 +20,11 @@ import {
 	updateNow,
 	useUpdates,
 } from "@/updates/store";
+import { CLI_WORDS, clisLine } from "@maxhq/shared/fleet/clis";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
 import { PRIMARY, Row, SECONDARY, Section, StatusNote } from "./controls";
+import { showPlace } from "./store";
 
 /** The page's headings and labels, for the settings search. */
 export const UPDATES_TERMS: readonly string[] = [
@@ -27,7 +32,27 @@ export const UPDATES_TERMS: readonly string[] = [
 	"Check now",
 	"Update now",
 	"Version",
+	"Agent CLIs",
 ];
+
+/** How the CLIs on every device stand, and the way to their page. */
+const ClisRow = () => {
+	useI18n();
+	const services = useServices();
+	const line = useView((s) => clisLine(s.view));
+	return (
+		<Row title={CLI_WORDS.title} sub={line}>
+			<button
+				type="button"
+				className={SECONDARY}
+				aria-label={translate("Show Agent CLIs")}
+				onClick={() => showPlace(services, { kind: "clis" })}
+			>
+				{translate("Show")}
+			</button>
+		</Row>
+	);
+};
 
 /** The Updates page. */
 export const UpdatesSettingsPage = () => {
@@ -96,6 +121,7 @@ export const UpdatesSettingsPage = () => {
 					onCheckedChange={(on) => void setAutoCheck(on)}
 				/>
 			</Row>
+			<ClisRow />
 		</Section>
 	);
 };

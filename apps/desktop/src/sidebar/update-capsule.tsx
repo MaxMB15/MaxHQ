@@ -7,7 +7,9 @@
 // link at its end, and the popover that lists this app and each device with
 // its step. Before a run it offers the plan, and MaxHQ's app slot says where
 // its build came from. A plan that would send a maxd no release signed asks
-// first, and a device too old to check signatures says so.
+// first, and a device too old to check signatures says so. The CLIs MaxHQ
+// can't update count too, with the command to run, and once only those are
+// left, Hide puts the capsule away until a newer version is out.
 
 import { t, useI18n } from "@maxhq/shared/i18n";
 
@@ -17,11 +19,14 @@ import { useStore } from "zustand";
 
 import { type Services, useServices, useSteadyView } from "@/app/services";
 import { requestConfirm } from "@/components/confirm";
+import { CopyButton } from "@/components/copy-button";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { openSettings } from "@/settings/store";
 import type { AppInfo } from "@maxhq/shared/fleet/wire";
 import {
+	type ByHandCli,
 	describeRunDevice,
 	describeUpdateCapsule,
 	isActive,
@@ -33,6 +38,7 @@ import {
 import { useNow } from "@maxhq/shared/lib/clock";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
+import { hideClis, useHiddenClis } from "./hidden-clis";
 import { dismissRun, retryFailed, startUpdate, updateRunOf } from "./update-run";
 
 const PILL =
@@ -86,35 +92,66 @@ export const confirmAndStart = async (
 	startUpdate(services, plan, now, plan.unsigned);
 };
 
+/** A CLI you update yourself: where it is, the version that's out and how to get it. */
+const ByHandLine = ({ cli }: { cli: ByHandCli }) => {
+	const { t } = useI18n();
+	return (
+		<li className="flex min-w-0 flex-col gap-0.5">
+			<span className="flex items-baseline justify-between gap-3">
+				<span className="truncate">
+					{t("{{cli}} on {{device}}", { cli: cli.label, device: cli.where })}
+				</span>
+				<span className="shrink-0 text-muted-foreground">{cli.latest}</span>
+			</span>
+			{cli.command ? (
+				<span className="flex items-center gap-1.5 text-muted-foreground">
+					<code className="selectable min-w-0 font-mono text-[11px] break-all">
+						{cli.command}
+					</code>
+					<CopyButton text={cli.command} />
+				</span>
+			) : (
+				<span className="text-muted-foreground">
+					{t("Let MaxHQ update it under Agent CLIs.")}
+				</span>
+			)}
+		</li>
+	);
+};
+
 const Plan = ({
-	summary,
-	rows,
+	plan,
 	info,
 	onStart,
 }: {
-	summary: string;
-	rows: readonly PlanRow[];
+	plan: UpdatePlan & { readonly summary: string };
 	info: AppInfo | null | undefined;
 	onStart: () => void;
 }) => {
 	const { t } = useI18n();
+	const services = useServices();
+	const { summary, rows, byHand } = plan;
+	const hide = () => hideClis(services, byHand);
 	return (
 		<Popover>
 			<div className={PILL}>
 				<PopoverTrigger
 					render={<button type="button" aria-label={summary} className={TRIGGER} />}
 				/>
-				<span className="pointer-events-none relative min-w-0 flex-1 truncate pl-3">
+				<span
+					title={summary}
+					className="pointer-events-none relative min-w-0 flex-1 truncate pl-3"
+				>
 					{summary}
 				</span>
-				<button type="button" className={LINK} onClick={onStart}>
-					{t("Update everything")}
+				<button type="button" className={LINK} onClick={rows.length > 0 ? onStart : hide}>
+					{rows.length > 0 ? t("Update everything") : t("Hide")}
 				</button>
 			</div>
-			<PopoverPopup side="top" align="start" className="w-64 p-3">
+			<PopoverPopup side="top" align="start" className="w-72 p-3">
 				<div className="flex flex-col gap-1.5 text-xs">
 					<PopoverTitle className="text-xs">{summary}</PopoverTitle>
-					<AppLine info={info} />
+					{rows.length > 0 ? <AppLine info={info} /> : null}
 					{rows.map((row) => (
 						<div key={row.device} className="flex min-w-0 flex-col">
 							<div className="flex items-center justify-between gap-3">
@@ -136,10 +173,35 @@ const Plan = ({
 							) : null}
 						</div>
 					))}
-					<div className="mt-1 flex justify-end">
-						<Button size="sm" onClick={onStart}>
-							{t("Update everything")}
+					{byHand.length > 0 ? (
+						<>
+							<p className={cn("text-muted-foreground", rows.length > 0 && "mt-1.5")}>
+								{t("MaxHQ can't update these:")}
+							</p>
+							<ul className="flex flex-col gap-1.5">
+								{byHand.map((cli) => (
+									<ByHandLine key={cli.key} cli={cli} />
+								))}
+							</ul>
+						</>
+					) : null}
+					<div className="mt-1 flex justify-end gap-1">
+						<Button
+							size="sm"
+							className="mr-auto"
+							onClick={() => openSettings(services, { kind: "clis" })}
+						>
+							{t("Agent CLIs")}
 						</Button>
+						{rows.length > 0 ? (
+							<Button size="sm" onClick={onStart}>
+								{t("Update everything")}
+							</Button>
+						) : (
+							<Button size="sm" onClick={hide}>
+								{t("Hide until a newer version")}
+							</Button>
+						)}
 					</div>
 				</div>
 			</PopoverPopup>
@@ -264,9 +326,10 @@ const useAppInfo = (): AppInfo | null | undefined => {
 /** What Update everything would do now. Its summary is null when nothing is behind. */
 export const useUpdatePlan = (view: ViewState): UpdatePlan => {
 	const info = useAppInfo();
+	const hidden = useHiddenClis(useServices());
 	return useMemo(
-		() => planUpdate(view, info?.bundled ?? null, info?.version ?? null),
-		[view, info]
+		() => planUpdate(view, info?.bundled ?? null, info?.version ?? null, hidden),
+		[view, info, hidden]
 	);
 };
 
@@ -295,11 +358,11 @@ export const UpdateCapsule = () => {
 			/>
 		);
 	}
-	if (plan.summary === null) return null;
+	const { summary } = plan;
+	if (summary === null) return null;
 	return (
 		<Plan
-			summary={plan.summary}
-			rows={plan.rows}
+			plan={{ ...plan, summary }}
 			info={info}
 			onStart={() => void confirmAndStart(services, plan, now)}
 		/>

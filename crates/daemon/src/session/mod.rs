@@ -18,6 +18,7 @@ mod agent_limits;
 mod agent_tools;
 pub mod attach;
 mod children;
+mod clis;
 pub mod clock;
 mod command_rules;
 mod commands;
@@ -26,6 +27,7 @@ mod conversations;
 pub mod dispatcher;
 mod dispatcher_admin;
 mod dispatcher_chats;
+mod dispatcher_files;
 mod dispatcher_guide;
 mod drivers;
 mod finds;
@@ -52,6 +54,7 @@ mod move_tool;
 mod move_via_home;
 mod move_work;
 mod moved;
+mod new_repos;
 mod note_tools;
 mod owner_words;
 mod pace;
@@ -108,7 +111,7 @@ use maxhq_protocol::ids::{
 use maxhq_protocol::message::{ActionOutcome, AgentSpec, ClientMessage, SendMode, ServerMessage};
 use maxhq_protocol::model::{
     Activity, Agent, AgentLink, AgentPermission, Control, DeviceSettings, LoginKind, ModelChoice,
-    PermissionMode, Vendor,
+    PermissionMode, Tool, Vendor,
 };
 use maxhq_protocol::state::{Change, Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
@@ -235,6 +238,7 @@ pub struct Config {
 
 pub use actions::SystemChecker;
 pub use move_room::SystemGauge;
+pub(crate) use requests::usable_folder;
 
 /// What the log calls the manager.
 const NAME: &str = "the session manager";
@@ -251,7 +255,7 @@ pub fn start(config: Config) -> Sessions {
     manager.load_move_rights();
     manager.restore_away_moves();
     manager.publish_controls();
-    manager.load_hidden();
+    manager.load_projects();
     manager.load_command_rules();
     manager.load_names();
     let tasks = manager.tasks.watch();
@@ -388,12 +392,6 @@ impl Sessions {
     /// through [`Client::open_terminal`].
     pub fn terminals(&self) -> Option<&crate::terminals::Terminals> {
         self.terminals.as_ref()
-    }
-
-    /// Has this device's Codex app-servers stop once idle, so the next
-    /// send runs the Codex binary that's installed now.
-    pub fn recycle_codex(&self) {
-        let _ = self.tx.send(Input::RecycleCodex);
     }
 
     /// Lets go of the idle CLIs this device runs on `account`, after you
@@ -641,6 +639,9 @@ enum Input {
         conn: u64,
         message: Box<ClientMessage>,
     },
+    /// Repositories turned up next to your projects, and a turn of `agent`
+    /// just ended.
+    NewRepos { agent: AgentId, fresh: Vec<PathBuf> },
     /// A connection the server let open a terminal asked for one.
     TerminalOpen {
         conn: u64,
@@ -704,6 +705,9 @@ enum Input {
         key: IdempotencyKey,
         result: Result<AttachmentRef, String>,
     },
+    /// Copies of a request's files were made for whoever the dispatcher
+    /// hands them to, or couldn't be.
+    HandedOn(Box<dispatcher_files::HandedOn>),
     /// A guest link went up or down.
     Place(PlaceChange),
     /// A new agent's worktree in its container was made and its first
@@ -785,8 +789,10 @@ enum Input {
     Pulls(Vec<crate::pulls::watcher::Found>),
     /// What this device's holders run besides their CLIs changed.
     Jobs(crate::ports::Jobs),
-    /// Codex was updated, so this device's app-servers stop once idle.
-    RecycleCodex,
+    /// Which CLI versions are installed here changed.
+    ClisInstalled,
+    /// You rolled a CLI back from this version.
+    SkipCli { tool: Tool, version: String },
     /// You signed in to this account again, so its idle CLIs stop.
     SignedIn(AccountId),
     /// A local model account's server changed what it shows its agents.
@@ -949,6 +955,8 @@ struct Manager {
     servers: HashMap<ServerKey, Server>,
     /// App-servers to stop once idle, so they run a new Codex binary.
     recycle: HashSet<ServerKey>,
+    /// The CLI versions installed here, as last read.
+    installed: clis::Installed,
     /// Agents to start again once idle so they see new skills, with the
     /// container and checkout each is in.
     skill_restarts: HashMap<AgentId, (Option<WorkspaceId>, PathBuf)>,
@@ -991,6 +999,8 @@ struct Manager {
     restart_report: Option<restart::RestartReport>,
     /// Each agent's timeline, held or open from outside.
     timelines: HashMap<AgentId, Timeline>,
+    /// The repositories seen next to your projects.
+    new_repos: new_repos::NewRepos,
     /// History readers for outside sessions a client has open. A reader is
     /// none while a read has it.
     outside: HashMap<AgentId, Option<Box<dyn History>>>,
@@ -1144,6 +1154,7 @@ impl Manager {
             strays: HashMap::new(),
             servers: HashMap::new(),
             recycle: HashSet::new(),
+            installed: clis::Installed::default(),
             skill_restarts: HashMap::new(),
             restricted: HashMap::new(),
             codex_checks: HashMap::new(),
@@ -1162,6 +1173,7 @@ impl Manager {
             winding: None,
             restart_report: None,
             timelines: HashMap::new(),
+            new_repos: new_repos::NewRepos::default(),
             outside: HashMap::new(),
             take_overs: HashMap::new(),
             reads: HashMap::new(),
@@ -1464,6 +1476,7 @@ impl Manager {
                 }
             }
             Input::Forked { key, result } => self.forked(key, result),
+            Input::NewRepos { agent, fresh } => self.add_new_repos(agent, fresh),
             Input::Rewind(later) => self.rewind_later(*later),
             Input::Staged { key, result } => {
                 let outcome = match result {
@@ -1475,6 +1488,7 @@ impl Manager {
                 };
                 self.finish(key, Outcome::Action(outcome));
             }
+            Input::HandedOn(done) => self.handed_on(*done),
             Input::Place(change) => self.place_change(change),
             Input::Worktree(later) => self.worktree_later(*later),
             Input::Saves(later) => self.saves_later(*later),
@@ -1524,7 +1538,8 @@ impl Manager {
             Input::WatchPulls(source) => self.watch_pulls(source),
             Input::Pulls(found) => self.pulls_found(found),
             Input::Jobs(jobs) => self.jobs_changed(jobs),
-            Input::RecycleCodex => self.recycle_codex(),
+            Input::ClisInstalled => self.idle.look_now(),
+            Input::SkipCli { tool, version } => self.skip_cli(tool, version),
             Input::SignedIn(account) => self.signed_in(account).await,
             Input::LocalRun(account) => {
                 self.local_run(account);
@@ -1805,6 +1820,10 @@ impl Manager {
             }
         };
         agent.asleep = held.released;
+        // Only a CLI that runs and said its version has one to show.
+        if held.released || hold.is_none_or(|hold| hold.record.cli.is_none()) {
+            agent.cli = None;
+        }
         agent.usage = self.memory.shown(lead).cloned().map(Box::new);
         // The jobs come from the port poll, and the CLI's own words for
         // what it left running from its driver.

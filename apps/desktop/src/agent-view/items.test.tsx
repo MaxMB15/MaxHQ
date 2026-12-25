@@ -47,6 +47,7 @@ import { ITEM_KINDS, timelineItem, wentBack } from "@maxhq/shared/timeline/build
 import { createTimelineStore } from "@maxhq/shared/timeline/store";
 
 import { type RowContext, RowProvider } from "@maxhq/shared/agent-view/context";
+import { collectRowRanges } from "./find/text";
 import { ItemBodyView } from "./item-row";
 import { clearKept } from "@maxhq/shared/agent-view/kept";
 import { moveSpec, moveTarget, roomLeft } from "./move";
@@ -539,6 +540,42 @@ describe("item renderers", () => {
 		expect(strong.tagName).toBe("STRONG");
 		expect(strong.querySelector("[data-piece]")).toHaveTextContent("notes.md");
 		expect(document.querySelector("[data-find='markdown']")).not.toBeNull();
+	});
+
+	it("light the file names and the command find counts in them", () => {
+		const lit = (body: ItemBody, query: string) => {
+			show(item(body, body.kind === "approval" ? "waiting" : "completed"));
+			const found = collectRowRanges(document.body, query).map(String);
+			cleanup();
+			return found;
+		};
+		const edit = { additions: 1, deletions: 0, patch: null };
+		const changes: ItemBody = {
+			kind: "file_change",
+			changes: [
+				{ ...edit, op: "modify", path: "src/data/releases.json", old_path: null },
+				{ ...edit, op: "rename", path: "docs/usage.md", old_path: "docs/meter.md" },
+			],
+		};
+		expect(lit(changes, "releases.json")).toEqual(["releases.json"]);
+		expect(lit(changes, "docs/")).toEqual(["docs/", "docs/"]);
+		expect(lit({ kind: "file_read", path: "docs/plan.md", lines: null }, "plan.md")).toEqual([
+			"plan.md",
+		]);
+		expect(
+			lit({ kind: "search", query: "SeekBar", scope: "src/player", matches: 4 }, "s")
+		).toEqual(["S", "s"]);
+		const approval: ItemBody = {
+			kind: "approval",
+			attention: "q1",
+			approval_kind: "command",
+			title: "Run `cargo test`",
+			detail: "cargo test --workspace",
+			cwd: null,
+			options: [],
+			decided: null,
+		};
+		expect(lit(approval, "cargo test")).toEqual(["cargo test", "cargo test"]);
 	});
 
 	it("show the preview of a picture you sent, and a frame for one without", () => {

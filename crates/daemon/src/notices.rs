@@ -16,8 +16,8 @@ use maxhq_protocol::attention::{show_hidden, AttentionKind};
 use maxhq_protocol::clis::CliUpdateNotice;
 use maxhq_protocol::ids::{AgentId, DeviceId};
 use maxhq_protocol::message::{
-    ActionOutcome, ACTIONS_SINCE, CLI_UPDATES_SINCE, RESET_NOTICE_SINCE, RESTART_NOTICES_SINCE,
-    RUN_GATES_SINCE, STATUSES_SINCE,
+    ActionOutcome, ACTIONS_SINCE, CLEAN_UP_SINCE, CLI_UPDATES_SINCE, RESET_NOTICE_SINCE,
+    RESTART_NOTICES_SINCE, RUN_GATES_SINCE, STATUSES_SINCE,
 };
 use maxhq_protocol::model::DeviceRestart;
 use maxhq_protocol::notices::{Notice, NoticeCall, NoticeKind, NoticePage, NOTICES_KEPT};
@@ -139,6 +139,23 @@ impl Raised {
         }
     }
 
+    /// A notice that the device called `title` cleaned up after finished
+    /// work, or could, which `summary` says.
+    pub fn clean_up(title: &str, summary: String, at: Timestamp) -> Self {
+        Self {
+            agent: None,
+            at,
+            record: Record {
+                kind: NoticeKind::CleanUp,
+                title: show_hidden(title),
+                project: None,
+                summary: Some(summary),
+                restart: None,
+                cli_update: None,
+            },
+        }
+    }
+
     /// The notice for the agents a restart of the device called `title`
     /// cut off, which `restart` lists and `summary` sums up.
     pub fn restart(title: &str, summary: String, restart: DeviceRestart) -> Self {
@@ -159,8 +176,6 @@ impl Raised {
     /// The notice for an `update` of an agent CLI: `title` names the CLI
     /// and the device, and `summary` says what happened, such as the models
     /// it brought or why it failed.
-    // Until maxd updates CLIs by itself, only its test raises one.
-    #[cfg_attr(not(test), expect(dead_code))]
     pub fn cli_update(title: &str, summary: &str, update: CliUpdateNotice, at: Timestamp) -> Self {
         Self {
             agent: None,
@@ -189,6 +204,25 @@ pub(crate) fn record_restart(conn: &Connection, raised: &Raised) -> rusqlite::Re
         )?;
     }
     record(conn, raised)
+}
+
+/// Whether the log has a notice of `update`, whatever models it named: of
+/// the CLI's update to that version, or of one that failed.
+pub(crate) fn has_cli_update(
+    conn: &Connection,
+    update: &CliUpdateNotice,
+) -> rusqlite::Result<bool> {
+    let tool = serde_json::to_value(update.tool)
+        .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?;
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM notices \
+         WHERE json_extract(record, '$.kind') = 'cli_update' \
+         AND json_extract(record, '$.cli_update.tool') = ?1 \
+         AND json_extract(record, '$.cli_update.version') = ?2 \
+         AND (json_extract(record, '$.cli_update.failed') IS NOT NULL) = ?3)",
+        params![tool.as_str(), update.version, update.failed.is_some()],
+        |row| row.get(0),
+    )
 }
 
 /// Keeps a notice, then drops the oldest past [`NOTICES_KEPT`]. One about
@@ -242,6 +276,9 @@ fn page(
     }
     if protocol < CLI_UPDATES_SINCE {
         hidden.push("json_extract(record, '$.kind') IS NOT 'cli_update'");
+    }
+    if protocol < CLEAN_UP_SINCE {
+        hidden.push("json_extract(record, '$.kind') IS NOT 'clean_up'");
     }
     let only = match hidden.is_empty() {
         true => String::new(),

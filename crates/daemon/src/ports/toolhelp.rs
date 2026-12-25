@@ -20,6 +20,8 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::net::IpAddr;
 
+use maxhq_os::proc::Listed;
+
 use super::processes::without_exe;
 use super::tree::{Info, Procs, Start};
 
@@ -32,20 +34,11 @@ pub use self::system::Toolhelp;
 /// own, so it's left out of every tree.
 const CONSOLE_HOST: &str = "conhost.exe";
 
-/// One process in a snapshot.
-struct Entry {
-    pid: u32,
-    /// The process that started it, which may have exited since.
-    parent: u32,
-    /// Its program's file name, such as `node.exe`.
-    exe: String,
-}
-
 /// What the Windows reader asks the system. The system answers on
 /// Windows, and tests answer from a table.
 trait Os {
     /// Every process that runs now.
-    fn processes(&self) -> Vec<Entry>;
+    fn processes(&self) -> Vec<Listed>;
     /// When `pid` started, while it runs.
     fn started(&self, pid: u32) -> Option<Start>;
     /// The processes in the job `leader` leads, when it leads one MaxHQ
@@ -92,10 +85,10 @@ impl<'a, O: Os> Poll<'a, O> {
         self.snapshot.get_or_init(|| {
             let mut snapshot = Snapshot::default();
             for entry in self.os.processes() {
-                if entry.exe.eq_ignore_ascii_case(CONSOLE_HOST) {
+                if entry.name.eq_ignore_ascii_case(CONSOLE_HOST) {
                     continue;
                 }
-                let name = without_exe(&entry.exe).to_owned();
+                let name = without_exe(&entry.name).to_owned();
                 snapshot.processes.insert(entry.pid, (entry.parent, name));
                 snapshot
                     .children
@@ -201,7 +194,7 @@ mod system {
 
     use super::super::tree::{since_1970, Memory, Start};
     use super::super::{Polled, Scanner};
-    use super::{Entry, Os, Poll};
+    use super::{Listed, Os, Poll};
     use crate::diagnostics::mask::masked_args;
 
     /// Finds listening ports in the trees of the holders it's given.
@@ -243,21 +236,11 @@ mod system {
     struct System;
 
     impl Os for System {
-        fn processes(&self) -> Vec<Entry> {
-            match process::processes() {
-                Ok(list) => list
-                    .into_iter()
-                    .map(|entry| Entry {
-                        pid: entry.pid,
-                        parent: entry.parent,
-                        exe: entry.exe,
-                    })
-                    .collect(),
-                Err(error) => {
-                    debug!(%error, "couldn't list the processes for the port poll");
-                    Vec::new()
-                }
-            }
+        fn processes(&self) -> Vec<Listed> {
+            maxhq_os::proc::list().unwrap_or_else(|error| {
+                debug!(%error, "couldn't list the processes for the port poll");
+                Vec::new()
+            })
         }
 
         fn started(&self, pid: u32) -> Option<Start> {
@@ -326,15 +309,15 @@ mod tests {
     }
 
     impl Os for Table {
-        fn processes(&self) -> Vec<Entry> {
+        fn processes(&self) -> Vec<Listed> {
             *self.snapshots.borrow_mut() += 1;
-            let mut list: Vec<Entry> = self
+            let mut list: Vec<Listed> = self
                 .procs
                 .iter()
-                .map(|(pid, (parent, exe, _, _))| Entry {
+                .map(|(pid, (parent, exe, _, _))| Listed {
                     pid: *pid,
                     parent: *parent,
-                    exe: exe.clone(),
+                    name: exe.clone(),
                 })
                 .collect();
             list.sort_by_key(|entry| entry.pid);

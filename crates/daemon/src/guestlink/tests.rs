@@ -1499,6 +1499,7 @@ async fn a_changes_read_runs_in_the_guest_and_its_answer_is_checked() {
         of: ChangesOf::Uncommitted,
         part: ChangesPart::Files,
         trusted: None,
+        ignore_space: false,
     };
     // A guest can't have you agree to anything, since nothing is asked in
     // a container.

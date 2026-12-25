@@ -3,37 +3,56 @@
 
 import { describe, expect, it } from "vitest";
 
-import { device, entities } from "../test/build";
+import { cliModeChange } from "../fleet/clis";
+import { device, link } from "../test/build";
 import { applySnapshot } from "../view/replica";
 import { deviceSettingsOf } from "./device-settings";
 import { filledPictures, withLimit } from "./pictures";
-import { shownFields } from "./use-device-save";
+import { shownFields, withPick } from "./use-device-save";
 
-const view = applySnapshot({
-	seq: 1,
-	entities: entities({ devices: [device({ id: "dev-box" })] }),
-});
+const had = deviceSettingsOf(
+	applySnapshot({
+		seq: 1,
+		entities: [
+			{ entity: "device_link", ...link({ id: "a" }) },
+			{ entity: "device", ...device({ id: "dev-a" }) },
+		],
+	}),
+	"dev-a"
+);
 
-describe("shownFields", () => {
-	const current = deviceSettingsOf(view, "dev-box");
-	const picked = { ...current, auto_settle_days: 9 };
+describe("picks the device hasn't answered yet", () => {
+	const claude = { ...had, ...cliModeChange(had, true, "claude", "off") };
+	const both = { ...claude, ...cliModeChange(claude, true, "codex", "ask") };
+	const once = withPick(null, had, claude);
+	const twice = withPick(once, had, both);
 
-	it("shows what you picked while the device still has what it had", () => {
-		expect(shownFields({ fields: picked, from: current }, current)).toBe(picked);
-		expect(shownFields(null, current)).toBe(current);
+	it("show in place of what the device had", () => {
+		expect(shownFields(null, had)).toBe(had);
+		expect(shownFields(once, had)).toBe(claude);
+		expect(shownFields(twice, had)).toBe(both);
 	});
 
-	it("shows the device's once it changes", () => {
-		const moved = { ...current, placement: "prefer" as const };
-		expect(shownFields({ fields: picked, from: current }, moved)).toBe(moved);
+	it("stay while it still reports the pick before the last", () => {
+		expect(shownFields(twice, claude)).toBe(both);
+		// A third pick made then still holds the second.
+		const third = withPick(twice, claude, { ...both, auto_settle_days: 9 });
+		expect(shownFields(third, both).auto_settle_days).toBe(9);
+		expect(shownFields(third, both).cli_updates.codex).toBe("ask");
 	});
 
-	it("shows a picture limit you picked until the device's pictures change", () => {
-		const pictures = filledPictures(current.pictures);
-		expect(pictures.fit).toBe(true);
-		const limit = { ...current, pictures: withLimit(pictures, "codex", "long_edge", 1024) };
-		expect(shownFields({ fields: limit, from: current }, current)).toBe(limit);
-		const off = { ...current, pictures: { ...pictures, fit: false } };
-		expect(shownFields({ fields: limit, from: current }, off)).toBe(off);
+	it("go once it reports something else, such as a change made elsewhere", () => {
+		const elsewhere = { ...had, auto_settle_days: 3 };
+		expect(shownFields(twice, elsewhere)).toBe(elsewhere);
+		expect(withPick(twice, elsewhere, both).passed).toEqual([elsewhere]);
+	});
+
+	it("hold a picture limit until the device's pictures change", () => {
+		const pictures = filledPictures(had.pictures);
+		const limit = { ...had, pictures: withLimit(pictures, "codex", "long_edge", 1024) };
+		const picked = withPick(null, had, limit);
+		expect(shownFields(picked, had)).toBe(limit);
+		const off = { ...had, pictures: { ...pictures, fit: false } };
+		expect(shownFields(picked, off)).toBe(off);
 	});
 });

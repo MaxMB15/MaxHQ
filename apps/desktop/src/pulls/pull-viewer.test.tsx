@@ -4,6 +4,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { DiffComments } from "@/agent-view/diff-view";
 import App from "@/App";
 import { mockSource } from "@/data/mock-source";
 import type { PullFile } from "@maxhq/shared/bindings";
@@ -13,11 +14,33 @@ import { FixedNow } from "@maxhq/shared/lib/clock";
 import { NOW } from "@maxhq/shared/test/build";
 import { createUiStore, shownPullOf } from "@maxhq/shared/ui/store";
 
+import { REVIEW_KEY } from "./line-notes";
 import { withHeaders } from "./tabs";
 import { DEFAULT_WIDTH, PULL_WIDTH_KEY, pullWidth } from "./width";
 
+// The highlighted diff needs a worker, so a button stands in for its lines.
+vi.mock("@/agent-view/pierre-diff", () => ({
+	default: ({ comments }: { comments?: DiffComments }) =>
+		comments ? (
+			<div>
+				<button
+					type="button"
+					onClick={() =>
+						comments.onSelect({ side: "new", line: 4 }, { side: "new", line: 3 })
+					}
+				>
+					Pick lines
+				</button>
+				{comments.notes.map(({ key }) => (
+					<div key={key}>{comments.renderNote(key)}</div>
+				))}
+			</div>
+		) : null,
+}));
+
 afterEach(() => {
 	vi.useRealTimers();
+	vi.unstubAllGlobals();
 	localStorage.clear();
 	pullWidth.setState({ width: null });
 });
@@ -137,6 +160,81 @@ describe("the PR viewer", () => {
 		expect(merge).toHaveBeenCalledOnce();
 	});
 
+	it("has the forge wait for checks when only they stand in the way", async () => {
+		const { source } = renderApp({ scenario: SIGNED_IN.id });
+		const act = vi.spyOn(source, "pullAction");
+		const panel = await openPull(145);
+		fireEvent.click(
+			await within(panel).findByRole("button", { name: "Merge when checks pass" })
+		);
+		expect(await within(panel).findByText(/^On, once its checks pass: /)).toHaveTextContent(
+			"Squash and merge, set by example-user"
+		);
+		expect(screen.queryByRole("alertdialog")).toBeNull();
+		fireEvent.click(within(panel).getByRole("button", { name: "Turn off" }));
+		expect(
+			await within(panel).findByRole("button", { name: "Merge when checks pass" })
+		).toBeEnabled();
+		expect(act.mock.calls.map(([, , action]) => action)).toEqual([
+			{ action: "auto_merge", method: "squash" },
+			{ action: "auto_merge", method: null },
+		]);
+	});
+
+	it("still merges now when you ask it to, after a question", async () => {
+		const { source } = renderApp({ scenario: SIGNED_IN.id });
+		const act = vi.spyOn(source, "pullAction");
+		const panel = await openPull(145);
+		await within(panel).findByRole("button", { name: "Merge when checks pass" });
+		fireEvent.click(within(panel).getByRole("button", { name: "Merge method" }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Merge now instead…" }));
+		expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+			"2 of 4 checks are still running."
+		);
+		expect(act).not.toHaveBeenCalled();
+	});
+
+	it("runs one failed check again, or all of them", async () => {
+		const { source } = renderApp({ scenario: SIGNED_IN.id });
+		const act = vi.spyOn(source, "pullAction");
+		const panel = await openPull(142);
+		tab(panel, "Checks");
+		fireEvent.click(await within(panel).findByRole("button", { name: "Run Unit tests again" }));
+		expect(
+			await within(panel).findByText("Started again. It can take a moment to show here.")
+		).toBeInTheDocument();
+		expect(await within(panel).findByRole("region", { name: "Pending" })).toHaveTextContent(
+			"Unit tests"
+		);
+		fireEvent.click(within(panel).getByRole("button", { name: "Re-run failed" }));
+		await waitFor(() =>
+			expect(within(panel).queryByRole("region", { name: "Failing" })).toBeNull()
+		);
+		expect(act.mock.calls.map(([, , action]) => action)).toEqual([
+			{ action: "rerun", check: "job/9201" },
+			{ action: "rerun", check: null },
+		]);
+	});
+
+	it("says what the GitHub App lacks to run a check again", async () => {
+		const { source } = renderApp({ scenario: SIGNED_IN.id });
+		const read = source.pullChecks;
+		vi.spyOn(source, "pullChecks").mockImplementation(async (...asked) => {
+			const answer = await read(...asked);
+			if (answer.status !== "ok" || answer.data.status !== "pull_checks") return answer;
+			const checks = answer.data.checks.map((check) =>
+				check.rerun ? { ...check, rerun: { state: "needs_permission" as const } } : check
+			);
+			return { status: "ok", data: { ...answer.data, checks } };
+		});
+		const panel = await openPull(142);
+		tab(panel, "Checks");
+		expect(
+			await within(panel).findByText(/set Actions to Read and write on your GitHub App/)
+		).toBeInTheDocument();
+		expect(within(panel).queryByRole("button", { name: /again$/ })).toBeNull();
+	});
+
 	it("merges one that's ready with one click", async () => {
 		const { source } = renderApp({ scenario: SIGNED_IN.id });
 		const merge = vi.spyOn(source, "pullAction");
@@ -225,6 +323,108 @@ describe("the PR viewer", () => {
 		expect(rows).toHaveLength(3);
 		expect(rows[0]).toHaveTextContent("Should the week bar hide on Cursor?");
 		expect(within(panel).getByRole("link", { name: /Reply on GitHub/ })).toBeInTheDocument();
+	});
+
+	it("replies in a thread and resolves it as you", async () => {
+		const { source } = renderApp({ scenario: SIGNED_IN.id });
+		const act = vi.spyOn(source, "pullAction");
+		const panel = await openPull(142);
+		tab(panel, "Conversation");
+		const where = "apps/desktop/src/usage/reset.ts:4";
+		const thread = within((await within(panel).findByTitle(where)).closest("li")!);
+		fireEvent.click(await thread.findByRole("button", { name: "Reply" }));
+		const field = thread.getByRole("textbox", { name: "Your reply" });
+		expect(thread.getByRole("button", { name: "Send" })).toBeDisabled();
+		fireEvent.change(field, { target: { value: "Fixed." } });
+		fireEvent.click(thread.getByRole("button", { name: "Send" }));
+		await waitFor(() => expect(thread.queryByRole("textbox")).toBeNull());
+		expect(thread.getByText("Fixed.")).toBeInTheDocument();
+
+		fireEvent.click(thread.getByRole("button", { name: "Resolve" }));
+		expect(await thread.findByText("Resolved")).toBeInTheDocument();
+		await waitFor(() => expect(thread.queryByText("Fixed.")).toBeNull());
+		fireEvent.click(thread.getByRole("button", { name: where }));
+		expect(thread.getByRole("button", { name: "Open again" })).toBeInTheDocument();
+		expect(act.mock.calls.map(([, , action]) => action)).toEqual([
+			{ action: "comment", thread: "thread-7101", body: "Fixed." },
+			{ action: "resolve", thread: "thread-7101", resolved: true },
+		]);
+	});
+
+	it("sends a review with a comment on lines, and drops it once it went", async () => {
+		vi.stubGlobal("Worker", class {});
+		const { source } = renderApp({ scenario: SIGNED_IN.id });
+		const act = vi.spyOn(source, "pullAction");
+		const panel = await openPull(142);
+		tab(panel, "Files");
+		const path = "apps/desktop/src/usage/reset.ts";
+		const file = within((await within(panel).findByTitle(path)).closest("li")!);
+		fireEvent.click(await file.findByRole("button", { name: "Pick lines" }));
+		fireEvent.change(file.getByRole("textbox", { name: "Comment on lines 3 to 4" }), {
+			target: { value: "Say why." },
+		});
+		fireEvent.click(file.getByRole("button", { name: "Comment" }));
+		expect(localStorage.getItem(REVIEW_KEY)).toContain("Say why.");
+
+		const bar = within(within(panel).getByRole("region", { name: "Review" }));
+		expect(bar.getByText("1 comment on a line")).toBeInTheDocument();
+		fireEvent.click(bar.getByRole("button", { name: "Finish the review" }));
+		// It's your own PR, which GitHub lets you only comment on.
+		expect(bar.getByRole("button", { name: "Approve" })).toBeDisabled();
+		expect(bar.getByRole("button", { name: "Request changes" })).toBeDisabled();
+		fireEvent.click(bar.getByRole("button", { name: "Send" }));
+		expect(await bar.findByText("Review sent.")).toBeInTheDocument();
+		expect(file.queryByText("Say why.")).toBeNull();
+		expect(localStorage.getItem(REVIEW_KEY)).not.toContain("Say why.");
+		expect(act.mock.calls.map(([, , action]) => action)).toEqual([
+			{
+				action: "review",
+				verdict: "comment",
+				body: "",
+				lines: [
+					{
+						path,
+						start: { side: "new", line: 3 },
+						end: { side: "new", line: 4 },
+						body: "Say why.",
+					},
+				],
+			},
+		]);
+	});
+
+	it("asks for changes in words, and keeps them while you look elsewhere", async () => {
+		const { source, ui } = renderApp({ scenario: SIGNED_IN.id });
+		const act = vi.spyOn(source, "pullAction");
+		const panel = await openPull(141);
+		const bar = within(await within(panel).findByRole("region", { name: "Review" }));
+		fireEvent.click(bar.getByRole("button", { name: "Comment or review" }));
+		const field = () => bar.getByRole("textbox", { name: "Your review" });
+		fireEvent.change(field(), { target: { value: "Not yet." } });
+		fireEvent.keyDown(field(), { key: "Escape" });
+		// Esc closed the form and not the PR.
+		expect(shownPullOf(ui.getState())?.key.number).toBe(141);
+		fireEvent.click(bar.getByRole("button", { name: "Finish the review" }));
+		expect(field()).toHaveValue("Not yet.");
+		fireEvent.click(bar.getByRole("button", { name: "Request changes" }));
+		fireEvent.keyDown(field(), { key: "Enter", metaKey: true });
+		expect(await bar.findByText("Review sent.")).toBeInTheDocument();
+		expect(within(panel).getByRole("region", { name: "Merging" })).toHaveTextContent(
+			"Asked for changes"
+		);
+		expect(act.mock.calls.map(([, , action]) => action)).toEqual([
+			{ action: "review", verdict: "request_changes", body: "Not yet.", lines: [] },
+		]);
+	});
+
+	it("takes no review without a sign-in", async () => {
+		renderApp();
+		const panel = await openPull(142);
+		await within(panel).findByRole("region", { name: "Merging" });
+		expect(within(panel).queryByRole("region", { name: "Review" })).toBeNull();
+		tab(panel, "Conversation");
+		await within(panel).findByRole("list", { name: "Comments" });
+		expect(within(panel).queryByRole("button", { name: "Reply" })).toBeNull();
 	});
 
 	const composer = () => document.querySelector("[data-agent-pane] .composer-editor");

@@ -102,6 +102,8 @@ export type Copies = {
 	readonly notes: ReadonlyMap<NoteId, AttachmentId>;
 	/** What the error line says when one isn't ready, or null. */
 	readonly failure: string | null;
+	/** The same for the notes alone. */
+	readonly notesFailure: string | null;
 };
 
 type Job<K> = {
@@ -175,11 +177,7 @@ export const takeCopies = async (
 		readyAll(source, device, agents),
 		readyAll(source, device, notes),
 	]);
-	const failure =
-		excerpts.unready.length > 0
-			? excerptFailure(excerpts.unready)
-			: copies.unready.length > 0
-				? copyFailure(copies.unready)
-				: null;
-	return { excerpts: excerpts.ready, notes: copies.ready, failure };
+	const notesFailure = copies.unready.length > 0 ? copyFailure(copies.unready) : null;
+	const failure = excerpts.unready.length > 0 ? excerptFailure(excerpts.unready) : notesFailure;
+	return { excerpts: excerpts.ready, notes: copies.ready, failure, notesFailure };
 };

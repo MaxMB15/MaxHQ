@@ -1005,6 +1005,7 @@ mod tests {
             location,
             managed: None,
             clone: None,
+            main: None,
         }
     }
 
@@ -1015,6 +1016,7 @@ mod tests {
         };
         Workspace {
             clone: clone.map(|state| CloneProgress { state }),
+            main: None,
             ..made("mac", location)
         }
     }

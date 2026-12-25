@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Three settings every device has show on the page instead of the device's
+// Four settings every device has show on the page instead of the device's
 // tab, a row for each device: whether its agents read other agents and what
 // happens when one needs access it doesn't have, and whether its Claude
-// agents use claude.ai pages, in Permissions, and whether it reads Cursor
-// usage, in Accounts.
+// agents use claude.ai pages, in Permissions, whether it reads Cursor
+// usage, in Accounts, and whether the sidebar lists every folder there, in
+// Projects.
 
 import type { ReactNode } from "react";
 
@@ -23,6 +24,7 @@ import {
 	settingsWhy,
 	type SettingsWhy,
 } from "@maxhq/shared/settings/device-settings";
+import { EVERY_PROJECT_WORDS, knowsEveryProject } from "@maxhq/shared/settings/every-project";
 import {
 	knowsMissingAccess,
 	MISSING_ACCESS,
@@ -262,5 +264,40 @@ export const CursorUsageCard = () => {
 				</DeviceRow>
 			))}
 		</Section>
+	);
+};
+
+/** Which projects the sidebar lists, for each device, at the end of the Projects card. */
+export const EveryProjectRows = () => {
+	useI18n();
+	const view = useViewOf(EVERY_DEVICE);
+	return (
+		<>
+			<Row title={EVERY_PROJECT_WORDS.label} sub={EVERY_PROJECT_WORDS.sub} />
+			{accountDevices(view).map(({ device, name }) => (
+				<DeviceRow
+					key={device}
+					device={device}
+					name={name}
+					view={view}
+					at="every_project"
+					part="projects"
+				>
+					{({ shown, save }, off) => (
+						<Switch
+							aria-label={translate("{{value1}} on {{name}}", {
+								value1: EVERY_PROJECT_WORDS.label,
+								name,
+							})}
+							checked={!knowsEveryProject(view, device) || shown.every_project}
+							disabled={off}
+							onCheckedChange={(on) =>
+								void save("every_project", { every_project: on })
+							}
+						/>
+					)}
+				</DeviceRow>
+			))}
+		</>
 	);
 };

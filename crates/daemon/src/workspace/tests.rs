@@ -1744,6 +1744,7 @@ async fn record_agents_writes_the_instance_key_or_the_folder_manifest() {
             },
             managed: None,
             clone: None,
+            main: None,
         }),
     }]);
     manager.record_agents(folder, agents.clone()).await.unwrap();

@@ -8,8 +8,14 @@
 import { t } from "@maxhq/shared/i18n";
 
 import type { AccountId, Agent, Plan } from "@maxhq/shared/bindings";
-import { isWorking, WORKING_HINT } from "@maxhq/shared/dispatch/conversation";
-import { type DispatchState, inUse, shownPlan, talkingTo } from "@maxhq/shared/dispatch/flow";
+import { isWorking, PLAN_WAITS, WORKING_HINT } from "@maxhq/shared/dispatch/conversation";
+import {
+	type DispatchState,
+	hasDraft,
+	inUse,
+	shownPlan,
+	talkingTo,
+} from "@maxhq/shared/dispatch/flow";
 import type { ResultRow } from "@maxhq/shared/dispatch/plan";
 import { type DispatcherReach, dispatcherReach } from "@maxhq/shared/dispatch/reach";
 import type { ViewState } from "@maxhq/shared/view/replica";
@@ -72,7 +78,7 @@ export type DispatcherBar = {
 };
 
 const statusOf = (talking: Agent | undefined, plan: Plan | null): string | null => {
-	if (plan) return t("A plan waits on you");
+	if (plan) return t(PLAN_WAITS);
 	if (talking?.activity.state === "needs_input") return t("The dispatcher asks you something");
 	if (talking && isWorking(talking)) return t(WORKING_HINT);
 	return null;
@@ -93,7 +99,7 @@ export const dispatcherBar = (
 	const talking = talkingTo(view, state, reach.dispatcher);
 	const plan = shownPlan(state, reach.dispatcher);
 	const using = inUse(state, talking, plan);
-	const draft = state.text.trim() !== "";
+	const draft = hasDraft(state);
 	return {
 		reach,
 		talking,

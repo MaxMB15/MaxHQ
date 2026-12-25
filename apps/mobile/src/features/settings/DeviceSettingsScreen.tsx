@@ -42,9 +42,11 @@ import {
 	LimitsCard,
 	CursorCard,
 	GuidanceCard,
+	ProjectsCard,
 	MemoryCard,
 	NewAgentsCard,
 	MovesCard,
+	OutsideCard,
 	PlacementCard,
 	ResetNoticeCard,
 	SetupTokensCard,
@@ -72,12 +74,14 @@ const Cards = (section: SectionProps) => {
 			{lets ? null : <NeedsSwitch />}
 			<NewAgentsCard {...props} />
 			<GuidanceCard {...props} />
+			<ProjectsCard {...props} />
 			<WorktreesCard {...props} />
 			<SavedFilesCard {...props} />
 			<InboxCard {...props} />
 			<AgentStatusCard {...props} />
 			<RepeatAlertsCard {...props} />
 			<WorkflowQuietCard {...props} />
+			{some.chatgpt ? <OutsideCard {...props} /> : null}
 			<LimitsCard {...props} />
 			<ResetNoticeCard {...props} />
 			<AccessCard {...props} />

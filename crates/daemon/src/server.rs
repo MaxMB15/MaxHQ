@@ -26,8 +26,8 @@ use maxhq_protocol::ids::{
 };
 use maxhq_protocol::local_models::ModelAction;
 use maxhq_protocol::message::{
-    ActionOutcome, AttachmentSource, Capabilities, ClientHello, ErrorCode, ServerHello,
-    UploadSource,
+    ActionOutcome, AttachmentSource, Capabilities, ClientHello, ErrorCode, ProjectToAdd,
+    ServerHello, UploadSource,
 };
 use maxhq_protocol::model::PermissionMode;
 use maxhq_protocol::state::{Delta, Seq};
@@ -77,10 +77,20 @@ const PHONE_NO_KEYS: &str = concat!(
 const NOT_FOR_FOLDERS: &str = "Only the MaxHQ app and phones that proved their keys may list \
                                or make folders on this device.";
 
+/// The refusal for a change to your projects from a connection that isn't
+/// the app or a proven phone.
+const NOT_FOR_PROJECTS: &str = "Only the MaxHQ app and phones that proved their keys may change \
+                                which projects are yours.";
+
 /// The refusal for a notification log request from a connection that
 /// isn't the app or a proven phone.
 const NOT_FOR_NOTICES: &str = "Only the MaxHQ app and phones that proved their keys may read \
                                this device's notifications.";
+
+/// The refusal for a clean-up request from a connection that isn't the app
+/// or a proven phone.
+const NOT_FOR_CLEAN_UP: &str = "Only the MaxHQ app and phones that proved their keys may see or \
+                                change what's cleaned up on this device.";
 
 /// The refusal for a Cursor rules request from a connection that isn't
 /// the app or a proven phone.
@@ -113,6 +123,12 @@ const NOT_FOR_REWINDS: &str = "Only the MaxHQ app and phones that proved their k
 /// The refusal for opening a PR from anything but the app or a phone.
 const NOT_FOR_OPENING: &str = "Only the MaxHQ app and phones that proved their keys may open a \
                                pull request from this device.";
+
+/// The refusal for what you do to a PR besides merging and approving it,
+/// from anything but the app or a phone.
+const NOT_FOR_PULL_ACTS: &str = "Only the MaxHQ app and phones that proved their keys may run a \
+                                 pull request's checks again, have it merge by itself, or \
+                                 comment on and review it.";
 
 /// The refusal for spending a banked reset from anything but the app.
 const NOT_FOR_RESETS: &str = "Only the MaxHQ desktop app may use a Codex reset, after you \
@@ -823,13 +839,14 @@ impl Connection {
         // guest's shell or ports, signal, stop or let run a process, start a
         // turn ahead of the memory line, copy files out, download models,
         // build or reset a test host, or change hosts, snapshots, moves,
-        // skills, the skill library or its sources, or Cursor's saved rules.
+        // skills, the skill library or its sources, or Cursor's saved rules,
+        // or remove a worktree or say which may go by themselves.
         // Nor, as `terminals::access` says, run a `!` command, type into a
         // terminal or watch a shell. The phone asks the dispatcher, answers
         // and steers agents that already run. Unless the Mac turned the
         // phone's switch on, which lets it do all of these.
         if self.phone.is_some()
-            && matches!(
+            && (matches!(
                 message,
                 ClientMessage::StartAgent { .. }
                     | ClientMessage::ForkAgent { .. }
@@ -860,6 +877,11 @@ impl Connection {
                     | ClientMessage::PlaceStaged { .. }
                     | ClientMessage::ListFolder { .. }
                     | ClientMessage::MakeFolder { .. }
+                    // One it knows only changes a list. A path looks at the disk.
+                    | ClientMessage::AddProject {
+                        what: ProjectToAdd::Folder { .. },
+                        ..
+                    }
                     | ClientMessage::GuestSshOpen { .. }
                     | ClientMessage::TerminalOpen {
                         kind: TerminalKind::Shell,
@@ -945,7 +967,7 @@ impl Connection {
                             | ModelAction::FinishOpenRouterSignIn { .. },
                         ..
                     }
-            )
+            ) || matches!(&message, ClientMessage::CleanUp { call, .. } if call.changes()))
             && !self.may_do_everything()
         {
             return self
@@ -1076,6 +1098,13 @@ impl Connection {
                 let set = secrets::set_forge_project_token(forge, host, path, token, setup);
                 self.answer_when(key, tokio::spawn(set));
                 Ok(())
+            }
+            message @ ClientMessage::PullAction { .. }
+                if matches!(&message, ClientMessage::PullAction { action, .. } if action.is_new())
+                    && self.terminal_caller().is_none() =>
+            {
+                self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_PULL_ACTS)
+                    .await
             }
             // These read GitHub, or merge and approve as you, so they run
             // as tasks of their own.
@@ -1502,6 +1531,28 @@ impl Connection {
                 self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_FOLDERS)
                     .await
             }
+            // Which projects are yours is for you to say, or an agent you
+            // asked, which has `add_project`.
+            ClientMessage::AddProject { key, device, what } if self.terminal_caller().is_some() => {
+                let (hub, db) = (self.hub.clone(), self.db.clone());
+                let add = crate::own_projects::answer_add(hub, db, device, what);
+                self.answer_when(key, tokio::spawn(add));
+                Ok(())
+            }
+            ClientMessage::RemoveProject {
+                key,
+                device,
+                project,
+            } if self.terminal_caller().is_some() => {
+                let removed =
+                    crate::own_projects::answer_remove(&self.hub, &self.db, device, project);
+                self.answer_when(key, tokio::spawn(async move { removed }));
+                Ok(())
+            }
+            message @ (ClientMessage::AddProject { .. } | ClientMessage::RemoveProject { .. }) => {
+                self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_PROJECTS)
+                    .await
+            }
             // The notification log answers the app and proven phones too.
             ClientMessage::Notices { key, device, call } if self.terminal_caller().is_some() => {
                 let me = self.hub.device().id;
@@ -1525,6 +1576,15 @@ impl Connection {
             }
             message @ ClientMessage::CursorRules { .. } => {
                 self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_CURSOR_RULES)
+                    .await
+            }
+            // And what a clean-up may remove, which no agent has a say in.
+            ClientMessage::CleanUp { key, device, call } if self.terminal_caller().is_some() => {
+                self.answer_when(key, tokio::spawn(crate::clean_up::answer(device, call)));
+                Ok(())
+            }
+            message @ ClientMessage::CleanUp { .. } => {
+                self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_CLEAN_UP)
                     .await
             }
             // And the turns counted for the usage calendar.
@@ -2362,6 +2422,7 @@ pub(crate) mod tests {
 
     use maxhq_core::prove::Kind;
     use maxhq_protocol::attention::{AnswerOutcome, AttentionAnswer};
+    use maxhq_protocol::clean_up::CleanUpCall;
     use maxhq_protocol::ids::{
         AccountId, AgentId, AttentionId, BootId, ClientId, DeviceId, IdempotencyKey, ProjectId,
         TransferId, WorkspaceId,
@@ -3144,6 +3205,7 @@ pub(crate) mod tests {
                 },
                 managed: None,
                 clone: None,
+                main: None,
             })),
             upsert(agent("a", Activity::Idle)),
         ]);
@@ -3351,6 +3413,7 @@ pub(crate) mod tests {
                 },
                 managed: None,
                 clone: None,
+                main: None,
             })),
             upsert(agent("a", Activity::Idle)),
         ]);
@@ -3729,7 +3792,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn agents_never_answer_a_run_gate_or_open_a_pull() {
+    async fn agents_never_answer_a_run_gate_or_open_or_act_on_a_pull() {
         let served = serve();
         let asks = || {
             [
@@ -3740,9 +3803,21 @@ pub(crate) mod tests {
                     comment: String::new(),
                 },
                 open_pull(IdempotencyKey::generate()),
+                pull_act(maxhq_protocol::pulls::PullAction::Rerun { check: None }),
+                pull_act(maxhq_protocol::pulls::PullAction::AutoMerge { method: None }),
+                pull_act(maxhq_protocol::pulls::PullAction::Comment {
+                    thread: None,
+                    body: "Looks good.".to_owned(),
+                }),
             ]
         };
-        let not_for = [NOT_FOR_RUN_GATES, NOT_FOR_OPENING];
+        let not_for = [
+            NOT_FOR_RUN_GATES,
+            NOT_FOR_OPENING,
+            NOT_FOR_PULL_ACTS,
+            NOT_FOR_PULL_ACTS,
+            NOT_FOR_PULL_ACTS,
+        ];
 
         // Agents' tools, the dispatcher's among them, can't.
         let mut tools = TestClient::connect(&served.socket).await;
@@ -3866,6 +3941,18 @@ pub(crate) mod tests {
             app.send(ask).await;
             let outcome = app.outcome(key).await;
             assert_eq!(outcome, ActionOutcome::UnknownAgent);
+        }
+    }
+
+    /// Asks for `action` on a PR in a repository that isn't anyone's.
+    fn pull_act(action: maxhq_protocol::pulls::PullAction) -> ClientMessage {
+        ClientMessage::PullAction {
+            key: IdempotencyKey::generate(),
+            repo: "octo/app".to_owned(),
+            host: None,
+            number: 12,
+            action,
+            expect_sha: "abc123".to_owned(),
         }
     }
 
@@ -4588,6 +4675,23 @@ pub(crate) mod tests {
                     of: maxhq_protocol::changes::ChangesOf::Uncommitted,
                     part: maxhq_protocol::changes::ChangesPart::Files,
                     trusted: Some("token".into()),
+                    ignore_space: false,
+                },
+            },
+            // What goes from your disk, and what may by itself, is yours to
+            // say.
+            ClientMessage::CleanUp {
+                key: key("clean-up-remove"),
+                device: DeviceId::derive("devbox"),
+                call: CleanUpCall::Remove {
+                    worktrees: Vec::new(),
+                },
+            },
+            ClientMessage::CleanUp {
+                key: key("clean-up-confirm"),
+                device: DeviceId::derive("devbox"),
+                call: CleanUpCall::Confirm {
+                    looked_at: Timestamp(1),
                 },
             },
             // Removing a rule Cursor saved changes what it runs unasked.
@@ -5290,6 +5394,7 @@ pub(crate) mod tests {
                 },
                 managed: None,
                 clone: Some(CloneProgress { state }),
+                main: None,
             })
         };
         let cloning = CloneState::Cloning {

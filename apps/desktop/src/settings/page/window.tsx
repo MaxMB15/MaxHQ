@@ -29,6 +29,7 @@ import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 import { useServices, useView } from "@/app/services";
+import { ClisSettingsPage } from "@/clis/clis-page";
 import { CopyIcon } from "@/components/copy-field";
 import { Marked } from "@/components/marked";
 import { holdsCommand, keyHint, SHORTCUTS } from "@/layout/shortcuts";
@@ -599,6 +600,9 @@ const DetailBody = ({ detail }: { detail: SettingsDetail }) => {
 			{detail.kind === "skills" ? <SkillsSettingsPage /> : null}
 			{detail.kind === "scheduled-tasks" ? <ScheduledTasksSettingsPage /> : null}
 			{detail.kind === "local-models" ? <LocalModelsSettingsPage /> : null}
+			{detail.kind === "clis" ? (
+				<ClisSettingsPage device={detail.device as DeviceId | undefined} />
+			) : null}
 		</>
 	);
 };

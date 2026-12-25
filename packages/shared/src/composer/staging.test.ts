@@ -18,6 +18,7 @@ import {
 	type PickedFile,
 	readyId,
 	settled,
+	stagedFiles,
 	takesFiles,
 	tooLarge,
 	tooLargeText,
@@ -300,6 +301,22 @@ describe("createStaging, to a device that takes uploads", () => {
 		await settled(staging);
 		expect(calls.uploads).toEqual([]);
 		expect(calls.pasted).toHaveLength(2);
+	});
+
+	it("uploads to the device itself for its dispatcher, and tells how each file ended", async () => {
+		const { source, calls } = fakeSource();
+		const staging = createStaging(source, DEVICE, null, keys);
+		const one = staging.getState().addPicked(picked(3), true);
+		const two = staging.getState().addPicked(picked(3), true);
+		if (!("key" in one) || !("key" in two)) throw new Error("refused");
+		expect(calls.uploads[0]?.args[1]).toEqual({ type: "device" });
+		const ends = stagedFiles(staging).settled([one.key, two.key, "gone"]);
+		calls.uploads[0]?.finish(staged(ref("u1", "photo.jpg", "image")));
+		calls.uploads[1]?.finish(refused("The disk is full"));
+		expect(await ends).toEqual([
+			{ key: one.key, name: "photo.jpg", id: "u1", error: null },
+			{ key: two.key, name: "photo.jpg", id: null, error: "The disk is full" },
+		]);
 	});
 
 	it("turns away a file that would take the message over 2 GB", () => {

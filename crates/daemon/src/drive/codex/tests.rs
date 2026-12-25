@@ -580,6 +580,7 @@ fn the_handshake_sends_initialize_then_reads_models_and_limits() {
     run.feed_all(&fixture("handshake.jsonl"));
     let fx = run.take();
     assert_eq!(written(&fx)[0], json!({ "method": "initialized" }));
+    assert_eq!(fx.cli_version.as_deref(), Some("0.164.0"));
     assert_eq!(methods(&fx), ["model/list", "account/rateLimits/read"]);
     assert_eq!(
         sent_once(&fx, "account/rateLimits/read")["params"],
@@ -3003,6 +3004,31 @@ fn an_effort_change_updates_the_thread_and_rides_on_each_turn() {
     run.act(send(key(7), "next", SendMode::Queue));
     let turn = sent_once(&run.take(), "turn/start");
     assert_eq!(turn["params"]["effort"], "xhigh");
+}
+
+/// Codex compresses the rollout of a thread nobody used for a week.
+#[test]
+fn history_reads_a_compressed_rollout_once() {
+    use ruzstd::encoding::{compress_to_vec, CompressionLevel};
+
+    let home = TempDir::new();
+    let day = home.path().join("sessions/2026/10/25");
+    std::fs::create_dir_all(&day).unwrap();
+    let plain = day.join(format!("rollout-2026-10-25T10-49-07-{THREAD}.jsonl"));
+    let text = format!("{}\n", fixture("rollout.jsonl").join("\n"));
+    std::fs::write(&plain, &text).unwrap();
+    let whole = History::open(home.path(), THREAD, agent())
+        .unwrap()
+        .read()
+        .unwrap();
+    assert!(!whole.is_empty());
+
+    std::fs::remove_file(&plain).unwrap();
+    let packed = compress_to_vec(text.as_bytes(), CompressionLevel::Fastest);
+    std::fs::write(plain.with_extension("jsonl.zst"), packed).unwrap();
+    let mut history = History::open(home.path(), THREAD, agent()).unwrap();
+    assert_eq!(history.read().unwrap(), whole);
+    assert_eq!(history.read().unwrap(), [], "nothing is ever added to it");
 }
 
 #[test]

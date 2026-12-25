@@ -114,6 +114,7 @@ const Reason = ({ text }: { text: string }) => {
 		<div className="flex flex-col gap-[3px]">
 			<p
 				ref={ref}
+				data-find="plain"
 				onScroll={measure}
 				className="max-h-[54px] overflow-auto text-[12px] leading-[18px] break-words whitespace-pre-wrap text-muted-foreground select-text"
 			>
@@ -156,10 +157,12 @@ const Detail = ({ item }: { item: ItemOf<"approval"> }) => {
 					{command ? (
 						<>
 							<span className="text-muted-foreground select-none">$ </span>
-							{showHidden(item.detail)}
+							<span data-find="plain">{showHidden(item.detail)}</span>
 						</>
 					) : (
-						<LinkedLines text={showHidden(item.detail)} />
+						<span data-find="plain">
+							<LinkedLines text={showHidden(item.detail)} />
+						</span>
 					)}
 				</pre>
 			) : null}
@@ -252,7 +255,7 @@ const LiveApproval = ({ item }: { item: ItemOf<"approval"> }) => {
 			<WaitingCard
 				label={label}
 				icon={KIND_ICON[item.approval_kind](15)}
-				title={<CodeTitle text={askTitle(item.title)} />}
+				title={<CodeTitle text={askTitle(item.title)} find />}
 				name={name}
 				since={item.started_at}
 			>
@@ -281,7 +284,7 @@ const LiveApproval = ({ item }: { item: ItemOf<"approval"> }) => {
 		<WaitingCard
 			label={label}
 			icon={KIND_ICON[item.approval_kind](15)}
-			title={<CodeTitle text={askTitle(item.title)} />}
+			title={<CodeTitle text={askTitle(item.title)} find />}
 			name={name}
 			since={item.started_at}
 			{...keys.card}
@@ -395,7 +398,7 @@ const DecidedApproval = ({ item, decided }: { item: ItemOf<"approval">; decided:
 					/>
 				)
 			}
-			title={<CodeTitle text={askTitle(item.title)} />}
+			title={<CodeTitle text={askTitle(item.title)} find />}
 			meta={decidedLine(decided, item.options)}
 		>
 			{answer.type === "text" ? (
@@ -420,7 +423,7 @@ export const ApprovalCard = ({ item }: { item: ItemOf<"approval"> }) => {
 			icon={
 				<Ban size={14} strokeWidth={1.9} aria-hidden className="text-subtle-foreground" />
 			}
-			title={<CodeTitle text={askTitle(item.title)} />}
+			title={<CodeTitle text={askTitle(item.title)} find />}
 			meta={dismissed ? SKIP_WORDS.dismissed : "Closed without an answer"}
 		/>
 	);

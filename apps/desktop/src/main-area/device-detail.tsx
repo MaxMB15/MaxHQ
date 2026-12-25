@@ -16,6 +16,7 @@ import { type CSSProperties, useEffect, useRef, useState } from "react";
 
 import { openAgent } from "@/app/open-agent";
 import { useServices } from "@/app/services";
+import { DeviceCliCard } from "@/clis/device-clis";
 import { CopyButton } from "@/components/copy-button";
 import { RenameInput } from "@/components/rename-input";
 import { ActivityDot, ConnectionDot } from "@/components/status/dots";
@@ -68,7 +69,6 @@ import { DeviceRegistry } from "./device-registry";
 import { DeviceRoutes } from "./device-routes";
 import { DeviceSetup } from "./device-setup";
 import { DeviceStart, MacCommand } from "./device-start";
-import { DeviceTools } from "./device-tools";
 import { LocalMaxd, StartMaxdButton, useStartMaxd } from "./local-maxd";
 
 const CheckIcon = ({ state }: { state: CheckState }) => {
@@ -761,12 +761,7 @@ export const DeviceDetail = ({ node, view }: { node: DeviceNode; view: ViewState
 							live={live}
 							view={view}
 						/>
-						<DeviceTools
-							device={link.device}
-							name={link.name}
-							live={live}
-							view={view}
-						/>
+						<DeviceCliCard device={link.device} name={link.name} view={view} own />
 						<DeviceInstalls
 							device={link.device}
 							name={link.name}

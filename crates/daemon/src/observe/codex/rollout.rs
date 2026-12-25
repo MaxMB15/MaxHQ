@@ -14,6 +14,7 @@ use std::time::Duration;
 use maxhq_core::context;
 use maxhq_protocol::model::{Activity, ContextUsage};
 use maxhq_protocol::time::Timestamp;
+use ruzstd::decoding::StreamingDecoder;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -23,6 +24,10 @@ use crate::usage::codex::limits::{self, Reading};
 /// How long the vendor is assumed to keep a conversation cached after a
 /// turn, per decision C-7. Codex doesn't say, so this is an estimate.
 pub const CACHE_WARM: Duration = Duration::from_secs(5 * 60);
+
+/// How much later than it did a process may seem to have started, since
+/// Linux counts from a boot time in whole seconds.
+const START_SLACK: Duration = Duration::from_secs(2);
 
 /// How full a window is when its limit stops new turns.
 const USED_UP: f64 = 100.0;
@@ -43,6 +48,12 @@ pub fn thread_id(path: &Path) -> Option<String> {
     let id = rest.get(20..)?.split('_').next()?;
     uuid::Uuid::parse_str(id).ok()?;
     Some(id.to_owned())
+}
+
+/// Whether a rollout is one Codex compressed, as it does a week after the
+/// last turn. Resuming the thread makes it a plain one again.
+pub fn is_compressed(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| extension == "zst")
 }
 
 /// Where a read of a file stopped, so the next one picks up there.
@@ -83,9 +94,25 @@ impl Tail {
         if len == self.offset {
             return Ok(());
         }
+        if is_compressed(path) {
+            let whole = StreamingDecoder::new(BufReader::new(file)).map_err(io::Error::other)?;
+            self.lines(BufReader::with_capacity(64 * 1024, whole), &mut each)?;
+            // Codex adds nothing to a compressed rollout, so it's read once.
+            self.offset = len;
+            return Ok(());
+        }
         file.seek(SeekFrom::Start(self.offset))?;
-        let mut reader =
-            BufReader::with_capacity(64 * 1024, io::Read::take(file, len - self.offset));
+        let added = io::Read::take(file, len - self.offset);
+        self.lines(BufReader::with_capacity(64 * 1024, added), &mut each)
+    }
+
+    /// Passes each whole line `reader` gives to `each`, and keeps the start
+    /// of one that isn't finished.
+    fn lines(
+        &mut self,
+        mut reader: impl BufRead,
+        each: &mut impl FnMut(Tailed<'_>),
+    ) -> io::Result<()> {
         let mut line = std::mem::take(&mut self.partial);
         loop {
             let read = reader.read_until(b'\n', &mut line)?;
@@ -123,14 +150,17 @@ pub enum Source {
         /// Its role, such as "explorer".
         role: Option<String>,
     },
-    /// Codex runs it for itself, such as a review or a compaction, and it
-    /// isn't shown.
+    /// Codex runs it for itself, such as a review, a compaction or a pass
+    /// over its memories, and it isn't shown.
     Helper,
 }
 
 impl Source {
     /// Reads `session_meta.source`.
     fn parse(source: Option<&Value>) -> Self {
+        if source.is_some_and(|source| source.get("internal").is_some()) {
+            return Self::Helper;
+        }
         let Some(subagent) = source.and_then(|source| source.get("subagent")) else {
             return Self::Lead;
         };
@@ -305,6 +335,17 @@ impl Rollout {
                 resets_at => Activity::WaitingForLimitReset { resets_at },
             },
         }
+    }
+
+    /// Whether the running turn was cut off with the process that ran it,
+    /// when `started` is when the one that has the rollout open now
+    /// started. A turn that ends any other way says so, but nothing says
+    /// so for a session you resumed after a crash until its next turn.
+    pub fn cut_off(&self, started: Timestamp) -> bool {
+        self.turn == Turn::Running
+            && self
+                .active_at
+                .is_some_and(|at| at.after(START_SLACK) < started)
     }
 
     /// Whether a line could change anything, judged without parsing it.

@@ -117,7 +117,10 @@ export const VisualCard = ({
 				<span aria-hidden className="text-(--pill-visual-text)">
 					◆
 				</span>
-				<span className="min-w-0 truncate text-[13px] font-medium text-foreground">
+				<span
+					data-find="plain"
+					className="min-w-0 truncate text-[13px] font-medium text-foreground"
+				>
 					{title || t("Visual")}
 				</span>
 				{version}

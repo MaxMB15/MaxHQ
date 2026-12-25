@@ -26,6 +26,13 @@ describe("pushOpens", () => {
 		});
 	});
 
+	it("opens the CLIs at the device whose CLI updated", () => {
+		expect(pushOpens(target("cli-update:device-1"))).toEqual({
+			screen: "Clis",
+			device: "device-1",
+		});
+	});
+
 	it("opens Usage for an account, and the agent at its prompt otherwise", () => {
 		expect(pushOpens(target("account:acct-1"))).toEqual({ screen: "Usage" });
 		expect(pushOpens(target("agent-1", "e-1"))).toEqual({

@@ -16,7 +16,7 @@ import { t } from "../i18n";
 import { endedText, type ExitedStatus } from "../terminal/ended";
 import type { Started } from "../terminal/start-run";
 import { BRANCH_MOVED, cleanMessage } from "./git-commands";
-import { type MadeCommits, openedText } from "./pull-offer";
+import { type MadeCommits, needsNewer, openedText } from "./pull-offer";
 
 /** One thing to do, in turn. */
 export type GitStep =
@@ -274,7 +274,7 @@ export const createGitWork = (host: GitWorkHost): GitWork => {
 				setRun(agent, { ...run, state: "done", opened });
 				return;
 			}
-			error = t("The device that holds your sign-in needs a newer maxd to open one.");
+			error = needsNewer();
 		} catch (failure) {
 			error = failure instanceof Error ? failure.message : String(failure);
 		}

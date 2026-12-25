@@ -215,6 +215,7 @@ impl Harness {
             },
             managed: None,
             clone: None,
+            main: None,
         })];
         for name in ["phone-a", "phone-b"] {
             let id = phone(name);
@@ -944,6 +945,7 @@ async fn push_skips_what_was_waiting_at_start_and_agents_on_other_devices() {
             },
             managed: None,
             clone: None,
+            main: None,
         }),
     }]);
     watch.observe(vec![agent(Activity::Busy)]);

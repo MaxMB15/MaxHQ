@@ -12,10 +12,11 @@ use specta::Type;
 use crate::agents::{MoveTo, TestDevices};
 use crate::ids::{AgentId, DeviceId, IdempotencyKey, ProjectId, TaskId, WorkspaceId};
 use crate::leases::TestKind;
-use crate::message::{AgentSpec, ToolTarget};
+use crate::message::{AgentSpec, ToolTarget, UserInput};
 use crate::model::{DeviceSettingChange, InboxChange, PermissionMode};
 use crate::tasks::{TaskTarget, Trigger};
 use crate::time::Timestamp;
+use crate::timeline::AttachmentRef;
 
 /// A device's dispatcher, as its `maxd` publishes it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -65,6 +66,12 @@ pub enum PlanStep {
         device: DeviceId,
         /// What it should be.
         spec: Box<AgentSpec>,
+        /// The request's files its first message hands on, for the plan's
+        /// card. The agent gets copies of its own once the item runs. None
+        /// before [`crate::message::DISPATCHER_FILES_SINCE`].
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[specta(optional)]
+        files: Vec<AttachmentRef>,
     },
     /// Sends an agent that runs a message.
     SendMessage {
@@ -72,8 +79,18 @@ pub enum PlanStep {
         device: DeviceId,
         /// The agent.
         agent: AgentId,
-        /// The message.
+        /// The message, as the dispatcher wrote it.
         text: String,
+        /// The message as it goes, when it hands on something from the
+        /// request, such as a file or a quote. None before
+        /// [`crate::message::DISPATCHER_FILES_SINCE`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        input: Option<Box<UserInput>>,
+        /// The request's files it hands on, as in [`Self::StartAgent`].
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[specta(optional)]
+        files: Vec<AttachmentRef>,
     },
     /// Makes a scheduled task.
     ScheduleTask {

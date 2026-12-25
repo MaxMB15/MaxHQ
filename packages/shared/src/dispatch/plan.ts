@@ -13,6 +13,7 @@ import type {
 	AccountId,
 	AgentId,
 	AgentPlace,
+	AttachmentRef,
 	DeviceId,
 	Filter,
 	HookRules,
@@ -27,6 +28,7 @@ import type {
 	UserInput,
 } from "../bindings";
 import { labeledText } from "../pills/draft";
+import { fileLabel } from "../pills/label";
 import { agentMode, MODE_LABEL, movedMode, startingMode } from "../settings/permission";
 import { needsSwitch } from "../settings/phones";
 import { listInWords, plural, sentence } from "../status/format";
@@ -195,18 +197,31 @@ const PREVIEW_LINES = 3;
 /** How much of what an item sends shows before you open it. */
 const PREVIEW_CHARS = 400;
 
-// A first message with each pill as its words. The plan carries no files.
-const firstText = (first: UserInput | null): string | undefined =>
-	first ? labeledText(first, () => undefined) : undefined;
+/** The request's files a step hands on to the agent it starts or messages. */
+export const stepFiles = (step: PlanStep): readonly AttachmentRef[] =>
+	step.type === "start_agent" || step.type === "send_message" ? (step.files ?? []) : [];
+
+/** The files in words, such as "shot.png and build.log", or "4 files" for more than three. */
+export const filesInWords = (files: readonly AttachmentRef[]): string =>
+	files.length > 3
+		? plural(files.length, "file")
+		: listInWords(files.map((file) => fileLabel(file, undefined)));
+
+// A message with each pill as its words.
+const messageText = (
+	input: UserInput | null | undefined,
+	files: readonly AttachmentRef[]
+): string | undefined =>
+	input ? labeledText(input, (id) => files.find((file) => file.id === id)?.name) : undefined;
 
 // What a step sends: a new agent's first message, a message or a task's
 // prompt. A move or a change to MaxHQ sends nothing.
 const sentText = (step: PlanStep): string | null | undefined => {
 	switch (step.type) {
 		case "start_agent":
-			return firstText(step.spec.first);
+			return messageText(step.spec.first, stepFiles(step));
 		case "send_message":
-			return step.text;
+			return messageText(step.input, stepFiles(step)) ?? step.text;
 		case "schedule_task":
 			return step.prompt;
 		case "move_agent":
@@ -356,6 +371,11 @@ const targetLine = (view: ViewState, plan: Plan, target: PlanTarget): string => 
 	});
 };
 
+const fileLines = (step: PlanStep): ItemLine[] => {
+	const files = stepFiles(step);
+	return files.length > 0 ? [{ label: t("Files"), value: filesInWords(files) }] : [];
+};
+
 /** Everything an opened item shows, filters and wait included. */
 export const itemLines = (view: ViewState, plan: Plan, index: number): ItemLine[] => {
 	const item = plan.items[index];
@@ -381,14 +401,16 @@ export const itemLines = (view: ViewState, plan: Plan, index: number): ItemLine[
 				...(spec.title ? [{ label: t("Title"), value: spec.title }] : []),
 				{
 					label: t("First message"),
-					value: firstText(spec.first) ?? t("None, it starts idle"),
+					value: sentText(step) ?? t("None, it starts idle"),
 				},
+				...fileLines(step),
 			];
 		}
 		case "send_message":
 			return [
 				{ label: t("Agent"), value: agentTitle(view, step.agent) },
-				{ label: t("Message"), value: step.text },
+				{ label: t("Message"), value: sentText(step) ?? step.text },
+				...fileLines(step),
 			];
 		case "schedule_task": {
 			const { trigger } = step;
@@ -471,11 +493,14 @@ export type StepItem = Extract<TimelineItem, { kind: "dispatcher_step" }>;
 export const stepCard = (view: ViewState, item: StepItem): ActionCard => {
 	const { step } = item;
 	const what = itemPhrase(view, { reason: "", step });
+	const files = stepFiles(step);
 	return {
 		line:
 			step.type === "schedule_task"
 				? t("Scheduled {{name}}, {{what}}", { name: step.name, what })
-				: t("Started {{what}}", { what }),
+				: files.length > 0
+					? t("Started {{what}}, with {{files}}", { what, files: filesInWords(files) })
+					: t("Started {{what}}", { what }),
 		elsewhere: null,
 		...cardUndo(view, item.agent, item.undo),
 	};

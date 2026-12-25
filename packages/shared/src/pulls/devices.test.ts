@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { Entity } from "../bindings";
+import { type Entity, PULL_ACTS_SINCE } from "../bindings";
 import { agent, device, entities, link, NOW, project, workspace } from "../test/build";
 import { githubApp, githubUser, gitlabUser, summary } from "../test/pulls";
 import { applySnapshot } from "../view/replica";
@@ -15,6 +15,7 @@ import {
 	pullSignIn,
 	pullSignInReason,
 	pullsDevice,
+	reviewerAt,
 	signInDevices,
 	signInReason,
 } from "./devices";
@@ -78,6 +79,27 @@ describe("githubSignIn", () => {
 	it("takes a live holder over an offline one", () => {
 		const view = viewWith([githubUser("dev-old"), githubUser("dev-mac")]);
 		expect(githubSignIn(view, NOW)).toMatchObject({ state: "ready", device: "dev-mac" });
+	});
+});
+
+describe("reviewerAt", () => {
+	// A key on github.com names neither a host nor a forge.
+	const at = {};
+	const mac = (protocol: number): Entity => ({
+		entity: "device_link",
+		...link({ id: "mac", name: "Mac", capabilities: DOES, protocol }),
+	});
+
+	it("is your login once the device that holds it can review", () => {
+		const signedIn = [githubUser("dev-mac", "octo")];
+		expect(reviewerAt(viewWith(signedIn), NOW, at)).toBe("octo");
+		expect(reviewerAt(viewWith([...signedIn, mac(PULL_ACTS_SINCE)]), NOW, at)).toBe("octo");
+	});
+
+	it("is nobody without a sign-in, or on a device from before", () => {
+		expect(reviewerAt(viewWith(), NOW, at)).toBeNull();
+		const old = [githubUser("dev-mac", "octo"), mac(PULL_ACTS_SINCE - 1)];
+		expect(reviewerAt(viewWith(old), NOW, at)).toBeNull();
 	});
 });
 

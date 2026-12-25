@@ -16,6 +16,7 @@ use maxhq_protocol::actions::ActionChange;
 use maxhq_protocol::agents::{AccessKey, AgentAt, ControlUntil, MoveTo, Permission, TimedRight};
 use maxhq_protocol::attention::AttentionAnswer;
 use maxhq_protocol::changes::{ChangesAsk, ChangesRead};
+use maxhq_protocol::clean_up::{CleanUpAnswer, CleanUpCall};
 use maxhq_protocol::context::InlineRef;
 use maxhq_protocol::conversations::ConversationSearch;
 use maxhq_protocol::cursor_rules::{CursorRuleCall, CursorRuleList};
@@ -26,16 +27,16 @@ use maxhq_protocol::forge::Forge;
 use maxhq_protocol::gitlab::ForgeHostSetup;
 use maxhq_protocol::hosts::MoveStep;
 use maxhq_protocol::ids::{
-    AccountId, AcpAgentId, AgentId, AttentionId, CredentialId, DeviceId, ForwardId, IdempotencyKey,
-    LeaseId, LinkId, MoveId, PermissionId, PortId, ProjectId, RunGateId, SignInId, SkillProposalId,
-    SkillSourceId, TaskId, TerminalId, TestHostId, TransferId, WorkspaceId,
+    AccountId, AcpAgentId, AgentId, AttachmentId, AttentionId, CredentialId, DeviceId, ForwardId,
+    IdempotencyKey, LeaseId, LinkId, MoveId, PermissionId, PortId, ProjectId, RunGateId, SignInId,
+    SkillProposalId, SkillSourceId, TaskId, TerminalId, TestHostId, TransferId, WorkspaceId,
 };
 use maxhq_protocol::limits::RunawayKind;
 use maxhq_protocol::local_models::ModelAction;
 use maxhq_protocol::making::NewPlace;
 use maxhq_protocol::message::{
-    ActionOutcome, AgentPlace, AgentSpec, AttachmentSource, HostLoad, IgnoredFile, SendMode,
-    TakeOverMode, ToolTarget, UserInput,
+    ActionOutcome, AgentPlace, AgentSpec, AttachmentSource, HostLoad, IgnoredFile, ProjectToAdd,
+    SendMode, TakeOverMode, ToolTarget, UserInput,
 };
 use maxhq_protocol::model::{
     CommandRule, DeviceSettings, EditKind, InboxChange, PermissionMode, ProjectSettings,
@@ -494,6 +495,12 @@ pub enum Request {
     /// Hides a project from the sidebar on every device, or shows it
     /// again.
     SetProjectHidden { project: ProjectId, hidden: bool },
+    /// Makes a project yours, so the sidebar lists it, or takes it out, so
+    /// its agents show under Other places.
+    SetProjectOwn { project: ProjectId, own: bool },
+    /// Makes the project of a folder on a device yours. A `maxd` before
+    /// protocol 121 refuses it.
+    AddProjectFolder { device: DeviceId, path: String },
     /// Takes one "Always allow" command rule off a project on the device
     /// that keeps it.
     RemoveCommandRule {
@@ -1118,7 +1125,8 @@ pub enum Request {
     },
     // The dispatcher. Each goes to the device it runs on.
     /// Sends the dispatcher a request, under `account`, in a new
-    /// conversation when `new` is set. `refs` are the pills in it.
+    /// conversation when `new` is set. `refs` are the pills in it and
+    /// `attachments` its files, staged on the device.
     AskDispatcher {
         device: DeviceId,
         text: String,
@@ -1126,6 +1134,8 @@ pub enum Request {
         new: bool,
         #[serde(default)]
         refs: Vec<InlineRef>,
+        #[serde(default)]
+        attachments: Vec<AttachmentId>,
     },
     /// Runs the plan the dispatcher shows, as `plan_ran`.
     ConfirmPlan { device: DeviceId, plan: u32 },
@@ -1309,6 +1319,10 @@ pub enum Request {
         device: DeviceId,
         call: CursorRuleCall,
     },
+    /// Lists what `device` could clean up after finished work, or cleans
+    /// some of it up. A `maxd` too old to do so answers `too_old` rather
+    /// than failing.
+    CleanUp { device: DeviceId, call: CleanUpCall },
     /// Counts the turns `device`'s agents started in each day between
     /// `bounds`, where each of your days starts and the last one ends, for
     /// the usage calendar. A `maxd` too old to count them answers
@@ -1419,6 +1433,8 @@ pub enum Response {
     ReadSavedFiles(ActionOutcome),
     DeleteSavedFiles(ActionOutcome),
     SetProjectHidden(ActionOutcome),
+    SetProjectOwn(ActionOutcome),
+    AddProjectFolder(ActionOutcome),
     RemoveCommandRule(ActionOutcome),
     RemoveAllowedEdit(ActionOutcome),
     #[cfg(feature = "desktop")]
@@ -1586,6 +1602,7 @@ pub enum Response {
     ClearNotices,
     ModelAction(ActionOutcome),
     CursorRules(CursorRuleList),
+    CleanUp(CleanUpAnswer),
     UsageDays(UsageDayList),
 }
 
@@ -1684,6 +1701,8 @@ impl Request {
             Self::ReadSavedFiles { .. } => "read_saved_files",
             Self::DeleteSavedFiles { .. } => "delete_saved_files",
             Self::SetProjectHidden { .. } => "set_project_hidden",
+            Self::SetProjectOwn { .. } => "set_project_own",
+            Self::AddProjectFolder { .. } => "add_project_folder",
             Self::RemoveCommandRule { .. } => "remove_command_rule",
             Self::RemoveAllowedEdit { .. } => "remove_allowed_edit",
             #[cfg(feature = "desktop")]
@@ -1849,6 +1868,7 @@ impl Request {
             Self::ClearNotices => "clear_notices",
             Self::ModelAction { .. } => "model_action",
             Self::CursorRules { .. } => "cursor_rules",
+            Self::CleanUp { .. } => "clean_up",
             Self::UsageDays { .. } => "usage_days",
         }
     }
@@ -1949,6 +1969,8 @@ impl Response {
             Self::ReadSavedFiles(_) => "read_saved_files",
             Self::DeleteSavedFiles(_) => "delete_saved_files",
             Self::SetProjectHidden(_) => "set_project_hidden",
+            Self::SetProjectOwn(_) => "set_project_own",
+            Self::AddProjectFolder(_) => "add_project_folder",
             Self::RemoveCommandRule(_) => "remove_command_rule",
             Self::RemoveAllowedEdit(_) => "remove_allowed_edit",
             #[cfg(feature = "desktop")]
@@ -2114,6 +2136,7 @@ impl Response {
             Self::ClearNotices => "clear_notices",
             Self::ModelAction(_) => "model_action",
             Self::CursorRules(_) => "cursor_rules",
+            Self::CleanUp(_) => "clean_up",
             Self::UsageDays(_) => "usage_days",
         }
     }
@@ -2687,6 +2710,17 @@ impl<C: Connector> App<C> {
             Request::SetProjectHidden { project, hidden } => Response::SetProjectHidden(
                 crate::hidden::set_hidden(devices, &self.view, project, hidden).await?,
             ),
+            Request::SetProjectOwn { project, own } => Response::SetProjectOwn(
+                crate::hidden::set_own(devices, &self.view, project, own).await?,
+            ),
+            Request::AddProjectFolder { device, path } => {
+                let action = ClientMessage::AddProject {
+                    key,
+                    device,
+                    what: ProjectToAdd::Folder { path },
+                };
+                Response::AddProjectFolder(devices.act(action).await?)
+            }
             Request::RemoveCommandRule {
                 device,
                 project,
@@ -3507,6 +3541,7 @@ impl<C: Connector> App<C> {
                 account,
                 new,
                 refs,
+                attachments,
             } => {
                 let action = ClientMessage::AskDispatcher {
                     key,
@@ -3514,6 +3549,7 @@ impl<C: Connector> App<C> {
                     account,
                     new,
                     refs,
+                    attachments,
                 };
                 Response::AskDispatcher(devices.act_on(device, action).await?)
             }
@@ -3755,6 +3791,16 @@ impl<C: Connector> App<C> {
                     None => Response::CursorRules(CursorRuleList::TooOld),
                     Some(ActionOutcome::CursorRules { rules }) => {
                         Response::CursorRules(CursorRuleList::Listed { rules })
+                    }
+                    Some(other) => return Err(lookup_failed(other)),
+                }
+            }
+            Request::CleanUp { device, call } => {
+                let action = ClientMessage::CleanUp { key, device, call };
+                match devices.act_unless_old(action).await? {
+                    None => Response::CleanUp(CleanUpAnswer::TooOld),
+                    Some(ActionOutcome::CleanUp { list }) => {
+                        Response::CleanUp(CleanUpAnswer::Listed { list })
                     }
                     Some(other) => return Err(lookup_failed(other)),
                 }
@@ -4368,7 +4414,7 @@ mod tests {
     use std::path::PathBuf;
 
     use maxhq_protocol::cursor_rules::CursorRules;
-    use maxhq_protocol::ids::{AdmissionId, AttachmentId};
+    use maxhq_protocol::ids::AdmissionId;
     use maxhq_protocol::model::HiddenProjects;
     use maxhq_protocol::tasks::DeviceTasks;
     use maxhq_protocol::usage_days::DayUsage;
@@ -4687,6 +4733,8 @@ mod tests {
                 "git_author": null,
             }}),
             json!({"kind": "set_project_hidden", "project": project, "hidden": true}),
+            json!({"kind": "set_project_own", "project": project, "own": false}),
+            json!({"kind": "add_project_folder", "device": mac, "path": "/Users/you/code/comet"}),
             json!({"kind": "remove_command_rule", "device": mac, "project": project,
                 "rule": {"command": "git show", "exact": false}}),
             json!({"kind": "remove_allowed_edit", "device": mac, "project": project,
@@ -4886,6 +4934,7 @@ mod tests {
                 "action": {"action": "download", "model": "qwen3.6-35b-a3b", "file": "model-Q4.gguf"},
             }),
             json!({"kind": "cursor_rules", "device": mac, "call": {"kind": "list"}}),
+            json!({"kind": "clean_up", "device": mac, "call": {"kind": "list"}}),
             json!({"kind": "usage_days", "device": mac, "bounds": [0, 86_400_000]}),
         ]
         .into_iter()
@@ -5819,6 +5868,7 @@ mod tests {
         let hidden = Entity::HiddenProjects(HiddenProjects {
             device: DeviceId::derive("mac"),
             projects: Vec::new(),
+            own: None,
         });
         let shell = Entity::Terminal(maxhq_protocol::terminal::Terminal {
             id: TerminalId::derive("terminal"),
@@ -5889,7 +5939,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 204);
+        assert_eq!(kinds.len() + mac_only.len(), 207);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting

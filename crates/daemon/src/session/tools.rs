@@ -6,12 +6,16 @@
 //! goes back to the same driver, which answers the CLI. A Cursor agent's
 //! calls come over its own `maxd mcp` instead, which gets the answer.
 
+use std::path::Component;
+
 use maxhq_core::attached::clean_name;
 use maxhq_core::excerpt;
+use maxhq_core::fs_ext;
 use maxhq_core::quote_span::Quote;
 use maxhq_core::tools::{
-    status, stretches, visual_name, Call, Open, Opened, Read, Send, Show, Target, Visual,
+    projects, status, stretches, visual_name, Call, Open, Opened, Read, Send, Show, Target, Visual,
 };
+use maxhq_protocol::agents::Actor;
 use maxhq_protocol::context::InlineRef;
 use maxhq_protocol::ids::{AgentId, IdempotencyKey, SessionId};
 use maxhq_protocol::timeline::{Delivery, ItemBody, ItemId, ItemStatus, TimelineItem};
@@ -61,6 +65,10 @@ const QUOTED_ITEMS: &str =
 /// How the caller gets to read more of an agent the user only quoted.
 const ATTACH_FOR_MORE: &str = "To read more of the agent, ask the user to attach it.";
 
+/// Why an agent in a container can't add a project.
+const IN_A_CONTAINER: &str = "You run in a container, whose folders aren't on this device. Tell \
+     the user to add the project themselves.";
+
 impl Manager {
     /// Starts a tool call from `session`'s driver. The dispatcher's calls
     /// run in [`super::dispatcher`], a read of what the user attached and a
@@ -104,8 +112,40 @@ impl Manager {
                 };
                 self.command_call(reply, call.agent, call.call);
             }
+            Call::AddProject { folder } => {
+                let reply = Reply::Driver {
+                    session,
+                    key: call.key,
+                };
+                self.add_project(reply, call.agent, &folder);
+            }
             _ => self.agent_tool(session, call),
         }
+    }
+
+    /// Puts the project of `folder` in your sidebar for `agent`, which you
+    /// asked for it, off the loop. A sub-agent's shows as its lead's.
+    pub(super) fn add_project(&self, reply: Reply, agent: AgentId, folder: &str) {
+        let lead = self.lead_of(agent);
+        let Some(held) = self.held.get(&lead) else {
+            return shown(&self.tx, reply, Err(UNKNOWN_AGENT.to_owned()));
+        };
+        if held.guest.is_some() {
+            return shown(&self.tx, reply, Err(IN_A_CONTAINER.to_owned()));
+        }
+        let folder = held.cwd.join(folder);
+        let (hub, db, tx) = (self.hub.clone(), self.db.clone(), self.tx.clone());
+        tokio::task::spawn_blocking(move || {
+            // One folder is one workspace, so a path through `..` goes by
+            // the disk's own.
+            let climbs = folder.components().any(|part| part == Component::ParentDir);
+            let real = climbs.then(|| fs_ext::canonicalize(&folder).ok()).flatten();
+            let folder = real.unwrap_or(folder);
+            let by = Some(Actor::Agent { agent: lead });
+            let result = crate::own_projects::add_folder(&hub, &db, &folder, by)
+                .map(|(_, name)| ToolResult::Text(projects::added(&name)));
+            shown(&tx, reply, result);
+        });
     }
 
     /// Runs a call to one of the showing tools for `agent`, off the loop.
@@ -494,7 +534,11 @@ impl Manager {
 }
 
 /// Sends the loop how a showing tool's call went.
-fn shown(tx: &mpsc::UnboundedSender<Input>, reply: Reply, result: Result<ToolResult, String>) {
+pub(super) fn shown(
+    tx: &mpsc::UnboundedSender<Input>,
+    reply: Reply,
+    result: Result<ToolResult, String>,
+) {
     let later = Later::Answer {
         reply,
         result,

@@ -31,7 +31,7 @@ use maxhq_protocol::ids::{AgentId, AttachmentId, DeviceId, NoteId, ProjectId};
 use maxhq_protocol::model::Vendor;
 use maxhq_protocol::terminal::{LineSpan, TerminalStatus};
 use maxhq_protocol::time::Timestamp;
-use maxhq_protocol::timeline::{AttachmentKind, ItemBody, ItemId};
+use maxhq_protocol::timeline::{AttachmentKind, AttachmentRef, ItemBody, ItemId};
 use uuid::Uuid;
 
 use crate::attached::{self, clean_name, Attached};
@@ -271,15 +271,39 @@ pub fn encode_for(
     }
 }
 
-/// The marker each placed ref in `refs` gets in a message, in order, as
-/// [`encode`] writes it. A file's marker needs the message's files, so a
-/// file pill gets an empty one here.
-pub fn markers(refs: &[InlineRef]) -> Vec<String> {
+/// The marker each placed ref in `refs` gets in a message that carries
+/// `files`, in order, as [`encode`] writes it. A ref whose file isn't one
+/// of them gets an empty one.
+pub fn markers(refs: &[InlineRef], files: &[AttachmentRef]) -> Vec<String> {
+    let files: Vec<File> = files
+        .iter()
+        .map(|file| File {
+            id: file.id,
+            attached: Attached {
+                kind: file.kind,
+                name: file.name.clone(),
+                path: file.path.clone(),
+                text: None,
+                holds: None,
+            },
+            sent: Sent::ByPath,
+        })
+        .collect();
     let mut book = Book::default();
     refs.iter()
         .filter(|one| one.is_placed())
-        .map(|one| book.place(one, &[], AgentId(Uuid::nil())))
+        .map(|one| book.place(one, &files, AgentId(Uuid::nil())))
         .collect()
+}
+
+/// The short form of a numbered marker, as its entry in the block opens:
+/// `[Image 1]` for `[Image 1: shot.png]`. None for a marker with no number,
+/// such as an agent's.
+pub fn short_marker(marker: &str) -> Option<String> {
+    let (head, _) = marker.strip_prefix('[')?.split_once(": ")?;
+    let (_, number) = head.rsplit_once(' ')?;
+    number.parse::<usize>().ok()?;
+    Some(format!("[{head}]"))
 }
 
 /// What [`encode`] keeps while it writes the markers and entries.
@@ -2655,7 +2679,7 @@ mod tests {
         assert_eq!(parsed.text, text);
         assert_eq!(parsed.refs, refs);
         assert!(parsed.files.is_empty());
-        assert_eq!(markers(&refs), ["[Output 1: pnpm test, exit 1]"]);
+        assert_eq!(markers(&refs, &[]), ["[Output 1: pnpm test, exit 1]"]);
         assert_eq!(plain(text, &refs, |_| None), "why does pnpm test fail?");
         assert_eq!(check(text, &refs, &[]), Ok(()));
     }
@@ -2922,7 +2946,10 @@ mod tests {
                 "FAIL src/cache.test.ts\nAuthorization: Bearer [hidden]\n1 failed".to_owned();
         }
         assert_eq!(parsed.refs, read);
-        assert_eq!(markers(&refs), ["[Shell session 1: 2 commands, 1 failed]"]);
+        assert_eq!(
+            markers(&refs, &[]),
+            ["[Shell session 1: 2 commands, 1 failed]"]
+        );
         assert_eq!(
             plain(text, &refs, |_| None),
             "why does Shell session, 2 commands fail?"

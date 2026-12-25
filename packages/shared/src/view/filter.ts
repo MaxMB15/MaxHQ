@@ -23,6 +23,8 @@ import {
 /** What the sidebar lists, before and after the filter. */
 export type SidebarLists = {
 	readonly groups: readonly ProjectGroup[];
+	/** The other places, which one row under the groups holds. */
+	readonly others: readonly ProjectGroup[];
 	readonly sections: InboxSections;
 	readonly hidden: readonly Project[];
 };
@@ -50,14 +52,16 @@ export const filterSidebar = (
 	const holds = (agent: Agent) => hasWords(rowText(view, agent), words);
 	const keep = (agent: Agent) =>
 		holds(agent) || startedRows(view, agent.id, now).some((row) => holds(row.agent));
-	const groups = lists.groups.flatMap((group): ProjectGroup[] => {
-		const agents = [...group.agents, ...group.older].filter(keep);
-		if (agents.length === 0) return [];
-		return [{ ...group, devices: devicesOf(view, agents), agents, older: [] }];
-	});
+	const narrow = (groups: readonly ProjectGroup[]) =>
+		groups.flatMap((group): ProjectGroup[] => {
+			const agents = [...group.agents, ...group.older].filter(keep);
+			if (agents.length === 0) return [];
+			return [{ ...group, devices: devicesOf(view, agents), agents, older: [] }];
+		});
 	const { pinned, working, snoozed, settled } = lists.sections;
 	return {
-		groups,
+		groups: narrow(lists.groups),
+		others: narrow(lists.others),
 		sections: {
 			pinned: pinned.filter(keep),
 			working: working.filter(keep),

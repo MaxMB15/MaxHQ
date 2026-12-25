@@ -54,7 +54,7 @@ fn run(conclusion: Option<&str>) -> CheckRuns {
             }
             .to_owned(),
             conclusion: conclusion.map(str::to_owned),
-            html_url: None,
+            ..CheckRun::default()
         }],
     }
 }

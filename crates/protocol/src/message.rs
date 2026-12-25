@@ -16,6 +16,7 @@ use crate::agents::{
 };
 use crate::attention::{AnswerOutcome, AttentionAnswer};
 use crate::changes::{ChangesAsk, ChangesRead};
+use crate::clean_up::{CleanUpCall, CleanUpList};
 use crate::context::InlineRef;
 use crate::conversations::ConversationSearch;
 use crate::cursor_rules::{CursorRuleCall, CursorRules};
@@ -822,6 +823,29 @@ pub enum ClientMessage {
         project: ProjectId,
         /// True hides it, false shows it again.
         hidden: bool,
+    },
+    /// Makes a project yours, so the sidebar lists it, and shows it again if
+    /// you hid it. A folder that isn't a project yet becomes one. Answered
+    /// with [`ActionOutcome::Created`] for a folder. Since
+    /// [`OWN_PROJECTS_SINCE`].
+    AddProject {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The device that keeps the list, which holds the folder.
+        device: DeviceId,
+        /// What to add.
+        what: ProjectToAdd,
+    },
+    /// Takes a project out of yours in the list the device keeps, so its
+    /// agents show under Other places. Nothing on disk changes. Since
+    /// [`OWN_PROJECTS_SINCE`].
+    RemoveProject {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The device that keeps the list.
+        device: DeviceId,
+        /// The project.
+        project: ProjectId,
     },
     /// Removes one of a project's command rules from the device that
     /// keeps them. Only a device that publishes
@@ -1989,9 +2013,11 @@ pub enum ClientMessage {
         #[specta(type = specta_typescript::Number)]
         number: u64,
     },
-    /// Merges or approves a PR as you. Only a device holding your sign-in
-    /// on the PR's forge takes it, and only from the app. The outcome of a
-    /// merge is [`ActionOutcome::PullMerged`].
+    /// Merges or approves a PR as you, or does one of the other things in
+    /// [`PullAction`], which only the app and a phone that proved its key
+    /// may ask for. Only a device holding your sign-in on the PR's forge
+    /// takes it, and only from the app. The outcome of a merge is
+    /// [`ActionOutcome::PullMerged`].
     PullAction {
         /// Makes a resend after a dropped connection safe.
         key: IdempotencyKey,
@@ -2578,6 +2604,12 @@ pub enum ClientMessage {
         /// message. None before [`ANSWER_PILLS_SINCE`].
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         refs: Vec<InlineRef>,
+        /// The files in the request, staged on this device, as in
+        /// [`UserInput::attachments`]. They go to the dispatcher, and along
+        /// with their pills to the agents it hands those to. None before
+        /// [`DISPATCHER_FILES_SINCE`].
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<AttachmentId>,
     },
     /// Runs the dispatcher's plan, item by item, and stops at the first
     /// that fails. `maxd` refuses it from the dispatcher's own session and
@@ -2949,6 +2981,20 @@ pub enum ClientMessage {
         call: CursorRuleCall,
     },
 
+    /// Lists what a device could clean up after finished work, or cleans
+    /// some of it up. The outcome is [`ActionOutcome::CleanUp`]. Only the
+    /// app and phones may send it, and what
+    /// [changes](CleanUpCall::changes) something needs a phone's switch.
+    /// Since [`CLEAN_UP_SINCE`].
+    CleanUp {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The device whose worktrees they are.
+        device: DeviceId,
+        /// What to do.
+        call: CleanUpCall,
+    },
+
     /// Counts the turns a device's lead agents started in each of the days
     /// `bounds` marks, for the usage calendar. The outcome is
     /// [`ActionOutcome::UsageDays`]. Only the app and phones may send it.
@@ -3084,6 +3130,9 @@ impl ClientMessage {
                 ..
             }
             | Self::ActionLater { .. } => ACTIONS_SINCE,
+            Self::AskDispatcher {
+                refs, attachments, ..
+            } if !attachments.is_empty() => DISPATCHER_FILES_SINCE.max(refs_since(refs)),
             Self::Answer { refs, .. } | Self::AskDispatcher { refs, .. } if !refs.is_empty() => {
                 ANSWER_PILLS_SINCE.max(refs_since(refs))
             }
@@ -3128,6 +3177,7 @@ impl ClientMessage {
             Self::ListFolder { .. } | Self::MakeFolder { .. } => FOLDERS_SINCE,
             Self::Notices { .. } => NOTICES_SINCE,
             Self::CursorRules { .. } => CURSOR_RULES_SINCE,
+            Self::CleanUp { .. } => CLEAN_UP_SINCE,
             Self::UsageDays { .. } => USAGE_DAYS_SINCE,
             Self::UseResetCredit { .. } => RESET_CREDITS_SINCE,
             Self::UsageOpened {} => RESET_EXPIRY_SINCE,
@@ -3146,6 +3196,7 @@ impl ClientMessage {
             | Self::SetForgeToken { .. }
             | Self::ForgetForgeSignIn { .. } => GITLAB_SINCE,
             Self::SetForgeProjectToken { .. } => CONTAINER_TOKENS_SINCE,
+            Self::PullAction { action, .. } if action.is_new() => PULL_ACTS_SINCE,
             Self::GetPull { host: Some(_), .. }
             | Self::PullFiles { host: Some(_), .. }
             | Self::PullComments { host: Some(_), .. }
@@ -3160,6 +3211,7 @@ impl ClientMessage {
             | Self::ReadSavedFiles { .. }
             | Self::DeleteSavedFiles { .. } => SAVED_FILES_SINCE,
             Self::CheckFiles { .. } => CHECK_FILES_SINCE,
+            Self::AddProject { .. } | Self::RemoveProject { .. } => OWN_PROJECTS_SINCE,
             Self::OpenPull { .. } => OPEN_PULL_SINCE,
             Self::ForkAgent { .. } => FORK_SINCE,
             Self::RewindAgent { files: Some(_), .. }
@@ -3216,6 +3268,8 @@ impl ClientMessage {
             | Self::RenameAgent { key, .. }
             | Self::SetInbox { key, .. }
             | Self::SetProjectHidden { key, .. }
+            | Self::AddProject { key, .. }
+            | Self::RemoveProject { key, .. }
             | Self::RemoveCommandRule { key, .. }
             | Self::RemoveAllowedEdit { key, .. }
             | Self::ContinueHere { key, .. }
@@ -3399,6 +3453,7 @@ impl ClientMessage {
             | Self::SessionEnd { key, .. }
             | Self::Notices { key, .. }
             | Self::CursorRules { key, .. }
+            | Self::CleanUp { key, .. }
             | Self::UsageDays { key, .. }
             | Self::UseResetCredit { key, .. }
             | Self::ModelAction { key, .. }
@@ -4392,6 +4447,72 @@ pub const CLI_UPDATES_SINCE: u32 = 117;
 /// [`ClientMessage::SetModel`] and [`ClientMessage::SetEffort`] as before.
 pub const QUEUED_SWITCH_SINCE: u32 = 118;
 
+/// The first protocol whose `maxd` keeps
+/// [`crate::model::DeviceSettings::chatgpt_sessions`], and shows the Codex
+/// sessions that run in the ChatGPT desktop app on a Mac. The app sends the
+/// setting to no older `maxd` and says the device needs an update.
+pub const CHATGPT_SESSIONS_SINCE: u32 = 119;
+
+/// The first protocol whose dispatcher takes files: `attachments` in
+/// [`ClientMessage::AskDispatcher`]. It hands a request's files, quotes and
+/// notes on to the agents it starts and messages, and names them in
+/// [`crate::dispatch::PlanStep::StartAgent`] and
+/// [`crate::dispatch::PlanStep::SendMessage`]. An older one takes none, so
+/// the app keeps files out of its field. Since protocol 120.
+pub const DISPATCHER_FILES_SINCE: u32 = 120;
+
+/// The first protocol whose `maxd` keeps the projects that are yours, in
+/// [`crate::model::HiddenProjects::own`], and takes
+/// [`ClientMessage::AddProject`], [`ClientMessage::RemoveProject`] and
+/// [`crate::model::DeviceSettings::every_project`]. It says which main
+/// folder a worktree belongs to in [`crate::model::Workspace::main`]. The
+/// sidebar lists every project of an older one, as before.
+pub const OWN_PROJECTS_SINCE: u32 = 121;
+
+/// What [`ClientMessage::AddProject`] adds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ProjectToAdd {
+    /// One the device knows, such as from Other places.
+    Known {
+        /// The project.
+        project: ProjectId,
+    },
+    /// The project a folder on the device is in, or the folder itself
+    /// outside any checkout.
+    Folder {
+        /// Its absolute path.
+        path: String,
+    },
+}
+
+/// The first protocol whose `maxd` cleans up after finished work, as
+/// [`crate::clean_up`] says: it takes [`ClientMessage::CleanUp`] and
+/// [`crate::model::DeviceSettings::clean_up`], and keeps
+/// [`crate::notices::NoticeKind::CleanUp`] notices.
+pub const CLEAN_UP_SINCE: u32 = 122;
+
+/// The first protocol whose `maxd` runs a PR's failed checks again, has its
+/// forge merge it by itself, comments, resolves threads and sends reviews,
+/// with [`PullAction::Rerun`], [`PullAction::AutoMerge`],
+/// [`PullAction::Comment`], [`PullAction::Resolve`] and
+/// [`PullAction::Review`]. What can be done shows in
+/// [`crate::pulls::PullCheck::rerun`],
+/// [`crate::pulls::PullDetail::auto_merge`] and
+/// [`crate::pulls::PullComment::thread`]. The app asks an older one nothing
+/// and says the device needs an update. Since protocol 123.
+pub const PULL_ACTS_SINCE: u32 = 123;
+
+/// The first protocol whose reads of a checkout can show one commit by
+/// itself and leave whitespace out of the patches:
+/// [`crate::changes::ChangesOf::Commit`],
+/// [`crate::changes::ChangesAsk::ignore_space`] and
+/// [`crate::changes::Changes::commits`]. A container's guest reads its own
+/// checkouts and can be older than its `maxd`, so an app goes by whether the
+/// answer lists commits rather than by the device's protocol. Since protocol
+/// 124.
+pub const CHANGES_LOOKS_SINCE: u32 = 124;
+
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -5032,6 +5153,13 @@ pub enum ActionOutcome {
     CursorRules {
         /// The entries.
         rules: CursorRules,
+    },
+
+    /// What a device found to clean up, for [`ClientMessage::CleanUp`].
+    /// Since [`CLEAN_UP_SINCE`].
+    CleanUp {
+        /// The list as it stands now.
+        list: Box<CleanUpList>,
     },
 
     /// A device's turns per day, for [`ClientMessage::UsageDays`]. Since
@@ -6271,6 +6399,7 @@ mod tests {
                         missing_access: Default::default(),
                         unmarked_work: Default::default(),
                         read_other_agents: true,
+                        every_project: false,
                         dispatcher_acts: true,
                         chat_gap_minutes: 30,
                         reset_notice_hours: 24,
@@ -6287,8 +6416,10 @@ mod tests {
                         repeat_alert_minutes: 10,
                         gitlab_containers: Default::default(),
                         saved_files: Default::default(),
+                        clean_up: Default::default(),
                         checkout_folder: None,
                         cli_updates: Default::default(),
+                        chatgpt_sessions: true,
                     }),
                 },
             ),
@@ -6697,7 +6828,8 @@ mod tests {
     #[test]
     fn reading_changes_survives_a_round_trip_and_needs_protocol_94() {
         use crate::changes::{
-            ChangedFile, ChangedPatch, ChangedPath, Changes, ChangesOf, ChangesPart, NoPatch,
+            ChangedFile, ChangedPatch, ChangedPath, Changes, ChangesCommit, ChangesOf, ChangesPart,
+            NoPatch,
         };
         use crate::pulls::PullFileStatus;
 
@@ -6708,6 +6840,7 @@ mod tests {
                 of: ChangesOf::Uncommitted,
                 part: ChangesPart::Files,
                 trusted: None,
+                ignore_space: false,
             },
         };
         assert_eq!(files.since(), 94);
@@ -6734,8 +6867,10 @@ mod tests {
                     }],
                 },
                 trusted: Some("token".into()),
+                ignore_space: true,
             },
         };
+        assert_eq!(round_trip(&patches)["ask"]["ignore_space"], json!(true));
         assert_eq!(
             round_trip(&patches)["ask"]["of"],
             json!({ "kind": "branch", "base": "origin/main" })
@@ -6778,6 +6913,11 @@ mod tests {
                         files_total: 1,
                         additions: 3,
                         deletions: 1,
+                        commits: Some(vec![ChangesCommit {
+                            id: "4cb29ea38f70d7c61b2a3a25b02e3bdf44905402".into(),
+                            title: "Fix the login".into(),
+                            at: Timestamp(1),
+                        }]),
                     }),
                 },
             ),
@@ -8101,6 +8241,7 @@ mod tests {
             missing_access: Default::default(),
             unmarked_work: Default::default(),
             read_other_agents: true,
+            every_project: false,
             dispatcher_acts: true,
             chat_gap_minutes: 30,
             reset_notice_hours: 24,
@@ -8117,8 +8258,10 @@ mod tests {
             repeat_alert_minutes: 10,
             gitlab_containers: Default::default(),
             saved_files: Default::default(),
+            clean_up: Default::default(),
             checkout_folder: None,
             cli_updates: Default::default(),
+            chatgpt_sessions: true,
         };
         assert_eq!(old.changes_from(Some(&old)), []);
         let new = DeviceSettings {
@@ -8357,6 +8500,7 @@ mod tests {
                     account: AccountId::derive("claude"),
                     new: false,
                     refs: Vec::new(),
+                    attachments: Vec::new(),
                 },
                 "ask_dispatcher",
             ),
@@ -8445,6 +8589,7 @@ mod tests {
                         step: PlanStep::StartAgent {
                             device,
                             spec: Box::new(spec),
+                            files: Vec::new(),
                         },
                     },
                     PlanItem {
@@ -9091,6 +9236,7 @@ mod tests {
             account: AccountId::derive("claude"),
             new: false,
             refs,
+            attachments: Vec::new(),
         };
         for (plain, pilled) in [
             (answer(Vec::new()), answer(vec![pill.clone()])),
@@ -9111,6 +9257,31 @@ mod tests {
         }))
         .unwrap();
         assert!(matches!(old, ClientMessage::Answer { refs, .. } if refs.is_empty()));
+    }
+
+    #[test]
+    fn a_request_with_files_needs_a_dispatcher_that_takes_them() {
+        let ask = |attachments: Vec<AttachmentId>| ClientMessage::AskDispatcher {
+            key: key(),
+            text: "Fix \u{FFFC}".into(),
+            account: AccountId::derive("claude"),
+            new: false,
+            refs: attachments
+                .iter()
+                .map(|id| InlineRef::Attachment { id: *id })
+                .collect(),
+            attachments,
+        };
+        let plain = ask(Vec::new());
+        assert_eq!(plain.since(), OLDEST_PROTOCOL_VERSION);
+        assert!(round_trip(&plain).get("attachments").is_none());
+
+        let shot = AttachmentId::derive("shot.png");
+        let filed = ask(vec![shot]);
+        assert_eq!(filed.since(), DISPATCHER_FILES_SINCE);
+        assert!(!filed.reaches(Some(DISPATCHER_FILES_SINCE - 1)));
+        assert_eq!(round_trip(&filed)["attachments"], json!([shot.to_string()]));
+        const { assert!(DISPATCHER_FILES_SINCE <= crate::PROTOCOL_VERSION) };
     }
 
     #[test]

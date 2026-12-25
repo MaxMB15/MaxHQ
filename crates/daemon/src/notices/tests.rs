@@ -28,6 +28,7 @@ fn workspace(device: DeviceId) -> Change {
             },
             managed: None,
             clone: None,
+            main: None,
         }),
     }
 }

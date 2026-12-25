@@ -10,7 +10,9 @@ import {
 	EFFORT_SINCE,
 	type Entity,
 	type ListeningPort,
+	QUEUED_SWITCH_SINCE,
 	type SwitchAsk,
+	type ToolInfo,
 } from "@maxhq/shared/bindings";
 import { switchLook } from "@maxhq/shared/agent-view/switching";
 import type { ActionResult } from "@maxhq/shared/data/source";
@@ -41,6 +43,7 @@ import {
 	MORE_PLACES,
 	type MoreChoice,
 	type MorePick,
+	type CliActs,
 	modelSheet,
 	moreChoices,
 	morePage,
@@ -61,6 +64,9 @@ const held = agent({
 	model: "opus",
 	permission: { requested: "ask", effective: null },
 });
+const cliActs = (lets = true) =>
+	({ lets, update: vi.fn(), open: vi.fn(), restart: vi.fn() }) satisfies CliActs;
+
 const controls = (over: Partial<Agent> = {}, more: Entity[] = []) => {
 	const target = { ...held, ...over };
 	const view = applySnapshot({
@@ -418,7 +424,8 @@ describe("the More sheet", () => {
 			view,
 			target,
 			(model, to) => picked.push([model, to]),
-			() => {}
+			() => {},
+			cliActs()
 		);
 		expect(page.title).toBe("Model");
 		expect(page.subtitle).toBe("Runs Opus on Claude Max.");
@@ -461,7 +468,8 @@ describe("the More sheet", () => {
 			view,
 			waiting,
 			(model) => picked.push(model),
-			(ask) => asked.push(ask)
+			(ask) => asked.push(ask),
+			cliActs()
 		);
 		const [first, models] = page.sections;
 		expect(models!.choices.map(line)).toEqual(["Sonnet [After this turn]", "Opus, checked"]);
@@ -493,6 +501,91 @@ describe("the More sheet", () => {
 		});
 		expect(pick.current).toBe("low");
 		expect(pick.message).toBe("Runs at High, then at Low after this turn.");
+	});
+
+	it("ends the model page with what the CLI needs, and nothing while it's current", () => {
+		const tools = (over: Partial<ToolInfo>): Entity => ({
+			entity: "device_tools",
+			device: "dev-mac",
+			tools: [
+				{
+					kind: { type: "agent", tool: "claude" },
+					place: { type: "host" },
+					path: "/usr/local/bin/claude",
+					version: "2.1.352",
+					latest: "2.1.358",
+					owner: "user",
+					method: "native",
+					update: { type: "allowed" },
+					state: { type: "idle" },
+					...over,
+				},
+			],
+		});
+		const up = (protocol?: number): Entity => ({
+			entity: "device_link",
+			...link({ id: "mac", device: "dev-mac", ...(protocol && { protocol }) }),
+		});
+		const last = (
+			over: Partial<ToolInfo>,
+			acts = cliActs(),
+			agent: Partial<Agent> = {},
+			mac = up()
+		) => {
+			const { view, agent: target } = controls(agent, [mac, tools(over)]);
+			return modelSheet(
+				view,
+				target,
+				() => {},
+				() => {},
+				acts
+			).sections.at(-1)!.choices;
+		};
+
+		const acts = cliActs();
+		const [update] = last({}, acts);
+		expect(update).toMatchObject({
+			label: "Update Claude",
+			detail: "Claude 2.1.358 is out and may bring new models.",
+			disabled: false,
+		});
+		update!.pick?.();
+		expect(acts.update).toHaveBeenCalledWith(expect.objectContaining({ latest: "2.1.358" }));
+		expect(last({}, cliActs(false))[0]).toMatchObject({
+			disabled: true,
+			note: "Needs the switch",
+		});
+
+		const [how] = last({ update: { type: "manual", command: "brew upgrade" } }, acts);
+		expect(how!.label).toBe("See how to update");
+		how!.pick?.();
+		expect(acts.open).toHaveBeenCalledWith("dev-mac");
+
+		const old = { cli: { version: "2.1.341", newer: "2.1.358" } };
+		const [restart] = last({ version: "2.1.358" }, acts, old);
+		expect(restart).toMatchObject({
+			label: "Restart CLI now",
+			detail: "Its CLI runs 2.1.341. It moves to 2.1.358 once idle for 10 minutes.",
+		});
+		restart!.pick?.();
+		expect(acts.restart).toHaveBeenCalledExactlyOnceWith(null);
+
+		// While a turn runs, the restart waits for its end.
+		const [later] = last(
+			{ version: "2.1.358" },
+			acts,
+			{ ...old, activity: { state: "busy" } },
+			up(QUEUED_SWITCH_SINCE)
+		);
+		expect(later!.label).toBe("Restart CLI after this turn");
+		later!.pick?.();
+		expect(acts.restart).toHaveBeenLastCalledWith({
+			ask: "queue",
+			change: { change: "restart", on: true },
+		});
+
+		// Current: the last group is the plans it can move to.
+		expect(last({ version: "2.1.358" })[0]!.label).toBe("Codex Plus");
 	});
 
 	it("asks before Stop agent in the desktop's words, under a stop sign", () => {

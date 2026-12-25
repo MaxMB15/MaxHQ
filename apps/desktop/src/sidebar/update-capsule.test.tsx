@@ -47,10 +47,33 @@ const driven = (source: ReturnType<typeof renderSidebar>["source"]) => {
 describe("the Update everything capsule", () => {
 	it("offers the CLIs MaxHQ may update, with the app built from source", async () => {
 		show(renderSidebar());
-		fireEvent.click(await screen.findByRole("button", { name: "Update 2 CLIs" }));
+		fireEvent.click(await screen.findByRole("button", { name: "3 CLIs, 1 by hand" }));
 		const popup = await screen.findByRole("dialog");
 		expect(within(popup).getByText("built from source")).toBeVisible();
 		expect(within(popup).getByText("Claude, Claude in mhq-maxhq")).toBeVisible();
+	});
+
+	it("names the CLIs you update by hand with their command, and hides them until the next version", async () => {
+		const setup = renderSidebar();
+		show(setup);
+		fireEvent.click(await screen.findByRole("button", { name: "3 CLIs, 1 by hand" }));
+		const popup = await screen.findByRole("dialog");
+		expect(within(popup).getByText("Codex on Mac")).toBeVisible();
+		expect(within(popup).getByText("brew upgrade codex")).toBeVisible();
+		await act(async () => {
+			await setup.source.updateTools("dev-devbox", [
+				{ tool: "claude", place: { type: "host" } },
+				{ tool: "claude", place: { type: "workspace", workspace: "ws-mhq-maxhq" } },
+			]);
+		});
+		expect(
+			await screen.findByRole("button", { name: "1 CLI to update by hand" })
+		).toBeVisible();
+		fireEvent.click(screen.getByRole("button", { name: "Hide" }));
+		await waitFor(() =>
+			expect(screen.queryByRole("button", { name: /to update by hand/ })).toBeNull()
+		);
+		localStorage.clear();
 	});
 
 	it("counts a device's maxd once the app carries a newer build", async () => {
@@ -63,7 +86,9 @@ describe("the Update everything capsule", () => {
 			],
 		});
 		show(setup);
-		fireEvent.click(await screen.findByRole("button", { name: "Update 1 device and 2 CLIs" }));
+		fireEvent.click(
+			await screen.findByRole("button", { name: "1 device and 3 CLIs, 1 by hand" })
+		);
 		const popup = await screen.findByRole("dialog");
 		expect(within(popup).getByText("maxd, Claude, Claude in mhq-maxhq")).toBeVisible();
 		expect(within(popup).getByText("version 0.4.0")).toBeVisible();
@@ -81,7 +106,7 @@ describe("the Update everything capsule", () => {
 		});
 		const fleet = driven(setup.source);
 		show(setup);
-		fireEvent.click(await screen.findByRole("button", { name: "Update 2 CLIs" }));
+		fireEvent.click(await screen.findByRole("button", { name: "3 CLIs, 1 by hand" }));
 		const popup = await screen.findByRole("dialog");
 		expect(within(popup).getByText("Claude, Claude in mhq-maxhq")).toBeVisible();
 		expect(within(popup).queryByText(/^maxd/)).toBeNull();
@@ -107,7 +132,7 @@ describe("the Update everything capsule", () => {
 		});
 		const fleet = driven(setup.source);
 		show(setup);
-		await screen.findByRole("button", { name: "Update 1 device and 2 CLIs" });
+		await screen.findByRole("button", { name: "1 device and 3 CLIs, 1 by hand" });
 		fireEvent.click(screen.getByRole("button", { name: "Update everything" }));
 		await waitFor(() =>
 			expect(fleet.updateFleet).toHaveBeenCalledWith(
@@ -131,7 +156,7 @@ describe("the Update everything capsule", () => {
 		});
 		const fleet = driven(setup.source);
 		show(setup);
-		await screen.findByRole("button", { name: "Update 1 device and 2 CLIs" });
+		await screen.findByRole("button", { name: "1 device and 3 CLIs, 1 by hand" });
 		fireEvent.click(screen.getByRole("button", { name: "Update everything" }));
 		const ask = await screen.findByRole("alertdialog");
 		expect(ask).toHaveTextContent(
@@ -221,6 +246,6 @@ describe("the Update everything capsule", () => {
 		await waitFor(() =>
 			expect(screen.queryByRole("status", { name: "Update everything" })).toBeNull()
 		);
-		expect(await screen.findByRole("button", { name: "Update 2 CLIs" })).toBeVisible();
+		expect(await screen.findByRole("button", { name: "3 CLIs, 1 by hand" })).toBeVisible();
 	});
 });
