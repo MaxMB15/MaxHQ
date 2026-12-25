@@ -72,7 +72,7 @@ import { PinnedList, Shelves } from "./shelves";
 
 // The + and ⋯ at a project header's end, shown on hover and on keyboard focus.
 const HEADER_ACTION =
-	"grid size-5 shrink-0 place-items-center rounded-[5px] text-muted-foreground group-hover/header:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100";
+	"hit grid size-5 shrink-0 place-items-center rounded-[5px] text-muted-foreground group-hover/header:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100";
 
 // A project group. It reads the two things it needs from the view on its
 // own, so it redraws when its group changes, not on every view change. An

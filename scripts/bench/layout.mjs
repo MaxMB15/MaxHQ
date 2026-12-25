@@ -67,6 +67,9 @@ const SETUPS = {
 	small: { size: [960, 600], names: "usual" },
 	"small-long": { size: [960, 600], names: "long" },
 	"small-german": { size: [960, 600], names: "long", lang: "de" },
+	"small-french": { size: [960, 600], names: "usual", lang: "fr", theme: "light" },
+	"small-spanish": { size: [960, 600], names: "usual", lang: "es" },
+	"small-dutch": { size: [960, 600], names: "usual", lang: "nl", theme: "light" },
 	"small-first": { size: [960, 600], many: 0 },
 	"small-hundred": { size: [960, 600], names: "long", many: 100 },
 	/** The sidebar at its widest leaves the least for the rest. */
@@ -215,7 +218,15 @@ const press = async (page, setup, view) => {
 		const after = (await answers(false))[n]?.at;
 		await page.mouse.move(1, 1);
 		await page.mouse.up();
-		const by = after ? [after.x - x, after.y - y].map(Math.round) : null;
+		// One that only grew, as the microphone does while it listens, is still
+		// where you pressed it.
+		const least = (a, b) => Math.round(Math.abs(a) < Math.abs(b) ? a : b);
+		const by = after
+			? [
+					least(after.x - x, after.x + after.width - x - width),
+					least(after.y - y, after.y + after.height - y - height),
+				]
+			: null;
 		if (by === null || by.some((px) => px !== 0))
 			moved.push({
 				...before,
@@ -269,8 +280,12 @@ for (const setup of wanted) {
 	await context.addInitScript(inPage);
 	const page = await context.newPage();
 	page.setDefaultTimeout(30_000);
-	const query = new URLSearchParams({ names, ...(many === undefined ? {} : { many }) });
-	const start = async () => {
+	const start = async (scenario) => {
+		const query = new URLSearchParams({
+			names,
+			...(many === undefined ? {} : { many }),
+			...(scenario ? { scenario } : {}),
+		});
 		await page.goto(`${urls[0]}?${query}`, { waitUntil: "commit" });
 		await page.waitForFunction(() => window.stress && document.querySelector("nav") !== null);
 		await page.waitForTimeout(350);
@@ -282,14 +297,16 @@ for (const setup of wanted) {
 		only.some((part) => name.toLowerCase().includes(part))
 	);
 	const from = Date.now();
-	for (const { name, scrolls } of views) {
+	for (const { name, scrolls, scenario } of views) {
 		try {
-			await start();
+			await start(scenario);
 			await page.evaluate((view) => window.stress.open(view), name);
 			await page.waitForTimeout(500);
 			await look(page, setup, name);
 			await press(page, setup, name);
 			if (flags.get("shots") === "all") {
+				// The conversation follows what the last press changed.
+				await page.waitForTimeout(200);
 				const file = `view-${slug(setup)}-${slug(name)}.png`;
 				await page.screenshot({ path: path.join(out, "shots", file) });
 			}

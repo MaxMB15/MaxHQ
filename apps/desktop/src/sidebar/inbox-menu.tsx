@@ -345,7 +345,7 @@ export const RowMenu = ({
 					tabIndex={-1}
 					title={t("More")}
 					className={cn(
-						"absolute top-1/2 right-1 grid size-5 -translate-y-1/2 place-items-center rounded-[5px] text-muted-foreground opacity-0 outline-none group-hover/agent-row:opacity-100 hover:bg-border hover:text-foreground data-popup-open:bg-border data-popup-open:text-foreground data-popup-open:opacity-100",
+						"hit absolute top-1/2 right-1 grid size-5 -translate-y-1/2 place-items-center rounded-[5px] text-muted-foreground opacity-0 outline-none group-hover/agent-row:opacity-100 hover:bg-border hover:text-foreground data-popup-open:bg-border data-popup-open:text-foreground data-popup-open:opacity-100",
 						// On hover it covers the row's end.
 						selected ? "opacity-100" : "bg-accent"
 					)}

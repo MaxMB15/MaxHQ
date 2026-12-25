@@ -7,12 +7,13 @@ import type { InlineRef, TimelineItem } from "../bindings";
 import { mockSource } from "../data/mock-source";
 import { CLAUDE, MAC } from "../data/mock-view";
 import type { ActionResult } from "../data/source";
+import { i18n } from "../i18n";
 import { agent, NOW } from "../test/build";
 import { applySnapshot } from "../view/replica";
 
 import { type Draft, markedText } from "../pills/draft";
 
-import { conversationItems, isWorking } from "./conversation";
+import { conversationItems, isWorking, noConversationHint } from "./conversation";
 import type { ReadyRequest } from "./files";
 import {
 	ask,
@@ -322,6 +323,15 @@ describe("the conversation", () => {
 			"3",
 			"5",
 		]);
+	});
+
+	it("says what the next request does in your language", async () => {
+		await i18n.changeLanguage("de");
+		expect(noConversationHint(false)).toBe(
+			"Deine nächste Frage beginnt eine neue Unterhaltung."
+		);
+		await i18n.changeLanguage("en");
+		expect(noConversationHint(false)).toBe("What you ask next starts a new conversation.");
 	});
 
 	it("is working while the agent starts or works", () => {

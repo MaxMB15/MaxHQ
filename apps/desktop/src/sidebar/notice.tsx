@@ -46,7 +46,10 @@ export const InboxNotice = () => {
 					/>
 					<div role="alert" className="flex min-w-0 flex-1 flex-col gap-1">
 						{failures.map((line) => (
-							<p key={line} className="text-[11.5px] text-status-error-text">
+							<p
+								key={line}
+								className="text-[11.5px] wrap-anywhere text-status-error-text"
+							>
 								{line}
 							</p>
 						))}

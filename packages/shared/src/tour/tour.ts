@@ -131,6 +131,8 @@ export type TourPlace =
 	| "new-agent"
 	/** The agent the tour is about. */
 	| "agent"
+	/** Its message box, with what's in and under it. */
+	| "composer"
 	/** The next agent that waits on you. */
 	| "waiting"
 	/** The changes of the agent the tour is about. */

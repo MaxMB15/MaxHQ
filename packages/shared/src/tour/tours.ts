@@ -175,8 +175,11 @@ const model = (): Tour => ({
 	id: "model",
 	detail: t("Pick another model, also while the agent works."),
 	terms: [t("Model"), t("Queue"), t("Switch")],
+	// The composer folds away its list while the agent waits for you in a low pane.
 	blocked: ({ agent, shows }) =>
-		agent?.control === "held" && shows("model") ? null : t("Open an agent MaxHQ runs first."),
+		agent?.control === "held" && (shows("model") || agent.activity.state === "needs_input")
+			? null
+			: t("Open an agent MaxHQ runs first."),
 	steps: [
 		{
 			id: "open",
@@ -186,7 +189,7 @@ const model = (): Tour => ({
 				mark: "model",
 			}),
 			done: ({ shows }) => shows("model-menu"),
-			at: "agent",
+			at: "composer",
 		},
 		{
 			id: "pick",
@@ -196,7 +199,7 @@ const model = (): Tour => ({
 				mark: "model-menu",
 			}),
 			done: ({ shows }) => !shows("model-menu"),
-			at: "agent",
+			at: "composer",
 		},
 	],
 	end: t("The agent's next message runs on the model you picked."),

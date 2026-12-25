@@ -3,28 +3,34 @@
 
 // Every view scripts/bench/layout.mjs looks at, each with how to open it:
 // the conversations, the panes beside each other, the pages, what opens from
-// the header, the menus, the dialogs and each page of Settings. They open
+// the header, the menus, the dialogs, each page of Settings and each card of
+// the tours. They open
 // through the functions their buttons and keys call, or a click on the
 // button when it has none, so they open in any language and at any size.
 
 import { requestCompactAt } from "@/agent-limits/custom-compact";
 import { headerAsks } from "@/agent-view/header-asks";
 import { askRewind } from "@/agent-view/rewind-dialog";
+import { stepsPref } from "@/agent-view/steps-pref";
 import { openAgent } from "@/app/open-agent";
 import type { Services } from "@/app/services";
 import { requestConfirm } from "@/components/confirm";
+import { showDispatcher } from "@/header/dispatcher-panel";
 import { showRestart } from "@/header/restart-list";
 import { panesOf } from "@/layout/panes";
 import { splitPane } from "@/layout/split";
+import { NO_SPEECH, speechHost } from "@/native/speech";
 import { openNewAgent } from "@/new-agent/store";
 import { togglePalette } from "@/palette/store";
 import { openCliSignIn } from "@/settings/cli-sign-in";
 import { openSettings } from "@/settings/store";
 import { toggleShortcutList } from "@/shortcut-list/store";
 import { requestCustomSnooze } from "@/sidebar/custom-snooze";
+import { speechOf } from "@/speech/store";
 import { openNewTask } from "@/tasks/new-task";
 import { goToFile } from "@/viewer/go-to-file-store";
 import { openCopyProject } from "@/workspaces/copy-store";
+import { startTour, toursOf } from "@/tour/store";
 import type { AgentId } from "@maxhq/shared/bindings";
 import { DEVBOX, DEVBOX_LINK, CLAUDE, MAC } from "@maxhq/shared/data/mock-view";
 import { NOTES_PROJECT } from "@maxhq/shared/data/mock-notes";
@@ -36,7 +42,10 @@ import {
 	SETTINGS_GROUPS,
 	tabOf,
 } from "@maxhq/shared/guide/settings-link";
+import { ask, dispatchFlowOf } from "@maxhq/shared/dispatch/flow";
 import { t } from "@maxhq/shared/i18n";
+import type { TourMark } from "@maxhq/shared/tour/marks";
+import type { TourId } from "@maxhq/shared/tour/tour";
 import { all } from "@maxhq/shared/view/replica";
 import { runsOf } from "@maxhq/shared/workflow/select";
 
@@ -57,6 +66,7 @@ const TALKS: readonly AgentId[] = [
 	"agent-reboot-bracket",
 	"agent-sidebar-sort",
 	"agent-m1-lead",
+	"agent-open-file",
 	RUN_LEADS.approve,
 ];
 
@@ -68,6 +78,8 @@ export type StressView = {
 	readonly open: (services: Services) => void | Promise<unknown>;
 	/** Whether it's a conversation, which the script scrolls through. */
 	readonly scrolls?: true;
+	/** The sample setup it starts from, when that isn't the hard day. */
+	readonly scenario?: string;
 };
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 250));
@@ -107,7 +119,7 @@ const named = (label: string): string => `[aria-label="${CSS.escape(label)}"]`;
 
 const inPane = (agent: AgentId): string => `[data-agent-pane="${agent}"]`;
 
-const ask =
+const fromHeader =
 	(what: Parameters<typeof headerAsks.ask>[1], agent = BADGED) =>
 	async (services: Services) => {
 		openAgent(services, agent);
@@ -147,6 +159,81 @@ const split = (
 	},
 });
 
+const until = async (what: string, ready: () => boolean): Promise<void> => {
+	for (const from = Date.now(); !ready();) {
+		if (Date.now() - from > 8_000) throw new Error(`Never came to ${what}`);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	}
+};
+
+const tourCard = (services: Services) => toursOf(services).store.getState().card;
+
+const tourStep = (services: Services): string | undefined => {
+	const { run } = toursOf(services).store.getState();
+	return run ? (run.steps[run.at] ?? "end") : undefined;
+};
+
+/** Presses the control the tour's card is about, once it's lit. */
+const pressLit = async (services: Services, mark: TourMark, inside = "") => {
+	await until(mark, () => {
+		const card = tourCard(services);
+		return card?.look.mark === mark && card.spot !== null;
+	});
+	press(`[data-tour="${mark}"] ${inside}`);
+};
+
+/** What gets the first tour past each of its steps. */
+const TOUR_STEPS: Readonly<Record<string, (services: Services) => Promise<unknown>>> = {
+	project: (services) => toursOf(services).act("make-sample"),
+	open: (services) => pressLit(services, "new-agent"),
+	task: (services) => pressLit(services, "start-agent", '[data-tour="start"]'),
+	answer: (services) => pressLit(services, "answer", "button:not(:disabled)"),
+	changes: (services) => pressLit(services, "changes"),
+	quick: (services) => toursOf(services).act("next"),
+	ask: (services) => toursOf(services).act("next"),
+	tell: (services) => toursOf(services).act("next"),
+	schedule: (services) => toursOf(services).act("next"),
+};
+
+/** The first tour at a step, or, when it `sends` what that filled in, at what comes of it. */
+const firstTour = (name: string, step: string, sends = false): StressView => ({
+	name: `Tour: ${name}`,
+	scenario: "first_run",
+	open: async (services) => {
+		startTour(services, "first");
+		for (let at = tourStep(services); at !== step; at = tourStep(services)) {
+			const past = at;
+			if (!past || !TOUR_STEPS[past]) throw new Error(`No way past ${past}`);
+			await TOUR_STEPS[past](services);
+			await until(`the step after ${past}`, () => tourStep(services) !== past);
+			await settled();
+		}
+		if (!sends) return;
+		const say = tourCard(services)?.look.say;
+		await ask(dispatchFlowOf(services.source), {
+			device: MAC,
+			account: CLAUDE,
+		});
+		showDispatcher(services, true);
+		await until("an answer", () => {
+			const look = tourCard(services)?.look;
+			return look !== undefined && look.say !== say && look.waits !== true;
+		});
+	},
+});
+
+/** Show me how, one step further for each control to press. */
+const showMe = (tour: TourId, ...marks: readonly TourMark[]): StressView => ({
+	name: `Show me how: ${tour}${marks.map((mark) => `, ${mark}`).join("")}`,
+	open: async (services) => {
+		openAgent(services, BADGED);
+		await settled();
+		startTour(services, tour);
+		for (const mark of marks) await pressLit(services, mark);
+		await settled();
+	},
+});
+
 /** Every view, in the order the script opens them. */
 export const STRESS_VIEWS: readonly StressView[] = [
 	{ name: "First screen", open: () => {} },
@@ -155,6 +242,16 @@ export const STRESS_VIEWS: readonly StressView[] = [
 		open: (services) => openAgent(services, agent),
 		scrolls: true,
 	})),
+	...(["agent-m1-lead", "agent-launch", "agent-usage-popover"] as const).map(
+		(agent): StressView => ({
+			name: `Folded turns: ${agent}`,
+			open: (services) => {
+				stepsPref.set(services, "answer");
+				openAgent(services, agent);
+			},
+			scrolls: true,
+		})
+	),
 
 	split("Two panes", [["right", "agent-weekly-report"]]),
 	split("Three panes", [
@@ -306,6 +403,17 @@ export const STRESS_VIEWS: readonly StressView[] = [
 			press(`${inPane(BADGED)} ${named(t("More"))}`);
 		},
 	},
+	{
+		name: "Menu: run",
+		open: async (services) => {
+			openAgent(services, "agent-open-file");
+			await settled();
+			// A narrow header has the same lines in its More menu.
+			const pane = inPane("agent-open-file");
+			const run = `${pane} ${named(t("Run a command"))}`;
+			press(document.querySelector(run) ? run : `${pane} ${named(t("More"))}`);
+		},
+	},
 	{ name: "Menu: agent in the sidebar", open: () => rightClick("[data-agent-row]") },
 	{
 		name: "Menu: composer",
@@ -321,12 +429,29 @@ export const STRESS_VIEWS: readonly StressView[] = [
 	device("devbox", DEVBOX_LINK),
 
 	{ name: "Dialog: new agent", open: (services) => openNewAgent(services, PROJECT) },
+	{ name: "Dialog: clone", open: (services) => openNewAgent(services, null, true) },
 	{ name: "Dialog: new task", open: (services) => openNewTask(services) },
+	{
+		name: "Dialog: new task, once",
+		open: async (services) => {
+			openNewTask(services);
+			await settled();
+			press(`[role="dialog"] ${named(t("How often"))} button`);
+		},
+	},
+	{
+		name: "Dialog: speech model",
+		open: (services) => speechOf(services).window.setState({ choosing: true }),
+	},
+	{
+		name: "Dialog: no microphone",
+		open: (services) => speechOf(services).window.setState({ refused: true }),
+	},
 	{ name: "Dialog: shortcuts", open: (services) => toggleShortcutList(services) },
-	{ name: "Dialog: access", open: ask("access") },
-	{ name: "Dialog: move", open: ask("move") },
-	{ name: "Dialog: link a pull request", open: ask("link") },
-	{ name: "Dialog: rename in the header", open: ask("rename") },
+	{ name: "Dialog: access", open: fromHeader("access") },
+	{ name: "Dialog: move", open: fromHeader("move") },
+	{ name: "Dialog: link a pull request", open: fromHeader("link") },
+	{ name: "Dialog: rename in the header", open: fromHeader("rename") },
 	{ name: "Dialog: custom snooze", open: (services) => void requestCustomSnooze(services) },
 	{ name: "Dialog: sign in", open: (services) => openCliSignIn(services, CLAUDE) },
 	{
@@ -405,6 +530,38 @@ export const STRESS_VIEWS: readonly StressView[] = [
 	settings("scheduled tasks", { kind: "scheduled-tasks" }),
 	settings("local models", { kind: "local-models" }),
 	settings("agent CLIs", { kind: "clis" }),
+
+	...(["first_run", "first_run_signed_out", "first_run_no_cli"] as const).map(
+		(scenario): StressView => ({ name: `Welcome: ${scenario}`, scenario, open: () => {} })
+	),
+	firstTour("a sample project", "project"),
+	firstTour("open New agent", "open"),
+	firstTour("the task", "task"),
+	firstTour("the answer", "answer"),
+	firstTour("the changes", "changes"),
+	firstTour("the quick way", "quick"),
+	firstTour("ask", "ask"),
+	firstTour("ask, answered", "ask", true),
+	firstTour("tell", "tell"),
+	firstTour("tell, passed on", "tell", true),
+	firstTour("plan ahead", "schedule"),
+	firstTour("plan ahead, scheduled", "schedule", true),
+	firstTour("the end", "end"),
+	showMe("dispatcher"),
+	showMe("start-agent"),
+	showMe("start-agent", "new-agent"),
+	showMe("answer"),
+	showMe("commit"),
+	showMe("commit", "changes"),
+	showMe("commit", "changes", "commit"),
+	showMe("model"),
+	showMe("model", "model"),
+	showMe("device"),
+	showMe("device", "add-device"),
+	showMe("phone"),
+	showMe("phone", "pair-phone"),
+	showMe("task"),
+	showMe("task", "new-task"),
 ];
 
 // The app keeps its services in React's context, which nothing outside it
@@ -426,6 +583,22 @@ const services = (): Services => {
 
 /** What scripts/bench/layout.mjs calls in the page. */
 export const stress = {
-	views: STRESS_VIEWS.map(({ name, scrolls }) => ({ name, scrolls: scrolls === true })),
-	open: async (name: string) => STRESS_VIEWS.find((view) => view.name === name)?.open(services()),
+	views: STRESS_VIEWS.map(({ name, scrolls, scenario }) => ({
+		name,
+		scrolls: scrolls === true,
+		scenario,
+	})),
+	open: async (name: string) => {
+		const app = services();
+		// With a microphone in every box you write in, which a browser has none of.
+		const prefs = { ...NO_SPEECH.prefs, on: true };
+		const nothing = () => Promise.resolve();
+		Object.assign(speechHost, {
+			start: () => Promise.resolve("listening"),
+			finish: nothing,
+			cancel: nothing,
+		});
+		speechOf(app).window.setState({ state: { ...NO_SPEECH, supported: true, prefs } });
+		await STRESS_VIEWS.find((view) => view.name === name)?.open(app);
+	},
 };

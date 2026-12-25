@@ -41,6 +41,9 @@ export const inPage = () => {
 
 	// Read out by a screen reader and not drawn.
 	const unseen = (el) => {
+		// What's folded away under a summary keeps its place, but doesn't show.
+		const folded = el.closest("details:not([open])");
+		if (folded && !folded.querySelector("summary")?.contains(el) && folded !== el) return true;
 		for (let at = el; at && at !== document.body; at = at.parentElement) {
 			const s = styleOf(at);
 			if (s.display === "none" || s.visibility === "hidden" || s.opacity === "0") return true;
@@ -252,7 +255,10 @@ export const inPage = () => {
 			if (held.by && (width(shown) <= 0 || height(shown) <= 0)) {
 				// A row that drops a part it has no room for does so on purpose, and
 				// so does a tab strip, whose other tabs are in its menu.
-				if (!el.closest("[data-drops], .dv-tabs-container"))
+				const row = styleOf(held.by);
+				const drops = row.flexWrap === "wrap" && shown.top >= shown.bottom;
+				const tail = row.textOverflow === "ellipsis" && told(el, text);
+				if (!drops && !tail && !el.closest("[data-drops], .dv-tabs-container"))
 					add("cut away", el, "none of it shows", all, text);
 				continue;
 			}
@@ -329,7 +335,7 @@ export const inPage = () => {
 			// One word a line is a column too narrow for its words.
 			const lines = new Set(rects.map((r) => Math.round(r.top))).size;
 			const longest = text.trim().split(/\s+/);
-			if (lines >= 4 && longest.length / lines < 1.6 && !mono)
+			if (lines >= 4 && longest.length / lines < 1.6 && !mono && !clamp)
 				add(
 					"squeezed",
 					el,
@@ -547,9 +553,35 @@ export const inPage = () => {
 				add("question covered", title, `“${words(over).slice(0, 40)}” lies over it`);
 				break;
 			}
+			// The answers stick to the end of what shows of the card.
+			const bar = [...card.querySelectorAll("*")].find(
+				(el) => styleOf(el).position === "sticky" && el.querySelector("button")
+			);
+			const place = bar && box(bar.getBoundingClientRect());
+			const part = bar && box(bar.parentElement.getBoundingClientRect());
+			if (place && height(onScreen(bar, part)) > height(place) + 40) {
+				const lost = height(place) - height(onScreen(bar, place));
+				if (lost > 8)
+					add("answer out of sight", bar, `they don't stick, ${Math.round(lost)} px off`);
+			}
 			// You scrolled away from it yourself.
 			if (scrolled) break;
 			if (layers.length > 0 || card.getClientRects().length === 0 || unseen(card)) continue;
+			for (const button of card.querySelectorAll("button")) {
+				const r = button.getBoundingClientRect();
+				const [x, y] = [(r.left + r.right) / 2, (r.top + r.bottom) / 2];
+				const over =
+					height(onScreen(button, box(r))) > r.height - 1
+						? document.elementFromPoint(x, y)
+						: null;
+				if (!over || card.contains(over) || over.contains(card)) continue;
+				// A tour's card and a dialog are there because you asked for them.
+				if (over.closest("[data-tour-card], [role=dialog]")) break;
+				// Nor is another page over the panes.
+				if (!over.closest("[data-agent-pane]")) break;
+				add("answer out of sight", button, `“${words(over).slice(0, 40)}” lies over it`);
+				break;
+			}
 			const scroller = (() => {
 				for (let at = card.parentElement; at; at = at.parentElement)
 					if (scrolls(styleOf(at).overflowY)) return at;

@@ -38,13 +38,15 @@ export const spokenLine = ({ spot, change, element }: DrawnLine): string => {
 	return t("Line {{line}}: {{text}}", { line, text });
 };
 
+// A row that hides its second line, so a key shows with its words or not at all.
 const Hint = ({ keys }: { keys: readonly (readonly [string, string])[] }) => (
 	<p
 		data-key-hint
-		className="flex h-7 shrink-0 items-center gap-3.5 overflow-hidden border-t border-border px-3 text-[11.5px] whitespace-nowrap text-muted-foreground"
+		data-drops=""
+		className="flex h-7 shrink-0 flex-wrap content-start gap-x-3.5 overflow-hidden border-t border-border px-3 text-[11.5px] whitespace-nowrap text-muted-foreground"
 	>
 		{keys.map(([key, what]) => (
-			<span key={key} className="inline-flex items-center gap-1.5">
+			<span key={key} className="inline-flex h-7 items-center gap-1.5">
 				<kbd className="font-sans text-secondary-foreground">{key}</kbd>
 				{what}
 			</span>

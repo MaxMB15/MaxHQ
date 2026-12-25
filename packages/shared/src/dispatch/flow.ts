@@ -12,6 +12,7 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 import type { AccountId, Agent, DeviceId, Dispatcher, Plan, PlanOutcome } from "../bindings";
 import { failureOf } from "../data/failure";
 import type { ActionResult, DataSource } from "../data/source";
+import { t } from "../i18n";
 import { perSource } from "../lib/per-source";
 import { draftOf, NOTHING_TYPED, typedFor, typedOf } from "../pills/answer";
 import { type Draft, fileKeys, withFilesAfter, withoutFiles } from "../pills/draft";
@@ -133,7 +134,7 @@ export const tryCall = async (run: () => Promise<ActionResult>): Promise<ActionR
 	try {
 		return await run();
 	} catch (error) {
-		return error instanceof Error ? error.message : "The dispatcher didn't answer";
+		return error instanceof Error ? error.message : t("The dispatcher didn't answer");
 	}
 };
 
@@ -159,7 +160,7 @@ export const ask = async (flow: DispatchFlow, target: DispatchTarget): Promise<b
 	if (!hasDraft(sent) || sent.busy) return false;
 	const { device, account } = target;
 	if (!device || !account) {
-		flow.store.setState({ note: SIGN_IN_NOTE });
+		flow.store.setState({ note: t(SIGN_IN_NOTE) });
 		return false;
 	}
 	const waiting = draftFileKeys(sent).length > 0;
@@ -199,7 +200,10 @@ export const confirm = async (
 		flow.store.setState({ busy: false, ran: { plan, results: result.data.results } });
 		return true;
 	}
-	flow.store.setState({ busy: false, note: noteOf(failureIn(result) ?? "The plan didn't run") });
+	flow.store.setState({
+		busy: false,
+		note: noteOf(failureIn(result) ?? t("The plan didn't run")),
+	});
 	return false;
 };
 

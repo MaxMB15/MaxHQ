@@ -146,10 +146,12 @@ export const WorkspacePorts = ({
 				{folded ? (
 					<DeviceIcon remote={remote} />
 				) : (
-					<span className="max-w-32 truncate">{device}</span>
+					<span className="max-w-24 truncate @min-[1300px]/header:max-w-32">
+						{device}
+					</span>
 				)}
 				{container && !folded ? (
-					<span className="inline-flex max-w-32 min-w-0 items-center gap-[5px] text-muted-foreground">
+					<span className="inline-flex max-w-24 min-w-0 items-center gap-[5px] text-muted-foreground @min-[1300px]/header:max-w-32">
 						<Box size={12} strokeWidth={2} aria-hidden className="shrink-0" />
 						<span className="truncate">{location.instance}</span>
 					</span>

@@ -483,7 +483,8 @@ const Form = ({
 				) : null}
 			</Part>
 
-			<div className="flex items-center justify-end gap-2.5">
+			{/* The buttons stay in sight while the form scrolls behind them. */}
+			<div className="sticky -bottom-5 z-[1] -mx-5 -mt-2 -mb-5 flex items-center justify-end gap-2.5 bg-card px-5 pt-2 pb-5">
 				{saved ? (
 					<ConfirmButton
 						label={t("Delete")}

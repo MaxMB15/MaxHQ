@@ -126,7 +126,7 @@ const Group = ({ title, rows }: { title: string; rows: readonly ShortcutRow[] })
 				{rows.map((row) => (
 					<li
 						key={row.id ?? `${row.what}:${row.keys.join(" ")}`}
-						className="flex min-h-[30px] items-center justify-between gap-4 border-b border-border py-1 last:border-b-0"
+						className="flex min-h-[35px] items-center justify-between gap-4 border-b border-border py-1 last:border-b-0"
 					>
 						<span className="flex min-w-0 flex-col">
 							<span className="flex min-w-0 items-center gap-2 text-[12.5px] text-foreground">

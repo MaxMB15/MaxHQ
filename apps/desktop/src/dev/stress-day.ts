@@ -7,16 +7,19 @@
 // hundred of everything in the sidebar. Only the build that script makes has
 // it, in place of `@/data`. The page's query picks:
 // `?names=short`, `long` or `unbroken` changes what everything is called, and
-// `?many=0`, `1` or `100` how much of it there is.
+// `?many=0`, `1` or `100` how much of it there is, and `?scenario=first_run`
+// starts from that sample setup instead.
 //
 // The names change on their way to the app and back again on their way to the
 // source, so the sample data never knows, and every list, dialog and card
 // shows the same long name for the same thing.
 
-import type { Agent, AttentionEvent } from "@maxhq/shared/bindings";
+import type { Agent, AttentionEvent, LowDisk, ProjectCommand } from "@maxhq/shared/bindings";
 import type { Entity } from "@maxhq/shared/fleet/wire";
 import { DEVBOX, DEVBOX_LINK, MAC, seed } from "@maxhq/shared/data/mock-view";
 import type { DataSource } from "@maxhq/shared/data/source";
+import { SAMPLE_NAME } from "@maxhq/shared/tour/sample";
+import { DEFAULT_INBOX } from "@maxhq/shared/view/inbox";
 
 import { mockSource } from "../data/mock-source";
 import { gate, watch } from "../sidebar/run-gate-testing";
@@ -29,6 +32,7 @@ type Names = "usual" | "short" | "long" | "unbroken";
 const query = new URLSearchParams(location.search);
 const NAMES = (query.get("names") ?? "usual") as Names;
 const MANY = query.has("many") ? Number(query.get("many")) : null;
+const SCENARIO = query.get("scenario") ?? undefined;
 
 /** How long a long name is. */
 const LONG = 80;
@@ -66,6 +70,8 @@ const branch = (name: string): string =>
 // The folder it ends in and a file's name say the most, so both get long, and
 // so does the way there.
 const path = (name: string): string => {
+	// The first tour knows the folder it made by its path.
+	if (name.endsWith(`/${SAMPLE_NAME}`)) return name;
 	const parts = name.split("/");
 	const last = parts.pop() ?? "";
 	const [, base = last, extension = ""] = /^(.+?)(\.[a-z0-9.]+)?$/i.exec(last) ?? [];
@@ -205,26 +211,64 @@ type Of<K extends Entity["entity"]> = Extract<Entity, { entity: K }>;
 const all = <K extends Entity["entity"]>(entities: readonly Entity[], kind: K): Of<K>[] =>
 	entities.filter((e): e is Of<K> => e.entity === kind);
 
-// One agent with all an agent can have at once, and two runs that wait for you.
+// The commands you saved for a project, one of them with a name as long as a name gets.
+const COMMANDS: readonly ProjectCommand[] = [
+	{ name: text("Test"), command: "pnpm test", key: null },
+	{ name: "Dev server", command: "pnpm dev", keeps_running: true, key: null },
+	{ name: "Lint", command: "pnpm lint", key: null },
+];
+
+const lowDisk = (level: LowDisk["level"], at: string | null): LowDisk => ({
+	at,
+	level,
+	free: level === "full" ? 812_000_000 : 9_400_000_000,
+	total: 994_000_000_000,
+	alerted_at: Date.now() - 20 * 60_000,
+});
+
+// One agent with all an agent can have at once, on a device whose disks run
+// short, and two runs that wait for you.
 const badged = (entities: readonly Entity[]): Entity[] => {
 	const pulls = all(entities, "agent").flatMap((agent) => agent.pulls ?? []);
+	const kept = all(entities, "project_settings");
 	return [
-		...entities.map((e): Entity =>
-			e.entity === "agent" && e.id === BADGED
-				? {
+		...entities
+			.filter((e) => e.entity !== "project_settings" || e.device !== MAC)
+			.map((e): Entity => {
+				if (e.entity === "device" && e.id === DEVBOX)
+					return {
 						...e,
-						branch: "release-checklist",
-						model: "claude-opus-4-5",
-						pulls: pulls.slice(0, 3),
-						context: { used_tokens: 987_654, window_tokens: 1_000_000 },
-						worktree: {
-							path: "/Users/me/.maxhq/worktrees/MaxHQ/release-checklist",
-							repo: "/Users/me/Code/Github/Multi/MaxAIManager",
-							setup: null,
-						},
-					}
-				: e
-		),
+						low_disks: [lowDisk("full", null), lowDisk("low", "Incus pool agents")],
+					};
+				return e.entity === "agent" && e.id === BADGED
+					? {
+							...e,
+							branch: "release-checklist",
+							model: "claude-opus-4-5",
+							pulls: pulls.slice(0, 3),
+							context: { used_tokens: 987_654, window_tokens: 1_000_000 },
+							inbox: { ...(e.inbox ?? DEFAULT_INBOX), notify: "nothing" },
+							worktree: {
+								path: "/Users/me/.maxhq/worktrees/MaxHQ/release-checklist",
+								repo: "/Users/me/Code/Github/Multi/MaxAIManager",
+								setup: null,
+							},
+						}
+					: e;
+			}),
+		...all(entities, "project").map((project): Entity => {
+			const set = kept.find((e) => e.device === MAC && e.project === project.id);
+			return {
+				entity: "project_settings",
+				project: project.id,
+				device: MAC,
+				resume_on_restart: true,
+				ignored_ports: [],
+				git_author: null,
+				...set,
+				commands: [...COMMANDS],
+			};
+		}),
 		{ entity: "run_gate", ...gate({ since: Date.now() - 12 * 60_000 }) },
 		{ entity: "run_gate_watch", ...watch({ device: DEVBOX }) },
 	];
@@ -318,7 +362,8 @@ const few = (entities: readonly Entity[], agents: number): Entity[] => {
 	});
 };
 
-const amount = (entities: readonly Entity[]): Entity[] => {
+const amount = (entities: readonly Entity[]): readonly Entity[] => {
+	if (SCENARIO !== undefined) return entities;
 	if (MANY === null) return badged(entities);
 	return MANY > 1 ? hundred(badged(entities)) : few(badged(entities), MANY);
 };
@@ -326,7 +371,10 @@ const amount = (entities: readonly Entity[]): Entity[] => {
 /** The hard day, as the source of the app's data. */
 export const createSource = (): DataSource => {
 	Object.assign(window, { stress });
-	const base = mockSource({ tick: false });
+	const base = mockSource({
+		tick: false,
+		...(SCENARIO === undefined ? {} : { scenario: SCENARIO, stepMs: 20 }),
+	});
 	return renamed({
 		...base,
 		snapshot: async () => {

@@ -662,17 +662,17 @@ export const ProjectSkillsTab = ({ project }: { project: ProjectId }) => {
 			) : (
 				<>
 					{devices.length > 1 ? (
-						<div role="group" aria-label={t("Device")} className="flex gap-1">
+						<div role="group" aria-label={t("Device")} className="flex flex-wrap gap-1">
 							{devices.map((d) => (
 								<Button
 									tone="ghost"
 									size="md"
-									className="aria-pressed:bg-selected aria-pressed:text-foreground"
+									className="max-w-full aria-pressed:bg-selected aria-pressed:text-foreground"
 									key={d}
 									aria-pressed={d === device}
 									onClick={() => setPicked(d)}
 								>
-									{deviceName(view, d)}
+									<span className="truncate">{deviceName(view, d)}</span>
 								</Button>
 							))}
 						</div>

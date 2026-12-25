@@ -558,6 +558,13 @@ describe("every tour", () => {
 		const view = viewOf({ agents: [sampleAgent(ASKS)], waits: true });
 		expect(tourBlocked("answer", world({ view }))).toBeNull();
 	});
+
+	it("shows the model of an agent that waits, whose message box is folded", () => {
+		const looking = (activity: Activity) =>
+			world({ view: viewOf({ agents: [sampleAgent(activity)] }), chosen: "sample" });
+		expect(tourBlocked("model", looking(ASKS))).toBeNull();
+		expect(tourBlocked("model", looking({ state: "busy" }))).toContain("Open an agent");
+	});
 });
 
 describe("what the app remembers of the tours", () => {

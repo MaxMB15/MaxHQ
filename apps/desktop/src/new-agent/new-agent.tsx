@@ -240,7 +240,11 @@ const Form = ({
 				</>
 			)}
 
-			<div {...tourMark("start-agent")} className="flex flex-col gap-4">
+			{/* It stays in sight at the bottom while a long form scrolls behind it. */}
+			<div
+				{...tourMark("start-agent")}
+				className="sticky -bottom-5 z-[1] -mx-5 -mt-2 -mb-5 flex flex-col gap-4 bg-card px-5 pt-2 pb-5"
+			>
 				{clone.open ? null : (
 					<label className="flex flex-col gap-1.5">
 						<Label>{translate("First message")}</Label>

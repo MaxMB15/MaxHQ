@@ -646,7 +646,7 @@ export const DeviceDetail = ({ node, view }: { node: DeviceNode; view: ViewState
 
 	return (
 		<div
-			className="h-full overflow-y-auto bg-background px-8 py-7"
+			className="relative h-full overflow-y-auto bg-background px-8 py-7"
 			style={{ "--dot-surface": "var(--background)" } as CSSProperties}
 		>
 			<div className="flex max-w-[760px] flex-col gap-[22px]">

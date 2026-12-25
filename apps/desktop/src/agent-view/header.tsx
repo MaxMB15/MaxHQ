@@ -84,8 +84,12 @@ import { t as translate, useI18n } from "@maxhq/shared/i18n";
  * Which labels the strip folds, from its width and how many chips it shows
  * after the model. It renders again only when that changes.
  */
-const useFolded = (strip: RefObject<HTMLElement | null>, chips: number, pull: boolean) =>
-	foldedAt(useFold(strip, { needs: headerNeeds(chips, pull) }));
+const useFolded = (
+	strip: RefObject<HTMLElement | null>,
+	chips: number,
+	pull: boolean,
+	run: boolean
+) => foldedAt(useFold(strip, { needs: headerNeeds(chips, pull, run) }));
 
 // How full the context window is, with a tick where the agent compacts
 // when that comes before the window's end. It reads the tokens itself, as
@@ -142,6 +146,10 @@ const ContextMeter = ({
 	);
 };
 
+// A folder or a branch with its words, which leave a long title more room
+// where the header isn't at its widest.
+const PLACE = "max-w-28 @min-[1300px]/header:max-w-40";
+
 /** The agent's git branch, which a click copies. */
 const BranchChip = ({ branch, folded }: { branch: string; folded: boolean }) => {
 	useI18n();
@@ -155,7 +163,7 @@ const BranchChip = ({ branch, folded }: { branch: string; folded: boolean }) => 
 				onClick={() => copy(branch)}
 				className={cn(
 					"hit inline-flex min-w-0 items-center gap-[5px] hover:text-foreground",
-					folded ? "shrink-0" : "max-w-40"
+					folded ? "shrink-0" : PLACE
 				)}
 			>
 				<Icon size={12} strokeWidth={2} aria-hidden className="shrink-0" />
@@ -267,7 +275,8 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 			// The changed files and Run sit among the labels and take half a chip each.
 			(changed > 0 ? 0.5 : 0) +
 			(runs ? 0.5 : 0),
-		pulls > 0
+		pulls > 0,
+		runs
 	);
 	const kind = agentKind(agent, view.tables.account);
 	const mark = agentMark(agent, view.tables.account, view.tables.model_server);
@@ -446,7 +455,7 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 						<span
 							className={cn(
 								"inline-flex min-w-0 items-center gap-[5px]",
-								folded.has("folder") ? "shrink-0" : "max-w-40"
+								folded.has("folder") ? "shrink-0" : PLACE
 							)}
 							title={
 								agent.worktree

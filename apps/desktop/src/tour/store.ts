@@ -14,7 +14,7 @@ import { leaveDeleted } from "@/app/delete-agents";
 import { openAgent, openNextWaiting } from "@/app/open-agent";
 import { type Services, useServices } from "@/app/services";
 import { openViewLink } from "@/app/view-link";
-import { focusActivePane } from "@/agent-view/pane-focus";
+import { focusActivePane, focusComposer } from "@/agent-view/pane-focus";
 import { showDispatcher } from "@/header/dispatcher-panel";
 import { panesOf } from "@/layout/panes";
 import { focusDispatcher } from "@/layout/parts";
@@ -292,6 +292,12 @@ const createTours = (services: Services): Tours => {
 				return void openNextWaiting(services);
 			case "agent":
 				if (agent) openAgent(services, agent);
+				return;
+			case "composer":
+				if (!agent) return;
+				openAgent(services, agent);
+				// After the pane has given the focus to a card that waits for you.
+				setTimeout(() => focusComposer(agent), 20);
 				return;
 			case "changes":
 				if (!agent) return;

@@ -6,8 +6,8 @@ import { describe, expect, it } from "vitest";
 import { fitLevel } from "../ui/fold";
 import { foldedAt, headerNeeds } from "./header-fit";
 
-const foldLevel = (width: number, chips = 0, level = 0, pull = false) =>
-	fitLevel(width, headerNeeds(chips, pull), level);
+const foldLevel = (width: number, chips = 0, level = 0, pull = false, run = false) =>
+	fitLevel(width, headerNeeds(chips, pull, run), level);
 
 const folded = (width: number) => [...foldedAt(foldLevel(width))];
 
@@ -36,6 +36,11 @@ describe("header folds", () => {
 		expect(folded(320).slice(7)).toEqual(["places", "facts"]);
 		expect(foldLevel(450, 1)).toBe(7);
 		expect(foldLevel(450, 1, 0, true)).toBe(9);
+	});
+
+	it("drops Run and Open in sooner together than Open in alone", () => {
+		expect(foldLevel(570, 3, 0, true)).toBe(7);
+		expect(foldLevel(570, 3, 0, true, true)).toBe(8);
 	});
 
 	it("folds sooner for each chip after the model", () => {

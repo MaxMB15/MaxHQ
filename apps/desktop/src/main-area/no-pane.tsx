@@ -89,7 +89,7 @@ export const NoPane = () => {
 		<div className="h-full overflow-y-auto">
 			<div
 				className={cn(
-					"mx-auto flex w-full flex-col gap-5 px-6 py-[12vh]",
+					"mx-auto flex w-full flex-col gap-5 px-6 pt-[12vh] pb-6",
 					first ? "max-w-[488px]" : "max-w-[380px]"
 				)}
 			>

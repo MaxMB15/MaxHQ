@@ -215,7 +215,7 @@ const Tab = ({
 				} else if (e.key === "F2") setRenaming(true);
 			}}
 			className={cn(
-				"group/ttab flex h-6 max-w-[220px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[6px] pr-1 pl-[9px] text-xs outline-none select-none focus-visible:ring-2 focus-visible:ring-ring",
+				"group/ttab flex h-6 max-w-[220px] min-w-[84px] cursor-pointer items-center gap-1.5 rounded-[6px] pr-1 pl-[9px] text-xs outline-none select-none focus-visible:ring-2 focus-visible:ring-ring",
 				active
 					? "bg-accent text-foreground"
 					: "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
@@ -231,7 +231,10 @@ const Tab = ({
 				<RenameField initial={title} done={rename} />
 			) : (
 				<span
-					className={cn("truncate", terminal.status.state === "exited" && "opacity-60")}
+					className={cn(
+						"min-w-0 truncate",
+						terminal.status.state === "exited" && "opacity-60"
+					)}
 				>
 					{title}
 				</span>
@@ -323,7 +326,7 @@ const Drawer = ({ agent, device }: { agent: AgentId; device: DeviceId }) => {
 
 					onClick={() => void openTab(services, agent)}
 				/>
-				<span className="mr-1.5 ml-auto min-w-0 truncate pl-3 font-mono text-[11px] text-subtle-foreground">
+				<span className="mr-1.5 ml-auto min-w-0 shrink-[20] truncate pl-3 font-mono text-[11px] text-subtle-foreground">
 					{whereLine(active?.cwd ?? "", name)}
 				</span>
 				<IconButton

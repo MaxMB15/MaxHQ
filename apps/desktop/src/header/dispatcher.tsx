@@ -127,7 +127,7 @@ const Conversation = ({ agent }: { agent: Agent }) => {
 				))}
 			</RowProvider>
 			{isWorking(agent) ? (
-				<p className="text-[12px] text-muted-foreground">{WORKING_HINT}</p>
+				<p className="text-[12px] text-muted-foreground">{t(WORKING_HINT)}</p>
 			) : null}
 		</div>
 	);

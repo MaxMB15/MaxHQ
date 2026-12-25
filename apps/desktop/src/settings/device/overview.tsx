@@ -140,12 +140,18 @@ export const AllDevices = ({ current }: { current: DeviceId }) => {
 									row.device === current && "bg-selected/50"
 								)}
 							>
-								<th scope="row" className={cn(CELL, "font-[600] text-foreground")}>
+								<th
+									scope="row"
+									className={cn(
+										CELL,
+										"w-full max-w-0 min-w-[160px] font-[600] text-foreground"
+									)}
+								>
 									<button
 										type="button"
 										aria-current={row.device === current || undefined}
 										onClick={() => showDevice(services, row.device)}
-										className="inline-flex items-center gap-2 rounded-[4px] hover:underline"
+										className="hit flex max-w-full items-center gap-2 rounded-[4px] hover:underline"
 									>
 										{row.link ? (
 											<ConnectionDot
@@ -154,7 +160,7 @@ export const AllDevices = ({ current }: { current: DeviceId }) => {
 												decorative
 											/>
 										) : null}
-										{row.name}
+										<span className="min-w-0 truncate">{row.name}</span>
 									</button>
 								</th>
 								<LoadCells
@@ -171,7 +177,7 @@ export const AllDevices = ({ current }: { current: DeviceId }) => {
 											name: row.name,
 										})}
 										onClick={() => showClis(services, row.device)}
-										className="rounded-[4px] hover:underline"
+										className="hit rounded-[4px] hover:underline"
 									>
 										{clisOf(view, row.device, row.name)}
 									</button>

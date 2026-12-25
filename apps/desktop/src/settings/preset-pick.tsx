@@ -245,7 +245,7 @@ export const MinutesList = ({
 						aria-label={translate("Remove {{time}}", { time: minutesText(value) })}
 						disabled={disabled || (keepOne && values.length === 1)}
 						onClick={() => onChange(removeTime(values, value))}
-						className="grid size-4 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-default disabled:opacity-40"
+						className="hit grid size-4 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-default disabled:opacity-40"
 					>
 						<X aria-hidden size={10} strokeWidth={2.6} />
 					</button>

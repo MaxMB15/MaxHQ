@@ -149,7 +149,9 @@ export const PlanView = ({
 				})}
 			</ol>
 			<div className="flex items-center gap-2">
-				<span className="mr-auto text-[11.5px] text-muted-foreground">{CONFIRM_HINT}</span>
+				<span className="mr-auto text-[11.5px] text-muted-foreground">
+					{t(CONFIRM_HINT)}
+				</span>
 				<Button
 					disabled={busy}
 					aria-keyshortcuts={keys ? "Escape" : undefined}

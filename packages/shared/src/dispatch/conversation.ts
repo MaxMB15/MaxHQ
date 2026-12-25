@@ -6,6 +6,7 @@
 // agent's own view. Also the short hints around it.
 
 import type { Agent, TimelineItem } from "../bindings";
+import { t } from "../i18n";
 
 /** The kinds of item the conversation shows. */
 export const CONVERSATION_KINDS: ReadonlySet<TimelineItem["kind"]> = new Set<TimelineItem["kind"]>([
@@ -50,7 +51,7 @@ export const WAITING_HINT = "Sends when the files are ready";
 
 /** In place of a conversation: one on its way, or what your next request does. */
 export const noConversationHint = (busy: boolean): string =>
-	busy ? "Starting the dispatcher" : "What you ask next starts a new conversation.";
+	busy ? t("Starting the dispatcher") : t("What you ask next starts a new conversation.");
 
 /** Where the dispatcher is out of sight while a plan of its waits for your confirm. */
 export const PLAN_WAITS = "A plan waits on you";

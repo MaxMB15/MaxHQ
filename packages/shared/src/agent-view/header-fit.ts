@@ -18,7 +18,7 @@ export type HeaderLabel =
 	| "folder"
 	| "account"
 	| "model"
-	/** The icons of Open in, the folder and the branch. */
+	/** The icons of Run, Open in, the folder and the branch. */
 	| "places"
 	/** The icons of the context, the device and the changed files. */
 	| "facts";
@@ -48,14 +48,20 @@ const DROPS: typeof FOLDS = [
 // only" or a PR. Each one the header shows takes that much from the labels.
 const CHIP_PX = 120;
 
+// How wide Run's icon is with its arrow, and the gap before it.
+const RUN_PX = 60;
+
 /**
  * How wide the header is at each level, for `fitLevel`, with this many
- * chips after the model, and whether one of them is a PR. The header renders
- * again only when its level changes, not on every pixel of a resize.
+ * chips after the model, whether one of them is a PR, and whether it has Run.
+ * The header renders again only when its level changes, not on every pixel of
+ * a resize.
  */
-export const headerNeeds = (chips = 0, pull = false): number[] => [
+export const headerNeeds = (chips = 0, pull = false, run = false): number[] => [
 	...FOLDS.map(([, below]) => below + chips * CHIP_PX),
-	...DROPS.map(([, below]) => below + (pull ? CHIP_PX : 0)),
+	...DROPS.map(
+		([label, below]) => below + (pull ? CHIP_PX : 0) + (run && label === "places" ? RUN_PX : 0)
+	),
 	0,
 ];
 

@@ -340,7 +340,7 @@ const NoteBody = ({
 							onChange={(event) => saving.edit({ title: event.target.value })}
 							onBlur={() => void saving.flush()}
 							onKeyDown={titleKey}
-							className="mx-5 mt-5 shrink-0 bg-transparent text-[22px] font-[650] text-foreground-strong outline-none placeholder:text-subtle-foreground"
+							className="mx-5 mt-5 shrink-0 truncate bg-transparent text-[22px] font-[650] text-foreground-strong outline-none placeholder:text-subtle-foreground"
 						/>
 						{refused ? (
 							<div

@@ -7,5 +7,5 @@
 /** The column's width, in the middle of the pane. */
 export const COLUMN = "mx-auto w-full max-w-[744px]";
 
-/** The room beside the column, less of it in a narrow pane. */
-export const COLUMN_ROOM = "px-3 @min-[480px]/pane:px-7";
+/** The room beside the column, which a conversation's rows and cards keep too. */
+export const COLUMN_ROOM = "px-7";

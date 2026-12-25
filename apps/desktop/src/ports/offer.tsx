@@ -50,7 +50,7 @@ import {
 } from "@maxhq/shared/ports/store";
 
 const CHIP =
-	"inline-flex h-5 cursor-pointer items-center rounded-[5px] border border-track bg-secondary px-1.5 font-mono text-[11px] text-secondary-foreground tabular-nums outline-none hover:border-input hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
+	"hit inline-flex h-5 cursor-pointer items-center rounded-[5px] border border-track bg-secondary px-1.5 font-mono text-[11px] text-secondary-foreground tabular-nums outline-none hover:border-input hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
 
 const Code = ({ children }: { children: ReactNode }) => {
 	useI18n();

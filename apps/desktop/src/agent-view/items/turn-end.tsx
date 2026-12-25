@@ -90,7 +90,7 @@ const TurnLine = ({ edits, children }: { edits: TurnEdits | null; children?: Rea
 							aria-expanded={open}
 							aria-label={`${text}, ${countsLabel(edits.additions, edits.deletions)}`}
 							onClick={() => setOpen(!open)}
-							className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-sm hover:text-foreground"
+							className="hit inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-sm hover:text-foreground"
 						>
 							{text}
 							<Counts edit={edits} />

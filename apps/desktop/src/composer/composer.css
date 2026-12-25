@@ -24,19 +24,20 @@
 }
 
 /* While a card waits for you in a low pane, the box is its text line until you
-   go into it, open one of its menus or dictate in it. What you'd send waits for the card, so
+   go into it or open one of its menus. What you'd send waits for the card, so
    the card gets the room. Not while the pointer is down in the pane: pressing
    the card takes the focus from the box, and folding it then would move the
-   button away before you let go. */
+   button away before you let go. Nor while you dictate, in the box or in the
+   card, as the button that ends it would move. */
 @container pane (max-height: 560px) {
-	[data-waits]:not(:active)
-		.composer:not(:focus-within, :has([data-popup-open], [data-dictating]))
+	[data-waits]:not(:active, :has([data-dictating]))
+		.composer:not(:focus-within, :has([data-popup-open]))
 		.composer-editor {
 		min-height: 36px;
 	}
 
-	[data-waits]:not(:active)
-		.composer:not(:focus-within, :has([data-popup-open], [data-dictating]))
+	[data-waits]:not(:active, :has([data-dictating]))
+		.composer:not(:focus-within, :has([data-popup-open]))
 		:is([data-footer-row], [data-prompt-strip]) {
 		display: none;
 	}

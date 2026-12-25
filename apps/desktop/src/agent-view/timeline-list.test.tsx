@@ -327,8 +327,7 @@ const askFirst = () =>
 const following = () => screen.queryByRole("button", { name: "Jump to latest" }) === null;
 
 // Where the list put a row, from its start.
-const topOf = (row: HTMLElement) =>
-	Number(/translate3d\(0(?:px)?, ([\d.]+)px/.exec(row.style.transform)?.[1] ?? NaN);
+const topOf = (row: HTMLElement) => Number.parseFloat(row.style.top);
 
 // Rows that cover some of the window.
 const rowsInView = (scroller: HTMLElement) =>
@@ -376,8 +375,7 @@ describe("timeline list", () => {
 		scrollUp(scroller, 25_000);
 		await settle();
 		const place = scroller.scrollTop;
-		const shown = () =>
-			rowsInView(scroller).map((row) => [row.textContent, row.style.transform]);
+		const shown = () => rowsInView(scroller).map((row) => [row.textContent, row.style.top]);
 		const before = shown();
 		expect(before[0]?.[0]).toMatch(/Message 9/);
 

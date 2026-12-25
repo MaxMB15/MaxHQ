@@ -209,7 +209,7 @@ export const DialogForm = ({
  * sticks counts from inside the box's padding, which the row covers too.
  */
 export const DialogFooter = ({ children }: { children: ReactNode }) => (
-	<div className="sticky -bottom-5 -mx-5 -mt-2 -mb-5 flex items-center justify-end gap-2 bg-card px-5 pt-2 pb-5">
+	<div className="sticky -bottom-5 -mx-5 -mt-2 -mb-5 flex flex-wrap items-center justify-end gap-2 bg-card px-5 pt-2 pb-5">
 		{children}
 	</div>
 );

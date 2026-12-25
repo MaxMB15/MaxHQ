@@ -611,7 +611,7 @@ const HiddenWaiting = ({ activePanel, panels }: IDockviewHeaderActionsProps) => 
 			title={label}
 			onPointerDown={(e) => e.stopPropagation()}
 			onClick={() => waiting[0]!.api.setActive()}
-			className="mr-1 inline-flex h-4 items-center gap-1 rounded-[4px] bg-status-ready/16 px-[5px] text-[10.5px] font-semibold text-status-ready-text tabular-nums hover:bg-status-ready/24"
+			className="hit mr-1 inline-flex h-4 items-center gap-1 rounded-[4px] bg-status-ready/16 px-[5px] text-[10.5px] font-semibold text-status-ready-text tabular-nums hover:bg-status-ready/24"
 		>
 			<span aria-hidden className="size-1.5 rounded-full bg-status-ready" />
 			{formatNumber(waiting.length)}

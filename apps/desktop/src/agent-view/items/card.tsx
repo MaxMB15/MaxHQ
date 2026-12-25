@@ -238,7 +238,7 @@ export const WaitingCard = ({
  * under its title, so you never see an answer without what it answers.
  */
 export const CardAnswers = ({ children }: { children: ReactNode }) => (
-	<div className="sticky bottom-0 z-[1] -mx-2 -my-1.5 flex flex-wrap items-center gap-1.5 bg-(--card-surface) px-2 py-1.5">
+	<div className="sticky bottom-(--covered-end,0px) z-[1] -mx-2 -my-1.5 flex flex-wrap items-center gap-1.5 bg-(--card-surface) px-2 py-1.5">
 		{children}
 	</div>
 );

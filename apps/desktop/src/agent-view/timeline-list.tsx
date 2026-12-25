@@ -12,6 +12,7 @@
 import { useVirtualizer, type VirtualItem } from "@tanstack/react-virtual";
 import { ArrowDown, CircleAlert } from "lucide-react";
 import {
+	type CSSProperties,
 	type KeyboardEvent,
 	memo,
 	type ReactNode,
@@ -392,6 +393,9 @@ const TimelineListView = ({
 		initialMeasurementsCache: saved?.measurements,
 		initialRect: { width: 800, height: 600 },
 		directDomUpdates: true,
+		// Nothing sticks inside a row that a transform moves, in WebKit, and a
+		// waiting card's answers do.
+		directDomUpdatesMode: "position",
 	});
 
 	// A message you send brings the end back into view.
@@ -747,7 +751,14 @@ const TimelineListView = ({
 					// The scroller itself, not a row, means its scroll bar.
 					if (event.target === event.currentTarget) holding.current = true;
 				}}
-				style={{ scrollPaddingTop: covered.top, scrollPaddingBottom: covered.bottom }}
+				style={
+					{
+						scrollPaddingTop: covered.top,
+						scrollPaddingBottom: covered.bottom,
+						// Where a waiting card's answers stick, clear of the cards over the end.
+						"--covered-end": `${covered.bottom}px`,
+					} as CSSProperties
+				}
 				className="absolute inset-0 overflow-x-hidden overflow-y-auto outline-none [overflow-anchor:none]"
 			>
 				{ready ? (
@@ -761,7 +772,7 @@ const TimelineListView = ({
 									key={key}
 									data-index={row.index}
 									ref={virtualizer.measureElement}
-									className="absolute top-0 left-0 w-full"
+									className="absolute left-0 isolate w-full"
 								>
 									{key.startsWith(":top:") ? (
 										<TopRow

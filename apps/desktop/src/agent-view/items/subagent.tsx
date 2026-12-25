@@ -44,13 +44,13 @@ const Meta = ({ item, work }: { item: ItemOf<"subagent">; work: Work }) => {
 	if (work.now === null) return <span className="min-w-0 truncate">{text}</span>;
 	return (
 		<>
-			<span className="shrink-0 whitespace-nowrap">
+			<span className="min-w-0 truncate">
 				{text}
 				{translate(". Now:")}
 			</span>
 			<span
 				title={work.now}
-				className="min-w-0 truncate font-mono text-[11px] text-secondary-foreground"
+				className="min-w-0 shrink-[20] truncate font-mono text-[11px] text-secondary-foreground"
 			>
 				{work.now}
 			</span>
@@ -85,6 +85,7 @@ export const SubAgentCard = ({ item }: { item: ItemOf<"subagent"> }) => {
 	const [open, setOpen, held] = useFold(`open:${item.id}`, item.id);
 	const running = isOpen(item.status);
 	const hasResult = Boolean(item.result?.trim());
+	const toPanel = shown ? translate("Shown in panel") : translate("Show in panel");
 
 	const status = running ? (
 		<Spinner size={10} className="mx-0.5" />
@@ -159,6 +160,8 @@ export const SubAgentCard = ({ item }: { item: ItemOf<"subagent"> }) => {
 					<button
 						type="button"
 						aria-pressed={shown}
+						aria-label={toPanel}
+						title={toPanel}
 						onClick={() => toggleSubAgents(subAgent)}
 						className={cn(
 							"inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-[12px]",
@@ -168,7 +171,7 @@ export const SubAgentCard = ({ item }: { item: ItemOf<"subagent"> }) => {
 						)}
 					>
 						<PanelLeft size={12} strokeWidth={1.9} aria-hidden />
-						{shown ? translate("Shown in panel") : translate("Show in panel")}
+						<span className="@max-[520px]/pane:hidden">{toPanel}</span>
 					</button>
 				) : null}
 			</div>
