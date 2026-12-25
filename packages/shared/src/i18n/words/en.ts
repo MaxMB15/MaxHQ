@@ -7,5 +7,6 @@ import desktop from "../locales/en/desktop.json";
 import mobile from "../locales/en/mobile.json";
 import settings from "../locales/en/settings.json";
 import shared from "../locales/en/shared.json";
+import speech from "../locales/en/speech.json";
 
-export default { ...shared, ...desktop, ...settings, ...mobile };
+export default { ...shared, ...desktop, ...settings, ...mobile, ...speech };

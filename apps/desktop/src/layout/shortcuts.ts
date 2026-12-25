@@ -93,6 +93,8 @@ export const DEFAULT_SHORTCUTS = {
 	shortcuts: { label: "/", code: "Slash" },
 	terminal: { label: "`", code: "Backquote", control: true },
 	changes: { label: "E", code: "KeyE", shift: true },
+	// Held to talk, it needs the release too, so dictation listens for its own.
+	dictate: { label: "L", code: "KeyL", shift: true },
 	// The size and the agents you opened last work over a dialog or a held
 	// key too, so each listens for its own.
 	larger: { label: "+", code: "Equal" },

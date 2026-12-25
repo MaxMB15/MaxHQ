@@ -17,6 +17,7 @@ import { Switch } from "@/components/ui/switch";
 import { useFieldTyping } from "@/composer/typing-prefs";
 import { carefulKeys } from "@/lib/careful-form";
 import { cn } from "@/lib/utils";
+import { PlainBox } from "@/speech/plain-box";
 import { AGENT_FIELD, AgentPickers } from "@/new-agent/agent-pickers";
 import { Picker } from "@/new-agent/picker";
 import { ConfirmButton, Label, PRIMARY, SECONDARY, StatusNote } from "@/settings/controls";
@@ -145,15 +146,17 @@ const Form = ({
 			<TextField label={t("Name")} value={draft.name} onChange={(name) => edit({ name })} />
 			<label className="flex flex-col gap-1.5">
 				<Label>{t("Prompt")}</Label>
-				<textarea
-					aria-label={t("Prompt")}
-					{...typing}
-					value={draft.prompt}
-					onChange={(e) => edit({ prompt: e.target.value })}
-					placeholder={t("What should the agent do each time this runs?")}
-					rows={4}
-					className={cn(AGENT_FIELD, "resize-none py-2 leading-normal")}
-				/>
+				<PlainBox>
+					<textarea
+						aria-label={t("Prompt")}
+						{...typing}
+						value={draft.prompt}
+						onChange={(e) => edit({ prompt: e.target.value })}
+						placeholder={t("What should the agent do each time this runs?")}
+						rows={4}
+						className={cn(AGENT_FIELD, "resize-none py-2 leading-normal")}
+					/>
+				</PlainBox>
 				{requests ? (
 					<span className="text-[11.5px] text-muted-foreground">
 						{t("Placeholders such as {{value2}} take the request's values.", {

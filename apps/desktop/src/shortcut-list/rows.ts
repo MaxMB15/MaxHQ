@@ -257,6 +257,16 @@ const lines = (pick: BusySend, raw: RawKeys, forms: UsualForms): readonly Line[]
 		group: "Composer",
 		keys: [command(ENTER)],
 	},
+	// Only a Mac has speech to text.
+	...(onMac()
+		? [
+				{
+					what: t("Dictate, or hold it while you talk"),
+					group: "Composer" as const,
+					id: "dictate" as const,
+				},
+			]
+		: []),
 	{
 		what: t("New line"),
 		group: "Composer",

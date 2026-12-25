@@ -58,6 +58,7 @@ import { CaretPlaced, dropPosition, pillWithSpace, placeSegments } from "./placi
 import { dropQuote, dropVisual } from "./quote-drop";
 import { heldFileKeys } from "./retained";
 import { registerRawTarget } from "@/raw-clipboard/targets";
+import { LiveWords } from "@/speech/live-words";
 import { Spelling } from "./spelling";
 import { useEditorTyping, useSpellingSwitch } from "./typing-prefs";
 
@@ -109,6 +110,8 @@ export type PromptEditorHandle = {
 	) => void;
 	/** Takes the pills of these files out, leaving the undo history alone. */
 	readonly removeFiles: (keys: ReadonlySet<string>) => void;
+	/** The editor's view, which dictating shows its words in, or null once it's gone. */
+	readonly view: () => EditorView | null;
 };
 
 /** The text box after a change, as the composer sees it. */
@@ -294,6 +297,7 @@ export const PromptEditor = (props: PromptEditorProps) => {
 		PastedLinks,
 		composerLook(),
 		CodeColors,
+		LiveWords,
 		...(nativeSpelling ? [Spelling.configure({ native, on: typing.mode === "native" })] : []),
 	]);
 
@@ -613,6 +617,7 @@ export const PromptEditor = (props: PromptEditorProps) => {
 				for (const range of ranges.reverse()) tr.delete(range.from, range.to);
 				editor.view.dispatch(tr.setMeta("addToHistory", false));
 			},
+			view: () => (editor.isDestroyed ? null : editor.view),
 		};
 	}, [editor]);
 

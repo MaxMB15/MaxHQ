@@ -21,6 +21,7 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import { CutTextHost } from "@/components/ui/cut-text";
 import { createSource, type DataSource } from "@/data";
 import { Header } from "@/header/header";
+import { NoMicrophoneDialog, SpeechModelDialog } from "@/speech/dialog";
 import { RestartListHost } from "@/header/restart-list";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { MainArea } from "@/main-area/main-area";
@@ -107,6 +108,8 @@ export const Shell = () => {
 			<GoToFileHost />
 			<SwitcherHost />
 			<CompactAtHost />
+			<SpeechModelDialog />
+			<NoMicrophoneDialog />
 			<RestartListHost />
 			<UpdatePrompt />
 			<AppKeyHomePrompt />

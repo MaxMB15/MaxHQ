@@ -59,7 +59,15 @@ const KBD =
 	"min-w-[22px] rounded-[5px] border border-input bg-secondary px-1.5 py-px text-center font-sans text-[11.5px] text-foreground";
 
 // A key you can change, with the way back once you did.
-const OwnKey = ({ id, what, hint }: { id: ShortcutId; what: string; hint: string | undefined }) => {
+export const OwnKey = ({
+	id,
+	what,
+	hint,
+}: {
+	id: ShortcutId;
+	what: string;
+	hint: string | undefined;
+}) => {
 	const { t } = useI18n();
 	const yours = useBindings()[id] !== undefined;
 	return (

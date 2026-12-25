@@ -58,6 +58,7 @@ import {
 import { CodeColors } from "@/composer/code-colors";
 import { useComposerNative } from "@/composer/native";
 import { Spelling } from "@/composer/spelling";
+import { LiveWords } from "@/speech/live-words";
 import { useEditorTyping, useSpellingSwitch } from "@/composer/typing-prefs";
 import { markedTextOf } from "@/composer/doc";
 import { noteLook, visualLinesAt } from "@/composer/look";
@@ -71,6 +72,8 @@ export type NoteEditorHandle = {
 	applyIncoming(text: string, against: string): void;
 	text(): string;
 	focus(): void;
+	/** The editor's view, which dictating shows its words in, or null once it's gone. */
+	view(): EditorView | null;
 	/** Puts a visual's block in at the caret, as one undo step, or says why it can't. */
 	insertVisual(visual: Visual): Placed | { readonly refused: string };
 	/** Takes a block `insertVisual` put in out again. False when it changed since. */
@@ -290,6 +293,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(
 			UndoRedo,
 			noteLook(visuals.host),
 			CodeColors,
+			LiveWords,
 			IncomingFlash,
 			...(nativeSpelling
 				? [Spelling.configure({ native, on: typing.mode === "native" })]
@@ -441,6 +445,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(
 			() => ({
 				text: () => markedTextOf(editor.state.doc),
 				focus: () => void editor.commands.focus(),
+				view: () => (editor.isDestroyed ? null : editor.view),
 				insertVisual: (visual) =>
 					editor.isDestroyed
 						? { refused: translate("The note closed.") }

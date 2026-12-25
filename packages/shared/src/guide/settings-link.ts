@@ -36,6 +36,7 @@ const PAGE_SPOTS = {
 	keyboard: "general",
 	memory: "general",
 	composer: "chat",
+	speech: "chat",
 	"open-in": "chat",
 	"above-conversation": "chat",
 	"in-conversation": "chat",

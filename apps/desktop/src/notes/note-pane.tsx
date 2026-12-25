@@ -36,6 +36,9 @@ import { deleteNoteQuestion } from "@maxhq/shared/notes/actions";
 import { type Autosave, createAutosave, saveText } from "@maxhq/shared/notes/autosave";
 import { useFieldTyping } from "@/composer/typing-prefs";
 import { NoteEditor, type NoteEditorHandle } from "./editor";
+import { DICTATES } from "@/speech/keys";
+import { MicButton } from "@/speech/mic-button";
+import { useEditorTarget } from "@/speech/use-target";
 import { keepOpen, takeFresh } from "./open";
 import { useNoteHistory, useNoteVersion } from "./queries";
 
@@ -206,6 +209,7 @@ const NoteBody = ({
 	// Why a visual pasted or dropped in didn't go in, until dismissed.
 	const [refused, setRefused] = useState<string | null>(null);
 	const here = useMemo(() => ({ project, note }), [project, note]);
+	const spoken = useEditorTarget(() => editor.current?.view() ?? null);
 
 	// What waits is saved when the pane closes.
 	useEffect(() => {
@@ -321,50 +325,55 @@ const NoteBody = ({
 				) : null}
 				{/* The editor stays while a version shows, so its undo and caret do too. */}
 				<div
-					className={cn(
-						"flex min-h-0 flex-1 flex-col overflow-y-auto",
-						picked && "hidden"
-					)}
+					{...DICTATES}
+					className={cn("relative flex min-h-0 flex-1 flex-col", picked && "hidden")}
 				>
-					<input
-						ref={titleField}
-						value={state.title}
-						readOnly={readOnly}
-						aria-label={t("Title")}
-						placeholder={t("Title")}
-						dir="auto"
-						{...fieldTyping}
-						onChange={(event) => saving.edit({ title: event.target.value })}
-						onBlur={() => void saving.flush()}
-						onKeyDown={titleKey}
-						className="mx-5 mt-5 shrink-0 bg-transparent text-[22px] font-[650] text-foreground-strong outline-none placeholder:text-subtle-foreground"
-					/>
-					{refused ? (
-						<div
-							role="alert"
-							className="mx-5 mt-3 flex shrink-0 items-center gap-2 rounded-[7px] border border-status-error/30 bg-status-error/8 py-1 pr-1 pl-2.5 text-[12px] text-status-error-text"
-						>
-							<span className="min-w-0 flex-1">{refused}</span>
-							<button
-								type="button"
-								aria-label={t("Dismiss")}
-								className="grid size-[20px] shrink-0 place-items-center rounded-[5px] hover:bg-border"
-								onClick={() => setRefused(null)}
-							>
-								<X aria-hidden size={11} strokeWidth={2.4} />
-							</button>
-						</div>
-					) : null}
-					<VisualNoteContext value={here}>
-						<NoteEditor
-							ref={editor}
-							initial={initial.body}
+					<div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+						<input
+							ref={titleField}
+							value={state.title}
 							readOnly={readOnly}
-							onChange={(body) => saving.edit({ body })}
+							aria-label={t("Title")}
+							placeholder={t("Title")}
+							dir="auto"
+							{...fieldTyping}
+							onChange={(event) => saving.edit({ title: event.target.value })}
 							onBlur={() => void saving.flush()}
-							onRefuse={setRefused}
+							onKeyDown={titleKey}
+							className="mx-5 mt-5 shrink-0 bg-transparent text-[22px] font-[650] text-foreground-strong outline-none placeholder:text-subtle-foreground"
 						/>
-					</VisualNoteContext>
+						{refused ? (
+							<div
+								role="alert"
+								className="mx-5 mt-3 flex shrink-0 items-center gap-2 rounded-[7px] border border-status-error/30 bg-status-error/8 py-1 pr-1 pl-2.5 text-[12px] text-status-error-text"
+							>
+								<span className="min-w-0 flex-1">{refused}</span>
+								<button
+									type="button"
+									aria-label={t("Dismiss")}
+									className="grid size-[20px] shrink-0 place-items-center rounded-[5px] hover:bg-border"
+									onClick={() => setRefused(null)}
+								>
+									<X aria-hidden size={11} strokeWidth={2.4} />
+								</button>
+							</div>
+						) : null}
+						<VisualNoteContext value={here}>
+							<NoteEditor
+								ref={editor}
+								initial={initial.body}
+								readOnly={readOnly}
+								onChange={(body) => saving.edit({ body })}
+								onBlur={() => void saving.flush()}
+								onRefuse={setRefused}
+							/>
+						</VisualNoteContext>
+					</div>
+					{readOnly ? null : (
+						<span className="absolute right-3 bottom-3 rounded-md bg-background">
+							<MicButton target={spoken} hint />
+						</span>
+					)}
 				</div>
 				{showHistory ? (
 					<HistoryList

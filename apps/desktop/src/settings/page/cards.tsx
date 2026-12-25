@@ -84,6 +84,7 @@ import { PORT_PROMPTS_TERMS, PortPromptsSection } from "../port-prompts-settings
 import { projectTerms } from "../project-settings";
 import { SCHEDULED_TASKS_TERMS } from "../scheduled-tasks-settings";
 import { SIDEBAR_TERMS, SidebarSettingsPage } from "../sidebar-settings";
+import { SPEECH_TERMS, SpeechSettings } from "../speech-settings";
 import { TOUR_TERMS, TourSettings } from "../tour-settings";
 import { UPDATES_TERMS, UpdatesSettingsPage } from "../updates-settings";
 import { ACCOUNTS_TERMS, AccountsCard } from "./accounts";
@@ -187,6 +188,14 @@ export const PAGE: readonly PageEntry[] = [
 		scope: "mac",
 		terms: COMPOSER_TERMS,
 		Body: ComposerSettings,
+	},
+	{
+		card: "speech",
+		title: "Speech to text",
+		scope: "mac",
+		terms: SPEECH_TERMS,
+		shows: onMac,
+		Body: SpeechSettings,
 	},
 	{
 		card: "open-in",

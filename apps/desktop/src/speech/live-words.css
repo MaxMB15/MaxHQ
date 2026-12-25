@@ -1,0 +1,18 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 Max Boksem */
+
+/* Words you said that aren't final yet. TipTap draws them in the text box,
+   so Tailwind classes can't reach them. */
+
+.live-words {
+	color: var(--muted-foreground);
+	text-decoration: underline dotted var(--subtle-foreground);
+	text-underline-offset: 4px;
+	pointer-events: none;
+	user-select: none;
+}
+
+/* In an empty box they stand where its placeholder was. */
+.dictating p.is-editor-empty:first-child::before {
+	content: none !important;
+}

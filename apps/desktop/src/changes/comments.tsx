@@ -13,6 +13,7 @@ import { openAgent } from "@/app/open-agent";
 import { useServices, useView } from "@/app/services";
 import { focusNowhere } from "@/lib/focus";
 import { cn } from "@/lib/utils";
+import { PlainBox } from "@/speech/plain-box";
 import { PRIMARY, SECONDARY } from "@/settings/controls";
 import type { AgentId } from "@maxhq/shared/bindings";
 import {
@@ -74,15 +75,17 @@ export const CommentBox = ({
 	};
 	return (
 		<div className={cn(CARD, "border-input")} onKeyDown={onKeyDown}>
-			<textarea
-				ref={field}
-				rows={3}
-				value={draft.text}
-				onChange={(event) => comments.type(agent, event.target.value)}
-				aria-label={t("Comment on {{lines}}", { lines: draft.lines })}
-				placeholder={t("Comment on {{lines}}", { lines: draft.lines })}
-				className="block w-full resize-y bg-transparent text-[12.5px] leading-[18px] text-foreground outline-none placeholder:text-subtle-foreground"
-			/>
+			<PlainBox>
+				<textarea
+					ref={field}
+					rows={3}
+					value={draft.text}
+					onChange={(event) => comments.type(agent, event.target.value)}
+					aria-label={t("Comment on {{lines}}", { lines: draft.lines })}
+					placeholder={t("Comment on {{lines}}", { lines: draft.lines })}
+					className="block w-full resize-y bg-transparent text-[12.5px] leading-[18px] text-foreground outline-none placeholder:text-subtle-foreground"
+				/>
+			</PlainBox>
 			<div className="mt-1.5 flex justify-end gap-1.5">
 				<button
 					type="button"

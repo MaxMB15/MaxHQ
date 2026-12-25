@@ -52,6 +52,7 @@ import { usePromptPrefs } from "@/app/prompt-prefs";
 import { MENU_ITEM, MENU_POPUP } from "@/composer/pickers";
 import { CutText } from "@/components/ui/cut-text";
 import { cn } from "@/lib/utils";
+import { PlainBox } from "@/speech/plain-box";
 import {
 	ACTION_WORDS,
 	BACK,
@@ -167,29 +168,31 @@ const WordsField = ({
 			<label htmlFor={id} className="text-[11.5px] font-medium text-prompt-action-text">
 				{label}
 			</label>
-			<textarea
-				id={id}
-				autoFocus
-				rows={2}
-				value={value}
-				disabled={busy}
-				placeholder={placeholder}
-				onChange={(event) => onChange(event.target.value)}
-				onKeyDown={(event) => {
-					if (event.nativeEvent.isComposing) return;
-					if (event.key === "Escape") {
-						event.preventDefault();
-						event.stopPropagation();
-						onBack();
-					} else if (event.key === "Enter" && !event.shiftKey) {
-						event.preventDefault();
-						event.stopPropagation();
-						// Return right after the one that opened this sends nothing.
-						if (typed && !busy) onSend();
-					}
-				}}
-				className="min-h-[52px] resize-y rounded-md border border-input bg-background/40 px-2 py-1.5 text-[12.5px] text-foreground outline-none select-text placeholder:text-subtle-foreground focus:border-ring"
-			/>
+			<PlainBox>
+				<textarea
+					id={id}
+					autoFocus
+					rows={2}
+					value={value}
+					disabled={busy}
+					placeholder={placeholder}
+					onChange={(event) => onChange(event.target.value)}
+					onKeyDown={(event) => {
+						if (event.nativeEvent.isComposing) return;
+						if (event.key === "Escape") {
+							event.preventDefault();
+							event.stopPropagation();
+							onBack();
+						} else if (event.key === "Enter" && !event.shiftKey) {
+							event.preventDefault();
+							event.stopPropagation();
+							// Return right after the one that opened this sends nothing.
+							if (typed && !busy) onSend();
+						}
+					}}
+					className="min-h-[52px] resize-y rounded-md border border-input bg-background/40 px-2 py-1.5 text-[12.5px] text-foreground outline-none select-text placeholder:text-subtle-foreground focus:border-ring"
+				/>
+			</PlainBox>
 			<div className="flex items-center gap-2">
 				<PrimaryButton onClick={onSend} disabled={!ready || busy} busy={busy} hint={typed}>
 					{send}
