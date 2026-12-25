@@ -27,6 +27,9 @@ import type { Hit, Results } from "./find";
 const NAV_ITEM =
 	"flex w-full min-w-0 items-center rounded-[7px] px-2.5 text-left text-[12.5px] text-secondary-foreground hover:bg-secondary hover:text-foreground aria-[current]:bg-selected aria-[current]:text-foreground-strong aria-[current]:hover:bg-selected";
 
+// Where every name starts, past the room for the mark of the group that shows.
+const START = "pl-[22px]";
+
 const GroupButton = ({ group, label }: { group: SettingsGroup; label: string }) => {
 	const services = useServices();
 	// A login or a project is still in the group that lists it.
@@ -61,7 +64,10 @@ const HitItem = ({ hit }: { hit: Hit }) => {
 			type="button"
 			data-hit
 			onClick={() => follow(services, hit)}
-			className="flex min-h-[28px] w-full min-w-0 flex-col justify-center rounded-[7px] py-1 pr-2.5 pl-[22px] text-left text-[12px] text-secondary-foreground hover:bg-secondary"
+			className={cn(
+				"flex min-h-[28px] w-full min-w-0 flex-col justify-center rounded-[7px] py-1 pr-2.5 text-left text-[12px] text-secondary-foreground hover:bg-secondary",
+				START
+			)}
 		>
 			<span className="truncate">
 				<Marked spans={title} />
@@ -92,7 +98,12 @@ const step = (e: KeyboardEvent<HTMLElement>): boolean => {
 };
 
 const ViewsLabel = () => (
-	<span className="mx-2.5 mt-4 mb-1 text-[11px] font-[600] tracking-[0.04em] text-muted-foreground uppercase">
+	<span
+		className={cn(
+			"mt-4 mb-1 pr-2.5 text-[11px] font-[600] tracking-[0.04em] text-muted-foreground uppercase",
+			START
+		)}
+	>
 		{translate("More")}
 	</span>
 );
@@ -114,7 +125,7 @@ const OwnViewLinks = () => {
 						kind === "shortcuts" ? (onMac() ? "Meta+/" : "Control+/") : undefined
 					}
 					onClick={() => showPlace(services, { kind })}
-					className={cn(NAV_ITEM, "min-h-[28px] gap-2")}
+					className={cn(NAV_ITEM, START, "min-h-[28px] gap-2")}
 				>
 					<span className="min-w-0 flex-1 truncate">{title}</span>
 					{kind === "shortcuts" ? (
