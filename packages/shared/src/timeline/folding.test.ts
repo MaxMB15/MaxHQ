@@ -468,6 +468,34 @@ describe("the turn that runs", () => {
 		expect(rowsOf(folding, next)).toEqual([...folded, "b-you", "b-read"]);
 	});
 
+	it("shows everything though its rows come before the agent looks busy", () => {
+		const folding = newFolding();
+		const rest = open([
+			["a-you", you()],
+			["a-read", read],
+			["a-run", ran()],
+			["a-done", say("Fixed.")],
+		]);
+		expect(rowsOf(folding, rest, "messages", true)).toEqual(["a-you", "> 2 steps", "a-done"]);
+		// As after a device was away: a message, steps and a reply at once.
+		const back = upsert(
+			rest,
+			["b-you", you()],
+			["b-read", read],
+			["b-run", ran()],
+			["b-look", say("Nearly there.")]
+		);
+		const shown = ["a-you", "> 2 steps", "a-done", "b-you", "b-read", "b-run", "b-look"];
+		expect(rowsOf(folding, back, "messages", true)).toEqual(shown);
+		// Now it looks busy, and then it comes to rest.
+		expect(rowsOf(folding, back, "messages", false)).toEqual(shown);
+		expect(rowsOf(folding, back, "messages", true)).toEqual([
+			...shown.slice(0, 4),
+			"> 2 steps",
+			"b-look",
+		]);
+	});
+
 	it("that you stopped shows where it stopped, until the next one starts", () => {
 		const folding = newFolding();
 		const state = open([

@@ -71,6 +71,10 @@ type Answer = {
 	readonly turns: ReadonlyMap<string, FoldedTurn>;
 	/** The newest turn's key while it goes on, or while it shows where you stopped it. */
 	readonly current: string | null;
+	/** The newest turn's last row. */
+	readonly end: ItemId | null;
+	/** Whether the newest turn got rows since the agent last came to rest, so it goes on. */
+	readonly live: boolean;
 	readonly result: FoldedRows;
 };
 
@@ -97,16 +101,22 @@ const createFolding = (): Folding => {
 		const folded = new Map<string, FoldedTurn>();
 		const turns = turnsOf(state);
 		const newest = turns.filter((turn) => turn.begun).at(-1) ?? turns.at(-1);
+		const end = newest?.rows.at(-1) ?? null;
+		// The agent's state and its rows come apart. Rows that come while it
+		// still looks at rest are a turn that runs, not one that's over.
+		const grew = last !== null && last.end !== null && last.end !== end;
+		const rested = last !== null && !last.how.resting && how.resting;
+		const live = !rested && (grew || (last?.live ?? false));
 		let current: string | null = null;
 		for (const turn of turns) {
 			if (turn.scattered) continue;
 			if (turn === newest) {
 				// The agent starts on your next message a moment before that's
 				// here, which is no reason to show the steps again.
-				const before = last?.turns.get(turn.key);
-				const same = before?.turn.rows.length === turn.rows.length;
+				const folded = !grew && last?.turns.has(turn.key) === true;
+				const over = turn.ended || folded || (how.resting && !live);
 				// One you stopped shows where it stopped until the next one starts.
-				if (turn.stopped || (!turn.ended && !how.resting && !same)) {
+				if (turn.stopped || !over) {
 					current = turn.key;
 					continue;
 				}
@@ -123,6 +133,8 @@ const createFolding = (): Folding => {
 			watched,
 			turns: folded,
 			current,
+			end,
+			live,
 			result: foldedRows(state, folded.values(), how.opened.keys),
 		};
 	};
@@ -133,6 +145,8 @@ const createFolding = (): Folding => {
 		watched: [],
 		turns: new Map(),
 		current: null,
+		end: null,
+		live: false,
 		result: unfolded(state.rows),
 	});
 
