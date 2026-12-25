@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "@/App";
 import { mockSource } from "@/data/mock-source";
+import { stopClock } from "@/test/keys";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import { NOW } from "@maxhq/shared/test/build";
 import { createUiStore } from "@maxhq/shared/ui/store";
@@ -91,6 +92,20 @@ describe("the command palette", () => {
 		press("Enter");
 		await waitFor(() => expect(ui.getState().selectedAgent).toBe("agent-sidebar-sort"));
 		expect(box).not.toHaveFocus();
+	});
+
+	it("opens its first line on a quick Return, however long it took to draw", async () => {
+		const { ui } = await start();
+		const pass = stopClock();
+		commandK();
+		// The window is busy between the key and the focus.
+		pass(2000);
+		await waitFor(() => expect(field()).toHaveFocus());
+		const first = list().getAllByRole("option")[0]!;
+		expect(first).toHaveTextContent("Subtitle sync drift");
+		press("Enter");
+		await gone();
+		await waitFor(() => expect(ui.getState().selectedAgent).toBe("agent-sync-drift"));
 	});
 
 	it("moves with the arrows, going round, and opens the line on Enter", async () => {
