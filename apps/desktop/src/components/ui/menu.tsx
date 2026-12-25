@@ -15,7 +15,7 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 const PANEL =
-	"max-h-(--available-height) overflow-y-auto overscroll-contain rounded-panel border border-input bg-popover p-[5px] text-popover-foreground shadow-menu outline-none";
+	"max-h-(--available-height) overflow-y-auto overscroll-contain has-[[data-menu-foot]]:scroll-pb-20 rounded-panel border border-input bg-popover p-[5px] text-popover-foreground shadow-menu outline-none";
 
 const WIDTH = {
 	sm: "w-menu-sm",
@@ -260,6 +260,20 @@ export const MenuSubmenu = ({
 			{children}
 		</Panel>
 	</MenuPrimitive.SubmenuRoot>
+);
+
+/**
+ * The last items of a long menu, after a line across. They stay in sight at
+ * its end while the rest scrolls behind them.
+ */
+export const MenuFoot = ({ children }: { children: ReactNode }) => (
+	<div
+		data-menu-foot=""
+		className="sticky -bottom-[5px] -mx-[5px] -mb-[5px] bg-popover px-[5px] pb-[5px]"
+	>
+		<MenuSeparator />
+		{children}
+	</div>
 );
 
 /** A line across, between groups. */

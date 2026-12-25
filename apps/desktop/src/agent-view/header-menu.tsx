@@ -36,7 +36,14 @@ import { IconButton } from "@/components/ui/button";
 import { AgentLimitsItems } from "@/agent-limits/menu-items";
 import { useServices, useView } from "@/app/services";
 import { copyLabel, CopyStatus, useCopy } from "@/components/copy-button";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
+import {
+	Menu,
+	MenuFoot,
+	MenuItem,
+	MenuPopup,
+	MenuSeparator,
+	MenuTrigger,
+} from "@/components/ui/menu";
 import { agentRepoRef } from "@maxhq/shared/forge/sign-ins";
 import { keyHint, SHORTCUTS } from "@/layout/shortcuts";
 import { type RunLines, RunMenuItems } from "@/project-commands/run-menu";
@@ -184,7 +191,7 @@ const ExportItem = ({ agent, to }: { agent: Agent; to: "save" | "copy" }) => {
 				? state.detail
 				: state.step === "saving"
 					? translate("Choose where the file goes.")
-					: words.detail;
+					: null;
 	const icon =
 		state.step === "loading" || state.step === "saving" ? (
 			<Spinner size={13} />
@@ -198,7 +205,14 @@ const ExportItem = ({ agent, to }: { agent: Agent; to: "save" | "copy" }) => {
 			Copy
 		);
 	return (
-		<MenuItem closeOnClick={false} onClick={run} icon={icon} label={label} detail={detail}>
+		<MenuItem
+			closeOnClick={false}
+			onClick={run}
+			icon={icon}
+			label={label}
+			detail={detail}
+			title={words.detail}
+		>
 			<span role="status" className="sr-only">
 				{state.step === "idle" ? "" : label}
 			</span>
@@ -276,7 +290,7 @@ export const AgentMenu = ({
 				<MenuItem
 					icon={FileDiff}
 					label={translate("Show changes")}
-					detail={translate("The files it changed, each with its diff.")}
+					title={translate("The files it changed, each with its diff.")}
 					keys={keyHint(SHORTCUTS.changes)}
 					onClick={onChanges}
 				/>
@@ -285,7 +299,7 @@ export const AgentMenu = ({
 						<MenuItem
 							icon={SquareTerminal}
 							label={translate("Open terminal")}
-							detail={translate("Work by hand where the agent works.")}
+							title={translate("Work by hand where the agent works.")}
 							keys={keyHint(SHORTCUTS.terminal)}
 							onClick={onTerminal}
 						/>
@@ -318,7 +332,8 @@ export const AgentMenu = ({
 									? translate("Change what it can run")
 									: translate("Allow to run agents")
 						}
-						detail={
+						end={access}
+						title={
 							access ??
 							(allowed
 								? translate("Change or revoke its permission.")
@@ -355,7 +370,7 @@ export const AgentMenu = ({
 								? translate("Link a merge request")
 								: translate("Link a pull request")
 						}
-						detail={translate("Show its state and checks here.")}
+						title={translate("Show its state and checks here.")}
 						onClick={onLink}
 					/>
 				) : null}
@@ -363,7 +378,8 @@ export const AgentMenu = ({
 					<MenuItem
 						icon={MonitorUp}
 						label={translate("Move to…")}
-						detail={
+						detail={moveOff}
+						title={
 							moveOff ??
 							translate("Go on in a new agent on another device, from a summary.")
 						}
@@ -371,23 +387,29 @@ export const AgentMenu = ({
 						onClick={onMove}
 					/>
 				) : null}
-				<AgentLimitsItems agent={agent.id} separators="around" details onFail={onFail} />
-				{end ? (
-					<MenuItem
-						icon={Power}
-						label={STOP_AGENT.label}
-						detail={STOP_AGENT.detail}
-						onClick={onEnd}
-					/>
-				) : null}
-				{onDelete ? (
-					<MenuItem
-						icon={Trash2}
-						label={translate("Delete agent")}
-						detail={translate("Stops it and removes it from MaxHQ. Its folder stays.")}
-						danger
-						onClick={onDelete}
-					/>
+				<AgentLimitsItems agent={agent.id} submenu onFail={onFail} />
+				{end || onDelete ? (
+					<MenuFoot>
+						{end ? (
+							<MenuItem
+								icon={Power}
+								label={STOP_AGENT.label}
+								title={STOP_AGENT.detail}
+								onClick={onEnd}
+							/>
+						) : null}
+						{onDelete ? (
+							<MenuItem
+								icon={Trash2}
+								label={translate("Delete agent")}
+								title={translate(
+									"Stops it and removes it from MaxHQ. Its folder stays."
+								)}
+								danger
+								onClick={onDelete}
+							/>
+						) : null}
+					</MenuFoot>
 				) : null}
 			</MenuPopup>
 		</Menu>

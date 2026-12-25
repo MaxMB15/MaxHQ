@@ -730,7 +730,7 @@ describe("the header's ways into the agent's shell", () => {
 
 		fireEvent.click(await screen.findByRole("button", { name: "More" }));
 		const open = await screen.findByRole("menuitem", { name: /^Open terminal/ });
-		expect(open).toHaveTextContent("Work by hand where the agent works.");
+		expect(open).toHaveAccessibleDescription("Work by hand where the agent works.");
 		fireEvent.click(open);
 
 		await waitFor(() => expect(sessionCd).toHaveBeenCalledOnce());
