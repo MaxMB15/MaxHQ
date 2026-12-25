@@ -50,14 +50,15 @@
 	:is([data-card], [data-card] > section) > [aria-hidden] + div {
 		flex-basis: 100%;
 	}
+}
 
-	/* The project and the port are the point of the prompt. */
-	[data-card] > section > div > p:first-child {
-		display: -webkit-box;
-		white-space: normal;
-		-webkit-box-orient: vertical;
-		-webkit-line-clamp: 2;
-	}
+/* The project and the port are the point of a prompt, so they can take two
+   lines. */
+[data-card] > section > div > p:first-child {
+	display: -webkit-box;
+	white-space: normal;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
 }
 
 /* Text ends softly where the pane does, rather than as slices of letters

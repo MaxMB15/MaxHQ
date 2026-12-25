@@ -122,6 +122,7 @@ const FoldLine = ({
 			data-card=""
 			aria-expanded={open}
 			aria-controls={controls}
+			title={open ? undefined : names.join(" · ")}
 			onClick={onToggle}
 			className="flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[10px] border border-input bg-card pr-2.5 pl-3 text-[12px] text-secondary-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
 		>
