@@ -174,7 +174,7 @@ The steps show as they run. It keeps going on the device if you close this. When
 
 Each workspace has a card under Workspaces in the project's settings and on its device's page, with its state, guest, egress check, unsaved work and path.
 
-- Start and Stop run the container. While the device is offline, the card says to connect first.
+- Start and Stop run the container. Stop asks first while agents work in it or it holds work that isn't saved elsewhere. While the device is offline, the card says to connect first.
 - Delete removes the container. When it holds work that isn't pushed, the card names it and asks for Discard and delete. Keep it backs out.
 - Snapshots lists its snapshots. Restore as new makes another workspace from one and changes nothing that's there. Roll back returns the container to one, and over unsaved work it says what you'd lose and asks for Discard and roll back.
 - The card's More menu opens the container in Cursor or VS Code over SSH. The first time, MaxHQ asks to add one line to your SSH config: choose Let MaxHQ add the line or I'll add it myself.

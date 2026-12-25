@@ -54,6 +54,19 @@ export const formatAgoShort = (at: Timestamp, now: Timestamp): string => {
 	return ms < MINUTE ? t("now") : formatSpanShort(ms);
 };
 
+/** The same in whole words, since a screen reader reads "4m" as meters: "4 minutes ago". */
+export const spokenAgo = (at: Timestamp, now: Timestamp): string => {
+	const ms = now - at;
+	if (ms < MINUTE) return t("just now");
+	const duration =
+		ms < HOUR
+			? plural(Math.floor(ms / MINUTE), "minute")
+			: ms < DAY
+				? plural(Math.floor(ms / HOUR), "hour")
+				: plural(Math.floor(ms / DAY), "day");
+	return t("{{duration}} ago", { duration });
+};
+
 /** A stretch of time in its largest whole unit, such as "4m", "3h" or "2d", and never under "1m". */
 export const formatSpanShort = (ms: number): string => {
 	if (ms < HOUR) return t("{{count, number}}m", { count: Math.max(1, Math.floor(ms / MINUTE)) });

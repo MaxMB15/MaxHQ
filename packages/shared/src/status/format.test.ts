@@ -18,6 +18,7 @@ import {
 	listInWords,
 	showHidden,
 	sentence,
+	spokenAgo,
 	tryText,
 } from "./format";
 
@@ -38,6 +39,13 @@ describe("format", () => {
 		expect(formatAgoShort(NOW - 4 * MIN, NOW)).toBe("4m");
 		expect(formatAgoShort(NOW - 3 * 60 * MIN, NOW)).toBe("3h");
 		expect(formatAgoShort(NOW - 49 * 60 * MIN, NOW)).toBe("2d");
+	});
+
+	it("says how long ago in whole words for a screen reader", () => {
+		expect(spokenAgo(NOW - 20_000, NOW)).toBe("just now");
+		expect(spokenAgo(NOW - 4 * MIN, NOW)).toBe("4 minutes ago");
+		expect(spokenAgo(NOW - 61 * MIN, NOW)).toBe("1 hour ago");
+		expect(spokenAgo(NOW - 49 * 60 * MIN, NOW)).toBe("2 days ago");
 	});
 
 	it("writes a clock time today and a weekday later in the week", () => {

@@ -9,7 +9,7 @@ import { DEFAULT_INBOX } from "@maxhq/shared/view/inbox";
 import { applySnapshot } from "@maxhq/shared/view/replica";
 import type { RunChip } from "@maxhq/shared/workflow/select";
 
-import { loudRow, phoneRowMeta, rowStatus, rowSubtitle, spokenRowActions } from "./rows";
+import { loudRow, phoneRowMeta, rowStatus, rowSubtitle, spokenRow, spokenRowActions } from "./rows";
 
 describe("rowSubtitle", () => {
 	it("names the agent and its device, and a state its dot alone shows", () => {
@@ -84,6 +84,45 @@ describe("phoneRowMeta", () => {
 	it("says when a snoozed agent wakes before anything else", () => {
 		const inbox = { ...DEFAULT_INBOX, snoozed_until: NOW + 60 * MIN };
 		expect(metaOf({ asleep: true, inbox })).toEqual({ kind: "text", text: "Wakes 1h" });
+	});
+});
+
+describe("spokenRow", () => {
+	const spokenOf = (over: Partial<Agent>, mac: string | null = null) => {
+		const shown = agent({
+			id: "a",
+			title: "Fix the flaky test",
+			workspace: "w",
+			last_activity_at: NOW - 4 * MIN,
+			...over,
+		});
+		const view = applySnapshot({
+			seq: 1,
+			entities: entities({
+				agents: [shown],
+				links: [link({ id: "devbox" })],
+				workspaces: [workspace({ id: "w", device: "dev-devbox" })],
+			}),
+		});
+		return spokenRow(view, shown, NOW, "devbox", mac);
+	};
+
+	it("says how the agent is, where it runs and how long ago, not just its title", () => {
+		expect(spokenOf({ activity: { state: "busy" } })).toBe(
+			"Fix the flaky test. Busy. Claude on devbox. 4 minutes ago"
+		);
+		expect(
+			spokenOf({ activity: { state: "done_unread" }, last_activity_at: NOW - 60 * MIN })
+		).toBe("Fix the flaky test. Done, unread. Claude on devbox. 1 hour ago");
+		expect(
+			spokenOf({ activity: { state: "waiting", on: { kind: "agents", count: 2 } } }, "Home")
+		).toBe("Fix the flaky test. Waiting on 2 agents. Claude on devbox. On Home. 4 minutes ago");
+	});
+
+	it("says that it sleeps, or when it wakes", () => {
+		expect(spokenOf({ asleep: true })).toContain(". Asleep. 4 minutes ago");
+		const inbox = { ...DEFAULT_INBOX, snoozed_until: NOW + 60 * MIN };
+		expect(spokenOf({ inbox })).toContain(". Wakes 1h. ");
 	});
 });
 

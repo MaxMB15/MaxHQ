@@ -27,7 +27,7 @@ import { usePromptTones } from "../attention/prompt-prefs";
 import { chipLook } from "../agent/limits";
 import { MacTag } from "../macs/MacTag";
 import { RowRunChip, useOpenRun } from "../workflow/RunChips";
-import { loudRow, phoneRowMeta, rowStatus, rowSubtitle, spokenRowActions } from "./rows";
+import { loudRow, phoneRowMeta, rowStatus, rowSubtitle, spokenRow, spokenRowActions } from "./rows";
 import { ROW, rowLook } from "./row-look";
 
 /** How long ago an agent last did something, read on its own as the list's view leaves it out. */
@@ -84,6 +84,10 @@ export const AgentRow = ({
 	// What the agent uses, past 1 GB, while memory grows, or while it's busy.
 	const usage = chipLook(agent.usage);
 	const openRun = useOpenRun();
+	const spoken = useViewKept(
+		(live) => spokenRow(live, live.tables.agent.get(agent.id) ?? agent, now, place, tag),
+		Object.is
+	);
 	const content = (
 		<View style={[styles.row, { paddingLeft: 10 + level * 16 }]}>
 			{picked === null ? null : picked ? (
@@ -125,7 +129,7 @@ export const AgentRow = ({
 			<Pressable
 				accessibilityRole="checkbox"
 				accessibilityState={{ checked: picked }}
-				accessibilityLabel={agent.title}
+				accessibilityLabel={spoken}
 				onPress={onPick}
 				style={({ pressed }) => [styles.pick, pressed && rowLook.pressed]}
 			>
@@ -139,7 +143,7 @@ export const AgentRow = ({
 			spoken={spokenRowActions(chip, openRun)}
 			onPress={() => onOpen(agent)}
 			onLongPress={onMore}
-			label={usage ? `${agent.title}, ${usage.spoken}` : agent.title}
+			label={spoken}
 		>
 			{content}
 		</SwipeRow>
