@@ -124,11 +124,15 @@ describe("settings from a released app", () => {
 		expect(prefsOf(services).getState()).toEqual({
 			workingShelf: true,
 			snoozePresets: [{ kind: "after", minutes: 30 }],
+			// Newer than that app, which skips it in what's saved.
+			otherPlacesRead: false,
 			open: false,
 			width: 300,
 		});
 		setPrefs(services, { open: true });
-		expect(saved("maxhq.sidebar")).toBe(text.replace("false", "true"));
+		expect(saved("maxhq.sidebar")).toBe(
+			text.replace('"open":false', '"otherPlacesRead":false,"open":true')
+		);
 	});
 
 	it("reads and saves the open shelves", async () => {
