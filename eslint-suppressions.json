@@ -1,0 +1,515 @@
+{
+	"apps/desktop/src/agent-tools/control-chips.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/agent-view/diagram.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/agent-view/find/bar.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/agent-view/header.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/agent-view/items/action.tsx": {
+		"no-restricted-imports": {
+			"count": 3
+		},
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/agent-view/items/card.tsx": {
+		"no-restricted-syntax": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/agent-view/items/message.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/agent-view/items/move.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/agent-view/items/question.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/agent-view/items/run-input.tsx": {
+		"no-restricted-syntax": {
+			"count": 3
+		}
+	},
+	"apps/desktop/src/agent-view/items/subagent.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/agent-view/items/user-run.tsx": {
+		"no-restricted-imports": {
+			"count": 3
+		},
+		"no-restricted-syntax": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/agent-view/items/user-session.tsx": {
+		"no-restricted-imports": {
+			"count": 3
+		}
+	},
+	"apps/desktop/src/agent-view/move-dialog.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/agent-view/open-in.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/agent-view/page-link.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/agent-view/picture-viewer.tsx": {
+		"no-restricted-imports": {
+			"count": 1
+		},
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/agent-view/prompt-rail.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/agent-view/quote-toolbar.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/agent-view/resume-banner.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/agent-view/rewind-dialog.tsx": {
+		"no-restricted-imports": {
+			"count": 5
+		},
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/agent-view/rewind-files.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/agent-view/zoom-picture.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/components/consent-card.tsx": {
+		"no-restricted-imports": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/components/copy-button.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/components/copy-field.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/composer/answer-field.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/composer/effort-picker.tsx": {
+		"no-restricted-imports": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/composer/git-pills.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/composer/pickers.tsx": {
+		"no-restricted-imports": {
+			"count": 1
+		},
+		"no-restricted-syntax": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/composer/pill-nodes.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/composer/queued.tsx": {
+		"no-restricted-syntax": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/composer/switch-pill.tsx": {
+		"no-restricted-imports": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/header/screen-toggle.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/header/usage.tsx": {
+		"no-restricted-syntax": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/main-area/agent-panes.tsx": {
+		"no-restricted-syntax": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/new-agent/new-agent.tsx": {
+		"no-restricted-imports": {
+			"count": 1
+		},
+		"no-restricted-syntax": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/notes/note-pane.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/notes/visual-block.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/pills/registry.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/settings/acp-agents.tsx": {
+		"no-restricted-imports": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/settings/agent-tools-settings.tsx": {
+		"no-restricted-imports": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/settings/app-key-home.tsx": {
+		"no-restricted-imports": {
+			"count": 5
+		}
+	},
+	"apps/desktop/src/settings/checkout-folder.tsx": {
+		"no-restricted-imports": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/settings/claude-login.tsx": {
+		"no-restricted-imports": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/settings/cli-sign-in.tsx": {
+		"no-restricted-imports": {
+			"count": 5
+		}
+	},
+	"apps/desktop/src/settings/codex-login.tsx": {
+		"no-restricted-imports": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/settings/cursor-rules.tsx": {
+		"no-restricted-imports": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/settings/device-links.tsx": {
+		"no-restricted-imports": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/settings/device/offline.tsx": {
+		"no-restricted-imports": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/settings/dock-badge-settings.tsx": {
+		"no-restricted-imports": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/settings/full-disk-access-settings.tsx": {
+		"no-restricted-imports": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/settings/github-login.tsx": {
+		"no-restricted-imports": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/settings/github-sign-in.tsx": {
+		"no-restricted-imports": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/settings/gitlab-login.tsx": {
+		"no-restricted-imports": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/settings/keyboard-settings.tsx": {
+		"no-restricted-imports": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/settings/local-models-catalog.tsx": {
+		"no-restricted-imports": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/settings/local-models-credits.tsx": {
+		"no-restricted-imports": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/settings/local-models-openrouter.tsx": {
+		"no-restricted-imports": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/settings/local-models-servers.tsx": {
+		"no-restricted-imports": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/settings/local-models-settings.tsx": {
+		"no-restricted-imports": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/settings/login-parts.tsx": {
+		"no-restricted-imports": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/settings/notifications-settings.tsx": {
+		"no-restricted-imports": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/settings/page/accounts.tsx": {
+		"no-restricted-imports": {
+			"count": 1
+		},
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/settings/page/devices.tsx": {
+		"no-restricted-imports": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/settings/page/projects.tsx": {
+		"no-restricted-imports": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/settings/page/remembered.tsx": {
+		"no-restricted-imports": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/settings/page/window.tsx": {
+		"no-restricted-imports": {
+			"count": 2
+		},
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/settings/phones-settings.tsx": {
+		"no-restricted-imports": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/settings/preset-pick.tsx": {
+		"no-restricted-imports": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/settings/project-settings.tsx": {
+		"no-restricted-imports": {
+			"count": 3
+		},
+		"no-restricted-syntax": {
+			"count": 3
+		}
+	},
+	"apps/desktop/src/settings/project-worktrees.tsx": {
+		"no-restricted-imports": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/settings/prompts-settings.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/settings/saved-files.tsx": {
+		"no-restricted-imports": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/settings/scheduled-tasks-settings.tsx": {
+		"no-restricted-imports": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/settings/settings.tsx": {
+		"no-restricted-imports": {
+			"count": 1
+		},
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/settings/snooze-presets.tsx": {
+		"no-restricted-imports": {
+			"count": 1
+		},
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/settings/updates-settings.tsx": {
+		"no-restricted-imports": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/settings/worktree-settings.tsx": {
+		"no-restricted-imports": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/shortcut-list/sheet.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/sidebar/frame.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/sidebar/notice.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/sidebar/sidebar.tsx": {
+		"no-restricted-syntax": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/sidebar/sub-agents.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/skills/restart-chip.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/tasks/automations.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/tasks/editor.tsx": {
+		"no-restricted-imports": {
+			"count": 3
+		}
+	},
+	"apps/desktop/src/test-hosts/device-test-hosts.tsx": {
+		"no-restricted-imports": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/test-hosts/lease-chips.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/test-hosts/places.tsx": {
+		"no-restricted-imports": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/visuals/visual-card.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/visuals/visual-frame.tsx": {
+		"no-restricted-syntax": {
+			"count": 2
+		}
+	},
+	"apps/desktop/src/visuals/visual-item.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/workflow/canvas-pane.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/workflow/chips.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	},
+	"apps/desktop/src/workflow/workflow-tab.tsx": {
+		"no-restricted-syntax": {
+			"count": 1
+		}
+	}
+}

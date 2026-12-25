@@ -76,7 +76,7 @@ export const IconButton = ({
 		aria-label={label}
 		title={label}
 		className={cn(
-			"grid shrink-0 place-items-center text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground data-popup-open:bg-accent data-popup-open:text-foreground",
+			"grid shrink-0 place-items-center text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground data-popup-open:bg-accent data-popup-open:text-foreground",
 			SQUARE[size],
 			className
 		)}

@@ -13,7 +13,8 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { type FormEvent, useState } from "react";
 
 import { useServices } from "@/app/services";
-import { ConfirmButton, FIELD, Row, SECONDARY, Section, StatusNote } from "@/settings/controls";
+import { ConfirmButton, FIELD, Row, Section, StatusNote } from "@/settings/controls";
+import { Button } from "@/components/ui/button";
 import type { LinkId, Route } from "@maxhq/shared/bindings";
 import { linkRoutes } from "@maxhq/shared/status/routes";
 import type { ViewState } from "@maxhq/shared/view/replica";
@@ -82,24 +83,20 @@ export const DeviceRoutes = ({ link, view }: { link: LinkId; view: ViewState }) 
 								) : undefined
 							}
 						>
-							<button
-								type="button"
-								className={SECONDARY}
+							<Button
 								aria-label={t("Move {{host}} up", { host: route.host })}
 								disabled={busy || i === 0}
 								onClick={() => move(i, i - 1)}
 							>
 								{t("Up")}
-							</button>
-							<button
-								type="button"
-								className={SECONDARY}
+							</Button>
+							<Button
 								aria-label={t("Move {{host}} down", { host: route.host })}
 								disabled={busy || i === routes.length - 1}
 								onClick={() => move(i, i + 1)}
 							>
 								{t("Down")}
-							</button>
+							</Button>
 							<ConfirmButton
 								label={t("Remove")}
 								name={t("Remove {{host}}", { host: route.host })}
@@ -123,9 +120,9 @@ export const DeviceRoutes = ({ link, view }: { link: LinkId; view: ViewState }) 
 					onChange={(event) => setDraft(event.target.value)}
 					className={`${FIELD} min-w-0 flex-1`}
 				/>
-				<button type="submit" className={SECONDARY} disabled={busy || draft.trim() === ""}>
+				<Button type="submit" disabled={busy || draft.trim() === ""}>
 					{t("Add route")}
-				</button>
+				</Button>
 			</form>
 		</Section>
 	);

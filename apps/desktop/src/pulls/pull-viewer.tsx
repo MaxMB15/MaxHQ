@@ -8,7 +8,8 @@
 
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
-import { Tabs } from "@base-ui/react/tabs";
+import { IconButton } from "@/components/ui/button";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
@@ -26,9 +27,6 @@ import { usePull } from "./queries";
 import { PullSummaryTab } from "./summary";
 import { PullChecksTab, PullConversationTab, PullFilesTab } from "./tabs";
 import { DEFAULT_WIDTH, keepWidth, MIN_WIDTH, pullWidth, ROOM_BESIDE, showWidth } from "./width";
-
-const TAB =
-	"h-[26px] rounded-[6px] px-2 text-[12px] text-secondary-foreground hover:bg-secondary data-active:bg-selected data-active:text-foreground";
 
 type PullTab = "summary" | "files" | "checks" | "conversation";
 
@@ -113,16 +111,11 @@ export const PullViewer = ({ shown }: { shown: ShownPull }) => {
 						</span>
 						{pull?.title ?? ""}
 					</h2>
-					<button
-						type="button"
-						aria-label={
-							gitlab ? t("Close the merge request") : t("Close the pull request")
-						}
+					<IconButton
+						icon={X}
+						label={gitlab ? t("Close the merge request") : t("Close the pull request")}
 						onClick={() => services.ui.getState().closePull()}
-						className="grid size-[22px] shrink-0 place-items-center rounded-[5px] text-muted-foreground hover:bg-accent hover:text-foreground"
-					>
-						<X aria-hidden size={13} strokeWidth={2.4} />
-					</button>
+					/>
 				</div>
 				<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-muted-foreground">
 					{pull ? (
@@ -139,27 +132,21 @@ export const PullViewer = ({ shown }: { shown: ShownPull }) => {
 					</OutLink>
 				</div>
 			</header>
-			<Tabs.Root
+			<Tabs
 				value={tab}
 				onValueChange={(next: PullTab) => setTab(next)}
 				className="flex min-h-0 flex-1 flex-col"
 			>
-				<Tabs.List className="flex gap-1 border-b border-sidebar-border px-3 py-1.5">
-					<Tabs.Tab value="summary" className={TAB}>
-						{t("Summary")}
-					</Tabs.Tab>
-					<Tabs.Tab value="files" className={TAB}>
-						{t("Files")}
-					</Tabs.Tab>
-					<Tabs.Tab value="checks" className={TAB}>
-						{t("Checks")}
-					</Tabs.Tab>
-					<Tabs.Tab value="conversation" className={TAB}>
-						{t("Conversation")}
-					</Tabs.Tab>
-				</Tabs.List>
+				<div className="border-b border-sidebar-border px-3 py-1.5">
+					<TabsList>
+						<TabsTab value="summary">{t("Summary")}</TabsTab>
+						<TabsTab value="files">{t("Files")}</TabsTab>
+						<TabsTab value="checks">{t("Checks")}</TabsTab>
+						<TabsTab value="conversation">{t("Conversation")}</TabsTab>
+					</TabsList>
+				</div>
 				<div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-					<Tabs.Panel value="summary">
+					<TabsPanel value="summary">
 						{pr.error ? (
 							<p role="alert" className="text-[12.5px] text-status-error-text">
 								{gitlab
@@ -183,18 +170,18 @@ export const PullViewer = ({ shown }: { shown: ShownPull }) => {
 									: t("Reading the pull request")}
 							</p>
 						)}
-					</Tabs.Panel>
-					<Tabs.Panel value="files">
+					</TabsPanel>
+					<TabsPanel value="files">
 						<PullFilesTab shown={shown} />
-					</Tabs.Panel>
-					<Tabs.Panel value="checks">
+					</TabsPanel>
+					<TabsPanel value="checks">
 						<PullChecksTab shown={shown} />
-					</Tabs.Panel>
-					<Tabs.Panel value="conversation">
+					</TabsPanel>
+					<TabsPanel value="conversation">
 						<PullConversationTab shown={shown} />
-					</Tabs.Panel>
+					</TabsPanel>
 				</div>
-			</Tabs.Root>
+			</Tabs>
 		</aside>
 	);
 };

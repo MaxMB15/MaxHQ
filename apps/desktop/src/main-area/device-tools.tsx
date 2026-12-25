@@ -12,8 +12,9 @@ import { useState } from "react";
 
 import { useServices } from "@/app/services";
 import { CopyButton } from "@/components/copy-button";
+import { Button, buttonLook } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { Row, SECONDARY, Section, StatusNote } from "@/settings/controls";
+import { Row, Section, StatusNote } from "@/settings/controls";
 import { deviceSettingsOf } from "@maxhq/shared/settings/device-settings";
 import { failureOf, type Note } from "@/settings/result";
 import type { DeviceId } from "@maxhq/shared/bindings";
@@ -97,7 +98,7 @@ const ToolRow = ({
 					text={tool.update.command}
 					label={t("Copy command")}
 					icon={false}
-					className={SECONDARY}
+					className={buttonLook()}
 				/>
 			) : null}
 			{tool.update.type === "needs_tick" ? (
@@ -114,9 +115,7 @@ const ToolRow = ({
 				</span>
 			) : null}
 			{offersUpdate(tool) && hasNewer(tool) ? (
-				<button
-					type="button"
-					className={SECONDARY}
+				<Button
 					aria-label={t("Update {{label}}", { label: label })}
 					disabled={
 						!live ||
@@ -127,7 +126,7 @@ const ToolRow = ({
 					onClick={() => void update()}
 				>
 					{t("Update")}
-				</button>
+				</Button>
 			) : null}
 		</Row>
 	);

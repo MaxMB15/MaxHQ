@@ -16,6 +16,7 @@ import { t, useI18n } from "@maxhq/shared/i18n";
 import { FileSearch } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { Button, IconButton } from "@/components/ui/button";
 import { Markdown } from "@/agent-view/markdown";
 import { LinkFolder } from "@/agent-view/markdown-link";
 import { OpenInButton } from "@/agent-view/open-in";
@@ -23,7 +24,6 @@ import { ZoomPicture } from "@/agent-view/zoom-picture";
 import { useServices, useView } from "@/app/services";
 import { useTheme } from "@/app/theme";
 import { Empty } from "@/main-area/empty";
-import { SECONDARY } from "@/settings/controls";
 import { type RowContext, RowProvider } from "@maxhq/shared/agent-view/context";
 import { formatBytes } from "@maxhq/shared/agent-view/format";
 import { loadMedia, useMedia } from "@maxhq/shared/agent-view/media";
@@ -159,15 +159,16 @@ const HtmlFile = ({
 		<div className="flex h-full flex-col">
 			<div className="flex h-8 shrink-0 items-center gap-1 border-b border-border px-2">
 				{SHOWN_AS.map((as) => (
-					<button
+					<Button
+						tone="ghost"
+						size="sm"
+						className="aria-pressed:bg-selected aria-pressed:text-foreground"
 						key={as.label}
-						type="button"
 						aria-pressed={rendered === as.rendered}
 						onClick={() => setRendered(as.rendered)}
-						className="h-[22px] rounded-[6px] px-2 text-[12px] text-secondary-foreground hover:bg-secondary aria-pressed:bg-selected aria-pressed:text-foreground"
 					>
 						{as.label}
-					</button>
+					</Button>
 				))}
 			</div>
 			<div className="min-h-0 flex-1">
@@ -349,21 +350,13 @@ const Body = ({ agent, path }: { agent: AgentId; path: string }) => {
 						</p>
 						<div className="flex gap-2">
 							{outside && !anyway && !blocked ? (
-								<button
-									type="button"
-									className={SECONDARY}
-									onClick={() => setAnyway(true)}
-								>
-									{t("Show anyway")}
-								</button>
+								<Button onClick={() => setAnyway(true)}>{t("Show anyway")}</Button>
 							) : null}
-							<button
-								type="button"
-								className={SECONDARY}
+							<Button
 								onClick={() => void loadMedia(source, agent, path, limit, anyway)}
 							>
 								{t("Try again")}
-							</button>
+							</Button>
 						</div>
 					</div>
 				</div>
@@ -443,15 +436,11 @@ export const FilePaneFor = ({ agent, path }: { agent: AgentId; path: string }) =
 					{path}
 				</span>
 				{workspace ? (
-					<button
-						type="button"
-						aria-label={t("Go to a file")}
-						title={t("Go to a file")}
+					<IconButton
+						icon={FileSearch}
+						label={t("Go to a file")}
 						onClick={() => goToFile(services, agent)}
-						className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-[5px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-					>
-						<FileSearch aria-hidden size={14} strokeWidth={2} />
-					</button>
+					/>
 				) : null}
 				{workspace ? (
 					<OpenInButton workspace={workspace} at={{ path }} onFail={setFailure} />

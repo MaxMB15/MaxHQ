@@ -14,6 +14,7 @@ import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 import { CircleCheck, Pencil } from "lucide-react";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 
+import { Button, buttonLook, IconButton } from "@/components/ui/button";
 import { openAgent } from "@/app/open-agent";
 import { useServices } from "@/app/services";
 import { CopyButton } from "@/components/copy-button";
@@ -31,7 +32,7 @@ import { useNow } from "@maxhq/shared/lib/clock";
 import { useComputerOnline } from "@/lib/online";
 import { cn } from "@/lib/utils";
 import { SettingPicker } from "@/settings/setting-picker";
-import { ConfirmButton, PRIMARY, Row, SECONDARY, Section, StatusNote } from "@/settings/controls";
+import { ConfirmButton, Row, Section, StatusNote } from "@/settings/controls";
 import { AcpAgents } from "@/settings/acp-agents";
 import { DeviceLinks } from "@/settings/device-links";
 import { failureOf, type Note } from "@/settings/result";
@@ -221,14 +222,9 @@ const ConnectionChecks = ({ checks, live }: { checks: readonly Check[]; live: bo
 			{passed ? (
 				<>
 					<Row title={t("Connected, all checks passed")}>
-						<button
-							type="button"
-							className={SECONDARY}
-							aria-expanded={open}
-							onClick={() => setOpen(!open)}
-						>
+						<Button aria-expanded={open} onClick={() => setOpen(!open)}>
 							{open ? t("Hide checks") : t("Show checks")}
-						</button>
+						</Button>
 					</Row>
 					{open ? <div className="border-t border-sidebar-border">{list}</div> : null}
 				</>
@@ -274,24 +270,18 @@ const DeviceName = ({ link }: { link: DeviceLink }) => {
 					>
 						{link.name}
 					</h1>
-					<button
-						type="button"
-						aria-label={t("Rename {{name}}", { name: link.name })}
+					<IconButton
+						icon={Pencil}
+						label={t("Rename {{name}}", { name: link.name })}
 						title={t("Rename")}
 						onClick={() => setRenaming(true)}
-						className="grid size-6 shrink-0 place-items-center rounded-[6px] text-muted-foreground hover:bg-secondary hover:text-foreground"
-					>
-						<Pencil aria-hidden size={13} strokeWidth={2} />
-					</button>
+					/>
 				</>
 			)}
 			<StatusNote note={note} />
 		</div>
 	);
 };
-
-const button =
-	"inline-flex h-[30px] shrink-0 items-center rounded-[7px] px-3 text-[12.5px] disabled:opacity-60";
 
 // Start maxd in the header, while this Mac's maxd isn't connected.
 const StartHere = () => {
@@ -316,42 +306,33 @@ const Actions = ({ node, live }: { node: DeviceNode; live: boolean }) => {
 	return (
 		<div className="flex shrink-0 gap-2">
 			{start ? <StartHere /> : null}
-			<button
-				type="button"
+			<Button
 				onClick={() => void source.refreshLinks(node.link.id)}
-				className={start || live ? SECONDARY : PRIMARY}
+				tone={start || live ? "secondary" : "primary"}
 			>
 				{t("Try now")}
-			</button>
+			</Button>
 			{device ? (
-				<button
-					type="button"
+				<Button
 					aria-label={t("Settings for {{name}}", { name: node.link.name })}
 					onClick={() => showDeviceCard(services, device, null)}
-					className={SECONDARY}
 				>
 					{t("Settings")}
-				</button>
+				</Button>
 			) : null}
 			{ssh !== null ? (
 				<CopyButton
 					text={ssh}
 					label={t("Copy SSH command")}
 					icon={false}
-					className={cn(
-						button,
-						"gap-1.5 border border-input bg-secondary text-foreground hover:bg-accent"
-					)}
+					className={buttonLook()}
 				/>
 			) : route.type === "wsl" ? (
 				<CopyButton
 					text={wslCommand(route)}
 					label={t("Copy WSL command")}
 					icon={false}
-					className={cn(
-						button,
-						"gap-1.5 border border-input bg-secondary text-foreground hover:bg-accent"
-					)}
+					className={buttonLook()}
 				/>
 			) : null}
 		</div>
@@ -499,14 +480,12 @@ const WindDown = ({
 				onChange={(value) => setMinutes(Number(value))}
 				disabled={!live || busy}
 			/>
-			<button
-				type="button"
-				className={SECONDARY}
+			<Button
 				disabled={!live || busy || winding}
 				onClick={() => void run(t("Sending"), () => source.windDown(device, minutes * 60))}
 			>
 				{t("Wind down for restart")}
-			</button>
+			</Button>
 		</Row>
 	);
 };
@@ -567,14 +546,9 @@ const RestartMaxd = ({ link }: { link: DeviceLink }) => {
 			)}
 		>
 			<StatusNote note={note} />
-			<button
-				type="button"
-				className={SECONDARY}
-				disabled={busy}
-				onClick={() => void restart()}
-			>
+			<Button disabled={busy} onClick={() => void restart()}>
 				{t("Restart maxd")}
-			</button>
+			</Button>
 		</Row>
 	);
 };

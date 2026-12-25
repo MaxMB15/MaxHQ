@@ -163,6 +163,13 @@ const LineBody = ({
 // happens to come first in its text.
 const typedAs = (label: ReactNode) => (typeof label === "string" ? label : undefined);
 
+/** A line that only tells, such as a process that can't be stopped. */
+export const MenuNote = (line: Line) => (
+	<div className="flex items-center gap-2.5 px-2 py-1.5 select-none">
+		<LineBody {...line} />
+	</div>
+);
+
 /** A line that does something, or a link when `render` gives an `<a>`. */
 export const MenuItem = ({
 	icon,

@@ -9,6 +9,13 @@ import reactHooks from "eslint-plugin-react-hooks";
 import eslintConfigPrettier from "eslint-config-prettier";
 import globals from "globals";
 
+// What a class string has when it draws a button of its own: a button's height
+// with room at its sides, or a square with an icon's size. A row of a list,
+// which takes the whole width, is no such button.
+const BUTTON_SHAPE =
+	"(?!.*(w-full|text-left))((?=.*(^| )h-(6|7|\\[2\\dpx\\]|\\[30px\\])( |$))(?=.*(^| )px-)|.*(^| )size-(6|7|\\[2\\dpx\\]|\\[30px\\])( |$))";
+const USE_BUTTON = "Use Button or IconButton from @/components/ui/button.";
+
 export default defineConfig(
 	globalIgnores([
 		"**/dist/**",
@@ -44,6 +51,60 @@ export default defineConfig(
 			"react/no-unescaped-entities": "off",
 			"no-empty": ["error", { allowEmptyCatch: true }],
 			"@typescript-eslint/no-empty-object-type": "off",
+		},
+	},
+	{
+		// The desktop app draws its buttons, menus, tabs and dialogs with the
+		// parts in components/ui, so each looks and behaves the same
+		// everywhere. eslint-suppressions.json counts what still draws its
+		// own, by file, and ESLint fails when a file has more. One with fewer
+		// passes, and `pnpm lint:prune` writes the lower count down.
+		files: ["apps/desktop/src/**/*.tsx"],
+		ignores: ["apps/desktop/src/components/ui/**", "**/*.test.tsx"],
+		rules: {
+			"no-restricted-imports": [
+				"error",
+				{
+					paths: [
+						["dialog", "Dialog from @/components/ui/dialog"],
+						["alert-dialog", "Dialog with `alert` from @/components/ui/dialog"],
+						["menu", "Menu from @/components/ui/menu"],
+						["context-menu", "RightClickMenu from @/components/ui/menu"],
+						["tabs", "Tabs from @/components/ui/tabs"],
+					].map(([part, use]) => ({
+						name: `@base-ui/react/${part}`,
+						message: `Use ${use}.`,
+					})),
+					patterns: [
+						{
+							group: ["**/settings/controls", "./controls", "../controls"],
+							importNames: ["PRIMARY", "SECONDARY", "DANGER"],
+							message: USE_BUTTON,
+						},
+						{
+							group: ["**/workspaces/new-workspace"],
+							importNames: ["BACKDROP", "POPUP"],
+							message: "Use Dialog from @/components/ui/dialog.",
+						},
+						{
+							group: ["@/composer", "@/composer/pickers", "./pickers"],
+							importNames: ["MENU_ITEM", "MENU_POPUP"],
+							message: "Use the parts in @/components/ui/menu.",
+						},
+					],
+				},
+			],
+			"no-restricted-syntax": [
+				"error",
+				{
+					selector: `JSXOpeningElement[name.name="button"] > JSXAttribute[name.name="className"] Literal[value=/^${BUTTON_SHAPE}/]`,
+					message: USE_BUTTON,
+				},
+				{
+					selector: `VariableDeclarator > Literal[value=/^(?=.*hover:bg-)${BUTTON_SHAPE}/]`,
+					message: USE_BUTTON,
+				},
+			],
 		},
 	},
 	{

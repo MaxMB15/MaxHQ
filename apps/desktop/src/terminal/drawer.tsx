@@ -19,7 +19,7 @@ import {
 } from "react";
 import { useShallow } from "zustand/react/shallow";
 
-import { ICON_BUTTON } from "@/agent-view/find/bar";
+import { IconButton } from "@/components/ui/button";
 import { useServices, useView } from "@/app/services";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { ariaKeys, keyHint, SHORTCUTS } from "@/layout/shortcuts";
@@ -295,10 +295,6 @@ const Drawer = ({ agent, device }: { agent: AgentId; device: DeviceId }) => {
 		drawersOf(services).setState({ focusing: null });
 	}, [services, focusing, active]);
 
-	const iconButton = cn(
-		ICON_BUTTON,
-		"aria-pressed:bg-accent aria-pressed:text-foreground hover:bg-accent"
-	);
 	const hide = translate("Hide");
 	return (
 		<div
@@ -321,49 +317,37 @@ const Drawer = ({ agent, device }: { agent: AgentId; device: DeviceId }) => {
 						<Tab key={tab.id} terminal={tab} agent={agent} active={tab === active} />
 					))}
 				</div>
-				<button
-					type="button"
-					aria-label={translate("New terminal")}
-					title={translate("New terminal")}
+				<IconButton
+					icon={Plus}
+					label={translate("New terminal")}
+
 					onClick={() => void openTab(services, agent)}
-					className={iconButton}
-				>
-					<Plus aria-hidden size={14} strokeWidth={2} />
-				</button>
+				/>
 				<span className="mr-1.5 ml-auto min-w-0 truncate pl-3 font-mono text-[11px] text-subtle-foreground">
 					{whereLine(active?.cwd ?? "", name)}
 				</span>
-				<button
-					type="button"
-					aria-label={translate("Split")}
-					title={translate("Split")}
+				<IconButton
+					icon={Columns2}
+					label={translate("Split")}
+
 					aria-pressed={beside !== undefined}
 					disabled={!active}
 					onClick={() => void toggleSplit(services, agent, tabs)}
-					className={iconButton}
-				>
-					<Columns2 aria-hidden size={14} strokeWidth={1.9} />
-				</button>
-				<button
-					type="button"
-					aria-label={translate("Open as pane")}
-					title={translate("Open as pane")}
+				/>
+				<IconButton
+					icon={SquareArrowOutUpRight}
+					label={translate("Open as pane")}
+
 					disabled={!active}
 					onClick={() => active && popOut(services, agent, active.id)}
-					className={iconButton}
-				>
-					<SquareArrowOutUpRight aria-hidden size={13} strokeWidth={1.9} />
-				</button>
-				<button
-					type="button"
-					aria-label={hide}
+				/>
+				<IconButton
+					icon={X}
+					label={hide}
 					aria-keyshortcuts={ariaKeys(SHORTCUTS.terminal)}
 					title={`${hide} ${keyHint(SHORTCUTS.terminal)}`}
 					onClick={() => setDrawer(services, agent, { open: false })}
-					className={iconButton}
-				>
-					<X aria-hidden size={14} strokeWidth={2} />
-				</button>
+				/>
 			</div>
 			<div
 				className={cn(

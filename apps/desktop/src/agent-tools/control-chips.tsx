@@ -12,10 +12,10 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { ChevronRight, Link2 } from "lucide-react";
 import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { openAgent } from "@/app/open-agent";
 import { useServices, useSteadyView } from "@/app/services";
 import { Popover, PopoverPopup, PopoverTrigger } from "@/components/ui/popover";
-import { SECONDARY } from "@/settings/controls";
 import type { Agent, ControlGrant } from "@maxhq/shared/bindings";
 import { controlsHeldBy, controlsOver, takeBack } from "@maxhq/shared/agent-access/control";
 import { agentName } from "@maxhq/shared/agent-access/grant";
@@ -87,14 +87,9 @@ const ControlChip = ({
 						{error}
 					</p>
 				) : null}
-				<button
-					type="button"
-					className={SECONDARY}
-					disabled={busy}
-					onClick={() => void takeBackNow()}
-				>
+				<Button disabled={busy} onClick={() => void takeBackNow()}>
 					{t("Take back control")}
-				</button>
+				</Button>
 				<div className="-mx-1 flex flex-col">
 					<button
 						type="button"

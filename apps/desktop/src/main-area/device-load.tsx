@@ -14,10 +14,11 @@ import { useI18n } from "@maxhq/shared/i18n";
 
 import { useEffect, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { confirmAndStop } from "@/agent-limits/stop";
 import { useServices } from "@/app/services";
 import { cn } from "@/lib/utils";
-import { SECONDARY, Section, StatusNote } from "@/settings/controls";
+import { Section, StatusNote } from "@/settings/controls";
 import { commandName, type LoadStop, loadStop } from "@maxhq/shared/agent-limits/actions";
 import type { DeviceId } from "@maxhq/shared/bindings";
 import type { DeviceLoad as Sample } from "@maxhq/shared/data/source";
@@ -151,14 +152,14 @@ const Processes = ({
 							{stops ? (
 								<td className="py-1 pr-4 text-right">
 									{stop ? (
-										<button
-											type="button"
+										<Button
+											tone="danger"
+											size="sm"
 											aria-label={t("Stop {{name}}", { name: program })}
 											onClick={() => onStop(stop)}
-											className="inline-flex h-6 cursor-pointer items-center rounded-[5px] border border-input px-2 text-[11px] font-[550] whitespace-nowrap text-status-error-text hover:bg-accent"
 										>
 											{t("Stop")}
-										</button>
+										</Button>
 									) : null}
 								</td>
 							) : null}
@@ -286,13 +287,9 @@ export const DeviceLoad = ({
 					) : null}
 					<div className="flex items-center justify-end gap-2.5 border-t border-sidebar-border px-4 py-2.5">
 						<StatusNote note={note} />
-						<button
-							type="button"
-							className={SECONDARY}
-							onClick={() => setReads((n) => n + 1)}
-						>
+						<Button onClick={() => setReads((n) => n + 1)}>
 							{t("Read history again")}
-						</button>
+						</Button>
 					</div>
 				</>
 			)}

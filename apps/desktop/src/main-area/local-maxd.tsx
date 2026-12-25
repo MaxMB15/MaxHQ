@@ -22,7 +22,7 @@ import {
 	DialogHeader,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { PRIMARY, Row, Section, StatusNote } from "@/settings/controls";
+import { Row, Section, StatusNote } from "@/settings/controls";
 import type { Note } from "@/settings/result";
 import type { DeviceId, DeviceLink } from "@maxhq/shared/bindings";
 import { sentence } from "@maxhq/shared/status/format";
@@ -45,20 +45,12 @@ export const useStartMaxd = () => {
 };
 
 /** The button that starts this Mac's maxd. */
-export const StartMaxdButton = ({
-	busy,
-	start,
-	className = PRIMARY,
-}: {
-	busy: boolean;
-	start: () => Promise<void>;
-	className?: string;
-}) => {
+export const StartMaxdButton = ({ busy, start }: { busy: boolean; start: () => Promise<void> }) => {
 	const { t } = useI18n();
 	return (
-		<button type="button" className={className} disabled={busy} onClick={() => void start()}>
+		<Button tone="primary" disabled={busy} onClick={() => void start()}>
 			{t("Start maxd")}
-		</button>
+		</Button>
 	);
 };
 

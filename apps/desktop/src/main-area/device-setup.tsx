@@ -12,9 +12,10 @@ import { useI18n } from "@maxhq/shared/i18n";
 
 import { useServices } from "@/app/services";
 import { CopyButton } from "@/components/copy-button";
+import { Button, buttonLook } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { openRootFix, opensTerminal } from "@/native/terminal";
-import { PRIMARY, Row, SECONDARY, Section, StatusNote } from "@/settings/controls";
+import { Row, Section, StatusNote } from "@/settings/controls";
 import type { DeviceId } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import {
@@ -88,7 +89,7 @@ const Group = ({ group }: { group: HostGroup }) => {
 								text={item.fix.change}
 								label={t("Copy change")}
 								icon={false}
-								className={SECONDARY}
+								className={buttonLook()}
 							/>
 						</div>
 					) : null}
@@ -143,17 +144,12 @@ const RootCommand = ({
 					text={part.line}
 					label={t("Copy command")}
 					icon={false}
-					className={SECONDARY}
+					className={buttonLook()}
 				/>
 				{opensTerminal() ? (
-					<button
-						type="button"
-						className={SECONDARY}
-						disabled={!live}
-						onClick={() => void open()}
-					>
+					<Button disabled={!live} onClick={() => void open()}>
 						{t("Open in Terminal")}
-					</button>
+					</Button>
 				) : null}
 			</div>
 			<StatusNote note={note} />
@@ -216,25 +212,22 @@ export const DeviceSetup = ({
 				}
 			>
 				<StatusNote note={note} />
-				<button
-					type="button"
-					className={SECONDARY}
+				<Button
 					disabled={!live || busy}
 					onClick={() => void run(t("Checking"), () => source.checkHost(device))}
 				>
 					{report ? t("Check again") : t("Check")}
-				</button>
+				</Button>
 				{fixable.length > 0 ? (
-					<button
-						type="button"
-						className={PRIMARY}
+					<Button
+						tone="primary"
 						disabled={!live || busy}
 						onClick={() =>
 							void run(t("Applying"), () => source.applyHost(device, fixable))
 						}
 					>
 						{t("Apply")}
-					</button>
+					</Button>
 				) : null}
 			</Row>
 			{groups.map((group) => (

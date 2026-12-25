@@ -12,6 +12,7 @@ import { useI18n } from "@maxhq/shared/i18n";
 
 import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { OpenInMenu } from "@/agent-view/open-in";
 import { useServices, useSteadyView } from "@/app/services";
 import { requestConfirm } from "@/components/confirm";
@@ -20,7 +21,7 @@ import { useAction } from "@maxhq/shared/lib/use-action";
 import type { ActionResult } from "@maxhq/shared/data/source";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { cn } from "@/lib/utils";
-import { SECONDARY, StatusNote } from "@/settings/controls";
+import { StatusNote } from "@/settings/controls";
 import { unsavedOf } from "@maxhq/shared/hosts/unsaved";
 import { sentence } from "@maxhq/shared/status/format";
 import { deviceName } from "@maxhq/shared/view/select";
@@ -164,25 +165,17 @@ export const WorkspaceCard = ({
 				<span className="flex-1" />
 				<StatusNote note={note} />
 				{actions.map((action) => (
-					<button
-						key={action}
-						type="button"
-						className={SECONDARY}
-						disabled={busy}
-						onClick={() => press(action)}
-					>
+					<Button key={action} disabled={busy} onClick={() => press(action)}>
 						{ACTION_LABEL[action]}
-					</button>
+					</Button>
 				))}
 				{snapshots ? (
-					<button
-						type="button"
-						className={SECONDARY}
+					<Button
 						aria-expanded={showSnapshots}
 						onClick={() => setShowSnapshots((on) => !on)}
 					>
 						{t("Snapshots")}
-					</button>
+					</Button>
 				) : null}
 				<OpenInMenu
 					workspace={workspace.id}

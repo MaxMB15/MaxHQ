@@ -13,16 +13,16 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { Menu } from "@base-ui/react/menu";
-import { Check, ChevronDown } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { useServices, useSteadyView } from "@/app/services";
 import { Markdown } from "@/agent-view/markdown";
+import { Button, buttonLook } from "@/components/ui/button";
 import { requestConfirm } from "@/components/confirm";
-import { MENU_ITEM, MENU_POPUP } from "@/composer";
+import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@/components/ui/menu";
 import { cn } from "@/lib/utils";
-import { PRIMARY, SECONDARY, StatusNote } from "@/settings/controls";
+import { StatusNote } from "@/settings/controls";
 import type { Note } from "@/settings/result";
 import type { MergeMethod, PullDetail, PullReview } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -95,7 +95,7 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 	const busy = merge.isPending || approve.isPending;
 	// With something against it, Merge isn't the button to reach for.
 	const warned = mergeConcerns(pr).length > 0;
-	const mergeLook = warned ? SECONDARY : PRIMARY;
+	const mergeTone = warned ? "secondary" : "primary";
 	const at = { key: pr.summary.key, headSha: pr.summary.pull.head_sha };
 
 	const run = (act: "merge" | "approve", acting: Promise<PullActed>) => {
@@ -118,7 +118,7 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 						href={pullPage(pr.summary.key, pr.summary.pull)}
 						target="_blank"
 						rel="noreferrer"
-						className={SECONDARY}
+						className={buttonLook()}
 					>
 						{termsFor(pr.summary.key).open}
 					</a>
@@ -140,9 +140,9 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 		<div className="flex flex-col gap-1.5">
 			<div className="flex flex-wrap items-center gap-2">
 				<span className="inline-flex">
-					<button
-						type="button"
-						className={cn(mergeLook, "rounded-r-none")}
+					<Button
+						tone={mergeTone}
+						className="rounded-r-none"
 						disabled={mergeWhy !== null || busy || !method}
 						onClick={() => method && void mergeWith(method)}
 					>
@@ -151,70 +151,46 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 							: method
 								? MERGE_METHODS[method].title
 								: t("Merge")}
-					</button>
-					<Menu.Root>
-						<Menu.Trigger
-							aria-label={t("Merge method")}
-							disabled={mergeWhy !== null || busy}
-							className={cn(
-								mergeLook,
-								"rounded-l-none px-2",
-								warned ? "border-l-0" : "border-l border-primary-foreground/20"
-							)}
-						>
-							<ChevronDown aria-hidden size={13} />
-						</Menu.Trigger>
-						<Menu.Portal>
-							<Menu.Positioner
-								side="bottom"
-								align="start"
-								sideOffset={4}
-								className="z-[130]"
+					</Button>
+					<Menu>
+						<MenuTrigger
+							render={
+								<Button
+									tone={mergeTone}
+									aria-label={t("Merge method")}
+									disabled={mergeWhy !== null || busy}
+									className={cn(
+										"rounded-l-none px-2",
+										warned ? "border-l-0" : "border-l-primary-foreground/20"
+									)}
+								>
+									<ChevronDown aria-hidden size={13} />
+								</Button>
+							}
+						/>
+						<MenuPopup width="lg">
+							<MenuRadioGroup
+								value={method}
+								onValueChange={(value: MergeMethod) => setPicked(value)}
 							>
-								<Menu.Popup className={MENU_POPUP}>
-									<Menu.RadioGroup
-										value={method}
-										onValueChange={(value: MergeMethod) => setPicked(value)}
-									>
-										{methods.map((one) => (
-											<Menu.RadioItem
-												key={one}
-												value={one}
-												className={MENU_ITEM}
-											>
-												<span className="flex min-w-0 flex-1 flex-col">
-													<span className="text-[12.5px] font-[550]">
-														{MERGE_METHODS[one].title}
-													</span>
-													<span className="text-[11px] text-muted-foreground">
-														{MERGE_METHODS[one].description}
-													</span>
-												</span>
-												<span className="flex size-3.5 items-center justify-center">
-													<Menu.RadioItemIndicator>
-														<Check
-															aria-hidden
-															className="size-3.5 text-primary"
-															strokeWidth={2.6}
-														/>
-													</Menu.RadioItemIndicator>
-												</span>
-											</Menu.RadioItem>
-										))}
-									</Menu.RadioGroup>
-								</Menu.Popup>
-							</Menu.Positioner>
-						</Menu.Portal>
-					</Menu.Root>
+								{methods.map((one) => (
+									<MenuRadioItem
+										key={one}
+										value={one}
+										label={MERGE_METHODS[one].title}
+										detail={MERGE_METHODS[one].description}
+									/>
+								))}
+							</MenuRadioGroup>
+						</MenuPopup>
+					</Menu>
 				</span>
-				<button
-					type="button"
-					className={SECONDARY}
+				<Button
 					disabled={approveWhy !== null || busy}
 					onClick={() => run("approve", approve.mutateAsync({ pull: at }))}
 				>
 					{approve.isPending ? t("Approving") : t("Approve")}
-				</button>
+				</Button>
 			</div>
 			{reasons.map((why) => (
 				<p key={why} className="text-[11.5px] text-muted-foreground">

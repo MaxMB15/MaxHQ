@@ -9,17 +9,16 @@
 
 import { t, useI18n, formatNumber } from "@maxhq/shared/i18n";
 
-import { Menu } from "@base-ui/react/menu";
 import { ChevronDown } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 
+import { Button } from "@/components/ui/button";
 import { DiffView } from "@/agent-view/diff-view";
 import { Markdown } from "@/agent-view/markdown";
 import { openAgent } from "@/app/open-agent";
 import { useServices, useView } from "@/app/services";
-import { MENU_ITEM, MENU_POPUP } from "@/composer";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
 import { cn } from "@/lib/utils";
-import { SECONDARY } from "@/settings/controls";
 import type { Agent, PullCheck, PullFile } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { CHECK_GROUPS, CHECK_STATE, checksLabel, FILE_STATUS } from "@maxhq/shared/pulls/look";
@@ -70,8 +69,6 @@ const useReaders = (shown: ShownPull): readonly Agent[] => {
 	}, [ui, view, shown.key]);
 };
 
-const SMALL = "h-[22px] px-2 text-[11.5px]";
-
 /**
  * Puts something of the PR in an agent's message, where you can add to it
  * before it goes. With several agents you pick one, and the PR opens beside
@@ -99,39 +96,30 @@ const AddToMessage = ({
 	if (!only) return null;
 	if (readers.length === 1)
 		return (
-			<button
-				type="button"
+			<Button
+				size="sm"
 				title={t("Goes in your message to {{agent}}", { agent: only.title })}
-				className={cn(SECONDARY, SMALL)}
 				onClick={() => add(only)}
 			>
 				{label}
-			</button>
+			</Button>
 		);
 	return (
-		<Menu.Root>
-			<Menu.Trigger className={cn(SECONDARY, SMALL)}>
-				{label}
-				<ChevronDown aria-hidden size={11} strokeWidth={2.4} />
-			</Menu.Trigger>
-			<Menu.Portal>
-				<Menu.Positioner side="bottom" align="end" sideOffset={4} className="z-[130]">
-					<Menu.Popup className={cn(MENU_POPUP, "w-[240px]")}>
-						{readers.map((agent) => (
-							<Menu.Item
-								key={agent.id}
-								className={MENU_ITEM}
-								onClick={() => add(agent)}
-							>
-								<span className="min-w-0 truncate text-[12.5px] font-[550]">
-									{agent.title}
-								</span>
-							</Menu.Item>
-						))}
-					</Menu.Popup>
-				</Menu.Positioner>
-			</Menu.Portal>
-		</Menu.Root>
+		<Menu>
+			<MenuTrigger
+				render={
+					<Button size="sm">
+						{label}
+						<ChevronDown aria-hidden size={11} strokeWidth={2.4} />
+					</Button>
+				}
+			/>
+			<MenuPopup align="end">
+				{readers.map((agent) => (
+					<MenuItem key={agent.id} label={agent.title} onClick={() => add(agent)} />
+				))}
+			</MenuPopup>
+		</Menu>
 	);
 };
 
@@ -205,14 +193,12 @@ export const PullFilesTab = ({ shown }: { shown: ShownPull }) => {
 			)}
 			{files.hasNextPage ? (
 				<div>
-					<button
-						type="button"
-						className={SECONDARY}
+					<Button
 						disabled={files.isFetchingNextPage}
 						onClick={() => void files.fetchNextPage()}
 					>
 						{files.isFetchingNextPage ? t("Reading more files") : t("Show more files")}
-					</button>
+					</Button>
 				</div>
 			) : null}
 			{listed && files.isFetchNextPageError && files.error ? (

@@ -13,7 +13,8 @@ import { useQuery } from "@tanstack/react-query";
 
 import { useServices } from "@/app/services";
 import { ConsentCard } from "@/components/consent-card";
-import { ConfirmButton, Row, SECONDARY, Section, StatusNote } from "@/settings/controls";
+import { Button } from "@/components/ui/button";
+import { ConfirmButton, Row, Section, StatusNote } from "@/settings/controls";
 import { failureOf } from "@/settings/result";
 import type { DeviceLink, Timestamp } from "@maxhq/shared/bindings";
 import {
@@ -103,14 +104,12 @@ export const DeviceIdentity = ({ link, view }: { link: DeviceLink; view: ViewSta
 			{names ? (
 				<Row title={differentNote(names)}>
 					<StatusNote note={note} />
-					<button
-						type="button"
-						className={SECONDARY}
+					<Button
 						disabled={busy}
 						onClick={() => void run(null, () => source.askLinkClaimAgain(link.id))}
 					>
 						{t("Ask again")}
-					</button>
+					</Button>
 					{forget}
 				</Row>
 			) : link.device ? (

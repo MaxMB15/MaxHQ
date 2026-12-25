@@ -11,7 +11,8 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { useState } from "react";
 
 import { useServices } from "@/app/services";
-import { DANGER, FIELD, Row, SECONDARY, Section, StatusNote } from "@/settings/controls";
+import { FIELD, Row, Section, StatusNote } from "@/settings/controls";
+import { Button } from "@/components/ui/button";
 import type { DeviceId } from "@maxhq/shared/bindings";
 import {
 	registryOf,
@@ -64,28 +65,19 @@ const AgentRow = ({ device, row, live }: { device: DeviceId; row: RegistryRow; l
 			<StatusNote note={note} />
 			{asking ? (
 				<>
-					<button type="button" className={SECONDARY} onClick={() => setAsking(false)}>
-						{t("Cancel")}
-					</button>
-					<button
-						type="button"
-						className={DANGER}
-						disabled={!live || busy}
-						onClick={() => install(true)}
-					>
+					<Button onClick={() => setAsking(false)}>{t("Cancel")}</Button>
+					<Button tone="danger" disabled={!live || busy} onClick={() => install(true)}>
 						{t("Install anyway")}
-					</button>
+					</Button>
 				</>
 			) : offers ? (
-				<button
-					type="button"
-					className={SECONDARY}
+				<Button
 					aria-label={`${verb} ${agent.name}`}
 					disabled={!live || busy}
 					onClick={() => (row.needsConfirm ? setAsking(true) : install(false))}
 				>
 					{verb}
-				</button>
+				</Button>
 			) : null}
 		</Row>
 	);

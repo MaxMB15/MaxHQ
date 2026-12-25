@@ -24,6 +24,7 @@ import {
 } from "react";
 import { useStore } from "zustand";
 
+import { Button } from "@/components/ui/button";
 import { type DrawnLine, lineKey, linesInOrder } from "@/agent-view/diff-lines";
 import { type DiffComments, DiffView } from "@/agent-view/diff-view";
 import { OpenFileButtons, ROW_BUTTON } from "@/agent-view/open-in";
@@ -32,7 +33,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { onReattach } from "@/layout/reattach";
 import { cn } from "@/lib/utils";
 import { FileLine } from "@/pulls/file-line";
-import { SECONDARY } from "@/settings/controls";
 import type { AgentId, ChangedFile, Changes } from "@maxhq/shared/bindings";
 import {
 	type ChangesComments,
@@ -117,9 +117,9 @@ const FileBody = ({
 	if (lines > LONG_PATCH && !long)
 		return (
 			<div className="px-3 py-2">
-				<button type="button" className={SECONDARY} onClick={() => onLong(file.path)}>
+				<Button onClick={() => onLong(file.path)}>
 					{t("Show all {{count, number}} lines", { count: lines })}
-				</button>
+				</Button>
 			</div>
 		);
 	return (
@@ -277,13 +277,14 @@ const FileSection = memo(
 							) : null}
 						</FileLine>
 					</button>
-					<button
-						type="button"
+					<Button
+						tone="ghost"
+						size="sm"
+						className="text-muted-foreground aria-pressed:text-foreground"
 						aria-pressed={viewed}
 						aria-label={t("Viewed {{path}}", { path })}
 						title={t("Mark as viewed (V)")}
 						onClick={() => onView(path, !viewed)}
-						className="inline-flex h-[22px] shrink-0 cursor-pointer items-center gap-1 rounded-[5px] px-1.5 text-[11.5px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:text-foreground"
 					>
 						<span
 							aria-hidden
@@ -297,7 +298,7 @@ const FileSection = memo(
 							{viewed ? <Check size={9} strokeWidth={3.4} /> : null}
 						</span>
 						<span className="hidden @min-[560px]/files:inline">{t("Viewed")}</span>
-					</button>
+					</Button>
 					{file.status === "removed" ? null : (
 						<OpenFileButtons agent={agent} path={pathIn(root, path)} />
 					)}

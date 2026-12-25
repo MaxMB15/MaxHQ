@@ -7,15 +7,14 @@
 // the file through the viewer, so neither reads more than they do. A line
 // after the name, such as app.ts:42, opens it there.
 
-import { Dialog } from "@base-ui/react/dialog";
 import { FileText, Search } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { useServices, useView } from "@/app/services";
 import { panesOf } from "@/layout/panes";
+import { Dialog } from "@/components/ui/dialog";
 import { holdsCommand } from "@/layout/shortcuts";
 import { cn } from "@/lib/utils";
-import { BACKDROP, POPUP } from "@/workspaces/new-workspace";
 import type { AgentId } from "@maxhq/shared/bindings";
 import { type MenuInputs, useMenuContents } from "@maxhq/shared/composer/menu";
 import { nameOf, parentOf } from "@maxhq/shared/folders/path";
@@ -160,32 +159,25 @@ export const GoToFileHost = () => {
 	const agent = useGoToFile();
 	const title = useView((s) => (agent ? s.view.tables.agent.get(agent)?.title : undefined));
 	return (
-		<Dialog.Root
+		<Dialog
+			instant
+			size="lg"
 			open={agent !== null && title !== undefined}
 			onOpenChange={(open) => {
 				if (!open) goToFile(services, null);
 			}}
+			aria-label={t("Go to a file of {{title}}", { title: title ?? "" })}
+			className="flex max-h-[min(480px,70vh)] flex-col overflow-hidden p-0"
 		>
-			<Dialog.Portal>
-				<Dialog.Backdrop className={cn(BACKDROP, "transition-none")} />
-				<Dialog.Popup
-					aria-label={t("Go to a file of {{title}}", { title: title ?? "" })}
-					className={cn(
-						POPUP,
-						"flex max-h-[min(480px,70vh)] w-[min(600px,calc(100vw-32px))] flex-col overflow-hidden p-0"
-					)}
-				>
-					{agent !== null ? (
-						<Body
-							agent={agent}
-							onPick={(path, line, split) => {
-								goToFile(services, null);
-								panesOf(services).openFile(agent, path, { line, split });
-							}}
-						/>
-					) : null}
-				</Dialog.Popup>
-			</Dialog.Portal>
-		</Dialog.Root>
+			{agent !== null ? (
+				<Body
+					agent={agent}
+					onPick={(path, line, split) => {
+						goToFile(services, null);
+						panesOf(services).openFile(agent, path, { line, split });
+					}}
+				/>
+			) : null}
+		</Dialog>
 	);
 };

@@ -8,8 +8,9 @@
 		"prepare": "sh scripts/install-hooks.sh",
 		"format": "prettier --write \"{apps,packages}/**/*.{ts,tsx,js,jsx,json,css,md,html}\" \"site/**/*.{ts,tsx,js,jsx,mjs,json,css,md,html}\" \"scripts/**/*.{mjs,md}\" \".github/**/*.{yml,yaml}\" \"*.{json,mjs,yaml,md}\"",
 		"format:check": "prettier --check \"{apps,packages}/**/*.{ts,tsx,js,jsx,json,css,md,html}\" \"site/**/*.{ts,tsx,js,jsx,mjs,json,css,md,html}\" \"scripts/**/*.{mjs,md}\" \".github/**/*.{yml,yaml}\" \"*.{json,mjs,yaml,md}\"",
-		"lint": "pnpm check:translations && pnpm check:guide && eslint apps/desktop apps/mobile packages scripts site",
+		"lint": "pnpm check:translations && pnpm check:guide && eslint apps/desktop apps/mobile packages scripts site --pass-on-unpruned-suppressions",
 		"lint:fix": "eslint apps/desktop apps/mobile packages scripts site --fix",
+		"lint:prune": "eslint apps/desktop --prune-suppressions && prettier --write eslint-suppressions.json",
 		"typecheck": "pnpm --filter ./apps/desktop --filter ./apps/mobile --filter ./packages/shared --filter ./site typecheck",
 		"dev": "pnpm --filter ./apps/desktop tauri:dev",
 		"dev:web": "pnpm --filter ./apps/desktop dev",
@@ -56,7 +57,7 @@
 			"prettier --write"
 		],
 		"{apps,packages,scripts,site}/**/*.{ts,tsx,mjs}": [
-			"eslint --fix"
+			"eslint --fix --pass-on-unpruned-suppressions"
 		],
 		"*.rs": [
 			"rustfmt --edition 2024"

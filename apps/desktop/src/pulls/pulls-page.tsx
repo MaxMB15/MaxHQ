@@ -8,16 +8,15 @@
 
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
-import { Menu } from "@base-ui/react/menu";
-import { Tabs } from "@base-ui/react/tabs";
-import { ArrowLeft, ArrowUpDown, Check } from "lucide-react";
+import { ArrowLeft, ArrowUpDown } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { openAgent } from "@/app/open-agent";
 import { useServices, useSteadyView, useUi, useView } from "@/app/services";
-import { MENU_ITEM, MENU_POPUP } from "@/composer";
+import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@/components/ui/menu";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
-import { SECONDARY } from "@/settings/controls";
 import type { ProjectId, PullListState, PullSummary } from "@maxhq/shared/bindings";
 import { projectForge } from "@maxhq/shared/forge/sign-ins";
 import { forgeTerms } from "@maxhq/shared/forge/terms";
@@ -30,9 +29,6 @@ import { shownPullOf } from "@maxhq/shared/ui/store";
 
 import { ChecksMark, PullSize, PullStateBadge, ReviewMark, UnknownChecksBanner } from "./look";
 import { usePulls } from "./queries";
-
-const TAB =
-	"h-[28px] rounded-[6px] px-2.5 text-[12.5px] text-secondary-foreground hover:bg-secondary data-active:bg-selected data-active:text-foreground";
 
 const Line = ({ children, error }: { children: string; error?: boolean }) => {
 	useI18n();
@@ -205,43 +201,27 @@ const SortMenu = ({ sort, onSort }: { sort: PullSort; onSort: (sort: PullSort) =
 
 	const label = SORT_OPTIONS.find((option) => option.value === sort)?.label ?? "";
 	return (
-		<Menu.Root>
-			<Menu.Trigger aria-label={t("Sort: {{label}}", { label: label })} className={SECONDARY}>
-				<ArrowUpDown aria-hidden size={13} />
-				{label}
-			</Menu.Trigger>
-			<Menu.Portal>
-				<Menu.Positioner side="bottom" align="end" sideOffset={4} className="z-[130]">
-					<Menu.Popup className={cn(MENU_POPUP, "w-[220px]")}>
-						<Menu.RadioGroup
-							value={sort}
-							onValueChange={(value: PullSort) => onSort(value)}
-						>
-							{SORT_OPTIONS.map((option) => (
-								<Menu.RadioItem
-									key={option.value}
-									value={option.value}
-									className={MENU_ITEM}
-								>
-									<span className="flex-1 text-[12.5px] font-[550]">
-										{option.label}
-									</span>
-									<span className="flex size-3.5 items-center justify-center">
-										<Menu.RadioItemIndicator>
-											<Check
-												aria-hidden
-												className="size-3.5 text-primary"
-												strokeWidth={2.6}
-											/>
-										</Menu.RadioItemIndicator>
-									</span>
-								</Menu.RadioItem>
-							))}
-						</Menu.RadioGroup>
-					</Menu.Popup>
-				</Menu.Positioner>
-			</Menu.Portal>
-		</Menu.Root>
+		<Menu>
+			<MenuTrigger
+				render={
+					<Button aria-label={t("Sort: {{label}}", { label: label })}>
+						<ArrowUpDown aria-hidden size={13} />
+						{label}
+					</Button>
+				}
+			/>
+			<MenuPopup align="end" width="sm">
+				<MenuRadioGroup value={sort} onValueChange={(value: PullSort) => onSort(value)}>
+					{SORT_OPTIONS.map((option) => (
+						<MenuRadioItem
+							key={option.value}
+							value={option.value}
+							label={option.label}
+						/>
+					))}
+				</MenuRadioGroup>
+			</MenuPopup>
+		</Menu>
 	);
 };
 
@@ -257,18 +237,13 @@ export const PullsPage = ({ project }: { project: ProjectId }) => {
 	const closePulls = useUi((s) => s.closePulls);
 	const [sort, setSort] = useState<PullSort>("ready");
 	return (
-		<Tabs.Root defaultValue="open" className="flex h-full flex-col">
+		<Tabs defaultValue="open" className="flex h-full flex-col">
 			<header className="flex flex-col gap-3 border-b border-sidebar-border px-5 pt-4 pb-3">
 				<div className="flex items-center gap-3">
-					<button
-						type="button"
-						onClick={closePulls}
-						className={SECONDARY}
-						title={t("Back to the agents")}
-					>
+					<Button onClick={closePulls} title={t("Back to the agents")}>
 						<ArrowLeft aria-hidden size={13} />
 						{t("Back")}
-					</button>
+					</Button>
 					<div className="min-w-0 flex-1">
 						<p className="truncate text-[11.5px] text-muted-foreground">{name}</p>
 						<h1 className="text-[15px] font-[650] text-foreground-strong">
@@ -276,26 +251,22 @@ export const PullsPage = ({ project }: { project: ProjectId }) => {
 						</h1>
 					</div>
 				</div>
-				<div className="flex items-center gap-2">
-					<Tabs.List className="flex flex-1 gap-1">
-						<Tabs.Tab value="open" className={TAB}>
-							{t("Open")}
-						</Tabs.Tab>
-						<Tabs.Tab value="closed" className={TAB}>
-							{t("Closed")}
-						</Tabs.Tab>
-					</Tabs.List>
+				<div className="flex items-center justify-between gap-2">
+					<TabsList>
+						<TabsTab value="open">{t("Open")}</TabsTab>
+						<TabsTab value="closed">{t("Closed")}</TabsTab>
+					</TabsList>
 					<SortMenu sort={sort} onSort={setSort} />
 				</div>
 			</header>
 			<div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-				<Tabs.Panel value="open">
+				<TabsPanel value="open">
 					<PullList project={project} state="open" sort={sort} />
-				</Tabs.Panel>
-				<Tabs.Panel value="closed">
+				</TabsPanel>
+				<TabsPanel value="closed">
 					<PullList project={project} state="closed" sort={sort} />
-				</Tabs.Panel>
+				</TabsPanel>
 			</div>
-		</Tabs.Root>
+		</Tabs>
 	);
 };

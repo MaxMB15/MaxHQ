@@ -24,13 +24,13 @@ import {
 } from "react";
 import { useStore } from "zustand";
 
+import { Button, buttonLook } from "@/components/ui/button";
 import { ItemBodyView } from "@/agent-view/item-row";
 import { AnswerField, type AnswerFieldHandle } from "@/composer/answer-field";
 import { useTimeline } from "@/agent-view/use-timeline";
 import { openAgent } from "@/app/open-agent";
 import { useServices, useView } from "@/app/services";
 import { cn } from "@/lib/utils";
-import { PRIMARY, SECONDARY } from "@/settings/controls";
 import { openSettings } from "@/settings/store";
 import { type RowContext, RowProvider } from "@maxhq/shared/agent-view/context";
 import type {
@@ -79,8 +79,6 @@ import { useDispatcherAccount } from "./dispatcher-prefs";
 import { ChatButtons, ChatsList, inDialog, MovedBar, useChatPanel } from "./dispatcher/chats";
 
 /** A quiet button in the panel's top bar. */
-const QUIET =
-	"h-[26px] rounded-[6px] px-2 text-[12px] text-secondary-foreground enabled:hover:bg-secondary disabled:opacity-50";
 
 /** A key hint inside a button, left out of its name. */
 const Key = ({ children }: { children: string }) => {
@@ -250,26 +248,19 @@ const PlanView = ({
 			</ol>
 			<div className="flex items-center gap-2">
 				<span className="mr-auto text-[11.5px] text-muted-foreground">{CONFIRM_HINT}</span>
-				<button
-					type="button"
-					className={SECONDARY}
-					disabled={busy}
-					aria-keyshortcuts="Escape"
-					onClick={onDismiss}
-				>
+				<Button disabled={busy} aria-keyshortcuts="Escape" onClick={onDismiss}>
 					{t("Dismiss")}
 					<Key>Esc</Key>
-				</button>
-				<button
-					type="button"
-					className={PRIMARY}
+				</Button>
+				<Button
+					tone="primary"
 					disabled={busy}
 					aria-keyshortcuts="Enter"
 					onClick={onConfirm}
 				>
 					{t("Confirm")}
 					<Key>Enter</Key>
-				</button>
+				</Button>
 			</div>
 		</section>
 	);
@@ -318,28 +309,24 @@ const Results = ({
 								</span>
 							</span>
 							{agent ? (
-								<button
-									type="button"
-									className={SECONDARY}
+								<Button
 									onClick={() => {
 										onOpen();
 										openAgent(services, agent);
 									}}
 								>
 									{t("Open agent")}
-								</button>
+								</Button>
 							) : null}
 							{row.task !== null ? (
-								<button
-									type="button"
-									className={SECONDARY}
+								<Button
 									onClick={() => {
 										onOpen();
 										openSettings(services, { kind: "scheduled-tasks" });
 									}}
 								>
 									{t("Open task")}
-								</button>
+								</Button>
 							) : null}
 						</li>
 					);
@@ -471,19 +458,19 @@ export const DispatchBox = () => {
 								panel={chats}
 								device={mac}
 								current={talking?.id}
-								className={QUIET}
+								className={buttonLook({ tone: "ghost", size: "md" })}
 							/>
-							<button
-								type="button"
-								className={QUIET}
+							<Button
+								tone="ghost"
+								size="md"
 								disabled={busy || talking === undefined}
 								onClick={newConversation}
 							>
 								{t("New conversation")}
-							</button>
-							<button
-								type="button"
-								className={QUIET}
+							</Button>
+							<Button
+								tone="ghost"
+								size="md"
 								disabled={talking === undefined}
 								onClick={() => {
 									if (!talking) return;
@@ -492,7 +479,7 @@ export const DispatchBox = () => {
 								}}
 							>
 								{t("Open as pane")}
-							</button>
+							</Button>
 						</div>
 						{chats.listing && mac ? (
 							<ChatsList

@@ -9,10 +9,10 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
 
+import { Button } from "@/components/ui/button";
 import { openAgent } from "@/app/open-agent";
 import { useServices, useView } from "@/app/services";
 import { cn } from "@/lib/utils";
-import { PRIMARY, SECONDARY } from "@/settings/controls";
 import type { AgentId } from "@maxhq/shared/bindings";
 import {
 	type ChangesComments,
@@ -29,8 +29,7 @@ import { commentsIn } from "./state";
 
 const LINK =
 	"cursor-pointer rounded-[4px] text-[11.5px] text-muted-foreground hover:text-foreground hover:underline";
-/** The small size of a button in the pane. */
-export const SMALL = "h-[26px] px-2.5 text-[12px]";
+
 const CARD = "my-1.5 mr-3 ml-2 max-w-[640px] rounded-[9px] border bg-card px-3 py-2 font-sans";
 
 /** The box a comment is written in. ⌘↩ keeps it and Esc drops it. */
@@ -80,22 +79,18 @@ export const CommentBox = ({
 				className="block w-full resize-y bg-transparent text-[12.5px] leading-[18px] text-foreground outline-none placeholder:text-subtle-foreground"
 			/>
 			<div className="mt-1.5 flex justify-end gap-1.5">
-				<button
-					type="button"
-					className={cn(SECONDARY, SMALL)}
-					onClick={() => comments.cancel(agent)}
-				>
+				<Button size="md" onClick={() => comments.cancel(agent)}>
 					{t("Cancel")}
-				</button>
-				<button
-					type="button"
-					className={cn(PRIMARY, SMALL)}
+				</Button>
+				<Button
+					tone="primary"
+					size="md"
 					title={commandReturnHint()}
 					disabled={draft.text.trim() === ""}
 					onClick={() => comments.keep(agent)}
 				>
 					{draft.was ? t("Save") : t("Comment")}
-				</button>
+				</Button>
 			</div>
 		</div>
 	);
@@ -252,13 +247,9 @@ export const CommentsBar = ({
 								{t("This agent is in a terminal, so it takes no messages here.")}
 							</span>
 						) : (
-							<button
-								type="button"
-								className={cn(PRIMARY, SMALL, "ml-auto")}
-								onClick={add}
-							>
+							<Button tone="primary" size="md" className="ml-auto" onClick={add}>
 								{t("Add to message")}
-							</button>
+							</Button>
 						)}
 					</div>
 				</>

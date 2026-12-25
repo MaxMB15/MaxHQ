@@ -25,6 +25,7 @@ import { X } from "lucide-react";
 import { type KeyboardEvent, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 
+import { Button, IconButton } from "@/components/ui/button";
 import { goToWaiting, openAgent } from "@/app/open-agent";
 import { useServices, useSteadyView } from "@/app/services";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
@@ -94,9 +95,6 @@ const BellIcon = () => (
 	</svg>
 );
 
-const TEXT_BUTTON =
-	"rounded-[5px] px-1.5 py-0.5 text-[11.5px] text-muted-foreground enabled:hover:bg-accent enabled:hover:text-foreground disabled:opacity-50";
-
 // Marks a row's button, which Up and Down go between.
 const ROW = "data-inbox-row";
 
@@ -155,15 +153,12 @@ const Row = ({
 			) : null}
 		</button>
 		{onDismiss && row.dismissible ? (
-			<button
-				type="button"
-				aria-label={t("Dismiss")}
-				title={t("Dismiss")}
+			<IconButton
+				icon={X}
+				label={t("Dismiss")}
 				onClick={onDismiss}
-				className="absolute top-1/2 right-2.5 grid size-[20px] -translate-y-1/2 cursor-pointer place-items-center rounded-[5px] text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-border hover:text-foreground focus-visible:opacity-100"
-			>
-				<X aria-hidden size={11} strokeWidth={2.4} />
-			</button>
+				className="absolute top-1/2 right-2 -translate-y-1/2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100"
+			/>
 		) : null}
 	</li>
 );
@@ -317,22 +312,23 @@ export const NotificationBell = () => {
 						{t("Notifications")}
 					</PopoverTitle>
 					{/* One button, so a second Return takes back what the first did. */}
-					<button
-						type="button"
+					<Button
+						tone="ghost"
+						size="sm"
 						disabled={!undoing && !unread}
 						onClick={() => (undoing ? undoNotice(inbox) : takeAway("read"))}
-						className={cn(TEXT_BUTTON, undoing && "font-semibold text-foreground")}
+						className={undoing ? "font-semibold text-foreground" : undefined}
 					>
 						{undoing ? t("Undo") : t("Mark all as read")}
-					</button>
-					<button
-						type="button"
+					</Button>
+					<Button
+						tone="ghost"
+						size="sm"
 						disabled={earlier.length === 0 && !dismissible}
 						onClick={() => takeAway("clear")}
-						className={TEXT_BUTTON}
 					>
 						{t("Clear")}
-					</button>
+					</Button>
 				</div>
 				<div
 					ref={list}
@@ -364,13 +360,14 @@ export const NotificationBell = () => {
 						</p>
 					) : null}
 					{page && hasMore(page) ? (
-						<button
-							type="button"
+						<Button
+							tone="ghost"
+							size="sm"
 							onClick={() => void log.more()}
-							className={cn(TEXT_BUTTON, "mx-2.5 mb-2")}
+							className="mx-2.5 mb-2"
 						>
 							{t("Show more")}
-						</button>
+						</Button>
 					) : null}
 				</div>
 				<div className="border-t border-track px-3.5 py-2">

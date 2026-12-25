@@ -14,7 +14,7 @@ import { Archive, ArchiveRestore, NotebookPen, Pencil, Trash2 } from "lucide-rea
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
-import { ICON_BUTTON } from "@/agent-view/find/bar";
+import { Button, IconButton } from "@/components/ui/button";
 import { useServices, useView } from "@/app/services";
 import { requestConfirm } from "@/components/confirm";
 import { RenameInput } from "@/components/rename-input";
@@ -163,9 +163,10 @@ export const MovedBar = ({
 			className="flex shrink-0 items-center gap-2 border-b border-sidebar-border bg-subpanel py-1 pr-2 pl-4 text-[12px] text-muted-foreground"
 		>
 			<span className="min-w-0 flex-1 truncate">{movedLine(marker)}</span>
-			<button
-				type="button"
-				className="h-[24px] shrink-0 rounded-[6px] px-2 text-[12px] font-[500] text-foreground hover:bg-secondary"
+			<Button
+				tone="ghost"
+				size="sm"
+
 				onClick={() =>
 					void actOnChat(flow, services.source, device, marker.source, {
 						type: "keep_here",
@@ -173,7 +174,7 @@ export const MovedBar = ({
 				}
 			>
 				{movedAction(marker)}
-			</button>
+			</Button>
 		</div>
 	);
 };
@@ -243,47 +244,31 @@ const ChatRow = ({
 				) : null}
 			</button>
 			<span className="absolute top-1 right-1 hidden items-center gap-0.5 rounded-[6px] bg-secondary pl-1 group-focus-within:flex group-hover:flex">
-				<button
-					type="button"
-					className={ICON_BUTTON}
-					aria-label={t("Rename")}
-					title={t("Rename")}
+				<IconButton
+					icon={Pencil}
+					label={t("Rename")}
+
 					onClick={onRename}
-				>
-					<Pencil size={13} aria-hidden />
-				</button>
-				<button
-					type="button"
-					className={ICON_BUTTON}
-					aria-label={t("Save to Notes")}
-					title={t("Save to Notes")}
+				/>
+				<IconButton
+					icon={NotebookPen}
+					label={t("Save to Notes")}
+
 					disabled={saving}
 					onClick={onSave}
-				>
-					<NotebookPen size={13} aria-hidden />
-				</button>
-				<button
-					type="button"
-					className={ICON_BUTTON}
-					aria-label={archived ? t("Unarchive") : t("Archive")}
-					title={archived ? t("Unarchive") : t("Archive")}
+				/>
+				<IconButton
+					icon={archived ? ArchiveRestore : Archive}
+					label={archived ? t("Unarchive") : t("Archive")}
+
 					onClick={onArchive}
-				>
-					{archived ? (
-						<ArchiveRestore size={13} aria-hidden />
-					) : (
-						<Archive size={13} aria-hidden />
-					)}
-				</button>
-				<button
-					type="button"
-					className={ICON_BUTTON}
-					aria-label={t("Delete")}
-					title={t("Delete")}
+				/>
+				<IconButton
+					icon={Trash2}
+					label={t("Delete")}
+
 					onClick={onDelete}
-				>
-					<Trash2 size={13} aria-hidden />
-				</button>
+				/>
 			</span>
 		</li>
 	);

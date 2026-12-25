@@ -13,7 +13,8 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { useState } from "react";
 
 import { useServices } from "@/app/services";
-import { ConfirmButton, Row, SECONDARY, Section, StatusNote } from "@/settings/controls";
+import { ConfirmButton, Row, Section, StatusNote } from "@/settings/controls";
+import { Button } from "@/components/ui/button";
 import type { DeviceId, HelperTool, ToolKind, ToolPlace } from "@maxhq/shared/bindings";
 import { registryNames, registryOf } from "@maxhq/shared/hosts/registry";
 import {
@@ -91,31 +92,27 @@ const InstallRow = ({
 				<ProgressBar progress={progress} label={t("Installing {{name}}", { name: name })} />
 			) : null}
 			{state === "licenses" ? (
-				<button type="button" className={SECONDARY} disabled={!live} onClick={onLicenses}>
+				<Button disabled={!live} onClick={onLicenses}>
 					{t("Read licenses")}
-				</button>
+				</Button>
 			) : null}
 			{state === "failed" ? (
-				<button
-					type="button"
-					className={SECONDARY}
+				<Button
 					aria-label={t("Try installing {{name}} again", { name: name })}
 					disabled={!live || busy}
 					onClick={install}
 				>
 					{t("Try again")}
-				</button>
+				</Button>
 			) : null}
 			{state === "idle" && tool.version === null ? (
-				<button
-					type="button"
-					className={SECONDARY}
+				<Button
 					aria-label={t("Install {{name}}", { name: name })}
 					disabled={!live || busy}
 					onClick={install}
 				>
 					{t("Install")}
-				</button>
+				</Button>
 			) : null}
 			{installed && tool.owner === "max_hq" ? (
 				<ConfirmButton
@@ -149,15 +146,13 @@ const MissingRow = ({
 	return (
 		<Row title={name} sub={missingText(tool)}>
 			<StatusNote note={note} />
-			<button
-				type="button"
-				className={SECONDARY}
+			<Button
 				aria-label={t("Install {{name}}", { name: name })}
 				disabled={!live || busy}
 				onClick={() => void run(t("Sending"), () => source.installTool(device, HOST, kind))}
 			>
 				{t("Install")}
-			</button>
+			</Button>
 		</Row>
 	);
 };

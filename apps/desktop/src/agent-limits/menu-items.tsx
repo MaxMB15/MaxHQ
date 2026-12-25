@@ -9,9 +9,7 @@
 // `maxd` is. Compact at shows for any Claude Code or Codex lead whose
 // `maxd` has it, alone when the limits don't show.
 
-import { Menu } from "@base-ui/react/menu";
-import { Check, ChevronRight, Cpu, Gauge, MemoryStick, Pin, RotateCcw, Shrink } from "lucide-react";
-import type { ReactNode } from "react";
+import { Cpu, Gauge, MemoryStick, Pin, RotateCcw, Shrink } from "lucide-react";
 
 import {
 	canStopProcess,
@@ -44,30 +42,22 @@ import {
 import { inboxOf } from "@maxhq/shared/view/inbox";
 
 import { useServices, useView } from "@/app/services";
-import { MENU_ITEM, MENU_POPUP } from "@/composer";
-import { Tick } from "@/composer/pickers";
-import { cn } from "@/lib/utils";
+import {
+	MenuCheckboxItem,
+	MenuItem,
+	MenuNote,
+	MenuRadioGroup,
+	MenuRadioItem,
+	MenuSeparator,
+	MenuSubmenu,
+} from "@/components/ui/menu";
 import { runSteps } from "@/sidebar/commands";
 
 import { requestCompactAt } from "./custom-compact";
 import { confirmAndStop } from "./stop";
 
-const ICON = "shrink-0 text-secondary-foreground";
-const LABEL = "text-[12.5px] font-[550]";
-const DETAIL = "text-[11px] text-muted-foreground";
-const SEPARATOR = "mx-1 my-[5px] h-px bg-border";
-
 /** The processes the menu lists, busiest first as `maxd` sends them. */
 export const MENU_PROCESSES = 4;
-
-// The words beside an item's icon: its label and, when the menu has room,
-// what it does.
-const Words = ({ label, detail }: { label: string; detail: string | null }) => (
-	<span className="flex min-w-0 flex-1 flex-col gap-px">
-		<span className={cn(LABEL, "truncate")}>{label}</span>
-		{detail ? <span className={DETAIL}>{detail}</span> : null}
-	</span>
-);
 
 // What the agent uses now. It reads as a heading, not an item.
 const UsageHeader = ({ agent }: { agent: Agent }) => {
@@ -85,7 +75,7 @@ const UsageHeader = ({ agent }: { agent: Agent }) => {
 					</span>
 				) : null}
 			</span>
-			<span className={DETAIL}>{memorySplit(usage)}</span>
+			<span className="text-detail text-muted-foreground">{memorySplit(usage)}</span>
 		</div>
 	);
 };
@@ -102,73 +92,28 @@ const ProcessItem = ({
 	onFail: (text: string) => void;
 }) => {
 	const services = useServices();
-	const words = (
-		<span className="flex min-w-0 flex-1 flex-col gap-px">
-			<span className="truncate font-mono text-[12px] text-foreground">{process.name}</span>
-			<span className={cn(DETAIL, "tabular-nums")}>{processDetail(process)}</span>
-		</span>
-	);
-	if (!canStopProcess(process))
-		return (
-			<div className="flex items-center gap-2.5 px-2 py-1.5 select-none">
-				<Cpu aria-hidden size={13} strokeWidth={2} className={ICON} />
-				{words}
-				<span className="shrink-0 text-[11px] text-muted-foreground">
-					{translate("CLI")}
-				</span>
-			</div>
-		);
+	const line = {
+		icon: Cpu,
+		label: <span className="font-mono text-[12px] font-normal">{process.name}</span>,
+		detail: <span className="tabular-nums">{processDetail(process)}</span>,
+	};
+	if (!canStopProcess(process)) return <MenuNote {...line} end={translate("CLI")} />;
 	return (
-		<Menu.Item
-			label={process.name}
+		<MenuItem
+			{...line}
+			end={
+				<span className="rounded-chip border border-input px-1.5 py-px font-[550] text-status-error-text">
+					{translate("Stop")}
+				</span>
+			}
 			onClick={() => {
 				void confirmAndStop(services, agent, process).then((why) => {
 					if (why) onFail(why);
 				});
 			}}
-			className={MENU_ITEM}
-		>
-			<Cpu aria-hidden size={13} strokeWidth={2} className={ICON} />
-			{words}
-			<span className="shrink-0 rounded-[5px] border border-input px-1.5 py-px text-[11px] font-[550] text-status-error-text">
-				{translate("Stop")}
-			</span>
-		</Menu.Item>
+		/>
 	);
 };
-
-// A switch with a tick, as the inbox menu's switches are.
-const Switch = ({
-	icon,
-	label,
-	detail,
-	title,
-	checked,
-	onChange,
-}: {
-	icon: ReactNode;
-	label: string;
-	detail: string | null;
-	title?: string;
-	checked: boolean;
-	onChange: (on: boolean) => void;
-}) => (
-	<Menu.CheckboxItem
-		closeOnClick
-		checked={checked}
-		onCheckedChange={onChange}
-		title={title}
-		className={MENU_ITEM}
-	>
-		{icon}
-		<Words label={label} detail={detail} />
-		<span className="flex size-[13px] shrink-0 items-center justify-center">
-			<Menu.CheckboxItemIndicator>
-				<Check aria-hidden size={13} strokeWidth={2.6} className="text-primary" />
-			</Menu.CheckboxItemIndicator>
-		</span>
-	</Menu.CheckboxItem>
-);
 
 // Where the agent compacts its conversation: its device's default, a point,
 // its model's own, or one you type after Custom…. The trigger says where
@@ -197,50 +142,34 @@ const CompactAtItem = ({
 		});
 	};
 	return (
-		<Menu.SubmenuRoot>
-			<Menu.SubmenuTrigger className={MENU_ITEM}>
-				<Shrink aria-hidden size={13} strokeWidth={2} className={ICON} />
-				<span className={cn(LABEL, "min-w-0 flex-1 truncate")}>
-					{translate("Compact at")}
-				</span>
-				<span className="shrink-0 text-[11px] text-muted-foreground">
-					{compactAtLabel(agentCompactsAt(view, agent))}
-				</span>
-				<ChevronRight aria-hidden size={12} strokeWidth={2.4} className={ICON} />
-			</Menu.SubmenuTrigger>
-			<Menu.Portal>
-				<Menu.Positioner side="right" align="start" sideOffset={4} className="z-[130]">
-					<Menu.Popup className={cn(MENU_POPUP, "w-[240px]")}>
-						<Menu.RadioGroup
-							value={value}
-							onValueChange={(picked: string) => {
-								if (picked !== value)
-									change({ change: "compact_at", tokens: compactAtFrom(picked) });
-							}}
-						>
-							{points.map((option) => (
-								<Menu.RadioItem
-									key={option.value}
-									value={option.value}
-									className={MENU_ITEM}
-								>
-									<Words label={option.label} detail={option.detail ?? null} />
-									<Tick />
-								</Menu.RadioItem>
-							))}
-						</Menu.RadioGroup>
-						{custom ? (
-							<>
-								<Menu.Separator className={SEPARATOR} />
-								<Menu.Item onClick={ask} className={MENU_ITEM}>
-									<Words label={custom.label} detail={null} />
-								</Menu.Item>
-							</>
-						) : null}
-					</Menu.Popup>
-				</Menu.Positioner>
-			</Menu.Portal>
-		</Menu.SubmenuRoot>
+		<MenuSubmenu
+			icon={Shrink}
+			label={translate("Compact at")}
+			end={compactAtLabel(agentCompactsAt(view, agent))}
+		>
+			<MenuRadioGroup
+				value={value}
+				onValueChange={(picked: string) => {
+					if (picked !== value)
+						change({ change: "compact_at", tokens: compactAtFrom(picked) });
+				}}
+			>
+				{points.map((option) => (
+					<MenuRadioItem
+						key={option.value}
+						value={option.value}
+						label={option.label}
+						detail={option.detail}
+					/>
+				))}
+			</MenuRadioGroup>
+			{custom ? (
+				<>
+					<MenuSeparator />
+					<MenuItem label={custom.label} onClick={ask} />
+				</>
+			) : null}
+		</MenuSubmenu>
 	);
 };
 
@@ -275,9 +204,9 @@ export const AgentLimitsItems = ({
 		if (!compacts) return null;
 		return (
 			<>
-				<Menu.Separator className={SEPARATOR} />
+				<MenuSeparator />
 				{compacts}
-				{separators === "around" ? <Menu.Separator className={SEPARATOR} /> : null}
+				{separators === "around" ? <MenuSeparator /> : null}
 			</>
 		);
 	}
@@ -291,7 +220,7 @@ export const AgentLimitsItems = ({
 	const keep = keepLoadedDetail();
 	return (
 		<>
-			<Menu.Separator className={SEPARATOR} />
+			<MenuSeparator />
 			<UsageHeader agent={found} />
 			{processes.map((process) => (
 				<ProcessItem
@@ -301,82 +230,54 @@ export const AgentLimitsItems = ({
 					onFail={onFail}
 				/>
 			))}
-			<Switch
-				icon={<Gauge aria-hidden size={13} strokeWidth={2} className={ICON} />}
+			<MenuCheckboxItem
+				icon={Gauge}
 				label={translate("Full speed")}
 				detail={details ? full : null}
 				title={details ? undefined : full}
 				checked={inbox.full_speed === true}
-				onChange={(on) => change({ change: "full_speed", on })}
+				onCheckedChange={(on) => change({ change: "full_speed", on })}
 			/>
-			<Menu.SubmenuRoot>
-				<Menu.SubmenuTrigger className={MENU_ITEM}>
-					<MemoryStick aria-hidden size={13} strokeWidth={2} className={ICON} />
-					<span className={cn(LABEL, "min-w-0 flex-1 truncate")}>
-						{translate("Memory limit")}
-					</span>
-					<span className="shrink-0 text-[11px] text-muted-foreground">
-						{current?.label}
-					</span>
-					<ChevronRight aria-hidden size={12} strokeWidth={2.4} className={ICON} />
-				</Menu.SubmenuTrigger>
-				<Menu.Portal>
-					<Menu.Positioner side="right" align="start" sideOffset={4} className="z-[130]">
-						<Menu.Popup className={cn(MENU_POPUP, "w-[260px]")}>
-							<Menu.RadioGroup
-								value={limit}
-								onValueChange={(value: string) => {
-									if (value !== limit)
-										change({
-											change: "memory_limit",
-											limit: memoryLimitFrom(value),
-										});
-								}}
-							>
-								{options.map((option) => (
-									<Menu.RadioItem
-										key={option.value}
-										value={option.value}
-										className={MENU_ITEM}
-									>
-										<Words
-											label={option.label}
-											detail={option.detail ?? null}
-										/>
-										<Tick />
-									</Menu.RadioItem>
-								))}
-							</Menu.RadioGroup>
-						</Menu.Popup>
-					</Menu.Positioner>
-				</Menu.Portal>
-			</Menu.SubmenuRoot>
+			<MenuSubmenu icon={MemoryStick} label={translate("Memory limit")} end={current?.label}>
+				<MenuRadioGroup
+					value={limit}
+					onValueChange={(value: string) => {
+						if (value !== limit)
+							change({ change: "memory_limit", limit: memoryLimitFrom(value) });
+					}}
+				>
+					{options.map((option) => (
+						<MenuRadioItem
+							key={option.value}
+							value={option.value}
+							label={option.label}
+							detail={option.detail}
+						/>
+					))}
+				</MenuRadioGroup>
+			</MenuSubmenu>
 			{compacts}
-			<Switch
-				icon={<Pin aria-hidden size={13} strokeWidth={2} className={ICON} />}
+			<MenuCheckboxItem
+				icon={Pin}
 				label={translate("Keep loaded")}
 				detail={details ? keep : null}
 				title={details ? undefined : keep}
 				checked={inbox.keep_loaded === true}
-				onChange={(on) => change({ change: "keep_loaded", on })}
+				onCheckedChange={(on) => change({ change: "keep_loaded", on })}
 			/>
-			<Menu.Item
+			<MenuItem
+				icon={RotateCcw}
+				label={restarting.label}
+				detail={restarting.off ?? (details ? restarting.detail : null)}
+				title={restarting.off ?? restarting.detail}
 				disabled={restarting.off !== null}
 				onClick={() => {
 					void restartCliFor(services.source, agent, restarting.ask).then((why) => {
 						if (why) onFail(why);
 					});
 				}}
-				title={restarting.off ?? restarting.detail}
-				className={MENU_ITEM}
-			>
-				<RotateCcw aria-hidden size={13} strokeWidth={2} className={ICON} />
-				<Words
-					label={restarting.label}
-					detail={restarting.off ?? (details ? restarting.detail : null)}
-				/>
-			</Menu.Item>
-			{separators === "around" ? <Menu.Separator className={SEPARATOR} /> : null}
+			/>
+			{separators === "around" ? <MenuSeparator /> : null}
 		</>
 	);
 };

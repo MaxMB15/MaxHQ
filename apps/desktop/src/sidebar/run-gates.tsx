@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 
+import { Button, buttonLook } from "@/components/ui/button";
 import { useApprovalPrefs } from "@/app/approval-prefs";
 import { useServices, useSteadyView } from "@/app/services";
 import { useAskFocus } from "@/lib/focus";
@@ -63,11 +64,6 @@ const CLOCK_MS = 30_000;
 
 // The card's small buttons: the quiet one, the one that says no, and the
 // one that goes ahead.
-const BUTTON =
-	"inline-flex h-6 items-center gap-1 rounded-[5px] px-2 text-[11.5px] disabled:cursor-default disabled:opacity-60";
-const QUIET = cn(BUTTON, "border border-input bg-secondary text-foreground hover:bg-accent");
-const NO = cn(BUTTON, "border border-input bg-secondary text-status-error-text hover:bg-accent");
-const YES = cn(BUTTON, "bg-primary font-semibold text-primary-foreground hover:bg-primary/90");
 
 /** The DOM id of a gate's row, which the bell scrolls to. */
 export const runGateRowId = (gate: RunGate): string => `run-gate-${gate.id}`;
@@ -82,7 +78,7 @@ const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
 
 /** The link that opens the run on its forge. */
 const ForgeLink = ({ url, label }: { url: string; label: string }) => (
-	<a href={url} target="_blank" rel="noreferrer" className={QUIET}>
+	<a href={url} target="_blank" rel="noreferrer" className={buttonLook({ size: "sm" })}>
 		{label}
 		<ExternalLink aria-hidden size={11} strokeWidth={2} />
 	</a>
@@ -147,18 +143,18 @@ const Step = ({
 				</>
 			) : null}
 			<div className="flex items-center justify-end gap-2">
-				<button
+				<Button
+					size="sm"
 					ref={WORDS.takesComment ? undefined : first}
-					type="button"
-					className={QUIET}
 					onClick={onCancel}
 					disabled={answering.sending}
 				>
 					{WORDS.cancel}
-				</button>
-				<button
+				</Button>
+				<Button
+					tone={approve ? "primary" : "danger"}
+					size="sm"
 					type="submit"
-					className={approve ? YES : NO}
 					disabled={answering.sending}
 					aria-busy={answering.sending}
 				>
@@ -167,7 +163,7 @@ const Step = ({
 						: approve
 							? WORDS.approveAndStart
 							: WORDS.rejectRun}
-				</button>
+				</Button>
 			</div>
 		</form>
 	);
@@ -278,26 +274,26 @@ const Card = ({
 					{canAnswer ? (
 						<>
 							<span className="flex-1" />
-							<button
+							<Button
+								tone="danger"
+								size="sm"
 								ref={picked === "reject" ? button : undefined}
-								type="button"
-								className={NO}
 								disabled={answering !== null}
 								aria-busy={answering?.answer === "reject"}
 								onClick={() => pick("reject")}
 							>
 								{answering?.answer === "reject" ? WORDS.sending : WORDS.reject}
-							</button>
-							<button
+							</Button>
+							<Button
+								tone="primary"
+								size="sm"
 								ref={picked === "approve" ? button : undefined}
-								type="button"
-								className={YES}
 								disabled={answering !== null}
 								aria-busy={answering?.answer === "approve"}
 								onClick={() => pick("approve")}
 							>
 								{answering?.answer === "approve" ? WORDS.sending : WORDS.approve}
-							</button>
+							</Button>
 						</>
 					) : null}
 				</div>
