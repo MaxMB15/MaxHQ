@@ -54,7 +54,8 @@ const Card = ({
 	return (
 		<section
 			aria-label={title}
-			className="mx-auto flex max-w-[744px] items-center gap-[11px] rounded-[10px] border border-status-busy/45 bg-card py-2.5 pr-3 pl-3.5"
+			data-card={title}
+			className="mx-auto flex w-full max-w-[744px] items-center gap-[11px] rounded-[10px] border border-status-busy/45 bg-card py-2.5 pr-3 pl-3.5"
 		>
 			<span
 				aria-hidden

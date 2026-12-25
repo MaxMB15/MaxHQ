@@ -34,8 +34,8 @@ export const AwayAskCard = ({ agent }: { agent: AgentId }) => {
 	);
 	if (!item) return null;
 	return (
-		<div className="max-h-[60%] shrink-0 overflow-y-auto px-7 pb-2">
-			<div className="mx-auto max-w-[744px]">
+		<div className="max-h-[calc(var(--conversation)*0.7)] shrink-0 overflow-y-auto px-7 pb-2">
+			<div data-card={item.questions[0]?.text} className="mx-auto max-w-[744px] rounded-lg">
 				<RowProvider value={own}>
 					<QuestionCard key={item.id} item={item} />
 				</RowProvider>

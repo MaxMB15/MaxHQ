@@ -25,6 +25,7 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { agentKind, agentKindName, agentMark, kindName } from "@maxhq/shared/status/agent-kind";
 import { accountName } from "@maxhq/shared/status/usage";
 
+import { ConversationCards } from "./conversation-cards";
 import { FindBar } from "./find/bar";
 import { useFind } from "./find/use-find";
 import { VendorIcon } from "./icons";
@@ -47,6 +48,8 @@ export const FinishedView = ({ agent, lead }: { agent: AgentId; lead: Agent }) =
 		lead.account ? s.view.tables.account.get(lead.account) : undefined
 	);
 	const [pane, setPane] = useState<HTMLElement | null>(null);
+	// The conversation's scroller, which a wheel over the note scrolls too.
+	const [scroller, setScroller] = useState<HTMLElement | null>(null);
 	const [target, setTarget] = useState<JumpTarget | null>(null);
 	const find = useFind(agent, timeline, pane, target);
 	const title = finishedTitle(agent) ?? t("Sub-agent");
@@ -105,7 +108,14 @@ export const FinishedView = ({ agent, lead }: { agent: AgentId; lead: Agent }) =
 					<span className="truncate">{t("Finished, read only")}</span>
 				</span>
 			</div>
-			<div className="relative flex min-h-0 flex-1 flex-col">
+			<ConversationCards
+				scroller={scroller}
+				stays={
+					<div className="shrink-0 px-7 pb-3.5">
+						<SubAgentFinished lead={lead} />
+					</div>
+				}
+			>
 				<ErrorBoundary
 					key={`${agent}:timeline`}
 					part="timeline"
@@ -121,16 +131,14 @@ export const FinishedView = ({ agent, lead }: { agent: AgentId; lead: Agent }) =
 								ended={false}
 								endedAt={null}
 								finished
+								onScroller={setScroller}
 								onTarget={setTarget}
 							/>
 						</RowProvider>
 					</FindProvider>
 				</ErrorBoundary>
 				<FindBar find={find} />
-			</div>
-			<div className="shrink-0 px-7 pb-3.5">
-				<SubAgentFinished lead={lead} />
-			</div>
+			</ConversationCards>
 		</section>
 	);
 };

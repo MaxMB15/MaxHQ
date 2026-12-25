@@ -9,6 +9,7 @@
 // and `&report=<url>` to post the results there. `&dock` lays the views out
 // in dockview panes, as the app does, instead of a plain grid, and
 // `&deferred` leaves their layout to dockview alone, a frame late, to compare.
+// `&cards` gives every view several cards over and under its conversation.
 
 import { formatNumber } from "@maxhq/shared/i18n";
 import {
@@ -24,6 +25,7 @@ import { createRoot } from "react-dom/client";
 
 import { ServicesProvider, useView } from "@/app/services";
 import { mockSource } from "@/data/mock-source";
+import { listening, runawayUsage } from "@/dev/crowded";
 import {
 	createMockTimelines,
 	LONG_HISTORY,
@@ -62,7 +64,24 @@ const BENCH = [
 	ENDED,
 ];
 
+// A process that uses too much memory, a stopped agent and a clone that failed.
+const crowded = (entity: Entity, now: number): Entity => {
+	if (entity.entity === "workspace")
+		return Object.assign({}, entity, {
+			clone: { state: { state: "failed", reason: "the remote hung up unexpectedly" } },
+		});
+	if (entity.entity !== "agent") return entity;
+	return {
+		...entity,
+		control: "held",
+		activity: { state: "paused", reason: "by_you" },
+		usage: runawayUsage(now),
+	};
+};
+const CARDS = new URLSearchParams(location.search).has("cards");
+
 const adjust = (entity: Entity, now: number): Entity => {
+	if (CARDS) return crowded(entity, now);
 	if (entity.entity !== "agent") return entity;
 	if (HELD.has(entity.id)) return { ...entity, control: "held" };
 	if (entity.id === ENDED) {
@@ -95,7 +114,14 @@ const previewSource = (): DataSource => {
 		...base,
 		snapshot: async () => {
 			const snapshot = await base.snapshot();
-			return { ...snapshot, seq, entities: snapshot.entities.map(shown) };
+			const entities = snapshot.entities.map(shown);
+			// And a port at the top of each.
+			const ports = entities.flatMap((entity): Entity[] =>
+				CARDS && entity.entity === "agent"
+					? [{ entity: "listening_port", ...listening(Date.now(), entity) }]
+					: []
+			);
+			return { ...snapshot, seq, entities: [...entities, ...ports] };
 		},
 		subscribe: async (onDelta) => {
 			const send = (changes: Delta["changes"]) => {

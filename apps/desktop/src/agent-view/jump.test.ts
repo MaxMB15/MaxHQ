@@ -11,12 +11,14 @@ import { timelineItem } from "@maxhq/shared/timeline/build";
 import { openTimeline } from "@maxhq/shared/timeline/store";
 
 import {
+	bringIntoView,
 	createQuoteJumps,
 	FLASH_ATTRIBUTE,
 	FLASH_MS,
 	JUMP_HIGHLIGHT,
 	type JumpApp,
 	type JumpTarget,
+	showsIn,
 } from "./jump";
 
 const say = (n: number, text = `Message ${n}`): TimelineItem =>
@@ -239,5 +241,39 @@ describe("createQuoteJumps", () => {
 		undo();
 		frames();
 		expect(lit()).toEqual([]);
+	});
+});
+
+describe("bringIntoView", () => {
+	// A conversation 600 high, with cards over its top 80 and its bottom 120.
+	const covered = () => {
+		const scroller = document.createElement("div");
+		document.body.append(scroller);
+		scroller.style.scrollPaddingTop = "80px";
+		scroller.style.scrollPaddingBottom = "120px";
+		vi.spyOn(scroller, "clientHeight", "get").mockReturnValue(600);
+		scroller.scrollTop = 1000;
+		return scroller;
+	};
+
+	it("counts what's behind a card as out of sight, and centers it between them", () => {
+		const scroller = covered();
+		const behind = new DOMRect(0, 500, 100, 20);
+		expect(showsIn(scroller, behind)).toBe(false);
+		bringIntoView(scroller, behind);
+		// The middle of what's clear, 80 to 480, is 280, so its top goes to 270.
+		expect(scroller.scrollTop).toBe(1000 + 500 - 270);
+	});
+
+	it("puts what's taller than the clear part at its top", () => {
+		const scroller = covered();
+		bringIntoView(scroller, new DOMRect(0, 200, 100, 500));
+		expect(scroller.scrollTop).toBe(1000 + 200 - 80);
+	});
+
+	it("leaves alone what shows between the cards", () => {
+		const scroller = covered();
+		bringIntoView(scroller, new DOMRect(0, 90, 100, 300));
+		expect(scroller.scrollTop).toBe(1000);
 	});
 });

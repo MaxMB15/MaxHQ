@@ -46,9 +46,25 @@ export const insideOf = (element: Element): Edges => {
 	return { left, top, right: left + element.clientWidth, bottom: top + element.clientHeight };
 };
 
-/** What's inside an element and in the window too. */
-export const visibleInside = (element: Element): Edges =>
-	overlap(insideOf(element), [
+/**
+ * What's inside a scroller that nothing floats over, such as the cards over
+ * a conversation. Its scroll padding says how far they reach.
+ */
+export const clearInside = (scroller: Element): Edges => {
+	const { left, top, right, bottom } = insideOf(scroller);
+	const { scrollPaddingTop, scrollPaddingBottom } = getComputedStyle(scroller);
+	// Without any it reads as "auto".
+	return {
+		left,
+		top: top + (parseFloat(scrollPaddingTop) || 0),
+		right,
+		bottom: bottom - (parseFloat(scrollPaddingBottom) || 0),
+	};
+};
+
+/** What's clear inside a scroller and in the window too. */
+export const visibleInside = (scroller: Element): Edges =>
+	overlap(clearInside(scroller), [
 		{ left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight },
 	]);
 

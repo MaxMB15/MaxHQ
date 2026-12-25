@@ -8,7 +8,8 @@
 // is open streams a reply, a command and an edit over and over. Only the
 // build of vite.bench.config.ts has it, in place of `@/data`. The page's query
 // changes it: `?items=` sets how long the conversations are, `?page=` how much
-// of one comes at once, and `?quiet` keeps everything still.
+// of one comes at once, `?quiet` keeps everything still, and `?cards` puts
+// cards over the ends of every conversation.
 
 import type {
 	Agent,
@@ -28,6 +29,7 @@ import type { DataSource } from "@maxhq/shared/data/source";
 import { withText } from "@maxhq/shared/timeline/apply";
 
 import { mockSource } from "../data/mock-source";
+import { listening, runawayUsage } from "./crowded";
 import { countRenders } from "../test/renders";
 
 export type { DataSource } from "@maxhq/shared/data/source";
@@ -47,6 +49,7 @@ const ITEMS = Number(query.get("items") ?? 5000);
 /** Items in one page, 200 as the backend sends them. */
 const PAGE = Number(query.get("page") ?? 200);
 const QUIET = query.has("quiet");
+const CARDS = query.has("cards");
 
 const pick = <T>(list: readonly T[], n: number): T => list[n % list.length] as T;
 
@@ -357,10 +360,16 @@ const heavyView = (sample: readonly Entity[]): Entity[] => {
 				activity: { state: busy ? "busy" : pick(["idle", "done_unread"] as const, n) },
 				context: { used_tokens: 20_000 + n * 1000, window_tokens: 200_000 },
 				last_activity_at: now - n * MINUTE,
+				...(CARDS ? { usage: runawayUsage(now) } : {}),
 			}),
 		};
 	});
-	return [...entities, ...devices, ...places, ...agents];
+	const ports = agents.flatMap((agent): Entity[] =>
+		CARDS && agent.entity === "agent"
+			? [{ entity: "listening_port", ...listening(now, agent) }]
+			: []
+	);
+	return [...entities, ...devices, ...places, ...agents, ...ports];
 };
 
 // A checkout with a big change: eighty files, and three thousand lines in one.

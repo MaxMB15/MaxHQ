@@ -19,6 +19,8 @@
 //   --browser=webkit   the engine the app ships in on a Mac, chromium otherwise
 //   --runs=3           how many times each build runs
 //   --only=typing      only the parts with this in their names
+//   --cards            with cards over the ends of every conversation, and
+//                      --cards=strips to give those strips of their own
 //   --renders          counts what React renders, for a build made with
 //                      BENCH_PROFILE=1, instead of timing
 //   --cpu=<folder>     saves a CPU profile of each part there (Chromium)
@@ -46,6 +48,7 @@ const engine = flags.get("browser") ?? "chromium";
 const runs = Number(flags.get("runs") ?? 3);
 const only = flags.get("only") ?? "";
 const counting = flags.has("renders");
+const cards = flags.get("cards");
 const profiles = flags.get("cpu");
 const PORT = Number(flags.get("port") ?? 1468);
 
@@ -426,6 +429,8 @@ const openPage = async (build, { quiet, items, page: size } = {}) => {
 		if (!/ResizeObserver loop/.test(String(error))) console.error("Page error:", String(error));
 	});
 	await page.addInitScript(inPage);
+	if (cards === "strips")
+		await page.addInitScript(() => localStorage.setItem("maxhq.floating-cards", "off"));
 	if (!counting) await page.addInitScript(timingOnly);
 	if (!cdp) await page.addInitScript(() => void (window.bench.asks = true));
 	// When the sidebar first had its rows, to the frame.
@@ -439,6 +444,7 @@ const openPage = async (build, { quiet, items, page: size } = {}) => {
 	});
 	const query = new URLSearchParams({
 		...(quiet ? { quiet: "" } : {}),
+		...(cards === undefined ? {} : { cards: "" }),
 		...(items ? { items } : {}),
 		...(size ? { page: size } : {}),
 	});

@@ -35,6 +35,16 @@ if (!("ResizeObserver" in globalThis)) {
 	};
 }
 
+// Nor an IntersectionObserver, which tells whether a card that waits on you
+// shows. Without sizes nothing does, so one that never reports is enough.
+if (!("IntersectionObserver" in globalThis)) {
+	globalThis.IntersectionObserver = class {
+		observe() {}
+		unobserve() {}
+		disconnect() {}
+	} as unknown as typeof IntersectionObserver;
+}
+
 // With a ResizeObserver, Base UI's scroll areas also wait on animations,
 // which jsdom can't list. It runs none, so an empty list is right.
 if (typeof Element.prototype.getAnimations !== "function") {
