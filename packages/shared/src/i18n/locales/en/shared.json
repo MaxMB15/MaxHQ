@@ -1304,6 +1304,7 @@
 	"{{mac}}, and no device that has these notes is.": "{{mac}}, and no device that has these notes is.",
 	"No device that has this project is connected.": "No device that has this project is connected.",
 	"Merged": "Merged",
+	"Open_state": "Open",
 	"An agent": "An agent",
 	"maxd on {{deviceName_view__device}} is older than this app; update it to send notes": "maxd on {{deviceName_view__device}} is older than this app; update it to send notes",
 	"Note": "Note",

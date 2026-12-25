@@ -189,7 +189,7 @@ const PullList = ({
 	const unknown = rows.find(
 		(row) => row.pull.checks === "unknown" && (row.key.forge ?? "github") === "github"
 	);
-	const listed = { value1: state === "open" ? t("Open") : t("Closed") };
+	const listed = { value1: state === "open" ? t("Open", { context: "state" }) : t("Closed") };
 	return (
 		// In a wider window a row's marks would be too far from its title to follow.
 		<div className="@container flex max-w-[1100px] flex-col gap-3">
@@ -282,7 +282,7 @@ export const PullsPage = ({ project }: { project: ProjectId }) => {
 				{/* As wide as the list, whose rows reach 4px past the header at each side. */}
 				<div className="flex max-w-[1092px] items-center justify-between gap-2">
 					<TabsList>
-						<TabsTab value="open">{t("Open")}</TabsTab>
+						<TabsTab value="open">{t("Open", { context: "state" })}</TabsTab>
 						<TabsTab value="closed">{t("Closed")}</TabsTab>
 					</TabsList>
 					<SortMenu sort={sort} onSort={setSort} />

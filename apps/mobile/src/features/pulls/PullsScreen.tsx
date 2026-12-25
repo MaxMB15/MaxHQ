@@ -267,7 +267,7 @@ export const PullsScreen = ({ navigation, route }: ScreenProps<"Pulls">) => {
 						<View style={styles.tabs}>
 							<Tabs
 								tabs={[
-									{ value: "open", label: t("Open") },
+									{ value: "open", label: t("Open", { context: "state" }) },
 									{ value: "closed", label: t("Closed") },
 								]}
 								value={state}

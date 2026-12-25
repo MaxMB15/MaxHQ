@@ -534,6 +534,7 @@
 	"{{mac}}, and no device that has these notes is.": "{{mac}}, und kein Gerät mit diesen Notizen ist verbunden.",
 	"No device that has this project is connected.": "Kein Gerät mit diesem Projekt ist verbunden.",
 	"Merged": "Zusammengeführt",
+	"Open_state": "Offen",
 	"An agent": "Ein Agent",
 	"maxd on {{deviceName_view__device}} is older than this app; update it to send notes": "maxd auf {{deviceName_view__device}} ist älter als diese App; aktualisiere maxd, um Notizen zu senden",
 	"Note": "Notiz",

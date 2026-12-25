@@ -31,7 +31,7 @@ export const pullStateKey = (pull: Pick<PullSnapshot, "state" | "draft">): PullS
 export const PULL_STATE: Record<PullStateKey, { readonly label: string; readonly tone: Tone }> = {
 	open: {
 		get label() {
-			return t("Open");
+			return t("Open", { context: "state" });
 		},
 		tone: "good",
 	},

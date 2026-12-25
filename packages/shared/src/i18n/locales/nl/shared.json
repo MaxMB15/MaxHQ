@@ -534,6 +534,7 @@
 	"{{mac}}, and no device that has these notes is.": "{{mac}} en geen apparaat met deze notities is verbonden.",
 	"No device that has this project is connected.": "Geen apparaat met dit project is verbonden.",
 	"Merged": "Samengevoegd",
+	"Open_state": "Open",
 	"An agent": "Een agent",
 	"maxd on {{deviceName_view__device}} is older than this app; update it to send notes": "maxd op {{deviceName_view__device}} is ouder dan deze app; werk maxd bij om notities te versturen",
 	"Note": "Notitie",
