@@ -968,7 +968,7 @@ impl Service {
         let state = self.lock();
         let (entry, found) = find(&state.catalog, model, file).ok_or(NOT_IN_CATALOG)?;
         Ok((
-            download::Wanted::of(&self.files_from, &self.models_dir, entry, found),
+            download::wanted(&self.files_from, &self.models_dir, entry, found),
             managed_model_id(&entry.id, &found.quant),
         ))
     }

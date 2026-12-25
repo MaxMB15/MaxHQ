@@ -22,8 +22,10 @@ tauri-build = { version = "2.7", features = [] }
 [dependencies]
 maxhq-app = { workspace = true, features = ["desktop"] }
 maxhq-core = { workspace = true }
+maxhq-fetch = { workspace = true }
 maxhq-os = { workspace = true }
 maxhq-protocol = { workspace = true }
+maxhq-speech = { workspace = true, features = ["mic"] }
 # Fetches the fleet's signature from the release, as fleet_signature.rs
 # says. Both are already in the build through the updater plugin.
 reqwest = { workspace = true }

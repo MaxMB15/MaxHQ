@@ -19,7 +19,7 @@ runs:
           libgtk-3-dev libwebkit2gtk-4.1-dev
           libjavascriptcoregtk-4.1-dev libsoup-3.0-dev
           libayatana-appindicator3-dev
-          libssl-dev pkg-config librsvg2-dev
+          libssl-dev pkg-config librsvg2-dev libasound2-dev
         )
         sudo apt-get update
         # The cache key is the list of .debs this install would download, so it

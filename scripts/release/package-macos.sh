@@ -10,11 +10,12 @@
 #
 #   sh scripts/release/package-macos.sh [build|assemble|all|maxd] [options]
 #
-# build      cargo build of maxd and maxd-vm, then `tauri build --bundles app`.
+# build      cargo build of maxd, maxd-vm and maxhq-speech, the pinned speech
+#            engine (speech-engine.mjs), then `tauri build --bundles app`.
 #            It never sees a signing key or Apple secret.
 # assemble   puts the binaries in the app and signs everything, in this order:
-#            codesign maxd and maxd-vm, add the Linux maxd and SHA256SUMS to
-#            Resources, write and sign maxd-release.json, codesign the app,
+#            codesign maxd, maxd-vm, maxhq-speech and the speech engine's
+#            libraries, add the Linux maxd and SHA256SUMS to Resources, write and sign maxd-release.json, codesign the app,
 #            notarize and staple it, make the DMG (signed, notarized and
 #            stapled), then the updater archive and its .sig, and last
 #            this CPU's maxd on its own (mac-maxd.sh): the same bytes as in
@@ -118,6 +119,7 @@ x86_64)
 esac
 
 app=$target_dir/release/bundle/macos/MaxHQ.app
+speech_engine=$target_dir/release/speech-engine
 
 # Runs a build command in the checkout. No signing key or Apple secret
 # reaches it, since a build runs every package's scripts. Tauri would sign
@@ -130,8 +132,9 @@ without_keys() {
 }
 
 build() {
-	note "Building maxd, maxd-vm and MaxHQ.app"
-	without_keys cargo build --release --locked -p maxd -p maxhq-vm
+	note "Building maxd, maxd-vm, maxhq-speech and MaxHQ.app"
+	without_keys cargo build --release --locked -p maxd -p maxhq-vm -p maxhq-speech
+	without_keys node "$RELEASE/speech-engine.mjs" fetch --target "$mac_target" --out "$speech_engine"
 	# The updater archive is made in assemble, after the app is signed.
 	# updater-config.mjs checks the updater's endpoint and key.
 	config=$(node "$RELEASE/updater-config.mjs") || exit 1
@@ -226,14 +229,45 @@ maxd_alone() {
 	rm -rf "$stage"
 }
 
+# Puts a library in Contents/Frameworks with our signature in place of its
+# makers'. The hardened runtime lets a program load only libraries its own
+# team signed, so one signed here needs no entitlement to be loaded. Check
+# its bytes against a pinned SHA-256 first.
+add_library() {
+	lib_name=$(basename "$1")
+	[ ! -e "$frameworks/$lib_name" ] || die "two parts of the app bring a $lib_name"
+	install -m 0755 "$1" "$frameworks/$lib_name"
+	sign "$frameworks/$lib_name"
+}
+
+# Puts the speech helper, its engine and the voice detection model in the
+# app. An ad hoc signature has no team, so a local build's helper goes
+# without the hardened runtime.
+add_speech() {
+	install -m 0755 "$target_dir/release/maxhq-speech" "$macos/maxhq-speech"
+	if [ -n "$team" ]; then
+		sign_code com.maxagenthq.maxhq-speech "$macos/maxhq-speech"
+	else
+		sign --identifier com.maxagenthq.maxhq-speech "$macos/maxhq-speech"
+	fi
+	for lib in "$speech_engine"/lib/*.dylib; do add_library "$lib"; done
+	rm -rf "$resources/speech"
+	mkdir -p "$resources/speech"
+	cp "$speech_engine"/*.gguf "$resources/speech/"
+	cp -R "$speech_engine/licenses" "$resources/speech/licenses"
+}
+
 assemble() {
 	[ -d "$app" ] || die "$app doesn't exist; run the build phase first"
-	for bin in maxd maxd-vm; do
+	for bin in maxd maxd-vm maxhq-speech; do
 		[ -f "$target_dir/release/$bin" ] || die "$target_dir/release/$bin doesn't exist; run the build phase first"
 	done
+	# Nothing gets our signature but the bytes the engine's makers released.
+	node "$RELEASE/speech-engine.mjs" check --target "$mac_target" --out "$speech_engine"
 	ready_to_sign
 	macos=$app/Contents/MacOS
 	resources=$app/Contents/Resources
+	frameworks=$app/Contents/Frameworks
 
 	# Inner code first, each signed on its own, so its bytes are final before
 	# they're hashed. maxd's enrollment check needs the hardened runtime.
@@ -242,6 +276,10 @@ assemble() {
 	install -m 0755 "$target_dir/release/maxd-vm" "$macos/maxd-vm"
 	sign_code com.maxagenthq.maxd-vm \
 		--entitlements "$ROOT/crates/vm/maxd-vm.entitlements" "$macos/maxd-vm"
+	# Each part that brings libraries adds its own after this.
+	rm -rf "$frameworks"
+	mkdir -p "$frameworks"
+	add_speech
 
 	set -- "maxd-$mac_target=$macos/maxd"
 	rm -f "$resources"/maxd-*-unknown-linux-musl "$resources/SHA256SUMS"
@@ -269,7 +307,8 @@ assemble() {
 	node "$RELEASE/maxd-release.mjs" --version "$version" --out "$manifest" "$@"
 	update_sign "$manifest"
 
-	sign_code com.maxagenthq.maxhq "$app"
+	sign_code com.maxagenthq.maxhq \
+		--entitlements "$ROOT/apps/desktop/src-tauri/maxhq.entitlements" "$app"
 	codesign --verify --deep --strict "$app"
 	if [ "$notarize" = 1 ]; then
 		sh "$RELEASE/notarize.sh" "$app"

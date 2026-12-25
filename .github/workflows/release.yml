@@ -248,9 +248,9 @@ jobs:
     permissions:
       contents: read
 
-  # One build for each Mac CPU: maxd, maxd-vm and the unsigned app. It gets
-  # no secret and no token it could write with, and hands the build to
-  # sign-macos as an artifact.
+  # One build for each Mac CPU: maxd, maxd-vm, maxhq-speech and the unsigned
+  # app. It gets no secret and no token it could write with, and hands the
+  # build to sign-macos as an artifact.
   build-macos:
     name: build-macos (${{ matrix.arch }})
     needs: [prepare-release]
@@ -280,7 +280,7 @@ jobs:
       - name: Install Rust
         uses: ./.github/actions/setup-rust
 
-      - name: Build maxd, maxd-vm and the app
+      - name: Build maxd, maxd-vm, maxhq-speech and the app
         env:
           # Where the app looks for its updates, written in at build time.
           MAXHQ_RELEASES_REPO: ${{ github.repository }}
@@ -301,7 +301,8 @@ jobs:
       - name: Pack the build
         run: |
           COPYFILE_DISABLE=1 tar -cf macos-build.tar -C target \
-            release/bundle/macos/MaxHQ.app release/maxd release/maxd-vm
+            release/bundle/macos/MaxHQ.app release/maxd release/maxd-vm \
+            release/maxhq-speech release/speech-engine
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -310,8 +311,9 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-  # Signs each Mac build: maxd and maxd-vm, maxd-release.json with the update
-  # key, the app, notarizing, the DMG, and the updater archive and its .sig.
+  # Signs each Mac build: maxd, maxd-vm and maxhq-speech, maxd-release.json
+  # with the update key, the app, notarizing, the DMG, and the updater
+  # archive and its .sig.
   # Then come the files for a Mac without the app (mac-maxd.sh): the same
   # signed maxd, the same signed list under a name of this Mac's own, and
   # the .pkg. publish-latest-json uploads those.
@@ -376,14 +378,15 @@ jobs:
           path: ${{ runner.temp }}/download
 
       # Outside the checkout, so nothing in the build can replace a script
-      # this job runs. Only the three paths are taken, and tar refuses names
+      # this job runs. Only the five paths are taken, and tar refuses names
       # with .. in them and writes through no symlink.
       - name: Unpack the build
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/build/target"
           tar -xf "$RUNNER_TEMP/download/macos-build.tar" -C "$RUNNER_TEMP/build/target" \
-            release/bundle/macos/MaxHQ.app release/maxd release/maxd-vm
+            release/bundle/macos/MaxHQ.app release/maxd release/maxd-vm \
+            release/maxhq-speech release/speech-engine
           rm -rf "$RUNNER_TEMP/download"
 
       - name: Download the Linux maxd

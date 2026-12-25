@@ -16,6 +16,7 @@ mod native;
 mod notify;
 mod privacy;
 mod screen;
+mod speech;
 mod terminal;
 mod terminal_stream;
 mod updater;
@@ -123,6 +124,20 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             privacy::open_full_disk_access_settings,
             screen::screen_on,
             screen::set_screen_on,
+            speech::speech_state,
+            speech::speech_choices,
+            speech::use_found_speech_model,
+            speech::pick_speech_model,
+            speech::download_speech_model,
+            speech::pause_speech_download,
+            speech::remove_speech_model,
+            speech::set_speech_prefs,
+            speech::microphones,
+            speech::microphone_access,
+            speech::open_microphone_settings,
+            speech::start_dictation,
+            speech::finish_dictation,
+            speech::cancel_dictation,
             updater::app_update,
             updater::check_for_update,
             updater::install_update,
@@ -132,6 +147,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             ViewChanged,
             FocusAgent,
             OpenAsked,
+            speech::SpeechChanged,
             updater::AppUpdateChanged
         ])
         .typ::<maxhq_protocol::ClientMessage>()
@@ -500,6 +516,7 @@ pub fn run() {
                 app: app.handle().clone(),
             };
             app.manage(App::new(view, devices, desktop));
+            speech::start(app.handle());
             keep_local_maxd_current(app.handle());
             updater::start(app.handle());
             let data = app.path().app_local_data_dir().ok();
@@ -713,17 +730,20 @@ fn forget_closed(window: &Window, event: &WindowEvent) {
     if let Some(app) = window.try_state::<App>() {
         app.close_window(window.label());
     }
+    speech::left(window.label(), window.app_handle());
 }
 
-/// Lets go of the timelines a page watched once its webview starts loading
-/// a new one, such as on a reload. The new page's scripts haven't run yet,
+/// Lets go of the timelines a page watched, and of what it was recording,
+/// once its webview starts loading a new one, such as on a reload. The new page's scripts haven't run yet,
 /// so what it opens comes after.
 fn release_reloaded(webview: &Webview, payload: &PageLoadPayload<'_>) {
-    if matches!(payload.event(), PageLoadEvent::Started)
-        && let Some(app) = webview.try_state::<App>()
-    {
+    if !matches!(payload.event(), PageLoadEvent::Started) {
+        return;
+    }
+    if let Some(app) = webview.try_state::<App>() {
         app.release_window(webview.label());
     }
+    speech::left(webview.label(), webview.app_handle());
 }
 
 /// Tells the watch that a page started showing in the main window, so its

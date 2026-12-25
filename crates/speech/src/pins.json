@@ -1,0 +1,392 @@
+{
+	"engine": {
+		"version": "0.6.0",
+		"builds": [
+			{
+				"target": "aarch64-apple-darwin",
+				"archive": {
+					"url": "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/transcribe-native-0.6.0-macos-arm64-metal.tar.gz",
+					"bytes": 2823711,
+					"sha256": "fd0449374270bf29e38669dbb503d9ab646b0ee6f04a6fff208f2e76c41bde2a"
+				},
+				"libraries": [
+					{
+						"name": "libggml-base.dylib",
+						"sha256": "4ddd148cde174dd8f40c326ec81e1e372acdf719f05a933d7e61b4bc5f0a727c"
+					},
+					{
+						"name": "libggml-cpu.dylib",
+						"sha256": "de4e9eeb20f2fba16342332fd962edab619e2569e08ab242a194f133f3ef4ddd"
+					},
+					{
+						"name": "libggml-metal.dylib",
+						"sha256": "cd8fb672ad573d4f51e7cf026c6ec6529ae08a22e6c4393fbcd7c74b26f8445e"
+					},
+					{
+						"name": "libggml.dylib",
+						"sha256": "9c8788ee3bf70bce6fcdaac3f7857a21ceb51a75cf7f96bef005d9efc31327e2"
+					},
+					{
+						"name": "libtranscribe.dylib",
+						"sha256": "210a84a56b5541a6c7180cd644c97ff0366ed563ec0b1f6f47fe1287e497bea3"
+					}
+				]
+			},
+			{
+				"target": "x86_64-apple-darwin",
+				"archive": {
+					"url": "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/transcribe-native-0.6.0-macos-x86_64-cpu.tar.gz",
+					"bytes": 1913238,
+					"sha256": "0b5382a82b973c6d2bed58a6fb309af0eb863fc3296a220d5f548dc2c7c3967f"
+				},
+				"libraries": [
+					{
+						"name": "libggml-base.dylib",
+						"sha256": "3dc63037175c5b87ed9faecbfbc48bc1164db131c3188e8a655f3ec320b7fd5e"
+					},
+					{
+						"name": "libggml-cpu.dylib",
+						"sha256": "db56312997c88e106b06c042aea7b97b88f3e1de3a4f54d3ba6dcf4ba8b7da04"
+					},
+					{
+						"name": "libggml.dylib",
+						"sha256": "2b6e51d70fefc87644da70a1ebd0b538ec90ac24f617d7ddb3f0a798a9bd3b19"
+					},
+					{
+						"name": "libtranscribe.dylib",
+						"sha256": "db011aa87ed6c2d22d3d8425cf1c6e64894da40d232d84f544810a1006b04dfb"
+					}
+				]
+			},
+			{
+				"target": "x86_64-unknown-linux-gnu",
+				"archive": {
+					"url": "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/transcribe-native-0.6.0-linux-x86_64-cpu-vulkan.tar.gz",
+					"bytes": 22614272,
+					"sha256": "6c5825c73f98f7413c66450fabb31e9c3213434f9491356aa78e09ea8964da6d"
+				},
+				"libraries": [
+					{
+						"name": "libggml-base.so",
+						"sha256": "7869e9bb3f918e543228b3b192ac228e4a02dd41f31a84a9abd9d8b3cd97930e"
+					},
+					{
+						"name": "libggml-cpu-alderlake.so",
+						"sha256": "d44678a4d2b8ecdd2cdb21219fa74bae9da33da0a0558bede2911ed6864a3db3"
+					},
+					{
+						"name": "libggml-cpu-cannonlake.so",
+						"sha256": "b7d2fd4e7a0c41b9875ebc5d7019b06c1d76032e35084deef4832e1f03c833f6"
+					},
+					{
+						"name": "libggml-cpu-cascadelake.so",
+						"sha256": "836d8d74d354dccfaaa7e76a1cc8a6bc78cfa5ca914c2a31f77ad64b3a8a2fd1"
+					},
+					{
+						"name": "libggml-cpu-cooperlake.so",
+						"sha256": "eb3a3688b4da149bbb68f38da0790efeb1b7bd9cbf73bbb237f11762a483fe23"
+					},
+					{
+						"name": "libggml-cpu-haswell.so",
+						"sha256": "a0733a2a7fc2921bb93c24f241cf1dab26bcef7b50b83e322ede751d3ff5ad10"
+					},
+					{
+						"name": "libggml-cpu-icelake.so",
+						"sha256": "fda61b36a7e3b061fa64e0cf32b65bc1b0b3e915dcfe3705111d2d4f9e3193d8"
+					},
+					{
+						"name": "libggml-cpu-ivybridge.so",
+						"sha256": "e668bcb790574ceb819e70e8e200a7022c3ab34eb7bbdeef29532ffbfbbed48a"
+					},
+					{
+						"name": "libggml-cpu-piledriver.so",
+						"sha256": "54b06c91eb8b915b28bb4d8502647db48ba70dad85d1425c15c57f0fa9f749ab"
+					},
+					{
+						"name": "libggml-cpu-sandybridge.so",
+						"sha256": "5c5a4fcba5c2635ff22d99022e5b62862142b320621b179cf33d235f2b6e62c3"
+					},
+					{
+						"name": "libggml-cpu-sapphirerapids.so",
+						"sha256": "37604fb8df5b50751f99b09d23549cfe77efc512527d3bf7eb3ff07465db6f06"
+					},
+					{
+						"name": "libggml-cpu-skylakex.so",
+						"sha256": "d0c9e442ff57eeb61e753fa990a4e21f053b744817cd76be8396d3b9eb6f67a4"
+					},
+					{
+						"name": "libggml-cpu-sse42.so",
+						"sha256": "6bece7bd519ddc86a792867badd23737435485cbf28a5e8dcbfcfd737ac50f1c"
+					},
+					{
+						"name": "libggml-cpu-x64.so",
+						"sha256": "bb0b773429822a14d9dfc4c522a2aadbb2e3990dbcc6cd2c241612331a2bcb53"
+					},
+					{
+						"name": "libggml-cpu-zen4.so",
+						"sha256": "a641dcbdfcee68ff9538869f88e6277ce06bafff581196c2ae9a5f66a8859157"
+					},
+					{
+						"name": "libggml-vulkan.so",
+						"sha256": "c41cde31f5145e2b0f926f14afdd29badb4fd001be11b4a981278b00f2eab072"
+					},
+					{
+						"name": "libggml.so",
+						"sha256": "33d3f90688fc5438b54c9e8068725879eb6a4fd0617d845e601b6f4524f79536"
+					},
+					{
+						"name": "libtranscribe.so",
+						"sha256": "3db83a5f0e13455a3523d21933c985b3d6b4984ec4def9f2f8138d4620ffbfcf"
+					}
+				]
+			},
+			{
+				"target": "aarch64-unknown-linux-gnu",
+				"archive": {
+					"url": "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/transcribe-native-0.6.0-linux-aarch64-cpu-vulkan.tar.gz",
+					"bytes": 18271700,
+					"sha256": "22f68478b923c78cb3a9bd2e7a014dc3f978397db81cffc379d47c53299184f4"
+				},
+				"libraries": [
+					{
+						"name": "libggml-base.so",
+						"sha256": "9917647b0307f2d2a0754cf045480fd375db7a55033cbaa2518fd8d30a01f94b"
+					},
+					{
+						"name": "libggml-cpu-armv8.0_1.so",
+						"sha256": "d8006e001a85437e2aacaa132fa1fbe7fe5d593d5fce9be9adf5bc4317108ed0"
+					},
+					{
+						"name": "libggml-cpu-armv8.2_1.so",
+						"sha256": "cd8028167818e07f7339207411b7519eb869dc7353f655c5864085505daeb184"
+					},
+					{
+						"name": "libggml-cpu-armv8.2_2.so",
+						"sha256": "289a2433382a947b81c0d410cd91dfe903a2ba7ddfc5987621faa6f57199e4e8"
+					},
+					{
+						"name": "libggml-cpu-armv8.2_3.so",
+						"sha256": "05fc01039ccb73cbea9f040b6868a9ef2bac05d9ee810ba711a7e3e4ae67cf1b"
+					},
+					{
+						"name": "libggml-cpu-armv8.6_1.so",
+						"sha256": "671a3ef2a088d3595f78ba2c5629fab30052bc84f6d8b1bdb1f09fc4db0e1236"
+					},
+					{
+						"name": "libggml-cpu-armv8.6_2.so",
+						"sha256": "0c381e7fef95133349c928f1b22efe5915a9ce168f3fbfcba0e68f161252c65e"
+					},
+					{
+						"name": "libggml-cpu-armv9.2_1.so",
+						"sha256": "95efd3d79dcfb32fb585788a48948c30afa094386fa4a32a180aac55d7e26cd7"
+					},
+					{
+						"name": "libggml-cpu-armv9.2_2.so",
+						"sha256": "6669af0a3150e8bc87336bdbf5768fdd1e21e40bcd70ed0798fd21f14e6e9096"
+					},
+					{
+						"name": "libggml-vulkan.so",
+						"sha256": "0b9d3c3d26daf4b0f73b1aea38a47e2d90af81d6c897f393d496c1fe22802476"
+					},
+					{
+						"name": "libggml.so",
+						"sha256": "0fc2eee5d550965d0cdb5cb22c1654b03da6dadb9abb5848a1c00c8a9174eabf"
+					},
+					{
+						"name": "libtranscribe.so",
+						"sha256": "4a1bcb4ccebdf974f2eabb4c506d6b644bd0c107bb8fbe1e9ae27f57144dc157"
+					}
+				]
+			},
+			{
+				"target": "x86_64-pc-windows-msvc",
+				"archive": {
+					"url": "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/transcribe-native-0.6.0-windows-x86_64-cpu-vulkan.tar.gz",
+					"bytes": 18044508,
+					"sha256": "d30604227513b5b6545544940806379b5d4e2349efd47265d4db6611cdab453f"
+				},
+				"libraries": [
+					{
+						"name": "ggml-base.dll",
+						"sha256": "1b654f23ed4e0a931966564eae842cbc592baa99ff186abf3c1f79faa472ba9c"
+					},
+					{
+						"name": "ggml-cpu-alderlake.dll",
+						"sha256": "7f403f19221aec401ac729d56b92a2e81ed349dc5cd85e155dd07b1fe5f7f269"
+					},
+					{
+						"name": "ggml-cpu-cannonlake.dll",
+						"sha256": "9213efa90456d00d7b638a19809ced43f1a0b3e2de76170a7483336e925e18d5"
+					},
+					{
+						"name": "ggml-cpu-cascadelake.dll",
+						"sha256": "fe92aafc4d3070afcb7e3880fafa746e8e2bbd309daddf27ae35e379b3feefc1"
+					},
+					{
+						"name": "ggml-cpu-haswell.dll",
+						"sha256": "45b56ae5547a86bb27ac4298fae6cb1a9444be6975fe99198192636b0ecd201e"
+					},
+					{
+						"name": "ggml-cpu-icelake.dll",
+						"sha256": "1c085e030e136b525521b595f98219a2704f9e93526b67de673016e2d40ae3ba"
+					},
+					{
+						"name": "ggml-cpu-sandybridge.dll",
+						"sha256": "5e9f9f9245db70a63aaf5fdfa7459ea66d46f7bb23083b871484e2fcdbe15858"
+					},
+					{
+						"name": "ggml-cpu-skylakex.dll",
+						"sha256": "f3742dd33d3546df7d54bf19202190dbf38d8269646bc0e840d7b655f5781cf8"
+					},
+					{
+						"name": "ggml-cpu-sse42.dll",
+						"sha256": "db4ff45b3fd9fa8b8f371760cdb98aed53a3141c77e7b53b1938239979061a81"
+					},
+					{
+						"name": "ggml-cpu-x64.dll",
+						"sha256": "c636957d6b10291e8af897e33328534d5ae39fef4abbf5629da22143aa8de3eb"
+					},
+					{
+						"name": "ggml-vulkan.dll",
+						"sha256": "fa8b8b13655cca70476c1792ad749aee3e2a60d2b376dea1c9979b2beeeefca2"
+					},
+					{
+						"name": "ggml.dll",
+						"sha256": "c2e0953c4ec01f71a0dfb991382d8c2d240a63ade24ec390d36dfb3319fe495a"
+					},
+					{
+						"name": "transcribe.dll",
+						"sha256": "5b6e946a852b995b1e2454c105bc418a5af30628e203d83e57ab4e6a55b852e7"
+					}
+				]
+			}
+		]
+	},
+	"voice": {
+		"url": "https://huggingface.co/handy-computer/silero-vad-v6.2-gguf/resolve/a9b2d61c20ae4ddf3644edb34969e8185a485448/silero-vad-v6.2-F32.gguf",
+		"bytes": 1241056,
+		"sha256": "0d871a800c420fdd5d1b17a3aea4296d1c39608f0ff4a9295eb76457eb1c88e6"
+	},
+	"models": [
+		{
+			"id": "parakeet-unified-en-0.6b",
+			"name": "Parakeet Unified EN 0.6B",
+			"maker": "NVIDIA",
+			"license": "NVIDIA Open Model License",
+			"license_url": "https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/",
+			"languages": [
+				"en"
+			],
+			"files": [
+				{
+					"url": "https://huggingface.co/handy-computer/parakeet-unified-en-0.6b-gguf/resolve/843b1b175ace04f5a89d379c79e2518c0d065b25/parakeet-unified-en-0.6b-Q8_0.gguf",
+					"bytes": 731357568,
+					"sha256": "4b50b6dd862bf6e346929aaf4f5eaacec003bfa3f56462d6c874b41ef2f38795",
+					"quant": "Q8_0"
+				},
+				{
+					"url": "https://huggingface.co/handy-computer/parakeet-unified-en-0.6b-gguf/resolve/843b1b175ace04f5a89d379c79e2518c0d065b25/parakeet-unified-en-0.6b-Q4_K_M.gguf",
+					"bytes": 477274496,
+					"sha256": "a8bf3de2b393bd14ead5a858c3748d5e3b07a20fdeabdd3b498fba4f463fa929",
+					"quant": "Q4_K_M"
+				},
+				{
+					"url": "https://huggingface.co/handy-computer/parakeet-unified-en-0.6b-gguf/resolve/843b1b175ace04f5a89d379c79e2518c0d065b25/parakeet-unified-en-0.6b-Q5_K_M.gguf",
+					"bytes": 540795264,
+					"sha256": "f9def6f9b4e83ab7d006df3e1b676dfa1f973a3b6da232a9c99fcaa66bcd2836",
+					"quant": "Q5_K_M"
+				},
+				{
+					"url": "https://huggingface.co/handy-computer/parakeet-unified-en-0.6b-gguf/resolve/843b1b175ace04f5a89d379c79e2518c0d065b25/parakeet-unified-en-0.6b-Q6_K.gguf",
+					"bytes": 602191232,
+					"sha256": "912c42ec3fd1afa31b7eda45684577feadf413249ca767fa912a89c4810e38d0",
+					"quant": "Q6_K"
+				},
+				{
+					"url": "https://huggingface.co/handy-computer/parakeet-unified-en-0.6b-gguf/resolve/843b1b175ace04f5a89d379c79e2518c0d065b25/parakeet-unified-en-0.6b-F16.gguf",
+					"bytes": 1239114240,
+					"sha256": "4a284b229bff9dc66aa00666fdcc2419c0f82a5adb5a36f7a48a4e0713c35492",
+					"quant": "F16"
+				},
+				{
+					"url": "https://huggingface.co/handy-computer/parakeet-unified-en-0.6b-gguf/resolve/843b1b175ace04f5a89d379c79e2518c0d065b25/parakeet-unified-en-0.6b-F32.gguf",
+					"bytes": 2473323520,
+					"sha256": "81d3a8c7676324a4dae977dac0f5900dc1468755fdf3b5369261bb759f17fdf3",
+					"quant": "F32"
+				}
+			]
+		},
+		{
+			"id": "nemotron-labs-unified-asr-0.6b",
+			"name": "Nemotron Labs Unified ASR 0.6B",
+			"maker": "NVIDIA",
+			"license": "OpenMDW 1.1",
+			"license_url": "https://openmdw.ai/license/1-1/",
+			"languages": [
+				"bg",
+				"hr",
+				"cs",
+				"da",
+				"nl",
+				"en",
+				"et",
+				"fi",
+				"fr",
+				"de",
+				"el",
+				"hu",
+				"it",
+				"lv",
+				"lt",
+				"mt",
+				"pl",
+				"pt",
+				"ro",
+				"sk",
+				"sl",
+				"es",
+				"sv",
+				"ru",
+				"uk"
+			],
+			"files": [
+				{
+					"url": "https://huggingface.co/handy-computer/nemotron-labs-unified-asr-0.6b-gguf/resolve/b4e9896606dea32ab54d35ad8751e54864fb1af2/nemotron-labs-unified-asr-0.6b-Q8_0.gguf",
+					"bytes": 740361088,
+					"sha256": "53af479a0b724cf53a4c60931bac1808f5cee6d3c0fe52bbd29a310ad8fd662c",
+					"quant": "Q8_0"
+				},
+				{
+					"url": "https://huggingface.co/handy-computer/nemotron-labs-unified-asr-0.6b-gguf/resolve/b4e9896606dea32ab54d35ad8751e54864fb1af2/nemotron-labs-unified-asr-0.6b-Q4_K_M.gguf",
+					"bytes": 485229440,
+					"sha256": "60135c7fea8cfcce6df60da3edfc2de7cd372238b6dc32f8308d1e1b78eb3e21",
+					"quant": "Q4_K_M"
+				},
+				{
+					"url": "https://huggingface.co/handy-computer/nemotron-labs-unified-asr-0.6b-gguf/resolve/b4e9896606dea32ab54d35ad8751e54864fb1af2/nemotron-labs-unified-asr-0.6b-Q5_K_M.gguf",
+					"bytes": 549012352,
+					"sha256": "d2c12832ead59a37f4702cc36fdbbc748b44aa7dba6c6fd41899d2675068c409",
+					"quant": "Q5_K_M"
+				},
+				{
+					"url": "https://huggingface.co/handy-computer/nemotron-labs-unified-asr-0.6b-gguf/resolve/b4e9896606dea32ab54d35ad8751e54864fb1af2/nemotron-labs-unified-asr-0.6b-Q6_K.gguf",
+					"bytes": 610686848,
+					"sha256": "66a69231e2eb2f420a1749b9eaa52b26bb5376e3fd0c15c00e6508de42df581d",
+					"quant": "Q6_K"
+				},
+				{
+					"url": "https://huggingface.co/handy-computer/nemotron-labs-unified-asr-0.6b-gguf/resolve/b4e9896606dea32ab54d35ad8751e54864fb1af2/nemotron-labs-unified-asr-0.6b-F16.gguf",
+					"bytes": 1255980928,
+					"sha256": "f6db5a525812823401d369654c83d0842527932ee384c24161b8d4ad99c94c8b",
+					"quant": "F16"
+				},
+				{
+					"url": "https://huggingface.co/handy-computer/nemotron-labs-unified-asr-0.6b-gguf/resolve/b4e9896606dea32ab54d35ad8751e54864fb1af2/nemotron-labs-unified-asr-0.6b-F32.gguf",
+					"bytes": 2506964864,
+					"sha256": "994283d557f12a6e792ec2131109ae3b883a3207066c037a75aa8619087d4f42",
+					"quant": "F32"
+				}
+			]
+		}
+	]
+}
