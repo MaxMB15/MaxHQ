@@ -7,6 +7,8 @@
 
 import type { DockviewApi, DockviewGroupPanel, IDockviewPanel } from "dockview-react";
 
+import { hasRoom } from "./room";
+
 /** A way to move focus from one group to the next. */
 export type FocusDirection = "left" | "right" | "up" | "down";
 
@@ -112,7 +114,10 @@ export const showTab = (api: DockviewApi, place: number): boolean => {
 export const canSplit = (group: DockviewGroupPanel): boolean =>
 	group.api.location.type !== "floating" && group.panels.length > 1;
 
-/** Moves a group's visible tab, or `panel`, to a new group beside it. */
+/**
+ * Moves a group's visible tab, or `panel`, to a new group beside it, when
+ * that leaves every pane enough room.
+ */
 export const splitGroup = (
 	api: DockviewApi,
 	group: DockviewGroupPanel | undefined,
@@ -120,10 +125,25 @@ export const splitGroup = (
 	panel: IDockviewPanel | undefined = group?.activePanel
 ): boolean => {
 	if (!group || !panel || !canSplit(group)) return false;
-	if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
+	const maximized = api.hasMaximizedGroup();
+	if (maximized) api.exitMaximizedGroup();
+	if (!hasRoom(api, group, direction)) {
+		if (maximized) group.api.maximize();
+		return false;
+	}
 	const beside = api.addGroup({ referenceGroup: group, direction });
 	panel.api.moveTo({ group: beside });
 	return true;
+};
+
+/**
+ * Puts a floating group back at the right of the grid, or its tabs with the
+ * first group there when another pane has no room.
+ */
+export const dockGroup = (api: DockviewApi, group: DockviewGroupPanel): void => {
+	const home = api.groups.find((one) => one.api.location.type === "grid");
+	if (home && !hasRoom(api, null, "right")) group.api.moveTo({ group: home });
+	else group.api.moveTo({ position: "right" });
 };
 
 /** Maximizes a docked group, or restores it when it already is. */

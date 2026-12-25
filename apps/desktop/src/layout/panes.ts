@@ -13,7 +13,7 @@
 
 import { t } from "@maxhq/shared/i18n";
 
-import type { AddPanelPositionOptions, DockviewApi } from "dockview-react";
+import type { AddPanelPositionOptions, DockviewApi, DockviewGroupPanel } from "dockview-react";
 
 import type { Services } from "@/app/services";
 import type { AgentId, NoteId, ProjectId, RunKey, TerminalId } from "@maxhq/shared/bindings";
@@ -30,6 +30,7 @@ import { keepVisualPage, visualPage } from "@/visuals/tab-pages";
 import { type ClosedPane, watchClosing } from "./closed";
 import { focusPane } from "./commands";
 import { type PaneParams, paneId, paneParams } from "./pane-id";
+import { hasRoom, splitOf } from "./room";
 import { clearLayout, loadLayout, saveLayout } from "./storage";
 
 /** The component every agent pane and its tab render with. */
@@ -119,13 +120,17 @@ export type Panes = {
 
 // Where a new pane goes: a tab in the focused group, or a new group to its
 // right. A floating group takes no neighbors, so a split from one lands at
-// the right of the grid instead.
+// the right of the grid instead. Without room for another pane it's a tab.
 const placeFor = (api: DockviewApi, split: boolean): AddPanelPositionOptions | undefined => {
 	const group = api.activeGroup;
 	if (!group) return undefined;
 	if (!split) return { referenceGroup: group, direction: "within" };
-	if (group.api.location.type === "floating") return { direction: "right" };
-	return { referenceGroup: group, direction: "right" };
+	const beside = group.api.location.type === "floating" ? null : group;
+	if (!hasRoom(api, beside, "right")) {
+		const home = beside ?? api.groups.find((one) => one.api.location.type === "grid");
+		return home && { referenceGroup: home, direction: "within" };
+	}
+	return beside ? { referenceGroup: beside, direction: "right" } : { direction: "right" };
 };
 
 const paneFor = (params: PaneParams, title: string) => ({
@@ -157,16 +162,20 @@ const DIRECTION = {
 
 // Puts a pane where it was dropped: a tab in the middle of a group, or a
 // new group at one of its sides or along a side of the grid. The middle of
-// a grid with no groups takes a group too. A pane that's already open moves
-// there, unless it's alone in the group it lands beside, which leaves
-// nothing to move.
+// a grid with no groups takes a group too. A side without room for another
+// pane takes a tab. A pane that's already open moves there, unless it's alone
+// in the group it lands beside, which leaves nothing to move.
 const drop = (api: DockviewApi, params: PaneParams, title: string, spot: DropSpot): void => {
-	const { side } = spot;
 	const group = spot.group === null ? null : api.groups.find((g) => g.id === spot.group);
 	if (group === undefined) return show(api, params, title, {});
-	if (side !== "center" && api.hasMaximizedGroup()) api.exitMaximizedGroup();
-	const along = side === "center" ? "right" : DIRECTION[side];
+	const splits = splitOf(spot.side);
+	if (splits && api.hasMaximizedGroup()) api.exitMaximizedGroup();
 	const existing = api.getPanel(paneId(params));
+	const alone = existing?.group.panels.length === 1 ? existing.group : undefined;
+	const fits = !splits || hasRoom(api, group, splits, alone);
+	if (!fits && !group) return show(api, params, title, {});
+	const side = fits ? spot.side : "center";
+	const along = side === "center" ? "right" : DIRECTION[side];
 	if (!existing) {
 		api.addPanel({
 			...paneFor(params, title),
@@ -226,6 +235,14 @@ const putBack = (
 	} else if (pane.beside && beside !== undefined) {
 		const { side, size } = pane.beside;
 		const across = side === "left" || side === "right";
+		const next = beside ? (api.getGroup(beside) as DockviewGroupPanel | undefined) : null;
+		if (next !== undefined && !hasRoom(api, next, across ? "right" : "below"))
+			return void api.addPanel({
+				...options,
+				position: next
+					? { referenceGroup: next, direction: "within" }
+					: placeFor(api, false),
+			});
 		api.addPanel({
 			...options,
 			position: beside ? { referenceGroup: beside, direction: side } : { direction: side },

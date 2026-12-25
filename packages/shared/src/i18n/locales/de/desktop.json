@@ -1101,6 +1101,8 @@
 	"Split": "Teilen",
 	"Split down": "Nach unten teilen",
 	"Split pane": "Bereich teilen",
+	"No room for another pane here.": "Hier passt kein weiterer Bereich hin.",
+	"No room": "Kein Platz",
 	"Split right": "Nach rechts teilen",
 	"Start": "Starten",
 	"Start at boot": "Beim Booten starten",

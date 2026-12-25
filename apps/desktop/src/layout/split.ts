@@ -8,11 +8,15 @@
 import { openAgent } from "@/app/open-agent";
 import type { Services } from "@/app/services";
 import { loadRecent } from "@/palette/recent";
+import { noticesOf } from "@/sidebar/notices";
 import type { AgentId } from "@maxhq/shared/bindings";
+import { t } from "@maxhq/shared/i18n";
+import { showFailure } from "@maxhq/shared/ui/inbox-notice";
 
 import { canSplit, type SplitDirection, splitGroup } from "./commands";
 import { paneId } from "./pane-id";
 import { panesOf } from "./panes";
+import { hasRoom } from "./room";
 
 /** The agent you opened last that has no pane now. */
 const lastClosed = (services: Services): AgentId | undefined => {
@@ -23,20 +27,32 @@ const lastClosed = (services: Services): AgentId | undefined => {
 	);
 };
 
-/** Whether `splitPane` has anything to split off or put beside. */
-export const canSplitPane = (services: Services): boolean => {
-	const group = panesOf(services).api()?.activeGroup;
-	if (!group || group.api.location.type === "floating") return false;
-	return canSplit(group) || lastClosed(services) !== undefined;
+/** Whether `splitPane` has anything to split off or put beside, and the room for it. */
+export const canSplitPane = (services: Services, direction: SplitDirection): boolean => {
+	const api = panesOf(services).api();
+	const group = api?.activeGroup;
+	if (!api || !group || group.api.location.type === "floating") return false;
+	return (
+		(canSplit(group) || lastClosed(services) !== undefined) && hasRoom(api, group, direction)
+	);
 };
 
-/** Splits the focused group and returns whether there was anything to do. */
+/**
+ * Splits the focused group and returns whether there was anything to do.
+ * With no room for another pane it says so under the sidebar's list.
+ */
 export const splitPane = (services: Services, direction: SplitDirection): boolean => {
 	const api = panesOf(services).api();
 	const group = api?.activeGroup;
-	if (!api || !group || !canSplitPane(services)) return false;
-	if (splitGroup(api, group, direction)) return true;
+	if (!api || !group || group.api.location.type === "floating") return false;
+	const closed = canSplit(group) ? undefined : lastClosed(services);
+	if (!canSplit(group) && closed === undefined) return false;
+	if (closed === undefined && splitGroup(api, group, direction)) return true;
+	if (closed === undefined || !hasRoom(api, group, direction)) {
+		showFailure(noticesOf(services), t("No room for another pane here."));
+		return false;
+	}
 	const side = direction === "right" ? "right" : "bottom";
-	openAgent(services, lastClosed(services)!, { at: { group: group.id, side } });
+	openAgent(services, closed, { at: { group: group.id, side } });
 	return true;
 };

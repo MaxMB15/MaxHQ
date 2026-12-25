@@ -161,7 +161,7 @@ const paneCommands = (services: Services): Entry[] => {
 		if (moved) focusActivePane(services);
 	};
 	return [
-		...(group && canSplitPane(services)
+		...(group && canSplitPane(services, "right")
 			? [
 					command(
 						"split-right",
@@ -169,6 +169,10 @@ const paneCommands = (services: Services): Entry[] => {
 						() => then(splitPane(services, "right")),
 						{ hint: keyHint(SHORTCUTS.splitRight) }
 					),
+				]
+			: []),
+		...(group && canSplitPane(services, "below")
+			? [
 					command(
 						"split-down",
 						t("Split down"),

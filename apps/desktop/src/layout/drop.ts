@@ -13,6 +13,7 @@ import type { DockviewApi, DockviewGroupPanel } from "dockview-react";
 
 import { shownRect } from "./commands";
 import type { DropSide, DropSpot } from "./panes";
+import { hasRoom, splitOf } from "./room";
 
 /** A box on screen. */
 export type Box = {
@@ -111,10 +112,14 @@ export const targetAt = (
 	const docked = shown.filter(({ group }) => group.api.location.type === "grid");
 	if (docked.length === 0) return { spot: { group: null, side: "center" }, box: area };
 	const edge = gridSide(area, x, y);
-	if (edge) return { spot: { group: null, side: edge }, box: part(area, edge, GRID_BAND) };
+	if (edge && hasRoom(api, null, splitOf(edge)!))
+		return { spot: { group: null, side: edge }, box: part(area, edge, GRID_BAND) };
 	const hit = docked.find(({ box }) => inside(box, x, y));
 	if (!hit) return null;
 	const content = contentOf(hit.group, hit.box);
-	const side = inside(content, x, y) ? sideAt(content, x, y) : "center";
+	const near = inside(content, x, y) ? sideAt(content, x, y) : "center";
+	const splits = splitOf(near);
+	// A side without room for another pane takes a tab, as the middle does.
+	const side = splits && !hasRoom(api, hit.group, splits) ? "center" : near;
 	return { spot: { group: hit.group.id, side }, box: part(content, side) };
 };

@@ -1096,6 +1096,8 @@
 	"Split": "Dividir",
 	"Split down": "Dividir abajo",
 	"Split pane": "Dividir panel",
+	"No room for another pane here.": "Aquí no cabe otro panel.",
+	"No room": "Sin espacio",
 	"Split right": "Dividir a la derecha",
 	"Start": "Iniciar",
 	"Start at boot": "Iniciar al arrancar",
