@@ -910,7 +910,7 @@
 	"Review": "Revue",
 	"Review dismissed": "Revue annulée",
 	"Add all to message": "Tout ajouter au message",
-	"Goes in your message to {{agent}}": "Va dans ton message à {{agent}}",
+	"Goes in your message to {{agent}}": "S'ajoute à votre message à {{agent}}",
 	"Ask the agent to commit": "Demander à l'agent de faire le commit",
 	"Ask the agent to push": "Demander à l'agent de pousser",
 	"Sign in to {{forge}}": "Se connecter à {{forge}}",
@@ -1765,9 +1765,9 @@
 	"Make the interface smaller": "Réduire l'interface",
 	"Put the interface back to its usual size": "Rendre à l'interface sa taille habituelle",
 	"Go to the header, the sidebar or the main area, or back with Shift": "Aller à l'en-tête, à la barre latérale ou à la zone principale, ou revenir avec Maj",
-	"Go round the agents you opened last while you hold it, or back with Shift": "Parcourir les agents ouverts en dernier tant que vous la maintenez, ou revenir avec Maj",
-	"Any file in its folder, by name.": "N’importe quel fichier de son dossier, par son nom.",
-	"Commit its changes": "Valider ses modifications",
+	"Go through the agents you opened last while you hold it, or back with Shift": "Parcourir les agents ouverts en dernier tant que vous la maintenez, ou revenir avec Maj",
+	"Any file in its folder, by name.": "N'importe quel fichier de son dossier, par son nom.",
+	"Commit its changes": "Faire un commit de ses modifications",
 	"Pick the files and write the message.": "Choisissez les fichiers et rédigez le message.",
 	"Push its branch and write the title and text.": "Poussez sa branche et rédigez le titre et le texte.",
 	"Diff": "Diff",
@@ -1785,7 +1785,7 @@
 	"Gives it a name of your own.": "Lui donne le nom de votre choix.",
 	"Which agents and devices it reaches, and what it may do there.": "Les agents et appareils qu'il atteint, et ce qu'il peut y faire.",
 	"Its folder, branch or ID.": "Son dossier, sa branche ou son ID.",
-	"Moves it to Settled, out of the way.": "Le range dans Classé, hors du passage.",
+	"Moves it to Settled, out of the way.": "Le range dans Classé, à l'écart.",
 	"Brings it back now.": "Le fait revenir maintenant.",
 	"Hides it until a time you pick.": "Le masque jusqu'au moment de votre choix.",
 	"Keeps it at the top of the sidebar.": "Le garde en haut de la barre latérale.",
@@ -1793,5 +1793,6 @@
 	"Couldn't copy it.": "La copie a échoué.",
 	"Suggest a reply here when an agent asks something? The model is part of macOS: no download, and nothing leaves this Mac.": "Suggérer une réponse ici quand un agent pose une question ? Le modèle fait partie de macOS : aucun téléchargement, et rien ne quitte ce Mac.",
 	"Turn on": "Activer",
-	"Suggested reply: {{text}}. Press Tab to use it.": "Réponse suggérée : {{text}}. Appuyez sur Tab pour l'utiliser."
+	"Suggested reply: {{text}}. Press Tab to use it.": "Réponse suggérée : {{text}}. Appuyez sur Tab pour l'utiliser.",
+	"{{countText}} runs waiting for your review_many": "{{countText}} exécutions qui attendent votre examen"
 }

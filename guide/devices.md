@@ -87,25 +87,26 @@ Click a device under Devices to open its page. It reads from the top:
 
 - The header, with how MaxHQ reaches it, Try now, Settings and Copy SSH command. Settings opens the device's tab in Settings, where its settings cards are.
 - Where the connection stops: the connection checks.
+- Agents here, or Agents last seen here while it's offline, settled ones included.
 - Load: CPU over the last hour and the busiest processes.
-- Setup: what the last host check found, with a fix for each item.
 - Workspaces on the device, with New workspace and Copy to another device….
 - Moves into MaxHQ, for older containers MaxHQ didn't make.
-- Agent CLIs, Tools and ACP registry: what's installed, with versions and updates.
+- Agent CLIs, Tools and ACP registry: what's installed, with versions and updates. ACP agents comes after them.
+- Setup: what the last host check found, with a fix for each item.
 - Leases: the test machines agents there hold now.
-- Routes.
-- ACP agents, then Device links.
+- Routes, then Device links.
 - Identity, then Restart. On a Mac, When maxd starts comes next. The page of the computer the app runs on also has Start maxd and Uninstall maxd here. Every other device's page has Remove device instead.
-- Agents here, or Agents last seen here while it's offline, settled ones included.
 
 A section that needs the device says "Connect to" it while it's offline.
+
+To give the device another name, click the pencil beside its name. Right-click it in the sidebar for Try now, Device settings…, Copy SSH command, Rename, Restart maxd and Remove device….
 
 ## Find where a connection stops
 
 <!-- id: devices/connection-checks -->
 <!-- covers: view/device -->
 
-The connection checks on a device's page, under Where the connection stops, show where the connection stops. Each check runs only if the one above passed.
+The connection checks on a device's page, under Where the connection stops, show where the connection stops. Each check runs only if the one above passed. While they all pass, the section is called Connection and says "Connected, all checks passed". Click Show checks to see them.
 
 1. Open the device's page from Devices in the sidebar.
 2. Read the checks from the top. Each one reads Passed, Failed or Not run.
@@ -115,6 +116,8 @@ The connection checks on a device's page, under Where the connection stops, show
 The first check, This Mac's network, says whether your computer is online. While a try runs after one that failed, its row says why the last try failed, such as "Last try: auth failed."
 
 A device you reach only through Tailscale needs Tailscale on your computer. The sidebar marks those devices. Add a route under Routes to reach one without it.
+
+In Settings, a device that doesn't answer says so at the top, with when it last answered, Show device and Try now. Its cards show its last settings, and you can change them once it's back.
 
 ## Fix a device's setup
 
@@ -181,7 +184,7 @@ Routes lists the SSH hosts MaxHQ tries for a device. MaxHQ tries them from the t
 1. Open the device's page and find Routes.
 2. Type an SSH host under Add route, as user@host the way ssh takes it, such as devbox.example.com.
 3. Use Up and Down to change the order. The top one reads Tried first.
-4. Click Remove to drop one.
+4. Click Remove to drop one. MaxHQ asks first.
 
 Each change applies the next time MaxHQ connects. A route that works on one network, such as a LAN address at home, can sit above a name that works everywhere.
 
@@ -244,7 +247,7 @@ Tailscale is optional. Every feature works over plain SSH, and Tailscale only ad
 
 Each device's settings are on its tab in Settings, under Devices and phones. Open it from Settings on the device's page, or pick the device's tab there. The New agents card sets the mode and effort new agents there start with. By default that's Auto on a Mac and Full access on Windows and Linux. A Windows device's card notes that its agents run without a sandbox. See [Permissions](permissions.md).
 
-- Default mode: new agents here start in this mode unless you pick another. Running agents keep theirs.
+- Default mode: new agents here start in this mode unless you pick another. Running agents keep theirs. Full access asks first, since new agents there then never ask you anything.
 - Claude Code effort and Codex effort: the Effort level new agents start at, on a slider over the levels the device's logins list. Until you pick one, each agent starts at its model's own level.
 - Claude Code compacts at and Codex compacts at: where agents here compact their conversation: Model's own, the default, leaves it to the model, which compacts as the window fills, or pick a smaller point from 100k to 500k, or Custom… to type one from 100k to 10M. Every message sends the whole context again, so compacting sooner sends less. An agent's own Compact at, in its menu, wins over this.
 
