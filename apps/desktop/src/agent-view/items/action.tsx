@@ -535,7 +535,7 @@ const LiveAction = ({ item }: { item: ActionItem }) => {
 						type="button"
 						disabled={busy}
 						onClick={() => change(BACK)}
-						className="cursor-pointer rounded-[4px] font-medium text-prompt-action-text outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+						className="hit cursor-pointer rounded-[4px] font-medium text-prompt-action-text outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
 					>
 						{ACTION_CARD_WORDS.bringBack}
 					</button>
@@ -695,7 +695,7 @@ const EndedAction = ({ item, end }: { item: ActionItem; end: ActionEnd }) => {
 							type="button"
 							disabled={state.state === "sending"}
 							onClick={() => submit(doneAnswer())}
-							className="cursor-pointer rounded-[4px] font-medium text-prompt-action-text outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+							className="hit cursor-pointer rounded-[4px] font-medium text-prompt-action-text outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
 						>
 							{ACTION_CARD_WORDS.doneAnyway}
 						</button>

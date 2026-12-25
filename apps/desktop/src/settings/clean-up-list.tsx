@@ -7,9 +7,10 @@
 // names every file that would go for good. The first time it also offers to
 // let what's certain go by itself.
 
-import { Dialog } from "@base-ui/react/dialog";
 import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogHeader } from "@/components/ui/dialog";
 import { useServices } from "@/app/services";
 import { requestConfirm } from "@/components/confirm";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -37,7 +38,7 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { formatAgo, plural } from "@maxhq/shared/status/format";
 
-import { DANGER, Part, PRIMARY, Row, SECONDARY } from "./controls";
+import { Part, Row } from "./controls";
 
 type Act = (call: CleanUpCall) => void;
 
@@ -80,18 +81,14 @@ const WorktreeRow = ({
 				<p>{one.kept ? t("You keep it") : worktreeFacts(one, now)}</p>
 			</div>
 			{one.clear_builds ? (
-				<button
-					type="button"
-					className={SECONDARY}
+				<Button
 					disabled={busy}
 					onClick={() => act({ kind: "clear_builds", paths: [one.path] })}
 				>
 					{t("Clear build folders")}
-				</button>
+				</Button>
 			) : null}
-			<button
-				type="button"
-				className={SECONDARY}
+			<Button
 				disabled={busy}
 				aria-label={
 					one.kept ? t("Stop keeping {{name}}", { name }) : t("Keep {{name}}", { name })
@@ -99,7 +96,7 @@ const WorktreeRow = ({
 				onClick={() => act({ kind: "keep", path: one.path, keep: !one.kept })}
 			>
 				{one.kept ? t("Stop keeping") : t("Keep")}
-			</button>
+			</Button>
 		</li>
 	);
 };
@@ -115,15 +112,13 @@ const Removed = ({ list, busy, act }: { list: Found; busy: boolean; act: Act }) 
 				const name = one.path ? nameOf(one.path) : (one.branch ?? one.commit.slice(0, 8));
 				return (
 					<Row key={one.id} title={name} sub={removedText(one, now)}>
-						<button
-							type="button"
-							className={SECONDARY}
+						<Button
 							disabled={busy}
 							aria-label={t("Bring back {{name}}", { name })}
 							onClick={() => act({ kind: "bring_back", id: one.id })}
 						>
 							{t("Bring back")}
-						</button>
+						</Button>
 					</Row>
 				);
 			})}
@@ -161,15 +156,13 @@ const Branches = ({ list, busy, act }: { list: Found; busy: boolean; act: Act })
 				};
 				return (
 					<Row key={repo} title={name} sub={count}>
-						<button
-							type="button"
-							className={SECONDARY}
+						<Button
 							disabled={busy}
 							aria-label={t("Delete the merged branches of {{name}}", { name })}
 							onClick={() => void ask()}
 						>
 							{t("Delete…")}
-						</button>
+						</Button>
 					</Row>
 				);
 			})}
@@ -216,14 +209,9 @@ const Body = ({ list, look, shown }: { list: Found; look: CleanUpLook; shown: Cl
 						? null
 						: ` · ${t("{{size}} free", { size: formatSize(list.free) })}`}
 				</p>
-				<button
-					type="button"
-					className={SECONDARY}
-					disabled={busy}
-					onClick={() => act({ kind: "look_again" })}
-				>
+				<Button disabled={busy} onClick={() => act({ kind: "look_again" })}>
 					{t("Look again")}
-				</button>
+				</Button>
 			</div>
 			{look.error ? (
 				<p role="alert" className="selectable px-4 pb-3 text-xs text-status-error-text">
@@ -237,14 +225,9 @@ const Body = ({ list, look, shown }: { list: Found; look: CleanUpLook; shown: Cl
 							"Nothing goes by itself yet. Check the list, keep what you want to keep, then let finished worktrees go by themselves."
 						)}
 					</p>
-					<button
-						type="button"
-						className={PRIMARY}
-						disabled={busy}
-						onClick={() => void confirm()}
-					>
+					<Button tone="primary" disabled={busy} onClick={() => void confirm()}>
 						{t("Turn on…")}
-					</button>
+					</Button>
 				</div>
 			) : null}
 			<div className="min-h-0 flex-1 overflow-y-auto">
@@ -290,15 +273,14 @@ const Body = ({ list, look, shown }: { list: Found; look: CleanUpLook; shown: Cl
 				<span className="mr-auto text-xs text-muted-foreground">
 					{ticked.length > 0 ? sumText(ticked) : t("Nothing ticked")}
 				</span>
-				<Dialog.Close className={SECONDARY}>{t("Done")}</Dialog.Close>
-				<button
-					type="button"
-					className={DANGER}
+				<DialogClose>{t("Done")}</DialogClose>
+				<Button
+					tone="danger"
 					disabled={busy || ticked.length === 0}
 					onClick={() => void remove()}
 				>
 					{t("Remove…")}
-				</button>
+				</Button>
 			</footer>
 		</>
 	);
@@ -321,23 +303,21 @@ export const CleanUpList = ({
 }) => {
 	const { t } = useI18n();
 	return (
-		<Dialog.Root open={open} onOpenChange={onOpenChange}>
-			<Dialog.Portal>
-				<Dialog.Backdrop className="fixed inset-0 z-[120] bg-scrim transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-				<Dialog.Popup className="fixed top-[8vh] left-1/2 z-[121] flex max-h-[84vh] w-[min(720px,calc(100vw-32px))] -translate-x-1/2 flex-col rounded-xl border border-input bg-card shadow-popup outline-none">
-					<header className="px-4 pt-4 pb-2">
-						<Dialog.Title className="text-[15px] font-[650] text-foreground-strong">
-							{t("Finished work on {{name}}", { name })}
-						</Dialog.Title>
-						<Dialog.Description className="text-[12.5px] text-muted-foreground">
-							{t(
-								"The git worktrees of the repositories you use there, whoever made them. Removing one leaves its branch."
-							)}
-						</Dialog.Description>
-					</header>
-					{look.list ? <Body list={look.list} look={look} shown={shown} /> : null}
-				</Dialog.Popup>
-			</Dialog.Portal>
-		</Dialog.Root>
+		<Dialog
+			size="xl"
+			open={open}
+			onOpenChange={onOpenChange}
+			className="flex flex-col overflow-hidden p-0"
+		>
+			<div className="px-4 pt-4 pb-2">
+				<DialogHeader
+					title={t("Finished work on {{name}}", { name })}
+					description={t(
+						"The git worktrees of the repositories you use there, whoever made them. Removing one leaves its branch."
+					)}
+				/>
+			</div>
+			{look.list ? <Body list={look.list} look={look} shown={shown} /> : null}
+		</Dialog>
 	);
 };

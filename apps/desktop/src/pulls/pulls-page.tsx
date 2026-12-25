@@ -8,10 +8,10 @@
 
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
-import { Tabs } from "@base-ui/react/tabs";
 import { ArrowLeft, ArrowUpDown } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import { Button, CHIP_LOOK } from "@/components/ui/button";
 import { openAgent } from "@/app/open-agent";
 import { useServices, useSteadyView, useUi, useView } from "@/app/services";
 import { CutText } from "@/components/ui/cut-text";
@@ -23,8 +23,8 @@ import {
 	MenuRadioItem,
 	MenuTrigger,
 } from "@/components/ui/menu";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
-import { SECONDARY } from "@/settings/controls";
 import type { ProjectId, PullListState, PullSummary } from "@maxhq/shared/bindings";
 import { projectForge } from "@maxhq/shared/forge/sign-ins";
 import { forgeTerms } from "@maxhq/shared/forge/terms";
@@ -37,9 +37,6 @@ import { shownPullOf } from "@maxhq/shared/ui/store";
 
 import { ChecksMark, PullSize, PullStateBadge, ReviewMark, UnknownChecksBanner } from "./look";
 import { usePulls } from "./queries";
-
-const TAB =
-	"h-[28px] rounded-[6px] px-2.5 text-[12.5px] text-secondary-foreground hover:bg-secondary data-active:bg-selected data-active:text-foreground";
 
 const Line = ({ children, error }: { children: string; error?: boolean }) => {
 	useI18n();
@@ -55,10 +52,6 @@ const Line = ({ children, error }: { children: string; error?: boolean }) => {
 		</p>
 	);
 };
-
-/** An agent a row names, or how many more there are. */
-const TAG =
-	"h-[22px] min-w-0 rounded-[5px] bg-secondary px-1.5 text-[11px] text-secondary-foreground hover:bg-accent hover:text-foreground";
 
 // Each row lays its cells on the list's own columns, so checks, reviews and
 // sizes line up whatever a title or an agent's name takes. A narrow list
@@ -122,7 +115,7 @@ const PullRow = ({ row, project }: { row: PullSummary; project: ProjectId }) => 
 					<button
 						type="button"
 						onClick={() => openAgent(services, agent.id)}
-						className={TAG}
+						className={cn(CHIP_LOOK, "min-w-0 shrink px-[5px]")}
 					>
 						<CutText text={agent.title} />
 					</button>
@@ -131,7 +124,7 @@ const PullRow = ({ row, project }: { row: PullSummary; project: ProjectId }) => 
 					<Menu>
 						<MenuTrigger
 							aria-label={plural(others.length, "agent")}
-							className={cn(TAG, "shrink-0 tabular-nums data-popup-open:bg-accent")}
+							className={cn(CHIP_LOOK, "px-[5px] tabular-nums")}
 						>
 							+{formatNumber(others.length)}
 						</MenuTrigger>
@@ -237,11 +230,15 @@ const SortMenu = ({ sort, onSort }: { sort: PullSort; onSort: (sort: PullSort) =
 	const label = SORT_OPTIONS.find((option) => option.value === sort)?.label ?? "";
 	return (
 		<Menu>
-			<MenuTrigger aria-label={t("Sort: {{label}}", { label: label })} className={SECONDARY}>
-				<ArrowUpDown aria-hidden size={13} />
-				{label}
-			</MenuTrigger>
-			<MenuPopup width="sm" align="end" sideOffset={4}>
+			<MenuTrigger
+				render={
+					<Button aria-label={t("Sort: {{label}}", { label: label })}>
+						<ArrowUpDown aria-hidden size={13} />
+						{label}
+					</Button>
+				}
+			/>
+			<MenuPopup align="end" width="sm">
 				<MenuRadioGroup value={sort} onValueChange={(value: PullSort) => onSort(value)}>
 					{SORT_OPTIONS.map((option) => (
 						<MenuRadioItem
@@ -268,18 +265,13 @@ export const PullsPage = ({ project }: { project: ProjectId }) => {
 	const closePulls = useUi((s) => s.closePulls);
 	const [sort, setSort] = useState<PullSort>("ready");
 	return (
-		<Tabs.Root defaultValue="open" className="flex h-full flex-col">
+		<Tabs defaultValue="open" className="flex h-full flex-col">
 			<header className="flex flex-col gap-3 border-b border-sidebar-border px-5 pt-4 pb-3">
 				<div className="flex items-center gap-3">
-					<button
-						type="button"
-						onClick={closePulls}
-						className={SECONDARY}
-						title={t("Back to the agents")}
-					>
+					<Button onClick={closePulls} title={t("Back to the agents")}>
 						<ArrowLeft aria-hidden size={13} />
 						{t("Back")}
-					</button>
+					</Button>
 					<div className="min-w-0 flex-1">
 						<p className="truncate text-[11.5px] text-muted-foreground">{name}</p>
 						<h1 className="text-[15px] font-[650] text-foreground-strong">
@@ -288,26 +280,22 @@ export const PullsPage = ({ project }: { project: ProjectId }) => {
 					</div>
 				</div>
 				{/* As wide as the list, whose rows reach 4px past the header at each side. */}
-				<div className="flex max-w-[1092px] items-center gap-2">
-					<Tabs.List className="flex flex-1 gap-1">
-						<Tabs.Tab value="open" className={TAB}>
-							{t("Open")}
-						</Tabs.Tab>
-						<Tabs.Tab value="closed" className={TAB}>
-							{t("Closed")}
-						</Tabs.Tab>
-					</Tabs.List>
+				<div className="flex max-w-[1092px] items-center justify-between gap-2">
+					<TabsList>
+						<TabsTab value="open">{t("Open")}</TabsTab>
+						<TabsTab value="closed">{t("Closed")}</TabsTab>
+					</TabsList>
 					<SortMenu sort={sort} onSort={setSort} />
 				</div>
 			</header>
 			<div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-				<Tabs.Panel value="open">
+				<TabsPanel value="open">
 					<PullList project={project} state="open" sort={sort} />
-				</Tabs.Panel>
-				<Tabs.Panel value="closed">
+				</TabsPanel>
+				<TabsPanel value="closed">
 					<PullList project={project} state="closed" sort={sort} />
-				</Tabs.Panel>
+				</TabsPanel>
 			</div>
-		</Tabs.Root>
+		</Tabs>
 	);
 };

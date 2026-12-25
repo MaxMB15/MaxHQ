@@ -46,7 +46,7 @@ export const OutLink = ({
 			target="_blank"
 			rel="noreferrer"
 			className={cn(
-				"inline-flex items-center gap-1 text-[12px] text-primary hover:underline",
+				"hit inline-flex items-center gap-1 text-[12px] text-primary hover:underline",
 				className
 			)}
 		>

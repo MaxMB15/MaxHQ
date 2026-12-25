@@ -19,7 +19,7 @@ import {
 	useState,
 } from "react";
 
-import { ICON_BUTTON } from "@/agent-view/find/bar";
+import { Button, IconButton } from "@/components/ui/button";
 import { registerFinder } from "@/agent-view/find/registry";
 import { otherAgents } from "@/agent-view/quotes";
 import { useServices, useView } from "@/app/services";
@@ -69,14 +69,10 @@ const ExitBar = ({ terminal }: { terminal: TerminalEntity }) => {
 					? translate("Signal {{signal}}", { signal: status.signal ?? "?" })
 					: translate("Exit {{exit_code}}", { exit_code: status.code })}
 			</span>
-			<button
-				type="button"
-				onClick={() => void restartTab(services, terminal)}
-				className="inline-flex h-[22px] cursor-pointer items-center gap-1.5 rounded-[5px] px-[7px] text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-			>
+			<Button tone="ghost" size="sm" onClick={() => void restartTab(services, terminal)}>
 				<RotateCcw aria-hidden size={12} strokeWidth={2} />
 				{translate("Restart")}
-			</button>
+			</Button>
 		</div>
 	);
 };
@@ -141,30 +137,17 @@ const FindBar = ({
 					missed ? "text-destructive" : "text-foreground"
 				)}
 			/>
-			<button
-				type="button"
-				aria-label={translate("Previous match")}
+			<IconButton
+				icon={ChevronUp}
+				label={translate("Previous match")}
 				onClick={() => find(query, true)}
-				className={ICON_BUTTON}
-			>
-				<ChevronUp aria-hidden size={14} strokeWidth={2.2} />
-			</button>
-			<button
-				type="button"
-				aria-label={translate("Next match")}
+			/>
+			<IconButton
+				icon={ChevronDown}
+				label={translate("Next match")}
 				onClick={() => find(query, false)}
-				className={ICON_BUTTON}
-			>
-				<ChevronDown aria-hidden size={14} strokeWidth={2.2} />
-			</button>
-			<button
-				type="button"
-				aria-label={translate("Close find")}
-				onClick={close}
-				className={ICON_BUTTON}
-			>
-				<X aria-hidden size={13} strokeWidth={2.2} />
-			</button>
+			/>
+			<IconButton icon={X} label={translate("Close find")} onClick={close} />
 		</div>
 	);
 };
@@ -212,9 +195,6 @@ const sendAccelerator = () => (onMac() ? "Cmd+Enter" : "Ctrl+Shift+Enter");
 
 // How far off the pointer the button sits, in pixels, which clears the line it let go on.
 const FLOAT_GAP = 10;
-
-const FLOAT_BUTTON =
-	"inline-flex h-6 min-w-0 cursor-pointer items-center gap-1.5 rounded-[5px] px-2 text-[12px] text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring";
 
 /**
  * One terminal and what goes with it. Keys typed in it go to the terminal,
@@ -356,9 +336,10 @@ export const TerminalBody = ({
 					onPointerUp={(event) => event.stopPropagation()}
 				>
 					{own ? (
-						<button
-							type="button"
-							className={FLOAT_BUTTON}
+						<Button
+							tone="ghost"
+							size="sm"
+							className="min-w-0 shrink"
 							onClick={() => add(terminal.agent, true)}
 						>
 							<MessageSquarePlus
@@ -368,17 +349,17 @@ export const TerminalBody = ({
 								className="shrink-0"
 							/>
 							<span className="truncate">{translate("Send to agent")}</span>
-						</button>
+						</Button>
 					) : null}
-					<button
-						type="button"
+					<Button
+						tone="ghost"
+						size="sm"
 						aria-label={translate("Copy")}
 						title={translate("Copy")}
-						className={cn(FLOAT_BUTTON, "shrink-0")}
 						onClick={copy}
 					>
 						<Copy aria-hidden size={13} strokeWidth={1.9} />
-					</button>
+					</Button>
 				</div>
 			) : null}
 			{finding > 0 ? (

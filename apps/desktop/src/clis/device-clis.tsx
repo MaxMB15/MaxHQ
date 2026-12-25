@@ -8,12 +8,13 @@
 
 import { useState } from "react";
 
+import { Button, buttonLook } from "@/components/ui/button";
 import { useServices } from "@/app/services";
 import { Spinner } from "@/agent-view/icons";
 import { requestConfirm } from "@/components/confirm";
 import { CopyButton } from "@/components/copy-button";
 import { cn } from "@/lib/utils";
-import { Row, SECONDARY, Section, StatusNote } from "@/settings/controls";
+import { Row, Section, StatusNote } from "@/settings/controls";
 import { PresetPick } from "@/settings/preset-pick";
 import { SettingPicker } from "@/settings/setting-picker";
 import type { CliUpdateMode, DeviceId } from "@maxhq/shared/bindings";
@@ -48,7 +49,7 @@ import type { ViewState } from "@maxhq/shared/view/replica";
 export const cliCardId = (device: DeviceId): string => `clis-${device}`;
 
 const QUIET =
-	"rounded-[4px] text-xs text-secondary-foreground underline decoration-muted-foreground/50 underline-offset-3 enabled:hover:text-foreground disabled:opacity-50";
+	"hit rounded-[4px] text-xs text-secondary-foreground underline decoration-muted-foreground/50 underline-offset-3 enabled:hover:text-foreground disabled:opacity-50";
 
 const TONE: Readonly<Record<CliStatus["tone"], string>> = {
 	current: "text-muted-foreground",
@@ -173,13 +174,11 @@ const CliRowView = ({
 					text={row.command}
 					label={CLI_WORDS.copyCommand}
 					icon={false}
-					className={SECONDARY}
+					className={buttonLook()}
 				/>
 			) : null}
 			{row.canUpdate ? (
-				<button
-					type="button"
-					className={SECONDARY}
+				<Button
 					aria-label={translate("Update {{label}}", { label: row.label })}
 					disabled={action.busy}
 					onClick={() =>
@@ -189,7 +188,7 @@ const CliRowView = ({
 					}
 				>
 					{translate("Update")}
-				</button>
+				</Button>
 			) : null}
 			{row.picksMode && row.mode !== null && hasMode(tool) ? (
 				<SettingPicker<CliUpdateMode>

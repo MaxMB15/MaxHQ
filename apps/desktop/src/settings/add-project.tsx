@@ -7,6 +7,7 @@
 
 import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { useServices, useView } from "@/app/services";
 import { AGENT_FIELD } from "@/new-agent/agent-pickers";
 import { Picker } from "@/new-agent/picker";
@@ -20,7 +21,7 @@ import { macDevice } from "@maxhq/shared/settings/logins";
 import { sentence } from "@maxhq/shared/status/format";
 import { linkForDevice } from "@maxhq/shared/view/select";
 
-import { Row, SECONDARY } from "./controls";
+import { Row } from "./controls";
 
 /** The Add a project row, which opens a device and a folder to fill in. */
 export const AddProject = () => {
@@ -56,14 +57,9 @@ export const AddProject = () => {
 				title={translate("Add a project")}
 				sub={translate("Starting an agent in a folder adds its project too.")}
 			>
-				<button
-					type="button"
-					aria-expanded={open}
-					className={SECONDARY}
-					onClick={() => setOpen(!open)}
-				>
+				<Button aria-expanded={open} onClick={() => setOpen(!open)}>
 					{open ? translate("Cancel") : translate("Add…")}
-				</button>
+				</Button>
 			</Row>
 			{open ? (
 				<div className="flex flex-col gap-2 px-4 pb-3">
@@ -96,14 +92,12 @@ export const AddProject = () => {
 						>
 							{failure === null ? null : `${sentence(failure)}.`}
 						</p>
-						<button
-							type="button"
-							className={SECONDARY}
+						<Button
 							disabled={busy || !isAbsolutePath(folder)}
 							onClick={() => void add()}
 						>
 							{translate("Add project")}
-						</button>
+						</Button>
 					</div>
 				</div>
 			) : null}

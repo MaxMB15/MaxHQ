@@ -9,6 +9,7 @@ import { PanelBottom, SquareTerminal } from "lucide-react";
 
 import { useServices, useView } from "@/app/services";
 import type { AgentId, TerminalId } from "@maxhq/shared/bindings";
+import { Button } from "@/components/ui/button";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 import { runsCommand, tabTitle } from "@maxhq/shared/terminal/drawer";
 import { terminalById } from "@maxhq/shared/terminal/select";
@@ -57,14 +58,10 @@ export const TerminalPaneFor = ({ agent, terminal }: { agent: AgentId; terminal:
 				<span className="min-w-0 flex-1 truncate font-mono text-[11px] text-subtle-foreground">
 					{whereLine(entity.cwd, name)}
 				</span>
-				<button
-					type="button"
-					onClick={() => popBack(services, agent, terminal)}
-					className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-[5px] px-2 text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-				>
+				<Button tone="ghost" size="sm" onClick={() => popBack(services, agent, terminal)}>
 					<PanelBottom aria-hidden size={13} strokeWidth={1.9} />
 					{translate("Back to the panel")}
-				</button>
+				</Button>
 			</div>
 			<TerminalBody terminal={entity} className="flex-1" />
 		</div>

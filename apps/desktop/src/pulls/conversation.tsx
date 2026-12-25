@@ -11,11 +11,11 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { Markdown } from "@/agent-view/markdown";
 import { useView } from "@/app/services";
 import { commandReturnHint } from "@/changes/keys";
-import { cn } from "@/lib/utils";
-import { PRIMARY, SECONDARY, StatusNote } from "@/settings/controls";
+import { StatusNote } from "@/settings/controls";
 import type { Agent, PullComment } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { useActing } from "@maxhq/shared/pulls/acting";
@@ -27,7 +27,7 @@ import { formatWhen } from "@maxhq/shared/status/format";
 import type { ShownPull } from "@maxhq/shared/ui/store";
 
 import { OutLink } from "./look";
-import { AddToMessage, Quiet, SMALL, Status, useReaders, useShownPage } from "./parts";
+import { AddToMessage, Quiet, Status, useReaders, useShownPage } from "./parts";
 import { useCommentOnPull, usePull, usePullComments, useResolveThread } from "./queries";
 import { Writing } from "./writing";
 
@@ -65,18 +65,18 @@ const Reply = ({
 			onClose={onClose}
 		>
 			<div className="flex justify-end gap-1.5">
-				<button type="button" className={cn(SECONDARY, SMALL)} onClick={onClose}>
+				<Button size="sm" onClick={onClose}>
 					{t("Close")}
-				</button>
-				<button
-					type="button"
-					className={cn(PRIMARY, SMALL)}
+				</Button>
+				<Button
+					tone="primary"
+					size="sm"
 					title={commandReturnHint()}
 					disabled={!ready}
 					onClick={() => void send()}
 				>
 					{busy ? t("Sending") : t("Send")}
-				</button>
+				</Button>
 			</div>
 		</Writing>
 	);
@@ -189,22 +189,17 @@ const Thread = ({
 						/>
 					) : (
 						<div className="flex items-center gap-1.5">
-							<button
-								type="button"
-								className={cn(SECONDARY, SMALL)}
-								onClick={() => setReplying(true)}
-							>
+							<Button size="sm" onClick={() => setReplying(true)}>
 								{t("Reply")}
-							</button>
+							</Button>
 							{resolved === null ? null : (
-								<button
-									type="button"
-									className={cn(SECONDARY, SMALL)}
+								<Button
+									size="sm"
 									disabled={resolve.isPending}
 									onClick={() => void toggle()}
 								>
 									{resolved ? t("Open again") : t("Resolve")}
-								</button>
+								</Button>
 							)}
 						</div>
 					)}

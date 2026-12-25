@@ -9,9 +9,7 @@
 // it shows, when the window comes back, when the agent's turn ends, when a
 // file change lands in its timeline and when you ask.
 
-import { Menu } from "@base-ui/react/menu";
 import {
-	Check,
 	ChevronDown,
 	Columns2,
 	GitBranch,
@@ -23,17 +21,18 @@ import {
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
 
+import { Button, IconButton } from "@/components/ui/button";
 import { FindBar } from "@/agent-view/find/bar";
 import { useTimeline } from "@/agent-view/use-timeline";
 import { useServices, useView } from "@/app/services";
 import { ConsentCard } from "@/components/consent-card";
 import { LineList } from "@/components/line-list";
 import { Popover, PopoverPopup, PopoverTrigger } from "@/components/ui/popover";
-import { MENU_ITEM, MENU_POPUP } from "@/composer";
+import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@/components/ui/menu";
 import { cn } from "@/lib/utils";
 import { Empty } from "@/main-area/empty";
 import { PullSize } from "@/pulls/look";
-import { SECONDARY, SEG, SEG_ITEM } from "@/settings/controls";
+import { SEG, SEG_ITEM } from "@/settings/controls";
 import { tourMark } from "@/tour/mark";
 import type { AgentId, Changes, ChangesCommit } from "@maxhq/shared/bindings";
 import { type CommentDraft, type LineComment, sitsIn } from "@maxhq/shared/changes/comments";
@@ -91,9 +90,7 @@ const Notice = ({ children, onRetry }: { children: string; onRetry: () => void }
 		<div className="grid h-full place-items-center px-8">
 			<div className="flex max-w-[48ch] flex-col items-center gap-3 text-center">
 				<p className="text-[13px] text-muted-foreground">{children}</p>
-				<button type="button" className={SECONDARY} onClick={onRetry}>
-					{t("Try again")}
-				</button>
+				<Button onClick={onRetry}>{t("Try again")}</Button>
 			</div>
 		</div>
 	);
@@ -184,46 +181,38 @@ const Comparison = ({ reader, changes }: { reader: ChangesReader; changes: Chang
 				</button>
 			</div>
 			{base !== null && bases.length > 0 ? (
-				<Menu.Root>
-					<Menu.Trigger
-						aria-label={t("Compare with {{base}}", { base })}
-						className="inline-flex h-6 min-w-0 items-center gap-1 rounded-[6px] px-1.5 text-[12px] text-secondary-foreground hover:bg-accent hover:text-foreground"
-					>
-						<span className="truncate">{base}</span>
-						<ChevronDown aria-hidden size={11} strokeWidth={2.2} className="shrink-0" />
-					</Menu.Trigger>
-					<Menu.Portal>
-						<Menu.Positioner
-							side="bottom"
-							align="start"
-							sideOffset={4}
-							className="z-[130]"
+				<Menu>
+					<MenuTrigger
+						render={
+							<Button
+								tone="ghost"
+								size="sm"
+								aria-label={t("Compare with {{base}}", { base })}
+								className="min-w-0 shrink"
+							>
+								<span className="truncate">{base}</span>
+								<ChevronDown
+									aria-hidden
+									size={11}
+									strokeWidth={2.2}
+									className="shrink-0"
+								/>
+							</Button>
+						}
+					/>
+					<MenuPopup>
+						<MenuRadioGroup
+							value={base}
+							onValueChange={(next: string) =>
+								reader.compare({ kind: "branch", base: next })
+							}
 						>
-							<Menu.Popup className={cn(MENU_POPUP, "w-[240px]")}>
-								<Menu.RadioGroup
-									value={base}
-									onValueChange={(next: string) =>
-										reader.compare({ kind: "branch", base: next })
-									}
-								>
-									{bases.map((name) => (
-										<Menu.RadioItem
-											key={name}
-											value={name}
-											closeOnClick
-											className={cn(MENU_ITEM, "text-[12.5px]")}
-										>
-											<span className="min-w-0 flex-1 truncate">{name}</span>
-											<Menu.RadioItemIndicator>
-												<Check aria-hidden size={13} strokeWidth={2.4} />
-											</Menu.RadioItemIndicator>
-										</Menu.RadioItem>
-									))}
-								</Menu.RadioGroup>
-							</Menu.Popup>
-						</Menu.Positioner>
-					</Menu.Portal>
-				</Menu.Root>
+							{bases.map((name) => (
+								<MenuRadioItem key={name} value={name} label={name} closeOnClick />
+							))}
+						</MenuRadioGroup>
+					</MenuPopup>
+				</Menu>
 			) : null}
 		</>
 	);
@@ -243,61 +232,49 @@ const CommitPicker = ({
 	const id = of.kind === "commit" ? of.id : null;
 	const picked = commits.find((one) => one.id === id);
 	return (
-		<Menu.Root>
-			<Menu.Trigger
-				aria-label={t("Show one commit")}
-				title={t("Show one commit")}
-				data-picked={id !== null ? "" : undefined}
-				className="inline-flex h-6 min-w-0 shrink items-center gap-1 rounded-[6px] px-1.5 text-[12px] text-secondary-foreground hover:bg-accent hover:text-foreground data-picked:bg-selected data-picked:text-foreground"
-			>
-				<GitCommitHorizontal aria-hidden size={13} strokeWidth={2} className="shrink-0" />
-				<span className="max-w-[220px] truncate">
-					{picked?.title ?? (id ? id.slice(0, 8) : t("One commit"))}
-				</span>
-				<ChevronDown aria-hidden size={11} strokeWidth={2.2} className="shrink-0" />
-			</Menu.Trigger>
-			<Menu.Portal>
-				<Menu.Positioner side="bottom" align="start" sideOffset={4} className="z-[130]">
-					<Menu.Popup
-						className={cn(
-							MENU_POPUP,
-							"max-h-[min(420px,60vh)] w-[360px] overflow-y-auto"
-						)}
+		<Menu>
+			<MenuTrigger
+				render={
+					<Button
+						tone="ghost"
+						size="sm"
+						aria-label={t("Show one commit")}
+						title={t("Show one commit")}
+						data-picked={id !== null ? "" : undefined}
+						className="min-w-0 shrink data-picked:bg-selected data-picked:text-foreground"
 					>
-						<Menu.RadioGroup
-							value={id}
-							onValueChange={(next: string) =>
-								reader.compare({ kind: "commit", id: next })
-							}
-						>
-							{commits.map((one) => (
-								<Menu.RadioItem
-									key={one.id}
-									value={one.id}
-									closeOnClick
-									className={cn(MENU_ITEM, "text-[12.5px]")}
-								>
-									<span className="min-w-0 flex-1 truncate" title={one.title}>
-										{one.title || one.id.slice(0, 8)}
-									</span>
-									<span className="shrink-0 text-[11.5px] text-muted-foreground tabular-nums">
-										{formatAgoShort(one.at, now)}
-									</span>
-									<Menu.RadioItemIndicator>
-										<Check aria-hidden size={13} strokeWidth={2.4} />
-									</Menu.RadioItemIndicator>
-								</Menu.RadioItem>
-							))}
-						</Menu.RadioGroup>
-					</Menu.Popup>
-				</Menu.Positioner>
-			</Menu.Portal>
-		</Menu.Root>
+						<GitCommitHorizontal
+							aria-hidden
+							size={13}
+							strokeWidth={2}
+							className="shrink-0"
+						/>
+						<span className="max-w-[220px] truncate">
+							{picked?.title ?? (id ? id.slice(0, 8) : t("One commit"))}
+						</span>
+						<ChevronDown aria-hidden size={11} strokeWidth={2.2} className="shrink-0" />
+					</Button>
+				}
+			/>
+			<MenuPopup width="xl">
+				<MenuRadioGroup
+					value={id}
+					onValueChange={(next: string) => reader.compare({ kind: "commit", id: next })}
+				>
+					{commits.map((one) => (
+						<MenuRadioItem
+							key={one.id}
+							value={one.id}
+							label={one.title || one.id.slice(0, 8)}
+							end={formatAgoShort(one.at, now)}
+							closeOnClick
+						/>
+					))}
+				</MenuRadioGroup>
+			</MenuPopup>
+		</Menu>
 	);
 };
-
-const ICON_BUTTON =
-	"grid size-6 shrink-0 cursor-pointer place-items-center rounded-[5px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent aria-pressed:bg-selected aria-pressed:text-foreground";
 
 /** How the diffs draw: side by side, and with whitespace or not. */
 const LookButtons = ({ fits, spaces }: { fits: boolean; spaces: boolean }) => {
@@ -308,28 +285,21 @@ const LookButtons = ({ fits, spaces }: { fits: boolean; spaces: boolean }) => {
 	return (
 		<>
 			{spaces ? (
-				<button
-					type="button"
+				<IconButton
+					icon={Pilcrow}
+					label={t("Hide whitespace changes")}
 					aria-pressed={!whitespace}
-					aria-label={t("Hide whitespace changes")}
-					title={t("Hide whitespace changes")}
 					onClick={() => whitespacePref.set(services, !whitespace)}
-					className={ICON_BUTTON}
-				>
-					<Pilcrow aria-hidden size={13} strokeWidth={2} />
-				</button>
+				/>
 			) : null}
-			<button
-				type="button"
+			<IconButton
+				icon={Columns2}
+				label={t("Side by side")}
 				aria-pressed={!oneColumn && fits}
-				aria-label={t("Side by side")}
 				title={fits ? t("Side by side") : t("Side by side needs a wider pane")}
 				disabled={!fits}
 				onClick={() => oneColumnPref.set(services, !oneColumn)}
-				className={ICON_BUTTON}
-			>
-				<Columns2 aria-hidden size={14} strokeWidth={2} />
-			</button>
+			/>
 		</>
 	);
 };
@@ -565,21 +535,13 @@ export const ChangesPaneFor = ({ agent, shown: visible }: { agent: AgentId; show
 								onPanel={openPanel}
 							/>
 						) : null}
-						<button
-							type="button"
-							aria-label={t("Refresh")}
-							title={t("Refresh")}
+						<IconButton
+							icon={RefreshCw}
+							label={t("Refresh")}
 							aria-busy={reading}
 							onClick={reader.refresh}
-							className="grid size-6 shrink-0 place-items-center rounded-[5px] text-muted-foreground hover:bg-accent hover:text-foreground"
-						>
-							<RefreshCw
-								aria-hidden
-								size={13}
-								strokeWidth={2}
-								className={reading ? "motion-safe:animate-spin" : undefined}
-							/>
-						</button>
+							className="motion-safe:aria-busy:[&_svg]:animate-spin"
+						/>
 					</span>
 				</div>
 				{shown === null || changes ? (
@@ -605,12 +567,10 @@ export const ChangesPaneFor = ({ agent, shown: visible }: { agent: AgentId; show
 							{jumps && !wide ? (
 								<Popover open={jumping} onOpenChange={setJumping}>
 									<PopoverTrigger
-										aria-label={t("Go to a file")}
-										title={t("Go to a file")}
-										className={ICON_BUTTON}
-									>
-										<List aria-hidden size={14} strokeWidth={2} />
-									</PopoverTrigger>
+										render={
+											<IconButton icon={List} label={t("Go to a file")} />
+										}
+									/>
 									<PopoverPopup align="end" finalFocus={false}>
 										<JumpList
 											files={changes.files}

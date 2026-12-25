@@ -10,6 +10,7 @@ import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useStat
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 
+import { Button } from "@/components/ui/button";
 import { Spinner } from "@/agent-view/icons";
 import { UserRunCard } from "@/agent-view/items/user-run";
 import { useTimeline } from "@/agent-view/use-timeline";
@@ -22,7 +23,7 @@ import { useFocusHandOff } from "@/lib/focus";
 import { PlainBox } from "@/speech/plain-box";
 import { cn } from "@/lib/utils";
 import { PullButton } from "@/pulls/chip";
-import { FIELD, PRIMARY, SECONDARY } from "@/settings/controls";
+import { FIELD } from "@/settings/controls";
 import { openSettings } from "@/settings/store";
 import { type RowContext, RowProvider } from "@maxhq/shared/agent-view/context";
 import type { AgentId, Changes } from "@maxhq/shared/bindings";
@@ -64,7 +65,6 @@ import type { TourMark } from "@maxhq/shared/tour/marks";
 import { isRemoteDevice } from "@/ports";
 import { tourMark } from "@/tour/mark";
 
-import { SMALL } from "./comments";
 import { DraftButtons, DraftNote, useDraft } from "./draft";
 import { commandReturnHint } from "./keys";
 import { gitWorkIn } from "./git-work";
@@ -78,13 +78,6 @@ const agreesToPush = async (services: Services, branch: string): Promise<boolean
 
 /** The agent's words for a pull request, or null for a project on no forge the app knows. */
 const useTerms = (agent: AgentId): ForgeTerms | null => useView((s) => agentTerms(s.view, agent));
-
-/** A button that opens a form, which looks pressed while its form shows. */
-const OPENS = cn(
-	SECONDARY,
-	SMALL,
-	"aria-expanded:bg-selected aria-expanded:enabled:hover:bg-selected"
-);
 
 /** Commit, Push and Open PR. Each shows only when there may be something for it to do. */
 export const GitButtons = ({
@@ -119,9 +112,9 @@ export const GitButtons = ({
 	};
 	return (
 		<>
-			<button
-				type="button"
-				className={OPENS}
+			<Button
+				size="md"
+				className="aria-expanded:bg-selected"
 				data-opens="commit"
 				{...tourMark("commit")}
 				aria-expanded={panel === "commit"}
@@ -130,31 +123,30 @@ export const GitButtons = ({
 				onClick={() => onPanel(panel === "commit" ? null : "commit")}
 			>
 				{t("Commit")}
-			</button>
+			</Button>
 			{plan.kind === "nothing" ? null : (
-				<button
-					type="button"
-					className={cn(SECONDARY, SMALL)}
+				<Button
+					size="md"
 					title={plan.kind === "ready" ? pushText(plan) : undefined}
 					disabled={running}
 					onClick={() => void push()}
 				>
 					{t("Push")}
-				</button>
+				</Button>
 			)}
 			{offer.kind === "open" && record ? (
 				<PullButton agent={record} pull={offer.link.key} />
 			) : offer.kind === "offer" && terms ? (
-				<button
-					type="button"
-					className={OPENS}
+				<Button
+					size="md"
+					className="aria-expanded:bg-selected"
 					data-opens="pull"
 					aria-expanded={panel === "pull"}
 					disabled={running}
 					onClick={() => onPanel(panel === "pull" ? null : "pull")}
 				>
 					{t("Open {{short}}", { short: terms.short })}
-				</button>
+				</Button>
 			) : null}
 		</>
 	);
@@ -256,24 +248,19 @@ const CommitForm = ({
 				<span className={NOTE}>{t("Runs the repository's commit hooks")}</span>
 				<span className="ml-auto flex items-center gap-1.5">
 					{after.kind === "ready" ? (
-						<button
-							type="button"
-							className={cn(SECONDARY, SMALL)}
-							disabled={!ready}
-							onClick={() => void commit(true)}
-						>
+						<Button size="md" disabled={!ready} onClick={() => void commit(true)}>
 							{t("Commit and push")}
-						</button>
+						</Button>
 					) : null}
-					<button
-						type="button"
-						className={cn(PRIMARY, SMALL)}
+					<Button
+						tone="primary"
+						size="md"
 						title={commandReturnHint()}
 						disabled={!ready}
 						onClick={() => void commit(false)}
 					>
 						{t("Commit")}
-					</button>
+					</Button>
 				</span>
 			</div>
 			{conflicts > 0 ? (
@@ -411,24 +398,27 @@ const PullForm = ({
 					{t("Opens under your name on {{forge}}", { forge: terms.name })}
 				</span>
 				{signIn ? (
-					<button
-						type="button"
-						className={cn(PRIMARY, SMALL, "ml-auto")}
+					<Button
+						tone="primary"
+						size="md"
+						className="ml-auto"
 						onClick={() => openSettings(services, { kind: "login", login: signIn })}
 					>
 						{t("Sign in to {{forge}}", { forge: terms.name })}
-					</button>
+					</Button>
 				) : (
-					<button
+					<Button
+						tone="primary"
+						size="md"
+						className="ml-auto"
 						type="submit"
-						className={cn(PRIMARY, SMALL, "ml-auto")}
 						title={commandReturnHint()}
 						disabled={!ready}
 					>
 						{pushes
 							? t("Push and open {{short}}", { short: terms.short })
 							: t("Open {{short}}", { short: terms.short })}
-					</button>
+					</Button>
 				)}
 			</div>
 			{stuck !== null ? (
@@ -461,9 +451,9 @@ const Blocked = ({
 				{runner.blocked}
 			</p>
 			{runner.agentCan ? (
-				<button type="button" className={cn(SECONDARY, SMALL)} onClick={ask}>
+				<Button size="md" onClick={ask}>
 					{kind === "commit" ? t("Ask the agent to commit") : t("Ask the agent to push")}
-				</button>
+				</Button>
 			) : null}
 		</div>
 	);

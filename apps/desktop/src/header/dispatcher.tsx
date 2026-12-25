@@ -26,6 +26,7 @@ import {
 } from "react";
 import { useStore } from "zustand";
 
+import { Button } from "@/components/ui/button";
 import { ItemBodyView } from "@/agent-view/item-row";
 import { AnswerField, type AnswerFieldHandle, type FieldFiles } from "@/composer/answer-field";
 import { type AttachmentsStore, chipFiles, createAttachments } from "@/composer/attachments";
@@ -282,9 +283,9 @@ export const DispatchBox = () => {
 					look="bar"
 					trailing={
 						plan && !shown ? (
-							<button
-								type="button"
-								className="my-auto mr-1.5 flex h-[22px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[6px] border border-input bg-secondary px-2 text-[11.5px] font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+							<Button
+								size="sm"
+								className="my-auto mr-1.5"
 								onClick={() => {
 									setOpen(true);
 									input.current?.focus();
@@ -296,7 +297,7 @@ export const DispatchBox = () => {
 									strokeWidth={2.2}
 								/>
 								{t(PLAN_WAITS)}
-							</button>
+							</Button>
 						) : null
 					}
 					busy={busy}

@@ -12,9 +12,10 @@ import { useState } from "react";
 
 import { useServices } from "@/app/services";
 import type { Timestamp, Workspace } from "@maxhq/shared/bindings";
+import { Button } from "@/components/ui/button";
 import { snapshotLine, useSnapshotActions } from "@maxhq/shared/hosts/snapshots";
 import { rollbackLoses } from "@maxhq/shared/hosts/unsaved";
-import { DANGER, SECONDARY, StatusNote } from "@/settings/controls";
+import { StatusNote } from "@/settings/controls";
 import { sentence } from "@maxhq/shared/status/format";
 
 /** The snapshots of a container workspace, with restore and roll back. */
@@ -57,14 +58,9 @@ export const WorkspaceSnapshots = ({
 				</span>
 				<span className="flex-1" />
 				<StatusNote note={note} />
-				<button
-					type="button"
-					className={SECONDARY}
-					disabled={busy || list?.state === "loading"}
-					onClick={() => void refresh()}
-				>
+				<Button disabled={busy || list?.state === "loading"} onClick={() => void refresh()}>
 					{t("Refresh")}
-				</button>
+				</Button>
 			</div>
 			{list?.state === "failed" ? (
 				<p role="alert" className="selectable px-3 pb-2 text-xs text-status-error-text">
@@ -95,9 +91,7 @@ export const WorkspaceSnapshots = ({
 										{snapshotLine(snapshot, now)}
 									</span>
 								</span>
-								<button
-									type="button"
-									className={SECONDARY}
+								<Button
 									disabled={!live || busy}
 									aria-label={t("Restore {{name}} as a new workspace", {
 										name: snapshot.name,
@@ -105,10 +99,8 @@ export const WorkspaceSnapshots = ({
 									onClick={() => restore(snapshot.name, true, false)}
 								>
 									{t("Restore as new")}
-								</button>
-								<button
-									type="button"
-									className={SECONDARY}
+								</Button>
+								<Button
 									disabled={!live || busy || rolling === snapshot.name}
 									aria-label={t("Roll {{instance}} back to {{name}}", {
 										instance: instance,
@@ -117,7 +109,7 @@ export const WorkspaceSnapshots = ({
 									onClick={() => setRolling(snapshot.name)}
 								>
 									{t("Roll back")}
-								</button>
+								</Button>
 							</div>
 							{rolling === snapshot.name ? (
 								<div
@@ -148,23 +140,18 @@ export const WorkspaceSnapshots = ({
 											: ""}
 									</span>
 									<div className="flex items-center justify-end gap-2">
-										<button
-											type="button"
-											className={SECONDARY}
-											onClick={() => setRolling(null)}
-										>
+										<Button onClick={() => setRolling(null)}>
 											{t("Keep it")}
-										</button>
-										<button
-											type="button"
-											className={DANGER}
+										</Button>
+										<Button
+											tone="danger"
 											disabled={busy}
 											onClick={() =>
 												restore(snapshot.name, false, loses !== null)
 											}
 										>
 											{loses ? t("Discard and roll back") : t("Roll back")}
-										</button>
+										</Button>
 									</div>
 								</div>
 							) : null}

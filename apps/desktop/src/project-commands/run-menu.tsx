@@ -13,6 +13,7 @@ import { ChevronDown, Pencil, Play, RotateCw, Square } from "lucide-react";
 import { useMemo } from "react";
 import { useStore } from "zustand";
 
+import { CHIP_LOOK } from "@/components/ui/button";
 import { endedLook } from "@/agent-view/items/user-run";
 import { useServices, useSteadyView } from "@/app/services";
 import {
@@ -184,9 +185,6 @@ const RunItems = ({
 	);
 };
 
-const BUTTON =
-	"inline-flex h-[22px] shrink-0 cursor-pointer items-center gap-[5px] rounded-md border border-track bg-secondary px-[7px] text-[11.5px] text-secondary-foreground outline-none hover:bg-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-border data-popup-open:text-foreground";
-
 /** The header's button. Only for a project with commands. */
 export const RunButton = ({
 	agent,
@@ -214,7 +212,7 @@ export const RunButton = ({
 		: t("Run a command");
 	return (
 		<Menu>
-			<MenuTrigger aria-label={words} title={words} className={BUTTON}>
+			<MenuTrigger aria-label={words} title={words} className={CHIP_LOOK}>
 				{shown && !folded ? (
 					<span aria-hidden className="size-2 shrink-0 rounded-full bg-status-ready" />
 				) : (

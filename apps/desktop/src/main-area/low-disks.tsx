@@ -4,9 +4,9 @@
 // The disks of a device that run short of space, on its page: how much is
 // free, what that means, and the way to the finished work that can go.
 
+import { Button } from "@/components/ui/button";
 import { useServices } from "@/app/services";
 import { cn } from "@/lib/utils";
-import { SECONDARY } from "@/settings/controls";
 import { showDeviceCard } from "@/settings/store";
 import type { DeviceId, LowDisk } from "@maxhq/shared/bindings";
 import { t, useI18n } from "@maxhq/shared/i18n";
@@ -43,13 +43,9 @@ export const LowDisks = ({ device, disks }: { device: DeviceId; disks: readonly 
 						{lowDiskHelp(disk.level)}
 					</span>
 				</div>
-				<button
-					type="button"
-					className={SECONDARY}
-					onClick={() => showDeviceCard(services, device, "clean-up")}
-				>
+				<Button onClick={() => showDeviceCard(services, device, "clean-up")}>
 					{t("Show finished work")}
-				</button>
+				</Button>
 			</div>
 		);
 	});

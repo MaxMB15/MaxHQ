@@ -14,12 +14,12 @@
 
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
-import { Menu } from "@base-ui/react/menu";
 import { ChevronDown, ExternalLink, GitPullRequest, MessageSquare, Unlink } from "lucide-react";
 import { type RefObject, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { useServices, useView } from "@/app/services";
-import { MENU_ITEM, MENU_POPUP } from "@/composer";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { ChipStrip } from "@/components/chip-strip";
 import { Popover, PopoverPopup, PopoverTitle } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -136,9 +136,6 @@ export const PullButton = ({
 	);
 };
 
-const LABEL = "text-[12.5px] font-[550]";
-const ICON = "shrink-0 text-secondary-foreground";
-
 /** One PR chip in the agent's header, with its menu. */
 const PullChip = ({
 	agent,
@@ -177,8 +174,8 @@ const PullChip = ({
 				pull={link.key}
 				className="rounded-l-md border-r-0 pr-1 pl-[7px]"
 			/>
-			<Menu.Root>
-				<Menu.Trigger
+			<Menu>
+				<MenuTrigger
 					aria-label={
 						gitlab
 							? t("More for merge request {{number}}", {
@@ -194,82 +191,54 @@ const PullChip = ({
 					)}
 				>
 					<ChevronDown aria-hidden size={11} strokeWidth={2.4} />
-				</Menu.Trigger>
-				<Menu.Portal>
-					<Menu.Positioner side="bottom" align="start" sideOffset={6} className="z-[130]">
-						<Menu.Popup className={cn(MENU_POPUP, "w-[240px]")}>
-							<Menu.Item
-								className={MENU_ITEM}
-								render={
-									<a
-										href={pullPage(link.key, link.snapshot)}
-										target="_blank"
-										rel="noreferrer"
-									/>
-								}
-							>
-								<ExternalLink
-									aria-hidden
-									size={13}
-									strokeWidth={2}
-									className={ICON}
-								/>
-								<span className={LABEL}>{terms.open}</span>
-							</Menu.Item>
-							{prompts.length > 0 ? (
-								<Menu.Separator className="mx-1 my-[5px] h-px bg-border" />
-							) : null}
-							{prompts.map((prompt) => (
-								<Menu.Item
-									key={prompt.task}
-									className={MENU_ITEM}
-									onClick={() =>
-										onRun(t("send the message"), async () => {
-											if (!(await agreed())) return LEFT;
-											return source.sendInput(
-												agent.id,
-												{ text: prompt.text, attachments: [] },
-												"queue"
-											);
-										})
-									}
-								>
-									<MessageSquare
-										aria-hidden
-										size={13}
-										strokeWidth={2}
-										className={ICON}
-									/>
-									<span className={LABEL}>{prompt.label}</span>
-								</Menu.Item>
-							))}
-							<Menu.Separator className="mx-1 my-[5px] h-px bg-border" />
-							<Menu.Item
-								className={MENU_ITEM}
-								onClick={() =>
-									onRun(gitlab ? t("unlink the MR") : t("unlink the PR"), () =>
-										source.unlinkPull(agent.id, repo, number, host)
-									)
-								}
-							>
-								<Unlink aria-hidden size={13} strokeWidth={2} className={ICON} />
-								<span className={LABEL}>{t("Unlink")}</span>
-							</Menu.Item>
-							<Menu.Item className={MENU_ITEM} onClick={onLink}>
-								<GitPullRequest
-									aria-hidden
-									size={13}
-									strokeWidth={2}
-									className={ICON}
-								/>
-								<span className={LABEL}>
-									{gitlab ? t("Link another MR") : t("Link another PR")}
-								</span>
-							</Menu.Item>
-						</Menu.Popup>
-					</Menu.Positioner>
-				</Menu.Portal>
-			</Menu.Root>
+				</MenuTrigger>
+				<MenuPopup>
+					<MenuItem
+						icon={ExternalLink}
+						label={terms.open}
+						render={
+							<a
+								href={pullPage(link.key, link.snapshot)}
+								target="_blank"
+								rel="noreferrer"
+							/>
+						}
+					/>
+					{prompts.length > 0 ? <MenuSeparator /> : null}
+					{prompts.map((prompt) => (
+						<MenuItem
+							key={prompt.task}
+							icon={MessageSquare}
+							label={prompt.label}
+							onClick={() =>
+								onRun(t("send the message"), async () => {
+									if (!(await agreed())) return LEFT;
+									return source.sendInput(
+										agent.id,
+										{ text: prompt.text, attachments: [] },
+										"queue"
+									);
+								})
+							}
+						/>
+					))}
+					<MenuSeparator />
+					<MenuItem
+						icon={Unlink}
+						label={t("Unlink")}
+						onClick={() =>
+							onRun(gitlab ? t("unlink the MR") : t("unlink the PR"), () =>
+								source.unlinkPull(agent.id, repo, number, host)
+							)
+						}
+					/>
+					<MenuItem
+						icon={GitPullRequest}
+						label={gitlab ? t("Link another MR") : t("Link another PR")}
+						onClick={onLink}
+					/>
+				</MenuPopup>
+			</Menu>
 		</span>
 	);
 };
@@ -289,8 +258,8 @@ const MorePulls = ({
 	const { ui } = useServices();
 	const device = useAgentDevice(agent);
 	return (
-		<Menu.Root>
-			<Menu.Trigger
+		<Menu>
+			<MenuTrigger
 				aria-label={
 					links.every((link) => link.key.forge === "gitlab")
 						? t("{{countText}} more merge requests", {
@@ -310,38 +279,27 @@ const MorePulls = ({
 				)}
 			>
 				+{formatNumber(links.length)}
-			</Menu.Trigger>
-			<Menu.Portal>
-				<Menu.Positioner side="bottom" align="start" sideOffset={6} className="z-[130]">
-					<Menu.Popup className={cn(MENU_POPUP, "w-[260px]")}>
-						{links.map((link) => (
-							<Menu.Item
-								key={`${link.key.repo}#${link.key.number}`}
-								className={MENU_ITEM}
-								disabled={!device}
-								onClick={() =>
-									device && ui.getState().openPull({ key: link.key, device })
-								}
-							>
-								<GitPullRequest
-									aria-hidden
-									size={13}
-									strokeWidth={2}
-									className={ICON}
-								/>
-								<span className={cn(LABEL, "shrink-0 tabular-nums")}>
-									{mark(link)}
-								</span>
-								<span className="min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground">
+			</MenuTrigger>
+			<MenuPopup>
+				{links.map((link) => (
+					<MenuItem
+						key={`${link.key.repo}#${link.key.number}`}
+						icon={GitPullRequest}
+						label={
+							<>
+								<span className="mr-1.5 tabular-nums">{mark(link)}</span>
+								<span className="font-normal text-muted-foreground">
 									{link.snapshot?.title}
 								</span>
-								<ChecksDot link={link} size={6} />
-							</Menu.Item>
-						))}
-					</Menu.Popup>
-				</Menu.Positioner>
-			</Menu.Portal>
-		</Menu.Root>
+							</>
+						}
+						end={<ChecksDot link={link} size={6} />}
+						disabled={!device}
+						onClick={() => device && ui.getState().openPull({ key: link.key, device })}
+					/>
+				))}
+			</MenuPopup>
+		</Menu>
 	);
 };
 
@@ -490,13 +448,9 @@ const LinkPullForm = ({ agent, onDone }: { agent: Agent; onDone: () => void }) =
 					spellCheck={false}
 					className="h-7 min-w-0 flex-1 rounded-[7px] border border-border bg-subpanel px-2 text-[12.5px] text-foreground tabular-nums outline-none placeholder:text-subtle-foreground focus:border-primary"
 				/>
-				<button
-					type="submit"
-					disabled={number === null || busy}
-					className="inline-flex h-7 shrink-0 items-center rounded-[7px] bg-primary px-2.5 text-[12px] font-[650] text-primary-foreground disabled:opacity-50"
-				>
+				<Button tone="primary" size="md" type="submit" disabled={number === null || busy}>
 					{busy ? t("Linking") : t("Link")}
-				</button>
+				</Button>
 			</div>
 			{failure ? (
 				<p role="alert" className="text-[11.5px] text-status-error-text">

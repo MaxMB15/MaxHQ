@@ -29,7 +29,7 @@ import { PRIMARY, SECONDARY, StatusNote } from "./controls";
 import { useModelAction } from "./local-models-catalog";
 import { SecretField } from "./login-parts";
 
-const LINK = "text-primary hover:underline disabled:opacity-60 disabled:no-underline";
+const LINK = "hit text-primary hover:underline disabled:opacity-60 disabled:no-underline";
 
 /** A server's credits in one line, or nothing without them. */
 export const CreditsLine = ({ server }: { server: Pick<ModelServer, "credits"> }) => {

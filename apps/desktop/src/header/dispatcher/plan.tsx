@@ -27,11 +27,11 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { Fragment, useState } from "react";
 import { useStore } from "zustand";
 
+import { Button } from "@/components/ui/button";
 import { openAgent } from "@/app/open-agent";
 import { useServices, useView } from "@/app/services";
 import { useMeantKeys } from "@/lib/meant-keys";
 import { cn } from "@/lib/utils";
-import { PRIMARY, SECONDARY } from "@/settings/controls";
 import { openSettings } from "@/settings/store";
 import { tourMark } from "@/tour/mark";
 
@@ -150,19 +150,16 @@ export const PlanView = ({
 			</ol>
 			<div className="flex items-center gap-2">
 				<span className="mr-auto text-[11.5px] text-muted-foreground">{CONFIRM_HINT}</span>
-				<button
-					type="button"
-					className={SECONDARY}
+				<Button
 					disabled={busy}
 					aria-keyshortcuts={keys ? "Escape" : undefined}
 					onClick={onDismiss}
 				>
 					{t("Dismiss")}
 					{keys ? <Key>Esc</Key> : null}
-				</button>
-				<button
-					type="button"
-					className={PRIMARY}
+				</Button>
+				<Button
+					tone="primary"
 					disabled={busy}
 					aria-keyshortcuts={keys ? "Enter" : undefined}
 					{...tourMark("confirm")}
@@ -170,7 +167,7 @@ export const PlanView = ({
 				>
 					{t("Confirm")}
 					{keys ? <Key>Enter</Key> : null}
-				</button>
+				</Button>
 			</div>
 		</section>
 	);
@@ -204,11 +201,7 @@ export const Results = ({
 				<p className="mr-auto text-[12.5px] font-[600] text-foreground">
 					{resultsTitle(results)}
 				</p>
-				{onClose ? (
-					<button type="button" className={SECONDARY} onClick={onClose}>
-						{t("Close")}
-					</button>
-				) : null}
+				{onClose ? <Button onClick={onClose}>{t("Close")}</Button> : null}
 			</div>
 			<ol className="flex flex-col gap-1.5">
 				{rows.map((row, index) => {
@@ -232,28 +225,24 @@ export const Results = ({
 								</span>
 							</span>
 							{agent ? (
-								<button
-									type="button"
-									className={SECONDARY}
+								<Button
 									onClick={() => {
 										onOpen?.();
 										openAgent(services, agent);
 									}}
 								>
 									{t("Open agent")}
-								</button>
+								</Button>
 							) : null}
 							{row.task !== null ? (
-								<button
-									type="button"
-									className={SECONDARY}
+								<Button
 									onClick={() => {
 										onOpen?.();
 										openSettings(services, { kind: "scheduled-tasks" });
 									}}
 								>
 									{t("Open task")}
-								</button>
+								</Button>
 							) : null}
 						</li>
 					);

@@ -11,10 +11,11 @@ import { formatNumber, useI18n } from "@maxhq/shared/i18n";
 
 import { useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { useView } from "@/app/services";
 import { commandReturnHint } from "@/changes/keys";
 import { cn } from "@/lib/utils";
-import { PRIMARY, SECONDARY, SEG, SEG_ITEM, StatusNote } from "@/settings/controls";
+import { SEG, SEG_ITEM, StatusNote } from "@/settings/controls";
 import type { PullDetail, ReviewAsk } from "@maxhq/shared/bindings";
 import { termsFor } from "@maxhq/shared/forge/terms";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -24,7 +25,6 @@ import { reviewerAt } from "@maxhq/shared/pulls/devices";
 import { REVIEW_ASKS, reviewBlocked } from "@maxhq/shared/pulls/review";
 
 import { reviewLine, reviewNotes, useReviewNotes } from "./line-notes";
-import { SMALL } from "./parts";
 import { useCommentOnPull, useReviewPull } from "./queries";
 import { Writing } from "./writing";
 
@@ -101,22 +101,18 @@ const Form = ({
 					})}
 				</div>
 				<span className="ml-auto flex items-center gap-1.5">
-					<button
-						type="button"
-						className={cn(SECONDARY, "h-[26px] px-2.5 text-[12px]")}
-						onClick={onClose}
-					>
+					<Button size="md" onClick={onClose}>
 						{t("Close")}
-					</button>
-					<button
-						type="button"
-						className={cn(PRIMARY, "h-[26px] px-2.5 text-[12px]")}
+					</Button>
+					<Button
+						tone="primary"
+						size="md"
 						title={commandReturnHint()}
 						disabled={!says || busy}
 						onClick={() => void send()}
 					>
 						{busy ? t("Sending") : t("Send")}
-					</button>
+					</Button>
 				</span>
 			</div>
 			<p className="text-[11.5px] text-muted-foreground">
@@ -198,14 +194,15 @@ export const ReviewBar = ({ pr }: { pr: PullDetail }) => {
 							<StatusNote note={note} />
 						)}
 					</span>
-					<button
+					<Button
 						ref={button}
-						type="button"
-						className={cn(begun ? PRIMARY : SECONDARY, SMALL)}
+
+						tone={begun ? "primary" : "secondary"}
+						size="sm"
 						onClick={() => setOpen(true)}
 					>
 						{begun ? t("Finish the review") : t("Comment or review")}
-					</button>
+					</Button>
 				</div>
 			)}
 		</section>

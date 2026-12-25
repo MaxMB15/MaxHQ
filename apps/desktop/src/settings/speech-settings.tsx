@@ -12,6 +12,7 @@ import { languagesText, partDone } from "@maxhq/shared/speech/wording";
 import { useEffect, useState } from "react";
 import { useStore } from "zustand";
 
+import { Button } from "@/components/ui/button";
 import { useServices } from "@/app/services";
 import { Switch } from "@/components/ui/switch";
 import { microphones, removeModel, setSpeechPrefs } from "@/native/speech";
@@ -20,7 +21,7 @@ import { OwnKey } from "@/shortcut-list/sheet";
 import { keyHint, SHORTCUTS } from "@/layout/shortcuts";
 import { speechOf } from "@/speech/store";
 
-import { ConfirmButton, FIELD, Row, SECONDARY, Section } from "./controls";
+import { ConfirmButton, FIELD, Row, Section } from "./controls";
 import type { Note } from "./result";
 
 /** The card's labels, as their keys, for the settings search. */
@@ -151,13 +152,9 @@ export const SpeechSettings = () => {
 						onConfirm={() => void removeModel().catch(fails)}
 					/>
 				)}
-				<button
-					type="button"
-					className={SECONDARY}
-					onClick={() => speech.window.setState({ choosing: true })}
-				>
+				<Button onClick={() => speech.window.setState({ choosing: true })}>
 					{model === null ? t("Choose…") : t("Change…")}
-				</button>
+				</Button>
 			</Row>
 			<Row title={t("Microphone")}>
 				<Picker

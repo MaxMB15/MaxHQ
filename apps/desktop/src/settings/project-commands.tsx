@@ -12,7 +12,7 @@ import { ChevronDown, ChevronUp, Plus, X } from "lucide-react";
 import { useId } from "react";
 
 import { useServices, useSteadyView } from "@/app/services";
-import { IconButton } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { type Chord, chordFrom, chordHint, sameChord } from "@/keys/chord";
 import { KeyConflicts, KeyRecorder } from "@/keys/recorder";
@@ -30,7 +30,7 @@ import {
 import { deviceName } from "@maxhq/shared/view/select";
 import { isLive } from "@maxhq/shared/workspaces/state";
 
-import { FIELD, PRIMARY, SECONDARY, Section, StatusNote } from "./controls";
+import { FIELD, Section, StatusNote } from "./controls";
 
 /** The card's labels, for the settings search and the guide. */
 export const PROJECT_COMMAND_TERMS: readonly string[] = [
@@ -209,18 +209,17 @@ const OfferRow = ({
 					</span>
 				) : null}
 			</span>
-			<button
-				type="button"
+			<Button
+				size="md"
 				aria-label={translate("Add {{name}}: {{command}}", {
 					name: command.name,
 					command: command.command,
 				})}
-				className={cn(SECONDARY, "h-[26px] shrink-0 px-2.5 text-xs")}
 				disabled={off}
 				onClick={onAdd}
 			>
 				{translate("Add")}
-			</button>
+			</Button>
 		</li>
 	);
 };
@@ -322,25 +321,20 @@ export const ProjectCommands = ({ project, device }: { project: ProjectId; devic
 					</div>
 				) : null}
 				<div className="flex items-center gap-3 border-t border-sidebar-border px-4 py-2.5">
-					<button
-						type="button"
-						className={cn(SECONDARY, "gap-1.5")}
-						disabled={off || form.full}
-						onClick={() => form.add()}
-					>
+					<Button disabled={off || form.full} onClick={() => form.add()}>
 						<Plus aria-hidden size={12} strokeWidth={2.2} />
 						{translate("Add a command")}
-					</button>
+					</Button>
 					<span className="min-w-0 flex-1 text-right">
 						<StatusNote note={form.note} />
 					</span>
-					<button
+					<Button
+						tone="primary"
 						type="submit"
-						className={PRIMARY}
 						disabled={off || !form.changed || form.busy}
 					>
 						{translate("Save")}
-					</button>
+					</Button>
 				</div>
 			</form>
 		</Section>

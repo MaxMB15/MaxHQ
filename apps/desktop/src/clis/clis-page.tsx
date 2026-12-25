@@ -7,8 +7,9 @@
 
 import { useEffect } from "react";
 
+import { Button } from "@/components/ui/button";
 import { useServices, useViewOf } from "@/app/services";
-import { SECONDARY, StatusNote } from "@/settings/controls";
+import { StatusNote } from "@/settings/controls";
 import type { DeviceId } from "@maxhq/shared/bindings";
 import { cliDevices, clisLine } from "@maxhq/shared/fleet/clis";
 import { checkClis, updateClis } from "@maxhq/shared/fleet/use-clis";
@@ -63,9 +64,7 @@ export const ClisSettingsPage = ({ device }: { device?: DeviceId }) => {
 					{clisLine(view)}
 				</p>
 				<StatusNote note={action.note} />
-				<button
-					type="button"
-					className={SECONDARY}
+				<Button
 					disabled={action.busy || !devices.some((d) => d.canCheck)}
 					onClick={() =>
 						void action.run(
@@ -76,18 +75,16 @@ export const ClisSettingsPage = ({ device }: { device?: DeviceId }) => {
 					}
 				>
 					{translate("Check now")}
-				</button>
+				</Button>
 				{devices.some((d) => d.updatable.length > 0) ? (
-					<button
-						type="button"
-						className={SECONDARY}
+					<Button
 						disabled={action.busy}
 						onClick={() =>
 							void action.run(translate("Sending"), () => updateClis(source, devices))
 						}
 					>
 						{translate("Update all")}
-					</button>
+					</Button>
 				) : null}
 			</div>
 			{devices.map((each) => (

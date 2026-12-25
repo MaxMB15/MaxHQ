@@ -7,7 +7,7 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { Tabs } from "@base-ui/react/tabs";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { RefreshCw } from "lucide-react";
 
 import { Button, IconButton } from "@/components/ui/button";
@@ -196,9 +196,6 @@ const Deliveries = ({ task }: { task: Task }) => {
 	);
 };
 
-const TAB =
-	"h-[28px] rounded-[6px] px-2.5 text-[12.5px] text-secondary-foreground hover:bg-secondary data-active:bg-selected data-active:text-foreground";
-
 /** The Deliveries and runs dialog, open while `task` isn't null. */
 export const TaskActivity = ({ task, onClose }: { task: Task | null; onClose: () => void }) => {
 	const { t } = useI18n();
@@ -215,7 +212,7 @@ export const TaskActivity = ({ task, onClose }: { task: Task | null; onClose: ()
 			className="flex flex-col overflow-hidden"
 		>
 			{task ? (
-				<Tabs.Root
+				<Tabs
 					defaultValue={requests ? "requests" : "runs"}
 					className="flex min-h-0 flex-col gap-3"
 				>
@@ -232,23 +229,19 @@ export const TaskActivity = ({ task, onClose }: { task: Task | null; onClose: ()
 							/>
 						}
 					/>
-					<Tabs.List className="flex gap-1">
-						<Tabs.Tab value="requests" className={TAB}>
-							{t("Deliveries")}
-						</Tabs.Tab>
-						<Tabs.Tab value="runs" className={TAB}>
-							{t("Runs")}
-						</Tabs.Tab>
-					</Tabs.List>
+					<TabsList>
+						<TabsTab value="requests">{t("Deliveries")}</TabsTab>
+						<TabsTab value="runs">{t("Runs")}</TabsTab>
+					</TabsList>
 					<div className="min-h-0 overflow-y-auto">
-						<Tabs.Panel value="requests">
+						<TabsPanel value="requests">
 							<Deliveries task={task} />
-						</Tabs.Panel>
-						<Tabs.Panel value="runs">
+						</TabsPanel>
+						<TabsPanel value="runs">
 							<Runs task={task} onLeave={onClose} />
-						</Tabs.Panel>
+						</TabsPanel>
 					</div>
-				</Tabs.Root>
+				</Tabs>
 			) : null}
 		</Dialog>
 	);

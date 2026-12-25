@@ -57,7 +57,7 @@ const startsAt = (box: HTMLElement | null): HTMLElement | true => {
 
 type BoxProps = Pick<
 	DialogPrimitive.Popup.Props,
-	"aria-label" | "className" | "finalFocus" | "onKeyDown" | "children"
+	"aria-label" | "className" | "finalFocus" | "onKeyDown" | "style" | "children"
 >;
 
 const Box = ({ onKeyDown, ...popup }: BoxProps) => {
@@ -85,6 +85,7 @@ export const Dialog = ({
 	onOpenChange,
 	onOpenChangeComplete,
 	alert = false,
+	instant = false,
 	size = "md",
 	className,
 	children,
@@ -95,10 +96,12 @@ export const Dialog = ({
 	onOpenChangeComplete?: (open: boolean) => void;
 	/** Whether it asks something that a click beside it mustn't answer. */
 	alert?: boolean;
+	/** Whether it dims the page at once, for one a key opens and closes in passing. */
+	instant?: boolean;
 	size?: keyof typeof WIDTH;
 	className?: string;
 	children: ReactNode;
-} & Pick<BoxProps, "aria-label" | "finalFocus" | "onKeyDown">) => {
+} & Pick<BoxProps, "aria-label" | "finalFocus" | "onKeyDown" | "style">) => {
 	const Root = alert ? AlertDialogPrimitive.Root : DialogPrimitive.Root;
 	return (
 		<Root
@@ -108,7 +111,10 @@ export const Dialog = ({
 		>
 			<DialogPrimitive.Portal>
 				{/* Forced, as one inside another dialog leaves it out otherwise. */}
-				<DialogPrimitive.Backdrop forceRender className={BACKDROP} />
+				<DialogPrimitive.Backdrop
+					forceRender
+					className={cn(BACKDROP, instant && "transition-none")}
+				/>
 				<Box className={cn(BOX, WIDTH[size], className)} {...popup}>
 					{children}
 				</Box>

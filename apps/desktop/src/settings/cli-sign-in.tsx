@@ -76,7 +76,7 @@ const PageLink = ({ url }: { url: string }) => {
 	useI18n();
 	return (
 		<span className="inline-flex items-center gap-0.5">
-			<OutLink href={url} className="text-xs">
+			<OutLink href={url} className="hit text-xs">
 				{translate("Open the sign-in page")}
 			</OutLink>
 			<CopyIcon text={url} label={translate("Copy URL")} className="size-[18px]" />

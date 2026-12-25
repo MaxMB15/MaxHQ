@@ -59,6 +59,7 @@ Every workflow, a release's included, installs the Rust version that `.github/ac
 ## Text the apps show
 
 - The apps speak English, Dutch, German, French and Spanish. Every string a user sees goes through `t()`, keyed by its English text, and needs a translation in each language under `packages/shared/src/i18n/locales/<language>/`. `pnpm check:translations` (part of `pnpm lint`) fails on a missing one or a placeholder that differs.
+- The desktop app's buttons, menus, tabs and dialogs come from `apps/desktop/src/components/ui`, and ESLint fails on one drawn by hand. `eslint-suppressions.json` counts the ones still left, by file, and a file can only have fewer. `pnpm lint:prune` writes a lower count down, and CI says on `dev` when one is due.
 - A string that names the Mac and reads differently on Windows or Linux gets `_windows` and `_linux` variants of the same key, as the existing files show.
 - Write US English: color, behavior, canceled. Keep it short and plain, and use the words the app already uses for the same thing.
 - The website in `site/` has its own strings in `site/src/i18n/`, in the same five languages, and its tests check them the same way.

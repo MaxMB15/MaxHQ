@@ -21,6 +21,8 @@ const WIDTH = {
 	sm: "w-menu-sm",
 	md: "w-menu-md",
 	lg: "w-menu-lg",
+	/** A list of titles, such as commits. */
+	xl: "w-menu-xl",
 	/** As wide as its longest line. */
 	fit: "w-max max-w-menu-lg min-w-menu-sm",
 } as const;
@@ -162,6 +164,13 @@ const LineBody = ({
 // Typing jumps to the item whose label starts so, not to one whose detail
 // happens to come first in its text.
 const typedAs = (label: ReactNode) => (typeof label === "string" ? label : undefined);
+
+/** A line that only tells, such as a process that can't be stopped. */
+export const MenuNote = (line: Line) => (
+	<div className="flex items-center gap-2.5 px-2 py-1.5 select-none">
+		<LineBody {...line} />
+	</div>
+);
 
 /** A line that does something, or a link when `render` gives an `<a>`. */
 export const MenuItem = ({

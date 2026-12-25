@@ -7,6 +7,7 @@
 
 import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { useServices } from "@/app/services";
 import type { DeviceId } from "@maxhq/shared/bindings";
 import { waitingText, workText } from "@maxhq/shared/clean-up/clean-up";
@@ -17,7 +18,7 @@ import type { SettingBlock } from "@maxhq/shared/settings/device-settings";
 import type { PartSave } from "@maxhq/shared/settings/use-device-save";
 
 import { CleanUpList } from "./clean-up-list";
-import { Row, SECONDARY, Section } from "./controls";
+import { Row, Section } from "./controls";
 import { SettingPicker } from "./setting-picker";
 import { deviceCardId } from "./store";
 
@@ -53,14 +54,9 @@ const FoundNow = ({
 				(list ? (workText(list.working) ?? waitingText(list)) : off ? null : t("Looking"))
 			}
 		>
-			<button
-				type="button"
-				className={SECONDARY}
-				disabled={off || !list}
-				onClick={() => setOpen(true)}
-			>
+			<Button disabled={off || !list} onClick={() => setOpen(true)}>
 				{t("Show the list…")}
-			</button>
+			</Button>
 			<CleanUpList name={name} shown={shown} look={look} open={open} onOpenChange={setOpen} />
 		</Row>
 	);

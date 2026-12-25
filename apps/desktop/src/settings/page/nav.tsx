@@ -6,9 +6,9 @@
 // lists what matched under each group. Enter opens the first, and the
 // arrow keys go through the rest.
 
-import { Dialog } from "@base-ui/react/dialog";
 import { Fragment, type KeyboardEvent, type RefObject } from "react";
 
+import { DialogTitle } from "@/components/ui/dialog";
 import { type Services, useServices } from "@/app/services";
 import { Marked } from "@/components/marked";
 import { Button } from "@/components/ui/button";
@@ -188,7 +188,9 @@ export const Nav = ({
 			}}
 			className="flex w-[228px] shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-sidebar-border bg-subpanel px-2.5 py-3.5"
 		>
-			<Dialog.Title className="sr-only">{translate("Settings")}</Dialog.Title>
+			<div className="sr-only">
+				<DialogTitle>{translate("Settings")}</DialogTitle>
+			</div>
 			<input
 				ref={field}
 				type="search"

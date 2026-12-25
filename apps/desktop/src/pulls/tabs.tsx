@@ -11,10 +11,11 @@ import { t, useI18n, formatNumber } from "@maxhq/shared/i18n";
 import { RotateCcw } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { Button } from "@/components/ui/button";
 import { type DiffComments, DiffView } from "@/agent-view/diff-view";
 import { useView } from "@/app/services";
 import { cn } from "@/lib/utils";
-import { SECONDARY, StatusNote } from "@/settings/controls";
+import { StatusNote } from "@/settings/controls";
 import type { PullCheck, PullFile } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { useActing } from "@maxhq/shared/pulls/acting";
@@ -27,7 +28,7 @@ import type { ShownPull } from "@maxhq/shared/ui/store";
 import { FileLine } from "./file-line";
 import { useFileNotes } from "./line-notes";
 import { ChecksMark, OutLink, UnknownChecksBanner } from "./look";
-import { AddToMessage, Quiet, SMALL, Status, useReaders } from "./parts";
+import { AddToMessage, Quiet, Status, useReaders } from "./parts";
 import { usePull, usePullChecks, usePullFiles, useRerunChecks } from "./queries";
 
 /**
@@ -122,14 +123,12 @@ export const PullFilesTab = ({ shown }: { shown: ShownPull }) => {
 			)}
 			{files.hasNextPage ? (
 				<div>
-					<button
-						type="button"
-						className={SECONDARY}
+					<Button
 						disabled={files.isFetchingNextPage}
 						onClick={() => void files.fetchNextPage()}
 					>
 						{files.isFetchingNextPage ? t("Reading more files") : t("Show more files")}
-					</button>
+					</Button>
 				</div>
 			) : null}
 			{listed && files.isFetchNextPageError && files.error ? (
@@ -154,16 +153,16 @@ const Again = ({
 	const { t } = useI18n();
 	const label = t("Run {{name}} again", { name });
 	return (
-		<button
-			type="button"
+		<Button
+			size="sm"
+			className="w-control-sm px-0"
 			aria-label={label}
 			title={label}
 			disabled={busy}
 			onClick={() => onRun(id)}
-			className={cn(SECONDARY, "size-[22px] px-0")}
 		>
 			<RotateCcw aria-hidden size={12} strokeWidth={2.2} />
-		</button>
+		</Button>
 	);
 };
 
@@ -272,14 +271,13 @@ export const PullChecksTab = ({ shown }: { shown: ShownPull }) => {
 							</h3>
 							<span className="flex items-center gap-1.5">
 								{rerun.run && again.length > 0 ? (
-									<button
-										type="button"
-										className={cn(SECONDARY, SMALL)}
+									<Button
+										size="sm"
 										disabled={rerun.busy}
 										onClick={() => rerun.run?.(null)}
 									>
 										{t("Re-run failed")}
-									</button>
+									</Button>
 								) : null}
 								{failing && inGroup.length > 1 ? (
 									<AddToMessage

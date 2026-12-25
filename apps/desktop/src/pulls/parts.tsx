@@ -7,15 +7,13 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { Menu } from "@base-ui/react/menu";
 import { ChevronDown } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 
+import { Button } from "@/components/ui/button";
 import { openAgent } from "@/app/open-agent";
 import { useServices, useView } from "@/app/services";
-import { MENU_ITEM, MENU_POPUP } from "@/composer";
-import { cn } from "@/lib/utils";
-import { SECONDARY } from "@/settings/controls";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
 import type { Agent } from "@maxhq/shared/bindings";
 import { pullPage } from "@maxhq/shared/forge/forges";
 import type { SnippetPill } from "@maxhq/shared/pills/draft";
@@ -24,9 +22,6 @@ import { pullReaders } from "@maxhq/shared/pulls/to-agent";
 import type { ShownPull } from "@maxhq/shared/ui/store";
 
 import { usePull } from "./queries";
-
-/** The size of a button in a tab. */
-export const SMALL = "h-[22px] px-2 text-[11.5px]";
 
 /**
  * The shown PR's page on its forge: the page maxd read once the PR itself
@@ -97,38 +92,29 @@ export const AddToMessage = ({
 	if (!only) return null;
 	if (readers.length === 1)
 		return (
-			<button
-				type="button"
+			<Button
+				size="sm"
 				title={t("Goes in your message to {{agent}}", { agent: only.title })}
-				className={cn(SECONDARY, SMALL)}
 				onClick={() => add(only)}
 			>
 				{words}
-			</button>
+			</Button>
 		);
 	return (
-		<Menu.Root>
-			<Menu.Trigger className={cn(SECONDARY, SMALL)}>
-				{words}
-				<ChevronDown aria-hidden size={11} strokeWidth={2.4} />
-			</Menu.Trigger>
-			<Menu.Portal>
-				<Menu.Positioner side="bottom" align="end" sideOffset={4} className="z-[130]">
-					<Menu.Popup className={cn(MENU_POPUP, "w-[240px]")}>
-						{readers.map((agent) => (
-							<Menu.Item
-								key={agent.id}
-								className={MENU_ITEM}
-								onClick={() => add(agent)}
-							>
-								<span className="min-w-0 truncate text-[12.5px] font-[550]">
-									{agent.title}
-								</span>
-							</Menu.Item>
-						))}
-					</Menu.Popup>
-				</Menu.Positioner>
-			</Menu.Portal>
-		</Menu.Root>
+		<Menu>
+			<MenuTrigger
+				render={
+					<Button size="sm">
+						{words}
+						<ChevronDown aria-hidden size={11} strokeWidth={2.4} />
+					</Button>
+				}
+			/>
+			<MenuPopup align="end">
+				{readers.map((agent) => (
+					<MenuItem key={agent.id} label={agent.title} onClick={() => add(agent)} />
+				))}
+			</MenuPopup>
+		</Menu>
 	);
 };

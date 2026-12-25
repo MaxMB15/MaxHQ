@@ -11,7 +11,7 @@ const twMerge = extendTailwindMerge({
 		theme: {
 			text: ["title", "control", "control-md", "control-sm", "detail"],
 			radius: ["chip", "control", "panel", "dialog"],
-			container: ["menu-sm", "menu-md", "menu-lg"],
+			container: ["menu-sm", "menu-md", "menu-lg", "menu-xl"],
 			spacing: ["icon", "control-sm", "control-md", "control-lg"],
 		},
 	},

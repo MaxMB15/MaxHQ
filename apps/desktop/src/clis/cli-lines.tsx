@@ -6,13 +6,12 @@
 // and at an agent, that its own CLI is older than the one installed, with
 // Restart CLI now. They show nothing while everything is current.
 
-import { Menu } from "@base-ui/react/menu";
 import type { ReactNode } from "react";
 
+import { TextButton } from "@/components/ui/button";
 import { Spinner } from "@/agent-view/icons";
 import { useServices, useView } from "@/app/services";
-import { MENU_ITEM } from "@/composer/pickers";
-import { cn } from "@/lib/utils";
+import { MenuItem } from "@/components/ui/menu";
 import { StatusNote } from "@/settings/controls";
 import { openSettings } from "@/settings/store";
 import type { Account, Agent } from "@maxhq/shared/bindings";
@@ -82,14 +81,9 @@ const NewerLine = ({ newer }: { newer: NewerCli }) => {
 			<Line running={running}>{text}</Line>
 			<StatusNote note={note} />
 			{button ? (
-				<button
-					type="button"
-					disabled={button.off}
-					onClick={button.act}
-					className="shrink-0 rounded-[4px] text-[11.5px] text-primary hover:underline disabled:opacity-50"
-				>
+				<TextButton disabled={button.off} onClick={button.act} className="text-control-sm">
 					{button.label}
-				</button>
+				</TextButton>
 			) : null}
 		</p>
 	);
@@ -118,14 +112,12 @@ const MenuLine = ({
 			<Line running={running}>{text}</Line>
 		</p>
 		{action === null ? null : (
-			<Menu.Item
+			<MenuItem
+				label={<span className="text-primary">{action}</span>}
 				closeOnClick={!stays}
 				disabled={off}
 				onClick={onClick}
-				className={cn(MENU_ITEM, "text-[12.5px] font-[550] text-primary")}
-			>
-				{action}
-			</Menu.Item>
+			/>
 		)}
 	</>
 );

@@ -13,6 +13,7 @@ import { type ReactNode, useId } from "react";
 
 import { useSteadyView } from "@/app/services";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { FIELD, Label } from "@/settings/controls";
 import {
@@ -296,15 +297,16 @@ export const ScopeFields = ({
 				<Label>{t(CONTAINERS)}</Label>
 				<div role="group" aria-label={t(CONTAINERS)} className="flex gap-1">
 					{LEAVE_CONTAINER.map((c) => (
-						<button
+						<Button
+							tone="ghost"
+							size="md"
+							className="aria-pressed:bg-selected aria-pressed:text-foreground"
 							key={c.value}
-							type="button"
 							aria-pressed={draft.leaveContainer === c.value}
 							onClick={() => set({ leaveContainer: c.value })}
-							className="h-[26px] rounded-[6px] px-2.5 text-[12.5px] text-secondary-foreground hover:bg-secondary aria-pressed:bg-selected aria-pressed:text-foreground"
 						>
 							{c.label}
-						</button>
+						</Button>
 					))}
 				</div>
 				<p className="text-[11.5px] text-muted-foreground">

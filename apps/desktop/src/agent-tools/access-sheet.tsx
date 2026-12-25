@@ -15,7 +15,7 @@ import { useState } from "react";
 
 import { useServices, useSteadyView } from "@/app/services";
 import { Popover, PopoverPopup, PopoverTrigger } from "@/components/ui/popover";
-import { Button, buttonLook, IconButton } from "@/components/ui/button";
+import { Button, buttonLook, IconButton, TextButton } from "@/components/ui/button";
 import {
 	Dialog,
 	DialogClose,
@@ -462,14 +462,13 @@ const Form = ({
 					/>
 				</div>
 				{reach.starts ? (
-					<button
-						type="button"
+					<TextButton
 						aria-expanded={rules}
 						onClick={() => setRules(!rules)}
-						className="w-fit text-[12px] text-primary hover:underline"
+						className="w-fit text-control-md"
 					>
 						{t("Change start rules")}
-					</button>
+					</TextButton>
 				) : null}
 				{reach.starts && rules ? fields(false) : null}
 			</section>

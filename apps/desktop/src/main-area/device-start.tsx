@@ -11,8 +11,9 @@ import { useI18n } from "@maxhq/shared/i18n";
 
 import { useState } from "react";
 
+import { Button, buttonLook } from "@/components/ui/button";
 import { CopyButton } from "@/components/copy-button";
-import { Row, SECONDARY, Section } from "@/settings/controls";
+import { Row, Section } from "@/settings/controls";
 import type { DeviceLink, MacService } from "@maxhq/shared/bindings";
 import {
 	adminNote,
@@ -37,7 +38,7 @@ export const MacCommand = ({ command, note }: { command: string; note: string })
 					text={command}
 					label={t("Copy command")}
 					icon={false}
-					className={SECONDARY}
+					className={buttonLook()}
 				/>
 			</div>
 		</div>
@@ -77,14 +78,9 @@ export const DeviceStart = ({ link, service }: { link: DeviceLink; service: MacS
 				}
 				sub={startsText(service.starts, name)}
 			>
-				<button
-					type="button"
-					className={SECONDARY}
-					aria-expanded={changing}
-					onClick={() => setChanging((on) => !on)}
-				>
+				<Button aria-expanded={changing} onClick={() => setChanging((on) => !on)}>
 					{other === "boot" ? t("Start with the Mac") : t("Start after a login")}
-				</button>
+				</Button>
 			</Row>
 			{changing ? <MacCommand command={startCommand(other)} note={adminNote(name)} /> : null}
 			{changing || service.starts === "boot" ? (

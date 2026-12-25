@@ -145,7 +145,7 @@ export const CodexLogin = () => {
 							href={CODEX_USAGE_URL}
 							target="_blank"
 							rel="noreferrer"
-							className="text-xs text-primary hover:underline"
+							className="hit text-xs text-primary hover:underline"
 						>
 							{translate("Manage usage in ChatGPT settings")}
 						</a>

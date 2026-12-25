@@ -52,6 +52,28 @@ export const Button = ({ tone, size, className, type = "button", ...props }: But
 	<button type={type} className={cn(buttonLook({ tone, size }), className)} {...props} />
 );
 
+/**
+ * Words you press in a line of text, such as "Show checks", in the line's own
+ * size. It's pressed as tall as any other control.
+ */
+export const TextButton = ({ className, type = "button", ...props }: ComponentProps<"button">) => (
+	<button
+		type={type}
+		className={cn(
+			"hit shrink-0 rounded-chip text-primary hover:underline disabled:no-underline disabled:opacity-50",
+			className
+		)}
+		{...props}
+	/>
+);
+
+/**
+ * The look of a chip you press, in a row of chips that mostly tell, such as
+ * an agent's header.
+ */
+export const CHIP_LOOK =
+	"inline-flex h-control-sm shrink-0 items-center gap-[5px] rounded-md border border-track bg-secondary px-[7px] text-control-sm whitespace-nowrap text-secondary-foreground hover:bg-border hover:text-foreground data-popup-open:bg-border data-popup-open:text-foreground";
+
 const SQUARE = {
 	md: "size-6 rounded-chip [&_svg]:size-3.5",
 	lg: "size-control-lg rounded-control [&_svg]:size-4",
@@ -76,7 +98,7 @@ export const IconButton = ({
 		aria-label={label}
 		title={label}
 		className={cn(
-			"grid shrink-0 place-items-center text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground data-popup-open:bg-accent data-popup-open:text-foreground",
+			"grid shrink-0 place-items-center text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground data-popup-open:bg-accent data-popup-open:text-foreground",
 			SQUARE[size],
 			className
 		)}

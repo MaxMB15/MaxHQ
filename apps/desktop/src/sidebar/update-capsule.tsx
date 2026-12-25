@@ -48,7 +48,7 @@ const TRIGGER =
 	"absolute inset-0 cursor-pointer rounded-full outline-hidden hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
 
 const LINK =
-	"relative shrink-0 cursor-pointer pr-3 pl-1.5 text-xs underline decoration-muted-foreground/60 underline-offset-3 hover:decoration-current";
+	"hit shrink-0 cursor-pointer pr-3 pl-1.5 text-xs underline decoration-muted-foreground/60 underline-offset-3 hover:decoration-current";
 
 /** What the app slot says: its version, or that it was built here. */
 export const appSlot = (info: AppInfo | null | undefined): string =>

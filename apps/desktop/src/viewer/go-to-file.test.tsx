@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { type Services, ServicesProvider, useServices } from "@/app/services";
@@ -46,6 +46,7 @@ it("opens the file you pick in the agent's folder, at the line you typed", async
 	const agent = [...services!.view.getState().view.tables.agent.keys()][0]!;
 	act(() => goToFile(services!, agent));
 	const field = await screen.findByRole("combobox", { name: "Go to a file" });
+	await waitFor(() => expect(field).toHaveFocus());
 	fireEvent.change(field, { target: { value: "cache:12" } });
 	const found = await screen.findAllByRole("option");
 	// A folder has nothing to open.

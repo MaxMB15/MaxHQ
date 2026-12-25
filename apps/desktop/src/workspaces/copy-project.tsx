@@ -371,7 +371,7 @@ const Form = ({ request }: { request: CopyRequest }) => {
 							</span>
 							<button
 								type="button"
-								className="rounded-[5px] px-1.5 text-xs text-secondary-foreground hover:bg-accent"
+								className="hit rounded-[5px] px-1.5 text-xs text-secondary-foreground hover:bg-accent"
 								onClick={tickAll}
 							>
 								{allTicked(files, size) ? t("None") : t("All")}

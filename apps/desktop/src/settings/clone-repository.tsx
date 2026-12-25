@@ -6,6 +6,7 @@
 // run, failed or were stopped show under it, also one the New agent form
 // started, until they're done or you remove them.
 
+import { Button } from "@/components/ui/button";
 import { useServices, useView } from "@/app/services";
 import { CloneBanner } from "@/agent-view/clone-banner";
 import { cn } from "@/lib/utils";
@@ -18,7 +19,7 @@ import { deviceName } from "@maxhq/shared/view/select";
 import { checkoutOf } from "@maxhq/shared/workspaces/copy";
 import { cloneOf } from "@maxhq/shared/workspaces/state";
 
-import { PRIMARY, Row, SECONDARY } from "./controls";
+import { Row } from "./controls";
 
 /** The Clone a repository row, with its fields once it's open. */
 export const CloneRepository = () => {
@@ -35,15 +36,13 @@ export const CloneRepository = () => {
 				title={t("Clone a repository")}
 				sub={t("From GitHub, GitLab or another git server, by its address.")}
 			>
-				<button
-					type="button"
+				<Button
 					aria-expanded={form.open}
-					className={SECONDARY}
 					disabled={form.busy}
 					onClick={() => form.show(!form.open)}
 				>
 					{form.open ? t("Cancel") : t("Clone…")}
-				</button>
+				</Button>
 			</Row>
 			{form.open ? (
 				<form
@@ -64,9 +63,9 @@ export const CloneRepository = () => {
 						>
 							{form.status}
 						</p>
-						<button type="submit" className={PRIMARY} disabled={!form.ready}>
+						<Button tone="primary" type="submit" disabled={!form.ready}>
 							{form.busy ? t("Starting") : t("Clone")}
-						</button>
+						</Button>
 					</div>
 				</form>
 			) : null}

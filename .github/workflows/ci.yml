@@ -655,6 +655,16 @@ jobs:
         if: needs.changes.outputs.ts == 'true' || needs.changes.outputs.scripts == 'true'
         run: pnpm lint
 
+      # A branch can replace a hand-drawn button and leave its count in
+      # eslint-suppressions.json too high, so branches don't trip over each
+      # other. dev says when the counts can go down.
+      - name: Say when the lint exceptions can shrink
+        if: github.ref == 'refs/heads/dev' && needs.changes.outputs.ts == 'true'
+        run: |
+          pnpm lint:prune
+          git diff --quiet eslint-suppressions.json ||
+            echo "::notice title=The lint exceptions can shrink::Run pnpm lint:prune and commit eslint-suppressions.json."
+
       # The plan's type checks, each package's tests (all of them, or the ones
       # that import what changed) and the script tests. A full plan runs what
       # pnpm typecheck and pnpm test run, less the Rust the jobs above check.

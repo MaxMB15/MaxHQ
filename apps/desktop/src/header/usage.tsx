@@ -29,7 +29,7 @@ import {
 	useView,
 } from "@/app/services";
 import { requestConfirm } from "@/components/confirm";
-import { Button } from "@/components/ui/button";
+import { Button, TextButton } from "@/components/ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import type { Account, Agent, Timestamp } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -206,14 +206,13 @@ const ModelSection = ({ models, now }: { models: readonly ModelUsage[]; now: Tim
 				))}
 			</div>
 			{folded > 0 || all ? (
-				<button
-					type="button"
+				<TextButton
 					aria-expanded={all}
 					onClick={() => setAll(!all)}
-					className="self-start text-[11px] text-primary hover:underline"
+					className="self-start text-detail"
 				>
 					{all ? t("Show less") : t("Show all")}
-				</button>
+				</TextButton>
 			) : null}
 		</div>
 	);
@@ -390,7 +389,7 @@ export const AccountSection = ({
 					href={CURSOR_USAGE_URL}
 					target="_blank"
 					rel="noreferrer"
-					className="self-start text-[11px] text-primary hover:underline"
+					className="hit self-start text-[11px] text-primary hover:underline"
 				>
 					{t("Open the Cursor dashboard")}
 				</a>

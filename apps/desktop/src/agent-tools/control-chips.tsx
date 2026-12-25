@@ -12,18 +12,14 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { ChevronRight, Link2 } from "lucide-react";
 import { useState } from "react";
 
+import { Button, CHIP_LOOK } from "@/components/ui/button";
 import { openAgent } from "@/app/open-agent";
 import { useServices, useSteadyView } from "@/app/services";
 import { Popover, PopoverPopup, PopoverTrigger } from "@/components/ui/popover";
-import { SECONDARY } from "@/settings/controls";
 import type { Agent, ControlGrant } from "@maxhq/shared/bindings";
 import { controlsHeldBy, controlsOver, takeBack } from "@maxhq/shared/agent-access/control";
 import { agentName } from "@maxhq/shared/agent-access/grant";
 import { formatClock } from "@maxhq/shared/status/format";
-
-/** The look of a header chip. */
-const CHIP =
-	"inline-flex h-[22px] shrink-0 items-center gap-[5px] rounded-md border border-track bg-secondary px-[7px] text-[11.5px] whitespace-nowrap text-secondary-foreground hover:bg-accent";
 
 const LINK =
 	"flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-foreground hover:bg-accent";
@@ -75,7 +71,7 @@ const ControlChip = ({
 
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
-			<PopoverTrigger title={label} className={CHIP}>
+			<PopoverTrigger title={label} className={CHIP_LOOK}>
 				<Link2 aria-hidden size={12} strokeWidth={2} />
 				<span className={folded ? "sr-only" : undefined}>{label}</span>
 			</PopoverTrigger>
@@ -87,14 +83,9 @@ const ControlChip = ({
 						{error}
 					</p>
 				) : null}
-				<button
-					type="button"
-					className={SECONDARY}
-					disabled={busy}
-					onClick={() => void takeBackNow()}
-				>
+				<Button disabled={busy} onClick={() => void takeBackNow()}>
 					{t("Take back control")}
-				</button>
+				</Button>
 				<div className="-mx-1 flex flex-col">
 					<button
 						type="button"

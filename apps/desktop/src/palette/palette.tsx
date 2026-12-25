@@ -19,7 +19,6 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { Dialog } from "@base-ui/react/dialog";
 import {
 	ChevronRight,
 	Folder,
@@ -42,6 +41,7 @@ import {
 } from "react";
 import { useStore } from "zustand";
 
+import { Dialog } from "@/components/ui/dialog";
 import { jumpToMessage } from "@/agent-view/jump";
 import { focusActivePane, focusComposer } from "@/agent-view/pane-focus";
 import { openAgent } from "@/app/open-agent";
@@ -98,7 +98,6 @@ import { createTimelineStore } from "@maxhq/shared/timeline/store";
 import { showFailure } from "@maxhq/shared/ui/inbox-notice";
 import type { ViewState } from "@maxhq/shared/view/replica";
 import { linkContext, needsYou } from "@maxhq/shared/view/select";
-import { BACKDROP, POPUP } from "@/workspaces/new-workspace";
 
 import { commandEntries } from "./commands";
 import { loadRecent } from "./recent";
@@ -413,6 +412,7 @@ const Body = ({
 				<input
 					type="text"
 					role="combobox"
+					data-dialog-start
 					aria-label={t(
 						"Search agents, conversations, projects, notes, devices, settings and commands"
 					)}
@@ -546,35 +546,28 @@ export const PaletteHost = () => {
 	};
 	return (
 		<>
-			<Dialog.Root
+			<Dialog
+				instant
+				size="lg"
 				open={open}
 				onOpenChange={(next) => {
 					if (!next) closePalette(services);
 				}}
 				onOpenChangeComplete={onGone}
+				aria-label={t("Command palette")}
+				finalFocus={() => focusedBefore(services)}
+				// The window's shortcuts leave a dialog alone, so the palette
+				// closes on its own key.
+				onKeyDown={(e) => {
+					if (!matches(e.nativeEvent, SHORTCUTS.palette)) return;
+					e.preventDefault();
+					if (!e.repeat) closePalette(services);
+				}}
+				style={{ "--dot-surface": "var(--card)" } as CSSProperties}
+				className="flex max-h-[min(560px,76vh)] flex-col overflow-hidden p-0"
 			>
-				<Dialog.Portal>
-					<Dialog.Backdrop className={cn(BACKDROP, "transition-none")} />
-					<Dialog.Popup
-						aria-label={t("Command palette")}
-						finalFocus={() => focusedBefore(services)}
-						// The window's shortcuts leave a dialog alone, so the palette
-						// closes on its own key.
-						onKeyDown={(e) => {
-							if (!matches(e.nativeEvent, SHORTCUTS.palette)) return;
-							e.preventDefault();
-							if (!e.repeat) closePalette(services);
-						}}
-						style={{ "--dot-surface": "var(--card)" } as CSSProperties}
-						className={cn(
-							POPUP,
-							"flex max-h-[min(560px,76vh)] w-[min(640px,calc(100vw-32px))] flex-col overflow-hidden p-0"
-						)}
-					>
-						<Body onAskEditor={askEditor} onPick={pick} />
-					</Dialog.Popup>
-				</Dialog.Portal>
-			</Dialog.Root>
+				<Body onAskEditor={askEditor} onPick={pick} />
+			</Dialog>
 			{asking ? (
 				<OpenInSetup
 					workspace={asking.workspace}

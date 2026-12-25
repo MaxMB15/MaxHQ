@@ -10,6 +10,7 @@ import { t, useI18n } from "@maxhq/shared/i18n";
 
 import { useServices } from "@/app/services";
 import type { DeviceId, Move, Timestamp } from "@maxhq/shared/bindings";
+import { Button } from "@/components/ui/button";
 import type { ActionResult } from "@maxhq/shared/data/source";
 import {
 	isOver,
@@ -27,7 +28,7 @@ import {
 import { useNow } from "@maxhq/shared/lib/clock";
 import { requestConfirm } from "@/components/confirm";
 import { cn } from "@/lib/utils";
-import { PRIMARY, Row, SECONDARY, Section, StatusNote } from "@/settings/controls";
+import { Row, Section, StatusNote } from "@/settings/controls";
 import { useAction } from "@maxhq/shared/lib/use-action";
 import { sentence } from "@maxhq/shared/status/format";
 import type { ViewState } from "@maxhq/shared/view/replica";
@@ -108,15 +109,15 @@ const MoveCard = ({
 				<span className="flex-1" />
 				<StatusNote note={note} />
 				{actions.map((action) => (
-					<button
+					<Button
 						key={`${action.kind}-${action.kind === "run" ? action.step : ""}`}
-						type="button"
-						className={action.kind === "retire" ? SECONDARY : PRIMARY}
+
+						tone={action.kind === "retire" ? "secondary" : "primary"}
 						disabled={!live || busy}
 						onClick={() => press(action)}
 					>
 						{action.label}
-					</button>
+					</Button>
 				))}
 			</div>
 
@@ -205,15 +206,13 @@ const MovableRow = ({
 				)}
 			>
 				<StatusNote note={note} />
-				<button
-					type="button"
-					className={SECONDARY}
+				<Button
 					aria-label={t("Move {{instance}} into MaxHQ", { instance: instance })}
 					disabled={!live || busy}
 					onClick={() => void send(() => source.planMove(device, instance))}
 				>
 					{t("Move into MaxHQ")}
-				</button>
+				</Button>
 			</Row>
 		</div>
 	);
