@@ -2151,10 +2151,11 @@ mod tests {
         for (name, activity) in names.iter().zip(after) {
             h.set(named(name, agent(activity)));
         }
-        h.apply(vec![restarted(Some(report(&["b"], &["a"])))]);
+        let report = report(&["b"], &["a"]);
+        h.apply(vec![restarted(Some(report.clone()))]);
         // The same report again, as the device's record changes for other
         // reasons, says nothing more.
-        h.apply(vec![restarted(Some(report(&["b"], &["a"])))]);
+        h.apply(vec![restarted(Some(report))]);
         let shown: Vec<Sent> = h
             .sender
             .take()

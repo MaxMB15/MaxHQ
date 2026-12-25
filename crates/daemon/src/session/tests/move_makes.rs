@@ -447,6 +447,8 @@ async fn a_restart_of_the_mac_goes_on_with_the_same_place() {
     mac.lets_make(session, old, CHECKOUT).await;
     let making = mac.makings()[0].key;
     restart(&mut mac, &devbox, old).await;
+    // What the CLI says before that comes as a line it missed.
+    eventually("the agent back", || mac.holders.connects(session).len() > 1).await;
     eventually("the place to show again", || !mac.makings().is_empty()).await;
     assert_eq!(mac.makings()[0].key, making, "it's the same move");
     assert_eq!(mac.asked("unmake"), 0);

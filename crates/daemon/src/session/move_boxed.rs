@@ -35,6 +35,7 @@ use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::work::{WorkLanding, WorkLook, WorkStays};
 use maxhq_protocol::worktrees::ProjectWorktrees;
 
+use super::clock::BoxFuture;
 use super::holders::{HolderPlaces, Unanswered};
 use super::move_work::Landed;
 use super::{refused, Manager};
@@ -253,15 +254,27 @@ async fn ask(
     workspace: WorkspaceId,
     step: WorkStep,
 ) -> Result<WorkAnswer, String> {
-    let since = Instant::now();
+    back_within(BACK_WITHIN, || places.work(workspace, step.clone())).await
+}
+
+/// Runs `step` until a guest answers, giving one that went `limit` to come
+/// back.
+async fn back_within(
+    limit: Duration,
+    mut step: impl FnMut() -> BoxFuture<Result<WorkAnswer, Unanswered>>,
+) -> Result<WorkAnswer, String> {
+    // From when it went: the step alone may take longer than the limit.
+    let mut gone: Option<Instant> = None;
     loop {
-        match places.work(workspace, step.clone()).await {
+        match step().await {
             Ok(answer) => return Ok(answer),
             Err(Unanswered::Refused(reason)) => return Err(reason),
-            Err(Unanswered::Gone) if since.elapsed() >= BACK_WITHIN => {
-                return Err("The container doesn't answer.".to_owned());
+            Err(Unanswered::Gone) => {
+                if gone.get_or_insert_with(Instant::now).elapsed() >= limit {
+                    return Err("The container doesn't answer.".to_owned());
+                }
+                tokio::time::sleep(LOOK_EVERY).await;
             }
-            Err(Unanswered::Gone) => tokio::time::sleep(LOOK_EVERY).await,
         }
     }
 }
@@ -372,5 +385,41 @@ pub(super) type InBoxes = HashMap<IdempotencyKey, Boxed>;
 impl From<Tree> for Landed {
     fn from(tree: Tree) -> Self {
         Self::Tree(Box::new(tree))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_step_longer_than_the_limit_goes_again_once_its_link_drops() {
+        let limit = Duration::from_millis(50);
+        let mut asked = 0;
+        let answer = back_within(limit, || {
+            asked += 1;
+            let first = asked == 1;
+            Box::pin(async move {
+                if first {
+                    tokio::time::sleep(limit * 2).await;
+                    return Err(Unanswered::Gone);
+                }
+                Ok(WorkAnswer::Done)
+            })
+        });
+        assert!(matches!(answer.await, Ok(WorkAnswer::Done)));
+        assert_eq!(asked, 2);
+    }
+
+    #[tokio::test]
+    async fn a_container_that_stays_away_isnt_asked_for_ever() {
+        let mut asked = 0;
+        let answer = back_within(Duration::from_millis(50), || {
+            asked += 1;
+            Box::pin(async { Err(Unanswered::Gone) })
+        });
+        let reason = answer.await.err();
+        assert_eq!(reason.as_deref(), Some("The container doesn't answer."));
+        assert!(asked > 1, "it got a moment to come back");
     }
 }
