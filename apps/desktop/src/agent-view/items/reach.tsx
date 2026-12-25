@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 
 import { PrimaryButton, SecondaryButton, SendNote, WaitingCard } from "./card";
 import { TimeLimitDialog } from "./time-limit-dialog";
+import { useOptionKeys } from "./option-keys";
 import type { ItemOf } from "./types";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
@@ -52,12 +53,16 @@ export const ReachCard = ({
 	const [state, submit] = useSend(send);
 	const [timing, setTiming] = useState(false);
 	const busy = state.state === "sending";
-	const [primary, ...others] = card.options;
 	// Time limit has no label to answer with: it asks how long first.
 	const pick = (option: ReachOption) => {
 		if (option.answer === null) setTiming(true);
 		else submit(consentAnswer(question, option.answer, false));
 	};
+	const keys = useOptionKeys({
+		count: card.options.length,
+		off: busy,
+		onSend: (index) => pick(card.options[index]!),
+	});
 	const Named = card.strong ? TriangleAlert : Pin;
 
 	return (
@@ -67,6 +72,7 @@ export const ReachCard = ({
 			title={card.title}
 			name={name}
 			since={item.started_at}
+			onKeyDown={keys.onKeyDown}
 		>
 			<div className="flex flex-col gap-2.5">
 				<p className="text-[12.5px] leading-normal text-foreground select-text">
@@ -89,27 +95,21 @@ export const ReachCard = ({
 				<ConsentFacts facts={card.facts} />
 			</div>
 			<div className="flex flex-wrap items-center gap-1.5">
-				{primary ? (
-					<PrimaryButton
-						hint={false}
-						busy={busy}
-						disabled={busy}
-						title={primary.description}
-						onClick={() => pick(primary)}
-					>
-						{primary.label}
-					</PrimaryButton>
-				) : null}
-				{others.map((option) => (
-					<SecondaryButton
-						key={option.answer ?? option.kind}
-						disabled={busy}
-						title={option.description}
-						onClick={() => pick(option)}
-					>
-						{option.label}
-					</SecondaryButton>
-				))}
+				{card.options.map((option, index) => {
+					const Button = index === 0 ? PrimaryButton : SecondaryButton;
+					return (
+						<Button
+							key={option.answer ?? option.kind}
+							busy={busy && index === 0}
+							disabled={busy}
+							option={keys.keyOf(index)}
+							title={option.description}
+							onClick={() => pick(option)}
+						>
+							{option.label}
+						</Button>
+					);
+				})}
 			</div>
 			<SendNote state={state} name={name} />
 			<TimeLimitDialog

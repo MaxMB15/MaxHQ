@@ -6,10 +6,11 @@
 // and every window takes up the others' changes.
 
 import { useStore } from "zustand";
-import { createStore, type StoreApi } from "zustand/vanilla";
 
 import type { Services } from "@/app/services";
-import { t as translate } from "@maxhq/shared/i18n";
+import { storageAt } from "@/lib/window-storage";
+import { type KeptPref, keptPref } from "@maxhq/shared/lib/kept-pref";
+import { perSource } from "@maxhq/shared/lib/per-source";
 import { readOnOff, writeOnOff } from "@maxhq/shared/settings/on-off";
 
 /** A setting to turn on and off. */
@@ -24,41 +25,17 @@ export type OnOffPref = {
 
 /** The setting kept under `key`. `what` names it, for when it can't be saved. */
 export const onOffPref = (key: string, what: () => string): OnOffPref => {
-	const stores = new WeakMap<Services, StoreApi<{ readonly on: boolean }>>();
-
-	const load = (): string | null => {
-		try {
-			return localStorage.getItem(key);
-		} catch {
-			return null;
-		}
-	};
-
-	const storeOf = (services: Services) => {
-		let store = stores.get(services);
-		if (!store) {
-			store = createStore(() => ({ on: readOnOff(load()) }));
-			stores.set(services, store);
-		}
-		return store;
-	};
-
+	const prefOf = perSource<Services, KeptPref<{ readonly on: boolean }>>(() =>
+		keptPref({
+			storage: storageAt(key),
+			read: (text) => ({ on: readOnOff(text) }),
+			write: ({ on }) => writeOnOff(on),
+			what,
+		})
+	);
 	return {
-		set: (services, on) => {
-			storeOf(services).setState({ on });
-			try {
-				localStorage.setItem(key, writeOnOff(on));
-			} catch (error) {
-				console.warn(translate("Couldn't save {{what}}", { what: what() }), error);
-			}
-		},
-		use: (services) => useStore(storeOf(services), (s) => s.on),
-		watch: (services) => {
-			const onStorage = (e: StorageEvent) => {
-				if (e.key === key) storeOf(services).setState({ on: readOnOff(e.newValue) });
-			};
-			window.addEventListener("storage", onStorage);
-			return () => window.removeEventListener("storage", onStorage);
-		},
+		set: (services, on) => prefOf(services).set({ on }),
+		use: (services) => useStore(prefOf(services).store, (s) => s.on),
+		watch: (services) => prefOf(services).follow(),
 	};
 };

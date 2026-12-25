@@ -146,6 +146,19 @@ export const shownAgent = (): AgentId | null => {
 	return route?.name === "Agent" ? (route.params as Screens["Agent"]).agent : null;
 };
 
+/**
+ * Whether you're looking at the agent's prompt: on its own screen, in the
+ * dispatcher's sheet, or in the list, which has a card for each agent it
+ * `lists` that waits on you.
+ */
+export const showsPrompt = (agent: AgentId, lists: (agent: AgentId) => boolean): boolean => {
+	const talking = shownDispatcher.getState().agent;
+	if (shownAgent() === agent || talking === agent) return true;
+	const route = pushNavigation.isReady() ? pushNavigation.getCurrentRoute() : undefined;
+	// The open sheet covers the list.
+	return route?.name === "Inbox" && talking === null && lists(agent);
+};
+
 const presentedNow = async (): Promise<Presented[]> =>
 	(await Notifications.getPresentedNotificationsAsync()).map((notification) => ({
 		id: notification.request.identifier,

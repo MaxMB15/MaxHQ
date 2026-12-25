@@ -46,6 +46,7 @@ import type {
 	PermissionMode,
 	Vendor,
 } from "@maxhq/shared/bindings";
+import { MENU_ITEM, MENU_POPUP } from "@/components/ui/menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { TONE } from "@/tasks/activity";
@@ -96,13 +97,7 @@ export const TRIGGER =
 const HEADER_TRIGGER =
 	"inline-flex h-[22px] shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] whitespace-nowrap text-secondary-foreground outline-none hover:bg-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-border data-popup-open:text-foreground";
 
-/** The look of a menu's popup, shared with the header's other menus. */
-export const MENU_POPUP =
-	"w-[300px] rounded-[10px] border border-input bg-popover p-[5px] text-popover-foreground shadow-menu outline-none";
-
-/** The look of one item in a menu. */
-export const MENU_ITEM =
-	"flex cursor-default items-center gap-2.5 rounded-md px-2 py-1.5 outline-none select-none data-checked:bg-selected data-disabled:opacity-50 data-highlighted:bg-accent";
+export { MENU_ITEM, MENU_POPUP };
 
 /** Where a picker sits: the composer's footer, or the agent view's header. */
 export type PickerPlace = "footer" | "header";

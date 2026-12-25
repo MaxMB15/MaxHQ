@@ -86,7 +86,7 @@ describe("Merge and approve as you", () => {
 			await within(card).findByRole("button", { name: "Sign in to GitHub" })
 		).toBeInTheDocument();
 		expect(within(card).queryByText("WDJB-MJHT")).toBeNull();
-	}, 10_000);
+	});
 
 	it("stops waiting on Cancel and has the device forget the code", async () => {
 		const { source, card } = await renderGithub();
@@ -133,15 +133,13 @@ describe("Merge and approve as you", () => {
 			await within(card).findByText(
 				"devbox: The sign-in was canceled on GitHub.",
 				{},
-				{ timeout: SIGN_IN_CHECK_MS + 500 }
+				{ timeout: SIGN_IN_CHECK_MS + 10_000 }
 			)
 		).toBeInTheDocument();
 		expect(check).toHaveBeenCalledWith("dev-devbox", "sign-in-1");
 		expect(within(card).queryByText("WDJB-MJHT")).toBeNull();
 		expect(within(card).getByRole("button", { name: "Sign in to GitHub" })).toBeEnabled();
-		// The check waits out its real interval, which leaves little of the
-		// default timeout for the app to mount on a busy machine.
-	}, 10_000);
+	});
 
 	it("shows the device's refusal as it comes", async () => {
 		const refused: ActionResult = {

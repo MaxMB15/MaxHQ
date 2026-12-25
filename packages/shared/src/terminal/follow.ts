@@ -13,7 +13,8 @@ import {
 	READ_RUNS_SINCE,
 	type SessionBlock,
 } from "../bindings";
-import { attempt, failureOf } from "../composer/send";
+import { attempt } from "../composer/send";
+import { whyNot } from "../data/failure";
 import type { DataSource } from "../data/source";
 import { t } from "../i18n";
 import type { ViewState } from "../view/replica";
@@ -53,7 +54,7 @@ export const shareCommand = async (
 	item: ItemId,
 	command: Pick<SessionBlock, "id" | "private">
 ): Promise<string | null> => {
-	const reason = failureOf(
+	const reason = whyNot(
 		await attempt(() => source.sessionShare(agent, item, command.id, !command.private))
 	);
 	if (reason === null) return null;

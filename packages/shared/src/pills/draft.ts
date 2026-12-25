@@ -45,6 +45,18 @@ export type VisualPill = {
 	readonly from: string | null;
 };
 
+/**
+ * Markdown made elsewhere, such as your comments on a diff or a check that
+ * failed, as one pill while you write. Only a draft has it: a message goes
+ * with its text, so no device needs to know this pill.
+ */
+export type SnippetPill = {
+	readonly type: "snippet";
+	/** What the pill says, such as "2 comments on cache.rs". */
+	readonly title: string;
+	readonly text: string;
+};
+
 /** A pill that takes one place in the text. */
 export type PlacedPill =
 	/** A file, named by the draft's key for it. */
@@ -54,7 +66,8 @@ export type PlacedPill =
 	| AgentRef
 	| NoteRef
 	| OutputRef
-	| SessionRef;
+	| SessionRef
+	| SnippetPill;
 
 /** The key of the staged file a pill stands for, or null when it stands for none. */
 export const fileKeyOf = (pill: PlacedPill): string | null =>
@@ -227,6 +240,35 @@ export const keyedGitItems = (
 	return keyed;
 };
 
+/**
+ * The segments with each snippet as its text. Its Markdown may start with
+ * a list or a quote, which needs an empty line around it.
+ */
+export const unfolded = (segments: readonly Segment[]): Segment[] => {
+	const out: Segment[] = [];
+	let after = false;
+	for (const segment of normalize(segments)) {
+		if (segment.type === "pill" && segment.pill.type === "snippet") {
+			const before = trimEnd(out);
+			const gap = before.length > 0 ? "\n\n" : "";
+			const text = gap + segment.pill.text.trim();
+			out.splice(0, out.length, ...before, { type: "text", text });
+			after = true;
+			continue;
+		}
+		if (!after) {
+			out.push(segment);
+			continue;
+		}
+		const next: Segment =
+			segment.type === "text" ? { type: "text", text: segment.text.trimStart() } : segment;
+		if (next.type === "text" && next.text === "") continue;
+		out.push({ type: "text", text: "\n\n" }, next);
+		after = false;
+	}
+	return normalize(out);
+};
+
 /** What a draft needs to know about each file to send it. */
 export type FileIds = (key: string) => AttachmentId | null;
 
@@ -237,7 +279,7 @@ export type FileIds = (key: string) => AttachmentId | null;
  * issues whose `#N` the text still has, in the order the text first names
  * them. A message with no refs leaves them out, the way it always went. A
  * visual goes as a visual when the agent's maxd knows them, `visuals`, and
- * as its page's file otherwise.
+ * as its page's file otherwise. A snippet goes as its text.
  */
 export const toUserInput = (
 	draft: Draft,
@@ -247,12 +289,13 @@ export const toUserInput = (
 	let text = "";
 	const refs: InlineRef[] = [];
 	const attachments: AttachmentId[] = [];
-	for (const segment of normalize(draft.segments)) {
+	for (const segment of unfolded(draft.segments)) {
 		if (segment.type === "text") {
 			text += segment.text;
 			continue;
 		}
 		const { pill } = segment;
+		if (pill.type === "snippet") continue;
 		if (pill.type === "attachment" || pill.type === "visual") {
 			const id = idOf(pill.key);
 			if (id === null) continue;
@@ -581,13 +624,14 @@ export const fileMarker = (facts: FileFacts, number: number | undefined): string
  * marker, each quote in quote marks, each agent as `[Agent: title]`, each
  * note as `[Note: title]`, and each visual as its fenced block on lines of
  * its own when `pageOf` knows its page, or `[Visual: title]` when not. A
- * `#123` is already text.
+ * `#123` is already text, and a snippet is its text.
  */
 export const plainText = (
-	segments: readonly Segment[],
+	draft: readonly Segment[],
 	factsOf: (key: string) => FileFacts | undefined,
 	pageOf: (key: string) => string | undefined = () => undefined
 ): string => {
+	const segments = unfolded(draft);
 	const numbers = fileNumbers(segments, factsOf);
 	let out = "";
 	segments.forEach((segment, index) => {

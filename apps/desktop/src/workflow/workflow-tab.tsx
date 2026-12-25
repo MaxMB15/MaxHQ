@@ -11,12 +11,11 @@
 
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
-import { Menu } from "@base-ui/react/menu";
 import { Ellipsis, Link2, Workflow } from "lucide-react";
 import { memo, type MouseEvent, type ReactNode, useMemo, useState } from "react";
 
 import { Elapsed } from "@/agent-view/elapsed";
-import { MENU_ITEM, MENU_POPUP } from "@/composer";
+import { Menu, MenuItem, MenuPopup, MenuTrigger, RightClickMenu } from "@/components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "@/components/ui/popover";
 import { holdsCommand } from "@/layout/shortcuts";
 import { cn } from "@/lib/utils";
@@ -41,7 +40,6 @@ import { badgeTone, glyphOf } from "@maxhq/shared/workflow/glyphs";
 import type { RunLoad } from "@maxhq/shared/workflow/use-run";
 
 import { Chevron } from "@/sidebar/agent-row";
-import { RightClickMenu } from "@/sidebar/project-menu";
 
 import { NodeGlyph } from "./glyph";
 import { EDGE, LOOP_TONE, NodeCard } from "./node-card";
@@ -118,8 +116,8 @@ const RunPicker = ({
 
 	const at = runs.findIndex((r) => r.id === run.id);
 	return (
-		<Menu.Root>
-			<Menu.Trigger
+		<Menu>
+			<MenuTrigger
 				aria-label={t("Pick a run, {{value1}} of {{length}}", {
 					value1: formatNumber(at + 1),
 					length: formatNumber(runs.length),
@@ -134,28 +132,18 @@ const RunPicker = ({
 					})}
 				</span>
 				<Chevron size={9} />
-			</Menu.Trigger>
-			<Menu.Portal>
-				<Menu.Positioner side="bottom" align="start" sideOffset={4} className="z-[130]">
-					<Menu.Popup className={cn(MENU_POPUP, "w-[260px]")}>
-						{runs.map((r) => (
-							<Menu.Item
-								key={r.id}
-								onClick={() => onPick(r.id)}
-								className={MENU_ITEM}
-							>
-								<span className="min-w-0 flex-1 truncate text-[12.5px] font-[550]">
-									{r.label}
-								</span>
-								<span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
-									{formatNumber(r.progress.done)}/{formatNumber(r.progress.total)}
-								</span>
-							</Menu.Item>
-						))}
-					</Menu.Popup>
-				</Menu.Positioner>
-			</Menu.Portal>
-		</Menu.Root>
+			</MenuTrigger>
+			<MenuPopup>
+				{runs.map((r) => (
+					<MenuItem
+						key={r.id}
+						label={r.label}
+						end={`${formatNumber(r.progress.done)}/${formatNumber(r.progress.total)}`}
+						onClick={() => onPick(r.id)}
+					/>
+				))}
+			</MenuPopup>
+		</Menu>
 	);
 };
 

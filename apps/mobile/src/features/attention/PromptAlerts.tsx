@@ -3,17 +3,19 @@
 
 // While the app is on screen, each new prompt buzzes hard, whatever screen
 // is up, from the live view rather than from pushes, so it works without
-// them and buzzes once. One for an agent other than the one on screen also
-// drops a banner from the top that opens it. What was waiting when the app
-// came back, or came in with a device as it reconnected, stays quiet.
+// them and buzzes once. One that isn't on screen also drops a banner from
+// the top that opens it: the agent's own screen, the list and the
+// dispatcher's open sheet show theirs. What was waiting when the app came
+// back, or came in with a device as it reconnected, stays quiet.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
 import * as Haptics from "expo-haptics";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import type { AgentId } from "@maxhq/shared/bindings";
 import {
 	type Arrival,
 	arrivalText,
@@ -23,10 +25,12 @@ import {
 	waitingPrompts,
 } from "@maxhq/shared/push/arrivals";
 
-import { pushNavigation, shownAgent } from "../../push/PushSetup";
+import { pushNavigation, showsPrompt } from "../../push/PushSetup";
 import { useServices, useView } from "../../services";
 import { color, radius, size, tint } from "../../theme";
 import { ActivityDot } from "../../ui/Dot";
+import { macView } from "../macs/macs";
+import { useMacs } from "../macs/useMacs";
 
 // How long the banner stays when nobody taps it.
 const BANNER_MS = 8_000;
@@ -39,7 +43,18 @@ const buzz = () => {
 	setTimeout(() => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy), PULSE_MS);
 };
 
-const Banner = ({ arrival, onDone }: { arrival: Arrival; onDone: () => void }) => {
+/** Whether the agent list has the agent, as it leaves out another Mac's while it shows one at a time. */
+type Lists = (agent: AgentId) => boolean;
+
+const Banner = ({
+	arrival,
+	lists,
+	onDone,
+}: {
+	arrival: Arrival;
+	lists: Lists;
+	onDone: () => void;
+}) => {
 	const { t } = useI18n();
 
 	const insets = useSafeAreaInsets();
@@ -49,15 +64,15 @@ const Banner = ({ arrival, onDone }: { arrival: Arrival; onDone: () => void }) =
 	}, [open, onDone]);
 	useEffect(() => {
 		const timer = setTimeout(onDone, BANNER_MS);
-		// Gone once you open the agent another way.
+		// Gone once you get to the prompt another way.
 		const moved = pushNavigation.addListener("state", () => {
-			if (shownAgent() === arrival.agent.id) onDone();
+			if (showsPrompt(arrival.agent.id, lists)) onDone();
 		});
 		return () => {
 			clearTimeout(timer);
 			moved();
 		};
-	}, [arrival, onDone]);
+	}, [arrival, lists, onDone]);
 	const { title, body } = arrivalText(arrival);
 	const show = () => {
 		onDone();
@@ -95,7 +110,17 @@ const Banner = ({ arrival, onDone }: { arrival: Arrival; onDone: () => void }) =
 /** Mounted once beside the navigation. */
 export const PromptAlerts = () => {
 	const { view } = useServices();
+	const { places, mode } = useMacs();
 	const [banner, setBanner] = useState<Arrival | null>(null);
+	const lists = useCallback<Lists>(
+		(agent) => {
+			const all = view.getState().view;
+			const listed = mode.kind === "one" ? macView(all, places, mode.picked) : all;
+			return listed.tables.agent.has(agent);
+		},
+		[view, places, mode]
+	);
+	const onScreen = useEffectEvent((agent: AgentId) => showsPrompt(agent, lists));
 	useEffect(() => {
 		let known = waitingPrompts(view.getState().view);
 		let active = AppState.currentState === "active";
@@ -109,7 +134,10 @@ export const PromptAlerts = () => {
 			known = next.known;
 			if (next.arrived.length === 0) return;
 			buzz();
-			const shown = bannerArrival(next.arrived, shownAgent());
+			const shown = bannerArrival(
+				next.arrived.filter(({ agent }) => !onScreen(agent.id)),
+				null
+			);
 			if (shown) setBanner(shown);
 		};
 		const changed = view.subscribe(look);
@@ -124,7 +152,9 @@ export const PromptAlerts = () => {
 		};
 	}, [view]);
 	const [done] = useState(() => () => setBanner(null));
-	return banner ? <Banner key={banner.attention} arrival={banner} onDone={done} /> : null;
+	return banner ? (
+		<Banner key={banner.attention} arrival={banner} lists={lists} onDone={done} />
+	) : null;
 };
 
 const styles = StyleSheet.create({

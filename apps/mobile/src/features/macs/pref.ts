@@ -5,31 +5,20 @@
 // It stays in a file in the app's documents, as the dispatcher's settings
 // do.
 
-import { File, Paths } from "expo-file-system";
-import { createStore } from "zustand";
+import { keptPref } from "@maxhq/shared/lib/kept-pref";
 
-import { DEFAULT_MACS_PREF, type MacsPref, macsPrefOf } from "./macs";
+import { documentStorage } from "../../platform/storage";
+import { type MacsPref, macsPrefOf } from "./macs";
 
-const kept = () => new File(Paths.document, "macs.json");
-
-const load = (): MacsPref => {
-	try {
-		const file = kept();
-		return macsPrefOf(file.exists ? file.textSync() : null);
-	} catch {
-		return DEFAULT_MACS_PREF;
-	}
-};
+const pref = keptPref<MacsPref>({
+	storage: documentStorage("macs.json"),
+	read: macsPrefOf,
+	write: JSON.stringify,
+	what: () => "how the Macs show",
+});
 
 /** This phone's choice. */
-export const macsPref = createStore<MacsPref>(load);
+export const macsPref = pref.store;
 
 /** Keeps a change to the choice. */
-export const keepMacsPref = (change: Partial<MacsPref>) => {
-	macsPref.setState(change);
-	try {
-		kept().write(JSON.stringify(macsPref.getState()));
-	} catch {
-		// Kept for this run only; the next launch shows the Macs together.
-	}
-};
+export const keepMacsPref = pref.set;

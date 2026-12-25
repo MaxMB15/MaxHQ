@@ -10,15 +10,15 @@
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { useState } from "react";
-import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { StyleSheet, Text } from "react-native";
 
 import type { GateAnswer } from "@maxhq/shared/bindings";
 import { answerHeading, answerRisk, answerWords } from "@maxhq/shared/run-gates/answer";
 import type { RunGateCard } from "@maxhq/shared/run-gates/gates";
 
-import { color, radius, size } from "../../theme";
+import { color, size } from "../../theme";
 import { Button } from "../../ui/Button";
+import { FormButtons, FormDialog } from "../../ui/FormDialog";
 import { TextField } from "../tasks/fields";
 
 const Form = ({
@@ -37,19 +37,11 @@ const Form = ({
 	onSend: (comment: string) => void;
 }) => {
 	useI18n();
-	const insets = useSafeAreaInsets();
 	const [comment, setComment] = useState("");
 	const approve = answer === "approve";
 	const WORDS = answerWords(card);
 	return (
-		<View
-			accessibilityViewIsModal
-			onAccessibilityEscape={onCancel}
-			style={[styles.sheet, { paddingBottom: insets.bottom + 12 }]}
-		>
-			<Text accessibilityRole="header" style={styles.title}>
-				{answerHeading(card, answer)}
-			</Text>
+		<>
 			<Text style={approve ? styles.risk : styles.note}>{answerRisk(card, answer)}</Text>
 			{WORDS.takesComment ? (
 				<>
@@ -68,7 +60,7 @@ const Form = ({
 					{failure}
 				</Text>
 			) : null}
-			<View style={styles.buttons}>
+			<FormButtons>
 				<Button label={WORDS.cancel} grow={1} disabled={sending} onPress={onCancel} />
 				<Button
 					label={
@@ -79,8 +71,8 @@ const Form = ({
 					disabled={sending}
 					onPress={() => onSend(comment)}
 				/>
-			</View>
-		</View>
+			</FormButtons>
+		</>
 	);
 };
 
@@ -104,49 +96,31 @@ export const GateAnswerSheet = ({
 		if (!sending) onCancel();
 	};
 	return (
-		<Modal
-			visible={answer !== null}
-			transparent
-			animationType="slide"
-			statusBarTranslucent
-			navigationBarTranslucent
-			onRequestClose={cancel}
+		<FormDialog
+			open={answer !== null}
+			sheet
+			title={answer !== null ? answerHeading(card, answer) : ""}
+			gap={12}
+			onClose={cancel}
 		>
-			<KeyboardAvoidingView behavior="padding" style={styles.scrim}>
-				<Pressable accessible={false} style={styles.away} onPress={cancel} />
-				{/* A fresh form each time, so the comment starts empty. */}
-				{answer !== null ? (
-					<Form
-						card={card}
-						answer={answer}
-						sending={sending}
-						failure={failure}
-						onCancel={cancel}
-						onSend={onSend}
-					/>
-				) : null}
-			</KeyboardAvoidingView>
-		</Modal>
+			{/* A fresh form each time, so the comment starts empty. */}
+			{answer !== null ? (
+				<Form
+					card={card}
+					answer={answer}
+					sending={sending}
+					failure={failure}
+					onCancel={cancel}
+					onSend={onSend}
+				/>
+			) : null}
+		</FormDialog>
 	);
 };
 
 const styles = StyleSheet.create({
-	scrim: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0, 0, 0, 0.55)" },
-	away: { flex: 1 },
-	sheet: {
-		gap: 12,
-		paddingTop: 16,
-		paddingHorizontal: 16,
-		borderTopLeftRadius: radius.lg,
-		borderTopRightRadius: radius.lg,
-		borderWidth: StyleSheet.hairlineWidth,
-		borderColor: color.border,
-		backgroundColor: color.card,
-	},
-	title: { color: color.foregroundStrong, fontSize: size.heading, fontWeight: "600" },
 	risk: { color: color.connectingText, fontSize: size.small },
 	note: { color: color.secondaryForeground, fontSize: size.small },
 	small: { color: color.mutedForeground, fontSize: size.tiny },
 	error: { color: color.errorText, fontSize: size.small },
-	buttons: { flexDirection: "row", gap: 10 },
 });

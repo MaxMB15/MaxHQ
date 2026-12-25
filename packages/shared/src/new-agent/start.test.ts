@@ -75,6 +75,36 @@ describe("the mode note", () => {
 		);
 	});
 
+	it("names an agent that lacks the default, and what it starts in", () => {
+		const view = viewOf([
+			settings("dev-mac", "auto"),
+			{
+				entity: "account",
+				...account({
+					id: "a-gemini",
+					vendor: "acp",
+					label: "Gemini",
+					login: "acp_command",
+					email: null,
+					acp: { images: false, load: false, plan: false },
+				}),
+			},
+		]);
+		const choices = choose({ account: "a-gemini" });
+		expect(modeNote(view, choices, resolve(view, choices))).toBe(
+			"Gemini has no Auto mode, so it starts in Accept edits."
+		);
+	});
+
+	it("says when the mode is your last pick there", () => {
+		const view = viewOf([settings("dev-mac", "auto")]);
+		const choices = choose({ account: "a-claude" });
+		const r = resolve(view, { ...choices, mode: "full_access" });
+		expect(modeNote(view, choices, r, "full_access")).toBe(
+			"Full access, as you picked here last time."
+		);
+	});
+
 	it("says nothing once you pick one", () => {
 		const view = viewOf();
 		const choices = choose({ account: "a-claude", mode: "ask" });

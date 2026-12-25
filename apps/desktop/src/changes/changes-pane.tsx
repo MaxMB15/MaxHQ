@@ -10,10 +10,11 @@
 // file change lands in its timeline and when you ask.
 
 import { Menu } from "@base-ui/react/menu";
-import { Check, ChevronDown, GitBranch, List, RefreshCw } from "lucide-react";
+import { Check, ChevronDown, Columns2, GitBranch, List, RefreshCw } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
 
+import { FindBar } from "@/agent-view/find/bar";
 import { useTimeline } from "@/agent-view/use-timeline";
 import { useServices, useView } from "@/app/services";
 import { ConsentCard } from "@/components/consent-card";
@@ -26,6 +27,7 @@ import { PullSize } from "@/pulls/look";
 import { SECONDARY, SEG, SEG_ITEM } from "@/settings/controls";
 import type { AgentId, Changes } from "@maxhq/shared/bindings";
 import { type CommentDraft, type LineComment, sitsIn } from "@maxhq/shared/changes/comments";
+import { changesFindNote } from "@maxhq/shared/changes/find";
 import { watchFileChanges } from "@maxhq/shared/changes/follow";
 import {
 	changesNote,
@@ -36,21 +38,28 @@ import {
 	standing,
 } from "@maxhq/shared/changes/look";
 import { leftOf } from "@maxhq/shared/changes/git-work";
+import { baseName } from "@maxhq/shared/changes/git-state";
 import { type ChangesReader, sameOf } from "@maxhq/shared/changes/reader";
+import { isViewed, viewedOf } from "@maxhq/shared/changes/viewed";
 import { useI18n } from "@maxhq/shared/i18n";
 import { deviceName } from "@maxhq/shared/view/select";
 
 import { type GitPanel, GitButtons, GitPanelFor, GitRunStatus } from "./commit";
 import { CommentBox, CommentNote, CommentsBar } from "./comments";
 import { FileList, type FileListHandle, JumpList } from "./file-list";
+import { type FindList, useChangesFind } from "./find";
 import { gitWorkIn, useGitRun, useGitRunner } from "./git-work";
-import { commentsIn, useAgentChanges, useReadsOnTurns } from "./state";
+import { oneColumnPref } from "./look-prefs";
+import { changesAsks } from "./open";
+import { commentsIn, useAgentChanges, useReadsOnTurns, viewedIn } from "./state";
 
 // From this many files on there's a list to jump between them, since this
 // many diffs never fit a screen. It sits at the side from this width, and
 // opens from a button in a narrower pane.
 const JUMP_FROM = 8;
 const SIDE_FROM_PX = 720;
+// Side by side, a line of code needs about this much room for both halves.
+const SPLIT_FROM_PX = 900;
 
 /** Reads again while the pane shows and the agent works. */
 const Follow = ({ agent, reader }: { agent: AgentId; reader: ChangesReader }) => {
@@ -208,20 +217,47 @@ const Comparison = ({ reader, changes }: { reader: ChangesReader; changes: Chang
 	);
 };
 
-// Whether the pane is wide enough for the list at its side.
-const useWide = (element: HTMLElement | null): boolean => {
-	const [wide, setWide] = useState(false);
+const ICON_BUTTON =
+	"grid size-6 shrink-0 cursor-pointer place-items-center rounded-[5px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent aria-pressed:bg-selected aria-pressed:text-foreground";
+
+/** Puts the diffs side by side, in a pane with the room. */
+const SplitButton = ({ fits }: { fits: boolean }) => {
+	const { t } = useI18n();
+	const services = useServices();
+	const oneColumn = oneColumnPref.use(services);
+	return (
+		<button
+			type="button"
+			aria-pressed={!oneColumn && fits}
+			aria-label={t("Side by side")}
+			title={fits ? t("Side by side") : t("Side by side needs a wider pane")}
+			disabled={!fits}
+			onClick={() => oneColumnPref.set(services, !oneColumn)}
+			className={ICON_BUTTON}
+		>
+			<Columns2 aria-hidden size={14} strokeWidth={2} />
+		</button>
+	);
+};
+
+// Which of the pane's looks have room: the list at its side, and diffs side by side.
+type Room = { readonly side: boolean; readonly split: boolean };
+
+const useRoom = (element: HTMLElement | null): Room => {
+	const [room, setRoom] = useState<Room>({ side: false, split: false });
 	useEffect(() => {
 		if (!element) return;
 		const observer = new ResizeObserver(([entry]) => {
+			const width = entry?.contentRect.width ?? 0;
 			// A hidden pane has no width, and keeps its look till it shows.
-			if (entry && entry.contentRect.width > 0)
-				setWide(entry.contentRect.width >= SIDE_FROM_PX);
+			if (width === 0) return;
+			const next = { side: width >= SIDE_FROM_PX, split: width >= SPLIT_FROM_PX };
+			setRoom((was) => (was.side === next.side && was.split === next.split ? was : next));
 		});
 		observer.observe(element);
 		return () => observer.disconnect();
 	}, [element]);
-	return wide;
+	return room;
 };
 
 /** A Changes pane's contents, which read while `shown`. */
@@ -230,7 +266,8 @@ export const ChangesPaneFor = ({ agent, shown: visible }: { agent: AgentId; show
 	const services = useServices();
 	const reader = useAgentChanges(agent);
 	const comments = commentsIn(services);
-	const { of, shownOf, shown, reading, error, folded, patches } = useStore(reader.store);
+	const changesState = useStore(reader.store);
+	const { of, shownOf, shown, uncommitted, reading, error, folded, patches } = changesState;
 	const exists = useView((s) => s.view.tables.agent.has(agent));
 	const workspace = useView((s) => s.view.tables.agent.get(agent)?.workspace);
 	const where = useView((s) => {
@@ -239,7 +276,14 @@ export const ChangesPaneFor = ({ agent, shown: visible }: { agent: AgentId; show
 	});
 	const draft = useStore(comments.store, (state) => state.drafts[agent] ?? null);
 	const [pane, setPane] = useState<HTMLElement | null>(null);
-	const wide = useWide(pane);
+	const room = useRoom(pane);
+	const wide = room.side;
+	const split = !oneColumnPref.use(services) && room.split;
+	const viewed = viewedIn(services);
+	const marks = useStore(viewed.store, (state) => viewedOf(state, agent));
+	const [findList, setFindList] = useState<FindList | null>(null);
+	const { find, onDrawn } = useChangesFind(reader, pane, findList);
+	const finding = useStore(find.store, (state) => state.open);
 	const list = useRef<FileListHandle>(null);
 	const [top, setTop] = useState<string | null>(null);
 	const [jumping, setJumping] = useState(false);
@@ -271,10 +315,47 @@ export const ChangesPaneFor = ({ agent, shown: visible }: { agent: AgentId; show
 		(path: string, on: boolean) => work.tick(agent, [path], on),
 		[agent, work]
 	);
-	const openPanel = (next: GitPanel) => {
-		// A commit takes what isn't committed, so that's the list to pick from.
-		if (next === "commit") reader.compare({ kind: "uncommitted" });
-		setPanel(next);
+	const onView = useCallback(
+		(path: string, on: boolean) => {
+			const state = reader.store.getState();
+			const file =
+				state.shown?.kind === "files"
+					? state.shown.changes.files.find((one) => one.path === path)
+					: undefined;
+			if (!file) return;
+			viewed.mark(agent, [file], on);
+			// One you're done with folds out of the way.
+			reader.fold(path, on);
+		},
+		[agent, reader, viewed]
+	);
+	const openPanel = useCallback(
+		(next: GitPanel) => {
+			// A commit takes what isn't committed, so that's the list to pick from.
+			if (next === "commit") reader.compare({ kind: "uncommitted" });
+			// A request brings the whole branch, so that's what shows under it.
+			if (next === "pull" && reader.store.getState().of.kind !== "branch")
+				reader.compare({ kind: "branch", base: null });
+			setPanel(next);
+		},
+		[reader]
+	);
+	// A form the list of the agent's actions asked for.
+	useEffect(() => {
+		const take = () => {
+			const ask = changesAsks.take(agent);
+			if (ask) openPanel(ask.what);
+		};
+		take();
+		return changesAsks.watch(agent, take);
+	}, [agent, openPanel]);
+	const closePanel = () => {
+		setPanel(null);
+		pane?.querySelector<HTMLElement>(`[data-opens="${panel}"]`)?.focus();
+	};
+	const onBase = (base: string) => {
+		const named = changes?.bases.find((one) => baseName(one) === base);
+		if (named !== undefined) reader.compare({ kind: "branch", base: named });
 	};
 
 	const renderBox = useCallback(
@@ -301,10 +382,17 @@ export const ChangesPaneFor = ({ agent, shown: visible }: { agent: AgentId; show
 		changes?.files.some((file) => file.path === draft.path) === true &&
 		sitsIn(draft, draft.path, held);
 	const jumps = changes !== null && changes.files.length >= JUMP_FROM;
+	// The branch's list has the committed files too, so it can't tell.
+	const nothing = shownOf?.kind === "uncommitted" && changes?.files_total === 0;
 	// Looking at the branch puts the commit aside, and its message stays.
 	const writing =
-		panel === "commit" && !running && of.kind === "uncommitted" && shownOf?.kind === of.kind;
+		panel === "commit" &&
+		!running &&
+		!nothing &&
+		of.kind === "uncommitted" &&
+		shownOf?.kind === of.kind;
 	const switching = shownOf !== null && !sameOf(of, shownOf);
+	const seen = changes ? changes.files.filter((file) => isViewed(marks, file)).length : 0;
 
 	let body: ReactNode;
 	const note = changesNote({ of, shownOf, shown, error }, where);
@@ -326,14 +414,20 @@ export const ChangesPaneFor = ({ agent, shown: visible }: { agent: AgentId; show
 					reader={reader}
 					comments={comments}
 					left={writing && runner.blocked === undefined ? left : null}
+					split={split}
+					marks={marks}
+					onView={onView}
 					onTick={onTick}
 					renderBox={renderBox}
 					renderNote={renderNote}
 					onTop={setTop}
+					onFind={setFindList}
+					onDrawn={onDrawn}
 				/>
 				{jumps && wide ? (
 					<JumpList
 						files={shown.changes.files}
+						marks={marks}
 						current={top}
 						onPick={show}
 						className="w-[220px] shrink-0 border-l border-border"
@@ -363,6 +457,7 @@ export const ChangesPaneFor = ({ agent, shown: visible }: { agent: AgentId; show
 							<GitButtons
 								agent={agent}
 								changes={changes}
+								nothing={nothing}
 								runner={runner}
 								running={running}
 								panel={writing || panel === "pull" ? panel : null}
@@ -387,27 +482,39 @@ export const ChangesPaneFor = ({ agent, shown: visible }: { agent: AgentId; show
 					</span>
 				</div>
 				{shown === null || changes ? (
-					<div className="flex items-center gap-2 px-3 pb-2">
+					<div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 pb-2">
 						<Comparison reader={reader} changes={changes} />
-						{jumps && !wide ? (
-							<Popover open={jumping} onOpenChange={setJumping}>
-								<PopoverTrigger
-									aria-label={t("Go to a file")}
-									title={t("Go to a file")}
-									className="ml-auto grid size-6 shrink-0 place-items-center rounded-[5px] text-muted-foreground hover:bg-accent hover:text-foreground"
-								>
-									<List aria-hidden size={14} strokeWidth={2} />
-								</PopoverTrigger>
-								<PopoverPopup align="end" finalFocus={false}>
-									<JumpList
-										files={changes.files}
-										current={top}
-										onPick={show}
-										className="h-[320px] w-[280px]"
-									/>
-								</PopoverPopup>
-							</Popover>
-						) : null}
+						<span className="ml-auto flex shrink-0 items-center gap-1">
+							{changes && seen > 0 ? (
+								<span className="pr-1 text-[11.5px] text-muted-foreground tabular-nums">
+									{t("{{seen, number}} of {{total, number}} viewed", {
+										seen,
+										total: changes.files.length,
+									})}
+								</span>
+							) : null}
+							<SplitButton fits={room.split} />
+							{jumps && !wide ? (
+								<Popover open={jumping} onOpenChange={setJumping}>
+									<PopoverTrigger
+										aria-label={t("Go to a file")}
+										title={t("Go to a file")}
+										className={ICON_BUTTON}
+									>
+										<List aria-hidden size={14} strokeWidth={2} />
+									</PopoverTrigger>
+									<PopoverPopup align="end" finalFocus={false}>
+										<JumpList
+											files={changes.files}
+											marks={marks}
+											current={top}
+											onPick={show}
+											className="h-[320px] w-[280px]"
+										/>
+									</PopoverPopup>
+								</Popover>
+							) : null}
+						</span>
 					</div>
 				) : null}
 			</header>
@@ -427,12 +534,25 @@ export const ChangesPaneFor = ({ agent, shown: visible }: { agent: AgentId; show
 			) : null}
 			{run ? <GitRunStatus agent={agent} run={run} /> : null}
 			{changes && (writing || (!running && (panel === "push" || panel === "pull"))) ? (
-				<GitPanelFor agent={agent} changes={changes} runner={runner} panel={panel} />
+				<GitPanelFor
+					agent={agent}
+					changes={changes}
+					uncommitted={uncommitted}
+					runner={runner}
+					panel={panel}
+					onBase={onBase}
+					onClose={closePanel}
+				/>
 			) : null}
 			<div
-				className={cn("min-h-0 flex-1", switching && "opacity-50")}
+				className={cn("relative min-h-0 flex-1", switching && "opacity-50")}
 				aria-busy={reading && shown === null}
 			>
+				<FindBar
+					find={find}
+					label={t("Find in changes")}
+					note={finding ? changesFindNote(changesState) : null}
+				/>
 				{body}
 			</div>
 			<CommentsBar agent={agent} stray={inPlace ? null : draft} onShow={show} />

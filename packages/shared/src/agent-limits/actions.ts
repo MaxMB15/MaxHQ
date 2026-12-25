@@ -10,8 +10,8 @@
 // already gone and the agent's own CLI, and its words show as they come.
 
 import type { Agent, AgentId, ProcessUse, UsageProcess } from "../bindings";
-import { failureOf } from "../data/failure";
-import type { ActionResult, DataSource } from "../data/source";
+import { failureOf, failureFrom } from "../data/failure";
+import type { DataSource } from "../data/source";
 import { t } from "../i18n";
 import { isWorking } from "../status/activity";
 import type { ViewState } from "../view/replica";
@@ -84,23 +84,7 @@ export const stopQuestion = (agent: string, process: StoppableProcess): StopQues
 	};
 };
 
-/** What `maxd` said back, or null when it did it. */
-const reasonOf = (result: ActionResult): string | null =>
-	result.status === "ok" && result.data.status === "unknown_agent"
-		? t("MaxHQ no longer knows this agent.")
-		: failureOf(result);
-
-const settle = async (
-	call: () => Promise<ActionResult>,
-	thrown: (message: string) => string
-): Promise<string | null> => {
-	try {
-		return reasonOf(await call());
-	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		return thrown(message);
-	}
-};
+const notReached = (message: string): string => message || t("Couldn't reach it. Try again.");
 
 /** Stops one process of `agent`. Resolves with why it didn't, or null. */
 export const stopProcessFor = (
@@ -108,12 +92,13 @@ export const stopProcessFor = (
 	agent: AgentId,
 	process: Pick<UsageProcess, "pid" | "start">
 ): Promise<string | null> =>
-	settle(
+	failureFrom(
 		() => source.stopProcess(agent, process.pid, process.start),
 		(message) =>
 			message
 				? t("Couldn't stop that process: {{message}}", { message })
-				: t("Couldn't stop that process.")
+				: t("Couldn't stop that process."),
+		failureOf
 	);
 
 /** Stops warning about a runaway. Resolves with why it didn't, or null. */
@@ -122,20 +107,17 @@ export const letProcessRunFor = (
 	agent: AgentId,
 	process: Pick<UsageProcess, "pid" | "start">
 ): Promise<string | null> =>
-	settle(
+	failureFrom(
 		() => source.letProcessRun(agent, process.pid, process.start),
-		(message) => message || t("Couldn't reach it. Try again.")
+		notReached,
+		failureOf
 	);
 
 /** Sends `agent`'s messages waiting for memory now. Resolves with why it didn't, or null. */
 export const startNowFor = (
 	source: Pick<DataSource, "startNow">,
 	agent: AgentId
-): Promise<string | null> =>
-	settle(
-		() => source.startNow(agent),
-		(message) => message || t("Couldn't reach it. Try again.")
-	);
+): Promise<string | null> => failureFrom(() => source.startNow(agent), notReached, failureOf);
 
 /**
  * Clears runaways from the bell on every device: `maxd` keeps each clear
@@ -148,9 +130,10 @@ export const clearRunawaysFor = async (
 ): Promise<string | null> => {
 	const reasons = await Promise.all(
 		runaways.map(({ agent, runaway: { kind, process } }) =>
-			settle(
+			failureFrom(
 				() => source.clearRunaway(agent, kind, process.pid, process.start),
-				(message) => message || t("Couldn't reach it. Try again.")
+				notReached,
+				failureOf
 			)
 		)
 	);
@@ -244,13 +227,12 @@ export const restartCliFor = async (
 	agent: AgentId
 ): Promise<string | null> => {
 	const what = t("restart its CLI");
-	let why: string | null;
-	try {
-		why = reasonOf(await source.restartCli(agent));
-	} catch (error) {
-		why = error instanceof Error ? error.message : String(error);
-		if (!why) return t("Couldn't {{what}}.", { what });
-	}
+	const why = await failureFrom(
+		() => source.restartCli(agent),
+		(message) => message,
+		failureOf
+	);
+	if (why === "") return t("Couldn't {{what}}.", { what });
 	return why === null ? null : t("Couldn't {{what}}. {{why}}", { what, why });
 };
 

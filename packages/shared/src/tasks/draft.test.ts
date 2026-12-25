@@ -7,12 +7,14 @@ import type { Task, Weekday } from "../bindings";
 import { mockTasks } from "../data/mock-tasks";
 import { DEVBOX, DEVBOX_CODEX, MAC, mockEntities } from "../data/mock-view";
 import { NOW } from "../test/build";
-import { applySnapshot } from "../view/replica";
+import { resolve } from "../new-agent/spec";
+import { applySnapshot, type ViewState } from "../view/replica";
 import {
 	allowField,
 	DEFAULT_GITHUB_PROMPT,
 	DEFAULT_GITLAB_PROMPT,
 	DEFAULT_HOOK_PROMPT,
+	draftOn,
 	emptyDraft,
 	emptyFilter,
 	eventsOf,
@@ -27,8 +29,11 @@ import {
 	promptFor,
 	rulesErrors,
 	SIGNATURE_DEFAULTS,
+	targetFrom,
+	taskChoices,
 	type TaskDraft,
 	taskFromDraft,
+	taskModeNote,
 	taskToDraft,
 	takesRequests,
 	toggled,
@@ -698,5 +703,46 @@ describe("a task's time on another clock", () => {
 			ok: true,
 			task: saved("task-morning"),
 		});
+	});
+});
+
+describe("a task made on a device", () => {
+	it("runs its agent there, in the first project with a checkout on it", () => {
+		for (const device of [MAC, DEVBOX]) {
+			const { choices } = draftOn(view, device);
+			expect(choices.place).toBe("project");
+			expect(resolve(view, choices).device).toBe(device);
+		}
+		expect(draftOn(view, null).choices).toEqual(emptyDraft().choices);
+	});
+
+	it("runs in a folder on a device without a project", () => {
+		const bare: ViewState = {
+			...view,
+			tables: { ...view.tables, workspace: new Map() },
+		};
+		const { choices } = draftOn(bare, MAC);
+		expect(choices).toMatchObject({ place: "folder", device: MAC });
+	});
+
+	it("never takes Full access from the device, and says so", () => {
+		const { choices } = draftOn(view, DEVBOX);
+		expect(resolve(view, choices).mode).toBe("full_access");
+		expect(resolve(view, taskChoices(view, choices)).mode).toBe("auto");
+		expect(taskModeNote(view, choices)).toBe(
+			"devbox starts agents in Full access. A task starts in Auto until you pick another."
+		);
+		const target = targetFrom(view, { ...draftOn(view, DEVBOX), prompt: "Go" });
+		expect(target).toMatchObject({ device: DEVBOX, spec: { permission: "auto" } });
+	});
+
+	it("keeps Full access you pick, and another default as it is", () => {
+		const { choices } = draftOn(view, DEVBOX);
+		const picked = { ...choices, mode: "full_access" as const };
+		expect(taskChoices(view, picked)).toBe(picked);
+		expect(taskModeNote(view, picked)).toBeNull();
+		const mac = draftOn(view, MAC).choices;
+		expect(taskChoices(view, mac)).toBe(mac);
+		expect(taskModeNote(view, mac)).toBeNull();
 	});
 });

@@ -16,6 +16,7 @@ import {
 } from "@tauri-apps/api/menu";
 
 import { inApp, onMac } from "./platform";
+import { zoom } from "./zoom";
 
 /** One line of a context menu. */
 export type MenuEntry =
@@ -93,7 +94,7 @@ export const contextMenu = (
 			// A newer menu was asked for while this one was being built.
 			if (mine !== menus) return menu.close();
 			shown = menu;
-			await menu.popup(new LogicalPosition(at.x, at.y));
+			await menu.popup(new LogicalPosition(at.x * zoom(), at.y * zoom()));
 		})
 		.catch(console.error);
 	return true;

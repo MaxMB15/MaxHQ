@@ -3,18 +3,28 @@
 
 // The list of keyboard shortcuts, by group, with the keys that work only in
 // projects mode marked. Cmd+/ shows it over the window, and the settings
-// show it as a page.
+// show it as a page. The key of a shortcut is a button that records another
+// one, and says by name what that key did already.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { Dialog } from "@base-ui/react/dialog";
-import { X } from "lucide-react";
+import { RotateCcw, X } from "lucide-react";
 import { type KeyboardEvent } from "react";
 
 import { useServices } from "@/app/services";
 import { useTypingPrefs } from "@/composer/typing-prefs";
 import { useRawKeys, useUsualForms } from "@/raw-clipboard/prefs";
-import { holdsCommand, keyHint, SHORTCUTS } from "@/layout/shortcuts";
+import { resetBindings, setBinding, useBindings } from "@/keys/bindings";
+import { KeyConflicts, KeyRecorder } from "@/keys/recorder";
+import {
+	DEFAULT_SHORTCUTS,
+	keyHint,
+	matches,
+	type ShortcutId,
+	SHORTCUTS,
+} from "@/layout/shortcuts";
+import { shortcutConflicts } from "@/raw-clipboard/conflicts";
 import { cn } from "@/lib/utils";
 import { BACKDROP, POPUP } from "@/workspaces/new-workspace";
 
@@ -40,13 +50,60 @@ const Keys = ({ keys }: { keys: readonly string[] }) => {
 			{keys.map((key, at) => (
 				<span key={key} className="flex items-center gap-1.5">
 					{at > 0 ? <span>{t("or")}</span> : null}
-					<kbd className="min-w-[22px] rounded-[5px] border border-input bg-secondary px-1.5 py-px text-center font-sans text-[11.5px] text-foreground">
-						{key}
-					</kbd>
+					<kbd className={KBD}>{key}</kbd>
 				</span>
 			))}
 		</span>
 	);
+};
+
+const KBD =
+	"min-w-[22px] rounded-[5px] border border-input bg-secondary px-1.5 py-px text-center font-sans text-[11.5px] text-foreground";
+
+// A key you can change, with the way back once you did.
+const OwnKey = ({ id, what, hint }: { id: ShortcutId; what: string; hint: string | undefined }) => {
+	const { t } = useI18n();
+	const yours = useBindings()[id] !== undefined;
+	return (
+		<span className="flex shrink-0 items-center gap-1.5">
+			{yours ? (
+				<button
+					type="button"
+					aria-label={t("Reset the key for {{what}}", { what })}
+					title={t("Back to {{keys}}", { keys: keyHint(DEFAULT_SHORTCUTS[id]) })}
+					onClick={() => resetBindings(id)}
+					className="grid size-[22px] shrink-0 cursor-pointer place-items-center rounded-[5px] text-muted-foreground outline-none hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+				>
+					<RotateCcw aria-hidden size={12} strokeWidth={2.2} />
+				</button>
+			) : null}
+			<KeyRecorder
+				label={what}
+				hint={hint ?? t("no key")}
+				onRecord={(chord) => setBinding(id, chord)}
+				onClear={() => setBinding(id, null)}
+				className="-mr-1 inline-flex min-h-[26px] cursor-pointer items-center rounded-[6px] border border-transparent px-1 text-[11.5px] outline-none hover:border-input focus-visible:ring-2 focus-visible:ring-ring"
+			>
+				{hint === undefined ? (
+					<span className="text-muted-foreground">{t("No key")}</span>
+				) : (
+					<kbd className={KBD}>{hint}</kbd>
+				)}
+			</KeyRecorder>
+		</span>
+	);
+};
+
+// What a key you gave the shortcut did already.
+const Uses = ({ id }: { id: ShortcutId }) => {
+	const yours = useBindings()[id];
+	const raw = useRawKeys();
+	const forms = useUsualForms();
+	return yours ? (
+		<span className="text-[11.5px]">
+			<KeyConflicts uses={shortcutConflicts(id, yours, raw, forms)} />
+		</span>
+	) : null;
 };
 
 const Group = ({ title, rows }: { title: string; rows: readonly ShortcutRow[] }) => {
@@ -62,14 +119,21 @@ const Group = ({ title, rows }: { title: string; rows: readonly ShortcutRow[] })
 			<ul className="flex flex-col">
 				{rows.map((row) => (
 					<li
-						key={`${row.what}:${row.keys.join(" ")}`}
+						key={row.id ?? `${row.what}:${row.keys.join(" ")}`}
 						className="flex min-h-[30px] items-center justify-between gap-4 border-b border-border py-1 last:border-b-0"
 					>
-						<span className="flex min-w-0 items-center gap-2 text-[12.5px] text-foreground">
-							{row.what}
-							{row.projectsOnly && !projectsOnly ? <ProjectsOnly /> : null}
+						<span className="flex min-w-0 flex-col">
+							<span className="flex min-w-0 items-center gap-2 text-[12.5px] text-foreground">
+								{row.what}
+								{row.projectsOnly && !projectsOnly ? <ProjectsOnly /> : null}
+							</span>
+							{row.id ? <Uses id={row.id} /> : null}
 						</span>
-						<Keys keys={row.keys} />
+						{row.id ? (
+							<OwnKey id={row.id} what={row.what} hint={row.keys[0]} />
+						) : (
+							<Keys keys={row.keys} />
+						)}
 					</li>
 				))}
 			</ul>
@@ -84,6 +148,7 @@ export const ShortcutList = () => {
 	const { busySend } = useTypingPrefs();
 	const raw = useRawKeys();
 	const forms = useUsualForms();
+	const yours = useBindings();
 	const groups = (() => {
 		const rows = shortcutRows(busySend, raw, forms);
 		return SHORTCUT_GROUPS.flatMap((group) => {
@@ -93,6 +158,22 @@ export const ShortcutList = () => {
 	})();
 	return (
 		<div className="flex flex-col gap-5">
+			<div className="flex min-h-[22px] items-center gap-3 text-[12px] text-muted-foreground">
+				<p className="min-w-0 flex-1">
+					{t(
+						"Press a shortcut's key to give it another. Enter, Esc, the arrows and the numbers keep theirs."
+					)}
+				</p>
+				{Object.keys(yours).length > 0 ? (
+					<button
+						type="button"
+						onClick={() => resetBindings()}
+						className="shrink-0 cursor-pointer rounded-[5px] px-1.5 py-0.5 text-foreground outline-none hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring"
+					>
+						{t("Reset all")}
+					</button>
+				) : null}
+			</div>
 			{groups.map(([group, inGroup]) => (
 				<Group key={group} title={t(group)} rows={inGroup} />
 			))}
@@ -108,8 +189,7 @@ export const ShortcutSheet = () => {
 	const open = useShortcutList((s) => s.open);
 	// The window's shortcuts leave a dialog alone, so the sheet closes on its own key.
 	const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-		const key = SHORTCUTS.shortcuts;
-		if (!holdsCommand(e) || e.shiftKey || e.altKey || e.code !== key.code) return;
+		if (!matches(e.nativeEvent, SHORTCUTS.shortcuts)) return;
 		e.preventDefault();
 		closeShortcutList(services);
 	};

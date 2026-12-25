@@ -6,17 +6,17 @@
 // mounts, after a restore or when you press Refresh. It lasts as long as
 // the window does.
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 
 import { t } from "../i18n";
 
 import type { DeviceId, Timestamp, WorkspaceId, WorkspaceSnapshot } from "../bindings";
-import { failureOf } from "../agent-view/answer";
+import { failureLine, type Note } from "../data/failure";
 import type { DataSource } from "../data/source";
 import { readOf } from "../pulls/read";
-import { formatWhen } from "../status/format";
+import { formatWhen, sentence } from "../status/format";
 import type { ViewState } from "../view/replica";
 import { linkForDevice } from "../view/select";
 
@@ -89,7 +89,7 @@ export const restoreSnapshot = async (
 	asNew: boolean,
 	discardUnsaved = false
 ): Promise<void> => {
-	const failed = failureOf(
+	const failed = failureLine(
 		await source.restoreSnapshot(workspace, snapshot, asNew, discardUnsaved)
 	);
 	if (failed) throw new Error(failed);
@@ -114,6 +114,62 @@ export const useSnapshots = (
 		void refreshSnapshots(source, workspace);
 	}, [source, workspace]);
 	return list;
+};
+
+/** A workspace's snapshots with their buttons: how the last press went, and what each does. */
+export type SnapshotActions = {
+	readonly list: SnapshotList | undefined;
+	/** Whether a restore is on its way. */
+	readonly busy: boolean;
+	readonly note: Note | null;
+	readonly refresh: () => Promise<void>;
+	/** Restores a snapshot in place, or as a new workspace, as `restoreSnapshot` does. */
+	readonly restore: (snapshot: string, asNew: boolean, discardUnsaved: boolean) => Promise<void>;
+};
+
+/** The snapshots of a workspace, for the card that lists and restores them. */
+export const useSnapshotActions = (
+	source: Pick<DataSource, "listSnapshots" | "restoreSnapshot">,
+	workspace: WorkspaceId
+): SnapshotActions => {
+	const list = useSnapshots(source, workspace);
+	const [busy, setBusy] = useState(false);
+	const [note, setNote] = useState<Note | null>(null);
+	return {
+		list,
+		busy,
+		note,
+		refresh: async () => {
+			setNote(null);
+			await refreshSnapshots(source, workspace);
+		},
+		restore: async (snapshot, asNew, discardUnsaved) => {
+			setBusy(true);
+			setNote({
+				text: asNew ? t("Making a new workspace") : t("Rolling back"),
+				error: false,
+			});
+			try {
+				await restoreSnapshot(source, workspace, snapshot, asNew, discardUnsaved);
+				setNote({
+					text: asNew
+						? t("Made a new workspace from {{snapshot}}", { snapshot: snapshot })
+						: t("Rolled back to {{snapshot}}", { snapshot: snapshot }),
+					error: false,
+				});
+			} catch (error) {
+				setNote({
+					text:
+						error instanceof Error
+							? sentence(error.message)
+							: t("Couldn't restore it."),
+					error: true,
+				});
+			} finally {
+				setBusy(false);
+			}
+		},
+	};
 };
 
 /** Forgets every list, for tests. */

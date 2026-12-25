@@ -10,7 +10,7 @@
 // then its models and a link to them in Local models. The key never
 // reaches this Mac's app: the device's maxd keeps it.
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { Picker } from "@/new-agent/picker";
 import type { DeviceId } from "@maxhq/shared/bindings";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
@@ -96,7 +96,7 @@ const DeviceBody = ({ device, view }: { device: DeviceId; view: ViewState }) => 
  */
 export const OpenRouterLogin = ({ device }: { device?: DeviceId }) => {
 	useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const shown = openRouterPageDevice(view, device);
 	return (
 		<div className="flex flex-col gap-[18px]">

@@ -227,7 +227,19 @@ export const Picker = ({
 	wrapDetails,
 	className,
 	models = false,
+	valueOnly = false,
+	finalFocus,
+	autoFocus,
 }: PickerProps & {
+	/** Shows the pick alone, where a row beside it already says what it picks. */
+	valueOnly?: boolean;
+	/**
+	 * Whether the picker takes the focus back once its list closes, asked as
+	 * it closes. False leaves it to a field the pick puts in its place.
+	 */
+	finalFocus?: () => boolean;
+	/** Takes the focus as it shows, such as after such a field. */
+	autoFocus?: boolean;
 	/**
 	 * Whether it picks a model. Past a dozen models, as `showsModelSearch`
 	 * says, its list gets a search field; see `ModelSearchPicker`.
@@ -261,11 +273,17 @@ export const Picker = ({
 			<Select.Trigger
 				// A combobox takes no name from its text, so it says both here.
 				aria-label={`${label}, ${shown}`}
+				autoFocus={autoFocus}
 				className={cn(TRIGGER, className)}
 			>
-				<span className="shrink-0 text-muted-foreground">{label}</span>
+				{valueOnly ? null : <span className="shrink-0 text-muted-foreground">{label}</span>}
 				{mark ? <VendorIcon kind={mark} className="text-foreground" /> : null}
-				<Select.Value className="min-w-0 truncate font-[550] text-foreground">
+				<Select.Value
+					className={cn(
+						"min-w-0 truncate font-[550] text-foreground",
+						valueOnly && "flex-1 text-left"
+					)}
+				>
 					{() => shown}
 				</Select.Value>
 				<Chevron />
@@ -278,6 +296,7 @@ export const Picker = ({
 					className="z-[140] outline-none"
 				>
 					<Select.Popup
+						finalFocus={finalFocus}
 						className={cn(
 							POPUP,
 							"max-h-[min(360px,var(--available-height))] min-w-[max(var(--anchor-width),260px)] max-w-[360px] overflow-y-auto"

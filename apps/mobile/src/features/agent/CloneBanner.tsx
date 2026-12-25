@@ -22,7 +22,8 @@ import { dismissMissed, missedTitle, useMissed } from "@maxhq/shared/workspaces/
 import { cloneOf, cloneWording } from "@maxhq/shared/workspaces/state";
 
 import { useServices, useView } from "../../services";
-import { color, font, radius, size } from "../../theme";
+import { color, font, size } from "../../theme";
+import { BannerBar, BannerCard, BannerText } from "../../ui/BannerCard";
 import { Button } from "../../ui/Button";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
 
@@ -54,35 +55,13 @@ const Clone = ({ workspace, clone }: { workspace: WorkspaceId; clone: CloneState
 	const percent = clone.state === "cloning" ? clone.percent : null;
 
 	return (
-		<View style={styles.box} accessibilityLabel={t("Clone")}>
-			<Text style={styles.title}>{title}</Text>
-			<Text style={styles.body}>{body}</Text>
-			{clone.state === "cloning" ? (
-				<View
-					accessible
-					accessibilityRole="progressbar"
-					accessibilityLabel={t("Clone")}
-					accessibilityValue={
-						percent === null ? undefined : { min: 0, max: 100, now: percent }
-					}
-					style={styles.track}
-				>
-					<View
-						style={[
-							styles.fill,
-							{ width: `${percent ?? 100}%` },
-							percent === null && styles.unknown,
-						]}
-					/>
-				</View>
-			) : null}
-			{state.state === "failed" ? (
-				<Text style={styles.failed} accessibilityRole="alert">
-					{state.message}
-				</Text>
-			) : null}
-			<View style={styles.actions}>
-				{clone.state === "cloning" ? (
+		<BannerCard
+			label={t("Clone")}
+			title={title}
+			body={body}
+			failure={state.state === "failed" ? state.message : null}
+			actions={
+				clone.state === "cloning" ? (
 					<Button
 						label={t("Cancel")}
 						small
@@ -107,10 +86,30 @@ const Clone = ({ workspace, clone }: { workspace: WorkspaceId; clone: CloneState
 							onPress={() => run(source.retryClone, t("Couldn't retry the clone."))}
 						/>
 					</>
-				)}
-			</View>
-			{clone.state !== "cloning" && !lets ? <NeedsSwitch /> : null}
-		</View>
+				)
+			}
+			foot={clone.state !== "cloning" && !lets ? <NeedsSwitch /> : null}
+		>
+			{clone.state === "cloning" ? (
+				<View
+					accessible
+					accessibilityRole="progressbar"
+					accessibilityLabel={t("Clone")}
+					accessibilityValue={
+						percent === null ? undefined : { min: 0, max: 100, now: percent }
+					}
+					style={styles.track}
+				>
+					<View
+						style={[
+							styles.fill,
+							{ width: `${percent ?? 100}%` },
+							percent === null && styles.unknown,
+						]}
+					/>
+				</View>
+			) : null}
+		</BannerCard>
 	);
 };
 
@@ -126,26 +125,28 @@ const Missed = ({
 
 	const { source } = useServices();
 	return (
-		<View style={styles.box} accessibilityLabel={t("Files not copied")}>
-			<Text style={styles.title}>{missedTitle(failed.length)}</Text>
+		<BannerCard
+			label={t("Files not copied")}
+			title={missedTitle(failed.length)}
+			actions={
+				<Button
+					label={t("Dismiss")}
+					small
+					onPress={() => dismissMissed(source, workspace)}
+				/>
+			}
+		>
 			<ScrollView style={styles.list} nestedScrollEnabled>
 				{failed.map((f) => (
 					<View key={f.path} style={styles.missed}>
 						<Text numberOfLines={1} ellipsizeMode="middle" style={styles.path}>
 							{f.path}
 						</Text>
-						<Text style={styles.body}>{sentence(f.reason)}</Text>
+						<BannerText>{sentence(f.reason)}</BannerText>
 					</View>
 				))}
 			</ScrollView>
-			<View style={styles.actions}>
-				<Button
-					label={t("Dismiss")}
-					small
-					onPress={() => dismissMissed(source, workspace)}
-				/>
-			</View>
-		</View>
+		</BannerCard>
 	);
 };
 
@@ -162,25 +163,14 @@ export const CloneBanner = ({ workspace }: { workspace: WorkspaceId }) => {
 	const missed = useMissed(source, workspace);
 	if (!clone && missed.length === 0) return null;
 	return (
-		<View style={styles.bar}>
+		<BannerBar>
 			{clone ? <Clone workspace={workspace} clone={clone} /> : null}
 			{missed.length > 0 ? <Missed workspace={workspace} failed={missed} /> : null}
-		</View>
+		</BannerBar>
 	);
 };
 
 const styles = StyleSheet.create({
-	bar: { backgroundColor: color.background, paddingHorizontal: 10, paddingVertical: 8, gap: 8 },
-	box: {
-		borderColor: color.input,
-		borderWidth: StyleSheet.hairlineWidth,
-		borderRadius: radius.lg,
-		backgroundColor: color.card,
-		padding: 12,
-		gap: 6,
-	},
-	title: { color: color.foregroundStrong, fontSize: size.small, fontWeight: "600" },
-	body: { color: color.mutedForeground, fontSize: size.meta, lineHeight: 17 },
 	track: {
 		height: 4,
 		marginTop: 2,
@@ -190,8 +180,6 @@ const styles = StyleSheet.create({
 	},
 	fill: { height: 4, borderRadius: 2, backgroundColor: color.connecting },
 	unknown: { opacity: 0.5 },
-	failed: { color: color.errorText, fontSize: size.meta },
-	actions: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
 	// About four files show, as on the desktop, and the rest scroll.
 	list: { maxHeight: 112, flexGrow: 0 },
 	missed: { gap: 1, paddingVertical: 3 },

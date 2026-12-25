@@ -15,7 +15,7 @@ import { t, useI18n, formatNumber } from "@maxhq/shared/i18n";
 import { Dialog } from "@base-ui/react/dialog";
 import { type FormEvent, useEffect, useState } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { CopyButton } from "@/components/copy-button";
 import { CopyIcon } from "@/components/copy-field";
 import { ConnectionDot } from "@/components/status/dots";
@@ -518,7 +518,7 @@ const Wizard = ({ onClose }: { onClose: () => void }) => {
 
 	const services = useServices();
 	const { source } = services;
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const [stage, setStage] = useState<Stage>("pick");
 	const [hosts, setHosts] = useState<SetupHost[] | null>(null);
 	const [host, setHost] = useState("");

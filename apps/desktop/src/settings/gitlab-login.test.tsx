@@ -90,7 +90,7 @@ describe("the GitLab page", () => {
 		expect(within(form).getByRole("textbox", { name: "Client ID" })).toHaveValue(
 			"app-client-id"
 		);
-	}, 10_000);
+	});
 
 	it("signs each ticked device in one after the other, each with its own code", async () => {
 		const { source, form } = await renderGitlab();
@@ -117,7 +117,7 @@ describe("the GitLab page", () => {
 				{ timeout: SIGN_IN_MS + 2000 }
 			)
 		).toHaveTextContent(/Mac/);
-	}, 15_000);
+	});
 
 	it("says why when GitLab turns the code down, and tries again", async () => {
 		const denied: ActionResult = {
@@ -136,7 +136,7 @@ describe("the GitLab page", () => {
 			await within(form).findByText(
 				"Mac: The sign-in was canceled on GitLab.",
 				{},
-				{ timeout: GITLAB_CHECK_MS + 500 }
+				{ timeout: GITLAB_CHECK_MS + 10_000 }
 			)
 		).toBeInTheDocument();
 		fireEvent.click(within(form).getByRole("button", { name: "Try again" }));

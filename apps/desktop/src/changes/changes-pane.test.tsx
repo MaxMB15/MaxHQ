@@ -2,14 +2,17 @@
 // Copyright (c) 2026 Max Boksem
 
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "@/App";
 import type { DiffComments } from "@/agent-view/diff-view";
+import { finderFor } from "@/agent-view/find/registry";
 import { ServicesProvider } from "@/app/services";
 import { mockSource } from "@/data/mock-source";
 import { keyHint, SHORTCUTS } from "@/layout/shortcuts";
 import type { ChangedFile, ChangesAsk, ChangesRead } from "@maxhq/shared/bindings";
+import { patchRows } from "@maxhq/shared/changes/comments";
 import { readMockChanges } from "@maxhq/shared/data/mock-changes";
 import { OPENROUTER_AGENT } from "@maxhq/shared/data/mock-local-models";
 import type { DataSource } from "@maxhq/shared/data/source";
@@ -22,11 +25,29 @@ import { pathIn } from "./file-list";
 import { COMMENTS_KEY, TRUST_KEY } from "./state";
 
 // The highlighted diff needs workers and a page with a layout. This one
-// shows its patch, picks lines 14 and 15 on a click and draws each note.
+// shows its patch, with its lines in a shadow root as the real one has them,
+// picks lines 14 and 15 on a click and draws each note.
+const drawLines = (patch: string) => (host: HTMLElement | null) => {
+	if (!host || host.shadowRoot) return;
+	const lines = patchRows(patch).flatMap((row, i) => {
+		const number = row.new ?? row.old;
+		if (number === null) return [];
+		const sign = { "+": "change-addition", "-": "change-deletion" }[row.text[0]!] ?? "context";
+		const line = document.createElement("div");
+		Object.assign(line.dataset, { line: number, lineType: sign, lineIndex: `${i},${i}` });
+		line.textContent = row.text.slice(1);
+		return [line];
+	});
+	const code = document.createElement("code");
+	code.dataset.code = "";
+	code.append(...lines);
+	host.attachShadow({ mode: "open" }).append(code);
+};
 vi.mock("@/agent-view/pierre-diff", () => ({
 	default: ({ patch, comments }: { patch: string; comments?: DiffComments }) => (
 		<div>
 			<pre>{patch}</pre>
+			{createElement("diffs-container", { ref: drawLines(patch) })}
 			<button
 				type="button"
 				onClick={() =>
@@ -105,6 +126,68 @@ beforeEach(() => {
 afterEach(() => {
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
+});
+
+describe("reviewing in the Changes pane", () => {
+	it("finds in the diffs with the find shortcut, and goes to a file that's folded", async () => {
+		show();
+		const changed = await section("src/cache.rs");
+		await waitFor(() => expect(changed).toHaveTextContent("if entry.at.elapsed()"));
+		const header = within(changed).getByRole("button", { expanded: true });
+		fireEvent.click(header);
+		expect(header).toHaveAttribute("aria-expanded", "false");
+
+		act(() => finderFor(document.body, document.body)?.());
+		const field = await screen.findByRole("textbox", { name: "Find in changes" });
+		fireEvent.change(field, { target: { value: "elapsed" } });
+		await screen.findByText("1 of 1");
+		await waitFor(() => expect(header).toHaveAttribute("aria-expanded", "true"));
+		fireEvent.change(field, { target: { value: "nothing like it" } });
+		await screen.findByText("No matches");
+	});
+
+	it("marks a file as viewed with V, folds it, and counts it at the top", async () => {
+		show();
+		const changed = await section("src/cache.rs");
+		const header = within(changed).getByRole("button", { expanded: true });
+		fireEvent.keyDown(header, { key: "v" });
+		expect(header).toHaveAttribute("aria-expanded", "false");
+		expect(
+			within(changed).getByRole("button", { name: "Viewed src/cache.rs" })
+		).toHaveAttribute("aria-pressed", "true");
+		expect(screen.getByText("1 of 5 viewed")).toBeInTheDocument();
+		fireEvent.keyDown(header, { key: "v" });
+		expect(header).toHaveAttribute("aria-expanded", "true");
+		expect(screen.queryByText(/viewed$/)).toBeNull();
+	});
+
+	it("goes from a file into its lines, comments on them and comes back", async () => {
+		show();
+		const changed = await section("src/cache.rs");
+		await waitFor(() => expect(changed).toHaveTextContent("if entry.at.elapsed()"));
+		const header = within(changed).getByRole("button", { expanded: true });
+		header.focus();
+		fireEvent.keyDown(header, { key: "ArrowRight" });
+		const lines = within(changed).getByRole("group", { name: "Lines of src/cache.rs" });
+		expect(lines).toHaveFocus();
+		// It starts on the first change, and no line is a stop for Tab.
+		expect(screen.getByText(/^Line 14, removed: let entry/)).toBeInTheDocument();
+		expect(lines).toHaveAttribute("tabindex", "-1");
+		fireEvent.keyDown(lines, { key: "j" });
+		fireEvent.keyDown(lines, { key: "ArrowDown", shiftKey: true });
+		expect(screen.getByText(/^Line 14, added: let entry/)).toBeInTheDocument();
+		fireEvent.keyDown(lines, { key: "c" });
+		const box = await within(changed).findByRole("textbox", {
+			name: "Comment on line 14",
+		});
+		await waitFor(() => expect(box).toHaveFocus());
+		fireEvent.change(box, { target: { value: "Why twice?" } });
+		fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+		await waitFor(() => expect(lines).toHaveFocus());
+		expect(within(changed).getByText("Why twice?")).toBeInTheDocument();
+		fireEvent.keyDown(lines, { key: "Escape" });
+		expect(header).toHaveFocus();
+	});
 });
 
 describe("the Changes pane", () => {
@@ -365,8 +448,7 @@ describe("in the app", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Add to message" }));
 		await waitFor(() => {
 			const box = document.querySelector("[data-agent-pane] .composer-editor");
-			expect(box).toHaveTextContent("src/cache.rs");
-			expect(box).toHaveTextContent("Use retain");
+			expect(box).toHaveTextContent("1 comment on cache.rs");
 		});
 		expect(sendInput).not.toHaveBeenCalled();
 		expect(localStorage.getItem(COMMENTS_KEY)).not.toContain("Use retain");

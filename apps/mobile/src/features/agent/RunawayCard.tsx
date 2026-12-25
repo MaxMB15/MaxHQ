@@ -12,7 +12,6 @@
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
 
 import { letProcessRunFor, stopProcessFor } from "@maxhq/shared/agent-limits/actions";
 import { processKey, runawayText } from "@maxhq/shared/agent-limits/usage";
@@ -21,7 +20,7 @@ import type { Agent, AgentUsage, Runaway } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 
 import { useServices, useView } from "../../services";
-import { color, radius, size } from "../../theme";
+import { BannerBar, BannerCard } from "../../ui/BannerCard";
 import { Button } from "../../ui/Button";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
 import { askToStop } from "./stop";
@@ -62,43 +61,41 @@ const Card = ({
 		else setFailure(why);
 	};
 	return (
-		<View style={styles.box} accessibilityLabel={title}>
-			<Text style={styles.title}>{title}</Text>
-			<Text style={styles.body}>{body}</Text>
-			{failure !== null ? (
-				<Text style={styles.failed} accessibilityRole="alert">
-					{failure}
-				</Text>
-			) : null}
-			{lets ? (
-				<View style={styles.actions}>
-					<Button
-						label={t("Let it run")}
-						small
-						disabled={busy}
-						onPress={() =>
-							void act(() => letProcessRunFor(source, agent.id, runaway.process))
-						}
-					/>
-					<Button
-						label={t("Stop")}
-						hint={t("Stop {{name}}", { name: process.name })}
-						tone="danger"
-						small
-						disabled={busy}
-						onPress={() =>
-							askToStop(
-								agent,
-								process,
-								() => void act(() => stopProcessFor(source, agent.id, process))
-							)
-						}
-					/>
-				</View>
-			) : (
-				<NeedsSwitch />
-			)}
-		</View>
+		<BannerCard
+			label={title}
+			title={title}
+			body={body}
+			failure={failure}
+			actions={
+				lets ? (
+					<>
+						<Button
+							label={t("Let it run")}
+							small
+							disabled={busy}
+							onPress={() =>
+								void act(() => letProcessRunFor(source, agent.id, runaway.process))
+							}
+						/>
+						<Button
+							label={t("Stop")}
+							hint={t("Stop {{name}}", { name: process.name })}
+							tone="danger"
+							small
+							disabled={busy}
+							onPress={() =>
+								askToStop(
+									agent,
+									process,
+									() => void act(() => stopProcessFor(source, agent.id, process))
+								)
+							}
+						/>
+					</>
+				) : null
+			}
+			foot={lets ? null : <NeedsSwitch />}
+		/>
 	);
 };
 
@@ -114,7 +111,7 @@ export const RunawayCard = ({ agent }: { agent: Agent }) => {
 	const open = (usage?.runaways ?? []).filter((runaway) => !done.has(keyOf(runaway)));
 	if (!usage || open.length === 0) return null;
 	return (
-		<View style={styles.bar}>
+		<BannerBar>
 			{open.map((runaway) => (
 				<Card
 					key={keyOf(runaway)}
@@ -127,22 +124,6 @@ export const RunawayCard = ({ agent }: { agent: Agent }) => {
 					onDone={() => setDone((was) => new Set(was).add(keyOf(runaway)))}
 				/>
 			))}
-		</View>
+		</BannerBar>
 	);
 };
-
-const styles = StyleSheet.create({
-	bar: { backgroundColor: color.background, paddingHorizontal: 10, paddingVertical: 8, gap: 8 },
-	box: {
-		borderColor: color.input,
-		borderWidth: StyleSheet.hairlineWidth,
-		borderRadius: radius.lg,
-		backgroundColor: color.card,
-		padding: 12,
-		gap: 6,
-	},
-	title: { color: color.foregroundStrong, fontSize: size.small, fontWeight: "600" },
-	body: { color: color.mutedForeground, fontSize: size.meta, lineHeight: 17 },
-	failed: { color: color.errorText, fontSize: size.meta },
-	actions: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
-});

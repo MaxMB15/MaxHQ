@@ -13,14 +13,14 @@ import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 import { Activity, AlarmClock, CircleCheck, Pin } from "lucide-react";
 import { memo, type ReactNode } from "react";
 
-import { sameItems, useViewAt } from "@/app/kept";
+import { sameAgents, useViewAt } from "@/app/kept";
 import { useUi } from "@/app/services";
 import type { Agent } from "@maxhq/shared/bindings";
 import { foldKey, shelfRows } from "@maxhq/shared/ui/rows";
 import { SETTLED_PAGE, type Shelf } from "@maxhq/shared/ui/store";
 import { type InboxSections, startedRows } from "@maxhq/shared/view/select";
 
-import { AgentRow, Chevron, useLookingAt } from "./agent-row";
+import { AgentRow, Chevron } from "./agent-row";
 import { ROW_CLOCK_MS } from "./clock";
 import { useFilterFold } from "./filter";
 
@@ -30,7 +30,6 @@ const ICON = { "aria-hidden": true, size: 11, strokeWidth: 2.2, className: "shri
 const PinnedListView = ({ agents }: { agents: readonly Agent[] }) => {
 	const { t } = useI18n();
 
-	const lookingAt = useLookingAt();
 	if (agents.length === 0) return null;
 	return (
 		<section aria-label={t("Pinned")} className="mb-1.5 flex flex-col gap-px">
@@ -39,7 +38,7 @@ const PinnedListView = ({ agents }: { agents: readonly Agent[] }) => {
 				<span className="min-w-0 flex-1 truncate text-terminal">{t("Pinned")}</span>
 			</div>
 			{agents.map((agent) => (
-				<AgentRow key={agent.id} agent={agent} selected={lookingAt(agent)} pinned />
+				<AgentRow key={agent.id} agent={agent} pinned />
 			))}
 		</section>
 	);
@@ -68,7 +67,6 @@ const ShelfSection = ({
 	const slideOut = useUi((s) => s.slideOut);
 	const toggleShelf = useUi((s) => s.toggleShelf);
 	const showMoreSettled = useUi((s) => s.showMoreSettled);
-	const lookingAt = useLookingAt();
 	const [open, toggle] = useFilterFold(foldKey("shelf", shelf), openShelves.has(shelf), () =>
 		toggleShelf(shelf)
 	);
@@ -86,7 +84,7 @@ const ShelfSection = ({
 				},
 				(agent) => startedRows(view, agent.id, now).map((row) => row.agent)
 			),
-		sameItems,
+		sameAgents,
 		[shelf, agents, open, settledShown, selectedAgent, slideOut]
 	);
 	if (agents.length === 0) return null;
@@ -107,7 +105,7 @@ const ShelfSection = ({
 				</span>
 			</button>
 			{rows.map((agent) => (
-				<AgentRow key={agent.id} agent={agent} selected={lookingAt(agent)} />
+				<AgentRow key={agent.id} agent={agent} />
 			))}
 			{hidden > 0 ? (
 				<button

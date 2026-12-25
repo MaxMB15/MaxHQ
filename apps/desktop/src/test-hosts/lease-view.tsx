@@ -11,7 +11,7 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { Dialog } from "@base-ui/react/dialog";
 import { useEffect, useState } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView, useView } from "@/app/services";
 import { ConfirmButton, SECONDARY, StatusNote } from "@/settings/controls";
 import { failureOf } from "@/settings/result";
 import type { LeaseId, TestLease } from "@maxhq/shared/bindings";
@@ -122,7 +122,7 @@ const Commands = ({ lease }: { lease: TestLease }) => {
 const Body = ({ lease }: { lease: TestLease }) => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const { source } = useServices();
 	const now = useNow(30_000);
 	const { note, busy, call } = useCall();

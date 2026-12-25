@@ -12,7 +12,7 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { useState } from "react";
 
 import { OpenInMenu } from "@/agent-view/open-in";
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { ConnectionDot } from "@/components/status/dots";
 import type { ActionResult } from "@maxhq/shared/data/source";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -64,7 +64,7 @@ export const WorkspaceCard = ({
 	const { t } = useI18n();
 
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(5000);
 	const [busy, setBusy] = useState(false);
 	const [note, setNote] = useState<Note | null>(null);

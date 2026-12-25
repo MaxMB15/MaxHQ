@@ -4,22 +4,29 @@
 // The sheet a pull or merge request is written in: the branch it goes into,
 // its title, its description and whether it's a draft. It goes out under
 // your name, so nothing opens until its own button says so and you tap it.
+// With no sign-in that can open one, the button goes to the sign-in, before
+// anything is pushed.
 // With commits to push first the button does both, and needs the phone's
 // switch as a push does. What you type stays until a request opens.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useStore } from "zustand";
+import { useShallow } from "zustand/react/shallow";
 
 import type { AgentId, Changes } from "@maxhq/shared/bindings";
 import { type NewPullOffer, pullForm, pullSteps } from "@maxhq/shared/changes/git-form";
 import type { GitRunner } from "@maxhq/shared/changes/git-state";
 import { draftOf, type PullDraft } from "@maxhq/shared/changes/git-work";
-import { MAX_PULL_BODY, MAX_PULL_TITLE } from "@maxhq/shared/changes/pull-offer";
+import { MAX_PULL_BODY, MAX_PULL_TITLE, signInBlock } from "@maxhq/shared/changes/pull-offer";
 import type { ForgeTerms } from "@maxhq/shared/forge/terms";
+import { useNow } from "@maxhq/shared/lib/clock";
 
-import { useServices } from "../../services";
+import type { Screens } from "../../navigation";
+import { useServices, useView } from "../../services";
 import { color, font, radius, size, TOUCH } from "../../theme";
 import { Button } from "../../ui/Button";
 import { ChevronDown } from "../../ui/glyphs";
@@ -37,6 +44,8 @@ export type NewPull = {
 	readonly offer: NewPullOffer;
 	readonly terms: ForgeTerms;
 	readonly runner: GitRunner;
+	/** How many files aren't committed, or null while that isn't known. */
+	readonly uncommitted: number | null;
 	/** Whether the device takes commands from this phone. */
 	readonly lets: boolean;
 };
@@ -47,14 +56,18 @@ const Form = ({
 	offer,
 	terms,
 	runner,
+	uncommitted,
 	lets,
 	onClose,
 }: NewPull & { onClose: () => void }) => {
 	const { t } = useI18n();
 	const work = gitWorkIn(useServices());
 	const typed = useStore(work.store, (s) => draftOf(s, agent));
-	const form = pullForm(changes, offer, typed, runner);
-	const { draft, base, stuck, note } = form;
+	const navigation = useNavigation<NativeStackNavigationProp<Screens>>();
+	const now = useNow(5000);
+	const block = useView(useShallow((s) => signInBlock(s.view, now, agent)));
+	const form = pullForm(changes, offer, typed, { runner, block, uncommitted });
+	const { draft, base, stuck, signIn, note } = form;
 	const gated = offer.pushes && !lets;
 	const set = (over: Partial<PullDraft>) => work.setPull(agent, { ...draft, ...over });
 	const open = () => {
@@ -107,16 +120,27 @@ const Form = ({
 				value={draft.draft}
 				onChange={(unready) => set({ draft: unready })}
 			/>
-			<Button
-				label={
-					offer.pushes
-						? t("Push and open {{short}}", { short: terms.short })
-						: t("Open {{short}}", { short: terms.short })
-				}
-				tone="primary"
-				disabled={!form.ready || gated}
-				onPress={open}
-			/>
+			{signIn ? (
+				<Button
+					label={t("Sign in to {{forge}}", { forge: terms.name })}
+					tone="primary"
+					onPress={() => {
+						onClose();
+						navigation.navigate("SignIn", { login: signIn });
+					}}
+				/>
+			) : (
+				<Button
+					label={
+						offer.pushes
+							? t("Push and open {{short}}", { short: terms.short })
+							: t("Open {{short}}", { short: terms.short })
+					}
+					tone="primary"
+					disabled={!form.ready || gated}
+					onPress={open}
+				/>
+			)}
 			{stuck !== null ? (
 				<Hint warn>{stuck}</Hint>
 			) : gated ? (

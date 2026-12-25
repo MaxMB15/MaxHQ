@@ -10,10 +10,11 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text } from "react-native";
 
-import { color, radius, size } from "../../theme";
+import { size } from "../../theme";
 import { Button } from "../../ui/Button";
+import { FormDialog } from "../../ui/FormDialog";
 import { StepSlider } from "../../ui/StepSlider";
 import type { EffortPick } from "./more";
 
@@ -29,45 +30,25 @@ export const EffortDialog = ({
 }) => {
 	const { t } = useI18n();
 	return (
-		<Modal visible={pick !== null} transparent animationType="fade" onRequestClose={close}>
-			<View style={styles.scrim}>
-				<Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={close} />
-				<View style={styles.card} accessibilityViewIsModal onAccessibilityEscape={close}>
-					<View style={styles.head}>
-						<Text style={styles.title} accessibilityRole="header">
-							{t("Effort")}
-						</Text>
-						<Text style={styles.message}>{pick?.message}</Text>
-					</View>
-					<StepSlider
-						label={t("Effort")}
-						stops={pick?.levels ?? []}
-						value={pick?.current ?? ""}
-						onPick={onPick}
-					/>
-					<Button label={t("Done")} onPress={close} />
-				</View>
-			</View>
-		</Modal>
+		<FormDialog
+			open={pick !== null}
+			title={t("Effort")}
+			note={<Text style={styles.message}>{pick?.message}</Text>}
+			gap={12}
+			tapCloses
+			onClose={close}
+		>
+			<StepSlider
+				label={t("Effort")}
+				stops={pick?.levels ?? []}
+				value={pick?.current ?? ""}
+				onPick={onPick}
+			/>
+			<Button label={t("Done")} onPress={close} />
+		</FormDialog>
 	);
 };
 
 const styles = StyleSheet.create({
-	scrim: {
-		flex: 1,
-		justifyContent: "center",
-		padding: 24,
-		backgroundColor: "rgba(0, 0, 0, 0.55)",
-	},
-	card: {
-		gap: 12,
-		padding: 16,
-		borderRadius: radius.lg,
-		borderWidth: StyleSheet.hairlineWidth,
-		borderColor: color.border,
-		backgroundColor: color.card,
-	},
-	head: { gap: 4 },
-	title: { color: color.foregroundStrong, fontSize: size.heading, fontWeight: "600" },
-	message: { color: color.mutedForeground, fontSize: size.meta },
+	message: { fontSize: size.meta },
 });

@@ -23,6 +23,8 @@ export type Span = { readonly text: string; readonly hit: boolean };
 export type Found = {
 	readonly title: readonly Span[];
 	readonly term: readonly Span[] | null;
+	/** That other text whole, which for a control is the name of its row. */
+	readonly label: string | null;
 };
 
 /** The text in spans, with each place a word is found marked. */
@@ -76,12 +78,18 @@ export const excerpt = (text: string, words: readonly string[]): string => {
  * shortest that has any of them, since a label says more than a sentence.
  */
 export const findIn = (page: Searchable, words: readonly string[]): Found | null => {
-	if (words.length === 0) return { title: [{ text: page.title, hit: false }], term: null };
+	if (words.length === 0)
+		return { title: [{ text: page.title, hit: false }], term: null, label: null };
 	const missing = words.filter((word) => !hasWord(page.title, word));
 	if (!missing.every((word) => page.terms.some((term) => hasWord(term, word)))) return null;
-	if (missing.length === 0) return { title: highlight(page.title, words), term: null };
+	if (missing.length === 0)
+		return { title: highlight(page.title, words), term: null, label: null };
 	const all = page.terms.filter((t) => missing.every((word) => hasWord(t, word)));
 	const some = page.terms.filter((t) => missing.some((word) => hasWord(t, word)));
 	const term = (all.length > 0 ? all : some).reduce((a, b) => (b.length < a.length ? b : a));
-	return { title: highlight(page.title, words), term: highlight(excerpt(term, words), words) };
+	return {
+		title: highlight(page.title, words),
+		term: highlight(excerpt(term, words), words),
+		label: term,
+	};
 };

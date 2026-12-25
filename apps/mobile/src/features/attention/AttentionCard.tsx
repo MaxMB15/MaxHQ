@@ -36,7 +36,7 @@ import { reachOf } from "@maxhq/shared/agent-access/reach-card";
 import { nameOf } from "@maxhq/shared/folders/path";
 import type { AttentionAnswer, FileEdit, Question, Vendor } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
-import { formatAgoShort } from "@maxhq/shared/status/format";
+import { formatAgoShort, showHidden } from "@maxhq/shared/status/format";
 import { VENDOR_NAME } from "@maxhq/shared/status/usage";
 
 import { useServices } from "../../services";
@@ -52,10 +52,6 @@ import { usePromptTones } from "./prompt-prefs";
 import { MoveBlock } from "./MoveBlock";
 import { ReachBlock } from "./ReachBlock";
 
-// How much of a row each button takes, as the desktop's: the yes, the
-// others a little wider for their longer words, and a no a little narrower.
-const GROW = { primary: 1, secondary: 1.5, danger: 0.9 } as const;
-
 /** Where a question card offers Dismiss, and why it's off, when it is. */
 export type Dismissal = { readonly blocked: string | null };
 
@@ -69,6 +65,7 @@ export const AttentionCard = ({
 	changes,
 	dismiss,
 	lasting = false,
+	readOnly = false,
 }: {
 	prompt: Prompt;
 	vendor: Vendor;
@@ -88,6 +85,8 @@ export const AttentionCard = ({
 	 * card about an agent's reach or access offers Always.
 	 */
 	lasting?: boolean;
+	/** Set for a session in a terminal, which MaxHQ can't answer, so the card only shows its choices. */
+	readOnly?: boolean;
 }) => {
 	const { t } = useI18n();
 
@@ -112,7 +111,8 @@ export const AttentionCard = ({
 	const [full, setFull] = useState(false);
 	const [lines, setLines] = useState(0);
 	const busy = state.state === "sending" || state.state === "sent";
-	const open = prompt.decided === null && state.state !== "late" && state.state !== "sent";
+	const waits = prompt.decided === null && state.state !== "late" && state.state !== "sent";
+	const open = waits && !readOnly;
 	const questions =
 		prompt.questions.length > 0 ? questionsAnswer(prompt.questions, choices) : null;
 	const choose = (id: string, choice: Choice) => setChoices((all) => ({ ...all, [id]: choice }));
@@ -169,7 +169,7 @@ export const AttentionCard = ({
 						{title ?? prompt.title}
 					</Text>
 					{tag}
-					{open ? (
+					{waits ? (
 						<Text style={[styles.waiting, { color: tone.text }]}>{waiting}</Text>
 					) : null}
 				</View>
@@ -208,6 +208,7 @@ export const AttentionCard = ({
 				{where ? <Text style={styles.where}>{where}</Text> : null}
 			</Pressable>
 			{changes ? <PatchView changes={changes} /> : null}
+			{waits && readOnly ? <ReadOnlyChoices prompt={prompt} /> : null}
 			{open && first && reach ? (
 				<ReachBlock
 					question={first}
@@ -245,7 +246,8 @@ export const AttentionCard = ({
 							key={option.id}
 							label={option.label}
 							tone={tone}
-							grow={GROW[tone]}
+							grow={1}
+							whole
 							disabled={busy}
 							onPress={() => submit({ type: "option", id: option.id })}
 						/>
@@ -282,7 +284,7 @@ export const AttentionCard = ({
 					<Button
 						label={t("Submit answers")}
 						tone="primary"
-						grow={GROW.primary}
+						grow={1}
 						disabled={busy || questions === null}
 						onPress={() => {
 							if (!questions) return;
@@ -323,6 +325,41 @@ export const AttentionCard = ({
 		</View>
 	);
 };
+
+/** A prompt's choices as plain chips, for a session that takes its answer in its terminal. */
+const ReadOnlyChoices = ({ prompt }: { prompt: Prompt }) => {
+	const { t } = useI18n();
+	const options = [
+		...prompt.buttons.map(({ option }) => option),
+		...(prompt.deny ? [prompt.deny] : []),
+	];
+	return (
+		<>
+			{prompt.questions.map((question) => (
+				<View key={question.id} style={styles.question}>
+					{question.header ? <Text style={styles.header}>{question.header}</Text> : null}
+					<Text style={styles.summary}>{question.text}</Text>
+					<Chips labels={question.options.map((option) => option.label)} />
+				</View>
+			))}
+			<Chips labels={options.map((option) => option.label)} />
+			<Text style={styles.where}>
+				{t("Answer it in the terminal. MaxHQ can't answer a session it doesn't hold.")}
+			</Text>
+		</>
+	);
+};
+
+const Chips = ({ labels }: { labels: readonly string[] }) =>
+	labels.length > 0 ? (
+		<View style={styles.buttons}>
+			{labels.map((label) => (
+				<View key={label} style={styles.chip}>
+					<Text style={styles.chipText}>{showHidden(label)}</Text>
+				</View>
+			))}
+		</View>
+	) : null;
 
 /** A reason shows this many lines until a tap. */
 const WHY_LINES = 3;
@@ -475,6 +512,15 @@ const styles = StyleSheet.create({
 	sign: { color: color.mutedForeground },
 	where: { color: color.mutedForeground, fontSize: size.tiny },
 	buttons: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+	chip: {
+		maxWidth: "100%",
+		paddingHorizontal: 8,
+		paddingVertical: 4,
+		borderRadius: radius.sm,
+		borderWidth: StyleSheet.hairlineWidth,
+		borderColor: color.input,
+	},
+	chipText: { color: color.secondaryForeground, fontSize: size.meta },
 	question: { gap: 8 },
 	header: { color: color.mutedForeground, fontSize: size.meta, fontWeight: "600" },
 	option: {

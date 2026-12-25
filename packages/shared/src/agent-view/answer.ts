@@ -8,6 +8,7 @@ import { t } from "../i18n";
 
 import { useCallback, useState } from "react";
 
+import { failureLine } from "../data/failure";
 import type { ActionResult } from "../data/source";
 import type {
 	AttentionAnswer,
@@ -21,8 +22,7 @@ import type {
 import { plainOf } from "../pills/answer";
 import { gitKey, isPlaced } from "../pills/draft";
 import type { InlineRef } from "../pills/wire";
-import { formatAgo, formatClock, sentence, showHidden } from "../status/format";
-import { errorText } from "../timeline/store";
+import { formatAgo, formatClock, showHidden } from "../status/format";
 
 const DENY =
 	/^(deny|decline|reject|abort|cancel|no(?![-\w])|not[ _]now|block|skip|never(?![ _]ask)|stop(?![ _]ask)|don['’]?t[ _](allow|run)|do[ _]not[ _](allow|run)|always[ _](block|deny))/i;
@@ -258,22 +258,18 @@ export const lateText = (state: SendState, now: Timestamp): string => {
 		: t("Answered on another device, {{ago}}", { ago });
 };
 
-/** Why an answer didn't go through, or null when it did. */
-export const failureOf = (result: ActionResult): string | null => {
-	if (result.status === "error") return errorText(result.error);
-	switch (result.data.status) {
-		case "refused":
-			return `${sentence(result.data.reason)}.`;
-		case "unknown_agent":
-			return t("MaxHQ no longer knows this agent.");
-		default:
-			return null;
-	}
-};
+// The agent pages of both apps still read it from here.
+export { failureLine as failureOf } from "../data/failure";
 
-/** Sends answers one at a time and tracks how the last one went. */
+const answerLost = (): string => t("The answer didn't go through.");
+
+/**
+ * Sends answers one at a time and tracks how the last one went. When a send
+ * throws without a message, `lost` says what didn't happen.
+ */
 export const useSend = <A = AttentionAnswer>(
-	send: (answer: A) => Promise<ActionResult>
+	send: (answer: A) => Promise<ActionResult>,
+	lost: (answer: A) => string = answerLost
 ): [SendState, (answer: A) => void] => {
 	const [state, setState] = useState<SendState>({ state: "idle" });
 	const submit = useCallback(
@@ -282,20 +278,18 @@ export const useSend = <A = AttentionAnswer>(
 			send(answer).then(
 				(result) => {
 					if (isLate(result)) return setState(lateOf(result));
-					const failure = failureOf(result);
+					const failure = failureLine(result);
 					setState(failure ? { state: "failed", message: failure } : { state: "sent" });
 				},
 				(error: unknown) =>
 					setState({
 						state: "failed",
 						message:
-							error instanceof Error
-								? error.message
-								: t("The answer didn't go through."),
+							error instanceof Error && error.message ? error.message : lost(answer),
 					})
 			);
 		},
-		[send]
+		[send, lost]
 	);
 	return [state, submit];
 };

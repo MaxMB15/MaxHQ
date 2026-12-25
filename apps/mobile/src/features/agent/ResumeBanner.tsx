@@ -12,7 +12,7 @@ import { useI18n } from "@maxhq/shared/i18n";
 
 import * as Clipboard from "expo-clipboard";
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text } from "react-native";
 
 import { failureOf, type SendState } from "@maxhq/shared/agent-view/answer";
 import { resumeWording, showsResume } from "@maxhq/shared/agent-view/resume";
@@ -21,7 +21,8 @@ import { agentOfAccount, signInCommand } from "@maxhq/shared/settings/acp-agents
 import { deviceName } from "@maxhq/shared/view/select";
 
 import { useServices, useView } from "../../services";
-import { color, font, radius, size } from "../../theme";
+import { color, font, size } from "../../theme";
+import { BannerBar, BannerCard, BannerText } from "../../ui/BannerCard";
 import { Button } from "../../ui/Button";
 import { notify, notifyError } from "../../ui/notice";
 
@@ -64,60 +65,44 @@ export const ResumeBanner = ({ agent }: { agent: Agent }) => {
 		);
 
 	return (
-		<View style={styles.bar}>
-			<View
-				style={styles.box}
-				accessibilityLabel={signIn ? t("Agent needs a sign-in") : t("Agent stopped")}
+		<BannerBar>
+			<BannerCard
+				label={signIn ? t("Agent needs a sign-in") : t("Agent stopped")}
+				title={title}
+				body={body}
+				failure={state.state === "failed" ? state.message : null}
+				actions={
+					<>
+						{command ? (
+							<Button label={t("Copy command")} small onPress={() => copy(command)} />
+						) : null}
+						<Button
+							label={signIn ? t("Try again") : t("Resume")}
+							tone="primary"
+							small
+							disabled={state.state === "sending" || state.state === "sent"}
+							onPress={resume}
+						/>
+					</>
+				}
 			>
-				<Text style={styles.title}>{title}</Text>
-				<Text style={styles.body}>{body}</Text>
 				{methods.map((method) => (
-					<Text key={method.id} style={styles.body}>
+					<BannerText key={method.id}>
 						<Text style={styles.method}>{method.name}</Text>
 						{method.description ? `: ${method.description}` : null}
-					</Text>
+					</BannerText>
 				))}
 				{command ? (
 					<Text selectable style={styles.code}>
 						{command}
 					</Text>
 				) : null}
-				{state.state === "failed" ? (
-					<Text style={styles.failed} accessibilityRole="alert">
-						{state.message}
-					</Text>
-				) : null}
-				<View style={styles.actions}>
-					{command ? (
-						<Button label={t("Copy command")} small onPress={() => copy(command)} />
-					) : null}
-					<Button
-						label={signIn ? t("Try again") : t("Resume")}
-						tone="primary"
-						small
-						disabled={state.state === "sending" || state.state === "sent"}
-						onPress={resume}
-					/>
-				</View>
-			</View>
-		</View>
+			</BannerCard>
+		</BannerBar>
 	);
 };
 
 const styles = StyleSheet.create({
-	bar: { backgroundColor: color.background, paddingHorizontal: 10, paddingVertical: 8 },
-	box: {
-		borderColor: color.input,
-		borderWidth: StyleSheet.hairlineWidth,
-		borderRadius: radius.lg,
-		backgroundColor: color.card,
-		padding: 12,
-		gap: 6,
-	},
-	title: { color: color.foregroundStrong, fontSize: size.small, fontWeight: "600" },
-	body: { color: color.mutedForeground, fontSize: size.meta, lineHeight: 17 },
 	method: { color: color.secondaryForeground, fontWeight: "500" },
 	code: { fontFamily: font.mono, fontSize: size.tiny, color: color.terminal },
-	failed: { color: color.errorText, fontSize: size.meta },
-	actions: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
 });

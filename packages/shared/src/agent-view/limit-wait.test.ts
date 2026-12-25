@@ -6,14 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { TimelineItem } from "../bindings";
 import type { ActionResult } from "../data/source";
 import { timelineItem } from "../timeline/build";
-import {
-	attempt,
-	limitWaitBody,
-	limitWaitEnded,
-	limitWaitTitle,
-	stopResume,
-	takeBack,
-} from "./limit-wait";
+import { limitWaitBody, limitWaitEnded, limitWaitTitle, stopResume, takeBack } from "./limit-wait";
 
 const OK: ActionResult = { status: "ok", data: { status: "done" } };
 const REFUSED: ActionResult = { status: "ok", data: { status: "refused", reason: "it has gone" } };
@@ -60,20 +53,6 @@ describe("limitWaitBody", () => {
 	it("still says it resumes when the reset isn't known", () => {
 		expect(limitWaitBody(undefined, true, null, 0)).toBe(
 			"The account is at its limit. This agent continues on its own once it resets, and nothing is lost meanwhile."
-		);
-	});
-});
-
-describe("attempt", () => {
-	it("gives null when the action went through", async () => {
-		await expect(attempt(() => Promise.resolve(OK))).resolves.toBeNull();
-	});
-
-	it("gives the reason when it was refused or threw", async () => {
-		await expect(attempt(() => Promise.resolve(REFUSED))).resolves.toBe("It has gone.");
-		await expect(attempt(() => Promise.reject(new Error("No link")))).resolves.toBe("No link");
-		await expect(attempt(() => Promise.reject(new Error("")))).resolves.toBe(
-			"It didn't go through."
 		);
 	});
 });

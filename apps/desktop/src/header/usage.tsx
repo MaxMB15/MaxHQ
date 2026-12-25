@@ -20,7 +20,13 @@ import { useEffect, useMemo, useState } from "react";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 
-import { type Services, useServices, useServicesIfAny, useView } from "@/app/services";
+import {
+	type Services,
+	useServices,
+	useServicesIfAny,
+	useSteadyView,
+	useView,
+} from "@/app/services";
 import { requestConfirm } from "@/components/confirm";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import type { Account, Agent, Timestamp } from "@maxhq/shared/bindings";
@@ -515,10 +521,12 @@ const RefreshIcon = () => {
 	);
 };
 
-const UsageDetails = ({ view }: { view: ViewState }) => {
+// It shows the fullest contexts, so it reads each change to one while it's open.
+const UsageDetails = () => {
 	const { t } = useI18n();
 
 	const { source } = useServices();
+	const view = useView((s) => s.view);
 	const now = useNow(1000);
 	// Each device lists when its banked Codex resets expire, unless it did
 	// lately. A device from before protocol 72 can't, which is fine.
@@ -574,7 +582,7 @@ const UsageDetails = ({ view }: { view: ViewState }) => {
 export const UsageMeter = () => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const rows = useMemo(() => meterRows(usageAccounts(view)), [view]);
 	return (
 		<Popover>
@@ -592,7 +600,7 @@ export const UsageMeter = () => {
 				sideOffset={6}
 				className="w-[376px] rounded-xl border-input shadow-large"
 			>
-				<UsageDetails view={view} />
+				<UsageDetails />
 			</PopoverPopup>
 		</Popover>
 	);

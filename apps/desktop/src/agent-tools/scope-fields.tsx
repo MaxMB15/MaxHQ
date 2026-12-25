@@ -11,7 +11,7 @@ import { useI18n } from "@maxhq/shared/i18n";
 
 import { type ReactNode, useId } from "react";
 
-import { useView } from "@/app/services";
+import { useSteadyView } from "@/app/services";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
 import { FIELD, Label } from "@/settings/controls";
@@ -218,7 +218,7 @@ export const ScopeFields = ({
 }) => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const devices = all(view, "device").sort((a, b) => a.name.localeCompare(b.name));
 	const set = (change: Partial<ScopeDraft>) => onChange({ ...draft, ...change });
 	return (

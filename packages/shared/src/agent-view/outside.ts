@@ -13,7 +13,7 @@
 
 import { t } from "../i18n";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect } from "react";
 
 import {
 	type Agent,
@@ -28,7 +28,7 @@ import type { DataSource } from "../data/source";
 import { errorReason, isWorking } from "../status/activity";
 import { formatAgo, formatWhen } from "../status/format";
 import { kindName, ownKind } from "../status/agent-kind";
-import { failureOf, type SendState, useSend } from "./answer";
+import { type SendState, useSend } from "./answer";
 import { keep, keptValue } from "./kept";
 
 /** The command each vendor's CLI runs as. MaxHQ knows none for another ACP agent. */
@@ -170,28 +170,14 @@ export const outsideNote = (
 	};
 };
 
+const notContinued = (): string => t("Couldn't continue the session here.");
+
 /** Continues `agent` in MaxHQ, and tracks how it went. */
-export const useContinueHere = (source: DataSource, agent: AgentId): [SendState, () => void] => {
-	const [state, setState] = useState<SendState>({ state: "idle" });
-	const go = useCallback(() => {
-		setState({ state: "sending" });
-		source.continueHere(agent).then(
-			(result) => {
-				const failure = failureOf(result);
-				setState(failure ? { state: "failed", message: failure } : { state: "sent" });
-			},
-			(error: unknown) =>
-				setState({
-					state: "failed",
-					message:
-						error instanceof Error
-							? error.message
-							: t("Couldn't continue the session here."),
-				})
-		);
-	}, [source, agent]);
-	return [state, go];
-};
+export const useContinueHere = (source: DataSource, agent: AgentId): [SendState, () => void] =>
+	useSend<void>(
+		useCallback(() => source.continueHere(agent), [source, agent]),
+		notContinued
+	);
 
 /**
  * Whether MaxHQ can stop the CLI in the terminal to take `agent` over: a

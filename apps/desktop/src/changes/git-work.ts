@@ -10,6 +10,7 @@ import { useStore } from "zustand";
 
 import { type Services, useServices, useSteadyView } from "@/app/services";
 import { runSize, startedApart } from "@/composer/run-command";
+import { storageAt } from "@/lib/window-storage";
 import { cellSize } from "@/terminal/live";
 import type { AgentId } from "@maxhq/shared/bindings";
 import { gitRunner, type GitRunner } from "@maxhq/shared/changes/git-state";
@@ -17,7 +18,7 @@ import { createGitWork, type GitRun, type GitWork } from "@maxhq/shared/changes/
 import { watchRunEnd } from "@maxhq/shared/terminal/run-end";
 import { startApart } from "@maxhq/shared/terminal/start-run";
 
-import { storageAt, watchStored } from "./state";
+import { watchStored } from "./state";
 
 /** The storage key of the commit messages and pull request forms you haven't used. */
 export const COMMIT_KEY = "maxhq.commit-drafts";

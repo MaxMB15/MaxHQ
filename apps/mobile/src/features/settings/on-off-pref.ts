@@ -5,11 +5,12 @@
 // prompts. It stays in a file in the app's documents, as the send button's
 // pick does.
 
-import { File, Paths } from "expo-file-system";
 import { useStore } from "zustand";
-import { createStore } from "zustand/vanilla";
 
+import { keptPref } from "@maxhq/shared/lib/kept-pref";
 import { readOnOff, writeOnOff } from "@maxhq/shared/settings/on-off";
+
+import { documentStorage } from "../../platform/storage";
 
 /** A setting to turn on and off. */
 export type OnOffPref = {
@@ -21,27 +22,14 @@ export type OnOffPref = {
 
 /** The setting kept in the file `name`. */
 export const onOffPref = (name: string): OnOffPref => {
-	const kept = () => new File(Paths.document, name);
-
-	const load = (): boolean => {
-		try {
-			const file = kept();
-			return readOnOff(file.exists ? file.textSync().trim() : null);
-		} catch {
-			return readOnOff(null);
-		}
-	};
-
-	const store = createStore<{ readonly on: boolean }>(() => ({ on: load() }));
+	const pref = keptPref<{ readonly on: boolean }>({
+		storage: documentStorage(name),
+		read: (text) => ({ on: readOnOff(text?.trim() ?? null) }),
+		write: ({ on }) => writeOnOff(on),
+		what: () => name,
+	});
 	return {
-		set: (on) => {
-			store.setState({ on });
-			try {
-				kept().write(writeOnOff(on));
-			} catch {
-				// Kept for this run only; the next launch has it on again.
-			}
-		},
-		use: () => useStore(store, (s) => s.on),
+		set: (on) => pref.set({ on }),
+		use: () => useStore(pref.store, (s) => s.on),
 	};
 };

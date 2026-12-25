@@ -34,7 +34,8 @@ import {
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { useApprovalPrefs } from "@/app/approval-prefs";
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
+import { useAskFocus } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 import type { GateAnswer, RunGate, RunReview, RunState, Timestamp } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -97,11 +98,14 @@ type Answering = { readonly answer: GateAnswer; readonly sending: boolean };
 const Step = ({
 	card,
 	answering,
+	first,
 	onCancel,
 	onSend,
 }: {
 	card: RunGateCard;
 	answering: Answering;
+	/** Goes on what takes the focus: the comment, or Cancel without one. */
+	first: (element: HTMLElement | null) => void;
 	onCancel: () => void;
 	onSend: (comment: string) => void;
 }) => {
@@ -129,6 +133,7 @@ const Step = ({
 						{WORDS.comment}
 					</label>
 					<textarea
+						ref={first}
 						id={field}
 						value={comment}
 						maxLength={COMMENT_MAX}
@@ -143,6 +148,7 @@ const Step = ({
 			) : null}
 			<div className="flex items-center justify-end gap-2">
 				<button
+					ref={WORDS.takesComment ? undefined : first}
 					type="button"
 					className={QUIET}
 					onClick={onCancel}
@@ -184,6 +190,9 @@ const Card = ({
 	const { confirm } = useApprovalPrefs();
 	const [answering, setAnswering] = useState<Answering | null>(null);
 	const [failure, setFailure] = useState<string | null>(null);
+	// The answer you went for last, whose button gets the focus back.
+	const [picked, setPicked] = useState<GateAnswer>("approve");
+	const { ask, button } = useAskFocus<HTMLButtonElement>(answering !== null && confirm);
 	const canAnswer = answerable(view, gate);
 	const why = unanswerableNote(view, gate);
 	const WORDS = answerWords(card);
@@ -202,6 +211,7 @@ const Card = ({
 	};
 	const pick = (answer: GateAnswer) => {
 		setFailure(null);
+		setPicked(answer);
 		if (confirm) setAnswering({ answer, sending: false });
 		else void send(answer, "");
 	};
@@ -258,6 +268,7 @@ const Card = ({
 				<Step
 					card={card}
 					answering={answering}
+					first={ask}
 					onCancel={() => setAnswering(null)}
 					onSend={(comment) => void send(answering.answer, comment)}
 				/>
@@ -268,6 +279,7 @@ const Card = ({
 						<>
 							<span className="flex-1" />
 							<button
+								ref={picked === "reject" ? button : undefined}
 								type="button"
 								className={NO}
 								disabled={answering !== null}
@@ -277,6 +289,7 @@ const Card = ({
 								{answering?.answer === "reject" ? WORDS.sending : WORDS.reject}
 							</button>
 							<button
+								ref={picked === "approve" ? button : undefined}
 								type="button"
 								className={YES}
 								disabled={answering !== null}
@@ -448,7 +461,7 @@ type Entry =
 /** The runs that wait for your review, each opening its card, and those you answered. */
 export const RunGates = () => {
 	const { t } = useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(CLOCK_MS);
 	const { open, asked } = useRunGateOpen();
 	const entries = useMemo(

@@ -5,7 +5,7 @@ import { useI18n } from "@maxhq/shared/i18n";
 
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text } from "react-native";
 
 import type { Agent } from "@maxhq/shared/bindings";
 import { finishedBanner } from "@maxhq/shared/agent-view/finished";
@@ -27,7 +27,8 @@ import { childrenOf, linkForDevice } from "@maxhq/shared/view/select";
 
 import type { Screens } from "../../navigation";
 import { useServices, useView } from "../../services";
-import { color, font, radius, size } from "../../theme";
+import { color, font, size } from "../../theme";
+import { BannerBar, BannerCard, BannerText } from "../../ui/BannerCard";
 import { Button } from "../../ui/Button";
 import { choose, confirm } from "../../ui/choose";
 import { continueTone } from "./compose";
@@ -53,16 +54,19 @@ export const SessionMoved = ({ lead }: { lead: Agent }) => {
 	const navigation = useNavigation<NativeStackNavigationProp<Screens>>();
 	const { title, body } = movedNote(lead);
 	return (
-		<View style={styles.box} accessibilityLabel={t("Session continues in MaxHQ")}>
-			<Text style={styles.title}>{title}</Text>
-			<Text style={styles.body}>{body}</Text>
-			<Button
-				label={t("Open session")}
-				tone="primary"
-				small
-				onPress={() => navigation.navigate("Agent", { agent: lead.id })}
-			/>
-		</View>
+		<BannerCard
+			label={t("Session continues in MaxHQ")}
+			title={title}
+			body={body}
+			foot={
+				<Button
+					label={t("Open session")}
+					tone="primary"
+					small
+					onPress={() => navigation.navigate("Agent", { agent: lead.id })}
+				/>
+			}
+		/>
 	);
 };
 
@@ -72,18 +76,21 @@ export const SubAgentFinished = ({ lead }: { lead: Agent }) => {
 	const navigation = useNavigation<NativeStackNavigationProp<Screens>>();
 	const { title, body } = finishedBanner();
 	return (
-		<View style={styles.bar}>
-			<View style={styles.box} accessibilityLabel={t("Sub-agent finished")}>
-				<Text style={styles.title}>{title}</Text>
-				<Text style={styles.body}>{body}</Text>
-				<Button
-					label={t("Open lead")}
-					tone="primary"
-					small
-					onPress={() => navigation.navigate("Agent", { agent: lead.id })}
-				/>
-			</View>
-		</View>
+		<BannerBar>
+			<BannerCard
+				label={t("Sub-agent finished")}
+				title={title}
+				body={body}
+				foot={
+					<Button
+						label={t("Open lead")}
+						tone="primary"
+						small
+						onPress={() => navigation.navigate("Agent", { agent: lead.id })}
+					/>
+				}
+			/>
+		</BannerBar>
 	);
 };
 
@@ -115,9 +122,9 @@ export const OutsideBanner = ({ agent, device }: { agent: Agent; device: string 
 	const offer = outsideOffer(agent, lead, note, protocol, link, device);
 	if (offer.kind === "moved")
 		return (
-			<View style={styles.bar}>
+			<BannerBar>
 				<SessionMoved lead={offer.lead} />
-			</View>
+			</BannerBar>
 		);
 	const busy = state.state === "sending" || state.state === "sent";
 	const failed = [state, taken].find((sent) => sent.state === "failed");
@@ -144,76 +151,59 @@ export const OutsideBanner = ({ agent, device }: { agent: Agent; device: string 
 				: null;
 
 	return (
-		<View style={styles.bar}>
-			<View
-				style={styles.box}
-				accessibilityLabel={
-					note.ended ? t("Terminal session ended") : t("Running in a terminal")
+		<BannerBar>
+			<BannerCard
+				label={note.ended ? t("Terminal session ended") : t("Running in a terminal")}
+				title={note.title}
+				body={<Parts parts={note.body} />}
+				failure={failed?.state === "failed" ? failed.message : null}
+				foot={
+					<>
+						{offer.kind === "taking" ? (
+							<Button
+								label={t("Cancel")}
+								small
+								disabled={taken.state === "sending"}
+								onPress={() => takeOver("cancel")}
+							/>
+						) : offer.kind === "take_over" ? (
+							<Button
+								label={t("Take over")}
+								tone={continueTone(true)}
+								small
+								disabled={taken.state === "sending"}
+								onPress={ask}
+							/>
+						) : (
+							<Button
+								label={
+									offer.kind === "off" && offer.button === "take_over"
+										? t("Take over")
+										: t("Continue in MaxHQ")
+								}
+								tone={continueTone(offer.kind === "continue")}
+								small
+								disabled={offer.kind === "off" || busy}
+								onPress={continueHere}
+							/>
+						)}
+						{below ? (
+							<Text style={styles.wait}>
+								<Parts parts={below} />
+							</Text>
+						) : null}
+					</>
 				}
 			>
-				<Text style={styles.title}>{note.title}</Text>
-				<Text style={styles.body}>
-					<Parts parts={note.body} />
-				</Text>
 				{offer.kind === "taking" && lead ? (
-					<Text style={styles.body}>{takingOverNote(agent, device, lead)}</Text>
+					<BannerText>{takingOverNote(agent, device, lead)}</BannerText>
 				) : null}
-				{failed?.state === "failed" ? (
-					<Text style={styles.failed} accessibilityRole="alert">
-						{failed.message}
-					</Text>
-				) : null}
-				{offer.kind === "taking" ? (
-					<Button
-						label={t("Cancel")}
-						small
-						disabled={taken.state === "sending"}
-						onPress={() => takeOver("cancel")}
-					/>
-				) : offer.kind === "take_over" ? (
-					<Button
-						label={t("Take over")}
-						tone={continueTone(true)}
-						small
-						disabled={taken.state === "sending"}
-						onPress={ask}
-					/>
-				) : (
-					<Button
-						label={
-							offer.kind === "off" && offer.button === "take_over"
-								? t("Take over")
-								: t("Continue in MaxHQ")
-						}
-						tone={continueTone(offer.kind === "continue")}
-						small
-						disabled={offer.kind === "off" || busy}
-						onPress={continueHere}
-					/>
-				)}
-				{below ? (
-					<Text style={styles.wait}>
-						<Parts parts={below} />
-					</Text>
-				) : null}
-			</View>
-		</View>
+			</BannerCard>
+		</BannerBar>
 	);
 };
 
 const styles = StyleSheet.create({
-	bar: { backgroundColor: color.background, paddingHorizontal: 10, paddingVertical: 8 },
-	box: {
-		borderColor: color.input,
-		borderWidth: StyleSheet.hairlineWidth,
-		borderRadius: radius.lg,
-		backgroundColor: color.card,
-		padding: 12,
-		gap: 6,
-	},
-	title: { color: color.foregroundStrong, fontSize: size.small, fontWeight: "600" },
-	body: { color: color.mutedForeground, fontSize: size.meta, lineHeight: 17 },
 	code: { fontFamily: font.mono, fontSize: size.tiny, color: color.terminal },
 	wait: { color: color.subtleForeground, fontSize: size.tiny, lineHeight: 16 },
-	failed: { color: color.errorText, fontSize: size.meta },
 });

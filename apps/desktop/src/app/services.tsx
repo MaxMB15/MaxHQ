@@ -27,7 +27,8 @@ import type { DataSource } from "@maxhq/shared/data/source";
 import { watchEditorPrefs } from "@/agent-view/editor-prefs";
 import { turnEditsPref } from "@/agent-view/turn-edits-pref";
 import { watchGitWork } from "@/changes/git-work";
-import { watchComments } from "@/changes/state";
+import { oneColumnPref } from "@/changes/look-prefs";
+import { watchReviews } from "@/changes/state";
 import { useComposerNative } from "@/composer/native";
 import { watchDocumentTyping, watchTypingPrefs } from "@/composer/typing-prefs";
 import { watchDrafts } from "@/composer/saved-drafts";
@@ -151,7 +152,8 @@ export const ServicesProvider = ({
 
 	useEffect(() => watchDrafts(services), [services]);
 
-	useEffect(() => watchComments(services), [services]);
+	useEffect(() => watchReviews(services), [services]);
+	useEffect(() => oneColumnPref.watch(services), [services]);
 
 	useEffect(() => watchGitWork(services), [services]);
 
@@ -208,9 +210,14 @@ export const useViewOf = (kinds: readonly EntityKind[]): ViewState => {
  * neither, for any agent they read from the view: a part that shows them
  * reads its agent on its own.
  */
-export const useSteadyView = (): ViewState => {
+export const useSteadyView = (): ViewState => useSteady(itself);
+
+const itself = (view: ViewState) => view;
+
+/** Reads from the steady view, see `useSteadyView`. Select a stable value, such as one agent. */
+export const useSteady = <T,>(select: (view: ViewState) => T): T => {
 	const store = useServices().view;
-	const get = () => steadyView(store);
+	const get = () => select(steadyView(store));
 	return useSyncExternalStore(store.subscribe, get, get);
 };
 
@@ -220,7 +227,8 @@ export const useSteadyView = (): ViewState => {
 // with the one just before it, so drift adds up only in the paced fields.
 const steadyViews = new WeakMap<ViewStore, { seen: ViewState; shown: ViewState }>();
 
-const steadyView = (store: ViewStore): ViewState => {
+/** The steady view of a store, as `useSteadyView` reads it. */
+export const steadyView = (store: ViewStore): ViewState => {
 	const now = store.getState().view;
 	const held = steadyViews.get(store);
 	if (held && held.seen === now) return held.shown;

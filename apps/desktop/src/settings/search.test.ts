@@ -30,6 +30,7 @@ describe("settings search", () => {
 		expect(findIn(TASKS, [])).toEqual({
 			title: [{ text: "Scheduled tasks", hit: false }],
 			term: null,
+			label: null,
 		});
 	});
 
@@ -40,6 +41,7 @@ describe("settings search", () => {
 				{ text: "uled tasks", hit: false },
 			],
 			term: null,
+			label: null,
 		});
 	});
 
@@ -50,6 +52,7 @@ describe("settings search", () => {
 				{ text: "tasks", hit: true },
 			],
 			term: [{ text: "Webhook", hit: true }],
+			label: "Webhook",
 		});
 		expect(findIn(TASKS, searchWords("rotate url"))?.term).toEqual([
 			{ text: "Rotate", hit: true },

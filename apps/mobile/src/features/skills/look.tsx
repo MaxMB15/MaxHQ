@@ -15,8 +15,8 @@ import type { Budget } from "@maxhq/shared/skills/effective";
 import { badgeLabel, SKILL_BADGE_TONE, type SkillBadge } from "@maxhq/shared/skills/library";
 
 import { color, font, radius, size, tint, TOUCH } from "../../theme";
+import { Badge } from "../../ui/Badge";
 import { Chevron } from "../../ui/Icon";
-import { Badge } from "../test-hosts/parts";
 
 /** A skill's badges in a row, or nothing for none. */
 export const SkillBadges = ({ badges }: { badges: readonly SkillBadge[] }) => {
@@ -24,7 +24,7 @@ export const SkillBadges = ({ badges }: { badges: readonly SkillBadge[] }) => {
 	return badges.length > 0 ? (
 		<View style={styles.badges}>
 			{badges.map((badge) => (
-				<Badge key={badge} label={badgeLabel(badge)} tone={SKILL_BADGE_TONE[badge]} />
+				<Badge small key={badge} label={badgeLabel(badge)} tone={SKILL_BADGE_TONE[badge]} />
 			))}
 		</View>
 	) : null;

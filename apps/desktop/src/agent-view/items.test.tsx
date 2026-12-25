@@ -740,6 +740,39 @@ describe("approval card", () => {
 		expect(answer).toHaveBeenCalledWith("att-approval", { type: "option", id: "allow_once" });
 	});
 
+	it("answers every way from the keyboard: a number picks, Enter sends", () => {
+		const { answer } = show(approval());
+		const card = screen.getByRole("region", { name: "Permission request" });
+		const always = screen.getByRole("button", { name: "Always allow pnpm" });
+		expect(always).toHaveAttribute("aria-keyshortcuts", "2");
+		card.focus();
+		// A number on its own never answers, so a stray one allows nothing.
+		fireEvent.keyDown(card, { key: "2" });
+		expect(always).toHaveTextContent("⏎");
+		expect(screen.getByRole("button", { name: /^Allow once/ })).not.toHaveTextContent("⏎");
+		expect(answer).not.toHaveBeenCalled();
+		fireEvent.keyDown(card, { key: "Enter" });
+		expect(answer).toHaveBeenCalledWith("att-approval", { type: "option", id: "allow_always" });
+	});
+
+	it("takes the last number for the no, and leaves numbers you type alone", async () => {
+		const { answer } = show(approval());
+		const card = screen.getByRole("region", { name: "Permission request" });
+		const reason = screen.getByLabelText("Reason for denying");
+		fireEvent.keyDown(reason, { key: "2" });
+		await type(reason, "Not 3");
+		fireEvent.keyDown(card, { key: "3" });
+		expect(card).toHaveFocus();
+		fireEvent.keyDown(card, { key: "Enter" });
+		expect(answer).toHaveBeenCalledWith("att-approval", { type: "text", text: "Not 3" }, []);
+	});
+
+	it("does nothing on Enter in an empty reason", () => {
+		const { answer } = show(approval());
+		fireEvent.keyDown(screen.getByLabelText("Reason for denying"), { key: "Enter" });
+		expect(answer).not.toHaveBeenCalled();
+	});
+
 	it("puts Deny first when the agent asks for that, so Enter says no", async () => {
 		const { answer } = show(
 			approval({

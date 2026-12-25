@@ -15,7 +15,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { cn } from "@/lib/utils";
 import { FileRow } from "@/pulls/tabs";
 import { DANGER, FIELD, Label, PRIMARY, SECONDARY, StatusNote } from "@/settings/controls";
@@ -94,7 +94,7 @@ const Body = ({
 	const read = useProposalDiff(proposal, given);
 	const diff = given ?? read.data;
 	const [opened] = useState(proposal.tree);
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(60_000);
 	const { note, busy, run } = useSkillAction();
 	const [fork, setFork] = useState("");

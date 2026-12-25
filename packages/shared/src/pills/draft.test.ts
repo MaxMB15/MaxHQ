@@ -30,6 +30,7 @@ import {
 	type QuoteRef,
 	type Segment,
 	toUserInput,
+	unfolded,
 	trimEnd,
 	withExcerpts,
 } from "./draft";
@@ -487,5 +488,37 @@ describe("note pills", () => {
 			"[Note: GTFS release steps] [Note: Untitled]"
 		);
 		expect(noteMarker("Steps [draft]")).toBe("[Note: Steps draft]");
+	});
+});
+
+describe("a snippet", () => {
+	const snippet: Segment = {
+		type: "pill",
+		pill: { type: "snippet", title: "1 comment on a.rs", text: "`a.rs`, line 1:\n\n> Why?\n" },
+	};
+
+	it("is its text, with an empty line between it and the rest", () => {
+		expect(unfolded([text("Look at "), snippet, text(" please"), file("f1")])).toEqual([
+			text("Look at\n\n`a.rs`, line 1:\n\n> Why?\n\nplease"),
+			file("f1"),
+		]);
+		expect(unfolded([snippet, text(" "), snippet, text(" "), file("f1")])).toEqual([
+			text("`a.rs`, line 1:\n\n> Why?\n\n`a.rs`, line 1:\n\n> Why?\n\n"),
+			file("f1"),
+		]);
+		expect(unfolded([text("  Keep the space "), file("f1")])).toEqual([
+			text("  Keep the space "),
+			file("f1"),
+		]);
+	});
+
+	it("goes to the agent and to another app as that text, and no ref", () => {
+		const segments = [text("Hi "), snippet, text(" ")];
+		const words = "Hi\n\n`a.rs`, line 1:\n\n> Why?";
+		expect(toUserInput({ segments, gitItems: [] }, () => null)).toEqual({
+			text: words,
+			attachments: [],
+		});
+		expect(plainText(segments, () => undefined)).toBe(words);
 	});
 });

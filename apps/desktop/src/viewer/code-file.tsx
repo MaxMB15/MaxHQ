@@ -10,11 +10,12 @@
 // block takes its colors the first time it comes near, so a long file
 // opens and scrolls without building every colored run at once. Every
 // line has the same height, which is how a block knows its size before it's
-// drawn and how a line is found to scroll to.
+// drawn and how a line is found to scroll to. Lines you select go in the
+// agent's message with their numbers, for you to say what about them.
 
 import { t, useI18n } from "@maxhq/shared/i18n";
 
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
 	highlight,
@@ -23,8 +24,13 @@ import {
 	type Lines,
 	type Token,
 } from "@/agent-view/highlight";
+import { QuoteToolbar } from "@/agent-view/quote-toolbar";
+import { openAgent } from "@/app/open-agent";
+import { useServices, useView } from "@/app/services";
 import { Empty } from "@/main-area/empty";
 import { cn } from "@/lib/utils";
+import { fileLinesMarkdown } from "@maxhq/shared/changes/comments";
+import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
 import { colorable, looksBinary, textLines } from "@maxhq/shared/agent-view/code-text";
 import { extensionOf } from "@maxhq/shared/agent-view/viewer-files";
 import { nameOf } from "@maxhq/shared/folders/path";
@@ -72,6 +78,34 @@ export const tooBigNote = (path: string, size: string): string =>
 		"{{value1}} is {{size}}, too big to show here. Open it in an editor with the Open in button above.",
 		{ value1: nameOf(path), size: size }
 	);
+
+/** Marks a block's text with the number of its first line. */
+const FIRST_LINE = "data-first-line";
+
+// The number of the line a point of the selection is on, or null outside the
+// code. The blocks draw their lines as text, so it counts the line breaks.
+const lineAt = (node: Node, offset: number): { line: number; starts: boolean } | null => {
+	const element = node instanceof Element ? node : node.parentElement;
+	const block = element?.closest(`[${FIRST_LINE}]`);
+	if (!block) return null;
+	const before = document.createRange();
+	before.selectNodeContents(block);
+	before.setEnd(node, offset);
+	const text = before.toString();
+	return {
+		line: Number(block.getAttribute(FIRST_LINE)) + (text.match(/\n/g)?.length ?? 0),
+		starts: text === "" || text.endsWith("\n"),
+	};
+};
+
+/** The lines a selection touches, first and last, or null when it picks no code. */
+export const linesPicked = (range: Range): { first: number; last: number } | null => {
+	const from = lineAt(range.startContainer, range.startOffset);
+	const to = lineAt(range.endContainer, range.endOffset);
+	if (!from || !to || range.toString().trim() === "") return null;
+	// One that ends before a line's first character doesn't touch that line.
+	return { first: from.line, last: to.starts && to.line > from.line ? to.line - 1 : to.line };
+};
 
 const tokenStyle = (token: Token) => ({
 	color: token.color,
@@ -152,7 +186,10 @@ const Block = memo(({ first, lines, colors, marked, last, gutter, root }: BlockP
 					/>
 				))}
 			</div>
-			<pre className="m-0 pr-8 pl-2 font-mono whitespace-pre text-terminal select-text [tab-size:4]">
+			<pre
+				{...{ [FIRST_LINE]: first }}
+				className="m-0 pr-8 pl-2 font-mono whitespace-pre text-terminal select-text [tab-size:4]"
+			>
 				{shown
 					? lines.map((line, i) => (
 							// Lines have no identity but their place.
@@ -202,7 +239,25 @@ export const CodeLines = ({
 }) => {
 	const { t } = useI18n();
 
+	const services = useServices();
+	// A session in a terminal has no composer to put lines in.
+	const takesLines = useView((s) => {
+		const control = s.view.tables.agent.get(agent)?.control;
+		return control !== undefined && control !== "observed";
+	});
+	const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
 	const scroller = useRef<HTMLDivElement>(null);
+	const mount = useCallback((element: HTMLDivElement | null) => {
+		scroller.current = element;
+		setViewport(element);
+	}, []);
+	const linesOf = (selection: Selection | null) => {
+		if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+		const range = selection.getRangeAt(0);
+		if (!viewport?.contains(range.commonAncestorContainer)) return null;
+		const picked = linesPicked(range);
+		return picked && { quote: picked, range };
+	};
 	const lang = languageOf(extensionOf(path));
 	const colored = colorable({ lines, bytes });
 	const colors = useColors(lines, lang, colored);
@@ -233,8 +288,19 @@ export const CodeLines = ({
 					{t("This file is long, so it shows without colors.")}
 				</p>
 			) : null}
+			{takesLines ? (
+				<QuoteToolbar
+					viewport={viewport}
+					quoteOf={linesOf}
+					onAdd={({ first, last }) => {
+						const picked = lines.slice(first - 1, last);
+						quoteInbox.sendText(agent, fileLinesMarkdown(path, first, picked), true);
+						openAgent(services, agent);
+					}}
+				/>
+			) : null}
 			<div
-				ref={scroller}
+				ref={mount}
 				role="region"
 				aria-label={t("{{value1}}, read-only", { value1: nameOf(path) })}
 				// Focus lets the keys scroll it.

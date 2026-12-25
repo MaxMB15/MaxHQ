@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // The pills that take a place in the text: a file, a visual, a quote, an
-// agent, a note, a command's output and a shell session's commands. An
-// agent pill also shows its level, Read or Control.
+// agent, a note, a command's output, a shell session's commands and a
+// snippet. An agent pill also shows its level, Read or Control.
 // Each is one atom that reads as one object mark, so the draft's offsets,
 // spell check and the sent text all count it as one character. The nodes
 // keep only what names the pill. A file's state lives in the composer's
@@ -17,6 +17,7 @@ import {
 	type OutputRef,
 	type QuoteRef,
 	type SessionRef,
+	type SnippetPill as SnippetPillRef,
 	type VisualPill as VisualPillRef,
 } from "@maxhq/shared/pills/draft";
 import { visualBytes } from "@maxhq/shared/visuals/visual";
@@ -25,6 +26,7 @@ import { useQuoteWent } from "@maxhq/shared/timeline/use-went";
 import type { FileProgress } from "@maxhq/shared/pills/label";
 import { type PillAccess, pillLevel, pillLevelWord } from "@maxhq/shared/agent-access/pill-level";
 import { Extension, mergeAttributes, Node } from "@tiptap/core";
+import { closeHistory } from "@tiptap/pm/history";
 import {
 	NodeViewWrapper,
 	ReactNodeViewRenderer,
@@ -36,6 +38,7 @@ import { useStore } from "zustand";
 
 import { useAgentKind } from "@/agent-view/icons";
 import { jumpToQuote } from "@/agent-view/jump";
+import { Markdown } from "@/agent-view/markdown";
 import { NotePill as NotePillShown } from "@/notes/pill";
 import { type FileRecord, presentPill } from "@/pills/registry";
 import { ShownPill } from "@/pills/shown";
@@ -46,6 +49,7 @@ import { lineBefore, PILL_NAMES, PILL_NODES } from "./doc";
 import { LevelBadge } from "./level-badge";
 import type { ComposerNative } from "./native";
 import { useOutputPill } from "./output-pill";
+import { placeSegments } from "./placing";
 import { useSessionPill } from "./session-pill";
 import { useThumbnail } from "./thumbnail";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
@@ -334,6 +338,52 @@ const SessionPillView = ({ node, selected }: ReactNodeViewProps) => {
 	);
 };
 
+const SnippetPillView = ({ node, selected, editor, getPos }: ReactNodeViewProps) => {
+	const { t } = useI18n();
+	const { now } = usePills();
+	const { title, text } = node.attrs.ref as SnippetPillRef;
+	// Puts its text in the pill's place, for words of yours in the middle of it.
+	const edit = () => {
+		const pos = getPos();
+		if (typeof pos !== "number") return;
+		const { state, view } = editor;
+		const at = state.doc.resolve(pos);
+		const end = pos + node.nodeSize;
+		// Its Markdown reads as such only with an empty line around it.
+		const before = at.parentOffset > 0 ? "\n\n" : "";
+		const after = state.doc.textBetween(end, at.end(), "", OBJECT_MARK).trim() ? "\n\n" : "";
+		const tr = placeSegments(state.tr, pos, end, [
+			{ type: "text", text: before + text + after },
+		]);
+		view.dispatch(closeHistory(tr).scrollIntoView());
+		editor.commands.focus();
+	};
+	const presentation = presentPill(
+		{ kind: "snippet", title, preview: <Markdown text={text} /> },
+		{ now }
+	);
+	return (
+		<NodeViewWrapper as="span" className="pill-node" contentEditable={false}>
+			<ShownPill
+				presentation={presentation}
+				selected={selected}
+				footer={
+					<div className="mt-2 flex">
+						<button
+							type="button"
+							className={ACTION}
+							onMouseDown={keepFocus}
+							onClick={edit}
+						>
+							{t("Edit as text")}
+						</button>
+					</div>
+				}
+			/>
+		</NodeViewWrapper>
+	);
+};
+
 const pillNode = (
 	name: string,
 	attribute: "key" | "ref",
@@ -368,6 +418,7 @@ export const AgentPill = pillNode(PILL_NODES.agent, "ref", AgentPillView);
 export const NotePill = pillNode(PILL_NODES.note, "ref", NotePillView);
 export const OutputPill = pillNode(PILL_NODES.output, "ref", OutputPillView);
 export const SessionPill = pillNode(PILL_NODES.session, "ref", SessionPillView);
+export const SnippetPill = pillNode(PILL_NODES.snippet, "ref", SnippetPillView);
 
 /**
  * Makes each pill read as one object mark wherever ProseMirror turns the
@@ -389,5 +440,6 @@ export const PILL_EXTENSIONS = [
 	NotePill,
 	OutputPill,
 	SessionPill,
+	SnippetPill,
 	PillText,
 ];

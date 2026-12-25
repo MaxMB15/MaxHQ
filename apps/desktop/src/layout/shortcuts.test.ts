@@ -3,7 +3,18 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ariaKeys, keyHint, plainHint, type Press, SHORTCUTS, throughProgram } from "./shortcuts";
+import { BINDINGS_KEY, readBindings, resetBindings, setBinding } from "@/keys/bindings";
+import type { Chord } from "@/keys/chord";
+
+import {
+	ariaKeys,
+	keyHint,
+	matches,
+	plainHint,
+	type Press,
+	SHORTCUTS,
+	throughProgram,
+} from "./shortcuts";
 
 const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)";
 const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";
@@ -38,6 +49,50 @@ describe("how a shortcut is written", () => {
 		expect(ariaKeys(SHORTCUTS.settings)).toBe("Control+,");
 		expect(plainHint({ mac: "↩", other: "Enter" }, { alt: true })).toBe("Alt+Enter");
 		expect(plainHint("C", { control: true })).toBe("Ctrl+C");
+	});
+});
+
+describe("a key of your own", () => {
+	const press = (init: Partial<Press>): Press => ({
+		key: "k",
+		code: "KeyK",
+		ctrlKey: false,
+		metaKey: true,
+		altKey: false,
+		shiftKey: false,
+		repeat: false,
+		...init,
+	});
+	const commandK: Chord = { code: "KeyK", control: false, alt: false, shift: false, meta: true };
+
+	beforeEach(() => {
+		vi.spyOn(navigator, "userAgent", "get").mockReturnValue(MAC);
+	});
+	afterEach(() => resetBindings());
+
+	it("takes the place of the shortcut's own, and of any other's", () => {
+		expect(matches(press({}), SHORTCUTS.palette)).toBe(true);
+		setBinding("pin", commandK);
+		expect(matches(press({}), SHORTCUTS.pin)).toBe(true);
+		expect(matches(press({}), SHORTCUTS.palette)).toBe(false);
+		expect(matches(press({ key: "P", code: "KeyP", shiftKey: true }), SHORTCUTS.pin)).toBe(
+			false
+		);
+		expect(keyHint(SHORTCUTS.pin)).toBe("⌘K");
+		expect(ariaKeys(SHORTCUTS.pin)).toBe("Meta+K");
+	});
+
+	it("leaves a shortcut with none silent, and saves what checks out", () => {
+		setBinding("palette", null);
+		expect(matches(press({}), SHORTCUTS.palette)).toBe(false);
+		expect(keyHint(SHORTCUTS.palette)).toBe("");
+		expect(ariaKeys(SHORTCUTS.palette)).toBeUndefined();
+		const saved = localStorage.getItem(BINDINGS_KEY);
+		expect(readBindings(saved).keys).toEqual({ palette: null });
+		expect(readBindings('{"version":1,"keys":{"pin":{"code":"KeyK"},"x":null}}').keys).toEqual({
+			x: null,
+		});
+		expect(readBindings("not json").keys).toEqual({});
 	});
 });
 

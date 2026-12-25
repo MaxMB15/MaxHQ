@@ -179,9 +179,9 @@ export const CommentsBar = ({
 	const [open, setOpen] = useState(false);
 	if (list.length === 0 && !stray) return null;
 	const add = () => {
-		const text = comments.take(agent);
-		if (text === null) return;
-		quoteInbox.sendText(agent, text, true);
+		const snippet = comments.take(agent);
+		if (snippet === null) return;
+		quoteInbox.send(agent, snippet, true);
 		openAgent(services, agent);
 	};
 	const Chevron = open ? ChevronDown : ChevronRight;

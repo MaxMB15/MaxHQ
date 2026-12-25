@@ -14,11 +14,10 @@
 
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
-import { Menu } from "@base-ui/react/menu";
 import { ChevronRight, ClipboardCheck, Ellipsis } from "lucide-react";
 import { memo, useMemo, useState } from "react";
 
-import { sameItems, useViewAt, useViewMerged } from "@/app/kept";
+import { sameAgents, sameItems, useViewAt, useViewMerged } from "@/app/kept";
 import { goToWaiting, openAgent } from "@/app/open-agent";
 import { usePromptPrefs } from "@/app/prompt-prefs";
 import {
@@ -33,9 +32,10 @@ import { useNow } from "@maxhq/shared/lib/clock";
 import { formatClock } from "@maxhq/shared/status/format";
 import { useServices, useUi, useView } from "@/app/services";
 import { keyHint, SHORTCUTS } from "@/layout/shortcuts";
-import type { Timestamp } from "@maxhq/shared/bindings";
+import type { Agent, Timestamp } from "@maxhq/shared/bindings";
 import { cn } from "@/lib/utils";
 import { openNewAgent } from "@/new-agent/store";
+import { Menu, MenuPopup, MenuTrigger } from "@/components/ui/menu";
 import { ProjectWorkflows } from "@/workflow/containers";
 import { searchWords } from "@maxhq/shared/lib/words";
 import { foldKey } from "@maxhq/shared/ui/rows";
@@ -53,14 +53,14 @@ import {
 	projectGroups,
 } from "@maxhq/shared/view/select";
 
-import { AgentRow, Chevron, useLookingAt } from "./agent-row";
+import { AgentRow, Chevron } from "./agent-row";
 import { ROW_CLOCK_MS } from "./clock";
 import { pressAgent } from "./drag";
 import { useFilter, useFilterFold } from "./filter";
 import { HiddenProjects } from "./hidden-projects";
 import { NotesEntry } from "./notes-entry";
 import { usePrefs } from "./prefs";
-import { PROJECT_MENU, ProjectContextMenu, ProjectMenuItems } from "./project-menu";
+import { ProjectContextMenu, ProjectMenuItems } from "./project-menu";
 import { PullsEntry } from "./pulls-entry";
 import { watchRowFocus } from "./row-focus";
 import { PinnedList, Shelves } from "./shelves";
@@ -74,7 +74,6 @@ const HEADER_ACTION =
 const GroupView = ({ group, first }: { group: ProjectGroup; first: boolean }) => {
 	const { t } = useI18n();
 
-	const lookingAt = useLookingAt();
 	const stored = useUi((s) => s.collapsed.has(group.key));
 	const showingOlder = useUi((s) => s.showingOlder.has(group.key));
 	const toggleProject = useUi((s) => s.toggleProject);
@@ -142,8 +141,8 @@ const GroupView = ({ group, first }: { group: ProjectGroup; first: boolean }) =>
 				</button>
 			) : null}
 			{project ? (
-				<Menu.Root>
-					<Menu.Trigger
+				<Menu>
+					<MenuTrigger
 						aria-label={t("More for {{name}}", { name: group.name })}
 						title={t("More")}
 						className={cn(
@@ -152,20 +151,11 @@ const GroupView = ({ group, first }: { group: ProjectGroup; first: boolean }) =>
 						)}
 					>
 						<Ellipsis aria-hidden size={13} strokeWidth={2.2} />
-					</Menu.Trigger>
-					<Menu.Portal>
-						<Menu.Positioner
-							side="bottom"
-							align="end"
-							sideOffset={4}
-							className="z-[130]"
-						>
-							<Menu.Popup className={PROJECT_MENU}>
-								<ProjectMenuItems project={project} hidden={group.hidden} />
-							</Menu.Popup>
-						</Menu.Positioner>
-					</Menu.Portal>
-				</Menu.Root>
+					</MenuTrigger>
+					<MenuPopup align="end" width="sm">
+						<ProjectMenuItems project={project} hidden={group.hidden} />
+					</MenuPopup>
+				</Menu>
 			) : null}
 		</div>
 	);
@@ -185,7 +175,7 @@ const GroupView = ({ group, first }: { group: ProjectGroup; first: boolean }) =>
 					{project ? <NotesEntry project={project} /> : null}
 					{project ? <ProjectWorkflows project={project} /> : null}
 					{group.agents.map((agent) => (
-						<AgentRow key={agent.id} agent={agent} selected={lookingAt(agent)} />
+						<AgentRow key={agent.id} agent={agent} />
 					))}
 					{group.older.length > 0 ? (
 						<>
@@ -206,11 +196,7 @@ const GroupView = ({ group, first }: { group: ProjectGroup; first: boolean }) =>
 							</button>
 							{showingOlder
 								? group.older.map((agent) => (
-										<AgentRow
-											key={agent.id}
-											agent={agent}
-											selected={lookingAt(agent)}
-										/>
+										<AgentRow key={agent.id} agent={agent} />
 									))
 								: null}
 						</>
@@ -417,18 +403,21 @@ const sameGroup = (a: ProjectGroup, b: ProjectGroup): boolean =>
 	a.hidden === b.hidden &&
 	a.name === b.name &&
 	sameItems(a.devices, b.devices) &&
-	sameItems(a.agents, b.agents) &&
-	sameItems(a.older, b.older);
+	sameAgents(a.agents, b.agents) &&
+	sameAgents(a.older, b.older);
 
 const keepItems = <T,>(last: readonly T[], next: readonly T[]): readonly T[] =>
 	sameItems(last, next) ? last : next;
 
+const keepAgents = (last: readonly Agent[], next: readonly Agent[]): readonly Agent[] =>
+	sameAgents(last, next) ? last : next;
+
 const keepSections = (last: InboxSections, next: InboxSections): InboxSections => {
 	const kept = {
-		pinned: keepItems(last.pinned, next.pinned),
-		working: keepItems(last.working, next.working),
-		snoozed: keepItems(last.snoozed, next.snoozed),
-		settled: keepItems(last.settled, next.settled),
+		pinned: keepAgents(last.pinned, next.pinned),
+		working: keepAgents(last.working, next.working),
+		snoozed: keepAgents(last.snoozed, next.snoozed),
+		settled: keepAgents(last.settled, next.settled),
 	};
 	return kept.pinned === last.pinned &&
 		kept.working === last.working &&

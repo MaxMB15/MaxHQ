@@ -19,38 +19,27 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import type { DeviceId, Task, Weekday } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { dateAtTime, timeOfDay } from "@maxhq/shared/lib/zoned-time";
-import { newUuid } from "@maxhq/shared/lib/uuid";
-import { resolve } from "@maxhq/shared/new-agent/spec";
-import { saveDraft } from "@maxhq/shared/tasks/actions";
 import {
 	type DayTime,
-	emptyDraft,
 	localZone,
 	onClock,
 	promptFor,
 	takesRequests,
-	type TaskDraft,
-	taskToDraft,
 	toggled,
 	TRIGGER_KINDS,
 	type TriggerKind,
 	WEEKDAYS,
 } from "@maxhq/shared/tasks/draft";
 import { zoneHint } from "@maxhq/shared/tasks/format";
-import { DEFAULT_GITLAB_SETTINGS, gitlabSettingsOf } from "@maxhq/shared/forge/gitlab-settings";
 import {
-	draftHome,
-	freshBlock,
-	githubRepos,
 	gitlabHomeNote,
-	gitlabProjects,
 	homeOptions,
-	sleepWarning,
 	targetOptions,
 	targetPatch,
 	targetValue,
 	taskById,
 } from "@maxhq/shared/tasks/place";
+import { useTaskEditor } from "@maxhq/shared/tasks/use-editor";
 import { deviceName } from "@maxhq/shared/view/select";
 
 import type { ScreenProps } from "../../navigation";
@@ -62,7 +51,6 @@ import { DateTimeField } from "../../ui/DateTimeField";
 import { Header } from "../../ui/Header";
 import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
-import { useTaskActions } from "./actions";
 import { AgentPickers } from "./AgentPickers";
 import { Chips, Hint, Part, TextField, Tick } from "./fields";
 import { AddressNote, HookUrl } from "./hook";
@@ -77,61 +65,53 @@ import {
 } from "./request-fields";
 import { onTheComputer, tcOwn } from "../macs/wording";
 
-/** A line under the form: how the save is going, or why it didn't go through. */
-type Note = { readonly text: string; readonly error: boolean };
-
 const Form = ({
 	saved,
-	savedHome,
+	on,
 	onDone,
 	header,
 }: {
 	saved: Task | null;
-	savedHome: DeviceId | null;
+	/** The device it lives on, or the one you made it from. */
+	on: DeviceId | null;
 	onDone: () => void;
 	/** The header with `title`, its back saying Close once there is nothing to cancel. */
 	header: (title: string, done?: boolean) => ReactNode;
 }) => {
 	const { t } = useI18n();
 
-	const services = useServices();
-	const { source } = services;
-	const actions = useTaskActions();
+	const { source } = useServices();
 	const view = useView((s) => s.view);
 	const now = useNow(30_000);
-	const [draft, setDraft] = useState<TaskDraft>(() =>
-		saved ? taskToDraft(services.view.getState().view, saved) : emptyDraft()
-	);
-	// The home you picked, which wins over the default until the save.
-	const [picked, setPicked] = useState<DeviceId | null>(savedHome);
-	const savedHook = saved?.trigger.type === "hook" ? saved.trigger : null;
-	const [listen, setListen] = useState(savedHook?.on ?? true);
-	const [note, setNote] = useState<Note | null>(null);
-	const [busy, setBusy] = useState(false);
-	// A new webhook's URL, shown once after the save.
-	const [made, setMade] = useState<string | null>(null);
-
-	const r = resolve(view, draft.choices);
-	const home = picked ?? draftHome(view, draft);
+	const {
+		draft,
+		edit,
+		agent,
+		modeNote,
+		pick,
+		home,
+		setHome,
+		reach,
+		warning,
+		freshBlocked,
+		repos,
+		projects,
+		gitlabMinutes,
+		hook,
+		hasSecret,
+		kept,
+		listen,
+		setListen,
+		note,
+		busy,
+		url,
+		made,
+		save,
+		remove,
+	} = useTaskEditor({ source, view, saved, on, onDone });
 	const allowed = useLetsPhone(home);
 	const blocked = home !== null && !allowed;
-	const reach = home ? view.tables.device_tasks.get(home) : undefined;
-	const warning = sleepWarning(view, draft.kind, home);
-	// Why the runs can't start the agent fresh, if they can't.
-	const freshBlocked = draft.target === "agent" ? freshBlock(view, draft.agent, home) : null;
-	const repos = [...new Set(githubRepos(view).map((g) => g.repo))];
-	const projects = gitlabProjects(view);
-	const gitlabMinutes = (home ? gitlabSettingsOf(view, home) : DEFAULT_GITLAB_SETTINGS)
-		.events_minutes;
-	const hasSecret = savedHook?.signature?.has_secret === true;
-	// The agent the saved task reaches, which stays a choice even when it's
-	// one an agent picked and the list leaves out.
-	const kept = saved?.target.type === "agent" ? saved.target.agent : null;
 
-	const edit = (patch: Partial<TaskDraft>) => {
-		setDraft((d) => ({ ...d, ...patch }));
-		setNote(null);
-	};
 	// An At task's time and days on the phone's clock. Both ways read the
 	// clocks at the same moment, so a task you don't touch saves as it was.
 	const here = localZone();
@@ -142,36 +122,12 @@ const Form = ({
 		edit({ time, days });
 	};
 
-	const save = async () => {
-		setBusy(true);
-		setNote({ text: t("Saving"), error: false });
-		try {
-			const saving = await saveDraft(source, view, draft, home, listen, newUuid());
-			if (saving.state === "refused") return setNote({ text: saving.reason, error: true });
-			if (saving.state === "partly") {
-				setDraft((d) => ({ ...d, saved: saving.task, secret: "" }));
-				return setNote({ text: saving.reason, error: true });
-			}
-			if (saving.hookUrl) return setMade(saving.hookUrl);
-			onDone();
-		} finally {
-			setBusy(false);
-		}
-	};
-
-	const remove = async () => {
-		if (!saved) return;
-		const failure = await actions.remove(saved);
-		if (failure) return setNote({ text: failure, error: true });
-		onDone();
-	};
-
-	if (made) {
+	if (made && url) {
 		return (
 			<>
 				{header(t("Webhook made"), true)}
 				<ScrollView contentContainerStyle={styles.content}>
-					<HookUrl url={made} />
+					<HookUrl url={url} />
 					{reach && home ? (
 						<AddressNote reach={reach} device={deviceName(view, home)} />
 					) : null}
@@ -294,7 +250,7 @@ const Form = ({
 							value={listen}
 							onChange={setListen}
 						/>
-						{saved && savedHook ? (
+						{saved && hook ? (
 							<View style={styles.rotate}>
 								<View style={styles.grow}>
 									<Hint>
@@ -339,10 +295,7 @@ const Form = ({
 						label={t("Lives on")}
 						value={home ?? ""}
 						options={homeOptions(view)}
-						onChange={(device) => {
-							setPicked(device);
-							setNote(null);
-						}}
+						onChange={setHome}
 						disabled={saved !== null}
 					/>
 					{warning ? <Hint warn>{warning}</Hint> : null}
@@ -366,11 +319,12 @@ const Form = ({
 						<AgentPickers
 							view={view}
 							choices={draft.choices}
-							resolved={r}
+							resolved={agent}
 							now={now}
-							onPick={(patch) => edit({ choices: { ...draft.choices, ...patch } })}
+							onPick={pick}
 						/>
 					) : null}
+					{draft.target === "new" && modeNote ? <Hint>{modeNote}</Hint> : null}
 				</Part>
 
 				{note ? (
@@ -443,7 +397,7 @@ export const TaskEditorScreen = ({ navigation, route }: ScreenProps<"TaskEditor"
 			) : (
 				<Form
 					saved={found?.task ?? null}
-					savedHome={found?.home ?? route.params?.home ?? null}
+					on={found?.home ?? route.params?.home ?? null}
 					onDone={close}
 					header={header}
 				/>

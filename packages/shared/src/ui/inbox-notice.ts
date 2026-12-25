@@ -12,13 +12,14 @@ import { t } from "../i18n";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 import type { Agent, AgentId, Timestamp } from "../bindings";
+import { whyNot } from "../data/failure";
 import type { ActionResult, DataSource, Unsubscribe } from "../data/source";
+import { perSource } from "../lib/per-source";
 import {
 	autoSettledText,
 	doneText,
 	failureLines,
 	type InboxStep,
-	inboxFailureOf,
 	newlyAutoSettled,
 	restoreSteps,
 } from "../view/inbox-actions";
@@ -39,8 +40,16 @@ export type InboxNotice = {
 	readonly id: number;
 	/** What happened, such as "Settled 3 agents". */
 	readonly text: string;
-	/** The calls that undo it. */
+	/** The calls that undo it, or none for a change that only starts once its Undo runs out. */
 	readonly undo: readonly InboxStep[];
+};
+
+/** A change no device can take back, so it waits while its notice offers an Undo. */
+export type WaitingChange = {
+	/** Makes the change, once the notice goes without its Undo. */
+	readonly go: () => void;
+	/** Puts back what the window showed of it. */
+	readonly back: () => void;
 };
 
 /** What the sidebar shows under its list. */
@@ -63,6 +72,8 @@ export type InboxNotices = {
 	// Agents with a change of yours in flight, and how many.
 	readonly ours: Map<AgentId, number>;
 	timer?: ReturnType<typeof setTimeout>;
+	/** The change that waits on the notice that shows, if it's one of those. */
+	waiting?: WaitingChange | undefined;
 	nextId: number;
 };
 
@@ -80,14 +91,36 @@ export const createInboxNotices = (
 	nextId: 1,
 });
 
-const show = (notices: InboxNotices, text: string, undo: readonly InboxStep[]) => {
+/** The notices of one window, or of the phone's app, which all its parts share. */
+export const noticesOf = perSource(({ source, view }: Pick<InboxNotices, "source" | "view">) =>
+	createInboxNotices(source, view)
+);
+
+// Takes the notice off, and with it the chance to undo, so a change that
+// waited goes on.
+const hide = (notices: InboxNotices) => {
 	clearTimeout(notices.timer);
-	const id = notices.nextId++;
-	notices.store.setState({ notice: { id, text, undo } });
-	notices.timer = setTimeout(() => {
-		if (notices.store.getState().notice?.id === id) notices.store.setState({ notice: null });
-	}, UNDO_MS);
+	const { waiting } = notices;
+	notices.waiting = undefined;
+	notices.store.setState({ notice: null });
+	waiting?.go();
 };
+
+const show = (
+	notices: InboxNotices,
+	text: string,
+	undo: readonly InboxStep[],
+	waiting?: WaitingChange
+) => {
+	hide(notices);
+	notices.waiting = waiting;
+	notices.store.setState({ notice: { id: notices.nextId++, text, undo } });
+	notices.timer = setTimeout(() => hide(notices), UNDO_MS);
+};
+
+/** Leaves a notice for a change that starts once its Undo runs out. */
+export const offerUndo = (notices: InboxNotices, text: string, waiting: WaitingChange): void =>
+	show(notices, text, [], waiting);
 
 const hold = (notices: InboxNotices, agents: readonly AgentId[]) => {
 	for (const id of agents) notices.ours.set(id, (notices.ours.get(id) ?? 0) + 1);
@@ -135,7 +168,7 @@ const run = async (notices: InboxNotices, steps: readonly InboxStep[]): Promise<
 		before.forEach((agent, i) => {
 			if (!agent) return;
 			const result = results[i];
-			const reason = result ? inboxFailureOf(result) : t("No answer came back");
+			const reason = result ? whyNot(result) : t("No answer came back");
 			if (reason === null) done.push(agent);
 			else failed.push({ agent, reason });
 		});
@@ -172,17 +205,15 @@ export const changeInbox = async (
 export const undoNotice = (notices: InboxNotices): boolean => {
 	const notice = notices.store.getState().notice;
 	if (!notice) return false;
-	clearTimeout(notices.timer);
-	notices.store.setState({ notice: null });
+	notices.waiting?.back();
+	notices.waiting = undefined;
+	hide(notices);
 	void run(notices, notice.undo).then(({ failures }) => notices.store.setState({ failures }));
 	return true;
 };
 
 /** Hides the notice before its time. */
-export const dismissNotice = (notices: InboxNotices): void => {
-	clearTimeout(notices.timer);
-	notices.store.setState({ notice: null });
-};
+export const dismissNotice = (notices: InboxNotices): void => hide(notices);
 
 /** Shows what went wrong with something that never reached a device. */
 export const showFailure = (notices: InboxNotices, text: string): void =>

@@ -10,6 +10,8 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useEffect, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -17,11 +19,13 @@ import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 
 import type { AgentId, Changes } from "@maxhq/shared/bindings";
-import { type LeftStep, pushStep } from "@maxhq/shared/changes/git-form";
+import { askText, type LeftStep, pushStep } from "@maxhq/shared/changes/git-form";
 import { gitRunner } from "@maxhq/shared/changes/git-state";
 import { agentTerms, pullOffer } from "@maxhq/shared/changes/pull-offer";
 import type { ChangesReader } from "@maxhq/shared/changes/reader";
+import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
 
+import type { Screens } from "../../navigation";
 import { useServices, useView } from "../../services";
 import { color, size } from "../../theme";
 import { Button } from "../../ui/Button";
@@ -52,6 +56,7 @@ export const GitBar = ({
 }) => {
 	const { t } = useI18n();
 	const insets = useSafeAreaInsets();
+	const navigation = useNavigation<NativeStackNavigationProp<Screens>>();
 	const work = gitWorkIn(useServices());
 	const run = useStore(work.store, (s) => s.runs[agent] ?? null);
 	const uncommitted = useStore(reader.store, (s) => s.uncommitted);
@@ -75,6 +80,9 @@ export const GitBar = ({
 			: [];
 	const [next, ...others] = steps;
 	const open = offer?.kind === "open" && record ? offer.link.key : null;
+	const { kind } = next?.step ?? {};
+	const agentCan = runner.blocked !== undefined && runner.agentCan;
+	const asks = agentCan && next?.stuck && kind !== "pull" ? kind : undefined;
 
 	const start = (step: LeftStep) => {
 		if (step.kind === "pull") return setSheet("pull");
@@ -123,7 +131,25 @@ export const GitBar = ({
 								) : null}
 							</View>
 							{next?.stuck ? (
-								<Text style={styles.stuck}>{next.stuck}</Text>
+								<>
+									<Text style={styles.stuck}>{next.stuck}</Text>
+									{asks ? (
+										<View style={styles.ask}>
+											<Button
+												small
+												label={
+													asks === "commit"
+														? t("Ask the agent to commit")
+														: t("Ask the agent to push")
+												}
+												onPress={() => {
+													navigation.popTo("Agent", { agent });
+													quoteInbox.sendText(agent, askText(asks), true);
+												}}
+											/>
+										</View>
+									) : null}
+								</>
 							) : next?.gated ? (
 								<NeedsSwitch />
 							) : null}
@@ -142,7 +168,7 @@ export const GitBar = ({
 			<PullSheet
 				pull={
 					sheet === "pull" && changes && terms && offer?.kind === "offer"
-						? { agent, changes, offer, terms, runner, lets }
+						? { agent, changes, offer, terms, runner, uncommitted, lets }
 						: null
 				}
 				onClose={() => setSheet(null)}
@@ -160,5 +186,6 @@ const styles = StyleSheet.create({
 	steps: { paddingHorizontal: 14, paddingVertical: 8 },
 	under: { paddingTop: 0 },
 	row: { flexDirection: "row", alignItems: "center", gap: 10 },
+	ask: { marginTop: 8, alignItems: "flex-start" },
 	stuck: { marginTop: 6, color: color.mutedForeground, fontSize: size.small },
 });

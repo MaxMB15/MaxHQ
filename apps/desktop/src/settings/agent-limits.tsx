@@ -33,11 +33,8 @@ import { useViewOf } from "@/app/services";
 import { Picker } from "@/new-agent/picker";
 import { cn } from "@/lib/utils";
 
-import { Row, SEG, SEG_ITEM, StatusNote } from "./controls";
-import type { Note } from "./result";
-
-/** The parts of the device's settings these rows save. */
-export type AgentLimitsPart = "memory-mode" | "memory-cap" | "cores";
+import { Row, SEG, SEG_ITEM } from "./controls";
+import type { PartSave } from "@maxhq/shared/settings/use-device-save";
 
 /** The rows that set the agents' limits on a device. */
 export const AgentLimitRows = ({
@@ -47,8 +44,7 @@ export const AgentLimitRows = ({
 	why,
 	capsUnavailable,
 	cores,
-	noteFor,
-	onChange,
+	saver,
 }: {
 	/** The device's name, as the sidebar shows it. */
 	name: string;
@@ -60,8 +56,7 @@ export const AgentLimitRows = ({
 	capsUnavailable: string | null;
 	/** How many cores the device has, as its `maxd` says, or null when it doesn't. */
 	cores: number | null;
-	noteFor: (part: AgentLimitsPart) => Note | null;
-	onChange: (part: AgentLimitsPart, limits: Required<AgentLimits>) => void;
+	saver: PartSave<"agent_limits">;
 }) => {
 	useI18n();
 	return (
@@ -69,8 +64,8 @@ export const AgentLimitRows = ({
 			<Row
 				title={translate("When {{name}} runs short of memory", { name })}
 				sub={why ?? memoryModeDetail(limits.memory_mode)}
+				note={saver.noteFor("memory_mode")}
 			>
-				<StatusNote note={noteFor("memory-mode")} />
 				<div role="group" aria-label={translate("Memory mode")} className={SEG}>
 					{MEMORY_MODES.map((mode) => (
 						<button
@@ -80,7 +75,7 @@ export const AgentLimitRows = ({
 							disabled={why !== null}
 							className={cn(SEG_ITEM, "disabled:cursor-default disabled:opacity-60")}
 							onClick={() =>
-								onChange("memory-mode", { ...limits, memory_mode: mode })
+								saver.save({ ...limits, memory_mode: mode }, "memory_mode")
 							}
 						>
 							{memoryModeLabel(mode)}
@@ -88,14 +83,20 @@ export const AgentLimitRows = ({
 					))}
 				</div>
 			</Row>
-			<Row title={translate("Also cap agents at")} sub={why ?? memoryCapDetail()}>
-				<StatusNote note={noteFor("memory-cap")} />
+			<Row
+				title={translate("Also cap agents at")}
+				sub={why ?? memoryCapDetail()}
+				note={saver.noteFor("memory_cap_gib")}
+			>
 				<Picker
 					label={translate("Also cap agents at")}
 					value={String(limits.memory_cap_gib ?? 0)}
 					options={memoryCapOptions(limits.memory_cap_gib)}
 					onChange={(value) =>
-						onChange("memory-cap", { ...limits, memory_cap_gib: memoryCapFrom(value) })
+						saver.save(
+							{ ...limits, memory_cap_gib: memoryCapFrom(value) },
+							"memory_cap_gib"
+						)
 					}
 					disabled={why !== null}
 				/>
@@ -114,18 +115,21 @@ export const AgentLimitRows = ({
 							)
 						))
 					}
+					note={saver.noteFor("cores")}
 				>
-					<StatusNote note={noteFor("cores")} />
 					<Picker
 						label={translate("Also cap agents' CPU at")}
 						value={String(limits.cores ?? 0)}
 						options={coreCapOptions(limits.cores, cores)}
 						onChange={(value) => {
 							const cores = Number(value);
-							onChange("cores", {
-								...limits,
-								cores: Number.isInteger(cores) && cores > 0 ? cores : null,
-							});
+							saver.save(
+								{
+									...limits,
+									cores: Number.isInteger(cores) && cores > 0 ? cores : null,
+								},
+								"cores"
+							);
 						}}
 						disabled={why !== null}
 					/>

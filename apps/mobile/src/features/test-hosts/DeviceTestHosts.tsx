@@ -44,6 +44,7 @@ import type { Screens } from "../../navigation";
 import { useServices } from "../../services";
 import { color, radius, size } from "../../theme";
 import { Button } from "../../ui/Button";
+import { Badge } from "../../ui/Badge";
 import { Card, CardRow } from "../../ui/Card";
 import { choose, confirm } from "../../ui/choose";
 import { Chevron } from "../../ui/Icon";
@@ -56,7 +57,7 @@ import {
 	useAction,
 } from "../devices/section";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
-import { Badge, GatedToggle } from "./parts";
+import { GatedToggle } from "./parts";
 
 /** Saves a change to a device's test host settings, keeping the rest as it has them. */
 const useSave = (view: ViewState) => {
@@ -114,7 +115,7 @@ const HostBlock = ({
 				<Text style={styles.hostName} numberOfLines={1}>
 					{backendLabel(host.backend)}
 				</Text>
-				<Badge label={state.label} tone={state.tone} />
+				<Badge small label={state.label} tone={state.tone} />
 			</View>
 			<Text style={host.state === "failed" ? styles.failed : styles.line}>
 				{hostLine(host, now)}

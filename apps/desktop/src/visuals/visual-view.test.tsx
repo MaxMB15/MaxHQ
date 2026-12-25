@@ -4,6 +4,9 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ServicesProvider } from "@/app/services";
+import { mockSource } from "@/data/mock-source";
+
 import { visualActions } from "./actions";
 import { clearVisualPages, KEPT_PAGES, keepVisualPage, visualPage } from "./tab-pages";
 import { zoomedFrame } from "./visual-frame";
@@ -75,7 +78,11 @@ describe("a visual in a tab", () => {
 	});
 
 	it("shows the page as code for Source, and the page again after", () => {
-		render(<VisualView visual={VISUAL} />);
+		render(
+			<ServicesProvider source={mockSource({ tick: false })}>
+				<VisualView visual={VISUAL} />
+			</ServicesProvider>
+		);
 		fireEvent.click(screen.getByRole("button", { name: "</> Source" }));
 		expect(document.querySelector("iframe")).toBeNull();
 		const code = screen.getByRole("region", { name: /login-flow-mockup\.html/ });

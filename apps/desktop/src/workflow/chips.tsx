@@ -14,9 +14,9 @@ import type { MouseEvent, ReactNode } from "react";
 
 import { useNowKept } from "@/app/kept";
 import { cn } from "@/lib/utils";
+import { RightClickMenu } from "@/components/ui/menu";
 import { Chevron } from "@/sidebar/agent-row";
 import { ROW_CLOCK_MS } from "@/sidebar/clock";
-import { RightClickMenu } from "@/sidebar/project-menu";
 import type { Timestamp, WorkflowRun, WorkflowRunId } from "@maxhq/shared/bindings";
 import { formatAgoShort } from "@maxhq/shared/status/format";
 import { type RunChip, runStallText, runStatus } from "@maxhq/shared/workflow/select";

@@ -79,6 +79,7 @@ import type { ScreenProps } from "../../navigation";
 import { useServices, useView } from "../../services";
 import { color, font, radius, size } from "../../theme";
 import { Button } from "../../ui/Button";
+import { Badge } from "../../ui/Badge";
 import { Card, CardRow } from "../../ui/Card";
 import { choose, confirm } from "../../ui/choose";
 import { Input } from "../../ui/Field";
@@ -88,7 +89,7 @@ import { CardBody, Muted, type Note, NoteLine, useAction } from "../devices/sect
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
 import { Tabs } from "../pulls/Tabs";
 import { Picker } from "../tasks/Picker";
-import { Badge, GatedToggle } from "../test-hosts/parts";
+import { GatedToggle } from "../test-hosts/parts";
 import { Banner, BudgetMeter, ProposalRow, SkillBadges, SkillName } from "./look";
 import { shownDevice } from "./skills";
 
@@ -332,7 +333,7 @@ const LockedRow = ({
 	return (
 		<CardBody>
 			<SkillName name={locked.name} line={lockedWhere(library, locked)}>
-				{locked.pinned ? <Badge label={t("Pinned")} tone="info" /> : null}
+				{locked.pinned ? <Badge small label={t("Pinned")} tone="info" /> : null}
 			</SkillName>
 			<View style={styles.row}>
 				{update ? (
@@ -646,7 +647,7 @@ const CliGroup = ({
 						line={skill.mark ? markLabel(skill.mark) : null}
 						warn={skill.mark === "conflict" || skill.mark === "shadowed"}
 					/>
-					<Badge label={originLabel(skill)} tone="plain" />
+					<Badge small label={originLabel(skill)} tone="plain" />
 				</View>
 			))}
 			{fixed && hint ? <Muted>{hint}</Muted> : null}

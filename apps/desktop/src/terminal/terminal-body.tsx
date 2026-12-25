@@ -24,6 +24,7 @@ import { registerFinder } from "@/agent-view/find/registry";
 import { otherAgents } from "@/agent-view/quotes";
 import { useServices, useView } from "@/app/services";
 import { type MenuEntry, useComposerNative } from "@/composer/native";
+import { type Place, usePlaceBeside, visibleInside } from "@/lib/place-beside";
 import { cn } from "@/lib/utils";
 import { onMac } from "@/native/platform";
 import type { AgentId } from "@maxhq/shared/bindings";
@@ -209,8 +210,11 @@ export const sendable = (
 /** The menu's key for Send to agent, as the native menu spells it. */
 const sendAccelerator = () => (onMac() ? "Cmd+Enter" : "Ctrl+Shift+Enter");
 
+// How far off the pointer the button sits, in pixels, which clears the line it let go on.
+const FLOAT_GAP = 10;
+
 const FLOAT_BUTTON =
-	"inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-[5px] px-2 text-[12px] text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring";
+	"inline-flex h-6 min-w-0 cursor-pointer items-center gap-1.5 rounded-[5px] px-2 text-[12px] text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring";
 
 /**
  * One terminal and what goes with it. Keys typed in it go to the terminal,
@@ -230,7 +234,9 @@ export const TerminalBody = ({
 	const own = useView((s) => s.view.tables.agent.get(terminal.agent)?.control !== "observed");
 	const body = useRef<HTMLDivElement>(null);
 	// Where the Send to agent button shows, while there's picked text.
-	const [float, setFloat] = useState<{ x: number; y: number } | null>(null);
+	const [float, setFloat] = useState<Place | null>(null);
+	const floatRef = useRef<HTMLDivElement>(null);
+	usePlaceBeside(floatRef, float);
 	const [finding, setFinding] = useState(0);
 	const [marked, setMarked] = useState<MarkedAt | null>(null);
 	const id = terminal.id;
@@ -274,14 +280,16 @@ export const TerminalBody = ({
 	};
 
 	// The button shows where you let go of the mouse, kept inside the terminal.
+	// A right click opens the menu, which has what the button does, and on a Mac
+	// so does Control-click.
 	const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
-		const box = body.current?.getBoundingClientRect();
-		if (!box || !view()?.selection()) return setFloat(null);
-		const x = event.clientX - box.left;
-		const y = event.clientY - box.top;
+		if (event.button !== 0 || (onMac() && event.ctrlKey)) return;
+		if (!body.current || !view()?.selection()) return setFloat(null);
+		const { clientX, clientY } = event;
 		setFloat({
-			x: Math.max(4, Math.min(x, box.width - 170)),
-			y: y + 44 > box.height ? Math.max(4, y - 36) : y + 10,
+			anchor: { x: clientX, top: clientY, bottom: clientY },
+			bounds: visibleInside(body.current),
+			gap: FLOAT_GAP,
 		});
 	};
 
@@ -299,6 +307,7 @@ export const TerminalBody = ({
 	};
 
 	const onContextMenu = (event: MouseEvent<HTMLDivElement>) => {
+		setFloat(null);
 		const shown = view();
 		if (!shown) return;
 		const picked = shown.selection();
@@ -341,8 +350,8 @@ export const TerminalBody = ({
 			<LiveTerminalHost terminal={id} interactive className="min-h-0 flex-1" />
 			{float ? (
 				<div
+					ref={floatRef}
 					className="absolute z-10 inline-flex gap-1 rounded-[7px] border border-input bg-popover p-[3px] shadow-md"
-					style={{ left: float.x, top: float.y }}
 					onPointerDown={(event) => event.preventDefault()}
 					onPointerUp={(event) => event.stopPropagation()}
 				>
@@ -352,15 +361,20 @@ export const TerminalBody = ({
 							className={FLOAT_BUTTON}
 							onClick={() => add(terminal.agent, true)}
 						>
-							<MessageSquarePlus aria-hidden size={13} strokeWidth={1.9} />
-							{translate("Send to agent")}
+							<MessageSquarePlus
+								aria-hidden
+								size={13}
+								strokeWidth={1.9}
+								className="shrink-0"
+							/>
+							<span className="truncate">{translate("Send to agent")}</span>
 						</button>
 					) : null}
 					<button
 						type="button"
 						aria-label={translate("Copy")}
 						title={translate("Copy")}
-						className={FLOAT_BUTTON}
+						className={cn(FLOAT_BUTTON, "shrink-0")}
 						onClick={copy}
 					>
 						<Copy aria-hidden size={13} strokeWidth={1.9} />

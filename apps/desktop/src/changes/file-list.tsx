@@ -4,9 +4,12 @@
 // The changed files with their diffs, as rows that fold. Only the rows near
 // the view are in the page, and only they ask for their patches, so a
 // checkout with thousands of changed files scrolls like a small one. The
-// arrows go from file to file and Return folds one.
+// arrows go from file to file, Return folds one and V marks it as viewed.
+// The right arrow goes into a file's lines, where the arrows go from line to
+// line, Shift picks more of them, C comments on them and Esc goes back. A
+// diff is one stop for the keys, whatever its length.
 
-import { ChevronDown, ChevronRight, MessageSquare } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, MessageSquare } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
 	type KeyboardEvent,
@@ -21,6 +24,7 @@ import {
 } from "react";
 import { useStore } from "zustand";
 
+import { type DrawnLine, lineKey, linesInOrder } from "@/agent-view/diff-lines";
 import { type DiffComments, DiffView } from "@/agent-view/diff-view";
 import { OpenFileButtons, ROW_BUTTON } from "@/agent-view/open-in";
 import { CopyIcon } from "@/components/copy-field";
@@ -34,6 +38,8 @@ import {
 	type ChangesComments,
 	type CommentDraft,
 	commentsOf,
+	type DiffRange,
+	type DiffSpot,
 	type LineComment,
 	quotedLines,
 	sitsIn,
@@ -47,7 +53,11 @@ import {
 } from "@maxhq/shared/changes/look";
 import type { ChangesReader, HeldPatch } from "@maxhq/shared/changes/reader";
 import { joinPath, separatorOf } from "@maxhq/shared/folders/path";
+import { isViewed, type ViewedFiles } from "@maxhq/shared/changes/viewed";
 import { useI18n } from "@maxhq/shared/i18n";
+
+import { FILE_ROW, type FindList, rowOf } from "./find";
+import { type Cursor, cursorRange, FileKeys, LineKeys, spokenLine } from "./line-keys";
 
 const HEADER_PX = 34;
 const LINE_PX = 19;
@@ -75,14 +85,22 @@ const FileBody = ({
 	held,
 	error,
 	comments,
+	long,
+	onLong,
+	split,
+	onDrawn,
 }: {
 	file: ChangedFile;
 	held: HeldPatch | undefined;
 	error: string | null;
 	comments: DiffComments;
+	/** Whether a long diff shows. */
+	long: boolean;
+	onLong: (path: string) => void;
+	split: boolean;
+	onDrawn: (path: string) => void;
 }) => {
 	const { t } = useI18n();
-	const [long, setLong] = useState(false);
 	const patch = held?.patch ?? null;
 	const lines = useMemo(() => (patch === null ? 0 : patchLength(patch)), [patch]);
 	if (file.binary) return <Quiet>{noPatchText("binary")}</Quiet>;
@@ -99,12 +117,19 @@ const FileBody = ({
 	if (lines > LONG_PATCH && !long)
 		return (
 			<div className="px-3 py-2">
-				<button type="button" className={SECONDARY} onClick={() => setLong(true)}>
+				<button type="button" className={SECONDARY} onClick={() => onLong(file.path)}>
 					{t("Show all {{count, number}} lines", { count: lines })}
 				</button>
 			</div>
 		);
-	return <DiffView patch={patch} comments={comments} />;
+	return (
+		<DiffView
+			patch={patch}
+			comments={comments}
+			split={split}
+			onDrawn={() => onDrawn(file.path)}
+		/>
+	);
 };
 
 type RowProps = {
@@ -118,6 +143,14 @@ type RowProps = {
 	readonly notes: readonly LineComment[];
 	readonly draft: CommentDraft | null;
 	readonly comments: ChangesComments;
+	readonly long: boolean;
+	readonly onLong: (path: string) => void;
+	readonly split: boolean;
+	readonly viewed: boolean;
+	readonly onView: (path: string, viewed: boolean) => void;
+	readonly onDrawn: (path: string) => void;
+	/** The lines the keys are on, when they're in this file. */
+	readonly cursor: DiffRange | null;
 	/** Whether it goes in the commit being written, or null while none is. */
 	readonly ticked: boolean | null;
 	readonly onTick: (path: string, on: boolean) => void;
@@ -127,6 +160,20 @@ type RowProps = {
 };
 
 const DRAFT = "draft";
+
+// Starts a comment on the lines between two spots of a file's diff.
+const beginComment = (
+	comments: ChangesComments,
+	agent: AgentId,
+	base: string | null,
+	path: string,
+	{ patch, from, stamp, against }: HeldPatch,
+	a: DiffSpot,
+	b: DiffSpot
+) => {
+	const lines = patch === null ? null : quotedLines(patch, a, b);
+	if (lines) comments.begin(agent, { ...lines, path, base, from, stamp, against });
+};
 
 /** One file: its header, which folds it and stays at the top while you read it, and its diff. */
 const FileSection = memo(
@@ -141,6 +188,13 @@ const FileSection = memo(
 		notes,
 		draft,
 		comments,
+		long,
+		onLong,
+		split,
+		viewed,
+		onView,
+		onDrawn,
+		cursor,
 		ticked,
 		onTick,
 		onFold,
@@ -159,12 +213,9 @@ const FileSection = memo(
 		const writing = draft && held && sitsIn(draft, path, held) ? draft : null;
 		const diff = useMemo<DiffComments>(
 			() => ({
-				selected: writing?.range ?? null,
+				selected: writing?.range ?? cursor,
 				onSelect: (a, b) => {
-					const lines = held?.patch ? quotedLines(held.patch, a, b) : null;
-					if (!held || !lines) return;
-					const { from, stamp, against } = held;
-					comments.begin(agent, { ...lines, path, base, from, stamp, against });
+					if (held) beginComment(comments, agent, base, path, held, a, b);
 				},
 				notes: [
 					...here.map((one) => ({ key: one.id, at: one.range.end })),
@@ -176,7 +227,7 @@ const FileSection = memo(
 					return comment ? renderNote(comment) : null;
 				},
 			}),
-			[agent, base, comments, held, here, path, renderBox, renderNote, writing]
+			[agent, base, comments, cursor, held, here, path, renderBox, renderNote, writing]
 		);
 		const Chevron = folded ? ChevronRight : ChevronDown;
 		return (
@@ -206,6 +257,7 @@ const FileSection = memo(
 							className="shrink-0 text-muted-foreground"
 						/>
 						<FileLine
+							quiet={viewed}
 							status={changeStatus(file)}
 							alert={file.conflict}
 							path={path}
@@ -225,14 +277,50 @@ const FileSection = memo(
 							) : null}
 						</FileLine>
 					</button>
+					<button
+						type="button"
+						aria-pressed={viewed}
+						aria-label={t("Viewed {{path}}", { path })}
+						title={t("Mark as viewed (V)")}
+						onClick={() => onView(path, !viewed)}
+						className="inline-flex h-[22px] shrink-0 cursor-pointer items-center gap-1 rounded-[5px] px-1.5 text-[11.5px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:text-foreground"
+					>
+						<span
+							aria-hidden
+							className={cn(
+								"grid size-3 place-items-center rounded-[3px] border",
+								viewed
+									? "border-primary bg-primary text-primary-foreground"
+									: "border-input"
+							)}
+						>
+							{viewed ? <Check size={9} strokeWidth={3.4} /> : null}
+						</span>
+						<span className="hidden @min-[560px]/files:inline">{t("Viewed")}</span>
+					</button>
 					{file.status === "removed" ? null : (
 						<OpenFileButtons agent={agent} path={pathIn(root, path)} />
 					)}
 					<CopyIcon text={path} label={t("Copy path")} className={ROW_BUTTON} />
 				</div>
 				{folded ? null : (
-					<div className="border-b border-border">
-						<FileBody file={file} held={held} error={error} comments={diff} />
+					<div
+						data-diff-lines={path}
+						role="group"
+						aria-label={t("Lines of {{path}}", { path })}
+						tabIndex={-1}
+						className="border-b border-border outline-none"
+					>
+						<FileBody
+							file={file}
+							held={held}
+							error={error}
+							comments={diff}
+							long={long}
+							onLong={onLong}
+							split={split}
+							onDrawn={onDrawn}
+						/>
 					</div>
 				)}
 			</section>
@@ -249,6 +337,9 @@ export type FileListHandle = {
 
 const NO_NOTES: readonly LineComment[] = [];
 
+// Where the keys are: on a file's header, in its lines, or in neither.
+type KeysOn = "files" | "lines" | null;
+
 /** The files of a checkout, each with its diff. */
 export const FileList = ({
 	ref,
@@ -257,16 +348,26 @@ export const FileList = ({
 	reader,
 	comments,
 	left,
+	split,
+	marks,
+	onView,
 	onTick,
 	renderBox,
 	renderNote,
 	onTop,
+	onFind,
+	onDrawn,
 }: {
 	ref: Ref<FileListHandle>;
 	agent: AgentId;
 	changes: Changes;
 	reader: ChangesReader;
 	comments: ChangesComments;
+	/** Whether diffs go side by side. */
+	split: boolean;
+	/** The files you've viewed. */
+	marks: ViewedFiles;
+	onView: (path: string, viewed: boolean) => void;
 	/** The files left out of the commit being written, or null while none is. */
 	left: ReadonlySet<string> | null;
 	onTick: (path: string, on: boolean) => void;
@@ -274,6 +375,10 @@ export const FileList = ({
 	renderNote: (comment: LineComment) => React.ReactNode;
 	/** Hears which file is at the top of the view. */
 	onTop: (path: string) => void;
+	/** Hears what lets find go to a file, while the list is here. */
+	onFind: (list: FindList | null) => void;
+	/** Hears each file whose diff drew. */
+	onDrawn: (path: string) => void;
 }) => {
 	const { t } = useI18n();
 	const { files } = changes;
@@ -281,6 +386,12 @@ export const FileList = ({
 	const folded = useStore(reader.store, (state) => state.folded);
 	const patches = useStore(reader.store, (state) => state.patches);
 	const error = useStore(reader.store, (state) => state.patchError);
+	// The long diffs you've opened, which stay open as you scroll.
+	const [longs, setLongs] = useState<ReadonlySet<string>>(new Set());
+	const onLong = useCallback(
+		(path: string) => setLongs((open) => (open.has(path) ? open : new Set(open).add(path))),
+		[]
+	);
 	const list = useStore(comments.store, (state) => commentsOf(state, agent));
 	const draft = useStore(comments.store, (state) => state.drafts[agent] ?? null);
 	const byFile = useMemo(() => {
@@ -393,14 +504,60 @@ export const FileList = ({
 	useEffect(() => {
 		if (goingTo.current !== null && focusHeader(goingTo.current)) goingTo.current = null;
 	});
+	const showFile = (index: number, align: "start" | "auto") =>
+		virtualizer.scrollToIndex(index, { align });
 	const goTo = (index: number, align: "start" | "auto") => {
 		const file = files[index];
 		if (!file) return;
 		goingTo.current = file.path;
 		setFocused(file.path);
-		virtualizer.scrollToIndex(index, { align });
+		showFile(index, align);
 		if (focusHeader(file.path)) goingTo.current = null;
 	};
+
+	// Scrolls so `rect` shows below its file's header, in the middle or, with
+	// `near`, only as far as it takes.
+	const bring = (rect: DOMRect, near = false) => {
+		if (!scroller) return;
+		const box = scroller.getBoundingClientRect();
+		const head = box.top + HEADER_PX;
+		if (rect.top >= head && rect.bottom <= box.bottom) return;
+		const room = box.bottom - head - rect.height;
+		const above = near ? (rect.top < head ? 0 : room) : room / 2;
+		scroller.scrollTop += rect.top - head - Math.max(0, above);
+	};
+
+	// What find asks of the list, reading the latest render's files.
+	const asks = useRef<Pick<FindList, "open" | "bring" | "top">>(null);
+	useEffect(() => {
+		asks.current = {
+			open: (path, lines) => {
+				if (lines) {
+					reader.fold(path, false);
+					onLong(path);
+				}
+				const row = scroller && rowOf(scroller, path)?.getBoundingClientRect();
+				const box = scroller?.getBoundingClientRect();
+				if (row && box && row.bottom > box.top && row.top < box.bottom) return;
+				showFile(
+					files.findIndex((file) => file.path === path),
+					"start"
+				);
+			},
+			bring,
+			top: () => files[virtualizer.range?.startIndex ?? 0]?.path,
+		};
+	});
+	useEffect(() => {
+		if (!scroller) return;
+		onFind({
+			scroller,
+			open: (path, lines) => asks.current?.open(path, lines),
+			bring: (rect) => asks.current?.bring(rect),
+			top: () => asks.current?.top(),
+		});
+		return () => onFind(null);
+	}, [onFind, scroller]);
 	useImperativeHandle(ref, () => ({
 		show: (path) => {
 			goTo(
@@ -410,16 +567,102 @@ export const FileList = ({
 		},
 	}));
 
-	const onKeyDown = (event: KeyboardEvent) => {
-		if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-		const header = (event.target as HTMLElement).closest<HTMLElement>("[data-file-header]");
-		const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
-		if (!header || step === 0) return;
-		event.preventDefault();
-		const at = files.findIndex((file) => file.path === header.dataset.fileHeader);
-		// An open file that goes past the view comes to the top, so its diff shows.
-		goTo(at + step, "start");
+	const [cursor, setCursor] = useState<Cursor | null>(null);
+	const [keysOn, setKeysOn] = useState<KeysOn>(null);
+	const [spoken, setSpoken] = useState("");
+	const linesOf = useCallback(
+		(path: string) =>
+			scroller?.querySelector<HTMLElement>(`[data-diff-lines="${CSS.escape(path)}"]`) ?? null,
+		[scroller]
+	);
+	const putCursor = (path: string, line: DrawnLine, anchor: DiffSpot = line.spot) => {
+		setCursor({ path, anchor, head: line.spot });
+		setKeysOn("lines");
+		setSpoken(spokenLine(line));
+		bring(line.element.getBoundingClientRect(), true);
 	};
+
+	// Into a file's lines, at `spot` or at the first change you can see, or
+	// that it has. A folded file opens first, and the next press goes in.
+	const enterLines = (path: string, spot?: DiffSpot): boolean => {
+		const box = linesOf(path);
+		if (!box) return false;
+		const lines = linesInOrder(box);
+		const changed = lines.filter((one) => one.change !== null);
+		const head = (scroller?.getBoundingClientRect().top ?? 0) + HEADER_PX;
+		const line =
+			(spot && lines.find((one) => lineKey(one.spot) === lineKey(spot))) ??
+			changed.find((one) => one.element.getBoundingClientRect().top >= head) ??
+			changed[0] ??
+			lines[0];
+		if (!line) return false;
+		box.focus({ preventScroll: true });
+		putCursor(path, line);
+		return true;
+	};
+
+	const onHeaderKey = (event: KeyboardEvent, path: string): boolean => {
+		if (event.shiftKey) return false;
+		const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+		if (step !== 0) {
+			const at = files.findIndex((file) => file.path === path);
+			// An open file that goes past the view comes to the top, so its diff shows.
+			goTo(at + step, "start");
+			return true;
+		}
+		if (event.key === "ArrowRight") {
+			if (folded.has(path)) reader.fold(path, false);
+			else enterLines(path);
+			return true;
+		}
+		if (event.key.toLowerCase() !== "v") return false;
+		const file = files.find((one) => one.path === path);
+		if (file) onView(path, !isViewed(marks, file));
+		return true;
+	};
+
+	const onLineKey = (event: KeyboardEvent, path: string, box: HTMLElement): boolean => {
+		const key = event.key.toLowerCase();
+		if (key === "escape" || key === "arrowleft") return focusHeader(path);
+		const lines = linesInOrder(box);
+		const on = cursor?.path === path ? cursor : null;
+		if (key === "c" || key === "enter") {
+			const held = patches.get(path);
+			if (!on || !held?.patch || event.shiftKey) return false;
+			beginComment(comments, agent, changes.base, path, held, on.anchor, on.head);
+			return true;
+		}
+		const step =
+			key === "arrowdown" || key === "j" ? 1 : key === "arrowup" || key === "k" ? -1 : 0;
+		if (step === 0) return false;
+		const at = on ? lines.findIndex((one) => lineKey(one.spot) === lineKey(on.head)) : -1;
+		const next = lines[Math.min(lines.length - 1, Math.max(0, at + step))];
+		if (!on || at < 0) return enterLines(path, on?.head);
+		if (next) putCursor(path, next, event.shiftKey ? on.anchor : next.spot);
+		return true;
+	};
+
+	const onKeyDown = (event: KeyboardEvent) => {
+		if (event.metaKey || event.ctrlKey || event.altKey || event.nativeEvent.isComposing) return;
+		const target = event.target as HTMLElement;
+		const header = target.closest<HTMLElement>("[data-file-header]")?.dataset.fileHeader;
+		const box = target.dataset.diffLines;
+		const done =
+			header !== undefined
+				? onHeaderKey(event, header)
+				: box !== undefined && onLineKey(event, box, target);
+		if (done) event.preventDefault();
+	};
+
+	// A comment's box takes the focus with it when it closes, so the keys go
+	// back to the lines it was on, or to its file when they don't show.
+	const written = useRef<CommentDraft | null>(null);
+	useEffect(() => {
+		const before = written.current;
+		written.current = draft;
+		if (!before || draft || document.activeElement !== document.body) return;
+		if (!enterLines(before.path, before.range.end)) focusHeader(before.path);
+	});
 
 	const onFold = useCallback(
 		(path: string, fold: boolean) => {
@@ -436,59 +679,84 @@ export const FileList = ({
 	);
 
 	return (
-		<div
-			ref={setScroller}
-			role="group"
-			aria-label={t("Changed files")}
-			onKeyDown={onKeyDown}
-			onFocus={(event) => {
-				const header = event.target.closest<HTMLElement>("[data-file-header]");
-				if (header) setFocused(header.dataset.fileHeader ?? null);
-			}}
-			className="relative min-w-0 flex-1 overflow-x-hidden overflow-y-auto [overflow-anchor:none]"
-		>
-			<div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
-				{items.map((item) => {
-					const file = files[item.index];
-					if (!file) return null;
-					return (
-						<div
-							key={item.key}
-							ref={virtualizer.measureElement}
-							data-index={item.index}
-							// Placed by `top`, since a moved box's header wouldn't stick.
-							className="absolute inset-x-0"
-							style={{ top: item.start }}
-						>
-							<FileSection
-								agent={agent}
-								root={changes.root}
-								base={changes.base}
-								file={file}
-								folded={folded.has(file.path)}
-								held={patches.get(file.path)}
-								error={error}
-								notes={byFile.get(file.path) ?? NO_NOTES}
-								draft={draft?.path === file.path ? draft : null}
-								comments={comments}
-								ticked={left && !file.conflict && !left.has(file.path)}
-								onTick={onTick}
-								onFold={onFold}
-								renderBox={renderBox}
-								renderNote={renderNote}
-							/>
-						</div>
-					);
-				})}
-			</div>
-			{changes.files_total > files.length ? (
-				<p className="px-3 py-3 text-[12px] text-muted-foreground">
-					{t("The first {{count, number}} of {{total, number}} changed files.", {
-						count: files.length,
-						total: changes.files_total,
+		<div className="flex min-w-0 flex-1 flex-col">
+			<div
+				ref={setScroller}
+				role="group"
+				aria-label={t("Changed files")}
+				onKeyDown={onKeyDown}
+				onFocus={(event) => {
+					const { target } = event;
+					const path = target.dataset.fileHeader ?? target.dataset.diffLines;
+					if (path !== undefined) setFocused(path);
+					// A click focuses these too, and only the keys need naming.
+					const keyed = path !== undefined && target.matches(":focus-visible");
+					const on = target.dataset.diffLines === undefined ? "files" : "lines";
+					setKeysOn(keyed ? on : null);
+					if (target.dataset.diffLines === undefined) setCursor(null);
+				}}
+				onBlur={(event) => {
+					if (event.currentTarget.contains(event.relatedTarget)) return;
+					setKeysOn(null);
+					setCursor(null);
+				}}
+				className="@container/files relative min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto [overflow-anchor:none]"
+			>
+				<div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+					{items.map((item) => {
+						const file = files[item.index];
+						if (!file) return null;
+						return (
+							<div
+								key={item.key}
+								ref={virtualizer.measureElement}
+								data-index={item.index}
+								{...{ [FILE_ROW]: file.path }}
+								// Placed by `top`, since a moved box's header wouldn't stick.
+								className="absolute inset-x-0"
+								style={{ top: item.start }}
+							>
+								<FileSection
+									agent={agent}
+									root={changes.root}
+									base={changes.base}
+									file={file}
+									folded={folded.has(file.path)}
+									held={patches.get(file.path)}
+									error={error}
+									notes={byFile.get(file.path) ?? NO_NOTES}
+									draft={draft?.path === file.path ? draft : null}
+									comments={comments}
+									long={longs.has(file.path)}
+									onLong={onLong}
+									split={split}
+									viewed={isViewed(marks, file)}
+									onView={onView}
+									onDrawn={onDrawn}
+									cursor={cursor?.path === file.path ? cursorRange(cursor) : null}
+									ticked={left && !file.conflict && !left.has(file.path)}
+									onTick={onTick}
+									onFold={onFold}
+									renderBox={renderBox}
+									renderNote={renderNote}
+								/>
+							</div>
+						);
 					})}
-				</p>
-			) : null}
+				</div>
+				{changes.files_total > files.length ? (
+					<p className="px-3 py-3 text-[12px] text-muted-foreground">
+						{t("The first {{count, number}} of {{total, number}} changed files.", {
+							count: files.length,
+							total: changes.files_total,
+						})}
+					</p>
+				) : null}
+			</div>
+			<p aria-live="polite" className="sr-only">
+				{spoken}
+			</p>
+			{keysOn === "files" ? <FileKeys /> : keysOn === "lines" ? <LineKeys /> : null}
 		</div>
 	);
 };
@@ -498,11 +766,14 @@ const JUMP_PX = 26;
 /** A list of the files' names, to go to one. */
 export const JumpList = ({
 	files,
+	marks,
 	current,
 	onPick,
 	className,
 }: {
 	files: readonly ChangedFile[];
+	/** The files you've viewed. */
+	marks: ViewedFiles;
 	/** The file at the top of the view. */
 	current: string | null;
 	onPick: (path: string) => void;
@@ -534,6 +805,7 @@ export const JumpList = ({
 					const file = files[item.index];
 					if (!file) return null;
 					const cut = file.path.lastIndexOf("/") + 1;
+					const viewed = isViewed(marks, file);
 					return (
 						<button
 							key={item.key}
@@ -544,9 +816,18 @@ export const JumpList = ({
 							className="absolute inset-x-0 flex h-[26px] items-center gap-1.5 px-2.5 text-left text-[11.5px] text-secondary-foreground hover:bg-accent hover:text-foreground aria-[current]:bg-selected aria-[current]:text-foreground"
 							style={{ top: item.start }}
 						>
+							<Check
+								role="img"
+								aria-label={viewed ? t("Viewed") : undefined}
+								aria-hidden={!viewed}
+								size={11}
+								strokeWidth={2.6}
+								className={cn("shrink-0 text-primary", !viewed && "invisible")}
+							/>
 							<span
 								className={cn(
 									"max-w-full shrink-0 truncate",
+									viewed && "text-muted-foreground",
 									file.conflict && "text-status-error-text",
 									file.status === "removed" && "line-through"
 								)}

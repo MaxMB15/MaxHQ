@@ -4,13 +4,16 @@
 // The sidebar's settings that belong to this Mac rather than a device:
 // whether busy agents fold into a Working shelf, the snooze menu's
 // choices, and whether the sidebar shows and how wide. They live in
-// localStorage, which can throw or hold anything, so every read checks
-// what it got and falls back to the defaults.
+// localStorage, which can hold anything, so every read checks what it got
+// and falls back to the defaults.
 
 import { useStore } from "zustand";
-import { createStore, type StoreApi } from "zustand/vanilla";
+import type { StoreApi } from "zustand/vanilla";
 
 import { type Services, useServices } from "@/app/services";
+import { storageAt } from "@/lib/window-storage";
+import { type Kept, type KeptPref, keptPref, storedValue } from "@maxhq/shared/lib/kept-pref";
+import { perSource } from "@maxhq/shared/lib/per-source";
 import {
 	DEFAULT_SNOOZE_PRESETS,
 	isSnoozePresetList,
@@ -84,58 +87,34 @@ export const readPrefs = (raw: string | null): SidebarPrefs => {
 	};
 };
 
+const KEPT: Kept<SidebarPrefs> = {
+	storage: storageAt(PREFS_KEY),
+	read: readPrefs,
+	write: (prefs) => JSON.stringify({ version: VERSION, ...prefs }),
+	what: () => "the sidebar settings",
+};
+
 /** The settings saved on this Mac, or the defaults. */
-export const loadPrefs = (): SidebarPrefs => {
-	try {
-		return readPrefs(localStorage.getItem(PREFS_KEY));
-	} catch {
-		return DEFAULT_PREFS;
-	}
-};
+export const loadPrefs = storedValue(KEPT).load;
 
-const savePrefs = (prefs: SidebarPrefs): void => {
-	try {
-		localStorage.setItem(PREFS_KEY, JSON.stringify({ version: VERSION, ...prefs }));
-	} catch (error) {
-		console.warn("Couldn't save the sidebar settings", error);
-	}
-};
-
-const stores = new WeakMap<Services, StoreApi<SidebarPrefs>>();
+// Whether the sidebar shows and how wide stay a window's own, as its panes
+// do, and the last window to save them sets where a new one starts.
+const prefOf = perSource<Services, KeptPref<SidebarPrefs>>(() =>
+	keptPref({ ...KEPT, adopt: (saved, { open, width }) => ({ ...saved, open, width }) })
+);
 
 /** The sidebar's settings for one window, read from storage the first time. */
-export const prefsOf = (services: Services): StoreApi<SidebarPrefs> => {
-	let store = stores.get(services);
-	if (!store) {
-		store = createStore<SidebarPrefs>(loadPrefs);
-		stores.set(services, store);
-	}
-	return store;
-};
+export const prefsOf = (services: Services): StoreApi<SidebarPrefs> => prefOf(services).store;
 
 /** Changes some of the settings and saves them all. */
-export const setPrefs = (services: Services, change: Partial<SidebarPrefs>): void => {
-	const store = prefsOf(services);
-	store.setState(change);
-	savePrefs(store.getState());
-};
+export const setPrefs = (services: Services, change: Partial<SidebarPrefs>): void =>
+	prefOf(services).set(change);
 
 /**
  * Takes up changes another window saves, so every window's sidebar agrees.
- * Whether the sidebar shows and how wide stay this window's own, as its
- * panes do, and the last window to save them sets where a new one starts.
  * Returns a function that stops.
  */
-export const watchPrefs = (services: Services): (() => void) => {
-	const onStorage = (e: StorageEvent) => {
-		if (e.key !== PREFS_KEY) return;
-		const store = prefsOf(services);
-		const { open, width } = store.getState();
-		store.setState({ ...readPrefs(e.newValue), open, width });
-	};
-	window.addEventListener("storage", onStorage);
-	return () => window.removeEventListener("storage", onStorage);
-};
+export const watchPrefs = (services: Services): (() => void) => prefOf(services).follow();
 
 /** Reads the sidebar's settings. */
 export const usePrefs = <T>(selector: (prefs: SidebarPrefs) => T): T =>

@@ -12,7 +12,7 @@
 import { File, Folder } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useState } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { useDropTarget } from "@/native/drop";
@@ -98,7 +98,7 @@ export const PathField = ({
 }) => {
 	useI18n();
 	const services = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const id = useId();
 	const list = `${id}-suggestions`;
 	const lists = device !== null && supportsFolders(view, device);

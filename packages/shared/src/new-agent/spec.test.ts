@@ -424,6 +424,16 @@ describe("a local ACP agent in the form", () => {
 	const withGemini = (plan = false) =>
 		viewOf([{ entity: "account", ...gemini(plan) }, definition]);
 
+	it("is never what a folder starts with while the device has another login", () => {
+		const folder = { ...emptyChoices(), place: "folder" as const, device: "dev-mac" };
+		expect(resolve(withGemini(), folder).account?.id).toBe("a-claude");
+		expect(accountOptions(withGemini(), "dev-mac", NOW).map((o) => o.value)).toEqual([
+			"a-claude",
+			"a-codex",
+			"a-gemini",
+		]);
+	});
+
 	it("shows beside the others, called by its name, with its program", () => {
 		const option = accountOptions(withGemini(), "dev-mac", NOW).find(
 			(o) => o.value === "a-gemini"

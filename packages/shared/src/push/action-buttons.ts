@@ -24,8 +24,9 @@ import {
 	PUSH_REMIND_MINUTES,
 	TIME,
 } from "../actions/actions";
-import { failureOf, isLate } from "../agent-view/answer";
+import { isLate } from "../agent-view/answer";
 import type { ActionChange, AttentionAnswer, AttentionId, Timestamp } from "../bindings";
+import { failureLine } from "../data/failure";
 import type { ActionResult } from "../data/source";
 import { minutesText } from "../settings/minutes";
 import { answerFromButton, type PushAction, type PushTarget } from "./push";
@@ -147,6 +148,6 @@ export const answerActionButton = async (
 	const outcome = await answerFromButton(send, patience, wait);
 	if (outcome === "unreached") return { outcome };
 	const { result } = seen;
-	const failure = result && !isLate(result) ? failureOf(result) : null;
+	const failure = result && !isLate(result) ? failureLine(result) : null;
 	return failure ? { outcome: "refused", reason: failure } : { outcome: "sent" };
 };

@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// A PR's Summary tab, as on the desktop: its description, each reviewer's
-// latest verdict, whether it merges cleanly, and Merge and Approve as you,
+// A PR's Summary tab, as on the desktop: its description, how its checks
+// stand, each reviewer's latest verdict, whether it merges cleanly, and
+// Merge and Approve as you,
 // through your sign-in on the PR's forge: your GitHub sign-in, or a
 // device's sign-in to the merge request's GitLab host. Each action is
 // disabled with its reason on a line under the buttons, and the merge
-// method is picked from a sheet. Merge asks first, since it can't be
-// undone; Approve doesn't. With no sign-in, with the device holding it
+// method is picked from a sheet. Merge always asks first, since a phone
+// gets more stray taps than a mouse and a merge can't be undone, and it
+// names a check that failed or a reviewer who asked for changes; Approve
+// doesn't ask. With no sign-in, with the device holding it
 // offline, or with a GitLab sign-in that only reads, the two become one
 // button that opens the PR on its forge. A merge or an approval drops what
 // was read of every PR, so it reads again.
@@ -25,6 +28,7 @@ import {
 	mergePull,
 	type PullActed,
 } from "@maxhq/shared/pulls/act";
+import { checksLine, mergeConcerns, mergeQuestion } from "@maxhq/shared/pulls/concerns";
 import { pullSignIn } from "@maxhq/shared/pulls/devices";
 import {
 	allowedMergeMethods,
@@ -35,14 +39,13 @@ import { actedNote, latestVerdicts, mergeability, VERDICT } from "@maxhq/shared/
 import { pullPage } from "@maxhq/shared/forge/forges";
 import { termsFor } from "@maxhq/shared/forge/terms";
 
-import { useServices, useView } from "../../services";
+import { useServices, useSteadyView } from "../../services";
 import { color, size } from "../../theme";
 import { Button } from "../../ui/Button";
 import { choose, confirm } from "../../ui/choose";
 import { ChevronDown } from "../../ui/glyphs";
 import { MarkdownText } from "../../ui/MarkdownText";
-import { openOut } from "./look";
-import { mergeQuestion } from "./pulls";
+import { ChecksMark, openOut } from "./look";
 import { dropPulls } from "./read";
 
 const Section = ({ title, children }: { title: string; children: ReactNode }) => (
@@ -88,7 +91,7 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 	const { t } = useI18n();
 
 	const services = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(5000);
 	const signIn = pullSignIn(view, now, pr.summary.key);
 	const [busy, setBusy] = useState<"merge" | "approve" | null>(null);
@@ -169,7 +172,7 @@ const Actions = ({ pr }: { pr: PullDetail }) => {
 								? MERGE_METHODS[method].title
 								: t("Merge")
 					}
-					tone="primary"
+					tone={mergeConcerns(pr).length > 0 ? "secondary" : "primary"}
 					grow={1}
 					disabled={mergeWhy !== null || busy !== null || !method}
 					onPress={merge}
@@ -226,6 +229,12 @@ export const PullSummaryTab = ({
 			) : (
 				<Text style={styles.quiet}>{t("No description.")}</Text>
 			)}
+			<Section title={t("Checks")}>
+				<View style={styles.checks}>
+					<ChecksMark state={pr.summary.pull.checks} />
+					<Text style={styles.checksText}>{checksLine(pr)}</Text>
+				</View>
+			</Section>
 			<Section title={t("Reviews")}>
 				<Reviews reviews={pr.reviews} />
 			</Section>
@@ -252,6 +261,8 @@ const styles = StyleSheet.create({
 	heading: { color: color.secondaryForeground, fontSize: size.tiny, fontWeight: "600" },
 	quiet: { color: color.mutedForeground, fontSize: size.small },
 	error: { color: color.errorText },
+	checks: { flexDirection: "row", alignItems: "center", gap: 6 },
+	checksText: { flexShrink: 1, color: color.foreground, fontSize: size.small },
 	reviews: { gap: 4 },
 	review: { flexDirection: "row", alignItems: "center", gap: 8 },
 	reviewer: { flexShrink: 1, color: color.foreground, fontSize: size.small },

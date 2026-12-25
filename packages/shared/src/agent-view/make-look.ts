@@ -7,10 +7,10 @@
 
 import { useEffect, useState } from "react";
 
+import { failureLine } from "../data/failure";
 import type { DataSource } from "../data/source";
 import { t } from "../i18n";
 
-import { failureOf } from "./answer";
 import type { MakeLook, MakeWanted } from "./move-agent";
 
 /** What `wanted`'s device says it could make. It never throws. */
@@ -26,7 +26,7 @@ export const lookForPlace = (
 			(result) =>
 				result.status === "ok" && result.data.status === "could_make"
 					? { for: wanted.key, offer: result.data.offer, reason: null }
-					: none(failureOf(result) ?? couldNot()),
+					: none(failureLine(result) ?? couldNot()),
 			(error: unknown) =>
 				none(error instanceof Error && error.message ? error.message : couldNot())
 		);

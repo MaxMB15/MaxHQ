@@ -14,7 +14,12 @@ import { onMac } from "@/native/platform";
 import { SHORTCUT_GROUPS, shortcutRows } from "@/shortcut-list/rows";
 import { SKILLS_LIBRARY_TERMS } from "@/skills/library-page";
 import { PROJECT_SKILLS_TERMS } from "@/skills/skills-tab";
-import type { PageCard, SettingsGroup } from "@maxhq/shared/guide/settings-link";
+import type {
+	DeviceCardId,
+	PageCard,
+	PhoneCard,
+	SettingsGroup,
+} from "@maxhq/shared/guide/settings-link";
 import { LOGIN_VIEWS } from "@maxhq/shared/guide/settings-link";
 import { t as translate } from "@maxhq/shared/i18n";
 import { accountDevices } from "@maxhq/shared/settings/accounts";
@@ -335,6 +340,31 @@ export const PAGE: readonly PageEntry[] = [
 	},
 ];
 
+/**
+ * Other words people search a card or a view by, which aren't on it, as
+ * one line each, in English, as their keys.
+ */
+export const ALSO: Partial<Record<PageCard | DeviceCardId | PhoneCard | OwnView["kind"], string>> =
+	{
+		appearance: "Dark mode, light mode",
+		updates: "Version, new release",
+		keyboard: "Hotkeys, key bindings",
+		"open-in": "VS Code, Cursor, editor",
+		notifications: "Alerts, sounds, banners",
+		accounts: "Sign in, sign out, credentials, API key",
+		"full-disk-access": "Privacy, folders",
+		connection: "SSH, Tailscale",
+		"new-agents": "Quota, rate limit, auto mode, full access",
+		resources: "Battery, lid, RAM, processor",
+		pictures: "Images, screenshots",
+		terminals: "zsh, bash, fish, PowerShell",
+		workspaces: "Docker, containers, Incus",
+		network: "Tailscale, Wi-Fi",
+		"test-machines": "Simulator, emulator, virtual machine",
+		phones: "iPhone, Android, QR code",
+		"scheduled-tasks": "Cron, timer, webhook",
+	};
+
 /** A view of its own the left column lists, or the keyboard shortcuts. */
 export type OwnView = {
 	readonly kind: "skills" | "scheduled-tasks" | "local-models" | "shortcuts";
@@ -392,6 +422,9 @@ export const LOGIN_TERMS: Record<LoginPage, readonly string[]> = {
 
 const translated = (terms: readonly string[]): string[] => terms.map((term) => translate(term));
 
+// What else a card is found by, if anything.
+const also = (id: keyof typeof ALSO): string[] => (ALSO[id] ? [translate(ALSO[id])] : []);
+
 /** Everything a search of Settings looks through, translated, from what `view` holds. */
 export const buildIndex = (view: ViewState): SearchIndex => {
 	const logins: DetailEntry[] = LOGIN_VIEWS.map((login) => ({
@@ -429,7 +462,7 @@ export const buildIndex = (view: ViewState): SearchIndex => {
 		group: "views",
 		place: { kind: own.kind },
 		title: own.title,
-		terms: [own.hint, ...translated(own.terms)],
+		terms: [own.hint, ...translated(own.terms), ...also(own.kind)],
 	}));
 	return {
 		groups: GROUPS.map(({ group, label }) => ({ group, label: translate(label) })),
@@ -437,16 +470,23 @@ export const buildIndex = (view: ViewState): SearchIndex => {
 			card: entry.card,
 			group: entry.group,
 			title: translate(entry.title),
-			terms: translated(entry.terms),
+			terms: [...translated(entry.terms), ...also(entry.card)],
 		})),
 		details: [...logins, ...projects, ...views],
 		devices: accountDevices(view).map(({ device, name }) => ({
 			device,
 			name,
-			cards: deviceCards(view, device),
+			cards: deviceCards(view, device).map(({ id, terms }) => ({
+				id,
+				terms: [...terms, ...also(id)],
+			})),
 		})),
 		phones: [
-			{ card: "phones", title: translate("Phones"), terms: translated(PHONES_TERMS) },
+			{
+				card: "phones",
+				title: translate("Phones"),
+				terms: [...translated(PHONES_TERMS), ...also("phones")],
+			},
 			{
 				card: "apns",
 				title: LOGIN_STEPS.apns.title,

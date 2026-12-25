@@ -15,6 +15,8 @@ import { useStore } from "zustand";
 import { dropGoneDrafts } from "@maxhq/shared/composer/saved-drafts";
 import type { DataSource } from "@maxhq/shared/data/source";
 import { createNetworkTeller } from "@maxhq/shared/status/phone-network";
+import * as hooks from "@maxhq/shared/view/hooks";
+import type { EntityKind, ViewState } from "@maxhq/shared/view/replica";
 import {
 	connectView,
 	createViewStore,
@@ -90,6 +92,21 @@ export const useServices = (): Services => {
 /** Reads from the view store. Select a stable value, such as `s.view`, then derive with `useMemo`. */
 export const useView = <T,>(selector: (state: ViewStoreState) => T): T =>
 	useStore(useServices().view, selector);
+
+/**
+ * The view, kept the same while agents only spend tokens. A streaming agent
+ * changes its last activity time and context tokens several times a second,
+ * so a part that shows neither reads the view here.
+ */
+export const useSteadyView = (): ViewState => hooks.useSteadyView(useServices().view);
+
+/** The view, kept the same until one of `kinds` changes, a list that stays the same between renders. */
+export const useViewOf = (kinds: readonly EntityKind[]): ViewState =>
+	hooks.useViewOf(useServices().view, kinds);
+
+/** Reads `select` from the view, and draws again only once `same` says the result changed. */
+export const useViewKept = <T,>(select: (view: ViewState) => T, same: (a: T, b: T) => boolean): T =>
+	hooks.useViewKept(useServices().view, select, same);
 
 /** Whether the app is in front, rather than in the background or behind a system sheet. */
 export const useAppActive = (): boolean => {

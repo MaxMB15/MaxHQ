@@ -40,7 +40,7 @@ import {
 } from "@maxhq/shared/settings/cli-sign-in";
 import { deviceName } from "@maxhq/shared/view/select";
 
-import { useServices, useView } from "../../services";
+import { useServices, useSteadyView, useView } from "../../services";
 import { color, font, radius, size } from "../../theme";
 import { Button } from "../../ui/Button";
 import { Spinner } from "../../ui/Dot";
@@ -183,7 +183,7 @@ const Round = ({ account, close }: { account: Account; close: () => void }) => {
 	const { t } = useI18n();
 
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const round = useCliSignIn(source, account, {
 		deviceCode: wantsDeviceCode(view, account, "phone"),
 		opens: opensPageItself(view, account, "phone"),
@@ -263,7 +263,7 @@ export const SignInSheet = ({ id, close }: { id: AccountId; close: () => void })
 export const SignInAgain = ({ account }: { account: AccountId }) => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const [open, setOpen] = useState(false);
 	const action = signInAction(view, account);
 	const lets = useLetsPhone(action?.kind === "login" ? action.account.device : null);

@@ -154,10 +154,9 @@ describe("consent card", () => {
 		expect(screen.getByText("Container")).toBeInTheDocument();
 		expect(screen.getByText("web")).toBeInTheDocument();
 		expect(screen.getByText("send_agent")).toBeInTheDocument();
-		expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual([
-			"Allow",
-			"Deny",
-		]);
+		expect(
+			screen.getAllByRole("button").map((button) => button.textContent?.replace(/^\d/, ""))
+		).toEqual(["Allow", "Deny"]);
 	});
 
 	it("answers for this call alone without Remember", () => {

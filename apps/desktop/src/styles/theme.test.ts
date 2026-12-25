@@ -29,7 +29,11 @@ const SURFACES = [
 	"--hover-card",
 	"--secondary",
 	"--accent",
+	"--highlight",
 ];
+
+// The least a highlighted row stands apart from the popover under it.
+const APART = 1.15;
 
 /** A color as it shows: one that lets light through sits on the pane. */
 const shown = (theme: Theme, text: string) => {
@@ -55,8 +59,15 @@ const PAIRS: readonly Pair[] = [
 	["--secondary-foreground", "--selected", TEXT],
 	["--muted-foreground", "--selected", TEXT],
 	...["--background", "--card", "--subpanel"].map((ground): Pair => ["--terminal", ground, TEXT]),
-	// Hints, placeholders and line numbers.
-	...SURFACES.map((ground): Pair => ["--subtle-foreground", ground, PART]),
+	// Hints, placeholders and line numbers. On a hovered or highlighted row the
+	// words they stand beside carry it.
+	...SURFACES.map((ground): Pair => [
+		"--subtle-foreground",
+		ground,
+		ground === "--accent" || ground === "--highlight" ? PART : TEXT,
+	]),
+	["--highlight", "--popover", APART],
+	["--switch-thumb", "--primary", PART],
 	// Filled buttons and badges, and links and errors written in an accent.
 	["--primary-foreground", "--primary", TEXT],
 	// The composer's Run button, its Shell tag on the composer, and
@@ -130,12 +141,6 @@ const PAIRS: readonly Pair[] = [
 // The dark theme keeps the mockups' values, and these few fall a little short
 // there. Each name is `text on ground`.
 const DARK_SHORT = new Set([
-	"--subtle-foreground on --card",
-	"--subtle-foreground on --popover",
-	"--subtle-foreground on --sidebar",
-	"--subtle-foreground on --hover-card",
-	"--subtle-foreground on --secondary",
-	"--subtle-foreground on --accent",
 	"--status-off on --sidebar",
 	"--status-off on --card",
 	"--status-off on --hover-card",

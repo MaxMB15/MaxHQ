@@ -27,9 +27,9 @@ import {
 } from "@maxhq/shared/forge/gitlab-settings";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
-import { Row, Section, StatusNote } from "./controls";
+import { Row, Section } from "./controls";
 import { type Custom, minutes, PresetPick, ResetRow } from "./prompts-settings";
-import type { Note } from "./result";
+import type { PartSave } from "@maxhq/shared/settings/use-device-save";
 import { deviceCardId } from "./store";
 
 /** A number of requests typed for Custom…, from none up to `most`. */
@@ -59,9 +59,8 @@ export const GitlabReadsCard = ({
 	name,
 	shown,
 	why,
-	note,
 	events,
-	onSave,
+	saver,
 }: {
 	/** The device's name, as the sidebar shows it. */
 	name: string;
@@ -71,12 +70,12 @@ export const GitlabReadsCard = ({
 	shown: GitlabFields;
 	/** Why they can't change now, such as the device being offline. */
 	why: string | null;
-	note: Note | null;
-	onSave: (gitlab: GitlabFields) => void;
+	saver: PartSave<"gitlab">;
 }) => {
 	useI18n();
 	const off = why !== null;
-	const save = (change: Partial<GitlabFields>) => onSave({ ...shown, ...change });
+	const save = <Key extends keyof GitlabFields>(key: Key, value: GitlabFields[Key]) =>
+		saver.save({ ...shown, [key]: value }, key);
 	const wait = minutes(1, GITLAB_LIMITS.minutes);
 	return (
 		<Section
@@ -88,84 +87,100 @@ export const GitlabReadsCard = ({
 			<p className="selectable px-4 pb-2.5 text-xs text-muted-foreground">
 				{why ?? WORDS.groupHint}
 			</p>
-			<Row title={WORDS.list} sub={WORDS.listHint}>
-				<StatusNote note={note} />
+			<Row title={WORDS.list} sub={WORDS.listHint} note={saver.noteFor("list_minutes")}>
 				<PresetPick
 					label={WORDS.list}
 					value={shown.list_minutes}
 					options={listOptions(shown.list_minutes)}
 					custom={wait}
-					onPick={(value) => save({ list_minutes: value })}
+					onPick={(value) => save("list_minutes", value)}
 					disabled={off}
 				/>
 			</Row>
-			<Row title={WORDS.active} sub={WORDS.activeHint}>
+			<Row title={WORDS.active} sub={WORDS.activeHint} note={saver.noteFor("active_minutes")}>
 				<PresetPick
 					label={WORDS.active}
 					value={shown.active_minutes}
 					options={activeOptions(shown.active_minutes)}
 					custom={wait}
-					onPick={(value) => save({ active_minutes: value })}
+					onPick={(value) => save("active_minutes", value)}
 					disabled={off}
 				/>
 			</Row>
-			<Row title={WORDS.quiet} sub={WORDS.quietHint}>
+			<Row title={WORDS.quiet} sub={WORDS.quietHint} note={saver.noteFor("quiet_minutes")}>
 				<PresetPick
 					label={WORDS.quiet}
 					value={shown.quiet_minutes}
 					options={quietOptions(shown.quiet_minutes)}
 					custom={wait}
-					onPick={(value) => save({ quiet_minutes: value })}
+					onPick={(value) => save("quiet_minutes", value)}
 					disabled={off}
 				/>
 			</Row>
-			<Row title={WORDS.reserveHour} sub={WORDS.reserveHourHint}>
+			<Row
+				title={WORDS.reserveHour}
+				sub={WORDS.reserveHourHint}
+				note={saver.noteFor("reserve_hour")}
+			>
 				<PresetPick
 					label={WORDS.reserveHour}
 					value={shown.reserve_hour}
 					options={reserveHourOptions(shown.reserve_hour)}
 					custom={requests(GITLAB_LIMITS.reserveHour)}
-					onPick={(value) => save({ reserve_hour: value })}
+					onPick={(value) => save("reserve_hour", value)}
 					disabled={off}
 				/>
 			</Row>
-			<Row title={WORDS.reserveMinute} sub={WORDS.reserveMinuteHint}>
+			<Row
+				title={WORDS.reserveMinute}
+				sub={WORDS.reserveMinuteHint}
+				note={saver.noteFor("reserve_minute")}
+			>
 				<PresetPick
 					label={WORDS.reserveMinute}
 					value={shown.reserve_minute}
 					options={reserveMinuteOptions(shown.reserve_minute)}
 					custom={requests(GITLAB_LIMITS.reserveMinute)}
-					onPick={(value) => save({ reserve_minute: value })}
+					onPick={(value) => save("reserve_minute", value)}
 					disabled={off}
 				/>
 			</Row>
 			{events ? (
 				<>
-					<Row title={WORDS.events} sub={WORDS.eventsHint}>
+					<Row
+						title={WORDS.events}
+						sub={WORDS.eventsHint}
+						note={saver.noteFor("events_minutes")}
+					>
 						<PresetPick
 							label={WORDS.events}
 							value={shown.events_minutes}
 							options={eventsOptions(shown.events_minutes)}
 							custom={wait}
-							onPick={(value) => save({ events_minutes: value })}
+							onPick={(value) => save("events_minutes", value)}
 							disabled={off}
 						/>
 					</Row>
-					<Row title={WORDS.backstop} sub={WORDS.backstopHint}>
+					<Row
+						title={WORDS.backstop}
+						sub={WORDS.backstopHint}
+						note={saver.noteFor("backstop_minutes")}
+					>
 						<PresetPick
 							label={WORDS.backstop}
 							value={shown.backstop_minutes}
 							options={backstopOptions(shown.backstop_minutes)}
 							custom={wait}
-							onPick={(value) => save({ backstop_minutes: value })}
+							onPick={(value) => save("backstop_minutes", value)}
 							disabled={off}
 						/>
 					</Row>
 				</>
 			) : null}
 			<ResetRow
+				note={saver.noteFor()}
 				disabled={off || isDefaultGitlabSettings(shown)}
-				onReset={() => onSave(DEFAULT_GITLAB_SETTINGS)}
+				onReset={() => saver.save(DEFAULT_GITLAB_SETTINGS)}
 			/>
 		</Section>
 	);

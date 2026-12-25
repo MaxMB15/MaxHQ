@@ -9,7 +9,7 @@
 
 import type { ReactNode } from "react";
 
-import { useView } from "@/app/services";
+import { useSteadyView } from "@/app/services";
 import { useAgentChanges } from "@/changes/state";
 import { Switch } from "@/components/ui/switch";
 import { useBranches, usePulls } from "@/pulls/queries";
@@ -50,7 +50,7 @@ const Branches = ({
 	onPick: (patch: Partial<Choices>) => void;
 }) => {
 	useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const project = workspace?.project ?? null;
 	const pulls = usePulls(project ?? undefined, "open");
 	const repo = useBranches(project ?? undefined);
@@ -104,8 +104,8 @@ export const WorktreeFields = ({
 	onPick: (patch: Partial<Choices>) => void;
 }) => {
 	useI18n();
-	const view = useView((s) => s.view);
-	const on = look.kind === "ready" && choices.worktree;
+	const view = useSteadyView();
+	const on = look.kind === "ready" && choices.worktree === true;
 	const agent = workspace ? changesAgent(view, workspace.id) : null;
 	const fields = (bases: readonly string[]) => (
 		<Branches at={at} workspace={workspace} choices={choices} bases={bases} onPick={onPick} />

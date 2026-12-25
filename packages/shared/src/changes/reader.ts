@@ -45,6 +45,9 @@ export type HeldPatch = {
 	readonly missing: NoPatch | null;
 };
 
+/** The most characters of patches the reader keeps while find reads them all. */
+export const MAX_HELD_CHARS = 64_000_000;
+
 /** What the last read found. `too_old` is a device whose maxd can't read changes. */
 export type ChangesShown =
 	| { readonly kind: "files"; readonly changes: Changes }
@@ -96,6 +99,8 @@ export type ChangesReader = {
 	readonly agree: () => void;
 	/** The files whose patches the view needs, the nearest first. */
 	readonly want: (paths: readonly string[]) => void;
+	/** Reads every file's patch while it's on, after the ones the view needs, for find. */
+	readonly wantAll: (on: boolean) => void;
 	/** Folds a file, or unfolds it. */
 	readonly fold: (path: string, folded: boolean) => void;
 	/** Stops, and drops any answer still to come. */
@@ -103,13 +108,16 @@ export type ChangesReader = {
 };
 
 /** Whether two comparisons are the same. */
-export const sameOf = (a: ChangesOf | null, b: ChangesOf | null): boolean =>
-	a === b ||
-	(a !== null &&
-		b !== null &&
-		(a.kind === "uncommitted"
-			? b.kind === "uncommitted"
-			: b.kind === "branch" && a.base === b.base));
+export const sameOf = (a: ChangesOf | null, b: ChangesOf | null): boolean => {
+	if (a === b) return true;
+	if (a === null || b === null) return false;
+	switch (a.kind) {
+		case "uncommitted":
+			return b.kind === "uncommitted";
+		case "branch":
+			return b.kind === "branch" && a.base === b.base;
+	}
+};
 
 /** Whether `held` is still the patch of `file` compared with `against`. */
 export const isCurrent = (
@@ -186,6 +194,15 @@ const kept = (
 	return left.length === patches.size ? patches : new Map(left);
 };
 
+/** How many characters of patches are held. */
+export const heldChars = (patches: ReadonlyMap<string, HeldPatch>): number => {
+	let chars = 0;
+	for (const { patch } of patches.values()) chars += patch?.length ?? 0;
+	return chars;
+};
+
+const pathsOf = (changes: Changes): string[] => changes.files.map((file) => file.path);
+
 const messageOf = (error: unknown): string =>
 	error instanceof Error ? error.message : String(error);
 
@@ -216,7 +233,12 @@ export const openChanges = (
 	let again = false;
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	let wanted: readonly string[] = [];
+	let everything = false;
 	let readingPatches = false;
+
+	// The patches to keep for these changes: find needs them all while it's open.
+	const keep = (patches: ReadonlyMap<string, HeldPatch>, changes: Changes) =>
+		kept(patches, changes, everything ? pathsOf(changes) : wanted);
 
 	const stopTimer = () => {
 		if (timer !== null) clearTimeout(timer);
@@ -262,7 +284,7 @@ export const openChanges = (
 			...ok,
 			shown: { kind: "files", changes },
 			...(of.kind === "uncommitted" ? { uncommitted: changes.files_total } : {}),
-			patches: other ? new Map() : kept(patches, changes, wanted),
+			patches: other ? new Map() : keep(patches, changes),
 		};
 	};
 
@@ -271,7 +293,9 @@ export const openChanges = (
 		if (closed || readingPatches || patchError !== null) return;
 		if (shown?.kind !== "files" || !sameOf(of, shownOf)) return;
 		const { changes } = shown;
-		const files = patchesToAsk(changes, patches, wanted);
+		let files = patchesToAsk(changes, patches, wanted);
+		if (files.length === 0 && everything && heldChars(patches) < MAX_HELD_CHARS)
+			files = patchesToAsk(changes, patches, pathsOf(changes));
 		if (files.length === 0) return;
 		readingPatches = true;
 		const paths = files.map(({ path, from }): ChangedPath => ({ path, from }));
@@ -306,7 +330,7 @@ export const openChanges = (
 				}
 				const { shown } = store.getState();
 				const listed = shown?.kind === "files" ? shown.changes : changes;
-				done({ patches: kept(next, listed, wanted) });
+				done({ patches: keep(next, listed) });
 			},
 			(error: unknown) => done({ patchError: messageOf(error) })
 		);
@@ -343,6 +367,10 @@ export const openChanges = (
 		},
 		want: (paths) => {
 			wanted = paths;
+			pump();
+		},
+		wantAll: (on) => {
+			everything = on;
 			pump();
 		},
 		fold: (path, fold) => {

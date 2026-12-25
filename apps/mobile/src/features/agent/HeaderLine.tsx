@@ -17,7 +17,7 @@ import type { ActivityLook } from "@maxhq/shared/status/activity";
 import { formatContext } from "@maxhq/shared/status/format";
 import { contextShare } from "@maxhq/shared/status/sub-agents";
 
-import { useView } from "../../services";
+import { useView, useViewKept } from "../../services";
 import { color, radius, size, tint } from "../../theme";
 import { ActivityDot } from "../../ui/Dot";
 import { ChevronRight, RefreshCw } from "../../ui/glyphs";
@@ -25,13 +25,22 @@ import { ChevronRight, RefreshCw } from "../../ui/glyphs";
 // The title above counts as part of the line, so the target reaches 44 points.
 const SLOP = { top: 22, bottom: 8 };
 
+type Context = Agent["context"];
+
+const contextText = (context: Context): string | null =>
+	context ? formatContext(context.used_tokens, context.window_tokens) : null;
+
+// The tokens change several times a second while the agent streams, so the
+// line draws again only once their words, such as "118k of 200k", do.
+const sameText = (a: Context, b: Context): boolean => contextText(a) === contextText(b);
+
 export const PlaceLine = ({
 	agent,
 	look,
 	place,
 	onPress,
 }: {
-	agent: Agent;
+	agent: AgentId;
 	look: ActivityLook;
 	/** Its activity, vendor, device and project, as one line. */
 	place: string;
@@ -39,17 +48,14 @@ export const PlaceLine = ({
 }) => {
 	const { t } = useI18n();
 
-	const share = contextShare(agent.context);
-	const context =
-		agent.context && share !== null
-			? t("Context window, {{text}} used", {
-					text: formatContext(agent.context.used_tokens, agent.context.window_tokens),
-				})
-			: null;
+	const context = useViewKept((view) => view.tables.agent.get(agent)?.context ?? null, sameText);
+	const share = contextShare(context);
+	const used =
+		share !== null ? t("Context window, {{text}} used", { text: contextText(context) }) : null;
 	return (
 		<Pressable
 			accessibilityRole="button"
-			accessibilityLabel={context ? `${place}. ${context}` : place}
+			accessibilityLabel={used ? `${place}. ${used}` : place}
 			accessibilityHint={t("Opens the agent's details")}
 			hitSlop={SLOP}
 			onPress={onPress}

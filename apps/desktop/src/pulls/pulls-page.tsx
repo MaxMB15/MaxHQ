@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// A project's Pulls page: the open and closed PRs on two tabs, sorted by merge
-// readiness unless you pick another sort. Each row opens its PR in the viewer
+// A project's Pulls page: the open and closed PRs on two tabs, in columns
+// that line up, sorted by merge readiness unless you pick another sort. Each row opens its PR in the viewer
 // beside the page, and each agent linked to it opens that agent. A project
 // on GitLab has merge requests, and the page says so in GitLab's words.
 
@@ -14,11 +14,10 @@ import { ArrowLeft, ArrowUpDown, Check } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { openAgent } from "@/app/open-agent";
-import { useServices, useUi, useView } from "@/app/services";
+import { useServices, useSteadyView, useUi, useView } from "@/app/services";
 import { MENU_ITEM, MENU_POPUP } from "@/composer";
 import { cn } from "@/lib/utils";
 import { SECONDARY } from "@/settings/controls";
-import { Badge } from "@/tasks/activity";
 import type { ProjectId, PullListState, PullSummary } from "@maxhq/shared/bindings";
 import { projectForge } from "@maxhq/shared/forge/sign-ins";
 import { forgeTerms } from "@maxhq/shared/forge/terms";
@@ -27,8 +26,9 @@ import { pullDevice, pullsDevice } from "@maxhq/shared/pulls/devices";
 import { agentsWithPull, samePull } from "@maxhq/shared/pulls/links";
 import { type PullSort, SORT_OPTIONS, sortPulls } from "@maxhq/shared/pulls/list";
 import { formatAgoShort } from "@maxhq/shared/status/format";
+import { shownPullOf } from "@maxhq/shared/ui/store";
 
-import { ChecksMark, PullSize, ReviewMark, UnknownChecksBanner } from "./look";
+import { ChecksMark, PullSize, PullStateBadge, ReviewMark, UnknownChecksBanner } from "./look";
 import { usePulls } from "./queries";
 
 const TAB =
@@ -49,64 +49,77 @@ const Line = ({ children, error }: { children: string; error?: boolean }) => {
 	);
 };
 
+// Each row lays its cells on the list's own columns, so checks, reviews and
+// sizes line up whatever a title or an agent's name takes. A narrow list
+// leaves the sizes out and puts the agents under the title.
+const COLUMNS =
+	"grid grid-cols-[auto_minmax(0,1fr)_repeat(6,auto)] @max-[36rem]:grid-cols-[auto_minmax(0,1fr)_repeat(4,auto)]";
+
 const PullRow = ({ row, project }: { row: PullSummary; project: ProjectId }) => {
 	const { t } = useI18n();
 
 	const services = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(60_000);
 	const openPull = useUi((s) => s.openPull);
-	const shown = useUi((s) => s.shownPull);
+	const shown = useUi(shownPullOf);
 	const agents = useMemo(() => agentsWithPull(view, row.key), [view, row.key]);
 	const device = pullDevice(view, row, project, now);
 	const { pull } = row;
 	return (
-		<li className="flex items-center gap-2 border-t border-sidebar-border first:border-t-0">
+		<li className="col-span-full grid grid-cols-subgrid items-center border-t border-sidebar-border first:border-t-0">
 			<button
 				type="button"
 				disabled={!device}
 				onClick={() => device && openPull({ key: row.key, device })}
 				aria-current={shown && samePull(shown.key, row.key) ? "true" : undefined}
-				className="flex min-w-0 flex-1 flex-col gap-1 rounded-md px-2 py-2 text-left hover:bg-secondary aria-current:bg-selected"
+				className="col-[1/-2] grid grid-cols-subgrid items-center rounded-md py-2 text-left @max-[36rem]:col-[1/-1] hover:bg-secondary aria-current:bg-selected"
 			>
-				<span className="flex min-w-0 items-center gap-2">
-					<span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
-						{row.key.forge === "gitlab" ? "!" : "#"}
-						{formatNumber(row.key.number, { useGrouping: false })}
-					</span>
-					<span className="min-w-0 truncate text-[13px] text-foreground-strong">
+				<span className="pl-2 text-right font-mono text-xs text-muted-foreground tabular-nums">
+					{row.key.forge === "gitlab" ? "!" : "#"}
+					{formatNumber(row.key.number, { useGrouping: false })}
+				</span>
+				<span className="flex min-w-0 flex-col gap-0.5 pl-2.5">
+					<span className="truncate text-[13px] text-foreground-strong">
 						{pull.title}
 					</span>
-					{pull.draft ? <Badge tone="plain">{t("Draft")}</Badge> : null}
-					<span className="ml-auto flex shrink-0 items-center gap-2">
-						<ChecksMark state={pull.checks} />
-						<ReviewMark state={pull.review} />
-						<PullSize pull={pull} />
-						<span
-							title={t("Last changed")}
-							className="w-7 text-right text-[11px] text-muted-foreground tabular-nums"
-						>
-							{formatAgoShort(pull.updated_at, now)}
-						</span>
+					<span className="truncate text-[11.5px] text-muted-foreground">
+						{pull.author}
 					</span>
 				</span>
-				<span className="truncate text-[11.5px] text-muted-foreground">{pull.author}</span>
-			</button>
-			{agents.length > 0 ? (
-				<span className="flex max-w-[40%] shrink-0 flex-wrap justify-end gap-1 pr-2">
-					{agents.map((agent) => (
-						<button
-							key={agent.id}
-							type="button"
-							title={t("Open this agent")}
-							onClick={() => openAgent(services, agent.id)}
-							className="max-w-[180px] truncate rounded-[5px] bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground hover:bg-accent hover:text-foreground"
-						>
-							{agent.title}
-						</button>
-					))}
+				{/* A closed one says whether it was merged. Open is what the tab says. */}
+				<span className="pl-3">
+					{pull.draft || pull.state !== "open" ? <PullStateBadge pull={pull} /> : null}
 				</span>
-			) : null}
+				<span className="flex pl-3">
+					<ChecksMark state={pull.checks} />
+				</span>
+				<span className="flex pl-2">
+					<ReviewMark state={pull.review} />
+				</span>
+				<span className="pl-3 text-right @max-[36rem]:hidden">
+					<PullSize pull={pull} />
+				</span>
+				<span
+					title={t("Last changed")}
+					className="pl-3 pr-2 text-right text-[11px] text-muted-foreground tabular-nums"
+				>
+					{formatAgoShort(pull.updated_at, now)}
+				</span>
+			</button>
+			<span className="flex max-w-[220px] flex-col items-start gap-1 @max-[52rem]:max-w-[120px] @max-[36rem]:col-[2/-1] @max-[36rem]:max-w-none @max-[36rem]:flex-row @max-[36rem]:pb-2 @max-[36rem]:empty:hidden">
+				{agents.map((agent) => (
+					<button
+						key={agent.id}
+						type="button"
+						title={agent.title}
+						onClick={() => openAgent(services, agent.id)}
+						className="ml-2 max-w-[calc(100%-8px)] truncate rounded-[5px] bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground hover:bg-accent hover:text-foreground"
+					>
+						{agent.title}
+					</button>
+				))}
+			</span>
 		</li>
 	);
 };
@@ -123,7 +136,7 @@ const PullList = ({
 	const { t } = useI18n();
 
 	const list = usePulls(project, state);
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(60_000);
 	const record = view.tables.project.get(project);
 	const gitlab = record ? projectForge(view, record) === "gitlab" : false;
@@ -145,9 +158,13 @@ const PullList = ({
 	if (rows.length === 0)
 		return (
 			<Line>
-				{gitlab
-					? t("No {{state}} merge requests", { state })
-					: t("No {{state}} pull requests", { state })}
+				{state === "open"
+					? gitlab
+						? t("No open merge requests")
+						: t("No open pull requests")
+					: gitlab
+						? t("No closed merge requests")
+						: t("No closed pull requests")}
 			</Line>
 		);
 	// Only GitHub's App leaves checks unread for want of a permission.
@@ -156,7 +173,7 @@ const PullList = ({
 	);
 	const listed = { value1: state === "open" ? t("Open") : t("Closed") };
 	return (
-		<div className="flex flex-col gap-3">
+		<div className="@container flex flex-col gap-3">
 			{unknown ? (
 				<UnknownChecksBanner
 					repo={unknown.key.repo}
@@ -169,6 +186,7 @@ const PullList = ({
 						? t("{{value1}} merge requests", listed)
 						: t("{{value1}} pull requests", listed)
 				}
+				className={COLUMNS}
 			>
 				{rows.map((row) => (
 					<PullRow

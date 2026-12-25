@@ -21,7 +21,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 
-import { type Services, useServices, useView } from "@/app/services";
+import { type Services, useServices, useSteadyView, useView } from "@/app/services";
 import { requestConfirm } from "@/components/confirm";
 import { cn } from "@/lib/utils";
 import { Empty } from "@/main-area/empty";
@@ -71,7 +71,7 @@ const HistoryList = ({
 }) => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(30_000);
 	return (
 		<aside
@@ -400,7 +400,7 @@ export const NotePaneFor = ({
 }) => {
 	useI18n();
 
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const reach = useMemo(() => notesReach(view, project), [view, project]);
 	if (reach.device === null) {
 		return (

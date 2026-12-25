@@ -107,7 +107,7 @@ export const WorktreeFields = ({
 }) => {
 	const { t } = useI18n();
 	const view = useView((s) => s.view);
-	const on = look.kind === "ready" && choices.worktree;
+	const on = look.kind === "ready" && choices.worktree === true;
 	const agent = workspace ? changesAgent(view, workspace.id) : null;
 	const fields = (bases: readonly string[]) => (
 		<Branches at={at} workspace={workspace} choices={choices} bases={bases} onPick={onPick} />

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { promptPrefs, setPromptPrefs } from "@/app/prompt-prefs";
@@ -29,7 +29,10 @@ afterEach(() => {
 
 const DONE: ActionResult = { status: "ok", data: { status: "done" } };
 
-/** The mock source, with every device's maxd speaking `protocol` when given. */
+/**
+ * The mock source, with every device's maxd speaking `protocol` when given.
+ * A field stands before the card, as the composer does behind Settings.
+ */
 const show = (protocol?: number) => {
 	const base = mockSource({ now: () => NOW, tick: false });
 	const setDeviceSettings = vi.fn<DataSource["setDeviceSettings"]>(async () => DONE);
@@ -48,6 +51,7 @@ const show = (protocol?: number) => {
 	render(
 		<ServicesProvider source={source}>
 			<FixedNow value={NOW}>
+				<input aria-label="Behind" />
 				<PromptsSettings />
 			</FixedNow>
 		</ServicesProvider>
@@ -61,6 +65,16 @@ const choose = async (combobox: HTMLElement, text: string) => {
 	if (!found) throw new Error(`No option "${text}"`);
 	fireEvent.pointerDown(found, { pointerType: "mouse" });
 	fireEvent.click(found);
+};
+
+/** Lets a closed list give the focus back, which it does a moment later. */
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+/** Types into whatever has the focus, as a keyboard does, and presses Enter. */
+const type = (text: string) => {
+	const at = document.activeElement as HTMLInputElement;
+	fireEvent.change(at, { target: { value: text } });
+	fireEvent.keyDown(at, { key: "Enter" });
 };
 
 const part = (name: string) => screen.getByRole("region", { name });
@@ -121,6 +135,34 @@ describe("the Prompts card", () => {
 		fireEvent.click(within(later).getByRole("button", { name: /^Add/ }));
 		fireEvent.click(await screen.findByRole("menuitem", { name: "30 minutes" }));
 		expect(promptPrefs().laterMinutes).toEqual([30, 60, 180]);
+	});
+
+	it("gives Custom… the keyboard, not the field used before the list opened", async () => {
+		show();
+		const behind = screen.getByRole<HTMLInputElement>("textbox", { name: "Behind" });
+		behind.focus();
+		const needs = part("Needs you");
+		const pulse = within(needs).getByRole("combobox", { name: /^Pulse a new action for,/ });
+		await choose(pulse, "Custom…");
+		await settle();
+		expect(
+			within(needs).getByRole("textbox", { name: "Pulse a new action for" })
+		).toHaveFocus();
+		type("45");
+		expect(promptPrefs().pulseMinutes).toBe(45);
+		expect(
+			within(needs).getByRole("combobox", { name: "Pulse a new action for, 45 minutes" })
+		).toHaveFocus();
+
+		behind.focus();
+		const later = within(needs).getByRole("group", { name: "Later offers" });
+		fireEvent.click(within(later).getByRole("button", { name: /^Add/ }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Custom…" }));
+		await settle();
+		expect(within(later).getByRole("textbox", { name: "Later offers" })).toHaveFocus();
+		type("25");
+		expect(promptPrefs().laterMinutes).toContain(25);
+		expect(behind).toHaveValue("");
 	});
 
 	it("saves a device's action timing with its other settings, and resets it", async () => {

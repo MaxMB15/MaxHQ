@@ -73,6 +73,7 @@ const Card = ({ item }: { item: FeedCard }) => {
 			changes={changes}
 			dismiss={readOnly ? undefined : { blocked }}
 			lasting={lasting}
+			readOnly={readOnly}
 		/>
 	);
 };

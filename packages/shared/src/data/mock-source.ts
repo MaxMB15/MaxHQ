@@ -68,7 +68,7 @@ import {
 } from "./mock-limits";
 import { mockMaking } from "./mock-making";
 import { mockProcesses } from "./mock-processes";
-import { mockPulls } from "./mock-pulls";
+import { MOCK_GITHUB_LOGIN, mockGithubUser, mockPulls, SIGNED_IN } from "./mock-pulls";
 import { MOCK_TEST_HOST_SETTINGS, mockTestHosts } from "./mock-test-hosts";
 import { isSkillScenario, mockSkills, SKILL_SCENARIOS } from "./mock-skills";
 import { mockStarted } from "./mock-started";
@@ -480,19 +480,12 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		},
 		repoOf: (agent) => repoOf(agent),
 		login: () => {
-			for (const e of base) {
+			for (const e of current.values()) {
 				if (e.entity === "credential" && e.kind.type === "github_user") return e.kind.login;
 			}
 			return null;
 		},
-		signedIn: (device, login) =>
-			hold({
-				id: `cred-github-user-${device}`,
-				device,
-				kind: { type: "github_user", login },
-				stored_at: now(),
-				problem: null,
-			}),
+		signedIn: (device, login) => hold(mockGithubUser(device, login, now())),
 		gitlab: {
 			signedIn: (device, kind) =>
 				hold({
@@ -541,7 +534,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 	let scenarioAt = now();
 	// The sample skills, whose scenarios touch only them.
 	const skills = mockSkills({ now, scenario: () => scenario, changed: () => commit() });
-	const scenarios = [...SCENARIOS, ...SKILL_SCENARIOS];
+	const scenarios = [...SCENARIOS, SIGNED_IN, ...SKILL_SCENARIOS];
 	const retrying = new Map<LinkId, LinkState>();
 	// The agents whose inbox changes wait for a link that's down, the way
 	// the app's outbox keeps them until the device takes them.
@@ -594,8 +587,15 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 	let setups: MockSetups | null = null;
 
 	const build = (): Map<string, Entity> => {
-		const fleet = isSkillScenario(scenario) ? "connected" : scenario;
-		const entities = [...base, ...skills.entities(scenario)];
+		const fleet =
+			scenario === SIGNED_IN.id || isSkillScenario(scenario) ? "connected" : scenario;
+		const entities = [
+			...base,
+			...skills.entities(scenario),
+			...(scenario === SIGNED_IN.id
+				? [mockGithubUser(MAC, MOCK_GITHUB_LOGIN, scenarioAt)]
+				: []),
+		];
 		const view = applyScenario(entities, fleet, scenarioAt).map((e): Entity => {
 			if (e.entity !== "device_link") return e;
 			const state = retrying.get(e.id) ?? e.state;

@@ -3,10 +3,12 @@
 
 // Which of the sidebar's shelves are open, kept on this Mac so the next
 // launch opens the ones you left open. Like the sidebar's settings, they
-// live in localStorage, which can throw or hold anything, so every read
-// checks what it got and falls back to every shelf closed.
+// live in localStorage, which can hold anything, so every read checks what
+// it got and falls back to every shelf closed.
 
 import type { Services } from "@/app/services";
+import { storageAt } from "@/lib/window-storage";
+import { storedValue } from "@maxhq/shared/lib/kept-pref";
 import type { Shelf } from "@maxhq/shared/ui/store";
 
 /** The storage key. */
@@ -38,25 +40,16 @@ export const readShelves = (raw: string | null): ReadonlySet<Shelf> => {
 	return new Set(SHELVES.filter((shelf) => open.includes(shelf)));
 };
 
-/** The shelves saved open on this Mac, or none. */
-export const loadShelves = (): ReadonlySet<Shelf> => {
-	try {
-		return readShelves(localStorage.getItem(SHELVES_KEY));
-	} catch {
-		return CLOSED;
-	}
-};
+const kept = storedValue<ReadonlySet<Shelf>>({
+	storage: storageAt(SHELVES_KEY),
+	read: readShelves,
+	write: (open) =>
+		JSON.stringify({ version: VERSION, open: SHELVES.filter((shelf) => open.has(shelf)) }),
+	what: () => "which shelves are open",
+});
 
-const saveShelves = (open: ReadonlySet<Shelf>): void => {
-	try {
-		localStorage.setItem(
-			SHELVES_KEY,
-			JSON.stringify({ version: VERSION, open: SHELVES.filter((shelf) => open.has(shelf)) })
-		);
-	} catch (error) {
-		console.warn("Couldn't save which shelves are open", error);
-	}
-};
+/** The shelves saved open on this Mac, or none. */
+export const loadShelves = kept.load;
 
 /**
  * Saves each shelf you open or close, and takes up the ones another window
@@ -64,14 +57,11 @@ const saveShelves = (open: ReadonlySet<Shelf>): void => {
  */
 export const watchShelves = (services: Services): (() => void) => {
 	const stopSaving = services.ui.subscribe((state, before) => {
-		if (state.openShelves !== before.openShelves) saveShelves(state.openShelves);
+		if (state.openShelves !== before.openShelves) kept.save(state.openShelves);
 	});
-	const onStorage = (e: StorageEvent) => {
-		if (e.key === SHELVES_KEY) services.ui.setState({ openShelves: readShelves(e.newValue) });
-	};
-	window.addEventListener("storage", onStorage);
+	const unfollow = kept.follow((openShelves) => services.ui.setState({ openShelves }));
 	return () => {
 		stopSaving();
-		window.removeEventListener("storage", onStorage);
+		unfollow();
 	};
 };

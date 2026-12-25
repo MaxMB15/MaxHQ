@@ -5,34 +5,25 @@
 // 0 for never. It's about this phone's memory, so it stays in a file in
 // the app's documents, as the composer's pick does.
 
-import { File, Paths } from "expo-file-system";
-import { createStore, useStore } from "zustand";
+import { useStore } from "zustand";
 
+import { keptPref } from "@maxhq/shared/lib/kept-pref";
 import { lingerMs, lingerOf } from "@maxhq/shared/settings/linger";
 
-const kept = () => new File(Paths.document, "hidden-linger.txt");
+import { documentStorage } from "../../platform/storage";
 
-const load = (): number => {
-	try {
-		const file = kept();
-		return lingerOf(file.exists ? file.textSync() : null);
-	} catch {
-		return lingerOf(null);
-	}
-};
+const pref = keptPref<{ readonly minutes: number }>({
+	storage: documentStorage("hidden-linger.txt"),
+	read: (text) => ({ minutes: lingerOf(text) }),
+	write: ({ minutes }) => String(minutes),
+	what: () => "the hidden conversations setting",
+});
 
 /** This phone's pick. */
-export const lingerPref = createStore<{ readonly minutes: number }>(() => ({ minutes: load() }));
+export const lingerPref = pref.store;
 
 /** Keeps the pick. */
-export const keepLinger = (minutes: number) => {
-	lingerPref.setState({ minutes });
-	try {
-		kept().write(String(minutes));
-	} catch {
-		// Kept for this run only; the next launch waits the default again.
-	}
-};
+export const keepLinger = (minutes: number) => pref.set({ minutes });
 
 /** How long a hidden screen keeps its feed, or null for good. */
 export const useLingerMs = (): number | null => lingerMs(useStore(lingerPref, (s) => s.minutes));

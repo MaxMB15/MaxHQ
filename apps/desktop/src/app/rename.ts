@@ -7,21 +7,11 @@
 import { useStore } from "zustand";
 
 import type { Agent } from "@maxhq/shared/bindings";
-import { createRenames, type Renames, shownTitle } from "@maxhq/shared/ui/rename-agent";
+import { renamesOf, shownTitle } from "@maxhq/shared/ui/rename-agent";
 
-import { type Services, useServices } from "./services";
+import { useServices } from "./services";
 
-const byServices = new WeakMap<Services, Renames>();
-
-/** The renames for one window. */
-export const renamesOf = (services: Services): Renames => {
-	let renames = byServices.get(services);
-	if (!renames) {
-		renames = createRenames(services.source, services.view);
-		byServices.set(services, renames);
-	}
-	return renames;
-};
+export { renamesOf };
 
 /** The agent's title, or the name you just gave it while maxd stores it. */
 export const useShownTitle = (agent: Agent): string =>

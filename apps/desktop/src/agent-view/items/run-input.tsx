@@ -37,8 +37,9 @@ import {
 import type { AgentId } from "@maxhq/shared/bindings";
 import { t, useI18n } from "@maxhq/shared/i18n";
 
-import { holdsCommand, keyHint, SHORTCUTS } from "@/layout/shortcuts";
+import { keyHint, matches, SHORTCUTS } from "@/layout/shortcuts";
 import { onMac } from "@/native/platform";
+import { focusNowhere } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 
 import { focusComposer } from "../pane-focus";
@@ -131,7 +132,7 @@ export const pickerKey = (key: Key, appCursor: boolean): string | null => {
 
 /** Whether a key is ⌘., which gives held keys back while a card has them. */
 export const isGiveBack = (key: Key & Pick<KeyboardEvent, "code">): boolean =>
-	holdsCommand(key) && !key.shiftKey && !key.altKey && key.code === SHORTCUTS.stop.code;
+	matches(key, SHORTCUTS.stop);
 
 /** Whether an element is one you type in. */
 const typesText = (at: HTMLElement): boolean =>
@@ -149,12 +150,6 @@ export const focusFree = (agent: AgentId): boolean => {
 	if (!typesText(at)) return true;
 	const pane = at.closest<HTMLElement>("[data-agent-pane]");
 	return pane?.dataset.agentPane === agent && at.closest(".composer-editor") !== null;
-};
-
-/** Whether focus is nowhere, so the composer may take it. */
-const focusNowhere = (): boolean => {
-	const at = document.activeElement;
-	return at === null || at === document.body;
 };
 
 /** What a card does with the keys it holds for a program. */

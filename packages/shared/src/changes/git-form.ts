@@ -5,12 +5,12 @@
 // commit with its ticked files, and the pull or merge request. Each gives
 // the steps its button starts, so every client runs the same commands.
 
-import type { AgentId, ChangedFile, Changes } from "../bindings";
+import type { AgentId, ChangedFile, Changes, Forge } from "../bindings";
 import { formatNumber, t } from "../i18n";
 import { cleanMessage, commitCommand, pushCommand } from "./git-commands";
 import { type GitRunner, pushPlan, type PushPlan } from "./git-state";
 import type { GitDraft, GitStep, PullDraft } from "./git-work";
-import { type PullOffer, startingText } from "./pull-offer";
+import { type PullOffer, type SignInBlock, startingText } from "./pull-offer";
 
 /** The agent that runs the commands, and its shell. */
 type Runner = Extract<GitRunner, { readonly shell: unknown }>;
@@ -65,6 +65,15 @@ export const stuckText = (step: LeftStep, runner: GitRunner): string | null =>
 			: step.kind === "push" && step.plan.kind === "behind"
 				? behindText(step.plan)
 				: null;
+
+/**
+ * What to ask the agent when MaxHQ can't run a command for it, in your own
+ * words and language, since it goes in your message.
+ */
+export const askText = (kind: "commit" | "push"): string =>
+	kind === "commit"
+		? t("Commit your changes with a message that says what they do.")
+		: t("Push this branch.");
 
 /** What a push sends and where it goes. */
 export const pushText = ({ target, commits }: ReadyPush): string =>
@@ -149,14 +158,25 @@ export const commitSteps = (
 	};
 };
 
+/** What a request's form needs to know besides the branch. */
+export type PullFacts = {
+	readonly runner: GitRunner;
+	/** Why your sign-in can't open it, or null when it can. */
+	readonly block: SignInBlock | null;
+	/** How many files aren't committed, or null while that isn't known. */
+	readonly uncommitted: number | null;
+};
+
 /** The form for a pull or merge request as it stands. */
 export type PullForm = {
 	readonly draft: PullDraft;
 	/** The branch it goes into. */
 	readonly base: string;
-	/** Why it can't open yet: a push has to go first, and can't. */
+	/** Why it can't open yet: your sign-in can't, or a push has to go first and can't. */
 	readonly stuck: string | null;
-	/** That files stay out of it, or null when none do as far as the list says. */
+	/** The forge you have to sign in to first, so its button does that, or null. */
+	readonly signIn: Forge | null;
+	/** That files stay out of it, or null when none do as far as that's known. */
 	readonly note: string | null;
 	readonly ready: boolean;
 };
@@ -166,7 +186,7 @@ export const pullForm = (
 	changes: Changes,
 	offer: NewPullOffer,
 	{ pull, made }: GitDraft,
-	runner: GitRunner
+	{ runner, block, uncommitted }: PullFacts
 ): PullForm => {
 	const branch = changes.branch ?? offer.head;
 	const draft: PullDraft =
@@ -179,18 +199,20 @@ export const pullForm = (
 					draft: false,
 				};
 	const plan = pushPlan(changes);
-	const stuck = !offer.pushes
+	const unpushable = !offer.pushes
 		? null
 		: runner.blocked !== undefined
 			? runner.blocked
 			: plan.kind === "behind"
 				? behindText(plan)
 				: null;
-	const loose = changes.base === null ? changes.files_total : 0;
+	const stuck = block?.why ?? unpushable;
+	const loose = uncommitted ?? 0;
 	return {
 		draft,
 		base: draft.base !== null && offer.bases.includes(draft.base) ? draft.base : offer.base,
 		stuck,
+		signIn: block?.signIn ?? null,
 		note:
 			loose > 0
 				? t("{{countText}} files aren't committed, so they won't be in it.", {

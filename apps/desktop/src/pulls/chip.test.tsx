@@ -10,7 +10,7 @@ import { mockSource } from "@/data/mock-source";
 import { MOCK_REPO } from "@maxhq/shared/data/mock-pulls";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import { NOW } from "@maxhq/shared/test/build";
-import { createUiStore } from "@maxhq/shared/ui/store";
+import { createUiStore, shownPullOf } from "@maxhq/shared/ui/store";
 
 const show = (agent: string) => {
 	const source = mockSource({ now: () => NOW, tick: false });
@@ -43,7 +43,7 @@ describe("PR chips", () => {
 		expect(chip).toHaveTextContent("#142");
 		expect(chip).toHaveAttribute("title", "Usage meter popover");
 		fireEvent.click(chip);
-		expect(ui.getState().shownPull).toEqual({
+		expect(shownPullOf(ui.getState())).toEqual({
 			key: { repo: MOCK_REPO, number: 142 },
 			device: expect.any(String),
 		});
@@ -63,9 +63,9 @@ describe("PR chips", () => {
 		fireEvent.pointerDown(chip);
 		strip.scrollLeft = 40;
 		fireEvent.click(chip);
-		expect(ui.getState().shownPull).toBeNull();
+		expect(shownPullOf(ui.getState())).toBeNull();
 		fireEvent.click(chip);
-		expect(ui.getState().shownPull).toEqual({
+		expect(shownPullOf(ui.getState())).toEqual({
 			key: { repo: MOCK_REPO, number: 145 },
 			device: expect.any(String),
 		});
@@ -115,7 +115,7 @@ describe("PR chips", () => {
 		fireEvent.click(more);
 		const menu = await screen.findByRole("menu");
 		fireEvent.click(within(menu).getByRole("menuitem", { name: /#145\s*Release 0\.3\.0/ }));
-		expect(ui.getState().shownPull).toEqual({
+		expect(shownPullOf(ui.getState())).toEqual({
 			key: { repo: MOCK_REPO, number: 145 },
 			device: expect.any(String),
 		});

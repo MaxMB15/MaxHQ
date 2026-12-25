@@ -2,13 +2,14 @@
 // Copyright (c) 2026 Max Boksem
 
 // Opening a pull or merge request from the Changes view: whether there's
-// one to open for the branch, what its form starts with, and what came of
-// it in words.
+// one to open for the branch, whether your sign-in can open it, what its
+// form starts with, and what came of it in words.
 
-import type { Agent, AgentId, Changes, OpenedPull, PullLink } from "../bindings";
+import type { Agent, AgentId, Changes, Forge, OpenedPull, PullLink, Timestamp } from "../bindings";
 import { agentRepoRef } from "../forge/sign-ins";
 import { type ForgeTerms, forgeTerms } from "../forge/terms";
 import { t } from "../i18n";
+import { pullSignIn, pullSignInReason } from "../pulls/devices";
 import { shownPulls } from "../pulls/links";
 import type { ViewState } from "../view/replica";
 import { cleanMessage } from "./git-commands";
@@ -22,6 +23,29 @@ export const MAX_PULL_BODY = 65_536;
 export const agentTerms = (view: ViewState, agent: AgentId): ForgeTerms | null => {
 	const forge = agentRepoRef(view, agent)?.forge;
 	return forge ? forgeTerms(forge) : null;
+};
+
+/** Why your sign-in can't open a request for now. */
+export type SignInBlock = {
+	readonly why: string;
+	/** The forge to sign in to, or null when a device has to come back. */
+	readonly signIn: Forge | null;
+};
+
+/**
+ * Why your sign-in can't open a request for the agent's work, or null when
+ * it can. It's asked before a push, which would go out for nothing.
+ */
+export const signInBlock = (
+	view: ViewState,
+	now: Timestamp,
+	agent: AgentId
+): SignInBlock | null => {
+	const repo = agentRepoRef(view, agent);
+	if (!repo) return null;
+	const signIn = pullSignIn(view, now, repo);
+	const why = pullSignInReason(repo, signIn, "open");
+	return why === null ? null : { why, signIn: signIn.state === "offline" ? null : repo.forge };
 };
 
 type Branch = Pick<

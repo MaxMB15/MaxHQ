@@ -36,6 +36,8 @@ import {
 	takeMark,
 } from "@maxhq/shared/terminal/marks";
 
+import { isYourKey } from "@/keys/bindings";
+import { matches, SHORTCUTS } from "@/layout/shortcuts";
 import { onMac } from "@/native/platform";
 
 import { readPalette, watchPalette } from "./palette";
@@ -75,7 +77,9 @@ export const monoFamily = (): string => {
  * the backquote, which shows and hides the drawer.
  */
 export const keyForApp = (e: KeyboardEvent): boolean => {
-	if (e.ctrlKey && !e.metaKey && e.code === "Backquote") return true;
+	if (matches(e, SHORTCUTS.terminal) || isYourKey(e)) return true;
+	// Control and Tab goes round your agents, with Shift too.
+	if (e.ctrlKey && !e.metaKey && !e.altKey && e.code === "Tab") return true;
 	const command = onMac() ? e.metaKey : e.ctrlKey && e.shiftKey;
 	if (!command) return false;
 	// Copy and paste reach the terminal's own handlers as events.

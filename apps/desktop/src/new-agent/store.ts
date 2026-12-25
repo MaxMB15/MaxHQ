@@ -1,21 +1,32 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Whether the window's new-agent form is open, and for which project. The
-// sidebar and the shortcut open it, and the form closes it.
+// Whether the window's new-agent form is open, and for which project, the
+// draft it left and what you picked last. The sidebar and the shortcut open
+// it, and the form closes it.
 
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 import { type Services, useServices } from "@/app/services";
+import { storageAt } from "@/lib/window-storage";
 import type { ProjectId } from "@maxhq/shared/bindings";
+import { perSource } from "@maxhq/shared/lib/per-source";
+import { lastStartsIn } from "@maxhq/shared/new-agent/last-starts";
+import { createFormDrafts, type FormDrafts } from "@maxhq/shared/new-agent/use-form";
+
+/** What you typed in a form you closed without starting, for the window's next one. */
+export const draftsOf = perSource<Services, FormDrafts>(createFormDrafts);
+
+/** What you picked the last time you started an agent, kept on this computer. */
+export const lastStarts = lastStartsIn(storageAt("maxhq.last-starts"));
 
 /** The form's state. */
 export type NewAgentState = {
 	readonly open: boolean;
 	/** The project it opened for, or null to start from the one you're looking at. */
 	readonly project: ProjectId | null;
-	/** Counts each opening, so the form starts fresh every time. */
+	/** Counts each opening, so the form reads the draft and the last starts every time. */
 	readonly opened: number;
 };
 

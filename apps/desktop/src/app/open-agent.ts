@@ -43,7 +43,7 @@ export const openAgent = (services: Services, id: AgentId, options?: OpenOptions
 	if (parent) {
 		// One change, so the panes never see the lead selected on the way.
 		const slideOut = slideOutOf(services.ui.getState(), parent);
-		services.ui.setState({ selectedAgent: id, slideOut, mode: "projects" });
+		services.ui.setState({ selectedAgent: id, slideOut, pullsOf: null, mode: "projects" });
 	} else {
 		// A lead with a run but no sub-agents has a slide-out too, which
 		// opens on the run, the tab with something in it.

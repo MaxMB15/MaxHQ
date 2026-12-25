@@ -16,6 +16,7 @@ import {
 	otherSend,
 	sendLabel,
 	sendMode,
+	stopsBeside,
 	stopsTurn,
 } from "./compose";
 
@@ -77,6 +78,20 @@ describe("stopsTurn", () => {
 	it("queues once you type, and has nothing to stop when idle", () => {
 		expect(stopsTurn({ state: "busy" }, true)).toBe(false);
 		expect(stopsTurn({ state: "idle" }, false)).toBe(false);
+	});
+});
+
+describe("stopsBeside", () => {
+	it("keeps a Stop once you type, while there's a turn to stop", () => {
+		expect(stopsBeside({ state: "busy" }, true)).toBe(true);
+		expect(stopsBeside({ state: "busy" }, false)).toBe(false);
+		expect(stopsBeside({ state: "idle" }, true)).toBe(false);
+	});
+
+	it("never leaves a running turn without one, nor shows two", () => {
+		for (const activity of [{ state: "busy" }, prompted] as const)
+			for (const filled of [true, false])
+				expect(stopsBeside(activity, filled)).not.toBe(stopsTurn(activity, filled));
 	});
 });
 

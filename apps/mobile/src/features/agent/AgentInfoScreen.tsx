@@ -33,7 +33,7 @@ import { accountName, VENDOR_NAME } from "@maxhq/shared/status/usage";
 import { deviceName, modelsOf, startedByLine } from "@maxhq/shared/view/select";
 
 import type { ScreenProps } from "../../navigation";
-import { useServices, useView } from "../../services";
+import { useServices, useSteadyView, useView } from "../../services";
 import { color, font, radius, size, TOUCH } from "../../theme";
 import { Button } from "../../ui/Button";
 import { Card, CardRow } from "../../ui/Card";
@@ -182,7 +182,7 @@ const Info = ({
 	const { t } = useI18n();
 
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(10_000);
 	const title = useShownTitle(agent);
 	const changes = useAgentChanges(agent.id);

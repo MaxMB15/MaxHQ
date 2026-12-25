@@ -13,7 +13,7 @@ import { Tabs } from "@base-ui/react/tabs";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView, useView } from "@/app/services";
 import { CopyIcon } from "@/components/copy-field";
 import { Switch } from "@/components/ui/switch";
 import { editWords } from "@maxhq/shared/agent-view/edit-kinds";
@@ -256,7 +256,7 @@ const Permissions = ({
 const OnDevice = ({ project, device }: { project: ProjectId; device: DeviceId }) => {
 	useI18n();
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(5000);
 	const name = deviceName(view, device);
 	const projectName = view.tables.project.get(project)?.name ?? project;
@@ -554,7 +554,7 @@ export const ProjectSettingsPage = ({
 	tab?: ProjectTab;
 }) => {
 	useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const devices = projectDevices(view, project);
 	return (
 		<Tabs.Root defaultValue={tab} className="flex flex-col gap-[18px]">

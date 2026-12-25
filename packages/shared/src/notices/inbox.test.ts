@@ -31,6 +31,8 @@ import { applySnapshot, type ViewState } from "../view/replica";
 import {
 	bellCount,
 	createNoticeLog,
+	stillEarlier,
+	stillNow,
 	earlierRows,
 	hasMore,
 	type InboxRow,
@@ -391,7 +393,7 @@ describe("the notice log", () => {
 		const { log, markSeen, setInbox } = logOver(calls);
 		await log.load();
 		expect(log.store.getState().page?.unread).toBe(4);
-		await log.readAll(rows);
+		await log.leave("read", rows).go();
 		expect(markSeen.mock.calls).toEqual([["done"]]);
 		// Waiting and failed rows clear up to when they began to count.
 		expect(clears(setInbox)).toEqual([
@@ -402,6 +404,26 @@ describe("the notice log", () => {
 		expect(log.store.getState().failed).toBeNull();
 		await log.load();
 		expect(log.store.getState().page?.notices.every((n) => n.read_at !== null)).toBe(true);
+	});
+
+	it("asks nothing of a device before it goes on, and puts the rows back", async () => {
+		const calls = mockNotices(() => NOW);
+		const read = vi.spyOn(calls, "readNotices");
+		const { log, markSeen, setInbox } = logOver(calls);
+		await log.load();
+		const { back } = log.leave("read", rows);
+		const { leaving } = log.store.getState();
+		// What stays: the row its maxd can't clear, and one whose agent asks again.
+		const again = nowRow({ agent: "ask", at: NOW });
+		expect(stillNow([...rows, again], leaving).map((row) => [row.agent, row.at])).toEqual([
+			["old", NOW - MIN],
+			["ask", NOW],
+		]);
+		expect(stillEarlier([nowRow({ agent: "ask" })], leaving)[0]?.unread).toBe(false);
+		back();
+		expect(stillNow(rows, log.store.getState().leaving)).toEqual(rows);
+		expect(log.store.getState().page?.unread).toBe(4);
+		for (const call of [markSeen, setInbox, read]) expect(call).not.toHaveBeenCalled();
 	});
 
 	it("marks one agent's notices read on its own", async () => {
@@ -450,14 +472,14 @@ describe("the notice log", () => {
 			refused
 		);
 		await log.load();
-		await log.readAll(rows);
+		await log.leave("read", rows).go();
 		expect(log.store.getState().failed).toBe("maxd on devbox is too old for this.");
 	});
 
 	it("clears every notice and takes every Now row out", async () => {
 		const { log, markSeen, setInbox } = logOver(mockNotices(() => NOW));
 		await log.load();
-		await log.clear(rows);
+		await log.leave("clear", rows).go();
 		expect(markSeen.mock.calls).toEqual([["done"]]);
 		expect(setInbox).toHaveBeenCalledTimes(2);
 		expect(log.store.getState().page).toEqual({ notices: [], total: 0, unread: 0 });
@@ -475,7 +497,7 @@ describe("the notice log", () => {
 			}),
 		});
 		await log.load();
-		await log.clear([]);
+		await log.leave("clear", []).go();
 		expect(log.store.getState().failed).toBe("devbox isn't connected");
 		expect(log.store.getState().page?.total).toBe(27);
 	});

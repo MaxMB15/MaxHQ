@@ -4,14 +4,16 @@
 import { initInline as loadQuietmark } from "@quietmark/core/inline";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { setInterfaceOs } from "@maxhq/shared/i18n";
+import { languageReady, setInterfaceOs } from "@maxhq/shared/i18n";
 import App from "./App";
 import { watchLanguage } from "./app/language";
 import { watchApprovalPrefs } from "./app/approval-prefs";
+import { watchInterfaceSize } from "./app/interface-size";
 import { watchPromptPrefs } from "./app/prompt-prefs";
 import { watchTheme } from "./app/theme";
 import { watchWindowScroll } from "./app/window-scroll";
 import { ComposerNativeProvider } from "./composer";
+import { watchBindings } from "./keys/bindings";
 import * as native from "./native";
 import { watchContextMenu, watchReloadKeys } from "./native/context-guard";
 import { appOs } from "./native/platform";
@@ -36,14 +38,20 @@ watchLanguage();
 watchContextMenu();
 watchReloadKeys();
 watchWindowScroll();
+watchBindings();
+watchInterfaceSize();
 // Before anything else listens for keys, so the raw text keys come first.
 watchClipboardPrefs();
 watchRawClipboard();
 
-createRoot(document.getElementById("root")!).render(
-	<StrictMode>
-		<ComposerNativeProvider value={native}>
-			<App />
-		</ComposerNativeProvider>
-	</StrictMode>
+// English is here already. Any other language is once its words are in, so
+// the first frame is in the right one.
+void languageReady().then(() =>
+	createRoot(document.getElementById("root")!).render(
+		<StrictMode>
+			<ComposerNativeProvider value={native}>
+				<App />
+			</ComposerNativeProvider>
+		</StrictMode>
+	)
 );

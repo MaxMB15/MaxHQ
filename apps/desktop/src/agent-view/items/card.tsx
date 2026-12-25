@@ -14,6 +14,7 @@ import { formatDuration, showHidden } from "@maxhq/shared/status/format";
 import { Elapsed } from "../elapsed";
 import { Spinner } from "../icons";
 import { lateText, type SendState } from "@maxhq/shared/agent-view/answer";
+import type { OptionKey } from "./option-keys";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { dismissSentBy } from "@maxhq/shared/agent-view/dismiss";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
@@ -160,13 +161,35 @@ export const WaitingCard = ({
 	);
 };
 
-/** A main button, with the Enter hint. */
+/** The digit that picks an answer, while the card has the focus. */
+export const Digit = ({ of }: { of: OptionKey | undefined }) =>
+	of?.digit ? (
+		<kbd
+			aria-hidden
+			className="hidden font-sans text-[10.5px] font-medium tabular-nums opacity-70 group-focus-within/card:inline"
+		>
+			{of.digit}
+		</kbd>
+	) : null;
+
+/** The mark on the button Enter presses. */
+export const EnterMark = () => (
+	<span aria-hidden className="text-[10.5px] font-medium opacity-70">
+		⏎
+	</span>
+);
+
+/**
+ * A main button, with the Enter hint. WebKit's Tab skips a button without a
+ * tabindex of its own, so every button of a card has one.
+ */
 export const PrimaryButton = ({
 	children,
 	onClick,
 	disabled,
 	busy,
-	hint = true,
+	option,
+	hint = option?.picked ?? true,
 	submit = false,
 	title,
 }: {
@@ -174,6 +197,8 @@ export const PrimaryButton = ({
 	onClick?: () => void;
 	disabled?: boolean;
 	busy?: boolean;
+	/** The key that picks it, on a card whose answers have keys. */
+	option?: OptionKey;
 	hint?: boolean;
 	/** Set to send the form it's in. */
 	submit?: boolean;
@@ -187,6 +212,8 @@ export const PrimaryButton = ({
 			onClick={onClick}
 			disabled={disabled}
 			title={title}
+			tabIndex={0}
+			aria-keyshortcuts={option?.digit ? String(option.digit) : undefined}
 			className="inline-flex h-7 cursor-pointer items-center gap-2 rounded-md bg-primary px-2.5 text-[12px] font-semibold text-primary-foreground shadow-lit hover:bg-primary/90 disabled:cursor-default disabled:opacity-60"
 		>
 			{busy ? (
@@ -195,12 +222,9 @@ export const PrimaryButton = ({
 					className="border-primary-foreground/30 border-t-primary-foreground"
 				/>
 			) : null}
+			<Digit of={option} />
 			{children}
-			{hint ? (
-				<span aria-hidden className="text-[10.5px] font-medium opacity-70">
-					⏎
-				</span>
-			) : null}
+			{hint ? <EnterMark /> : null}
 		</button>
 	);
 };
@@ -211,6 +235,7 @@ export const SecondaryButton = ({
 	onClick,
 	disabled,
 	keys,
+	option,
 	className,
 	title,
 }: {
@@ -219,6 +244,8 @@ export const SecondaryButton = ({
 	disabled?: boolean;
 	/** The key that does the same, in the form `aria-keyshortcuts` takes. */
 	keys?: string;
+	/** The key that picks it, on a card whose answers have keys. */
+	option?: OptionKey;
 	className?: string;
 	/** What it does, on hover. */
 	title?: string;
@@ -230,13 +257,18 @@ export const SecondaryButton = ({
 			onClick={onClick}
 			disabled={disabled}
 			title={title}
-			aria-keyshortcuts={keys}
+			tabIndex={0}
+			aria-keyshortcuts={keys ?? (option?.digit ? String(option.digit) : undefined)}
 			className={cn(
 				"inline-flex h-7 cursor-pointer items-center rounded-md border border-input bg-secondary px-2.5 text-[12px] text-foreground hover:bg-accent disabled:cursor-default disabled:opacity-60",
+				option && "gap-2",
+				option?.picked && "border-selected-ring bg-selected",
 				className
 			)}
 		>
+			<Digit of={option} />
 			{children}
+			{option?.picked ? <EnterMark /> : null}
 		</button>
 	);
 };

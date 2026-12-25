@@ -220,7 +220,7 @@ export const linkOf = (text: string, hosts: readonly KnownHost[] = []): ForgeLin
 export const sameRepo = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
 /** The host a key names, github.com for a key that names none. */
-export const keyHost = (key: PullKey): string =>
+export const keyHost = (key: PullHost): string =>
 	(key.host ?? FORGES[key.forge ?? "github"].host).toLowerCase();
 
 /** The repository a PR's key is in. */

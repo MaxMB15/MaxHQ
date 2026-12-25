@@ -51,7 +51,7 @@ import { editPath } from "@maxhq/shared/timeline/diff";
 import { VisualOriginContext } from "@maxhq/shared/visuals/origin";
 
 import type { Screens } from "../../navigation";
-import { useView } from "../../services";
+import { useSteadyView } from "../../services";
 import { color, font, radius, size, TOUCH } from "../../theme";
 import { AnsiText } from "../../ui/AnsiText";
 import { Spinner } from "../../ui/Dot";
@@ -662,7 +662,7 @@ const CallRow = ({
 // A call to one of MaxHQ's agent tools, in words: "Started Fix the login bug
 // on devbox" or "Waiting on 2 agents".
 const AgentToolCallRow = ({ item }: { item: ItemOf<"tool_call"> }) => {
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const line = agentToolLine(item, viewNames(view));
 	return line ? (
 		<CallRow

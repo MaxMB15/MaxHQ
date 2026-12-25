@@ -8,11 +8,12 @@
 // with its source a click away, and a picture zooms and pans as the
 // picture viewer's does. Every other kind goes to the
 // viewer frame, a sandboxed page on an opaque origin with no network, which gets
-// the bytes in a message and draws them. The header names the file and
-// opens it in an editor.
+// the bytes in a message and draws them. The header names the file, goes to
+// another in the agent's folder and opens this one in an editor.
 
 import { t, useI18n } from "@maxhq/shared/i18n";
 
+import { FileSearch } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Markdown } from "@/agent-view/markdown";
@@ -40,6 +41,7 @@ import { isRemoteDevice } from "@/ports";
 import { VisualFrame } from "@/visuals/visual-frame";
 
 import { CodeFile, tooBigNote } from "./code-file";
+import { goToFile } from "./go-to-file-store";
 import { readBytes, viewerFrameUrl } from "./load";
 import { FRAME_SANDBOX, type OpenFile, isFromFrame } from "./messages";
 
@@ -428,6 +430,7 @@ const Body = ({ agent, path }: { agent: AgentId; path: string }) => {
 export const FilePaneFor = ({ agent, path }: { agent: AgentId; path: string }) => {
 	useI18n();
 
+	const services = useServices();
 	const workspace = useView((s) => s.view.tables.agent.get(agent)?.workspace);
 	const [failure, setFailure] = useState<string | null>(null);
 	return (
@@ -439,6 +442,17 @@ export const FilePaneFor = ({ agent, path }: { agent: AgentId; path: string }) =
 				<span className="min-w-0 flex-1 truncate text-[11.5px] text-muted-foreground">
 					{path}
 				</span>
+				{workspace ? (
+					<button
+						type="button"
+						aria-label={t("Go to a file")}
+						title={t("Go to a file")}
+						onClick={() => goToFile(services, agent)}
+						className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-[5px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+					>
+						<FileSearch aria-hidden size={14} strokeWidth={2} />
+					</button>
+				) : null}
 				{workspace ? (
 					<OpenInButton workspace={workspace} at={{ path }} onFail={setFailure} />
 				) : null}

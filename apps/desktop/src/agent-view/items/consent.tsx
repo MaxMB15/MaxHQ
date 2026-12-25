@@ -25,6 +25,7 @@ import { RememberCheck } from "@/components/remember-check";
 import { cn } from "@/lib/utils";
 
 import { PrimaryButton, SecondaryButton, SendNote, WaitingCard } from "./card";
+import { useOptionKeys } from "./option-keys";
 import type { ItemOf } from "./types";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
@@ -143,8 +144,12 @@ export const ConsentCard = ({
 	);
 	const [state, submit] = useSend(send);
 	const busy = state.state === "sending";
-	const [primary, ...others] = question.options;
 	const pick = (label: string) => submit(consentAnswer(question, label, remember));
+	const keys = useOptionKeys({
+		count: question.options.length,
+		off: busy,
+		onSend: (index) => pick(question.options[index]!.label),
+	});
 
 	return (
 		<WaitingCard
@@ -153,6 +158,7 @@ export const ConsentCard = ({
 			title={consent.title}
 			name={name}
 			since={item.started_at}
+			onKeyDown={keys.onKeyDown}
 		>
 			<Body consent={consent} />
 			{consent.remember ? (
@@ -165,25 +171,20 @@ export const ConsentCard = ({
 				/>
 			) : null}
 			<div className="flex flex-wrap items-center gap-1.5">
-				{primary ? (
-					<PrimaryButton
-						hint={false}
-						busy={busy}
-						disabled={busy}
-						onClick={() => pick(primary.label)}
-					>
-						{shownOption(sent, primary.label)}
-					</PrimaryButton>
-				) : null}
-				{others.map((option) => (
-					<SecondaryButton
-						key={option.label}
-						disabled={busy}
-						onClick={() => pick(option.label)}
-					>
-						{shownOption(sent, option.label)}
-					</SecondaryButton>
-				))}
+				{question.options.map((option, index) => {
+					const Button = index === 0 ? PrimaryButton : SecondaryButton;
+					return (
+						<Button
+							key={option.label}
+							busy={busy && index === 0}
+							disabled={busy}
+							option={keys.keyOf(index)}
+							onClick={() => pick(option.label)}
+						>
+							{shownOption(sent, option.label)}
+						</Button>
+					);
+				})}
 			</div>
 			<SendNote state={state} name={name} />
 		</WaitingCard>

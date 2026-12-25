@@ -14,6 +14,7 @@ import type {
 	CheckState,
 	CredentialKind,
 	DeviceId,
+	Entity,
 	ForgeHostSetup,
 	MergeMethod,
 	PullCheck,
@@ -28,7 +29,7 @@ import type {
 	Timestamp,
 } from "../bindings";
 import { NOTES } from "./mock-started";
-import type { ActionResult, DataSource } from "./source";
+import type { ActionResult, DataSource, Scenario } from "./source";
 
 /** The PR calls of a data source. */
 export type PullCalls = Pick<
@@ -117,6 +118,27 @@ export const MOCK_PULLS_PROJECT = "proj-maxhq";
 
 /** The login a sample sign-in gives. */
 export const MOCK_GITHUB_LOGIN = "example-user";
+
+/**
+ * The scenario that starts signed in to GitHub, so the sample's PRs can be
+ * merged and approved: #141 is ready, and #142 has failing checks, a review
+ * that asked for changes and comments.
+ */
+export const SIGNED_IN: Scenario = { id: "signed_in", label: "Signed in to GitHub" };
+
+/** Your sample GitHub sign-in on `device`. */
+export const mockGithubUser = (
+	device: DeviceId,
+	login: string,
+	now: Timestamp
+): Extract<Entity, { entity: "credential" }> => ({
+	entity: "credential",
+	id: `cred-github-user-${device}`,
+	device,
+	kind: { type: "github_user", login },
+	stored_at: now,
+	problem: null,
+});
 
 /** How long a sample sign-in waits before it signs you in. */
 export const SIGN_IN_MS = 3000;
@@ -356,6 +378,7 @@ const samplePulls = (now: Timestamp): MockPull[] =>
 					check("Lint", "passing", 9200),
 					check("Unit tests", "failing", 9201),
 					check("Build macOS", "passing", 9202),
+					check("End-to-end tests", "failing", 9203),
 				],
 				reviews: [
 					{
@@ -378,6 +401,13 @@ const samplePulls = (now: Timestamp): MockPull[] =>
 						now - 30 * MIN,
 						"apps/desktop/src/usage/reset.ts",
 						4
+					),
+					comment(
+						142,
+						7102,
+						"alex-maintainer",
+						'Two things before this goes in:\n\n- Round the minutes down, so `1h 0m` doesn\'t show as `60m`.\n- Say "No reset yet" in the same gray as the rest of the popover.',
+						now - 28 * MIN
 					),
 				],
 			},
@@ -505,6 +535,8 @@ const samplePulls = (now: Timestamp): MockPull[] =>
 const SAMPLE_LINKS: readonly (readonly [AgentId, number, PullLink["source"]])[] = [
 	["agent-release", 141, "agent"],
 	["agent-usage-popover", 142, "created"],
+	// One MaxHQ runs, so it takes the failing checks and comments.
+	["agent-weekly-report", 142, "you"],
 	["agent-sidebar-sort", 143, "branch"],
 	[NOTES, 145, "created"],
 	["agent-release", 145, "you"],

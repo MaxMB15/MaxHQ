@@ -16,7 +16,7 @@ import {
 import type { ViewState } from "@maxhq/shared/view/replica";
 import { Picker } from "@/new-agent/picker";
 
-import { Row, StatusNote } from "./controls";
+import { Row } from "./controls";
 import type { Note } from "./result";
 
 /** What Settings search finds the row by, on a device that shows it. */
@@ -49,8 +49,8 @@ export const WindowsShellRow = ({
 					"The shell that ! commands and new terminals start. A shell you pick that isn't installed falls back to the automatic order. Applies to terminals opened after the change."
 				)
 			}
+			note={note}
 		>
-			<StatusNote note={note} />
 			<Picker
 				label={translate("Shell for terminals")}
 				value={value}

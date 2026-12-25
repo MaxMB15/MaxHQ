@@ -28,6 +28,7 @@ import type {
 	Workspace,
 	WorkspaceId,
 } from "../bindings";
+import { whyNot } from "../data/failure";
 import type { ActionResult, DeviceLoad } from "../data/source";
 import { NOT_OFFERED } from "../agent-view/controls";
 import { chooseDevice, PLACEMENT_WEIGHT } from "../fleet/balance";
@@ -71,14 +72,16 @@ export type Choices = {
 	readonly account: AccountId | null;
 	/** Unset runs the login's default model. */
 	readonly model: string | null;
+	/** Unset runs at the device's default level, and so does an empty one, which you picked. */
+	readonly effort: string | null;
 	/** Unset starts in the device's default mode. */
 	readonly mode: PermissionMode | null;
 	readonly title: string;
 	readonly first: string;
 	/** The branch for an agent in a container or a worktree. Empty lets `maxd` name one. */
 	readonly branch: string;
-	/** Starts an agent in a folder in a git worktree of its own. */
-	readonly worktree: boolean;
+	/** Starts an agent in a folder in a git worktree of its own. Unset doesn't. */
+	readonly worktree: boolean | null;
 	/** What the worktree's new branch starts from. Empty lets `maxd` pick. */
 	readonly base: string;
 };
@@ -136,13 +139,20 @@ export const emptyChoices = (project: ProjectId | null = null): Choices => ({
 	path: "",
 	account: null,
 	model: null,
+	effort: null,
 	mode: null,
 	title: "",
 	first: "",
 	branch: "",
-	worktree: false,
+	worktree: null,
 	base: "",
 });
+
+/** The choices the form opens with: in `project`, or in a folder when there's no project at all. */
+export const openingChoices = (view: ViewState, project: ProjectId | null): Choices => {
+	const empty = emptyChoices(project);
+	return projectOptions(view).length > 0 ? empty : { ...empty, place: "folder" };
+};
 
 const connected = (view: ViewState, device: DeviceId): boolean =>
 	linkForDevice(view, device)?.state.state === "connected";
@@ -232,6 +242,13 @@ const CLI_NAME: Record<Vendor, string> = {
 	},
 };
 
+// The order logins come in, and which vendor's a form starts with when
+// nothing says otherwise. ACP agents, which you add yourself, come last.
+const VENDOR_PLACE: Record<Vendor, number> = { claude: 0, codex: 1, cursor: 2, acp: 3 };
+
+const byVendor = (a: Account, b: Account): number =>
+	VENDOR_PLACE[a.vendor] - VENDOR_PLACE[b.vendor] || a.id.localeCompare(b.id);
+
 // What an account's detail names after the CLI: the email or label, or the
 // program a local ACP agent runs.
 const whoOf = (view: ViewState, account: Account): string =>
@@ -254,7 +271,7 @@ export const accountOptions = (
 	const local = localAccountOption(view, device, selected);
 	return all(view, "account")
 		.filter((a) => a.device === device && !isLocalAccount(a))
-		.sort((a, b) => a.vendor.localeCompare(b.vendor) || a.id.localeCompare(b.id))
+		.sort(byVendor)
 		.map((account): Option => {
 			const blocked = blockingWindow(account);
 			const until =
@@ -344,8 +361,9 @@ const folderDevice = (view: ViewState, wanted: DeviceId | null): DeviceId | null
 	return firstUsable(deviceOptions(view)) ?? null;
 };
 
-// The login to use on a device: the one you picked, else the project's
-// default, else the first for the project's default vendor, else the first.
+// The login to use on a device: the one you picked, else the device's own
+// for the same vendor, else the project's default, else the first for the
+// project's default vendor, else the first.
 // A local login is only ever picked by name, never as a vendor's or the
 // device's first.
 const pickAccount = (
@@ -357,15 +375,18 @@ const pickAccount = (
 	if (device === null) return undefined;
 	const here = all(view, "account")
 		.filter((a) => a.device === device)
-		.sort(
-			(a, b) =>
-				Number(isLocalAccount(a)) - Number(isLocalAccount(b)) ||
-				a.vendor.localeCompare(b.vendor) ||
-				a.id.localeCompare(b.id)
-		);
+		.sort((a, b) => Number(isLocalAccount(a)) - Number(isLocalAccount(b)) || byVendor(a, b));
 	const settings = project ? view.tables.project.get(project) : undefined;
+	const picked = wanted ? view.tables.account.get(wanted) : undefined;
 	return (
 		here.find((a) => a.id === wanted) ??
+		here.find(
+			(a) =>
+				picked !== undefined &&
+				!isLocalAccount(picked) &&
+				a.vendor === picked.vendor &&
+				!isLocalAccount(a)
+		) ??
 		here.find((a) => a.id === settings?.default_account) ??
 		here.find((a) => a.vendor === settings?.default_vendor && !isLocalAccount(a)) ??
 		here[0]
@@ -606,24 +627,7 @@ export const planStart = (
 };
 
 /** The words for a reply that didn't start an agent. */
-export const startFailure = (result: ActionResult): string => {
-	if (result.status === "error") {
-		const { error } = result;
-		switch (error.kind) {
-			case "not_connected":
-				return t("{{error_device}} isn't connected", { error_device: error.device });
-			case "not_found":
-				return t("Couldn't find {{error_what}}", { error_what: error.what });
-			case "failed":
-				return error.message;
-		}
-	}
-	switch (result.data.status) {
-		case "refused":
-			return result.data.reason;
-		case "worktree_needs_trust":
-			return t("This repository's own git settings name programs that need your yes first.");
-		default:
-			return t("It didn't start");
-	}
-};
+export const startFailure = (result: ActionResult): string =>
+	result.status === "ok" && result.data.status === "worktree_needs_trust"
+		? t("This repository's own git settings name programs that need your yes first.")
+		: whyNot(result) || t("It didn't start");

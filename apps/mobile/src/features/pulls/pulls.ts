@@ -4,18 +4,16 @@
 // What the phone's PR screens pick: the projects the Pulls screen offers,
 // those whose device reads their pull or merge requests, by name, the
 // device an agent's PRs are read on, what a PR chip's menu offers, in the
-// desktop's order, what Merge asks first, and each forge's words for the
-// screens' titles and lines.
+// desktop's order, and each forge's words for the screens' titles and
+// lines.
 
-import { formatNumber, t } from "@maxhq/shared/i18n";
+import { t } from "@maxhq/shared/i18n";
 
 import type {
 	Agent,
 	DeviceId,
 	Forge,
-	MergeMethod,
 	Project,
-	PullDetail,
 	PullKey,
 	PullLink,
 	PullListState,
@@ -25,7 +23,6 @@ import { projectForge } from "@maxhq/shared/forge/sign-ins";
 import { forgeTerms, termsFor } from "@maxhq/shared/forge/terms";
 import { pullsReach } from "@maxhq/shared/pulls/app";
 import { type PullPrompt, pullPrompts } from "@maxhq/shared/pulls/chip";
-import { MERGE_METHODS } from "@maxhq/shared/pulls/merge";
 import { all, type ViewState } from "@maxhq/shared/view/replica";
 
 /** The projects with a Pulls page, as the desktop's project menu offers them, by name. */
@@ -104,33 +101,6 @@ export const chipActions = (agent: Pick<Agent, "control">, link: PullLink): Chip
 	{ kind: "unlink" },
 	{ kind: "link" },
 ];
-
-/**
- * What Merge asks first on the phone, which gets more stray taps than a
- * mouse: the PR, where it goes and how, since a merge can't be undone.
- * Its button is the method, as the Merge button is.
- */
-export const mergeQuestion = (
-	pr: PullDetail,
-	method: MergeMethod
-): { readonly title: string; readonly detail: string; readonly action: string } => {
-	const { key, pull } = pr.summary;
-	const action = MERGE_METHODS[method].title;
-	const number = formatNumber(key.number, { useGrouping: false });
-	return {
-		title:
-			key.forge === "gitlab"
-				? t("Merge MR !{{number}}?", { number })
-				: t("Merge pull request #{{number}}?", { number }),
-		detail: t("{{method}}: {{title}}, into {{base}} in {{repo}}. You can't undo a merge.", {
-			method: action,
-			title: pull.title,
-			base: pull.base,
-			repo: key.repo,
-		}),
-		action,
-	};
-};
 
 /** A PR's number as its forge writes it, such as "#12" or "!12". */
 export const pullMark = (key: Pick<PullKey, "number" | "forge">): string =>

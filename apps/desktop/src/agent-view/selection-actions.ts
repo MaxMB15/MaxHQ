@@ -3,9 +3,11 @@
 // Portions copyright (c) 2026 T3 Tools Inc., see THIRD_PARTY_NOTICES
 
 // Adapted from MIT-licensed code, see THIRD_PARTY_NOTICES: when a selection
-// settles enough to offer actions on it, where they go, and what puts them
-// away. The rest is MaxHQ's: a drag that starts on the selection, which quotes
-// it, puts the actions away too.
+// settles enough to offer actions on it, and what puts them away. The rest is
+// MaxHQ's: which picked line they sit beside, and that a drag that starts on
+// the selection, which quotes it, puts the actions away too.
+
+import { type Anchor, type Edges, overlap } from "@/lib/place-beside";
 
 /** A point in the window, in CSS pixels. */
 export type SelectionActionPoint = { x: number; y: number };
@@ -14,59 +16,40 @@ export type SelectionActionPoint = { x: number; y: number };
 export const SELECTION_MULTI_CLICK_INTERVAL_MS = 500;
 const SELECTION_SCROLL_SETTLE_MS = 150;
 
-type SelectionRect = { left: number; top: number; right: number; bottom: number };
+// How far off the picked text a pointer that let go still counts as on it.
+const NEAR_TEXT = 8;
+
+// How far a point is outside a box, or 0 inside it.
+const distanceTo = (box: Edges, { x, y }: SelectionActionPoint): number =>
+	Math.max(box.left - x, x - box.right, box.top - y, y - box.bottom, 0);
 
 /**
- * Where the actions go: at the pointer when it let go on the text, else
- * below the selection's end, kept inside its bounds and the window.
+ * What the actions sit beside, from the boxes of the picked text: the line
+ * the pointer let go on, at the pointer, else the end of the last line.
  */
-export const resolveSelectionActionPosition = ({
-	bounds,
-	selectionRect,
-	pointer,
-	viewport,
-}: {
-	bounds: { left: number; top: number; width: number; height: number };
-	selectionRect: { right: number; bottom: number } | null;
-	pointer: SelectionActionPoint | null;
-	viewport: { width: number; height: number };
-}): SelectionActionPoint => {
-	const preferred = pointer ?? {
-		x: selectionRect?.right ?? bounds.left + bounds.width - 140,
-		y: selectionRect ? selectionRect.bottom + 4 : bounds.top + 12,
-	};
-	return {
-		x: Math.max(
-			8,
-			Math.min(
-				Math.max(bounds.left, preferred.x),
-				bounds.left + bounds.width,
-				viewport.width - 8
-			)
-		),
-		y: Math.max(
-			8,
-			Math.min(
-				Math.max(bounds.top, preferred.y),
-				bounds.top + bounds.height,
-				viewport.height - 8
-			)
-		),
-	};
+export const selectionActionAnchor = (
+	boxes: readonly Edges[],
+	pointer: SelectionActionPoint | null
+): Anchor | null => {
+	const last = boxes.at(-1);
+	if (!last) return null;
+	if (pointer) {
+		// A paragraph picked whole has a box too, around its lines, so of the
+		// boxes the pointer is on the shortest is the line.
+		const line = boxes.reduce((best, box) => {
+			const nearer = distanceTo(box, pointer) - distanceTo(best, pointer);
+			const shorter = box.bottom - box.top - (best.bottom - best.top);
+			return (nearer || shorter) < 0 ? box : best;
+		});
+		if (distanceTo(line, pointer) <= NEAR_TEXT)
+			return { x: pointer.x, top: line.top, bottom: line.bottom };
+	}
+	return { x: last.right, top: last.top, bottom: last.bottom };
 };
 
 /** Whether any of a rectangle shows inside every clip. */
-export const isSelectionRectVisible = (
-	rect: SelectionRect,
-	clips: readonly SelectionRect[]
-): boolean => {
-	let { left, top, right, bottom } = rect;
-	for (const clip of clips) {
-		left = Math.max(left, clip.left);
-		top = Math.max(top, clip.top);
-		right = Math.min(right, clip.right);
-		bottom = Math.min(bottom, clip.bottom);
-	}
+export const isSelectionRectVisible = (rect: Edges, clips: readonly Edges[]): boolean => {
+	const { left, top, right, bottom } = overlap(rect, clips);
 	return right > left && bottom > top;
 };
 

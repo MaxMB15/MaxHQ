@@ -14,7 +14,7 @@ import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 import { Spinner } from "@/agent-view/icons";
-import { type Services, useServices, useView } from "@/app/services";
+import { type Services, useServices, useSteadyView, useView } from "@/app/services";
 import { CopyButton } from "@/components/copy-button";
 import { CopyIcon } from "@/components/copy-field";
 import { OutLink } from "@/components/out-link";
@@ -97,7 +97,7 @@ const Waiting = ({ text }: { text: string }) => {
 	);
 };
 
-/** Claude's page shows a code to paste back. */
+/** Claude's page shows a code to paste back, into a field that waits for it. */
 const PasteCode = ({ page, round }: { page: SignInPage; round: CliSignInRound }) => {
 	useI18n();
 	const field = useRef<HTMLInputElement>(null);
@@ -124,6 +124,7 @@ const PasteCode = ({ page, round }: { page: SignInPage; round: CliSignInRound })
 				<Label>{translate("Paste the code from the page")}</Label>
 				<input
 					ref={field}
+					autoFocus
 					type="password"
 					aria-label={translate("Paste the code from the page")}
 					autoComplete="off"
@@ -174,16 +175,21 @@ const FinishThere = ({ page }: { page: SignInPage }) => {
 			<div className="flex items-center gap-2">
 				<Waiting text={translate("Waiting for you to sign in")} />
 				<span className="flex-1" />
-				<Dialog.Close className={SECONDARY}>{translate("Cancel")}</Dialog.Close>
+				<Dialog.Close autoFocus className={SECONDARY}>
+					{translate("Cancel")}
+				</Dialog.Close>
 			</div>
 		</div>
 	);
 };
 
+// Each step puts its first control in place of the last one's, so each
+// takes the focus as it shows. Without it Esc and a paste would go to the
+// window behind the dialog.
 const Round = ({ account }: { account: Account }) => {
 	useI18n();
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const round = useCliSignIn(source, account, {
 		deviceCode: wantsDeviceCode(view, account, "desktop"),
 		opens: opensPageItself(view, account, "desktop"),
@@ -224,7 +230,9 @@ const Round = ({ account }: { account: Account }) => {
 						{signedInText(account)} {SEND_AGAIN}
 					</p>
 					<div className="flex justify-end">
-						<Dialog.Close className={PRIMARY}>{translate("Done")}</Dialog.Close>
+						<Dialog.Close autoFocus className={PRIMARY}>
+							{translate("Done")}
+						</Dialog.Close>
 					</div>
 				</div>
 			) : null}
@@ -236,7 +244,7 @@ const Round = ({ account }: { account: Account }) => {
 					</p>
 					<div className="flex justify-end gap-2">
 						<Dialog.Close className={SECONDARY}>{translate("Cancel")}</Dialog.Close>
-						<button type="button" className={PRIMARY} onClick={round.begin}>
+						<button type="button" autoFocus className={PRIMARY} onClick={round.begin}>
 							{translate("Try again")}
 						</button>
 					</div>
@@ -280,7 +288,7 @@ export const CliSignInHost = () => {
 export const SignInAgain = ({ vendor }: { vendor: "claude" | "codex" | "cursor" }) => {
 	useI18n();
 	const services = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const accounts = folderAccounts(view, vendor);
 	if (accounts.length === 0) return null;
 	return (

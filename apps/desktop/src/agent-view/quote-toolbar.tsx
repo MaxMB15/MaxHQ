@@ -3,25 +3,35 @@
 // Portions copyright (c) 2026 T3 Tools Inc., see THIRD_PARTY_NOTICES
 
 // Adapted from MIT-licensed code, see THIRD_PARTY_NOTICES: the button that
-// floats over a selection in the conversation, where it goes, when it shows,
-// and Tab and Escape on it. The rest is MaxHQ's: it makes a quote pill from
-// any row, not a citation of a reply.
+// floats by a selection in the conversation, when it shows, and Tab and Escape
+// on it. The rest is MaxHQ's: it makes a quote pill from any row, not a
+// citation of a reply, and it sits clear of the line you let go on, so a right
+// click there reaches the text and its menu.
 
 import type { QuoteRef } from "@maxhq/shared/pills/draft";
 import { TextQuote } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+
+import {
+	type Edges,
+	insideOf,
+	type Place,
+	usePlaceBeside,
+	visibleInside,
+} from "@/lib/place-beside";
 
 import {
 	isSelectionRectVisible,
 	observeSelectionActions,
-	resolveSelectionActionPosition,
 	type SelectionActionPoint,
 	type SelectionActions,
+	selectionActionAnchor,
 } from "./selection-actions";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
-type Clip = { left: number; top: number; right: number; bottom: number };
+// How far under the line the button sits, in pixels.
+const GAP = 4;
 
 /** Whether any of the picked text shows, inside the viewport and every box that clips it. */
 const showsAny = (range: Range, viewport: HTMLElement): boolean => {
@@ -44,7 +54,7 @@ const showsAny = (range: Range, viewport: HTMLElement): boolean => {
 		if (!fragment.toString().trim()) continue;
 		const lines = Array.from(fragment.getClientRects());
 		if (!lines.some((line) => isSelectionRectVisible(line, [viewportRect]))) continue;
-		const clips: Clip[] = [viewportRect];
+		const clips: Edges[] = [viewportRect];
 		for (
 			let element = node.parentElement;
 			element && element !== viewport;
@@ -54,14 +64,12 @@ const showsAny = (range: Range, viewport: HTMLElement): boolean => {
 			const clipX = style.overflowX !== "visible";
 			const clipY = style.overflowY !== "visible";
 			if (!clipX && !clipY) continue;
-			const bounds = element.getBoundingClientRect();
-			const left = bounds.left + element.clientLeft;
-			const top = bounds.top + element.clientTop;
+			const inside = insideOf(element);
 			clips.push({
-				left: clipX ? left : -Infinity,
-				right: clipX ? left + element.clientWidth : Infinity,
-				top: clipY ? top : -Infinity,
-				bottom: clipY ? top + element.clientHeight : Infinity,
+				left: clipX ? inside.left : -Infinity,
+				right: clipX ? inside.right : Infinity,
+				top: clipY ? inside.top : -Infinity,
+				bottom: clipY ? inside.bottom : Infinity,
 			});
 		}
 		if (lines.some((line) => isSelectionRectVisible(line, clips))) return true;
@@ -69,27 +77,24 @@ const showsAny = (range: Range, viewport: HTMLElement): boolean => {
 	return false;
 };
 
-/** A quote made from the page's selection, and the text it picked. */
-export type SelectedQuote = { readonly quote: QuoteRef; readonly range: Range };
+/** What the page's selection goes in the chat as, a quote unless said otherwise, and the text it picked. */
+export type SelectedQuote<T = QuoteRef> = { readonly quote: T; readonly range: Range };
 
 /**
- * An Add to chat button over a selection in `viewport`, which makes a quote
+ * An Add to chat button by a selection in `viewport`, which makes a quote
  * with `quoteOf` and hands it to `onAdd`.
  */
-export const QuoteToolbar = ({
+export const QuoteToolbar = <T = QuoteRef,>({
 	viewport,
 	quoteOf,
 	onAdd,
 }: {
 	viewport: HTMLElement | null;
-	quoteOf: (selection: Selection | null) => SelectedQuote | null;
-	onAdd: (quote: QuoteRef) => void;
+	quoteOf: (selection: Selection | null) => SelectedQuote<T> | null;
+	onAdd: (quote: T) => void;
 }) => {
 	useI18n();
-	const [shown, setShown] = useState<{
-		quote: QuoteRef;
-		position: SelectionActionPoint;
-	} | null>(null);
+	const [shown, setShown] = useState<{ quote: T; place: Place } | null>(null);
 	const toolbarRef = useRef<HTMLButtonElement>(null);
 	const actionsRef = useRef<SelectionActions | null>(null);
 	// The latest `quoteOf`, so a new one doesn't start the watch over.
@@ -98,14 +103,7 @@ export const QuoteToolbar = ({
 		quoteOfRef.current = quoteOf;
 	});
 
-	// Keeps the button inside the window, measured before it paints.
-	useLayoutEffect(() => {
-		const toolbar = toolbarRef.current;
-		if (!toolbar || !shown) return;
-		const rect = toolbar.getBoundingClientRect();
-		toolbar.style.left = `${Math.max(8, Math.min(shown.position.x, window.innerWidth - rect.width - 8))}px`;
-		toolbar.style.top = `${Math.max(8, Math.min(shown.position.y, window.innerHeight - rect.height - 8))}px`;
-	}, [shown]);
+	usePlaceBeside(toolbarRef, shown?.place ?? null);
 
 	useEffect(() => {
 		if (!viewport) return;
@@ -113,25 +111,14 @@ export const QuoteToolbar = ({
 		const update = (pointer: SelectionActionPoint | null) => {
 			const selected = quoteOfRef.current(window.getSelection());
 			if (!selected || !showsAny(selected.range, viewport)) return clear();
-			const rects = selected.range.getClientRects();
-			const pointerOnText =
-				pointer !== null &&
-				Array.from(rects).some(
-					(line) =>
-						pointer.x >= line.left - 8 &&
-						pointer.x <= line.right + 8 &&
-						pointer.y >= line.top - 8 &&
-						pointer.y <= line.bottom + 8
-				);
+			const anchor = selectionActionAnchor(
+				Array.from(selected.range.getClientRects()),
+				pointer
+			);
+			if (!anchor) return clear();
 			setShown({
 				quote: selected.quote,
-				position: resolveSelectionActionPosition({
-					bounds: viewport.getBoundingClientRect(),
-					selectionRect:
-						rects.item(rects.length - 1) ?? selected.range.getBoundingClientRect(),
-					pointer: pointerOnText ? pointer : null,
-					viewport: { width: window.innerWidth, height: window.innerHeight },
-				}),
+				place: { anchor, bounds: visibleInside(viewport), gap: GAP },
 			});
 		};
 		const actions = observeSelectionActions({
@@ -185,8 +172,7 @@ export const QuoteToolbar = ({
 		<button
 			ref={toolbarRef}
 			type="button"
-			className="fixed z-50 inline-flex h-7 max-w-[calc(100vw-1rem)] cursor-pointer items-center gap-1.5 rounded-full border border-input bg-popover px-3 text-[12px] text-foreground shadow-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-			style={{ left: shown.position.x, top: shown.position.y }}
+			className="fixed z-50 inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-input bg-popover px-3 text-[12px] text-foreground shadow-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
 			onPointerDown={(event) => event.preventDefault()}
 			onClick={add}
 			onKeyDown={(event) => {
@@ -197,8 +183,8 @@ export const QuoteToolbar = ({
 				}
 			}}
 		>
-			<TextQuote size={13} strokeWidth={1.9} aria-hidden />
-			{translate("Add to chat")}
+			<TextQuote size={13} strokeWidth={1.9} aria-hidden className="shrink-0" />
+			<span className="truncate">{translate("Add to chat")}</span>
 		</button>,
 		document.body
 	);

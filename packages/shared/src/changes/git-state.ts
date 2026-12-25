@@ -73,7 +73,11 @@ export const pushPlan = (changes: Branch, more = 0): PushPlan => {
 /** The agent a git command runs for and the shell it's written for, or why none can run. */
 export type GitRunner =
 	| { readonly agent: AgentId; readonly shell: CommandShell; readonly blocked?: undefined }
-	| { readonly blocked: string };
+	| {
+			readonly blocked: string;
+			/** Whether the agent can still run them itself, so you can ask it to. */
+			readonly agentCan?: boolean;
+	  };
 
 /**
  * Who runs the commands for an agent's checkout. A sub-agent works in its
@@ -93,16 +97,19 @@ export const gitRunner = (view: ViewState, id: AgentId): GitRunner => {
 			blocked: t(
 				"MaxHQ runs no commands in containers yet. Ask the agent to commit and push."
 			),
+			agentCan: true,
 		};
 	const { device } = workspace;
 	if (!supportsTerminals(view, device)) {
 		const name = deviceName(view, device);
-		return {
-			blocked:
-				linkForDevice(view, device)?.protocol == null
-					? t("{{error_device}} isn't connected.", { error_device: name })
-					: t("Commit and Push need a newer maxd on {{device}}.", { device: name }),
-		};
+		return linkForDevice(view, device)?.protocol == null
+			? { blocked: t("{{error_device}} isn't connected.", { error_device: name }) }
+			: {
+					blocked: t("Commit and Push need a newer maxd on {{device}}.", {
+						device: name,
+					}),
+					agentCan: true,
+				};
 	}
 	const windows = view.tables.device.get(device)?.os === "windows";
 	const choice = windowsShellOf(view.tables.device_settings.get(device)?.windows_shell ?? "auto");

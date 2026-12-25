@@ -50,7 +50,7 @@ export const allowedMergeMethods = (pr: PullDetail): MergeMethod[] => {
 };
 
 /** Why a PR with conflicts can't merge. */
-export const MERGE_CONFLICT_REASON = "Resolve the branch conflicts before merging.";
+export const conflictReason = (): string => t("Resolve the branch conflicts before merging.");
 
 /** Why the PR can't be merged from here, or null when it can. */
 export const mergeUnavailableReason = (pr: PullDetail, signIn: PullSignIn): string | null => {
@@ -62,7 +62,7 @@ export const mergeUnavailableReason = (pr: PullDetail, signIn: PullSignIn): stri
 		return gitlab ? t("Reopen this MR before merging.") : t("Reopen this PR before merging.");
 	if (signIn.state !== "ready") return pullSignInReason(key, signIn, "merge");
 	if (pull.draft) return t("Mark this draft ready for review before merging.");
-	if (pull.mergeable === "conflicting") return MERGE_CONFLICT_REASON;
+	if (pull.mergeable === "conflicting") return conflictReason();
 	if (!allowedMergeMethods(pr).length)
 		return t("This repository has no available merge methods.");
 	return null;

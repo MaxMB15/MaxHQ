@@ -11,7 +11,7 @@
 
 import { useRef, useState } from "react";
 
-import { useView } from "@/app/services";
+import { useSteadyView } from "@/app/services";
 import { cn } from "@/lib/utils";
 import type { DeviceId, ModelServer } from "@maxhq/shared/bindings";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
@@ -62,7 +62,7 @@ export const AdminKey = ({
 	disabled: boolean;
 }) => {
 	useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const { busy, note, send } = useModelAction(device);
 	const field = useRef<HTMLInputElement>(null);
 	const [open, setOpen] = useState(false);

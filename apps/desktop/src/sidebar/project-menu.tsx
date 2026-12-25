@@ -12,23 +12,11 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { ContextMenu } from "@base-ui/react/context-menu";
-import { Menu } from "@base-ui/react/menu";
-import {
-	CopyPlus,
-	Eye,
-	EyeOff,
-	GitPullRequest,
-	type LucideIcon,
-	NotebookPen,
-	Plus,
-	Settings,
-} from "lucide-react";
-import type { ReactElement, ReactNode } from "react";
+import { CopyPlus, Eye, EyeOff, GitPullRequest, NotebookPen, Plus, Settings } from "lucide-react";
+import type { ReactElement } from "react";
 
 import { type Services, useServices, useUi, useView } from "@/app/services";
-import { MENU_ITEM, MENU_POPUP } from "@/composer";
-import { cn } from "@/lib/utils";
+import { MenuItem, RightClickMenu } from "@/components/ui/menu";
 import { openNewAgent } from "@/new-agent/store";
 import { createNote } from "@/notes/queries";
 import { openSettings } from "@/settings/store";
@@ -46,35 +34,8 @@ import { ROW_CLOCK_MS } from "./clock";
 import { setHidden } from "./hidden-projects";
 import { noticesOf } from "./notices";
 
-/** The look of a project's menu. */
-export const PROJECT_MENU = cn(MENU_POPUP, "w-[220px]");
-
-/** One item of a sidebar menu. */
-export const MenuItem = ({
-	icon: Icon,
-	label,
-	onClick,
-}: {
-	icon: LucideIcon;
-	label: string;
-	onClick: () => void;
-}) => {
-	useI18n();
-	return (
-		<Menu.Item onClick={onClick} className={MENU_ITEM}>
-			<Icon
-				aria-hidden
-				size={13}
-				strokeWidth={2}
-				className="shrink-0 text-secondary-foreground"
-			/>
-			<span className="text-[12.5px] font-[550]">{label}</span>
-		</Menu.Item>
-	);
-};
-
 /** Makes a note in `project` and opens it, or says under the list why it couldn't. */
-const startNote = (services: Services, project: ProjectId) =>
+export const startNote = (services: Services, project: ProjectId) =>
 	void createNote(services, project).then((failure) => {
 		if (failure !== null) showFailure(noticesOf(services), failure);
 	});
@@ -138,29 +99,6 @@ export const ProjectMenuItems = ({ project, hidden }: { project: Project; hidden
 				onClick={() => openSettings(services, { kind: "project", project: project.id })}
 			/>
 		</>
-	);
-};
-
-/** Opens `items` as a menu from a right-click on `children`, or leaves it be with none. */
-export const RightClickMenu = ({
-	items,
-	children,
-}: {
-	items: ReactNode;
-	children: ReactElement;
-}) => {
-	useI18n();
-	return items === null ? (
-		children
-	) : (
-		<ContextMenu.Root>
-			<ContextMenu.Trigger render={children} />
-			<ContextMenu.Portal>
-				<ContextMenu.Positioner className="z-[130]">
-					<ContextMenu.Popup className={PROJECT_MENU}>{items}</ContextMenu.Popup>
-				</ContextMenu.Positioner>
-			</ContextMenu.Portal>
-		</ContextMenu.Root>
 	);
 };
 

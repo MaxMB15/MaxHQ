@@ -9,9 +9,11 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 import type { Agent, AgentId } from "../bindings";
+import { whyNot } from "../data/failure";
 import type { DataSource } from "../data/source";
+import { perSource } from "../lib/per-source";
 import { sentence } from "../status/format";
-import { inboxFailureOf, triedLines } from "../view/inbox-actions";
+import { triedLines } from "../view/inbox-actions";
 import type { ViewStore } from "../view/store";
 
 /** The longest name maxd keeps, in characters. It cuts the rest. */
@@ -42,6 +44,11 @@ export const createRenames = (
 	source,
 	view,
 });
+
+/** The renames of one window, or of the phone's app, which all its parts share. */
+export const renamesOf = perSource(({ source, view }: Pick<Renames, "source" | "view">) =>
+	createRenames(source, view)
+);
 
 /** The title to show for an agent: the name you just gave it, until maxd's answer shows. */
 export const shownTitle = (state: RenameState, agent: Agent): string => {
@@ -94,7 +101,7 @@ export const renameAgent = async (
 	if (name) put(renames, agent.id, name);
 	let reason: string | null;
 	try {
-		reason = inboxFailureOf(await renames.source.renameAgent(agent.id, given));
+		reason = whyNot(await renames.source.renameAgent(agent.id, given));
 	} catch (error) {
 		reason = sentence(error instanceof Error ? error.message : String(error));
 	}

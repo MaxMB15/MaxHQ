@@ -9,48 +9,35 @@
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { Dialog } from "@base-ui/react/dialog";
-import { useState } from "react";
 
 import { Tick } from "@/agent-tools/scope-fields";
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { Switch } from "@/components/ui/switch";
 import { useFieldTyping } from "@/composer/typing-prefs";
 import { cn } from "@/lib/utils";
 import { AGENT_FIELD, AgentPickers } from "@/new-agent/agent-pickers";
 import { Picker } from "@/new-agent/picker";
 import { ConfirmButton, Label, PRIMARY, SECONDARY, StatusNote } from "@/settings/controls";
-import type { Note } from "@/settings/result";
 import type { DeviceId, Task } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
-import { resolve } from "@maxhq/shared/new-agent/spec";
 import {
-	emptyDraft,
 	promptFor,
 	takesRequests,
-	type TaskDraft,
-	taskToDraft,
 	toggled,
 	TRIGGER_KINDS,
 	type TriggerKind,
 	WEEKDAYS,
 } from "@maxhq/shared/tasks/draft";
-import { DEFAULT_GITLAB_SETTINGS, gitlabSettingsOf } from "@maxhq/shared/forge/gitlab-settings";
 import {
-	draftHome,
-	freshBlock,
-	githubRepos,
 	gitlabHomeNote,
-	gitlabProjects,
 	homeOptions,
-	sleepWarning,
 	targetOptions,
 	targetPatch,
 	targetValue,
 } from "@maxhq/shared/tasks/place";
-import { saveDraft } from "@maxhq/shared/tasks/actions";
+import { useTaskEditor } from "@maxhq/shared/tasks/use-editor";
 import { deviceName } from "@maxhq/shared/view/select";
 
-import { useTaskActions } from "./actions";
 import {
 	AddressNote,
 	GithubFields,
@@ -66,87 +53,47 @@ import {
 
 const Form = ({
 	saved,
-	savedHome,
+	on,
 	onDone,
 }: {
 	saved: Task | null;
-	savedHome: DeviceId | null;
+	/** The device it lives on, or the one you made it from. */
+	on: DeviceId | null;
 	onDone: () => void;
 }) => {
 	const { t } = useI18n();
 
-	const services = useServices();
-	const { source } = services;
-	const actions = useTaskActions();
+	const { source } = useServices();
 	const typing = useFieldTyping();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(30_000);
-	const [draft, setDraft] = useState<TaskDraft>(() =>
-		saved ? taskToDraft(services.view.getState().view, saved) : emptyDraft()
-	);
-	// The home you picked, which wins over the default until the save.
-	const [picked, setPicked] = useState<DeviceId | null>(savedHome);
-	const savedHook = saved?.trigger.type === "hook" ? saved.trigger : null;
-	const [listen, setListen] = useState(savedHook?.on ?? true);
-	const [note, setNote] = useState<Note | null>(null);
-	const [busy, setBusy] = useState(false);
-	// A webhook URL, shown once after a save or a rotate.
-	const [url, setUrl] = useState<string | null>(null);
-	const [made, setMade] = useState(false);
-
-	const r = resolve(view, draft.choices);
-	const home = picked ?? draftHome(view, draft);
-	const reach = home ? view.tables.device_tasks.get(home) : undefined;
-	const warning = sleepWarning(view, draft.kind, home);
-	// Why the runs can't start the agent fresh, if they can't.
-	const blocked = draft.target === "agent" ? freshBlock(view, draft.agent, home) : null;
-	const repos = [...new Set(githubRepos(view).map((g) => g.repo))];
-	const projects = gitlabProjects(view);
-	const gitlabMinutes = (home ? gitlabSettingsOf(view, home) : DEFAULT_GITLAB_SETTINGS)
-		.events_minutes;
-	const hasSecret = savedHook?.signature?.has_secret === true;
-	// The agent the saved task reaches, which stays a choice even when it's
-	// one an agent picked and the list leaves out.
-	const kept = saved?.target.type === "agent" ? saved.target.agent : null;
-
-	const edit = (patch: Partial<TaskDraft>) => {
-		setDraft((d) => ({ ...d, ...patch }));
-		setNote(null);
-	};
-
-	const save = async () => {
-		setBusy(true);
-		setNote({ text: t("Saving"), error: false });
-		try {
-			const saving = await saveDraft(source, view, draft, home, listen, crypto.randomUUID());
-			if (saving.state === "refused") return setNote({ text: saving.reason, error: true });
-			if (saving.state === "partly") {
-				setDraft((d) => ({ ...d, saved: saving.task, secret: "" }));
-				return setNote({ text: saving.reason, error: true });
-			}
-			if (saving.hookUrl) {
-				setUrl(saving.hookUrl);
-				setMade(true);
-				return;
-			}
-			onDone();
-		} finally {
-			setBusy(false);
-		}
-	};
-
-	const rotate = async () => {
-		if (!saved) return;
-		const failure = await actions.rotate(saved, setUrl);
-		if (failure) setNote({ text: failure, error: true });
-	};
-
-	const remove = async () => {
-		if (!saved) return;
-		const failure = await actions.remove(saved);
-		if (failure) return setNote({ text: failure, error: true });
-		onDone();
-	};
+	const {
+		draft,
+		edit,
+		agent,
+		modeNote,
+		pick,
+		home,
+		setHome,
+		reach,
+		warning,
+		freshBlocked,
+		repos,
+		projects,
+		gitlabMinutes,
+		hook,
+		hasSecret,
+		kept,
+		listen,
+		setListen,
+		note,
+		busy,
+		url,
+		made,
+		save,
+		rotate,
+		remove,
+	} = useTaskEditor({ source, view, saved, on, onDone });
 
 	if (made && url) {
 		return (
@@ -303,7 +250,7 @@ const Form = ({
 						/>
 					</div>
 					{url ? <HookUrl url={url} /> : null}
-					{saved && savedHook ? (
+					{saved && hook ? (
 						<div className="flex items-center justify-between gap-3">
 							<span className="text-[11.5px] text-muted-foreground">
 								{t(
@@ -354,10 +301,7 @@ const Form = ({
 						label={t("Lives on")}
 						value={home ?? ""}
 						options={homeOptions(view)}
-						onChange={(device) => {
-							setPicked(device);
-							setNote(null);
-						}}
+						onChange={setHome}
 						disabled={saved !== null}
 					/>
 				</div>
@@ -373,15 +317,15 @@ const Form = ({
 							checked={draft.fresh}
 							onChange={(fresh) => edit({ fresh })}
 							// One that's on can still go off.
-							disabled={blocked !== null && !draft.fresh}
+							disabled={freshBlocked !== null && !draft.fresh}
 						/>
 						<span
 							className={cn(
 								"selectable text-[11.5px]",
-								blocked ? "text-status-busy-text" : "text-muted-foreground"
+								freshBlocked ? "text-status-busy-text" : "text-muted-foreground"
 							)}
 						>
-							{blocked ??
+							{freshBlocked ??
 								t(
 									"Each run starts the agent on a new session in the same place, once its turn is over. The timeline keeps what came before."
 								)}
@@ -392,10 +336,14 @@ const Form = ({
 					<AgentPickers
 						view={view}
 						choices={draft.choices}
-						resolved={r}
+						resolved={agent}
 						now={now}
-						onPick={(patch) => edit({ choices: { ...draft.choices, ...patch } })}
-					/>
+						onPick={pick}
+					>
+						{modeNote ? (
+							<p className="text-[11.5px] text-muted-foreground">{modeNote}</p>
+						) : null}
+					</AgentPickers>
 				) : null}
 			</Part>
 
@@ -421,7 +369,7 @@ const Form = ({
 	);
 };
 
-/** What the editor is open on: a saved task and its home, or a new task. */
+/** What the editor is open on: a saved task and its home, or a new task and the device you made it from. */
 export type Editing = { readonly task: Task | null; readonly home: DeviceId | null };
 
 /** The editor sheet, open while `editing` isn't null. */
@@ -447,7 +395,7 @@ export const TaskEditor = ({
 						<Form
 							key={editing.task?.id ?? "new"}
 							saved={editing.task}
-							savedHome={editing.home}
+							on={editing.home}
 							onDone={onClose}
 						/>
 					) : null}

@@ -12,7 +12,7 @@
 
 import { formatNumber, useI18n } from "@maxhq/shared/i18n";
 
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 
 import {
@@ -40,12 +40,13 @@ import {
 import { inboxOf } from "@maxhq/shared/view/inbox";
 
 import type { ScreenProps } from "../../navigation";
-import { useServices, useView } from "../../services";
-import { color, font, radius, size } from "../../theme";
+import { useServices, useSteadyView } from "../../services";
+import { color, font, size } from "../../theme";
 import { Button } from "../../ui/Button";
 import { CardRow } from "../../ui/Card";
 import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { Header } from "../../ui/Header";
+import { ListRow, ListSection } from "../../ui/ListSection";
 import { Pill } from "../../ui/Pill";
 import { CardBody, type Note, NoteLine } from "../devices/section";
 import { useLetsPhone } from "../phone/everything";
@@ -65,17 +66,6 @@ import { askToStop } from "./stop";
 /** CPU as a percent of one core, such as "380%", or a dash before the first reading. */
 const percent = (cpu: number | null): string =>
 	cpu === null ? "–" : formatNumber(Math.max(0, Math.round(cpu)) / 100, { style: "percent" });
-
-const Section = ({ title, children }: { title?: string; children: ReactNode }) => (
-	<View>
-		{title ? (
-			<Text accessibilityRole="header" style={styles.sectionTitle}>
-				{title}
-			</Text>
-		) : null}
-		<View style={styles.card}>{children}</View>
-	</View>
-);
 
 /** One of the busiest processes, with Stop unless it's the agent's CLI or the phone can't. */
 const ProcessLine = ({
@@ -99,21 +89,25 @@ const ProcessLine = ({
 	const { t } = useI18n();
 	const { name } = row.process;
 	return (
-		<View style={[styles.row, !first && styles.line]}>
-			<View style={styles.rowTop}>
-				<Text numberOfLines={1} style={[styles.processName, styles.grow]}>
-					{name}
-				</Text>
-				{row.stops && lets ? (
-					<Button
-						label={stopping ? t("Stopping") : t("Stop")}
-						hint={t("Stop {{name}}", { name })}
-						small
-						disabled={stopping}
-						onPress={() => askToStop(agent, row.process, onStop)}
-					/>
-				) : null}
-			</View>
+		<ListRow
+			first={first}
+			line={
+				<>
+					<Text numberOfLines={1} style={[styles.processName, styles.grow]}>
+						{name}
+					</Text>
+					{row.stops && lets ? (
+						<Button
+							label={stopping ? t("Stopping") : t("Stop")}
+							hint={t("Stop {{name}}", { name })}
+							small
+							disabled={stopping}
+							onPress={() => askToStop(agent, row.process, onStop)}
+						/>
+					) : null}
+				</>
+			}
+		>
 			<Text style={styles.meta}>
 				{row.meta}
 				{row.after ? (
@@ -130,7 +124,7 @@ const ProcessLine = ({
 					{failure}
 				</Text>
 			) : null}
-		</View>
+		</ListRow>
 	);
 };
 
@@ -161,7 +155,7 @@ const Busiest = ({ agent, lets }: { agent: Agent; lets: boolean }) => {
 	};
 
 	return (
-		<Section title={t("Busiest processes")}>
+		<ListSection title={t("Busiest processes")}>
 			{rows.map((row, i) => (
 				<ProcessLine
 					key={row.key}
@@ -174,7 +168,7 @@ const Busiest = ({ agent, lets }: { agent: Agent; lets: boolean }) => {
 					onStop={() => void stop(row)}
 				/>
 			))}
-		</Section>
+		</ListSection>
 	);
 };
 
@@ -187,7 +181,7 @@ const Busiest = ({ agent, lets }: { agent: Agent; lets: boolean }) => {
 const OwnLimitsCard = ({ agent }: { agent: Agent }) => {
 	const { t } = useI18n();
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const inbox = inboxOf(agent);
 	const [picks, setPicks] = useState<LimitPicks>({});
 	const [failure, setFailure] = useState<string | null>(null);
@@ -224,7 +218,7 @@ const OwnLimitsCard = ({ agent }: { agent: Agent }) => {
 	};
 
 	return (
-		<Section>
+		<ListSection>
 			{limits ? (
 				<>
 					<SwitchRow
@@ -287,7 +281,7 @@ const OwnLimitsCard = ({ agent }: { agent: Agent }) => {
 					<NoteLine note={{ text: failure, error: true }} />
 				</CardBody>
 			) : null}
-		</Section>
+		</ListSection>
 	);
 };
 
@@ -309,7 +303,7 @@ const Restart = ({ agent }: { agent: Agent }) => {
 		if (failure !== null) setNote({ text: failure, error: true });
 	};
 	return (
-		<Section>
+		<ListSection>
 			<CardBody first>
 				<Button
 					label={label}
@@ -320,13 +314,13 @@ const Restart = ({ agent }: { agent: Agent }) => {
 				<Text style={styles.muted}>{off ?? detail}</Text>
 				<NoteLine note={note} />
 			</CardBody>
-		</Section>
+		</ListSection>
 	);
 };
 
 export const AgentLimitsScreen = ({ navigation, route }: ScreenProps<"AgentLimits">) => {
 	const { t } = useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const agent = view.tables.agent.get(route.params.agent);
 	const lets = useLetsPhone(agent ? agentDevice(view, agent) : null);
 	const back = { label: t("Back"), onPress: () => navigation.goBack() };
@@ -356,7 +350,7 @@ export const AgentLimitsScreen = ({ navigation, route }: ScreenProps<"AgentLimit
 			/>
 			<ConnectionBanner />
 			<ScrollView contentContainerStyle={styles.content}>
-				<Section>
+				<ListSection>
 					{usage ? (
 						<>
 							<CardRow label={t("Memory")} note={memorySplit(usage)} first>
@@ -377,7 +371,7 @@ export const AgentLimitsScreen = ({ navigation, route }: ScreenProps<"AgentLimit
 							<Text style={styles.muted}>{t("Its CLI isn't running now.")}</Text>
 						</CardBody>
 					)}
-				</Section>
+				</ListSection>
 				<Busiest agent={agent} lets={lets} />
 				<OwnLimitsCard agent={agent} />
 				<Restart agent={agent} />
@@ -391,21 +385,6 @@ const styles = StyleSheet.create({
 	content: { padding: 14, gap: 14, paddingBottom: 40 },
 	subtitle: { color: color.mutedForeground, fontSize: size.meta, marginTop: 1 },
 	muted: { color: color.mutedForeground, fontSize: size.small },
-	sectionTitle: {
-		height: 30,
-		lineHeight: 30,
-		color: color.mutedForeground,
-		fontSize: size.tiny,
-		fontWeight: "600",
-		paddingHorizontal: 4,
-	},
-	card: {
-		borderRadius: radius.lg,
-		borderWidth: StyleSheet.hairlineWidth,
-		borderColor: color.track,
-		backgroundColor: color.card,
-		overflow: "hidden",
-	},
 	value: {
 		color: color.foreground,
 		fontFamily: font.mono,
@@ -413,16 +392,6 @@ const styles = StyleSheet.create({
 		fontVariant: ["tabular-nums"],
 	},
 	waiting: { color: color.busyText, fontSize: size.meta },
-	row: {
-		minHeight: 40,
-		justifyContent: "center",
-		paddingVertical: 6,
-		paddingRight: 12,
-		paddingLeft: 14,
-		gap: 3,
-	},
-	rowTop: { flexDirection: "row", alignItems: "center", gap: 8 },
-	line: { borderTopColor: color.border, borderTopWidth: StyleSheet.hairlineWidth },
 	grow: { flex: 1, minWidth: 0 },
 	processName: { color: color.foreground, fontFamily: font.mono, fontSize: size.meta },
 	meta: { color: color.mutedForeground, fontSize: size.pill, fontVariant: ["tabular-nums"] },

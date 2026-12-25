@@ -5,22 +5,11 @@
 // sends both. The kinds stay in a file in the app's documents; the token
 // comes from iOS on each launch.
 
-import { File, Paths } from "expo-file-system";
-import { createStore } from "zustand";
-
 import type { PushKind } from "@maxhq/shared/bindings";
+import { keptPref } from "@maxhq/shared/lib/kept-pref";
 import { readKinds, writeKinds } from "@maxhq/shared/push/push";
 
-const kept = () => new File(Paths.document, "push-kinds.json");
-
-const load = (): PushKind[] => {
-	try {
-		const file = kept();
-		return readKinds(file.exists ? file.textSync() : null);
-	} catch {
-		return readKinds(null);
-	}
-};
+import { documentStorage } from "../platform/storage";
 
 export type PushState = {
 	/** The device token iOS gave, once it has. */
@@ -28,14 +17,14 @@ export type PushState = {
 	readonly kinds: readonly PushKind[];
 };
 
-export const pushStore = createStore<PushState>(() => ({ token: null, kinds: load() }));
+const pref = keptPref<PushState>({
+	storage: documentStorage("push-kinds.json"),
+	read: (text) => ({ token: null, kinds: readKinds(text) }),
+	write: ({ kinds }) => writeKinds(kinds),
+	what: () => "the kinds of notification you want",
+});
+
+export const pushStore = pref.store;
 
 /** Keeps the kinds you picked and sends them with the token. */
-export const keepKinds = (kinds: readonly PushKind[]) => {
-	pushStore.setState({ kinds });
-	try {
-		kept().write(writeKinds(kinds));
-	} catch {
-		// Kept for this run only; the next launch starts with every kind on.
-	}
-};
+export const keepKinds = (kinds: readonly PushKind[]) => pref.set({ kinds });

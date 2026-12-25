@@ -8,7 +8,7 @@
 
 import { type ReactNode, type RefObject, useRef, useState } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { CopyIcon } from "@/components/copy-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { CredentialKind, DeviceId, Timestamp } from "@maxhq/shared/bindings";
@@ -334,7 +334,7 @@ export const useKeySend = ({
 	deliver: ((devices: DeviceId[], keyPath: string) => Promise<ActionResult[]>) | null;
 	warning: string;
 }): KeySend => {
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(5000);
 	const targets = targetsOf(view, now);
 	const [keyPath, setKeyPath] = useState<string | null>(null);

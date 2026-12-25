@@ -6,21 +6,26 @@
 // it runs or once it failed.
 
 import { CircleCheck, CircleX, X } from "lucide-react";
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
+import { useShallow } from "zustand/react/shallow";
 
 import { Spinner } from "@/agent-view/icons";
 import { UserRunCard } from "@/agent-view/items/user-run";
 import { useTimeline } from "@/agent-view/use-timeline";
+import { openAgent } from "@/app/open-agent";
 import { type Services, useServices, useView } from "@/app/services";
 import { requestConfirm } from "@/components/confirm";
 import { Checkbox } from "@/components/ui/checkbox";
+import { useFocusHandOff } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 import { PullButton } from "@/pulls/chip";
 import { FIELD, PRIMARY, SECONDARY } from "@/settings/controls";
+import { openSettings } from "@/settings/store";
 import { type RowContext, RowProvider } from "@maxhq/shared/agent-view/context";
 import type { AgentId, Changes } from "@maxhq/shared/bindings";
 import {
+	askText,
 	behindText,
 	commitForm,
 	commitSteps,
@@ -45,9 +50,12 @@ import {
 	MAX_PULL_BODY,
 	MAX_PULL_TITLE,
 	pullOffer,
+	signInBlock,
 } from "@maxhq/shared/changes/pull-offer";
 import type { ForgeTerms } from "@maxhq/shared/forge/terms";
 import { useI18n } from "@maxhq/shared/i18n";
+import { useNow } from "@maxhq/shared/lib/clock";
+import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
 import { userRunOf } from "@maxhq/shared/terminal/output";
 import { isRemoteDevice } from "@/ports";
 
@@ -65,10 +73,18 @@ const agreesToPush = async (services: Services, branch: string): Promise<boolean
 /** The agent's words for a pull request, or null for a project on no forge the app knows. */
 const useTerms = (agent: AgentId): ForgeTerms | null => useView((s) => agentTerms(s.view, agent));
 
+/** A button that opens a form, which looks pressed while its form shows. */
+const OPENS = cn(
+	SECONDARY,
+	SMALL,
+	"aria-expanded:bg-selected aria-expanded:enabled:hover:bg-selected"
+);
+
 /** Commit, Push and Open PR. Each shows only when there may be something for it to do. */
 export const GitButtons = ({
 	agent,
 	changes,
+	nothing,
 	runner,
 	running,
 	panel,
@@ -76,6 +92,8 @@ export const GitButtons = ({
 }: {
 	agent: AgentId;
 	changes: Changes;
+	/** Whether the list shows there's nothing to commit. */
+	nothing: boolean;
 	runner: GitRunner;
 	running: boolean;
 	panel: GitPanel;
@@ -97,9 +115,11 @@ export const GitButtons = ({
 		<>
 			<button
 				type="button"
-				className={cn(SECONDARY, SMALL)}
+				className={OPENS}
+				data-opens="commit"
 				aria-expanded={panel === "commit"}
-				disabled={running}
+				disabled={running || nothing}
+				title={nothing ? t("Everything is committed.") : undefined}
 				onClick={() => onPanel(panel === "commit" ? null : "commit")}
 			>
 				{t("Commit")}
@@ -120,7 +140,8 @@ export const GitButtons = ({
 			) : offer.kind === "offer" && terms ? (
 				<button
 					type="button"
-					className={cn(SECONDARY, SMALL)}
+					className={OPENS}
+					data-opens="pull"
 					aria-expanded={panel === "pull"}
 					disabled={running}
 					onClick={() => onPanel(panel === "pull" ? null : "pull")}
@@ -250,23 +271,33 @@ const CommitForm = ({
 const PullForm = ({
 	agent,
 	changes,
+	uncommitted,
 	runner,
 	offer,
 	terms,
+	onBase,
 }: {
 	agent: AgentId;
 	changes: Changes;
+	uncommitted: number | null;
 	runner: GitRunner;
 	offer: NewPullOffer;
 	terms: ForgeTerms;
+	/** Shows what the branch adds to the base you picked. */
+	onBase: (base: string) => void;
 }) => {
 	const { t } = useI18n();
 	const services = useServices();
 	const work = gitWorkIn(services);
 	const typed = useStore(work.store, (state) => draftOf(state, agent));
+	const now = useNow(5000);
+	// Asked before anything goes out, since a push for nothing can't be taken back.
+	const block = useView(useShallow((s) => signInBlock(s.view, now, agent)));
 	const { head, bases, pushes } = offer;
-	const form = pullForm(changes, offer, typed, runner);
-	const { draft, base, stuck, note, ready } = form;
+	const form = pullForm(changes, offer, typed, { runner, block, uncommitted });
+	const { draft, base, stuck, signIn, note, ready } = form;
+	const field = useRef<HTMLInputElement>(null);
+	useEffect(() => field.current?.focus(), []);
 	const set = (over: Partial<PullDraft>) => work.setPull(agent, { ...draft, ...over });
 	const open = () => {
 		if (!ready) return;
@@ -289,7 +320,10 @@ const PullForm = ({
 				<select
 					aria-label={t("Into which branch")}
 					value={base}
-					onChange={(event) => set({ base: event.target.value })}
+					onChange={(event) => {
+						set({ base: event.target.value });
+						onBase(event.target.value);
+					}}
 					className="h-6 max-w-full rounded-[6px] border border-border bg-subpanel px-1.5 font-mono text-[12px] text-foreground outline-none focus:border-primary"
 				>
 					{bases.map((name) => (
@@ -300,6 +334,7 @@ const PullForm = ({
 				</select>
 			</div>
 			<input
+				ref={field}
 				aria-label={t("Title")}
 				placeholder={t("Title")}
 				value={draft.title}
@@ -328,34 +363,113 @@ const PullForm = ({
 				<span className={NOTE}>
 					{t("Opens under your name on {{forge}}", { forge: terms.name })}
 				</span>
-				<button type="submit" className={cn(PRIMARY, SMALL, "ml-auto")} disabled={!ready}>
-					{pushes
-						? t("Push and open {{short}}", { short: terms.short })
-						: t("Open {{short}}", { short: terms.short })}
-				</button>
+				{signIn ? (
+					<button
+						type="button"
+						className={cn(PRIMARY, SMALL, "ml-auto")}
+						onClick={() => openSettings(services, { kind: "login", login: signIn })}
+					>
+						{t("Sign in to {{forge}}", { forge: terms.name })}
+					</button>
+				) : (
+					<button
+						type="submit"
+						className={cn(PRIMARY, SMALL, "ml-auto")}
+						disabled={!ready}
+					>
+						{pushes
+							? t("Push and open {{short}}", { short: terms.short })
+							: t("Open {{short}}", { short: terms.short })}
+					</button>
+				)}
 			</div>
 			{stuck !== null ? (
 				<p className="text-[12px] text-secondary-foreground">{stuck}</p>
-			) : note !== null ? (
-				<p className={NOTE}>{note}</p>
 			) : null}
+			{note !== null ? <p className={NOTE}>{note}</p> : null}
 		</form>
 	);
 };
 
-/** What's open under the top: the commit you're writing, or why a button can't do its work. */
+/** Why MaxHQ can't commit or push here, and the way to have the agent do it. */
+const Blocked = ({
+	agent,
+	kind,
+	runner,
+}: {
+	agent: AgentId;
+	kind: "commit" | "push";
+	runner: Extract<GitRunner, { blocked: string }>;
+}) => {
+	const { t } = useI18n();
+	const services = useServices();
+	const ask = () => {
+		quoteInbox.sendText(agent, askText(kind), true);
+		openAgent(services, agent);
+	};
+	return (
+		<div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+			<p role="status" className="min-w-0 flex-[1_1_240px] text-[12px] text-foreground">
+				{runner.blocked}
+			</p>
+			{runner.agentCan ? (
+				<button type="button" className={cn(SECONDARY, SMALL)} onClick={ask}>
+					{kind === "commit" ? t("Ask the agent to commit") : t("Ask the agent to push")}
+				</button>
+			) : null}
+		</div>
+	);
+};
+
+/** A form under the pane's top. It goes as its work starts, and the pane takes the focus. */
+const FormPanel = ({
+	label,
+	onKeyDown,
+	children,
+}: {
+	label: string;
+	onKeyDown: (event: KeyboardEvent) => void;
+	children: ReactNode;
+}) => {
+	const part = useRef<HTMLElement>(null);
+	useFocusHandOff(part);
+	return (
+		<section ref={part} aria-label={label} className={PANEL} onKeyDown={onKeyDown}>
+			{children}
+		</section>
+	);
+};
+
+/**
+ * What's open under the top: the commit or the request you're writing, or
+ * why a button can't do its work. Esc closes it, and what you wrote stays.
+ */
 export const GitPanelFor = ({
 	agent,
 	changes,
+	uncommitted,
 	runner,
 	panel,
+	onBase,
+	onClose,
 }: {
 	agent: AgentId;
 	changes: Changes;
+	/** How many files aren't committed, or null while that isn't known. */
+	uncommitted: number | null;
 	runner: GitRunner;
 	panel: GitPanel;
+	/** Shows what the branch adds to a base, as its forge names it. */
+	onBase: (base: string) => void;
+	onClose: () => void;
 }) => {
 	const { t } = useI18n();
+	const onKeyDown = (event: KeyboardEvent) => {
+		if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+		event.preventDefault();
+		event.stopPropagation();
+		onClose();
+	};
 	const record = useView((s) => s.view.tables.agent.get(agent));
 	const terms = useTerms(agent);
 	if (panel === null) return null;
@@ -364,27 +478,29 @@ export const GitPanelFor = ({
 		const offer = pullOffer(changes, record);
 		if (offer.kind !== "offer" || !terms) return null;
 		return (
-			<section aria-label={t("Open {{short}}", { short: terms.short })} className={PANEL}>
+			<FormPanel label={t("Open {{short}}", { short: terms.short })} onKeyDown={onKeyDown}>
 				<PullForm
 					agent={agent}
 					changes={changes}
+					uncommitted={uncommitted}
 					runner={runner}
 					offer={offer}
 					terms={terms}
+					onBase={onBase}
 				/>
-			</section>
+			</FormPanel>
 		);
 	}
 	return (
-		<section aria-label={panel === "commit" ? t("Commit") : t("Push")} className={PANEL}>
+		<FormPanel label={panel === "commit" ? t("Commit") : t("Push")} onKeyDown={onKeyDown}>
 			{runner.blocked !== undefined ? (
-				<p className="text-[12px] text-secondary-foreground">{runner.blocked}</p>
+				<Blocked agent={agent} kind={panel} runner={runner} />
 			) : panel === "commit" ? (
 				<CommitForm agent={agent} changes={changes} runner={runner} />
 			) : plan.kind === "behind" ? (
 				<p className="text-[12px] text-secondary-foreground">{behindText(plan)}</p>
 			) : null}
-		</section>
+		</FormPanel>
 	);
 };
 

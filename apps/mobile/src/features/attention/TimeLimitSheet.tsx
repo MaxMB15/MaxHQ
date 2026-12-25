@@ -10,8 +10,7 @@
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { useState } from "react";
-import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { type TimeLimitDraft, timeLimitDraft } from "@maxhq/shared/agent-access/time-limit";
 import type { AttentionAnswer } from "@maxhq/shared/bindings";
@@ -19,35 +18,23 @@ import { useNow } from "@maxhq/shared/lib/clock";
 
 import { color, radius, size, tint, TOUCH } from "../../theme";
 import { Button } from "../../ui/Button";
+import { FormButtons, FormDialog } from "../../ui/FormDialog";
 import { TextField } from "../tasks/fields";
 import { timeLimitShown } from "./time-limit";
 
 const Form = ({
-	what,
 	onCancel,
 	onAllow,
 }: {
-	what: string;
 	onCancel: () => void;
 	onAllow: (answer: AttentionAnswer) => void;
 }) => {
 	const { t } = useI18n();
-	const insets = useSafeAreaInsets();
 	const now = useNow(15_000);
 	const [draft, setDraft] = useState<TimeLimitDraft>(() => timeLimitDraft());
 	const shown = timeLimitShown(draft, now);
 	return (
-		<View
-			accessibilityViewIsModal
-			onAccessibilityEscape={onCancel}
-			style={[styles.sheet, { paddingBottom: insets.bottom + 12 }]}
-		>
-			<View style={styles.head}>
-				<Text accessibilityRole="header" style={styles.title}>
-					{t("Time limit")}
-				</Text>
-				<Text style={styles.note}>{what}</Text>
-			</View>
+		<>
 			<View style={styles.picks}>
 				{shown.picks.map((pick) => (
 					<Pressable
@@ -94,7 +81,7 @@ const Form = ({
 					{shown.ends}
 				</Text>
 			)}
-			<View style={styles.buttons}>
+			<FormButtons>
 				<Button label={t("Cancel")} grow={1} onPress={onCancel} />
 				<Button
 					label={shown.confirm ?? t("Allow")}
@@ -103,8 +90,8 @@ const Form = ({
 					disabled={shown.answer === null}
 					onPress={() => shown.answer && onAllow(shown.answer)}
 				/>
-			</View>
-		</View>
+			</FormButtons>
+		</>
 	);
 };
 
@@ -121,38 +108,23 @@ export const TimeLimitSheet = ({
 	onCancel: () => void;
 	/** Called with the answer that allows it for the time picked. */
 	onAllow: (answer: AttentionAnswer) => void;
-}) => (
-	<Modal
-		visible={what !== null}
-		transparent
-		animationType="slide"
-		statusBarTranslucent
-		navigationBarTranslucent
-		onRequestClose={onCancel}
-	>
-		<KeyboardAvoidingView behavior="padding" style={styles.scrim}>
-			<Pressable accessible={false} style={styles.away} onPress={onCancel} />
+}) => {
+	const { t } = useI18n();
+	return (
+		<FormDialog
+			open={what !== null}
+			sheet
+			title={t("Time limit")}
+			note={what ?? undefined}
+			onClose={onCancel}
+		>
 			{/* A fresh form each time, so it starts at an hour. */}
-			{what !== null ? <Form what={what} onCancel={onCancel} onAllow={onAllow} /> : null}
-		</KeyboardAvoidingView>
-	</Modal>
-);
+			{what !== null ? <Form onCancel={onCancel} onAllow={onAllow} /> : null}
+		</FormDialog>
+	);
+};
 
 const styles = StyleSheet.create({
-	scrim: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0, 0, 0, 0.55)" },
-	away: { flex: 1 },
-	sheet: {
-		gap: 14,
-		paddingTop: 16,
-		paddingHorizontal: 16,
-		borderTopLeftRadius: radius.lg,
-		borderTopRightRadius: radius.lg,
-		borderWidth: StyleSheet.hairlineWidth,
-		borderColor: color.border,
-		backgroundColor: color.card,
-	},
-	head: { gap: 4 },
-	title: { color: color.foregroundStrong, fontSize: size.heading, fontWeight: "600" },
 	note: { color: color.mutedForeground, fontSize: size.small },
 	picks: { flexDirection: "row", gap: 6 },
 	pick: {
@@ -173,5 +145,4 @@ const styles = StyleSheet.create({
 	fields: { flexDirection: "row", gap: 10 },
 	half: { flex: 1 },
 	error: { color: color.errorText, fontSize: size.small },
-	buttons: { flexDirection: "row", gap: 10 },
 });

@@ -12,62 +12,40 @@
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
 import { Dialog } from "@base-ui/react/dialog";
-import { useEffect, useState } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView, useView } from "@/app/services";
 import { Bar, CloneBanner } from "@/agent-view/clone-banner";
 import { formatBytes } from "@maxhq/shared/agent-view/format";
 import { ClippedValue } from "@/components/copy-field";
 import { Checkbox } from "@/components/ui/checkbox";
-import { copySize } from "@maxhq/shared/copy/defaults";
 import type { CopiedProject, IgnoredFile } from "@maxhq/shared/data/source";
-import { useNow } from "@maxhq/shared/lib/clock";
 import { cn } from "@/lib/utils";
 import { Picker } from "@/new-agent/picker";
 import { PathField } from "@/paths/path-field";
 import { FIELD, Label, PRIMARY, SECONDARY } from "@/settings/controls";
 import { sendFirstSettings } from "@/settings/project";
 import { sentence } from "@maxhq/shared/status/format";
-import { all } from "@maxhq/shared/view/replica";
 import { deviceName } from "@maxhq/shared/view/select";
 import {
 	checkoutOf,
 	containerHint,
-	type CopyChoices,
 	copyLanded,
-	firstChoices,
-	planCopy,
 	projectsToCopy,
 	sourceChoices,
 	targetChoices,
 } from "@maxhq/shared/workspaces/copy";
 import {
-	allOrNone,
 	allTicked,
 	COPY_KINDS,
-	copyBlocked,
-	type CopyFormChoices,
-	type CopyRun,
 	copyTitle,
 	kindLabel,
-	listedFiles,
-	listsIgnored,
-	type ListingFor,
-	loadListing,
-	openingChoices,
-	runCopy,
 	type StartedCopy,
-	shownListing,
-	tickedFor,
-	tickedPaths,
 	tickedText,
-	type TicksFor,
 	transferPercent,
 	transferText,
-	withTick,
 } from "@maxhq/shared/workspaces/copy-form";
-import { keepMissed } from "@maxhq/shared/workspaces/missed";
-import { cloneOf, isLive } from "@maxhq/shared/workspaces/state";
+import { cloneOf } from "@maxhq/shared/workspaces/state";
+import { useCopyForm } from "@maxhq/shared/workspaces/use-copy-form";
 
 import { closeCopyProject, type CopyRequest, useCopy } from "./copy-store";
 import { BACKDROP, CreationSteps, POPUP, Title } from "./new-workspace";
@@ -198,7 +176,7 @@ const Result = ({ placed, files }: { placed: CopiedProject; files: number }) => 
 const Progress = ({ started, onBack }: { started: StartedCopy; onBack: () => void }) => {
 	const { t } = useI18n();
 
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const { plan, run } = started;
 	const title = copyTitle(view, plan, run);
 	return (
@@ -242,70 +220,30 @@ const Form = ({ request }: { request: CopyRequest }) => {
 	const { t } = useI18n();
 
 	const services = useServices();
-	const view = useView((s) => s.view);
-	const now = useNow(5000);
-	const live = (id: string) => isLive(view, id, now);
-	const [choices, setChoices] = useState<CopyFormChoices>(() =>
-		openingChoices(view, request, live)
+	const view = useSteadyView();
+	// Sent first, so the clone in a new container already commits as this
+	// Mac's git identity.
+	const form = useCopyForm(services, view, request, ({ project, target }) =>
+		target.type === "container"
+			? () => sendFirstSettings(services, project, target.device)
+			: undefined
 	);
-	const [listing, setListing] = useState<ListingFor>({
-		for: null,
-		listing: { state: "loading" },
-	});
-	const [ticks, setTicks] = useState<TicksFor>({ for: null, ticked: new Set() });
-	const [started, setStarted] = useState<StartedCopy | null>(null);
-
-	const from = choices.from ? view.tables.workspace.get(choices.from) : undefined;
-	const lists = listsIgnored(view, choices.from);
-
-	// The list follows the checkout picked. A device whose maxd predates
-	// copies can't list, so only the repo goes.
-	useEffect(() => {
-		const id = choices.from;
-		if (!id || !lists) return;
-		let current = true;
-		void loadListing(services.source, id).then((listing) => {
-			if (current) setListing({ for: id, listing });
-		});
-		return () => {
-			current = false;
-		};
-	}, [services, choices.from, lists]);
-
-	if (started) {
-		return <Progress started={started} onBack={() => setStarted(null)} />;
-	}
-
-	const shown = shownListing(view, choices.from, listing);
-	const files = listedFiles(shown);
-	const ticked = tickedFor(choices.from, ticks, files);
-	const size = copySize(files, ticked);
-	const plan = planCopy(view, choices, live);
-	const blocked = copyBlocked(plan, shown, size);
-
-	const set = (change: Partial<CopyChoices>) => setChoices((c) => ({ ...c, ...change }));
-	const tick = (path: string, on: boolean) =>
-		setTicks({ for: choices.from, ticked: withTick(ticked, path, on) });
-
-	const start = async () => {
-		if (!plan.ok || blocked || !choices.from) return;
-		const paths = tickedPaths(files, ticked);
-		const before = new Set(all(view, "workspace").map((w) => w.id));
-		const begun: Omit<StartedCopy, "run"> = { plan, before, files: paths.length };
-		const placed = await runCopy(
-			services.source,
-			choices.from,
-			plan,
-			paths,
-			(run: CopyRun) => setStarted({ ...begun, run }),
-			// Sent first, so the clone in a new container already commits as
-			// this Mac's git identity.
-			plan.target.type === "container"
-				? () => sendFirstSettings(services, plan.project, plan.target.device)
-				: undefined
-		);
-		keepMissed(services.source, services.view.getState().view, plan, before, placed);
-	};
+	if (form.started) return <Progress started={form.started} onBack={form.back} />;
+	const {
+		choices,
+		set,
+		pickProject,
+		live,
+		from,
+		shown,
+		files,
+		ticked,
+		size,
+		tick,
+		tickAll,
+		blocked,
+		start,
+	} = form;
 
 	return (
 		<form
@@ -329,13 +267,7 @@ const Form = ({ request }: { request: CopyRequest }) => {
 					label={t("Project")}
 					value={choices.project ?? ""}
 					options={projectsToCopy(view)}
-					onChange={(project) =>
-						setChoices((c) => ({
-							...c,
-							project,
-							...firstChoices(view, project, { device: c.device }, live),
-						}))
-					}
+					onChange={pickProject}
 				/>
 				<Picker
 					label={t("From")}
@@ -445,9 +377,7 @@ const Form = ({ request }: { request: CopyRequest }) => {
 							<button
 								type="button"
 								className="rounded-[5px] px-1.5 text-xs text-secondary-foreground hover:bg-accent"
-								onClick={() =>
-									setTicks({ for: choices.from, ticked: allOrNone(files, size) })
-								}
+								onClick={tickAll}
 							>
 								{allTicked(files, size) ? t("None") : t("All")}
 							</button>

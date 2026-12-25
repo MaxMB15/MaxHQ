@@ -16,7 +16,7 @@ import type { ViewState } from "@maxhq/shared/view/replica";
 
 import type { PhoneCalls } from "../../data/native-source";
 import { samplePhone } from "../../data/sample-phone";
-import { useServices, useView } from "../../services";
+import { useServices, useView, useViewOf } from "../../services";
 import { color, size } from "../../theme";
 import { switchLine } from "./switch-line";
 
@@ -53,6 +53,9 @@ export const useLetsPhone = (device: DeviceId | null): boolean => {
 	return useView((s) => device !== null && lets(s.view, phone, id, device));
 };
 
+// The only table that says what a phone may do.
+const PHONES = ["phone"] as const;
+
 /**
  * Whether each device takes this phone's gated requests, as `useLetsPhone`
  * says for one device, for the pages that list several. Off the phone's
@@ -61,7 +64,7 @@ export const useLetsPhone = (device: DeviceId | null): boolean => {
 export const useLetsEach = (): ((device: DeviceId) => boolean) => {
 	const { phone } = useServices();
 	const id = usePhoneId();
-	const view = useView((s) => s.view);
+	const view = useViewOf(PHONES);
 	return (device) => lets(view, phone, id, device);
 };
 

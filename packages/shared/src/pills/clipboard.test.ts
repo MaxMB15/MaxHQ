@@ -171,6 +171,20 @@ describe("the draft clipboard", () => {
 		expect(decodeFragment(JSON.stringify(broken))).toBeNull();
 	});
 
+	it("keeps a snippet's pill, and shows its text when a page could have made it", () => {
+		const pill = { type: "snippet", title: "1 comment on a.rs", text: "Use retain" } as const;
+		const copied: ClipboardFragment = {
+			...fragment,
+			segments: [{ type: "pill", pill }],
+			files: [],
+		};
+		const encoded = encodeFragment(copied)!;
+		expect(decodeFragment(encoded)).toEqual(copied);
+		expect(decodeClipboardHtml(encodeClipboardHtml("", encoded))?.segments).toEqual([
+			{ type: "text", text: "Use retain" },
+		]);
+	});
+
 	it("refuses anything else", () => {
 		expect(decodeFragment("not json")).toBeNull();
 		expect(decodeFragment(JSON.stringify({ ...fragment, version: 2 }))).toBeNull();

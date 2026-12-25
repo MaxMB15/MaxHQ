@@ -8,7 +8,7 @@
 
 import { formatList, useI18n } from "@maxhq/shared/i18n";
 
-import { useView } from "@/app/services";
+import { useSteadyView } from "@/app/services";
 import { SEG, SEG_ITEM } from "@/settings/controls";
 import type { TestKind } from "@maxhq/shared/bindings";
 import { kindHosts, type ReachDraft, TEST_DEVICES } from "@maxhq/shared/agent-access/grant";
@@ -33,7 +33,7 @@ const KindTicks = ({
 	onChange: (kinds: TestKind[]) => void;
 }) => {
 	const { t } = useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	return (
 		<div role="group" aria-label={t("Test hosts")} className="flex flex-col gap-1.5">
 			{TEST_KINDS.map((kind) => {

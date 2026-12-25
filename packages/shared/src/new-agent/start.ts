@@ -16,6 +16,7 @@ import type { KeptTrust } from "../changes/reader";
 import type { ActionResult, DataSource, DeviceLoad } from "../data/source";
 import type { AgreedMode } from "../settings/auto-mode";
 import { deviceDefault, MODE_LABEL } from "../settings/permission";
+import { accountName } from "../status/usage";
 import type { ViewState } from "../view/replica";
 import { deviceName } from "../view/select";
 
@@ -53,18 +54,32 @@ export const useLoads = (
 };
 
 /**
- * Where the mode came from, until you pick one: the device's default, or
- * Codex, which has no Plan and asks first instead. Null once you pick one
- * or before there's a device.
+ * Where the mode came from, until you pick one: your last pick there, given
+ * as `last`, or the device's default, or what the agent runs in instead when
+ * it has no such mode. Null once you pick one or before there's a device.
  */
-export const modeNote = (view: ViewState, choices: Choices, r: Resolved): string | null => {
+export const modeNote = (
+	view: ViewState,
+	choices: Choices,
+	r: Resolved,
+	last: PermissionMode | null = null
+): string | null => {
 	if (choices.mode !== null || !r.device) return null;
-	return r.mode === deviceDefault(view, r.device)
-		? t("{{value1}} is the default on {{deviceName}}.", {
-				value1: MODE_LABEL[r.mode],
-				deviceName: deviceName(view, r.device),
-			})
-		: t("Codex has no plan mode, so it asks first.");
+	const mode = MODE_LABEL[r.mode];
+	if (r.mode === last) return t("{{mode}}, as you picked here last time.", { mode });
+	const wanted = deviceDefault(view, r.device);
+	if (r.mode === wanted)
+		return t("{{value1}} is the default on {{deviceName}}.", {
+			value1: mode,
+			deviceName: deviceName(view, r.device),
+		});
+	if (!r.account) return null;
+	if (r.account.vendor === "codex") return t("Codex has no plan mode, so it asks first.");
+	return t("{{agent}} has no {{wanted}} mode, so it starts in {{mode}}.", {
+		agent: accountName(r.account),
+		wanted: MODE_LABEL[wanted],
+		mode,
+	});
 };
 
 /** How starting went: the agent that started, or why not, null for a question you closed. */

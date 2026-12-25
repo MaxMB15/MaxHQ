@@ -44,7 +44,7 @@ vi.mock("@/native/clipboard", () => ({
 	},
 }));
 
-import { KEY_RECORDER, watchRawClipboard } from "./actions";
+import { watchRawClipboard } from "./actions";
 import { resetClipboardPrefs, setUsualForms } from "./prefs";
 
 /** Presses a key with Control and Shift on `target`, and lets what it started finish. */
@@ -167,7 +167,7 @@ describe("the raw text keys elsewhere", () => {
 
 	it("stand down while Settings records a new key", async () => {
 		const recorder = document.createElement("button");
-		recorder.setAttribute(KEY_RECORDER, "recording");
+		recorder.setAttribute("data-key-recorder", "recording");
 		document.body.append(recorder);
 		const area = field("one", 0, 3);
 		expect((await press(area, "c")).defaultPrevented).toBe(false);

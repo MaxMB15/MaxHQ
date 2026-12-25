@@ -12,7 +12,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { useView } from "@/app/services";
+import { useSteadyView } from "@/app/services";
 import { CopyButton } from "@/components/copy-button";
 import { CopyIcon } from "@/components/copy-field";
 import { useGithubSignIn } from "@/pulls/queries";
@@ -49,7 +49,7 @@ const LINK = "text-xs text-primary hover:underline";
 
 const SignedIn = ({ signIn }: { signIn: Exclude<GithubSignIn, { state: "none" }> }) => {
 	useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const credential = heldOf(view, "github_user").find((c) => c.device === signIn.device);
 	const offline = signIn.state === "offline";
 	return (
@@ -104,7 +104,7 @@ export const useOpenOnce = (code: { userCode: string; verificationUri: string } 
 
 const SignInFlow = () => {
 	useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(5000);
 	const devices = signInDevices(view, now);
 	const { state, begin, cancel } = useGithubSignIn();
@@ -245,7 +245,7 @@ const SignInFlow = () => {
 /** The "Merge and approve as you" card in the GitHub view. */
 export const MergeAsYou = () => {
 	useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(5000);
 	const signIn = githubSignIn(view, now);
 	return (

@@ -10,6 +10,7 @@ import {
 	commentsOf,
 	type CommentTarget,
 	createComments,
+	fileLinesMarkdown,
 	MAX_QUOTED,
 	quotedLines,
 	sitsIn,
@@ -218,7 +219,9 @@ describe("the message", () => {
 		};
 		add("Second", { path: "src/z.rs" });
 		add("First", {});
-		expect(comments.take("a1")).toBe(
+		const taken = comments.take("a1");
+		expect(taken).toMatchObject({ type: "snippet", title: "2 comments on 2 files" });
+		expect(taken?.text).toBe(
 			[
 				"`src/cache.rs`, lines 13 to 14:",
 				"",
@@ -246,7 +249,9 @@ describe("the message", () => {
 		const comments = createComments(memory());
 		comments.begin("a1", target());
 		comments.type("a1", "Not kept yet");
-		expect(comments.take("a1")).toContain("Not kept yet");
+		const taken = comments.take("a1");
+		expect(taken?.title).toBe("1 comment on cache.rs");
+		expect(taken?.text).toContain("Not kept yet");
 		expect(comments.store.getState().drafts).toEqual({});
 	});
 
@@ -265,4 +270,11 @@ describe("the message", () => {
 		expect(text.split("\n").filter((line) => line.startsWith("+"))).toHaveLength(MAX_QUOTED);
 		expect(text).toContain("\n…\n````");
 	});
+});
+
+it("quotes lines of a file with their numbers", () => {
+	expect(fileLinesMarkdown("src/app.ts", 12, ["const a = 1;", "```"])).toBe(
+		"`src/app.ts`, lines 12 to 13:\n\n````\nconst a = 1;\n```\n````"
+	);
+	expect(fileLinesMarkdown("src/app.ts", 1234, ["x"])).toContain("line 1234:");
 });

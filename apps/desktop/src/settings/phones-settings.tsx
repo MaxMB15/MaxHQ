@@ -13,7 +13,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, type KeyboardEvent, useMemo, useState } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { ConsentCard } from "@/components/consent-card";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
@@ -64,7 +64,7 @@ const Code = ({ pairing }: { pairing: PhonePairing }) => {
 const AddPhone = ({ devices }: { devices: readonly PhoneDevice[] }) => {
 	useI18n();
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow();
 	const targets = useMemo(
 		() => devices.map((d) => ({ device: d.device, name: d.name, live: d.note === null })),
@@ -267,7 +267,7 @@ const doesEverything = (phone: PairedPhone) =>
 const Phones = () => {
 	useI18n();
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const phones = useMemo(() => pairedPhones(view), [view]);
 	// The devices each phone has no sign-in on yet, by name.
 	const waits = useMemo(

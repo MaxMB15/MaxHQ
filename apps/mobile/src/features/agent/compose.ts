@@ -81,6 +81,13 @@ export const sendLabel = (
 export const stopsTurn = (activity: Activity, filled: boolean): boolean =>
 	canStop(turnOf(activity)) && !filled;
 
+/**
+ * Whether Stop needs a button of its own: a turn runs and the box is
+ * `filled`, so the send button sends.
+ */
+export const stopsBeside = (activity: Activity, filled: boolean): boolean =>
+	canStop(turnOf(activity)) && filled;
+
 /** The button beside the send button: how it sends, its word and what it does. */
 export type OtherSend = { readonly mode: SendMode; readonly label: string; readonly hint: string };
 

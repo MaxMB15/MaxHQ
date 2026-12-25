@@ -6,45 +6,32 @@
 // how things show here, so they stay in a file in the app's documents, as
 // the agent list's settings do, and each Mac keeps its own.
 
-import { File, Paths } from "expo-file-system";
 import { useMemo } from "react";
-import { createStore, useStore } from "zustand";
+import { useStore } from "zustand";
 
-import {
-	DEFAULT_PROMPT_PREFS,
-	type PromptPrefs,
-	promptPrefsOf,
-} from "@maxhq/shared/actions/settings";
+import { type PromptPrefs, promptPrefsOf } from "@maxhq/shared/actions/settings";
+import { keptPref } from "@maxhq/shared/lib/kept-pref";
 
+import { documentStorage } from "../../platform/storage";
 import { type PromptTone, promptTones } from "./prompt-tones";
 
-const kept = () => new File(Paths.document, "prompts.json");
-
-const load = (): PromptPrefs => {
-	try {
-		const file = kept();
-		return promptPrefsOf(file.exists ? JSON.parse(file.textSync()) : null);
-	} catch {
-		return DEFAULT_PROMPT_PREFS;
-	}
-};
+const pref = keptPref<PromptPrefs>({
+	storage: documentStorage("prompts.json"),
+	read: (text) => promptPrefsOf(text === null ? null : JSON.parse(text)),
+	write: JSON.stringify,
+	what: () => "the prompt settings",
+});
 
 /** This phone's prompt settings. */
-export const promptPrefs = createStore<PromptPrefs>(load);
+export const promptPrefs = pref.store;
 
 /** Reads part of the settings, following changes. */
 export const usePromptPrefs = <T>(pick: (prefs: PromptPrefs) => T): T =>
 	useStore(promptPrefs, pick);
 
 /** Keeps a change to the settings. */
-export const keepPromptPrefs = (change: Partial<PromptPrefs>) => {
-	promptPrefs.setState(promptPrefsOf({ ...promptPrefs.getState(), ...change }));
-	try {
-		kept().write(JSON.stringify(promptPrefs.getState()));
-	} catch {
-		// Kept for this run only; the next launch starts from the defaults.
-	}
-};
+export const keepPromptPrefs = (change: Partial<PromptPrefs>) =>
+	pref.set(promptPrefsOf({ ...promptPrefs.getState(), ...change }));
 
 /** The tones questions and actions take, following the settings. */
 export const usePromptTones = (): {

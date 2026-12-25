@@ -15,7 +15,7 @@
 
 import { type ChangeEvent, useRef, useState } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { CopyButton } from "@/components/copy-button";
 import { CopyIcon } from "@/components/copy-field";
 import { Switch } from "@/components/ui/switch";
@@ -102,7 +102,7 @@ const knownHosts = (view: ViewState): string[] => {
 const SignInRow = ({ signIn, live }: { signIn: GitlabSignIn; live: boolean }) => {
 	useI18n();
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const [note, setNote] = useState<Note | null>(null);
 	const name = deviceName(view, signIn.device);
 	const forget = async () => {
@@ -162,7 +162,7 @@ const SignInRow = ({ signIn, live }: { signIn: GitlabSignIn; live: boolean }) =>
 /** The hosts the devices are signed in to, each with its devices. */
 const Hosts = ({ onSignIn }: { onSignIn: (host: string) => void }) => {
 	useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(5000);
 	const signIns = gitlabSignIns(view);
 	const hosts = [...new Set(signIns.map((signIn) => signIn.host))];
@@ -399,7 +399,7 @@ const SignInForm = ({
 }) => {
 	useI18n();
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(5000);
 	const targets = gitlabTargets(view, now);
 	const [ticked, setTicked] = useTicks(targets, device ?? macDevice(view) ?? undefined);
@@ -640,7 +640,7 @@ const SignInForm = ({
 /** The GitLab page. `device` starts ticked alone, as when it opened for that device. */
 export const GitlabLogin = ({ device }: { device?: DeviceId }) => {
 	useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const [host, setHost] = useState(() => knownHosts(view)[0] ?? FIRST_HOST);
 	const form = useRef<HTMLDivElement>(null);
 	return (

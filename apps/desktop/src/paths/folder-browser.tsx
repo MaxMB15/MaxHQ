@@ -14,7 +14,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { ArrowUp, ChevronRight, File, Folder } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { Spinner } from "@/agent-view/icons";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
@@ -109,7 +109,7 @@ const Browser = ({
 }) => {
 	useI18n();
 	const services = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const browser = useFolderBrowser({ calls: services.source, device, start, wants });
 	const [naming, setNaming] = useState(false);
 	const list = useRef<HTMLDivElement>(null);

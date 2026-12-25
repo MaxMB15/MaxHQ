@@ -21,7 +21,7 @@ export const Switch = ({ className, ...props }: SwitchPrimitive.Root.Props) => (
 		{...props}
 	>
 		<SwitchPrimitive.Thumb
-			className="pointer-events-none block size-[calc(var(--thumb-size)-2px)] shrink-0 rounded-(--thumb-size) bg-foreground-strong shadow-sm [transition:translate_.15s] data-checked:translate-x-[calc(var(--thumb-size)-4px)] data-unchecked:bg-muted-foreground"
+			className="pointer-events-none block size-[calc(var(--thumb-size)-2px)] shrink-0 rounded-(--thumb-size) bg-switch-thumb shadow-sm [transition:translate_.15s] data-checked:translate-x-[calc(var(--thumb-size)-4px)] data-unchecked:bg-muted-foreground"
 			data-slot="switch-thumb"
 		/>
 	</SwitchPrimitive.Root>

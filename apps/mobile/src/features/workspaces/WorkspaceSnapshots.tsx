@@ -8,16 +8,10 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import type { Timestamp, Workspace } from "@maxhq/shared/bindings";
-import {
-	refreshSnapshots,
-	restoreSnapshot,
-	snapshotLine,
-	useSnapshots,
-} from "@maxhq/shared/hosts/snapshots";
+import { snapshotLine, useSnapshotActions } from "@maxhq/shared/hosts/snapshots";
 import { rollbackLoses } from "@maxhq/shared/hosts/unsaved";
 import { sentence } from "@maxhq/shared/status/format";
 
@@ -25,7 +19,7 @@ import { useServices } from "../../services";
 import { color, font, radius, size } from "../../theme";
 import { Button } from "../../ui/Button";
 import { confirm } from "../../ui/choose";
-import { Buttons, Muted, type Note, NoteLine } from "../devices/section";
+import { Buttons, Muted, NoteLine } from "../devices/section";
 import { NeedsSwitch } from "../phone/everything";
 
 export const WorkspaceSnapshots = ({
@@ -47,30 +41,7 @@ export const WorkspaceSnapshots = ({
 	const { t } = useI18n();
 
 	const { source } = useServices();
-	const list = useSnapshots(source, workspace.id);
-	const [busy, setBusy] = useState(false);
-	const [note, setNote] = useState<Note | null>(null);
-
-	const restore = async (snapshot: string, asNew: boolean, discardUnsaved: boolean) => {
-		setBusy(true);
-		setNote({ text: asNew ? t("Making a new workspace") : t("Rolling back"), error: false });
-		try {
-			await restoreSnapshot(source, workspace.id, snapshot, asNew, discardUnsaved);
-			setNote({
-				text: asNew
-					? t("Made a new workspace from {{snapshot}}", { snapshot: snapshot })
-					: t("Rolled back to {{snapshot}}", { snapshot: snapshot }),
-				error: false,
-			});
-		} catch (error) {
-			setNote({
-				text: error instanceof Error ? sentence(error.message) : t("Couldn't restore it."),
-				error: true,
-			});
-		} finally {
-			setBusy(false);
-		}
-	};
+	const { list, busy, note, refresh, restore } = useSnapshotActions(source, workspace.id);
 
 	const rollBack = (snapshot: string) => {
 		const loses = rollbackLoses(workspace, false);
@@ -93,11 +64,6 @@ export const WorkspaceSnapshots = ({
 			loses ? t("Discard and roll back") : t("Roll back"),
 			() => void restore(snapshot, false, loses !== null)
 		);
-	};
-
-	const refresh = async () => {
-		setNote(null);
-		await refreshSnapshots(source, workspace.id);
 	};
 
 	const snapshots = list?.snapshots ?? [];

@@ -18,6 +18,8 @@
 // on stack at the top of the feed, and the ones this phone forwards show as
 // chips under the header. Over the composer sit the clone, moved and resume
 // banners and the setup command of the agent's worktree, as on the desktop.
+// Whatever sits over and under the feed gives way to it, so a prompt always
+// shows what its buttons approve, and folds away while the keyboard is up.
 // Hidden under other screens for a while, it lets its feed go and loads it
 // again, at the end, when it shows.
 
@@ -25,13 +27,14 @@ import { useI18n } from "@maxhq/shared/i18n";
 
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
 	FlatList,
 	Keyboard,
 	KeyboardAvoidingView,
 	Platform,
 	Pressable,
+	ScrollView,
 	StyleSheet,
 	Text,
 	View,
@@ -62,7 +65,7 @@ import { lookAt } from "@maxhq/shared/view/seen";
 import { attentionOf, deviceName } from "@maxhq/shared/view/select";
 
 import type { ScreenProps, Screens } from "../../navigation";
-import { useAppActive, useServices, useView } from "../../services";
+import { useAppActive, useServices, useSteadyView, useView } from "../../services";
 import { color, size } from "../../theme";
 import { ConnectionBanner } from "../../ui/ConnectionBanner";
 import { Header } from "../../ui/Header";
@@ -112,7 +115,8 @@ export const AgentScreen = ({ navigation, route }: ScreenProps<"Agent">) => {
 	const { t } = useI18n();
 
 	const id = route.params.agent;
-	const agent = useView((s) => s.view.tables.agent.get(id));
+	// Tokens leave this one as it is, so the header reads them on its own.
+	const agent = useSteadyView().tables.agent.get(id);
 	const back = { label: t("Back to agents"), onPress: () => navigation.goBack() };
 	// A screen under others lets its feed go a while after it was hidden, so
 	// screens left on the stack don't each hold a feed in memory, and opens
@@ -154,7 +158,7 @@ const MissingAgent = ({ id, back }: { id: AgentId; back: Back }) => {
 	const { t } = useI18n();
 
 	const status = useView((s) => s.status);
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const moved = movedTo(view.tables.agent, id);
 	const lead = moved ? null : finishedLead(view, id);
 	const loading = missingAgent(status, view, useNow(1_000)) === "loading";
@@ -213,6 +217,22 @@ const useLookingAt = (agent: Agent) => {
 	}, [looking, services, agent]);
 };
 
+/**
+ * What sits above the feed or between it and the composer. It gives way to
+ * the feed, scrolling when it doesn't fit, so a prompt never shows its
+ * buttons without what they approve. The keyboard leaves room for neither,
+ * so it's `folded` then, kept as it was.
+ */
+const Strips = ({ folded, children }: { folded: boolean; children: ReactNode }) => (
+	<ScrollView
+		style={[styles.strips, folded ? styles.folded : null]}
+		alwaysBounceVertical={false}
+		keyboardShouldPersistTaps="handled"
+	>
+		{children}
+	</ScrollView>
+);
+
 const AgentBody = ({
 	agent,
 	attention,
@@ -234,7 +254,7 @@ const AgentBody = ({
 	const { source } = useServices();
 	const navigation = useNavigation<NativeStackNavigationProp<Screens>>();
 	useLookingAt(agent);
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	// So the screen can show the history once the sub-agent finishes.
 	useKeepSubAgent(agent, subAgentLead(view.tables.agent, agent));
 	const timeline = useTimeline(source, agent.id);
@@ -289,7 +309,8 @@ const AgentBody = ({
 			return;
 		}
 		stop();
-		list.current?.scrollToIndex({ index: scroll, viewPosition: 0.3, animated: false });
+		// From the card's top, so one taller than the feed starts with what it asks.
+		list.current?.scrollToIndex({ index: scroll, viewPosition: 0, animated: false });
 	}, [scroll, attention, went, onWent, toEnd, stop]);
 
 	const { goTo } = found;
@@ -343,7 +364,7 @@ const AgentBody = ({
 				}
 				subtitle={
 					<PlaceLine
-						agent={agent}
+						agent={agent.id}
 						look={look}
 						place={place}
 						onPress={() => navigation.navigate("AgentInfo", { agent: agent.id })}
@@ -351,17 +372,19 @@ const AgentBody = ({
 				}
 			/>
 			<FindBar find={found.find} />
-			<PullChips agent={agent} />
-			<Automations agent={agent} />
-			<LeaseChips agent={agent.id} bar />
-			<ForwardChips agent={agent} />
-			<SkillsChip agent={agent.id} />
-			<ControlChips agent={agent.id} />
-			<RunChipBar agent={agent.id} />
-			{exporting.loading ? <ExportBar /> : null}
-			<ConnectionBanner />
-			<PortOffers agent={agent} />
-			<View style={styles.feed}>
+			<Strips folded={keyboard}>
+				<PullChips agent={agent} />
+				<Automations agent={agent} />
+				<LeaseChips agent={agent.id} bar />
+				<ForwardChips agent={agent} />
+				<SkillsChip agent={agent.id} />
+				<ControlChips agent={agent.id} />
+				<RunChipBar agent={agent.id} />
+				{exporting.loading ? <ExportBar /> : null}
+				<ConnectionBanner />
+				<PortOffers agent={agent} />
+			</Strips>
+			<View style={[styles.feed, keyboard ? null : styles.feedRoom]}>
 				<FindProvider store={found.find.store}>
 					<FeedProvider
 						agent={agent}
@@ -426,6 +449,7 @@ const AgentBody = ({
 													vendor={agent.vendor}
 													place={device}
 													lasting={lasting}
+													readOnly={observed}
 												/>
 											)}
 										</View>
@@ -473,19 +497,27 @@ const AgentBody = ({
 				) : null}
 			</View>
 			{/* The keyboard covers the home indicator, so its inset applies only while it's down. */}
-			<View style={{ paddingBottom: keyboard ? 0 : insets.bottom }}>
-				<CloneBanner workspace={agent.workspace} />
-				<MovedBanner agent={agent} way="to" />
-				<MakingBanner agent={agent.id} />
-				{observed ? null : <ResumeBanner agent={agent} />}
-				{observed ? null : <RunawayCard agent={agent} />}
-				<WorktreeSetup
-					agent={agent}
-					timeline={timeline.store}
-					onShow={(item) => goTo({ item, position: 0 }, () => {})}
-				/>
+			<View style={[styles.foot, { paddingBottom: keyboard ? 0 : insets.bottom }]}>
+				<Strips folded={keyboard}>
+					<CloneBanner workspace={agent.workspace} />
+					<MovedBanner agent={agent} way="to" />
+					<MakingBanner agent={agent.id} />
+					{observed ? null : <ResumeBanner agent={agent} />}
+					{observed ? null : <RunawayCard agent={agent} />}
+					<WorktreeSetup
+						agent={agent}
+						timeline={timeline.store}
+						onShow={(item) => goTo({ item, position: 0 }, () => {})}
+					/>
+				</Strips>
 				{hasComposer(agent) ? (
-					<Composer key={agent.id} agent={agent} device={device} queued={queued} />
+					<Composer
+						key={agent.id}
+						agent={agent}
+						device={device}
+						queued={queued}
+						folded={keyboard}
+					/>
 				) : (
 					<OutsideBanner agent={agent} device={device} />
 				)}
@@ -512,6 +544,11 @@ const AgentBody = ({
 const styles = StyleSheet.create({
 	screen: { flex: 1, backgroundColor: color.background },
 	feed: { flex: 1 },
+	// Enough for a prompt's card: what it asks, where, and its buttons.
+	feedRoom: { minHeight: 240 },
+	strips: { flexGrow: 0, flexShrink: 1 },
+	folded: { display: "none" },
+	foot: { flexShrink: 1 },
 	content: { paddingHorizontal: 14, paddingVertical: 14 },
 	pending: { marginTop: 12 },
 	gone: { padding: 16 },

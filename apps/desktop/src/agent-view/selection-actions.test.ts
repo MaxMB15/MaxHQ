@@ -6,53 +6,42 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	isSelectionRectVisible,
 	observeSelectionActions,
-	resolveSelectionActionPosition,
 	SELECTION_MULTI_CLICK_INTERVAL_MS,
+	selectionActionAnchor,
 } from "./selection-actions";
 
-const bounds = { left: 100, top: 50, width: 600, height: 400 };
-const viewport = { width: 1000, height: 800 };
+describe("selectionActionAnchor", () => {
+	const first = { left: 100, top: 100, right: 500, bottom: 116 };
+	const second = { left: 100, top: 122, right: 300, bottom: 138 };
+	// The box a paragraph picked whole adds, around both its lines.
+	const paragraph = { left: 100, top: 97, right: 520, bottom: 141 };
 
-describe("resolveSelectionActionPosition", () => {
-	it("goes where the pointer let go", () => {
-		expect(
-			resolveSelectionActionPosition({
-				bounds,
-				selectionRect: { right: 300, bottom: 120 },
-				pointer: { x: 250, y: 200 },
-				viewport,
-			})
-		).toEqual({ x: 250, y: 200 });
+	it("is the line the pointer let go on, at the pointer", () => {
+		expect(selectionActionAnchor([first, second], { x: 250, y: 110 })).toEqual({
+			x: 250,
+			top: 100,
+			bottom: 116,
+		});
 	});
 
-	it("goes below the selection's end without a pointer", () => {
-		expect(
-			resolveSelectionActionPosition({
-				bounds,
-				selectionRect: { right: 300, bottom: 120 },
-				pointer: null,
-				viewport,
-			})
-		).toEqual({ x: 300, y: 124 });
+	it("is the nearest line when the pointer let go just off the text", () => {
+		expect(selectionActionAnchor([first, second], { x: 250, y: 120 })?.top).toBe(122);
+		expect(selectionActionAnchor([first, second], { x: 507, y: 110 })?.x).toBe(507);
 	});
 
-	it("stays inside the bounds and the window", () => {
-		expect(
-			resolveSelectionActionPosition({
-				bounds,
-				selectionRect: null,
-				pointer: { x: 20, y: 2000 },
-				viewport,
-			})
-		).toEqual({ x: 100, y: 450 });
-		expect(
-			resolveSelectionActionPosition({
-				bounds: { left: 0, top: 0, width: 2000, height: 2000 },
-				selectionRect: { right: 1500, bottom: 1500 },
-				pointer: null,
-				viewport,
-			})
-		).toEqual({ x: 992, y: 792 });
+	it("is a line and not the paragraph around it", () => {
+		const boxes = [paragraph, first, second];
+		expect(selectionActionAnchor(boxes, { x: 250, y: 110 })?.bottom).toBe(116);
+	});
+
+	it("is the end of the last line without a pointer on the text", () => {
+		const end = { x: 300, top: 122, bottom: 138 };
+		expect(selectionActionAnchor([paragraph, first, second], null)).toEqual(end);
+		expect(selectionActionAnchor([first, second], { x: 250, y: 300 })).toEqual(end);
+	});
+
+	it("is nothing when nothing is picked", () => {
+		expect(selectionActionAnchor([], { x: 250, y: 110 })).toBeNull();
 	});
 });
 
@@ -145,6 +134,34 @@ describe("observeSelectionActions", () => {
 		element.querySelector("p")!.dispatchEvent(new Event("dragstart", { bubbles: true }));
 		expect(onDismiss).toHaveBeenCalledWith("interaction");
 		vi.advanceTimersByTime(20);
+		expect(onSelection).not.toHaveBeenCalled();
+		actions.dispose();
+	});
+
+	it("offers nothing for the word a right click picks", () => {
+		const { actions, onSelection, onDismiss } = watch();
+		const text = element.querySelector("p")!;
+		const mouse = { bubbles: true, button: 2 };
+		text.dispatchEvent(new PointerEvent("pointerdown", { ...mouse, isPrimary: true }));
+		text.dispatchEvent(new MouseEvent("contextmenu", mouse));
+		actions.selectionChanged();
+		window.dispatchEvent(new MouseEvent("mouseup", mouse));
+		vi.advanceTimersByTime(SELECTION_MULTI_CLICK_INTERVAL_MS);
+		expect(onDismiss).toHaveBeenCalledWith("interaction");
+		expect(onSelection).not.toHaveBeenCalled();
+		actions.dispose();
+	});
+
+	it("offers nothing for a Control-click, which opens the menu on a Mac", () => {
+		const { actions, onSelection } = watch();
+		const text = element.querySelector("p")!;
+		text.dispatchEvent(
+			new PointerEvent("pointerdown", { bubbles: true, isPrimary: true, button: 0 })
+		);
+		text.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, ctrlKey: true }));
+		actions.selectionChanged();
+		window.dispatchEvent(new MouseEvent("mouseup", { button: 0, ctrlKey: true }));
+		vi.advanceTimersByTime(SELECTION_MULTI_CLICK_INTERVAL_MS);
 		expect(onSelection).not.toHaveBeenCalled();
 		actions.dispose();
 	});

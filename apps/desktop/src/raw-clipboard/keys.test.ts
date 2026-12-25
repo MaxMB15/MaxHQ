@@ -8,14 +8,12 @@ import {
 	chordAccelerator,
 	chordHint,
 	chordOf,
-	DEFAULT_RAW_KEYS,
-	editOf,
 	type KeyPress,
 	pressMatches,
-	readRawKeys,
 	validChord,
-	writeRawKeys,
-} from "./keys";
+} from "@/keys/chord";
+
+import { DEFAULT_RAW_KEYS, editOf, readRawKeys, writeRawKeys } from "./keys";
 
 const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)";
 const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";

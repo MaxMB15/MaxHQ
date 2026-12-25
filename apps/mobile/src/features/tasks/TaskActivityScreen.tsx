@@ -30,9 +30,9 @@ import { errorText } from "@maxhq/shared/timeline/store";
 import type { ScreenProps } from "../../navigation";
 import { useServices, useView } from "../../services";
 import { color, radius, size } from "../../theme";
+import { Badge } from "../../ui/Badge";
 import { Header } from "../../ui/Header";
 import { usePullToRefresh } from "../../ui/Refresh";
-import { Badge } from "../pulls/look";
 import { type Reading, useRead } from "../pulls/read";
 import { Tabs } from "../pulls/Tabs";
 
@@ -71,7 +71,7 @@ const RunRow = ({
 	const { t } = useI18n();
 	return (
 		<View style={[styles.row, !first && styles.divider]}>
-			<Badge tone={runTone(run.outcome)}>{RUN_OUTCOME[run.outcome]}</Badge>
+			<Badge tone={runTone(run.outcome)} label={RUN_OUTCOME[run.outcome]} />
 			<View style={styles.text}>
 				<Text style={styles.line}>
 					{RUN_CAUSE[run.cause]}, {formatWhen(run.started, now)}
@@ -112,7 +112,7 @@ const DeliveryRow = ({
 	const facts = deliveryFacts(delivery);
 	return (
 		<View style={[styles.row, !first && styles.divider]}>
-			<Badge tone={deliveryTone(delivery.outcome)}>{deliveryLabel(delivery.outcome)}</Badge>
+			<Badge tone={deliveryTone(delivery.outcome)} label={deliveryLabel(delivery.outcome)} />
 			<View style={styles.text}>
 				<Text style={styles.line}>
 					{formatWhen(delivery.received, now)}

@@ -46,7 +46,7 @@ import { startedTurn } from "@maxhq/shared/timeline/rewind-turn";
 import { VisualOriginContext } from "@maxhq/shared/visuals/origin";
 
 import type { Screens } from "../../navigation";
-import { useServices, useView } from "../../services";
+import { useServices, useSteadyView, useView } from "../../services";
 import { color, radius, size } from "../../theme";
 import { Check, CircleAlert, Copy, File, FileText, Folder, ImageIcon } from "../../ui/glyphs";
 import { opensInBrowser, withCaret } from "../../ui/markdown";
@@ -82,9 +82,20 @@ const metaOf = (file: AttachmentRef, number: number | undefined): string =>
 			});
 
 const FileChip = ({ file, number }: { file: AttachmentRef; number: number | undefined }) => {
+	const { t } = useI18n();
+	const { agent } = useFeed();
+	const navigation = useNavigation<NativeStackNavigationProp<Screens>>();
 	const Icon = FILE_ICON[file.kind];
+	// The screen gives the size, with Save or Share, of a file the phone can't draw.
+	const open = () => navigation.navigate("File", { agent, path: file.path });
 	return (
-		<View style={styles.chip}>
+		<Pressable
+			accessibilityRole="button"
+			accessibilityHint={t("Show {{name}}", { name: file.name })}
+			disabled={file.kind === "folder"}
+			onPress={open}
+			style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
+		>
 			<View style={styles.chipIcon}>
 				<Icon size={14} strokeWidth={1.8} color={color.secondaryForeground} />
 			</View>
@@ -96,7 +107,7 @@ const FileChip = ({ file, number }: { file: AttachmentRef; number: number | unde
 					{metaOf(file, number)}
 				</Text>
 			</View>
-		</View>
+		</Pressable>
 	);
 };
 
@@ -167,7 +178,7 @@ export const UserMessage = ({ item }: { item: ItemOf<"user_message"> }) => {
 	const goes = useView((s) => onRewind !== null && canRewind(s.view, agent));
 	const turn = goes ? startedTurn(item) : null;
 	const navigation = useNavigation<NativeStackNavigationProp<Screens>>();
-	const agents = useView((state) => state.view.tables.agent);
+	const agents = useSteadyView().tables.agent;
 
 	const at = item.started_at ?? item.completed_at;
 	const sent = useMemo(() => sentMessage(item), [item]);
@@ -369,6 +380,7 @@ export const AssistantMessage = ({ item }: { item: ItemOf<"assistant_message"> }
 };
 
 const styles = StyleSheet.create({
+	pressed: { backgroundColor: color.accent },
 	mine: { alignItems: "flex-end", gap: 4 },
 	theirs: { alignItems: "flex-start", gap: 4 },
 	bubble: {

@@ -3,6 +3,8 @@
 
 import "@testing-library/jest-dom/vitest";
 import { clearKept } from "@maxhq/shared/agent-view/kept";
+// Tests change language and read the words right after.
+import "@maxhq/shared/i18n/every-language";
 import { cleanup, configure } from "@testing-library/react";
 import { initInline } from "@quietmark/core/inline";
 import { afterEach } from "vitest";

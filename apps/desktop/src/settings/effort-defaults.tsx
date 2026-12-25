@@ -27,7 +27,7 @@ import { useServices } from "@/app/services";
 import { StepSlider } from "@/components/step-slider";
 import { Picker } from "@/new-agent/picker";
 
-import { Row, StatusNote } from "./controls";
+import { Row } from "./controls";
 import type { Note } from "./result";
 
 export type { CompactAtDefaults, EffortDefaults };
@@ -38,7 +38,7 @@ export const EffortDefaultRows = ({
 	name,
 	live,
 	shown,
-	note,
+	noteFor,
 	onSave,
 }: {
 	view: ViewState;
@@ -48,20 +48,19 @@ export const EffortDefaultRows = ({
 	/** Whether the device's `maxd` answers, so it can take the change. */
 	live: boolean;
 	shown: EffortDefaults;
-	note: Note | null;
-	onSave: (change: Partial<EffortDefaults>) => void;
+	noteFor: (at: keyof EffortDefaults) => Note | null;
+	onSave: (at: keyof EffortDefaults, change: Partial<EffortDefaults>) => void;
 }) => {
 	useI18n();
 	const why = settingsWhy(view, device, name, live).effort;
 	return effortDefaultRows(view, device, shown).map(
-		({ vendor, field, title, sub, choices, level }, at) => (
-			<Row key={vendor} title={title} sub={why ?? sub}>
-				{at === 0 && <StatusNote note={note} />}
+		({ vendor, field, title, sub, choices, level }) => (
+			<Row key={vendor} title={title} sub={why ?? sub} note={noteFor(field)}>
 				<StepSlider
 					label={title}
 					stops={choices}
 					value={level ?? ""}
-					onPick={(value) => onSave({ [field]: value })}
+					onPick={(value) => onSave(field, { [field]: value })}
 					disabled={why !== null}
 				/>
 			</Row>
@@ -76,7 +75,7 @@ export const CompactAtDefaultRows = ({
 	name,
 	live,
 	shown,
-	note,
+	noteFor,
 	onSave,
 }: {
 	view: ViewState;
@@ -86,16 +85,16 @@ export const CompactAtDefaultRows = ({
 	/** Whether the device's `maxd` answers, so it can take the change. */
 	live: boolean;
 	shown: CompactAtDefaults;
-	note: Note | null;
-	onSave: (change: Partial<CompactAtDefaults>) => void;
+	noteFor: (at: keyof CompactAtDefaults) => Note | null;
+	onSave: (at: keyof CompactAtDefaults, change: Partial<CompactAtDefaults>) => void;
 }) => {
 	useI18n();
 	const services = useServices();
 	const why = settingsWhy(view, device, name, live).compactAt;
-	return compactAtDefaultRows(shown).map(({ vendor, field, title, sub, value, options }, at) => {
+	return compactAtDefaultRows(shown).map(({ vendor, field, title, sub, value, options }) => {
 		const pick = (picked: string) => {
 			if (picked !== COMPACT_AT_CUSTOM) {
-				onSave({ [field]: compactAtDefaultFrom(picked) });
+				onSave(field, { [field]: compactAtDefaultFrom(picked) });
 				return;
 			}
 			void requestCompactAt(services, {
@@ -103,12 +102,11 @@ export const CompactAtDefaultRows = ({
 				detail: sub,
 				tokens: compactTokens(shown[field]),
 			}).then((tokens) => {
-				if (tokens !== null && tokens !== shown[field]) onSave({ [field]: tokens });
+				if (tokens !== null && tokens !== shown[field]) onSave(field, { [field]: tokens });
 			});
 		};
 		return (
-			<Row key={vendor} title={title} sub={why ?? sub}>
-				{at === 0 && <StatusNote note={note} />}
+			<Row key={vendor} title={title} sub={why ?? sub} note={noteFor(field)}>
 				<Picker
 					label={title}
 					value={value}

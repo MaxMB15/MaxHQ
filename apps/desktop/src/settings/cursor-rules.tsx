@@ -8,7 +8,7 @@
 
 import { useEffect, useState } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import type { DeviceId } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import {
@@ -163,7 +163,7 @@ const Listed = ({ device, name }: { device: DeviceId; name: string }) => {
 /** The Shell rules Cursor saved card: a part for each device with Cursor. */
 export const CursorRules = () => {
 	useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(5000);
 	const devices = cursorRuleDevices(view);
 	return (

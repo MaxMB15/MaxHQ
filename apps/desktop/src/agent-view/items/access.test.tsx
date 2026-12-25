@@ -97,7 +97,9 @@ const show = (q: Question, status: ItemStatus = "waiting") => {
 	return answer;
 };
 
-const buttons = () => screen.getAllByRole("button").map((button) => button.textContent);
+// Each button's words, less the number that picks it.
+const buttons = () =>
+	screen.getAllByRole("button").map((button) => button.textContent?.replace(/^\d/, ""));
 
 describe("the access card", () => {
 	it("says what the agent wants, why it asks and what each answer does", () => {

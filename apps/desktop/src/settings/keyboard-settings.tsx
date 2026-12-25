@@ -9,12 +9,11 @@
 // default puts everything back. It's all this computer's, like the typing
 // settings, see raw-clipboard/prefs.ts.
 
-import { useEffect, useRef, useState } from "react";
-
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
+import { chordHint, sameChord } from "@/keys/chord";
+import { KeyConflicts, KeyRecorder } from "@/keys/recorder";
 import { cn } from "@/lib/utils";
-import { KEY_RECORDER } from "@/raw-clipboard/actions";
 import { conflictsOf } from "@/raw-clipboard/conflicts";
 import {
 	DEFAULT_FORMS,
@@ -25,14 +24,10 @@ import {
 	type UsualForms,
 } from "@/raw-clipboard/forms";
 import {
-	chordHint,
-	chordOf,
 	type ClipboardEdit,
 	DEFAULT_RAW_KEYS,
 	RAW_EDITS,
 	type RawKeys,
-	sameChord,
-	validChord,
 } from "@/raw-clipboard/keys";
 import {
 	resetClipboardPrefs,
@@ -128,98 +123,6 @@ const Kbd = ({ children }: { children: string }) => (
 	</kbd>
 );
 
-/** The button that shows a key and records a new one. */
-const KeyRecorder = ({
-	edit,
-	label,
-	keys,
-}: {
-	edit: ClipboardEdit;
-	label: string;
-	keys: RawKeys;
-}) => {
-	useI18n();
-	const [recording, setRecording] = useState(false);
-	const [problem, setProblem] = useState<string | null>(null);
-	const button = useRef<HTMLButtonElement>(null);
-
-	// While it records, every key is its own, ahead of the page's shortcuts
-	// and the dialog's Esc.
-	useEffect(() => {
-		if (!recording) return;
-		const onKey = (event: KeyboardEvent) => {
-			event.preventDefault();
-			event.stopPropagation();
-			const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
-			if (event.key === "Escape" && plain) {
-				setRecording(false);
-				setProblem(null);
-				return;
-			}
-			const chord = chordOf(event);
-			if (!chord) return;
-			if (!validChord(chord)) {
-				setProblem(
-					translate(
-						"Hold Control, Option or Command with a letter, a digit or a punctuation key."
-					)
-				);
-				return;
-			}
-			setRawKey(edit, chord);
-			setRecording(false);
-			setProblem(null);
-		};
-		window.addEventListener("keydown", onKey, true);
-		return () => window.removeEventListener("keydown", onKey, true);
-	}, [recording, edit]);
-
-	const hint = chordHint(keys[edit]);
-	return (
-		<span className="flex flex-col items-end gap-1">
-			<button
-				ref={button}
-				type="button"
-				{...{ [KEY_RECORDER]: recording ? "recording" : "" }}
-				aria-label={translate("Change the key for {{what}}, now {{keys}}", {
-					what: label,
-					keys: hint,
-				})}
-				aria-pressed={recording}
-				onClick={() => {
-					setProblem(null);
-					setRecording((now) => !now);
-					// A click doesn't focus a button in every webview, and the
-					// recorder stops when focus leaves it.
-					button.current?.focus();
-				}}
-				onBlur={() => {
-					setRecording(false);
-					setProblem(null);
-				}}
-				className={cn(
-					SECONDARY,
-					"min-w-[132px] gap-2",
-					recording && "border-primary shadow-focus"
-				)}
-			>
-				{recording ? (
-					<span className="text-muted-foreground">
-						{translate("Press the new keys…")}
-					</span>
-				) : (
-					<Kbd>{hint}</Kbd>
-				)}
-			</button>
-			{recording ? (
-				<span className="text-[11px] text-muted-foreground">
-					{problem ?? translate("Esc keeps the old one.")}
-				</span>
-			) : null}
-		</span>
-	);
-};
-
 const KeyRow = ({
 	edit,
 	keys,
@@ -231,35 +134,25 @@ const KeyRow = ({
 }) => {
 	useI18n();
 	const label = otherLabel(edit, forms);
-	const conflicts = conflictsOf(edit, keys, forms);
+	const hint = chordHint(keys[edit]);
 	return (
 		<Row
 			title={label}
 			sub={
 				<>
 					{HINT[otherForm(edit, forms)][edit]()}
-					{conflicts.length > 0 ? (
-						// Each use as a tag of its own, since their names hold commas.
-						<span
-							role="note"
-							className="mt-1 flex flex-wrap items-center gap-1 text-status-busy-text"
-						>
-							{translate("Already used for")}
-							{conflicts.map((what) => (
-								<span
-									key={what}
-									className="rounded-[4px] border border-status-busy/45 bg-status-busy/12 px-1"
-								>
-									{what}
-								</span>
-							))}
-							{translate("This key takes it first.")}
-						</span>
-					) : null}
+					<KeyConflicts uses={conflictsOf(edit, keys, forms)} />
 				</>
 			}
 		>
-			<KeyRecorder edit={edit} label={label} keys={keys} />
+			<KeyRecorder
+				label={label}
+				hint={hint}
+				onRecord={(chord) => setRawKey(edit, chord)}
+				className={cn(SECONDARY, "min-w-[132px] gap-2")}
+			>
+				<Kbd>{hint}</Kbd>
+			</KeyRecorder>
 		</Row>
 	);
 };

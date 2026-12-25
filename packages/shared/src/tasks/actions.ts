@@ -10,7 +10,7 @@
 import { t } from "../i18n";
 
 import type { DeviceId, Task, TaskId } from "../bindings";
-import { failureOf, scrub } from "../data/failure";
+import { failureOf, scrub, failureFrom } from "../data/failure";
 import type { ActionResult, DataSource } from "../data/source";
 import type { ViewState } from "../view/replica";
 import { type TaskDraft, taskFromDraft } from "./draft";
@@ -28,41 +28,43 @@ export const taskActions = (
 	source: TaskCalls,
 	ran: (task: TaskId) => unknown = () => undefined
 ) => {
-	const attempt = async (what: string, call: () => Promise<ActionResult>) => {
-		try {
-			return failureOf(await call());
-		} catch (error) {
-			console.warn(`Couldn't ${what}`, error);
-			return t("Couldn't {{what}}. Try again.", { what: what });
-		}
-	};
+	const act = (what: string, call: () => Promise<ActionResult>) =>
+		failureFrom(
+			call,
+			(_, error) => {
+				console.warn(`Couldn't ${what}`, error);
+				return t("Couldn't {{what}}. Try again.", { what: what });
+			},
+			failureOf
+		);
 	return {
 		setEnabled: (task: Task, home: DeviceId, enabled: boolean) =>
-			attempt(enabled ? t("turn it on") : t("pause it"), () =>
+			act(enabled ? t("turn it on") : t("pause it"), () =>
 				source.setTaskEnabled(home, task.id, enabled)
 			),
 		runNow: async (task: Task) => {
-			const failure = await attempt(t("run it"), () => source.runTaskNow(task.id));
+			const failure = await act(t("run it"), () => source.runTaskNow(task.id));
 			if (!failure) await ran(task.id);
 			return failure;
 		},
 		/** Makes a new URL for a task's webhook, and hands it to `show`. */
 		rotate: (task: Task, show: (url: string) => void) =>
-			attempt(t("rotate it"), async () => {
+			act(t("rotate it"), async () => {
 				const result = await source.rotateHookToken(task.id);
 				if (result.status === "ok" && result.data.status === "hook_url")
 					show(result.data.url);
 				return result;
 			}),
 		/** Deletes a task, with its runs and requests. */
-		remove: async (task: Task) => {
-			try {
-				return failureOf(await source.deleteTask(task.id));
-			} catch (error) {
-				console.warn("Couldn't delete the task", error);
-				return t("Couldn't delete it. Try again.");
-			}
-		},
+		remove: (task: Task) =>
+			failureFrom(
+				() => source.deleteTask(task.id),
+				(_, error) => {
+					console.warn("Couldn't delete the task", error);
+					return t("Couldn't delete it. Try again.");
+				},
+				failureOf
+			),
 	};
 };
 

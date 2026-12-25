@@ -12,15 +12,9 @@ import { useState } from "react";
 
 import { useServices } from "@/app/services";
 import type { Timestamp, Workspace } from "@maxhq/shared/bindings";
-import {
-	refreshSnapshots,
-	restoreSnapshot,
-	snapshotLine,
-	useSnapshots,
-} from "@maxhq/shared/hosts/snapshots";
+import { snapshotLine, useSnapshotActions } from "@maxhq/shared/hosts/snapshots";
 import { rollbackLoses } from "@maxhq/shared/hosts/unsaved";
 import { DANGER, SECONDARY, StatusNote } from "@/settings/controls";
-import type { Note } from "@/settings/result";
 import { sentence } from "@maxhq/shared/status/format";
 
 /** The snapshots of a container workspace, with restore and roll back. */
@@ -40,36 +34,12 @@ export const WorkspaceSnapshots = ({
 	const { t } = useI18n();
 
 	const { source } = useServices();
-	const list = useSnapshots(source, workspace.id);
-	const [busy, setBusy] = useState(false);
-	const [note, setNote] = useState<Note | null>(null);
+	const { list, busy, note, refresh, restore: send } = useSnapshotActions(source, workspace.id);
 	const [rolling, setRolling] = useState<string | null>(null);
 
-	const restore = async (snapshot: string, asNew: boolean, discardUnsaved: boolean) => {
-		setBusy(true);
+	const restore = (snapshot: string, asNew: boolean, discardUnsaved: boolean) => {
 		setRolling(null);
-		setNote({ text: asNew ? t("Making a new workspace") : t("Rolling back"), error: false });
-		try {
-			await restoreSnapshot(source, workspace.id, snapshot, asNew, discardUnsaved);
-			setNote({
-				text: asNew
-					? t("Made a new workspace from {{snapshot}}", { snapshot: snapshot })
-					: t("Rolled back to {{snapshot}}", { snapshot: snapshot }),
-				error: false,
-			});
-		} catch (error) {
-			setNote({
-				text: error instanceof Error ? sentence(error.message) : t("Couldn't restore it."),
-				error: true,
-			});
-		} finally {
-			setBusy(false);
-		}
-	};
-
-	const refresh = async () => {
-		setNote(null);
-		await refreshSnapshots(source, workspace.id);
+		void send(snapshot, asNew, discardUnsaved);
 	};
 
 	const snapshots = list?.snapshots ?? [];
@@ -132,7 +102,7 @@ export const WorkspaceSnapshots = ({
 									aria-label={t("Restore {{name}} as a new workspace", {
 										name: snapshot.name,
 									})}
-									onClick={() => void restore(snapshot.name, true, false)}
+									onClick={() => restore(snapshot.name, true, false)}
 								>
 									{t("Restore as new")}
 								</button>
@@ -190,7 +160,7 @@ export const WorkspaceSnapshots = ({
 											className={DANGER}
 											disabled={busy}
 											onClick={() =>
-												void restore(snapshot.name, false, loses !== null)
+												restore(snapshot.name, false, loses !== null)
 											}
 										>
 											{loses ? t("Discard and roll back") : t("Roll back")}

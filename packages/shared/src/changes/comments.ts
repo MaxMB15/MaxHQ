@@ -13,9 +13,12 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 import { inlineCode } from "../agent-view/tool-line";
 import type { AgentId, Changes } from "../bindings";
 import type { DraftStorage } from "../composer/saved-drafts";
-import { t } from "../i18n";
+import { formatNumber, t } from "../i18n";
+import { nameOf } from "../folders/path";
 import { newUuid } from "../lib/uuid";
+import type { SnippetPill } from "../pills/draft";
 import { patchLines } from "../timeline/diff";
+import { filesText } from "./look";
 import { type HeldPatch, isCurrent } from "./reader";
 
 /** A side of a diff: the file before, or after. */
@@ -61,13 +64,18 @@ export type CommentDraft = CommentTarget & {
 /** The most lines a message quotes for one comment. Its numbers still name them all. */
 export const MAX_QUOTED = 100;
 
-type Row = { readonly old: number | null; readonly new: number | null; readonly text: string };
+/** A line of a patch with its sign, and its number on each side that has it. A hunk's header has neither. */
+export type PatchRow = {
+	readonly old: number | null;
+	readonly new: number | null;
+	readonly text: string;
+};
 
 const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
 const SIGN = { add: "+", remove: "-", context: " ", hunk: "" } as const;
 
-// The patch's lines with their numbers on both sides.
-const rowsOf = (patch: string): Row[] => {
+/** The patch's lines with their numbers on both sides. */
+export const patchRows = (patch: string): PatchRow[] => {
 	let before = 0;
 	let after = 0;
 	return patchLines(patch).map(({ type, text }) => {
@@ -86,24 +94,24 @@ const rowsOf = (patch: string): Row[] => {
 	});
 };
 
-const rowAt = (rows: readonly Row[], spot: DiffSpot): number =>
+const rowAt = (rows: readonly PatchRow[], spot: DiffSpot): number =>
 	rows.findIndex((row) => row[spot.side] === spot.line);
 
 // Numbers go in as text, so line 1234 doesn't read as 1,234.
-const linesText = (rows: readonly Row[]): string => {
+const rangeText = (from: string, to: string): string =>
+	from === to ? t("line {{line}}", { line: from }) : t("lines {{from}} to {{to}}", { from, to });
+
+const linesText = (rows: readonly PatchRow[]): string => {
 	const numbers = (side: DiffSide) => rows.flatMap((row) => row[side] ?? []);
 	const added = numbers("new");
 	const gone = added.length === 0;
 	const all = gone ? numbers("old") : added;
 	const from = String(all[0]);
 	const to = String(all.at(-1));
-	if (from === to)
-		return gone
-			? t("removed line {{line}}", { line: from })
-			: t("line {{line}}", { line: from });
-	return gone
-		? t("removed lines {{from}} to {{to}}", { from, to })
-		: t("lines {{from}} to {{to}}", { from, to });
+	if (!gone) return rangeText(from, to);
+	return from === to
+		? t("removed line {{line}}", { line: from })
+		: t("removed lines {{from}} to {{to}}", { from, to });
 };
 
 /**
@@ -111,7 +119,7 @@ const linesText = (rows: readonly Row[]): string => {
  * the patch doesn't show one of them.
  */
 export const quotedLines = (patch: string, a: DiffSpot, b: DiffSpot): QuotedLines | null => {
-	const rows = rowsOf(patch);
+	const rows = patchRows(patch);
 	const first = rowAt(rows, a);
 	const last = rowAt(rows, b);
 	if (first < 0 || last < 0) return null;
@@ -124,20 +132,53 @@ export const quotedLines = (patch: string, a: DiffSpot, b: DiffSpot): QuotedLine
 	};
 };
 
-/** One comment as the agent reads it: where, the lines as a diff, then your words. */
-const commentMarkdown = (comment: LineComment): string => {
-	const quote = comment.quote.slice(0, MAX_QUOTED);
-	if (quote.length < comment.quote.length) quote.push("…");
+// Lines of a file as the agent reads them: where they are, then the lines
+// in a fence longer than any run of backticks in them.
+const quotedMarkdown = (
+	path: string,
+	where: string,
+	lines: readonly string[],
+	language: string
+): string => {
+	const quote = lines.slice(0, MAX_QUOTED);
+	if (quote.length < lines.length) quote.push("…");
 	const body = quote.join("\n");
 	const longest = Math.max(2, ...(body.match(/`+/g) ?? []).map((run) => run.length));
 	const fence = "`".repeat(longest + 1);
+	return `${inlineCode(path)}, ${where}:\n\n${fence}${language}\n${body}\n${fence}`;
+};
+
+/** One comment as the agent reads it: where, the lines as a diff, then your words. */
+const commentMarkdown = (comment: LineComment): string => {
 	const note = comment.changed ? ` ${t("(changed since)")}` : "";
-	return `${inlineCode(comment.path)}, ${comment.lines}${note}:\n\n${fence}diff\n${body}\n${fence}\n\n${comment.text}`;
+	const where = comment.lines + note;
+	return `${quotedMarkdown(comment.path, where, comment.quote, "diff")}\n\n${comment.text}`;
+};
+
+/** Lines of a file as Markdown for a message, `first` the number of the first one. */
+export const fileLinesMarkdown = (
+	path: string,
+	first: number,
+	lines: readonly string[]
+): string => {
+	const last = first + lines.length - 1;
+	return quotedMarkdown(path, rangeText(String(first), String(last)), lines, "");
 };
 
 /** Comments as the Markdown of a message, in the order of their files and lines. */
 export const commentsMarkdown = (comments: readonly LineComment[]): string =>
 	inOrder(comments).map(commentMarkdown).join("\n\n");
+
+/** What comments' pill says, such as "2 comments on cache.rs". */
+const commentsTitle = (comments: readonly LineComment[]): string => {
+	const paths = new Set(comments.map((comment) => comment.path));
+	const [only = ""] = paths;
+	return t("{{countText}} comments on {{where}}", {
+		count: comments.length,
+		countText: formatNumber(comments.length),
+		where: paths.size === 1 ? nameOf(only) : filesText(paths.size),
+	});
+};
 
 /** Comments by file, then from the top of the file down. */
 export const inOrder = (comments: readonly LineComment[]): LineComment[] =>
@@ -232,8 +273,8 @@ export type ChangesComments = {
 	/** Opens a comment to change its words. */
 	readonly edit: (agent: AgentId, id: string) => void;
 	readonly remove: (agent: AgentId, id: string) => void;
-	/** Takes an agent's comments as Markdown for a message, or null when there are none. */
-	readonly take: (agent: AgentId) => string | null;
+	/** Takes an agent's comments as a pill for its message, or null when there are none. */
+	readonly take: (agent: AgentId) => SnippetPill | null;
 	/** Marks the comments whose lines changed since they were written. */
 	readonly judge: (agent: AgentId, changes: Changes) => void;
 	/** Drops the comments of agents that are gone. */
@@ -330,7 +371,7 @@ export const createComments = (storage: DraftStorage): ChangesComments => {
 			const list = of(agent);
 			if (list.length === 0) return null;
 			set(agent, []);
-			return commentsMarkdown(list);
+			return { type: "snippet", title: commentsTitle(list), text: commentsMarkdown(list) };
 		},
 		judge: (agent, changes) => {
 			const list = of(agent);

@@ -44,7 +44,8 @@ const showMr = async (signIn: "acts" | "reads" | "none", pr: PullDetail = mr()) 
 			read_only: signIn === "reads",
 		});
 	}
-	const ui = createUiStore({ shownPull: { key: MR, device: MAC } });
+	const ui = createUiStore();
+	ui.getState().openPull({ key: MR, device: MAC });
 	render(
 		<FixedNow value={NOW}>
 			<ServicesProvider source={source} ui={ui}>

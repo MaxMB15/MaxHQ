@@ -17,6 +17,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { createPageDrags, type PageDrag, type PageDrags } from "./page-drag";
 import { inApp, onWindows } from "./platform";
+import { zoom } from "./zoom";
 
 export type { PageDrag };
 
@@ -166,7 +167,10 @@ export const createDropRouter = (
 /** Tauri's drag event in CSS pixels. */
 const fromTauri = (event: DragDropEvent): DragEvent => {
 	if (event.type === "leave") return event;
-	const position = toCssPoint(event.position, window.devicePixelRatio, onWindows());
+	// Windows' pixel ratio takes the interface's size in, and points don't.
+	const position = onWindows()
+		? toCssPoint(event.position, window.devicePixelRatio, true)
+		: toCssPoint(event.position, zoom(), true);
 	return event.type === "over"
 		? { type: "over", position }
 		: { type: event.type, paths: event.paths, position };

@@ -21,8 +21,18 @@ import { t as translate, useI18n } from "@maxhq/shared/i18n";
 export const ICON_BUTTON =
 	"grid size-6 shrink-0 cursor-pointer place-items-center rounded-[5px] text-muted-foreground outline-none hover:bg-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground";
 
-/** The find bar of one agent view, shown while its find is open. */
-export const FindBar = ({ find }: { find: Find }) => {
+/** The find bar of one view, shown while its find is open. */
+export const FindBar = ({
+	find,
+	label: name = translate("Find in conversation"),
+	note = null,
+}: {
+	find: Find;
+	/** What it finds in. */
+	label?: string;
+	/** What it hasn't looked through, in a line under the bar. */
+	note?: string | null;
+}) => {
 	useI18n();
 	const state = useStore(find.store);
 	const input = useRef<HTMLInputElement>(null);
@@ -71,7 +81,7 @@ export const FindBar = ({ find }: { find: Find }) => {
 		<div
 			ref={bar}
 			role="search"
-			aria-label={translate("Find in conversation")}
+			aria-label={name}
 			aria-busy={state.status === "searching"}
 			onKeyDown={onKeyDown}
 			className="absolute top-2 right-3 z-20 flex h-8 w-[min(340px,calc(100%-1.5rem))] items-center gap-1 rounded-lg border border-input bg-popover pr-1 pl-2.5 shadow-md"
@@ -80,8 +90,8 @@ export const FindBar = ({ find }: { find: Find }) => {
 				ref={input}
 				type="text"
 				value={state.typed}
-				aria-label={translate("Find in conversation")}
-				placeholder={translate("Find in conversation")}
+				aria-label={name}
+				placeholder={name}
 				maxLength={MAX_FIND_QUERY}
 				spellCheck={false}
 				autoComplete="off"
@@ -132,6 +142,14 @@ export const FindBar = ({ find }: { find: Find }) => {
 			>
 				<X aria-hidden size={13} strokeWidth={2.2} />
 			</button>
+			{note !== null && state.typed.trim() !== "" ? (
+				<p
+					role="status"
+					className="absolute top-[calc(100%+4px)] right-0 max-w-full rounded-md border border-border bg-popover px-2 py-1 text-[11.5px] text-muted-foreground shadow-sm"
+				>
+					{note}
+				</p>
+			) : null}
 		</div>
 	);
 };

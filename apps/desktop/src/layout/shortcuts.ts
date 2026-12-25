@@ -14,9 +14,15 @@
 // letter for the program, as terminals do, so Control-D still ends input
 // and Control-R still searches. The shortcuts reach past them with Shift
 // added, the way a terminal passes on Control and Shift.
+//
+// `SHORTCUTS` holds the keys in use: the defaults below, or your own from
+// keys/bindings.ts. Everything that shows or hears a key reads it there, so
+// a key you change is right everywhere at once.
 
 import { openNextWaiting } from "@/app/open-agent";
 import type { Services } from "@/app/services";
+import { bindings, isYourKey } from "@/keys/bindings";
+import { type Chord, chordHint, keyLabel, pressMatches } from "@/keys/chord";
 import { onMac } from "@/native/platform";
 import { finderFor, inTerminal } from "@/agent-view/find/registry";
 import { focusActivePane } from "@/agent-view/pane-focus";
@@ -34,10 +40,11 @@ import {
 	type FocusDirection,
 	focusGroup,
 	showTab,
-	splitGroup,
 	toggleMaximized,
 } from "./commands";
 import { panesOf } from "./panes";
+import { goToPart } from "./parts";
+import { splitPane } from "./split";
 
 /** A key with Command, or Control off a Mac. */
 export type Shortcut = {
@@ -49,6 +56,10 @@ export type Shortcut = {
 	readonly alt?: boolean;
 	/** Whether it holds Control on a Mac too, in place of Command. */
 	readonly control?: boolean;
+	/** The character it goes by, wherever the layout has it, in place of `code`. */
+	readonly types?: string;
+	/** The key you gave it, which goes before all of the above. */
+	readonly chord?: Chord;
 };
 
 const ARROWS: Record<FocusDirection, Shortcut> = {
@@ -58,8 +69,8 @@ const ARROWS: Record<FocusDirection, Shortcut> = {
 	down: { label: "↓", code: "ArrowDown", alt: true },
 };
 
-/** Every pane, sidebar, inbox and find shortcut but the numbered tabs. */
-export const SHORTCUTS = {
+/** The key each shortcut comes with, but for the numbered tabs and the panes' arrows. */
+export const DEFAULT_SHORTCUTS = {
 	palette: { label: "K", code: "KeyK" },
 	nextTab: { label: "]", code: "BracketRight", shift: true },
 	previousTab: { label: "[", code: "BracketLeft", shift: true },
@@ -77,16 +88,48 @@ export const SHORTCUTS = {
 	filter: { label: "F", code: "KeyF", alt: true },
 	// Shown only here: the new-agent form and the gear listen for their own keys.
 	newAgent: { label: "N", code: "KeyN" },
-	settings: { label: ",", code: "Comma" },
+	settings: { label: ",", code: "Comma", types: "," },
 	stop: { label: ".", code: "Period" },
 	shortcuts: { label: "/", code: "Slash" },
 	terminal: { label: "`", code: "Backquote", control: true },
 	changes: { label: "E", code: "KeyE", shift: true },
+	// The size and the agents you opened last work over a dialog or a held
+	// key too, so each listens for its own.
+	larger: { label: "+", code: "Equal" },
+	smaller: { label: "-", code: "Minus", types: "-" },
+	actualSize: { label: "0", code: "Digit0" },
+	recent: { label: "Tab", code: "Tab", control: true },
 } as const satisfies Record<string, Shortcut>;
+
+/** A shortcut's name. */
+export type ShortcutId = keyof typeof DEFAULT_SHORTCUTS;
+
+/** What a shortcut you took the key off shows and hears: nothing. */
+const NO_KEY: Shortcut = { label: "", code: "" };
+
+const inUse = (id: ShortcutId): Shortcut => {
+	const yours = bindings()[id];
+	if (yours === undefined) return DEFAULT_SHORTCUTS[id];
+	return yours === null
+		? NO_KEY
+		: { label: keyLabel(yours.code) ?? yours.code, code: yours.code, chord: yours };
+};
+
+/** Every pane, sidebar, inbox and find shortcut with the key it has now. */
+export const SHORTCUTS = Object.defineProperties(
+	{},
+	Object.fromEntries(
+		Object.keys(DEFAULT_SHORTCUTS).map((id) => [
+			id,
+			{ enumerable: true, get: () => inUse(id as ShortcutId) },
+		])
+	)
+) as { readonly [Id in ShortcutId]: Shortcut };
 
 // A shortcut where a program keeps Control and a letter: the same key on a
 // Mac, and with Shift too elsewhere.
-const pastProgram = (s: Shortcut): Shortcut => ({ ...s, shift: !onMac() });
+// One of your own is as you made it.
+const pastProgram = (s: Shortcut): Shortcut => (s.chord ? s : { ...s, shift: !onMac() });
 
 /**
  * Find in a terminal: the same key on a Mac, and with Shift too elsewhere,
@@ -102,11 +145,15 @@ export const terminalFind = (): Shortcut => pastProgram(SHORTCUTS.find);
  */
 export const terminalPalette = (): Shortcut => pastProgram(SHORTCUTS.palette);
 
-/** How a tooltip or menu writes a shortcut, such as ⇧⌘D on a Mac or Ctrl+Shift+D elsewhere. */
+/** How a tooltip or menu writes a shortcut, such as ⇧⌘D on a Mac or Ctrl+Shift+D elsewhere, or nothing without a key. */
 export const keyHint = (s: Shortcut): string =>
-	onMac()
-		? `${s.alt ? "⌥" : ""}${s.shift ? "⇧" : ""}${s.control ? "⌃" : "⌘"}${s.label}`
-		: `Ctrl+${s.alt ? "Alt+" : ""}${s.shift ? "Shift+" : ""}${s.label}`;
+	s.chord
+		? chordHint(s.chord)
+		: s.label === ""
+			? ""
+			: onMac()
+				? `${s.alt ? "⌥" : ""}${s.shift ? "⇧" : ""}${s.control ? "⌃" : "⌘"}${s.label}`
+				: `Ctrl+${s.alt ? "Alt+" : ""}${s.shift ? "Shift+" : ""}${s.label}`;
 
 /** A key as a Mac writes it and as other systems do, such as ⏎ and Enter. */
 export type KeyName = { readonly mac: string; readonly other: string };
@@ -125,9 +172,18 @@ export const plainHint = (key: KeyName | string, mods: Mods = {}): string => {
 		: `${mods.control ? "Ctrl+" : ""}${mods.alt ? "Alt+" : ""}${mods.shift ? "Shift+" : ""}${name}`;
 };
 
-/** A shortcut in the form `aria-keyshortcuts` takes. */
-export const ariaKeys = (s: Shortcut): string =>
-	`${onMac() && !s.control ? "Meta" : "Control"}+${s.alt ? "Alt+" : ""}${s.shift ? "Shift+" : ""}${s.label}`;
+/** A key held with the usual names, as `aria-keyshortcuts` writes them. */
+const ariaChord = ({ control, meta, alt, shift }: Chord, label: string): string =>
+	[control && "Control", meta && "Meta", alt && "Alt", shift && "Shift", label]
+		.filter(Boolean)
+		.join("+");
+
+/** A shortcut in the form `aria-keyshortcuts` takes, or nothing without a key. */
+export const ariaKeys = (s: Shortcut): string | undefined => {
+	if (s.label === "") return undefined;
+	if (s.chord) return ariaChord(s.chord, s.label);
+	return `${onMac() && !s.control ? "Meta" : "Control"}+${s.alt ? "Alt+" : ""}${s.shift ? "Shift+" : ""}${s.label}`;
+};
 
 /**
  * Whether a key or click holds Command alone on a Mac, where Control moves
@@ -148,11 +204,14 @@ export type Press = Pick<
 // Letters go by the letter they type, so Command and D means the key marked
 // D on any Latin layout. A layout that types no Latin letter goes by where
 // the key sits, and so do the other keys.
-/** Whether a key press is the shortcut. */
-export const matches = (e: Press, s: Shortcut): boolean => {
+/** Whether a key press is the shortcut. A key you gave to one shortcut is no other's. */
+export const matches = (e: Omit<Press, "repeat">, s: Shortcut): boolean => {
+	if (s.chord) return pressMatches(e, s.chord);
+	if (s.label === "" || isYourKey(e)) return false;
 	const held = s.control ? e.ctrlKey && !e.metaKey : holdsCommand(e);
 	if (!held || !!s.shift !== e.shiftKey || !!s.alt !== e.altKey) return false;
 	const typed = e.key.toLowerCase();
+	if (s.types !== undefined) return typed === s.types;
 	if (s.code.startsWith("Key") && /^[a-z]$/.test(typed)) {
 		return typed === s.code.slice(3).toLowerCase();
 	}
@@ -161,7 +220,7 @@ export const matches = (e: Press, s: Shortcut): boolean => {
 
 // Command and a digit from 1 to 9, which shows that tab.
 const tabPlace = (e: Press): number | null => {
-	if (!holdsCommand(e) || e.shiftKey || e.altKey) return null;
+	if (!holdsCommand(e) || e.shiftKey || e.altKey || isYourKey(e)) return null;
 	const match = /^Digit([1-9])$/.exec(e.code);
 	return match ? Number(match[1]) : null;
 };
@@ -192,6 +251,10 @@ const commandFor = (services: Services, e: Press): (() => boolean) | null => {
 	if (matches(e, held ? terminalPalette() : SHORTCUTS.palette)) {
 		return once(stay(() => togglePalette(services)));
 	}
+	// F6 is the program's in a terminal.
+	if (e.key === "F6" && !held && !e.metaKey && !e.ctrlKey && !e.altKey) {
+		return stay(() => goToPart(services, e.shiftKey ? -1 : 1));
+	}
 	if (matches(e, SHORTCUTS.shortcuts)) return once(stay(() => toggleShortcutList(services)));
 	if (matches(e, SHORTCUTS.nextWaiting)) return once(() => openNextWaiting(services));
 	if (matches(e, SHORTCUTS.reopen)) return once(panes.reopen);
@@ -215,7 +278,7 @@ const commandFor = (services: Services, e: Press): (() => boolean) | null => {
 		const open = finderFor(document.activeElement, api.activeGroup?.element ?? null);
 		return open ? once(stay(open)) : null;
 	}
-	if (matches(e, SHORTCUTS.changes)) return once(stay(() => openChosenChanges(services)));
+	if (matches(e, SHORTCUTS.changes)) return once(() => openChosenChanges(services));
 	// The drawer opens and its tab takes the keys, or it hides and the composer does.
 	if (matches(e, SHORTCUTS.terminal)) return once(() => toggleDrawer(services));
 	for (const [direction, s] of Object.entries(ARROWS) as [FocusDirection, Shortcut][]) {
@@ -225,10 +288,8 @@ const commandFor = (services: Services, e: Press): (() => boolean) | null => {
 	if (matches(e, SHORTCUTS.previousTab)) return () => cycleTab(api, -1);
 	const place = tabPlace(e);
 	if (place) return () => showTab(api, place);
-	if (matches(e, SHORTCUTS.splitRight))
-		return once(() => splitGroup(api, api.activeGroup, "right"));
-	if (matches(e, SHORTCUTS.splitDown))
-		return once(() => splitGroup(api, api.activeGroup, "below"));
+	if (matches(e, SHORTCUTS.splitRight)) return once(() => splitPane(services, "right"));
+	if (matches(e, SHORTCUTS.splitDown)) return once(() => splitPane(services, "below"));
 	if (matches(e, SHORTCUTS.maximize)) return once(() => toggleMaximized(api.activeGroup));
 	if (matches(e, SHORTCUTS.close)) return once(() => closePane(api));
 	return null;

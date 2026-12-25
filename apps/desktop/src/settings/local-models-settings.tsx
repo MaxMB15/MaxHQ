@@ -11,12 +11,12 @@
 
 import { useState } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import { Switch } from "@/components/ui/switch";
 import { Picker } from "@/new-agent/picker";
 import type { DeviceId, KvCacheType } from "@maxhq/shared/bindings";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
-import { localSettingsOf } from "@maxhq/shared/local-models/models";
+import { type LocalSettings, localSettingsOf } from "@maxhq/shared/local-models/models";
 import { withDefaultLocalModel } from "@maxhq/shared/local-models/select";
 import {
 	contextOptions,
@@ -31,20 +31,15 @@ import {
 	pickOf,
 } from "@maxhq/shared/local-models/settings-page";
 import { gpuLimitText, runtimeSupportText, tooSlowLabel } from "@maxhq/shared/local-models/wording";
-import {
-	type DeviceFields as Fields,
-	deviceSettingsOf,
-	sameDeviceFields as same,
-	settingsWhy,
-} from "@maxhq/shared/settings/device-settings";
+import { settingsWhy } from "@maxhq/shared/settings/device-settings";
 import type { ViewState } from "@maxhq/shared/view/replica";
 import { deviceName, linkForDevice } from "@maxhq/shared/view/select";
 
-import { Row, SECONDARY, Section, StatusNote } from "./controls";
-import { NumberField } from "./device-settings";
+import { Row, SECONDARY, Section } from "./controls";
+import { savePart, useDeviceSave } from "@maxhq/shared/settings/use-device-save";
+import { NumberField } from "./number-field";
 import { ModelsSection } from "./local-models-catalog";
 import { ServersSection } from "./local-models-servers";
-import { failureOf, type Note } from "./result";
 import { showPlace, useSettings } from "./store";
 
 /** The page's headings and labels, for the settings search. */
@@ -68,49 +63,6 @@ export const LOCAL_MODELS_TERMS: readonly string[] = [
 	"Fewer tools for local agents",
 ];
 
-type Part = "default" | "linked" | "idle" | "kv" | "context" | "tools";
-
-/**
- * A device's settings as the page shows them, and a save that sends them
- * all with one part changed. What you just picked shows until the view moves
- * on from what it had then.
- */
-const useDeviceSave = (device: DeviceId, view: ViewState) => {
-	const { source } = useServices();
-	const current = deviceSettingsOf(view, device);
-	const [pending, setPending] = useState<{ fields: Fields; from: Fields } | null>(null);
-	const [note, setNote] = useState<{ part: Part; note: Note } | null>(null);
-	const shown = pending && same(pending.from, current) ? pending.fields : current;
-
-	const save = async (part: Part, fields: Fields) => {
-		if (same(fields, shown)) return;
-		setPending({ fields, from: current });
-		setNote({ part, note: { text: translate("Saving"), error: false } });
-		try {
-			const failure = failureOf(await source.setDeviceSettings({ device, ...fields }));
-			if (failure) {
-				setPending(null);
-				setNote({ part, note: { text: failure, error: true } });
-			} else {
-				setNote({ part, note: { text: translate("Saved"), error: false } });
-			}
-		} catch (error) {
-			console.warn(translate("Couldn't save the device settings"), error);
-			setPending(null);
-			setNote({
-				part,
-				note: { text: translate("Couldn't save it. Try again."), error: true },
-			});
-		}
-	};
-	const saveLocal = (part: Part, change: Partial<Fields["local_models"]>) =>
-		save(part, { ...shown, local_models: { ...shown.local_models, ...change } });
-	const noteFor = (part: Part) => (note?.part === part ? note.note : null);
-	const reject = (part: Part, reason: string) =>
-		setNote({ part, note: { text: reason, error: true } });
-	return { shown, save, saveLocal, noteFor, reject };
-};
-
 /** What a device's page shows once it reports its local models. */
 const DeviceBody = ({ device, view }: { device: DeviceId; view: ViewState }) => {
 	useI18n();
@@ -118,7 +70,10 @@ const DeviceBody = ({ device, view }: { device: DeviceId; view: ViewState }) => 
 	const live = linkForDevice(view, device)?.state.state === "connected";
 	const why = settingsWhy(view, device, name, live);
 	const state = deviceState(view, device);
-	const { shown, save, saveLocal, noteFor, reject } = useDeviceSave(device, view);
+	const saver = useDeviceSave(useServices().source, view, device);
+	const { shown, noteFor } = saver;
+	const saveLocal = (change: Partial<LocalSettings>, key: keyof LocalSettings) =>
+		savePart(saver, "local_models").save({ ...shown.local_models, ...change }, key);
 	const [adding, setAdding] = useState(false);
 
 	if (state.state !== "ready") {
@@ -183,15 +138,15 @@ const DeviceBody = ({ device, view }: { device: DeviceId; view: ViewState }) => 
 							{ name }
 						)
 					}
+					note={noteFor("local_models")}
 				>
-					<StatusNote note={noteFor("default")} />
 					<Picker
 						label={translate("Default model")}
 						value={defaultModelValue(settings)}
 						options={defaultModelOptions(view, device, settings)}
 						onChange={(value) =>
-							void save(
-								"default",
+							void saver.save(
+								"local_models",
 								withDefaultLocalModel(shown, pickOf(view, device, value))
 							)
 						}
@@ -210,8 +165,9 @@ const DeviceBody = ({ device, view }: { device: DeviceId; view: ViewState }) => 
 					managed
 						? {
 								on: settings.linked_devices,
-								note: noteFor("linked"),
-								onChange: (on) => void saveLocal("linked", { linked_devices: on }),
+								note: noteFor("local_models.linked_devices"),
+								onChange: (on) =>
+									saveLocal({ linked_devices: on }, "linked_devices"),
 							}
 						: null
 				}
@@ -230,8 +186,8 @@ const DeviceBody = ({ device, view }: { device: DeviceId; view: ViewState }) => 
 									"maxd unloads a model no agent used for this long, to free its memory. 0 keeps it loaded."
 								)
 							}
+							note={noteFor("local_models.idle_unload_minutes")}
 						>
-							<StatusNote note={noteFor("idle")} />
 							<NumberField
 								label={translate("Unload models after")}
 								value={settings.idle_unload_minutes}
@@ -239,9 +195,21 @@ const DeviceBody = ({ device, view }: { device: DeviceId; view: ViewState }) => 
 								disabled={why.local !== null}
 								onCommit={(text) => {
 									const parsed = parseIdleMinutes(text);
-									if (!parsed.ok) return reject("idle", parsed.reason);
-									void saveLocal("idle", { idle_unload_minutes: parsed.minutes });
+									if (parsed.ok)
+										saveLocal(
+											{ idle_unload_minutes: parsed.minutes },
+											"idle_unload_minutes"
+										);
+									else
+										saver.reject(
+											"local_models.idle_unload_minutes",
+											parsed.reason
+										);
+									return parsed.ok;
 								}}
+								onRevert={() =>
+									saver.reject("local_models.idle_unload_minutes", null)
+								}
 							/>
 						</Row>
 						<Row
@@ -252,14 +220,14 @@ const DeviceBody = ({ device, view }: { device: DeviceId; view: ViewState }) => 
 									"How the server keeps the context it has read. Applies the next time a model loads."
 								)
 							}
+							note={noteFor("local_models.kv_type")}
 						>
-							<StatusNote note={noteFor("kv")} />
 							<Picker
 								label={translate("KV cache")}
 								value={settings.kv_type}
 								options={kvTypeOptions()}
 								onChange={(value) =>
-									void saveLocal("kv", { kv_type: value as KvCacheType })
+									saveLocal({ kv_type: value as KvCacheType }, "kv_type")
 								}
 								disabled={why.local !== null}
 							/>
@@ -272,14 +240,14 @@ const DeviceBody = ({ device, view }: { device: DeviceId; view: ViewState }) => 
 									"How much a Local agent can keep in mind. More takes more memory. Applies the next time a model loads."
 								)
 							}
+							note={noteFor("local_models.context")}
 						>
-							<StatusNote note={noteFor("context")} />
 							<Picker
 								label={translate("Context size")}
 								value={String(settings.context)}
 								options={contextOptions(settings.context)}
 								onChange={(value) =>
-									void saveLocal("context", { context: Number(value) })
+									saveLocal({ context: Number(value) }, "context")
 								}
 								disabled={why.local !== null}
 							/>
@@ -294,13 +262,13 @@ const DeviceBody = ({ device, view }: { device: DeviceId; view: ViewState }) => 
 							"Local agents on your own servers get only the tools they use most, so a small model has less to read and answers sooner. Cloud services always get every tool."
 						)
 					}
+					note={noteFor("local_models.fewer_tools")}
 				>
-					<StatusNote note={noteFor("tools")} />
 					<Switch
 						aria-label={translate("Fewer tools for local agents")}
 						checked={settings.fewer_tools}
 						disabled={why.local !== null}
-						onCheckedChange={(on) => void saveLocal("tools", { fewer_tools: on })}
+						onCheckedChange={(on) => saveLocal({ fewer_tools: on }, "fewer_tools")}
 					/>
 				</Row>
 			</Section>
@@ -316,7 +284,7 @@ const DeviceBody = ({ device, view }: { device: DeviceId; view: ViewState }) => 
 export const LocalModelsSettingsPage = () => {
 	useI18n();
 	const services = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const wanted = useSettings((s) =>
 		s.detail?.kind === "local-models" ? s.detail.device : undefined
 	);

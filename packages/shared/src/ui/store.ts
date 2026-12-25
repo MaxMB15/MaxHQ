@@ -58,8 +58,11 @@ export type UiState = {
 	readonly selectedLink: LinkId | null;
 	/** The project whose Pulls page the main area shows, if any. */
 	readonly pullsOf: ProjectId | null;
-	/** The PR the side panel shows, if any. */
-	readonly shownPull: ShownPull | null;
+	/**
+	 * The PR beside each place that has one: an agent, or a project's Pulls
+	 * page. {@link shownPullOf} gives the one the side panel shows.
+	 */
+	readonly pullsBeside: ReadonlyMap<AgentId | ProjectId, ShownPull>;
 	/** Project groups you folded, by key. */
 	readonly collapsed: ReadonlySet<string>;
 	/** Project groups whose older agents you opened, by key. */
@@ -108,9 +111,9 @@ export type UiActions = {
 	readonly openPulls: (project: ProjectId) => void;
 	/** Goes back from the Pulls page to the agents. */
 	readonly closePulls: () => void;
-	/** Shows a PR in the side panel. */
+	/** Shows a PR in the side panel, beside the agent or the Pulls page you look at. */
 	readonly openPull: (pull: ShownPull) => void;
-	/** Closes the PR's side panel. */
+	/** Closes the PR beside what you look at. */
 	readonly closePull: () => void;
 	/** Folds or unfolds a project group. */
 	readonly toggleProject: (key: string) => void;
@@ -146,6 +149,20 @@ const toggled = <T>(set: ReadonlySet<T>, key: T): ReadonlySet<T> => {
 };
 
 const NONE: ReadonlySet<AgentId> = new Set();
+
+type PullPlace = Pick<UiState, "mode" | "pullsOf" | "selectedAgent">;
+
+// What you look at, which a PR opens beside. With no agent open yet it
+// still has a place of its own.
+const placeOf = ({ pullsOf, selectedAgent }: PullPlace): AgentId | ProjectId =>
+	pullsOf ?? selectedAgent ?? "";
+
+/**
+ * The PR the side panel shows: the one you opened beside the agent or the
+ * Pulls page you look at, so another agent never shows it.
+ */
+export const shownPullOf = (ui: PullPlace & Pick<UiState, "pullsBeside">): ShownPull | null =>
+	ui.mode === "projects" ? (ui.pullsBeside.get(placeOf(ui)) ?? null) : null;
 
 /** The lead whose slide-out shows, if any. */
 export const slideLead = (ui: Pick<UiState, "slideOut">): AgentId | null =>
@@ -190,7 +207,7 @@ export const createUiStore = (initial: Partial<UiState> = {}): UiStore =>
 		slideTabs: new Map(),
 		selectedLink: null,
 		pullsOf: null,
-		shownPull: null,
+		pullsBeside: new Map(),
 		collapsed: new Set(),
 		showingOlder: new Set(),
 		picked: NONE,
@@ -255,8 +272,13 @@ export const createUiStore = (initial: Partial<UiState> = {}): UiStore =>
 		selectLink: (link) => set({ selectedLink: link, mode: "devices" }),
 		openPulls: (project) => set({ pullsOf: project, mode: "projects" }),
 		closePulls: () => set({ pullsOf: null }),
-		openPull: (pull) => set({ shownPull: pull }),
-		closePull: () => set({ shownPull: null }),
+		openPull: (pull) =>
+			set((s) => ({ pullsBeside: new Map(s.pullsBeside).set(placeOf(s), pull) })),
+		closePull: () =>
+			set((s) => {
+				const pullsBeside = new Map(s.pullsBeside);
+				return pullsBeside.delete(placeOf(s)) ? { pullsBeside } : s;
+			}),
 		toggleProject: (key) => set((s) => ({ collapsed: toggled(s.collapsed, key) })),
 		refold: (next) => set((s) => ({ collapsed: next(s.collapsed) })),
 		toggleOlder: (key) => set((s) => ({ showingOlder: toggled(s.showingOlder, key) })),

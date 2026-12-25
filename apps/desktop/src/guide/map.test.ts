@@ -125,15 +125,24 @@ const appSettings = (): SettingsEntry[] => [
 		terms: PROJECT_SKILLS_TERMS,
 		link: "maxhq://project/{project}/skills",
 	},
-	// A Mac has no shell to pick, so a Windows device's row joins its
-	// Terminals card here.
 	...deviceCards(EVERY_CARD, "mac").map(({ id, terms: [title, ...terms] }) => ({
 		id: `settings/device/${id}`,
 		title: title!,
-		terms: id === "terminals" ? [...terms, ...windowsShellTerms()] : terms,
+		terms: withRareRows(id, terms),
 		link: `maxhq://device/{device}/${id}`,
 	})),
 ];
+
+/**
+ * A device card's terms with those of the rows this Mac doesn't show: a
+ * Windows device's shell, and the effort levels, which need a login that
+ * lists some.
+ */
+const withRareRows = (card: string, terms: readonly string[]): readonly string[] => {
+	if (card === "terminals") return [...terms, ...windowsShellTerms()];
+	if (card === "new-agents") return [...terms.slice(0, 1), "Effort", ...terms.slice(1)];
+	return terms;
+};
 
 /** What the app has now, with keys as a Mac writes them. */
 const appSources = (): MapSources => {

@@ -9,7 +9,7 @@
 
 import { useState } from "react";
 
-import { useServices, useView } from "@/app/services";
+import { useServices, useSteadyView } from "@/app/services";
 import type { DeviceId } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { accountName, CURSOR_USAGE_URL } from "@maxhq/shared/status/usage";
@@ -46,7 +46,7 @@ const ManageUsage = () => {
 
 const OnTheMac = () => {
 	useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const logins = macAccounts(view, "cursor");
 	return (
 		<Section title={translate("On the Mac")} hint={translate("The Cursor CLI's own login")}>
@@ -74,7 +74,7 @@ const OnTheMac = () => {
 const Send = ({ device }: { device?: DeviceId }) => {
 	useI18n();
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(5000);
 	const targets = loginTargets(view, now);
 	const [label, setLabel] = useState("");
@@ -149,7 +149,7 @@ export const CURSOR_LOGIN_TERMS: readonly string[] = [
  */
 export const CursorLogin = ({ device }: { device?: DeviceId }) => {
 	useI18n();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(5000);
 	return (
 		<div className="flex flex-col gap-[18px]">

@@ -7,7 +7,7 @@
 // switch of its own on each device that has it in a folder, for a project
 // with more files than the device saves.
 
-import { type Services, useServices, useView } from "@/app/services";
+import { type Services, useServices, useSteadyView } from "@/app/services";
 import { requestConfirm } from "@/components/confirm";
 import { Switch } from "@/components/ui/switch";
 import { Picker } from "@/new-agent/picker";
@@ -28,8 +28,8 @@ import { useProjectSaving, useSavedSpace } from "@maxhq/shared/settings/use-save
 import { deviceName } from "@maxhq/shared/view/select";
 import { isLive } from "@maxhq/shared/workspaces/state";
 
-import { Row, SECONDARY, Section, StatusNote } from "./controls";
-import type { Note } from "./result";
+import { Row, SECONDARY, Section } from "./controls";
+import type { PartSave } from "@maxhq/shared/settings/use-device-save";
 import { deviceCardId } from "./store";
 
 /** The card's heading and labels, for the settings search and the guide. */
@@ -56,8 +56,8 @@ const SavedNow = ({ device, name, off }: { device: DeviceId; name: string; off: 
 		<Row
 			title={SAVED_FILES_WORDS.space}
 			sub={space ? savedSpaceText(space) : off ? null : translate("Counting")}
+			note={note}
 		>
-			<StatusNote note={note} />
 			<button
 				type="button"
 				className={SECONDARY}
@@ -77,8 +77,7 @@ export const SavedFilesCard = ({
 	os,
 	shown,
 	why,
-	note,
-	onSave,
+	saver,
 }: {
 	device: DeviceId;
 	/** The device's name, as the sidebar shows it. */
@@ -88,8 +87,7 @@ export const SavedFilesCard = ({
 	shown: SavedFiles;
 	/** Why they can't change now, such as the device being offline. */
 	why: string | null;
-	note: Note | null;
-	onSave: (saved: SavedFiles) => void;
+	saver: PartSave<"saved_files">;
 }) => {
 	useI18n();
 	const off = why !== null;
@@ -100,23 +98,28 @@ export const SavedFilesCard = ({
 			label={translate("Files saved for rewinding on {{name}}", { name })}
 			hint={translate("On by default")}
 		>
-			<Row title={SAVED_FILES_WORDS.on} sub={why ?? savedFilesHint(name, os)}>
-				<StatusNote note={note} />
+			<Row
+				title={SAVED_FILES_WORDS.on}
+				sub={why ?? savedFilesHint(name, os)}
+				note={saver.noteFor("on")}
+			>
 				<Switch
 					aria-label={SAVED_FILES_WORDS.on}
 					checked={shown.on && !off}
 					disabled={off}
-					onCheckedChange={(on) => onSave({ ...shown, on })}
+					onCheckedChange={(on) => saver.save({ ...shown, on }, "on")}
 				/>
 			</Row>
 			<Row title={SAVED_FILES_WORDS.left} sub={SAVED_FILES_WORDS.leftSub} />
 			{savedFilesRows(shown).map((row) => (
-				<Row key={row.key} title={row.label} sub={row.sub}>
+				<Row key={row.key} title={row.label} sub={row.sub} note={saver.noteFor(row.key)}>
 					<Picker
 						label={row.label}
 						value={String(shown[row.key])}
 						options={row.options}
-						onChange={(value) => onSave({ ...shown, [row.key]: Number(value) })}
+						onChange={(value) =>
+							saver.save({ ...shown, [row.key]: Number(value) }, row.key)
+						}
 						disabled={off || !shown.on}
 					/>
 				</Row>
@@ -136,7 +139,7 @@ export const ProjectSavedFiles = ({
 }) => {
 	useI18n();
 	const { source } = useServices();
-	const view = useView((s) => s.view);
+	const view = useSteadyView();
 	const now = useNow(5000);
 	const name = deviceName(view, device);
 	const live = isLive(view, device, now);
@@ -151,8 +154,11 @@ export const ProjectSavedFiles = ({
 					: translate("Connect to {{name}} to change it", { name })
 			}
 		>
-			<Row title={SAVED_FILES_WORDS.large} sub={saveLargeHint(view, device, name)}>
-				<StatusNote note={saving.note} />
+			<Row
+				title={SAVED_FILES_WORDS.large}
+				sub={saveLargeHint(view, device, name)}
+				note={saving.note}
+			>
 				<Switch
 					aria-label={SAVED_FILES_WORDS.large}
 					checked={saving.large}

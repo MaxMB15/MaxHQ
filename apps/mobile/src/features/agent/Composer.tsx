@@ -66,11 +66,11 @@ import { notePillBlocked } from "@maxhq/shared/view/notes";
 import { modelsOf } from "@maxhq/shared/view/select";
 
 import type { Screens } from "../../navigation";
-import { useServices, useView } from "../../services";
+import { useServices, useSteadyView } from "../../services";
 import { color, font, size, TOUCH } from "../../theme";
 import { Button } from "../../ui/Button";
 import { choose } from "../../ui/choose";
-import { Paperclip } from "../../ui/glyphs";
+import { CircleStop, Paperclip } from "../../ui/glyphs";
 import { pickFiles, type PickFrom } from "../composer/attach";
 import { AttachStrip } from "../composer/AttachStrip";
 import { type Box, boxOf } from "../composer/box";
@@ -105,6 +105,7 @@ import {
 	rewoundKey,
 	sendLabel,
 	sendMode,
+	stopsBeside,
 	stopsTurn,
 } from "./compose";
 import { useControlPages } from "./control-pages";
@@ -133,7 +134,8 @@ const savedDraft = (box: Box, agent: AgentId): PhoneDraft => {
  * The box under an agent's output, bordered as the desktop's, with the send
  * button inside it and the messages that wait for the turn above it. Once
  * you type, a second button beside it steers or queues, whichever the send
- * button doesn't, while a turn runs, and skips the prompt while one waits.
+ * button doesn't, while a turn runs, and skips the prompt while one waits,
+ * and Stop moves beside the paperclip.
  * The paperclip adds photos and files, which show in a strip above the
  * words, and `@`, `#` and `$` put in pills as the desktop's box does. `/`
  * as the first word lists the agent's own commands; `/model`, `/effort`
@@ -147,17 +149,20 @@ export const Composer = ({
 	agent,
 	device,
 	queued,
+	folded,
 }: {
 	agent: Agent;
 	device: string;
 	/** The agent's messages that wait for the turn to end. */
 	queued: readonly TimelineItem[];
+	/** Whether only the box shows, as while the keyboard takes half the screen. */
+	folded: boolean;
 }) => {
 	const { t, language } = useI18n();
 
 	const services = useServices();
 	const { source } = services;
-	const view = useView((state) => state.view);
+	const view = useSteadyView();
 	// An agent that waits only on an action you do has no turn to queue
 	// behind or skip, so a message goes in at once as a new turn.
 	const activity = composeActivity(view, agent);
@@ -549,16 +554,20 @@ export const Composer = ({
 
 	return (
 		<View style={styles.bar}>
-			<MemoryStrip agent={agent} />
-			<QueuedList
-				messages={waiting}
-				now={nowMode(turnOf(activity))}
-				pending={pending}
-				agent={agent}
-				onSteer={(message) => void steerNow(message)}
-				onEdit={(message) => void edit(message)}
-				onRemove={(message) => void remove(message)}
-			/>
+			{folded ? null : (
+				<>
+					<MemoryStrip agent={agent} />
+					<QueuedList
+						messages={waiting}
+						now={nowMode(turnOf(activity))}
+						pending={pending}
+						agent={agent}
+						onSteer={(message) => void steerNow(message)}
+						onEdit={(message) => void edit(message)}
+						onRemove={(message) => void remove(message)}
+					/>
+				</>
+			)}
 			{error ? <Text style={styles.failed}>{error}</Text> : null}
 			{asking ? (
 				<ControlConfirm
@@ -623,6 +632,17 @@ export const Composer = ({
 					>
 						<Paperclip size={18} strokeWidth={1.8} color={color.mutedForeground} />
 					</Pressable>
+					{stopsBeside(activity, full) ? (
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel={t("Stop")}
+							onPress={() => void run("stop", () => source.interrupt(agent.id))}
+							hitSlop={(TOUCH - CLIP) / 2}
+							style={({ pressed }) => [styles.clip, pressed && styles.pressed]}
+						>
+							<CircleStop size={18} strokeWidth={1.8} color={color.errorText} />
+						</Pressable>
+					) : null}
 					<Text
 						style={[styles.hint, !waitingFiles && picked !== null && styles.picked]}
 						numberOfLines={1}

@@ -9,26 +9,25 @@
 import { useEffect, useMemo } from "react";
 
 import { type Services, useServices } from "@/app/services";
+import { storageAt } from "@/lib/window-storage";
 import type { AgentId, WorkspaceId } from "@maxhq/shared/bindings";
 import { type ChangesComments, createComments } from "@maxhq/shared/changes/comments";
 import { watchTurnEnds } from "@maxhq/shared/changes/follow";
 import type { ChangesReader, KeptTrust } from "@maxhq/shared/changes/reader";
 import { useChanges } from "@maxhq/shared/changes/shared";
 import { trustIn } from "@maxhq/shared/changes/trust";
-import { type DraftStorage, goneAgents } from "@maxhq/shared/composer/saved-drafts";
+import { type ChangesViewed, createViewed } from "@maxhq/shared/changes/viewed";
+import { goneAgents } from "@maxhq/shared/composer/saved-drafts";
 
 /** The storage key of the comments. */
 export const COMMENTS_KEY = "maxhq.changes-comments";
+/** The storage key of the files you've viewed. */
+export const VIEWED_KEY = "maxhq.changes-viewed";
 /** The storage key of the yeses to a repository's git settings, for showing its changes. */
 export const TRUST_KEY = "maxhq.changes-trust";
 /** The storage key of the yeses for making a worktree. */
 export const WORKTREE_TRUST_KEY = "maxhq.worktree-trust";
 
-/** A place in the webview's localStorage. */
-export const storageAt = (key: string): DraftStorage => ({
-	read: () => localStorage.getItem(key),
-	write: (text) => localStorage.setItem(key, text),
-});
 const trustStorage = storageAt(TRUST_KEY);
 const worktreeTrust = storageAt(WORKTREE_TRUST_KEY);
 
@@ -41,17 +40,25 @@ const worktreeTrust = storageAt(WORKTREE_TRUST_KEY);
 export const worktreeTrustOf = (workspace: () => WorkspaceId | undefined): KeptTrust =>
 	trustIn(worktreeTrust, workspace);
 
-const windows = new WeakMap<Services, ChangesComments>();
+// One of something for each window, made when it's first asked for.
+const onePerWindow = <T>(make: () => T): ((services: Services) => T) => {
+	const windows = new WeakMap<Services, T>();
+	return (services) => {
+		const held = windows.get(services);
+		if (held !== undefined) return held;
+		const made = make();
+		windows.set(services, made);
+		return made;
+	};
+};
 
 /** The window's comments on changes. */
-export const commentsIn = (services: Services): ChangesComments => {
-	let comments = windows.get(services);
-	if (!comments) {
-		comments = createComments(storageAt(COMMENTS_KEY));
-		windows.set(services, comments);
-	}
-	return comments;
-};
+export const commentsIn = onePerWindow<ChangesComments>(() =>
+	createComments(storageAt(COMMENTS_KEY))
+);
+
+/** The window's marks for the files you've viewed. */
+export const viewedIn = onePerWindow<ChangesViewed>(() => createViewed(storageAt(VIEWED_KEY)));
 
 /**
  * Has `kept`, which every window writes under `key`, drop the agents the
@@ -76,9 +83,16 @@ export const watchStored = (
 	};
 };
 
-/** Keeps the window's comments in step with the agents and the other windows. */
-export const watchComments = (services: Services): (() => void) =>
-	watchStored(services, COMMENTS_KEY, commentsIn(services));
+/** Keeps the window's comments and viewed marks in step with the agents and the other windows. */
+export const watchReviews = (services: Services): (() => void) => {
+	const stops = [
+		watchStored(services, COMMENTS_KEY, commentsIn(services)),
+		watchStored(services, VIEWED_KEY, viewedIn(services)),
+	];
+	return () => {
+		for (const stop of stops) stop();
+	};
+};
 
 /** The agent's changes, shared by the views in this window. */
 export const useAgentChanges = (agent: AgentId): ChangesReader => {

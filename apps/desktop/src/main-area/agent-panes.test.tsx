@@ -619,7 +619,8 @@ describe("dragging an agent from the sidebar", () => {
 		const maxhq = within(screen.getByRole("region", { name: "MaxHQ" }));
 		const release = maxhq.getByRole("option", { name: /Release checklist/ });
 		fireEvent.click(release, { ctrlKey: true });
-		fireEvent.click(maxhq.getByRole("option", { name: /Usage meter popover/ }), {
+		// Another row's PR has the same title, and its state follows it.
+		fireEvent.click(maxhq.getByRole("option", { name: /Usage meter popover(?!, open)/ }), {
 			ctrlKey: true,
 		});
 		const elementFromPoint = document.elementFromPoint;

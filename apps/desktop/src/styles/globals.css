@@ -27,9 +27,11 @@
 	--secondary-foreground: #b8c0cc;
 	--muted: #1a1f27;
 	--muted-foreground: #8b94a3;
-	--subtle-foreground: #5b6472;
+	--subtle-foreground: #828b9b;
 	--accent: #1c2129;
 	--accent-foreground: #e8ecf2;
+	/* The accent on a popover, whose ground nearly matches the plain one. */
+	--highlight: #262c36;
 	--destructive: #f0616d;
 	--border: #222832;
 	--input: #2c333e;
@@ -233,6 +235,7 @@
 	--subtle-foreground: #646c7b;
 	--accent: #e6eaef;
 	--accent-foreground: #1f2329;
+	--highlight: #e6eaef;
 	--destructive: #cf222e;
 	--border: #e0e4ea;
 	--input: #cfd5dd;
@@ -401,6 +404,9 @@
 	/* Controls laid over a picture or a video, and the lightbox. */
 	--media: #000000;
 
+	/* A switch's knob while it's on, over the primary color. */
+	--switch-thumb: #ffffff;
+
 	--radius: 8px;
 
 	/* The fonts, the bundled names first and then the system's own. These
@@ -463,6 +469,7 @@
 	--color-row-divider: var(--row-divider);
 	--color-selected: var(--selected);
 	--color-selected-ring: var(--selected-ring);
+	--color-switch-thumb: var(--switch-thumb);
 	--color-scrollbar-thumb: var(--scrollbar-thumb);
 	--color-scrollbar-thumb-hover: var(--scrollbar-thumb-hover);
 	--color-status-busy: var(--status-busy);
@@ -517,9 +524,32 @@
 	--font-mono: var(--mono-stack);
 }
 
+/* The sizes the parts in components/ui share, so a menu, a dialog and a button
+   take theirs from here and not from the view that draws them. */
+@theme {
+	--text-control: 12.5px;
+	--text-detail: 11px;
+
+	--radius-panel: 10px;
+
+	--container-menu-sm: 220px;
+	--container-menu-md: 260px;
+	--container-menu-lg: 300px;
+
+	/* An icon beside a control's words. */
+	--spacing-icon: 13px;
+	--stroke-width-icon: 2;
+}
+
 @layer base {
 	* {
 		@apply border-border;
+	}
+
+	/* What's highlighted or hovered on a popover, in every menu, list and card
+	   that floats, however it's drawn. */
+	.bg-popover {
+		--accent: var(--highlight);
 	}
 
 	html,
@@ -655,6 +685,17 @@
 	50% {
 		box-shadow: 0 0 0 4px
 			color-mix(in srgb, var(--pulse, var(--prompt-question)) 0%, transparent);
+	}
+}
+
+/* A note that a save went through, which fades out by itself. */
+@keyframes mx-pass {
+	0%,
+	75% {
+		opacity: 1;
+	}
+	100% {
+		opacity: 0;
 	}
 }
 
