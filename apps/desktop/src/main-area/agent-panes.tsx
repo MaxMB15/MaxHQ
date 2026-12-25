@@ -45,6 +45,7 @@ import { useServices, useSteady, useUi, useView } from "@/app/services";
 import { ChangesPaneFor } from "@/changes/changes-pane";
 import { useTheme } from "@/app/theme";
 import { ErrorBoundary } from "@/components/error-boundary";
+import { CutText } from "@/components/ui/cut-text";
 import { ActivityDot } from "@/components/status/dots";
 import { canSplit, splitGroup, toggleMaximized } from "@/layout/commands";
 import { paneAgent } from "@/layout/pane-id";
@@ -65,7 +66,7 @@ import { ariaKeys, keyHint, SHORTCUTS, type Shortcut, watchShortcuts } from "@/l
 import { useWindowVisible } from "@/layout/shown";
 import { windowLabel } from "@/layout/storage";
 import { syncPanes } from "@/layout/sync";
-import { revealTab } from "@/layout/tab-strip";
+import { keepTabInSight } from "@/layout/tab-strip";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { cn } from "@/lib/utils";
 import { useOpenNote } from "@/notes/open";
@@ -207,10 +208,12 @@ const PaneTab = ({
 	const middle = useRef(false);
 	const frame = useRef<HTMLDivElement>(null);
 	// dockview scrolls the strip to the shown tab before its title draws, so
-	// the strip can stop short. Finish the scroll once the tab has its size.
-	useLayoutEffect(() => {
-		if (visible && frame.current) revealTab(frame.current);
-	}, [visible, title]);
+	// the strip can stop short, and it leaves the tab where it is as the strip
+	// gets narrower.
+	useLayoutEffect(
+		() => (visible && frame.current ? keepTabInSight(frame.current) : undefined),
+		[visible]
+	);
 	return (
 		<div
 			ref={frame}
@@ -228,16 +231,21 @@ const PaneTab = ({
 			}}
 		>
 			{lead}
-			<span className={cn("max-w-[28ch] truncate", strong && "font-[650] text-foreground")}>
-				{title}
-			</span>
+			<CutText
+				text={title}
+				// The open tab shows whole, beside its group's buttons.
+				className={cn(
+					"max-w-[clamp(6ch,calc(100cqw-240px),28ch)]",
+					strong && "font-[650] text-foreground"
+				)}
+			/>
 			{children}
 			<button
 				type="button"
 				aria-label={t("Close {{title}}", { title: title })}
 				title={t("Close {{value1}}", { value1: keyHint(SHORTCUTS.close) })}
 				className={cn(
-					"grid size-4 place-items-center rounded-[4px] text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:opacity-100",
+					"hit grid size-4 shrink-0 place-items-center rounded-[4px] text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:opacity-100",
 					!visible && "opacity-0 group-hover/tab:opacity-100"
 				)}
 				onPointerDown={(e) => e.preventDefault()}
@@ -285,7 +293,7 @@ const AgentTab = ({ api, params }: IDockviewPanelHeaderProps<AgentParams>) => {
 			waiting={needsInput}
 		>
 			{needsInput ? (
-				<span className="inline-flex h-4 items-center rounded-[4px] bg-status-ready/16 px-[5px] text-[10.5px] font-semibold text-status-ready-text">
+				<span className="inline-flex h-4 items-center rounded-[4px] bg-status-ready/16 px-[5px] text-[10.5px] font-semibold text-status-ready-text @max-[340px]/group:hidden">
 					{t("Input")}
 				</span>
 			) : null}
@@ -639,7 +647,9 @@ const GroupActions = (props: IDockviewHeaderActionsProps) => {
 	}
 
 	return (
-		<div className="flex items-center gap-0.5 px-1.5">
+		// A very narrow pane has room for its tab alone. The keys and the tab's menu
+		// do the same.
+		<div className="flex items-center gap-0.5 px-1.5 @max-[240px]/group:hidden">
 			<HiddenWaiting {...props} />
 			<HeaderButton
 				label={t("Split pane")}

@@ -13,7 +13,9 @@
 // there while its model loads, and one in a worktree of its own the setup
 // command that runs first. A file dropped or pasted on an answer field
 // goes to the composer. It fills its parent and scrolls on its own, and any
-// number can be open side by side.
+// number can be open side by side. Its parts ask how much room this pane has,
+// not the window. In a low one what's around the conversation folds to a line,
+// sooner while something in it waits for you.
 
 import { useCallback, useMemo, useState } from "react";
 import { useStore } from "zustand";
@@ -33,6 +35,7 @@ import { LocalMaxdNotice } from "@/main-area/local-maxd";
 import { createPaneFiles, PaneFilesContext } from "@/composer/pane-files";
 import { isRemoteDevice, PortOffers } from "@/ports";
 import { TerminalDrawer } from "@/terminal/drawer";
+import { awayAskOf } from "@maxhq/shared/agent-access/away-ask";
 import { type RowContext, RowProvider } from "@maxhq/shared/agent-view/context";
 import { subAgentLead, useKeepSubAgent } from "@maxhq/shared/agent-view/finished";
 import { AwayAskCard } from "./away-ask";
@@ -89,6 +92,9 @@ export const AgentView = ({
 		needsSignIn(agent, agent.account ? s.view.tables.account.get(agent.account) : undefined)
 	);
 	const observed = agent.control === "observed";
+	const waits = useView(
+		(s) => agent.activity.state === "needs_input" || awayAskOf(s.view, agent.id) !== null
+	);
 	// The whole pane takes file drops for the composer, not only its box.
 	const [pane, setPane] = useState<HTMLElement | null>(null);
 	// And its answer fields hand their files to the composer.
@@ -149,7 +155,8 @@ export const AgentView = ({
 				ref={setPane}
 				aria-label={agent.title}
 				data-agent-pane={agent.id}
-				className="flex h-full min-h-0 w-full min-w-0 flex-col bg-background"
+				data-waits={waits ? "" : undefined}
+				className="[container:pane/size] flex h-full min-h-0 w-full min-w-0 flex-col bg-background"
 			>
 				<AgentHeader agent={agent} />
 				<PortOffers agent={agent} />

@@ -16,8 +16,9 @@
 // the sidebar, turns it into one. The model picker and the menu act only on
 // agents MaxHQ holds, and the strip says below itself when an action fails.
 // In a narrow pane the PR chips fold to the first and "+N", and the labels
-// on the right fold to their icons in the order `header-fit` sets, so they
-// never run into each other. The title gives up room last.
+// on the right fold to their icons, and then go, in the order `header-fit`
+// sets, so they never run into each other. A chip that has no room goes
+// whole, the last ones first. The title and the More menu always show.
 
 import { Bot, Check, CircleAlert, Folder, FolderGit2, GitBranch, X } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
@@ -31,6 +32,7 @@ import { useServices, useSteadyView, useView } from "@/app/services";
 import { ChangesChip, useChangedFiles } from "@/changes/chip";
 import { copyLabel, CopyStatus, useCopy } from "@/components/copy-button";
 import { RenameInput } from "@/components/rename-input";
+import { CutText } from "@/components/ui/cut-text";
 import { ModelPicker } from "@/composer";
 import { localMenu } from "@/composer/local-menu";
 import type { ActionResult } from "@maxhq/shared/data/source";
@@ -77,8 +79,8 @@ import { t as translate, useI18n } from "@maxhq/shared/i18n";
  * Which labels the strip folds, from its width and how many chips it shows
  * after the model. It renders again only when that changes.
  */
-const useFolded = (strip: RefObject<HTMLElement | null>, chips: number) =>
-	foldedAt(useFold(strip, { needs: headerNeeds(chips) }));
+const useFolded = (strip: RefObject<HTMLElement | null>, chips: number, pull: boolean) =>
+	foldedAt(useFold(strip, { needs: headerNeeds(chips, pull) }));
 
 // How full the context window is, with a tick where the agent compacts
 // when that comes before the window's end. It reads the tokens itself, as
@@ -147,7 +149,7 @@ const BranchChip = ({ branch, folded }: { branch: string; folded: boolean }) => 
 				title={translate("Copy branch {{branch}}", { branch: branch })}
 				onClick={() => copy(branch)}
 				className={cn(
-					"inline-flex min-w-0 items-center gap-[5px] hover:text-foreground",
+					"hit inline-flex min-w-0 items-center gap-[5px] hover:text-foreground",
 					folded ? "shrink-0" : "max-w-40"
 				)}
 			>
@@ -248,13 +250,15 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 	const [portsOpen, setPortsOpen] = useState(false);
 	const strip = useRef<HTMLDivElement>(null);
 	const changed = useChangedFiles(agent.id);
+	const pulls = shownPulls(agent).length;
 	const folded = useFolded(
 		strip,
-		[observed, allows && held !== undefined, shownPulls(agent).length > 0].filter(Boolean)
-			.length +
+		[observed, allows && held !== undefined].filter(Boolean).length +
 			controls +
+			Math.min(pulls, 3) +
 			// The changed files sit among the labels and take half a chip.
-			(changed > 0 ? 0.5 : 0)
+			(changed > 0 ? 0.5 : 0),
+		pulls > 0
 	);
 	const kind = agentKind(agent, view.tables.account);
 	const mark = agentMark(agent, view.tables.account, view.tables.model_server);
@@ -297,7 +301,9 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 			>
 				<HeaderActivityDot
 					agent={agent}
-					onShowRunning={workspace ? () => setPortsOpen(true) : undefined}
+					onShowRunning={
+						workspace && !folded.has("facts") ? () => setPortsOpen(true) : undefined
+					}
 				/>
 				{renaming === agent.id ? (
 					<RenameInput
@@ -314,10 +320,8 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 							if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
 							setRenaming(agent.id);
 						}}
-						// It gives up a fifth as much room as the chips and the
-						// folder, and never less than a few words, so the title
-						// stays readable in a narrow pane.
-						className="min-w-16 shrink-[0.2] truncate text-[13.5px] font-[650] tracking-[-0.005em] text-foreground-strong"
+						// The chips give up their room before it does.
+						className="min-w-16 shrink truncate text-[13.5px] font-[650] tracking-[-0.005em] text-foreground-strong"
 					>
 						{title}
 					</h1>
@@ -350,8 +354,26 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 						}
 					/>
 				) : null}
-				{/* The chips give up room before the labels on the right and the menu. */}
-				<div className="flex min-w-0 shrink items-center gap-2.5 overflow-hidden">
+				{/* One line of chips, the ones that say the most first. One that doesn't
+				    fit wraps out of sight, so none shows cut in half. The empty start
+				    lets the first one wrap as well. A long title leaves the PR its room. */}
+				<div
+					data-drops=""
+					className={cn(
+						"flex h-6 min-w-0 shrink-[20] flex-wrap items-center gap-x-2.5 overflow-hidden before:-mr-2.5 before:h-6 before:w-0",
+						pulls === 1 && "@min-[300px]/header:min-w-[104px]",
+						pulls > 1 && "@min-[360px]/header:min-w-[140px]"
+					)}
+				>
+					<PullChips agent={agent} onRun={run} onLink={() => setLinking(true)} />
+					<HeaderRunChipFor agent={agent.id} />
+					<SkillsRestartChip agent={agent.id} />
+					<LeaseChips agent={agent.id} />
+					<ControlChips
+						agent={agent}
+						folded={folded.has("account")}
+						onReachers={takes ? () => setReaching(true) : undefined}
+					/>
 					{allows && held ? (
 						<HeldChip
 							held={held}
@@ -359,23 +381,13 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 							onClick={() => setAllowing(true)}
 						/>
 					) : null}
-					<ControlChips
-						agent={agent}
-						folded={folded.has("account")}
-						onReachers={takes ? () => setReaching(true) : undefined}
-					/>
-					<LeaseChips agent={agent.id} />
-					<HeaderRunChipFor agent={agent.id} />
-					<SkillsRestartChip agent={agent.id} />
 					{observed ? (
-						<span
-							title={terminalLine}
-							className="inline-flex h-[22px] min-w-12 shrink items-center rounded-md border border-dashed border-input px-[7px] text-[11.5px] whitespace-nowrap text-muted-foreground"
-						>
-							<span className="truncate">{terminalLine}</span>
+						<span className="inline-flex h-6 shrink-0 items-center">
+							<span className="inline-flex h-[22px] items-center rounded-md border border-dashed border-input px-[7px] text-[11.5px] whitespace-nowrap text-muted-foreground">
+								{terminalLine}
+							</span>
 						</span>
 					) : null}
-					<PullChips agent={agent} onRun={run} onLink={() => setLinking(true)} />
 				</div>
 				<LinkPullPopover
 					agent={agent}
@@ -390,7 +402,7 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 						folded.has("folder") ? "gap-2" : "gap-3"
 					)}
 				>
-					{agent.context ? (
+					{agent.context && !folded.has("facts") ? (
 						<>
 							<ContextMeter
 								agent={agent.id}
@@ -403,7 +415,7 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 							)}
 						</>
 					) : null}
-					{workspace ? (
+					{workspace && !folded.has("facts") ? (
 						<WorkspacePorts
 							agent={agent}
 							workspace={workspace}
@@ -412,7 +424,7 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 							folded={folded.has("device")}
 						/>
 					) : null}
-					{location ? (
+					{location && !folded.has("places") ? (
 						<span
 							className={cn(
 								"inline-flex min-w-0 items-center gap-[5px]",
@@ -433,21 +445,21 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 							</span>
 						</span>
 					) : null}
-					{changed > 0 ? (
+					{changed > 0 && !folded.has("facts") ? (
 						<ChangesChip
 							agent={agent.id}
 							files={changed}
 							folded={folded.has("branch")}
 						/>
 					) : null}
-					{agent.branch ? (
+					{agent.branch && !folded.has("places") ? (
 						<BranchChip
 							key={agent.id}
 							branch={agent.branch}
 							folded={folded.has("branch")}
 						/>
 					) : null}
-					{workspace ? (
+					{workspace && !folded.has("places") ? (
 						<OpenInButton
 							workspace={workspace.id}
 							onFail={fail}
@@ -468,7 +480,7 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 					access={takes ? reachWord(held) : undefined}
 					onReachers={takes ? () => setReaching(true) : undefined}
 					reachers={reachers}
-					onLink={shownPulls(agent).length === 0 ? () => setLinking(true) : undefined}
+					onLink={pulls === 0 ? () => setLinking(true) : undefined}
 					onMove={movable ? () => setMoving(true) : undefined}
 					moveOff={movable ? moveBlocked(view, agent) : null}
 					onFail={fail}
@@ -498,9 +510,10 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 				) : null}
 			</div>
 			{startedBy ? (
-				<p className="truncate pr-3 pb-2 pl-3.5 text-[11.5px] text-muted-foreground">
-					{startedBy}
-				</p>
+				<CutText
+					text={startedBy}
+					className="pr-3 pb-2 pl-3.5 text-[11.5px] text-muted-foreground low:hidden"
+				/>
 			) : null}
 			<MovedFrom agent={agent} />
 			<Automations agent={agent} />
@@ -513,7 +526,7 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 						type="button"
 						aria-label={translate("Dismiss")}
 						onClick={() => setFailure(null)}
-						className="grid size-[18px] shrink-0 cursor-pointer place-items-center rounded-[5px] text-muted-foreground hover:bg-border hover:text-foreground"
+						className="hit grid size-[18px] shrink-0 cursor-pointer place-items-center rounded-[5px] text-muted-foreground hover:bg-border hover:text-foreground"
 					>
 						<X aria-hidden size={11} strokeWidth={2.4} />
 					</button>

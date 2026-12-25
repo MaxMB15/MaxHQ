@@ -74,7 +74,7 @@ export const UpdateButton = () => {
 				aria-label={t("Check for updates")}
 				aria-disabled={off || checking}
 				className={cn(
-					"flex size-[18px] items-center justify-center rounded-[4px]",
+					"hit flex size-[18px] items-center justify-center rounded-[4px]",
 					off ? "cursor-default opacity-40" : "hover:bg-accent hover:text-foreground"
 				)}
 				onClick={() => void check()}

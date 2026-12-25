@@ -370,7 +370,14 @@ export const PullChips = ({
 	const links = shownPulls(agent);
 	if (links.length === 0) return null;
 	return (
-		<ChipStrip rings className="max-w-max grow basis-28">
+		<ChipStrip
+			rings
+			// As wide as the chips it shows at the header's width.
+			className={cn(
+				"max-w-max grow",
+				links.length > 1 ? "basis-[136px] @min-[52rem]/header:basis-72" : "basis-28"
+			)}
+		>
 			<span
 				role="group"
 				aria-label={forgeTerms(links[0]?.key.forge).list}

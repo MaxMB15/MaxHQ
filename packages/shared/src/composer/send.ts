@@ -161,8 +161,8 @@ export type QueuedLook = {
 export const QUEUED_LINES = 6;
 
 /**
- * How much of the window the waiting messages take at most before they
- * scroll, so however many wait, the conversation and the box stay in sight.
+ * How much of the window, or of the pane they're in, the waiting messages
+ * take at most before they scroll, so however many wait, the conversation and the box stay in sight.
  */
 export const QUEUED_SHARE = 1 / 3;
 

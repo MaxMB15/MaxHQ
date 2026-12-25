@@ -12,6 +12,27 @@ import type { ReactElement, ReactNode } from "react";
 /** Lets the tooltips inside open at once while one of them is open. */
 export const TooltipGroup = TooltipPrimitive.Provider;
 
+/** How every tooltip looks, over the control it's for or `anchor`. */
+export const TooltipPopup = ({
+	side = "top",
+	anchor,
+	children,
+}: Pick<TooltipPrimitive.Positioner.Props, "side" | "anchor" | "children">) => (
+	<TooltipPrimitive.Portal>
+		<TooltipPrimitive.Positioner
+			side={side}
+			anchor={anchor}
+			sideOffset={6}
+			collisionPadding={6}
+			className="pointer-events-none z-[140] max-w-(--available-width)"
+		>
+			<TooltipPrimitive.Popup className="max-w-80 origin-(--transform-origin) rounded-md border bg-popover px-2 py-1 text-[11.5px] leading-snug wrap-anywhere text-popover-foreground shadow-md transition-[scale,opacity] data-ending-style:scale-98 data-ending-style:opacity-0 data-instant:duration-0 data-starting-style:scale-98 data-starting-style:opacity-0">
+				{children}
+			</TooltipPrimitive.Popup>
+		</TooltipPrimitive.Positioner>
+	</TooltipPrimitive.Portal>
+);
+
 /**
  * Shows `content` next to `children`, a control that takes a ref and its
  * props, such as a button or a menu's trigger. Without `content` it shows
@@ -30,17 +51,6 @@ export const Tooltip = ({
 		disabled={content === null || content === undefined || content === false}
 	>
 		<TooltipPrimitive.Trigger render={children} />
-		<TooltipPrimitive.Portal>
-			<TooltipPrimitive.Positioner
-				side={side}
-				sideOffset={6}
-				collisionPadding={6}
-				className="pointer-events-none z-[140] max-w-(--available-width)"
-			>
-				<TooltipPrimitive.Popup className="max-w-80 origin-(--transform-origin) rounded-md border bg-popover px-2 py-1 text-[11.5px] leading-snug text-popover-foreground shadow-md transition-[scale,opacity] data-ending-style:scale-98 data-ending-style:opacity-0 data-instant:duration-0 data-starting-style:scale-98 data-starting-style:opacity-0">
-					{content}
-				</TooltipPrimitive.Popup>
-			</TooltipPrimitive.Positioner>
-		</TooltipPrimitive.Portal>
+		<TooltipPopup side={side}>{content}</TooltipPopup>
 	</TooltipPrimitive.Root>
 );

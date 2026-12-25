@@ -252,7 +252,7 @@ const Tab = ({
 				}}
 				onDoubleClick={(e) => e.stopPropagation()}
 				className={cn(
-					"grid size-4 shrink-0 place-items-center rounded-[4px] text-muted-foreground outline-none hover:bg-border hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring",
+					"hit grid size-4 shrink-0 place-items-center rounded-[4px] text-muted-foreground outline-none hover:bg-border hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring",
 					!active && "opacity-0 group-hover/ttab:opacity-100"
 				)}
 			>

@@ -561,7 +561,7 @@ describe("queued messages", () => {
 
 	// An agent's reports piled up while it waited on a question once pushed
 	// the question and the box out of the pane.
-	it("keeps the list to a third of the window, scrolling, and stays at the newest", async () => {
+	it("keeps the list to a third of its pane, scrolling, and stays at the newest", async () => {
 		const many = Array.from({ length: 12 }, (_, at) =>
 			queuedMessage(`q${at}`, `Report ${at}`, at + 1)
 		);
@@ -574,7 +574,7 @@ describe("queued messages", () => {
 			await findTextbox();
 			const list = screen.getByRole("list", { name: "Queued messages" });
 			expect(list).toHaveClass("overflow-y-auto");
-			expect(list.style.maxHeight).toBe("33vh");
+			expect(list.style.maxHeight).toBe("33cqh");
 			expect(list.scrollTop).toBe(2000);
 			expect(bubbles()).toHaveLength(12);
 		} finally {

@@ -17,6 +17,7 @@ import { StatusBar } from "@/app/status-bar";
 import { RewindHost } from "@/agent-view/rewind-dialog";
 import { ConfirmHost } from "@/components/confirm";
 import { ErrorBoundary } from "@/components/error-boundary";
+import { CutTextHost } from "@/components/ui/cut-text";
 import { createSource, type DataSource } from "@/data";
 import { Header } from "@/header/header";
 import { RestartListHost } from "@/header/restart-list";
@@ -96,6 +97,7 @@ export const Shell = () => {
 			<CopyProjectHost />
 			<CliSignInHost />
 			<ConfirmHost />
+			<CutTextHost />
 			<RewindHost />
 			<CustomSnoozeHost />
 			<PaletteHost />

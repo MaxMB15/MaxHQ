@@ -8,6 +8,20 @@
 
 @custom-variant dark (&:is(.dark, .dark *));
 
+/* In a pane too low for its conversation and everything around it. One with a
+   card that waits for you counts as low sooner, as the card and its answers
+   stay in sight. The strips around the conversation fold to a line there. */
+@custom-variant low {
+	@container pane (max-height: 520px) {
+		@slot;
+	}
+	[data-waits] & {
+		@container pane (max-height: 700px) {
+			@slot;
+		}
+	}
+}
+
 /* The colors from the approved mockups. The names follow shadcn's, so the
    components taken from a shadcn kit (U-6) pick them up unchanged. The dark
    theme is the default, and the light one below gives every name again. The
@@ -612,6 +626,20 @@
 	-webkit-user-select: text;
 	user-select: text;
 	cursor: text;
+}
+
+/* A control drawn smaller than 22px each way that's still pressed at that size,
+   the least any control has. */
+@utility hit {
+	&:not(.absolute, .fixed, .sticky) {
+		position: relative;
+	}
+
+	&::after {
+		position: absolute;
+		inset: min(0px, calc((100% - 22px) / 2));
+		content: "";
+	}
 }
 
 /* A formula can place what it draws anywhere, and this keeps that near its own
