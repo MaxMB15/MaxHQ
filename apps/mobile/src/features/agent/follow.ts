@@ -4,10 +4,9 @@
 // When an agent's feed follows new output. The feed follows while you're
 // at its end and stops the moment your finger moves it, so a reply that
 // streams in never pulls the list out from under you. It follows again
-// once a drag or fling comes to rest at the end, or you press Latest. The
-// end comes from the sizes the scroll view itself reports, padding
-// included, not from the rows the list has measured so far, which lag
-// behind while a reply grows.
+// once a drag or fling comes to rest at the end, or you press Latest. Only
+// the scroll view itself knows where its end is by the time it scrolls, so
+// this says when to go there, not how far.
 
 /** How close to the bottom counts as reading the newest rows. */
 export const AT_END = 80;
@@ -18,27 +17,18 @@ export type Follow = {
 	following: boolean;
 	/** Whether a finger, or the fling after it, is moving the feed. */
 	touching: boolean;
-	/** How far down the feed is, as last reported or last sent there. */
-	offset: number;
-	/** How far down the scroll view last said it was, to tell a move up. */
-	seen: number;
-	/** The height of everything in the feed. */
-	content: number;
-	/** The height of the feed on screen. */
-	viewport: number;
+	/** Where the scroll view last said it was, to tell a move up. */
+	seen: Pick<FollowPlace, "offset" | "content">;
 };
 
 export const startFollow = (following: boolean): Follow => ({
 	following,
 	touching: false,
-	offset: 0,
-	seen: 0,
-	content: 0,
-	viewport: 0,
+	seen: { offset: 0, content: 0 },
 });
 
 /** Whether a place in the feed is close enough to its end to count as there. */
-export const atEnd = (offset: number, viewport: number, content: number): boolean =>
+export const atEnd = ({ offset, viewport, content }: FollowPlace): boolean =>
 	offset + viewport >= content - AT_END;
 
 /** Where the scroll view says it is, with the sizes it measured then. */
@@ -50,64 +40,46 @@ export type FollowPlace = {
 
 /** What the scroll view says, in the order it says it. */
 export type FollowEvent =
-	| { readonly type: "drag" }
-	| { readonly type: "fling" }
-	| ({ readonly type: "rest" | "scroll" } & FollowPlace)
-	| { readonly type: "content"; readonly height: number }
-	| { readonly type: "layout"; readonly height: number }
-	| { readonly type: "top" };
+	| { readonly type: "drag" | "fling" | "top" }
+	// What's in the feed, or the feed itself, got another height.
+	| { readonly type: "size" }
+	| ({ readonly type: "rest" | "scroll" } & FollowPlace);
 
-/**
- * Applies one event, and says where to scroll the feed so it stays at its
- * end, or null to leave it.
- */
-export const followEvent = (follow: Follow, event: FollowEvent): number | null => {
+/** Whether the feed is at its end, or a frame away from it, with no finger on it. */
+export const followsNow = (follow: Follow): boolean => follow.following && !follow.touching;
+
+/** Applies one event, and says whether the feed goes to its end now. */
+export const followEvent = (follow: Follow, event: FollowEvent): boolean => {
 	switch (event.type) {
 		case "drag":
 		case "fling":
 			// Whatever the finger does wins over new output.
 			follow.touching = true;
 			follow.following = false;
-			return null;
+			return false;
 		case "rest":
 			follow.touching = false;
-			follow.offset = event.offset;
-			follow.seen = event.offset;
-			follow.following = atEnd(event.offset, event.viewport, event.content);
-			return null;
+			follow.seen = event;
+			follow.following = atEnd(event);
+			return false;
 		case "scroll": {
-			const up = event.offset < follow.seen - 1;
-			follow.offset = event.offset;
-			follow.seen = event.offset;
-			if (follow.touching) return null;
+			// When something above the screen gets shorter, the feed moves up by
+			// itself to keep its place, and that isn't you leaving the end.
+			const { offset, content } = follow.seen;
+			const up = event.offset < offset - 1 && event.content >= content;
+			follow.seen = event;
+			if (follow.touching) return false;
 			// Without a finger, reaching the end follows again, as Latest
 			// does, and going up away from it stops, as the status bar's tap
 			// or a screen reader's scroll do.
-			if (atEnd(event.offset, event.viewport, event.content)) follow.following = true;
+			if (atEnd(event)) follow.following = true;
 			else if (up) follow.following = false;
-			return null;
+			return false;
 		}
 		case "top":
 			follow.following = false;
-			return null;
-		case "content":
-		case "layout":
-			if (event.type === "content") follow.content = event.height;
-			else follow.viewport = event.height;
-			if (!follow.following || follow.touching) return null;
-			return toEnd(follow);
+			return false;
+		case "size":
+			return followsNow(follow);
 	}
-};
-
-/** Follows from now on, and says where the end is, or null before the feed has a height. */
-export const toEnd = (follow: Follow): number | null => {
-	follow.following = true;
-	if (follow.viewport <= 0) return null;
-	follow.offset = Math.max(0, follow.content - follow.viewport);
-	return follow.offset;
-};
-
-/** Stops following, for a jump to a row away from the end. */
-export const stopFollow = (follow: Follow): void => {
-	follow.following = false;
 };

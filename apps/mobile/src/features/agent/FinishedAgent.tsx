@@ -6,7 +6,6 @@
 
 import { useI18n } from "@maxhq/shared/i18n";
 
-import { useRef } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStore } from "zustand";
@@ -14,7 +13,6 @@ import { useStore } from "zustand";
 import { FindProvider } from "@maxhq/shared/agent-view/find-context";
 import { finishedTitle } from "@maxhq/shared/agent-view/finished";
 import type { Agent, AgentId } from "@maxhq/shared/bindings";
-import type { FeedRow } from "@maxhq/shared/timeline/output";
 import { useTimeline } from "@maxhq/shared/timeline/use-timeline";
 import { deviceName } from "@maxhq/shared/view/select";
 
@@ -52,9 +50,8 @@ export const FinishedAgent = ({
 	const loadingOlder = useStore(timeline.store, (s) => s.loadingOlder);
 	const { rows, folding } = useFoldedFeed(timeline.store, true);
 	const insets = useSafeAreaInsets();
-	const list = useRef<FlatList<FeedRow>>(null);
-	const follow = useFeedFollow(list, rows, true, folding);
-	const found = useFeedFind(id, timeline, rows, list, follow.stop, folding);
+	const follow = useFeedFollow(rows, true, folding);
+	const found = useFeedFind(id, timeline, rows, follow, folding);
 	const renderItem = useFeedItem(found.goal, folding, follow.stop);
 	const empty = status !== "loading" && !error && rows.length === 0;
 
@@ -80,12 +77,8 @@ export const FinishedAgent = ({
 					readOnly
 				>
 					<FlatList
-						ref={list}
-						data={rows}
-						keyExtractor={(row) => row.id}
 						contentContainerStyle={styles.content}
 						renderItem={renderItem}
-						initialNumToRender={24}
 						onViewableItemsChanged={found.onViewableItemsChanged}
 						ListHeaderComponent={
 							<View style={styles.head}>
