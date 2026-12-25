@@ -713,5 +713,8 @@
 	"MaxHQ ran into a problem": "MaxHQ ran into a problem",
 	"Your agents keep working. This is what went wrong, for a report:": "Your agents keep working. This is what went wrong, for a report:",
 	"Go back": "Go back",
-	"Copy the details": "Copy the details"
+	"Copy the details": "Copy the details",
+	"{{at, number}} of {{total, number}}": "{{at, number}} of {{total, number}}",
+	"Previous file": "Previous file",
+	"Next file": "Next file"
 }

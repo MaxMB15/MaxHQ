@@ -735,5 +735,8 @@
 	"MaxHQ ran into a problem": "MaxHQ a rencontré un problème",
 	"Your agents keep working. This is what went wrong, for a report:": "Tes agents continuent de travailler. Voici ce qui s'est passé, pour un signalement :",
 	"Go back": "Retour",
-	"Copy the details": "Copier les détails"
+	"Copy the details": "Copier les détails",
+	"{{at, number}} of {{total, number}}": "{{at, number}} sur {{total, number}}",
+	"Previous file": "Fichier précédent",
+	"Next file": "Fichier suivant"
 }

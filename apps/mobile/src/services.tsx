@@ -3,7 +3,7 @@
 
 // Hands the data source and the view store to every screen, keeps the view
 // current and the drafts saved while the app runs, and lets a deleted
-// agent's box, its comments on changes and its commit message go. On the
+// agent's box, what you left on its changes and its commit message go. On the
 // phone's core, it also tells the core when the app comes to the screen or
 // leaves it, and when the phone changes networks.
 
@@ -27,7 +27,7 @@ import {
 import type { PhoneCalls } from "./data/native-source";
 import { savedDrafts, watchDrafts } from "./features/agent/saved-drafts";
 import { watchGitWork } from "./features/changes/git";
-import { changesComments } from "./features/changes/kept";
+import { changesComments, changesViewed } from "./features/changes/kept";
 import { dropGoneBoxes } from "./features/composer/box";
 
 /** What every screen reaches through `useServices`. */
@@ -60,6 +60,7 @@ export const ServicesProvider = ({
 	useEffect(() => connectView(services.view, services.source), [services]);
 	useEffect(() => watchDrafts(services.view, savedDrafts), [services]);
 	useEffect(() => dropGoneDrafts(services.view, changesComments), [services]);
+	useEffect(() => dropGoneDrafts(services.view, changesViewed), [services]);
 	useEffect(() => watchGitWork(services), [services]);
 	useEffect(() => dropGoneBoxes(services.view, services.source), [services]);
 	useEffect(() => {

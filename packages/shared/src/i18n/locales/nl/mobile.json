@@ -713,5 +713,8 @@
 	"MaxHQ ran into a problem": "Er ging iets mis in MaxHQ",
 	"Your agents keep working. This is what went wrong, for a report:": "Je agents werken gewoon door. Dit ging er mis, voor een melding:",
 	"Go back": "Terug",
-	"Copy the details": "Details kopiëren"
+	"Copy the details": "Details kopiëren",
+	"{{at, number}} of {{total, number}}": "{{at, number}} van {{total, number}}",
+	"Previous file": "Vorig bestand",
+	"Next file": "Volgend bestand"
 }
