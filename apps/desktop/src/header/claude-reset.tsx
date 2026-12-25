@@ -397,7 +397,7 @@ export const ClaudeResets = ({
 						aria-expanded={mode === "edit"}
 						onClick={() => (mode === "edit" ? close() : setMode("edit"))}
 						className={cn(
-							"min-w-0 cursor-pointer rounded-sm text-left text-[11px] outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring",
+							"hit min-w-0 cursor-pointer rounded-sm text-left text-[11px] outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring",
 							EXPIRY_TONE[line.tone]
 						)}
 					>
@@ -411,7 +411,7 @@ export const ClaudeResets = ({
 						disabled={home.blocked !== undefined}
 						title={home.blocked}
 						onClick={() => (mode === "line" ? setMode("choose") : close())}
-						className="min-w-0 cursor-pointer rounded-sm text-left text-[11px] text-muted-foreground outline-none enabled:hover:text-foreground enabled:hover:underline focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-60"
+						className="hit min-w-0 cursor-pointer rounded-sm text-left text-[11px] text-muted-foreground outline-none enabled:hover:text-foreground enabled:hover:underline focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-60"
 					>
 						{t("I have a reset…")}
 					</button>

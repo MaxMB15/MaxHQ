@@ -9,15 +9,21 @@ import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 /** Holds the names and their panels. */
 export const Tabs = TabsPrimitive.Root;
 
-/** The row of names. */
+/**
+ * The row of names. Each is as wide as its word, and where they don't all
+ * fit the row scrolls sideways. Its edges leave room for a name's focus ring,
+ * and it's placed, as Base UI scrolls to the one that's on by where it is in it.
+ */
 export const TabsList = ({ children }: { children: TabsPrimitive.List.Props["children"] }) => (
-	<TabsPrimitive.List className="flex min-w-0 gap-1">{children}</TabsPrimitive.List>
+	<TabsPrimitive.List className="relative -m-1 flex min-w-0 gap-1 overflow-x-auto overscroll-x-contain p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+		{children}
+	</TabsPrimitive.List>
 );
 
 /** One name, which shows the panel with the same `value`. */
 export const TabsTab = (props: Omit<TabsPrimitive.Tab.Props, "className">) => (
 	<TabsPrimitive.Tab
-		className="h-control-md min-w-0 truncate rounded-control px-2.5 text-control text-secondary-foreground hover:bg-secondary data-active:bg-selected data-active:text-foreground"
+		className="h-control-md shrink-0 rounded-control px-2.5 whitespace-nowrap text-control text-secondary-foreground hover:bg-secondary data-active:bg-selected data-active:text-foreground"
 		{...props}
 	/>
 );
