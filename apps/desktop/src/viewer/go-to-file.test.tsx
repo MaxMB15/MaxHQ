@@ -56,3 +56,36 @@ it("opens the file you pick in the agent's folder, at the line you typed", async
 	expect(openFile).toHaveBeenCalledWith(agent, "tests/cache.rs", { line: 12, split: false });
 	expect(screen.queryByRole("combobox", { name: "Go to a file" })).toBeNull();
 });
+
+it("says it's searching until the answer for the name you typed is there", async () => {
+	let services: Services | null = null;
+	const Take = () => {
+		services = useServices();
+		return null;
+	};
+	const found = (path: string) => [{ path, kind: "file" as const }];
+	let answer: (paths: ReturnType<typeof found>) => void = () => {};
+	const findPaths = vi
+		.fn(() => new Promise<ReturnType<typeof found>>((done) => (answer = done)))
+		.mockResolvedValueOnce(found("src/cache.rs"));
+	const source = { ...mockSource({ now: () => NOW, tick: false }), findPaths };
+	render(
+		<ServicesProvider source={source}>
+			<Take />
+			<GoToFileHost />
+		</ServicesProvider>
+	);
+	await act(() => vi.advanceTimersByTimeAsync(50));
+	const agent = [...services!.view.getState().view.tables.agent.keys()][0]!;
+	act(() => goToFile(services!, agent));
+	const field = await screen.findByRole("combobox", { name: "Go to a file" });
+	fireEvent.change(field, { target: { value: "cache" } });
+	await screen.findByRole("option");
+	fireEvent.change(field, { target: { value: "window" } });
+	expect(screen.getByRole("status")).toHaveTextContent("Searching…");
+	await act(() => vi.advanceTimersByTimeAsync(1_000));
+	expect(findPaths).toHaveBeenLastCalledWith(agent, "window");
+	expect(screen.getByRole("status")).toHaveTextContent("Searching…");
+	await act(async () => answer([]));
+	expect(screen.getByRole("status")).toHaveTextContent("No files match");
+});

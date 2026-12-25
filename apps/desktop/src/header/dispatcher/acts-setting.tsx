@@ -8,18 +8,15 @@
 // your next request starts a fresh one. The Mac's `maxd` keeps both with
 // the rest of its settings and holds the dispatcher to them.
 
-import { useState } from "react";
-
 import { useServices, useView } from "@/app/services";
 import { Switch } from "@/components/ui/switch";
 import { Picker } from "@/new-agent/picker";
 import { Part, Row, StatusNote } from "@/settings/controls";
-import { failureOf, type Note } from "@/settings/result";
 import type { DeviceId } from "@maxhq/shared/bindings";
 import { actsDirectly } from "@maxhq/shared/dispatch/action";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 import { chatGap, chatGapOptions, DEFAULT_CHAT_GAP_MINUTES } from "@maxhq/shared/settings/chat-gap";
-import { type DeviceFields, deviceSettingsOf } from "@maxhq/shared/settings/device-settings";
+import { useDeviceSave } from "@maxhq/shared/settings/use-device-save";
 import type { ViewState } from "@maxhq/shared/view/replica";
 import { deviceName } from "@maxhq/shared/view/select";
 
@@ -29,57 +26,12 @@ const tooOld = (view: ViewState, device: DeviceId): string =>
 		name: deviceName(view, device),
 	});
 
-/**
- * One of `device`'s settings that saves as you pick it, from `known`, what
- * the device has now, or null when its `maxd` is too old for it. Gives what
- * to show, which is your pick until the view moves on from what it had
- * then, the note beside it, and the save.
- */
-const useSetting = <K extends keyof DeviceFields>(
-	device: DeviceId,
-	field: K,
-	known: DeviceFields[K] | null
-) => {
-	const { source } = useServices();
-	const view = useView((s) => s.view);
-	const [pending, setPending] = useState<{
-		value: DeviceFields[K];
-		from: DeviceFields[K] | null;
-	} | null>(null);
-	const [note, setNote] = useState<Note | null>(null);
-	const shown = pending && pending.from === known ? pending.value : known;
-	const save = async (value: DeviceFields[K]) => {
-		setPending({ value, from: known });
-		setNote({ text: translate("Saving"), error: false });
-		try {
-			const failure = failureOf(
-				await source.setDeviceSettings({
-					device,
-					...deviceSettingsOf(view, device),
-					[field]: value,
-				})
-			);
-			if (failure) setPending(null);
-			setNote(
-				failure
-					? { text: failure, error: true }
-					: { text: translate("Saved"), error: false }
-			);
-		} catch (error) {
-			console.warn(translate("Couldn't save the device settings"), error);
-			setPending(null);
-			setNote({ text: translate("Couldn't save it. Try again."), error: true });
-		}
-	};
-	return { shown, note, save };
-};
-
 /** The Act directly row, with the switch for `device`'s dispatcher. */
 export const ActsDirectlyRow = ({ device }: { device: DeviceId }) => {
 	useI18n();
 	const view = useView((s) => s.view);
 	const known = actsDirectly(view, device);
-	const { shown, note, save } = useSetting(device, "dispatcher_acts", known);
+	const { shown, noteFor, save } = useDeviceSave(useServices().source, view, device);
 	return (
 		<Row
 			title={translate("Act directly")}
@@ -91,12 +43,12 @@ export const ActsDirectlyRow = ({ device }: { device: DeviceId }) => {
 						)
 			}
 		>
-			<StatusNote note={note} />
+			<StatusNote note={noteFor("dispatcher_acts")} />
 			<Switch
 				aria-label={translate("Act directly")}
-				checked={shown ?? false}
+				checked={known !== null && shown.dispatcher_acts}
 				disabled={known === null}
-				onCheckedChange={(value) => void save(value)}
+				onCheckedChange={(on) => void save("dispatcher_acts", { dispatcher_acts: on })}
 			/>
 		</Row>
 	);
@@ -107,8 +59,8 @@ export const ChatGapPart = ({ device }: { device: DeviceId }) => {
 	useI18n();
 	const view = useView((s) => s.view);
 	const known = chatGap(view, device);
-	const { shown, note, save } = useSetting(device, "chat_gap_minutes", known);
-	const minutes = shown ?? DEFAULT_CHAT_GAP_MINUTES;
+	const { shown, noteFor, save } = useDeviceSave(useServices().source, view, device);
+	const minutes = known === null ? DEFAULT_CHAT_GAP_MINUTES : shown.chat_gap_minutes;
 	return (
 		<Part title={translate("Chats")} hint={translate("30 minutes by default")}>
 			<Row
@@ -121,12 +73,14 @@ export const ChatGapPart = ({ device }: { device: DeviceId }) => {
 							)
 				}
 			>
-				<StatusNote note={note} />
+				<StatusNote note={noteFor("chat_gap_minutes")} />
 				<Picker
 					label={translate("New chat after a pause")}
 					value={String(minutes)}
 					options={chatGapOptions(minutes)}
-					onChange={(value) => void save(Number(value))}
+					onChange={(value) =>
+						void save("chat_gap_minutes", { chat_gap_minutes: Number(value) })
+					}
 					disabled={known === null}
 				/>
 			</Row>

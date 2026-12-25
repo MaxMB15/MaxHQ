@@ -1138,6 +1138,7 @@
 	"Making the worktree. A big repository takes a while.": "Creando el worktree. Un repositorio grande tarda un poco.",
 	"Couldn't read the devices' load": "No se pudo leer la carga de los dispositivos",
 	"It didn't start. Try again.": "No se inició. Inténtalo de nuevo.",
+	"The new agent didn't start, and its form kept what you typed. {{why}}": "El nuevo agente no se ha iniciado, y su formulario ha guardado lo que escribiste. {{why}}",
 	"{{value1}} is the default on {{deviceName}}.": "{{value1}} es el valor predeterminado en {{deviceName}}.",
 	"Codex has no plan mode, so it asks first.": "Codex no tiene modo Plan, así que pregunta primero.",
 	"New agent": "Nuevo agente",

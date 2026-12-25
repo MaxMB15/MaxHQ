@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "@/App";
 import { mockSource } from "@/data/mock-source";
 import { AUTO_CONSENT_KEY } from "@/settings/auto-consent";
-import type { DataSource } from "@maxhq/shared/data/source";
+import type { ActionResult, DataSource } from "@maxhq/shared/data/source";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import { NOW } from "@maxhq/shared/test/build";
 import { createUiStore } from "@maxhq/shared/ui/store";
@@ -413,6 +413,71 @@ describe("a form you come back to", () => {
 		});
 		await open();
 		expect(field("Title")).toHaveValue("");
+	});
+
+	/** Has every start wait until `go`, which lets them through, or refuses them with a reason. */
+	const holdStarts = (source: DataSource) => {
+		const { startAgent } = source;
+		let go: (refusal?: string) => void = () => {};
+		const held = new Promise<string | undefined>((done) => {
+			go = done;
+		});
+		const start = vi.spyOn(source, "startAgent").mockImplementation(async (spec) => {
+			const message = await held;
+			return message === undefined
+				? startAgent(spec)
+				: ({ status: "ok", data: { status: "refused", reason: message } } as ActionResult);
+		});
+		return { start, go: (refusal?: string) => act(async () => go(refusal)) };
+	};
+
+	it("opens empty while the last start is on its way, and stays open once that's done", async () => {
+		localStorage.setItem(AUTO_CONSENT_KEY, "confirmed");
+		const { source } = renderApp();
+		const { start, go } = holdStarts(source);
+		await open();
+		type("Title", "Fix the build");
+		fireEvent.keyDown(field("Title"), { key: "Enter", metaKey: true });
+		await waitFor(() => expect(start).toHaveBeenCalledOnce());
+		await leave();
+
+		await open();
+		expect(field("Title")).toHaveValue("");
+		type("First message", "Something else");
+		await go();
+		expect(await screen.findByText("Fix the build")).toBeInTheDocument();
+		expect(field("First message")).toHaveValue("Something else");
+		expect(tabs()).not.toContain("Fix the build");
+		await leave();
+		await open();
+		expect(field("First message")).toHaveValue("Something else");
+	});
+
+	it("says a start failed once it's closed, and gives back what it held", async () => {
+		localStorage.setItem(AUTO_CONSENT_KEY, "confirmed");
+		const { source } = renderApp();
+		const { start, go } = holdStarts(source);
+		await open();
+		type("First message", "Look at the flaky test");
+		fireEvent.keyDown(field("First message"), { key: "Enter", metaKey: true });
+		await waitFor(() => expect(start).toHaveBeenCalledOnce());
+		await leave();
+		await open();
+		type("First message", "Something else");
+		await go("The disk is full");
+		const said = "The new agent didn't start, and its form kept what you typed.";
+		expect(await screen.findByText(`${said} The disk is full`)).toBeInTheDocument();
+
+		// The form that's open keeps its own words, and the next one has the others.
+		expect(field("First message")).toHaveValue("Something else");
+		fireEvent.click(within(form()).getByRole("button", { name: "Clear" }));
+		await leave();
+		await open();
+		expect(field("First message")).toHaveValue("Look at the flaky test");
+		fireEvent.click(within(form()).getByRole("button", { name: "Clear" }));
+		await leave();
+		await open();
+		expect(field("First message")).toHaveValue("");
 	});
 
 	it("starts from the last agent you picked there", async () => {

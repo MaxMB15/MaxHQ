@@ -29,6 +29,7 @@ import { Button } from "../../ui/Button";
 import { agrees } from "../../ui/choose";
 import { Header } from "../../ui/Header";
 import { KeyboardScreen } from "../../ui/KeyboardScreen";
+import { notifyError } from "../../ui/notice";
 import { askAutoDefault, autoConsent } from "../agent/auto-consent";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
 import { AgentPickers } from "../tasks/AgentPickers";
@@ -84,6 +85,7 @@ export const NewAgentScreen = ({ navigation, route }: ScreenProps<"NewAgent">) =
 				}),
 			trustOf: worktreeTrustOf,
 			ask: agrees,
+			missed: notifyError,
 		});
 		if (agent !== null) navigation.replace("Agent", { agent });
 	};

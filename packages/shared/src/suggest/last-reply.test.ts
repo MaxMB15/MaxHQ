@@ -33,4 +33,11 @@ describe("lastReplyOf", () => {
 		expect(lastReplyOf(state(reply("Push it?"), user))).toBeNull();
 		expect(lastReplyOf(state(user, command))).toBeNull();
 	});
+
+	it("gives nothing while your answer waits to go", () => {
+		const waits = { id: "q1", ...user, delivery: "queued" } as unknown as TimelineItem;
+		const asked = state(user, reply("Push it?"));
+		expect(lastReplyOf(asked)).not.toBeNull();
+		expect(lastReplyOf({ ...asked, queued: [waits] })).toBeNull();
+	});
 });

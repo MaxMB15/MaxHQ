@@ -176,6 +176,10 @@ describe("the project's menu", () => {
 });
 
 describe("the Pulls page", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
 	it("lists the open PRs by merge readiness, then by another sort", async () => {
 		renderApp();
 		await openPage();
@@ -251,6 +255,19 @@ describe("the Pulls page", () => {
 		expect(await screen.findByRole("alert")).toHaveTextContent(
 			"Couldn't read the pull requests. GitHub is down."
 		);
+	});
+
+	it("keeps the list it read under why a later read failed", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const { source } = renderApp();
+		await openPage();
+		const before = await numbers("Open pull requests");
+		vi.spyOn(source, "listPulls").mockRejectedValue(new Error("Mac is asleep."));
+		await act(() => vi.advanceTimersByTimeAsync(60_000));
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Couldn't read the pull requests. Mac is asleep."
+		);
+		expect(await numbers("Open pull requests")).toEqual(before);
 	});
 
 	it("asks for the App's new permissions when checks read as unknown", async () => {

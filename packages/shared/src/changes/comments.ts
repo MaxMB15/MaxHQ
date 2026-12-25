@@ -5,8 +5,9 @@
 // the agent. Each keeps the lines as they were when you wrote it, so it
 // still says what it's about once the agent has changed them, and it's
 // marked then. They're kept on this device by agent, through a restart,
-// until you add or remove them. Every window shares the store, so each
-// write reads it again first and changes only its own agent's.
+// until you add or remove them, and so is the one you're writing. Every
+// window shares the store, so each write reads it again first and changes
+// only its own agent's.
 
 import { createStore, type StoreApi } from "zustand/vanilla";
 
@@ -211,8 +212,6 @@ const changedIn = (comment: LineComment, changes: Changes): boolean => {
 	return sameView && changes.files_total <= changes.files.length ? true : comment.changed;
 };
 
-type Stored = Readonly<Record<AgentId, readonly LineComment[]>>;
-
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -223,42 +222,62 @@ const isSpot = (value: unknown): value is DiffSpot =>
 
 const isNullable = (value: unknown): boolean => value === null || typeof value === "string";
 
-const isComment = (value: unknown): value is LineComment =>
+const isWritten = (value: unknown): value is CommentTarget & Record<"text", string> =>
 	isRecord(value) &&
-	[value.id, value.path, value.text, value.lines, value.against].every(
+	[value.path, value.text, value.lines, value.against].every(
 		(part) => typeof part === "string"
 	) &&
 	isNullable(value.from) &&
 	isNullable(value.base) &&
 	isNullable(value.stamp) &&
-	typeof value.changed === "boolean" &&
 	isRecord(value.range) &&
 	isSpot(value.range.start) &&
 	isSpot(value.range.end) &&
 	Array.isArray(value.quote) &&
 	value.quote.every((line) => typeof line === "string");
 
-// The stored comments. A garbled store, or an entry that isn't a comment,
-// reads as none.
-const parse = (text: string | null): Stored => {
-	if (!text) return {};
-	try {
-		const value: unknown = JSON.parse(text);
-		if (!isRecord(value) || value.version !== 1 || !isRecord(value.agents)) return {};
-		return Object.fromEntries(
-			Object.entries(value.agents).flatMap(([agent, list]) => {
-				const comments = Array.isArray(list) ? list.filter(isComment) : [];
-				return comments.length > 0 ? [[agent, comments]] : [];
-			})
-		);
-	} catch {
-		return {};
-	}
-};
+const isComment = (value: unknown): value is LineComment =>
+	isWritten(value) &&
+	"id" in value &&
+	typeof value.id === "string" &&
+	"changed" in value &&
+	typeof value.changed === "boolean";
+
+const isDraft = (value: unknown): value is CommentDraft =>
+	isWritten(value) && "was" in value && (value.was === null || isComment(value.was));
 
 export type CommentsState = {
-	readonly comments: Stored;
+	readonly comments: Readonly<Record<AgentId, readonly LineComment[]>>;
+	/** What's being written, with no words yet or with some. */
 	readonly drafts: Readonly<Record<AgentId, CommentDraft>>;
+};
+
+const EMPTY: CommentsState = { comments: {}, drafts: {} };
+
+// What's stored. A garbled store, or an entry that isn't a comment, reads
+// as none.
+const parse = (text: string | null): CommentsState => {
+	if (!text) return EMPTY;
+	try {
+		const value: unknown = JSON.parse(text);
+		if (!isRecord(value) || value.version !== 1 || !isRecord(value.agents)) return EMPTY;
+		const drafts = isRecord(value.drafts) ? value.drafts : {};
+		return {
+			comments: Object.fromEntries(
+				Object.entries(value.agents).flatMap(([agent, list]) => {
+					const comments = Array.isArray(list) ? list.filter(isComment) : [];
+					return comments.length > 0 ? [[agent, comments]] : [];
+				})
+			),
+			drafts: Object.fromEntries(
+				Object.entries(drafts).flatMap(([agent, draft]) =>
+					isDraft(draft) ? [[agent, draft]] : []
+				)
+			),
+		};
+	} catch {
+		return EMPTY;
+	}
 };
 
 export type ChangesComments = {
@@ -292,86 +311,100 @@ const NONE: readonly LineComment[] = [];
 const without = <T>(record: Readonly<Record<string, T>>, keys: readonly string[]) =>
 	Object.fromEntries(Object.entries(record).filter(([key]) => !keys.includes(key)));
 
+const hasWords = (draft: CommentDraft): boolean => draft.text.trim() !== "";
+
+const draftsWith = (drafts: CommentsState["drafts"], words: boolean): CommentsState["drafts"] =>
+	Object.fromEntries(Object.entries(drafts).filter(([, draft]) => hasWords(draft) === words));
+
 /** The comments kept in `storage`. */
 export const createComments = (storage: DraftStorage): ChangesComments => {
-	const read = (): Stored => {
+	const read = (): CommentsState => {
 		try {
 			return parse(storage.read());
 		} catch {
 			// Unreadable storage holds no comments.
-			return {};
+			return EMPTY;
 		}
 	};
-	const store = createStore<CommentsState>(() => ({ comments: read(), drafts: {} }));
+	const store = createStore<CommentsState>(read);
 
-	const write = (agents: Stored) => {
-		store.setState({ comments: agents });
+	// A box with no words yet is only this window's, so it isn't stored and
+	// stays open whatever is.
+	const show = ({ comments, drafts }: CommentsState, changed: readonly AgentId[] = []) =>
+		store.setState((shown) => ({
+			comments,
+			drafts: { ...without(draftsWith(shown.drafts, false), changed), ...drafts },
+		}));
+	const write = (state: CommentsState, changed: readonly AgentId[]) => {
+		show(state, changed);
 		try {
-			storage.write(JSON.stringify({ version: 1, agents }));
+			const { comments: agents, drafts } = state;
+			storage.write(JSON.stringify({ version: 1, agents, drafts: draftsWith(drafts, true) }));
 		} catch {
 			// Full or gone, so the comments last only while the app runs.
 		}
 	};
 
-	const set = (agent: AgentId, list: readonly LineComment[]) => {
-		const rest = without(read(), [agent]);
-		write(list.length > 0 ? { ...rest, [agent]: list } : rest);
-	};
 	const of = (agent: AgentId) => commentsOf(store.getState(), agent);
-
-	const setDraft = (agent: AgentId, draft: CommentDraft | null) => {
-		const rest = without(store.getState().drafts, [agent]);
-		store.setState({ drafts: draft ? { ...rest, [agent]: draft } : rest });
+	const draftOf = (agent: AgentId) => store.getState().drafts[agent] ?? null;
+	// An agent's comments and the one being written, in one write.
+	const put = (agent: AgentId, list: readonly LineComment[], draft: CommentDraft | null) => {
+		const stored = read();
+		const comments = without(stored.comments, [agent]);
+		const drafts = without(stored.drafts, [agent]);
+		write(
+			{
+				comments: list.length > 0 ? { ...comments, [agent]: list } : comments,
+				drafts: draft ? { ...drafts, [agent]: draft } : drafts,
+			},
+			[agent]
+		);
 	};
 
-	const cancel = (agent: AgentId) => setDraft(agent, null);
-
-	const keep = (agent: AgentId) => {
-		const draft = store.getState().drafts[agent];
-		if (!draft) return;
+	// The comments with what's written among them, which with no words is dropped.
+	const kept = (agent: AgentId): readonly LineComment[] => {
+		const draft = draftOf(agent);
+		if (!draft || !hasWords(draft)) return of(agent);
 		const { was, ...rest } = draft;
-		const text = draft.text.trim();
-		setDraft(agent, null);
-		if (text === "") return;
 		const comment: LineComment = {
 			...rest,
-			text,
+			text: draft.text.trim(),
 			id: was?.id ?? newUuid(),
 			changed: was?.changed ?? false,
 		};
-		set(agent, [...of(agent).filter((one) => one.id !== comment.id), comment]);
+		return [...of(agent).filter((one) => one.id !== comment.id), comment];
 	};
 
 	return {
 		store,
-		begin: (agent, target) => {
-			keep(agent);
-			setDraft(agent, { ...target, text: "", was: null });
-		},
+		begin: (agent, target) => put(agent, kept(agent), { ...target, text: "", was: null }),
 		type: (agent, text) => {
-			const draft = store.getState().drafts[agent];
-			if (draft) setDraft(agent, { ...draft, text });
+			const draft = draftOf(agent);
+			if (draft) put(agent, of(agent), { ...draft, text });
 		},
-		keep,
-		cancel,
+		keep: (agent) => {
+			if (draftOf(agent)) put(agent, kept(agent), null);
+		},
+		cancel: (agent) => put(agent, of(agent), null),
 		edit: (agent, id) => {
-			keep(agent);
-			const was = of(agent).find((one) => one.id === id);
-			if (was) setDraft(agent, { ...was, was });
+			const list = kept(agent);
+			const was = list.find((one) => one.id === id);
+			put(agent, list, was ? { ...was, was } : null);
 		},
 		remove: (agent, id) => {
-			if (store.getState().drafts[agent]?.was?.id === id) cancel(agent);
-			set(
+			const draft = draftOf(agent);
+			put(
 				agent,
-				of(agent).filter((one) => one.id !== id)
+				of(agent).filter((one) => one.id !== id),
+				draft?.was?.id === id ? null : draft
 			);
 		},
 		take: (agent) => {
-			keep(agent);
-			const list = of(agent);
-			if (list.length === 0) return null;
-			set(agent, []);
-			return { type: "snippet", title: commentsTitle(list), text: commentsMarkdown(list) };
+			const list = kept(agent);
+			put(agent, [], null);
+			return list.length === 0
+				? null
+				: { type: "snippet", title: commentsTitle(list), text: commentsMarkdown(list) };
 		},
 		judge: (agent, changes) => {
 			const list = of(agent);
@@ -379,12 +412,16 @@ export const createComments = (storage: DraftStorage): ChangesComments => {
 				const changed = changedIn(one, changes);
 				return changed === one.changed ? one : { ...one, changed };
 			});
-			if (judged.some((one, i) => one !== list[i])) set(agent, judged);
+			if (judged.some((one, i) => one !== list[i])) put(agent, judged, draftOf(agent));
 		},
 		drop: (agents) => {
-			const stored = read();
-			if (agents.some((agent) => agent in stored)) write(without(stored, agents));
+			const { comments, drafts } = read();
+			if (agents.some((agent) => agent in comments || agent in drafts))
+				write(
+					{ comments: without(comments, agents), drafts: without(drafts, agents) },
+					agents
+				);
 		},
-		reload: () => store.setState({ comments: read() }),
+		reload: () => show(read()),
 	};
 };

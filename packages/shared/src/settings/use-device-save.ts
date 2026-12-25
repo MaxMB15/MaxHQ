@@ -47,6 +47,8 @@ export const useDeviceSave = <At extends string = SettingPath>(
 	const [pending, setPending] = useState<Pending | null>(null);
 	const { said, say } = useNote<At>();
 	const shown = shownFields(pending, current);
+	// Once the device moved on your pick is gone, also when it moves back.
+	if (pending && shown !== pending.fields) setPending(null);
 	const save = async (at: At, change: Partial<DeviceFields>) => {
 		const fields = { ...shown, ...change };
 		if (sameDeviceFields(fields, shown)) return say(at, null);

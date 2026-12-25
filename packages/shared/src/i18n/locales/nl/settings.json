@@ -1136,6 +1136,7 @@
 	"Making the worktree. A big repository takes a while.": "De worktree wordt gemaakt. Bij een grote repository duurt dat even.",
 	"Couldn't read the devices' load": "Kon de apparaatbelasting niet lezen",
 	"It didn't start. Try again.": "Starten mislukt. Probeer het opnieuw.",
+	"The new agent didn't start, and its form kept what you typed. {{why}}": "De nieuwe agent is niet gestart, en het formulier heeft bewaard wat je typte. {{why}}",
 	"{{value1}} is the default on {{deviceName}}.": "{{value1}} is de standaard op {{deviceName}}.",
 	"Codex has no plan mode, so it asks first.": "Codex heeft geen planmodus en vraagt daarom eerst.",
 	"New agent": "Nieuwe agent",
