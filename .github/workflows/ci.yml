@@ -26,29 +26,35 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  # A new push to a pull request cancels the run it replaces. Runs on main and
-  # dev always finish, so every commit there has a result.
+  # A new push to a pull request cancels the run it replaces. A run on dev
+  # finishes, since a release may wait for its commit's, and of the pushes
+  # that come meanwhile only the newest gets one. It checks what the others
+  # changed too, as the changes job says.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
-  # Test builds keep line numbers for backtraces but drop the rest of the debug
-  # info, which is most of their size in the Rust caches.
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  # No debug info: with it a build takes half as much disk again, and the
+  # caches grow with it. A panic still says its file and line; only a
+  # backtrace loses them.
+  CARGO_PROFILE_DEV_DEBUG: "0"
 
 # The changes job works out which checks a change needs with
 # scripts/affected.mjs, and the other jobs run those and skip the rest. A pull
 # request is compared with where it left its base branch, and a push with the
-# commit before it. A push to main, a manual run and the release's run check
-# everything, and so does a change to a workflow or to a file that changes
-# everything, such as Cargo.lock. A job skipped by its if: counts as passed,
-# so the run still passes as a whole.
+# last commit on its branch whose run passed, not with the push before it. So
+# what a red or a skipped run left unchecked is checked again, and a green run
+# means the whole branch is good. A push to main, a manual run and the
+# release's run check everything, and so does a change to a workflow or to a
+# file that changes everything, such as Cargo.lock. A job skipped by its if:
+# counts as passed, so the run still passes as a whole.
 #
 # Every check runs on Linux. The rust-macos job also runs the Rust tests on
 # macOS, since the desktop app and the Mac's maxd run there and have code of
-# their own behind cfg(target_os = "macos"). Formatting and clippy run on
-# Linux only, so that code is compiled and tested but not linted. The
-# rust-windows job lints and tests the crates that build for Windows so far.
+# their own behind cfg(target_os = "macos"). Clippy runs on Linux and Windows
+# in jobs of its own beside the tests, so the Mac's code is compiled and
+# tested but not linted here. The Windows jobs take the crates that build for
+# Windows.
 # The desktop-linux job packs an unsigned debug bundle, so the Linux packaging
 # can't break unnoticed. The desktop-windows job does the same for the NSIS
 # setup and the MSI, then installs the app, starts it and keeps screenshots of
@@ -60,29 +66,40 @@ env:
 # kept until Cargo.lock or the compiler changes. The jobs' crate lists go in
 # CRATES, since rust-cache puts every CARGO* and RUST* variable in its key.
 jobs:
+  # Skipped for a release's commit on main, and every job that needs it with
+  # it: release.yml checks everything on the tag that comes with that commit.
   changes:
+    if: >-
+      ${{ github.ref != 'refs/heads/main' ||
+      !startsWith(github.event.head_commit.message, 'chore(release): v') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       full: ${{ steps.plan.outputs.full }}
       rust: ${{ steps.plan.outputs.rust }}
       cargo_args: ${{ steps.plan.outputs.cargo_args }}
+      test_jobs: ${{ steps.plan.outputs.test_jobs }}
       rust_windows: ${{ steps.plan.outputs.rust_windows }}
       windows_cargo_args: ${{ steps.plan.outputs.windows_cargo_args }}
+      windows_test_jobs: ${{ steps.plan.outputs.windows_test_jobs }}
       desktop_build: ${{ steps.plan.outputs.desktop_build }}
       android_build: ${{ steps.plan.outputs.android_build }}
       ts: ${{ steps.plan.outputs.ts }}
+      desktop_tests: ${{ steps.plan.outputs.desktop_tests }}
       scripts: ${{ steps.plan.outputs.scripts }}
       json: ${{ steps.plan.outputs.json }}
     steps:
       # The whole history, for the merge base with a pull request's base
-      # branch and for the commit before a push.
+      # branch and for the last commit that passed, without the files' older
+      # contents.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
 
-      # The script reads the crates through cargo metadata and the packages
-      # through pnpm, which needs no install for that.
+      # The script reads the crates through cargo metadata, which the
+      # runner's own cargo has, and the packages through pnpm, which needs no
+      # install for that.
       - name: Install pnpm
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
 
@@ -91,23 +108,33 @@ jobs:
         with:
           node-version: 24
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
-        with:
-          toolchain: stable
-
-      # A push whose commit before it can't be found, such as a force push or
-      # a new branch's all-zero one, checks everything.
+      # A push to a branch none of whose passed runs it builds on, such as a
+      # new or a rewritten one, checks everything, and so does one when GitHub
+      # doesn't answer.
       - name: Work out the checks
         id: plan
         env:
           EVENT: ${{ github.event_name }}
           FULL: ${{ inputs.full }}
           REF: ${{ github.ref }}
+          BRANCH: ${{ github.ref_name }}
           BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # The newest commit under this one whose push run passed.
+          last_passed() {
+            gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+              -f branch="$BRANCH" -f event=push -f status=success -f per_page=50 \
+              --jq '.workflow_runs[].head_sha' > "$RUNNER_TEMP/passed.txt" || return 1
+            while read -r sha; do
+              if git merge-base --is-ancestor "$sha" HEAD 2> /dev/null; then
+                echo "$sha"
+                return 0
+              fi
+            done < "$RUNNER_TEMP/passed.txt"
+            return 1
+          }
           if [[ "$FULL" == true || "$REF" == refs/heads/main ]]; then
             args=(--full)
             why="Every check runs on $REF."
@@ -115,8 +142,13 @@ jobs:
             args=(--ci --since "origin/$BASE_REF")
             why="Compared with where this branch left $BASE_REF."
           elif [[ "$EVENT" == push ]]; then
-            args=(--ci --since "$BEFORE")
-            why="Compared with $BEFORE, the commit before this push."
+            if passed=$(last_passed); then
+              args=(--ci --since "$passed")
+              why="Compared with $passed, the last commit on $BRANCH that passed."
+            else
+              args=(--full)
+              why="No commit on $BRANCH under this one has passed."
+            fi
           else
             args=(--ci --since origin/dev)
             why="Compared with where this branch left dev."
@@ -145,8 +177,7 @@ jobs:
       - name: Refuse the old proprietary license
         run: sh scripts/check-license-headers.sh
 
-  # Formatting always, then clippy and the tests of the crates the change
-  # reaches.
+  # Formatting always, and clippy on the crates the change reaches.
   rust:
     needs: changes
     runs-on: ubuntu-24.04
@@ -155,25 +186,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The clippy and test builds nearly fill the runner's disk, and the
-      # transfer tests refuse files once under 5% of the disk (between
-      # 1 and 10 GiB) is free. This job never uses the runner's .NET,
-      # Android, Haskell or CodeQL.
-      - name: Free disk space
-        if: needs.changes.outputs.rust == 'true'
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h /
-
-      # The desktop crate links WebKitGTK, so clippy and the tests need it too.
+      # The desktop crate links WebKitGTK, so clippy needs it too.
       - name: Install Linux dependencies
         if: needs.changes.outputs.rust == 'true'
         uses: ./.github/actions/install-linux-deps
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
+        uses: ./.github/actions/setup-rust
         with:
-          toolchain: stable
           components: rustfmt, clippy
 
       - name: Rust cache
@@ -200,32 +220,24 @@ jobs:
         if: needs.changes.outputs.rust == 'true'
         run: cargo clippy $CRATES --all-targets --locked -- -D warnings
 
-      # Includes the tests that fail when the committed TypeScript bindings or
-      # JSON Schemas no longer match the Rust types.
-      - name: Test
-        if: needs.changes.outputs.rust == 'true'
-        run: cargo test $CRATES --locked
-
-      - name: Disk left
-        if: always()
-        run: df -h /
-
-  # The same tests on a GitHub-hosted Mac. The desktop crate uses the system
-  # WebKit there, so there's nothing to install, and rustfmt and clippy only
-  # run in the rust job.
-  rust-macos:
+  # The tests of the crates the change reaches. They include the ones that
+  # fail when the committed TypeScript bindings or JSON Schemas no longer
+  # match the Rust types.
+  rust-linux:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     env:
       CRATES: ${{ needs.changes.outputs.cargo_args }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Install Linux dependencies
+        uses: ./.github/actions/install-linux-deps
+
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
-        with:
-          toolchain: stable
+        uses: ./.github/actions/setup-rust
 
       - name: Rust cache
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
@@ -241,20 +253,74 @@ jobs:
       - name: Test
         run: cargo test $CRATES --locked
 
+      # The transfer tests refuse files once under 5% of the disk (between
+      # 1 and 10 GiB) is free.
       - name: Disk left
         if: always()
         run: df -h /
 
-  # The workspace linted and tested on a GitHub-hosted Windows runner, since
-  # nothing else runs its Windows code. The phone core is left out, since no
-  # phone runs Windows, so a change that reaches only the phone core skips it.
+  # The same tests on GitHub-hosted Macs: maxd's own in one job, and all the
+  # others in another, since each takes about as long to build and run. The
+  # desktop crate uses the system WebKit there, so there's nothing to install.
+  rust-macos:
+    name: rust-macos (${{ matrix.job.name }})
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.changes.outputs.test_jobs) }}
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      CRATES: ${{ needs.changes.outputs.cargo_args }}
+      TARGETS: ${{ matrix.job.targets }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust
+        uses: ./.github/actions/setup-rust
+
+      # maxd's own tests need nothing the others don't, so both jobs restore
+      # what the others' saved.
+      - name: Rust cache
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: ". -> target"
+          shared-key: rust-macos
+          # As in the rust job.
+          save-if: ${{ matrix.job.name == 'rest' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && needs.changes.outputs.full == 'true' }}
+
+      # tauri::generate_context! needs frontendDist to exist, as in the rust job.
+      - name: Create an empty frontend build
+        run: mkdir -p apps/desktop/dist
+
+      # Both are lists of flags, so they're left unquoted.
+      - name: Test
+        run: cargo test $CRATES --locked $TARGETS
+
+      - name: Disk left
+        if: always()
+        run: df -h /
+
+  # The workspace tested on GitHub-hosted Windows runners, since nothing else
+  # runs its Windows code. The jobs are the same, but for two that share
+  # maxd's own tests, which start git often and take longest here. The phone
+  # core is left out, since no phone runs Windows, so a change that reaches
+  # only the phone core skips them.
   rust-windows:
+    name: rust-windows (${{ matrix.job.name }})
     needs: changes
     if: needs.changes.outputs.rust_windows == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.changes.outputs.windows_test_jobs) }}
     runs-on: windows-latest
     timeout-minutes: 45
     env:
       CRATES: ${{ needs.changes.outputs.windows_cargo_args }}
+      TARGETS: ${{ matrix.job.targets }}
     defaults:
       run:
         # The same commands as on Linux, through the runner's Git Bash.
@@ -264,9 +330,40 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
+        uses: ./.github/actions/setup-rust
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          toolchain: stable
+          workspaces: ". -> target"
+          # As in rust-macos.
+          shared-key: rust-windows
+          save-if: ${{ matrix.job.name == 'rest' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && needs.changes.outputs.full == 'true' }}
+
+      # tauri::generate_context! needs frontendDist to exist, as in the rust job.
+      - name: Create an empty frontend build
+        run: mkdir -p apps/desktop/dist
+
+      - name: Test
+        run: cargo test $CRATES --locked --no-fail-fast $TARGETS
+
+  # Clippy on the same crates, for the code only Windows compiles.
+  rust-windows-lint:
+    needs: changes
+    if: needs.changes.outputs.rust_windows == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CRATES: ${{ needs.changes.outputs.windows_cargo_args }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust
+        uses: ./.github/actions/setup-rust
+        with:
           components: clippy
 
       - name: Rust cache
@@ -276,17 +373,12 @@ jobs:
           # As in the rust job.
           save-if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && needs.changes.outputs.full == 'true' }}
 
-      # tauri::generate_context! needs frontendDist to exist, as in the rust job.
       - name: Create an empty frontend build
         run: mkdir -p apps/desktop/dist
 
       # Clippy checks every target, so there's no separate cargo check.
-      # $CRATES is a list of flags, so it's left unquoted.
       - name: Clippy
         run: cargo clippy $CRATES --all-targets --locked -- -D warnings
-
-      - name: Test
-        run: cargo test $CRATES --locked --no-fail-fast
 
   # Packs the Linux app the way a release does, as an unsigned debug build,
   # so a change that breaks the AppImage, the .deb or the .rpm fails here
@@ -313,9 +405,7 @@ jobs:
         uses: ./.github/actions/setup-frontend
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
-        with:
-          toolchain: stable
+        uses: ./.github/actions/setup-rust
 
       - name: Rust cache
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
@@ -372,9 +462,7 @@ jobs:
         uses: ./.github/actions/setup-frontend
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
-        with:
-          toolchain: stable
+        uses: ./.github/actions/setup-rust
 
       - name: Rust cache
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
@@ -504,7 +592,8 @@ jobs:
           retention-days: 14
 
   # Formatting always. Lint, the type checks and the tests of the packages
-  # and scripts the change reaches, and only those.
+  # and scripts the change reaches, and only those. The desktop app's tests
+  # take longer than the rest together, so desktop-tests runs them.
   frontend:
     needs: changes
     runs-on: ubuntu-24.04
@@ -532,7 +621,31 @@ jobs:
           PLAN: ${{ needs.changes.outputs.json }}
         run: |
           printf '%s' "$PLAN" > "$RUNNER_TEMP/plan.json"
-          node scripts/affected.mjs --plan "$RUNNER_TEMP/plan.json" --run --no-rust
+          node scripts/affected.mjs --plan "$RUNNER_TEMP/plan.json" --run --no-rust --without apps/desktop
+
+  desktop-tests:
+    name: desktop-tests (${{ matrix.shard }})
+    needs: changes
+    if: contains(fromJSON('["all", "related"]'), needs.changes.outputs.desktop_tests)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/3, 2/3, 3/3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up the frontend
+        uses: ./.github/actions/setup-frontend
+
+      - name: Test
+        env:
+          PLAN: ${{ needs.changes.outputs.json }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          printf '%s' "$PLAN" > "$RUNNER_TEMP/plan.json"
+          node scripts/affected.mjs --plan "$RUNNER_TEMP/plan.json" --run --only apps/desktop --shard "$SHARD"
 
   # The phone app's Android build: the Rust core for both ABIs through
   # cargo-ndk, the debug APK, and the JVM tests of the key store's file
@@ -547,8 +660,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Frees disk and installs Java, Rust for Android, cargo-ndk and the
-      # NDK native.ts pins, which it names in NDK_VERSION. Only branch
+      # Installs Java, Rust for Android, cargo-ndk and the NDK native.ts pins,
+      # which it names in NDK_VERSION. Only branch
       # pushes save the caches, as in desktop-linux.
       - name: Set up the Android build
         uses: ./.github/actions/setup-android
@@ -615,9 +728,7 @@ jobs:
       # cargo-deny reads the dependency graph through cargo metadata, so it
       # needs cargo but builds nothing.
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
-        with:
-          toolchain: stable
+        uses: ./.github/actions/setup-rust
 
       - name: Install cargo-deny
         uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
@@ -636,3 +747,67 @@ jobs:
 
       - name: Check npm licenses
         run: node scripts/check-licenses.mjs
+
+  # GitHub sometimes has no runner to give, mostly for the Macs, and cancels
+  # a job that waited 15 minutes for one. The run is red then though nothing
+  # failed, so its summary says so. This only runs when a job didn't pass.
+  no-runner:
+    needs:
+      - changes
+      - ai-files
+      - rust
+      - rust-linux
+      - rust-macos
+      - rust-windows
+      - rust-windows-lint
+      - desktop-linux
+      - desktop-windows
+      - frontend
+      - desktop-tests
+      - android
+      - licenses
+    if: ${{ always() && (contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'failure')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Such a job never started a step, and its annotation gives the reason.
+      - name: Say which jobs got no runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+          gh api --paginate "$run/jobs?per_page=100" --jq '.jobs[] |
+            select(.conclusion == "cancelled" or .conclusion == "failure") |
+            [.id, (.steps | length), .name] | @tsv' > "$RUNNER_TEMP/red.tsv"
+          waited=() other=()
+          while IFS=$'\t' read -r id steps name; do
+            if [[ "$steps" == 0 ]] && gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations" \
+              --jq '.[].message' | grep -q "not acquired by Runner"; then
+              waited+=("$name")
+            else
+              other+=("$name")
+            fi
+          done < "$RUNNER_TEMP/red.tsv"
+          if [[ ${#waited[@]} == 0 ]]; then
+            echo "Every job got a runner."
+            exit 0
+          fi
+          list() { printf -- '- %s\n' "$@"; }
+          {
+            echo "### GitHub had no runner for some jobs"
+            echo
+            echo "These never started, so they say nothing about the code:"
+            echo
+            list "${waited[@]}"
+            echo
+            if [[ ${#other[@]} == 0 ]]; then
+              echo "Nothing else went wrong. Use **Re-run failed jobs** once GitHub has runners again."
+            else
+              echo "These did go wrong by themselves:"
+              echo
+              list "${other[@]}"
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          names=$(printf '%s, ' "${waited[@]}")
+          echo "::warning title=No runner::GitHub had no runner for ${names%, }. That's not a failed check."

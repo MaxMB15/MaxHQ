@@ -3,9 +3,16 @@
 
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, posix, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -20,8 +27,13 @@ import {
 	dependents,
 	githubOutput,
 	matches,
+	leftToCi,
+	near,
+	partOf,
 	readWorkspace,
+	rustTestsBeside,
 	summary,
+	testJobs,
 } from "./affected.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -130,7 +142,7 @@ test("the hidden links reach their checks", () => {
 	});
 
 	const tauri = plan(["apps/desktop/src-tauri/tauri.conf.json"]);
-	assert.deepEqual(tauri.rust, ["maxhq-desktop"]);
+	assert.deepEqual(tauri.rust, ["maxhq-desktop", "maxd"].sort(order));
 	assert.deepEqual(tauri.ts["apps/desktop"].tests, [
 		"apps/desktop/src/app/content-policy.test.ts",
 	]);
@@ -156,6 +168,48 @@ test("the hidden links reach their checks", () => {
 		"apps/mobile/src/features/diagrams/pages.test.ts",
 	]);
 	assert.deepEqual(css.ts["apps/desktop"].tests, ["apps/desktop/src/styles/globals.css"]);
+});
+
+// Files outside a source's own crate or package that it names by a path
+// from its folder or its crate's, as include_str! and readFileSync take it.
+const readsElsewhere = (file, home) => {
+	const text = readFileSync(join(root, file), "utf8");
+	const found = new Set();
+	for (const [, path] of text.matchAll(/"((?:\/?\.\.\/)+[\w.@-][^"\n?]*)(?:\?\w+)?"/g))
+		for (const base of [dirname(file), home]) {
+			const at = posix.join(base, path.replace(/^\//, ""));
+			if (!at.startsWith(`${home}/`) && trackedNames.has(at)) found.add(at);
+		}
+	return found;
+};
+const trackedNames = new Set(tracked);
+
+test("a file read from another crate or package reaches the tests that read it", () => {
+	const within = (list, file) => list.find((entry) => file.startsWith(`${entry.dir}/`));
+	let links = 0;
+	for (const file of tracked) {
+		const crate = within(workspace.crates, file);
+		if (crate && file.endsWith(".rs")) {
+			for (const read of readsElsewhere(file, crate.dir)) {
+				links++;
+				const { full, rust } = plan([read]);
+				assert.ok(full || rust.includes(crate.name), `${read} doesn't reach ${file}`);
+			}
+		}
+		if (crate || !/\.test\.[cm]?[jt]sx?$/.test(file) || file.startsWith("scripts/affected"))
+			continue;
+		const pkg = within(workspace.packages, file);
+		for (const read of readsElsewhere(file, pkg?.dir ?? "scripts")) {
+			links++;
+			const { full, scripts, ts } = plan([read]);
+			const tests = pkg ? (ts[pkg.dir]?.tests ?? []) : scripts;
+			assert.ok(
+				full || tests === "all" || tests.includes(file),
+				`${read} doesn't reach ${file}`
+			);
+		}
+	}
+	assert.ok(links >= 15, `only ${links} links found`);
 });
 
 test("the Tauri crate's folder counts as Rust only", () => {
@@ -230,6 +284,7 @@ test("a workflow change runs everything in CI and only formatting locally", () =
 		assert.equal(local.formatOnly, true, path);
 		assert.equal(plan([path], { ci: true }).full, true, path);
 	}
+	assert.equal(plan([".github/RELEASING.md"], { ci: true }).formatOnly, true);
 });
 
 test("every build names crates, packages and files that exist", () => {
@@ -297,6 +352,153 @@ test("docs only run formatting", () => {
 	assert.equal(summary(result, workspace), "checks: formatting only, nothing to build or test");
 });
 
+test("the names of a Rust module's own tests come from its path", () => {
+	assert.deepEqual(rustTestsBeside("src/session/saves.rs"), [
+		"session::saves::tests::",
+		"session::tests::saves::",
+	]);
+	assert.deepEqual(rustTestsBeside("src/worktrees/mod.rs"), ["worktrees::tests::"]);
+	assert.deepEqual(rustTestsBeside("src/session/tests/move_work.rs"), [
+		"session::tests::move_work::",
+	]);
+	assert.deepEqual(rustTestsBeside("src/lib.rs"), ["tests::"]);
+	for (const path of ["build.rs", "Cargo.toml", "tests/cli.rs", "fixtures/a.json"])
+		assert.deepEqual(rustTestsBeside(path), [], path);
+});
+
+test("a commit checks what it touches, and the tests beside it", () => {
+	const beside = (...paths) => near(paths, workspace);
+	// The protocol's users wait for CI.
+	const protocol = beside("crates/protocol/src/model.rs", "crates/daemon/src/worktrees/mod.rs");
+	assert.deepEqual(protocol.rust, ["maxhq-protocol", "maxd"].sort(order));
+	// maxd's tests take minutes to build, so they wait too.
+	assert.deepEqual(protocol.rustTests, ["model::tests::"]);
+	assert.deepEqual(protocol.ts, {});
+	assert.deepEqual(protocol.builds, []);
+
+	// Types everywhere the change reaches, and only the tests that import it
+	// from the same folder.
+	const media = beside("packages/shared/src/agent-view/viewer-files.ts");
+	assert.deepEqual(Object.keys(media.ts).sort(), [
+		"apps/desktop",
+		"apps/mobile",
+		"packages/shared",
+	]);
+	for (const entry of Object.values(media.ts)) assert.equal(entry.typecheck, true);
+	assert.deepEqual(media.ts["apps/desktop"].tests, []);
+	assert.ok(
+		media.ts["packages/shared"].tests.includes(
+			"packages/shared/src/agent-view/viewer-files.test.ts"
+		)
+	);
+	for (const file of media.ts["packages/shared"].tests)
+		assert.equal(dirname(file), "packages/shared/src/agent-view");
+
+	// A changed test runs, and one that's gone doesn't.
+	const map = "apps/desktop/src/guide/map.test.ts";
+	assert.deepEqual(beside(map).ts["apps/desktop"].tests, [map]);
+	assert.deepEqual(beside("apps/desktop/src/guide/gone.test.ts").ts["apps/desktop"].tests, []);
+
+	const script = beside("scripts/affected.mjs");
+	assert.deepEqual(script.scripts, ["scripts/affected.test.mjs"]);
+	assert.deepEqual(script.ts, {}, "a script changes no package's types");
+	assert.deepEqual(beside(".githooks/pre-commit").scripts, ["scripts/install-hooks.test.mjs"]);
+	assert.equal(beside("README.md", ".github/workflows/ci.yml").formatOnly, true);
+
+	// What changes everything has every package's types checked here, if it
+	// can change them.
+	const lock = beside("pnpm-lock.yaml");
+	assert.equal(lock.full, false);
+	assert.equal(Object.keys(lock.ts).length, workspace.packages.length);
+	assert.deepEqual(lock.rust, []);
+	assert.equal(beside("Cargo.lock", "Cargo.toml", "eslint.config.mjs").formatOnly, true);
+});
+
+test("a commit's commands run the tests beside it by name", () => {
+	const run = (...paths) => commands(near(paths, workspace), root);
+	const clippy = (name) => [
+		"cargo",
+		["clippy", "-p", name, "--all-targets", "--locked", "--", "-D", "warnings"],
+	];
+	assert.deepEqual(run("crates/core/src/paths.rs"), [
+		clippy("maxhq-core"),
+		["cargo", ["test", "-p", "maxhq-core", "--locked", "--", "paths::tests::"]],
+	]);
+	// No tests sit beside a manifest.
+	assert.deepEqual(run("crates/core/Cargo.toml"), [clippy("maxhq-core")]);
+	assert.deepEqual(run("crates/daemon/src/worktrees/mod.rs"), [clippy("maxd")]);
+});
+
+test("a commit says what it leaves to CI", () => {
+	const left = (...paths) => leftToCi(near(paths, workspace));
+	assert.equal(
+		left("crates/daemon/src/main.rs"),
+		"left to CI: the tests of maxd on Linux, macOS and Windows; the desktop app builds"
+	);
+	assert.equal(
+		left("packages/shared/src/lib/clock.tsx", "crates/vm/src/lib.rs"),
+		"left to CI: the tests of maxd, maxhq-vm on Linux, macOS and Windows; " +
+			"every test the change reaches in desktop, mobile, shared; the desktop app builds"
+	);
+	assert.equal(left("Cargo.lock"), "left to CI: every check (Cargo.lock changed)");
+	assert.equal(
+		left(".github/workflows/ci.yml"),
+		"left to CI: every check (.github/workflows/ci.yml changed)"
+	);
+	assert.equal(left("README.md"), "");
+});
+
+test("the test jobs run every test target between them", () => {
+	const [maxd, rest] = testJobs(crateNames, workspace);
+	assert.deepEqual(maxd, { name: "maxd", targets: "--bin maxd" });
+	assert.equal(rest.name, "rest");
+	const flags = new Set(`${maxd.targets} ${rest.targets}`.split(/ (?=--)/));
+	const targets = new Set(workspace.crates.flatMap((crate) => crate.tests));
+	assert.deepEqual(flags, targets);
+	assert.ok(targets.has("--lib") && targets.has("--test cli") && targets.size > 5);
+
+	assert.deepEqual(testJobs(["maxd"], workspace), [
+		maxd,
+		{ name: "rest", targets: "--test cli" },
+	]);
+	assert.deepEqual(testJobs(["maxhq-wire"], workspace), [{ name: "rest", targets: "--lib" }]);
+	assert.deepEqual(testJobs([], workspace), []);
+});
+
+test("maxd's tests halve without losing one", () => {
+	const halves = testJobs(["maxd"], workspace, { halve: "session::" });
+	assert.deepEqual(halves, [
+		{ name: "maxd, session", targets: "--bin maxd -- session::" },
+		// The same filter turned around, so each test is in one of the two.
+		{ name: "maxd, others", targets: "--bin maxd -- --skip session::" },
+		{ name: "rest", targets: "--test cli" },
+	]);
+});
+
+test("CI's jobs share a plan's TypeScript between them", () => {
+	const full = plan(["Cargo.lock"]);
+	const rest = partOf(full, { without: "apps/desktop" });
+	assert.equal(rest.full, false);
+	assert.deepEqual(rest.rust, []);
+	assert.equal(rest.scripts, "all");
+	assert.deepEqual(rest.ts["apps/desktop"], { ...full.ts["apps/desktop"], tests: [] });
+	assert.deepEqual(rest.ts["apps/mobile"], full.ts["apps/mobile"]);
+
+	const desktop = partOf(full, { only: "apps/desktop" });
+	assert.deepEqual(commands(desktop, root, "2/3"), [
+		["pnpm", ["--filter", "./apps/desktop", "exec", "vitest", "run", "--shard=2/3"]],
+	]);
+	// Between them they run what one job would.
+	const all = commands(partOf(full, {}), root);
+	const shared = [...commands(rest, root), ...commands(desktop, root)];
+	assert.deepEqual(shared.map(String).sort(), all.map(String).sort());
+
+	const related = partOf(plan(["apps/desktop/src/app/app.tsx"]), { only: "apps/desktop" });
+	const [[, args]] = commands(related, root, "1/3");
+	assert.ok(args.includes("related") && args.includes("--shard=1/3"));
+	assert.equal(partOf(plan(["crates/vm/src/lib.rs"]), { only: "apps/desktop" }).formatOnly, true);
+});
+
 test("scripts run their tests, and the hook runs its own", () => {
 	assert.equal(plan(["scripts/check-guide.mjs"]).scripts, "all");
 	assert.deepEqual(plan([".githooks/pre-commit"]).scripts, ["scripts/install-hooks.test.mjs"]);
@@ -331,6 +533,11 @@ test("the GitHub output is one key=value line each", () => {
 	assert.equal(output.format_only, "false");
 	assert.equal(output.rust_windows, "true");
 	assert.equal(output.windows_cargo_args, "-p maxd");
+	assert.deepEqual(JSON.parse(output.test_jobs), testJobs(["maxd"], workspace));
+	assert.deepEqual(
+		JSON.parse(output.windows_test_jobs),
+		testJobs(["maxd"], workspace, { halve: "session::" })
+	);
 	assert.equal(output.desktop_build, "true");
 	assert.equal(output.android_build, "false");
 	assert.deepEqual(JSON.parse(output.json), result);
@@ -354,6 +561,7 @@ test("the GitHub output is one key=value line each", () => {
 	assert.equal(mobileOnly.cargo_args, "-p maxhq-mobile");
 	assert.equal(mobileOnly.rust_windows, "false");
 	assert.equal(mobileOnly.windows_cargo_args, "");
+	assert.equal(mobileOnly.windows_test_jobs, "[]");
 	// A change to the phone core reaches maxd's tests, which Windows runs.
 	const phone = parseOutput(githubOutput(plan(["crates/mobile/src/lib.rs"])));
 	assert.equal(phone.windows_cargo_args, "-p maxd");
@@ -401,6 +609,18 @@ test("the commands run the cheap checks first", () => {
 		["cargo", ["clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"]],
 		["pnpm", ["test"]],
 	]);
+});
+
+test("CI's last job knows every other one", () => {
+	const jobs = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8").split("\njobs:\n")[1];
+	const names = [...jobs.matchAll(/^ {2}([a-z-]+):$/gm)].map(([, name]) => name);
+	const last = jobs.slice(jobs.indexOf("\n  no-runner:\n"));
+	const needs = [...last.split("    if:")[0].matchAll(/^ {6}- ([a-z-]+)$/gm)];
+	assert.ok(names.length > 10, `only ${names.length} jobs found`);
+	assert.deepEqual(
+		needs.map(([, name]) => name).sort(),
+		names.filter((name) => name !== "no-runner").sort()
+	);
 });
 
 test("the summary says what runs", () => {
@@ -482,6 +702,10 @@ test("the command line prints the plan", () => {
 	const missing = run("--since");
 	assert.equal(missing.status, 2);
 	assert.match(missing.stderr, /--since needs a value/);
+
+	const commit = run("--near", "crates/core/src/paths.rs");
+	assert.equal(commit.status, 0, commit.stderr);
+	assert.deepEqual(JSON.parse(commit.stdout).rustTests, ["paths::tests::"]);
 	assert.equal(run("--plan").status, 2);
 });
 

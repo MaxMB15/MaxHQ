@@ -16,9 +16,10 @@
 #                                       ├─> sign-desktop ──────────────┤
 #                                       └─> sign-android ──────────────┘
 #
-# The ci job runs every check on the tag, as a push to main does, while the
-# builds run. Every job that signs, uploads or waits for an approval needs it
-# to pass, so a release never ships a commit that fails a check. The builds
+# The ci job runs every check on the tag while the builds run. It's the one
+# run that checks a release's commit: ci.yml skips that commit's push to
+# main. Every job that signs, uploads or waits for an approval needs it to
+# pass, so a release never ships a commit that fails a check. The builds
 # don't wait for it.
 #
 # Building and signing run in separate jobs. The build jobs run every
@@ -273,11 +274,11 @@ jobs:
 
       - name: Set up the frontend
         uses: ./.github/actions/setup-frontend
+        with:
+          cache: "false"
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
-        with:
-          toolchain: stable
+        uses: ./.github/actions/setup-rust
 
       - name: Build maxd, maxd-vm and the app
         env:
@@ -583,11 +584,12 @@ jobs:
 
       - name: Set up the frontend
         uses: ./.github/actions/setup-frontend
+        with:
+          cache: "false"
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
+        uses: ./.github/actions/setup-rust
         with:
-          toolchain: stable
           # The core's two Apple targets, as apps/mobile/scripts/native.ts
           # lists them.
           targets: aarch64-apple-ios,aarch64-apple-ios-sim

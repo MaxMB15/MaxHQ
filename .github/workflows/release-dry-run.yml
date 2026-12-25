@@ -147,9 +147,7 @@ jobs:
           node-version: 24
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
-        with:
-          toolchain: stable
+        uses: ./.github/actions/setup-rust
 
       - name: Make maxd, its list and the .pkg
         run: sh scripts/release/package-macos.sh maxd --out dist
@@ -217,6 +215,8 @@ jobs:
       # The release's signing jobs install none.
       - name: Set up the frontend
         uses: ./.github/actions/setup-frontend
+        with:
+          cache: "false"
 
       # jarsigner, for the App Bundle, as sign-android has it.
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0

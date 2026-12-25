@@ -146,9 +146,8 @@ jobs:
         uses: ./.github/actions/install-linux-deps
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
+        uses: ./.github/actions/setup-rust
         with:
-          toolchain: stable
           components: llvm-tools-preview
 
       # Its own key: the instrumented build shares nothing with ci.yml's.
@@ -220,9 +219,8 @@ jobs:
         uses: ./.github/actions/install-linux-deps
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
+        uses: ./.github/actions/setup-rust
         with:
-          toolchain: stable
           components: clippy
 
       - name: Rust cache
