@@ -299,6 +299,8 @@ const useWaitsInView = (
 	}, []);
 	useEffect(() => {
 		if (!scroller || cards.length === 0) return;
+		// Where there's none, as in tests, nothing says a card shows.
+		if (typeof IntersectionObserver === "undefined") return;
 		const shown = new Set<Element>();
 		const watch = new IntersectionObserver(
 			(entries) => {
