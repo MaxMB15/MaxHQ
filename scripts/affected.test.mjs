@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 
 import {
 	BUILDS,
+	COMPILED,
 	FULL,
 	HIDDEN,
 	NOT_ON_WINDOWS,
@@ -431,6 +432,58 @@ test("a commit checks what it touches, and the tests beside it", () => {
 	assert.equal(Object.keys(lock.ts).length, workspace.packages.length);
 	assert.deepEqual(lock.rust, []);
 	assert.equal(beside("Cargo.lock", "Cargo.toml", "eslint.config.mjs").formatOnly, true);
+});
+
+test("a commit lints a crate for its code, not for a text it embeds", () => {
+	const lints = (...paths) => near(paths, workspace).rust;
+	const desktop = "apps/desktop/src-tauri";
+	for (const [path, crate] of [
+		["crates/daemon/src/main.rs", "maxd"],
+		["crates/daemon/tests/cli.rs", "maxd"],
+		["crates/daemon/build.rs", "maxd"],
+		["crates/daemon/Cargo.toml", "maxd"],
+		["crates/system-model/src/model.swift", "maxhq-system-model"],
+		["crates/system-model/build-model.sh", "maxhq-system-model"],
+		[`${desktop}/tauri.conf.json`, "maxhq-desktop"],
+		[`${desktop}/tauri.linux.conf.json`, "maxhq-desktop"],
+		[`${desktop}/capabilities/default.json`, "maxhq-desktop"],
+		[`${desktop}/icons/icon.png`, "maxhq-desktop"],
+	]) {
+		assert.ok(tracked.includes(path), `no file ${path}`);
+		assert.deepEqual(lints(path), [crate], path);
+	}
+	for (const path of [
+		"guide/settings.md",
+		"guide/map.json",
+		"packages/shared/src/i18n/locales/nl/shared.json",
+		"crates/protocol/schema/client-message.schema.json",
+		"crates/daemon/fixtures/push-vectors.json",
+		"crates/daemon/src/fleet/next-release-key.pub",
+		"crates/hold/src/terminal/shell/bash.sh",
+		"spec/workflow/v1/run.schema.json",
+		"nix/maxhq-host.example.toml",
+	]) {
+		assert.ok(tracked.includes(path), `no file ${path}`);
+		assert.deepEqual(lints(path), [], path);
+	}
+	// A guide page with its map, as most branches change them.
+	assert.equal(near(["guide/settings.md", "guide/map.json"], workspace).formatOnly, true);
+	// CI still runs the tests that read them.
+	assert.match(leftToCi(near(["guide/map.json"], workspace)), /the tests of maxhq-core, maxd/);
+});
+
+test("every build script's sources are sorted into code and texts", () => {
+	for (const pattern of COMPILED)
+		assert.ok(
+			tracked.some((file) => matches(pattern, file)),
+			`no tracked file matches ${pattern}`
+		);
+	// A new one here: put what it turns into code in COMPILED.
+	assert.deepEqual(tracked.filter((file) => /(?:^|\/)build\.rs$/.test(file)).sort(), [
+		"apps/desktop/src-tauri/build.rs",
+		"crates/daemon/build.rs",
+		"crates/system-model/build.rs",
+	]);
 });
 
 test("a commit's commands run the tests beside it by name", () => {
