@@ -1,11 +1,26 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! Running one future to its end from code that isn't async, such as a
-//! command that talks to `maxd` once and exits.
+//! The runtime `maxd` and the apps serve on, and running one future to its
+//! end from code that isn't async, such as a command that talks to `maxd`
+//! once and exits.
 
 use std::future::Future;
 use std::io;
+
+/// The stack each thread of [`workers`] has. An unoptimized build keeps
+/// every step of a large future on the stack, and the app ran out of tokio's
+/// own 2 MiB on Windows. It's only reserved: a thread takes the memory its
+/// stack reaches.
+pub const WORKER_STACK: usize = 8 * 1024 * 1024;
+
+/// The runtime to serve on, with a thread for each core unless you say
+/// otherwise, all with [`WORKER_STACK`].
+pub fn workers() -> tokio::runtime::Builder {
+    let mut builder = tokio::runtime::Builder::new_multi_thread();
+    builder.enable_all().thread_stack_size(WORKER_STACK);
+    builder
+}
 
 /// Runs `future` on a runtime of its own and returns what it gave. Inside
 /// a runtime, whose threads mustn't block, it runs on a thread of its own.
@@ -45,6 +60,22 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    /// Uses more stack than tokio's own workers have.
+    #[inline(never)]
+    fn deep() -> u8 {
+        let room = [1_u8; 3 * 1024 * 1024];
+        std::hint::black_box(&room)[room.len() / 2]
+    }
+
+    #[test]
+    fn workers_have_room_for_a_deep_stack() {
+        let runtime = workers().worker_threads(1).build().unwrap();
+        let served = runtime.block_on(async { tokio::spawn(async { deep() }).await });
+        assert_eq!(served.unwrap(), 1);
+        let blocking = runtime.block_on(async { tokio::task::spawn_blocking(deep).await });
+        assert_eq!(blocking.unwrap(), 1);
+    }
 
     #[test]
     fn it_runs_outside_a_runtime() {
