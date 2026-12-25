@@ -184,7 +184,7 @@ describe("a phone iOS keeps off the local network", () => {
 	it("gives it in other languages", () => {
 		setLanguageChoice("fr");
 		expect(noAnswerHint("Home Mac", [LAN], "wifi", "denied")).toBe(
-			"MaxHQ n'a pas accès au réseau local de ce téléphone et ne peut donc pas joindre l'adresse réseau local de Home Mac. Active Réseau local pour MaxHQ dans Réglages."
+			"MaxHQ n'a pas accès au réseau local de ce téléphone et ne peut donc pas joindre l'adresse réseau local de Home Mac. Activez Réseau local pour MaxHQ dans Réglages."
 		);
 	});
 });
