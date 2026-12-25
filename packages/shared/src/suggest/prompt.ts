@@ -10,8 +10,8 @@
 // and write a dash when only you can know the answer.
 
 import type { ModelTurn } from "../bindings";
+import type { Ask } from "./ask";
 import { EXAMPLES, NOTHING } from "./examples";
-import { languageOf } from "./language";
 
 const SYSTEM =
 	"You write the reply a person sends to their coding agent. You get the end of the agent's message. " +
@@ -24,13 +24,13 @@ const SYSTEM =
  * The conversation the model continues. `typed` is what you typed so far,
  * which the model goes on from.
  */
-export const promptFor = (ask: string, typed: string): ModelTurn[] => [
+export const promptFor = ({ text, language }: Ask, typed: string): ModelTurn[] => [
 	{ role: "system", content: SYSTEM },
-	...EXAMPLES[languageOf(ask)].flatMap(([message, reply]): ModelTurn[] => [
+	...EXAMPLES[language].flatMap(([message, reply]): ModelTurn[] => [
 		{ role: "user", content: message },
 		{ role: "assistant", content: reply },
 	]),
-	{ role: "user", content: ask },
+	{ role: "user", content: text },
 	// Without the space at its end, which the model writes with its next word.
 	...(typed.trim() === "" ? [] : [{ role: "assistant", content: typed.trimEnd() } as const]),
 ];
