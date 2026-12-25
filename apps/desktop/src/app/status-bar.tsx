@@ -58,7 +58,7 @@ const ScenarioPicker = ({ mock }: { mock: MockControls }) => {
 
 	const [scenario, setScenario] = useState(() => mock.scenario());
 	return (
-		<label className="ml-auto flex items-center gap-1.5">
+		<label className="ml-auto flex shrink-0 items-center gap-1.5">
 			<span>{t("Sample setup")}</span>
 			<select
 				value={scenario}
@@ -86,8 +86,10 @@ export const StatusBar = () => {
 	const info = useQuery({ queryKey: ["app-info"], queryFn: () => source.appInfo() });
 	return (
 		<footer className="flex h-6 shrink-0 items-center gap-3 border-t border-border bg-card px-3 text-[11px] text-muted-foreground">
-			<span className="flex items-center gap-2">
-				<span role="status">{backendText(info, source.kind)}</span>
+			<span className="flex min-w-0 items-center gap-2">
+				<span role="status" className="truncate">
+					{backendText(info, source.kind)}
+				</span>
 				<UpdateButton />
 			</span>
 			{source.mock ? <ScenarioPicker mock={source.mock} /> : null}

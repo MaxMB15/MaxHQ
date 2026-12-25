@@ -8,8 +8,9 @@
 // is open streams a reply, a command and an edit over and over. Only the
 // build of vite.bench.config.ts has it, in place of `@/data`. The page's query
 // changes it: `?items=` sets how long the conversations are, `?page=` how much
-// of one comes at once, `?quiet` keeps everything still, and `?cards` puts
-// cards over the ends of every conversation.
+// of one comes at once, `?quiet` keeps everything still, `?cards` puts
+// cards over the ends of every conversation, and `?pictures` puts one in every
+// long answer, which loads a moment after its row shows.
 
 import type {
 	Agent,
@@ -42,6 +43,8 @@ const PACE_MS = 250;
 const STREAM_MS = 33;
 /** How long an older page takes to come. */
 const OLDER_MS = 60;
+/** How long a picture in a reply takes to come. */
+const PICTURE_MS = 150;
 const MINUTE = 60_000;
 
 const query = new URLSearchParams(location.search);
@@ -50,6 +53,7 @@ const ITEMS = Number(query.get("items") ?? 5000);
 const PAGE = Number(query.get("page") ?? 200);
 const QUIET = query.has("quiet");
 const CARDS = query.has("cards");
+const PICTURES = query.has("pictures");
 
 const pick = <T>(list: readonly T[], n: number): T => list[n % list.length] as T;
 
@@ -104,13 +108,29 @@ ${code(n, 28 + (n % 5) * 14)}
 | \`tests/cache.rs\` | ${n % 40} | new |
 
 > A redraw never asks. That's what made the old meter slow.
-
+${PICTURES ? `\n![The meter in step ${n}](shots/meter-${n}.png)\n` : ""}
 1. Run the tests again with a cold cache.
 2. Look at the meter while two logins poll at once.
 
 ${code(n + 3, 12)}
 
 That leaves the poll itself, which I'd do next.`;
+
+// Wide and tall ones, so some aren't as high as the room kept for them.
+const picture = (path: string): string => {
+	const n = Number(/\d+/.exec(path)?.[0] ?? 0);
+	const [width, height] = pick(
+		[
+			[1280, 720],
+			[1200, 500],
+			[600, 1300],
+		] as const,
+		n
+	);
+	return `data:image/svg+xml,${encodeURIComponent(
+		`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="#3b6ea5"/></svg>`
+	)}`;
+};
 
 const patch = (path: string, n: number, lines: number): FileEdit => {
 	const added = Array.from({ length: lines }, (_, i) => `+${codeLine(n + i)}`);
@@ -481,6 +501,12 @@ export const createSource = (): DataSource => {
 				// Made again on the next open, so what the page holds is the app's own.
 				talks.delete(agent);
 			};
+		},
+		media: async (agent, path, ...rest) => {
+			if (!mine(agent)) return base.media(agent, path, ...rest);
+			await new Promise((resolve) => setTimeout(resolve, PICTURE_MS));
+			const url = picture(path);
+			return { status: "ok", data: { kind: "cached", url, size: url.length } };
 		},
 		loadOlder: async (agent, before) => {
 			if (!mine(agent)) return base.loadOlder(agent, before);

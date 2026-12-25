@@ -178,7 +178,7 @@ const Body = ({ card }: { card: TourCard }) => {
 							<li key={example}>
 								<button
 									type="button"
-									className="w-full rounded-[7px] border border-track bg-subpanel px-2 py-1.5 text-left text-[12px] leading-4 text-foreground hover:bg-accent"
+									className="w-full rounded-[7px] border border-track bg-subpanel px-2 py-1.5 text-left text-[12px] leading-4 wrap-anywhere text-foreground hover:bg-accent"
 									onClick={() => tours.fill(example)}
 								>
 									{example}

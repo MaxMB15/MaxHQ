@@ -300,7 +300,7 @@ export const STRESS_VIEWS: readonly StressView[] = [
 			panesOf(services).openChanges(BADGED);
 			await settled();
 			await settled();
-			const label = t(button);
+			const label = button === "Commit" ? t(button) : t("Open {{short}}", { short: "PR" });
 			const found = [...document.querySelectorAll<HTMLElement>("button")].find(
 				(el) => shows(el) && el.textContent?.trim().startsWith(label)
 			);

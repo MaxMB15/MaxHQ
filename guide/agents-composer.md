@@ -324,6 +324,8 @@ One card shows at a time, the one that waits longest first, with the agent's nam
 - Return and the number keys answer one of these cards only after you click into it or Tab to it. The keyboard never moves there by itself.
 - A new card takes no clicks for half a second, so a click meant for the one before it doesn't answer it.
 
+A pane too small for the card shows one line instead, with the name of the agent that waits. Click the name to open that agent.
+
 The phone shows them the same way, above the composer.
 
 ## Stop a turn or an agent
@@ -504,6 +506,7 @@ Only Claude Code and Codex sessions can be taken over, and the device's maxd nee
 Each agent, note, file, **Changes** view or visual you open is a tab in a pane, and you can split the main area to see several at once.
 
 - ⌘D splits right and ⇧⌘D splits down.
+- In a low pane, or while an agent there waits for your answer, what sits around the conversation folds to one line each, such as its automations and queued messages. Click the line to open it.
 - ⌥⌘ with an arrow moves to the pane on that side.
 - ⇧⌘] and ⇧⌘[ go to the next and previous tab. ⌘1 to ⌘9 show the tab at that place, 9 for the last.
 - ⇧⌘M maximizes the pane or restores it.

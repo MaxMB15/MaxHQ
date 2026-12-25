@@ -86,9 +86,11 @@ export const ToolRow = ({
 			<span className="grid size-3.5 shrink-0 place-items-center" aria-hidden>
 				{running ? <Spinner size={12} /> : icon}
 			</span>
-			<span className="shrink-0 text-secondary-foreground">{verb}</span>
+			<span className="max-w-[45%] shrink-0 truncate text-secondary-foreground @min-[300px]/pane:max-w-none">
+				{verb}
+			</span>
 			{target}
-			<span className="ml-auto shrink-0 pl-2 text-[11.5px] whitespace-nowrap tabular-nums">
+			<span className="ml-auto shrink-0 pl-2 text-[11.5px] whitespace-nowrap tabular-nums @max-[240px]/pane:hidden">
 				{running && since != null ? (
 					<Elapsed since={since} format={formatTook} className="text-status-busy-text" />
 				) : (

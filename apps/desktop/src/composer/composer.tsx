@@ -1485,11 +1485,14 @@ const ComposerBody = ({
 									onPick={() => void intake.pick()}
 								/>
 								{terminal && (
-									<TerminalButton
-										agent={agent.id}
-										state={terminal}
-										folded={folded.has("terminal")}
-									/>
+									// In the narrowest pane it's left to the More menu, so Send stays.
+									<span className="contents @max-[300px]/pane:hidden">
+										<TerminalButton
+											agent={agent.id}
+											state={terminal}
+											folded={folded.has("terminal")}
+										/>
+									</span>
 								)}
 								<ModelPicker
 									kind={kind}

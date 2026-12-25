@@ -365,8 +365,6 @@ const SMALL_CHIP =
 /**
  * The sidebar row's PR chip, a number and its checks dot, or nothing. Two
  * or more fold into one chip, such as "2 PRs", that lists them on hover.
- * The chip grows with the title, never past its own width, and scrolls
- * sideways in the room it gets.
  */
 export const SmallPullChips = ({ agent }: { agent: Agent }) => {
 	useI18n();
@@ -376,16 +374,14 @@ export const SmallPullChips = ({ agent }: { agent: Agent }) => {
 	const [link] = links;
 	if (links.length === 1 && link) {
 		return (
-			<ChipStrip className="flex-1 max-w-max">
-				<span
-					title={link.snapshot?.title}
-					className={cn(SMALL_CHIP, STATE_LOOK[chipState(link)])}
-				>
-					<span aria-hidden>{mark(link)}</span>
-					<span className="sr-only">, {chipLabel(link)}</span>
-					<ChecksDot link={link} size={5} />
-				</span>
-			</ChipStrip>
+			<span
+				title={link.snapshot?.title}
+				className={cn(SMALL_CHIP, "shrink-0", STATE_LOOK[chipState(link)])}
+			>
+				<span aria-hidden>{mark(link)}</span>
+				<span className="sr-only">, {chipLabel(link)}</span>
+				<ChecksDot link={link} size={5} />
+			</span>
 		);
 	}
 	const folded = foldChips(links);
