@@ -1556,7 +1556,8 @@ async fn a_branch_that_stands_for_another_is_never_offered_nor_followed() {
 #[tokio::test]
 async fn a_bare_repositorys_worktrees_are_listed_once_and_stay() {
     let bench = Bench::new();
-    let home = bench.repo.temp.path().canonicalize().unwrap();
+    // As git takes it on Windows too, so without `\\?\`.
+    let home = bench.repo.root.parent().unwrap().to_owned();
     let bare = home.join("app.git");
     git_in(
         &home,
