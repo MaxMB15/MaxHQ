@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Max Boksem
+
+# The release's Mac build, one for each CPU, in artifacts named
+# macos-build-<arch>: maxd, maxd-vm, the library that runs macOS's own model,
+# the unsigned app, and on Apple silicon maxhq-speech with its engine.
+# release.yml calls it, and so does the dry run. Nothing here holds a secret
+# or a token it could write with: sign-macos puts the parts in the app and
+# signs it, and the dry run does the same ad hoc.
+
+name: Release macOS
+
+on:
+  workflow_call:
+    inputs:
+      arches:
+        description: The CPUs to build for, as a JSON list
+        type: string
+        default: '["aarch64", "x64"]'
+      update-manifest:
+        description: The manifest the app's updater reads, latest.json or latest-v<n>.json
+        type: string
+        default: latest.json
+      update-pubkey:
+        description: The update key the app trusts during a key change; empty keeps tauri.conf.json's
+        type: string
+        default: ""
+
+permissions: {}
+
+# A called workflow doesn't take its caller's env.
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build-macos:
+    name: build-macos (${{ matrix.arch }})
+    strategy:
+      # Each CPU's build carries on when the other fails.
+      fail-fast: false
+      matrix:
+        # Tauri and the release assets call the Intel build x64.
+        arch: ${{ fromJSON(inputs.arches) }}
+    runs-on: ${{ matrix.arch == 'x64' && 'macos-15-intel' || 'macos-15' }}
+    # The Intel one takes an hour.
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the frontend
+        uses: ./.github/actions/setup-frontend
+        with:
+          cache: "false"
+
+      - name: Install Rust
+        uses: ./.github/actions/setup-rust
+
+      - name: Build maxd, maxd-vm and the app
+        env:
+          # Where the app looks for its updates, written in at build time.
+          MAXHQ_RELEASES_REPO: ${{ github.repository }}
+          # During an update key change: the manifest the app reads and the
+          # key it trusts. Otherwise latest.json and tauri.conf.json's key.
+          MAXHQ_UPDATE_MANIFEST: ${{ inputs.update-manifest }}
+          MAXHQ_UPDATE_PUBKEY: ${{ inputs.update-pubkey }}
+          # Where maxd refreshes its model catalog, written in at build time.
+          MAXHQ_CATALOG_URL: https://github.com/${{ github.repository }}/releases/latest/download/model-catalog.json
+          # Suggested replies use the model in macOS 26, whose framework only
+          # a newer Xcode has. Its library builds with that one, and the app
+          # keeps the image's own Xcode and so its look. ci.yml names it too.
+          MAXHQ_MODEL_XCODE: /Applications/Xcode_26.3.app/Contents/Developer
+        run: sh scripts/release/package-macos.sh build
+
+      # sign-macos runs nothing from the build, so maxd runs here.
+      - name: Check that maxd runs
+        run: target/release/maxd --version
+
+      # Artifacts keep neither the execute bit nor symlinks, so the build
+      # travels as a tar.
+      - name: Pack the build
+        run: |
+          COPYFILE_DISABLE=1 tar -cf macos-build.tar -C target \
+            release/bundle/macos/MaxHQ.app release/maxd release/maxd-vm \
+            release/speech release/libmaxhq_system_model.dylib
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-build-${{ matrix.arch }}
+          path: macos-build.tar
+          retention-days: 7
+          if-no-files-found: error

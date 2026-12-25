@@ -126,19 +126,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # The newest commit under this one whose push run passed.
-          last_passed() {
-            gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
-              -f branch="$BRANCH" -f event=push -f status=success -f per_page=50 \
-              --jq '.workflow_runs[].head_sha' > "$RUNNER_TEMP/passed.txt" || return 1
-            while read -r sha; do
-              if git merge-base --is-ancestor "$sha" HEAD 2> /dev/null; then
-                echo "$sha"
-                return 0
-              fi
-            done < "$RUNNER_TEMP/passed.txt"
-            return 1
-          }
           if [[ "$FULL" == true || "$REF" == refs/heads/main ]]; then
             args=(--full)
             why="Every check runs on $REF."
@@ -146,7 +133,7 @@ jobs:
             args=(--ci --since "origin/$BASE_REF")
             why="Compared with where this branch left $BASE_REF."
           elif [[ "$EVENT" == push ]]; then
-            if passed=$(last_passed); then
+            if passed=$(bash scripts/last-passed.sh ci.yml "$BRANCH"); then
               args=(--ci --since "$passed")
               why="Compared with $passed, the last commit on $BRANCH that passed."
             else
@@ -333,6 +320,7 @@ jobs:
           path: smoke/
           if-no-files-found: warn
           retention-days: 14
+          overwrite: true
 
       - name: Disk left
         if: always()
@@ -490,6 +478,7 @@ jobs:
           path: smoke/
           if-no-files-found: warn
           retention-days: 14
+          overwrite: true
 
       - name: Disk left
         if: always()
@@ -643,6 +632,7 @@ jobs:
           path: smoke/
           if-no-files-found: warn
           retention-days: 14
+          overwrite: true
 
   # Formatting always. Lint, the type checks and the tests of the packages
   # and scripts the change reaches, and only those. The desktop app's tests
