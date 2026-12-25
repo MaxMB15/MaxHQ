@@ -48,7 +48,7 @@ pub enum CleanUpMode {
 /// Whether anything may go by itself. While this is off, a device only
 /// suggests, whatever its settings say, and no client offers the rest. Run
 /// `pnpm bindings` after a change.
-pub const CLEAN_UP_BY_ITSELF: bool = false;
+pub const CLEAN_UP_BY_ITSELF: bool = true;
 
 /// The most worktrees that go by themselves in a day, so there's time to
 /// notice when it takes one you'd have kept.
