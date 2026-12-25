@@ -18,6 +18,7 @@ import {
 } from "@/composer/testing";
 import { DispatcherSettingsPage } from "@/settings/dispatcher-settings";
 import { settingsOf } from "@/settings/store";
+import { focusOn, press, stopClock } from "@/test/keys";
 import { clearKept } from "@maxhq/shared/agent-view/kept";
 import { ANSWER_PILLS_SINCE, DISPATCHER_FILES_SINCE, type Entity } from "@maxhq/shared/bindings";
 import type { DataSource } from "@maxhq/shared/data/source";
@@ -40,6 +41,7 @@ beforeAll(installBrowserFakes);
 afterEach(() => {
 	localStorage.clear();
 	clearKept();
+	vi.restoreAllMocks();
 });
 
 /** The box with the sample source, once the view has the Mac's dispatcher. */
@@ -165,9 +167,28 @@ describe("the dispatch box", () => {
 		expect(plan.getByText(/^The new Cursor agent in Comet/)).toBeInTheDocument();
 	});
 
+	it("leaves a plan alone that comes as you press Enter or Esc", async () => {
+		const source = mockSource({ now: () => NOW, tick: false });
+		const answered = [vi.spyOn(source, "confirmPlan"), vi.spyOn(source, "dismissPlan")];
+		const { input } = await renderBox(undefined, undefined, source);
+		stopClock();
+		const plan = await planInComet(input);
+		focusOn(input);
+		press("Enter");
+		press("Escape");
+		// Nor as something, such as a tour, puts the focus on its button.
+		focusOn(plan.getByRole("button", { name: /^Confirm/ }));
+		press("Enter");
+		for (const call of answered) expect(call).not.toHaveBeenCalled();
+	});
+
 	it("runs the plan on Enter and links to what it made", async () => {
 		const { input, services, view } = await renderBox();
+		const later = stopClock();
 		await planInComet(input);
+		later();
+		fireEvent.keyDown(input, { key: "Enter", repeat: true });
+		expect(screen.queryByRole("region", { name: "Plan results" })).toBeNull();
 		expect(view().tables.agent.size).toBeGreaterThan(0);
 		const before = [...view().tables.agent.values()].filter((a) => a.title === "PR reviews");
 		expect(before).toHaveLength(0);
@@ -195,7 +216,9 @@ describe("the dispatch box", () => {
 
 	it("dismisses the plan on Esc, and starts a new conversation", async () => {
 		const { input, view } = await renderBox();
+		const later = stopClock();
 		await planInComet(input);
+		later();
 		const first = view().tables.dispatcher.get(MAC)?.agent;
 
 		fireEvent.keyDown(input, { key: "Escape" });
@@ -418,6 +441,15 @@ describe("files in a request", () => {
 });
 
 describe("a plan out of the panel", () => {
+	/** The plan as the dispatcher's own pane has it. */
+	const Pane = () => {
+		const agent = useView((s) => {
+			const id = s.view.tables.dispatcher.get(MAC)?.agent;
+			return id ? s.view.tables.agent.get(id) : undefined;
+		});
+		return agent ? <PanePlan agent={agent} /> : null;
+	};
+
 	it("shows on the closed bar, and a click brings it back", async () => {
 		const { input } = await renderBox();
 		await planInComet(input);
@@ -429,13 +461,6 @@ describe("a plan out of the panel", () => {
 	});
 
 	it("is confirmed in the dispatcher's own pane, which says how it went", async () => {
-		const Pane = () => {
-			const agent = useView((s) => {
-				const id = s.view.tables.dispatcher.get(MAC)?.agent;
-				return id ? s.view.tables.agent.get(id) : undefined;
-			});
-			return agent ? <PanePlan agent={agent} /> : null;
-		};
 		const { input, view } = await renderBox(<Pane />);
 		await planInComet(input);
 		fireEvent.pointerDown(document.body);
@@ -446,6 +471,23 @@ describe("a plan out of the panel", () => {
 		expect(view().tables.dispatcher.get(MAC)?.plan).toBeNull();
 		fireEvent.click(results.getByRole("button", { name: "Close" }));
 		expect(screen.queryByRole("region", { name: "Plan results" })).toBeNull();
+	});
+
+	it("takes your clicks over the conversation, but no Return meant for something else", async () => {
+		const later = stopClock();
+		const { input } = await renderBox(<Pane />);
+		await planInComet(input);
+		fireEvent.pointerDown(document.body);
+		const plan = screen.getByRole("region", { name: "Plan" });
+		// Cards that float let the pointer through where they aren't marked.
+		expect(plan.closest("[data-card]")).toHaveAttribute("data-card", "Plan");
+		later();
+		focusOn(within(plan).getByRole("button", { name: "Confirm" }));
+		press("Enter");
+		expect(plan).toBeInTheDocument();
+		later();
+		press("Enter");
+		expect(await screen.findByRole("region", { name: "Plan results" })).toBeInTheDocument();
 	});
 });
 

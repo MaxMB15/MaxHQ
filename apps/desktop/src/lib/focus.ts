@@ -8,6 +8,8 @@
 
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
+const OVER = '[role="dialog"], [role="alertdialog"], [role="menu"]';
+
 /** Whether focus is nowhere, on the page itself. */
 export const focusNowhere = (): boolean => {
 	const at = document.activeElement;
@@ -35,7 +37,8 @@ export const useAskFocus = <Button extends HTMLElement>(asking: boolean) => {
 };
 
 /**
- * Hands the focus on when a part of the window goes with the focus in it:
+ * Hands the focus on when a part of the window goes with the focus in it, or
+ * in a dialog or menu over it, or lost to a button in it that turned off:
  * `to` takes it, or else the pane or dialog the part was in.
  */
 export const useFocusHandOff = (part: RefObject<HTMLElement | null>, to?: () => void): void => {
@@ -49,9 +52,19 @@ export const useFocusHandOff = (part: RefObject<HTMLElement | null>, to?: () => 
 		const around = element.parentElement?.closest<HTMLElement>(
 			'.dv-content-container, [role="dialog"]'
 		);
+		let last = false;
+		const follow = ({ type, relatedTarget: to }: FocusEvent) => {
+			if (type === "focusin") last = true;
+			// Going nowhere, or to what lies over the page, isn't going elsewhere.
+			else if (to instanceof Element && !to.closest(OVER)) last = element.contains(to);
+		};
+		element.addEventListener("focusin", follow);
+		element.addEventListener("focusout", follow);
 		return () => {
+			element.removeEventListener("focusin", follow);
+			element.removeEventListener("focusout", follow);
 			// The part is still in the page here, and gone by the timer.
-			if (!element.contains(document.activeElement)) return;
+			if (!last && !element.contains(document.activeElement)) return;
 			const hand = latest.current;
 			setTimeout(() => {
 				if (!focusNowhere()) return;

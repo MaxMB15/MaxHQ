@@ -103,7 +103,7 @@ export const mergeOffer = (pr: PullDetail): MergeOffer => {
 		cantWait:
 			auto === "not_allowed"
 				? t(
-						"This repository's settings don't let a merge wait for its checks. Auto-merge turns that on."
+						"This repository doesn't let a merge wait for its checks. Turn on Allow auto-merge in its settings on GitHub."
 					)
 				: t("{{forge}} doesn't require these checks here, so it can't wait for them.", {
 						forge: termsFor(pr.summary.key).name,

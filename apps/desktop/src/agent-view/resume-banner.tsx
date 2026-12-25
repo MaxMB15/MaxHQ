@@ -51,6 +51,7 @@ export const ResumeBanner = ({ agent }: { agent: Agent }) => {
 				aria-label={
 					signIn ? translate("Agent needs a sign-in") : translate("Agent stopped")
 				}
+				data-card={title}
 				className="mx-auto flex max-w-[744px] items-center gap-[11px] rounded-[10px] border border-input bg-card py-2.5 pr-3 pl-3.5"
 			>
 				<span
@@ -80,31 +81,33 @@ export const ResumeBanner = ({ agent }: { agent: Agent }) => {
 						</p>
 					) : null}
 				</div>
-				{signIn && definition ? (
-					<CopyButton
-						text={signInCommand(definition)}
-						label={translate("Copy command")}
-						title={signInCommand(definition)}
-						className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-input px-2.5 text-[12px] font-medium whitespace-nowrap text-secondary-foreground hover:bg-accent"
-					/>
-				) : null}
-				<button
-					type="button"
-					disabled={state.state === "sending" || state.state === "sent"}
-					onClick={() => resume()}
-					className={cn(
-						"inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-primary px-2.5 text-[12px] font-semibold whitespace-nowrap text-primary-foreground shadow-lit",
-						"hover:bg-primary/90 disabled:cursor-default disabled:opacity-60"
-					)}
-				>
-					{state.state === "sending" ? (
-						<Spinner
-							size={11}
-							className="border-primary-foreground/30 border-t-primary-foreground"
+				<div className="flex shrink-0 items-center gap-2">
+					{signIn && definition ? (
+						<CopyButton
+							text={signInCommand(definition)}
+							label={translate("Copy command")}
+							title={signInCommand(definition)}
+							className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-input px-2.5 text-[12px] font-medium whitespace-nowrap text-secondary-foreground hover:bg-accent"
 						/>
 					) : null}
-					{signIn ? translate("Try again") : translate("Resume")}
-				</button>
+					<button
+						type="button"
+						disabled={state.state === "sending" || state.state === "sent"}
+						onClick={() => resume()}
+						className={cn(
+							"inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-primary px-2.5 text-[12px] font-semibold whitespace-nowrap text-primary-foreground shadow-lit",
+							"hover:bg-primary/90 disabled:cursor-default disabled:opacity-60"
+						)}
+					>
+						{state.state === "sending" ? (
+							<Spinner
+								size={11}
+								className="border-primary-foreground/30 border-t-primary-foreground"
+							/>
+						) : null}
+						{signIn ? translate("Try again") : translate("Resume")}
+					</button>
+				</div>
 			</section>
 		</div>
 	);

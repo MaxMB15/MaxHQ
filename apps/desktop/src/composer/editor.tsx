@@ -15,6 +15,7 @@
 
 import type { HistoryCaret, HistoryDirection } from "@maxhq/shared/composer/history";
 import type { QuoteRef, Segment } from "@maxhq/shared/pills/draft";
+import type { Suggestion } from "@maxhq/shared/suggest/fit";
 import type { VisualTransfer } from "@maxhq/shared/visuals/transfer";
 import Document from "@tiptap/extension-document";
 import Paragraph from "@tiptap/extension-paragraph";
@@ -43,7 +44,7 @@ import {
 } from "./doc";
 import { CodeColors } from "./code-colors";
 import { CommandHint, setCommandHint } from "./command-hint";
-import { type Ghost, ghostKeyOf, hasGhost, setGhost, SuggestedReply, takeGhost } from "./ghost";
+import { ghostKeyOf, ghostTakes, setGhost, SuggestedReply, takeGhost } from "./ghost";
 import { dropTimelineFile } from "./file-drop";
 import type { GitPillsStore } from "@maxhq/shared/pills/git-pills";
 import { type GitHover, gitHoverAt, GitPills } from "./git-pills";
@@ -174,7 +175,7 @@ type PromptEditorProps = PromptEditorEvents & {
 	/** What a picked slash command takes, shown dimmed after it while the box holds `text`. */
 	readonly commandHint?: { readonly text: string; readonly hint: string } | null;
 	/** The reply suggested after the caret, or null for none. */
-	readonly suggestion?: Ghost | null;
+	readonly suggestion?: Suggestion | null;
 	/**
 	 * What the box holds as it opens, such as the draft kept from when its
 	 * pane closed. It's read once, and goes in with the caret at the end,
@@ -374,9 +375,10 @@ export const PromptEditor = (props: PromptEditorProps) => {
 					return true;
 				}
 				// The menu had its turn above, so Tab and Escape are the suggestion's
-				// while one shows. Without one, Tab leaves the box as in any field.
+				// while one shows. Without one, or before you could read it, Tab
+				// leaves the box as in any field.
 				const ghostKey = ghostKeyOf(event);
-				if (ghostKey !== null && hasGhost(view)) {
+				if (ghostKey !== null && ghostTakes(view, ghostKey)) {
 					event.preventDefault();
 					if (ghostKey === "hide") latest.current.onHideSuggestion?.();
 					else takeGhost(view, ghostKey === "take");
@@ -396,7 +398,8 @@ export const PromptEditor = (props: PromptEditorProps) => {
 					event.preventDefault();
 					if (event.shiftKey || event.altKey)
 						return splitBlock(view.state, view.dispatch);
-					latest.current.onEnter(withModifier);
+					// Held down, it sends once.
+					if (!event.repeat) latest.current.onEnter(withModifier);
 					return true;
 				}
 				const direction = HISTORY_KEYS[event.key];
@@ -528,14 +531,10 @@ export const PromptEditor = (props: PromptEditorProps) => {
 		);
 	}, [editor, hint, hintText]);
 
-	const { after, text: ghost } = props.suggestion ?? {};
+	const suggestion = props.suggestion ?? null;
 	useEffect(() => {
-		if (editor.isDestroyed) return;
-		setGhost(
-			editor.view,
-			after === undefined || ghost === undefined ? null : { after, text: ghost }
-		);
-	}, [editor, after, ghost]);
+		if (!editor.isDestroyed) setGhost(editor.view, suggestion);
+	}, [editor, suggestion]);
 
 	useImperativeHandle(ref, () => {
 		return {

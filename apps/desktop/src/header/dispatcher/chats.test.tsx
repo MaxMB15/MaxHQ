@@ -18,6 +18,7 @@ import { MAC } from "@maxhq/shared/data/mock-view";
 import { createDispatchFlow } from "@maxhq/shared/dispatch/flow";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import { NOW } from "@maxhq/shared/test/build";
+import { press } from "@/test/keys";
 import { createUiStore } from "@maxhq/shared/ui/store";
 
 import { DispatchBox } from "../dispatcher";
@@ -148,6 +149,7 @@ describe("the dispatcher's chats", () => {
 		const { panel, view } = await listChats();
 		fireEvent.click(rowOf("Flaky Linux tests").getByRole("button", { name: "Rename" }));
 		const field = panel.getByRole("textbox", { name: "Rename chat" });
+		press("C");
 		fireEvent.change(field, { target: { value: "CI flakes" } });
 		fireEvent.keyDown(field, { key: "Enter" });
 		await waitFor(() => expect(titlesIn("This week")).toContain("CI flakes"));

@@ -31,7 +31,7 @@ The phone app shows the same agents as the desktop app, so you can follow and an
 The app opens on Agents, the inbox, with the agents that need you first, then each project. Its header has Usage, Devices, More and Settings. More holds New agent, Pull requests, Scheduled tasks and Select. Pull requests reads Merge requests when every project with a list is on a GitLab, and Pull and merge requests when they're mixed.
 
 - Search agents and conversations, above the agents, finds an agent by name and what was said in every conversation. See below.
-- Tap an agent to read its conversation, answer its prompts and send messages. From there, open Details, Changes, Sub-agents, Ports and processes, or Move to… for another device.
+- Tap an agent to read its conversation, answer its prompts and send messages. From there, open Details, Changes, Sub-agents, Ports and processes, or Move to… for another device. A session you started in a terminal shows its prompts here too, but you answer them in that terminal.
 - The composer takes the same pills as on your computer, `@`, `#` and `$`, and `/` at the start of a message lists the agent's commands. See [Agents and the composer](agents-composer.md).
 - Notes opens a project's notes, to read and write. See [Notes](notes.md).
 - A project's menu has New agent, Notes, New note, Pull requests, Workflows, Scheduled tasks, Skills, Copy to another device…, Hide project and Project settings…. For a project on GitLab, Pull requests reads Merge requests.
@@ -78,7 +78,7 @@ To comment on lines for the agent:
 2. Type what you want and tap Comment. The line gets a tint. Tap it to change the comment.
 3. Tap Add to message at the bottom. The comments go after what you already typed in the agent's composer, each with its file, its line and your words. Nothing is sent until you send the message.
 
-Tap the number of comments at the bottom to read, Edit or Remove them. They stay on the phone, through a restart too, until you add or remove them. One whose lines changed since says so. An agent that runs in a terminal takes no messages from MaxHQ, so it has no Add to message.
+Tap the number of comments at the bottom to read, Edit or Remove them. They stay on the phone, through a restart too, until you add or remove them, and so does one you're still writing. One whose lines changed since says so. An agent that runs in a terminal takes no messages from MaxHQ, so it has no Add to message.
 
 A repository's own git settings can name programs git runs to show changes, and an agent can write those settings. The phone then lists them and waits. Tap Show the changes only if you know them. That needs Let this phone do everything for the device. Without it the button is grayed out, and you can agree in MaxHQ on your computer and see the changes there. A yes counts only in the app you gave it in.
 
@@ -95,7 +95,7 @@ To commit:
 2. Untick the files you want to leave out. The tick at the top takes all of them or none. A file in conflict can't be ticked until you resolve it.
 3. Tap Commit, or Commit and push to push too once the commit worked. The push starts from the phone, so keep MaxHQ open until it says Committed and pushed.
 
-The bar shows the command as it runs, and what it printed if it fails. Your message and ticks stay then. Stop ends it. When the command asks something, such as a passphrase, the phone can't answer it yet: answer in the agent's conversation in MaxHQ on your computer, or stop it.
+The bar shows the command as it runs, and what it printed if it fails. Your message and ticks stay then. When the agent switched to another branch since the phone showed its changes, nothing is committed or pushed, and the bar says so. Stop ends it. When the command asks something, such as a passphrase, the phone can't answer it yet: answer in the agent's conversation in MaxHQ on your computer, or stop it.
 
 Push goes where it does on your computer and never forces. When the remote has commits yours doesn't, it says so instead. A push to a branch others start from, such as main, asks first.
 

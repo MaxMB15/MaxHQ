@@ -94,6 +94,7 @@ export const pushQuestion = (branch: string) => ({
 export const pushStep = (runner: Runner, changes: Changes, { target }: ReadyPush): GitStep => ({
 	kind: "push",
 	command: pushCommand(runner.shell, changes.root, target),
+	branch: target.branch,
 });
 
 /** The commit form as it stands. */

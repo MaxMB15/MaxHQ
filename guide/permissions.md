@@ -56,7 +56,7 @@ A question card shows when an agent asks you to choose. Click an option, or pres
 2. Press 1 to 9 to pick, or click one. Type in Something else for an answer of your own.
 3. Press Return, or click Send answer.
 
-Dismiss closes the card and stops the agent's turn, so use it only when you don't want to answer at all.
+Dismiss closes the card and stops the agent's turn, so use it only when you don't want to answer at all. Esc does the same once you went to the card with ⌘J or a click, or used a key on it. It never drops an answer you typed.
 
 ## Allow a command for good
 <!-- id: permissions/always-allow -->

@@ -54,7 +54,8 @@ const Card = ({
 	return (
 		<section
 			aria-label={title}
-			className="mx-auto flex max-w-[744px] items-center gap-[11px] rounded-[10px] border border-status-busy/45 bg-card py-2.5 pr-3 pl-3.5"
+			data-card={title}
+			className="mx-auto flex w-full max-w-[744px] items-center gap-[11px] rounded-[10px] border border-status-busy/45 bg-card py-2.5 pr-3 pl-3.5"
 		>
 			<span
 				aria-hidden
@@ -71,24 +72,26 @@ const Card = ({
 					</p>
 				) : null}
 			</div>
-			<Button
-				tone="primary"
-				size="md"
-				disabled={busy}
-				aria-label={stopQuestion(agent.title, process).action}
-				onClick={() => act(() => confirmAndStop(services, agent, process))}
-			>
-				{translate("Stop")}
-			</Button>
-			<Button
-				size="md"
-				disabled={busy}
-				onClick={() =>
-					act(() => letProcessRunFor(services.source, agent.id, runaway.process))
-				}
-			>
-				{translate("Let it run")}
-			</Button>
+			<div className="flex shrink-0 items-center gap-2">
+				<Button
+					tone="primary"
+					size="md"
+					disabled={busy}
+					aria-label={stopQuestion(agent.title, process).action}
+					onClick={() => act(() => confirmAndStop(services, agent, process))}
+				>
+					{translate("Stop")}
+				</Button>
+				<Button
+					size="md"
+					disabled={busy}
+					onClick={() =>
+						act(() => letProcessRunFor(services.source, agent.id, runaway.process))
+					}
+				>
+					{translate("Let it run")}
+				</Button>
+			</div>
 		</section>
 	);
 };

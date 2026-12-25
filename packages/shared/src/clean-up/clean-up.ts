@@ -84,7 +84,7 @@ export const groupWords = (
 			return {
 				title: t("Look first"),
 				hint: t(
-					"Something in these isn't finished or can't be told. MaxHQ never removes them."
+					"Something in these isn't finished, or MaxHQ can't tell. It never removes them."
 				),
 			};
 		case "in_use":

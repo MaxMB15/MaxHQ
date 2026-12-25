@@ -140,10 +140,9 @@ impl Core {
             .map_err(|error| failed(format!("Couldn't read the phone's books: {error}")))?;
         let seed = keys::seed(&*store, Key::Ssh).map_err(failed)?;
         let push_public = keys::push_public(&*keys::seed(&*store, Key::Push).map_err(failed)?);
-        let runtime = tokio::runtime::Builder::new_multi_thread()
+        let runtime = maxhq_os::rt::workers()
             .worker_threads(2)
             .thread_name("maxhq-core")
-            .enable_all()
             .build()
             .map_err(|error| failed(format!("Couldn't start the core: {error}")))?;
         let sign_ins = Arc::new(SignIns::new(

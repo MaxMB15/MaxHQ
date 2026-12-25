@@ -11,6 +11,7 @@ import { useStore } from "zustand";
 
 import { openAgent } from "@/app/open-agent";
 import { useServices, useView } from "@/app/services";
+import { focusNowhere } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 import { PRIMARY, SECONDARY } from "@/settings/controls";
 import type { AgentId } from "@maxhq/shared/bindings";
@@ -45,10 +46,13 @@ export const CommentBox = ({
 }) => {
 	const { t } = useI18n();
 	const field = useRef<HTMLTextAreaElement>(null);
+	const fresh = useRef(draft.text === (draft.was?.text ?? ""));
 	// The diff makes the box's place in its own frame, and a field with no
 	// place yet takes no focus.
 	useEffect(() => {
 		const frame = requestAnimationFrame(() => {
+			// One you wrote before a restart comes back while you may be typing elsewhere.
+			if (!fresh.current && !focusNowhere()) return;
 			const input = field.current;
 			input?.focus({ preventScroll: true });
 			input?.setSelectionRange(input.value.length, input.value.length);

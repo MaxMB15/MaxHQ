@@ -9,6 +9,7 @@ import {
 	type AgentId,
 	INBOX_CLEAR_SINCE,
 	type Notice,
+	type NoticePage,
 } from "../bindings";
 import type { ActionResult, DataSource } from "../data/source";
 import { mockNotices } from "../data/mock-notices";
@@ -41,6 +42,9 @@ import {
 	takesClear,
 } from "./inbox";
 import type { NoticeCalls } from "./requests";
+
+/** The rows under Earlier when no agent wants anything. */
+const logged = (notices: readonly Notice[]) => earlierRows(viewOf([]), notices, NOW, []);
 
 const viewOf = (
 	agents: Agent[],
@@ -393,7 +397,7 @@ describe("the notice log", () => {
 		const { log, markSeen, setInbox } = logOver(calls);
 		await log.load();
 		expect(log.store.getState().page?.unread).toBe(4);
-		await log.leave("read", rows).go();
+		await log.leave("read", rows, logged).go();
 		expect(markSeen.mock.calls).toEqual([["done"]]);
 		// Waiting and failed rows clear up to when they began to count.
 		expect(clears(setInbox)).toEqual([
@@ -411,7 +415,7 @@ describe("the notice log", () => {
 		const read = vi.spyOn(calls, "readNotices");
 		const { log, markSeen, setInbox } = logOver(calls);
 		await log.load();
-		const { back } = log.leave("read", rows);
+		const { back } = log.leave("read", rows, logged);
 		const { leaving } = log.store.getState();
 		// What stays: the row its maxd can't clear, and one whose agent asks again.
 		const again = nowRow({ agent: "ask", at: NOW });
@@ -472,19 +476,63 @@ describe("the notice log", () => {
 			refused
 		);
 		await log.load();
-		await log.leave("read", rows).go();
+		await log.leave("read", rows, logged).go();
 		expect(log.store.getState().failed).toBe("maxd on devbox is too old for this.");
 	});
 
 	it("clears every notice and takes every Now row out", async () => {
 		const { log, markSeen, setInbox } = logOver(mockNotices(() => NOW));
 		await log.load();
-		await log.leave("clear", rows).go();
+		await log.leave("clear", rows, logged).go();
 		expect(markSeen.mock.calls).toEqual([["done"]]);
 		expect(setInbox).toHaveBeenCalledTimes(2);
 		expect(log.store.getState().page).toEqual({ notices: [], total: 0, unread: 0 });
 		await log.load();
 		expect(log.store.getState().page?.total).toBe(0);
+	});
+
+	it("clears nothing you haven't seen, and shows what came in during the Undo", async () => {
+		const calls = mockNotices(() => NOW);
+		const { data: before } = (await calls.listNotices(50)) as { data: NoticePage };
+		const late = { ...before.notices[0]!, id: 9_999, at: NOW, read_at: null };
+		let came: Notice[] = [];
+		const clearNotices = vi.fn(calls.clearNotices);
+		const { log } = logOver({
+			...calls,
+			clearNotices,
+			listNotices: async (limit) => ({
+				status: "ok",
+				data: { ...before, notices: [...came, ...before.notices].slice(0, limit) },
+			}),
+		});
+		await log.load();
+		const { go } = log.leave("clear", [], logged);
+		const shown = () => {
+			const { page, leaving } = log.store.getState();
+			return stillEarlier(logged(page!.notices), leaving).map((row) => row.key);
+		};
+		expect(shown()).toEqual([]);
+		came = [late];
+		await log.load();
+		expect(shown()).toEqual([`${late.device}-9999`]);
+
+		await go();
+		expect(clearNotices).not.toHaveBeenCalled();
+		expect(log.store.getState().failed).toMatch(/^Something new came in/);
+		expect(shown()).toContain(`${late.device}-9999`);
+		// One that came in after the next press shows under Now, so nothing goes unseen.
+		came = [];
+		await log.load();
+		const next = log.leave("clear", [], () => []);
+		came = [late];
+		await next.go();
+		expect(clearNotices).toHaveBeenCalledOnce();
+		clearNotices.mockClear();
+		// You've seen it now.
+		await log.load();
+		await log.leave("clear", [], logged).go();
+		expect(clearNotices).toHaveBeenCalledOnce();
+		expect(log.store.getState().page).toEqual({ notices: [], total: 0, unread: 0 });
 	});
 
 	it("loads again and says why when a call fails", async () => {
@@ -497,7 +545,7 @@ describe("the notice log", () => {
 			}),
 		});
 		await log.load();
-		await log.leave("clear", []).go();
+		await log.leave("clear", [], logged).go();
 		expect(log.store.getState().failed).toBe("devbox isn't connected");
 		expect(log.store.getState().page?.total).toBe(27);
 	});

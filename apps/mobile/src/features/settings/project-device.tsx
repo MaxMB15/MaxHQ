@@ -71,6 +71,8 @@ export const ProjectDevice = ({
 	const [edit, setEdit] = useState<ProjectEdit | null>(null);
 	const { busy, note, setNote, run } = useAction();
 	const draft = shownDraft(edit, current, current);
+	// Once the device moved on it's gone, also when the device moves back.
+	if (edit && draft !== edit.draft) setEdit(null);
 	const set = (change: Partial<ProjectDraft>) => {
 		setNote(null);
 		setEdit({ draft: { ...draft, ...change }, from: current });

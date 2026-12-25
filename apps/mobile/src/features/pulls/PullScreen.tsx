@@ -100,22 +100,22 @@ export const PullScreen = ({ navigation, route }: ScreenProps<"Pull">) => {
 			</View>
 			<View style={styles.body}>
 				{tab === "summary" ? (
-					pr.data ? (
-						<PullSummaryTab key={pullId(key)} pr={pr.data} refresh={refresh} />
-					) : (
-						<View style={styles.pad}>
-							{pr.error ? (
-								<Text
-									style={[styles.quiet, styles.error]}
-									accessibilityRole="alert"
-								>
-									{words.readFailed(pr.error)}
-								</Text>
-							) : (
-								<Text style={styles.quiet}>{words.reading()}</Text>
-							)}
-						</View>
-					)
+					<>
+						{/* What was read before stays under it. */}
+						{pr.error ? (
+							<Text
+								style={[styles.pad, styles.quiet, styles.error]}
+								accessibilityRole="alert"
+							>
+								{words.readFailed(pr.error)}
+							</Text>
+						) : null}
+						{pr.data ? (
+							<PullSummaryTab key={pullId(key)} pr={pr.data} refresh={refresh} />
+						) : pr.error ? null : (
+							<Text style={[styles.pad, styles.quiet]}>{words.reading()}</Text>
+						)}
+					</>
 				) : tab === "files" ? (
 					<PullFilesTab device={device} pull={key} page={pull?.url} />
 				) : tab === "checks" ? (

@@ -141,16 +141,14 @@ const PullList = ({
 	const record = view.tables.project.get(project);
 	const gitlab = record ? projectForge(view, record) === "gitlab" : false;
 	const rows = useMemo(() => (list.data ? sortPulls(list.data, sort) : []), [list.data, sort]);
-	if (list.error) {
-		const message = list.error.message;
-		return (
-			<Line error>
-				{gitlab
-					? t("Couldn't read the merge requests. {{message}}", { message })
-					: t("Couldn't read the pull requests. {{message}}", { message })}
-			</Line>
-		);
-	}
+	const message = list.error?.message;
+	const failure =
+		message === undefined
+			? null
+			: gitlab
+				? t("Couldn't read the merge requests. {{message}}", { message })
+				: t("Couldn't read the pull requests. {{message}}", { message });
+	if (failure !== null && rows.length === 0) return <Line error>{failure}</Line>;
 	if (!list.data)
 		return (
 			<Line>{gitlab ? t("Reading the merge requests") : t("Reading the pull requests")}</Line>
@@ -174,6 +172,11 @@ const PullList = ({
 	const listed = { value1: state === "open" ? t("Open") : t("Closed") };
 	return (
 		<div className="@container flex flex-col gap-3">
+			{failure === null ? null : (
+				<p role="alert" className="px-1 text-[12.5px] text-status-error-text">
+					{failure}
+				</p>
+			)}
 			{unknown ? (
 				<UnknownChecksBanner
 					repo={unknown.key.repo}

@@ -5,7 +5,9 @@
 // the page. It follows new output until you scroll up, keeps its place
 // while older pages load above, and finds its place again when a pane is
 // hidden and shown. A finished turn's steps can fold into one line, as the
-// setting says, which opens on a click or a jump to something in it.
+// setting says, which opens on a click or a jump to something in it. Cards
+// can float over the list's ends: what they cover stays free there, and is
+// out of reach for whatever scrolls something into view.
 
 import { useVirtualizer, type VirtualItem } from "@tanstack/react-virtual";
 import { ArrowDown, CircleAlert } from "lucide-react";
@@ -20,6 +22,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { useStore } from "zustand";
 
 import type { AgentId, ItemId, Timestamp } from "@maxhq/shared/bindings";
@@ -37,6 +40,7 @@ import { useVisualPages } from "@/visuals/pages";
 import { visualVersions } from "@maxhq/shared/visuals/versions";
 import { Spinner } from "./icons";
 import { gapAbove, type RowKind } from "@maxhq/shared/agent-view/format";
+import { useCovered, useJumpPlace } from "./conversation-cards";
 import { estimateHeight, ItemBodyView } from "./item-row";
 import { Divider } from "./items/notices";
 import { TurnEnd, TurnSummaryRow } from "./items/turn-end";
@@ -67,6 +71,7 @@ type Top = "more" | "error" | "start" | "none";
 // Where a list was when it unmounted, by the timeline it showed. A
 // timeline closed for good takes its place with it.
 type Snapshot = {
+	/** Without what cards covered at the top, which can differ by the next mount. */
 	readonly offset: number;
 	readonly measurements: VirtualItem[];
 	readonly following: boolean;
@@ -264,7 +269,8 @@ const Status = ({ children, alert = false }: { children: ReactNode; alert?: bool
 	return (
 		<div
 			role={alert ? "alert" : "status"}
-			className="absolute inset-0 grid place-items-center px-7 text-center text-[12.5px] text-muted-foreground"
+			style={useCovered()}
+			className="absolute inset-x-0 grid place-items-center px-7 text-center text-[12.5px] text-muted-foreground"
 		>
 			<div className="flex max-w-[420px] flex-col items-center gap-2">{children}</div>
 		</div>
@@ -316,6 +322,8 @@ const TimelineListView = ({
 	const hasOlder = useStore(store, (s) => s.hasOlder);
 	const loadingOlder = useStore(store, (s) => s.loadingOlder);
 
+	const covered = useCovered();
+	const jumpPlace = useJumpPlace();
 	const [saved] = useState(() => snapshots.get(timeline));
 	const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
 	const [following, setFollowing] = useState(saved?.following ?? true);
@@ -326,7 +334,7 @@ const TimelineListView = ({
 	const lastTop = useRef(0);
 	// How far the list could scroll then, to tell when it got shorter.
 	const lastMax = useRef(0);
-	const latest = useRef({ following, seen });
+	const latest = useRef({ following, seen, covered });
 
 	const ready = status === "ready";
 	const top: Top = hasOlder
@@ -372,13 +380,15 @@ const TimelineListView = ({
 		estimateSize,
 		getItemKey,
 		overscan: 6,
-		paddingStart: PADDING_START,
-		paddingEnd: PADDING_END,
+		paddingStart: PADDING_START + covered.top,
+		paddingEnd: PADDING_END + covered.bottom,
+		scrollPaddingStart: covered.top,
+		scrollPaddingEnd: covered.bottom,
 		anchorTo: "end",
 		// While following, any growth keeps the end in view. Otherwise the rows stay put.
 		followOnAppend: following ? "auto" : false,
 		scrollEndThreshold: following ? Number.POSITIVE_INFINITY : 1,
-		initialOffset: saved?.offset,
+		initialOffset: saved && saved.offset + covered.top,
 		initialMeasurementsCache: saved?.measurements,
 		initialRect: { width: 800, height: 600 },
 		directDomUpdates: true,
@@ -398,16 +408,18 @@ const TimelineListView = ({
 	}
 
 	useEffect(() => {
-		latest.current = { following, seen };
+		latest.current = { following, seen, covered };
 	});
 
 	// Keep the place for the next mount on this timeline.
 	useEffect(
 		() => () => {
+			const { following, seen, covered } = latest.current;
 			snapshots.set(timeline, {
-				offset: virtualizer.scrollOffset ?? 0,
+				offset: (virtualizer.scrollOffset ?? 0) - covered.top,
 				measurements: virtualizer.takeSnapshot(),
-				...latest.current,
+				following,
+				seen,
 			});
 		},
 		[timeline, virtualizer]
@@ -415,11 +427,12 @@ const TimelineListView = ({
 
 	// Also once the scroller mounts: a timeline that was already loaded is ready
 	// on the first render, before there is anything to scroll. And once a turn
-	// folds, which takes rows from above the end.
+	// folds, which takes rows from above the end, or the cards over the list
+	// change, which changes how much room it keeps for them.
 	const foldCount = folded.folds.size;
 	useLayoutEffect(() => {
 		if (scroller && ready && following) virtualizer.scrollToEnd();
-	}, [scroller, ready, following, foldCount, virtualizer]);
+	}, [scroller, ready, following, foldCount, covered, virtualizer]);
 
 	// A turn that ends while you read further up folds once you're back.
 	useEffect(() => {
@@ -432,6 +445,16 @@ const TimelineListView = ({
 			folding.watchUse(() => up);
 		};
 	}, [folding]);
+
+	// Cards that come or go at the top move every row, so the scroll goes along and
+	// what you read stays put. At the very top the rows move out from under them.
+	const coveredTop = useRef(covered.top);
+	useLayoutEffect(() => {
+		if (!scroller) return;
+		const by = covered.top - coveredTop.current;
+		coveredTop.current = covered.top;
+		if (by !== 0 && !following && scroller.scrollTop > 0) virtualizer.scrollBy(by);
+	}, [covered.top, scroller, following, virtualizer]);
 
 	const loadIfNearTop = useCallback(() => {
 		const s = store.getState();
@@ -571,7 +594,7 @@ const TimelineListView = ({
 			const ask = takeRequest(agent);
 			if (!ask) return;
 			stop?.();
-			stop = goToRequest(target, ask.attention);
+			stop = goToRequest(target, ask);
 		};
 		const unwatch = watchRequests(agent, go);
 		go();
@@ -675,6 +698,35 @@ const TimelineListView = ({
 	const fresh = following ? 0 : countAfter(shown, store.getState().items, seen);
 	const items = virtualizer.getVirtualItems();
 
+	// With the cards at the bottom while some float there, which leave a narrow
+	// pane room for the arrow alone.
+	const pill =
+		!following && ready ? (
+			<div
+				className={cn(
+					"pointer-events-auto inline-flex h-7 items-center rounded-full border border-input bg-popover text-[12px] whitespace-nowrap text-foreground shadow-md",
+					!jumpPlace && "absolute bottom-3 left-1/2 -translate-x-1/2",
+					stepsShown && "pl-0.5 @max-[520px]:pl-0"
+				)}
+			>
+				{stepsShown ? (
+					<span className="contents @max-[520px]:hidden">
+						<PillSteps steps={prompts} />
+					</span>
+				) : null}
+				<button
+					type="button"
+					onClick={jumpToLatest}
+					className="inline-flex h-full cursor-pointer items-center gap-1.5 rounded-full px-3 hover:bg-accent @max-[520px]:px-[7px]"
+				>
+					<ArrowDown size={13} strokeWidth={1.9} aria-hidden />
+					<span className="@max-[520px]:sr-only">
+						{fresh > 0 ? plural(fresh, "new item") : translate("Jump to latest")}
+					</span>
+				</button>
+			</div>
+		) : null;
+
 	return (
 		<div className="relative min-h-0 flex-1">
 			<div
@@ -695,6 +747,7 @@ const TimelineListView = ({
 					// The scroller itself, not a row, means its scroll bar.
 					if (event.target === event.currentTarget) holding.current = true;
 				}}
+				style={{ scrollPaddingTop: covered.top, scrollPaddingBottom: covered.bottom }}
 				className="absolute inset-0 overflow-x-hidden overflow-y-auto outline-none [overflow-anchor:none]"
 			>
 				{ready ? (
@@ -768,24 +821,7 @@ const TimelineListView = ({
 				</Status>
 			) : null}
 			{stepsShown ? <PromptRail steps={prompts} /> : null}
-			{!following && ready ? (
-				<div
-					className={cn(
-						"absolute bottom-3 left-1/2 inline-flex h-7 -translate-x-1/2 items-center rounded-full border border-input bg-popover text-[12px] whitespace-nowrap text-foreground shadow-md",
-						stepsShown && "pl-0.5"
-					)}
-				>
-					{stepsShown ? <PillSteps steps={prompts} /> : null}
-					<button
-						type="button"
-						onClick={jumpToLatest}
-						className="inline-flex h-full cursor-pointer items-center gap-1.5 rounded-full px-3 hover:bg-accent"
-					>
-						<ArrowDown size={13} strokeWidth={1.9} aria-hidden />
-						{fresh > 0 ? plural(fresh, "new item") : translate("Jump to latest")}
-					</button>
-				</div>
-			) : null}
+			{pill && jumpPlace ? createPortal(pill, jumpPlace) : pill}
 		</div>
 	);
 };

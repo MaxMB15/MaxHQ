@@ -35,9 +35,9 @@ CI runs on every pull request and on every push to `main` or `dev`. Its first jo
 
 - `ai-files` runs the same checks as steps 1 and 2 of the hook.
 - `rust` runs `cargo fmt --check`, and clippy with warnings as errors, on Ubuntu.
-- `rust-linux` and `rust-macos` run `cargo test --workspace --locked`.
+- `rust-linux` and `rust-macos` run `cargo test --workspace --locked`. When the desktop app changes, `rust-macos` also starts it, as `pnpm dev` runs it, and fails if it quits within a minute.
 - `rust-windows` runs the workspace tests on Windows, all but the phone core, and `rust-windows-lint` runs clippy there.
-- `desktop-linux` packs the Linux app as a release does, as an AppImage, a `.deb` and an `.rpm`, on Ubuntu 22.04.
+- `desktop-linux` packs the Linux app as a release does, as an AppImage, a `.deb` and an `.rpm`, on Ubuntu 22.04. It installs the `.deb`, starts the app and fails if it quits within a minute.
 - `desktop-windows` packs the Windows app as a release does, installs it, starts it and fails if it quits within a minute.
 - `android` builds the phone's Rust core for both Android ABIs and the debug APK, and runs the app's JVM tests.
 - `frontend` runs `pnpm typecheck`, `pnpm lint`, `pnpm format:check` and the phone, shared, site and script tests, and `desktop-tests` the desktop app's, in three parts. `pnpm lint` first checks that every English string has a translation in each of the other four languages, with the same placeholders, and that the guide covers every entry of its map (`pnpm check:guide`).

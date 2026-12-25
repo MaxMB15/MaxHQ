@@ -1,0 +1,80 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 Max Boksem */
+
+/* Cards that float over the conversation look like the app's popups, and as
+   those do, they hide what's behind them. In strips they keep the look
+   their own classes give them. */
+
+[data-cards="floating"] [data-card] {
+	pointer-events: auto;
+	background-color: var(--popover);
+	box-shadow: var(--lift-shadow);
+}
+
+@media (prefers-contrast: more) {
+	[data-cards="floating"] [data-card] {
+		border-color: var(--muted-foreground);
+	}
+}
+
+/* A line of text in a strip needs a box of its own once text runs behind it. */
+[data-cards="floating"] [data-card].card-line {
+	padding: 7px 10px 7px 12px;
+	border: 1px solid var(--input);
+	border-radius: 10px;
+}
+
+/* A card is a row: an icon, its words and its buttons. A port prompt has the
+   row in it. The buttons go under the words rather than squeeze them into a
+   column, however long a language makes them, and in a narrow pane they
+   always do, and the icon goes. */
+[data-end] {
+	container-type: inline-size;
+}
+
+:is([data-card], [data-card] > section):has(> [aria-hidden] + div) {
+	flex-wrap: wrap;
+	row-gap: 8px;
+}
+
+:is([data-card], [data-card] > section) > [aria-hidden] + div {
+	flex-basis: 240px;
+	overflow-wrap: anywhere;
+}
+
+@container (max-width: 520px) {
+	:is([data-card], [data-card] > section) > [aria-hidden]:has(+ div) {
+		display: none;
+	}
+
+	:is([data-card], [data-card] > section) > [aria-hidden] + div {
+		flex-basis: 100%;
+	}
+
+	/* The project and the port are the point of the prompt. */
+	[data-card] > section > div > p:first-child {
+		display: -webkit-box;
+		white-space: normal;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+	}
+}
+
+/* Text ends softly where the pane does, rather than as slices of letters
+   in the gap beside a card. */
+[data-cards="floating"] > [data-end]::before {
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	content: "";
+	background: linear-gradient(to top, var(--background), transparent 24px);
+}
+
+[data-cards="floating"] > [data-end="top"]::before {
+	background: linear-gradient(to bottom, var(--background), transparent 24px);
+}
+
+/* While you pick text, the cards let the pointer through to it. */
+[data-cards="floating"][data-picking] [data-card] {
+	pointer-events: none;
+}

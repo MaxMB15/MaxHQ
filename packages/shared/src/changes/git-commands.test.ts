@@ -22,6 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ChangedFile } from "../bindings";
 import {
+	BRANCH_MOVED,
 	type CommandShell,
 	commitCommand,
 	pushCommand,
@@ -86,10 +87,11 @@ const commit = (
 	files: ChangedFile[],
 	picked: readonly string[],
 	message = "A message",
-	shell: CommandShell = "sh"
+	shell: CommandShell = "sh",
+	branch: string | null = "main"
 ): string => {
 	const made = commitCommand(shell, {
-		changes: { root, files, files_total: files.length },
+		changes: { root, branch, files, files_total: files.length },
 		picked: new Set(picked),
 		message,
 	});
@@ -252,7 +254,7 @@ describe("a commit of everything", () => {
 	it("makes a repository's first commit", () => {
 		root = join(temp, "fresh");
 		mkdirSync(root);
-		git("init", "-q");
+		git("init", "-q", "-b", "main");
 		write("a", "a\n");
 		write("b", "b\n");
 		const files = ["a", "b"].map((name) => file(name, { status: "added", untracked: true }));
@@ -272,7 +274,7 @@ describe("a commit of everything", () => {
 		const all = files.map(({ path }) => path);
 		expect(commit(files, all)).toMatch(/ add -A && git .* commit -m 'A message' \S+$/);
 		const part = {
-			changes: { root, files, files_total: files.length },
+			changes: { root, branch: "main", files, files_total: files.length },
 			picked: new Set(all.slice(1)),
 			message: "Part",
 		};
@@ -281,7 +283,7 @@ describe("a commit of everything", () => {
 
 	it("takes the files past the end of a list that's cut short", () => {
 		const made = commitCommand("sh", {
-			changes: { root, files: [file("edited")], files_total: 2_500 },
+			changes: { root, branch: "main", files: [file("edited")], files_total: 2_500 },
 			picked: new Set(["edited"]),
 			message: "All of it",
 		});
@@ -291,6 +293,65 @@ describe("a commit of everything", () => {
 	it("is never made with nothing picked, which would commit what's staged", () => {
 		expect(() => commit([file("edited")], [])).toThrow();
 		expect(() => commit([file("edited", { conflict: true })], ["edited"])).toThrow();
+	});
+});
+
+describe("a commit once another branch is checked out", () => {
+	const files = () => [file("edited"), file("kept")];
+	const tip = () => git("rev-parse", "HEAD").trim();
+
+	it.each(SHELLS)("stops before it takes anything, through %s", (shell) => {
+		write("edited", "x\n");
+		const before = tip();
+		git("switch", "-qc", "fix/new");
+		for (const picked of [["edited"], ["edited", "kept"]])
+			expect(run(commit(files(), picked), shell).code).toBe(BRANCH_MOVED);
+		expect(tip()).toBe(before);
+		expect(status()).toEqual([" M edited"]);
+		git("switch", "-q", "main");
+		expect(run(commit(files(), ["edited"]), shell)).toMatchObject({ code: 0 });
+	});
+
+	it("stops when the branch got another name, or none is checked out", () => {
+		write("edited", "x\n");
+		git("branch", "-m", "main", "renamed");
+		expect(run(commit(files(), ["edited"])).code).toBe(BRANCH_MOVED);
+		git("switch", "-q", "--detach");
+		expect(run(commit(files(), ["edited"])).code).toBe(BRANCH_MOVED);
+		expect(status()).toEqual([" M edited"]);
+	});
+
+	it.each(SHELLS)("goes on no branch when there was none, through %s", (shell) => {
+		write("edited", "x\n");
+		const loose = commit(files(), ["edited"], "Loose", "sh", null);
+		expect(run(loose, shell).code).toBe(BRANCH_MOVED);
+		expect(status()).toEqual([" M edited"]);
+		git("switch", "-q", "--detach");
+		expect(run(loose, shell)).toMatchObject({ code: 0 });
+		expect(git("log", "-1", "--format=%s").trim()).toBe("Loose");
+	});
+
+	it("knows a branch whatever its name holds, and one a tag shares its name with", () => {
+		for (const name of ["it's-ünïcode/$x", "+plus", "tagged"]) {
+			git("switch", "-qc", name);
+			if (name === "tagged") git("tag", name);
+			write("edited", `${name}\n`);
+			// What maxd reads as the branch's name.
+			const branch = git("symbolic-ref", "--quiet", "--short", "HEAD").trim();
+			const made = commit(files(), ["edited"], "x", "sh", branch);
+			expect(run(made)).toMatchObject({ code: 0 });
+		}
+	});
+
+	it.skipIf(!PWSH)("stops in PowerShell too", () => {
+		write("edited", "x\n");
+		const loose = commit(files(), ["edited"], "x", "powershell", null);
+		const named = commit(files(), ["edited"], "x", "powershell", "fix/ünï");
+		expect(run(loose, "pwsh").code).toBe(BRANCH_MOVED);
+		expect(run(named, "pwsh").code).toBe(BRANCH_MOVED);
+		expect(status()).toEqual([" M edited"]);
+		git("switch", "-qc", "fix/ünï");
+		expect(run(named, "pwsh")).toMatchObject({ code: 0 });
 	});
 });
 
@@ -356,7 +417,12 @@ describe("on Windows", () => {
 
 	it("gives Git Bash a folder with slashes", () => {
 		const made = commitCommand("git_bash", {
-			changes: { root: "C:\\code\\my app", files: [file("a")], files_total: 1 },
+			changes: {
+				root: "C:\\code\\my app",
+				branch: "main",
+				files: [file("a")],
+				files_total: 1,
+			},
 			picked: new Set(["a"]),
 			message: "x",
 		});
@@ -419,10 +485,17 @@ describe("a push", () => {
 		expect(tipOf("fix/login")).toBe(theirs);
 	});
 
+	it("stops once another branch is checked out", () => {
+		git("switch", "-qc", "fix/new");
+		const target = { remote: "origin", branch: "fix/login", to: "fix/login", follow: true };
+		expect(push(target).code).toBe(BRANCH_MOVED);
+		expect(tipOf("fix/login")).toBe("");
+	});
+
 	it("never forces, even for a branch whose name starts with a plus", () => {
 		expect(
 			pushCommand("sh", "/r", { remote: "origin", branch: "+x", to: "+x", follow: false })
-		).toBe("git -C /r push origin refs/heads/+x:refs/heads/+x");
+		).toMatch(/; git -C \/r push origin refs\/heads\/\+x:refs\/heads\/\+x$/);
 		expect(existsSync(bare)).toBe(true);
 		expect(readFileSync(join(bare, "HEAD"), "utf8")).toContain("refs/heads/");
 	});

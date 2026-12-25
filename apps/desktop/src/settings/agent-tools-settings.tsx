@@ -24,8 +24,10 @@ import {
 } from "@/agent-tools/queries";
 import { MovesAllowed, useMovesAllowed } from "@/agent-tools/moves-allowed";
 import { LimitFields, ScopeFields } from "@/agent-tools/scope-fields";
+import { commandReturnHint } from "@/changes/keys";
 import { CopyButton } from "@/components/copy-button";
 import { CopyIcon } from "@/components/copy-field";
+import { carefulKeys } from "@/lib/careful-form";
 import { cn } from "@/lib/utils";
 import { Picker } from "@/new-agent/picker";
 import { useAction } from "@maxhq/shared/lib/use-action";
@@ -222,6 +224,7 @@ const MintForm = ({ defaults }: { defaults: AgentDefaults }) => {
 				e.preventDefault();
 				void mint();
 			}}
+			onKeyDown={carefulKeys}
 		>
 			<div className="flex flex-wrap items-end gap-3">
 				<label className="flex min-w-[180px] flex-1 flex-col gap-1.5">
@@ -255,7 +258,12 @@ const MintForm = ({ defaults }: { defaults: AgentDefaults }) => {
 			/>
 			<div className="flex items-center justify-end gap-2.5">
 				<StatusNote note={note} className="min-w-0 break-all" />
-				<button type="submit" className={PRIMARY} disabled={busy}>
+				<button
+					type="submit"
+					className={PRIMARY}
+					title={commandReturnHint()}
+					disabled={busy}
+				>
 					{translate("Make key")}
 				</button>
 			</div>

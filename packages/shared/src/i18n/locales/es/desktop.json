@@ -560,7 +560,7 @@
 	"Show more": "Mostrar más",
 	"The screen stays on. Click to let it dim and sleep as your settings say": "La pantalla sigue encendida. Haz clic para que se atenúe y entre en reposo según tus ajustes",
 	"Unarchive": "Desarchivar",
-	"Up to date": "Actualizado",
+	"Up to date": "Al día",
 	"Update to version {{version}}": "Actualizar a la versión {{version}}",
 	"Updates come with release builds. This copy was built from source.": "Las actualizaciones llegan con las versiones publicadas. Esta copia se compiló desde el código fuente.",
 	"Waiting for your answer about which device this is": "Esperando tu respuesta sobre qué dispositivo es este",
@@ -1801,9 +1801,9 @@
 	"Make the interface smaller": "Reducir la interfaz",
 	"Put the interface back to its usual size": "Devolver la interfaz a su tamaño habitual",
 	"Go to the header, the sidebar or the main area, or back with Shift": "Ir a la cabecera, la barra lateral o el área principal, o volver con Mayús",
-	"Go round the agents you opened last while you hold it, or back with Shift": "Recorrer los últimos agentes abiertos mientras la mantienes, o volver con Mayús",
+	"Go through the agents you opened last while you hold it, or back with Shift": "Recorrer los últimos agentes abiertos mientras la mantienes, o volver con Mayús",
 	"Any file in its folder, by name.": "Cualquier archivo de su carpeta, por su nombre.",
-	"Commit its changes": "Confirmar sus cambios",
+	"Commit its changes": "Hacer commit de sus cambios",
 	"Pick the files and write the message.": "Elige los archivos y escribe el mensaje.",
 	"Push its branch and write the title and text.": "Sube su rama y escribe el título y el texto.",
 	"Diff": "Diff",
@@ -1829,5 +1829,9 @@
 	"Couldn't copy it.": "No se pudo copiar.",
 	"Suggest a reply here when an agent asks something? The model is part of macOS: no download, and nothing leaves this Mac.": "¿Sugerir aquí una respuesta cuando un agente pregunte algo? El modelo es parte de macOS: sin descargas, y nada sale de este Mac.",
 	"Turn on": "Activar",
-	"Suggested reply: {{text}}. Press Tab to use it.": "Respuesta sugerida: {{text}}. Pulsa Tab para usarla."
+	"Suggested reply: {{text}}. Press Tab to use it.": "Respuesta sugerida: {{text}}. Pulsa Tab para usarla.",
+	"{{countText}} runs waiting for your review_many": "{{countText}} ejecuciones que esperan tu revisión",
+	"Goes out under your name on {{forge}}, with {{countText}} comments on lines._many": "Sale con tu nombre en {{forge}}, con {{countText}} comentarios en líneas.",
+	"{{countText}} comments on lines_many": "{{countText}} comentarios en líneas",
+	"{{countText}} comments are on an earlier version and stay here._many": "{{countText}} comentarios son de una versión anterior y se quedan aquí."
 }

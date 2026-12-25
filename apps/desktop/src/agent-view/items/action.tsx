@@ -10,8 +10,8 @@
 // a note, Can't do this takes a reason, Later puts it off, and Dismiss
 // closes a required one without an answer. An optional one has Use the
 // fallback now and Wait for me instead. With the card focused, Enter is
-// Done and Esc is what the hint under the buttons says. Once it has ended,
-// the card folds to one line.
+// Done, and Esc is what the hint under the buttons says once you went to the
+// card or used it. Once it has ended, the card folds to one line.
 
 import { Menu } from "@base-ui/react/menu";
 import {
@@ -159,7 +159,8 @@ const WordsField = ({
 }) => {
 	useI18n();
 	const id = useId();
-	const ready = !needed || value.trim().length > 0;
+	const typed = value.trim().length > 0;
+	const ready = !needed || typed;
 	return (
 		<div className="flex flex-col gap-1.5">
 			<label htmlFor={id} className="text-[11.5px] font-medium text-prompt-action-text">
@@ -182,13 +183,14 @@ const WordsField = ({
 					} else if (event.key === "Enter" && !event.shiftKey) {
 						event.preventDefault();
 						event.stopPropagation();
-						if (ready && !busy) onSend();
+						// Return right after the one that opened this sends nothing.
+						if (typed && !busy) onSend();
 					}
 				}}
 				className="min-h-[52px] resize-y rounded-md border border-input bg-background/40 px-2 py-1.5 text-[12.5px] text-foreground outline-none select-text placeholder:text-subtle-foreground focus:border-ring"
 			/>
 			<div className="flex items-center gap-2">
-				<PrimaryButton onClick={onSend} disabled={!ready || busy} busy={busy}>
+				<PrimaryButton onClick={onSend} disabled={!ready || busy} busy={busy} hint={typed}>
 					{send}
 				</PrimaryButton>
 				<SecondaryButton onClick={onBack} disabled={busy} keys="Escape">

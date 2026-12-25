@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { clearKept } from "@maxhq/shared/agent-view/kept";
 import {
@@ -26,6 +26,7 @@ import {
 	textIn,
 	type,
 } from "./testing";
+import { READ_MS } from "./ghost";
 import { TYPING_KEY } from "./typing-prefs";
 
 beforeAll(installBrowserFakes);
@@ -68,6 +69,9 @@ const open = async ({
 	return { ...composer, textbox, run, model };
 };
 
+/** Lets the time pass that you'd need to read a suggestion. Only the clock is a fake. */
+const read = (ms = READ_MS) => vi.setSystemTime(Date.now() + ms);
+
 const ghost = (textbox: HTMLElement) =>
 	textbox.querySelector(".composer-suggestion")?.firstChild?.textContent ?? null;
 
@@ -75,7 +79,9 @@ const ghost = (textbox: HTMLElement) =>
 const press = (textbox: HTMLElement, key: string) => fireEvent.keyDown(textbox, { key });
 
 describe("a suggested reply in the composer", () => {
+	beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"] }));
 	afterEach(() => {
+		vi.useRealTimers();
 		forgetSuggestions();
 		clearKept();
 		localStorage.clear();
@@ -87,14 +93,37 @@ describe("a suggested reply in the composer", () => {
 		expect(textIn(textbox)).toBe("");
 		expect(screen.getByText(`Suggested reply: ${ANSWER}. Press Tab to use it.`)).toBeTruthy();
 
+		read();
 		expect(press(textbox, "Tab")).toBe(false);
 		expect(textIn(textbox)).toBe(ANSWER);
 		expect(ghost(textbox)).toBeNull();
 		expect(source.sendInput).not.toHaveBeenCalled();
 	});
 
+	it("isn't taken by a Tab that was on its way as it appeared", async () => {
+		const { textbox } = await open();
+		read(READ_MS - 1);
+		// The box leaves the key alone, so it moves the focus on.
+		expect(press(textbox, "Tab")).toBe(true);
+		expect(press(textbox, "ArrowRight")).toBe(true);
+		expect(textIn(textbox)).toBe("");
+		read(1);
+		expect(press(textbox, "Tab")).toBe(false);
+		expect(textIn(textbox)).toBe(ANSWER);
+	});
+
+	it("doesn't start that wait again as you type along", async () => {
+		const { textbox } = await open();
+		read();
+		await type(textbox, "yes, ");
+		await waitFor(() => expect(ghost(textbox)).toBe("push the work to the dev branch"));
+		expect(press(textbox, "Tab")).toBe(false);
+		expect(textIn(textbox)).toBe(ANSWER);
+	});
+
 	it("takes a word at a time with the right arrow", async () => {
 		const { textbox } = await open();
+		read();
 		press(textbox, "ArrowRight");
 		expect(textIn(textbox)).toBe("yes,");
 		press(textbox, "ArrowRight");
@@ -107,7 +136,7 @@ describe("a suggested reply in the composer", () => {
 		await type(textbox, "Yes, pu");
 		await waitFor(() => expect(ghost(textbox)).toBe("sh the work to the dev branch"));
 		expect(
-			screen.getByText(/^Suggested reply: Yes, push the work to the dev branch\./)
+			screen.getByText(/^Suggested reply: yes, push the work to the dev branch\./)
 		).toBeTruthy();
 		await type(textbox, "t it off");
 		expect(ghost(textbox)).toBeNull();

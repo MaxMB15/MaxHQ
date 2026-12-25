@@ -110,7 +110,7 @@ export const usageFailureNote = (account: Account, now: Timestamp): string | und
 	const failure = account.usage_failure;
 	const usage = account.usage;
 	if (!usage && !failure && account.vendor === "cursor") {
-		return t("Turn on Cursor usage in Settings, Accounts to see this month here.");
+		return t("Turn on Cursor usage in Settings, under Accounts, to see this month here.");
 	}
 	// Nothing checks an ACP agent's usage, so it never comes.
 	if (!usage && !failure && account.vendor === "acp") return t("Doesn't report usage.");

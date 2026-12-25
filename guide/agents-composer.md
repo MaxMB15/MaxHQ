@@ -20,7 +20,7 @@ Press ⌘N, or click **New agent** at the foot of the sidebar or in a project's 
 4. Give it a **Title** and a **First message** if you like. Without a title, the CLI or the first message names it.
 5. Click **Start agent**, or press ⌘Enter in any field.
 
-What you leave alone starts as you picked it the last time in that project, or on that device for a project you haven't started one in. A mode comes back only in the workspace you picked it for. Closing the form keeps what you typed for the next time you open it, until you click **Clear** or quit MaxHQ.
+What you leave alone starts as you picked it the last time in that project, or on that device for a project you haven't started one in. A mode comes back only in the workspace you picked it for. Closing the form keeps what you typed for the next time you open it, until you click **Clear** or quit MaxHQ. You can also close it while the agent starts, and the agent then shows in the sidebar once it's up. If it doesn't start, the sidebar says why, and the form has what you typed again.
 
 When you leave the place open, MaxHQ picks the device with the most free CPU and memory. A device's **New agents you don't place** setting, under **Placement** in its **New agents** card, can make it preferred.
 
@@ -229,6 +229,8 @@ When an agent wants to run a command or make an edit its mode doesn't allow, it 
 1. Read what it wants to do.
 2. Click one of the options the CLI offers. With the card in focus, 1 to 9 pick one and Enter sends the one marked ⏎, which is the main one until you pick another.
 
+A key you didn't mean for a card never answers it. One you go to with ⌘J, a click or Tab takes your keys at once. One that shows up or gets the focus by itself leaves them alone for half a second, and never takes the focus while you type. A key you hold counts once, and text you type on a card goes to the composer. After you answer, the next card that waits has your keys, or else the composer.
+
 To turn it down and say why, type in **Reason for denying** (or **Reason for declining**), next to the button that refuses, then press Enter or click that button. Enter in an empty field does nothing. Claude Code reads the reason and the turn continues. Codex gets it as your next message.
 
 The card then reads **Request allowed** or **Request turned down**. For a session started in a terminal, answer in the terminal; MaxHQ can't answer a session it doesn't hold.
@@ -302,9 +304,9 @@ Sometimes an agent needs you to do something outside the chat: plug a phone into
 - **Done** tells the agent. **Add a note** opens a box for anything it should know, and Enter sends both. When the card asks for a value, type it first: an address, a URL, a path, a number or plain text is checked as you type, and the button reads **Send**.
 - **Can't do this** asks why, then tells the agent, and it finds another way.
 - **Later** puts the action off by 15 minutes, 1 hour, 3 hours or until tomorrow at 9:00. It leaves the badge and ⌘J, folds under **Later** in **Needs you**, and comes back with one reminder. **Bring it back** on the card ends it early.
-- **Dismiss**, or Esc with the card focused, closes a required action without an answer. The agent hears with your next message.
+- **Dismiss**, or Esc once you went to the card or used it, closes a required action without an answer. The agent hears with your next message.
 
-With the card focused, Enter is Done. An action on another machine names it, such as "On build-box", and one a sub-agent asked says which. After a reminder the card says when it reminded you and when the next one comes.
+With the card focused, Enter is Done. In a note, it sends once there's something in it. An action on another machine names it, such as "On build-box", and one a sub-agent asked says which. After a reminder the card says when it reminded you and when the next one comes.
 
 In **Needs you**, actions come after the questions, one row per agent with its age, such as "To do · 12m", or "2 to do" when it asked for two. A new action's row pulses for its first 30 minutes, then stays still. An optional action's row shows the time left. The agent's own row gets a **To do** chip, on your computer and your phone, even while it works on, and the badge counts it until you put the action off.
 
@@ -314,7 +316,7 @@ Once an action ends, its card folds to one line, such as "Done: Plug your iPhone
 
 Most actions are required: the agent ends its turn and waits, which costs nothing, and MaxHQ wakes it when you act. If you type a value within a minute of the ask, it lands in the same turn. A required action reminds you after 30 minutes and after 4 hours. If nobody does it within 3 days, it closes quietly, and the agent hears with your next message.
 
-An optional action names what the agent does without it, such as "use the emulator", and when. The card counts down with a thin bar. **Use the fallback now**, or Esc, sends the agent ahead, and **Wait for me** makes it required. When the time runs out, MaxHQ wakes the agent to take its fallback, and **Done anyway** on the folded card still reaches it for a day after.
+An optional action names what the agent does without it, such as "use the emulator", and when. The card counts down with a thin bar. **Use the fallback now**, or Esc once you went to the card or used it, sends the agent ahead, and **Wait for me** makes it required. When the time runs out, MaxHQ wakes the agent to take its fallback, and **Done anyway** on the folded card still reaches it for a day after.
 
 When MaxHQ can see the result itself, such as an iPhone or an Android phone on USB, a test host that's ready, a port that answers or a file that exists, it looks every few seconds and finishes the action for you. A password or key you type never goes into the chat: MaxHQ writes it to a file only your user can read, tells the agent where it is, and deletes it when the agent stops or after 24 hours.
 
@@ -592,7 +594,7 @@ To comment on lines for the agent:
 2. Type what you want and click **Comment**, or press ⌘⏎. Esc drops it.
 3. When you have them all, click **Add to message**. They go in the agent's message as one pill that holds each comment with its file, its lines and your words. Click the pill to read them, and **Edit as text** to change them there. Nothing is sent until you send the message.
 
-Comments wait in the pane, through a restart too, until you add or remove them. One whose lines changed in the meantime says so. An agent that runs in a terminal takes no messages from MaxHQ, so there's no **Add to message** for it.
+Comments wait in the pane, through a restart too, until you add or remove them, and so does one you're still writing. One whose lines changed in the meantime says so. An agent that runs in a terminal takes no messages from MaxHQ, so there's no **Add to message** for it.
 
 A repository's own git settings can name programs git runs to show changes, and an agent can write those settings. The pane then lists them and waits. Click **Show the changes** only if you know them. MaxHQ asks again when one of them changes. In a container it doesn't ask.
 
@@ -608,11 +610,11 @@ Click **Commit** at the top of an agent's **Changes** pane to commit its work yo
 2. Untick the files you want to leave out. They stay as they are. A file in conflict can't be ticked until you resolve it.
 3. Click **Commit**, or press ⌘⏎. **Commit and push** pushes too, once the commit worked.
 
-A commit takes each ticked file as it is on disk, whatever is staged. The command runs in a shell of its own in the agent's conversation, kept from the agent, and the pane shows it as it runs: what the repository's hooks print, and any question, such as a passphrase. If it fails, your message and ticks stay.
+A commit takes each ticked file as it is on disk, whatever is staged. The command runs in a shell of its own in the agent's conversation, kept from the agent, and the pane shows it as it runs: what the repository's hooks print, and any question, such as a passphrase. If it fails, your message and ticks stay. When the agent switched to another branch since the pane showed its changes, nothing is committed or pushed, and the pane says so.
 
 **Push** shows when the branch has commits to send. It goes to the remote branch yours follows. A branch that follows none, or follows the one it was made from, gets its own name on the remote. MaxHQ never force pushes. When the remote has commits yours doesn't, it says so instead. A push to a branch others start from, such as main, asks first.
 
-**Open PR** shows once the branch has commits of its own, or **Open MR** on GitLab. Pick the branch it goes into, check the title and the description, tick **Draft** if it isn't ready, and click **Open PR**. The pane shows what the branch adds to the one you picked. With commits still to push the button reads **Push and open PR** and does both. It opens under your name, through the sign-in that merges and approves for you. Without one, the button takes you to the sign-in, and nothing is pushed. The agent is linked to it, and its chip takes the button's place.
+**Open PR** shows once the branch has commits of its own, or **Open MR** on GitLab. Pick the branch it goes into, check the title and the description, tick **Draft** if it isn't ready, and click **Open PR** or press ⌘⏎. Return in the title goes on to the description. The pane shows what the branch adds to the one you picked. With commits still to push the button reads **Push and open PR** and does both. It opens under your name, through the sign-in that merges and approves for you. Without one, the button takes you to the sign-in, and nothing is pushed. The agent is linked to it, and its chip takes the button's place.
 
 Esc closes either form and keeps what you wrote.
 

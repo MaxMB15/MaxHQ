@@ -17,6 +17,7 @@ import { openAgent } from "@/app/open-agent";
 import { type Services, useServices, useView } from "@/app/services";
 import { requestConfirm } from "@/components/confirm";
 import { Checkbox } from "@/components/ui/checkbox";
+import { carefulKeys } from "@/lib/careful-form";
 import { useFocusHandOff } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 import { PullButton } from "@/pulls/chip";
@@ -195,7 +196,7 @@ const CommitForm = ({
 		if (!event.metaKey && !event.ctrlKey) return;
 		event.preventDefault();
 		event.stopPropagation();
-		void commit(false);
+		if (!event.repeat) void commit(false);
 	};
 	return (
 		<>
@@ -267,7 +268,7 @@ const CommitForm = ({
 	);
 };
 
-/** The pull request's form. It goes out under your name, so only its own button opens it. */
+/** The pull request's form. It goes out under your name, so only its own button or ⌘Return opens it. */
 const PullForm = ({
 	agent,
 	changes,
@@ -311,6 +312,7 @@ const PullForm = ({
 				event.preventDefault();
 				open();
 			}}
+			onKeyDown={carefulKeys}
 		>
 			<div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted-foreground">
 				<span className="max-w-full min-w-0 truncate font-mono text-foreground">
@@ -375,6 +377,7 @@ const PullForm = ({
 					<button
 						type="submit"
 						className={cn(PRIMARY, SMALL, "ml-auto")}
+						title={commandReturnHint()}
 						disabled={!ready}
 					>
 						{pushes

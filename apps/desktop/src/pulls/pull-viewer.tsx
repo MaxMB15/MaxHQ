@@ -164,8 +164,9 @@ export const PullViewer = ({ shown }: { shown: ShownPull }) => {
 				</Tabs.List>
 				<div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
 					<Tabs.Panel value="summary">
+						{/* What was read before stays under it, with what you picked there. */}
 						{pr.error ? (
-							<p role="alert" className="text-[12.5px] text-status-error-text">
+							<p role="alert" className="pb-3 text-[12.5px] text-status-error-text">
 								{gitlab
 									? t("Couldn't read the merge request. {{message}}", {
 											message: pr.error.message,
@@ -174,13 +175,14 @@ export const PullViewer = ({ shown }: { shown: ShownPull }) => {
 											message: pr.error.message,
 										})}
 							</p>
-						) : pr.data ? (
+						) : null}
+						{pr.data ? (
 							<PullSummaryTab
 								key={`${key.host ?? ""}/${key.repo}#${key.number}`}
 								pr={pr.data}
 								onChecks={() => setTab("checks")}
 							/>
-						) : (
+						) : pr.error ? null : (
 							<p className="text-[12.5px] text-muted-foreground">
 								{gitlab
 									? t("Reading the merge request")

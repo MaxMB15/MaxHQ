@@ -5,14 +5,17 @@
 // card that waits on you, in the color Settings picked for its kind, its
 // header, and the quiet card it becomes once it's answered.
 
-import type { KeyboardEvent, ReactNode } from "react";
+import { type FocusEvent, type KeyboardEvent, type ReactNode, useCallback, useRef } from "react";
 
 import type { Timestamp } from "@maxhq/shared/bindings";
+import { isInside, typesInto, useMeantKeys } from "@/lib/meant-keys";
 import { cn } from "@/lib/utils";
 import { formatDuration, showHidden } from "@maxhq/shared/status/format";
 
+import { useWaitingCard } from "../conversation-cards";
 import { Elapsed } from "../elapsed";
 import { Spinner } from "../icons";
+import { composerBeside, useCardHandOff } from "../pane-focus";
 import { lateText, type SendState } from "@maxhq/shared/agent-view/answer";
 import type { OptionKey } from "./option-keys";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -71,9 +74,34 @@ export const ACCENT: Record<Accent, { frame: string; mark: string; text: string 
 	},
 };
 
+const plain = ({ metaKey, ctrlKey, altKey }: KeyboardEvent) => !metaKey && !ctrlKey && !altKey;
+
+// The keys that can answer a card, or press a button in it.
+const answers = (event: KeyboardEvent): boolean => {
+	const { key, shiftKey, target } = event;
+	if (!plain(event)) return false;
+	if (key === "Enter") return !(shiftKey && typesInto(target));
+	if (key === " ") return target !== event.currentTarget && !typesInto(target);
+	return key === "Escape" || (/^[1-9]$/.test(key) && !typesInto(target));
+};
+
+// Whether a field holds something you typed.
+const holdsText = (at: EventTarget): boolean =>
+	typesInto(at) &&
+	(at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement
+		? at.value
+		: (at.textContent ?? "")
+	).trim() !== "";
+
 /**
  * The frame of a card that waits on you. Going to the request focuses it,
- * so the keys it handles work without a click.
+ * so the keys it handles work without a click. While it shows, the cards
+ * that float over the conversation fold. A stray key never answers it: see
+ * `useMeantKeys`. Nor does Esc, which gets you out of so much else that it's
+ * often pressed once too many, until you went to the card yourself or used
+ * it, and never over what you typed. Text typed on the card goes to the
+ * composer, so the Return after it isn't the card's. Once it's answered, the
+ * next card or the composer has your keys.
  */
 export const WaitingCard = ({
 	label,
@@ -83,6 +111,7 @@ export const WaitingCard = ({
 	since,
 	children,
 	onKeyDown,
+	onLeave,
 	accent = "question",
 	lead,
 	status,
@@ -96,6 +125,8 @@ export const WaitingCard = ({
 	since: Timestamp | null;
 	children: ReactNode;
 	onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
+	/** The focus went somewhere else in the window. */
+	onLeave?: () => void;
 	/** Whether it asks for an answer, the default, or for something you do. */
 	accent?: Accent;
 	/** A small line above the title that says what kind of card it is. */
@@ -107,13 +138,40 @@ export const WaitingCard = ({
 }) => {
 	useI18n();
 	const look = ACCENT[accent];
+	const waiting = useWaitingCard();
+	const part = useRef<HTMLElement>(null);
+	const hold = useCallback(
+		(element: HTMLElement | null) => {
+			part.current = element;
+			return waiting?.(element);
+		},
+		[waiting]
+	);
+	useCardHandOff(part);
+	const { yours, guard } = useMeantKeys<HTMLElement>(answers);
+	const onKey = (event: KeyboardEvent<HTMLElement>) => {
+		if (!isInside(event)) return;
+		if (event.key === "Escape" && (!yours() || holdsText(event.target))) return;
+		onKeyDown?.(event);
+		if (event.defaultPrevented || event.target !== event.currentTarget) return;
+		if (plain(event) && /^[^\d\s]$/u.test(event.key))
+			composerBeside(event.currentTarget)?.focus();
+	};
+	const onBlur = (event: FocusEvent<HTMLElement>) => {
+		if (!isInside(event) || event.currentTarget.contains(event.relatedTarget)) return;
+		// Another app coming up isn't you going elsewhere.
+		if (document.hasFocus()) onLeave?.();
+	};
 	return (
 		<section
+			ref={still ? undefined : hold}
 			aria-label={label}
 			tabIndex={still ? undefined : -1}
 			data-waiting-card={still ? undefined : ""}
 			data-accent={accent}
-			onKeyDown={onKeyDown}
+			{...guard}
+			onKeyDown={onKey}
+			onBlur={onBlur}
 			className={cn(
 				"group/card flex flex-col gap-2.5 rounded-lg border p-3 outline-none focus:ring-2",
 				look.frame

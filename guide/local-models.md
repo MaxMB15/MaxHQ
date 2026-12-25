@@ -50,7 +50,7 @@ Open Settings and pick Local models. Device at the top picks whose models the pa
 
 - Hardware shows the device's memory and GPU. On a Mac it also says how much of that memory the GPU can use. MaxHQ runs models itself only on a Mac with Apple silicon. Any other device, Windows and Linux included, says Too slow for agents, with Add server URL to use a model running elsewhere, such as on a Mac.
 - Default model is the model new Local agents on the device start on. Automatic picks the best model that's ready.
-- Models lists the models a Mac can run with llama.cpp: their size, whether they fit, an estimated speed, and a score that names its source. Download, load, unload or delete them here. A download offers Pause, and a paused one Resume.
+- Models lists the models a Mac can run with llama.cpp: their size, whether they fit, an estimated speed, and a score that names its source. Download, load, unload or delete them here. A model that needs more memory than models may use there asks before it downloads. A download offers Pause, and a paused one Resume.
 - Servers lists what Local agents run on: the one Run by MaxHQ, and each server you added. Add server URL adds one. See Add a server below.
 - Linked devices can use this Mac's models: under the server Run by MaxHQ on a Mac. See Use this Mac's models from another device below.
 - Local agent settings: Unload models after frees a model's memory once no agent used it for that many minutes, and 0 keeps it loaded. KV cache picks Full size (f16), the default, or Half size (q8_0), which takes half the memory for the context. Context size sets how much a Local agent can keep in mind. KV cache and Context size apply the next time a model loads.

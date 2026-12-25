@@ -38,6 +38,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
+use futures::future::BoxFuture;
 use maxhq_client::forward::{ForwardError, LocalForward};
 use maxhq_client::media::Media;
 use maxhq_client::{
@@ -695,6 +696,9 @@ struct Core<L> {
     notes: notes::Relay,
 }
 
+/// What an action comes to, as a boxed future.
+pub type Answer<'a, T> = BoxFuture<'a, Result<T, CommandError>>;
+
 /// How the core opens a link.
 type Dial<L> = Box<dyn Fn(LinkSpec, Option<DeviceId>) -> (L, Receiver<LinkEvent>) + Send + Sync>;
 
@@ -954,47 +958,54 @@ impl<C: Connector> Devices<C> {
     /// agent to the device of its workspace or account, one for a workspace
     /// to the workspace's device, and settings to their device. Give each
     /// action a fresh key when you create it.
-    pub async fn act(&self, action: ClientMessage) -> Result<ActionOutcome, CommandError> {
-        let targets = self
-            .core
-            .view
-            .read(|merge| action_targets(merge, &action))?;
-        self.act_through(targets, action).await
+    ///
+    /// Boxed, as the three below are: [`App::request`] awaits one of them
+    /// for most of its kinds, and an unoptimized build keeps room on the
+    /// stack for every kind's future at once.
+    ///
+    /// [`App::request`]: crate::App::request
+    pub fn act(&self, action: ClientMessage) -> Answer<'_, ActionOutcome> {
+        Box::pin(async move {
+            let targets = self
+                .core
+                .view
+                .read(|merge| action_targets(merge, &action))?;
+            self.act_through(targets, action).await
+        })
     }
 
     /// Like [`Self::act`], but none when the device's `maxd` is too old to
     /// read the action, for a request whose answer says so.
-    pub async fn act_unless_old(
-        &self,
-        action: ClientMessage,
-    ) -> Result<Option<ActionOutcome>, CommandError> {
-        let targets = self
-            .core
-            .view
-            .read(|merge| action_targets(merge, &action))?;
-        self.core.act_unless_old(targets, action).await
+    pub fn act_unless_old(&self, action: ClientMessage) -> Answer<'_, Option<ActionOutcome>> {
+        Box::pin(async move {
+            let targets = self
+                .core
+                .view
+                .read(|merge| action_targets(merge, &action))?;
+            self.core.act_unless_old(targets, action).await
+        })
     }
 
     /// Sends an action to a device you name, for an action that doesn't
     /// say which device it's for, and waits for its result.
-    pub async fn act_on(
-        &self,
-        device: DeviceId,
-        action: ClientMessage,
-    ) -> Result<ActionOutcome, CommandError> {
-        let targets = self.core.view.read(|merge| device_targets(merge, device))?;
-        self.act_through(targets, action).await
+    pub fn act_on(&self, device: DeviceId, action: ClientMessage) -> Answer<'_, ActionOutcome> {
+        Box::pin(async move {
+            let targets = self.core.view.read(|merge| device_targets(merge, device))?;
+            self.act_through(targets, action).await
+        })
     }
 
     /// Like [`Self::act_on`], but none when the device's `maxd` is too old
     /// to read the action.
-    pub async fn act_on_unless_old(
+    pub fn act_on_unless_old(
         &self,
         device: DeviceId,
         action: ClientMessage,
-    ) -> Result<Option<ActionOutcome>, CommandError> {
-        let targets = self.core.view.read(|merge| device_targets(merge, device))?;
-        self.core.act_unless_old(targets, action).await
+    ) -> Answer<'_, Option<ActionOutcome>> {
+        Box::pin(async move {
+            let targets = self.core.view.read(|merge| device_targets(merge, device))?;
+            self.core.act_unless_old(targets, action).await
+        })
     }
 
     /// Saves a device's settings by sending what differs from the row this

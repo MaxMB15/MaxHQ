@@ -165,6 +165,7 @@ export const BUILDS = {
 			"scripts/release/updater-config.mjs",
 			"scripts/release/version.mjs",
 			"scripts/release/check-linux-packages.sh",
+			"scripts/release/start-app.sh",
 			"scripts/release/lib.sh",
 		],
 	},
@@ -192,6 +193,24 @@ export const NOT_ON_WINDOWS = ["maxhq-mobile"];
 // CI runs them in a job of their own on macOS and Windows, and a commit
 // leaves them to CI.
 const OWN_JOB = { crate: "maxd", tests: "--bin maxd" };
+
+// What the compiler takes in besides Rust and manifests, so clippy can fail
+// on a change to it: files a build script or a macro turns into code. The
+// texts a crate embeds aren't among them, such as the guide, schemas, keys
+// and fixtures. Clippy can't find anything in those, and CI runs the tests
+// that read them.
+export const COMPILED = [
+	// crates/system-model's build script compiles the Swift with the script.
+	"crates/system-model/src/model.swift",
+	"crates/system-model/build-model.sh",
+	// tauri_build and generate_context! check the app's config and icons.
+	"apps/desktop/src-tauri/*.conf.json",
+	"apps/desktop/src-tauri/capabilities/",
+	"apps/desktop/src-tauri/icons/*",
+];
+
+const isCompiled = (path) =>
+	/\.rs$|(?:^|\/)Cargo\.toml$/.test(path) || COMPILED.some((pattern) => matches(pattern, path));
 
 // Changes to the pre-commit hook run its own tests.
 const HOOK_TESTS = ["scripts/install-hooks.test.mjs"];
@@ -511,10 +530,11 @@ export const rustTestsBeside = (inner, dir) => {
 };
 
 /**
- * The checks a commit waits for: clippy on the crates `paths` are in, types
- * in the packages they reach, and the tests beside them, but for maxd's. A
- * file that changes everything reaches the types of every package, if it can
- * change them, but no crate it isn't in. `ci` is the plan CI makes of the same paths.
+ * The checks a commit waits for: clippy on the crates whose code is in
+ * `paths`, types in the packages they reach, and the tests beside them, but
+ * for maxd's. A file that changes everything reaches the types of every
+ * package, if it can change them, but no crate it isn't in. `ci` is the plan
+ * CI makes of the same paths.
  */
 export const near = (paths, workspace) => {
 	const ci = affected(paths, workspace, { ci: true });
@@ -529,6 +549,7 @@ export const near = (paths, workspace) => {
 	for (const path of paths) {
 		const crate = owner(workspace.crates, path);
 		if (crate) {
+			if (!isCompiled(path)) continue;
 			crates.add(crate.name);
 			if (crate.name === OWN_JOB.crate) continue;
 			const inner = path.slice(crate.dir.length + 1);

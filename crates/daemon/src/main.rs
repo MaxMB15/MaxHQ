@@ -556,9 +556,7 @@ fn fail(err: &RunError) -> ExitCode {
 
 /// The runtime `maxd run` serves on, with a thread per core.
 fn multi_thread_runtime() -> io::Result<Runtime> {
-    tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
+    maxhq_os::rt::workers().build()
 }
 
 /// Logs to stderr, which launchd writes to the log file and systemd to the

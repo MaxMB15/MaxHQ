@@ -78,7 +78,8 @@ export const NeedsYou = ({
 				}
 				return attention ? (
 					<AttentionCard
-						key={agent.id}
+						// Its next request gets a card of its own, not one that says Sent.
+						key={attention.id}
 						prompt={promptOfEvent(attention)}
 						vendor={agent.vendor}
 						title={agent.title}

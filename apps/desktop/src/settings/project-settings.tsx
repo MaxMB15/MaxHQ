@@ -254,6 +254,8 @@ const OnDevice = ({ project, device }: { project: ProjectId; device: DeviceId })
 	const [edit, setEdit] = useState<ProjectEdit | null>(null);
 	const { busy, note, setNote, run } = useAction();
 	const draft = shownDraft(edit, current, start);
+	// Once the device moved on it's gone, also when the device moves back.
+	if (edit && draft !== edit.draft) setEdit(null);
 	const fromGit =
 		suggested !== null && draft.name === suggested.name && draft.email === suggested.email;
 	const set = (change: Partial<ProjectDraft>) => {

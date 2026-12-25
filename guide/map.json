@@ -105,7 +105,10 @@
         "Show all steps",
         "Fold steps",
         "Only the answer",
-        "Files a turn edited"
+        "Files a turn edited",
+        "Cards over the conversation",
+        "Floating over the text",
+        "In their own strip"
       ],
       "title": "In the conversation"
     },
@@ -578,7 +581,7 @@
         "Put the interface back to its usual size",
         "Go to the header, the sidebar or the main area, or back with Shift",
         "New agent",
-        "Go round the agents you opened last while you hold it, or back with Shift",
+        "Go through the agents you opened last while you hold it, or back with Shift",
         "Open the next agent waiting on you",
         "Start the agent, in the New agent form",
         "Send the picked answer, on a card that waits on you",
@@ -974,12 +977,12 @@
     },
     {
       "group": "Agents",
-      "id": "shortcut/go-round-the-agents-you-opened-last-while-you-hold-it-or-back-with-shift",
+      "id": "shortcut/go-through-the-agents-you-opened-last-while-you-hold-it-or-back-with-shift",
       "keys": [
         "⌃Tab"
       ],
       "link": "maxhq://settings/shortcuts",
-      "title": "Go round the agents you opened last while you hold it, or back with Shift"
+      "title": "Go through the agents you opened last while you hold it, or back with Shift"
     },
     {
       "group": "Agents",

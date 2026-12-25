@@ -10,6 +10,8 @@ import { applyUpdate, EMPTY_TIMELINE } from "@maxhq/shared/timeline/apply";
 import { timelineItem } from "@maxhq/shared/timeline/build";
 import { openTimeline } from "@maxhq/shared/timeline/store";
 
+import { focusOn, press } from "@/test/keys";
+
 import type { JumpTarget } from "./jump";
 import {
 	ASK_MS,
@@ -163,11 +165,13 @@ describe("goToRequest", () => {
 		return { target, open, push: (update: TimelineUpdate) => push(update) };
 	};
 
+	const ask = (attention: string | null) => ({ attention, at: Date.now() });
+
 	const frames = (count = 4) => vi.advanceTimersByTime(count * 16);
 
 	it("waits for the timeline, then scrolls to the card and focuses it", async () => {
 		const { target, open } = setup();
-		goToRequest(target, "att-1");
+		goToRequest(target, ask("att-1"));
 		await open([say("i0", 0), approval("i1", 1, "att-1")]);
 		frames();
 		expect(target.reveal).toHaveBeenCalledWith("i1", "center");
@@ -180,7 +184,7 @@ describe("goToRequest", () => {
 	it("waits for the card when the timeline doesn't have it yet", async () => {
 		const { target, open, push } = setup();
 		await open([say("i0", 0)]);
-		goToRequest(target, "att-1");
+		goToRequest(target, ask("att-1"));
 		frames();
 		expect(target.reveal).not.toHaveBeenCalled();
 		push({
@@ -193,10 +197,24 @@ describe("goToRequest", () => {
 		expect(document.activeElement?.hasAttribute("data-waiting-card")).toBe(true);
 	});
 
+	it("leaves the focus where you type while it was on its way, and only scrolls", async () => {
+		const { target, open } = setup();
+		const composer = document.createElement("textarea");
+		document.body.append(composer);
+		focusOn(composer);
+		goToRequest(target, { attention: "att-1", at: Date.now() - 1 });
+		press("I");
+		await open([say("i0", 0), approval("i1", 1, "att-1")]);
+		frames();
+		vi.advanceTimersByTime(0);
+		expect(target.reveal).toHaveBeenCalledWith("i1", "center");
+		expect(composer).toHaveFocus();
+	});
+
 	it("gives up when no card comes", async () => {
 		const { target, open, push } = setup();
 		await open([say("i0", 0)]);
-		goToRequest(target, null);
+		goToRequest(target, ask(null));
 		vi.advanceTimersByTime(ASK_MS + 1);
 		push({
 			type: "events",
@@ -209,7 +227,7 @@ describe("goToRequest", () => {
 
 	it("stops when asked to", async () => {
 		const { target, open } = setup();
-		const stop = goToRequest(target, "att-1");
+		const stop = goToRequest(target, ask("att-1"));
 		stop();
 		await open([approval("i1", 1, "att-1")]);
 		frames();

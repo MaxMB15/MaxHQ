@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ServicesProvider } from "@/app/services";
 import { ConfirmHost } from "@/components/confirm";
 import { mockSource } from "@/data/mock-source";
+import { press } from "@/test/keys";
 import type { Changes, ChangesAsk, OpenedPull, PullLink } from "@maxhq/shared/bindings";
 import { readMockChanges } from "@maxhq/shared/data/mock-changes";
 import { DEVBOX_LOCAL_AGENT, OPENROUTER_AGENT } from "@maxhq/shared/data/mock-local-models";
@@ -281,6 +282,24 @@ describe("Open PR", () => {
 		});
 		expect(ran()).toHaveLength(0);
 		expect(screen.queryByRole("region", { name: "Open PR" })).toBeNull();
+	});
+
+	it("never opens one on a plain Return, which goes from the title to the description", async () => {
+		const { openPull, ran } = show(pushed);
+		fireEvent.click(await button("Open PR"));
+		const title = await screen.findByRole("textbox", { name: "Title" });
+		expect(title).toHaveFocus();
+		press("Enter", { repeat: true });
+		expect(title).toHaveFocus();
+		press("Enter");
+		expect(screen.getByRole("textbox", { name: "Description" })).toHaveFocus();
+		title.focus();
+		await fill("Title", "Keep the answer");
+		expect(openPull).not.toHaveBeenCalled();
+		expect(ran()).toHaveLength(0);
+		press("Enter", { metaKey: true });
+		await waitFor(() => expect(openPull).toHaveBeenCalledOnce());
+		expect(openPull.mock.calls[0]?.[1]).toMatchObject({ title: "Keep the answer" });
 	});
 
 	it("shows what the branch adds to the base you pick, and takes the focus", async () => {

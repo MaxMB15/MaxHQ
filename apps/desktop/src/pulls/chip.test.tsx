@@ -54,9 +54,10 @@ describe("PR chips", () => {
 		const group = await header();
 		const strip = group.closest<HTMLElement>("[data-chip-strip]")!;
 		expect(within(strip).getAllByRole("button", { name: /^Pull request/ })).toHaveLength(2);
-		// It grows from about a chip's width up to all of its chips' width,
+		// It grows from the width of a chip and "+N" up to all of its chips' width,
 		// shrinks before the rest of the header, and leaves room for focus rings.
-		expect(strip).toHaveClass("grow", "basis-28", "max-w-max", "min-w-0", "overflow-x-auto");
+		expect(strip).toHaveClass("grow", "basis-[136px]", "max-w-max", "min-w-0");
+		expect(strip).toHaveClass("overflow-x-auto");
 		expect(strip).toHaveClass("-m-1");
 
 		const chip = within(group).getByRole("button", { name: /^Pull request 145,/ });

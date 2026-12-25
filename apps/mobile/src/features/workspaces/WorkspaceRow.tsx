@@ -3,10 +3,11 @@
 
 // One container workspace MaxHQ made, as a row of its device's card: its
 // dot and state, a bar while it's being made, the guest and egress lines,
-// its unsaved work, Start, Stop and Delete, and its snapshots. Delete asks
-// first, and when the device refuses because of unpushed work it says so
-// and asks again before throwing that work away. Deleting needs the Mac's
-// switch for this phone; starting and stopping don't.
+// its unsaved work, Start, Stop and Delete, and its snapshots. Stop asks
+// first when agents work there or work isn't saved. Delete always asks, and
+// when the device refuses because of unpushed work it says so and asks again
+// before throwing that work away. Deleting needs the Mac's switch for this
+// phone; starting and stopping don't.
 
 import { useI18n } from "@maxhq/shared/i18n";
 
@@ -17,7 +18,7 @@ import type { ActionResult } from "@maxhq/shared/data/source";
 import { unsavedOf } from "@maxhq/shared/hosts/unsaved";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { sentence } from "@maxhq/shared/status/format";
-import { bootLine, deleteRefusal } from "@maxhq/shared/workspaces/device";
+import { bootLine, deleteRefusal, stopQuestion } from "@maxhq/shared/workspaces/device";
 import {
 	ACTION_LABEL,
 	ACTION_NOTE,
@@ -63,7 +64,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
 }) {
 	const { t } = useI18n();
 
-	const { source } = useServices();
+	const { source, view } = useServices();
 	const now = useNow(5000);
 	const { busy, note, setNote, run } = useAction();
 	const [showSnapshots, setShowSnapshots] = useState(false);
@@ -97,8 +98,12 @@ export const WorkspaceRow = memo(function WorkspaceRow({
 		switch (action) {
 			case "start":
 				return void run(ACTION_NOTE.start, () => source.startWorkspace(workspace.id));
-			case "stop":
-				return void run(ACTION_NOTE.stop, () => source.stopWorkspace(workspace.id));
+			case "stop": {
+				const stop = () =>
+					void run(ACTION_NOTE.stop, () => source.stopWorkspace(workspace.id));
+				const question = stopQuestion(view.getState().view, workspace, now);
+				return question ? confirm(question, question.action, stop) : stop();
+			}
 			case "delete":
 				return confirm(
 					{

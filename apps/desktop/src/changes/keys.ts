@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// How the Changes pane's buttons write their key.
+// How the button of a form that ⌘Return sends writes its key.
 
 import { keyHint } from "@/layout/shortcuts";
 import { onMac } from "@/native/platform";

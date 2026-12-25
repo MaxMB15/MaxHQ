@@ -13,7 +13,7 @@
 // to start it.
 
 import { Dialog } from "@base-ui/react/dialog";
-import { type KeyboardEvent, type RefObject, useEffect, useRef } from "react";
+import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
 
 import { openAgent } from "@/app/open-agent";
 import { useServices, useSteadyView } from "@/app/services";
@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils";
 import { LocalMaxdNotice } from "@/main-area/local-maxd";
 import { agreedMode } from "@/settings/auto-consent";
 import { sendFirstSettingsFor } from "@/settings/project";
+import { noticesOf } from "@/sidebar/notices";
 
 import { AGENT_FIELD, AgentPickers } from "./agent-pickers";
 import { BranchField } from "./branch-field";
@@ -35,6 +36,7 @@ import { WorktreeFields } from "./worktree-fields";
 import { inContainer } from "@maxhq/shared/new-agent/spec";
 import { useNewAgentForm } from "@maxhq/shared/new-agent/use-form";
 import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
+import { showFailure } from "@maxhq/shared/ui/inbox-notice";
 import {
 	closeNewAgent,
 	draftsOf,
@@ -103,6 +105,7 @@ const Form = ({
 		starts: lastStarts,
 	});
 	const typing = useFieldTyping();
+	const [mine] = useState(() => newAgentOf(services).getState().opened);
 
 	const start = async () => {
 		const agent = await startAgent({
@@ -110,8 +113,11 @@ const Form = ({
 			before: (spec) => sendFirstSettingsFor(services, spec),
 			trustOf: worktreeTrustOf,
 			ask: (question) => requestConfirm(services, question),
+			missed: (failure) => showFailure(noticesOf(services), failure),
 		});
-		if (agent === null) return;
+		// Closed meanwhile, you're on to something else, maybe another form.
+		const { open, opened } = newAgentOf(services).getState();
+		if (agent === null || !open || opened !== mine) return;
 		onStarted();
 		closeNewAgent(services);
 		openAgent(services, agent);

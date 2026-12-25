@@ -112,7 +112,7 @@ describe("mergeOffer", () => {
 	it("says why the forge can't wait", () => {
 		expect(offer({ state: "not_allowed" })).toMatchObject({
 			kind: "ask",
-			cantWait: expect.stringMatching(/^This repository's settings don't let/),
+			cantWait: expect.stringMatching(/^This repository doesn't let/),
 		});
 		expect(offer({ state: "nothing_to_wait_for" })).toEqual({
 			kind: "ask",

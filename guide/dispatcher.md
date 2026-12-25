@@ -52,6 +52,8 @@ An item can start an agent, message an agent, make a scheduled task, move an age
 
 When you click away, the box shows **A plan waits on you**. Click it to go back. **Open as pane** shows the plan over the conversation's own composer, with the same **Confirm** and **Dismiss**.
 
+A plan that shows up as you press Enter or Esc stays: the keys count from half a second after it shows.
+
 **Plan results** then says how each item went, with **Open agent** or **Open task** to go to what it made. Items run in order, and when one fails, the plan stops there.
 
 ## Changes the dispatcher makes itself

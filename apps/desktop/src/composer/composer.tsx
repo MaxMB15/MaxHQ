@@ -1284,11 +1284,14 @@ const ComposerBody = ({
 						/>
 					)}
 					{turn === "prompt" && (
-						<div className="flex h-[30px] items-center gap-2 border-b border-secondary px-3 text-[11.5px] text-muted-foreground">
+						<div
+							data-prompt-strip=""
+							className="flex h-[30px] items-center gap-2 border-b border-secondary px-3 text-[11.5px] text-muted-foreground"
+						>
 							<Clock aria-hidden className="size-3 shrink-0" strokeWidth={2.2} />
 							<button
 								type="button"
-								className="shrink-0 cursor-pointer rounded-[4px] font-medium text-prompt-question-text outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+								className="hit shrink-0 cursor-pointer rounded-[4px] font-medium text-prompt-question-text outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
 								onClick={() =>
 									askForRequest(
 										agent.id,
@@ -1340,11 +1343,7 @@ const ComposerBody = ({
 						placeholder={placeholderFor(activity, agent.title, where)}
 						menuAttributes={pillMenu.attributes}
 						commandHint={hint === null ? null : { text: draft.text, hint }}
-						suggestion={
-							suggestion.text === null || hint !== null
-								? null
-								: { after: draft.text, text: suggestion.text }
-						}
+						suggestion={hint === null ? suggestion.shown : null}
 						onHideSuggestion={suggestion.hide}
 						initial={initial}
 						onEnter={(withModifier) =>
@@ -1367,10 +1366,10 @@ const ComposerBody = ({
 					/>
 					{/* The whole reply, which stays the same while you type along, so it's said once. */}
 					<span role="status" className="sr-only">
-						{suggestion.text === null
+						{suggestion.shown === null
 							? ""
 							: translate("Suggested reply: {{text}}. Press Tab to use it.", {
-									text: draft.text + suggestion.text,
+									text: suggestion.shown.typed + suggestion.shown.text,
 								})}
 					</span>
 					<GitPillPreview

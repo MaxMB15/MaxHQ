@@ -23,10 +23,32 @@
 	min-height: 0;
 }
 
+/* While a card waits for you in a low pane, the box is its text line until you
+   go into it or open one of its menus. What you'd send waits for the card, so
+   the card gets the room. */
+@container pane (max-height: 560px) {
+	[data-waits] .composer:not(:focus-within, :has([data-popup-open])) .composer-editor {
+		min-height: 36px;
+	}
+
+	[data-waits]
+		.composer:not(:focus-within, :has([data-popup-open]))
+		:is([data-footer-row], [data-prompt-strip]) {
+		display: none;
+	}
+}
+
+/* On one line that takes no room of its own, so a long name in it is cut and
+   never makes the empty box scroll. */
 .composer-editor p.is-editor-empty:first-child::before {
 	content: attr(data-placeholder);
 	float: left;
-	height: 0;
+	width: 100%;
+	height: 1lh;
+	margin-bottom: -1lh;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 	color: var(--subtle-foreground);
 	pointer-events: none;
 }

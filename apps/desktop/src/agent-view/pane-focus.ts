@@ -5,17 +5,21 @@
 // a card that waits on you holds an answer field above it, drawn with the
 // same editor, and there Enter answers the card. So nothing here ever picks
 // an answer field. A pane that waits on you hands the keys to the card
-// itself, whose main button says what Enter does.
+// itself, whose main button says what Enter does. That card leaves them
+// alone for a moment, unless you went to it yourself, as with ⌘J.
 
 import type { DockviewGroupPanel } from "dockview-react";
+import { type RefObject, useLayoutEffect, useRef } from "react";
 
-import { goToWaiting } from "@/app/open-agent";
+import { waitingOn } from "@/app/open-agent";
 import type { Services } from "@/app/services";
 import { paneParams } from "@/layout/pane-id";
 import { panesOf } from "@/layout/panes";
+import { focusDispatcher } from "@/layout/parts";
+import { useFocusHandOff } from "@/lib/focus";
 import type { AgentId } from "@maxhq/shared/bindings";
 
-import { WAITING_CARD } from "./request";
+import { showRequest, WAITING_CARD } from "./request";
 
 /** The agent's pane, which carries its ID. */
 export const paneOf = (agent: AgentId): HTMLElement | undefined =>
@@ -25,7 +29,7 @@ export const paneOf = (agent: AgentId): HTMLElement | undefined =>
 
 // The last text box that isn't an answer field: the composer, which sits
 // under the conversation, or what a note's pane is written in.
-const typedIn = (pane: HTMLElement, box: string): HTMLElement | undefined =>
+const typedIn = (pane: Element, box: string): HTMLElement | undefined =>
 	[...pane.querySelectorAll<HTMLElement>(box)]
 		.filter((found) => !found.closest(".answer-field"))
 		.at(-1);
@@ -39,12 +43,43 @@ export const composerOf = (agent: AgentId): HTMLElement | undefined => {
 /** Puts focus in the agent's composer. */
 export const focusComposer = (agent: AgentId): void => composerOf(agent)?.focus();
 
+const paneAround = (part: Element): Element | null => part.closest("[data-agent-pane]");
+
+/** The composer of the pane `part` is in, if it has one. */
+export const composerBeside = (part: Element): HTMLElement | undefined => {
+	const pane = paneAround(part);
+	return pane ? typedIn(pane, ".composer-editor") : undefined;
+};
+
+// The cards that wait on you in a pane, first to last.
+const cardsIn = (pane: Element): HTMLElement[] => [
+	...pane.querySelectorAll<HTMLElement>(`[${WAITING_CARD}]`),
+];
+
 // A card that waits on you outside the conversation, over the composer or in
 // it. The ones in the conversation are the list's, which scrolls to them.
-const cardOver = (pane: HTMLElement): HTMLElement | undefined =>
-	[...pane.querySelectorAll<HTMLElement>(`[${WAITING_CARD}]`)].find(
-		(card) => !card.closest("[data-quote-item]")
-	);
+const cardOver = (pane: Element): HTMLElement | undefined =>
+	cardsIn(pane).find((card) => !card.closest("[data-quote-item]"));
+
+/**
+ * Hands your keys on as a card you were on goes, such as when you answered
+ * it: to the next card in its pane, or else to the composer. From one in the
+ * dispatcher's panel they go to its box.
+ */
+export const useCardHandOff = (card: RefObject<HTMLElement | null>): void => {
+	const around = useRef<{ pane: Element | null; row: Element | null }>(null);
+	useLayoutEffect(() => {
+		const at = card.current;
+		around.current = at && { pane: paneAround(at), row: at.closest("[data-quote-item]") };
+	}, [card]);
+	useFocusHandOff(card, () => {
+		if (!around.current?.pane) return focusDispatcher();
+		const { pane, row } = around.current;
+		// Its row goes too when you scrolled away from it, which answers nothing.
+		const next = row?.isConnected === false ? undefined : cardsIn(pane)[0];
+		(next ?? typedIn(pane, ".composer-editor"))?.focus();
+	});
+};
 
 // The terminal of a terminal's own pane. A command's card in another pane
 // draws one too, and what you type there would go to the command.
@@ -73,6 +108,8 @@ export const focusActivePane = (services: Services): void => {
 			terminalIn(group) ??
 			pane.querySelector<HTMLElement>(".dv-content-container");
 		into?.focus();
-		if (agent !== undefined) goToWaiting(services, agent);
+		if (agent === undefined) return;
+		const waits = waitingOn(services, agent);
+		if (waits !== null) showRequest(agent, waits);
 	}, 0);
 };

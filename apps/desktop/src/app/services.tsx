@@ -24,6 +24,7 @@ import {
 import { useStore } from "zustand";
 
 import type { DataSource } from "@maxhq/shared/data/source";
+import { floatingCards } from "@/agent-view/cards-pref";
 import { watchEditorPrefs } from "@/agent-view/editor-prefs";
 import { stepsPref } from "@/agent-view/steps-pref";
 import { turnEditsPref } from "@/agent-view/turn-edits-pref";
@@ -141,6 +142,8 @@ export const ServicesProvider = ({
 	useEffect(() => turnEditsPref.watch(services), [services]);
 
 	useEffect(() => stepsPref.watch(services), [services]);
+
+	useEffect(() => floatingCards.watch(services), [services]);
 
 	useEffect(() => watchLinger(), []);
 

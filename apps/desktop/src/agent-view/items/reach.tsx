@@ -72,7 +72,7 @@ export const ReachCard = ({
 			title={card.title}
 			name={name}
 			since={item.started_at}
-			onKeyDown={keys.onKeyDown}
+			{...keys.card}
 		>
 			<div className="flex flex-col gap-2.5">
 				<p className="text-[12.5px] leading-normal text-foreground select-text">

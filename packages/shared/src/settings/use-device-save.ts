@@ -74,8 +74,12 @@ export const useDeviceSave = <At extends string = SettingPath>(
 	const [sending, setSending] = useState(0);
 	const { said, say } = useNote<At>();
 	const shown = shownFields(pending, current);
-	// Once the device has your last pick, a change made elsewhere shows.
-	if (pending && sending === 0 && sameDeviceFields(pending.fields, current)) setPending(null);
+	// Your last pick is gone once the device has it, or moved on, also when it moves back.
+	if (
+		pending &&
+		(shown !== pending.fields || (sending === 0 && sameDeviceFields(shown, current)))
+	)
+		setPending(null);
 	const save = async (at: At, change: Partial<DeviceFields>) => {
 		const fields = { ...shown, ...change };
 		if (sameDeviceFields(fields, shown)) return say(at, null);

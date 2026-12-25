@@ -289,7 +289,7 @@ export const earlierRows = (
 	return notices
 		.filter((notice) => !live(notice))
 		.map((notice) => ({
-			key: `${notice.device}-${notice.id}`,
+			key: noticeKey(notice),
 			agent: notice.agent,
 			// The place names the device an update's logged title does.
 			title: notice.cli_update ? TOOL_NAME[notice.cli_update.tool] : notice.title,
@@ -327,10 +327,19 @@ export type Leaving = {
 	readonly what: "read" | "clear";
 	/** The Now rows that go, by `rowMark`. */
 	readonly rows: ReadonlySet<string>;
+	/** The notices the log showed then, by key, and when the oldest was. */
+	readonly notices: ReadonlySet<string>;
+	readonly since: Timestamp;
 };
 
 // A row and when it began to count, so what its agent wants next still shows.
 const rowMark = (row: InboxRow): string => `${row.key}@${row.at}`;
+
+const noticeKey = ({ device, id }: Notice): string => `${device}-${id}`;
+
+/** Whether a notice came in after you pressed, so you haven't seen it. */
+const cameSince = ({ notices, since }: Leaving, key: string, at: Timestamp): boolean =>
+	at >= since && !notices.has(key);
 
 /** The Now rows less the ones on their way out. */
 export const stillNow = (
@@ -344,7 +353,9 @@ export const stillEarlier = (
 	leaving: Leaving | null
 ): readonly InboxRow[] => {
 	if (!leaving) return rows;
-	return leaving.what === "clear" ? [] : rows.map((row) => ({ ...row, unread: false }));
+	return leaving.what === "clear"
+		? rows.filter((row) => cameSince(leaving, row.key, row.at))
+		: rows.map((row) => ({ ...row, unread: false }));
 };
 
 /** The log's store and the calls that change it. */
@@ -357,11 +368,14 @@ export type NoticeLog = {
 	/**
 	 * Takes each of the Now `rows` out, and marks every notice read or
 	 * forgets them all. A device can't take that back, so only the bell
-	 * shows it until `go`, and `back` puts the rows back.
+	 * shows it until `go`, and `back` puts the rows back. `earlier` gives
+	 * the rows notices make under Earlier by then, since one that shows
+	 * under Now can go from the log unseen.
 	 */
 	readonly leave: (
 		what: Leaving["what"],
-		rows: readonly InboxRow[]
+		rows: readonly InboxRow[],
+		earlier: (notices: readonly Notice[]) => readonly InboxRow[]
 	) => { readonly go: () => Promise<void>; readonly back: () => void };
 	/** Takes one Now row out, and marks its agent's notices read. */
 	readonly dismiss: (row: InboxRow) => Promise<void>;
@@ -433,23 +447,43 @@ export const createNoticeLog = (
 		store,
 		load: () => fetch(store.getState().limit),
 		more: () => fetch(store.getState().limit + NOTICE_PAGE),
-		leave: (what, rows) => {
+		leave: (what, rows, earlier) => {
+			const { page } = store.getState();
 			const leaving: Leaving = {
 				what,
 				rows: new Set(rows.filter((row) => row.dismissible).map(rowMark)),
+				notices: new Set(page?.notices.map(noticeKey)),
+				since: page ? (page.notices.at(-1)?.at ?? 0) : now(),
 			};
 			store.setState({ leaving });
 			// Another one may have begun since, which keeps its own rows out.
 			const back = () => {
 				if (store.getState().leaving === leaving) store.setState({ leaving: null });
 			};
+			const read = () => {
+				readUntil(now(), null);
+				return settle(calls.readNotices(null));
+			};
+			// A device forgets its whole log or none of it, so one that came
+			// in during the Undo keeps the rest here too until you've seen it.
+			const clear = async () => {
+				await fetch(store.getState().limit);
+				const { page, failed } = store.getState();
+				if (failed !== null) return;
+				const logged = earlier(page?.notices ?? []);
+				if (logged.some((row) => cameSince(leaving, row.key, row.at))) {
+					store.setState({
+						failed: t(
+							"Something new came in, so nothing under Earlier was cleared. Clear again once you've seen it."
+						),
+					});
+					return;
+				}
+				change(() => ({ notices: [], total: 0, unread: 0 }));
+				await settle(calls.clearNotices());
+			};
 			const go = async () => {
-				if (what === "read") readUntil(now(), null);
-				else change(() => ({ notices: [], total: 0, unread: 0 }));
-				await Promise.all([
-					...rows.map(takeOut),
-					settle(what === "read" ? calls.readNotices(null) : calls.clearNotices()),
-				]);
+				await Promise.all([...rows.map(takeOut), what === "read" ? read() : clear()]);
 				back();
 			};
 			return { go, back };

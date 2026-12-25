@@ -17,6 +17,7 @@ import { showFailure } from "@maxhq/shared/ui/inbox-notice";
 import { openAgent } from "@/app/open-agent";
 import type { OpenOptions } from "@/layout/panes";
 import type { Services } from "@/app/services";
+import { clearInside, type Edges } from "@/lib/place-beside";
 import { noticesOf } from "@/sidebar/notices";
 
 import { QUOTE_ROW, resolveQuoteRange } from "./selection";
@@ -86,19 +87,20 @@ export const rowIn = (scroller: HTMLElement, item: ItemId): HTMLElement | null =
 	return null;
 };
 
-const overlaps = (rect: DOMRect, box: DOMRect) => rect.bottom >= box.top && rect.top <= box.bottom;
+const overlaps = (rect: Edges, box: Edges) => rect.bottom >= box.top && rect.top <= box.bottom;
 
-/** Whether `rect` shows whole in `scroller`. */
+/** Whether `rect` shows whole in `scroller`, clear of what floats over it. */
 export const showsIn = (scroller: HTMLElement, rect: DOMRect): boolean => {
-	const box = scroller.getBoundingClientRect();
+	const box = clearInside(scroller);
 	return rect.top >= box.top && rect.bottom <= box.bottom;
 };
 
-/** Scrolls `scroller` so `rect` sits in its middle, or its top when it's taller. */
+/** Scrolls `scroller` so `rect` sits in its clear middle, or its top when it's taller. */
 export const bringIntoView = (scroller: HTMLElement, rect: DOMRect) => {
 	if (showsIn(scroller, rect)) return;
-	const box = scroller.getBoundingClientRect();
-	scroller.scrollTop += rect.top - box.top - Math.max(0, (box.height - rect.height) / 2);
+	const box = clearInside(scroller);
+	scroller.scrollTop +=
+		rect.top - box.top - Math.max(0, (box.bottom - box.top - rect.height) / 2);
 };
 
 /** Lights a whole row for a moment. */
@@ -167,7 +169,7 @@ export const seekItem = (
 			if (done) return;
 			const row = rowIn(scroller, item);
 			const rect = row?.getBoundingClientRect();
-			const shows = rect !== undefined && overlaps(rect, scroller.getBoundingClientRect());
+			const shows = rect !== undefined && overlaps(rect, clearInside(scroller));
 			if (row && shows && (rect.top === lastTop || frames >= MAX_FRAMES)) {
 				stop();
 				return shown(row);

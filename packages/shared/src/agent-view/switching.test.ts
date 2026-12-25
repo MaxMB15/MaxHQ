@@ -171,7 +171,7 @@ describe("the queued switch's words", () => {
 			{ ask: "now", go_on: false },
 			{ ask: "cancel" },
 		]);
-		expect(stops[1]?.detail).toBe("Stops this turn. Messages you queued go next.");
+		expect(stops[1]?.detail).toBe("Stops this turn. Messages you queued are sent next.");
 
 		const restart = look({ model: null, restart: true, stops_turn: true })?.actions ?? [];
 		expect(restart[0]?.label).toBe("Restart now, then continue");

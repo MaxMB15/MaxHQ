@@ -27,6 +27,7 @@ import {
 import type { PhoneCalls } from "./data/native-source";
 import { savedDrafts, watchDrafts } from "./features/agent/saved-drafts";
 import { watchGitWork } from "./features/changes/git";
+import { watchComments } from "./features/changes/kept";
 import { changesComments } from "./features/changes/kept";
 import { dropGoneBoxes } from "./features/composer/box";
 
@@ -61,6 +62,7 @@ export const ServicesProvider = ({
 	useEffect(() => watchDrafts(services.view, savedDrafts), [services]);
 	useEffect(() => dropGoneDrafts(services.view, changesComments), [services]);
 	useEffect(() => watchGitWork(services), [services]);
+	useEffect(() => watchComments(services.view), [services]);
 	useEffect(() => dropGoneBoxes(services.view, services.source), [services]);
 	useEffect(() => {
 		const { phone } = services;

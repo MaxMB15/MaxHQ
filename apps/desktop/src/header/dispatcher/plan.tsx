@@ -29,6 +29,7 @@ import { useStore } from "zustand";
 
 import { openAgent } from "@/app/open-agent";
 import { useServices, useView } from "@/app/services";
+import { useMeantKeys } from "@/lib/meant-keys";
 import { cn } from "@/lib/utils";
 import { PRIMARY, SECONDARY } from "@/settings/controls";
 import { openSettings } from "@/settings/store";
@@ -264,6 +265,8 @@ export const Results = ({
  * pane, or how the last one went. Nothing for any other agent.
  */
 export const PanePlan = ({ agent }: { agent: Agent }) => {
+	const { t } = useI18n();
+	const { guard } = useMeantKeys<HTMLDivElement>();
 	const { source } = useServices();
 	const flow = dispatchFlowOf(source);
 	const { busy, note, ran } = useStore(flow.store);
@@ -275,7 +278,11 @@ export const PanePlan = ({ agent }: { agent: Agent }) => {
 	if (!plan && !ran) return null;
 	return (
 		<div className="shrink-0 px-7 pb-3.5">
-			<div className="mx-auto max-w-[744px] overflow-hidden rounded-xl border border-input bg-card [&>section]:border-t-0">
+			<div
+				data-card={t("Plan")}
+				{...guard}
+				className="mx-auto max-w-[744px] overflow-hidden rounded-xl border border-input bg-card [&>section]:border-t-0"
+			>
 				{plan ? (
 					<PlanView
 						key={plan.id}

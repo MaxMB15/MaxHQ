@@ -4426,7 +4426,7 @@ mod tests {
     use crate::editors::tests::Scratch;
     #[cfg(feature = "desktop")]
     use crate::editors::Installed;
-    use crate::tests::{block_on, FakeShell};
+    use crate::tests::{block_on, block_on_little, FakeShell};
 
     /// A file in the temporary folder that goes away with the test.
     struct TempFile(PathBuf);
@@ -5929,7 +5929,7 @@ mod tests {
             let kind = request.kind();
             assert_eq!(sample["kind"], kind);
             assert!(kinds.insert(kind), "{kind} comes twice");
-            match block_on(app.request(&caller, request)) {
+            match block_on_little(kind, || app.request(&caller, request)) {
                 Ok(response) => {
                     assert_eq!(response.kind(), kind);
                     assert_eq!(serde_json::to_value(&response).unwrap()["kind"], kind);

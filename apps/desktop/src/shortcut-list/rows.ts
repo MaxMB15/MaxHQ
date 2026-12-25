@@ -113,7 +113,7 @@ const lines = (pick: BusySend, raw: RawKeys, forms: UsualForms): readonly Line[]
 	},
 	{ what: t("New agent"), group: "Agents", id: "newAgent" },
 	{
-		what: t("Go round the agents you opened last while you hold it, or back with Shift"),
+		what: t("Go through the agents you opened last while you hold it, or back with Shift"),
 		group: "Agents",
 		id: "recent",
 	},

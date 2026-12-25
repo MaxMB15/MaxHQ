@@ -33,9 +33,8 @@ import { t as translate, useI18n } from "@maxhq/shared/i18n";
 // How far under the line the button sits, in pixels.
 const GAP = 4;
 
-/** Whether any of the picked text shows, inside the viewport and every box that clips it. */
-const showsAny = (range: Range, viewport: HTMLElement): boolean => {
-	const viewportRect = viewport.getBoundingClientRect();
+/** Whether any of the picked text shows, inside `viewportRect` and every box that clips it. */
+const showsAny = (range: Range, viewport: HTMLElement, viewportRect: Edges): boolean => {
 	if (!isSelectionRectVisible(range.getBoundingClientRect(), [viewportRect])) return false;
 	// A selection can cross blocks with different clipping ancestors.
 	const common = range.commonAncestorContainer;
@@ -110,7 +109,8 @@ export const QuoteToolbar = <T = QuoteRef,>({
 		const clear = () => setShown(null);
 		const update = (pointer: SelectionActionPoint | null) => {
 			const selected = quoteOfRef.current(window.getSelection());
-			if (!selected || !showsAny(selected.range, viewport)) return clear();
+			const bounds = visibleInside(viewport);
+			if (!selected || !showsAny(selected.range, viewport, bounds)) return clear();
 			const anchor = selectionActionAnchor(
 				Array.from(selected.range.getClientRects()),
 				pointer
@@ -118,7 +118,7 @@ export const QuoteToolbar = <T = QuoteRef,>({
 			if (!anchor) return clear();
 			setShown({
 				quote: selected.quote,
-				place: { anchor, bounds: visibleInside(viewport), gap: GAP },
+				place: { anchor, bounds, gap: GAP },
 			});
 		};
 		const actions = observeSelectionActions({

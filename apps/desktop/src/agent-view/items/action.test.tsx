@@ -7,6 +7,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ServicesProvider } from "@/app/services";
 import { installBrowserFakes } from "@/composer/testing";
 import { mockSource } from "@/data/mock-source";
+import { goTo } from "@/test/keys";
 import { type RowContext, RowProvider } from "@maxhq/shared/agent-view/context";
 import { clearKept } from "@maxhq/shared/agent-view/kept";
 import type {
@@ -131,6 +132,7 @@ describe("an action's card", () => {
 
 	it("sends Done with a note from Add a note", async () => {
 		const { answer } = show(card());
+		goTo(cardRegion());
 		fireEvent.click(screen.getByRole("button", { name: /^Add a note/ }));
 		const note = screen.getByRole("textbox", { name: "Note for the agent" });
 		fireEvent.change(note, { target: { value: "It's the work phone" } });
@@ -162,6 +164,7 @@ describe("an action's card", () => {
 
 	it("dismisses a required action with Esc on the card, and Enter is Done", async () => {
 		const { answer } = show(card());
+		goTo(cardRegion());
 		fireEvent.keyDown(cardRegion(), { key: "Enter" });
 		await waitFor(() =>
 			expect(answer).toHaveBeenCalledWith("act-1", { type: "action", reply: { did: "done" } })
@@ -265,6 +268,7 @@ describe("an action's card", () => {
 			expect(actionLater).toHaveBeenCalledWith("act-1", { change: "wait_for_me" })
 		);
 		// Esc on an optional card takes the fallback, since its agent waits on that.
+		goTo(cardRegion());
 		fireEvent.keyDown(cardRegion(), { key: "Escape" });
 		await waitFor(() =>
 			expect(answer).toHaveBeenCalledWith("act-1", {

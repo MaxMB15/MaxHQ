@@ -4,9 +4,12 @@
 // Every dialog of the app: one box at one place, over a page it dims, also
 // when it opens from Settings or from another dialog. Escape and a click
 // beside it close it, or only Escape on an `alert`. Focus starts on a form's
-// first control, and without a form on the button that closes it, so Return
-// right after a question opens never says yes to what you haven't read. Return
-// in a field sends its `DialogForm`. Closing it gives focus back to what had it.
+// first control, and without a form on the button that closes it, or else on
+// the box itself. So Return right after a question opens never says yes to what
+// you haven't read, and stray keys never do: see `useMeantKeys`. It waits for
+// you to stop typing before it opens, and keys pressed in it stay in it. Return
+// in a field sends its `DialogForm`, unless that's `careful`. Closing it gives
+// focus back to what had it.
 
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
@@ -14,6 +17,8 @@ import { X } from "lucide-react";
 import { type FormEvent, type ReactNode, useRef } from "react";
 
 import { Button, type ButtonProps, IconButton } from "@/components/ui/button";
+import { carefulKeys } from "@/lib/careful-form";
+import { useAfterTyping, useMeantKeys } from "@/lib/meant-keys";
 import { cn } from "@/lib/utils";
 import { t } from "@maxhq/shared/i18n";
 
@@ -44,12 +49,35 @@ export const POPUP = cn(BOX, WIDTH.md);
 // in it, such as a list to pick from, starts the focus there instead.
 const CLOSES = "data-dialog-close";
 
-const startsAt = (box: HTMLElement | null): HTMLElement | true =>
-	box?.querySelector<HTMLElement>("[data-dialog-start]") ??
-	(box?.querySelector("form")
-		? null
-		: box?.querySelector<HTMLElement>(`[${CLOSES}]:not(:disabled)`)) ??
-	true;
+const startsAt = (box: HTMLElement | null): HTMLElement | true => {
+	const start = box?.querySelector<HTMLElement>("[data-dialog-start]");
+	if (start || !box || box.querySelector("form")) return start ?? true;
+	return box.querySelector<HTMLElement>(`[${CLOSES}]:not(:disabled)`) ?? box;
+};
+
+type BoxProps = Pick<
+	DialogPrimitive.Popup.Props,
+	"aria-label" | "className" | "finalFocus" | "onKeyDown" | "children"
+>;
+
+const Box = ({ onKeyDown, ...popup }: BoxProps) => {
+	const box = useRef<HTMLDivElement>(null);
+	const { guard } = useMeantKeys<HTMLDivElement>();
+	return (
+		<DialogPrimitive.Popup
+			ref={box}
+			initialFocus={() => startsAt(box.current)}
+			{...guard}
+			onKeyDown={(event) => {
+				onKeyDown?.(event);
+				// React hands them on to what it opened from, such as a card they'd
+				// answer. The app's own shortcuts still hear theirs.
+				if (!event.metaKey && !event.ctrlKey) event.stopPropagation();
+			}}
+			{...popup}
+		/>
+	);
+};
 
 /** A dialog, open while `open` is. */
 export const Dialog = ({
@@ -70,26 +98,20 @@ export const Dialog = ({
 	size?: keyof typeof WIDTH;
 	className?: string;
 	children: ReactNode;
-} & Pick<DialogPrimitive.Popup.Props, "aria-label" | "finalFocus" | "onKeyDown">) => {
-	const box = useRef<HTMLDivElement>(null);
+} & Pick<BoxProps, "aria-label" | "finalFocus" | "onKeyDown">) => {
 	const Root = alert ? AlertDialogPrimitive.Root : DialogPrimitive.Root;
 	return (
 		<Root
-			open={open}
+			open={useAfterTyping(open)}
 			onOpenChange={(next) => onOpenChange(next)}
 			onOpenChangeComplete={onOpenChangeComplete}
 		>
 			<DialogPrimitive.Portal>
 				{/* Forced, as one inside another dialog leaves it out otherwise. */}
 				<DialogPrimitive.Backdrop forceRender className={BACKDROP} />
-				<DialogPrimitive.Popup
-					ref={box}
-					initialFocus={() => startsAt(box.current)}
-					className={cn(BOX, WIDTH[size], className)}
-					{...popup}
-				>
+				<Box className={cn(BOX, WIDTH[size], className)} {...popup}>
 					{children}
-				</DialogPrimitive.Popup>
+				</Box>
 			</DialogPrimitive.Portal>
 		</Root>
 	);
@@ -147,10 +169,16 @@ export const DialogBody = ({ children }: { children: ReactNode }) => (
 /** The same, as a form that Return in a field sends. */
 export const DialogForm = ({
 	onSubmit,
+	careful = false,
 	children,
 	...props
 }: {
 	onSubmit: () => void;
+	/**
+	 * Whether it publishes, deletes or gives lasting rights, so only ⌘Return
+	 * or its own button sends it.
+	 */
+	careful?: boolean;
 	children: ReactNode;
 	"aria-label"?: string;
 }) => (
@@ -162,6 +190,7 @@ export const DialogForm = ({
 			event.stopPropagation();
 			onSubmit();
 		}}
+		onKeyDown={careful ? carefulKeys : undefined}
 		{...props}
 	>
 		{children}

@@ -27,10 +27,12 @@ describe("steps of a finished turn", () => {
 	it("all show until you pick another, which this computer keeps", async () => {
 		const choices = await show();
 		expect(choices.getAllByRole("radio")).toHaveLength(3);
-		expect(choices.getByRole("radio", { name: /^Show all steps/ })).toBeChecked();
+		const all = choices.getByRole("radio", { name: "Show all steps" });
+		expect(all).toBeChecked();
+		expect(all).toHaveAccessibleDescription("Every step stays where it is.");
 
-		fireEvent.click(choices.getByRole("radio", { name: /^Only the answer/ }));
-		expect(choices.getByRole("radio", { name: /^Only the answer/ })).toBeChecked();
+		fireEvent.click(choices.getByRole("radio", { name: "Only the answer" }));
+		expect(choices.getByRole("radio", { name: "Only the answer" })).toBeChecked();
 		expect(localStorage.getItem(STEPS_KEY)).toBe("answer");
 	});
 
@@ -49,6 +51,6 @@ describe("steps of a finished turn", () => {
 				new StorageEvent("storage", { key: STEPS_KEY, newValue: "messages" })
 			);
 		});
-		expect(choices.getByRole("radio", { name: /^Fold steps/ })).toBeChecked();
+		expect(choices.getByRole("radio", { name: "Fold steps" })).toBeChecked();
 	});
 });

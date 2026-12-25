@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 export const Checkbox = ({ className, ...props }: CheckboxPrimitive.Root.Props) => (
 	<CheckboxPrimitive.Root
 		className={cn(
-			"relative inline-flex size-4 shrink-0 items-center justify-center rounded-[.25rem] border border-input bg-input/32 outline-none transition-shadow focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring data-checked:border-primary data-disabled:opacity-60",
+			"hit inline-flex size-4 shrink-0 items-center justify-center rounded-[.25rem] border border-input bg-input/32 outline-none transition-shadow focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring data-checked:border-primary data-disabled:opacity-60",
 			className
 		)}
 		data-slot="checkbox"
