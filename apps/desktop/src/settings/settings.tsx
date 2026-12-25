@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Max Boksem
 
 // The header's gear, and the settings window it opens. Cmd+, opens it too,
-// or Ctrl+, off a Mac. Esc leaves a view of its own for the page first,
-// and closes the window from the page. Every opening starts the forms and
+// or Ctrl+, off a Mac. Esc leaves a view of its own for the group first,
+// and closes the window from there. Every opening starts the forms and
 // the search fresh. What the window holds is in page/.
 
 import { Dialog } from "@base-ui/react/dialog";

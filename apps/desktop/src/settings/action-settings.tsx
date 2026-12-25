@@ -1,29 +1,19 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The Prompts card in Notifications: everything about the cards and rows
-// that wait on you. Its colors, for questions and for actions, pick from
-// the app's palette or a color of your own, with both cards drawn in the
-// light and the dark theme as you pick. How long a new action's row
-// pulses and what Later offers are this Mac's too. Action timing is each
-// device's, since its maxd keeps the clocks: the reminders, how long an
-// optional action waits, when a required one closes and the rest, for the
-// device picked at the top of that part. Each group has its own Reset to
+// The two cards about what waits on you, in Actions and approvals. Needs you
+// is this Mac's: how long a new action's row pulses and what Later offers.
+// Action timing is each device's, since its maxd keeps the clocks: the
+// reminders, how long an optional action waits, when a required one closes
+// and the rest, for the device picked at the top. Each has its own Reset to
 // default, and every timing has its presets and a Custom… value.
 
-import { ClipboardCheck, MessageCircleQuestionMark, Plus } from "lucide-react";
-import { useId, useState } from "react";
+import { useState } from "react";
 
-import { ACCENT, PrimaryButton, WaitingCard } from "@/agent-view/items/card";
 import { setPromptPrefs, usePromptPrefs } from "@/app/prompt-prefs";
 import { useServices, useViewOf } from "@/app/services";
-import { useTheme } from "@/app/theme";
-import { themeStyle } from "@/app/theme-tokens";
 import { Switch } from "@/components/ui/switch";
-import { cn } from "@/lib/utils";
 
-import { ACTION_WORDS } from "@maxhq/shared/actions/actions";
-import { PROMPT_SLOTS, type PromptSlot } from "@maxhq/shared/actions/colors";
 import {
 	ACTION_SETTING_WORDS,
 	type ActionFields,
@@ -37,15 +27,10 @@ import {
 	isDefaultActionSettings,
 	maxOpenOptions,
 	PROMPT_PREF_WORDS,
-	PROMPT_SWATCHES,
-	type PromptColor,
-	promptColorIn,
-	type PromptPrefs,
 	pulseOptions,
 	rememberOptions,
 	REMINDER_PRESETS,
 	secretOptions,
-	swatchText,
 } from "@maxhq/shared/actions/settings";
 import type { DeviceId } from "@maxhq/shared/bindings";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
@@ -58,35 +43,26 @@ import {
 	RANGES,
 } from "@maxhq/shared/settings/custom-number";
 import { settingsWhy } from "@maxhq/shared/settings/device-settings";
-import {
-	COLORS_RESET,
-	defaultColors,
-	defaultTiming,
-	hourOptions,
-	TIMING_RESET,
-} from "@maxhq/shared/settings/prompt-prefs";
+import { defaultTiming, hourOptions, TIMING_RESET } from "@maxhq/shared/settings/prompt-prefs";
 import { savePart, useDeviceSave } from "@maxhq/shared/settings/use-device-save";
 import { deviceLive } from "@maxhq/shared/test-hosts/place";
-import type { Theme } from "@maxhq/shared/theme/theme";
 import type { EntityKind, ViewState } from "@maxhq/shared/view/replica";
 
-import { Part, Row, Section, SEG, SEG_ITEM } from "./controls";
+import { Row, Section } from "./controls";
+import { DeviceSeg } from "./device-seg";
 import { MinutesList, PresetPick, ResetRow } from "./preset-pick";
 import { SettingPicker } from "./setting-picker";
 
-/** The card's headings and labels, as their keys, for the settings search and the guide. */
-export const PROMPTS_TERMS: readonly string[] = [
-	"Prompts",
-	"Colors",
-	"Questions",
-	"Actions",
-	"Custom…",
-	"Preview",
-	"Needs you",
+/** The Needs you card's labels, as their keys, for the settings search and the guide. */
+export const NEEDS_YOU_TERMS: readonly string[] = [
 	"Pulse a new action for",
 	"Later offers",
 	"Tomorrow morning at",
-	"Action timing",
+	"Reset to default",
+];
+
+/** The Action timing card's labels, as their keys, for the settings search and the guide. */
+export const ACTION_TIMING_TERMS: readonly string[] = [
 	"Remind me",
 	"Optional actions wait",
 	"Remind me before the fallback",
@@ -96,6 +72,7 @@ export const PROMPTS_TERMS: readonly string[] = [
 	"Check every",
 	"Open actions per agent",
 	"Remember answers for",
+	"Custom…",
 	"Reset to default",
 ];
 
@@ -103,172 +80,12 @@ export const PROMPTS_TERMS: readonly string[] = [
 // and their settings.
 const KINDS: readonly EntityKind[] = ["device", "device_link", "device_settings"];
 
-// Colors.
-
-/** The row of swatches for one prompt, and a color of your own after them. */
-const SwatchPicker = ({
-	label,
-	value,
-	theme,
-	onPick,
-}: {
-	label: string;
-	value: PromptColor;
-	theme: Theme;
-	onPick: (color: PromptColor) => void;
-}) => {
-	useI18n();
-	const custom = value.startsWith("#");
-	return (
-		<div role="radiogroup" aria-label={label} className="flex items-center gap-1.5">
-			{PROMPT_SWATCHES.map((swatch) => {
-				const on = value === swatch.name;
-				return (
-					<button
-						key={swatch.name}
-						type="button"
-						role="radio"
-						aria-checked={on}
-						aria-label={swatchText(swatch.name)}
-						title={swatchText(swatch.name)}
-						onClick={() => onPick(swatch.name)}
-						className={cn(
-							"grid size-[22px] cursor-pointer place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring",
-							on
-								? "ring-2 ring-foreground-strong/70 ring-offset-2 ring-offset-card"
-								: ""
-						)}
-					>
-						<span
-							aria-hidden
-							className="size-4 rounded-full"
-							style={{ backgroundColor: swatch[theme] }}
-						/>
-					</button>
-				);
-			})}
-			<label
-				title={PROMPT_PREF_WORDS.custom}
-				className={cn(
-					"relative grid size-[22px] cursor-pointer place-items-center rounded-full focus-within:ring-2 focus-within:ring-ring",
-					custom && "ring-2 ring-foreground-strong/70 ring-offset-2 ring-offset-card"
-				)}
-			>
-				<span
-					aria-hidden
-					className="grid size-4 place-items-center rounded-full border border-dashed border-muted-foreground text-muted-foreground"
-					style={custom ? { backgroundColor: value, borderStyle: "solid" } : undefined}
-				>
-					{custom ? null : <Plus size={10} strokeWidth={2.6} />}
-				</span>
-				<input
-					type="color"
-					aria-label={`${label}, ${PROMPT_PREF_WORDS.custom}`}
-					value={custom ? value : promptColorIn(value, theme)}
-					onChange={(event) => onPick(event.target.value.toLowerCase() as PromptColor)}
-					className="absolute inset-0 size-full cursor-pointer opacity-0"
-				/>
-			</label>
-		</div>
-	);
-};
-
-/** The two cards as they look now, in one theme. */
-const PreviewPane = ({ theme }: { theme: Theme }) => {
-	useI18n();
-	return (
-		<div
-			style={themeStyle(theme)}
-			className="flex min-w-0 flex-1 flex-col gap-2 rounded-[9px] border border-border bg-background p-2.5 text-foreground"
-		>
-			<span className="text-[10.5px] font-[600] tracking-[0.04em] text-muted-foreground uppercase">
-				{theme === "light" ? translate("Light") : translate("Dark")}
-			</span>
-			<WaitingCard
-				label={translate("A question for you")}
-				icon={<MessageCircleQuestionMark size={15} strokeWidth={1.9} aria-hidden />}
-				title={translate("A question for you")}
-				name="Claude"
-				since={null}
-				still
-			>
-				<p className="text-[12px] text-foreground">
-					{translate("Which runner should the login test use?")}
-				</p>
-			</WaitingCard>
-			<WaitingCard
-				label={ACTION_WORDS.card}
-				lead={ACTION_WORDS.card}
-				accent="action"
-				icon={<ClipboardCheck size={15} strokeWidth={1.9} aria-hidden />}
-				title={translate("Plug your iPhone into this Mac")}
-				name="Claude"
-				since={null}
-				still
-			>
-				<div className="flex items-center gap-2">
-					<span
-						className={cn(
-							"inline-flex h-5 items-center rounded-full border border-prompt-action/40 bg-prompt-action/12 px-2 text-[11.5px] font-semibold",
-							ACCENT.action.text
-						)}
-					>
-						{ACTION_WORDS.required}
-					</span>
-					<PrimaryButton hint={false}>{ACTION_WORDS.done}</PrimaryButton>
-				</div>
-			</WaitingCard>
-		</div>
-	);
-};
-
-const ColorsPart = ({ prefs }: { prefs: PromptPrefs }) => {
-	useI18n();
-	const theme = useTheme();
-	const words: Record<PromptSlot, { title: string; hint: string }> = {
-		question: {
-			title: PROMPT_PREF_WORDS.questionColor,
-			hint: PROMPT_PREF_WORDS.questionColorHint,
-		},
-		action: { title: PROMPT_PREF_WORDS.actionColor, hint: PROMPT_PREF_WORDS.actionColorHint },
-	};
-	return (
-		<Part title={translate("Colors")} hint={translate("Green and orange by default")}>
-			{PROMPT_SLOTS.map((slot) => (
-				<Row key={slot} title={words[slot].title} sub={words[slot].hint}>
-					<SwatchPicker
-						label={words[slot].title}
-						value={prefs[slot]}
-						theme={theme}
-						onPick={(color) => setPromptPrefs({ ...prefs, [slot]: color })}
-					/>
-				</Row>
-			))}
-			<div
-				role="group"
-				aria-label={translate("Preview")}
-				// The cards only show; nothing in them takes a click or the focus.
-				inert
-				className="flex gap-2.5 border-t border-sidebar-border px-4 py-3"
-			>
-				<PreviewPane theme="light" />
-				<PreviewPane theme="dark" />
-			</div>
-			<ResetRow
-				disabled={defaultColors(prefs)}
-				onReset={() => setPromptPrefs({ ...prefs, ...COLORS_RESET })}
-			/>
-		</Part>
-	);
-};
-
-// Times.
-
 /** How a new action's row pulses and what Later offers, on this Mac. */
-const NeedsYouPart = ({ prefs }: { prefs: PromptPrefs }) => {
+export const NeedsYouCard = () => {
 	useI18n();
+	const prefs = usePromptPrefs();
 	return (
-		<Part title={translate("Needs you")}>
+		<Section title={translate("Needs you")}>
 			<Row title={PROMPT_PREF_WORDS.pulse} sub={PROMPT_PREF_WORDS.pulseHint}>
 				<PresetPick
 					label={PROMPT_PREF_WORDS.pulse}
@@ -301,7 +118,7 @@ const NeedsYouPart = ({ prefs }: { prefs: PromptPrefs }) => {
 				disabled={defaultTiming(prefs)}
 				onReset={() => setPromptPrefs({ ...prefs, ...TIMING_RESET })}
 			/>
-		</Part>
+		</Section>
 	);
 };
 
@@ -453,33 +270,20 @@ const TimingRows = ({
 };
 
 /** The timings each device's maxd acts on, for the device picked at the top. */
-const TimingPart = () => {
+export const ActionTimingCard = () => {
 	useI18n();
 	const view = useViewOf(KINDS);
 	const devices = accountDevices(view);
 	const [picked, setPicked] = useState<DeviceId | null>(null);
-	const id = useId();
 	const device = devices.find((each) => each.device === picked) ?? devices[0];
 	return (
-		<Part title={translate("Action timing")} hint={translate("Kept by each device's maxd")}>
-			<p id={id} className="px-4 pb-1 text-[12px] text-muted-foreground">
+		<Section title={translate("Action timing")} hint={translate("Kept by each device's maxd")}>
+			<p className="px-4 pb-1 text-[12px] text-muted-foreground">
 				{ACTION_SETTING_WORDS.groupHint}
 			</p>
 			{devices.length > 1 ? (
 				<div className="px-4 pt-1 pb-2.5">
-					<div role="group" aria-label={translate("Device")} className={SEG}>
-						{devices.map((each) => (
-							<button
-								key={each.device}
-								type="button"
-								aria-pressed={each.device === device?.device}
-								className={SEG_ITEM}
-								onClick={() => setPicked(each.device)}
-							>
-								{each.name}
-							</button>
-						))}
-					</div>
+					<DeviceSeg devices={devices} value={device?.device} onPick={setPicked} />
 				</div>
 			) : null}
 			{device ? (
@@ -494,19 +298,6 @@ const TimingPart = () => {
 					{translate("Connect a device to change these.")}
 				</p>
 			)}
-		</Part>
-	);
-};
-
-/** The Prompts card: colors, Needs you and Later on this Mac, and each device's action timing. */
-export const PromptsSettings = () => {
-	useI18n();
-	const prefs = usePromptPrefs();
-	return (
-		<Section title={PROMPT_PREF_WORDS.group}>
-			<ColorsPart prefs={prefs} />
-			<NeedsYouPart prefs={prefs} />
-			<TimingPart />
 		</Section>
 	);
 };

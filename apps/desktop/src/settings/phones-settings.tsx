@@ -215,8 +215,8 @@ const NoPushKey = ({ missing }: { missing: MissingPushKey }) => {
 				className={SECONDARY}
 				onClick={() =>
 					showPlace(services, {
-						kind: "phones",
-						card: service === "fcm" ? "fcm" : "apns",
+						kind: "page",
+						at: service === "fcm" ? "fcm" : "apns",
 					})
 				}
 			>
@@ -444,7 +444,7 @@ export const PHONES_TERMS: readonly string[] = [
 	"New code",
 ];
 
-/** The Phones settings page. */
+/** The Phones card and the way to add one. */
 export const PhonesSettingsPage = () => {
 	useI18n();
 	const devices = usePhoneDevices().data;

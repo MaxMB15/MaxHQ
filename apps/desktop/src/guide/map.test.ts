@@ -3,19 +3,16 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { APNS_LOGIN_TERMS } from "@/settings/apns-login";
 import { deviceCards } from "@/settings/device/cards";
-import { FCM_LOGIN_TERMS } from "@/settings/fcm-login";
 import { LOGIN_STEPS } from "@/settings/login-steps";
 import { LOGIN_TERMS, ownViews, PAGE } from "@/settings/page/cards";
-import { PHONES_TERMS } from "@/settings/phones-settings";
 import { PROJECT_TERMS } from "@/settings/project-settings";
 import { windowsShellTerms } from "@/settings/windows-shell";
 import { shortcutRows } from "@/shortcut-list/rows";
 import { PROJECT_SKILLS_TERMS } from "@/skills/skills-tab";
 import { LOGIN_VIEWS } from "@maxhq/shared/guide/settings-link";
 import { VIEWS } from "@maxhq/shared/guide/view-link";
-import { FCM_STEPS, LOGIN_HINT } from "@maxhq/shared/settings/login-steps";
+import { LOGIN_HINT } from "@maxhq/shared/settings/login-steps";
 import { device, entities, link } from "@maxhq/shared/test/build";
 import { gitlabUser } from "@maxhq/shared/test/pulls";
 import { applySnapshot } from "@maxhq/shared/view/replica";
@@ -32,7 +29,7 @@ const MAP = "../../../../guide/map.json";
 
 // A Mac that hosts workspaces, holds the skill library, hosts test
 // machines, takes phones over the network and is signed in to a GitLab,
-// so its tab shows every card a device can have.
+// so its settings have every card a device can have.
 const EVERY_CARD = applySnapshot({
 	seq: 1,
 	entities: [
@@ -69,15 +66,16 @@ const EVERY_CARD = applySnapshot({
 });
 
 /**
- * Every card of the Settings page, each login, the Phones tab's three cards,
- * the views of their own, a project's two tabs and every device card.
+ * Every group's cards, each login, the views of their own, a project's two
+ * tabs and every device card.
  */
 const appSettings = (): SettingsEntry[] => [
-	...PAGE.map((entry) => ({
-		id: `settings/${entry.card}`,
-		title: entry.title,
-		terms: entry.terms,
-		link: `maxhq://settings/${entry.card}`,
+	...PAGE.map(({ card, title, hint, terms }) => ({
+		id: `settings/${card}`,
+		title,
+		hint,
+		terms,
+		link: `maxhq://settings/${card}`,
 	})),
 	...LOGIN_VIEWS.map((login) => ({
 		id: `settings/${login}`,
@@ -86,26 +84,6 @@ const appSettings = (): SettingsEntry[] => [
 		terms: LOGIN_TERMS[login],
 		link: `maxhq://settings/${login}`,
 	})),
-	{
-		id: "settings/phones",
-		title: "Phones",
-		terms: PHONES_TERMS,
-		link: "maxhq://settings/phones",
-	},
-	{
-		id: "settings/apns",
-		title: LOGIN_STEPS.apns.title,
-		hint: LOGIN_HINT.apns,
-		terms: APNS_LOGIN_TERMS,
-		link: "maxhq://settings/apns",
-	},
-	{
-		id: "settings/fcm",
-		title: FCM_STEPS.title,
-		hint: FCM_STEPS.hint,
-		terms: FCM_LOGIN_TERMS,
-		link: "maxhq://settings/fcm",
-	},
 	...ownViews().map((own) => ({
 		id: `settings/${own.kind}`,
 		title: own.title,
@@ -125,12 +103,15 @@ const appSettings = (): SettingsEntry[] => [
 		terms: PROJECT_SKILLS_TERMS,
 		link: "maxhq://project/{project}/skills",
 	},
-	...deviceCards(EVERY_CARD, "mac").map(({ id, terms: [title, ...terms] }) => ({
-		id: `settings/device/${id}`,
-		title: title!,
-		terms: withRareRows(id, terms),
-		link: `maxhq://device/{device}/${id}`,
-	})),
+	...deviceCards(EVERY_CARD, "mac").map(({ id, words }) => {
+		const [title, ...terms] = words(EVERY_CARD, "mac");
+		return {
+			id: `settings/device/${id}`,
+			title,
+			terms: withRareRows(id, terms),
+			link: `maxhq://device/{device}/${id}`,
+		};
+	}),
 ];
 
 /**

@@ -35,7 +35,7 @@ import { SettingPicker } from "./setting-picker";
 import { deviceCardId } from "./store";
 
 /** The card's heading and labels, for the settings search and the guide. */
-export const savedFilesTerms = (): string[] => [
+export const savedFilesTerms = (): [string, ...string[]] => [
 	SAVED_FILES_WORDS.title,
 	SAVED_FILES_WORDS.on,
 	SAVED_FILES_WORDS.left,

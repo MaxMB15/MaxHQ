@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The Network access card of a device's tab: whether phones reach it over
-// the network, on which port and addresses, the phones signed in there,
-// each with Revoke, and how long phones keep the device's old addresses.
+// Whether phones reach a device over the network, on which port and
+// addresses, the phones signed in there, each with Revoke, and in a card of
+// its own how long phones keep the device's old addresses.
 // Its `maxd` keeps those and reports them, and a save sends them all, so
 // changing one keeps the others as the device has them. On this Mac the
 // card warns while Tailscale is installed but not connected, since phones
@@ -36,7 +36,7 @@ import {
 } from "@maxhq/shared/settings/remembered-addresses";
 import { savePart } from "@maxhq/shared/settings/use-device-save";
 
-import { ConfirmButton, Part as CardPart, Row, Section } from "../controls";
+import { ConfirmButton, Row, Section } from "../controls";
 import { NumberField } from "../number-field";
 import { PresetPick, ResetRow } from "../preset-pick";
 import { deviceCardId } from "../store";
@@ -69,16 +69,12 @@ const PhoneSessionRow = ({ signed }: { signed: SignedIn }) => {
 };
 
 /** Whether and how phones reach the device over the network. */
-export const NetworkCard = ({ device, name, live, view, saver, why }: DeviceCardProps) => {
+export const NetworkCard = ({ device, name, live, view, saver }: DeviceCardProps) => {
 	useI18n();
 	const { shown, save, reject, noteFor } = saver;
 	// A maxd from before network access publishes none.
 	const access = view.tables.network_access.get(device);
 	const tailnet = tailnetWarning(view, device, name);
-	const remembered = filledRemembered(shown.remembered_addresses);
-	const addresses = savePart(saver, "remembered_addresses");
-	const remember = (change: Partial<typeof remembered>, key?: string) =>
-		addresses.save({ ...remembered, ...change }, key);
 	if (!access) return null;
 	return (
 		<Section
@@ -150,45 +146,57 @@ export const NetworkCard = ({ device, name, live, view, saver, why }: DeviceCard
 			{signedIn(view, device).map((signed) => (
 				<PhoneSessionRow key={signed.session.id} signed={signed} />
 			))}
-			<CardPart
-				title={REMEMBERED_WORDS.group}
-				label={translate("Remembered addresses for {{name}}", { name: name })}
-				hint={REMEMBERED_WORDS.hint}
+		</Section>
+	);
+};
+
+/** How long phones keep addresses the device no longer lists. */
+export const RememberedAddressesCard = ({ name, saver, why }: DeviceCardProps) => {
+	useI18n();
+	const remembered = filledRemembered(saver.shown.remembered_addresses);
+	const addresses = savePart(saver, "remembered_addresses");
+	const remember = (change: Partial<typeof remembered>, key?: string) =>
+		addresses.save({ ...remembered, ...change }, key);
+	return (
+		<Section
+			title={REMEMBERED_WORDS.group}
+			id={deviceCardId("remembered-addresses")}
+			label={translate("Remembered addresses for {{name}}", { name: name })}
+			hint={REMEMBERED_WORDS.hint}
+		>
+			<Row
+				title={REMEMBERED_WORDS.keepFor}
+				sub={why.remembered.reason ?? REMEMBERED_WORDS.keepForHint(name)}
+				note={addresses.noteFor("days")}
 			>
-				<Row
-					title={REMEMBERED_WORDS.keepFor}
-					sub={why.remembered.reason ?? REMEMBERED_WORDS.keepForHint(name)}
-					note={addresses.noteFor("days")}
-				>
-					<PresetPick
-						label={REMEMBERED_WORDS.keepFor}
-						value={remembered.days}
-						options={rememberDaysOptions(remembered.days)}
-						range={RANGES.rememberedDays}
-						onPick={(value) => remember({ days: daysInRange(value) }, "days")}
-						disabled={why.remembered.off}
-					/>
-				</Row>
-				<Row
-					title={REMEMBERED_WORDS.keepAtMost}
-					sub={why.remembered.reason ?? REMEMBERED_WORDS.keepAtMostHint(name)}
-					note={addresses.noteFor("count")}
-				>
-					<PresetPick
-						label={REMEMBERED_WORDS.keepAtMost}
-						value={remembered.count}
-						options={rememberedCountOptions(remembered.count)}
-						range={RANGES.rememberedCount}
-						onPick={(value) => remember({ count: countInRange(value) }, "count")}
-						disabled={why.remembered.off || remembered.days === 0}
-					/>
-				</Row>
-				<ResetRow
-					note={addresses.noteFor()}
-					disabled={why.remembered.off || rememberedIsDefault(remembered)}
-					onReset={() => remember(DEFAULT_REMEMBERED)}
+				<PresetPick
+					label={REMEMBERED_WORDS.keepFor}
+					value={remembered.days}
+					options={rememberDaysOptions(remembered.days)}
+					range={RANGES.rememberedDays}
+					onPick={(value) => remember({ days: daysInRange(value) }, "days")}
+					disabled={why.remembered.off}
 				/>
-			</CardPart>
+			</Row>
+			<Row
+				title={REMEMBERED_WORDS.keepAtMost}
+				sub={why.remembered.reason ?? REMEMBERED_WORDS.keepAtMostHint(name)}
+				note={addresses.noteFor("count")}
+			>
+				<PresetPick
+					label={REMEMBERED_WORDS.keepAtMost}
+					value={remembered.count}
+					options={rememberedCountOptions(remembered.count)}
+					range={RANGES.rememberedCount}
+					onPick={(value) => remember({ count: countInRange(value) }, "count")}
+					disabled={why.remembered.off || remembered.days === 0}
+				/>
+			</Row>
+			<ResetRow
+				note={addresses.noteFor()}
+				disabled={why.remembered.off || rememberedIsDefault(remembered)}
+				onReset={() => remember(DEFAULT_REMEMBERED)}
+			/>
 		</Section>
 	);
 };

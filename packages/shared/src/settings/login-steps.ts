@@ -364,9 +364,9 @@ export const LOGIN_HINT: Record<LoginPage, string> = {
 };
 
 /**
- * The Firebase key's steps, for pushes to Android phones. It sits on the
- * Phones tab beside the APNs key and isn't a login page of its own, so
- * the logins each app lists stay as they are.
+ * The Firebase key's steps, for pushes to Android phones. It sits under
+ * Phones beside the APNs key and isn't a login page of its own, so the
+ * logins each app lists stay as they are.
  */
 export const FCM_STEPS: LoginSteps & { readonly hint: string } = {
 	get title() {

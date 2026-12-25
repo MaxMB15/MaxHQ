@@ -14,7 +14,7 @@ How to pair an iPhone or an Android phone with your devices, what the phone app 
 
 Pair a phone from Settings in MaxHQ on your computer, with a code you scan in MaxHQ on the phone. The code works once, for 10 minutes. A Mac, a Windows PC and a Linux computer pair the same way, and so do an iPhone and an Android phone.
 
-1. On your computer, open Settings, then Devices and phones, and pick the Phones tab.
+1. On your computer, open Settings, then Phones.
 2. Under Add phone, tick the Devices the phone can reach.
 3. With more than one ticked, pick the one to Pair through.
 4. Click Show the code. The Pairing code shows.
@@ -178,16 +178,16 @@ Edit from here is grayed out while the agent works or waits for you, while your 
 <!-- id: phones/network-access -->
 <!-- covers: settings/device/network -->
 
-By default the phone reaches a device over SSH. Turn on Network access on a device's tab in Settings to let phones on the same network or tailnet reach it directly, over a connection pinned at pairing.
+By default the phone reaches a device over SSH. Turn on Network access in a device's settings to let phones on the same network or tailnet reach it directly, over a connection pinned at pairing.
 
-1. In Settings, open the device's tab under Devices and phones and find the Network access card.
+1. In Settings, open Devices, pick the device and open its Network tab.
 2. Turn on Network access. The Port is 7466 by default.
 3. The card lists the Addresses for phones the device gives out.
-4. A phone paired earlier shows Not signed in on that device in the Phones card, on the Phones tab of Settings. Click New code, then open MaxHQ on the phone within 10 minutes.
+4. A phone paired earlier shows Not signed in on that device in Settings, under Phones. Click New code, then open MaxHQ on the phone within 10 minutes.
 
 Each signed-in phone has Revoke on the card. The phone has to pair again to reach that device.
 
-Your computer keeps each address a device listed in the last 30 days, up to eight, and phones get them after the ones it lists now. A phone away from home can still dial a tailnet address that the device dropped while Tailscale was off. Remembered addresses, on the device's Network access card, sets how long and how many. On this computer's own card, a warning says when Tailscale is installed but not connected, such as "Tailscale is off on this Mac", since phones can't reach it over the tailnet until it is.
+Your computer keeps each address a device listed in the last 30 days, up to eight, and phones get them after the ones it lists now. A phone away from home can still dial a tailnet address that the device dropped while Tailscale was off. Remembered addresses, under Advanced on the device's Network tab, sets how long and how many. On this computer's own card, a warning says when Tailscale is installed but not connected, such as "Tailscale is off on this Mac", since phones can't reach it over the tailnet until it is.
 
 When the phone can't reach a device this way, the device's page on the phone names the route, such as Tailnet or Local network, and shows where the connection stops: the phone's own network, then Network access, maxd and Agents. When nothing answers at the device's address, it says what to check: Tailscale connected on both the device and the phone for a tailnet address, or the phone on the same network for a local one. When the device answers but nothing listens there, it says to check that Network access is on for the device and that maxd runs there. It keeps saying so while the next try runs.
 
@@ -214,7 +214,7 @@ The devices you add this way sit apart from those your computers list. Adding on
 
 When the phone reaches a device over SSH, it dials the same address your computer uses. Set another one when the phone can't reach that address, such as a name only your computer's SSH config knows.
 
-1. In Settings, open the device's tab under Devices and phones and find Connection.
+1. In Settings, open Devices, pick the device, and on its Overview tab open Advanced to find Connection.
 2. Under Address for the phone, type where a phone dials it, such as devbox.example.com:22.
 3. Leave it empty to use the one your computer uses.
 
@@ -225,12 +225,12 @@ When the phone reaches a device over SSH, it dials the same address your compute
 
 Each device pushes to your phone itself, with your own key: an Apple APNs key for an iPhone, a Firebase key for an Android phone. Until a device holds the key the phone needs, it can't push to the phone.
 
-1. On your computer, open Settings, then Devices and phones, and find Phone pushes on the Phones tab.
+1. On your computer, open Settings, then Phones, and open Phone pushes.
 2. Fill in the Key ID and Team ID, choose the Private key file, tick the devices and send it under Send the key.
 3. Push keys devices hold lists which device holds which key.
 4. On the phone, turn on Notifications in MaxHQ's settings. iOS asks once, and Android 13 and later asks first too.
 
-For an Android phone, send the Firebase key under Android pushes on the same tab instead: choose the Service account key file and send it under Send the Firebase key. Firebase keys devices hold lists which device holds it.
+For an Android phone, send the Firebase key under Android pushes there instead: choose the Service account key file and send it under Send the Firebase key. Firebase keys devices hold lists which device holds it.
 
 An Android phone also needs an app built with your own Firebase project's google-services.json in apps/mobile. A build without one gets no pushes, and its settings say "This build gets no pushes".
 
@@ -266,9 +266,9 @@ On Android, prompts can sound while Do Not Disturb is on. Under Sound through Do
 <!-- id: phones/everything -->
 <!-- covers: settings/phones -->
 
-Let this phone do everything is a switch on each phone's row in the Phones card, on the Phones tab of Settings on your computer. It's off by default.
+Let this phone do everything is a switch on each phone's row in Settings on your computer, under Phones. It's off by default.
 
-1. Open Settings, then Devices and phones, pick the Phones tab and find the phone.
+1. Open Settings, then Phones, and find the phone.
 2. Turn on Let this phone do everything.
 3. Read what it allows, then choose Let it do everything, or Keep it off.
 
@@ -315,7 +315,7 @@ While one agent controls another, both headers show it: Controls on the one that
 <!-- id: phones/remove -->
 <!-- covers: settings/phones -->
 
-Each phone in the Phones card, on the Phones tab of Settings on your computer, shows the devices that let it in, with Remove and, where it needs one, New code.
+Each phone in Settings on your computer, under Phones, shows the devices that let it in, with Remove and, where it needs one, New code.
 
 - Remove takes the phone off every device. It has to pair again to reach them.
 - Not signed in on a device means the phone hasn't signed in there over the network yet. Click New code, then open MaxHQ on the phone within 10 minutes.
@@ -330,7 +330,7 @@ On the phone, Paired Macs has Forget, which makes the phone forget that computer
 A phone can pair with several computers, each with its own devices. The labels below are the ones for Macs, and read PC or computer as above.
 
 1. On the phone, open Paired Macs and choose Pair with another Mac.
-2. Scan the code from the Phones tab in the other computer's Settings. This code adds a Mac, and your other Macs stay paired.
+2. Scan the code from Phones in the other computer's Settings. This code adds a Mac, and your other Macs stay paired.
 3. Under Show your Macs, pick Together to mix every computer's agents, or One at a time to show one computer's agents, devices and cards.
 
 Forget on one computer leaves the others paired. A device that another computer also lists stays.

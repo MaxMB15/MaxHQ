@@ -29,7 +29,13 @@ import type { AgentId } from "@maxhq/shared/bindings";
 import { DEVBOX, DEVBOX_LINK, CLAUDE, MAC } from "@maxhq/shared/data/mock-view";
 import { NOTES_PROJECT } from "@maxhq/shared/data/mock-notes";
 import { RUN_LEADS } from "@maxhq/shared/data/mock-workflow";
-import { DEVICE_CARDS, LOGIN_VIEWS, SETTINGS_GROUPS } from "@maxhq/shared/guide/settings-link";
+import {
+	DEVICE_CARDS,
+	DEVICE_TABS,
+	LOGIN_VIEWS,
+	SETTINGS_GROUPS,
+	tabOf,
+} from "@maxhq/shared/guide/settings-link";
 import { t } from "@maxhq/shared/i18n";
 import { all } from "@maxhq/shared/view/replica";
 import { runsOf } from "@maxhq/shared/workflow/select";
@@ -372,16 +378,21 @@ export const STRESS_VIEWS: readonly StressView[] = [
 	},
 
 	...SETTINGS_GROUPS.map((at) => settings(at, { kind: "page", at })),
-	...([MAC, DEVBOX] as const).map((id) =>
-		settings(`tab of ${id}`, { kind: "device", device: id, card: DEVICE_CARDS[0] })
+	// A tab's last card is behind Advanced, so the fold is open too.
+	...([MAC, DEVBOX] as const).flatMap((id) =>
+		DEVICE_TABS.map((tab) => {
+			const card = DEVICE_CARDS.findLast((each) => tabOf(each) === tab) ?? null;
+			return settings(`${tab} of ${id}`, { kind: "device", device: id, card });
+		})
 	),
-	settings("phones", { kind: "phones", card: null }),
+	settings("phone pushes", { kind: "page", at: "apns" }),
 	...LOGIN_VIEWS.map((login) => settings(`login ${login}`, { kind: "login", login })),
 	settings("project", { kind: "project", project: PROJECT }),
 	settings("project skills", { kind: "project", project: PROJECT, tab: "skills" }),
 	settings("skills", { kind: "skills" }),
 	settings("scheduled tasks", { kind: "scheduled-tasks" }),
 	settings("local models", { kind: "local-models" }),
+	settings("agent CLIs", { kind: "clis" }),
 ];
 
 // The app keeps its services in React's context, which nothing outside it

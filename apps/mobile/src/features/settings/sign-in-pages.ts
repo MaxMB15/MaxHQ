@@ -3,8 +3,8 @@
 
 // The pages Settings lists under Logins on the phone: the logins, GitLab's
 // sign-ins after GitHub's as on the desktop, then Android pushes beside
-// phone pushes. The desktop shows the Firebase key on its Phones tab, next
-// to the APNs key, rather than as a login; the phone has no Phones tab, so
+// phone pushes. The desktop shows the Firebase key under Phones, next to
+// the APNs key, rather than as a login; the phone has no Phones group, so
 // the key gets a page beside the APNs key's.
 
 import {

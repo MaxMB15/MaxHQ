@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import App from "@/App";
 import { mockSource } from "@/data/mock-source";
+import { deviceCard, openDeviceTab, settingsCard } from "@/test/settings";
 import type { DataSource } from "@maxhq/shared/data/source";
 import {
 	ACCESS_ASK_SINCE,
@@ -106,16 +107,11 @@ const renderDevice = async (link: string, scenario = "connected", wrap = (s: Dat
 	return rendered;
 };
 
-// A card on the Settings page, outside the device's tab.
-const pageCard = async (name: string) =>
-	within(await screen.findByRole("dialog", { name: "Settings" })).getByRole("region", { name });
-
-const section = (name: string) => screen.findByRole("region", { name: `Settings for ${name}` });
+const section = (name: string) => deviceCard("Agents", `Settings for ${name}`);
 const mode = async (name: string) =>
 	within(await section(name)).getByRole("combobox", { name: /^Mode,/ });
 
-const workspace = (name: string) =>
-	screen.findByRole("region", { name: `Workspace settings for ${name}` });
+const workspace = (name: string) => deviceCard("Resources", `Workspace settings for ${name}`);
 
 const choose = async (combobox: HTMLElement, text: string) => {
 	fireEvent.click(combobox);
@@ -127,7 +123,9 @@ const choose = async (combobox: HTMLElement, text: string) => {
 
 const pick = async (name: string, text: string) => choose(await mode(name), text);
 
-const inbox = (name: string) => screen.findByRole("region", { name: `Inbox settings for ${name}` });
+const settling = (name: string) => deviceCard("Agents", `Settling on ${name}`);
+
+const limits = (name: string) => deviceCard("Agents", `Usage limits on ${name}`);
 
 // The mock source with devbox's maxd from before inboxes.
 const oldMaxd = (source: DataSource): DataSource => ({
@@ -465,7 +463,7 @@ describe("device settings", () => {
 	it("keeps the folder moves make checkouts in, and goes back to the default", async () => {
 		const { source } = await renderDevice("link-devbox");
 		const save = vi.spyOn(source, "setDeviceSettings");
-		const card = within(await section("devbox"));
+		const card = within(await deviceCard("Files", "New checkouts on devbox"));
 		const field = card.getByRole("textbox", { name: "Folder for new checkouts" });
 		expect(field).toHaveValue("");
 		const form = field.closest("form");
@@ -650,19 +648,18 @@ describe("device settings", () => {
 
 	it("shows when idle agents settle and whether they snooze at the limit", async () => {
 		await renderDevice("link-mac");
-		const section = await inbox("Mac");
-		expect(within(section).getByRole("textbox", { name: "Auto-settle after" })).toHaveValue(
-			"5"
-		);
 		expect(
-			within(section).getByRole("switch", { name: "Snooze at the limit" })
+			within(await settling("Mac")).getByRole("textbox", { name: "Auto-settle after" })
+		).toHaveValue("5");
+		expect(
+			within(await limits("Mac")).getByRole("switch", { name: "Snooze at the limit" })
 		).not.toBeChecked();
 	});
 
 	it("saves new days once you leave the field, keeping the rest", async () => {
 		const { source } = await renderDevice("link-devbox");
 		const save = vi.spyOn(source, "setDeviceSettings");
-		const section = await inbox("devbox");
+		const section = await settling("devbox");
 		const days = within(section).getByRole("textbox", { name: "Auto-settle after" });
 		fireEvent.change(days, { target: { value: "1" } });
 		fireEvent.change(days, { target: { value: "14" } });
@@ -735,19 +732,21 @@ describe("device settings", () => {
 
 	it("says how a save went beside the setting it changed, for a moment", async () => {
 		await renderDevice("link-devbox");
-		const region = await inbox("devbox");
+		const region = await limits("devbox");
 		const row = (name: string) =>
 			region.querySelector<HTMLElement>(`[data-setting="${name}"]`)!;
 		fireEvent.click(within(region).getByRole("switch", { name: "Snooze at the limit" }));
 		expect(await within(row("Snooze at the limit")).findByText("Saved")).toBeInTheDocument();
-		expect(within(row("Auto-settle after")).queryByRole("status")).toBeNull();
+		expect(within(row("Codex agents continue")).queryByRole("status")).toBeNull();
 		await waitFor(() => expect(within(region).queryByText("Saved")).toBeNull());
 	});
 
 	it("takes 0 for never, on Enter", async () => {
 		const { source } = await renderDevice("link-mac");
 		const save = vi.spyOn(source, "setDeviceSettings");
-		const days = within(await inbox("Mac")).getByRole("textbox", { name: "Auto-settle after" });
+		const days = within(await settling("Mac")).getByRole("textbox", {
+			name: "Auto-settle after",
+		});
 		fireEvent.change(days, { target: { value: "0" } });
 		fireEvent.keyDown(days, { key: "Enter" });
 		expect(save).toHaveBeenCalledWith(expect.objectContaining({ auto_settle_days: 0 }));
@@ -756,7 +755,7 @@ describe("device settings", () => {
 	it("says why it won't take days past 90, and keeps them to correct", async () => {
 		const { source } = await renderDevice("link-mac");
 		const save = vi.spyOn(source, "setDeviceSettings");
-		const section = await inbox("Mac");
+		const section = await settling("Mac");
 		const days = within(section).getByRole("textbox", { name: "Auto-settle after" });
 		fireEvent.change(days, { target: { value: "120" } });
 		fireEvent.blur(days);
@@ -770,9 +769,7 @@ describe("device settings", () => {
 	it("saves when a workflow run goes quiet, a typed period too, and resets it", async () => {
 		const { source } = await renderDevice("link-mac");
 		const save = vi.spyOn(source, "setDeviceSettings");
-		const section = within(await inbox("Mac")).getByRole("region", {
-			name: "Workflow runs on Mac",
-		});
+		const section = await deviceCard("Agents", "Workflow runs on Mac");
 		const reset = within(section).getByRole("button", { name: "Reset to default" });
 		expect(reset).toBeDisabled();
 		const quiet = () =>
@@ -808,9 +805,7 @@ describe("device settings", () => {
 	it("saves the room an agent that moves here needs", async () => {
 		const { source } = await renderDevice("link-mac");
 		const save = vi.spyOn(source, "setDeviceSettings");
-		const room = within(
-			await screen.findByRole("region", { name: "Room for agents that move to Mac" })
-		);
+		const room = within(await deviceCard("Agents", "Room for agents that move to Mac"));
 		await choose(
 			room.getByRole("combobox", { name: /^Memory for a moved agent,/ }),
 			"At least 8 GB free"
@@ -826,9 +821,7 @@ describe("device settings", () => {
 	it("saves how long a repeated alert stays quiet, a typed period too, and resets it", async () => {
 		const { source } = await renderDevice("link-mac");
 		const save = vi.spyOn(source, "setDeviceSettings");
-		const section = within(await inbox("Mac")).getByRole("region", {
-			name: "Repeated alerts on Mac",
-		});
+		const section = await deviceCard("Agents", "Repeated alerts on Mac");
 		expect(within(section).getByText("10 minutes by default")).toBeInTheDocument();
 		const reset = within(section).getByRole("button", { name: "Reset to default" });
 		expect(reset).toBeDisabled();
@@ -867,7 +860,7 @@ describe("device settings", () => {
 	it("saves snoozing at the limit", async () => {
 		const { source } = await renderDevice("link-mac");
 		const save = vi.spyOn(source, "setDeviceSettings");
-		const section = await inbox("Mac");
+		const section = await limits("Mac");
 		fireEvent.click(within(section).getByRole("switch", { name: "Snooze at the limit" }));
 
 		expect(save).toHaveBeenCalledWith({
@@ -934,22 +927,24 @@ describe("device settings", () => {
 		expect(within(section).getByRole("switch", { name: "Snooze at the limit" })).toBeChecked();
 	});
 
-	it("asks for a newer maxd before it changes the inbox settings", async () => {
+	it("asks for a newer maxd before it changes when agents settle and snooze", async () => {
 		await renderDevice("link-devbox", "connected", oldMaxd);
-		const section = await inbox("devbox");
-		expect(within(section).getByRole("textbox", { name: "Auto-settle after" })).toBeDisabled();
-		expect(
-			within(section).getByRole("switch", { name: "Snooze at the limit" })
-		).toHaveAttribute("aria-disabled", "true");
-		expect(
-			within(section).getAllByText("devbox's maxd is too old for these. Update it first.")
-		).toHaveLength(2);
+		const old = "devbox's maxd is too old for these. Update it first.";
+		const days = within(await settling("devbox"));
+		expect(days.getByRole("textbox", { name: "Auto-settle after" })).toBeDisabled();
+		expect(days.getByText(old)).toBeInTheDocument();
+		const snooze = within(await limits("devbox"));
+		expect(snooze.getByRole("switch", { name: "Snooze at the limit" })).toHaveAttribute(
+			"aria-disabled",
+			"true"
+		);
+		expect(snooze.getByText(old)).toBeInTheDocument();
 		expect(await mode("devbox")).toBeEnabled();
 	});
 
-	it("can't change the inbox settings of a device that isn't connected", async () => {
+	it("can't change when agents settle on a device that isn't connected", async () => {
 		await renderDevice("link-devbox", "tailscale_off");
-		const section = await inbox("devbox");
+		const section = await settling("devbox");
 		expect(within(section).getByRole("textbox", { name: "Auto-settle after" })).toBeDisabled();
 		expect(within(section).getByRole("button", { name: "Waiting" })).toBeDisabled();
 		expect(within(section).queryByText("Connect to devbox to change it.")).toBeNull();
@@ -958,7 +953,7 @@ describe("device settings", () => {
 	it("turns Cursor usage on from the Mac", async () => {
 		const { source } = await renderDevice("link-mac");
 		const save = vi.spyOn(source, "setDeviceSettings");
-		const region = await pageCard("Cursor usage");
+		const region = await settingsCard("Cursor usage");
 		expect(
 			within(region).getByText(/reads the Cursor CLI's saved login from the Keychain/)
 		).toBeInTheDocument();
@@ -988,7 +983,7 @@ describe("device settings", () => {
 
 	it("offers Cursor usage on a Mac and a Linux device that reads it, saying where", async () => {
 		await renderDevice("link-devbox");
-		const region = await pageCard("Cursor usage");
+		const region = await settingsCard("Cursor usage");
 		expect(
 			within(region).getByRole("switch", { name: "Enable Cursor usage on Mac" })
 		).toBeVisible();
@@ -1003,7 +998,7 @@ describe("device settings", () => {
 
 	it("leaves out a device whose maxd can't read Cursor's login", async () => {
 		await renderDevice("link-devbox", "connected", devboxAs("linux", FCM_SINCE - 1));
-		const region = await pageCard("Cursor usage");
+		const region = await settingsCard("Cursor usage");
 		expect(
 			within(region).queryByRole("switch", { name: "Enable Cursor usage on devbox" })
 		).toBeNull();
@@ -1015,14 +1010,13 @@ describe("device settings", () => {
 
 	it("has no workspace settings for a device without Incus", async () => {
 		await renderDevice("link-mac");
-		await section("Mac");
+		await openDeviceTab("Mac", "Resources");
 		expect(screen.queryByRole("region", { name: "Workspace settings for Mac" })).toBeNull();
 	});
 });
 
 describe("keep awake", () => {
-	const sleep = (name: string) =>
-		screen.findByRole("region", { name: `Sleep settings for ${name}` });
+	const sleep = (name: string) => deviceCard("Resources", `Sleep settings for ${name}`);
 	const keepAwake = async (name: string) =>
 		within(await sleep(name)).getByRole("combobox", { name: /^Keep awake,/ });
 
@@ -1112,7 +1106,7 @@ describe("keep awake", () => {
 
 	it("hides on a Linux device whose maxd is older than the port", async () => {
 		await renderDevice("link-devbox", "connected", devboxAs("linux", FCM_SINCE - 1));
-		await section("devbox");
+		await openDeviceTab("devbox", "Resources");
 		expect(screen.queryByRole("region", { name: "Sleep settings for devbox" })).toBeNull();
 	});
 
@@ -1128,7 +1122,7 @@ describe("keep awake", () => {
 });
 
 describe("idle agents", () => {
-	const idle = (name: string) => screen.findByRole("region", { name: `Idle agents on ${name}` });
+	const idle = (name: string) => deviceCard("Resources", `Idle agents on ${name}`);
 	const after = async (name: string) =>
 		within(await idle(name)).getByRole("combobox", { name: /^Stop idle CLIs after,/ });
 
@@ -1191,7 +1185,7 @@ describe("the ChatGPT app's Codex sessions", () => {
 	it("show until you turn them off", async () => {
 		const { source } = await renderDevice("link-mac");
 		const save = vi.spyOn(source, "setDeviceSettings");
-		const region = await screen.findByRole("region", { name: "Sessions outside MaxHQ on Mac" });
+		const region = await deviceCard("Agents", "Sessions outside MaxHQ on Mac");
 		expect(within(region).getByRole("switch", { name })).toBeChecked();
 		fireEvent.click(within(region).getByRole("switch", { name }));
 		await waitFor(() =>
@@ -1201,17 +1195,16 @@ describe("the ChatGPT app's Codex sessions", () => {
 
 	it("have no switch on a Linux device", async () => {
 		await renderDevice("link-devbox");
-		await screen.findByRole("region", { name: "Agent status on devbox" });
+		await settling("devbox");
 		expect(screen.queryByRole("switch", { name })).toBeNull();
 	});
 });
 
 describe("the guidance on replies", () => {
 	const guidance = async (name: string) =>
-		within(await screen.findByRole("region", { name: `Replies on ${name}` })).getByRole(
-			"switch",
-			{ name: "Tell new agents what you can click" }
-		);
+		within(await deviceCard("Agents", `Replies on ${name}`)).getByRole("switch", {
+			name: "Tell new agents what you can click",
+		});
 
 	it("is on, says what it costs, and turns off", async () => {
 		const { source } = await renderDevice("link-mac");
@@ -1244,8 +1237,6 @@ describe("the guidance on replies", () => {
 });
 
 describe("usage limits", () => {
-	const limits = (name: string) =>
-		screen.findByRole("region", { name: `Usage limits on ${name}` });
 	const claude = async (name: string) =>
 		within(await limits(name)).getByRole("switch", {
 			name: "Claude Code agents continue after the limit",
@@ -1334,21 +1325,21 @@ describe("usage limits", () => {
 	});
 });
 
-describe("memory", () => {
-	const memory = (name: string) => screen.findByRole("region", { name: `Memory on ${name}` });
+describe("the history each agent keeps", () => {
+	const kept = (name: string) => deviceCard("Resources", `History on ${name}`);
 	const items = async (name: string) =>
-		within(await memory(name)).getByRole("combobox", {
+		within(await kept(name)).getByRole("combobox", {
 			name: /^Recent items kept in memory per agent,/,
 		});
 	const history = async (name: string) =>
-		within(await memory(name)).getByRole("combobox", { name: /^History kept per agent,/ });
+		within(await kept(name)).getByRole("combobox", { name: /^History kept per agent,/ });
 	const warning = NO_LIMIT_WARNING;
 
 	it("reads 256 items and 256 MB by default, with what each means", async () => {
 		await renderDevice("link-devbox");
 		expect(await items("devbox")).toHaveTextContent("256 items");
 		expect(await history("devbox")).toHaveTextContent("256 MB");
-		const region = await memory("devbox");
+		const region = await kept("devbox");
 		expect(
 			within(region).getByText(
 				"maxd keeps this many of each agent's newest items in memory, and the rest on disk until a client scrolls back. More uses more memory per agent."
@@ -1371,7 +1362,7 @@ describe("memory", () => {
 				idle_release_minutes: 60,
 			})
 		);
-		expect(await within(await memory("Mac")).findByText("Saved")).toBeInTheDocument();
+		expect(await within(await kept("Mac")).findByText("Saved")).toBeInTheDocument();
 		expect(await items("Mac")).toHaveTextContent("4,096 items");
 	});
 
@@ -1384,20 +1375,20 @@ describe("memory", () => {
 			expect.objectContaining({ device: "dev-mac", history_mib: 0, memory_items: 256 })
 		);
 		expect(await history("Mac")).toHaveTextContent("No limit");
-		expect(within(await memory("Mac")).getByText(warning)).toBeInTheDocument();
+		expect(within(await kept("Mac")).getByText(warning)).toBeInTheDocument();
 	});
 
 	it("can't change on a device that isn't connected", async () => {
 		await renderDevice("link-devbox", "tailscale_off");
 		expect(await items("devbox")).toBeDisabled();
 		expect(await history("devbox")).toBeDisabled();
-		const region = await memory("devbox");
+		const region = await kept("devbox");
 		expect(within(region).queryByText("Connect to devbox to change it.")).toBeNull();
 	});
 });
 
 describe("pictures", () => {
-	const pictures = (name: string) => screen.findByRole("region", { name: `Pictures on ${name}` });
+	const pictures = (name: string) => deviceCard("Files", `Pictures on ${name}`);
 	const fit = async (name: string) =>
 		within(await pictures(name)).getByRole("switch", { name: "Fit pictures for agents" });
 	const edge = async (name: string, vendor: string) =>
@@ -1479,7 +1470,7 @@ describe("pictures", () => {
 });
 
 describe("agent limits", () => {
-	const memory = (name: string) => screen.findByRole("region", { name: `Memory on ${name}` });
+	const memory = (name: string) => deviceCard("Resources", `Memory on ${name}`);
 	const modes = async (name: string) =>
 		within(await memory(name)).getByRole("group", { name: "Memory mode" });
 	const cap = async (name: string) =>
@@ -1524,7 +1515,7 @@ describe("agent limits", () => {
 
 	it("says the idle time shortens under memory pressure, but not when Off", async () => {
 		const { source } = await renderDevice("link-mac");
-		const idle = await screen.findByRole("region", { name: "Idle agents on Mac" });
+		const idle = await deviceCard("Resources", "Idle agents on Mac");
 		expect(
 			within(idle).getByText(/Under memory pressure MaxHQ uses 10 minutes\.$/)
 		).toBeInTheDocument();
@@ -1608,7 +1599,7 @@ describe("agent limits", () => {
 				"devbox's maxd is too old for these. Update it first."
 			)
 		).toHaveLength(3);
-		const idle = await screen.findByRole("region", { name: "Idle agents on devbox" });
+		const idle = await deviceCard("Resources", "Idle agents on devbox");
 		expect(within(idle).queryByText(/Under memory pressure/)).toBeNull();
 	});
 
@@ -1621,8 +1612,7 @@ describe("agent limits", () => {
 });
 
 describe("terminals", () => {
-	const terminals = (name: string) =>
-		screen.findByRole("region", { name: `Terminals on ${name}` });
+	const terminals = (name: string) => deviceCard("Resources", `Terminals on ${name}`);
 	const shell = async (name: string) =>
 		within(await terminals(name)).getByRole("switch", { name: "Shell integration" });
 
@@ -1680,8 +1670,7 @@ describe("terminals", () => {
 });
 
 describe("Windows shell", () => {
-	const terminals = (name: string) =>
-		screen.findByRole("region", { name: `Terminals on ${name}` });
+	const terminals = (name: string) => deviceCard("Resources", `Terminals on ${name}`);
 	const picker = async (name: string) =>
 		within(await terminals(name)).queryByRole("combobox", { name: /^Shell for terminals,/ });
 
@@ -1714,7 +1703,7 @@ describe("Windows shell", () => {
 		const hits = within(dialog)
 			.getAllByRole("button", { name: /Shell for terminals$/ })
 			.map((button) => button.textContent);
-		expect(hits).toEqual(["devboxShell for terminals"]);
+		expect(hits).toEqual(["TerminalsShell for terminals"]);
 	});
 
 	it("saves the shell you pick, keeping the other settings", async () => {
@@ -1757,7 +1746,7 @@ describe("Windows shell", () => {
 });
 
 describe("other agents", () => {
-	const card = () => pageCard("Other agents");
+	const card = () => settingsCard("Other agents");
 	const reads = async (name: string) =>
 		within(await card()).getByRole("switch", {
 			name: `Agents can read other agents on ${name}`,
@@ -1870,7 +1859,7 @@ describe("placement", () => {
 	it("saves Prefer and keeps the rest", async () => {
 		const { source } = await renderDevice("link-devbox");
 		const save = vi.spyOn(source, "setDeviceSettings");
-		const region = await screen.findByRole("region", { name: "Placement for devbox" });
+		const region = await deviceCard("Agents", "Placement for devbox");
 		const placement = within(region).getByRole("combobox", { name: "Placement, Normal" });
 		fireEvent.click(placement);
 		const prefer = (await screen.findAllByRole("option")).find((o) =>
@@ -1894,14 +1883,11 @@ describe("placement", () => {
 	});
 });
 
-describe("agent status", () => {
-	const status = (name: string) =>
-		screen.findByRole("region", { name: `Agent status on ${name}` });
-
+describe("what an agent left running", () => {
 	it("counts unmarked commands as left running by default and saves Waiting", async () => {
 		const { source } = await renderDevice("link-mac");
 		const save = vi.spyOn(source, "setDeviceSettings");
-		const region = await status("Mac");
+		const region = await settling("Mac");
 		const group = within(region).getByRole("group", {
 			name: "Background commands it didn't mark",
 		});
@@ -1934,10 +1920,9 @@ describe("agent status", () => {
 	it("can't change on a maxd from before the setting", async () => {
 		const before = devboxAs("linux", STATUSES_SINCE - 1);
 		await renderDevice("link-devbox", "connected", before);
-		const region = await status("devbox");
-		for (const button of within(region).getAllByRole("button")) {
-			expect(button).toBeDisabled();
-		}
+		const region = await settling("devbox");
+		for (const name of ["Left running", "Waiting"])
+			expect(within(region).getByRole("button", { name })).toBeDisabled();
 		expect(
 			within(region).getByText("devbox's maxd is too old for this. Update it first.")
 		).toBeInTheDocument();
@@ -1945,8 +1930,7 @@ describe("agent status", () => {
 });
 
 describe("banked resets", () => {
-	const resets = (name: string) =>
-		screen.findByRole("region", { name: `Banked resets on ${name}` });
+	const resets = (name: string) => deviceCard("Agents", `Banked resets on ${name}`);
 
 	it("is 1 day before by default and saves Off, keeping the rest", async () => {
 		const { source } = await renderDevice("link-mac");
@@ -2001,8 +1985,7 @@ describe("banked resets", () => {
 });
 
 describe("skill library", () => {
-	const library = (name: string) =>
-		screen.findByRole("region", { name: `Skill library for ${name}` });
+	const library = (name: string) => deviceCard("Overview", `Skill library for ${name}`);
 
 	it("shows which device holds it, and the holder can't turn it off", async () => {
 		await renderDevice("link-mac");
@@ -2073,8 +2056,7 @@ describe("device links", () => {
 });
 
 describe("network access", () => {
-	const region = (name: string) =>
-		screen.findByRole("region", { name: `Network access for ${name}` });
+	const region = (name: string) => deviceCard("Network", `Network access for ${name}`);
 
 	// The mock source with devbox's network access changed by `access`, and
 	// `more` besides.
@@ -2205,7 +2187,8 @@ describe("network access", () => {
 
 	it("has no section on a device from before network access", async () => {
 		await renderDevice("link-devbox", "connected", devboxAccess(null));
-		await section("devbox");
+		// The tab stays for its GitLab cards.
+		await openDeviceTab("devbox", "Network");
 		expect(
 			screen.queryByRole("region", { name: "Network access for devbox" })
 		).not.toBeInTheDocument();
@@ -2261,10 +2244,7 @@ describe("network access", () => {
 	it("saves how long and how many old addresses phones keep, typed too, and resets them", async () => {
 		const { source } = await renderDevice("link-devbox");
 		const save = vi.spyOn(source, "setDeviceSettings");
-		const section = await region("devbox");
-		const part = within(section).getByRole("region", {
-			name: "Remembered addresses for devbox",
-		});
+		const part = await deviceCard("Network", "Remembered addresses for devbox");
 		expect(within(part).getByText("30 days, up to 8, by default")).toBeInTheDocument();
 		const keepFor = () =>
 			within(part).getByRole("combobox", { name: /^Keep old addresses for,/ });
@@ -2325,10 +2305,7 @@ describe("network access", () => {
 			},
 		});
 		await renderDevice("link-devbox", "connected", old);
-		const section = await region("devbox");
-		const part = within(section).getByRole("region", {
-			name: "Remembered addresses for devbox",
-		});
+		const part = await deviceCard("Network", "Remembered addresses for devbox");
 		expect(
 			within(part).getAllByText("devbox's maxd is too old for these. Update it first.")
 		).toHaveLength(2);
@@ -2340,7 +2317,9 @@ describe("network access", () => {
 
 describe("app keys", () => {
 	const keys = async (name: string) =>
-		within(await pageCard("App keys")).getByRole("region", { name: `App keys for ${name}` });
+		within(await settingsCard("App keys")).getByRole("region", {
+			name: `App keys for ${name}`,
+		});
 
 	it("warns about a key this Mac didn't add, and removes it", async () => {
 		const { source } = await renderDevice("link-devbox");
@@ -2382,8 +2361,7 @@ describe("app keys", () => {
 });
 
 describe("Claude setup-tokens", () => {
-	const tokens = (name: string) =>
-		screen.findByRole("region", { name: `Claude setup-tokens for ${name}` });
+	const tokens = (name: string) => deviceCard("Agents", `Claude setup-tokens for ${name}`);
 	const toggle = async (name: string) =>
 		within(await tokens(name)).getByRole("switch", { name: "Take setup-tokens" });
 

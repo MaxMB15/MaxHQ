@@ -42,7 +42,7 @@ A note is a Markdown editor that saves as you type. The pane's header says where
 - Off a Mac, Option reads Alt and ⌘-click is Ctrl-click.
 - **Edit the source**, the **</>** button, shows a block's Markdown until the caret leaves it.
 
-Spelling follows **Check spelling** in Settings, under **Chat and agents**, in the **Composer** card.
+Spelling follows **Check spelling** in Settings, under **Chat**, in the **Composer** card.
 
 To put a visual an agent showed you into a note, use **Add to note** on the visual, or drop it on the note's row in the sidebar.
 

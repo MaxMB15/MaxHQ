@@ -554,7 +554,7 @@ const OnDevice = ({
 							{others.length > 0 ? (
 								<select
 									aria-label={t("Add from project")}
-									className={cn(FIELD, "w-auto")}
+									className={cn(FIELD, "w-auto max-w-[220px]")}
 									value=""
 									disabled={busy}
 									onChange={(e) => {

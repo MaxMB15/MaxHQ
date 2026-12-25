@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// What the Settings page holds, in order: its seven groups, each card with
-// the group it sits in, where it applies and the labels the search looks
-// through, the views of their own, and the index a search runs over. The
-// guide's map reads the same lists, so a card the page shows is a card
-// the guide covers.
+// What Settings holds, in order: its groups, each one's cards with where
+// they apply and the labels the search looks through, the views of their
+// own, and the index a search runs over. Which group a card is in is in
+// `guide/settings-link`, since a link goes there too. The guide's map reads
+// the same lists, so a card Settings shows is a card the guide covers.
 
 import type { ComponentType } from "react";
 
@@ -15,16 +15,16 @@ import { onMac } from "@/native/platform";
 import { SHORTCUT_GROUPS, shortcutRows } from "@/shortcut-list/rows";
 import { SKILLS_LIBRARY_TERMS } from "@/skills/library-page";
 import { PROJECT_SKILLS_TERMS } from "@/skills/skills-tab";
-import type {
-	DeviceCardId,
-	PageCard,
-	PhoneCard,
-	SettingsGroup,
+import {
+	type DeviceCardId,
+	groupOf,
+	LOGIN_VIEWS,
+	type PageCard,
+	type SettingsGroup,
 } from "@maxhq/shared/guide/settings-link";
-import { LOGIN_VIEWS } from "@maxhq/shared/guide/settings-link";
 import { t as translate } from "@maxhq/shared/i18n";
 import { accountDevices } from "@maxhq/shared/settings/accounts";
-import { FCM_STEPS, LOGIN_HINT, type LoginPage } from "@maxhq/shared/settings/login-steps";
+import { LOGIN_HINT, type LoginPage } from "@maxhq/shared/settings/login-steps";
 import { listedProjects } from "@maxhq/shared/view/own-projects";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
@@ -36,12 +36,19 @@ import {
 	NEW_PERMISSIONS_TERMS,
 	NewPermissionsCard,
 } from "../agent-tools-settings";
+import {
+	ACTION_TIMING_TERMS,
+	ActionTimingCard,
+	NEEDS_YOU_TERMS,
+	NeedsYouCard,
+} from "../action-settings";
 import { APNS_LOGIN_TERMS } from "../apns-login";
 import { APP_KEYS_TERMS, AppKeysCard } from "../app-keys";
 import { APPEARANCE_TERMS, AppearanceSettingsPage } from "../appearance-settings";
 import { APPROVALS_TERMS, ApprovalsSettings } from "../approvals-settings";
 import { CLAUDE_LOGIN_TERMS } from "../claude-login";
 import { CODEX_LOGIN_TERMS } from "../codex-login";
+import { COLORS_TERMS, ColorsCard } from "../color-settings";
 import { CONVERSATION_TERMS, ConversationSection } from "../conversation-settings";
 import { CURSOR_LOGIN_TERMS } from "../cursor-login";
 import { FCM_LOGIN_TERMS } from "../fcm-login";
@@ -71,19 +78,19 @@ import { LOGIN_STEPS } from "../login-steps";
 import { MEMORY_TERMS, MemorySettingsSection } from "../memory-settings";
 import { OPENROUTER_LOGIN_TERMS } from "../openrouter-login";
 import { NOTIFICATIONS_TERMS, NotificationsSettingsPage } from "../notifications-settings";
-import { PHONES_TERMS } from "../phones-settings";
+import { PHONES_TERMS, PhonesSettingsPage } from "../phones-settings";
+import { ApnsKey, FcmKey } from "../push-keys";
 import { PORT_PROMPTS_TERMS, PortPromptsSection } from "../port-prompts-settings";
-import { PROMPTS_TERMS, PromptsSettings } from "../prompts-settings";
 import { projectTerms } from "../project-settings";
 import { SCHEDULED_TASKS_TERMS } from "../scheduled-tasks-settings";
 import { SIDEBAR_TERMS, SidebarSettingsPage } from "../sidebar-settings";
 import { UPDATES_TERMS, UpdatesSettingsPage } from "../updates-settings";
 import { ACCOUNTS_TERMS, AccountsCard } from "./accounts";
-import type { DetailEntry, Results, SearchIndex } from "./find";
+import type { DetailEntry, SearchIndex } from "./find";
 import { PROJECTS_TERMS, ProjectsCard } from "./projects";
 import { REMEMBERED_TERMS, RememberedAnswersCard } from "./remembered";
 
-/** A group of the page: its heading and the line under it, in English, as their keys. */
+/** A group: its heading and the line beside it, in English, as their keys. */
 export type GroupEntry = {
 	readonly group: SettingsGroup;
 	readonly label: string;
@@ -92,10 +99,16 @@ export type GroupEntry = {
 
 export const GROUPS: readonly GroupEntry[] = [
 	{ group: "general", label: "General", hint: "Look, language and updates" },
-	{ group: "chat", label: "Chat and agents", hint: "The composer, the sidebar, the dispatcher" },
+	{ group: "chat", label: "Chat", hint: "The composer, the sidebar, the dispatcher" },
 	{ group: "notifications", label: "Notifications", hint: "What MaxHQ tells you, and where" },
+	{
+		group: "actions",
+		label: "Actions and approvals",
+		hint: "What waits on you, and how you answer it",
+	},
 	{ group: "accounts", label: "Accounts", hint: "Who agents run as, on each device" },
-	{ group: "devices", label: "Devices and phones", hint: "Each device's own settings" },
+	{ group: "devices", label: "Devices", hint: "Each device's own settings" },
+	{ group: "phones", label: "Phones", hint: "The phones you paired, and their pushes" },
 	{
 		group: "permissions",
 		label: "Permissions",
@@ -110,12 +123,13 @@ export type Scope = "mac" | "every";
 /** The tag a card's scope shows, as its key. */
 export const SCOPE_LABEL: Record<Scope, string> = { mac: "This Mac", every: "Every device" };
 
-/** A card of the page, outside the device tabs. */
+/** A group's card. A device's are in `device/cards`. */
 export type PageEntry = {
 	readonly card: PageCard;
-	readonly group: SettingsGroup;
 	/** Its title, in English, as its key. */
 	readonly title: string;
+	/** The line beside its title, if it has one the search should know, as its key. */
+	readonly hint?: string;
 	readonly scope: Scope;
 	/** The labels on it, as their keys, which the search and the guide look through. */
 	readonly terms: readonly string[];
@@ -123,17 +137,16 @@ export type PageEntry = {
 	readonly under?: string;
 	/** Whether it shows on the system the page runs on, when only some have it. */
 	readonly shows?: () => boolean;
-	readonly Body: ComponentType<{ readonly results: Results | null }>;
+	readonly Body: ComponentType;
 };
 
 /** Whether `entry` shows on the system the page runs on. */
 export const showsHere = (entry: PageEntry): boolean => entry.shows?.() ?? true;
 
-/** The page's cards, in order. */
+/** The groups' cards, in order. */
 export const PAGE: readonly PageEntry[] = [
 	{
 		card: "appearance",
-		group: "general",
 		title: "Appearance",
 		scope: "mac",
 		terms: APPEARANCE_TERMS,
@@ -141,31 +154,27 @@ export const PAGE: readonly PageEntry[] = [
 	},
 	{
 		card: "updates",
-		group: "general",
 		title: "Updates",
 		scope: "mac",
 		terms: UPDATES_TERMS,
 		Body: UpdatesSettingsPage,
 	},
 	{
-		card: "memory",
-		group: "general",
-		title: "Memory",
-		scope: "mac",
-		terms: MEMORY_TERMS,
-		Body: MemorySettingsSection,
-	},
-	{
 		card: "keyboard",
-		group: "general",
 		title: "Keyboard",
 		scope: "mac",
 		terms: KEYBOARD_TERMS,
 		Body: KeyboardSettings,
 	},
 	{
+		card: "memory",
+		title: "Memory",
+		scope: "mac",
+		terms: MEMORY_TERMS,
+		Body: MemorySettingsSection,
+	},
+	{
 		card: "composer",
-		group: "chat",
 		title: "Composer",
 		scope: "mac",
 		terms: COMPOSER_TERMS,
@@ -173,7 +182,6 @@ export const PAGE: readonly PageEntry[] = [
 	},
 	{
 		card: "open-in",
-		group: "chat",
 		title: "Open in",
 		scope: "mac",
 		terms: OPEN_IN_TERMS,
@@ -181,7 +189,6 @@ export const PAGE: readonly PageEntry[] = [
 	},
 	{
 		card: "above-conversation",
-		group: "chat",
 		title: "Above the conversation",
 		scope: "mac",
 		terms: PORT_PROMPTS_TERMS,
@@ -189,7 +196,6 @@ export const PAGE: readonly PageEntry[] = [
 	},
 	{
 		card: "in-conversation",
-		group: "chat",
 		title: "In the conversation",
 		scope: "mac",
 		terms: CONVERSATION_TERMS,
@@ -197,7 +203,6 @@ export const PAGE: readonly PageEntry[] = [
 	},
 	{
 		card: "sidebar",
-		group: "chat",
 		title: "Sidebar",
 		scope: "mac",
 		terms: SIDEBAR_TERMS,
@@ -205,7 +210,6 @@ export const PAGE: readonly PageEntry[] = [
 	},
 	{
 		card: "dispatcher",
-		group: "chat",
 		title: "Dispatcher",
 		scope: "mac",
 		terms: DISPATCHER_TERMS,
@@ -213,7 +217,6 @@ export const PAGE: readonly PageEntry[] = [
 	},
 	{
 		card: "notifications",
-		group: "notifications",
 		title: "Notifications",
 		scope: "mac",
 		terms: NOTIFICATIONS_TERMS,
@@ -221,23 +224,34 @@ export const PAGE: readonly PageEntry[] = [
 	},
 	{
 		card: "badge",
-		group: "notifications",
 		title: "Badge",
 		scope: "mac",
 		terms: DOCK_BADGE_TERMS,
 		Body: DockBadgeSection,
 	},
 	{
-		card: "prompts",
-		group: "notifications",
-		title: "Prompts",
+		card: "colors",
+		title: "Colors",
 		scope: "mac",
-		terms: PROMPTS_TERMS,
-		Body: PromptsSettings,
+		terms: COLORS_TERMS,
+		Body: ColorsCard,
+	},
+	{
+		card: "needs-you",
+		title: "Needs you",
+		scope: "mac",
+		terms: NEEDS_YOU_TERMS,
+		Body: NeedsYouCard,
+	},
+	{
+		card: "action-timing",
+		title: "Action timing",
+		scope: "every",
+		terms: ACTION_TIMING_TERMS,
+		Body: ActionTimingCard,
 	},
 	{
 		card: "approvals",
-		group: "notifications",
 		title: "Approvals",
 		scope: "every",
 		terms: APPROVALS_TERMS,
@@ -245,7 +259,6 @@ export const PAGE: readonly PageEntry[] = [
 	},
 	{
 		card: "accounts",
-		group: "accounts",
 		title: "Logins",
 		scope: "every",
 		terms: ACCOUNTS_TERMS,
@@ -253,15 +266,36 @@ export const PAGE: readonly PageEntry[] = [
 	},
 	{
 		card: "cursor-usage",
-		group: "accounts",
 		title: "Cursor usage",
 		scope: "every",
 		terms: CURSOR_USAGE_TERMS,
 		Body: CursorUsageCard,
 	},
 	{
+		card: "phones",
+		title: "Phones",
+		scope: "every",
+		terms: PHONES_TERMS,
+		Body: PhonesSettingsPage,
+	},
+	{
+		card: "apns",
+		title: "Phone pushes",
+		hint: "The Apple key each device signs its pushes to your phones with",
+		scope: "every",
+		terms: APNS_LOGIN_TERMS,
+		Body: ApnsKey,
+	},
+	{
+		card: "fcm",
+		title: "Android pushes",
+		hint: "The Firebase key each device signs its pushes to Android phones with",
+		scope: "every",
+		terms: FCM_LOGIN_TERMS,
+		Body: FcmKey,
+	},
+	{
 		card: "other-agents",
-		group: "permissions",
 		title: "Other agents",
 		scope: "every",
 		terms: OTHER_AGENTS_TERMS,
@@ -270,7 +304,6 @@ export const PAGE: readonly PageEntry[] = [
 	},
 	{
 		card: "grants",
-		group: "permissions",
 		title: "Grants",
 		scope: "every",
 		terms: GRANTS_TERMS,
@@ -279,7 +312,6 @@ export const PAGE: readonly PageEntry[] = [
 	},
 	{
 		card: "new-permissions",
-		group: "permissions",
 		title: "New permissions",
 		scope: "every",
 		terms: NEW_PERMISSIONS_TERMS,
@@ -288,7 +320,6 @@ export const PAGE: readonly PageEntry[] = [
 	},
 	{
 		card: "claude-artifacts",
-		group: "permissions",
 		title: "claude.ai pages",
 		scope: "every",
 		terms: CLAUDE_ARTIFACTS_TERMS,
@@ -297,7 +328,6 @@ export const PAGE: readonly PageEntry[] = [
 	},
 	{
 		card: "access-keys",
-		group: "permissions",
 		title: "Access keys",
 		scope: "every",
 		terms: ACCESS_KEYS_TERMS,
@@ -306,7 +336,6 @@ export const PAGE: readonly PageEntry[] = [
 	},
 	{
 		card: "app-keys",
-		group: "permissions",
 		title: "App keys",
 		scope: "every",
 		terms: APP_KEYS_TERMS,
@@ -315,7 +344,6 @@ export const PAGE: readonly PageEntry[] = [
 	},
 	{
 		card: "remembered-answers",
-		group: "permissions",
 		title: "Remembered answers",
 		scope: "mac",
 		terms: REMEMBERED_TERMS,
@@ -324,7 +352,6 @@ export const PAGE: readonly PageEntry[] = [
 	},
 	{
 		card: "full-disk-access",
-		group: "permissions",
 		title: "Full Disk Access",
 		scope: "mac",
 		terms: FULL_DISK_ACCESS_TERMS,
@@ -334,7 +361,6 @@ export const PAGE: readonly PageEntry[] = [
 	},
 	{
 		card: "projects",
-		group: "projects",
 		title: "Projects",
 		scope: "every",
 		terms: PROJECTS_TERMS,
@@ -346,27 +372,28 @@ export const PAGE: readonly PageEntry[] = [
  * Other words people search a card or a view by, which aren't on it, as
  * one line each, in English, as their keys.
  */
-export const ALSO: Partial<Record<PageCard | DeviceCardId | PhoneCard | OwnView["kind"], string>> =
-	{
-		appearance: "Dark mode, light mode",
-		updates: "Version, new release",
-		keyboard: "Hotkeys, key bindings",
-		"open-in": "VS Code, Cursor, editor",
-		notifications: "Alerts, sounds, banners",
-		accounts: "Sign in, sign out, credentials, API key",
-		"full-disk-access": "Privacy, folders",
-		connection: "SSH, Tailscale",
-		"new-agents": "Quota, rate limit, auto mode, full access",
-		resources: "Battery, lid, RAM, processor",
-		pictures: "Images, screenshots",
-		terminals: "zsh, bash, fish, PowerShell",
-		workspaces: "Docker, containers, Incus",
-		network: "Tailscale, Wi-Fi",
-		"test-machines": "Simulator, emulator, virtual machine",
-		phones: "iPhone, Android, QR code",
-		"scheduled-tasks": "Cron, timer, webhook",
-		clis: "Update Claude Code, Codex CLI version, new models missing",
-	};
+export const ALSO: Partial<Record<PageCard | DeviceCardId | OwnView["kind"], string>> = {
+	appearance: "Dark mode, light mode",
+	updates: "Version, new release",
+	keyboard: "Hotkeys, key bindings",
+	"open-in": "VS Code, Cursor, editor",
+	notifications: "Alerts, sounds, banners",
+	accounts: "Sign in, sign out, credentials, API key",
+	"full-disk-access": "Privacy, folders",
+	connection: "SSH, Tailscale",
+	"new-agents": "Auto mode, full access",
+	limits: "Quota, rate limit",
+	"agent-memory": "RAM, processor",
+	sleep: "Battery, lid",
+	pictures: "Images, screenshots",
+	terminals: "zsh, bash, fish, PowerShell",
+	workspaces: "Docker, containers, Incus",
+	network: "Tailscale, Wi-Fi",
+	"test-machines": "Simulator, emulator, virtual machine",
+	phones: "iPhone, Android, QR code",
+	"scheduled-tasks": "Cron, timer, webhook",
+	clis: "Update Claude Code, Codex CLI version, new models missing",
+};
 
 /** A view of its own the left column lists, or the keyboard shortcuts. */
 export type OwnView = {
@@ -475,37 +502,20 @@ export const buildIndex = (view: ViewState): SearchIndex => {
 	}));
 	return {
 		groups: GROUPS.map(({ group, label }) => ({ group, label: translate(label) })),
-		cards: PAGE.filter(showsHere).map((entry) => ({
-			card: entry.card,
-			group: entry.group,
-			title: translate(entry.title),
-			terms: [...translated(entry.terms), ...also(entry.card)],
+		cards: PAGE.filter(showsHere).map(({ card, title, hint, terms }) => ({
+			card,
+			group: groupOf(card),
+			title: translate(title),
+			terms: [...(hint ? [translate(hint)] : []), ...translated(terms), ...also(card)],
 		})),
 		details: [...logins, ...projects, ...views],
 		devices: accountDevices(view).map(({ device, name }) => ({
 			device,
 			name,
-			cards: deviceCards(view, device).map(({ id, terms }) => ({
-				id,
-				terms: [...terms, ...also(id)],
-			})),
+			cards: deviceCards(view, device).map(({ id, words }) => {
+				const [title, ...terms] = words(view, device);
+				return { id, title, terms: [...terms, ...also(id)] };
+			}),
 		})),
-		phones: [
-			{
-				card: "phones",
-				title: translate("Phones"),
-				terms: [...translated(PHONES_TERMS), ...also("phones")],
-			},
-			{
-				card: "apns",
-				title: LOGIN_STEPS.apns.title,
-				terms: [LOGIN_HINT.apns, ...translated(APNS_LOGIN_TERMS)],
-			},
-			{
-				card: "fcm",
-				title: FCM_STEPS.title,
-				terms: [FCM_STEPS.hint, ...translated(FCM_LOGIN_TERMS)],
-			},
-		],
 	};
 };

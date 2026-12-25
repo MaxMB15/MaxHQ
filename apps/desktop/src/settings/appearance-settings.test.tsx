@@ -48,7 +48,6 @@ describe("the appearance settings page", () => {
 		fireEvent.click(within(nav).getByRole("button", { name: /^Appearance/ }));
 		const card = within(within(dialog).getByRole("region", { name: "Appearance" }));
 		expect(card.getByRole("combobox", { name: "Theme, System" })).toBeInTheDocument();
-		expect(within(dialog).queryByRole("region", { name: "Updates" })).toBeNull();
 	});
 
 	it("starts on System, and shows and saves the theme you pick", async () => {

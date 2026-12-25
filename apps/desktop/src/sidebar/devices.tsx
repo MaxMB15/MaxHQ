@@ -181,35 +181,27 @@ const DeviceRow = ({
 	);
 	return (
 		<>
-			{/* The menu stays while the name is a field: one that goes as you press Rename
-			    gives the focus back to what had it before, and the field would close. */}
-			<RightClickMenu
-				items={<DeviceMenuItems link={node.link} onRename={() => setRenaming(true)} />}
-			>
-				{renaming ? (
-					<div className="flex h-[30px] shrink-0 items-center gap-2 rounded-md px-2">
-						<DeviceConnectionDot ctx={node.ctx} />
-						{/* A right-click in the field is the field's own. */}
-						<span
-							className="flex min-w-0 flex-1"
-							onContextMenu={(event) => event.stopPropagation()}
-						>
-							<RenameInput
-								title={node.link.name}
-								label={t("Name of {{name}}", { name: node.link.name })}
-								onCommit={(draft) => {
-									setRenaming(false);
-									renameDevice(services, node.link, draft);
-								}}
-								onCancel={() => setRenaming(false)}
-								className="text-[12.5px]"
-							/>
-						</span>
-					</div>
-				) : (
-					row
-				)}
-			</RightClickMenu>
+			{renaming ? (
+				<div className="flex h-[30px] shrink-0 items-center gap-2 rounded-md px-2">
+					<DeviceConnectionDot ctx={node.ctx} />
+					<RenameInput
+						title={node.link.name}
+						label={t("Name of {{name}}", { name: node.link.name })}
+						onCommit={(draft) => {
+							setRenaming(false);
+							renameDevice(services, node.link, draft);
+						}}
+						onCancel={() => setRenaming(false)}
+						className="text-[12.5px]"
+					/>
+				</div>
+			) : (
+				<RightClickMenu
+					items={<DeviceMenuItems link={node.link} onRename={() => setRenaming(true)} />}
+				>
+					{row}
+				</RightClickMenu>
+			)}
 			{node.workspaces.map((ws) => (
 				<button
 					key={ws.workspace.id}

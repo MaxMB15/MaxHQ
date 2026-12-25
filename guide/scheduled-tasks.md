@@ -119,7 +119,7 @@ Set Runs to GitLab events to start a task when something happens in a GitLab pro
 
 - When the device's webhooks take requests from elsewhere and its sign-in there may do more than read, maxd makes a webhook on the project, and events come at once. GitLab lets a Maintainer manage a project's webhooks. maxd removes the webhook when the last task on the project goes.
 - GitLab 19.1 and later sign each delivery, and maxd checks the signature. An older GitLab sends a secret token instead, which maxd checks.
-- Otherwise the device checks GitLab every 2 minutes, as the GitLab card on its tab sets. A sign-in that only reads, or glab's login, can't make the webhook, and the editor says so.
+- Otherwise the device checks GitLab every 2 minutes, as the GitLab card on its Network tab sets. A sign-in that only reads, or glab's login, can't make the webhook, and the editor says so.
 - A pipeline runs the task each time its status changes. Add a filter on body.object_attributes.status, such as equals failed, for the ones you want.
 - GitLab has no match for GitHub's forks, stars, collaborators or wiki edits. Reviews come as a merge request's approved action, and review comments as Comments.
 

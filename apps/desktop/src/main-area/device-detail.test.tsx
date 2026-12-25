@@ -59,17 +59,17 @@ const renderDevice = (
 };
 
 describe("the device page's Settings button", () => {
-	it("opens Settings on the device's tab", async () => {
+	it("opens Settings on the device", async () => {
 		renderDevice("link-devbox");
 		fireEvent.click(await screen.findByRole("button", { name: "Settings for devbox" }));
 		const dialog = await screen.findByRole("dialog", { name: "Settings" });
-		const tabs = within(dialog).getByRole("tablist", { name: "Device" });
-		expect(within(tabs).getByRole("tab", { name: "devbox" })).toHaveAttribute(
-			"aria-selected",
+		const devices = within(dialog).getByRole("group", { name: "Device" });
+		expect(within(devices).getByRole("button", { name: "devbox" })).toHaveAttribute(
+			"aria-pressed",
 			"true"
 		);
 		expect(
-			await within(dialog).findByRole("region", { name: "Idle agents on devbox" })
+			await within(dialog).findByRole("region", { name: "Status of devbox" })
 		).toBeInTheDocument();
 	});
 });

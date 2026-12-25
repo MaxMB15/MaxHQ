@@ -22,7 +22,7 @@ import { SettingPicker } from "./setting-picker";
 import { deviceCardId } from "./store";
 
 /** The card's heading and labels, for the settings search and the guide. */
-export const cleanUpTerms = (): string[] => [
+export const cleanUpTerms = (): [string, ...string[]] => [
 	translate("Finished work"),
 	...cleanUpRows(filledCleanUp(undefined)).map((row) => row.label),
 	translate("Ready to go"),

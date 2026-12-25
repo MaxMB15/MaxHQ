@@ -28,7 +28,7 @@ const openCard = async (wrap = (source: DataSource) => source) => {
 		</FixedNow>
 	);
 	await screen.findByRole("button", { name: "New agent in MaxHQ" });
-	await openDeviceTab("Mac");
+	await openDeviceTab("Mac", "Files");
 	const card = within(await screen.findByRole("region", { name: NAME }));
 	const calls = () => asked.mock.calls.map(([, call]) => call).filter((c) => c.kind !== "list");
 	return { card, calls, save };

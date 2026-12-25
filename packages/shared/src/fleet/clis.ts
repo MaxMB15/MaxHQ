@@ -255,12 +255,11 @@ const waitsForYou = ({ status: { tone }, mode }: CliRow, modes: boolean): boolea
 	tone === "failed" || (tone === "behind" && mode !== "automatic" && !(modes && mode === "off"));
 
 /**
- * How the CLIs on every device stand, in a line, such as "2 CLIs are
- * behind", counted as the sidebar does. One that updates by itself counts
- * only once that failed.
+ * How the CLIs on `devices`, or on every device, stand in a line, such as
+ * "2 CLIs are behind", counted as the sidebar does. One that updates by
+ * itself counts only once that failed.
  */
-export const clisLine = (view: ViewState): string => {
-	const devices = cliDevices(view);
+export const clisLine = (view: ViewState, devices = cliDevices(view)): string => {
 	const rows = devices.flatMap((device) => device.rows);
 	const waiting = devices.flatMap((device) =>
 		device.rows.filter((row) => waitsForYou(row, device.updates !== null))

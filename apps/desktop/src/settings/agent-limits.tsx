@@ -181,10 +181,12 @@ export const AgentMemoryUsage = ({
 	return (
 		<div className="flex flex-col gap-2.5 border-t border-sidebar-border px-4 py-3">
 			<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-				<span className="min-w-0 flex-1 text-[12.5px] text-foreground">{bar.summary}</span>
+				<span className="max-w-full flex-[1_0_auto] text-[12.5px] text-foreground">
+					{bar.summary}
+				</span>
 				<span
 					className={cn(
-						"rounded-full border px-2 py-px text-[11px] font-[550] whitespace-nowrap",
+						"max-w-full truncate rounded-full border px-2 py-px text-[11px] font-[550]",
 						PILL[limits.pressure]
 					)}
 				>
@@ -248,7 +250,7 @@ export const AgentMemoryUsage = ({
 					{top.map((agent) => (
 						<li
 							key={agent.agent}
-							className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 border-t border-sidebar-border py-1.5 text-[12px] first:border-t-0"
+							className="grid h-[30px] grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 border-t border-sidebar-border text-[12px] first:border-t-0"
 						>
 							<span className="truncate text-foreground">{agent.title}</span>
 							{agent.growing ? (

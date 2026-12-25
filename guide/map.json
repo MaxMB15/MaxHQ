@@ -33,15 +33,6 @@
       "title": "Updates"
     },
     {
-      "id": "settings/memory",
-      "link": "maxhq://settings/memory",
-      "terms": [
-        "Memory",
-        "Unload hidden conversations after"
-      ],
-      "title": "Memory"
-    },
-    {
       "id": "settings/keyboard",
       "link": "maxhq://settings/keyboard",
       "terms": [
@@ -59,6 +50,15 @@
         "Reset to default"
       ],
       "title": "Keyboard"
+    },
+    {
+      "id": "settings/memory",
+      "link": "maxhq://settings/memory",
+      "terms": [
+        "Memory",
+        "Unload hidden conversations after"
+      ],
+      "title": "Memory"
     },
     {
       "id": "settings/composer",
@@ -171,20 +171,32 @@
       "title": "Badge"
     },
     {
-      "id": "settings/prompts",
-      "link": "maxhq://settings/prompts",
+      "id": "settings/colors",
+      "link": "maxhq://settings/colors",
       "terms": [
-        "Prompts",
-        "Colors",
         "Questions",
         "Actions",
         "Custom…",
         "Preview",
-        "Needs you",
+        "Reset to default"
+      ],
+      "title": "Colors"
+    },
+    {
+      "id": "settings/needs-you",
+      "link": "maxhq://settings/needs-you",
+      "terms": [
         "Pulse a new action for",
         "Later offers",
         "Tomorrow morning at",
-        "Action timing",
+        "Reset to default"
+      ],
+      "title": "Needs you"
+    },
+    {
+      "id": "settings/action-timing",
+      "link": "maxhq://settings/action-timing",
+      "terms": [
         "Remind me",
         "Optional actions wait",
         "Remind me before the fallback",
@@ -194,9 +206,10 @@
         "Check every",
         "Open actions per agent",
         "Remember answers for",
+        "Custom…",
         "Reset to default"
       ],
-      "title": "Prompts"
+      "title": "Action timing"
     },
     {
       "id": "settings/approvals",
@@ -247,6 +260,45 @@
         "Enable Cursor usage"
       ],
       "title": "Cursor usage"
+    },
+    {
+      "id": "settings/phones",
+      "link": "maxhq://settings/phones",
+      "terms": [
+        "Add phone",
+        "Scan the code with MaxHQ on the phone",
+        "Pairing code",
+        "Devices the phone can reach",
+        "Pair through",
+        "Address for the phone",
+        "Let this phone do everything",
+        "New code"
+      ],
+      "title": "Phones"
+    },
+    {
+      "hint": "The Apple key each device signs its pushes to your phones with",
+      "id": "settings/apns",
+      "link": "maxhq://settings/apns",
+      "terms": [
+        "Send the key",
+        "Key ID",
+        "Team ID",
+        "Private key",
+        "Push keys devices hold"
+      ],
+      "title": "Phone pushes"
+    },
+    {
+      "hint": "The Firebase key each device signs its pushes to Android phones with",
+      "id": "settings/fcm",
+      "link": "maxhq://settings/fcm",
+      "terms": [
+        "Send the Firebase key",
+        "Service account key",
+        "Firebase keys devices hold"
+      ],
+      "title": "Android pushes"
     },
     {
       "id": "settings/other-agents",
@@ -445,45 +497,6 @@
       "title": "GitLab"
     },
     {
-      "id": "settings/phones",
-      "link": "maxhq://settings/phones",
-      "terms": [
-        "Add phone",
-        "Scan the code with MaxHQ on the phone",
-        "Pairing code",
-        "Devices the phone can reach",
-        "Pair through",
-        "Address for the phone",
-        "Let this phone do everything",
-        "New code"
-      ],
-      "title": "Phones"
-    },
-    {
-      "hint": "The Apple key each device signs its pushes to your phones with",
-      "id": "settings/apns",
-      "link": "maxhq://settings/apns",
-      "terms": [
-        "Send the key",
-        "Key ID",
-        "Team ID",
-        "Private key",
-        "Push keys devices hold"
-      ],
-      "title": "Phone pushes"
-    },
-    {
-      "hint": "The Firebase key each device signs its pushes to Android phones with",
-      "id": "settings/fcm",
-      "link": "maxhq://settings/fcm",
-      "terms": [
-        "Send the Firebase key",
-        "Service account key",
-        "Firebase keys devices hold"
-      ],
-      "title": "Android pushes"
-    },
-    {
       "hint": "The skills projects pick from, and the ones every agent gets",
       "id": "settings/skills",
       "link": "maxhq://settings/skills",
@@ -668,6 +681,24 @@
       "title": "A project's skills"
     },
     {
+      "id": "settings/device/status",
+      "link": "maxhq://device/{device}/status",
+      "terms": [
+        "Route",
+        "Since",
+        "Agent CLIs"
+      ],
+      "title": "Status"
+    },
+    {
+      "id": "settings/device/library",
+      "link": "maxhq://device/{device}/library",
+      "terms": [
+        "Holds the skill library"
+      ],
+      "title": "Skill library"
+    },
+    {
       "id": "settings/device/connection",
       "link": "maxhq://device/{device}/connection",
       "terms": [
@@ -689,22 +720,76 @@
         "Claude Code compacts at",
         "Codex compacts at",
         "Replies",
-        "Tell new agents what you can click",
-        "Usage limits",
+        "Tell new agents what you can click"
+      ],
+      "title": "New agents"
+    },
+    {
+      "id": "settings/device/limits",
+      "link": "maxhq://device/{device}/limits",
+      "terms": [
         "Claude Code agents continue",
         "Codex agents continue",
         "Continue after the limit",
-        "Banked resets",
-        "Notice before one expires",
-        "Placement",
+        "Snooze at the limit"
+      ],
+      "title": "Usage limits"
+    },
+    {
+      "id": "settings/device/settling",
+      "link": "maxhq://device/{device}/settling",
+      "terms": [
+        "Auto-settle after",
+        "Background commands it didn't mark"
+      ],
+      "title": "Settling"
+    },
+    {
+      "id": "settings/device/outside-sessions",
+      "link": "maxhq://device/{device}/outside-sessions",
+      "terms": [
+        "Show project chats from the ChatGPT app"
+      ],
+      "title": "Sessions outside MaxHQ"
+    },
+    {
+      "id": "settings/device/resets",
+      "link": "maxhq://device/{device}/resets",
+      "terms": [
+        "Notice before one expires"
+      ],
+      "title": "Banked resets"
+    },
+    {
+      "id": "settings/device/placement",
+      "link": "maxhq://device/{device}/placement",
+      "terms": [
         "New agents you don't place",
         "Agents that move here",
         "Memory for a moved agent",
         "Disk for a moved agent",
-        "CPU for a moved agent",
-        "Folder for new checkouts"
+        "CPU for a moved agent"
       ],
-      "title": "New agents"
+      "title": "Placement"
+    },
+    {
+      "id": "settings/device/alerts",
+      "link": "maxhq://device/{device}/alerts",
+      "terms": [
+        "Repeated alerts",
+        "Skip an alert that repeats within",
+        "Workflow runs",
+        "Show a run as quiet after"
+      ],
+      "title": "Alerts"
+    },
+    {
+      "id": "settings/device/setup-tokens",
+      "link": "maxhq://device/{device}/setup-tokens",
+      "terms": [
+        "Take setup-tokens"
+      ],
+      "title": "Claude setup-tokens"
     },
     {
       "id": "settings/device/worktrees",
@@ -714,6 +799,14 @@
         "Remove the worktree when an agent settles"
       ],
       "title": "Worktrees"
+    },
+    {
+      "id": "settings/device/checkouts",
+      "link": "maxhq://device/{device}/checkouts",
+      "terms": [
+        "Folder for new checkouts"
+      ],
+      "title": "New checkouts"
     },
     {
       "id": "settings/device/clean-up",
@@ -742,39 +835,6 @@
       "title": "Files saved for rewinding"
     },
     {
-      "id": "settings/device/inbox",
-      "link": "maxhq://device/{device}/inbox",
-      "terms": [
-        "Auto-settle after",
-        "Snooze at the limit",
-        "Agent status",
-        "Background commands it didn't mark",
-        "Repeated alerts",
-        "Skip an alert that repeats within",
-        "Workflow runs",
-        "Show a run as quiet after",
-        "Sessions outside MaxHQ",
-        "Show project chats from the ChatGPT app"
-      ],
-      "title": "Inbox"
-    },
-    {
-      "id": "settings/device/resources",
-      "link": "maxhq://device/{device}/resources",
-      "terms": [
-        "Idle agents",
-        "Stop idle CLIs after",
-        "Memory",
-        "Memory mode",
-        "Also cap agents at",
-        "Recent items kept in memory per agent",
-        "History kept per agent",
-        "Sleep",
-        "Keep this Mac awake"
-      ],
-      "title": "Resources"
-    },
-    {
       "id": "settings/device/pictures",
       "link": "maxhq://device/{device}/pictures",
       "terms": [
@@ -790,6 +850,31 @@
       "title": "Pictures"
     },
     {
+      "id": "settings/device/idle",
+      "link": "maxhq://device/{device}/idle",
+      "terms": [
+        "Stop idle CLIs after"
+      ],
+      "title": "Idle agents"
+    },
+    {
+      "id": "settings/device/agent-memory",
+      "link": "maxhq://device/{device}/agent-memory",
+      "terms": [
+        "Memory mode",
+        "Also cap agents at"
+      ],
+      "title": "Memory"
+    },
+    {
+      "id": "settings/device/sleep",
+      "link": "maxhq://device/{device}/sleep",
+      "terms": [
+        "Keep this Mac awake"
+      ],
+      "title": "Sleep"
+    },
+    {
       "id": "settings/device/terminals",
       "link": "maxhq://device/{device}/terminals",
       "terms": [
@@ -797,14 +882,6 @@
         "Shell for terminals"
       ],
       "title": "Terminals"
-    },
-    {
-      "id": "settings/device/setup-tokens",
-      "link": "maxhq://device/{device}/setup-tokens",
-      "terms": [
-        "Take setup-tokens"
-      ],
-      "title": "Claude setup-tokens"
     },
     {
       "id": "settings/device/workspaces",
@@ -816,22 +893,20 @@
       "title": "New workspaces"
     },
     {
-      "id": "settings/device/library",
-      "link": "maxhq://device/{device}/library",
+      "id": "settings/device/history",
+      "link": "maxhq://device/{device}/history",
       "terms": [
-        "Holds the skill library"
+        "Recent items kept in memory per agent",
+        "History kept per agent"
       ],
-      "title": "Skill library"
+      "title": "History"
     },
     {
       "id": "settings/device/network",
       "link": "maxhq://device/{device}/network",
       "terms": [
         "Port",
-        "Addresses for phones",
-        "Remembered addresses",
-        "Keep old addresses for",
-        "Keep at most"
+        "Addresses for phones"
       ],
       "title": "Network access"
     },
@@ -862,6 +937,15 @@
         "Give a token for a project"
       ],
       "title": "GitLab containers"
+    },
+    {
+      "id": "settings/device/remembered-addresses",
+      "link": "maxhq://device/{device}/remembered-addresses",
+      "terms": [
+        "Keep old addresses for",
+        "Keep at most"
+      ],
+      "title": "Remembered addresses"
     },
     {
       "id": "settings/device/test-machines",

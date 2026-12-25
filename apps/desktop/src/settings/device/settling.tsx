@@ -1,20 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The Inbox card of a device's tab: when its idle agents settle, whether
-// they snooze at a usage limit, what commands they left running count as,
-// how long repeated alerts and workflow runs stay quiet, and whether the
-// ChatGPT app's Codex sessions show.
+// When a device's idle agents settle and what the commands they left
+// running count as, how long repeated alerts and workflow runs stay quiet,
+// and whether the ChatGPT app's Codex sessions show.
 
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
-import {
-	CHATGPT_WORDS,
-	knowsChatgptSessions,
-	runsChatgpt,
-} from "@maxhq/shared/settings/chatgpt-sessions";
+import { CHATGPT_WORDS, knowsChatgptSessions } from "@maxhq/shared/settings/chatgpt-sessions";
 import { RANGES } from "@maxhq/shared/settings/custom-number";
 import { parseSettleDays } from "@maxhq/shared/settings/inbox";
 import {
@@ -37,15 +32,15 @@ import { PresetPick, ResetRow } from "../preset-pick";
 import { deviceCardId } from "../store";
 import type { DeviceCardProps } from "./card";
 
-/** When agents on the device settle, snooze and alert. */
-export const InboxCard = ({ device, name, view, saver, why }: DeviceCardProps) => {
+/** When the device's idle agents settle, and when their leftovers keep one busy. */
+export const SettlingCard = ({ name, saver, why }: DeviceCardProps) => {
 	useI18n();
 	const { shown, save, reject, noteFor } = saver;
 	return (
 		<Section
-			title={translate("Inbox")}
-			id={deviceCardId("inbox")}
-			label={translate("Inbox settings for {{name}}", { name: name })}
+			title={translate("Settling")}
+			id={deviceCardId("settling")}
+			label={translate("Settling on {{name}}", { name })}
 			hint={translate("Idle agents settle after 5 days by default")}
 		>
 			<Row
@@ -76,59 +71,47 @@ export const InboxCard = ({ device, name, view, saver, why }: DeviceCardProps) =
 				/>
 			</Row>
 			<Row
-				title={translate("Snooze at the limit")}
-				sub={
-					why.inbox.reason ??
-					translate(
-						"Agents that stop at a usage limit snooze until the limit resets, then come back."
-					)
-				}
-				note={noteFor("snooze_at_limit")}
+				title={translate("Background commands it didn't mark")}
+				sub={why.unmarked.reason ?? unmarkedWorkHint(shown.unmarked_work)}
+				note={noteFor("unmarked_work")}
 			>
-				<Switch
-					aria-label={translate("Snooze at the limit")}
-					checked={shown.snooze_at_limit}
-					disabled={why.inbox.off}
-					onCheckedChange={(on) => void save("snooze_at_limit", { snooze_at_limit: on })}
-				/>
-			</Row>
-			<CardPart
-				title={translate("Agent status")}
-				label={translate("Agent status on {{name}}", { name: name })}
-				hint={translate("Left running by default")}
-			>
-				<Row
-					title={translate("Background commands it didn't mark")}
-					sub={why.unmarked.reason ?? unmarkedWorkHint(shown.unmarked_work)}
-					note={noteFor("unmarked_work")}
+				<div
+					role="group"
+					aria-label={translate("Background commands it didn't mark")}
+					className={SEG}
 				>
-					<div
-						role="group"
-						aria-label={translate("Background commands it didn't mark")}
-						className={SEG}
-					>
-						{UNMARKED_WORK_OPTIONS.map((option) => (
-							<button
-								key={option.value}
-								type="button"
-								aria-pressed={shown.unmarked_work === option.value}
-								className={cn(
-									SEG_ITEM,
-									"disabled:cursor-default disabled:opacity-60"
-								)}
-								disabled={why.unmarked.off}
-								onClick={() =>
-									void save("unmarked_work", {
-										unmarked_work: option.value,
-									})
-								}
-							>
-								{option.label}
-							</button>
-						))}
-					</div>
-				</Row>
-			</CardPart>
+					{UNMARKED_WORK_OPTIONS.map((option) => (
+						<button
+							key={option.value}
+							type="button"
+							aria-pressed={shown.unmarked_work === option.value}
+							className={cn(SEG_ITEM, "disabled:cursor-default disabled:opacity-60")}
+							disabled={why.unmarked.off}
+							onClick={() =>
+								void save("unmarked_work", {
+									unmarked_work: option.value,
+								})
+							}
+						>
+							{option.label}
+						</button>
+					))}
+				</div>
+			</Row>
+		</Section>
+	);
+};
+
+/** How long what repeats or stands still on the device stays quiet. */
+export const AlertsCard = ({ name, saver, why }: DeviceCardProps) => {
+	useI18n();
+	const { shown, save, noteFor } = saver;
+	return (
+		<Section
+			title={translate("Alerts")}
+			id={deviceCardId("alerts")}
+			label={translate("Alerts on {{name}}", { name })}
+		>
 			<CardPart
 				title={REPEAT_ALERT_WORDS.group}
 				label={translate("Repeated alerts on {{name}}", { name: name })}
@@ -199,28 +182,35 @@ export const InboxCard = ({ device, name, view, saver, why }: DeviceCardProps) =
 					}
 				/>
 			</CardPart>
-			{runsChatgpt(view, device) ? (
-				<CardPart
-					title={CHATGPT_WORDS.group}
-					label={translate("Sessions outside MaxHQ on {{name}}", { name: name })}
-					hint={translate("On by default")}
-				>
-					<Row
-						title={CHATGPT_WORDS.label}
-						sub={why.chatgpt.reason ?? CHATGPT_WORDS.sub}
-						note={noteFor("chatgpt_sessions")}
-					>
-						<Switch
-							aria-label={CHATGPT_WORDS.label}
-							checked={knowsChatgptSessions(view, device) && shown.chatgpt_sessions}
-							disabled={why.chatgpt.off}
-							onCheckedChange={(on) =>
-								void save("chatgpt_sessions", { chatgpt_sessions: on })
-							}
-						/>
-					</Row>
-				</CardPart>
-			) : null}
+		</Section>
+	);
+};
+
+/** Whether the ChatGPT app's Codex sessions on the device show. */
+export const OutsideSessionsCard = ({ device, name, view, saver, why }: DeviceCardProps) => {
+	useI18n();
+	const { shown, save, noteFor } = saver;
+	return (
+		<Section
+			title={CHATGPT_WORDS.group}
+			id={deviceCardId("outside-sessions")}
+			label={translate("Sessions outside MaxHQ on {{name}}", { name: name })}
+			hint={translate("On by default")}
+		>
+			<Row
+				title={CHATGPT_WORDS.label}
+				sub={why.chatgpt.reason ?? CHATGPT_WORDS.sub}
+				note={noteFor("chatgpt_sessions")}
+			>
+				<Switch
+					aria-label={CHATGPT_WORDS.label}
+					checked={knowsChatgptSessions(view, device) && shown.chatgpt_sessions}
+					disabled={why.chatgpt.off}
+					onCheckedChange={(on) =>
+						void save("chatgpt_sessions", { chatgpt_sessions: on })
+					}
+				/>
+			</Row>
 		</Section>
 	);
 };

@@ -14,6 +14,7 @@ import type {
 	Agent,
 	AgentId,
 	AttentionEvent,
+	DeviceId,
 	DeviceLink,
 	ModelChoice,
 	Network,
@@ -790,6 +791,17 @@ export const workspaceName = (workspace: Workspace): string => {
 const deviceAgents = (view: ViewState): Agent[] => {
 	const homes = dispatcherHomes(view);
 	return all(view, "agent").filter((a) => a.parent === null && !isDispatcher(homes, a));
+};
+
+/** How many agents each device has, as its page counts them: top-level ones that aren't settled. */
+export const agentCounts = (view: ViewState): ReadonlyMap<DeviceId, number> => {
+	const counts = new Map<DeviceId, number>();
+	for (const agent of deviceAgents(view)) {
+		const device = view.tables.workspace.get(agent.workspace)?.device;
+		if (device && inboxOf(agent).settled === null)
+			counts.set(device, (counts.get(device) ?? 0) + 1);
+	}
+	return counts;
 };
 
 // One device from the agents `deviceAgents` gave.

@@ -7,7 +7,7 @@
 // own text, as the header's field does, and takes the look of the place it
 // stands in.
 
-import { type KeyboardEvent, useRef } from "react";
+import { type KeyboardEvent, useEffect, useRef } from "react";
 
 import { useFieldTyping } from "@/composer/typing-prefs";
 import { cn } from "@/lib/utils";
@@ -31,6 +31,18 @@ export const RenameInput = ({
 }) => {
 	// Enter and Escape blur the field as it unmounts, which mustn't save again.
 	const settled = useRef(false);
+	// The menu that opened the field takes the focus once more as it closes, or
+	// gives it back to what had it before. That isn't leaving the field, which
+	// takes the focus again.
+	const input = useRef<HTMLInputElement>(null);
+	const opening = useRef(true);
+	useEffect(() => {
+		const timer = setTimeout(() => {
+			opening.current = false;
+			input.current?.focus();
+		});
+		return () => clearTimeout(timer);
+	}, []);
 	const typing = useFieldTyping();
 	const keyDown = (event: KeyboardEvent<HTMLInputElement>) => {
 		event.stopPropagation();
@@ -47,6 +59,7 @@ export const RenameInput = ({
 	};
 	return (
 		<input
+			ref={input}
 			autoFocus
 			defaultValue={title}
 			dir="auto"
@@ -55,7 +68,7 @@ export const RenameInput = ({
 			onFocus={(event) => event.currentTarget.select()}
 			onKeyDown={keyDown}
 			onBlur={(event) => {
-				if (!settled.current) onCommit(event.currentTarget.value);
+				if (!settled.current && !opening.current) onCommit(event.currentTarget.value);
 			}}
 			onClick={(event) => event.stopPropagation()}
 			onDoubleClick={(event) => event.stopPropagation()}

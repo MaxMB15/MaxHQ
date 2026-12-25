@@ -149,19 +149,21 @@ Starting maxd also starts it each time you log in, or sign in on Windows. It run
 
 Click the gear at the right of the title bar, or press ⌘,, to open Settings.
 
-Settings is one page of groups. Click a group in the left column to scroll to it:
+Settings shows one group at a time. Click one in the left column:
 
-- **General**: **Appearance**, **Updates**, **Memory** and **Keyboard**.
-- **Chat and agents**: the **Composer**, **Open in**, **Above the conversation**, **In the conversation**, **Sidebar** and **Dispatcher**.
-- **Notifications**: alerts, sounds, the badge, **Prompts** and **Approvals**.
+- **General**: **Appearance**, **Updates**, **Keyboard** and **Memory**.
+- **Chat**: the **Composer**, **Open in**, **Above the conversation**, **In the conversation**, **Sidebar** and **Dispatcher**.
+- **Notifications**: alerts, sounds, the badge and the colors of what waits on you.
+- **Actions and approvals**: how long what waits on you waits, and **Approvals**.
 - **Accounts**: your Claude, Codex, Cursor, OpenRouter, GitHub and GitLab sign-ins on each device, and **Cursor usage**.
-- **Devices and phones**: a tab for each device's own settings, such as the mode new agents start in, and one for **Phones**.
+- **Devices**: each device's own settings, such as the mode new agents start in, on a tab for each part.
+- **Phones**: the phones you paired, and the keys their pushes need.
 - **Permissions**: what agents may do to each other, and access keys for outside tools.
 - **Projects**: each project's defaults and skills.
 
 **Skills**, **Scheduled tasks**, **Local models** and **Keyboard shortcuts** open as views of their own, under **More**.
 
-Type in **Search settings**, or press ⌘F, to show only the cards that match. A match on a device's tab lists the device, and picking it opens that tab at the card. **Settings** on a device's page opens its tab too.
+Type in **Search settings**, or press ⌘F, to find a setting in any group. Click a match to go to the setting itself. **Settings** on a device's page opens that device's settings.
 
 Press ⌘/ to see every keyboard shortcut. See [Settings](settings.md) for each group.
 

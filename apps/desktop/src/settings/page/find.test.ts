@@ -5,14 +5,14 @@ import { describe, expect, it } from "vitest";
 
 import { searchWords } from "@maxhq/shared/lib/words";
 
-import { type Results, type SearchIndex, searchSettings, searchTab } from "./find";
+import { type Results, type SearchIndex, searchSettings } from "./find";
 
 const INDEX: SearchIndex = {
 	groups: [
 		{ group: "general", label: "General" },
-		{ group: "chat", label: "Chat and agents" },
+		{ group: "chat", label: "Chat" },
 		{ group: "accounts", label: "Accounts" },
-		{ group: "devices", label: "Devices and phones" },
+		{ group: "devices", label: "Devices" },
 		{ group: "permissions", label: "Permissions" },
 		{ group: "projects", label: "Projects" },
 	],
@@ -59,117 +59,95 @@ const INDEX: SearchIndex = {
 			device: "dev-mac",
 			name: "Home Mac",
 			cards: [
-				{ id: "connection", terms: ["Connection", "Device ID"] },
-				{ id: "inbox", terms: ["Inbox", "Snooze at the limit"] },
+				{ id: "limits", title: "Usage limits", terms: ["Snooze at the limit"] },
+				{ id: "agent-memory", title: "Memory", terms: ["Memory mode"] },
 			],
 		},
 		{
 			device: "dev-devbox",
 			name: "devbox",
 			cards: [
-				{ id: "connection", terms: ["Connection", "Device ID"] },
-				{ id: "inbox", terms: ["Inbox", "Snooze at the limit"] },
-				{ id: "resources", terms: ["Resources", "Memory"] },
+				{ id: "limits", title: "Usage limits", terms: ["Snooze at the limit"] },
+				{ id: "agent-memory", title: "Memory", terms: ["Memory mode"] },
+				{ id: "workspaces", title: "New workspaces", terms: ["Storage pool"] },
 			],
 		},
 	],
-	phones: [
-		{ card: "phones", title: "Phones", terms: ["Add phone"] },
-		{ card: "apns", title: "Phone pushes", terms: ["Push key"] },
-		{ card: "fcm", title: "Android pushes", terms: ["Service account key"] },
-	],
 };
 
-const search = (query: string): Results => searchSettings(INDEX, searchWords(query))!;
+const search = (query: string, device: string | null = null): Results =>
+	searchSettings(INDEX, searchWords(query), device)!;
 
 describe("searching settings", () => {
-	it("shows the whole page with no words", () => {
-		expect(searchSettings(INDEX, [])).toBeNull();
+	it("finds nothing to show with no words", () => {
+		expect(searchSettings(INDEX, [], null)).toBeNull();
 	});
 
-	it("keeps the cards that have the words, and their groups", () => {
-		const results = search("spelling");
-		expect([...results.cards]).toEqual(["composer"]);
-		expect([...results.groups]).toEqual(["chat"]);
-		expect(results.hits.map((hit) => hit.key)).toEqual(["composer"]);
-		expect(results.hits[0]!.found.term).toEqual([
+	it("finds a card by what's on it, and says what", () => {
+		const { hits, groups } = search("spelling");
+		expect(hits).toMatchObject([{ group: "chat", place: { kind: "page", at: "composer" } }]);
+		expect(hits[0]!.found.term).toEqual([
 			{ text: "Check ", hit: false },
 			{ text: "spelling", hit: true },
 		]);
+		expect(hits[0]!.found.label).toBe("Check spelling");
+		expect([...groups]).toEqual(["chat"]);
 	});
 
-	it("keeps a group's every card when its name matches", () => {
-		expect([...search("permissions").cards]).toEqual(["grants", "app-keys"]);
+	it("finds every card of a group by the group's name", () => {
+		const { hits, groups } = search("permissions");
+		expect(hits.map((hit) => hit.key)).toEqual(["grants", "app-keys"]);
+		expect([...groups]).toEqual(["permissions"]);
 	});
 
-	it("finds a view of its own by its terms, and keeps the card that leads to it", () => {
-		const results = search("setup token");
-		expect(results.hits).toMatchObject([
-			{ kind: "detail", place: { kind: "login", login: "claude" } },
+	it("finds a login by its terms", () => {
+		expect(search("setup token").hits).toMatchObject([
+			{ group: "accounts", place: { kind: "login", login: "claude" } },
 		]);
-		expect([...results.groups]).toEqual(["accounts"]);
-		expect(results.cards.has("accounts")).toBe(true);
 	});
 
-	it("opens a project on the tab that has the words, and lists only it", () => {
-		const results = search("skills");
-		expect(results.hits).toMatchObject([
-			{ kind: "detail", place: { kind: "project", project: "p-app", tab: "skills" } },
+	it("opens a project on the tab that has the words", () => {
+		expect(search("skills").hits).toMatchObject([
+			{ place: { kind: "project", project: "p-app", tab: "skills" } },
 		]);
-		expect(results.projects).toEqual(new Set(["p-app"]));
-		expect(search("projects").projects).toBeNull();
 	});
 
 	it("puts views of their own last", () => {
-		expect(search("ollama").hits).toMatchObject([{ kind: "detail", group: "views" }]);
-		expect([...search("ollama").groups]).toEqual(["views"]);
+		const { hits, groups } = search("m");
+		expect(hits.at(-1)).toMatchObject({ group: "views", place: { kind: "local-models" } });
+		expect([...groups].at(-1)).toBe("views");
 	});
 });
 
-describe("a device's hit", () => {
-	it("opens at the device's first card with the words, and keeps each such card", () => {
-		const results = search("snooze");
-		expect(results.hits).toMatchObject([
-			{ kind: "device", device: "dev-mac", card: "inbox" },
-			{ kind: "device", device: "dev-devbox", card: "inbox" },
+describe("a device's card", () => {
+	it("is found once, on the device you're looking at", () => {
+		expect(search("snooze").hits).toMatchObject([
+			{ place: { kind: "device", device: "dev-mac", card: "limits" }, on: null },
 		]);
-		expect(results.devices.get("dev-devbox")).toEqual(new Set(["inbox"]));
+		expect(search("snooze", "dev-devbox").hits).toMatchObject([
+			{ place: { kind: "device", device: "dev-devbox", card: "limits" }, on: null },
+		]);
 	});
 
-	it("opens at the tab's top and keeps the whole tab when the name matches", () => {
-		const results = search("devbox");
-		expect(results.hits).toMatchObject([{ kind: "device", device: "dev-devbox", card: null }]);
-		expect(results.devices.get("dev-devbox")).toBeNull();
-		expect(results.devices.has("dev-mac")).toBe(false);
+	it("is found on another device when only that one has it, and says which", () => {
+		expect(search("storage pool").hits).toMatchObject([
+			{ place: { kind: "device", device: "dev-devbox", card: "workspaces" }, on: "devbox" },
+		]);
 	});
 
-	it("keeps every tab whole when the group's name matches", () => {
-		const results = search("devices");
-		expect(results.devices).toEqual(
-			new Map([
-				["dev-mac", null],
-				["dev-devbox", null],
-			])
-		);
-		expect([...results.phones]).toEqual(["phones", "apns", "fcm"]);
+	it("is found on the device you name with it", () => {
+		expect(search("devbox memory").hits).toMatchObject([
+			{ place: { kind: "device", device: "dev-devbox", card: "agent-memory" }, on: "devbox" },
+		]);
 	});
 
-	it("matches the name and a card's terms together", () => {
-		const results = search("devbox memory");
-		expect(results.hits).toMatchObject([{ device: "dev-devbox", card: "resources" }]);
+	it("gives way to the device itself when the name alone matches", () => {
+		expect(search("devbox").hits).toMatchObject([
+			{ place: { kind: "device", device: "dev-devbox", card: null }, on: null },
+		]);
 	});
 
-	it("shows the tab you picked when it has a hit, else the first device with one", () => {
-		const results = search("memory");
-		expect(searchTab("dev-devbox", results)).toBe("dev-devbox");
-		expect(searchTab("dev-mac", results)).toBe("dev-devbox");
-		expect(searchTab("phones", results)).toBe("dev-devbox");
-	});
-
-	it("shows Phones when only a phone card matched, and no tab when nothing did", () => {
-		expect(searchTab("dev-mac", search("push key"))).toBe("phones");
-		expect([...search("push key").phones]).toEqual(["apns", "fcm"]);
-		expect([...search("service account").phones]).toEqual(["fcm"]);
-		expect(searchTab("dev-mac", search("spelling"))).toBeNull();
+	it("isn't listed for the group's name, which finds the group", () => {
+		expect(search("devices")).toEqual({ hits: [], groups: new Set(["devices"]) });
 	});
 });

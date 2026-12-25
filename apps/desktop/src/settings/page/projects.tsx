@@ -4,8 +4,7 @@
 // The projects list: each project with its checkout's folder and the
 // devices that hold one, and Open, which shows the project's settings as
 // a view of their own. It lists your projects, so adding one by its folder
-// and the setting that lists every folder come last. A search lists only the
-// projects it found.
+// and the setting that lists every folder come last.
 
 import { useServices, useViewOf } from "@/app/services";
 import type { EntityKind } from "@maxhq/shared/view/replica";
@@ -17,7 +16,6 @@ import { Row, SECONDARY, Section } from "../controls";
 import { EveryProjectRows } from "../every-device";
 import { showPlace } from "../store";
 import { Value } from "../value";
-import type { Results } from "./find";
 
 const KINDS: readonly EntityKind[] = ["project", "workspace", "device_link"];
 
@@ -29,12 +27,11 @@ export const PROJECTS_TERMS: readonly string[] = [
 ];
 
 /** The Projects card. */
-export const ProjectsCard = ({ results }: { results: Results | null }) => {
+export const ProjectsCard = () => {
 	useI18n();
 	const services = useServices();
 	const view = useViewOf(KINDS);
-	const shown = results?.projects ?? null;
-	const rows = projectRows(view).filter((row) => shown === null || shown.has(row.project));
+	const rows = projectRows(view);
 	return (
 		<Section title={translate("Projects")}>
 			{rows.length === 0 ? <Row title={translate("No projects yet")} /> : null}
@@ -71,8 +68,8 @@ export const ProjectsCard = ({ results }: { results: Results | null }) => {
 					</button>
 				</Row>
 			))}
-			{shown === null ? <AddProject /> : null}
-			{shown === null ? <EveryProjectRows /> : null}
+			<AddProject />
+			<EveryProjectRows />
 		</Section>
 	);
 };

@@ -127,7 +127,7 @@ const Processes = ({
 					const stop = loadStop(view, p);
 					const program = commandName(p.command);
 					return (
-						<tr key={p.pid} className="border-t border-row-divider">
+						<tr key={p.pid} className="h-[33px] border-t border-row-divider">
 							<td
 								className="selectable max-w-0 truncate px-4 py-1.5 text-foreground"
 								title={p.command}

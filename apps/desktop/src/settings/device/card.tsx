@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// What every card of a device's tab takes.
+// What every card of a device's settings takes.
 
 import type { DeviceId } from "@maxhq/shared/bindings";
 import type { SettingsBlocks } from "@maxhq/shared/settings/device-settings";

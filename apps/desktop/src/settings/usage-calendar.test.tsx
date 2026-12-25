@@ -36,7 +36,7 @@ const today: Answer = async (device, bounds) =>
 			}
 		: { status: "ok", data: { status: "too_old" } };
 
-/** The Settings page over the sample source, with the turns `answer` counts. */
+/** Settings over the sample source, with the turns `answer` counts. */
 const openSettings = async (answer: Answer = today) => {
 	const sample = mockSource({ now: () => NOW, tick: false });
 	const source = { ...sample, usageDays: vi.fn(answer) };
@@ -59,7 +59,7 @@ const BUSY = "42 turns on Sunday, October 25, 2026 · 7 agents";
 const QUIET = "No turns on Saturday, October 24, 2026";
 
 describe("the usage calendar", () => {
-	it("shows the year at the top of Settings, each day with its turns", async () => {
+	it("shows the year at the top of General, each day with its turns", async () => {
 		const { source, calendar } = await openSettings();
 
 		expect(await within(calendar).findByLabelText(BUSY)).toHaveAttribute("role", "gridcell");
@@ -168,12 +168,9 @@ describe("the usage calendar", () => {
 		warn.mockRestore();
 	});
 
-	it("steps aside while searching", async () => {
+	it("leaves with General", async () => {
 		const { nav, dialog } = await openSettings();
-
-		const field = within(nav).getByRole("searchbox", { name: "Search settings" });
-		fireEvent.change(field, { target: { value: "sidebar" } });
-		expect(await within(dialog).findAllByText(/sidebar/i)).not.toHaveLength(0);
+		fireEvent.click(within(nav).getByRole("button", { name: "Chat" }));
 		expect(within(dialog).queryByRole("region", { name: "Activity" })).toBeNull();
 	});
 });

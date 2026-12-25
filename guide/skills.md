@@ -50,7 +50,7 @@ Nothing is deleted. Moved folders go to a dated backup folder, and Undo on the d
 
 One device holds the skill library. To move it, turn on Holds the skill library on the Skill library card of the device that should hold it.
 
-1. Open Settings and pick the device's tab under Devices and phones.
+1. Open Settings, then Devices, and pick the device.
 2. Find the Skill library card.
 3. Turn on Holds the skill library.
 
