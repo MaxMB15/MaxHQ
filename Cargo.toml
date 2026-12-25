@@ -226,3 +226,20 @@ all = { level = "warn", priority = -1 }
 # debug maxd and its tests take seconds over a large file.
 [profile.dev.package.sha2]
 opt-level = 3
+
+# What the tests spend the most time in when it isn't optimized: SQLite, which
+# hundreds of them open, reading JSON by the megabyte, and shrinking pictures.
+[profile.dev.package.libsqlite3-sys]
+opt-level = 1
+[profile.dev.package.serde_json]
+opt-level = 1
+[profile.dev.package.image]
+opt-level = 1
+[profile.dev.package.png]
+opt-level = 1
+[profile.dev.package.fdeflate]
+opt-level = 1
+[profile.dev.package.miniz_oxide]
+opt-level = 1
+[profile.dev.package.zune-jpeg]
+opt-level = 1

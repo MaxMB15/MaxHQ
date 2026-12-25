@@ -215,6 +215,8 @@ jobs:
       # The release's signing jobs install none.
       - name: Set up the frontend
         uses: ./.github/actions/setup-frontend
+        with:
+          cache: "false"
 
       # jarsigner, for the App Bundle, as sign-android has it.
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0

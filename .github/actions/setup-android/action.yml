@@ -3,15 +3,16 @@
 
 name: Set up the Android build
 description: >-
-  Free the disk space the phone app's Android build needs, then install Java
-  17, Rust with the core's two Android targets, cargo-ndk and the NDK
+  Install what the phone app's Android build needs: Java 17, Rust with the
+  core's two Android targets, cargo-ndk and the NDK
   apps/mobile/scripts/native.ts pins. It keeps the runner's Android SDK,
-  which Gradle builds with. The CI build caches Gradle's downloads and the
-  Rust build; the release build caches nothing.
+  which Gradle builds with. The CI build caches Gradle's downloads and what
+  it built of the app's libraries, their C++ through ccache, and the Rust
+  build; the release build caches nothing.
 
 inputs:
   cache:
-    description: "'true' to cache Gradle's downloads and the Rust build"
+    description: "'true' to cache Gradle's downloads and builds, C++ and the Rust build"
     default: "false"
   save-cache:
     description: "'true' to save those caches as well as restore them"
@@ -20,17 +21,9 @@ inputs:
 runs:
   using: composite
   steps:
-    # The core's two builds and Gradle's take most of the runner's disk. The
-    # build never uses the runner's .NET, Haskell or CodeQL.
-    - name: Free disk space
-      shell: bash
-      run: |
-        sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-        df -h /
-
-    # Gradle's downloads are cached under the versions that pick them: the
-    # lockfile for React Native's and Expo's, and the core and push modules'
-    # builds.
+    # Gradle's downloads are cached under what picks them: the lockfile for
+    # React Native's and Expo's versions, the core and push modules' builds,
+    # and this file, which says what else Gradle keeps there.
     - name: Install Java
       uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
       with:
@@ -41,7 +34,41 @@ runs:
           pnpm-lock.yaml
           apps/mobile/modules/maxhq-core/android/build.gradle
           apps/mobile/modules/maxhq-push/android/build.gradle
+          .github/actions/setup-android/action.yml
         cache-read-only: ${{ inputs.save-cache != 'true' }}
+
+    # React Native's and Expo's Java and C++ take most of the build, and
+    # change only with their versions. Gradle keeps what it built in the
+    # folder cached above. It has no such cache for the C++ that CMake
+    # compiles, which ccache keeps: CMake reads the two launcher variables.
+    - name: Keep what Gradle and CMake build
+      if: inputs.cache == 'true'
+      shell: bash
+      run: |
+        sudo apt-get install -y --no-install-recommends ccache
+        mkdir -p ~/.gradle
+        echo "org.gradle.caching=true" >> ~/.gradle/gradle.properties
+        {
+          echo "CCACHE_DIR=$HOME/.ccache"
+          echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
+        } >> "$GITHUB_ENV"
+
+    - name: C++ cache
+      if: inputs.cache == 'true' && inputs.save-cache == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.ccache
+        key: ccache-android-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/scripts/native.ts') }}
+        restore-keys: ccache-android-
+
+    - name: C++ cache, not saved
+      if: inputs.cache == 'true' && inputs.save-cache != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.ccache
+        key: ccache-android-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/scripts/native.ts') }}
+        restore-keys: ccache-android-
 
     - name: Install Rust
       uses: ./.github/actions/setup-rust

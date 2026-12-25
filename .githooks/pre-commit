@@ -2,11 +2,12 @@
 # Runs before each commit once pnpm install has pointed core.hooksPath here.
 # Its steps, in order: refuse AI tool files, refuse the old proprietary
 # license, refuse private names in the staged lines, format and lint the
-# staged files, then type-check, run clippy and run the tests for what the
-# staged files affect. scripts/affected.mjs works that out and prints a line
-# saying what runs and why.
+# staged files, then check types, run clippy on the crates they're in and run
+# the tests beside them, but for maxd's, which take minutes to build.
+# scripts/affected.mjs works that out, and prints what runs and what's left
+# to CI, which runs everything a change could break on every push.
 #
-# MAXHQ_FULL_CHECK=1 git commit ... runs every check instead.
+# MAXHQ_FULL_CHECK=1 git commit ... runs every check here instead.
 
 top=$(git rev-parse --show-toplevel)
 
@@ -106,11 +107,10 @@ if ! pnpm exec lint-staged --no-stash; then
 	exit 1
 fi
 
-# CI picks its checks with the same script, so a commit that passes here
-# passes CI's run for that change. CI also runs everything for a workflow
-# edit, and the full run before a release checks the rest.
+# A commit takes a minute or two this way, and CI's run of the push says
+# whether the change is good.
 if [ "${MAXHQ_FULL_CHECK:-}" = 1 ]; then
 	node "$top/scripts/affected.mjs" --run --full
 else
-	node "$top/scripts/affected.mjs" --run --staged
+	node "$top/scripts/affected.mjs" --run --near --staged
 fi
