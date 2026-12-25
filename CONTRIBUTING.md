@@ -42,7 +42,7 @@ CI runs on every pull request and on every push to `main` or `dev`. Its first jo
 - `android` builds the phone's Rust core for both Android ABIs and the debug APK, and runs the app's JVM tests.
 - `frontend` runs `pnpm typecheck`, `pnpm lint`, `pnpm format:check` and the phone, shared, site and script tests, and `desktop-tests` the desktop app's, in three parts. `pnpm lint` first checks that every English string has a translation in each of the other four languages, with the same placeholders, and that the guide covers every entry of its map (`pnpm check:guide`).
 - `licenses` runs cargo-deny's license, advisory and source checks, and `node scripts/check-licenses.mjs`.
-- `no-runner` runs only when a job didn't pass. GitHub sometimes has no runner to give and cancels a job that waited 15 minutes for one. The run's summary then names those jobs, so you can tell them from a failed check, and **Re-run failed jobs** starts them again.
+- `no-runner` runs last. GitHub sometimes has no runner to give and cancels a job that waited 15 minutes for one. The run's summary then names those jobs, so you can tell them from a failed check, and **Re-run failed jobs** starts them again.
 - The Linux binaries workflow builds a static `maxd` for `x86_64-unknown-linux-musl` and uploads it as an artifact.
 
 Two more workflows feed the website. `quality.yml` measures `main` after each merge (coverage, test counts, lint, type errors, advisories, size) and records the numbers on the `site-data` branch. `site.yml` builds the site in `site/` and publishes it to GitHub Pages, from `main` only. Pull requests that change the site build it with the fixtures in `site/fixtures` and publish nothing.

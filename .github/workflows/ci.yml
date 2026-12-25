@@ -750,7 +750,9 @@ jobs:
 
   # GitHub sometimes has no runner to give, mostly for the Macs, and cancels
   # a job that waited 15 minutes for one. The run is red then though nothing
-  # failed, so its summary says so. This only runs when a job didn't pass.
+  # failed, so its summary says so. It takes a few seconds and always runs:
+  # when one job of a matrix got no runner and another passed, needs says
+  # neither "cancelled" nor "failure".
   no-runner:
     needs:
       - changes
@@ -766,7 +768,7 @@ jobs:
       - desktop-tests
       - android
       - licenses
-    if: ${{ always() && (contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'failure')) }}
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
