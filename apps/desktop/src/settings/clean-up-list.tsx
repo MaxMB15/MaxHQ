@@ -35,7 +35,7 @@ import {
 	workText,
 } from "@maxhq/shared/clean-up/clean-up";
 import { nameOf } from "@maxhq/shared/folders/path";
-import type { CleanUp } from "@maxhq/shared/clean-up/settings";
+import { type CleanUp, modeNow } from "@maxhq/shared/clean-up/settings";
 import type { CleanUpLook } from "@maxhq/shared/clean-up/use-clean-up";
 import { useI18n } from "@maxhq/shared/i18n";
 import { useNow } from "@maxhq/shared/lib/clock";
@@ -161,21 +161,23 @@ const Removed = ({
 				const name = one.path ? nameOf(one.path) : (one.branch ?? one.commit.slice(0, 8));
 				return (
 					<Row key={one.id} title={name} sub={removedText(one, shown, now)}>
-						<button
-							type="button"
-							className={SECONDARY}
-							disabled={busy}
-							aria-label={
-								one.taken
-									? t("Put {{name}} beside it", { name })
-									: t("Bring back {{name}}", { name })
-							}
-							onClick={() =>
-								act({ kind: "bring_back", id: one.id, beside: one.taken })
-							}
-						>
-							{one.taken ? t("Put beside it") : t("Bring back")}
-						</button>
+						{one.stuck ? null : (
+							<button
+								type="button"
+								className={SECONDARY}
+								disabled={busy}
+								aria-label={
+									one.taken
+										? t("Put {{name}} beside it", { name })
+										: t("Bring back {{name}}", { name })
+								}
+								onClick={() =>
+									act({ kind: "bring_back", id: one.id, beside: one.taken })
+								}
+							>
+								{one.taken ? t("Put beside it") : t("Bring back")}
+							</button>
+						)}
 					</Row>
 				);
 			})}
@@ -238,7 +240,8 @@ const Body = ({ list, look, shown }: { list: Found; look: CleanUpLook; shown: Cl
 	const working = workText(list.working);
 	const busy = look.busy || working !== null;
 	const act: Act = (call) => void look.act(call);
-	const itself = shown.mode === "automatic" && list.confirmed;
+	const automatic = modeNow(shown) === "automatic";
+	const itself = automatic && list.confirmed;
 	const isTicked = (one: CleanUpWorktree): boolean =>
 		removable(one) && (picked.get(one.path) ?? one.standing === "certain");
 	const ticked = list.worktrees.filter(isTicked);
@@ -282,7 +285,7 @@ const Body = ({ list, look, shown }: { list: Found; look: CleanUpLook; shown: Cl
 					{look.error}
 				</p>
 			) : null}
-			{shown.mode === "automatic" && !list.confirmed && list.looked_at !== null ? (
+			{automatic && !list.confirmed && list.looked_at !== null ? (
 				<div className="mx-4 mb-3 flex items-center gap-4 rounded-[9px] border border-primary/40 bg-primary/8 px-3.5 py-2.5">
 					<p className="selectable min-w-0 flex-1 text-xs text-secondary-foreground">
 						{t(

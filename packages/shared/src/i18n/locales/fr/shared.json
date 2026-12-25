@@ -3043,5 +3043,7 @@
 	"{{gone}}, deleted for good in {{days}}": "{{gone}}, supprimé définitivement dans {{days}}",
 	"{{gone}}, deleted for good soon": "{{gone}}, bientôt supprimé définitivement",
 	"Keep removed worktrees for": "Garder les worktrees supprimés pendant",
-	"With every file in them, so you can bring one back as it was. Then they're deleted for good, which is when their disk space is free.": "Avec tous leurs fichiers, pour que vous puissiez en rétablir un tel quel. Ensuite ils sont supprimés définitivement, et c'est là que leur espace disque se libère."
+	"With every file in them, so you can bring one back as it was. Then they're deleted for good, which is when their disk space is free.": "Avec tous leurs fichiers, pour que vous puissiez en rétablir un tel quel. Ensuite ils sont supprimés définitivement, et c'est là que leur espace disque se libère.",
+	"Looks at the git worktrees of the repositories you use here, whoever made them, and suggests which ones you can remove. Nothing goes by itself.": "Examine les worktrees git des dépôts que vous utilisez ici, quel que soit leur auteur, et suggère ceux que vous pouvez supprimer. Rien ne part de soi-même.",
+	"{{gone}}. Not all of it could be deleted: {{reason}}": "{{gone}}. Tout n'a pas pu être supprimé : {{reason}}"
 }

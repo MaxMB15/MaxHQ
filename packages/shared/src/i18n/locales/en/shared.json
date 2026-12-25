@@ -2938,5 +2938,7 @@
 	"{{gone}}, deleted for good in {{days}}": "{{gone}}, deleted for good in {{days}}",
 	"{{gone}}, deleted for good soon": "{{gone}}, deleted for good soon",
 	"Keep removed worktrees for": "Keep removed worktrees for",
-	"With every file in them, so you can bring one back as it was. Then they're deleted for good, which is when their disk space is free.": "With every file in them, so you can bring one back as it was. Then they're deleted for good, which is when their disk space is free."
+	"With every file in them, so you can bring one back as it was. Then they're deleted for good, which is when their disk space is free.": "With every file in them, so you can bring one back as it was. Then they're deleted for good, which is when their disk space is free.",
+	"Looks at the git worktrees of the repositories you use here, whoever made them, and suggests which ones you can remove. Nothing goes by itself.": "Looks at the git worktrees of the repositories you use here, whoever made them, and suggests which ones you can remove. Nothing goes by itself.",
+	"{{gone}}. Not all of it could be deleted: {{reason}}": "{{gone}}. Not all of it could be deleted: {{reason}}"
 }

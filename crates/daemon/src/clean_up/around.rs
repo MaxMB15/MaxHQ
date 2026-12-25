@@ -71,7 +71,7 @@ pub(super) struct Process {
 
 impl Process {
     /// Whether it works in `folder`, runs from it or was told of it.
-    fn uses(&self, folder: &Path) -> bool {
+    pub(super) fn uses(&self, folder: &Path) -> bool {
         self.places.iter().any(|place| place.starts_with(folder))
             || (folder.to_str())
                 .is_some_and(|folder| self.args.iter().any(|arg| names(arg, folder)))
@@ -92,6 +92,7 @@ fn names(text: &str, folder: &str) -> bool {
 /// An agent and the folder it runs in.
 #[derive(Clone, Debug)]
 pub(super) struct AgentAt {
+    pub(super) id: AgentId,
     pub(super) title: String,
     pub(super) folder: PathBuf,
     /// Whether it still works there, or may at your next message.
@@ -402,6 +403,7 @@ pub(super) fn agents(hub: &Hub, db: &Db) -> Checked<Vec<AgentAt>> {
         let active = active(&agent) || holders.contains(&agent.id);
         match folder_of(hub, &agent) {
             Ok(Some(folder)) => found.push(AgentAt {
+                id: agent.id,
                 active,
                 title: agent.title,
                 folder,

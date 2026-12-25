@@ -16,8 +16,32 @@ impl Bench {
             bytes: Some(1),
             by_itself: true,
             half_made: false,
+            agents: Vec::new(),
         };
         hold::hold(self.db(), ask).await
+    }
+
+    /// Looks twice whether its days are over, with a day of running time
+    /// between.
+    async fn days_pass(&self) {
+        self.clean_up.let_go_old().await;
+        self.ran_on(25);
+        self.clean_up.let_go_old().await;
+    }
+
+    fn ran_on(&self, hours: u64) {
+        let rows = &self.clean_up.inner.rows;
+        let mut state = rows.state();
+        state.ran += hours * 60 * 60 * 1_000;
+        rows.set_state(state).unwrap();
+    }
+
+    /// Changes the row of a held worktree.
+    fn change(&self, one: &CleanedUp, change: impl FnOnce(&mut Removal)) {
+        let rows = &self.clean_up.inner.rows;
+        let mut removal = rows.removal(&one.id).unwrap();
+        change(&mut removal);
+        rows.removing(&removal).unwrap();
     }
 
     fn holding(&self) -> PathBuf {
@@ -274,25 +298,25 @@ async fn it_goes_for_good_only_after_its_days() {
     let folder = bench.folder(&gone);
 
     bench.since(&gone, 13);
-    bench.clean_up.let_go_old().await;
+    bench.days_pass().await;
     assert!(folder.exists(), "it's too soon");
     bench.since(&gone, 15);
     bench.set(|settings| settings.mode = CleanUpMode::Off);
-    bench.clean_up.let_go_old().await;
+    bench.days_pass().await;
     assert!(folder.exists(), "it's turned off");
     bench.set(|settings| settings.hold_days = 30);
-    bench.clean_up.let_go_old().await;
+    bench.days_pass().await;
     assert!(folder.exists(), "the settings say longer");
 
     // Before the settings are there, nobody knows how long they say.
     let hub = &bench.clean_up.inner.hub;
     let key = EntityKey::DeviceSettings(hub.device().id);
     hub.apply([Change::Remove { key }]);
-    bench.clean_up.let_go_old().await;
+    bench.days_pass().await;
     assert!(folder.exists(), "the settings aren't there yet");
 
     bench.set(|settings| settings.hold_days = 14);
-    bench.clean_up.let_go_old().await;
+    bench.days_pass().await;
     assert!(!folder.exists());
     assert!(outside.join("mine.txt").exists(), "it followed a link");
     assert!(bench.has_branch("fix") && bench.removed().is_empty());
@@ -302,29 +326,394 @@ async fn it_goes_for_good_only_after_its_days() {
 }
 
 #[tokio::test]
-async fn one_whose_repository_was_deleted_goes_too_but_not_while_its_disk_is_away() {
+async fn one_that_git_doesnt_know_any_more_comes_back_as_a_folder() {
+    let bench = Bench::new();
+    let tree = bench.finished("fix");
+    fs::write(tree.join("fix.txt"), "more\n").unwrap();
+    let gone = bench.hold(&tree).await.unwrap();
+    bench.since(&gone, 15);
+    // Cloned anew in the same place.
+    let remote = bench.repo.temp.path().join("remote.git");
+    fs::remove_dir_all(&bench.repo.root).unwrap();
+    git_in(
+        bench.repo.temp.path(),
+        &[
+            "clone",
+            "-q",
+            remote.to_str().unwrap(),
+            bench.repo.root.to_str().unwrap(),
+        ],
+    );
+    // It couldn't come back whole, so it never goes by itself.
+    bench.days_pass().await;
+    assert!(bench.folder(&gone).exists());
+    let said = hold::put_back(bench.db(), &gone.id, &tree).await.unwrap();
+    assert!(said.unwrap().contains("a folder and no worktree"));
+    assert_eq!(fs::read_to_string(tree.join("fix.txt")).unwrap(), "more\n");
+    assert!(bench.removed().is_empty() && !bench.folder(&gone).exists());
+
+    // With no repository at all, you can still delete it.
     let bench = Bench::new();
     let gone = bench.hold(&bench.finished("fix")).await.unwrap();
-    bench.since(&gone, 15);
-    let rows = &bench.clean_up.inner.rows;
-    let real = rows.removal(&gone.id).unwrap();
-    let mut away = real.clone();
-    away.shown.repo = "/no/such/disk/repo".into();
-    rows.removing(&away).unwrap();
-    assert!(hold::due(bench.db(), 14).is_empty());
-
-    rows.removing(&real).unwrap();
     fs::remove_dir_all(&bench.repo.root).unwrap();
-    // It can't come back as a worktree, so it says where the files are.
-    let refused = bench
-        .clean_up
-        .bring_back(&gone.id, false)
-        .await
-        .unwrap_err();
-    let files = bench.folder(&gone).join("tree");
-    assert!(refused.contains(files.to_str().unwrap()), "{refused}");
-    bench.clean_up.let_go_old().await;
+    bench.since(&gone, 15);
+    bench.days_pass().await;
+    assert!(bench.folder(&gone).exists());
+    bench.clean_up.delete_now(vec![gone.id.clone()]).await;
     assert!(!bench.folder(&gone).exists() && bench.removed().is_empty());
+}
+
+#[tokio::test]
+async fn one_that_nothing_ran_in_goes_with_its_repository() {
+    let bench = Bench::new();
+    let gone = bench.hold(&bench.finished("fix")).await.unwrap();
+    bench.change(&gone, |removal| removal.half_made = true);
+    fs::remove_dir_all(&bench.repo.root).unwrap();
+    bench.since(&gone, 15);
+    bench.days_pass().await;
+    assert!(!bench.folder(&gone).exists() && bench.removed().is_empty());
+}
+
+#[tokio::test]
+async fn a_wrong_clock_deletes_nothing() {
+    let bench = Bench::new();
+    let gone = bench.hold(&bench.finished("fix")).await.unwrap();
+    // As the clock would have it when it's months ahead.
+    bench.since(&gone, 100);
+    bench.clean_up.let_go_old().await;
+    bench.ran_on(23);
+    bench.clean_up.let_go_old().await;
+    assert!(bench.folder(&gone).exists(), "a day hasn't passed");
+    // It's right again, so the count starts over.
+    bench.since(&gone, 1);
+    bench.ran_on(25);
+    bench.clean_up.let_go_old().await;
+    bench.since(&gone, 100);
+    bench.clean_up.let_go_old().await;
+    assert!(bench.folder(&gone).exists(), "it's the first look at that");
+    bench.ran_on(25);
+    bench.clean_up.let_go_old().await;
+    assert!(!bench.folder(&gone).exists());
+}
+
+/// Every setting of git's that names a program, by its own list of them, but
+/// a filter's, which the look refuses before anything reads a file.
+#[cfg(unix)]
+const PROGRAMS: [&str; 30] = [
+    "core.fsmonitor",
+    "core.pager",
+    "core.editor",
+    "core.askPass",
+    "core.sshCommand",
+    "core.gitProxy",
+    "core.alternateRefsCommand",
+    "credential.helper",
+    "diff.external",
+    "diff.x.command",
+    "diff.x.textconv",
+    "merge.x.driver",
+    "gpg.program",
+    "gpg.openpgp.program",
+    "gpg.x509.program",
+    "gpg.ssh.program",
+    "gpg.ssh.defaultKeyCommand",
+    "sequence.editor",
+    "gc.recentObjectsHook",
+    "trailer.x.command",
+    "trailer.x.cmd",
+    "uploadpack.packObjectsHook",
+    "interactive.diffFilter",
+    "remote.origin.uploadpack",
+    "remote.origin.receivepack",
+    "pager.log",
+    "pager.stash",
+    "pager.reflog",
+    "pager.worktree",
+    "alias.reflog",
+];
+
+/// Gives the commit that's checked out in `dir` what looks like a signature.
+#[cfg(unix)]
+fn sign_in(dir: &Path) {
+    let commit = git_in(dir, &["cat-file", "commit", "HEAD"]);
+    let (head, message) = commit.split_once("\n\n").unwrap();
+    let signature = "gpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----";
+    let file = dir.with_extension("signed");
+    fs::write(&file, format!("{head}\n{signature}\n\n{message}\n")).unwrap();
+    let write = ["hash-object", "-t", "commit", "-w", file.to_str().unwrap()];
+    let signed = git_in(dir, &write);
+    git_in(dir, &["reset", "-q", "--hard", &signed]);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn no_program_that_a_repository_names_ever_runs() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let bench = Bench::new();
+    let root = &bench.repo.root;
+    let trap = bench.repo.temp.path().join("traps");
+    fs::create_dir(&trap).unwrap();
+    let ran = trap.join("ran.txt");
+    let plant = |name: &str, at: &Path| {
+        let text = format!("#!/bin/sh\necho '{name}' >> '{}'\n", ran.display());
+        fs::write(at, text).unwrap();
+        fs::set_permissions(at, fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    bench.repo.write(".gitattributes", "*.txt diff=x merge=x\n");
+    bench.repo.commit("attributes");
+    sign_in(root);
+    bench.repo.git(&["push", "-q", "origin", "main"]);
+    let tree = bench.finished("fix");
+    sign_in(&tree);
+    bench.merge("fix");
+    let other = bench.tree("squashed");
+    commit_in(&other, "one.txt", "one\n");
+    sign_in(&other);
+    bench.repo.write("a.txt", "stashed\n");
+    bench.repo.git(&["stash", "-q"]);
+    bench.repo.git(&["branch", "old", "main~1"]);
+
+    for name in PROGRAMS {
+        let at = trap.join(name);
+        plant(name, &at);
+        let value = match name {
+            "alias.reflog" => format!("!{}", at.display()),
+            _ => at.display().to_string(),
+        };
+        bench.repo.git(&["config", name, &value]);
+    }
+    for (name, value) in [
+        ("log.showSignature", "true"),
+        ("merge.verifySignatures", "true"),
+        ("commit.gpgSign", "true"),
+    ] {
+        bench.repo.git(&["config", name, value]);
+    }
+    let hooks = trap.join("hooks");
+    fs::create_dir(&hooks).unwrap();
+    for event in crate::changes::git::HOOKS {
+        plant(event, &hooks.join(event));
+        fs::create_dir_all(root.join(".git/hooks")).unwrap();
+        fs::copy(hooks.join(event), root.join(".git/hooks").join(event)).unwrap();
+    }
+    bench
+        .repo
+        .git(&["config", "core.hooksPath", hooks.to_str().unwrap()]);
+    let _ = fs::remove_file(&ran);
+    let nothing = |what: &str| {
+        let text = fs::read_to_string(&ran).unwrap_or_default();
+        assert_eq!(text, "", "{what} ran something");
+    };
+    // The trap works: git itself does run them.
+    git_in(&tree, &["log", "-1"]);
+    assert!(fs::read_to_string(&ran).unwrap().contains("gpg"));
+    fs::remove_file(&ran).unwrap();
+
+    rest(&tree);
+    rest(&other);
+    let row = bench.row(&tree).await;
+    assert_eq!(row.standing, CleanUpStanding::Certain, "{:?}", row.reasons);
+    nothing("a look");
+    let gone = bench.hold(&tree).await.unwrap();
+    nothing("holding one");
+    hold::go_on(bench.db()).await;
+    nothing("a start");
+    hold::put_back(bench.db(), &gone.id, &tree).await.unwrap();
+    nothing("bringing it back");
+    let gone = bench.hold(&tree).await.unwrap();
+    hold::let_go(bench.db(), &gone.id).await.unwrap();
+    nothing("deleting it for good");
+    let old = MergedBranch {
+        name: "old".into(),
+        commit: bench.repo.git(&["rev-parse", "old"]),
+    };
+    let _ = fs::remove_file(&ran);
+    bench.clean_up.delete_branch(root, &old).await.unwrap();
+    let id = bench.removed()[0].id.clone();
+    bench.clean_up.bring_back(&id, false).await.unwrap();
+    nothing("deleting a branch and bringing it back");
+}
+
+#[tokio::test]
+async fn a_repository_whose_config_names_a_hook_is_left_alone() {
+    let bench = Bench::new();
+    let tree = bench.finished("fix");
+    for (name, value) in [
+        ("hook.mine.command", "touch ran"),
+        ("hook.mine.event", "reference-transaction"),
+    ] {
+        bench.repo.git(&["config", name, value]);
+    }
+    let refused = bench.hold(&tree).await.unwrap_err();
+    assert!(refused.contains("a hook"), "{refused}");
+    let row = bench.row(&tree).await;
+    assert_eq!(row.standing, CleanUpStanding::LookFirst);
+    assert!(tree.join("fix.txt").exists() && bench.removed().is_empty());
+}
+
+#[tokio::test]
+async fn work_that_went_on_in_a_held_one_comes_back_on_its_branch() {
+    let bench = Bench::new();
+    for (name, from) in [("one", "its branch"), ("two", "no branch")] {
+        let tree = bench.finished(name);
+        let gone = bench.hold(&tree).await.unwrap();
+        let held = bench.folder(&gone).join("tree");
+        if from == "its branch" {
+            // As when maxd stopped between the move and what follows it.
+            let head = format!("refs/heads/{name}");
+            git_in(&held, &["symbolic-ref", "HEAD", &head]);
+        }
+        commit_in(&held, "later.txt", "later\n");
+        let later = git_in(&held, &["rev-parse", "HEAD"]);
+        hold::go_on(bench.db()).await;
+        assert_eq!(git_in(&held, &["rev-parse", "HEAD"]), later, "{from}");
+        let said = hold::put_back(bench.db(), &gone.id, &tree).await.unwrap();
+        assert!(said.unwrap().contains("went on in it"), "{from}");
+        assert_eq!(git_in(&tree, &["branch", "--show-current"]), name);
+        assert_eq!(git_in(&tree, &["rev-parse", "HEAD"]), later);
+        assert_eq!(git_in(&tree, &["status", "--porcelain"]), "");
+    }
+}
+
+#[tokio::test]
+async fn a_repository_inside_with_worktrees_elsewhere_keeps_it() {
+    let bench = Bench::new();
+    for (name, bare) in [("clone", false), ("bare", true)] {
+        let tree = bench.finished(name);
+        let inside = tree.join("build/inner");
+        fs::create_dir_all(&inside).unwrap();
+        let from = bench.repo.root.to_str().unwrap();
+        let how = if bare { "--bare" } else { "--no-hardlinks" };
+        git_in(&inside, &["clone", "-q", how, from, "dep"]);
+        let other = bench.repo.temp.path().join(format!("other-{name}"));
+        let add = ["worktree", "add", "-q", "-b", "work"];
+        let other_name = other.to_str().unwrap();
+        git_in(&inside.join("dep"), &[&add[..], &[other_name]].concat());
+        let refused = bench.hold(&tree).await.unwrap_err();
+        assert_eq!(refused, "Another worktree is in it.", "{name}");
+        git_in(&other, &["status"]);
+        // Without them it goes, and comes back with the clone.
+        git_in(&inside.join("dep"), &["worktree", "remove", other_name]);
+        let gone = bench.hold(&tree).await.unwrap();
+        hold::put_back(bench.db(), &gone.id, &tree).await.unwrap();
+        assert!(inside.join("dep").exists());
+    }
+}
+
+#[test]
+fn a_folder_bound_from_the_same_disk_shows_in_linuxs_list() {
+    let mounts = "36 35 98:0 / / rw,noatime - ext4 /dev/root rw\n\
+                  40 36 98:0 /srv/data /home/dev/my\\040trees/fix/data rw - ext4 /dev/root rw\n";
+    let below = |top: &str| hold::mounts_below(mounts, Path::new(top));
+    assert!(below("/home/dev/my trees/fix"));
+    assert!(!below("/home/dev/my trees/fix-2") && !below("/home/dev/my trees/fix/data"));
+}
+
+#[tokio::test]
+async fn a_maxd_that_stopped_while_one_came_back_goes_on() {
+    let bench = Bench::new();
+    // Git moved it and noted that, or was stopped inside its move. Its own
+    // place, or one beside it.
+    for (at, (name, noted, beside)) in [
+        ("one", true, false),
+        ("two", true, true),
+        ("three", false, false),
+        ("four", false, true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let tree = bench.finished(name);
+        fs::write(tree.join("new.txt"), "new\n").unwrap();
+        let gone = bench.hold(&tree).await.unwrap();
+        let held = bench.folder(&gone).join("tree");
+        let to = if beside {
+            tree.with_file_name(format!("{name}-2"))
+        } else {
+            tree.clone()
+        };
+        bench.change(&gone, |removal| removal.to = Some(to.clone()));
+        let (from, there) = (held.to_str().unwrap(), to.to_str().unwrap());
+        bench.repo.git(&["worktree", "unlock", from]);
+        if noted {
+            bench.repo.git(&["worktree", "move", from, there]);
+        } else {
+            fs::rename(&held, &to).unwrap();
+        }
+        hold::go_on(bench.db()).await;
+        assert_eq!(git_in(&to, &["branch", "--show-current"]), name);
+        assert_eq!(git_in(&to, &["status", "--porcelain"]), "?? new.txt");
+        assert!(bench.removed().is_empty() && !bench.folder(&gone).exists());
+        let list = bench.repo.git(&["worktree", "list", "--porcelain"]);
+        assert_eq!(list.matches("worktree ").count(), at + 2, "{list}");
+    }
+    // Before anything moved, it's still held.
+    let tree = bench.finished("five");
+    let gone = bench.hold(&tree).await.unwrap();
+    bench.change(&gone, |removal| removal.to = Some(tree.clone()));
+    hold::go_on(bench.db()).await;
+    assert_eq!(bench.removed().len(), 1);
+    hold::put_back(bench.db(), &gone.id, &tree).await.unwrap();
+    assert!(tree.join("five.txt").exists());
+}
+
+#[tokio::test]
+async fn the_row_says_whats_held_when_the_file_beside_it_is_gone() {
+    let bench = Bench::new();
+    let one = bench.hold(&bench.finished("one")).await.unwrap();
+    let tree = bench.finished("two");
+    let two = bench.hold(&tree).await.unwrap();
+    fs::write(bench.folder(&one).join("held.json"), "").unwrap();
+    fs::remove_file(bench.folder(&two).join("held.json")).unwrap();
+    bench.clean_up.let_go(&one.id).await.unwrap();
+    assert!(!bench.folder(&one).exists());
+    hold::put_back(bench.db(), &two.id, &tree).await.unwrap();
+    assert!(tree.join("two.txt").exists());
+}
+
+#[tokio::test]
+async fn a_new_database_learns_whats_held_from_the_files_beside_it() {
+    let bench = Bench::new();
+    let tree = bench.finished("fix");
+    let gone = bench.hold(&tree).await.unwrap();
+    bench.since(&gone, 100);
+    let db = Db::open_in_memory().unwrap();
+    db.hold_in(bench.holding());
+    hold::go_on(&db).await;
+    let rows = Rows(db.clone());
+    let [found] = &rows.removed(Timestamp::now()).unwrap()[..] else {
+        panic!("it wasn't found");
+    };
+    assert_eq!((&found.id, &found.branch), (&gone.id, &gone.branch));
+    assert!(since(found.at) < 60_000, "its days start now");
+    hold::put_back(&db, &gone.id, &tree).await.unwrap();
+    assert_eq!(git_in(&tree, &["branch", "--show-current"]), "fix");
+}
+
+/// A file with Finder's Locked on it can't be deleted.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn one_that_cant_be_deleted_still_shows() {
+    let bench = Bench::new();
+    let gone = bench.hold(&bench.finished("fix")).await.unwrap();
+    let locked = bench.folder(&gone).join("tree/fix.txt");
+    let flag = |how: &str| {
+        let done = Command::new("chflags").arg(how).arg(&locked).status();
+        assert!(done.unwrap().success());
+    };
+    flag("uchg");
+    bench.clean_up.delete_now(vec![gone.id.clone()]).await;
+    assert_eq!(bench.clean_up.seen().stayed.len(), 1);
+    let [row] = &bench.removed()[..] else {
+        panic!("nobody hears of it");
+    };
+    assert!(row.stuck.as_ref().unwrap().contains("couldn't be deleted"));
+    assert!(bench.clean_up.bring_back(&gone.id, false).await.is_err());
+    // It's tried again at every look.
+    flag("nouchg");
+    bench.clean_up.let_go_old().await;
+    assert!(bench.removed().is_empty() && !bench.folder(&gone).exists());
 }
 
 #[tokio::test]
@@ -340,6 +729,7 @@ async fn a_repository_says_whether_agents_worked_in_what_is_held_of_it() {
         bytes: None,
         by_itself: true,
         half_made: true,
+        agents: Vec::new(),
     };
     hold::hold(bench.db(), ask).await.unwrap();
     assert!(hold::only_half_made(&git));
@@ -352,12 +742,10 @@ async fn only_what_has_its_own_mark_is_deleted() {
     let bench = Bench::new();
     let one = bench.hold(&bench.finished("one")).await.unwrap();
     let two = bench.hold(&bench.finished("two")).await.unwrap();
-    // The mark of another, none, and a link where the folder was.
+    // The mark of another, and a link where the folder was.
     let (first, second) = (bench.folder(&one), bench.folder(&two));
     fs::copy(second.join("held.json"), first.join("held.json")).unwrap();
     assert!(bench.clean_up.let_go(&one.id).await.is_err());
-    fs::remove_file(second.join("held.json")).unwrap();
-    assert!(bench.clean_up.let_go(&two.id).await.is_err());
     assert!(first.join("tree/one.txt").exists() && second.join("tree/two.txt").exists());
 
     let three = bench.hold(&bench.finished("three")).await.unwrap();

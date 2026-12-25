@@ -2938,5 +2938,7 @@
 	"{{gone}}, deleted for good in {{days}}": "{{gone}}, voorgoed verwijderd over {{days}}",
 	"{{gone}}, deleted for good soon": "{{gone}}, binnenkort voorgoed verwijderd",
 	"Keep removed worktrees for": "Verwijderde worktrees bewaren",
-	"With every file in them, so you can bring one back as it was. Then they're deleted for good, which is when their disk space is free.": "Met elk bestand erin, zodat je er een kunt terughalen zoals hij was. Daarna worden ze voorgoed verwijderd, en dan pas komt hun schijfruimte vrij."
+	"With every file in them, so you can bring one back as it was. Then they're deleted for good, which is when their disk space is free.": "Met elk bestand erin, zodat je er een kunt terughalen zoals hij was. Daarna worden ze voorgoed verwijderd, en dan pas komt hun schijfruimte vrij.",
+	"Looks at the git worktrees of the repositories you use here, whoever made them, and suggests which ones you can remove. Nothing goes by itself.": "Bekijkt de git-worktrees van de repositories die je hier gebruikt, wie ze ook heeft gemaakt, en stelt voor welke je kunt verwijderen. Er gaat niets vanzelf weg.",
+	"{{gone}}. Not all of it could be deleted: {{reason}}": "{{gone}}. Niet alles kon worden verwijderd: {{reason}}"
 }

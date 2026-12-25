@@ -510,7 +510,7 @@ async fn a_settled_agents_worktree_goes_and_a_message_brings_it_back() {
     h.idle(agent).await;
     h.settle(agent).await;
     eventually("the worktree going again", || !h.tree("fix").exists()).await;
-    for id in hold::due(&h.db, 0) {
+    for id in hold::all(&h.db) {
         hold::let_go(&h.db, &id).await.unwrap();
     }
     assert_eq!(h.send(agent, "And more").await, ActionOutcome::Done);
@@ -518,6 +518,24 @@ async fn a_settled_agents_worktree_goes_and_a_message_brings_it_back() {
     assert!(h.tree("fix").join("a.txt").exists());
     h.setup_ends(agent, terminal, Some(0));
     eventually("another CLI", || h.holders.sessions().len() == 3).await;
+}
+
+#[tokio::test]
+async fn a_worktree_you_brought_back_yourself_is_the_agents_again() {
+    let mut h = Harness::with_repo(true).await;
+    let agent = h.start_in_tree(Vendor::Claude, "fix", None).await;
+    h.saved("fix", Some(false));
+    eventually("its CLI", || h.holders.sessions().len() == 1).await;
+    h.idle(agent).await;
+    h.settle(agent).await;
+    eventually("the worktree going", || !h.tree("fix").exists()).await;
+    let held = hold::all(&h.db).remove(0);
+    hold::put_back(&h.db, &held, &h.tree("fix")).await.unwrap();
+    // Nothing has to be made again, so a message starts it there at once.
+    assert_eq!(h.send(agent, "One more").await, ActionOutcome::Done);
+    eventually("the new CLI", || h.holders.sessions().len() == 2).await;
+    assert_eq!(h.holders.launch(h.holders.last()).cwd, h.tree("fix"));
+    assert!(hold::all(&h.db).is_empty());
 }
 
 #[tokio::test]

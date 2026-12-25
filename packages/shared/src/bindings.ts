@@ -18,6 +18,8 @@ export const ARTIFACTS_SINCE = 55 as const;
 
 export const CHECK_FILES_MOST = 64 as const;
 
+export const CLEAN_UP_BY_ITSELF = false as const;
+
 export const CLEAN_UP_DEFAULTS = {"after_days":3,"build_days":14,"hold_days":14,"mode":"automatic","notice_gb":10} as const;
 
 export const CLEAN_UP_SINCE = 122 as const;
@@ -3754,6 +3756,11 @@ export type CleanedUp = {
 	held?: boolean,
 	/**  Whether something else is where it was, so it can only go beside it. */
 	taken?: boolean,
+	/**
+	 *  Why it couldn't be deleted for good, as a sentence. Part of it may be
+	 *  gone, so it can't come back, and the rest still takes disk.
+	 */
+	stuck?: string | null,
 };
 
 /**  What keeps an idle agent's CLI running past its time. */

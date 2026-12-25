@@ -31,9 +31,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use maxhq_core::fs_ext;
 use maxhq_core::git::{find_checkout, head_branch, main_checkout};
 use maxhq_core::ignored_files::{self, Ignored};
 use maxhq_os::{fsmode, proc};
+use maxhq_protocol::ids::AgentId;
 use maxhq_protocol::message::IgnoredFile;
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::worktrees::{NewWorktree, ProjectWorktrees};
@@ -43,7 +45,7 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 
 use crate::changes::{self, Programs};
-use crate::clean_up::hold;
+use crate::clean_up::{self, hold};
 use crate::db::Db;
 use crate::guest::worktree::{self as guest, Git};
 use crate::hub::Hub;
@@ -241,9 +243,14 @@ pub struct Again {
     pub said: Option<String>,
 }
 
-/// Brings a worktree that went back to `path`: whole when it's still held,
-/// and else made again on its branch as that stands now.
-pub async fn again(db: &Db, path: &Path, kept: &ProjectWorktrees) -> Result<Again, String> {
+/// Brings the worktree at `path` that went from `agent` back: whole when it's
+/// still held, and else made again on its branch as that stands now.
+pub async fn again(
+    db: &Db,
+    path: &Path,
+    kept: &ProjectWorktrees,
+    agent: AgentId,
+) -> Result<Again, String> {
     let mut record = db
         .worktree(path)
         .ok_or("MaxHQ has no record of the agent's worktree, so it can't make it again")?;
@@ -255,13 +262,37 @@ pub async fn again(db: &Db, path: &Path, kept: &ProjectWorktrees) -> Result<Agai
             holds.unwrap_or(path).display()
         ));
     }
-    if let Some(id) = hold::held_from(db, path) {
+    let held = hold::held_from(db, path, agent);
+    if !went(path) {
+        // You brought it back yourself, or another agent's is there.
+        if held.is_some() {
+            return Err(format!("another worktree is at {} now", path.display()));
+        }
+        return Ok(Again {
+            record,
+            whole: true,
+            missed: Vec::new(),
+            said: None,
+        });
+    }
+    let aside = put_aside(path)?.map(|aside| {
+        format!(
+            "Something made the worktree's folder again while it was gone. What was in it is in \
+             {} now.",
+            aside.display()
+        )
+    });
+    let also = |said: Option<String>| match (said, aside.clone()) {
+        (Some(said), Some(aside)) => Some(format!("{said} {aside}")),
+        (said, aside) => said.or(aside),
+    };
+    if let Some(id) = held {
         let said = hold::put_back(db, &id, path).await?;
         return Ok(Again {
             record,
             whole: true,
             missed: Vec::new(),
-            said,
+            said: also(said),
         });
     }
     let repo = record.repo.clone();
@@ -312,7 +343,7 @@ pub async fn again(db: &Db, path: &Path, kept: &ProjectWorktrees) -> Result<Agai
         record,
         whole: false,
         missed,
-        said: None,
+        said: also(None),
     })
 }
 
@@ -405,14 +436,15 @@ pub async fn clean_up(db: &Db, used: impl Fn(&Path) -> bool) {
 
 /// Moves the worktree at `path` into the holding place ([`hold`]) once the
 /// processes in `pids` ended, when nothing in it looks like you'd miss it.
-/// `again` says an agent may come back to it, so it has to be on a branch it
-/// can be made from. The caller made sure nothing else uses it.
+/// The `agents` come back to it when you write to them, so with any it has to
+/// be on a branch it can be made from. The caller made sure that no other
+/// agent uses it.
 pub async fn remove(
     db: &Db,
     unsaved: Arc<dyn Unsaved>,
     path: &Path,
     pids: &[u32],
-    again: bool,
+    agents: Vec<AgentId>,
 ) -> Removed {
     let kept = |reason: &str| Removed::Kept(reason.to_owned());
     let Some(mut record) = db.worktree(path) else {
@@ -432,7 +464,7 @@ pub async fn remove(
     if there {
         match head_branch(path) {
             Some(branch) => record.branch = branch,
-            None if again => {
+            None if !agents.is_empty() => {
                 return kept("No branch is checked out in it, so it couldn't be made again.")
             }
             None => {}
@@ -450,6 +482,21 @@ pub async fn remove(
             Err(reason) => return Removed::Kept(reason),
         }
     }
+    if there {
+        // A terminal or a dev server in it would go on in the held one. What
+        // the agent's CLI ran takes a moment to end.
+        let until = Instant::now() + END_WITHIN;
+        loop {
+            let tree = path.to_owned();
+            match blocking(move || clean_up::in_use(&tree)).await {
+                Ok(None) => break,
+                Ok(Some(_)) if Instant::now() < until => {
+                    tokio::time::sleep(END_WITHIN / 10).await;
+                }
+                Ok(Some(reason)) | Err(reason) => return Removed::Kept(reason),
+            }
+        }
+    }
     // Stored before it goes, so whatever stops `maxd` now can't leave the
     // agent to come back on an older branch.
     if let Err(err) = db.put_worktree(path, &record) {
@@ -461,8 +508,9 @@ pub async fn remove(
             repo: &record.repo,
             path,
             bytes: None,
-            by_itself: again,
+            by_itself: !agents.is_empty(),
             half_made: false,
+            agents,
         };
         if let Err(reason) = hold::hold(db, ask).await {
             return Removed::Kept(reason);
@@ -473,6 +521,55 @@ pub async fn remove(
         let _ = std::fs::remove_dir(project);
     }
     Removed::Gone
+}
+
+/// `path` with no links in it and each name as the disk has it, as far as
+/// it's there. What's missing at its end is taken as it is.
+pub(crate) fn real(path: &Path) -> PathBuf {
+    let mut rest = Vec::new();
+    for top in path.ancestors() {
+        if let Ok(found) = fs_ext::canonicalize(top) {
+            return rest.iter().rev().fold(found, |at, name| at.join(name));
+        }
+        rest.extend(top.file_name());
+    }
+    path.to_owned()
+}
+
+/// The branch the worktree at `path` has checked out, or none on a detached
+/// HEAD. Git says so, since its own files differ by how it keeps refs.
+pub(crate) async fn branch_of(path: &Path) -> Result<Option<String>, String> {
+    let head = ["rev-parse", "--symbolic-full-name", "HEAD"];
+    let head = within(ours(path).run(head)).await?;
+    // It says `HEAD` for one that's detached.
+    Ok(head.trim().strip_prefix("refs/heads/").map(str::to_owned))
+}
+
+/// Whether the worktree at `path` went. What makes its folder again, as a
+/// build that still runs does, leaves no `.git` in it.
+pub(crate) fn went(path: &Path) -> bool {
+    matches!(there(&path.join(".git")), Ok(false))
+}
+
+/// Puts what's at `path` in the way of a worktree under a name of its own
+/// beside it, and gives that. An empty folder just goes.
+fn put_aside(path: &Path) -> Result<Option<PathBuf>, String> {
+    match std::fs::remove_dir(path) {
+        Ok(()) => return Ok(None),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => {}
+    }
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let aside = (1..=MAX_TRIES)
+        .map(|n| match n {
+            1 => path.with_file_name(format!("{name}-left")),
+            n => path.with_file_name(format!("{name}-left-{n}")),
+        })
+        .find(|aside| matches!(there(aside), Ok(false)))
+        .ok_or_else(|| format!("something else is at {}", path.display()))?;
+    std::fs::rename(path, &aside)
+        .map_err(|err| format!("something else is at {}: {err}", path.display()))?;
+    Ok(Some(aside))
 }
 
 /// Whether something is at `path`. Not being allowed to look isn't a no.
@@ -787,6 +884,7 @@ async fn clear(db: &Db, repo: &Path, path: &Path) {
             bytes: None,
             by_itself: true,
             half_made: true,
+            agents: Vec::new(),
         };
         hold::hold(db, ask).await.map(|_| ())
     };

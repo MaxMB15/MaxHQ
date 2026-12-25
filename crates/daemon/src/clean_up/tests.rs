@@ -274,7 +274,8 @@ async fn what_is_certain_goes_by_itself_once_the_list_was_confirmed() {
         panic!("it wasn't written down");
     };
     assert!(gone.by_itself);
-    assert_eq!(gone.path.as_deref(), tree.to_str());
+    // As paths, since Windows takes either slash.
+    assert_eq!(gone.path.as_deref().map(Path::new), Some(&*tree));
     assert_eq!(gone.commit, row.commit);
     assert!(bench.shown(&tree).is_none());
 }
@@ -443,6 +444,7 @@ async fn an_agent_in_it_keeps_it() {
     let one = look::listed(&bench.repo.root).unwrap().remove(0);
     let at = |folder: &Path, active| Around {
         agents: Ok(vec![AgentAt {
+            id: AgentId::derive("worker"),
             title: "Fix it".into(),
             folder: folder.to_owned(),
             active,
@@ -600,10 +602,7 @@ async fn a_merge_driver_never_runs_and_never_makes_it_look_merged() {
 #[tokio::test]
 async fn one_made_by_hand_waits_for_you() {
     let bench = Bench::new();
-    let tree = bench.tree_at(
-        &bench.repo.temp.path().canonicalize().unwrap().join("mine"),
-        "mine",
-    );
+    let tree = bench.tree_at(&bench.repo.root.with_file_name("mine"), "mine");
     rest(&tree);
     let reasons = bench.stays(&tree, CleanUpStanding::Suggested).await;
     assert_eq!(reasons, [Reason::ByHand]);
@@ -1074,6 +1073,7 @@ async fn a_folder_that_isnt_a_worktree_any_more_is_never_held() {
         bytes: None,
         by_itself: false,
         half_made: false,
+        agents: Vec::new(),
     };
     assert!(hold::hold(bench.db(), ask).await.is_err());
     assert!(tree.join("photo.jpg").exists());
@@ -1141,11 +1141,18 @@ fn listed(pid: u32, parent: u32, folder: Option<&str>) -> Row {
 
 #[test]
 fn only_a_whole_list_of_processes_is_an_answer() {
-    // Three that run for sure: this test, what started it, and the first.
+    // Three that run for sure: this test, what started it, and one of its
+    // own that waits to be told something.
     let me = std::process::id();
     let started = processes(&[]).expect("the real list is whole");
     assert!(started.len() > 1);
-    let other = 1;
+    let mut waits = Command::new("git")
+        .args(["hash-object", "--stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let other = waits.id();
     let fine = || {
         vec![
             listed(me, 0, Some("/")),
@@ -1188,6 +1195,8 @@ fn only_a_whole_list_of_processes_is_an_answer() {
         ..listed(9, me, None)
     });
     assert!(!is_missed(theirs, &[]), "another user's can't say");
+    waits.kill().unwrap();
+    waits.wait().unwrap();
 }
 
 /// An agent MaxHQ runs in `folder`, settled, so it uses nothing by itself.

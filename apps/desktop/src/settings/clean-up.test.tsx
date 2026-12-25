@@ -10,7 +10,12 @@ import { describe, expect, it, vi } from "vitest";
 import App from "@/App";
 import { mockSource } from "@/data/mock-source";
 import { openDeviceTab } from "@/test/settings";
-import { CLEAN_UP_DEFAULTS, CLEAN_UP_SINCE, type Entity } from "@maxhq/shared/bindings";
+import {
+	CLEAN_UP_BY_ITSELF,
+	CLEAN_UP_DEFAULTS,
+	CLEAN_UP_SINCE,
+	type Entity,
+} from "@maxhq/shared/bindings";
 import type { DataSource } from "@maxhq/shared/data/source";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import { NOW } from "@maxhq/shared/test/build";
@@ -133,21 +138,39 @@ describe("a device's finished work", () => {
 		await waitFor(() => expect(calls()).toEqual([{ kind: "delete_now", ids: ["one"] }]));
 	});
 
-	it("lets worktrees go by themselves only after you agreed to the first list", async () => {
-		const { list, calls } = await openList();
-		fireEvent.click(list.getByRole("button", { name: "Turn on…" }));
-		const ask = within(
-			await screen.findByRole("alertdialog", {
-				name: "Let finished worktrees go by themselves?",
-			})
-		);
-		expect(calls()).toEqual([]);
-		fireEvent.click(ask.getByRole("button", { name: "Turn on" }));
-		await waitFor(() => expect(calls()).toMatchObject([{ kind: "confirm" }]));
-		await waitFor(() =>
-			expect(list.queryByRole("button", { name: "Turn on…" })).not.toBeInTheDocument()
-		);
-	});
+	it.skipIf(CLEAN_UP_BY_ITSELF)(
+		"offers nothing automatic while that's switched off",
+		async () => {
+			const { card, list } = await openList();
+			expect(list.queryByRole("button", { name: "Turn on…" })).toBeNull();
+			expect(list.queryByText(/go by themselves/)).toBeNull();
+			fireEvent.click(list.getByRole("button", { name: "Done" }));
+			const mode = card.getByRole("combobox", { name: /^Clean up finished worktrees/ });
+			expect(mode).toHaveTextContent("Suggest only");
+			fireEvent.click(mode);
+			expect(await screen.findByRole("option", { name: "Off" })).toBeInTheDocument();
+			expect(screen.queryByRole("option", { name: /Automatic/ })).toBeNull();
+		}
+	);
+
+	it.runIf(CLEAN_UP_BY_ITSELF)(
+		"lets worktrees go by themselves only after you agreed",
+		async () => {
+			const { list, calls } = await openList();
+			fireEvent.click(list.getByRole("button", { name: "Turn on…" }));
+			const ask = within(
+				await screen.findByRole("alertdialog", {
+					name: "Let finished worktrees go by themselves?",
+				})
+			);
+			expect(calls()).toEqual([]);
+			fireEvent.click(ask.getByRole("button", { name: "Turn on" }));
+			await waitFor(() => expect(calls()).toMatchObject([{ kind: "confirm" }]));
+			await waitFor(() =>
+				expect(list.queryByRole("button", { name: "Turn on…" })).not.toBeInTheDocument()
+			);
+		}
+	);
 
 	it("keeps a worktree you say to keep", async () => {
 		const { list, calls } = await openList();

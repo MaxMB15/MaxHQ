@@ -53,6 +53,9 @@ pub(super) struct State {
     /// What went by itself since.
     #[serde(default)]
     pub(super) since: Tally,
+    /// How long `maxd` had run in all at the last look, in milliseconds.
+    #[serde(default)]
+    pub(super) ran: u64,
 }
 
 /// How much went.
@@ -154,8 +157,9 @@ impl Rows {
         let mut shown = Vec::new();
         for mut one in self.removals()? {
             if one.shown.held {
-                // One whose deletion began can't come back.
-                if !one.going {
+                // One whose deletion began can't come back. When that's
+                // stuck, it still takes disk.
+                if !one.going || one.shown.stuck.is_some() {
                     let was = one.shown.path.as_deref().map(Path::new);
                     one.shown.taken = was.is_some_and(|path| !matches!(there(path), Ok(false)));
                     shown.push(one.shown);

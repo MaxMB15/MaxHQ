@@ -45,6 +45,11 @@ pub enum CleanUpMode {
     Off,
 }
 
+/// Whether anything may go by itself. While this is off, a device only
+/// suggests, whatever its settings say, and no client offers the rest. Run
+/// `pnpm bindings` after a change.
+pub const CLEAN_UP_BY_ITSELF: bool = false;
+
 /// When a device cleans up after finished work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CleanUpSettings {
@@ -496,6 +501,10 @@ pub struct CleanedUp {
     /// Whether something else is where it was, so it can only go beside it.
     #[serde(default)]
     pub taken: bool,
+    /// Why it couldn't be deleted for good, as a sentence. Part of it may be
+    /// gone, so it can't come back, and the rest still takes disk.
+    #[serde(default)]
+    pub stuck: Option<String>,
 }
 
 /// A worktree or branch that stayed.

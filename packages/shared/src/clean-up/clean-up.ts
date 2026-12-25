@@ -339,6 +339,11 @@ export const removedText = (one: CleanedUp, shown: CleanUp, now: Timestamp): str
 		: t("Removed {{ago}}", { ago });
 	const gone = one.bytes ? t("{{when}}, {{size}}", { when, size: formatSize(one.bytes) }) : when;
 	if (!one.held) return gone;
+	if (one.stuck)
+		return t("{{gone}}. Not all of it could be deleted: {{reason}}", {
+			gone,
+			reason: one.stuck,
+		});
 	if (one.taken) return t("{{gone}}. Something else is in its place now.", { gone });
 	// Turned off, a device deletes nothing by itself.
 	if (shown.mode === "off") return gone;

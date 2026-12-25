@@ -150,6 +150,10 @@ describe("a device's clean-up list", () => {
 		// Turned off, it deletes nothing.
 		expect(text({}, { ...shown, mode: "off" })).toBe("Removed 3 d ago, 2 GB");
 		expect(text({ taken: true })).toContain("Something else is in its place now.");
+		const stuck = "Some of it couldn't be deleted.";
+		expect(text({ stuck })).toBe(
+			`Removed 3 d ago, 2 GB. Not all of it could be deleted: ${stuck}`
+		);
 		expect(text({ held: false, path: null })).toBe("Removed 3 d ago, 2 GB");
 
 		const branch = gone({ id: "two", held: false, path: null });

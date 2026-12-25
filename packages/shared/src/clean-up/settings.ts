@@ -4,7 +4,12 @@
 // When a device cleans up after finished work, as its settings have it. A
 // `maxd` from before this leaves the settings out and cleans nothing up.
 
-import { CLEAN_UP_DEFAULTS, type CleanUpMode, type CleanUpSettings } from "../bindings";
+import {
+	CLEAN_UP_BY_ITSELF,
+	CLEAN_UP_DEFAULTS,
+	type CleanUpMode,
+	type CleanUpSettings,
+} from "../bindings";
 import { t } from "../i18n";
 import type { Option } from "../new-agent/spec";
 import { plural } from "../status/format";
@@ -18,6 +23,13 @@ export const filledCleanUp = (kept: CleanUpSettings | undefined): CleanUp => ({
 	...kept,
 });
 
+/**
+ * How much a device cleans up now. While nothing goes by itself anywhere,
+ * automatic comes down to suggesting, and what's stored stays as it is.
+ */
+export const modeNow = (kept: CleanUp): CleanUpMode =>
+	!CLEAN_UP_BY_ITSELF && kept.mode === "automatic" ? "suggest" : kept.mode;
+
 /** Whether two devices' settings say the same. */
 export const sameCleanUp = (a: CleanUp, b: CleanUp): boolean =>
 	a.mode === b.mode &&
@@ -26,7 +38,9 @@ export const sameCleanUp = (a: CleanUp, b: CleanUp): boolean =>
 	a.hold_days === b.hold_days &&
 	a.notice_gb === b.notice_gb;
 
-const MODES: readonly CleanUpMode[] = ["automatic", "suggest", "off"];
+const MODES: readonly CleanUpMode[] = CLEAN_UP_BY_ITSELF
+	? ["automatic", "suggest", "off"]
+	: ["suggest", "off"];
 
 const modeLabel = (mode: CleanUpMode): string => {
 	switch (mode) {
@@ -74,10 +88,14 @@ export const cleanUpRows = (shown: CleanUp): readonly CleanUpRow[] => {
 		{
 			key: "mode",
 			label: t("Clean up finished worktrees"),
-			sub: t(
-				"Looks at the git worktrees of the repositories you use here, whoever made them. Automatic removes the ones that are certainly finished, once you've checked the first list, and suggests the rest."
-			),
-			value: shown.mode,
+			sub: CLEAN_UP_BY_ITSELF
+				? t(
+						"Looks at the git worktrees of the repositories you use here, whoever made them. Automatic removes the ones that are certainly finished, once you've checked the first list, and suggests the rest."
+					)
+				: t(
+						"Looks at the git worktrees of the repositories you use here, whoever made them, and suggests which ones you can remove. Nothing goes by itself."
+					),
+			value: modeNow(shown),
 			options: MODES.map((mode) => ({ value: mode, label: modeLabel(mode) })),
 			with: (value) => ({
 				...shown,

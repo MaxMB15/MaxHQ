@@ -33,16 +33,16 @@ mod tests;
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use maxhq_core::git::{find_checkout, main_checkout};
 use maxhq_os::disk;
 use maxhq_protocol::clean_up::{
     CleanUpCall, CleanUpDoing, CleanUpList, CleanUpMode, CleanUpPick, CleanUpReason,
     CleanUpSettings, CleanUpStanding, CleanUpStayed, CleanUpWork, CleanedUp, MergedBranch,
-    MergedBranches, MAX_CLEAN_UP_PICKS,
+    MergedBranches, CLEAN_UP_BY_ITSELF, MAX_CLEAN_UP_PICKS,
 };
-use maxhq_protocol::ids::DeviceId;
+use maxhq_protocol::ids::{AgentId, DeviceId};
 use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::model::{DeviceSettings, WorkspaceLocation};
 use maxhq_protocol::state::{Entity, EntityKey};
@@ -128,6 +128,11 @@ struct Inner {
     /// Held by the one piece of work that runs.
     turn: Arc<tokio::sync::Mutex<()>>,
     seen: Mutex<Seen>,
+    /// Whether anything may go by itself: [`CLEAN_UP_BY_ITSELF`], and always
+    /// in the tests of what does.
+    by_itself: bool,
+    /// Since when `maxd`'s running time isn't counted yet.
+    counted: Mutex<Instant>,
 }
 
 /// What the last look found.
@@ -190,6 +195,8 @@ impl CleanUp {
                 processes,
                 turn: Arc::default(),
                 seen: Mutex::default(),
+                by_itself: CLEAN_UP_BY_ITSELF || cfg!(test),
+                counted: Mutex::new(Instant::now()),
             }),
         }
     }
@@ -223,7 +230,7 @@ impl CleanUp {
             (settings.mode != CleanUpMode::Off).then_some(settings.hold_days)
         };
         let Some(held) = days() else { return };
-        for id in hold::due(&self.inner.rows.0, held) {
+        for id in hold::due(&self.inner.rows.0, held, self.ran()).await {
             // You can change it while they go.
             if days() != Some(held) {
                 return;
@@ -232,6 +239,21 @@ impl CleanUp {
                 info!(reason, id, "a held worktree stays longer");
             }
         }
+    }
+
+    /// How long `maxd` has run in all, in milliseconds. A clock can be days
+    /// off, and this only goes on.
+    fn ran(&self) -> u64 {
+        let mut since = (self.inner.counted.lock()).unwrap_or_else(PoisonError::into_inner);
+        let mut state = self.inner.rows.state();
+        let more = u64::try_from(since.elapsed().as_millis()).unwrap_or(0);
+        state.ran = state.ran.saturating_add(more);
+        let ran = state.ran;
+        match self.inner.rows.set_state(state) {
+            Ok(()) => *since = Instant::now(),
+            Err(err) => warn!(%err, "couldn't note how long maxd ran"),
+        }
+        ran
     }
 
     /// Deletes one held worktree for good, unless something works in it.
@@ -274,6 +296,10 @@ impl CleanUp {
                 };
                 if self.seen().looked_at != Some(looked_at) {
                     return refused(NOT_SEEN);
+                }
+                // A yes isn't kept for a version in which it means something.
+                if !self.inner.by_itself {
+                    return refused("This device only suggests.");
                 }
                 let mut state = self.inner.rows.state();
                 state.confirmed_at = Some(Timestamp::now());
@@ -396,10 +422,14 @@ impl CleanUp {
 
     fn device_settings(&self) -> Option<DeviceSettings> {
         let key = EntityKey::DeviceSettings(self.inner.hub.device().id);
-        match self.inner.hub.get(&key) {
-            Some(Entity::DeviceSettings(settings)) => Some(settings.clamped()),
-            _ => None,
+        let Some(Entity::DeviceSettings(settings)) = self.inner.hub.get(&key) else {
+            return None;
+        };
+        let mut settings = settings.clamped();
+        if !self.inner.by_itself && settings.clean_up.mode == CleanUpMode::Automatic {
+            settings.clean_up.mode = CleanUpMode::Suggest;
         }
+        Some(settings)
     }
 
     /// How much to do. Until the settings are there nothing goes by itself,
@@ -696,10 +726,13 @@ impl CleanUp {
         }
         // A settled agent of MaxHQ's own worktree comes back to it at your
         // next message, which takes its record.
-        let comes_back = around::agents(&self.inner.hub, &self.inner.rows.0)
+        let agents: Vec<AgentId> = (around::agents(&self.inner.hub, &self.inner.rows.0)
             .map_err(sentence)?
-            .iter()
-            .any(|agent| agent.folder.starts_with(&path));
+            .into_iter())
+        .filter(|agent| agent.folder.starts_with(&path))
+        .map(|agent| agent.id)
+        .collect();
+        let comes_back = !agents.is_empty();
         let repo = PathBuf::from(&row.repo);
         let mut record = self.inner.rows.0.worktree(&path);
         if let (Some(record), Some(branch), true) = (&mut record, &row.branch, comes_back) {
@@ -720,6 +753,7 @@ impl CleanUp {
             bytes: self.sized(found.clone()).row.bytes,
             by_itself,
             half_made: false,
+            agents,
         };
         let bytes = hold::hold(&self.inner.rows.0, ask).await?.bytes;
         self.inner.rows.forget(&path, true);
@@ -843,11 +877,15 @@ impl CleanUp {
             by_itself: false,
             held: false,
             taken: false,
+            stuck: None,
         };
         let gone = Removal {
             shown,
             going: false,
             half_made: false,
+            agents: Vec::new(),
+            to: None,
+            due_at: None,
         };
         if let Err(err) = self.inner.rows.removing(&gone) {
             warn!(%err, "couldn't write a deleted branch down");
@@ -1060,6 +1098,20 @@ fn row_of<'a>(seen: &'a mut Seen, path: &Path) -> Option<&'a mut Found> {
     seen.found
         .iter_mut()
         .find(|one| Path::new(&one.row.path) == path)
+}
+
+/// What works in the folder at `path`, or that it couldn't be checked, as a
+/// sentence. The one that asks knows of its agents. This blocks.
+pub(crate) fn in_use(path: &Path) -> Option<String> {
+    let folder = plain(path.to_owned());
+    match around::processes(&[]) {
+        Ok(processes) => (processes.iter())
+            .find(|process| process.uses(&folder))
+            .map(|process| format!("{} runs in it.", process.name)),
+        Err(reason) => Some(format!(
+            "MaxHQ couldn't check whether anything uses it: {reason}."
+        )),
+    }
 }
 
 /// A free name beside `path`, with a number behind it.

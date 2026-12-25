@@ -72,7 +72,8 @@ impl Inside {
             .map_err(|err| format!("couldn't open the notes on landed work: {err}"))?;
         db.hold_in(dir.join(hold::DIR));
         hold::go_on(&db).await;
-        for id in hold::due(&db, hold::DAYS) {
+        // This process doesn't run for long, so here the clock counts.
+        for id in hold::due(&db, hold::DAYS, Timestamp::now().0).await {
             if let Err(reason) = hold::let_go(&db, &id).await {
                 warn!(reason, id, "a held worktree stays longer");
             }

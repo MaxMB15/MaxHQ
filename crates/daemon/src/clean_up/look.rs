@@ -356,7 +356,8 @@ impl Look<'_> {
         let mut names: Vec<String> = (all.iter())
             .filter(|other| *other != path)
             .filter_map(|other| other.strip_prefix(path).ok())
-            .map(|inside| format!("{}/", inside.display()))
+            // One way to write it on every system.
+            .map(|inside| format!("{}/", inside.display()).replace('\\', "/"))
             .collect();
         let mut hidden = 0u32;
         // `H 100644 <hash> 0<tab><path>`: a small letter for a file that's

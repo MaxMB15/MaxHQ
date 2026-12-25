@@ -12,14 +12,19 @@
 //! other way. It's detached meanwhile, so its branch is free, and locked, so
 //! `git worktree prune` leaves it alone. Commits that nothing else would keep
 //! get a ref under `refs/maxhq/kept/`, since git lets go of what only a log
-//! names after a while.
+//! names after a while. When git no longer knows it, such as after its
+//! repository was cloned anew, a plain rename puts the files back.
 //!
 //! A folder that can't move in one step stays where it is: one on another
 //! disk, one with a disk mounted in it, or one git won't move, as with
 //! submodules. Nothing here deletes such a one another way.
 //!
-//! The final deletion touches only a folder in here that has a mark of its
-//! own, goes by descriptor and follows no link.
+//! The row in the database says what's held, and says before each move where
+//! it goes, so a `maxd` that stopped halfway goes on with it. The file beside
+//! a held folder says the same, for a database that's new.
+//!
+//! The final deletion touches only a folder in here that a row names, goes by
+//! descriptor and follows no link.
 
 use std::collections::HashSet;
 use std::fs;
@@ -29,6 +34,7 @@ use std::time::{Duration, Instant};
 
 use maxhq_os::{backup, fsmode};
 use maxhq_protocol::clean_up::CleanedUp;
+use maxhq_protocol::ids::AgentId;
 use maxhq_protocol::time::Timestamp;
 use maxhq_transfer::folder_bytes;
 use serde::{Deserialize, Serialize};
@@ -38,7 +44,7 @@ use super::rows::Rows;
 use super::sentence;
 use crate::changes::git::Git;
 use crate::db::Db;
-use crate::worktrees::{blocking, ours, remove_tree, there, within};
+use crate::worktrees::{blocking, branch_of, ours, real, remove_tree, there, within};
 
 /// The folder in the data folder that holds them.
 pub const DIR: &str = "held-worktrees";
@@ -65,7 +71,11 @@ static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 const GONE: &str = "MaxHQ doesn't hold that any more.";
 
-/// A removal as it's stored.
+/// How long `maxd` itself has to have run since a worktree's days were first
+/// over by the clock, which can be wrong.
+const SURE: u64 = 24 * 60 * 60 * 1_000;
+
+/// A removal as it's stored, and beside a held folder.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Removal {
     /// What a client sees of it.
@@ -78,16 +88,17 @@ pub(super) struct Removal {
     /// rather than this.
     #[serde(default)]
     pub(super) half_made: bool,
-}
-
-/// The mark of a held folder.
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct Mark {
-    id: String,
-    /// Where it was, for whoever finds the folder without MaxHQ.
-    path: String,
-    repo: String,
-    half_made: bool,
+    /// The agents it went from. Each comes back to this one and to no other,
+    /// since another agent may have had the same folder since.
+    #[serde(default)]
+    pub(super) agents: Vec<AgentId>,
+    /// Where it's being put back, from before it moves until it's done.
+    #[serde(default)]
+    pub(super) to: Option<PathBuf>,
+    /// How long `maxd` had run, in milliseconds, when its days were first
+    /// seen to be over.
+    #[serde(default)]
+    pub(super) due_at: Option<u64>,
 }
 
 /// A worktree to hold.
@@ -100,11 +111,15 @@ pub(crate) struct Ask<'a> {
     pub(crate) by_itself: bool,
     /// Whether it wasn't all made yet.
     pub(crate) half_made: bool,
+    /// The agents that come back to it.
+    pub(crate) agents: Vec<AgentId>,
 }
 
 /// The holding place of the device `db` is for.
 fn place(db: &Db) -> Result<PathBuf, String> {
     db.holding()
+        // Git can't take Windows' long form of a path.
+        .map(maxhq_os::path::plain)
         .ok_or_else(|| "MaxHQ has no place to hold it.".to_owned())
 }
 
@@ -116,13 +131,8 @@ pub(crate) async fn hold(db: &Db, ask: Ask<'_>) -> Result<CleanedUp, String> {
     let _turn = TURN.lock().await;
     let (at, to) = (ask.path.to_owned(), root.clone());
     blocking(move || can_move(&at, &to)).await??;
-    let git = ours(ask.path);
-    // It says `HEAD` for one that's detached.
-    let head = ["rev-parse", "--symbolic-full-name", "HEAD"];
-    let head = within(git.run(head)).await.map_err(sentence)?;
-    let branch = head.trim().strip_prefix("refs/heads/").map(str::to_owned);
-    let commit = ["rev-parse", "--verify", "HEAD^{commit}"];
-    let commit = within(git.run(commit)).await.map_err(sentence)?;
+    let branch = branch_of(ask.path).await.map_err(sentence)?;
+    let commit = commit_of(ask.path).await.map_err(sentence)?;
     let removal = Removal {
         shown: CleanedUp {
             id: uuid::Uuid::now_v7().to_string(),
@@ -130,14 +140,18 @@ pub(crate) async fn hold(db: &Db, ask: Ask<'_>) -> Result<CleanedUp, String> {
             repo: ask.repo.display().to_string(),
             path: Some(ask.path.display().to_string()),
             branch,
-            commit: commit.trim().to_owned(),
+            commit,
             bytes: ask.bytes,
             by_itself: ask.by_itself,
             held: true,
             taken: false,
+            stuck: None,
         },
         going: false,
         half_made: ask.half_made,
+        agents: ask.agents,
+        to: None,
+        due_at: None,
     };
     let folder = root.join(&removal.shown.id);
     let moved = move_in(db, ask.repo, ask.path, &removal, &folder).await;
@@ -202,22 +216,37 @@ fn can_move(path: &Path, root: &Path) -> Result<(), String> {
         ));
     }
     match inside(path).map_err(failed)? {
-        Some(Inside::Mount) => Err("Another disk is mounted in it.".to_owned()),
-        Some(Inside::Worktree) => Err("Another worktree is in it.".to_owned()),
-        None => Ok(()),
+        Some(Inside::Mount) => return Err("Another disk is mounted in it.".to_owned()),
+        Some(Inside::Worktree) => return Err("Another worktree is in it.".to_owned()),
+        None => {}
     }
+    let git = Git::new(path, None, Instant::now() + WITHIN);
+    if git.names_hooks().map_err(sentence)? {
+        return Err("Git would run a hook that its repository's settings name.".to_owned());
+    }
+    Ok(())
 }
 
 /// What in a folder keeps it from moving or going.
+#[derive(Debug, PartialEq, Eq)]
 enum Inside {
-    /// Something on another disk.
+    /// Something on another disk, or another folder of the same one.
     Mount,
-    /// Another worktree, of any repository, which would lose its way.
+    /// Another worktree, of any repository, or a repository in here with
+    /// worktrees elsewhere. Each would lose its way to the other.
     Worktree,
 }
 
 /// Looks through the whole folder `top`, without following a link.
 fn inside(top: &Path) -> io::Result<Option<Inside>> {
+    // A folder bound from the same disk has the same number, so only the
+    // system's list of mounts tells.
+    if cfg!(target_os = "linux") {
+        let mounts = fs::read_to_string("/proc/self/mountinfo")?;
+        if mounts_below(&mounts, &real(top)) {
+            return Ok(Some(Inside::Mount));
+        }
+    }
     let mut left = vec![top.to_owned()];
     while let Some(dir) = left.pop() {
         if !fsmode::same_volume(&dir, top)? {
@@ -225,10 +254,18 @@ fn inside(top: &Path) -> io::Result<Option<Inside>> {
         }
         for entry in fs::read_dir(&dir)? {
             let entry = entry?;
-            let kind = entry.file_type()?;
+            let (kind, name) = (entry.file_type()?, entry.file_name());
             if kind.is_dir() {
+                // A repository's own folder keeps its worktrees in here,
+                // whatever it's called.
+                if name == "worktrees"
+                    && dir.join("HEAD").is_file()
+                    && fs::read_dir(entry.path())?.next().is_some()
+                {
+                    return Ok(Some(Inside::Worktree));
+                }
                 left.push(entry.path());
-            } else if kind.is_file() && entry.file_name() == ".git" && dir != top {
+            } else if kind.is_file() && name == ".git" && dir != top {
                 let link = fs::read_to_string(entry.path()).unwrap_or_default();
                 if link.replace('\\', "/").contains("/worktrees/") {
                     return Ok(Some(Inside::Worktree));
@@ -237,6 +274,24 @@ fn inside(top: &Path) -> io::Result<Option<Inside>> {
         }
     }
     Ok(None)
+}
+
+/// Whether Linux's list of mounts has one below `top`: the fifth field of a
+/// line is where, with a space as `\040`.
+pub(super) fn mounts_below(mounts: &str, top: &Path) -> bool {
+    (mounts.lines())
+        .filter_map(|line| line.split(' ').nth(4))
+        .map(|at| {
+            let named = [
+                ("\\040", " "),
+                ("\\011", "\t"),
+                ("\\012", "\n"),
+                ("\\134", "\\"),
+            ];
+            let plain = |at: String, (from, to): (&str, &str)| at.replace(from, to);
+            PathBuf::from(named.into_iter().fold(at.to_owned(), plain))
+        })
+        .any(|at| at != top && at.starts_with(top))
 }
 
 /// Writes the removal down, keeps its commits, and has git move it.
@@ -248,17 +303,8 @@ async fn move_in(
     folder: &Path,
 ) -> Result<(), String> {
     let shown = &removal.shown;
-    let mark = Mark {
-        id: shown.id.clone(),
-        path: path.display().to_string(),
-        repo: shown.repo.clone(),
-        half_made: removal.half_made,
-    };
-    let marked = || -> io::Result<()> {
-        fsmode::private_dir(folder)?;
-        fs::write(folder.join(MARK), serde_json::to_vec_pretty(&mark)?)
-    };
-    marked().map_err(|err| format!("MaxHQ couldn't make a place to hold it: {err}."))?;
+    (fsmode::private_dir(folder).and_then(|()| mark(folder, removal)))
+        .map_err(|err| format!("MaxHQ couldn't make a place to hold it: {err}."))?;
     // Before it moves, so nothing is ever in here that no row names.
     Rows(db.clone()).removing(removal).map_err(|err| {
         warn!(%err, "couldn't write a removal down");
@@ -279,17 +325,56 @@ async fn move_in(
     Ok(())
 }
 
+/// Writes the file beside the held folder in `folder`.
+fn mark(folder: &Path, removal: &Removal) -> io::Result<()> {
+    fs::write(folder.join(MARK), serde_json::to_vec_pretty(removal)?)
+}
+
+/// The commit the worktree at `path` is on.
+async fn commit_of(path: &Path) -> Result<String, String> {
+    let commit = ["rev-parse", "--verify", "HEAD^{commit}"];
+    let commit = within(ours(path).run(commit)).await?;
+    Ok(commit.trim().to_owned())
+}
+
+/// Whether the repository at `repo` has the worktree at `path`. It hasn't
+/// when it was cloned anew, or when its own folder isn't there.
+async fn knows(repo: &Path, path: &Path) -> Result<bool, String> {
+    if !repo.is_dir() {
+        return Ok(false);
+    }
+    let list = ["worktree", "list", "--porcelain"];
+    let listed = within(ours(repo).run(list)).await?;
+    let path = real(path);
+    Ok((listed.lines())
+        .filter_map(|line| line.strip_prefix("worktree "))
+        .any(|one| real(Path::new(one)) == path))
+}
+
+/// Has git note where the worktree at `path` is now, when it was stopped
+/// before it did.
+async fn repair(repo: &Path, path: &Path) {
+    let args = ["worktree".as_ref(), "repair".as_ref(), path.as_os_str()];
+    let _ = within(ours(repo).run(args)).await;
+}
+
 /// Frees the branch of a held worktree and locks it, which may be done again
 /// at any time.
 async fn settle(db: &Db, removal: &Removal) {
     let Ok(root) = place(db) else { return };
     let shown = &removal.shown;
     let (repo, tree) = (PathBuf::from(&shown.repo), root.join(&shown.id).join(TREE));
-    // Git's note of where it is, when it was stopped before it wrote that.
-    let repair = ["worktree".as_ref(), "repair".as_ref(), tree.as_os_str()];
-    let _ = within(ours(&repo).run(repair)).await;
-    if shown.branch.is_some() {
-        let detach = ["update-ref", "--no-deref", "HEAD", &shown.commit];
+    if !repo.is_dir() {
+        return;
+    }
+    repair(&repo, &tree).await;
+    // Only from its own branch, and at the commit that has now: whatever
+    // still ran in it may have gone on.
+    if let Some(branch) = &shown.branch
+        && matches!(branch_of(&tree).await, Ok(Some(on)) if on == *branch)
+        && let Ok(now) = commit_of(&tree).await
+    {
+        let detach = ["update-ref", "--no-deref", "HEAD", &now];
         if let Err(reason) = within(ours(&tree).run(detach)).await {
             warn!(
                 reason,
@@ -411,73 +496,118 @@ async fn drop_refs(repo: &Path, id: &str) {
     }
 }
 
-/// The newest whole worktree held that was at `path`, by its ID. None when
-/// its folder isn't here any more.
-pub(crate) fn held_from(db: &Db, path: &Path) -> Option<String> {
+/// The held worktree that was at `path` when it went from `agent`, by its ID.
+/// None when its folder isn't here any more.
+pub(crate) fn held_from(db: &Db, path: &Path, agent: AgentId) -> Option<String> {
+    // One side may have the path as it was typed, and the other without
+    // links.
+    let path = real(path);
     let rows = Rows(db.clone()).removals().unwrap_or_default();
     (rows.into_iter())
+        .filter(|one| one.shown.held && !one.going && !one.half_made)
+        .filter(|one| one.agents.contains(&agent))
         .find(|one| {
-            let was = one.shown.path.as_deref().map(Path::new);
-            was == Some(path)
-                && one.shown.held
-                && !one.going
-                && !one.half_made
-                && folder_of(db, &one.shown.id).is_some()
+            let was = one.shown.path.as_deref().map(|was| real(Path::new(was)));
+            was.as_ref() == Some(&path) && folder_of(db, &one.shown.id).is_some()
         })
         .map(|one| one.shown.id)
 }
 
-/// Moves the held worktree `id` back, to `to`, on its branch. When the
-/// branch moved on or went elsewhere meanwhile, it stays detached at its
-/// commit, and the answer says so, as a sentence.
+/// Puts the held worktree `id` back, at `to`, on its branch. The answer says
+/// what's different about it, as a sentence: that its branch moved on or is
+/// elsewhere, so it's at its commit without one, or that git doesn't know it
+/// any more, so it's a plain folder.
 pub(crate) async fn put_back(db: &Db, id: &str, to: &Path) -> Result<Option<String>, String> {
     let _turn = TURN.lock().await;
-    let removal = (Rows(db.clone()).removal(id))
+    let rows = Rows(db.clone());
+    let mut removal = (rows.removal(id))
         .filter(|one| one.shown.held && !one.going)
         .ok_or(GONE)?;
-    let folder = marked(&place(db)?, id)?;
-    let shown = &removal.shown;
-    let (repo, tree) = (PathBuf::from(&shown.repo), folder.join(TREE));
-    // Before a folder is made for it, which may be inside the repository's.
-    if !repo.is_dir() {
-        return Err(format!(
-            "Its repository isn't at {} any more. Its files are in {}.",
-            repo.display(),
-            tree.display()
-        ));
-    }
-    if !matches!(there(to), Ok(false)) {
+    let folder = folder_for(&place(db)?, &removal)?;
+    let to = maxhq_os::path::plain(to.to_owned());
+    let (repo, tree) = (PathBuf::from(&removal.shown.repo), folder.join(TREE));
+    if !matches!(there(&to), Ok(false)) {
         return Err(format!("Something else is at {} now.", to.display()));
     }
+    let known = knows(&repo, &tree).await.map_err(sentence)?;
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent)
             .map_err(|err| format!("{} couldn't be made: {err}.", parent.display()))?;
     }
-    let unlock = ["worktree".as_ref(), "unlock".as_ref(), tree.as_os_str()];
-    let _ = within(ours(&repo).run(unlock)).await;
-    let args = [
-        "worktree".as_ref(),
-        "move".as_ref(),
-        tree.as_os_str(),
-        to.as_os_str(),
-    ];
-    if let Err(reason) = within(ours(&repo).run(args)).await {
-        settle(db, &removal).await;
-        return Err(sentence(reason));
-    }
-    let said = match &shown.branch {
-        Some(branch) => reattach(&repo, to, branch, &shown.commit).await,
-        None => None,
+    // Before it moves, so a `maxd` that stops now knows where it went.
+    removal.to = Some(to.clone());
+    rows.removing(&removal).map_err(|err| {
+        warn!(%err, "couldn't write down where a worktree goes back to");
+        "MaxHQ couldn't write down where it goes.".to_owned()
+    })?;
+    let moved = if known {
+        let unlock = ["worktree".as_ref(), "unlock".as_ref(), tree.as_os_str()];
+        let _ = within(ours(&repo).run(unlock)).await;
+        let args = [
+            "worktree".as_ref(),
+            "move".as_ref(),
+            tree.as_os_str(),
+            to.as_os_str(),
+        ];
+        let moved = within(ours(&repo).run(args)).await;
+        moved.map(|_| ()).map_err(sentence)
+    } else {
+        fs::rename(&tree, &to).map_err(|err| format!("It couldn't be moved back: {err}."))
     };
-    undo(db, &repo, id, &folder).await;
+    if let Err(reason) = moved
+        && !matches!(there(&tree), Ok(false))
+    {
+        removal.to = None;
+        if let Err(err) = rows.removing(&removal) {
+            warn!(%err, "couldn't note that a worktree stays held");
+        }
+        settle(db, &removal).await;
+        return Err(reason);
+    }
+    let said = arrived(db, &removal, &to).await;
     info!(path = %to.display(), id, "brought a held worktree back");
     Ok(said)
 }
 
+/// Finishes the way back of a worktree that's at `to` now, and forgets that
+/// it was held.
+async fn arrived(db: &Db, removal: &Removal, to: &Path) -> Option<String> {
+    let shown = &removal.shown;
+    let repo = PathBuf::from(&shown.repo);
+    if repo.is_dir() {
+        repair(&repo, to).await;
+    }
+    let said = if matches!(knows(&repo, to).await, Ok(true)) {
+        match &shown.branch {
+            Some(branch) => reattach(&repo, to, branch, &shown.commit).await,
+            None => None,
+        }
+    } else {
+        Some(format!(
+            "It's back with every file in it, but the repository at {} doesn't know it any more, \
+             so it's a folder and no worktree. If that repository moved, run git worktree repair \
+             {} in it.",
+            repo.display(),
+            to.display()
+        ))
+    };
+    if let Ok(root) = place(db) {
+        undo(db, &repo, &shown.id, &root.join(&shown.id)).await;
+    }
+    said
+}
+
 /// Checks the branch out again in the worktree at `tree`, which has its files
-/// already, if it's still at `commit` and free.
-async fn reattach(repo: &Path, tree: &Path, branch: &str, commit: &str) -> Option<String> {
+/// already, if nothing else has it and it's still at the commit `was`, where
+/// it was when the worktree went. A commit made in the worktree since moves
+/// the branch along.
+async fn reattach(repo: &Path, tree: &Path, branch: &str, was: &str) -> Option<String> {
     let git = ours(repo);
+    let now = commit_of(tree).await.unwrap_or_else(|_| was.to_owned());
+    if !matches!(branch_of(tree).await, Ok(None)) {
+        // It has one, so there's nothing to put right.
+        return None;
+    }
     let name = format!("refs/heads/{branch}");
     let look = [
         "for-each-ref",
@@ -485,59 +615,123 @@ async fn reattach(repo: &Path, tree: &Path, branch: &str, commit: &str) -> Optio
         &name,
     ];
     let at = within(git.run(look)).await.unwrap_or_default();
+    let ahead = now != was;
+    let follows = ["merge-base", "--is-ancestor", was, &now];
     let free = match at.trim_end_matches('\n').split_once(' ') {
         // It was deleted meanwhile.
         None => {
-            let none = "0".repeat(commit.len());
-            let make = ["update-ref", "--no-deref", &name, commit, &none];
+            let none = "0".repeat(now.len());
+            let make = ["update-ref", "--no-deref", &name, &now, &none];
             within(git.run(make)).await.is_ok()
         }
-        Some((now, elsewhere)) => now == commit && elsewhere.is_empty(),
+        Some((at, elsewhere)) if elsewhere.is_empty() && at == now => true,
+        Some((at, elsewhere)) if elsewhere.is_empty() && at == was && ahead => {
+            let along = ["update-ref", "--no-deref", &name, &now, was];
+            within(git.run(follows)).await.is_ok() && within(git.run(along)).await.is_ok()
+        }
+        Some(_) => false,
     };
     let attached = free
         && within(ours(tree).run(["symbolic-ref", "HEAD", &name]))
             .await
             .is_ok();
-    (!attached).then(|| {
-        let short = commit.get(..10).unwrap_or(commit);
-        format!(
+    let short = now.get(..10).unwrap_or(&now);
+    match (attached, ahead) {
+        (true, false) => None,
+        (true, true) => Some(format!(
+            "It's back with everything in it. Something went on in it after it went, and its \
+             branch {branch} has those commits now, up to {short}."
+        )),
+        (false, _) => Some(format!(
             "It's back with everything in it. Its branch {branch} moved on or is checked out \
              elsewhere, so it's at the commit {short} without a branch."
-        )
-    })
+        )),
+    }
 }
 
-/// The folder of the held worktree `id` in `root`, if it's one: a real folder
-/// with a real one in it and a mark that names it.
-fn marked(root: &Path, id: &str) -> Result<PathBuf, String> {
-    let one = uuid::Uuid::parse_str(id).map_err(|_| GONE)?;
+/// The folder in `root` of the worktree `removal` says is held: a real one
+/// with a real one in it. The file beside it is written again when it's gone,
+/// and one that's another's says that this isn't it.
+fn folder_for(root: &Path, removal: &Removal) -> Result<PathBuf, String> {
+    let one = uuid::Uuid::parse_str(&removal.shown.id).map_err(|_| GONE)?;
     let folder = root.join(one.to_string());
-    let real = |path: &Path| path.symlink_metadata().is_ok_and(|meta| meta.is_dir());
-    let mark = fs::read(folder.join(MARK)).ok();
-    let mark: Option<Mark> = mark.and_then(|bytes| serde_json::from_slice(&bytes).ok());
-    let whole = real(root) && real(&folder) && real(&folder.join(TREE));
-    match mark {
-        Some(mark) if whole && mark.id == id => Ok(folder),
-        _ => Err(GONE.to_owned()),
+    let is_real = |path: &Path| path.symlink_metadata().is_ok_and(|meta| meta.is_dir());
+    if !is_real(root) || !is_real(&folder) || !is_real(&folder.join(TREE)) {
+        return Err(GONE.to_owned());
     }
+    match read_mark(&folder) {
+        Some(mark) if mark.shown.id != removal.shown.id => Err(GONE.to_owned()),
+        Some(_) => Ok(folder),
+        None => {
+            // The row says what's here.
+            if let Err(err) = mark(&folder, removal) {
+                warn!(%err, "couldn't write again what's held in a folder");
+            }
+            Ok(folder)
+        }
+    }
+}
+
+/// What the file beside a held folder says, when it reads.
+fn read_mark(folder: &Path) -> Option<Removal> {
+    let mark = fs::read(folder.join(MARK)).ok()?;
+    serde_json::from_slice(&mark).ok()
 }
 
 /// How long one is held where no setting says it, in days.
 pub(crate) const DAYS: u16 = 14;
 
-/// The worktrees held for `days` or longer, by their IDs. One whose
-/// repository may be on a disk that's away waits.
-pub(crate) fn due(db: &Db, days: u16) -> Vec<String> {
+/// The worktrees that may be deleted for good, by their IDs: held for `days`,
+/// seen to be that at two looks with [`SURE`] between them, and still known
+/// to git, so they could have come back whole until now. `ran` is how long
+/// `maxd` has run in all, in milliseconds. One that nothing ever ran in needs
+/// no way back.
+pub(crate) async fn due(db: &Db, days: u16, ran: u64) -> Vec<String> {
+    let _turn = TURN.lock().await;
     let before = u64::from(days) * 24 * 60 * 60 * 1_000;
     let before = Timestamp::now().0.saturating_sub(before);
-    let rows = Rows(db.clone()).removals().unwrap_or_default();
+    let rows = Rows(db.clone());
+    let mut found = Vec::new();
+    for mut one in rows.removals().unwrap_or_default() {
+        if !one.shown.held || one.to.is_some() {
+            continue;
+        }
+        if one.going {
+            // Its deletion stopped halfway, so it's tried again.
+            found.push(one.shown.id);
+            continue;
+        }
+        let over = one.shown.at.0 <= before;
+        let since = one.due_at.filter(|at| over && *at <= ran);
+        if since != one.due_at || (over && since.is_none()) {
+            one.due_at = over.then_some(ran);
+            if let Err(err) = rows.removing(&one) {
+                warn!(%err, "couldn't note that a held worktree's days are over");
+            }
+        }
+        if since.is_none_or(|since| ran - since < SURE) {
+            continue;
+        }
+        let Some(tree) = folder_of(db, &one.shown.id) else {
+            // Someone deleted it, so only the notes of it are left.
+            found.push(one.shown.id);
+            continue;
+        };
+        let known =
+            one.half_made || matches!(knows(Path::new(&one.shown.repo), &tree).await, Ok(true));
+        if known {
+            found.push(one.shown.id);
+        }
+    }
+    found
+}
+
+/// Every worktree that's held now, by its ID.
+#[cfg(test)]
+pub(crate) fn all(db: &Db) -> Vec<String> {
+    let rows = Rows(db.clone()).removals().unwrap();
     (rows.into_iter())
-        .filter(|one| one.shown.held && one.shown.at.0 <= before)
-        .filter(|one| {
-            let repo = Path::new(&one.shown.repo);
-            // Its own folder may be gone for good.
-            repo.is_dir() || repo.parent().is_some_and(Path::is_dir)
-        })
+        .filter(|one| one.shown.held)
         .map(|one| one.shown.id)
         .collect()
 }
@@ -545,23 +739,40 @@ pub(crate) fn due(db: &Db, days: u16) -> Vec<String> {
 /// Deletes the held worktree `id` for good. The caller made sure that nothing
 /// uses it. Its branch stays.
 pub(crate) async fn let_go(db: &Db, id: &str) -> Result<(), String> {
+    let gone = delete(db, id).await;
+    if let Err(reason) = &gone {
+        let _turn = TURN.lock().await;
+        let rows = Rows(db.clone());
+        // Part of it may be gone, so it can't come back, and it still takes
+        // disk. The list says so.
+        if let Some(mut removal) = rows.removal(id).filter(|one| one.going) {
+            removal.shown.stuck = Some(reason.clone());
+            if let Err(err) = rows.removing(&removal) {
+                warn!(%err, "couldn't note why a held worktree stays");
+            }
+        }
+    }
+    gone
+}
+
+async fn delete(db: &Db, id: &str) -> Result<(), String> {
     let root = place(db)?;
-    let folder = root.join(id);
-    let tree = folder.join(TREE);
     let failed = |err: io::Error| format!("MaxHQ couldn't look at its folder: {err}.");
     let turn = TURN.lock().await;
     let rows = Rows(db.clone());
     let mut removal = (rows.removal(id))
-        .filter(|one| one.shown.held)
+        .filter(|one| one.shown.held && one.to.is_none())
         .ok_or(GONE)?;
+    let folder = root.join(&removal.shown.id);
+    let tree = folder.join(TREE);
     // Someone deleted it by hand, or this did before it was stopped. While
     // the whole place isn't there, nothing is known to be gone.
     let gone = root.is_dir() && !there(&tree).map_err(failed)?;
     if !gone {
-        marked(&root, id)?;
+        folder_for(&root, &removal)?;
         let looked = tree.clone();
         let found = blocking(move || inside(&looked)).await?;
-        if matches!(found.map_err(failed)?, Some(Inside::Mount)) {
+        if found.map_err(failed)? == Some(Inside::Mount) {
             return Err("Another disk is mounted in it.".to_owned());
         }
     }
@@ -578,14 +789,16 @@ pub(crate) async fn let_go(db: &Db, id: &str) -> Result<(), String> {
         removed.map_err(|err| format!("Some of it couldn't be deleted: {err}."))?;
     }
     let repo = PathBuf::from(&removal.shown.repo);
-    // Its folder is gone, so git only lets go of its own notes of it.
-    for step in ["unlock", "remove"] {
-        let args = ["worktree".as_ref(), step.as_ref(), tree.as_os_str()];
-        if let Err(reason) = within(ours(&repo).run(args)).await {
-            info!(
-                reason,
-                id, step, "git keeps a note of a worktree that's gone"
-            );
+    if matches!(knows(&repo, &tree).await, Ok(true)) {
+        // Its folder is gone, so git only lets go of its own notes of it.
+        for step in ["unlock", "remove"] {
+            let args = ["worktree".as_ref(), step.as_ref(), tree.as_os_str()];
+            if let Err(reason) = within(ours(&repo).run(args)).await {
+                info!(
+                    reason,
+                    id, step, "git keeps a note of a worktree that's gone"
+                );
+            }
         }
     }
     undo(db, &repo, id, &folder).await;
@@ -608,8 +821,7 @@ pub(crate) fn only_half_made(git: &Path) -> bool {
         let half_made = || {
             let link = fs::read_to_string(tree.ok()?.path().join("gitdir")).ok()?;
             let folder = Path::new(link.trim()).parent()?.parent()?;
-            let mark = fs::read(folder.join(MARK)).ok()?;
-            Some(serde_json::from_slice::<Mark>(&mark).ok()?.half_made)
+            Some(read_mark(folder)?.half_made)
         };
         half_made() == Some(true)
     })
@@ -618,17 +830,41 @@ pub(crate) fn only_half_made(git: &Path) -> bool {
 /// The folder a held worktree is in now, for measuring it or looking who uses
 /// it.
 pub(super) fn folder_of(db: &Db, id: &str) -> Option<PathBuf> {
-    Some(marked(&place(db).ok()?, id).ok()?.join(TREE))
+    let removal = Rows(db.clone()).removal(id).filter(|one| one.shown.held)?;
+    Some(folder_for(&place(db).ok()?, &removal).ok()?.join(TREE))
+}
+
+/// Makes the rows again of what's held in `root` and that the database
+/// doesn't know, as after MaxHQ was installed anew. Their days start now.
+fn from_marks(rows: &Rows, root: &Path) {
+    let folders = fs::read_dir(root).into_iter().flatten().flatten();
+    for folder in folders.map(|entry| entry.path()) {
+        let Some(mut removal) = read_mark(&folder) else {
+            continue;
+        };
+        let id = removal.shown.id.clone();
+        if rows.removal(&id).is_some() || folder_for(root, &removal).as_ref() != Ok(&folder) {
+            continue;
+        }
+        removal.shown.at = Timestamp::now();
+        (removal.to, removal.due_at) = (None, None);
+        match rows.removing(&removal) {
+            Ok(()) => info!(id, "found a held worktree that no row named"),
+            Err(err) => warn!(%err, id, "couldn't note a held worktree that was found"),
+        }
+    }
 }
 
 /// Goes on with what a `maxd` that stopped left halfway: a move that git
-/// made or didn't, and a deletion that began.
+/// made or didn't, either way, and a deletion that began.
 pub(crate) async fn go_on(db: &Db) {
-    let removals = Rows(db.clone()).removals().unwrap_or_else(|err| {
+    let Ok(root) = place(db) else { return };
+    let rows = Rows(db.clone());
+    from_marks(&rows, &root);
+    let removals = rows.removals().unwrap_or_else(|err| {
         warn!(%err, "couldn't read the held worktrees");
         Vec::new()
     });
-    let Ok(root) = place(db) else { return };
     for removal in removals.into_iter().filter(|one| one.shown.held) {
         let id = &removal.shown.id;
         if removal.going {
@@ -639,17 +875,32 @@ pub(crate) async fn go_on(db: &Db) {
         }
         let _turn = TURN.lock().await;
         // An agent may have got it back since these were read.
-        if Rows(db.clone()).removal(id).is_none() {
+        let Some(mut removal) = rows.removal(id) else {
             continue;
+        };
+        let missing = matches!(there(&root.join(id).join(TREE)), Ok(false));
+        let has_git = |at: &Path| matches!(there(&at.join(".git")), Ok(true));
+        if let Some(to) = removal.to.take() {
+            if missing && has_git(&to) {
+                let said = arrived(db, &removal, &to).await;
+                info!(said, path = %to.display(), id, "a held worktree is back");
+                continue;
+            }
+            if let Err(err) = rows.removing(&removal) {
+                warn!(%err, id, "couldn't note that a worktree stays held");
+            }
         }
-        if marked(&root, id).is_ok() {
+        if folder_for(&root, &removal).is_ok() {
             settle(db, &removal).await;
             if removal.shown.bytes.is_none() {
                 tokio::spawn(measure(db.clone(), id.clone()));
             }
-        } else if (removal.shown.path.as_deref())
-            .is_some_and(|path| matches!(there(&Path::new(path).join(".git")), Ok(true)))
-            && matches!(there(&root.join(id).join(TREE)), Ok(false))
+        } else if missing
+            && removal
+                .shown
+                .path
+                .as_deref()
+                .is_some_and(|path| has_git(Path::new(path)))
         {
             // It never moved.
             let repo = PathBuf::from(&removal.shown.repo);

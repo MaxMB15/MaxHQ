@@ -12370,6 +12370,14 @@
           "description": "The repository's main folder.",
           "type": "string"
         },
+        "stuck": {
+          "description": "Why it couldn't be deleted for good, as a sentence. Part of it may be\ngone, so it can't come back, and the rest still takes disk.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
         "taken": {
           "description": "Whether something else is where it was, so it can only go beside it.",
           "type": "boolean",
