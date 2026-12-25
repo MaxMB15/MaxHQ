@@ -120,7 +120,7 @@ export type PickerFold = "icon" | "shrink";
 // runs past its edge, so it folds its next step.
 export const FOLDED: Record<PickerFold, string> = {
 	icon: "w-[26px] justify-center px-0",
-	shrink: "min-w-[calc(4ch+47px)] shrink",
+	shrink: "min-w-[calc(4ch+47px)] shrink @max-[260px]/pane:min-w-[calc(3ch+45px)]",
 };
 
 // The model's name cut short where it can't be changed, without the chevron.
@@ -453,7 +453,11 @@ export const ModelPicker = ({
 						/>
 					) : null}
 				</span>
-				<span className={cn("truncate", cut && "min-w-[4ch]")}>{label}</span>
+				<span
+					className={cn("truncate", cut && "min-w-[4ch] @max-[260px]/pane:min-w-[3ch]")}
+				>
+					{label}
+				</span>
 			</>
 		);
 	// The footer's tooltip names the model the agent runs, when its name
