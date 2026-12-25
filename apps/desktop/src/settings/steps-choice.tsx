@@ -69,14 +69,18 @@ export const StepsChoice = ({
 							name={name}
 							checked={value === shown}
 							onChange={() => onChange(shown)}
-							aria-describedby={`${name}-${shown}`}
+							aria-labelledby={`${name}-${shown}`}
+							aria-describedby={`${name}-${shown}-note`}
 							className="mt-0.5 shrink-0 cursor-pointer accent-primary outline-none"
 						/>
 						<span className="flex min-w-0 flex-col gap-0.5">
-							<span className="text-[12.5px] text-foreground">
+							<span id={`${name}-${shown}`} className="text-[12.5px] text-foreground">
 								{translate(STEPS_NAMES[shown])}
 							</span>
-							<span id={`${name}-${shown}`} className="text-xs text-muted-foreground">
+							<span
+								id={`${name}-${shown}-note`}
+								className="text-xs text-muted-foreground"
+							>
 								{translate(STEPS_NOTES[shown])}
 							</span>
 						</span>
