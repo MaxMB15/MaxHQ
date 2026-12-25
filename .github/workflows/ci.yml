@@ -25,7 +25,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # Runs by hand share one group, so they go one at a time and none is
+  # dropped: we get 20 jobs at once, and one full run takes 19.
+  group: ${{ github.event_name == 'workflow_dispatch' && 'ci-by-hand' || format('ci-{0}', github.ref) }}
+  queue: ${{ github.event_name == 'workflow_dispatch' && 'max' || 'single' }}
   # A new push to a pull request cancels the run it replaces. A run on dev
   # finishes, since a release may wait for its commit's, and of the pushes
   # that come meanwhile only the newest gets one. It checks what the others
@@ -77,6 +80,7 @@ jobs:
     outputs:
       full: ${{ steps.plan.outputs.full }}
       rust: ${{ steps.plan.outputs.rust }}
+      crates: ${{ steps.plan.outputs.crates }}
       cargo_args: ${{ steps.plan.outputs.cargo_args }}
       test_jobs: ${{ steps.plan.outputs.test_jobs }}
       rust_windows: ${{ steps.plan.outputs.rust_windows }}
@@ -299,6 +303,34 @@ jobs:
       - name: Test
         run: cargo test $CRATES --locked $TARGETS
 
+      # The tests of the Tauri crate build the app itself, so this job starts
+      # it too: from a bundle and with its page from Vite, as `pnpm dev` does,
+      # but with the app's own data in place of the samples that shows. It has
+      # to open its window and last a minute, as on Linux and Windows.
+      - name: Set up the frontend
+        if: matrix.job.name == 'rest' && contains(needs.changes.outputs.crates, 'maxhq-desktop')
+        uses: ./.github/actions/setup-frontend
+        with:
+          cache: "false"
+
+      - name: Start the app
+        if: matrix.job.name == 'rest' && contains(needs.changes.outputs.crates, 'maxhq-desktop')
+        run: |
+          VITE_MAXHQ_DATA=tauri pnpm --filter ./apps/desktop dev > vite.log 2>&1 &
+          curl --silent --show-error --fail --retry 60 --retry-delay 1 --retry-connrefused \
+            --output /dev/null http://localhost:1420
+          bash scripts/release/start-app.sh smoke \
+            sh apps/desktop/scripts/dev-app.sh target/debug/maxhq-desktop
+
+      - name: Upload the screenshots
+        if: always() && matrix.job.name == 'rest' && contains(needs.changes.outputs.crates, 'maxhq-desktop')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-app-screenshots
+          path: smoke/
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Disk left
         if: always()
         run: df -h /
@@ -437,6 +469,24 @@ jobs:
       # The release's build-linux job runs the same check.
       - name: Check the packages
         run: bash scripts/release/check-linux-packages.sh "target/$TARGET/debug/bundle"
+
+      # Installs the .deb and starts the app under a virtual screen. It has to
+      # open its window and last a minute, as desktop-windows asks of its own.
+      - name: Start the app
+        run: |
+          sudo apt-get install -y --no-install-recommends xvfb xdotool imagemagick \
+            ./target/"$TARGET"/debug/bundle/deb/*.deb
+          xvfb-run -a --server-args="-screen 0 1440x900x24" dbus-run-session -- \
+            bash scripts/release/start-app.sh smoke maxhq-desktop
+
+      - name: Upload the screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-app-screenshots
+          path: smoke/
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Disk left
         if: always()
