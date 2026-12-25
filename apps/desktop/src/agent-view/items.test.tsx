@@ -996,6 +996,15 @@ describe("approval card", () => {
 		}
 	});
 
+	// The answers stick to the end of what shows of the card, and never go
+	// past the part they're in, so they can't lie over what you'd allow.
+	it("keeps the answers in a part of their own under the title", () => {
+		show(approval());
+		const part = screen.getByRole("button", { name: /Allow once/ }).closest(".sticky");
+		const title = screen.getByRole("heading", { level: 3 });
+		expect(part?.parentElement).not.toContainElement(title);
+	});
+
 	it("says which folder the command runs in, and on which device", async () => {
 		const command = timelineItem(
 			{ ...(SAMPLES.command[0] as Body<"command">), cwd: "/Users/max/Code/MaxHQ" },

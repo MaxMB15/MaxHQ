@@ -225,14 +225,15 @@ export const WaitingCard = ({
 					)}
 				</span>
 			</header>
-			{children}
+			<div className="flex flex-col gap-2.5 low:gap-2">{children}</div>
 		</section>
 	);
 };
 
 /**
  * A waiting card's answers. They stick to the end of what shows of the card,
- * so they're in sight also while the card is taller than its pane.
+ * so they're in sight also while the card is taller than its pane. They stay
+ * under its title, so you never see an answer without what it answers.
  */
 export const CardAnswers = ({ children }: { children: ReactNode }) => (
 	<div className="sticky bottom-0 z-[1] -mx-2 -my-1.5 flex flex-wrap items-center gap-1.5 bg-(--card-surface) px-2 py-1.5">

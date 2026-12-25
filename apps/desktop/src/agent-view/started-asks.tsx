@@ -9,6 +9,9 @@
 // a click or Tab, a card that takes another's place starts without it, and
 // while the lead waits on you itself, or a dispatcher shows its plan, there's
 // only a line, with no answers.
+//
+// A pane too small for a question beside its answers shows the header alone,
+// where the name goes to the agent.
 
 import { ChevronLeft, ChevronRight, ChevronUp } from "lucide-react";
 import { type ReactNode, useRef } from "react";
@@ -56,7 +59,7 @@ const Card = ({ agent, event, onOpen }: StartedAsk & { onOpen: () => void }) => 
 	const item = useStore(timeline.store, (s) => cardFor(s, event.id));
 	const loading = useStore(timeline.store, (s) => s.status === "loading");
 	return (
-		<div className="min-h-0 overflow-y-auto px-1.5 pb-1.5">
+		<div className="min-h-0 overflow-y-auto px-1.5 pb-1.5 tight:hidden">
 			<RowProvider value={row}>
 				{event.away || item ? (
 					<Paused>
@@ -103,10 +106,13 @@ const Shown = ({ agent, event, asks, at }: StartedAsk & { asks: Asks; at: number
 					type="button"
 					title={t("Open {{title}}", { title: agent.title })}
 					onClick={open}
-					className="min-w-0 cursor-pointer truncate rounded-[4px] font-semibold text-foreground-strong outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+					className="min-w-0 cursor-pointer truncate rounded-[4px] leading-[22px] font-semibold text-foreground-strong outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
 				>
 					{agent.title}
 				</button>
+				<span className="hidden shrink-0 text-secondary-foreground @min-[240px]/pane:tight:block">
+					{t(" is waiting")}
+				</span>
 				<span className="min-w-1 flex-1" />
 				{total > 1 ? (
 					<>
