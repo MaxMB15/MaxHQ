@@ -11,11 +11,12 @@
 // and kept free at both ends of the list, which reads it with `useCovered`.
 // So do the find bar and whatever scrolls something into view.
 //
-// They fold into one line with their names, which opens them, in two cases.
-// Where the ones at one end take more than a third of the conversation, the
-// ones that can wait fold. And while an approval, a question or an action
-// shows in the conversation, all but a question of their own do, so nothing
-// lies over what waits on you.
+// They fold into one line with their names, which opens them. Where the ones
+// at one end take more than a third of the conversation, the ones that can
+// wait fold, and where the rest still take half, they do too. And while an
+// approval, a question or an action shows in the conversation, they all fold,
+// so nothing lies over what waits on you. Only a question of their own never
+// does.
 //
 // A card marks its box with `data-card` and the name it folds into, and
 // brings the space around it.
@@ -74,6 +75,8 @@ export const useWaitingCard = (): RefCallback<HTMLElement> | undefined =>
 
 // The share of the conversation the cards at one end take before some fold.
 const FOLD_PAST = 1 / 3;
+// And before the ones that ask you something do too.
+const ALL_PAST = 1 / 2;
 // Cards no taller than this gain nothing by folding into a line.
 const LINE = 48;
 
@@ -154,7 +157,7 @@ const Foldable = ({
 		id={id}
 		className={cn(
 			folded && "invisible absolute inset-x-0 top-0 h-0 overflow-hidden",
-			opened && "max-h-[calc(var(--conversation)*0.5)] overflow-y-auto"
+			opened && "max-h-[calc(var(--conversation)*0.4)] overflow-y-auto"
 		)}
 	>
 		<div ref={ref}>{children}</div>
@@ -182,9 +185,9 @@ const Cards = ({
 	waits: boolean;
 	/** The ones that never fold. */
 	stays?: ReactNode;
-	/** The ones that fold only while something waits on you. */
+	/** The ones that fold last. */
 	asks?: ReactNode;
-	/** The ones that also fold where there's little room. */
+	/** The ones that fold first. */
 	folds: ReactNode;
 	/** Hears how far they reach over the conversation, with the space around them. */
 	onReach: (end: End, reach: number) => void;
@@ -203,7 +206,7 @@ const Cards = ({
 	const [others, setOthers] = useState(NONE);
 
 	const together = asked.height + others.height;
-	const all = floats && waits && together > LINE;
+	const all = floats && together > LINE && (waits || height + asked.height > room * ALL_PAST);
 	const some = floats && others.height > LINE && height + together > room * FOLD_PAST;
 	const line = all || some;
 	// The next time they fold, they're shut again.
@@ -261,7 +264,7 @@ const Cards = ({
 				/>
 			) : null}
 			<div ref={staying}>{stays}</div>
-			<Foldable id={`${id}-asks`} folded={all && !open} opened={false} ref={asking}>
+			<Foldable id={`${id}-asks`} folded={all && !open} opened={all && open} ref={asking}>
 				{asks}
 			</Foldable>
 			{line ? (
@@ -336,9 +339,9 @@ export const ConversationCards = ({
 }: {
 	/** The cards at the top, which can fold. */
 	top?: ReactNode;
-	/** The cards at the bottom that hold a question of their own, or stand in for the composer. */
-	stays: ReactNode;
-	/** The cards at the bottom that ask you something no agent waits on. */
+	/** The cards at the bottom with a question an agent waits on, which never fold. */
+	stays?: ReactNode;
+	/** The cards at the bottom that ask you something else, or stand in for the composer. */
 	asks?: ReactNode;
 	/** The cards at the bottom that can wait. */
 	folds?: ReactNode;

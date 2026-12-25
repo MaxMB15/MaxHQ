@@ -110,7 +110,7 @@ export const FinishedView = ({ agent, lead }: { agent: AgentId; lead: Agent }) =
 			</div>
 			<ConversationCards
 				scroller={scroller}
-				stays={
+				asks={
 					<div className="shrink-0 px-7 pb-3.5">
 						<SubAgentFinished lead={lead} />
 					</div>

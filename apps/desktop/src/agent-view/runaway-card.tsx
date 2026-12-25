@@ -72,24 +72,26 @@ const Card = ({
 					</p>
 				) : null}
 			</div>
-			<Button
-				tone="primary"
-				size="md"
-				disabled={busy}
-				aria-label={stopQuestion(agent.title, process).action}
-				onClick={() => act(() => confirmAndStop(services, agent, process))}
-			>
-				{translate("Stop")}
-			</Button>
-			<Button
-				size="md"
-				disabled={busy}
-				onClick={() =>
-					act(() => letProcessRunFor(services.source, agent.id, runaway.process))
-				}
-			>
-				{translate("Let it run")}
-			</Button>
+			<div className="flex shrink-0 items-center gap-2">
+				<Button
+					tone="primary"
+					size="md"
+					disabled={busy}
+					aria-label={stopQuestion(agent.title, process).action}
+					onClick={() => act(() => confirmAndStop(services, agent, process))}
+				>
+					{translate("Stop")}
+				</Button>
+				<Button
+					size="md"
+					disabled={busy}
+					onClick={() =>
+						act(() => letProcessRunFor(services.source, agent.id, runaway.process))
+					}
+				>
+					{translate("Let it run")}
+				</Button>
+			</div>
 		</section>
 	);
 };
