@@ -594,7 +594,7 @@ const TimelineListView = ({
 			const ask = takeRequest(agent);
 			if (!ask) return;
 			stop?.();
-			stop = goToRequest(target, ask.attention);
+			stop = goToRequest(target, ask);
 		};
 		const unwatch = watchRequests(agent, go);
 		go();

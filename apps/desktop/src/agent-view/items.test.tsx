@@ -16,6 +16,7 @@ import {
 	type,
 } from "@/composer/testing";
 import { mockSource } from "@/data/mock-source";
+import { goTo } from "@/test/keys";
 import { callerCalls } from "@maxhq/shared/data/mock-started";
 import type { ActionResult, DataSource } from "@maxhq/shared/data/source";
 import { FixedNow } from "@maxhq/shared/lib/clock";
@@ -745,6 +746,7 @@ describe("approval card", () => {
 			})
 		);
 		const card = screen.getByRole("region", { name: "Permission request" });
+		goTo(card);
 		fireEvent.keyDown(card, { key: "Enter" });
 		expect(answer).toHaveBeenCalledWith("att-approval", { type: "option", id: "allow_once" });
 	});
@@ -761,7 +763,7 @@ describe("approval card", () => {
 	it("can take the focus, so Enter sends the main option", () => {
 		const { answer } = show(approval());
 		const card = screen.getByRole("region", { name: "Permission request" });
-		card.focus();
+		goTo(card);
 		expect(card).toHaveFocus();
 		fireEvent.keyDown(card, { key: "Enter" });
 		expect(answer).toHaveBeenCalledWith("att-approval", { type: "option", id: "allow_once" });
@@ -772,7 +774,7 @@ describe("approval card", () => {
 		const card = screen.getByRole("region", { name: "Permission request" });
 		const always = screen.getByRole("button", { name: "Always allow pnpm" });
 		expect(always).toHaveAttribute("aria-keyshortcuts", "2");
-		card.focus();
+		goTo(card);
 		// A number on its own never answers, so a stray one allows nothing.
 		fireEvent.keyDown(card, { key: "2" });
 		expect(always).toHaveTextContent("⏎");
@@ -788,6 +790,7 @@ describe("approval card", () => {
 		const reason = screen.getByLabelText("Reason for denying");
 		fireEvent.keyDown(reason, { key: "2" });
 		await type(reason, "Not 3");
+		goTo(card);
 		fireEvent.keyDown(card, { key: "3" });
 		expect(card).toHaveFocus();
 		fireEvent.keyDown(card, { key: "Enter" });
@@ -822,6 +825,7 @@ describe("approval card", () => {
 		});
 		expect(link).toHaveAttribute("href", "https://claude.ai/artifact/ExampleArtifactId0000004");
 		const card = screen.getByRole("region", { name: "Permission request" });
+		goTo(card);
 		fireEvent.keyDown(card, { key: "Enter" });
 		expect(answer).toHaveBeenCalledWith("att-approval", { type: "option", id: "deny" });
 		expect(screen.getAllByRole("button", { name: /^Deny$/ })).toHaveLength(1);
@@ -1418,7 +1422,7 @@ describe("question card", () => {
 	it("picks options with 1 to 9 on the focused card, then sends with Enter", () => {
 		const { answer } = show(question([BRANCH, CHECKS]));
 		const card = screen.getByRole("region", { name: "Questions" });
-		card.focus();
+		goTo(card);
 		// 2 picks main and moves on to the checks, where 1 and 3 tick two boxes.
 		fireEvent.keyDown(card, { key: "2" });
 		fireEvent.keyDown(card, { key: "1" });
@@ -1482,6 +1486,7 @@ describe("question card", () => {
 	it("sends with Enter in the box for your own answer", async () => {
 		const { answer } = show(question([OPEN]));
 		const box = screen.getByLabelText("Your answer");
+		goTo(box);
 		await type(box, "release/0.2");
 		fireEvent.keyDown(box, { key: "Enter" });
 		expect(answer).toHaveBeenCalledWith(
@@ -1561,7 +1566,7 @@ describe("dismissing a question", () => {
 	it("skips them with Esc on the card or in the box for your own answer", () => {
 		const { answer } = show(question([OPEN]));
 		const card = screen.getByRole("region", { name: "Question" });
-		card.focus();
+		goTo(card);
 		// With Command held, Esc passes on.
 		fireEvent.keyDown(card, { key: "Escape", metaKey: true });
 		expect(answer).not.toHaveBeenCalled();
@@ -1570,6 +1575,7 @@ describe("dismissing a question", () => {
 
 		cleanup();
 		const again = show(question([OPEN]));
+		goTo(screen.getByLabelText("Your answer"));
 		fireEvent.keyDown(screen.getByLabelText("Your answer"), { key: "Escape" });
 		expect(again.answer).toHaveBeenCalledWith("att-question", DISMISSED, []);
 	});
@@ -1577,6 +1583,7 @@ describe("dismissing a question", () => {
 	it("leaves an Esc the box used, or one typed while composing, alone", () => {
 		const { answer } = show(question([OPEN]));
 		const box = screen.getByLabelText("Your answer");
+		goTo(box);
 		box.addEventListener("keydown", (event) => event.preventDefault(), { once: true });
 		fireEvent.keyDown(box, { key: "Escape" });
 		fireEvent.keyDown(box, { key: "Escape", isComposing: true });
@@ -1600,6 +1607,7 @@ describe("dismissing a question", () => {
 		const dismiss = screen.getByRole("button", { name: "Dismiss" });
 		expect(dismiss).toHaveAttribute("aria-disabled", "true");
 		fireEvent.click(dismiss);
+		goTo(screen.getByRole("region", { name: "Question" }));
 		fireEvent.keyDown(screen.getByRole("region", { name: "Question" }), { key: "Escape" });
 		expect(answer).not.toHaveBeenCalled();
 

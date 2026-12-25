@@ -324,13 +324,7 @@ export const FolderBrowserDialog = ({
 	onOpenChange: (open: boolean) => void;
 	onChoose: (path: string) => void;
 }) => (
-	<Dialog
-		size="lg"
-		open={open}
-		onOpenChange={onOpenChange}
-		// Keys stay in the browser, not in a form it opened from.
-		onKeyDown={(e) => e.stopPropagation()}
-	>
+	<Dialog size="lg" open={open} onOpenChange={onOpenChange}>
 		<Browser
 			device={device}
 			start={start}

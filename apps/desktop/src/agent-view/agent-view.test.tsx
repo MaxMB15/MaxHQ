@@ -688,9 +688,8 @@ describe("take over from the terminal", () => {
 		await waitFor(() => expect(takeOver).toHaveBeenCalledWith("a1", "after_turn"));
 
 		fireEvent.click(screen.getByRole("button", { name: "Take over" }));
-		fireEvent.click(
-			within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Stop now" })
-		);
+		// The next question comes a moment after the one before it closed.
+		fireEvent.click(await screen.findByRole("button", { name: "Stop now" }));
 		await waitFor(() => expect(takeOver).toHaveBeenCalledWith("a1", "now"));
 	});
 

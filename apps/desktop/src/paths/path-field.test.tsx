@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ServicesProvider } from "@/app/services";
 import { mockSource } from "@/data/mock-source";
+import { press } from "@/test/keys";
 import { type DeviceId, type Entity, FOLDERS_SINCE } from "@maxhq/shared/bindings";
 import { DEVBOX, MAC } from "@maxhq/shared/data/mock-view";
 import type { DataSource } from "@maxhq/shared/data/source";
@@ -269,6 +270,7 @@ describe("the path field's suggestions", () => {
 		await dialog.findByRole("option", { name: "notes" });
 		fireEvent.click(dialog.getByRole("button", { name: "New folder" }));
 		const name = dialog.getByRole("textbox", { name: "New folder's name" });
+		press("f");
 		fireEvent.change(name, { target: { value: "fresh" } });
 		fireEvent.keyDown(name, { key: "Enter" });
 		await dialog.findByRole("option", { name: "fresh" });
@@ -375,6 +377,7 @@ describe("Browse…", () => {
 		await dialog.findByRole("option", { name: "notes" });
 		fireEvent.click(dialog.getByRole("button", { name: "New folder" }));
 		const name = dialog.getByRole("textbox", { name: "New folder's name" });
+		press("a");
 		fireEvent.change(name, { target: { value: "a/b" } });
 		fireEvent.keyDown(name, { key: "Enter" });
 		expect(await dialog.findByRole("alert")).toHaveTextContent(

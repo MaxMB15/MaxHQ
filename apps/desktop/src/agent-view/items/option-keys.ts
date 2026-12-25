@@ -5,14 +5,12 @@
 // answers: with the card focused, 1 to 9 pick one and Enter sends it, as on
 // a question. The answer picked shows it with the Enter mark, so you read
 // what goes out before it does. A card that gives something lasting or wide
-// starts with none picked, and there Enter alone answers nothing.
+// starts with none picked, and there Enter alone answers nothing. A pick
+// lasts while the card has the focus. `WaitingCard` keeps stray keys out.
 
 import { type KeyboardEvent, useState } from "react";
 
-/** Whether a key went to something you type in, which keeps it. */
-export const typesInto = (at: EventTarget): boolean =>
-	at instanceof HTMLElement &&
-	(at.isContentEditable || at.matches("input, textarea, [contenteditable='true']"));
+import { typesInto } from "@/lib/meant-keys";
 
 /** What a button needs to show its key, and that it's the one Enter sends. */
 export type OptionKey = {
@@ -51,11 +49,13 @@ export const useOptionKeys = ({
 		if (event.key !== "Enter" || event.target !== event.currentTarget) return;
 		if (picked === null || picked >= count) return;
 		event.preventDefault();
-		if (!off && !event.repeat) onSend(picked);
+		if (!off) onSend(picked);
 	};
+	const onLeave = () => setPicked(first);
 	const keyOf = (index: number): OptionKey => ({
 		digit: index < 9 ? index + 1 : null,
 		picked: picked === index,
 	});
-	return { onKeyDown, keyOf };
+	/** `card` goes on the `WaitingCard`. */
+	return { card: { onKeyDown, onLeave }, keyOf };
 };

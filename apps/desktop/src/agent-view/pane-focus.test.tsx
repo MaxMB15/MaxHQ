@@ -18,6 +18,7 @@ import { panesOf } from "@/layout/panes";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import { NOW } from "@maxhq/shared/test/build";
 import { createUiStore } from "@maxhq/shared/ui/store";
+import { focusOn, stopClock } from "@/test/keys";
 
 import { focusActivePane } from "./pane-focus";
 
@@ -49,7 +50,10 @@ const press = (code: string, key: string, mods: { shiftKey?: boolean } = {}) =>
 
 const composer = (title: string) => screen.findByRole("textbox", { name: `Message ${title}` });
 
+let later: ReturnType<typeof stopClock>;
+
 beforeEach(() => {
+	later = stopClock();
 	vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
 		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"
 	);
@@ -93,11 +97,31 @@ describe("moving to a pane that waits on you", () => {
 
 			const reason = within(card).getByRole("textbox", { name: "Reason for denying" });
 			fireEvent.keyDown(reason, { key: "Enter" });
+			// Nor does a Return pressed along with the move, which you didn't aim at it.
+			later();
+			focusOn(reason);
+			act(() => reason.blur());
+			focusOn(card);
+			fireEvent.keyDown(card, { key: "Enter" });
 			expect(answer).not.toHaveBeenCalled();
+			later();
 			fireEvent.keyDown(card, { key: "Enter" });
 			expect(answer.mock.calls[0]?.[1]).toMatchObject({ type: "option" });
 		}
 	);
+
+	it("answers at once after ⌘J, which goes to the card on purpose", async () => {
+		const { answer } = renderApp();
+		// The one that waits next after this is Release checklist.
+		fireEvent.click(await row(/Tag the release/));
+		const left = await composer("Tag the release");
+		act(() => left.focus());
+		press("KeyJ", "j");
+		const card = await screen.findByRole("region", { name: "Permission request" });
+		await waitFor(() => expect(card).toHaveFocus());
+		fireEvent.keyDown(card, { key: "Enter" });
+		expect(answer).toHaveBeenCalledOnce();
+	});
 
 	it("lands on a question, not in its box for your own answer", async () => {
 		renderApp();

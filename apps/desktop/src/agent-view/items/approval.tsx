@@ -284,7 +284,7 @@ const LiveApproval = ({ item }: { item: ItemOf<"approval"> }) => {
 			title={<CodeTitle text={askTitle(item.title)} />}
 			name={name}
 			since={item.started_at}
-			onKeyDown={keys.onKeyDown}
+			{...keys.card}
 		>
 			{why}
 			<Detail item={item} />

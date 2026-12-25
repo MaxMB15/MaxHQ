@@ -398,7 +398,8 @@ export const PromptEditor = (props: PromptEditorProps) => {
 					event.preventDefault();
 					if (event.shiftKey || event.altKey)
 						return splitBlock(view.state, view.dispatch);
-					latest.current.onEnter(withModifier);
+					// Held down, it sends once.
+					if (!event.repeat) latest.current.onEnter(withModifier);
 					return true;
 				}
 				const direction = HISTORY_KEYS[event.key];

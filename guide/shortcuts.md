@@ -56,7 +56,9 @@ Off a Mac, a terminal keeps Ctrl+K for its shell, so there the palette opens wit
 <!-- id: shortcuts/agents -->
 <!-- covers: settings/shortcuts shortcut/new-agent shortcut/open-the-next-agent-waiting-on-you shortcut/start-the-agent-in-the-new-agent-form shortcut/send-the-picked-answer-on-a-card-that-waits-on-you shortcut/pick-that-answer-on-a-card-that-waits-on-you shortcut/go-through-the-agents-you-opened-last-while-you-hold-it-or-back-with-shift -->
 
-`⌘N` starts a new agent, and `⌘J` opens the next agent waiting on you. A card that waits on you takes keys while it has focus, and it gets the focus when you go to its pane.
+`⌘N` starts a new agent, and `⌘J` opens the next agent waiting on you. A card that waits on you takes keys while it has focus, and it gets the focus when you go to its pane. It takes them at once after `⌘J`, and otherwise after half a second, so a key you meant for something else never answers it.
+
+In the forms that open a pull request, make a scheduled task or an access key, change Agent access or take a conversation back, `⏎` in a field only goes on to the next one, and `⌘⏎` sends the form.
 
 | What it does | Keys |
 | --- | --- |

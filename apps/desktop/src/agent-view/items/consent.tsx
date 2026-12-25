@@ -158,7 +158,7 @@ export const ConsentCard = ({
 			title={consent.title}
 			name={name}
 			since={item.started_at}
-			onKeyDown={keys.onKeyDown}
+			{...keys.card}
 		>
 			<Body consent={consent} />
 			{consent.remember ? (

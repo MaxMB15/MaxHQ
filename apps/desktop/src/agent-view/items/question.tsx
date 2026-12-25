@@ -6,7 +6,7 @@
 // composer does, apart from a secret's, which stays a password field. One
 // button sends every answer, and Dismiss skips them all and stops the turn.
 // With the card focused, 1 to 9 pick an option of the question you're on,
-// Enter sends, and Esc dismisses.
+// Enter sends, and Esc dismisses once you went to the card or used it.
 
 import { Ban, Check, CircleCheck, MessageCircleQuestionMark } from "lucide-react";
 import { type KeyboardEvent, useCallback, useId, useState } from "react";
@@ -15,6 +15,7 @@ import type { AgentId, AttentionAnswer, Question, QuestionAnswer } from "@maxhq/
 import { useSteadyView, useView } from "@/app/services";
 import { Tooltip } from "@/components/ui/tooltip";
 import { AnswerField, useAnswerPlace } from "@/composer/answer-field";
+import { typesInto } from "@/lib/meant-keys";
 import { cn } from "@/lib/utils";
 
 import {
@@ -47,7 +48,6 @@ import { moveOf, moveTitle } from "@maxhq/shared/agent-access/move-card";
 import { makingLine, MAKES_QUESTION } from "@maxhq/shared/agent-access/move-place";
 import { reachOf, reachTitle } from "@maxhq/shared/agent-access/reach-card";
 import { isOpen } from "@maxhq/shared/agent-view/format";
-import { typesInto } from "./option-keys";
 import type { ItemOf } from "./types";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
@@ -323,7 +323,8 @@ const LiveQuestion = ({ item }: { item: ItemOf<"question"> }) => {
 
 	const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
 		if (readOnly || busy || event.metaKey || event.ctrlKey || event.altKey) return;
-		// Esc anywhere in the card, unless the box for your answer used it first.
+		// Esc anywhere in the card, unless the box for your answer used it first
+		// or holds what you typed, which `WaitingCard` sees to.
 		if (event.key === "Escape") {
 			if (event.defaultPrevented || event.nativeEvent.isComposing || blocked !== null) return;
 			event.preventDefault();

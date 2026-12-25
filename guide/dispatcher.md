@@ -41,6 +41,8 @@ An item can start an agent, message an agent, make a scheduled task, move an age
 - Click **Confirm**, or press Enter in the empty box, to run the plan.
 - Click **Dismiss**, or press Esc, to drop it and start over.
 
+A plan that shows up as you press Enter or Esc stays: the keys count from half a second after it shows.
+
 **Plan results** then says how each item went, with **Open agent** or **Open task** to go to what it made. Items run in order, and when one fails, the plan stops there.
 
 ## Changes the dispatcher makes itself

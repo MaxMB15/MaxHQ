@@ -55,7 +55,7 @@ export const AccessCard = ({ item, ask }: { item: ItemOf<"question">; ask: Acces
 			title={card.title}
 			name={name}
 			since={item.started_at}
-			onKeyDown={keys.onKeyDown}
+			{...keys.card}
 		>
 			<div className="flex flex-col gap-2.5">
 				<p className="text-[13px] font-[600] text-foreground select-text">{card.what}</p>
