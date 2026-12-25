@@ -7,7 +7,8 @@
 //!
 //! The run's shell gets `printf '<marker>'; export PAGER=cat GIT_PAGER=cat;
 //! <command>` on one line: a card can't page, so `git log` and `man` print
-//! all of it and end, as in a pipe. Everything before
+//! all of it and end, as in a pipe. bash and zsh also get what keeps them
+//! from printing after the command, as `shell.rs` says. Everything before
 //! the first marker goes nowhere, the marker included, and offsets count
 //! from the byte after it. Only the first one counts: the command's own
 //! output passes untouched, even when it prints the same bytes.

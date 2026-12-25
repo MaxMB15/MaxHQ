@@ -634,18 +634,17 @@ mod tests {
     fn a_run_is_an_interactive_login_shell_with_the_command() {
         let terminal = TerminalId::generate();
         let launch = TermLaunch::run(terminal, "/tmp".into(), "ls -la", 80, 24);
-        // Windows starts the shell the automatic order finds, each with its
-        // own arguments, which the shell module's tests cover.
-        #[cfg(unix)]
-        assert_eq!(
-            launch.args,
-            [
-                OsString::from("-ilc"),
-                r"printf '\033]7346;maxhq-run\007'; export PAGER=cat GIT_PAGER=cat; ls -la".into()
-            ]
-        );
-        #[cfg(windows)]
+        // Each shell has its own arguments, which the shell module's tests
+        // cover.
         assert_eq!(launch.args, shell::run_args(&launch.program, "ls -la"));
+        #[cfg(unix)]
+        {
+            let script = launch.args[1].to_str().unwrap();
+            assert_eq!(launch.args[0], "-ilc");
+            let first = r"printf '\033]7346;maxhq-run\007'; export PAGER=cat GIT_PAGER=cat; ";
+            assert!(script.starts_with(first), "{script}");
+            assert!(script.ends_with("; ls -la"), "{script}");
+        }
         assert!(launch.run);
         assert!(launch.program.is_absolute());
         let shell = TermLaunch::shell(terminal, "/tmp".into(), 80, 24);

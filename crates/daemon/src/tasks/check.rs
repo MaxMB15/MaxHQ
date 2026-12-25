@@ -472,6 +472,49 @@ mod shell_tests {
     }
 
     #[tokio::test]
+    async fn the_command_has_the_last_word_in_a_shell_that_says_goodbye() {
+        let home = TempDir::new();
+        for file in [".bash_logout", ".zlogout"] {
+            std::fs::write(home.path().join(file), "echo from $0\n").unwrap();
+        }
+        // The last line and the exit, as each shell alone gives them.
+        let cases = [
+            ("echo hi; exit 3", 3, "hi"),
+            ("echo hi; false; exit", 1, "hi"),
+            ("echo hi", 0, "hi"),
+            ("echo logout; exit 1", 1, "logout"),
+            ("echo logout >&2", 0, "logout"),
+            ("(echo sub; exit 4)", 4, "sub"),
+            ("trap 'echo mine' EXIT; echo hi; exit 5", 5, "mine"),
+            ("sh -c 'exit 6'; echo $?; exit 7", 7, "6"),
+        ];
+        // A Linux may have no zsh.
+        let shells = ["/bin/bash", "/bin/zsh"].map(Path::new);
+        for shell in shells.into_iter().filter(|shell| shell.exists()) {
+            for (script, code, last) in cases {
+                let id = maxhq_protocol::ids::TerminalId::generate();
+                let cwd = home.path().to_owned();
+                let launch =
+                    maxhq_hold::TermLaunch::run_in(id, shell.into(), cwd, script, COLS, ROWS);
+                let mut command = Command::new(&launch.program);
+                command
+                    .args(&launch.args)
+                    .env("HOME", home.path())
+                    .env("ZDOTDIR", home.path());
+                let (_stop, stopped) = oneshot::channel();
+                let (end, printed) = run(command, home.path(), LONG, stopped).await;
+                let said = printed.text.lines().last().unwrap_or_default();
+                assert_eq!(
+                    (end, said),
+                    (End::Exited(code), last),
+                    "{script:?} in {}: {printed:?}",
+                    shell.display()
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn your_own_shell_runs_it_with_its_startup_files() {
         let dir = TempDir::new();
         let (_stop, stopped) = oneshot::channel();

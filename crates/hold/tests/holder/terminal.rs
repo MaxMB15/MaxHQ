@@ -235,8 +235,8 @@ pub(super) async fn interrupt_stops_what_the_shell_runs(ctx: Ctx) {
 
 /// A `!` run of `command` by `/bin/sh` with no startup files.
 fn sh_run(ctx: &Ctx, command: &str) -> TermLaunch {
-    let mut launch = TermLaunch::run(TerminalId::generate(), ctx.root.clone(), command, 80, 24);
-    launch.program = "/bin/sh".into();
+    let (terminal, folder) = (TerminalId::generate(), ctx.root.clone());
+    let mut launch = TermLaunch::run_in(terminal, "/bin/sh".into(), folder, command, 80, 24);
     launch.env.extend(quiet_env(ctx).into_iter().skip(1));
     launch
 }
@@ -553,9 +553,9 @@ pub(super) async fn a_terminal_holder_refuses_a_client_without_its_key(ctx: Ctx)
 pub(super) async fn a_run_keeps_what_it_showed(ctx: Ctx) {
     let terminal = TerminalId::generate();
     let command = "printf '\\033[1mbold\\033[0m\\n'; echo \"$TERM $COLORTERM $TERM_PROGRAM\"";
-    let mut launch = TermLaunch::run(terminal, ctx.root.clone(), command, 80, 24);
     // The user's shell would read their startup files.
-    launch.program = "/bin/sh".into();
+    let folder = ctx.root.clone();
+    let mut launch = TermLaunch::run_in(terminal, "/bin/sh".into(), folder, command, 80, 24);
     launch.env.extend(quiet_env(&ctx).into_iter().skip(1));
     let mut link = start(&ctx, &launch).await;
     let mut seen = Seen::from(&link);
@@ -586,9 +586,7 @@ pub(super) async fn a_run_streams_each_piece_as_it_prints(ctx: Ctx) {
     // run goes on: a whole line, a redraw with no line break, and stderr.
     let command = "echo line; read _; printf '\\r10%%'; read _; printf '\\r20%%'; read _; \
                    echo oops >&2; read _";
-    let mut launch = TermLaunch::run(TerminalId::generate(), ctx.root.clone(), command, 80, 24);
-    launch.program = "/bin/sh".into();
-    launch.env.extend(quiet_env(&ctx).into_iter().skip(1));
+    let launch = sh_run(&ctx, command);
     let mut link = start(&ctx, &launch).await;
     let mut seen = Seen::from(&link);
     for piece in ["line\r\n", "\r10%", "\r20%", "oops\r\n"] {
@@ -619,8 +617,8 @@ fn startup(ctx: &Ctx, name: &str, script: &str) -> Vec<(OsString, OsString)> {
 /// A `!` run of `command` by `shell`, whose startup runs `script`.
 fn run_after_startup(ctx: &Ctx, shell: &str, script: &str, command: &str) -> TermLaunch {
     let terminal = TerminalId::generate();
-    let mut launch = TermLaunch::run(terminal, ctx.root.clone(), command, 80, 24);
-    launch.program = shell.into();
+    let folder = ctx.root.clone();
+    let mut launch = TermLaunch::run_in(terminal, shell.into(), folder, command, 80, 24);
     let name = format!("home-{}", terminal.0.simple());
     launch.env.extend(startup(ctx, &name, script));
     launch
