@@ -26,57 +26,19 @@
 // Chromium also gives the CPU time the page's main thread took in each part,
 // which other work on the machine moves far less than the clock.
 
-import { createReadStream, existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
-import { createRequire } from "node:module";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-const flags = new Map();
-const builds = [];
-for (const arg of process.argv.slice(2)) {
-	const flag = /^--([a-z]+)(?:=(.*))?$/.exec(arg);
-	if (flag) flags.set(flag[1], flag[2] ?? "");
-	else builds.push(path.resolve(arg));
-}
-if (builds.length === 0 || builds.some((dir) => !existsSync(path.join(dir, "index.html")))) {
-	console.error("usage: node scripts/bench/desktop-ui.mjs BUILD [BEFORE] [--browser=webkit] ...");
-	process.exit(2);
-}
+import { argsOf, needBuilds, playwright, serve } from "./browser.mjs";
+
+const { flags, builds } = argsOf();
+needBuilds(builds, "node scripts/bench/desktop-ui.mjs BUILD [BEFORE] [--browser=webkit] ...");
 const engine = flags.get("browser") ?? "chromium";
 const runs = Number(flags.get("runs") ?? 3);
 const only = flags.get("only") ?? "";
 const counting = flags.has("renders");
 const profiles = flags.get("cpu");
-const PORT = Number(flags.get("port") ?? 1468);
-
-const home = path.resolve(process.env.PLAYWRIGHT ?? "node_modules/playwright-core");
-if (!existsSync(path.join(home, "index.js"))) {
-	console.error(`Set PLAYWRIGHT to the folder of playwright-core. It isn't in ${home}.`);
-	process.exit(2);
-}
-const playwright = createRequire(path.join(home, "package.json"))("./index.js");
-
-// Both builds come from one port. The name the page asks for tells which.
-const HOSTS = ["localhost", "127.0.0.1"];
-const TYPES = {
-	".html": "text/html",
-	".js": "text/javascript",
-	".css": "text/css",
-	".svg": "image/svg+xml",
-	".wasm": "application/wasm",
-	".woff2": "font/woff2",
-};
-const server = createServer((request, response) => {
-	const dir = builds[HOSTS.indexOf(request.headers.host.split(":")[0])] ?? builds[0];
-	const name = new URL(request.url, "http://localhost").pathname;
-	const file = path.join(dir, path.normalize(name === "/" ? "/index.html" : name));
-	if (!file.startsWith(dir) || !existsSync(file)) return response.writeHead(404).end();
-	response.writeHead(200, {
-		"Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream",
-	});
-	createReadStream(file).pipe(response);
-});
-await new Promise((resolve) => server.listen(PORT, "127.0.0.1", resolve));
+const { urls, stop } = await serve(builds, Number(flags.get("port") ?? 1468));
 
 // Runs in the page before the app, so it uses nothing from here.
 const inPage = () => {
@@ -414,7 +376,7 @@ const add = (build, numbers) => {
 	}
 };
 
-const browser = await playwright[engine].launch();
+const browser = await playwright()[engine].launch();
 
 /** Opens the app in a page of its own, and gives what starting it took. */
 const openPage = async (build, { quiet, items, page: size } = {}) => {
@@ -442,8 +404,7 @@ const openPage = async (build, { quiet, items, page: size } = {}) => {
 		...(items ? { items } : {}),
 		...(size ? { page: size } : {}),
 	});
-	const url = `http://${HOSTS[build]}:${PORT}/?${query}`;
-	await page.goto(url, { waitUntil: "commit" });
+	await page.goto(`${urls[build]}?${query}`, { waitUntil: "commit" });
 	await page.waitForSelector(row(2));
 	const spent = await cpu(cdp);
 	const started = await page.evaluate(async () => {
@@ -546,4 +507,4 @@ if (counting) {
 	console.table(table);
 }
 await browser.close();
-server.close();
+stop();
