@@ -22,7 +22,7 @@ use maxhq_protocol::agents::Actor;
 use maxhq_protocol::clean_up::{CleanUpCheck, CleanUpReason, MAX_CLEAN_UP_NAMES};
 use maxhq_protocol::ids::AgentId;
 use maxhq_protocol::leases::LeaseState;
-use maxhq_protocol::model::{Agent, Control, WorkspaceLocation};
+use maxhq_protocol::model::{Agent, AgentLink, Control, WorkspaceLocation};
 use maxhq_protocol::pulls::{PullLink, PullState};
 use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
@@ -30,12 +30,6 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System,
 
 use crate::db::Db;
 use crate::hub::Hub;
-
-/// The folders, from your home, that a CLI keeps the worktrees it makes in.
-const TOOL_HOMES: [&str; 2] = [".codex/worktrees", ".cursor/worktrees"];
-
-/// The same in the folder of a repository.
-const TOOL_FOLDERS: [&str; 1] = [".claude/worktrees"];
 
 /// What a check found, or why it couldn't look, as part of a sentence.
 pub(super) type Checked<T> = Result<T, String>;
@@ -92,11 +86,14 @@ fn names(text: &str, folder: &str) -> bool {
 /// An agent and the folder it runs in.
 #[derive(Clone, Debug)]
 pub(super) struct AgentAt {
-    pub(super) id: AgentId,
+    /// None for a session that isn't shown.
+    pub(super) id: Option<AgentId>,
     pub(super) title: String,
     pub(super) folder: PathBuf,
     /// Whether it still works there, or may at your next message.
     pub(super) active: bool,
+    /// Whether MaxHQ runs it, so it can go on there when you write to it.
+    pub(super) held: bool,
 }
 
 /// What the rest of the device is doing.
@@ -105,18 +102,11 @@ pub(super) struct Around {
     pub(super) processes: Checked<Vec<Process>>,
     pub(super) agents: Checked<Vec<AgentAt>>,
     pub(super) pulls: Vec<PullLink>,
-    /// The folders tools keep worktrees in, besides those in a repository.
-    pub(super) tool_homes: Vec<PathBuf>,
 }
 
 impl Around {
     /// Reads it now. This blocks.
-    pub(super) fn read(hub: &Hub, db: &Db, list: Lister, worktrees_folder: &str) -> Self {
-        let home = maxhq_os::home::home_dir();
-        let own = crate::folders::expand(worktrees_folder, home.as_deref()).ok();
-        let tools = home
-            .iter()
-            .flat_map(|home| TOOL_HOMES.map(|folder| home.join(folder)));
+    pub(super) fn read(hub: &Hub, db: &Db, list: Lister) -> Self {
         // The agents come first, so a process of one that isn't listed
         // after either ended or was missed.
         let agents = agents(hub, db);
@@ -128,7 +118,6 @@ impl Around {
                 .into_iter()
                 .flat_map(|agent| agent.pulls)
                 .collect(),
-            tool_homes: own.into_iter().chain(tools).map(plain).collect(),
         }
     }
 
@@ -166,12 +155,17 @@ impl Around {
         found
     }
 
-    /// Whether a tool made the worktree at `folder` of the repository at
-    /// `repo`, as far as where it is says so.
-    pub(super) fn by_tool(&self, repo: &Path, folder: &Path) -> bool {
-        let within = |holder: &Path| folder != holder && folder.starts_with(holder);
-        self.tool_homes.iter().any(|holder| within(holder))
-            || TOOL_FOLDERS.iter().any(|name| within(&repo.join(name)))
+    /// The agents MaxHQ runs that would go on in `folder` at your next
+    /// message, though nothing does now.
+    pub(super) fn settled_in(&self, folder: &Path) -> Vec<CleanUpReason> {
+        let agents = self.agents.as_deref().unwrap_or_default();
+        (agents.iter())
+            .filter(|agent| agent.held && !agent.active && agent.folder.starts_with(folder))
+            .map(|agent| CleanUpReason::Settled {
+                title: agent.title.clone(),
+            })
+            .take(MAX_CLEAN_UP_NAMES)
+            .collect()
     }
 
     /// The pull requests of `branch` in the repository at `repo`, the newest
@@ -398,13 +392,25 @@ pub(super) fn agents(hub: &Hub, db: &Db) -> Checked<Vec<AgentAt>> {
     db.leases()
         .map_err(|err| failed("which test machines are in use", err))?;
     let holders = holders(hub);
-    let mut found = Vec::new();
+    let unshown = hub
+        .unshown()
+        .ok_or("a Codex session that isn't shown is open, and doesn't say which folder it's in")?;
+    let mut found: Vec<AgentAt> = (unshown.into_iter())
+        .map(|folder| AgentAt {
+            id: None,
+            title: "Codex".to_owned(),
+            folder: plain(folder),
+            active: true,
+            held: false,
+        })
+        .collect();
     for agent in hub.leads() {
         let active = active(&agent) || holders.contains(&agent.id);
         match folder_of(hub, &agent) {
             Ok(Some(folder)) => found.push(AgentAt {
-                id: agent.id,
+                id: Some(agent.id),
                 active,
+                held: agent.control == Control::Held,
                 title: agent.title,
                 folder,
             }),
@@ -435,10 +441,16 @@ fn holders(hub: &Hub) -> HashSet<AgentId> {
         .collect()
 }
 
-/// Whether an agent still works in its folder: its CLI runs, or it's one of
-/// MaxHQ's that you haven't settled, which your next message starts again.
+/// Whether an agent still works in its folder. One of MaxHQ's does until you
+/// settle it, since your next message starts it again. One you started
+/// yourself does until it's known to have ended: a session in a server that
+/// runs others has no process of its own to go by.
 fn active(agent: &Agent) -> bool {
-    agent.pid.is_some() || (agent.control == Control::Held && agent.inbox.settled.is_none())
+    agent.pid.is_some()
+        || match agent.control {
+            Control::Held => agent.inbox.settled.is_none(),
+            Control::Observed => !matches!(agent.link, AgentLink::Down { .. }),
+        }
 }
 
 /// What a branch's pull request says about its worktree, when it isn't
@@ -525,23 +537,5 @@ mod tests {
         for name in ["ssh-agent", "systemd", "DefenderSessionHelper.exe"] {
             assert_eq!(hiding("macos", &[(name, true)]), [name]);
         }
-    }
-
-    #[test]
-    fn only_a_tools_own_folder_says_that_a_tool_made_it() {
-        let around = Around {
-            processes: Ok(Vec::new()),
-            agents: Ok(Vec::new()),
-            pulls: Vec::new(),
-            tool_homes: vec!["/home/dev/.maxhq/worktrees".into()],
-        };
-        let repo = Path::new("/code/app");
-        let by = |path: &str| around.by_tool(repo, Path::new(path));
-        assert!(by("/home/dev/.maxhq/worktrees/app/fix"));
-        assert!(by("/code/app/.claude/worktrees/agent-1"));
-        assert!(!by("/code/app/.claude/worktrees"));
-        assert!(!by("/code/app-wt/fix"));
-        // Another repository's folder says nothing about this one's.
-        assert!(!by("/code/other/.claude/worktrees/agent-1"));
     }
 }

@@ -8,6 +8,7 @@
 use std::fs;
 
 use maxhq_core::fs_ext::symlink;
+use maxhq_core::git::head_branch;
 
 use super::*;
 use crate::changes::tests::Repo;
@@ -559,14 +560,11 @@ async fn anything_unsaved_or_unknown_keeps_it() {
         kept(real().await),
         "It has changes or commits that aren't pushed."
     );
-    // Should the check have missed something, that comes back too.
-    assert_eq!(bench.remove(&tree).await, Removed::Gone);
-    let kept_along = ProjectWorktrees::default();
-    let back = again(&bench.db, &tree.path, &kept_along, agent("worker"))
-        .await
-        .unwrap();
-    assert!(back.whole);
-    assert!(tree.path.join("new.txt").exists());
+    // The clean-up's own proof sees it too, should the first one miss it.
+    assert_eq!(
+        kept(bench.remove(&tree).await),
+        "It has changes that aren't committed."
+    );
 
     // Commits on a branch that follows nothing may be pushed elsewhere.
     crate::changes::tests::git_in(&tree.path, &["add", "-A"]);
@@ -591,10 +589,7 @@ async fn what_git_doesnt_see_keeps_it_too() {
     finished(&bench.db, &tree.path, &mut tree.record);
 
     fs::write(tree.path.join(".env"), "TOKEN=2\n").unwrap();
-    assert_eq!(
-        kept(bench.remove(&tree).await),
-        ".env changed since it was copied in."
-    );
+    assert_eq!(kept(bench.remove(&tree).await), ".env is only in it.");
     fs::remove_file(tree.path.join(".env")).unwrap();
 
     let proposal = tree.path.join(".maxhq/proposals/better");
@@ -794,7 +789,14 @@ async fn an_agent_gets_its_own_worktree_back_and_nobody_elses() {
     let kept = ProjectWorktrees::default();
     let mut first = bench.made(bench.ask("fix")).await;
     finished(&bench.db, &first.path, &mut first.record);
-    fs::write(first.path.join("report.md"), "the first's\n").unwrap();
+    // Something that comes back with it and doesn't keep it.
+    fs::write(bench.repo.root.join(".git/info/exclude"), ".maxhq/\n").unwrap();
+    let whose = first.path.join(".maxhq/skills/whose.md");
+    let mark = |text: &str| {
+        fs::create_dir_all(whose.parent().unwrap()).unwrap();
+        fs::write(&whose, text).unwrap();
+    };
+    mark("the first's\n");
     assert_eq!(bench.settle(&first, agent("one")).await, Removed::Gone);
     // Another starts on the same branch, and so in the same folder.
     let mut second = bench.made(bench.ask("fix")).await;
@@ -802,10 +804,10 @@ async fn an_agent_gets_its_own_worktree_back_and_nobody_elses() {
     finished(&bench.db, &second.path, &mut second.record);
     let there = again(&bench.db, &first.path, &kept, agent("one")).await;
     assert!(there.unwrap_err().contains("another worktree"));
-    fs::write(second.path.join("report.md"), "the second's\n").unwrap();
+    mark("the second's\n");
     assert_eq!(bench.settle(&second, agent("two")).await, Removed::Gone);
 
-    let report = || fs::read_to_string(first.path.join("report.md")).unwrap();
+    let report = || fs::read_to_string(&whose).unwrap();
     let back = again(&bench.db, &first.path, &kept, agent("one")).await;
     assert!(back.unwrap().whole);
     assert_eq!(report(), "the first's\n");
@@ -864,4 +866,75 @@ async fn what_runs_in_it_keeps_an_agents_worktree() {
     assert_eq!(why, "sleep runs in it.");
     assert!(tree.path.join("a.txt").exists());
     assert_eq!(bench.remove(&tree).await, Removed::Gone);
+}
+
+#[tokio::test]
+async fn what_only_it_has_keeps_an_agents_worktree_though_it_is_pushed() {
+    use crate::changes::tests::git_in;
+
+    let bench = Bench::new();
+    let repo = &bench.repo;
+    repo.write(".gitignore", "docs/\n.env\n");
+    repo.commit("ignore");
+    repo.git(&["push", "-q"]);
+    let stays = async |name: &str, change: &dyn Fn(&Path)| {
+        let mut tree = bench.made(bench.ask(name)).await;
+        finished(&bench.db, &tree.path, &mut tree.record);
+        change(&tree.path);
+        let why = kept(bench.remove(&tree).await);
+        assert!(tree.path.join("a.txt").exists());
+        assert_eq!(bench.held(), 0);
+        why
+    };
+    let report = |tree: &Path| {
+        fs::create_dir(tree.join("docs")).unwrap();
+        fs::write(tree.join("docs/report.md"), "mine\n").unwrap();
+    };
+    assert_eq!(
+        stays("ignored", &report).await,
+        "docs/report.md is only in it."
+    );
+    let hidden = |tree: &Path| {
+        git_in(tree, &["update-index", "--skip-worktree", "a.txt"]);
+        fs::write(tree.join("a.txt"), "hidden\n").unwrap();
+    };
+    let changes = "It has changes that aren't committed.";
+    assert_eq!(stays("hidden", &hidden).await, changes);
+    let detached = |tree: &Path| {
+        git_in(tree, &["checkout", "-q", "--detach"]);
+        git_in(tree, &["commit", "-q", "--allow-empty", "-m", "a try"]);
+        git_in(tree, &["checkout", "-q", "detached"]);
+    };
+    let commits = "It has commits that are on no branch.";
+    assert_eq!(stays("detached", &detached).await, commits);
+    let clone = |tree: &Path| {
+        fs::create_dir_all(tree.join("docs/dep")).unwrap();
+        git_in(&tree.join("docs/dep"), &["init", "-q"]);
+    };
+    let inside = "Another repository is in docs/dep/.";
+    assert_eq!(stays("clone", &clone).await, inside);
+}
+
+#[tokio::test]
+async fn a_worktree_is_found_by_any_way_to_its_folder() {
+    let bench = Bench::new();
+    let way = bench.repo.temp.path().join("way");
+    fs::create_dir(&bench.root).unwrap();
+    symlink(&bench.root, &way).unwrap();
+    let mut ask = bench.ask("linked");
+    ask.root = way.to_string_lossy().into_owned();
+    let mut tree = bench.made(ask).await;
+    finished(&bench.db, &tree.path, &mut tree.record);
+    // The clean-up has the folder's real path, and the record this one.
+    let real = bench.root.join("My-app/linked");
+    assert_ne!(tree.path, real);
+    assert!(is_in(&tree.path.join("web"), &real) && is_in(&real, &tree.path));
+    let (at, record) = record_at(&bench.db, &real).unwrap();
+    assert_eq!((at, record.branch.as_str()), (tree.path.clone(), "linked"));
+    let saved = Arc::new(AllSaved);
+    let removed = remove(&bench.db, saved, &real, &[], vec![agent("worker")]).await;
+    assert_eq!(removed, Removed::Gone);
+    let kept_along = ProjectWorktrees::default();
+    let back = again(&bench.db, &tree.path, &kept_along, agent("worker")).await;
+    assert!(back.unwrap().whole && real.join("a.txt").exists());
 }

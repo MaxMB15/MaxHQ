@@ -913,11 +913,6 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
         .terminals
         .as_ref()
         .map(terminals::Terminals::restoring);
-    if watched {
-        let clean_up = clean_up::CleanUp::new(hub.clone(), db.clone());
-        clean_up::install(clean_up.clone());
-        spawn_task("the clean-up", clean_up.watch());
-    }
     let saves = saves::Saves::new(data.join(saves::DIR), db.clone());
     spawn_task("the saved files' upkeep", saves.clone().watch(hub.clone()));
     let sessions = session::start(session::Config {
@@ -955,6 +950,12 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
         saves,
         makes: makes.clone(),
     });
+    if watched {
+        let folders = Arc::new(sessions.clone());
+        let clean_up = clean_up::CleanUp::new(hub.clone(), db.clone(), folders);
+        clean_up::install(clean_up.clone());
+        spawn_task("the clean-up", clean_up.watch());
+    }
     // The terminals a previous maxd left come back once the manager runs,
     // so it hears of the runs that ended meanwhile.
     if let Some(restore) = restore {

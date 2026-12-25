@@ -51,7 +51,7 @@ use crate::drive::Message;
 use crate::hub::Hub;
 use crate::terminals::access::Opener;
 use crate::terminals::OpenRequest;
-use crate::worktrees::{self, Again, Made, Record, Removed, Tree};
+use crate::worktrees::{self, is_in, Again, Made, Record, Removed, Tree};
 
 /// The refusal for a container, whose agents have one each already.
 const IN_GUEST: &str = "An agent in a container has a worktree of its own already.";
@@ -474,14 +474,10 @@ impl Manager {
     /// up, removed or made again.
     pub(super) fn awaits_worktree(&self, lead: AgentId) -> bool {
         self.setting_up(lead)
-            || self.held.get(&lead).is_some_and(|held| {
-                held.guest.is_none()
-                    && self
-                        .worktrees
-                        .busy
-                        .iter()
-                        .any(|path| held.cwd.starts_with(path))
-            })
+            || self
+                .held
+                .get(&lead)
+                .is_some_and(|held| held.guest.is_none() && self.going(&held.cwd).is_some())
     }
 
     /// Whether the agent's worktree went and can come back.
@@ -726,7 +722,7 @@ impl Manager {
     /// The agents that run in the worktree at `path`, working or not.
     fn agents_in(&self, path: &Path) -> Vec<AgentId> {
         (self.held.values())
-            .filter(|held| held.guest.is_none() && held.cwd.starts_with(path))
+            .filter(|held| held.guest.is_none() && is_in(&held.cwd, path))
             .map(|held| held.agent.id)
             .collect()
     }
@@ -735,18 +731,16 @@ impl Manager {
     /// the agent it would go with. Any other agent in it counts, working or
     /// not, since it can come back.
     fn used(&self, path: &Path, lead: Option<AgentId>) -> Option<String> {
-        if self.worktrees.busy.contains(path) {
+        if self.going(path).is_some() {
             return Some("MaxHQ is already working on it.".to_owned());
         }
         let held = self.held.values().any(|held| {
-            Some(held.agent.id) != lead && held.guest.is_none() && held.cwd.starts_with(path)
+            Some(held.agent.id) != lead && held.guest.is_none() && is_in(&held.cwd, path)
         });
         let outside = self.hub.leads().iter().any(|agent| {
             let here = || match self.hub.get(&EntityKey::Workspace(agent.workspace)) {
                 Some(Entity::Workspace(workspace)) => match workspace.location {
-                    WorkspaceLocation::Folder { path: folder } => {
-                        Path::new(&folder).starts_with(path)
-                    }
+                    WorkspaceLocation::Folder { path: folder } => is_in(Path::new(&folder), path),
                     WorkspaceLocation::Container { .. } => false,
                 },
                 _ => false,
@@ -801,7 +795,7 @@ impl Manager {
     /// removed or made again.
     pub(super) fn going(&self, cwd: &Path) -> Option<&'static str> {
         (self.worktrees.busy.iter())
-            .any(|path| cwd.starts_with(path))
+            .any(|path| is_in(cwd, path))
             .then_some(GOING)
     }
 
@@ -916,6 +910,57 @@ impl Manager {
             let noted = crate::clean_up::done_with(folder, paths).await;
             super::tools::shown(&tx, reply, noted.map(crate::drive::ToolResult::Text));
         });
+    }
+
+    /// Reserves the worktree at `path` for a clean-up, as for a removal of
+    /// the manager's own: nothing starts in it, and messages to its agents
+    /// wait. Says why not when an agent works in it or could any moment.
+    pub(super) fn take_folder(&mut self, path: &Path) -> Result<(), String> {
+        let taken = |busy: &PathBuf| is_in(busy, path) || is_in(path, busy);
+        if self.worktrees.busy.iter().any(taken) {
+            return Err("MaxHQ is already working on it.".to_owned());
+        }
+        let inside: Vec<AgentId> = (self.held.values())
+            .filter(|held| held.guest.is_none() && is_in(&held.cwd, path))
+            .map(|held| held.agent.id)
+            .collect();
+        for lead in &inside {
+            let rests = self.hub.inbox(*lead).settled.is_some()
+                && !self.has_queued(*lead)
+                && !self.setting_up(*lead)
+                && self.pids_of(*lead).is_empty()
+                && !has_terminal(&self.hub, *lead);
+            if !rests {
+                return Err("An agent works in it.".to_owned());
+            }
+        }
+        // One started in another's worktree can come back to it too.
+        for lead in inside {
+            let shared = self.shared_worktree(lead);
+            if let Some(held) = self.held.get_mut(&lead)
+                && held.worktree.is_none()
+                && shared.is_some()
+            {
+                held.worktree = shared;
+                self.save(lead);
+            }
+        }
+        self.worktrees.busy.insert(path.to_owned());
+        Ok(())
+    }
+
+    /// Gives back a worktree that a clean-up reserved, whether it's still
+    /// there or not. An agent you wrote to meanwhile goes on.
+    pub(super) fn give_folder(&mut self, path: &Path) {
+        self.worktrees.busy.remove(path);
+        let waiting: Vec<AgentId> = (self.held.values())
+            .filter(|held| held.guest.is_none() && is_in(&held.cwd, path))
+            .map(|held| held.agent.id)
+            .filter(|lead| self.has_queued(*lead))
+            .collect();
+        for lead in waiting {
+            self.worktree_ready(lead);
+        }
     }
 
     /// The name of the project a workspace belongs to.

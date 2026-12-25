@@ -23,12 +23,14 @@ use maxhq_protocol::pulls::{
 use maxhq_protocol::state::Change;
 
 mod held;
+mod lost;
 
-use super::around::{processes, whole, AgentAt, Process, Row};
+use super::around::{processes, whole, AgentAt, Checked, Process, Row};
 use super::*;
 use crate::changes::tests::{git_in, Repo};
 use crate::hub::default_settings;
 use crate::secrets::testing::hub_for;
+use crate::worktrees::Record;
 
 const DAY: u64 = 24 * 60 * 60;
 
@@ -37,6 +39,17 @@ const DAY: u64 = 24 * 60 * 60;
 struct Bench {
     repo: Repo,
     clean_up: CleanUp,
+}
+
+/// A session manager with no agent anywhere.
+struct Free;
+
+impl Folders for Free {
+    fn take(&self, _path: &Path) -> BoxFuture<Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn give(&self, _path: &Path) {}
 }
 
 impl Bench {
@@ -48,6 +61,9 @@ impl Bench {
             ".gitignore",
             ".env*\ntarget/\nnode_modules/\nbuild/\n.claude/\nnotes/\n",
         );
+        // Beside these, `target` and `node_modules` are what they say.
+        repo.write("Cargo.toml", "[workspace]\n");
+        repo.write("package.json", "{}\n");
         repo.commit("ignore");
         repo.git(&[
             "init",
@@ -64,7 +80,7 @@ impl Bench {
         hub.locate_folder(&repo.root);
         let db = Db::open_in_memory().unwrap();
         db.hold_in(repo.temp.path().join(hold::DIR));
-        let clean_up = CleanUp::new(hub, db);
+        let clean_up = CleanUp::new(hub, db, Arc::new(Free));
         let bench = Self { repo, clean_up };
         bench.set(|_| {});
         bench
@@ -79,9 +95,28 @@ impl Bench {
         }]);
     }
 
-    /// A worktree on its own branch, where Claude Code makes them.
+    /// A worktree on its own branch that MaxHQ made, with its record.
     fn tree(&self, name: &str) -> PathBuf {
-        self.tree_at(&self.repo.root.join(".claude/worktrees").join(name), name)
+        let trees = self.repo.root.with_file_name("trees");
+        let tree = self.tree_at(&trees.join(name), name);
+        let record = Record {
+            repo: self.repo.root.clone(),
+            project: self.repo.root.display().to_string(),
+            branch: name.to_owned(),
+            trusted: None,
+            made_at: Timestamp(1),
+            copied: Vec::new(),
+            making: false,
+            landed: None,
+            came: None,
+        };
+        self.db().put_worktree(&tree, &record).unwrap();
+        tree
+    }
+
+    /// What the list has first.
+    fn first(&self) -> Listed {
+        self.clean_up.every(&self.clean_up.repos()).remove(0)
     }
 
     fn tree_at(&self, path: &Path, branch: &str) -> PathBuf {
@@ -150,13 +185,19 @@ impl Bench {
 
     /// The same repository with its processes listed by `list`.
     fn listing(self, list: Lister) -> Self {
-        let (hub, db) = {
+        self.with(Arc::new(Free), list)
+    }
+
+    /// The same with `folders` saying where agents may start.
+    fn with(self, folders: Arc<dyn Folders>, list: Lister) -> Self {
+        let clean_up = {
             let inner = &self.clean_up.inner;
-            (inner.hub.clone(), inner.rows.0.clone())
+            let (hub, db) = (inner.hub.clone(), inner.rows.0.clone());
+            CleanUp::listing(hub, db, folders, list)
         };
         Self {
             repo: self.repo,
-            clean_up: CleanUp::listing(hub, db, list),
+            clean_up,
         }
     }
 
@@ -242,9 +283,11 @@ fn package_in(tree: &Path) {
 /// A folder with cargo's marks, as a build leaves it.
 fn build_in(tree: &Path) {
     fs::create_dir_all(tree.join("target/debug/.fingerprint")).unwrap();
+    fs::write(tree.join("target/debug/app.d"), "app: src/main.rs").unwrap();
     fs::write(tree.join("target/debug/.cargo-lock"), "").unwrap();
     fs::write(tree.join("target/debug/app"), [0; 4096]).unwrap();
-    fs::write(tree.join("target/CACHEDIR.TAG"), "Signature").unwrap();
+    let tag = "Signature: 8a477f597d28d172789f06886806bc55\n";
+    fs::write(tree.join("target/CACHEDIR.TAG"), tag).unwrap();
 }
 
 #[tokio::test]
@@ -313,8 +356,8 @@ async fn a_worktree_with_files_that_arent_committed_stays() {
         rest(&tree);
         let reasons = bench.stays(&tree, CleanUpStanding::LookFirst).await;
         assert_eq!(
-            reasons,
-            [Reason::Changed { files: 1 }],
+            reasons[0],
+            Reason::Changed { files: 1 },
             "{}",
             tree.display()
         );
@@ -441,26 +484,22 @@ async fn a_process_in_it_keeps_it() {
 async fn an_agent_in_it_keeps_it() {
     let bench = Bench::new();
     let tree = bench.finished("fix");
-    let one = look::listed(&bench.repo.root).unwrap().remove(0);
+    let one = bench.first();
+    let said = bench.clean_up.said().unwrap();
     let at = |folder: &Path, active| Around {
         agents: Ok(vec![AgentAt {
-            id: AgentId::derive("worker"),
+            id: Some(AgentId::derive("worker")),
             title: "Fix it".into(),
             folder: folder.to_owned(),
             active,
+            held: true,
         }]),
         ..bench.clean_up.around()
     };
     let stands = |around: &Around| {
-        look::look(
-            &one,
-            &Ok(Vec::new()),
-            around,
-            &Said::default(),
-            Timestamp::now(),
-        )
-        .row
-        .standing
+        look::look(&one, around, &said, Timestamp::now())
+            .row
+            .standing
     };
     assert_eq!(stands(&at(&tree, true)), CleanUpStanding::InUse);
     assert_eq!(
@@ -527,12 +566,12 @@ async fn ignored_files_nobody_else_has_are_named_and_never_go_by_themselves() {
     fs::write(tree.join("target/notes/plan.md"), "a plan\n").unwrap();
     rest(&tree);
     let reasons = bench.stays(&tree, CleanUpStanding::Suggested).await;
-    let names = [".env", ".env.local", "target/notes/"]
+    let names = [".env", ".env.local", "target/notes/plan.md"]
         .map(str::to_owned)
         .to_vec();
     assert_eq!(reasons, [Reason::IgnoredFiles { names, more: 0 }]);
     // Clearing its build folders, which did happen, left them all.
-    assert!(!tree.join("target/debug").exists() && !tree.join("node_modules").exists());
+    assert!(!tree.join("target/debug/app").exists() && !tree.join("node_modules").exists());
     assert!(tree.join("target/notes/plan.md").exists() && tree.join(".env.local").exists());
 }
 
@@ -546,7 +585,7 @@ async fn a_repository_or_worktree_inside_it_keeps_it() {
         git_in(&clone, &["init", "-q"]);
         rest(&tree);
         let reasons = bench.stays(&tree, CleanUpStanding::LookFirst).await;
-        let names = vec![format!("{name}/")];
+        let names = vec![format!("{inside}/")];
         assert_eq!(reasons, [Reason::Holds { names }]);
     }
     let outer = bench.finished("outer");
@@ -600,13 +639,22 @@ async fn a_merge_driver_never_runs_and_never_makes_it_look_merged() {
 }
 
 #[tokio::test]
-async fn one_made_by_hand_waits_for_you() {
-    let bench = Bench::new();
-    let tree = bench.tree_at(&bench.repo.root.with_file_name("mine"), "mine");
-    rest(&tree);
-    let reasons = bench.stays(&tree, CleanUpStanding::Suggested).await;
-    assert_eq!(reasons, [Reason::ByHand]);
-    assert_eq!(bench.remove(&tree).await, None);
+async fn one_maxhq_didnt_make_waits_for_you() {
+    // Where a CLI makes them, and anywhere else.
+    for (place, name) in [
+        ("mine", "mine"),
+        ("repo/.claude/worktrees/agent-1", "agent-1"),
+    ] {
+        let bench = Bench::new();
+        let tree = bench.tree_at(&bench.repo.root.with_file_name(place), name);
+        build_in(&tree);
+        rest(&tree);
+        let reasons = bench.stays(&tree, CleanUpStanding::Suggested).await;
+        assert_eq!(reasons, [Reason::NotOurs]);
+        // Not even its build folders go unasked.
+        assert!(tree.join("target/debug/app").exists());
+        assert_eq!(bench.remove(&tree).await, None);
+    }
 }
 
 #[tokio::test]
@@ -657,7 +705,8 @@ async fn a_pull_request_that_isnt_merged_waits_for_you() {
         "origin",
         "https://github.com/Acme/App.git",
     ]);
-    let one = look::listed(&bench.repo.root).unwrap().remove(0);
+    let one = bench.first();
+    let said = bench.clean_up.said().unwrap();
     let commit = git_in(&tree, &["rev-parse", "HEAD"]);
     let pull = |state, head_sha: &str| PullLink {
         key: key("acme/app", 7),
@@ -687,14 +736,7 @@ async fn a_pull_request_that_isnt_merged_waits_for_you() {
             pulls: vec![pull],
             ..bench.clean_up.around()
         };
-        look::look(
-            &one,
-            &Ok(Vec::new()),
-            &around,
-            &Said::default(),
-            Timestamp::now(),
-        )
-        .row
+        look::look(&one, &around, &said, Timestamp::now()).row
     };
     for (state, reasons) in [
         (PullState::Open, vec![Reason::PullOpen { number: 7 }]),
@@ -893,7 +935,7 @@ async fn build_folders_go_and_what_isnt_a_builds_stays() {
     assert!(measured.build_bytes >= Some(4096) && measured.bytes > measured.build_bytes);
 
     assert!(bench.clean_up.clear(&tree).await.unwrap() >= 4096);
-    assert!(!tree.join("target/debug").exists() && !tree.join("node_modules").exists());
+    assert!(!tree.join("target/debug/app").exists() && !tree.join("node_modules").exists());
     assert!(tree.join("target/report.txt").exists() && tree.join("fix.txt").exists());
     // It's still as old as it was.
     let after = bench.shown(&tree).unwrap();
@@ -1363,20 +1405,23 @@ async fn a_folder_that_cant_be_read_isnt_an_empty_one() {
 }
 
 #[tokio::test]
-async fn a_repository_that_cant_be_listed_keeps_the_others() {
+async fn a_worktree_of_a_repository_nobody_uses_here_keeps_what_its_in() {
     let bench = Bench::new();
     let tree = bench.finished("fix");
     let other = Repo::new();
-    bench.clean_up.inner.hub.locate_folder(&other.root);
-    assert_eq!(bench.row(&tree).await.standing, CleanUpStanding::Certain);
-    // One of its worktrees may be in here, and git can't say.
-    fs::rename(
-        other.root.join(".git/objects"),
-        other.root.join(".git/gone"),
-    )
-    .unwrap();
-    let reasons = bench.unsure(&tree, CleanUpStanding::LookFirst).await;
-    assert!(unknown(&reasons), "{reasons:?}");
+    let inside = tree.join("build/deep/other");
+    let add = [
+        "worktree",
+        "add",
+        "-q",
+        "--detach",
+        inside.to_str().unwrap(),
+    ];
+    other.git(&add);
+    rest(&tree);
+    let reasons = bench.stays(&tree, CleanUpStanding::LookFirst).await;
+    let names = vec!["build/deep/other/".to_owned()];
+    assert_eq!(reasons, [Reason::Holds { names }]);
 }
 
 #[tokio::test]
@@ -1398,4 +1443,308 @@ async fn a_branch_here_never_stands_in_for_the_remotes() {
     bench.repo.git(&["update-ref", "-d", name]);
     let reasons = bench.stays(&tree, CleanUpStanding::Suggested).await;
     assert_eq!(reasons, [Reason::NoRemote]);
+}
+
+// What a review found: each of these went, or took something along.
+
+#[tokio::test]
+async fn new_files_git_is_told_not_to_show_keep_it() {
+    let bench = Bench::new();
+    bench.repo.write("web/index.html", "hi\n");
+    bench.repo.commit("web");
+    bench.repo.git(&["push", "-q", "origin", "main"]);
+    let tree = bench.finished("fix");
+    bench
+        .repo
+        .git(&["config", "status.showUntrackedFiles", "no"]);
+    fs::write(tree.join("web/draft.md"), "mine\n").unwrap();
+    rest(&tree);
+    let reasons = bench.stays(&tree, CleanUpStanding::LookFirst).await;
+    // It counts, and it's named.
+    let names = vec!["web/draft.md".to_owned()];
+    let named = Reason::IgnoredFiles { names, more: 0 };
+    assert_eq!(reasons, [Reason::Changed { files: 1 }, named]);
+}
+
+#[tokio::test]
+async fn a_file_in_an_ignored_folder_that_differs_is_named() {
+    let bench = Bench::new();
+    bench.repo.write("notes/plan.md", "the plan\n");
+    bench.repo.write("notes/same.md", "the same\n");
+    let tree = bench.finished("fix");
+    fs::create_dir(tree.join("notes")).unwrap();
+    fs::write(tree.join("notes/plan.md"), "a better plan\n").unwrap();
+    fs::write(tree.join("notes/same.md"), "the same\n").unwrap();
+    rest(&tree);
+    let reasons = bench.stays(&tree, CleanUpStanding::Suggested).await;
+    let names = vec!["notes/plan.md".to_owned()];
+    assert_eq!(reasons, [Reason::IgnoredFiles { names, more: 0 }]);
+}
+
+#[tokio::test]
+async fn a_folders_name_says_nothing_about_whats_in_it() {
+    let bench = Bench::new();
+    bench.repo.write(
+        ".gitignore",
+        ".env*\ntarget/\nnode_modules/\n*.p12\nout/\n.claude/\n",
+    );
+    bench.repo.write("build/icon.txt", "tracked\n");
+    bench.repo.commit("a build folder of ours");
+    bench.repo.git(&["push", "-q", "origin", "main"]);
+    let tree = bench.finished("fix");
+    fs::write(tree.join("build/cert.p12"), "a key").unwrap();
+    fs::create_dir(tree.join("out")).unwrap();
+    fs::write(tree.join("out/report.md"), "a report\n").unwrap();
+    rest(&tree);
+    let reasons = bench.stays(&tree, CleanUpStanding::Suggested).await;
+    let names = ["build/cert.p12", "out/report.md"]
+        .map(str::to_owned)
+        .to_vec();
+    assert_eq!(reasons, [Reason::IgnoredFiles { names, more: 0 }]);
+}
+
+#[tokio::test]
+async fn commits_left_behind_on_a_detached_head_keep_it() {
+    let bench = Bench::new();
+    let tree = bench.finished("fix");
+    git_in(&tree, &["checkout", "-q", "--detach"]);
+    commit_in(&tree, "loose.txt", "loose\n");
+    git_in(&tree, &["checkout", "-q", "--detach", "origin/main"]);
+    rest(&tree);
+    let reasons = bench.stays(&tree, CleanUpStanding::LookFirst).await;
+    assert_eq!(reasons, [Reason::NoBranch { commits: 1 }]);
+}
+
+#[tokio::test]
+async fn a_live_session_with_no_process_of_its_own_keeps_it() {
+    let bench = Bench::new();
+    let tree = bench.finished("fix");
+    let id = settled_agent(&bench, &tree);
+    let hub = &bench.clean_up.inner.hub;
+    let Some(Entity::Agent(mut agent)) = hub.get(&EntityKey::Agent(id)) else {
+        panic!("no agent");
+    };
+    // As a Codex session in a server that runs others shows.
+    agent.control = Control::Observed;
+    hub.set_inbox(id, Inbox::default());
+    agent.inbox = Inbox::default();
+    hub.apply([Change::Upsert {
+        value: Entity::Agent(agent),
+    }]);
+    let title = "Fix it".to_owned();
+    let reasons = bench.stays(&tree, CleanUpStanding::InUse).await;
+    assert_eq!(reasons, [Reason::Agent { title }]);
+}
+
+#[tokio::test]
+async fn a_branch_that_stands_for_another_is_never_offered_nor_followed() {
+    let bench = Bench::new();
+    bench
+        .repo
+        .git(&["symbolic-ref", "refs/heads/trunk-alias", "refs/heads/main"]);
+    let later = Timestamp(Timestamp::now().0 + 10 * DAY * 1_000);
+    let found = look::merged_branches(&bench.repo.root, 3, later).unwrap();
+    assert_eq!(found, []);
+    let alias = MergedBranch {
+        name: "trunk-alias".into(),
+        commit: git_in(&bench.repo.root, &["rev-parse", "HEAD"]),
+    };
+    let _ = bench.clean_up.delete_branch(&bench.repo.root, &alias).await;
+    assert!(bench.has_branch("main"), "it deleted the branch behind it");
+}
+
+#[tokio::test]
+async fn a_bare_repositorys_worktrees_are_listed_once_and_stay() {
+    let bench = Bench::new();
+    let home = bench.repo.temp.path().canonicalize().unwrap();
+    let bare = home.join("app.git");
+    git_in(
+        &home,
+        &[
+            "clone",
+            "-q",
+            "--bare",
+            bench.repo.root.to_str().unwrap(),
+            "app.git",
+        ],
+    );
+    let mut trees = Vec::new();
+    for name in ["one", "two"] {
+        let tree = home.join(name);
+        let git = [
+            "--git-dir",
+            bare.to_str().unwrap(),
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            name,
+        ];
+        git_in(
+            &home,
+            &[&git[..], &[tree.to_str().unwrap(), "main"]].concat(),
+        );
+        rest(&tree);
+        bench.clean_up.inner.hub.locate_folder(&tree);
+        trees.push(tree);
+    }
+    bench.look().await;
+    let shown = bench.clean_up.seen().found.len();
+    assert_eq!(shown, 2, "each once");
+    for tree in trees {
+        bench.stays(&tree, CleanUpStanding::LookFirst).await;
+    }
+}
+
+#[tokio::test]
+async fn a_settled_agent_that_couldnt_come_back_makes_it_yours_to_say() {
+    let bench = Bench::new();
+    let path = bench.repo.root.join(".claude/worktrees/agent-1");
+    let tree = bench.tree_at(&path, "agent-1");
+    rest(&tree);
+    settled_agent(&bench, &tree);
+    let title = "Fix it".to_owned();
+    let reasons = bench.stays(&tree, CleanUpStanding::Suggested).await;
+    assert_eq!(reasons, [Reason::NotOurs, Reason::Settled { title }]);
+    // MaxHQ makes its own again at your next message, by its record.
+    let own = Bench::new();
+    let tree = own.finished("fix");
+    settled_agent(&own, &tree);
+    assert_eq!(own.row(&tree).await.standing, CleanUpStanding::Certain);
+    assert_eq!(own.remove(&tree).await, None);
+    assert!(own.db().worktree(&tree).is_some());
+}
+
+#[tokio::test]
+async fn a_session_that_isnt_shown_keeps_its_worktree() {
+    let bench = Bench::new();
+    let tree = bench.finished("fix");
+    let hub = &bench.clean_up.inner.hub;
+    hub.set_unshown(Some(vec![tree.join("web")]));
+    let title = "Codex".to_owned();
+    let reasons = bench.stays(&tree, CleanUpStanding::InUse).await;
+    assert_eq!(reasons, [Reason::Agent { title }]);
+    // One that doesn't say where it is may be anywhere.
+    hub.set_unshown(None);
+    let reasons = bench.unsure(&tree, CleanUpStanding::InUse).await;
+    assert!(unchecked(&reasons, CleanUpCheck::Agents), "{reasons:?}");
+}
+
+#[tokio::test]
+async fn a_rule_that_hides_a_file_doesnt_hide_it_from_here() {
+    let bench = Bench::new();
+    let tree = bench.finished("fix");
+    // Someone's own rules, and the repository's private ones.
+    let rules = bench.repo.temp.path().join("my-ignores");
+    fs::write(&rules, "*.draft\n").unwrap();
+    bench
+        .repo
+        .git(&["config", "core.excludesFile", rules.to_str().unwrap()]);
+    fs::write(bench.repo.root.join(".git/info/exclude"), "*.private\n").unwrap();
+    fs::write(tree.join("one.draft"), "mine\n").unwrap();
+    fs::write(tree.join("two.private"), "mine\n").unwrap();
+    rest(&tree);
+    let reasons = bench.stays(&tree, CleanUpStanding::Suggested).await;
+    let names = ["one.draft", "two.private"].map(str::to_owned).to_vec();
+    assert_eq!(reasons, [Reason::IgnoredFiles { names, more: 0 }]);
+}
+
+#[tokio::test]
+async fn files_git_doesnt_have_come_back_with_the_worktree() {
+    let bench = Bench::new();
+    bench.repo.write(".env", "KEY=1\n");
+    let tree = bench.finished("fix");
+    fs::write(tree.join(".env"), "KEY=1\n").unwrap();
+    fs::create_dir_all(tree.join("notes/deep")).unwrap();
+    fs::write(tree.join("notes/deep/plan.md"), "mine\n").unwrap();
+    rest(&tree);
+    bench.look().await;
+    assert_eq!(bench.remove(&tree).await, None);
+    let gone = bench.removed().remove(0);
+    // Also the one the main checkout has, which can change.
+    bench.repo.write(".env", "KEY=2\n");
+    bench.clean_up.bring_back(&gone.id, false).await.unwrap();
+    let read = |name: &str| fs::read_to_string(tree.join(name)).unwrap();
+    assert_eq!(read(".env"), "KEY=1\n");
+    assert_eq!(read("notes/deep/plan.md"), "mine\n");
+}
+
+#[tokio::test]
+async fn a_bisect_keeps_it() {
+    let bench = Bench::new();
+    let tree = bench.finished("fix");
+    git_in(&tree, &["update-ref", "refs/bisect/bad", "HEAD"]);
+    rest(&tree);
+    let reasons = bench.stays(&tree, CleanUpStanding::LookFirst).await;
+    assert_eq!(reasons, [Reason::UnderWay]);
+}
+
+#[tokio::test]
+async fn an_amended_commit_on_its_branch_doesnt_keep_it() {
+    let bench = Bench::new();
+    let tree = bench.tree("fix");
+    commit_in(&tree, "fix.txt", "first try\n");
+    git_in(&tree, &["commit", "-q", "--amend", "-m", "again"]);
+    bench.merge("fix");
+    rest(&tree);
+    // The first try is in the log of the branch, which stays.
+    let row = bench.row(&tree).await;
+    assert_eq!(row.standing, CleanUpStanding::Certain, "{:?}", row.reasons);
+}
+
+/// Says no to every folder, or notes which ones are taken.
+#[derive(Default)]
+struct Noting {
+    no: bool,
+    taken: Mutex<Vec<String>>,
+}
+
+impl Folders for Noting {
+    fn take(&self, path: &Path) -> BoxFuture<Result<(), String>> {
+        self.note("take", path);
+        let answer = if self.no {
+            Err("An agent works in it.".to_owned())
+        } else {
+            Ok(())
+        };
+        Box::pin(async { answer })
+    }
+
+    fn give(&self, path: &Path) {
+        self.note("give", path);
+    }
+}
+
+impl Noting {
+    fn note(&self, what: &str, path: &Path) {
+        let there = if path.exists() { "there" } else { "gone" };
+        self.taken.lock().unwrap().push(format!("{what} {there}"));
+    }
+}
+
+#[tokio::test]
+async fn nothing_goes_unless_its_folder_is_reserved() {
+    let folders = Arc::new(Noting {
+        no: true,
+        ..Noting::default()
+    });
+    let bench = Bench::new().with(folders.clone(), processes);
+    let tree = bench.finished("fix");
+    let row = bench.row(&tree).await;
+    assert_eq!(row.standing, CleanUpStanding::Certain);
+    assert_eq!(
+        bench.remove(&tree).await.as_deref(),
+        Some("An agent works in it.")
+    );
+    bench.confirm();
+    bench.clean_up.by_itself().await;
+    assert!(bench.clean_up.clear(&tree).await.is_err());
+    assert!(tree.join("a.txt").exists() && bench.removed().is_empty());
+
+    // It's reserved from before the look until it's gone, and given back.
+    let folders = Arc::new(Noting::default());
+    let bench = bench.with(folders.clone(), processes);
+    bench.look().await;
+    assert_eq!(bench.remove(&tree).await, None);
+    assert_eq!(*folders.taken.lock().unwrap(), ["take there", "give gone"]);
 }

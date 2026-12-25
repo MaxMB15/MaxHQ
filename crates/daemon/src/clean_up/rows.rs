@@ -71,6 +71,11 @@ pub(super) struct Tally {
 #[derive(Clone)]
 pub(super) struct Rows(pub(super) Db);
 
+/// Whether the note of a deleted branch had its time.
+fn is_old(one: &Removal, now: Timestamp) -> bool {
+    now.0.saturating_sub(one.shown.at.0) > REMOVED_KEPT_DAYS * 24 * 60 * 60 * 1_000
+}
+
 impl Rows {
     fn put(&self, kind: &str, id: &str, record: &impl Serialize) -> Result<(), RecordError> {
         let record = serde_json::to_string(record)?;
@@ -150,9 +155,8 @@ impl Rows {
     }
 
     /// What was removed, newest first: every held worktree, and the newest
-    /// deleted branches. The branches that are too old are forgotten.
+    /// deleted branches.
     pub(super) fn removed(&self, now: Timestamp) -> rusqlite::Result<Vec<CleanedUp>> {
-        let oldest = (now.0).saturating_sub(REMOVED_KEPT_DAYS * 24 * 60 * 60 * 1_000);
         let mut branches = 0;
         let mut shown = Vec::new();
         for mut one in self.removals()? {
@@ -164,14 +168,19 @@ impl Rows {
                     one.shown.taken = was.is_some_and(|path| !matches!(there(path), Ok(false)));
                     shown.push(one.shown);
                 }
-            } else if one.shown.at.0 < oldest {
-                self.drop(REMOVED, &one.shown.id);
-            } else if branches < MAX_BRANCHES {
+            } else if !one.going && !is_old(&one, now) && branches < MAX_BRANCHES {
                 branches += 1;
                 shown.push(one.shown);
             }
         }
         Ok(shown)
+    }
+
+    /// The deleted branches whose notes are too old to keep.
+    pub(super) fn old_branches(&self, now: Timestamp) -> Vec<Removal> {
+        let mut all = self.removals().unwrap_or_default();
+        all.retain(|one| !one.shown.held && is_old(one, now));
+        all
     }
 
     pub(super) fn keep(&self, path: &Path, keep: bool, now: Timestamp) -> Result<(), RecordError> {

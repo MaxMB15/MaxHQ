@@ -81,7 +81,9 @@ pub(super) struct Removal {
     /// What a client sees of it.
     #[serde(flatten)]
     pub(super) shown: CleanedUp,
-    /// Set once its deletion for good began, so nobody gets half of it back.
+    /// Set once its deletion for good began, so nobody gets half of it back,
+    /// and for a branch that's back. The commits kept with that stay until
+    /// the note's time is over, since a branch comes back without its log.
     #[serde(default)]
     pub(super) going: bool,
     /// Whether it went before all of it was made, so an agent gets a new one
@@ -146,6 +148,7 @@ pub(crate) async fn hold(db: &Db, ask: Ask<'_>) -> Result<CleanedUp, String> {
             held: true,
             taken: false,
             stuck: None,
+            turned_up: Vec::new(),
         },
         going: false,
         half_made: ask.half_made,
@@ -194,6 +197,22 @@ async fn measure(db: Db, id: String) {
     }
 }
 
+/// Notes the files `names` that turned up in the held worktree `id` after the
+/// last look at it.
+pub(super) async fn turned_up(db: &Db, id: &str, names: Vec<String>) {
+    if names.is_empty() {
+        return;
+    }
+    let _turn = TURN.lock().await;
+    let rows = Rows(db.clone());
+    if let Some(mut removal) = rows.removal(id).filter(|one| !one.going) {
+        removal.shown.turned_up = names;
+        if let Err(err) = rows.removing(&removal) {
+            warn!(%err, "couldn't note what turned up in a held worktree");
+        }
+    }
+}
+
 /// Whether the worktree at `path` can move into `root` in one step, with
 /// nothing else losing its way. This blocks.
 fn can_move(path: &Path, root: &Path) -> Result<(), String> {
@@ -237,39 +256,59 @@ enum Inside {
     Worktree,
 }
 
-/// Looks through the whole folder `top`, without following a link.
+/// Looks through the whole folder `top` for what keeps it.
 fn inside(top: &Path) -> io::Result<Option<Inside>> {
+    let elsewhere = |dir: &Path, entry: &fs::DirEntry| {
+        let name = entry.file_name();
+        if entry.file_type()?.is_dir() {
+            // A repository's own folder keeps its worktrees in here, whatever
+            // it's called.
+            return Ok(name == "worktrees"
+                && dir.join("HEAD").is_file()
+                && fs::read_dir(entry.path())?.next().is_some());
+        }
+        let link = || fs::read_to_string(entry.path()).unwrap_or_default();
+        Ok(name == ".git" && dir != top && link().replace('\\', "/").contains("/worktrees/"))
+    };
+    Ok(find(top, elsewhere)?.map(|(what, _)| what))
+}
+
+/// The folder of the first repository or disk somewhere in the folder or file
+/// at `top`, which may hold work whatever `top` is.
+pub(super) fn holds_more(top: &Path) -> io::Result<Option<PathBuf>> {
+    let found = find(top, |_, entry| Ok(entry.file_name() == ".git"))?;
+    Ok(found.map(|(_, at)| at))
+}
+
+/// Looks through all of `top`, without following a link, for another disk or
+/// something that `is` what's looked for, and gives the folder it's in.
+fn find(
+    top: &Path,
+    is: impl Fn(&Path, &fs::DirEntry) -> io::Result<bool>,
+) -> io::Result<Option<(Inside, PathBuf)>> {
+    if !top.symlink_metadata()?.is_dir() {
+        return Ok(None);
+    }
     // A folder bound from the same disk has the same number, so only the
     // system's list of mounts tells.
     if cfg!(target_os = "linux") {
         let mounts = fs::read_to_string("/proc/self/mountinfo")?;
         if mounts_below(&mounts, &real(top)) {
-            return Ok(Some(Inside::Mount));
+            return Ok(Some((Inside::Mount, top.to_owned())));
         }
     }
     let mut left = vec![top.to_owned()];
     while let Some(dir) = left.pop() {
         if !fsmode::same_volume(&dir, top)? {
-            return Ok(Some(Inside::Mount));
+            return Ok(Some((Inside::Mount, dir)));
         }
         for entry in fs::read_dir(&dir)? {
             let entry = entry?;
-            let (kind, name) = (entry.file_type()?, entry.file_name());
-            if kind.is_dir() {
-                // A repository's own folder keeps its worktrees in here,
-                // whatever it's called.
-                if name == "worktrees"
-                    && dir.join("HEAD").is_file()
-                    && fs::read_dir(entry.path())?.next().is_some()
-                {
-                    return Ok(Some(Inside::Worktree));
-                }
+            if is(&dir, &entry)? {
+                return Ok(Some((Inside::Worktree, dir)));
+            }
+            if entry.file_type()?.is_dir() {
                 left.push(entry.path());
-            } else if kind.is_file() && name == ".git" && dir != top {
-                let link = fs::read_to_string(entry.path()).unwrap_or_default();
-                if link.replace('\\', "/").contains("/worktrees/") {
-                    return Ok(Some(Inside::Worktree));
-                }
             }
         }
     }
@@ -395,6 +434,27 @@ async fn settle(db: &Db, removal: &Removal) {
     let _ = within(ours(&repo).run(lock)).await;
 }
 
+/// Forgets the deleted branches whose notes are too old, with the commits
+/// kept of them. One whose repository may be on a disk that's away waits.
+pub(super) async fn forget_branches(db: &Db) {
+    let rows = Rows(db.clone());
+    for one in rows.old_branches(Timestamp::now()) {
+        let repo = Path::new(&one.shown.repo);
+        if repo.is_dir() {
+            drop_refs(repo, &one.shown.id).await;
+        }
+        if reachable(repo) {
+            rows.not_removed(&one.shown.id);
+        }
+    }
+}
+
+/// Whether the repository at `repo` is there, or gone for good. One whose
+/// folder's own folder isn't there either may be on a disk that's away.
+fn reachable(repo: &Path) -> bool {
+    repo.is_dir() || repo.parent().is_some_and(Path::is_dir)
+}
+
 /// Forgets a hold that didn't come to pass. The worktree is where it was.
 async fn undo(db: &Db, repo: &Path, id: &str, folder: &Path) {
     drop_refs(repo, id).await;
@@ -403,47 +463,69 @@ async fn undo(db: &Db, repo: &Path, id: &str, folder: &Path) {
     let _ = fs::remove_dir(folder);
 }
 
-/// Gives each commit that only the worktree at `path` names, or the log of
-/// its branch, a ref that keeps it. This blocks.
-fn keep_commits(path: &Path, id: &str, branch: Option<&str>) -> Result<(), String> {
-    let git = Git::new(path, None, Instant::now() + WITHIN);
+/// Every commit that something of this worktree's own names: the log of its
+/// HEAD, and refs that only it has, such as `ORIG_HEAD`. Git is asked, since
+/// where it keeps them differs.
+pub(super) fn own_commits(git: &Git<'_>) -> Result<HashSet<String>, String> {
     let text = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned();
-    let mut named: HashSet<String> = HashSet::new();
-    let mut logs = vec!["HEAD".to_owned()];
-    logs.extend(branch.map(|branch| format!("refs/heads/{branch}")));
-    for log in logs {
-        let show = ["reflog", "show", "--format=%H", &log, "--"];
-        named.extend(
-            text(git.must(git.command(show), None)?)
-                .lines()
-                .map(str::to_owned),
-        );
-    }
-    // Such as ORIG_HEAD, and refs that only this worktree has. An older git
-    // doesn't list the first kind.
+    let mut named = logged(git, "HEAD")?;
+    // An older git doesn't list the first kind. Of the others only these are
+    // a worktree's own: a stash, for one, is the repository's.
     let format = "--format=%(objectname) %(refname)";
+    let own = ["refs/bisect/", "refs/worktree/", "refs/rewritten/"];
     let all = ["for-each-ref", "--include-root-refs", format];
-    let fewer = [
-        "for-each-ref",
-        format,
-        "refs/bisect",
-        "refs/worktree",
-        "refs/rewritten",
-    ];
+    let fewer = [&["for-each-ref", format][..], &own].concat();
     let refs = git.must(git.command(all), None);
     let refs = refs.or_else(|_| git.must(git.command(fewer), None))?;
-    let shared = ["refs/heads/", "refs/remotes/", "refs/tags/", KEPT_REFS];
     for line in text(refs).lines() {
         if let Some((commit, name)) = line.split_once(' ')
-            && !shared.iter().any(|start| name.starts_with(start))
+            && (!name.starts_with("refs/") || own.iter().any(|start| name.starts_with(start)))
         {
             named.insert(commit.to_owned());
         }
     }
+    Ok(named)
+}
+
+/// The commits in the log of the ref `name`, which may have none.
+pub(super) fn logged(git: &Git<'_>, name: &str) -> Result<HashSet<String>, String> {
+    let show = ["reflog", "show", "--format=%H", name, "--"];
+    let printed = git.must(git.command(show), None)?;
+    let printed = String::from_utf8_lossy(&printed);
+    Ok(printed.lines().map(str::to_owned).collect())
+}
+
+/// Gives each commit that only the worktree at `path` names, or the log of
+/// its branch, a ref that keeps it. This blocks.
+fn keep_commits(path: &Path, id: &str, branch: Option<&str>) -> Result<(), String> {
+    let git = Git::new(path, None, Instant::now() + WITHIN);
+    let mut named = own_commits(&git)?;
+    if let Some(branch) = branch {
+        named.extend(logged(&git, &format!("refs/heads/{branch}"))?);
+    }
+    keep(&git, id, &named)
+}
+
+/// Gives the commits that the log of `branch` names a ref, before the branch
+/// goes from the repository at `repo`, since its log goes with it.
+pub(super) async fn keep_log(repo: &Path, id: &str, branch: &str) -> Result<(), String> {
+    let (repo, id) = (repo.to_owned(), id.to_owned());
+    let name = format!("refs/heads/{branch}");
+    blocking(move || {
+        let git = Git::new(&repo, None, Instant::now() + WITHIN);
+        let named = logged(&git, &name)?;
+        keep(&git, &id, &named)
+    })
+    .await?
+}
+
+/// Gives those of the `named` commits that no branch or tag here leads to a
+/// ref under `id`. Remote branches don't count: a fetch drops one that went
+/// there.
+fn keep(git: &Git<'_>, id: &str, named: &HashSet<String>) -> Result<(), String> {
     if named.is_empty() {
         return Ok(());
     }
-    // Remote branches don't count: a fetch drops one that went there.
     let asked: String = named.iter().map(|commit| format!("{commit}\n")).collect();
     let list = [
         "rev-list",
@@ -453,7 +535,8 @@ fn keep_commits(path: &Path, id: &str, branch: Option<&str>) -> Result<(), Strin
         "--branches",
         "--tags",
     ];
-    let loose = text(git.must(git.command(list), Some(asked.into_bytes()))?);
+    let loose = git.must(git.command(list), Some(asked.into_bytes()))?;
+    let loose = String::from_utf8_lossy(&loose);
     let loose: Vec<&str> = (loose.lines())
         .filter(|commit| named.contains(*commit))
         .collect();
@@ -476,7 +559,7 @@ fn keep_commits(path: &Path, id: &str, branch: Option<&str>) -> Result<(), Strin
 }
 
 /// Lets go of the commits kept for `id`.
-async fn drop_refs(repo: &Path, id: &str) {
+pub(super) async fn drop_refs(repo: &Path, id: &str) {
     let (repo, under) = (repo.to_owned(), format!("{KEPT_REFS}/{id}/"));
     let dropped = blocking(move || {
         let git = Git::new(&repo, None, Instant::now() + WITHIN);

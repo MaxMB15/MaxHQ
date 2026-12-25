@@ -186,6 +186,9 @@ struct State {
     /// How many observers have yet to report everything they watch. None
     /// when no observer runs, and then no agent is known to be gone.
     first_passes: Option<usize>,
+    /// The folders of live sessions that aren't shown, or none when that
+    /// can't be told.
+    unshown: Option<Vec<PathBuf>>,
 }
 
 /// A terminal session that ended, as kept across restarts.
@@ -283,6 +286,7 @@ impl Hub {
                     names: HashMap::new(),
                     moves: None,
                     first_passes: None,
+                    unshown: Some(Vec::new()),
                 }),
                 deltas,
                 commands,
@@ -1123,6 +1127,18 @@ impl Hub {
     /// no observer runs.
     pub fn observers_reported(&self) -> bool {
         self.lock().first_passes == Some(0)
+    }
+
+    /// Says which folders live sessions work in that aren't shown as agents,
+    /// such as the ChatGPT app's when a setting hides them. None when that
+    /// can't be told of one of them.
+    pub fn set_unshown(&self, folders: Option<Vec<PathBuf>>) {
+        self.lock().unshown = folders;
+    }
+
+    /// The folders [`Hub::set_unshown`] said last.
+    pub fn unshown(&self) -> Option<Vec<PathBuf>> {
+        self.lock().unshown.clone()
     }
 
     /// Each lead agent's change of activity from now on. A second watcher

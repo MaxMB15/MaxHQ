@@ -67,7 +67,7 @@ export const sampleCleanUp = (now = Date.now()): CleanUpList => {
 				{ bytes: 9_100_000_000, build_bytes: 8_800_000_000 },
 				now
 			),
-			with_("export-csv", "suggested", [{ kind: "by_hand" }], {
+			with_("export-csv", "suggested", [{ kind: "not_ours" }], {
 				path: "/Users/robin/code/example-app-export",
 				bytes: 6_300_000_000,
 				build_bytes: 6_000_000_000,

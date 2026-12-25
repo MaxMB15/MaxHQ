@@ -134,6 +134,24 @@ struct IndexLine {
     thread_name: Option<String>,
 }
 
+/// Reads what was added to each rollout of `open` into `rollouts`, and
+/// forgets the closed ones.
+fn read_into(rollouts: &mut HashMap<PathBuf, Tracked>, open: &[Open], clock: SystemClock) {
+    let wanted: HashSet<&Path> = open.iter().map(|entry| entry.path.as_path()).collect();
+    rollouts.retain(|path, _| wanted.contains(path.as_path()));
+    for entry in open {
+        let tracked = rollouts.entry(entry.path.clone()).or_default();
+        let read = tracked.tail.read(&entry.path, |read| match read {
+            Tailed::Restart => tracked.rollout = Rollout::default(),
+            Tailed::Line(text) => tracked.rollout.read_line(text, &clock),
+        });
+        if let Err(error) = read {
+            tracing::debug!(path = %entry.path.display(), %error, "couldn't read a rollout");
+            rollouts.remove(&entry.path);
+        }
+    }
+}
+
 /// What the observer remembers between passes.
 struct Watcher {
     /// The `CODEX_HOME` folders `maxd` has accounts for.
@@ -144,6 +162,8 @@ struct Watcher {
     looks: Looks,
     /// The open rollouts, by path.
     rollouts: HashMap<PathBuf, Tracked>,
+    /// The open ones that aren't shown, read only for their folders.
+    unshown: HashMap<PathBuf, Tracked>,
     /// The thread names in each home that has an open rollout.
     titles: HashMap<PathBuf, Titles>,
     /// The agents the last pass reported, which this observer owns.
@@ -160,6 +180,7 @@ impl Watcher {
             own_pid: std::process::id(),
             looks: Looks::default(),
             rollouts: HashMap::new(),
+            unshown: HashMap::new(),
             titles: HashMap::new(),
             reported: HashSet::new(),
             clock: SystemClock,
@@ -204,10 +225,41 @@ impl Watcher {
 
     /// Reports the open rollouts this device's settings show.
     fn report_shown(&mut self, hub: &Hub, mut open: Vec<Open>, now: Timestamp) {
+        let all = open.clone();
         if !shows_chatgpt(hub) {
             self.hide_chatgpt(hub, &mut open);
         }
         self.report(hub, &open, now);
+        self.tell_unshown(hub, &all, &open);
+    }
+
+    /// Tells the hub which folders the open rollouts work in that no lead
+    /// agent stands for: the ones a setting hides, the ones you deleted, and
+    /// sub-agents, which can have a folder of their own. Someone works there
+    /// all the same.
+    fn tell_unshown(&mut self, hub: &Hub, all: &[Open], shown: &[Open]) {
+        let hidden: Vec<Open> = (all.iter())
+            .filter(|entry| !shown.contains(entry))
+            .cloned()
+            .collect();
+        read_into(&mut self.unshown, &hidden, self.clock);
+        let stands = |entry: &&Open| {
+            rollout::thread_id(&entry.path).is_some_and(|thread| {
+                let lead = names::agent(Vendor::Codex, &thread);
+                hub.get(&EntityKey::Agent(lead)).is_some()
+            })
+        };
+        let folder = |entry: &Open| {
+            let read = self.rollouts.get(&entry.path);
+            let said = read.or_else(|| self.unshown.get(&entry.path))?;
+            let named = said.rollout.meta.as_ref()?.cwd.clone();
+            named.or_else(|| entry.cwd.clone())
+        };
+        let folders = (all.iter())
+            .filter(|entry| !stands(entry))
+            .map(folder)
+            .collect();
+        hub.set_unshown(folders);
     }
 
     /// Leaves out the ChatGPT app's threads. The ones shown until now go at
@@ -243,21 +295,7 @@ impl Watcher {
     /// Reads what was added to each open rollout and forgets the closed
     /// ones.
     fn read_rollouts(&mut self, open: &[Open]) {
-        let wanted: HashSet<&Path> = open.iter().map(|entry| entry.path.as_path()).collect();
-        self.rollouts
-            .retain(|path, _| wanted.contains(path.as_path()));
-        let clock = self.clock;
-        for entry in open {
-            let tracked = self.rollouts.entry(entry.path.clone()).or_default();
-            let read = tracked.tail.read(&entry.path, |read| match read {
-                Tailed::Restart => tracked.rollout = Rollout::default(),
-                Tailed::Line(text) => tracked.rollout.read_line(text, &clock),
-            });
-            if let Err(error) = read {
-                tracing::debug!(path = %entry.path.display(), %error, "couldn't read a rollout");
-                self.rollouts.remove(&entry.path);
-            }
-        }
+        read_into(&mut self.rollouts, open, self.clock);
     }
 
     /// Reads the thread names in each home that has an open rollout.
@@ -886,12 +924,30 @@ mod tests {
         let app = ("Fix the login page".to_owned(), true);
         let terminal = ("Sort the orders by date".to_owned(), true);
         assert_eq!(look(&hub), [app.clone(), terminal.clone()], "on by default");
+        assert_eq!(hub.unshown(), Some(Vec::new()));
         show_chatgpt(&hub, false);
         // It didn't end, so it doesn't stay as a session that did.
         assert_eq!(look(&hub), std::slice::from_ref(&terminal));
         assert_eq!(look(&hub), std::slice::from_ref(&terminal));
+        // Someone works in its folder all the same.
+        assert_eq!(
+            hub.unshown(),
+            Some(vec![PathBuf::from("/Users/dev/src/api")])
+        );
         show_chatgpt(&hub, true);
         assert_eq!(look(&hub), [app, terminal]);
+        assert_eq!(hub.unshown(), Some(Vec::new()));
+    }
+
+    #[test]
+    fn a_session_that_doesnt_say_where_it_is_is_somewhere() {
+        let temp = TempHome::new("codex-nowhere");
+        let empty = write(&temp, include_str!("codex/fixtures/shared.jsonl"));
+        std::fs::write(&empty, "").unwrap();
+        let hub = hub();
+        let mut watcher = Watcher::new(vec![temp.home.clone()]);
+        watcher.report_shown(&hub, vec![served(&empty)], at("2026-10-24T14:01:00Z"));
+        assert_eq!(hub.unshown(), None);
     }
 
     #[test]

@@ -60,7 +60,7 @@ describe("a device's clean-up list", () => {
 	it("says why a worktree stands where it does", () => {
 		const suggested = worktreesIn(sampleCleanUp(NOW), "suggested");
 		expect(suggested.map(worktreeLines)).toEqual([
-			["Merged into origin/main", "Not in a folder that agents make worktrees in"],
+			["Merged into origin/main", "MaxHQ didn't make it, so it waits for you"],
 			["Merged into origin/main", "Only here: .env.local"],
 		]);
 		// Its commits are safe elsewhere, but nothing merged them.
@@ -123,8 +123,8 @@ describe("a device's clean-up list", () => {
 		const question = confirmQuestion(sampleCleanUp(NOW), filledCleanUp({ hold_days: 30 }));
 		expect(question.detail).toContain("2 worktrees, about 27.5 GB under Finished go now.");
 		expect(question.detail).toContain("nothing used it for 3 days");
-		expect(question.detail).toContain("only their build folders are cleared");
-		expect(question.detail).toContain("MaxHQ keeps each worktree that went for 30 days");
+		expect(question.detail).toContain("MaxHQ keeps each one that went for 30 days");
+		expect(question.detail).toContain("MaxHQ didn't make always wait for you");
 	});
 
 	it("says what a device still holds, for how long, and that deleting it is final", () => {
@@ -154,6 +154,7 @@ describe("a device's clean-up list", () => {
 		expect(text({ stuck })).toBe(
 			`Removed 3 d ago, 2 GB. Not all of it could be deleted: ${stuck}`
 		);
+		expect(text({ turned_up: ["notes/idea.md"] })).toContain("last looked: notes/idea.md");
 		expect(text({ held: false, path: null })).toBe("Removed 3 d ago, 2 GB");
 
 		const branch = gone({ id: "two", held: false, path: null });

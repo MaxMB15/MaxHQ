@@ -96,7 +96,7 @@ mod tests;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -494,6 +494,25 @@ pub struct Kept {
     pub answers: usize,
 }
 
+impl crate::clean_up::Folders for Sessions {
+    fn take(&self, path: &Path) -> clock::BoxFuture<Result<(), String>> {
+        let (answer, taken) = oneshot::channel();
+        let path = path.to_owned();
+        let sent = self.tx.send(Input::TakeFolder { path, answer }).is_ok();
+        Box::pin(async move {
+            let stopping = || "MaxHQ is stopping.".to_owned();
+            if !sent {
+                return Err(stopping());
+            }
+            taken.await.unwrap_or_else(|_| Err(stopping()))
+        })
+    }
+
+    fn give(&self, path: &Path) {
+        let _ = self.tx.send(Input::GiveFolder(path.to_owned()));
+    }
+}
+
 impl Sessions {
     /// Hands the manager's scheduled tasks `later`, made with where its
     /// answer goes, and waits for the answer.
@@ -618,6 +637,12 @@ impl Drop for Client {
 
 /// What reaches the manager's loop.
 enum Input {
+    /// A clean-up reserves a worktree, or gives it back.
+    TakeFolder {
+        path: PathBuf,
+        answer: oneshot::Sender<Result<(), String>>,
+    },
+    GiveFolder(PathBuf),
     /// A picture's preview was made off the loop, or couldn't be.
     Preview {
         agent: AgentId,
@@ -641,7 +666,10 @@ enum Input {
     },
     /// Repositories turned up next to your projects, and a turn of `agent`
     /// just ended.
-    NewRepos { agent: AgentId, fresh: Vec<PathBuf> },
+    NewRepos {
+        agent: AgentId,
+        fresh: Vec<PathBuf>,
+    },
     /// A connection the server let open a terminal asked for one.
     TerminalOpen {
         conn: u64,
@@ -651,9 +679,13 @@ enum Input {
     /// The terminals said something about one they opened or a `!` run.
     Terminal(crate::terminals::RunNote),
     /// A connection ended.
-    Gone { conn: u64 },
+    Gone {
+        conn: u64,
+    },
     /// A client that fell behind read half its line.
-    Drained { conn: u64 },
+    Drained {
+        conn: u64,
+    },
     /// A holder connection read an event, or ended when `event` is none.
     Held {
         session: SessionId,
@@ -661,10 +693,14 @@ enum Input {
         event: Option<Event>,
     },
     /// A holder can't be reached, so its CLI counts as ended.
-    Lost { session: SessionId },
+    Lost {
+        session: SessionId,
+    },
     /// A holder said its CLI ended, or was asked to stop it, a while ago.
     /// It counts as lost if the exit still hasn't come.
-    ExitDue { session: SessionId },
+    ExitDue {
+        session: SessionId,
+    },
     /// The manager made sure a holder it lost has ended, as far as it
     /// could. `exit` is how its CLI counts as having ended.
     Ended {
@@ -751,7 +787,10 @@ enum Input {
     },
     /// A call to one of MaxHQ's tools finished, for the driver of
     /// `session`.
-    ToolDone { session: SessionId, done: ToolDone },
+    ToolDone {
+        session: SessionId,
+        done: ToolDone,
+    },
     /// A job finished, for the driver of `session`. `done` is none when it
     /// failed.
     JobDone {
@@ -792,7 +831,10 @@ enum Input {
     /// Which CLI versions are installed here changed.
     ClisInstalled,
     /// You rolled a CLI back from this version.
-    SkipCli { tool: Tool, version: String },
+    SkipCli {
+        tool: Tool,
+        version: String,
+    },
     /// You signed in to this account again, so its idle CLIs stop.
     SignedIn(AccountId),
     /// A local model account's server changed what it shows its agents.
@@ -819,7 +861,9 @@ enum Input {
     /// Something came back for the files saved around turns.
     Saves(Box<saves::Later>),
     /// `maxd` is stopping.
-    Shutdown { done: oneshot::Sender<()> },
+    Shutdown {
+        done: oneshot::Sender<()>,
+    },
     /// Another device said which agents here its enabled tasks reach.
     TaskTargets {
         from: DeviceId,
@@ -837,7 +881,9 @@ enum Input {
     },
     /// A test asks what the manager keeps.
     #[cfg(test)]
-    Kept { done: oneshot::Sender<Kept> },
+    Kept {
+        done: oneshot::Sender<Kept>,
+    },
 }
 
 /// The manager's state, owned by its task.
@@ -1491,6 +1537,14 @@ impl Manager {
             Input::HandedOn(done) => self.handed_on(*done),
             Input::Place(change) => self.place_change(change),
             Input::Worktree(later) => self.worktree_later(*later),
+            Input::TakeFolder { path, answer } => {
+                let taken = self.take_folder(&path);
+                // One that nobody waits for any more isn't kept.
+                if answer.send(taken.clone()).is_err() && taken.is_ok() {
+                    self.give_folder(&path);
+                }
+            }
+            Input::GiveFolder(path) => self.give_folder(&path),
             Input::Saves(later) => self.saves_later(*later),
             Input::Prepared { key, start, result } => {
                 if let Some(outcome) = self.prepared(key, *start, result) {

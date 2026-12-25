@@ -77,7 +77,9 @@ export const groupWords = (
 				title: t("Finished"),
 				hint: itself
 					? t("These go by themselves. Their branches stay.")
-					: t("Merged, with nothing in them that would be lost. Their branches stay."),
+					: t(
+							"MaxHQ made these and can make them again, and nothing in them would be lost. Their branches stay."
+						),
 			};
 		case "suggested":
 			return {
@@ -177,8 +179,12 @@ export const reasonText = (reason: CleanUpReason): string => {
 			return t("Locked by an agent that's gone");
 		case "no_remote":
 			return t("No remote has its main branch, so its commits are only on this device");
-		case "by_hand":
-			return t("Not in a folder that agents make worktrees in");
+		case "not_ours":
+			return t("MaxHQ didn't make it, so it waits for you");
+		case "settled":
+			return t("The settled agent {{title}} can't go on without it", {
+				title: reason.title,
+			});
 	}
 };
 
@@ -321,7 +327,7 @@ export const confirmCall = (list: CleanUpList): CleanUpCall | null =>
 export const confirmQuestion = (list: CleanUpList, shown: CleanUp) => ({
 	title: t("Let finished worktrees go by themselves?"),
 	detail: t(
-		"{{worktrees}} under Finished go now. From then on, a worktree goes once its work is merged, nothing in it would be lost and nothing used it for {{days}}. The others that are finished wait for you, and only their build folders are cleared. MaxHQ keeps each worktree that went for {{kept}}, so you can bring it back.",
+		"{{worktrees}} under Finished go now. From then on, a worktree that MaxHQ made goes once its work is merged, nothing in it would be lost and nothing used it for {{days}}. MaxHQ keeps each one that went for {{kept}}, so you can bring it back. Where there's something to look at, only its build folders are cleared. Worktrees that MaxHQ didn't make always wait for you.",
 		{
 			worktrees: sumText(worktreesIn(list, "certain").filter(removable)),
 			days: plural(shown.after_days, "day"),
@@ -343,6 +349,11 @@ export const removedText = (one: CleanedUp, shown: CleanUp, now: Timestamp): str
 		return t("{{gone}}. Not all of it could be deleted: {{reason}}", {
 			gone,
 			reason: one.stuck,
+		});
+	if (one.turned_up?.length)
+		return t("{{gone}}. New in it since MaxHQ last looked: {{names}}", {
+			gone,
+			names: listInWords(one.turned_up),
 		});
 	if (one.taken) return t("{{gone}}. Something else is in its place now.", { gone });
 	// Turned off, a device deletes nothing by itself.
