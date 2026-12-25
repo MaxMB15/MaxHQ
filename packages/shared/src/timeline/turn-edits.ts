@@ -6,15 +6,16 @@
 // removed. It comes from the timeline's own file changes, so a file a
 // command wrote isn't in it.
 //
-// The rows are sorted into turns once for each list of rows, and a turn's
-// files are worked out once for each set of edits. Text streaming in
-// replaces neither, so the line costs a lookup then.
+// The rows are sorted into turns once for each list of rows (turns.ts), and
+// a turn's files are worked out once for each set of edits. Text streaming
+// in replaces neither, so the line costs a lookup then.
 
 import { formatNumber, t } from "../i18n";
 import type { FileEdit, ItemId, TimelineItem } from "../bindings";
 import { perSource } from "../lib/per-source";
 import type { TimelineState } from "./apply";
 import { changeTotals } from "./diff";
+import { type Turn, turnsOf } from "./turns";
 
 /** One file a turn edited. */
 export type TurnFile = {
@@ -40,88 +41,21 @@ export type TurnEdits = {
 
 type FileChange = Extract<TimelineItem, { kind: "file_change" }>;
 
-/** The rows of one turn, as far as the line at its end needs them. */
-type Turn = {
-	readonly key: string;
-	readonly changes: ItemId[];
-	/** Whether its first row is the message that started it. */
-	readonly whole: boolean;
-	/** The row that says how long it took, where the line goes. */
-	summary: ItemId | null;
-	/** Its last row, where the line goes when nothing sums the turn up. */
-	last: ItemId;
-	/** Whether it counts as the running turn once, so a later one ends it. */
-	begun: boolean;
-	ended: boolean;
-};
+/** Where each turn with file changes has its line, and the rows with the changes. */
+type Lines = ReadonlyMap<ItemId, { readonly turn: Turn; readonly changes: readonly ItemId[] }>;
 
-/** The turns with file changes, by the row their line goes at. */
-type Turns = {
-	readonly at: ReadonlyMap<ItemId, Turn>;
-	/** The turn of the first row, whose start may not have loaded. */
-	readonly first: Turn | null;
-};
-
-// An agent message that ended up empty draws nothing, so no line goes there.
-const isBlank = (item: TimelineItem) =>
-	item.kind === "assistant_message" && item.text === "" && !item.streaming;
-
-const sortTurns = ({ rows, items }: Pick<TimelineState, "rows" | "items">): Turns => {
-	const turns = new Map<string, Turn>();
-	const all: Turn[] = [];
-	// Items without a turn, such as all of a sub-agent's, go by the message
-	// or the summary they come after.
-	let stretch = 0;
-	let running: Turn | null = null;
-	for (const id of rows) {
-		const item = items.get(id);
-		if (!item) continue;
-		const starts = item.kind === "user_message";
-		if (item.turn === null && starts) stretch++;
-		const name = item.turn ?? `:${stretch}`;
-		let turn = turns.get(name);
-		if (!turn) {
-			// A message steered into the running turn gets a turn of its own
-			// from some CLIs, but the turn goes on.
-			if (starts && item.delivery === "steer" && running && !running.ended) turn = running;
-			else {
-				turn = {
-					key: item.turn ?? id,
-					changes: [],
-					whole: starts && item.delivery !== "steer",
-					summary: null,
-					last: id,
-					begun: false,
-					ended: false,
-				};
-				all.push(turn);
-			}
-			turns.set(name, turn);
-		}
-		// A notice or a command you ran has no turn either, and ends none.
-		if (!turn.begun && (item.turn !== null || starts || item.kind === "file_change")) {
-			turn.begun = true;
-			if (running) running.ended = true;
-			running = turn;
-		}
-		if (!isBlank(item)) turn.last = id;
-		if (item.kind === "file_change") turn.changes.push(id);
-		// One under another item ends only what's nested there.
-		if (item.parent !== null) continue;
-		if (item.kind === "interrupted") turn.ended = true;
-		if (item.kind === "turn_summary") {
-			turn.summary = id;
-			turn.ended = true;
-			if (item.turn === null) stretch++;
-		}
+// A turn's line goes at the row that sums it up, or its last one without that.
+const linesOf = (state: TimelineState): Lines => {
+	const at = new Map<ItemId, { turn: Turn; changes: ItemId[] }>();
+	for (const turn of turnsOf(state)) {
+		const changes = turn.rows.filter((id) => state.items.get(id)?.kind === "file_change");
+		if (changes.length > 0) at.set(turn.summary ?? turn.last, { turn, changes });
 	}
-	const at = new Map<ItemId, Turn>();
-	for (const turn of all) if (turn.changes.length > 0) at.set(turn.summary ?? turn.last, turn);
-	return { at, first: all[0] ?? null };
+	return at;
 };
 
 // A list of rows is replaced only when an item comes or goes.
-const turnsOf = perSource(sortTurns, ({ rows }) => rows);
+const linesIn = perSource(linesOf, ({ rows }) => rows);
 
 // What two edits to a file come to. A file the turn made stays new however
 // often it's edited after, and one it wrote again or made again after
@@ -170,18 +104,18 @@ const made = new WeakMap<FileChange, Made>();
  * turned down don't count. It returns the same object until that changes.
  */
 export const turnEditsAt = (state: TimelineState, id: ItemId): TurnEdits | null => {
-	const turns = turnsOf(state);
-	const turn = turns.at.get(id);
-	if (!turn) return null;
+	const line = linesIn(state).get(id);
+	if (!line) return null;
+	const { turn } = line;
 	const changes: FileChange[] = [];
-	for (const at of turn.changes) {
+	for (const at of line.changes) {
 		const item = state.items.get(at);
 		if (item?.kind === "file_change" && item.status === "completed") changes.push(item);
 	}
 	const [first] = changes;
 	if (!first) return null;
 	const { key, ended } = turn;
-	const partial = state.hasOlder && turn === turns.first && !turn.whole;
+	const partial = state.hasOlder && turn === turnsOf(state)[0] && !turn.whole;
 	const was = made.get(first);
 	const same =
 		was?.changes.length === changes.length &&

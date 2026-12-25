@@ -9,13 +9,14 @@
 // click. A file you placed in your message's text
 // carries the number its pill shows, and an agent's excerpt goes to the
 // agent without showing as a file. An update the agent posts while it
-// keeps working shows as a card with a primary edge.
+// keeps working shows as a card with a primary edge. Each is an article
+// under a heading only a screen reader hears, which says who wrote it.
 
 import { File, FileText, Folder, Image, PencilLine, Split } from "lucide-react";
-import { useMemo, useRef } from "react";
+import { type ComponentProps, useId, useMemo, useRef } from "react";
 import { useStore } from "zustand";
 
-import type { AttachmentId, AttachmentRef, TurnId } from "@maxhq/shared/bindings";
+import type { AttachmentId, AttachmentRef, Timestamp, TurnId } from "@maxhq/shared/bindings";
 import { sentMessage } from "@maxhq/shared/pills/sent";
 import { forkAgent } from "@/app/fork-agent";
 import { useServices, useView } from "@/app/services";
@@ -28,7 +29,7 @@ import { formatClock } from "@maxhq/shared/status/format";
 import { type VisualOrigin, VisualOriginContext } from "@maxhq/shared/visuals/origin";
 import { visualVersions } from "@maxhq/shared/visuals/versions";
 
-import { useRow } from "@maxhq/shared/agent-view/context";
+import { rowName, useRow } from "@maxhq/shared/agent-view/context";
 import {
 	FORK_WORDS,
 	forkableTurns,
@@ -40,7 +41,12 @@ import { startedTurn } from "@maxhq/shared/timeline/rewind-turn";
 import { askRewind } from "../rewind-dialog";
 import { DownloadButton } from "../download";
 import { useFileDrag } from "../file-drag";
-import { attachmentMeta, formatBytes, sentFilesLine } from "@maxhq/shared/agent-view/format";
+import {
+	attachmentMeta,
+	formatBytes,
+	saidBy,
+	sentFilesLine,
+} from "@maxhq/shared/agent-view/format";
 import { Markdown } from "../markdown";
 import { CommandsFor } from "../inline-command";
 import { PictureSet } from "../picture-set";
@@ -50,6 +56,35 @@ import { useRuns } from "../run-menu";
 import { SentText } from "./sent-text";
 import type { ItemOf } from "./types";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
+
+/**
+ * A message, by you or by the agent, named by who wrote it and when. The
+ * name is a heading, so a screen reader can go from message to message, a
+ * level over the headings in a reply. It can't be selected, so a copy and a
+ * quote leave it out.
+ */
+const Said = ({
+	by,
+	at,
+	className,
+	children,
+	...rest
+}: {
+	by: "you" | "agent";
+	at: Timestamp | null;
+} & ComponentProps<"article">) => {
+	useI18n();
+	const row = useRow();
+	const id = useId();
+	return (
+		<article aria-labelledby={id} className={cn("relative", className)} {...rest}>
+			<h2 id={id} className="sr-only select-none">
+				{saidBy(by === "you" ? null : rowName(row), at)}
+			</h2>
+			{children}
+		</article>
+	);
+};
 
 const FILE_ICON = { pdf: FileText, file: File, folder: Folder, image: Image } as const;
 
@@ -201,7 +236,7 @@ export const UserMessage = ({ item }: { item: ItemOf<"user_message"> }) => {
 	const goes = useView((s) => canRewind(s.view, agent));
 	const turn = goes ? startedTurn(item) : null;
 	return (
-		<div className="group/said flex flex-col items-end gap-1">
+		<Said by="you" at={at} className="group/said flex flex-col items-end gap-1">
 			<div className="flex max-w-[78%] min-w-0 flex-col gap-[9px] rounded-xl border border-track bg-secondary px-3 py-2.5">
 				<Attachments files={sent.shown} numbers={sent.numbers} />
 				{item.text ? (
@@ -229,7 +264,7 @@ export const UserMessage = ({ item }: { item: ItemOf<"user_message"> }) => {
 					</span>
 				) : null}
 			</div>
-		</div>
+		</Said>
 	);
 };
 
@@ -239,7 +274,7 @@ export const AgentAttachments = ({ item }: { item: ItemOf<"agent_attachments"> }
 	const at = item.completed_at ?? item.started_at;
 	const sent = sentFilesLine(item.attachments.length);
 	return (
-		<div className="flex flex-col items-start gap-1">
+		<Said by="agent" at={at} className="flex flex-col items-start gap-1">
 			<div className="flex max-w-[78%] min-w-0 flex-col gap-[9px] rounded-xl border border-track bg-card px-3 py-2.5">
 				<Attachments files={item.attachments} />
 				{item.text ? <Markdown text={item.text} className="gap-2" /> : null}
@@ -247,7 +282,7 @@ export const AgentAttachments = ({ item }: { item: ItemOf<"agent_attachments"> }
 			<span className="pl-1 text-[11px] text-muted-foreground tabular-nums">
 				{at !== null ? `${sent}, ${formatClock(at)}` : sent}
 			</span>
-		</div>
+		</Said>
 	);
 };
 
@@ -257,7 +292,9 @@ export const AgentUpdate = ({ item }: { item: ItemOf<"agent_update"> }) => {
 	const at = item.completed_at ?? item.started_at;
 	const files = item.attachments ?? [];
 	return (
-		<div
+		<Said
+			by="agent"
+			at={at}
 			data-update
 			className="flex max-w-[78%] min-w-0 flex-col gap-1.5 rounded-lg border border-border border-l-[3px] border-l-primary bg-card px-3 py-2.5"
 		>
@@ -274,7 +311,7 @@ export const AgentUpdate = ({ item }: { item: ItemOf<"agent_update"> }) => {
 			</div>
 			{item.message ? <Markdown text={item.message} className="gap-2" /> : null}
 			{files.length > 0 ? <Attachments files={files} /> : null}
-		</div>
+		</Said>
 	);
 };
 
@@ -360,7 +397,7 @@ export const AssistantMessage = ({ item }: { item: ItemOf<"assistant_message"> }
 	const forkable = useView((s) => forkableTurns(s.view, agent));
 	const turn = useForkTurn(timeline, item.id, forkable);
 	const runs = useRuns(origin?.agent.id ?? null);
-	const reply = useRef<HTMLDivElement>(null);
+	const reply = useRef<HTMLElement>(null);
 	const write = (text: string) =>
 		writeReply(text, reply.current?.querySelector('[data-find="markdown"]'));
 	// A reply with no words in a turn that showed a visual says nothing, so
@@ -381,7 +418,13 @@ export const AssistantMessage = ({ item }: { item: ItemOf<"assistant_message"> }
 	}
 	// The reply keeps its place in the tree when it finishes, so it doesn't draw again.
 	return (
-		<div ref={reply} className="group/said flex flex-col gap-1">
+		<Said
+			ref={reply}
+			by="agent"
+			at={item.completed_at ?? item.started_at}
+			aria-busy={item.streaming || undefined}
+			className="group/said flex flex-col gap-1"
+		>
 			<VisualOriginContext value={origin}>
 				<CommandsFor value={origin && runs && !item.streaming ? origin.agent.id : null}>
 					<Markdown
@@ -403,6 +446,6 @@ export const AssistantMessage = ({ item }: { item: ItemOf<"assistant_message"> }
 				</div>
 			) : null}
 			{turn !== null ? <ForkRefusal turn={turn} /> : null}
-		</div>
+		</Said>
 	);
 };

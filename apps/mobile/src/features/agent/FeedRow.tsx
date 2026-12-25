@@ -167,7 +167,21 @@ const Body = ({ item }: { item: TimelineItem }): ReactElement => {
 
 /** One item of the feed around it, by ID, marked when `goal` names it. */
 export const FeedItem = memo(
-	({ id, gap, goal }: { id: string; gap: number; goal?: StoreApi<FeedGoal> }) => {
+	({
+		id,
+		gap,
+		goal,
+		told,
+		end = id,
+	}: {
+		id: string;
+		gap: number;
+		goal?: StoreApi<FeedGoal>;
+		/** Whether a fold already says how long the turn this sums up took. */
+		told?: boolean;
+		/** The turn's last row, when that folded and this is the last one left. */
+		end?: string;
+	}) => {
 		useI18n();
 		const { store } = useFeed();
 		const item = useStore(store, (s) => s.items.get(id));
@@ -176,17 +190,23 @@ export const FeedItem = memo(
 		if (item.kind === "assistant_message" && item.text === "" && !item.streaming) return null;
 		// The agent asking for an action shows as the action's card.
 		if (isActionCall(item)) return null;
+		const body =
+			item.kind === "turn_summary" ? (
+				<TurnSummaryRow item={item} told={told} />
+			) : (
+				<Body item={item} />
+			);
 		return (
 			// The space sits outside the find mark, which reaches past the row.
 			<View style={{ marginTop: gap }}>
 				{goal ? (
 					<FoundRow goal={goal} id={id}>
-						<Body item={item} />
+						{body}
 					</FoundRow>
 				) : (
-					<Body item={item} />
+					body
 				)}
-				{item.kind === "turn_summary" ? null : <TurnEnd id={id} />}
+				{item.kind === "turn_summary" ? null : <TurnEnd id={end} />}
 			</View>
 		);
 	}

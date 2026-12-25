@@ -19,6 +19,7 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 
 import {
 	type AgentId,
+	type AttentionKind,
 	type DeviceId,
 	type DeviceRestart,
 	INBOX_CLEAR_SINCE,
@@ -136,6 +137,12 @@ const noticeText = (notice: Notice): string => {
 	}
 };
 
+/** The kind of notice a prompt logs, by what it asks. */
+export const promptNotice = (kind: AttentionKind | undefined): NoticeKind =>
+	kind === "permission" || kind === "question" || kind === "error" || kind === "action"
+		? kind
+		: "input";
+
 /**
  * The kind of notice the device logged when the agent began to count, or
  * null when it logged none, as for a CLI that exited.
@@ -147,10 +154,7 @@ const noticeKindOf = (view: ViewState, item: BadgeItem): NoticeKind | null => {
 	if (agent.activity.state === "error") return null;
 	// One at work counts for an action it asked of you.
 	if (agent.activity.state !== "needs_input" && item.toDo.length > 0) return "action";
-	const kind = attentionOf(view, agent)?.kind;
-	return kind === "permission" || kind === "question" || kind === "error" || kind === "action"
-		? kind
-		: "input";
+	return promptNotice(attentionOf(view, agent)?.kind);
 };
 
 /** What a Now row says it wants, in the words its activity card uses. */

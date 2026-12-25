@@ -83,6 +83,13 @@ export const windowState = (): WindowState => ({
 	visible: windowVisible(),
 });
 
+/** What this window's panes show now. They stay mounted under the devices view, but you can't see them. */
+export const shownNow = (services: Services): Shown =>
+	shownIn(
+		services.ui.getState().mode === "projects" ? panesOf(services).api() : null,
+		windowState()
+	);
+
 const onVisibility = (notify: () => void) => {
 	document.addEventListener("visibilitychange", notify);
 	return () => document.removeEventListener("visibilitychange", notify);
@@ -122,14 +129,10 @@ export const watchShown = (services: Services): (() => void) => {
 	let queued = false;
 	let sent: string | null = null;
 
-	// The panes stay mounted under the devices view, but you can't see them.
-	const current = (): Shown =>
-		shownIn(ui.getState().mode === "projects" ? panes.api() : null, windowState());
-
 	const report = () => {
 		queued = false;
 		if (stopped) return;
-		const shown = current();
+		const shown = shownNow(services);
 		markSeenIfLooking(services, shown.focused);
 		const key = JSON.stringify(shown);
 		if (key === sent) return;
@@ -155,7 +158,7 @@ export const watchShown = (services: Services): (() => void) => {
 	const stopUi = ui.subscribe((state, prev) => {
 		if (state.mode !== prev.mode) changed();
 	});
-	const stopView = view.subscribe(() => markSeenIfLooking(services, current().focused));
+	const stopView = view.subscribe(() => markSeenIfLooking(services, shownNow(services).focused));
 	window.addEventListener("focus", changed);
 	window.addEventListener("blur", changed);
 	document.addEventListener("visibilitychange", changed);

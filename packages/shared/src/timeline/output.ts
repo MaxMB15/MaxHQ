@@ -8,7 +8,7 @@
 
 import { t } from "../i18n";
 
-import type { AttentionId, FileEdit, TimelineItem } from "../bindings";
+import type { AttentionId, FileEdit, ItemId, TimelineItem } from "../bindings";
 import { artifactLine } from "../agent-view/artifact-line";
 import { artifactWords } from "../agent-view/tool-line";
 import {
@@ -18,12 +18,14 @@ import {
 	newSessionLine,
 	rewindLine,
 	openedLine,
+	type RowKind,
 	sentFilesLine,
 	toolTarget,
 	visualLine,
 } from "../agent-view/format";
 import { sentPieces, sentText } from "../pills/sent";
 import type { TimelineState } from "./apply";
+import type { Fold, FoldedRows } from "./folds";
 
 /** Who a line is from. */
 export type OutputSpeaker = "you" | "agent" | "tool" | "note";
@@ -63,8 +65,8 @@ const sentLine = (item: Extract<TimelineItem, { kind: "user_message" }>): string
 	return sentText(sentPieces(item), (id) => files.get(id));
 };
 
-// The line an item reads as, or null for one that shows nothing here.
-const lineOf = (item: TimelineItem): Omit<OutputLine, "id"> | null => {
+/** The line an item reads as, or null for one that shows nothing here. */
+export const outputLine = (item: TimelineItem): Omit<OutputLine, "id"> | null => {
 	const artifact = artifactLine(item);
 	if (artifact) {
 		const link = artifact.url && artifact.url !== artifact.target ? ` ${artifact.url}` : "";
@@ -131,7 +133,7 @@ export const recentOutput = (state: TimelineState, count = 40): OutputLine[] => 
 		const id = state.rows[i]!;
 		const item = state.items.get(id);
 		if (!item || item.parent !== null) continue;
-		const line = lineOf(item);
+		const line = outputLine(item);
 		if (line) lines.push({ id, ...line });
 	}
 	return lines.reverse();
@@ -147,21 +149,37 @@ export const isCard = (item: TimelineItem): item is FeedCard =>
 /** One row of the feed. */
 export type FeedRow = {
 	readonly id: string;
-	readonly kind: TimelineItem["kind"];
+	readonly kind: RowKind;
 	/** The space above it, in pixels. */
 	readonly gap: number;
 	/** The prompt it asks, for a card or an action's card. */
 	readonly attention: AttentionId | null;
+	/** What a finished turn's steps folded into, for the row that says so. */
+	readonly fold?: Fold;
+	/** Whether a fold already says how long the turn this row sums up took. */
+	readonly told?: boolean;
+	/** The turn's last row, when that folded and this is the last one left. */
+	readonly end?: ItemId;
 };
 
-/** The feed, oldest first, so the newest row sits at the bottom. With `keep`, only the items it keeps. */
+/**
+ * The feed, oldest first, so the newest row sits at the bottom. With `keep`,
+ * only the items it keeps, and with `folded`, the rows that leaves.
+ */
 export const feedRows = (
-	state: TimelineState,
-	keep?: (item: TimelineItem) => boolean
+	state: Pick<TimelineState, "rows" | "items">,
+	keep?: (item: TimelineItem) => boolean,
+	folded?: FoldedRows
 ): FeedRow[] => {
 	const rows: FeedRow[] = [];
-	let before: TimelineItem["kind"] | null = null;
-	for (const id of state.rows) {
+	let before: RowKind | null = null;
+	for (const id of folded?.rows ?? state.rows) {
+		const fold = folded?.folds.get(id);
+		if (fold) {
+			rows.push({ id, kind: "fold", gap: gapAbove("fold", before), attention: null, fold });
+			before = "fold";
+			continue;
+		}
 		const item = state.items.get(id);
 		if (!item || (keep && !keep(item))) continue;
 		rows.push({
@@ -169,6 +187,8 @@ export const feedRows = (
 			kind: item.kind,
 			gap: gapAbove(item.kind, before),
 			attention: isCard(item) || item.kind === "action" ? item.attention : null,
+			told: folded?.told.has(id),
+			end: folded?.ends.get(id),
 		});
 		before = item.kind;
 	}

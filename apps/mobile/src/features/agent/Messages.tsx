@@ -34,13 +34,25 @@ import {
 	useForkState,
 	useForkTurn,
 } from "@maxhq/shared/agent-view/fork";
-import { attachmentMeta, formatBytes, sentFilesLine } from "@maxhq/shared/agent-view/format";
+import {
+	attachmentMeta,
+	formatBytes,
+	saidBy,
+	sentFilesLine,
+} from "@maxhq/shared/agent-view/format";
 import { canRewind } from "@maxhq/shared/agent-view/rewind";
-import type { AttachmentId, AttachmentRef, TimelineItem, TurnId } from "@maxhq/shared/bindings";
+import type {
+	AttachmentId,
+	AttachmentRef,
+	TimelineItem,
+	Timestamp,
+	TurnId,
+} from "@maxhq/shared/bindings";
 import { copyLabel, useCopyWith } from "@maxhq/shared/lib/copy";
 import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
 import { makeQuote } from "@maxhq/shared/pills/quote";
 import { sentMessage } from "@maxhq/shared/pills/sent";
+import { agentKindName, kindName } from "@maxhq/shared/status/agent-kind";
 import { formatClock } from "@maxhq/shared/status/format";
 import { startedTurn } from "@maxhq/shared/timeline/rewind-turn";
 import { VisualOriginContext } from "@maxhq/shared/visuals/origin";
@@ -68,6 +80,27 @@ import { messageSheet, replySheet } from "./reply-sheet";
 import { blockedNow } from "./rewind";
 
 type ItemOf<K extends TimelineItem["kind"]> = Extract<TimelineItem, { kind: K }>;
+
+/**
+ * Who wrote a message and when, for a screen reader to hear and to go from
+ * message to message by. Nothing shows.
+ */
+const SaidBy = ({ by, at }: { by: "you" | "agent"; at: Timestamp | null }) => {
+	useI18n();
+	const { agent, vendor } = useFeed();
+	const name = useView(({ view: { tables } }) => {
+		const found = tables.agent.get(agent);
+		return found ? agentKindName(found, tables.account, tables.model_server) : kindName(vendor);
+	});
+	return (
+		<View
+			accessible
+			accessibilityRole="header"
+			accessibilityLabel={saidBy(by === "you" ? null : name, at)}
+			style={styles.saidBy}
+		/>
+	);
+};
 
 const FILE_ICON = { pdf: FileText, file: File, folder: Folder, image: ImageIcon } as const;
 
@@ -211,6 +244,7 @@ export const UserMessage = ({ item }: { item: ItemOf<"user_message"> }) => {
 	);
 	return (
 		<View style={styles.mine}>
+			<SaidBy by="you" at={at} />
 			<View style={[styles.bubble, styles.bubbleMine]}>
 				<Attachments files={sent.shown} numbers={sent.numbers} />
 				{text ? <MarkdownText text={text} mine onPill={onPill} /> : null}
@@ -235,6 +269,7 @@ export const AgentAttachments = ({ item }: { item: ItemOf<"agent_attachments"> }
 	const sent = sentFilesLine(item.attachments.length);
 	return (
 		<View style={styles.theirs}>
+			<SaidBy by="agent" at={at} />
 			<View style={[styles.bubble, styles.bubbleTheirs]}>
 				<Attachments files={item.attachments} />
 				{item.text ? <MarkdownText text={item.text} /> : null}
@@ -253,6 +288,7 @@ export const AgentUpdate = ({ item }: { item: ItemOf<"agent_update"> }) => {
 	const files = item.attachments ?? [];
 	return (
 		<View style={styles.update} testID="agent-update">
+			<SaidBy by="agent" at={at} />
 			<View style={styles.updateTop}>
 				<ActivityDot look="update" decorative surface={color.card} />
 				<Text style={styles.updateLabel}>{t("Update", { context: "post" })}</Text>
@@ -360,6 +396,7 @@ export const AssistantMessage = ({ item }: { item: ItemOf<"assistant_message"> }
 	if (item.text === "" && item.streaming) return <Writing />;
 	return (
 		<View style={styles.reply}>
+			<SaidBy by="agent" at={item.completed_at ?? item.started_at} />
 			<VisualOriginContext value={origin}>
 				<MarkdownText
 					text={item.streaming ? withCaret(item.text) : item.text}
@@ -381,6 +418,8 @@ export const AssistantMessage = ({ item }: { item: ItemOf<"assistant_message"> }
 
 const styles = StyleSheet.create({
 	pressed: { backgroundColor: color.accent },
+	// VoiceOver skips what has no size.
+	saidBy: { position: "absolute", top: 0, left: 0, width: 1, height: 1 },
 	mine: { alignItems: "flex-end", gap: 4 },
 	theirs: { alignItems: "flex-start", gap: 4 },
 	bubble: {

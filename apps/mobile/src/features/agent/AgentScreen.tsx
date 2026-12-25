@@ -4,9 +4,10 @@
 // One agent: its feed, newest at the bottom, drawn as the desktop draws it,
 // with replies and your messages as Markdown, each tool step as one line
 // that opens to show more, and its approvals and questions as cards, then a
-// box to send it a message. Opened for a prompt, it scrolls to that
-// prompt's card, or to the end when the feed has none, and opened for a
-// message a search found, to that message. Looking at a done agent marks it
+// box to send it a message. A finished turn's steps fold as Settings says.
+// Opened for a prompt, it scrolls to that prompt's card, or to the end when
+// the feed has none, and opened for a message a search found, to that
+// message. Looking at a done agent marks it
 // seen. Until the devices answer, an agent the view doesn't have yet shows
 // Loading. Pulling the feed down tries the devices again and reloads its
 // newest page. New output keeps the feed at its end while you read there,
@@ -27,7 +28,7 @@ import { useI18n } from "@maxhq/shared/i18n";
 
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
 	FlatList,
 	Keyboard,
@@ -56,7 +57,7 @@ import { movedTo } from "@maxhq/shared/agent-view/outside";
 import type { Agent, AgentId, AttentionId } from "@maxhq/shared/bindings";
 import { useShownLately } from "@maxhq/shared/data/shown-lately";
 import { useNow } from "@maxhq/shared/lib/clock";
-import { agentLook, agentStatusText } from "@maxhq/shared/status/activity";
+import { agentLook, agentStatusText, isResting } from "@maxhq/shared/status/activity";
 import { formatClock } from "@maxhq/shared/status/format";
 import { agentKindName } from "@maxhq/shared/status/agent-kind";
 import { type FeedRow, feedIndexOf, rowsSince } from "@maxhq/shared/timeline/output";
@@ -87,12 +88,12 @@ import { ControlChips } from "./ControlChips";
 import { hasComposer } from "./compose";
 import { Composer } from "./Composer";
 import { ExportBar, useConversationExport } from "./ExportConversation";
-import { FeedProvider, useFeedRows } from "./feed-context";
+import { FeedProvider } from "./feed-context";
 import { FindBar, FindButton, useFeedFind } from "./FeedFind";
 import type { FoundMessage } from "./find";
 import { useFeedFollow } from "./FeedFollow";
-import { FeedItem } from "./FeedRow";
 import { FinishedAgent } from "./FinishedAgent";
+import { useFeedItem, useFoldedFeed } from "./FoldedFeed";
 import { PlaceLine, SkillsChip } from "./HeaderLine";
 import { Latest } from "./Latest";
 import { MakingBanner } from "./MakingBanner";
@@ -263,7 +264,7 @@ const AgentBody = ({
 	const hasOlder = useStore(timeline.store, (s) => s.hasOlder);
 	const loadingOlder = useStore(timeline.store, (s) => s.loadingOlder);
 	const queued = useStore(timeline.store, (s) => s.queued);
-	const rows = useFeedRows(timeline.store);
+	const { rows, folding } = useFoldedFeed(timeline.store, isResting(agent.activity));
 	const asking = attentionOf(view, agent);
 	const workspace = view.tables.workspace.get(agent.workspace);
 	const device = workspace ? deviceName(view, workspace.device) : t("this device");
@@ -285,8 +286,8 @@ const AgentBody = ({
 	const keyboard = useKeyboardShown();
 	const list = useRef<FlatList<FeedRow>>(null);
 	// Opened for a prompt or a message, the feed waits there instead of the end.
-	const follow = useFeedFollow(list, rows, opensAtEnd(message ?? attention, went));
-	const found = useFeedFind(agent.id, timeline, rows, list, follow.stop);
+	const follow = useFeedFollow(list, rows, opensAtEnd(message ?? attention, went), folding);
+	const found = useFeedFind(agent.id, timeline, rows, list, follow.stop, folding);
 	// Your prompts, open with the row at the top of the feed as it opened.
 	const [prompts, setPrompts] = useState<{ row: string | undefined } | null>(null);
 	const rewind = useRewindSheet(agent.id);
@@ -327,11 +328,7 @@ const AgentBody = ({
 	const pending = asking && feedIndexOf(rows, asking.id) < 0 ? asking : undefined;
 	// The device that takes the answer says what this phone may answer.
 	const lasting = useLetsPhone(pending?.away?.home ?? workspace?.device ?? null);
-	const { goal } = found;
-	const renderItem = useCallback(
-		({ item }: { item: FeedRow }) => <FeedItem id={item.id} gap={item.gap} goal={goal} />,
-		[goal]
-	);
+	const renderItem = useFeedItem(found.goal, folding, stop);
 	const observed = agent.control === "observed";
 	const headed =
 		hasOlder ||

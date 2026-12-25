@@ -4,7 +4,8 @@
 // The conversation, newest at the bottom, with only the rows in view in
 // the page. It follows new output until you scroll up, keeps its place
 // while older pages load above, and finds its place again when a pane is
-// hidden and shown.
+// hidden and shown. A finished turn's steps can fold into one line, as the
+// setting says, which opens on a click or a jump to something in it.
 
 import { useVirtualizer, type VirtualItem } from "@tanstack/react-virtual";
 import { ArrowDown, CircleAlert } from "lucide-react";
@@ -22,21 +23,29 @@ import {
 import { useStore } from "zustand";
 
 import type { AgentId, ItemId, Timestamp } from "@maxhq/shared/bindings";
+import { isResting } from "@maxhq/shared/status/activity";
 import { formatClock, plural } from "@maxhq/shared/status/format";
+import type { TimelineState } from "@maxhq/shared/timeline/apply";
+import { useFolding } from "@maxhq/shared/timeline/folding";
+import { type Fold, isFoldRow } from "@maxhq/shared/timeline/folds";
 import type { Timeline, TimelineStore } from "@maxhq/shared/timeline/store";
 
+import { useServices, useView } from "@/app/services";
 import { onReattach } from "@/layout/reattach";
 import { visualItemHeight, visualsHeight } from "@/visuals/heights";
 import { useVisualPages } from "@/visuals/pages";
 import { visualVersions } from "@maxhq/shared/visuals/versions";
 import { Spinner } from "./icons";
-import { gapAbove } from "@maxhq/shared/agent-view/format";
+import { gapAbove, type RowKind } from "@maxhq/shared/agent-view/format";
 import { estimateHeight, ItemBodyView } from "./item-row";
 import { Divider } from "./items/notices";
-import { TurnEnd } from "./items/turn-end";
+import { TurnEnd, TurnSummaryRow } from "./items/turn-end";
+import { TurnFold } from "./items/turn-fold";
 import { type JumpTarget, registerJumpTarget } from "./jump";
 import { PillSteps, PromptRail, usePromptSteps } from "./prompt-rail";
 import { goToRequest, takeRequest, watchRequests } from "./request";
+import { QUOTE_ROW } from "./selection";
+import { stepsPref } from "./steps-pref";
 import { cn } from "@/lib/utils";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
@@ -81,25 +90,60 @@ const pressesButton = (event: KeyboardEvent) =>
 	event.target instanceof Element &&
 	event.target.closest("button, summary, [role='button']") !== null;
 
-// Rows after `seen`, counted from the end.
-const countAfter = (rows: readonly ItemId[], seen: ItemId | null): number => {
+// The items that came after `seen`, of the rows that show, from the end.
+const countAfter = (
+	rows: readonly string[],
+	items: TimelineState["items"],
+	seen: ItemId | null
+): number => {
+	const from = (seen !== null ? items.get(seen)?.ordinal : undefined) ?? -1;
 	let count = 0;
-	for (let i = rows.length - 1; i >= 0 && rows[i] !== seen; i--) count++;
+	for (let i = rows.length - 1; i >= 0; i--) {
+		const item = items.get(rows[i]!);
+		if (!item) continue;
+		if (item.ordinal <= from) break;
+		count++;
+	}
 	return count;
 };
+
+// Whether you picked text in one of the items' rows, or have something in it focused.
+const inUse = (items: ReadonlySet<ItemId>): boolean => {
+	const picked = document.getSelection();
+	const at = [document.activeElement];
+	if (picked && !picked.isCollapsed)
+		at.push(picked.anchorNode?.parentElement ?? null, picked.focusNode?.parentElement ?? null);
+	return at.some((element) => {
+		const item = element?.closest(`[${QUOTE_ROW}]`)?.getAttribute(QUOTE_ROW);
+		return item != null && items.has(item);
+	});
+};
+
+// What the row before one shows, for the space between them.
+const useBefore = (store: TimelineStore, before: string | null): RowKind | null =>
+	useStore(store, (s) => {
+		if (before === null) return null;
+		return isFoldRow(before) ? "fold" : (s.items.get(before)?.kind ?? null);
+	});
 
 const RowView = ({
 	store,
 	id,
 	before,
+	told,
+	end,
 }: {
 	store: TimelineStore;
 	id: ItemId;
-	before: ItemId | null;
+	before: string | null;
+	/** Whether a fold already says how long the turn this sums up took. */
+	told: boolean;
+	/** The turn's last row, when that folded and this is the last one left. */
+	end: ItemId;
 }) => {
 	useI18n();
 	const item = useStore(store, (s) => s.items.get(id));
-	const previous = useStore(store, (s) => (before ? (s.items.get(before)?.kind ?? null) : null));
+	const previous = useBefore(store, before);
 	if (!item) return null;
 	return (
 		<div
@@ -107,13 +151,43 @@ const RowView = ({
 			className="mx-auto max-w-[800px] px-7"
 			style={{ paddingTop: gapAbove(item.kind, previous) }}
 		>
-			<ItemBodyView item={item} />
-			{item.kind === "turn_summary" ? null : <TurnEnd id={id} />}
+			{item.kind === "turn_summary" ? (
+				<TurnSummaryRow item={item} told={told} />
+			) : (
+				<>
+					<ItemBodyView item={item} />
+					<TurnEnd id={end} />
+				</>
+			)}
 		</div>
 	);
 };
 
 const Row = memo(RowView);
+
+const FoldRowView = ({
+	store,
+	fold,
+	before,
+	onToggle,
+}: {
+	store: TimelineStore;
+	fold: Fold;
+	before: string | null;
+	onToggle: (key: string) => void;
+}) => {
+	const previous = useBefore(store, before);
+	return (
+		<div
+			className="mx-auto max-w-[800px] px-7"
+			style={{ paddingTop: gapAbove("fold", previous) }}
+		>
+			<TurnFold fold={fold} onToggle={onToggle} />
+		</div>
+	);
+};
+
+const FoldRow = memo(FoldRowView);
 
 const TopRow = ({
 	top,
@@ -231,6 +305,14 @@ const TimelineListView = ({
 	const status = useStore(store, (s) => s.status);
 	const error = useStore(store, (s) => s.error);
 	const rows = useStore(store, (s) => s.rows);
+	const steps = stepsPref.use(useServices());
+	// An agent the view doesn't have is a sub-agent that finished.
+	const resting = useView((s) => {
+		const activity = s.view.tables.agent.get(agent)?.activity;
+		return activity === undefined || isResting(activity);
+	});
+	const { folded, folding } = useFolding(store, steps, resting);
+	const shown = folded.rows;
 	const hasOlder = useStore(store, (s) => s.hasOlder);
 	const loadingOlder = useStore(store, (s) => s.loadingOlder);
 
@@ -256,8 +338,8 @@ const TimelineListView = ({
 			: "none";
 	const ended = observed && down;
 	const keys = useMemo(
-		() => [`:top:${top}`, ...rows, ...(ended ? [":end"] : [])],
-		[top, rows, ended]
+		() => [`:top:${top}`, ...shown, ...(ended ? [":end"] : [])],
+		[top, shown, ended]
 	);
 
 	const pages = useVisualPages();
@@ -332,10 +414,24 @@ const TimelineListView = ({
 	);
 
 	// Also once the scroller mounts: a timeline that was already loaded is ready
-	// on the first render, before there is anything to scroll.
+	// on the first render, before there is anything to scroll. And once a turn
+	// folds, which takes rows from above the end.
+	const foldCount = folded.folds.size;
 	useLayoutEffect(() => {
 		if (scroller && ready && following) virtualizer.scrollToEnd();
-	}, [scroller, ready, following, virtualizer]);
+	}, [scroller, ready, following, foldCount, virtualizer]);
+
+	// A turn that ends while you read further up folds once you're back.
+	useEffect(() => {
+		if (following) folding.settle();
+	}, [following, folding]);
+	useEffect(() => {
+		folding.watchUse((steps) => !latest.current.following || inUse(steps));
+		return () => {
+			const up = !latest.current.following;
+			folding.watchUse(() => up);
+		};
+	}, [folding]);
 
 	const loadIfNearTop = useCallback(() => {
 		const s = store.getState();
@@ -360,8 +456,10 @@ const TimelineListView = ({
 		if (!scroller) return;
 		const restore = () => {
 			if (scroller.clientHeight === 0) return;
+			// The virtualizer reads its offset again a moment after a scroll, and in
+			// a pane that has just left the page that's 0.
 			if (latest.current.following) virtualizer.scrollToEnd();
-			else virtualizer.scrollToOffset(virtualizer.scrollOffset ?? 0);
+			else virtualizer.scrollToOffset(lastTop.current);
 			loadIfNearTop();
 		};
 		let hidden = false;
@@ -389,26 +487,52 @@ const TimelineListView = ({
 		};
 	}, [scroller, virtualizer, loadIfNearTop]);
 
-	const stopFollowing = useCallback(() => {
-		if (!following || !scroller) return;
-		if (scroller.scrollHeight <= scroller.clientHeight + 1) return;
-		// Before the next render, so output arriving now doesn't pull the view back down.
-		virtualizer.setOptions({
-			...virtualizer.options,
-			followOnAppend: false,
-			scrollEndThreshold: 1,
-		});
-		setFollowing(false);
-		setSeen(store.getState().rows.at(-1) ?? null);
-	}, [following, scroller, store, virtualizer]);
+	// A list that fits has nowhere to scroll, so it goes on following, unless
+	// `growing` says it's about to get longer.
+	const leaveEnd = useCallback(
+		(growing: boolean) => {
+			if (!following || !scroller) return;
+			if (!growing && scroller.scrollHeight <= scroller.clientHeight + 1) return;
+			// A scroll to the end goes on for a few frames, and would go to the new end.
+			virtualizer.cancelScroll();
+			// Before the next render, so output arriving now doesn't pull the view back down.
+			virtualizer.setOptions({
+				...virtualizer.options,
+				followOnAppend: false,
+				scrollEndThreshold: 1,
+			});
+			setFollowing(false);
+			setSeen(store.getState().rows.at(-1) ?? null);
+		},
+		[following, scroller, store, virtualizer]
+	);
+	const stopFollowing = useCallback(() => leaveEnd(false), [leaveEnd]);
+
+	// What a fold shows goes under its line, which stays where you clicked it.
+	const toggleFold = useCallback(
+		(key: string) => {
+			leaveEnd(true);
+			folding.toggle(key);
+			// Once it's drawn, the end may still show, as in a list that fits.
+			requestAnimationFrame(() =>
+				requestAnimationFrame(() => {
+					if (!scroller?.clientHeight) return;
+					const { scrollHeight, clientHeight, scrollTop } = scroller;
+					if (scrollHeight - clientHeight - scrollTop <= FOLLOW_WITHIN)
+						setFollowing(true);
+				})
+			);
+		},
+		[folding, leaveEnd, scroller]
+	);
 
 	// A jump to a quote scrolls to its row. The latest keys and stop, since it
 	// asks again over several frames.
 	const keysRef = useRef(keys);
-	const stopFollowingRef = useRef(stopFollowing);
+	const leaveEndRef = useRef(leaveEnd);
 	useEffect(() => {
 		keysRef.current = keys;
-		stopFollowingRef.current = stopFollowing;
+		leaveEndRef.current = leaveEnd;
 	});
 	useEffect(() => {
 		if (!scroller || !onScroller) return;
@@ -422,14 +546,19 @@ const TimelineListView = ({
 				scroller,
 				reveal: (item, align = "center") => {
 					const index = keysRef.current.indexOf(item);
-					if (index < 0 || store.getState().status !== "ready") return false;
-					stopFollowingRef.current();
+					if (store.getState().status !== "ready") return false;
+					if (index < 0) {
+						// In a fold, whose rows are here once it opens. The seek asks again.
+						if (folding.openFor(item)) leaveEndRef.current(true);
+						return false;
+					}
+					leaveEndRef.current(false);
 					virtualizer.scrollToIndex(index, { align });
 					return true;
 				},
-				hold: () => stopFollowingRef.current(),
+				hold: () => leaveEndRef.current(false),
 			},
-		[timeline, scroller, store, virtualizer]
+		[timeline, scroller, store, folding, virtualizer]
 	);
 	useEffect(() => {
 		if (target) return registerJumpTarget(agent, target);
@@ -464,7 +593,7 @@ const TimelineListView = ({
 
 	const prompts = usePromptSteps({
 		store,
-		rows,
+		rows: shown,
 		virtualizer,
 		target,
 		hasOlder,
@@ -543,7 +672,7 @@ const TimelineListView = ({
 		};
 	}, []);
 
-	const fresh = following ? 0 : countAfter(rows, seen);
+	const fresh = following ? 0 : countAfter(shown, store.getState().items, seen);
 	const items = virtualizer.getVirtualItems();
 
 	return (
@@ -572,6 +701,8 @@ const TimelineListView = ({
 					<div ref={virtualizer.containerRef} className="relative w-full">
 						{items.map((row) => {
 							const key = String(row.key);
+							const before = row.index > 1 ? (keys[row.index - 1] ?? null) : null;
+							const fold = folded.folds.get(key);
 							return (
 								<div
 									key={key}
@@ -587,13 +718,20 @@ const TimelineListView = ({
 										/>
 									) : key === ":end" ? (
 										<EndRow endedAt={endedAt} />
+									) : fold ? (
+										<FoldRow
+											store={store}
+											fold={fold}
+											before={before}
+											onToggle={toggleFold}
+										/>
 									) : (
 										<Row
 											store={store}
 											id={key}
-											before={
-												row.index > 1 ? (keys[row.index - 1] ?? null) : null
-											}
+											before={before}
+											told={folded.told.has(key)}
+											end={folded.ends.get(key) ?? key}
 										/>
 									)}
 								</div>

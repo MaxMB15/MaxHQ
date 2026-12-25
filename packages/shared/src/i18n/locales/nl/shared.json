@@ -2746,5 +2746,22 @@
 	"{{count}} diffs can't be searched. They're too long or didn't come through._other": "{{count, number}} diffs kunnen niet worden doorzocht. Ze zijn te lang of kwamen niet door.",
 	"{{mode}}, as you picked here last time.": "{{mode}}, zoals je hier de vorige keer koos.",
 	"{{agent}} has no {{wanted}} mode, so it starts in {{mode}}.": "{{agent}} heeft geen modus {{wanted}} en start daarom in {{mode}}.",
-	"{{device}} starts agents in Full access. A task starts in {{mode}} until you pick another.": "{{device}} start agents met Volledige toegang. Een taak start in {{mode}} tot je iets anders kiest."
+	"{{device}} starts agents in Full access. A task starts in {{mode}} until you pick another.": "{{device}} start agents met Volledige toegang. Een taak start in {{mode}} tot je iets anders kiest.",
+	"You": "Jij",
+	"{{who}}, {{clock}}": "{{who}}, {{clock}}",
+	"{{worked}} · {{steps}}": "{{worked}} · {{steps}}",
+	"{{count, number}} failed_one": "{{count, number}} mislukt",
+	"{{count, number}} failed_other": "{{count, number}} mislukt",
+	"Steps of a finished turn": "Stappen van een voltooide beurt",
+	"Fold what the agent did into one line once a turn ends. A click on the line opens it. The turn that runs now always shows everything.": "Vouw wat de agent deed samen tot één regel zodra een beurt klaar is. Klik op de regel om hem te openen. De beurt die nu loopt, toont altijd alles.",
+	"Show all steps": "Alle stappen tonen",
+	"Fold steps": "Stappen samenvouwen",
+	"Only the answer": "Alleen het antwoord",
+	"Every step stays where it is.": "Elke stap blijft staan waar hij staat.",
+	"Tool calls and thinking fold. What the agent wrote stays.": "Toolaanroepen en denkwerk vouwen samen. Wat de agent schreef, blijft staan.",
+	"What it wrote on the way folds too.": "Wat hij onderweg schreef, vouwt ook samen.",
+	"Fix the header": "Repareer de koptekst",
+	"It wraps in a small window.": "Hij loopt door in een klein venster.",
+	"Fixed. It stays on one line now.": "Opgelost. Hij blijft nu op één regel.",
+	"the finished turns setting": "de instelling voor voltooide beurten"
 }

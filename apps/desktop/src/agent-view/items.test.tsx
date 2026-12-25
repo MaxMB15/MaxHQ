@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -591,6 +591,33 @@ describe("item renderers", () => {
 		expect(screen.getByText(formatClock(NOW))).toBeInTheDocument();
 		expect(screen.getByText("passes").tagName).toBe("STRONG");
 		expect(screen.getByText("ios-run.log")).toBeInTheDocument();
+	});
+
+	it("say who wrote each, under a heading that a copy leaves out", () => {
+		const you = item({
+			kind: "user_message",
+			text: "Fix it",
+			attachments: [],
+			delivery: "sent",
+		});
+		const view = show({ ...you, started_at: NOW });
+		const mine = screen.getByRole("article", { name: `You, ${formatClock(NOW)}` });
+		expect(within(mine).getByText("Fix it")).toBeInTheDocument();
+		const heading = within(mine).getByRole("heading", { level: 2 });
+		expect(heading).toHaveClass("sr-only", "select-none");
+
+		const reply = item({ kind: "assistant_message", text: "# Done", streaming: true });
+		view.rerender({ ...reply, started_at: NOW });
+		const theirs = screen.getByRole("article", { name: `Claude, ${formatClock(NOW)}` });
+		// A reader that follows live text waits for the end of it.
+		expect(theirs).toHaveAttribute("aria-busy", "true");
+		// Its own headings sit under it.
+		expect(within(theirs).getByRole("heading", { name: /^Done/ })).toHaveProperty(
+			"tagName",
+			"H3"
+		);
+		view.rerender({ ...reply, streaming: false, completed_at: NOW } as TimelineItem);
+		expect(screen.getByRole("article")).not.toHaveAttribute("aria-busy");
 	});
 
 	it("show an update without files as just its message", () => {

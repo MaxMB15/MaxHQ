@@ -200,7 +200,7 @@ describe("footnotes and references", () => {
 	it("marks the way back as something find leaves out", () => {
 		const { container } = show(NOTED);
 		expect(container.querySelector("[data-footnote-backref]")).not.toBeNull();
-		expect(container.querySelector("section h2")!.className).toContain("sr-only");
+		expect(container.querySelector("section h3")!.className).toContain("sr-only");
 	});
 });
 
