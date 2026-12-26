@@ -583,6 +583,8 @@ async fn no_program_that_a_repository_names_ever_runs() {
 async fn a_repository_whose_config_names_a_hook_is_left_alone() {
     let bench = Bench::new();
     let tree = bench.finished("fix");
+    // Made first, since a new git runs the hook for the bench's own commits.
+    let two = bench.finished("two");
     for (name, value) in [
         ("hook.mine.command", "touch ran"),
         ("hook.mine.event", "reference-transaction"),
@@ -602,9 +604,8 @@ async fn a_repository_whose_config_names_a_hook_is_left_alone() {
     assert_eq!(row.standing, CleanUpStanding::Certain, "{:?}", row.reasons);
     assert_eq!(bench.remove(&tree).await, None);
     // Not when the settings name another program as well.
-    let tree = bench.finished("two");
     bench.repo.git(&["config", "filter.x.clean", "touch ran"]);
-    let row = bench.row(&tree).await;
+    let row = bench.row(&two).await;
     assert_eq!(row.standing, CleanUpStanding::LookFirst);
 }
 
