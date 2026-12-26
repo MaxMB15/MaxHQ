@@ -1107,12 +1107,15 @@ impl CleanUp {
                 commit: row.commit,
                 reasons: row.reasons,
             };
+            // Counted before it moves, so a `maxd` that's stopped right after
+            // never takes one more than a day's.
+            note(used + 1);
             match self.remove(&pick, true).await {
-                Ok(()) => {
-                    used += 1;
+                Ok(()) => used += 1,
+                Err(reason) => {
                     note(used);
+                    info!(path = pick.path, reason, "a finished worktree stays");
                 }
-                Err(reason) => info!(path = pick.path, reason, "a finished worktree stays"),
             }
         }
         if used > 0 {
