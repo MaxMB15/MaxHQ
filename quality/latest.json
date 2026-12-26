@@ -1,0 +1,390 @@
+{
+	"version": 1,
+	"sha": "ab335ae3f409417c54eac69b70ee6a50a11f51e8",
+	"date": "2026-12-26T00:54:13.000Z",
+	"runUrl": "https://github.com/MaxMB15/MaxHQ/actions/runs/51873813708",
+	"appVersion": "1.1.0",
+	"coverage": {
+		"typescript": null,
+		"rust": {
+			"lines": 90.4,
+			"functions": 88.7,
+			"regions": 89
+		},
+		"packages": [
+			{
+				"name": "apps/mobile",
+				"language": "typescript",
+				"lines": 20.2,
+				"coveredLines": 2599,
+				"totalLines": 12878,
+				"functions": {
+					"covered": 877,
+					"total": 4920
+				},
+				"branches": {
+					"covered": 1982,
+					"total": 10744
+				}
+			},
+			{
+				"name": "packages/shared",
+				"language": "typescript",
+				"lines": 84.7,
+				"coveredLines": 24705,
+				"totalLines": 29180,
+				"functions": {
+					"covered": 7664,
+					"total": 10145
+				},
+				"branches": {
+					"covered": 20021,
+					"total": 24993
+				}
+			},
+			{
+				"name": "apps/desktop/src-tauri",
+				"language": "rust",
+				"lines": 59.2,
+				"coveredLines": 3492,
+				"totalLines": 5899,
+				"functions": {
+					"covered": 493,
+					"total": 973
+				},
+				"regions": {
+					"covered": 4269,
+					"total": 6764
+				}
+			},
+			{
+				"name": "crates/app",
+				"language": "rust",
+				"lines": 92.7,
+				"coveredLines": 26899,
+				"totalLines": 29003,
+				"functions": {
+					"covered": 3228,
+					"total": 3523
+				},
+				"regions": {
+					"covered": 34182,
+					"total": 37144
+				}
+			},
+			{
+				"name": "crates/client",
+				"language": "rust",
+				"lines": 85.1,
+				"coveredLines": 8468,
+				"totalLines": 9949,
+				"functions": {
+					"covered": 1168,
+					"total": 1395
+				},
+				"regions": {
+					"covered": 9220,
+					"total": 11168
+				}
+			},
+			{
+				"name": "crates/core",
+				"language": "rust",
+				"lines": 96.9,
+				"coveredLines": 35393,
+				"totalLines": 36508,
+				"functions": {
+					"covered": 3770,
+					"total": 3863
+				},
+				"regions": {
+					"covered": 47280,
+					"total": 49224
+				}
+			},
+			{
+				"name": "crates/daemon",
+				"language": "rust",
+				"lines": 89.3,
+				"coveredLines": 174278,
+				"totalLines": 195086,
+				"functions": {
+					"covered": 23099,
+					"total": 26220
+				},
+				"regions": {
+					"covered": 205427,
+					"total": 235168
+				}
+			},
+			{
+				"name": "crates/fake-agent",
+				"language": "rust",
+				"lines": 94.4,
+				"coveredLines": 453,
+				"totalLines": 480,
+				"functions": {
+					"covered": 72,
+					"total": 79
+				},
+				"regions": {
+					"covered": 620,
+					"total": 682
+				}
+			},
+			{
+				"name": "crates/fetch",
+				"language": "rust",
+				"lines": 84.6,
+				"coveredLines": 215,
+				"totalLines": 254,
+				"functions": {
+					"covered": 27,
+					"total": 34
+				},
+				"regions": {
+					"covered": 213,
+					"total": 271
+				}
+			},
+			{
+				"name": "crates/hold",
+				"language": "rust",
+				"lines": 89.3,
+				"coveredLines": 5788,
+				"totalLines": 6479,
+				"functions": {
+					"covered": 799,
+					"total": 884
+				},
+				"regions": {
+					"covered": 7367,
+					"total": 8346
+				}
+			},
+			{
+				"name": "crates/mobile",
+				"language": "rust",
+				"lines": 82.1,
+				"coveredLines": 1258,
+				"totalLines": 1532,
+				"functions": {
+					"covered": 182,
+					"total": 230
+				},
+				"regions": {
+					"covered": 1474,
+					"total": 1849
+				}
+			},
+			{
+				"name": "crates/os",
+				"language": "rust",
+				"lines": 90.4,
+				"coveredLines": 2410,
+				"totalLines": 2665,
+				"functions": {
+					"covered": 457,
+					"total": 498
+				},
+				"regions": {
+					"covered": 3118,
+					"total": 3492
+				}
+			},
+			{
+				"name": "crates/protocol",
+				"language": "rust",
+				"lines": 98.9,
+				"coveredLines": 15477,
+				"totalLines": 15648,
+				"functions": {
+					"covered": 1049,
+					"total": 1075
+				},
+				"regions": {
+					"covered": 16418,
+					"total": 16649
+				}
+			},
+			{
+				"name": "crates/speech",
+				"language": "rust",
+				"lines": 75.5,
+				"coveredLines": 1720,
+				"totalLines": 2277,
+				"functions": {
+					"covered": 259,
+					"total": 339
+				},
+				"regions": {
+					"covered": 2110,
+					"total": 2834
+				}
+			},
+			{
+				"name": "crates/system-model",
+				"language": "rust",
+				"lines": 23.5,
+				"coveredLines": 8,
+				"totalLines": 34,
+				"functions": {
+					"covered": 2,
+					"total": 6
+				},
+				"regions": {
+					"covered": 13,
+					"total": 39
+				}
+			},
+			{
+				"name": "crates/term",
+				"language": "rust",
+				"lines": 97.2,
+				"coveredLines": 883,
+				"totalLines": 908,
+				"functions": {
+					"covered": 94,
+					"total": 97
+				},
+				"regions": {
+					"covered": 999,
+					"total": 1033
+				}
+			},
+			{
+				"name": "crates/transfer",
+				"language": "rust",
+				"lines": 94.3,
+				"coveredLines": 3407,
+				"totalLines": 3613,
+				"functions": {
+					"covered": 404,
+					"total": 443
+				},
+				"regions": {
+					"covered": 4754,
+					"total": 5141
+				}
+			},
+			{
+				"name": "crates/vm",
+				"language": "rust",
+				"lines": 91.1,
+				"coveredLines": 41,
+				"totalLines": 45,
+				"functions": {
+					"covered": 3,
+					"total": 4
+				},
+				"regions": {
+					"covered": 38,
+					"total": 43
+				}
+			},
+			{
+				"name": "crates/wire",
+				"language": "rust",
+				"lines": 96.4,
+				"coveredLines": 510,
+				"totalLines": 529,
+				"functions": {
+					"covered": 66,
+					"total": 70
+				},
+				"regions": {
+					"covered": 705,
+					"total": 725
+				}
+			},
+			{
+				"name": "crates/workflow",
+				"language": "rust",
+				"lines": 97.6,
+				"coveredLines": 4035,
+				"totalLines": 4135,
+				"functions": {
+					"covered": 606,
+					"total": 623
+				},
+				"regions": {
+					"covered": 5129,
+					"total": 5265
+				}
+			}
+		]
+	},
+	"tests": {
+		"rust": 7552,
+		"typescript": null,
+		"scripts": 190,
+		"failed": 0,
+		"skipped": 24,
+		"suites": [
+			{
+				"name": "apps/desktop",
+				"runner": "vitest",
+				"passed": null,
+				"failed": null,
+				"skipped": null
+			},
+			{
+				"name": "apps/mobile",
+				"runner": "vitest",
+				"passed": 1047,
+				"failed": 0,
+				"skipped": 0
+			},
+			{
+				"name": "packages/shared",
+				"runner": "vitest",
+				"passed": 4870,
+				"failed": 0,
+				"skipped": 0
+			},
+			{
+				"name": "workspace",
+				"runner": "cargo",
+				"passed": 7552,
+				"failed": 0,
+				"skipped": 20
+			},
+			{
+				"name": "scripts",
+				"runner": "node",
+				"passed": 190,
+				"failed": 0,
+				"skipped": 4
+			}
+		]
+	},
+	"lint": {
+		"clippyWarnings": 0,
+		"eslintErrors": 0,
+		"eslintWarnings": 0
+	},
+	"typecheckErrors": 0,
+	"advisories": {
+		"rust": 0,
+		"npm": 23
+	},
+	"size": {
+		"linesOfCode": {
+			"rust": 639084,
+			"typescript": 423740,
+			"javascript": 11874,
+			"css": 3869,
+			"swift": 549,
+			"kotlin": 1300,
+			"shell": 2637,
+			"other": 56787
+		},
+		"files": 4157,
+		"desktopBundleBytes": 49532235,
+		"desktopBundleGzipBytes": 13711119
+	},
+	"dependencies": {
+		"cargo": 798,
+		"npm": 1296
+	}
+}

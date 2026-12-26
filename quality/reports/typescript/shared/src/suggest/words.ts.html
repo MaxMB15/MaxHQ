@@ -1,0 +1,343 @@
+
+<!doctype html>
+<html lang="en">
+
+<head>
+    <title>Code coverage report for src/suggest/words.ts</title>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../../prettify.css" />
+    <link rel="stylesheet" href="../../base.css" />
+    <link rel="shortcut icon" type="image/x-icon" href="../../favicon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style type='text/css'>
+        .coverage-summary .sorter {
+            background-image: url(../../sort-arrow-sprite.png);
+        }
+    </style>
+</head>
+    
+<body>
+<div class='wrapper'>
+    <div class='pad1'>
+        <h1><a href="../../index.html">All files</a> / <a href="index.html">src/suggest</a> words.ts</h1>
+        <div class='clearfix'>
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">100% </span>
+                <span class="quiet">Statements</span>
+                <span class='fraction'>36/36</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">100% </span>
+                <span class="quiet">Branches</span>
+                <span class='fraction'>13/13</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">100% </span>
+                <span class="quiet">Functions</span>
+                <span class='fraction'>11/11</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">100% </span>
+                <span class="quiet">Lines</span>
+                <span class='fraction'>28/28</span>
+            </div>
+        
+            
+        </div>
+        <p class="quiet">
+            Press <em>n</em> or <em>j</em> to go to the next uncovered block, <em>b</em>, <em>p</em> or <em>k</em> for the previous block.
+        </p>
+        <template id="filterTemplate">
+            <div class="quiet">
+                Filter:
+                <input type="search" id="fileSearch">
+            </div>
+        </template>
+    </div>
+    <div class='status-line high'></div>
+    <pre><table class="coverage">
+<tr><td class="line-count quiet"><a name='L1'></a><a href='#L1'>1</a>
+<a name='L2'></a><a href='#L2'>2</a>
+<a name='L3'></a><a href='#L3'>3</a>
+<a name='L4'></a><a href='#L4'>4</a>
+<a name='L5'></a><a href='#L5'>5</a>
+<a name='L6'></a><a href='#L6'>6</a>
+<a name='L7'></a><a href='#L7'>7</a>
+<a name='L8'></a><a href='#L8'>8</a>
+<a name='L9'></a><a href='#L9'>9</a>
+<a name='L10'></a><a href='#L10'>10</a>
+<a name='L11'></a><a href='#L11'>11</a>
+<a name='L12'></a><a href='#L12'>12</a>
+<a name='L13'></a><a href='#L13'>13</a>
+<a name='L14'></a><a href='#L14'>14</a>
+<a name='L15'></a><a href='#L15'>15</a>
+<a name='L16'></a><a href='#L16'>16</a>
+<a name='L17'></a><a href='#L17'>17</a>
+<a name='L18'></a><a href='#L18'>18</a>
+<a name='L19'></a><a href='#L19'>19</a>
+<a name='L20'></a><a href='#L20'>20</a>
+<a name='L21'></a><a href='#L21'>21</a>
+<a name='L22'></a><a href='#L22'>22</a>
+<a name='L23'></a><a href='#L23'>23</a>
+<a name='L24'></a><a href='#L24'>24</a>
+<a name='L25'></a><a href='#L25'>25</a>
+<a name='L26'></a><a href='#L26'>26</a>
+<a name='L27'></a><a href='#L27'>27</a>
+<a name='L28'></a><a href='#L28'>28</a>
+<a name='L29'></a><a href='#L29'>29</a>
+<a name='L30'></a><a href='#L30'>30</a>
+<a name='L31'></a><a href='#L31'>31</a>
+<a name='L32'></a><a href='#L32'>32</a>
+<a name='L33'></a><a href='#L33'>33</a>
+<a name='L34'></a><a href='#L34'>34</a>
+<a name='L35'></a><a href='#L35'>35</a>
+<a name='L36'></a><a href='#L36'>36</a>
+<a name='L37'></a><a href='#L37'>37</a>
+<a name='L38'></a><a href='#L38'>38</a>
+<a name='L39'></a><a href='#L39'>39</a>
+<a name='L40'></a><a href='#L40'>40</a>
+<a name='L41'></a><a href='#L41'>41</a>
+<a name='L42'></a><a href='#L42'>42</a>
+<a name='L43'></a><a href='#L43'>43</a>
+<a name='L44'></a><a href='#L44'>44</a>
+<a name='L45'></a><a href='#L45'>45</a>
+<a name='L46'></a><a href='#L46'>46</a>
+<a name='L47'></a><a href='#L47'>47</a>
+<a name='L48'></a><a href='#L48'>48</a>
+<a name='L49'></a><a href='#L49'>49</a>
+<a name='L50'></a><a href='#L50'>50</a>
+<a name='L51'></a><a href='#L51'>51</a>
+<a name='L52'></a><a href='#L52'>52</a>
+<a name='L53'></a><a href='#L53'>53</a>
+<a name='L54'></a><a href='#L54'>54</a>
+<a name='L55'></a><a href='#L55'>55</a>
+<a name='L56'></a><a href='#L56'>56</a>
+<a name='L57'></a><a href='#L57'>57</a>
+<a name='L58'></a><a href='#L58'>58</a>
+<a name='L59'></a><a href='#L59'>59</a>
+<a name='L60'></a><a href='#L60'>60</a>
+<a name='L61'></a><a href='#L61'>61</a>
+<a name='L62'></a><a href='#L62'>62</a>
+<a name='L63'></a><a href='#L63'>63</a>
+<a name='L64'></a><a href='#L64'>64</a>
+<a name='L65'></a><a href='#L65'>65</a>
+<a name='L66'></a><a href='#L66'>66</a>
+<a name='L67'></a><a href='#L67'>67</a>
+<a name='L68'></a><a href='#L68'>68</a>
+<a name='L69'></a><a href='#L69'>69</a>
+<a name='L70'></a><a href='#L70'>70</a>
+<a name='L71'></a><a href='#L71'>71</a>
+<a name='L72'></a><a href='#L72'>72</a>
+<a name='L73'></a><a href='#L73'>73</a>
+<a name='L74'></a><a href='#L74'>74</a>
+<a name='L75'></a><a href='#L75'>75</a>
+<a name='L76'></a><a href='#L76'>76</a>
+<a name='L77'></a><a href='#L77'>77</a>
+<a name='L78'></a><a href='#L78'>78</a>
+<a name='L79'></a><a href='#L79'>79</a>
+<a name='L80'></a><a href='#L80'>80</a>
+<a name='L81'></a><a href='#L81'>81</a>
+<a name='L82'></a><a href='#L82'>82</a>
+<a name='L83'></a><a href='#L83'>83</a>
+<a name='L84'></a><a href='#L84'>84</a>
+<a name='L85'></a><a href='#L85'>85</a>
+<a name='L86'></a><a href='#L86'>86</a>
+<a name='L87'></a><a href='#L87'>87</a></td><td class="line-coverage quiet"><span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">2070x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">2040x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1663x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">30x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">657x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">42x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">162x</span>
+<span class="cline-any cline-yes">162x</span>
+<span class="cline-any cline-yes">162x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">558x</span>
+<span class="cline-any cline-yes">508x</span>
+<span class="cline-any cline-yes">499x</span>
+<span class="cline-any cline-yes">499x</span>
+<span class="cline-any cline-yes">162x</span>
+<span class="cline-any cline-yes">558x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span></td><td class="text"><pre class="prettyprint lang-js">// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Max Boksem
+&nbsp;
+// The words of a suggestion that say something, told from the ones any
+// reply has. What a suggestion says has to come from what the agent asked.
+&nbsp;
+import type { Language } from "../i18n";
+&nbsp;
+/**
+ * The words any reply may have, in each of the app's languages: the small
+ * ones, and what you say to agree or to let an agent go on.
+ */
+const USUAL: Readonly&lt;Record&lt;Language, string&gt;&gt; = {
+	en: "a an the and or but so if as at by for from in into of off on out over then than to up with without i you we me my your our it its he she him her they them their this that these those there here is are was be been do does did done can could will would should shall may want need have has had not no yes sure okay ok please thanks both all any each one ones just only also too now first next later before after until again already still go going ahead continue keep make start begin use using try pick choose prefer take get let know tell say option options agree agreed fine good great right sounds works work working change changes branch am i'm i'd i'll i've it's that's let's don't isn't sound how what which who when where why",
+	nl: "de het een en of maar dus als aan bij door voor van in op uit over om te tot naar met zonder ik jij je u wij we mij me mijn jouw uw ons onze hem haar ze zij hun die dat deze dit daar er hier is zijn was wordt worden ben doe doen gedaan kan kun kunt wil zal zou mag moet niet geen nee ja graag prima oké ok bedankt allebei beide alles elk alleen ook nu eerst dan daarna later voordat nog al weer ga gaan verder mee doorgaan maak begin start gebruik neem kies houd laat weten zeg optie opties eens akkoord goed werk wijziging wijzigingen branch bent moeten zullen welke wat wie waar hoe lijkt vind vindt",
+	de: "der die das den dem des ein eine einen einem einer und oder aber also wenn als an am auf aus bei beim durch für im in ins mit nach ohne über um unter von vom vor zu zum zur ich du sie wir mir mich dir dich mein dein ihr ihre uns unser ihm ihn es er diese dieser dieses diesen da hier ist sind war wird werden sein hat habe haben kann kannst können will willst soll sollen sollte würde darf muss nicht kein keine nein ja gerne gern bitte danke okay ok beide beidem beides alle alles jede nur auch jetzt zuerst erst dann danach später bevor noch schon wieder weiter mach mache machen fang fange starte nutze nimm wähle behalte lass sag option optionen einverstanden gut passt arbeit änderung änderungen branch bin bist welche welchen welcher welches was wie wo möchte möchtest könnte könnten finde",
+	fr: "le la les l un une des du de d et ou mais donc si à au aux avec sans dans en par pour sur sous vers chez je tu il elle on nous vous ils elles me te se moi toi lui leur mon ton son ma ta sa mes tes ses notre votre nos vos ce cet cette ces ça ca cela y est sont était être été fais fait faire peux peut veux veut dois doit va vas vas-y aller non oui merci s'il plaît accord ok deux tous tout toutes chaque seulement aussi maintenant d'abord abord ensuite puis après avant encore déjà continue commence utilise prends garde choisis laisse dis option options bien bon parfait travail modification modifications changement changements branche ne pas suis es ai as a ont quel quelle quels quelles lequel laquelle lesquels préfères préférez préfère irait",
+	es: "el la los las lo un una unos unas y e o u pero si al a ante con sin de del en entre hacia hasta para por sobre yo tú usted él ella nosotros me te se le les mi tu su mis tus sus nuestro este esta esto estos estas ese esa eso esos esas ahí aquí es son era ser está están estar he ha haz hazlo hacer puedo puede quiero quiere debe voy va vamos no sí claro vale gracias ambos ambas dos todo todos toda todas cada solo sólo también ahora primero luego después antes todavía ya sigue adelante empieza usa toma elige deja di opción opciones acuerdo bien bueno perfecto prefiero trabajo cambio cambios rama soy eres cuál cuáles qué cómo prefieres prefiere parece parecen has",
+};
+&nbsp;
+/** The words before which a sentence can end, in each language. */
+const JOINTS: Readonly&lt;Record&lt;Language, string&gt;&gt; = {
+	en: "and or but with without to for in into on at by from of so then after before until because",
+	nl: "en of maar met zonder om voor in op bij door van naar tot zodat daarna nadat voordat omdat",
+	de: "und oder aber mit ohne um für in im auf bei durch von nach zu zum zur damit dann nachdem bevor weil",
+	fr: "et ou mais avec sans pour dans en sur par de du des à au aux puis après avant car",
+	es: "y o pero con sin para en sobre por de del a al luego después antes porque",
+};
+&nbsp;
+/** Lower case, without the accents that come and go with a verb's form. */
+const plain = (text: string): string =&gt;
+	text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/’/gu, "'");
+&nbsp;
+/** One word, with the hyphens and apostrophes in it. */
+const WORD = /[\p{L}\p{N}](?:[\p{L}\p{N}]|['-](?=[\p{L}\p{N}]))*/gu;
+&nbsp;
+/** A word of a text, as it's compared, and where it starts. */
+export type Word = { readonly word: string; readonly at: number };
+&nbsp;
+/** The words of a text, as they're compared. French puts small words before others with an apostrophe. */
+export const wordsAt = (text: string): Word[] =&gt;
+	[...text.replace(/’/gu, "'").matchAll(WORD)].map((match) =&gt; ({
+		word: plain(match[0]).replace(/^(?:[cdjlmnst]|qu)'/u, ""),
+		at: match.index,
+	}));
+&nbsp;
+export const words = (text: string): string[] =&gt; wordsAt(text).map(({ word }) =&gt; word);
+&nbsp;
+const setOf = (lists: Readonly&lt;Record&lt;Language, string&gt;&gt;): Record&lt;Language, Set&lt;string&gt;&gt; =&gt; {
+	const sets = Object.entries(lists).map(([language, list]) =&gt; [
+		language,
+		new Set(plain(list).split(" ")),
+	]);
+	return Object.fromEntries(sets) as Record&lt;Language, Set&lt;string&gt;&gt;;
+};
+&nbsp;
+const USUAL_SETS = setOf(USUAL);
+const JOINT_SETS = setOf(JOINTS);
+&nbsp;
+/** Whether a word says nothing of its own, in `language`. */
+export const isUsual = (word: string, language: Language): boolean =&gt;
+	USUAL_SETS[language].has(word);
+&nbsp;
+/** Whether a sentence can end before a word, in `language`. */
+export const isJoint = (word: string, language: Language): boolean =&gt;
+	JOINT_SETS[language].has(word);
+&nbsp;
+/** How much of the start two words share. */
+const shared = (a: string, b: string): number =&gt; {
+	let at = 0;
+	while (at &lt; a.length &amp;&amp; at &lt; b.length &amp;&amp; a[at] === b[at]) at += 1;
+	return at;
+};
+&nbsp;
+/**
+ * Whether two words are forms of one, such as `delete` and `deleting`, or
+ * `breng` and `uitbrengen`, where the verb's first part stands apart.
+ */
+export const akin = (word: string, other: string): boolean =&gt; {
+	if (word === other) return true;
+	if (/\p{N}/u.test(word)) return false;
+	const least = Math.min(word.length, other.length);
+	if (least &lt; 4) return false;
+	const enough = least === 4 ? 3 : Math.max(4, Math.ceil(least * 0.6));
+	return shared(word, other) &gt;= enough || other.includes(word);
+};
+&nbsp;</pre></td></tr></table></pre>
+
+                <div class='push'></div><!-- for sticky footer -->
+            </div><!-- /wrapper -->
+            <div class='footer quiet pad2 space-top1 center small'>
+                Code coverage generated by
+                <a href="https://istanbul.js.org/" target="_blank" rel="noopener noreferrer">istanbul</a>
+                at 2026-12-26T01:15:50.522Z
+            </div>
+        <script src="../../prettify.js"></script>
+        <script>
+            window.onload = function () {
+                prettyPrint();
+            };
+        </script>
+        <script src="../../sorter.js"></script>
+        <script src="../../block-navigation.js"></script>
+    </body>
+</html>
+    
