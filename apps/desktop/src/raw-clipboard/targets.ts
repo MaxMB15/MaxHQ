@@ -84,12 +84,19 @@ export const fieldTarget = (field: HTMLInputElement | HTMLTextAreaElement): RawT
 	insert: (text) => typeInto(field, text),
 });
 
-/** A selection's text as a raw copy takes it, or null when nothing is selected. */
-export const rawSelectionText = (selection: Selection | null): string | null => {
-	if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
-	const range = selection.getRangeAt(0);
+const mappedMarkdown = (range: Range): string | null => {
 	const markdown = markdownAround(range.commonAncestorContainer);
-	const mapped = markdown ? rawMarkdown(markdown.root, markdown.source, range) : null;
+	return markdown ? rawMarkdown(markdown.root, markdown.source, range) : null;
+};
+
+/**
+ * A selection's text as a raw copy takes it, or null when nothing is
+ * selected. A selection in a diff is in its shadow root, and the page sees
+ * that one as collapsed, but with its text.
+ */
+export const rawSelectionText = (selection: Selection | null): string | null => {
+	if (!selection || selection.rangeCount === 0) return null;
+	const mapped = selection.isCollapsed ? null : mappedMarkdown(selection.getRangeAt(0));
 	const text = mapped ?? selection.toString();
 	return text === "" ? null : text;
 };

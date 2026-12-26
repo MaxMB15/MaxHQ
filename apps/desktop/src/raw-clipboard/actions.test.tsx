@@ -519,6 +519,44 @@ describe("the usual keys in a note on raw text", () => {
 	});
 });
 
+describe("the usual copy over a diff", () => {
+	// What WebKit gives for a selection in a shadow root: collapsed, at the
+	// host, with the text all the same.
+	const inShadowRoot = (host: Element, text: string) => {
+		const range = document.createRange();
+		range.setStart(host, 0);
+		const selection = { isCollapsed: true, rangeCount: 1, getRangeAt: () => range };
+		return vi
+			.spyOn(document, "getSelection")
+			.mockReturnValue({ ...selection, toString: () => text } as unknown as Selection);
+	};
+
+	it("gives the selected lines and no formatted kind on raw text", async () => {
+		setUsualForms({ copy: "raw" });
+		const host = document.body.appendChild(document.createElement("diffs-container"));
+		const spy = inShadowRoot(host, "const a = 1;\nconst b = 2;");
+		try {
+			const { data, taken } = await usual("copy", host);
+			expect(taken).toBe(true);
+			expect(data.types).toEqual(["text/plain"]);
+			expect(data.getData("text/plain")).toBe("const a = 1;\nconst b = 2;");
+		} finally {
+			spy.mockRestore();
+		}
+	});
+
+	it("leaves a caret with nothing selected alone", async () => {
+		setUsualForms({ copy: "raw" });
+		const host = document.body.appendChild(document.createElement("diffs-container"));
+		const spy = inShadowRoot(host, "");
+		try {
+			expect((await usual("copy", host)).taken).toBe(false);
+		} finally {
+			spy.mockRestore();
+		}
+	});
+});
+
 describe("the usual copy over a reply", () => {
 	const reply = () => {
 		const { container } = render(

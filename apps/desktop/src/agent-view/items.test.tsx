@@ -15,6 +15,7 @@ import {
 	pillsIn,
 	type,
 } from "@/composer/testing";
+import { resetClipboardPrefs, setUsualForms } from "@/raw-clipboard/prefs";
 import { mockSource } from "@/data/mock-source";
 import { goTo } from "@/test/keys";
 import { callerCalls } from "@maxhq/shared/data/mock-started";
@@ -479,6 +480,29 @@ describe("item renderers", () => {
 				'<meta charset="utf-8"><p>Pushed the fix to <strong>dev</strong>.</p>'
 			);
 		} finally {
+			vi.unstubAllGlobals();
+			Reflect.deleteProperty(navigator, "clipboard");
+		}
+	});
+
+	it("copy a finished reply as its Markdown alone with copy on raw text", async () => {
+		const write = vi.fn().mockResolvedValue(undefined);
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, "clipboard", {
+			value: { write, writeText },
+			configurable: true,
+		});
+		vi.stubGlobal("ClipboardItem", class {});
+		setUsualForms({ copy: "raw" });
+		try {
+			const text = "Pushed the fix to **dev**.";
+			show(item({ kind: "assistant_message", text, streaming: false }));
+			fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+			expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
+			expect(writeText).toHaveBeenCalledWith(text);
+			expect(write).not.toHaveBeenCalled();
+		} finally {
+			resetClipboardPrefs();
 			vi.unstubAllGlobals();
 			Reflect.deleteProperty(navigator, "clipboard");
 		}

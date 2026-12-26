@@ -25,6 +25,7 @@ import { ActivityDot } from "@/components/status/dots";
 import { Tooltip } from "@/components/ui/tooltip";
 import { renderedHtml } from "@/agent-view/copy-markdown";
 import { cn } from "@/lib/utils";
+import { usualForms } from "@/raw-clipboard/prefs";
 import { formatClock } from "@maxhq/shared/status/format";
 import { type VisualOrigin, VisualOriginContext } from "@maxhq/shared/visuals/origin";
 import { visualVersions } from "@maxhq/shared/visuals/versions";
@@ -362,10 +363,11 @@ const useOrigin = (item: ItemOf<"assistant_message">): VisualOrigin | null => {
 };
 
 // The reply goes on the clipboard as its Markdown, and as plain HTML of what
-// shows for an app that pastes formatting. A webview without ClipboardItem
-// takes the Markdown alone.
+// shows for an app that pastes formatting. With copy set to raw text in
+// Settings it's the Markdown alone, as in a webview without ClipboardItem.
 const writeReply = (text: string, shown: Element | null | undefined) => {
 	if (
+		usualForms().copy === "raw" ||
 		!shown ||
 		typeof ClipboardItem !== "function" ||
 		typeof navigator.clipboard.write !== "function"
