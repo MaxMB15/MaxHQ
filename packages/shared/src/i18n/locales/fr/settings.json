@@ -1709,7 +1709,7 @@
 	"Turn on…": "Activer…",
 	"These stayed": "Ceux-ci sont restés",
 	"Nothing ticked": "Rien de coché",
-	"Remove…": "Supprimer…",
+	"Remove…": "Retirer…",
 	"The git worktrees of the repositories you use there, whoever made them. Removing one leaves its branch.": "Les worktrees git des dépôts que vous y utilisez, quel que soit leur auteur. En supprimer un laisse sa branche.",
 	"List every folder an agent runs in": "Lister chaque dossier où un agent tourne",
 	"Off, the sidebar lists the projects you added or started an agent in, and the other places agents run in are under Other places.": "Désactivé, la barre latérale liste les projets que vous avez ajoutés ou dans lesquels vous avez lancé un agent. Les autres emplacements où tournent des agents sont sous Autres emplacements.",
