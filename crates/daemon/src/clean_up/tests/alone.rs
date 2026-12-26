@@ -211,6 +211,64 @@ async fn a_round_that_was_stopped_doesnt_start_over() {
     assert_eq!(there(), 0);
 }
 
+/// Notes how many of the day's were used up whenever a worktree goes.
+struct Counting {
+    rows: Rows,
+    counts: Mutex<Vec<usize>>,
+    /// The worktree that something starts to use in that moment.
+    busy: PathBuf,
+}
+
+impl Folders for Counting {
+    fn take(&self, path: &Path) -> BoxFuture<Result<(), String>> {
+        self.counts.lock().unwrap().push(self.rows.state().went);
+        let free = (path != self.busy).then_some(());
+        Box::pin(async move { free.ok_or("An agent starts in it.".to_owned()) })
+    }
+
+    fn give(&self, _path: &Path) {}
+}
+
+#[tokio::test]
+async fn each_counts_before_it_moves_so_a_stop_never_adds_one() {
+    let bench = Bench::new();
+    for (name, days) in [("one", 9), ("busy", 8), ("two", 7)] {
+        rested(&bench.finished(name), days);
+    }
+    bench.confirm();
+    let trees = bench.repo.root.with_file_name("trees");
+    let counting = Arc::new(Counting {
+        rows: bench.clean_up.inner.rows.clone(),
+        counts: Mutex::default(),
+        busy: trees.join("busy"),
+    });
+    let bench = bench.with(counting.clone(), processes);
+    pass(&bench).await;
+    // The one that stayed was taken back.
+    assert_eq!(*counting.counts.lock().unwrap(), [1, 2, 2]);
+    assert_eq!(bench.removed().len(), 2);
+    let went = bench.clean_up.inner.rows.state().went;
+    assert_eq!(went, CLEAN_UP_A_DAY, "the round is over");
+}
+
+#[tokio::test]
+async fn a_round_in_which_nothing_went_uses_no_day_up() {
+    let bench = Bench::new();
+    let tree = bench.finished("busy");
+    bench.confirm();
+    let counting = Arc::new(Counting {
+        rows: bench.clean_up.inner.rows.clone(),
+        counts: Mutex::default(),
+        busy: tree.clone(),
+    });
+    let bench = bench.with(counting, processes);
+    pass(&bench).await;
+    assert!(tree.exists() && bench.clean_up.inner.rows.state().went == 0);
+    let bench = bench.with(Arc::new(Free), processes);
+    pass(&bench).await;
+    assert!(!tree.exists());
+}
+
 #[tokio::test]
 async fn the_bell_names_what_an_agent_took_along_with_the_clean_up_off() {
     let bench = Bench::new();
