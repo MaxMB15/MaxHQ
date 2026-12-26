@@ -186,7 +186,9 @@ export const Nav = ({
 			onKeyDown={(e) => {
 				if (results && step(e)) e.preventDefault();
 			}}
-			className="flex w-[228px] shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-sidebar-border bg-subpanel px-2.5 py-3.5"
+			// Its rows have a least height, and would shrink to that and cut off
+			// their second line before the column scrolls.
+			className="flex w-[228px] shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-sidebar-border bg-subpanel px-2.5 py-3.5 *:shrink-0"
 		>
 			<div className="sr-only">
 				<DialogTitle>{translate("Settings")}</DialogTitle>
