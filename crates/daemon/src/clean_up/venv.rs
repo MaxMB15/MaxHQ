@@ -270,15 +270,18 @@ mod tests {
         }
     }
 
-    /// What isn't the tools' in the environment at `dir`, without its empty
-    /// folders.
+    /// Whether anything but folders is at `path` or in it.
+    fn holds_a_file(path: &Path) -> bool {
+        !path.symlink_metadata().unwrap().is_dir()
+            || (names_in(path).unwrap().iter()).any(|name| holds_a_file(&path.join(name)))
+    }
+
+    /// What isn't the tools' in the environment at `dir`, without its folders
+    /// that hold no file, such as the `include/python3.12` of some Pythons.
     fn others(dir: &Path) -> Vec<String> {
         let (_, rest) = parts(dir, names_in(dir).unwrap()).unwrap();
         let mut names: Vec<String> = (rest.into_iter())
-            .filter(|name| {
-                let path = dir.join(name);
-                !path.is_dir() || !names_in(&path).unwrap().is_empty()
-            })
+            .filter(|name| holds_a_file(&dir.join(name)))
             .map(|name| name.to_string_lossy().replace('\\', "/"))
             .collect();
         names.sort();
