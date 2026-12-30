@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use maxhq_core::names;
 use maxhq_protocol::ids::{AccountId, AgentId, WorkspaceId};
 use maxhq_protocol::model::Vendor;
-use maxhq_protocol::timeline::{Delivery, ItemBody, TimelineEvent, TimelineItem};
+use maxhq_protocol::timeline::{Delivery, ItemBody, ItemStatus, TimelineEvent, TimelineItem};
 use tracing::{debug, warn};
 
 use super::holders::HolderPlaces;
@@ -97,10 +97,12 @@ pub(super) fn read_history(
 /// `maxd` queues a message, when you send it, and a queued message is sent
 /// again after a crash. A container's guest keeps its agent's history and
 /// can say anything in it, so nothing read back gets to wait in the queue.
+/// A message that joined a turn and is done still says so.
 fn settled(mut items: Vec<TimelineItem>) -> Vec<TimelineItem> {
     for item in &mut items {
+        let done = item.status == ItemStatus::Completed;
         if let ItemBody::UserMessage { delivery, .. } = &mut item.body
-            && matches!(delivery, Delivery::Queued | Delivery::Steer)
+            && (*delivery == Delivery::Queued || *delivery == Delivery::Steer && !done)
         {
             *delivery = Delivery::Sent;
         }

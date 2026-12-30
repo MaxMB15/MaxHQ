@@ -5,6 +5,10 @@
 //! token. A request's URL holds the phone's token, so no error text here
 //! names it.
 
+use std::borrow::Cow;
+
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
 use maxhq_protocol::phones::{PushEnvironment, PushToken};
 use maxhq_protocol::time::Timestamp;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
@@ -38,6 +42,23 @@ pub struct Apns {
 #[derive(Deserialize)]
 struct Reason {
     reason: String,
+}
+
+/// The most bytes APNs takes in a collapse ID. It refuses the whole push
+/// over a longer one.
+const COLLAPSE_MAX: usize = 64;
+
+/// `id` as APNs takes it. The phone reads what some start with, such as
+/// `done:`, so a long one keeps its start, and a hash of all of it stands
+/// for the rest, which keeps two long ones apart.
+fn collapse_id(id: &str) -> Cow<'_, str> {
+    if id.len() <= COLLAPSE_MAX {
+        return Cow::Borrowed(id);
+    }
+    let hash = ring::digest::digest(&ring::digest::SHA256, id.as_bytes());
+    let hash = URL_SAFE_NO_PAD.encode(&hash.as_ref()[..16]);
+    let start = super::clip(id, COLLAPSE_MAX - hash.len());
+    Cow::Owned(start + &hash)
 }
 
 impl Apns {
@@ -84,7 +105,7 @@ impl Apns {
             .header("apns-topic", &to.topic)
             .header("apns-push-type", "alert")
             .header("apns-priority", "10")
-            .header("apns-collapse-id", request.collapse)
+            .header("apns-collapse-id", &*collapse_id(request.collapse))
             .body(request.payload.to_owned())
             .send()
             .await;
@@ -104,5 +125,29 @@ impl Apns {
             (StatusCode::FORBIDDEN, "ExpiredProviderToken") => Sent::Expired,
             _ => Sent::Failed(format!("APNs said {reason}")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_collapse_id_apns_would_refuse_gets_a_short_one_of_its_own() {
+        let device = "0199a7c2-0000-7000-8000-000000000001";
+        let prompt = format!("needs-input:{device}");
+        assert_eq!(collapse_id(&prompt), prompt, "one that fits stays");
+
+        let restart = |boot: &str| format!("restart:{device}:{boot}");
+        let long = restart("0199a7c2-0000-7000-8000-000000000002");
+        let short = collapse_id(&long);
+        assert_eq!(short.len(), COLLAPSE_MAX);
+        assert!(short.starts_with("restart:"));
+        assert_eq!(short, collapse_id(&long), "the same each time");
+        let next = restart("0199a7c2-0000-7000-8000-000000000003");
+        assert_ne!(short, collapse_id(&next), "another restart is its own");
+
+        let cut_inside = format!("{}\u{e9}{}", "x".repeat(41), "y".repeat(40));
+        assert!(collapse_id(&cut_inside).len() <= COLLAPSE_MAX);
     }
 }

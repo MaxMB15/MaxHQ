@@ -1067,7 +1067,7 @@ async fn a_runaway_pushes_once_under_the_limit_switch_and_not_time_sensitive() {
     assert_eq!(got[0].path, format!("/3/device/{TOKEN_A}"));
     assert_eq!(
         got[0].headers["apns-collapse-id"],
-        format!("runaway:{}:leftover:41:7", agent_id())
+        format!("runaway:{}", agent_id())
     );
     let aps = &got[0].body["aps"];
     for field in ["category", "sound", "interruption-level", "relevance-score"] {
@@ -1090,12 +1090,21 @@ async fn a_runaway_pushes_once_under_the_limit_switch_and_not_time_sensitive() {
     h.clock.advance(HOLD);
     assert!(watch.due().is_empty(), "cleared before its push");
 
-    // One that ends and comes back is a new runaway.
+    // One that ends and comes back is a new runaway, and so is another,
+    // but an agent's next push waits an hour.
     watch.observe(vec![running_away(Vec::new())]);
-    watch.observe(vec![running_away(vec![leftover(41, 70.0, false)])]);
+    let next = vec![leftover(41, 70.0, false), leftover(43, 60.0, false)];
+    watch.observe(vec![running_away(next)]);
     h.clock.advance(HOLD);
-    assert_eq!(h.send_all(&mut watch).await, [Sent::Done]);
+    assert!(watch.due().is_empty(), "too soon after the last");
+    h.clock.advance(RUNAWAY_EVERY);
+    assert_eq!(h.send_all(&mut watch).await, [Sent::Done], "one for both");
     assert_eq!(h.fake.take().len(), 1);
+
+    // One that ended by then was never worth a push.
+    watch.observe(vec![running_away(Vec::new())]);
+    h.clock.advance(RUNAWAY_EVERY);
+    assert!(watch.due().is_empty());
 }
 
 #[tokio::test]

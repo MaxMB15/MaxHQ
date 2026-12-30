@@ -7,7 +7,10 @@
 //! is checked in the container, as the delete's check for unpushed work
 //! is, and only while it runs. Anything that can't be told for sure counts
 //! as unknown, and an agent whose work is unknown never settles on its own.
+//! A folder that's gone or isn't in a repository isn't unknown to it: there's
+//! nothing there to save, however long the agent waits.
 
+use std::io;
 use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
@@ -88,6 +91,27 @@ impl Unsaved for Manager {
                 .ok()
                 .flatten()
         })
+    }
+
+    fn unsaved_to_settle(&self, checkout: Checkout) -> BoxFuture<Option<bool>> {
+        let manager = self.clone();
+        Box::pin(async move {
+            if let Checkout::Folder(dir) = &checkout
+                && nothing_to_save(dir).await
+            {
+                return Some(false);
+            }
+            manager.unsaved(checkout).await
+        })
+    }
+}
+
+/// Whether the folder is gone, or no repository holds it. One that can't
+/// be looked at is neither.
+async fn nothing_to_save(dir: &Path) -> bool {
+    match tokio::fs::metadata(dir).await {
+        Ok(_) => maxhq_core::git::find_checkout(dir).is_none(),
+        Err(err) => err.kind() == io::ErrorKind::NotFound,
     }
 }
 
@@ -221,6 +245,23 @@ mod tests {
         let dir = TempDir::new();
         let work = pushed(dir.path());
         assert_eq!(in_folder(&work).await, Some(false));
+    }
+
+    #[tokio::test]
+    async fn a_folder_that_is_gone_or_outside_git_has_nothing_to_save() {
+        let dir = TempDir::new();
+        assert!(nothing_to_save(&dir.path().join("gone")).await);
+        assert!(nothing_to_save(dir.path()).await, "no repository");
+        assert_eq!(in_folder(dir.path()).await, None, "still unknown to git");
+
+        if !has_git() {
+            return;
+        }
+        let work = pushed(dir.path());
+        assert!(!nothing_to_save(&work).await);
+        // A removed worktree inside a repository is gone, whatever holds
+        // the folder it was in.
+        assert!(nothing_to_save(&work.join(".trees/fix")).await);
     }
 
     #[tokio::test]

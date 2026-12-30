@@ -424,7 +424,29 @@ impl Convo {
                 Some("turn_duration") => self.turn_duration(record, at),
                 _ => {}
             },
+            Some("attachment") => self.steered(record, at),
             _ => {}
+        }
+    }
+
+    /// Reads a message you sent while a turn ran. The CLI hands it to the
+    /// model in the middle of that turn, as an attachment, and writes no
+    /// `user` line for it. It puts task notifications and what other agents
+    /// said there too, which aren't yours.
+    fn steered(&mut self, record: &Value, at: Timestamp) {
+        let Some(joined) = record.get("attachment").filter(|attachment| {
+            text(attachment, "type") == Some("queued_command")
+                && text(attachment, "commandMode") == Some("prompt")
+                && !flag(attachment, "isMeta")
+                && (attachment.get("origin"))
+                    .is_none_or(|origin| text(origin, "kind") == Some("human"))
+        }) else {
+            return;
+        };
+        if let (Some(uuid), Some(content)) = (text(joined, "source_uuid"), joined.get("prompt"))
+            && let Some(said) = typed(&attach::said(content))
+        {
+            self.prompt(uuid, &said, Delivery::Steer, &self.owner(None), at);
         }
     }
 
@@ -755,8 +777,12 @@ impl Convo {
         let sent = client_sent(line);
         if !sent && said.starts_with(INTERRUPTED) {
             self.interrupted(uuid, &owner, at);
-        } else if owner.parent.is_none() && (!live || owner.agent != self.lead) {
-            self.prompt(uuid, &said, sent, &owner, at);
+        } else if owner.parent.is_none()
+            && (!live || owner.agent != self.lead)
+            // Text a client sent reads as it is.
+            && let Some(said) = if sent { Some(said) } else { typed(&said) }
+        {
+            self.prompt(uuid, &said, Delivery::Sent, &owner, at);
         }
         Vec::new()
     }
@@ -827,15 +853,9 @@ impl Convo {
     }
 
     /// Puts a prompt read back from a transcript, or a sub-agent's prompt.
-    /// A lead's prompt starts a turn. Text a client sent reads as it is.
-    fn prompt(&mut self, uuid: &str, said: &str, sent: bool, owner: &Owner, at: Timestamp) {
-        let Some(said) = (if sent {
-            Some(said.to_owned())
-        } else {
-            typed(said)
-        }) else {
-            return;
-        };
+    /// A lead's prompt starts a turn, one that joined a turn too: what
+    /// comes after it answers it.
+    fn prompt(&mut self, uuid: &str, said: &str, delivery: Delivery, owner: &Owner, at: Timestamp) {
         if owner.agent == self.lead {
             self.turn = Some(turn_id(uuid));
         }
@@ -843,12 +863,12 @@ impl Convo {
         if self.book.contains(&id) {
             return;
         }
-        let (said, attachments, refs) = attach::parse(&said);
+        let (said, attachments, refs) = attach::parse(said);
         let body = ItemBody::UserMessage {
             text: said,
             attachments,
             refs,
-            delivery: Delivery::Sent,
+            delivery,
         };
         let item = self.item(id, owner, at, body);
         self.book.put(item);

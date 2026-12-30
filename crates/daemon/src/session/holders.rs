@@ -607,6 +607,14 @@ pub trait Unsaved: Send + Sync + 'static {
     /// True when it has, false when it hasn't, and None when that can't be
     /// told, such as when git fails or the container is stopped.
     fn unsaved(&self, checkout: Checkout) -> BoxFuture<Option<bool>>;
+
+    /// [`Unsaved::unsaved`], for settling an agent. A folder that's gone,
+    /// or that no repository holds, has nothing in it that could still be
+    /// saved, so it says false for one. What deletes a folder can't ask
+    /// this: a folder outside git may hold the only copy of its files.
+    fn unsaved_to_settle(&self, checkout: Checkout) -> BoxFuture<Option<bool>> {
+        self.unsaved(checkout)
+    }
 }
 
 /// Never knows, so auto-settle never settles anything.

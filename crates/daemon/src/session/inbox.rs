@@ -348,7 +348,7 @@ impl Manager {
             let (unsaved, tx, settled) = (self.unsaved.clone(), self.tx.clone(), settled.clone());
             let id = agent.id;
             tokio::spawn(async move {
-                let unsaved = unsaved.unsaved(checkout).await;
+                let unsaved = unsaved.unsaved_to_settle(checkout).await;
                 let _ = tx.send(Input::Along {
                     caller,
                     settled: Box::new(settled),
@@ -728,6 +728,12 @@ impl Manager {
         if !self.may_auto_settle(&agent, Some(false)) {
             return;
         }
+        // Its folder's unsaved work, if any, stays in view with the agent
+        // that went on there, so git needn't run.
+        if self.hub.goes_on(&agent) {
+            self.auto_settle(&agent);
+            return;
+        }
         let Some(checkout) = self.checkout(&agent) else {
             return;
         };
@@ -736,7 +742,7 @@ impl Manager {
         let unsaved = self.unsaved.clone();
         let tx = self.tx.clone();
         tokio::spawn(async move {
-            let unsaved = unsaved.unsaved(checkout).await;
+            let unsaved = unsaved.unsaved_to_settle(checkout).await;
             let _ = tx.send(Input::Checked { agent: id, unsaved });
         });
     }
@@ -750,13 +756,17 @@ impl Manager {
         let Some(agent) = self.hub.reported(id) else {
             return;
         };
-        if !self.may_auto_settle(&agent, unsaved) {
-            return;
+        if self.may_auto_settle(&agent, unsaved) {
+            self.auto_settle(&agent);
         }
-        let mut next = self.hub.inbox(id);
-        inbox::settle(&mut next, inbox::auto_settled(&agent));
-        self.write_inbox(id, next);
-        self.stop_settled(id);
+    }
+
+    /// Settles an agent for auto-settle, which looked at everything first.
+    fn auto_settle(&mut self, agent: &Agent) {
+        let mut next = self.hub.inbox(agent.id);
+        inbox::settle(&mut next, inbox::auto_settled(agent));
+        self.write_inbox(agent.id, next);
+        self.stop_settled(agent.id);
     }
 
     /// Whether auto-settle settles the agent now, given what's known of its

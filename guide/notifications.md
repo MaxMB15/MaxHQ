@@ -73,7 +73,7 @@ An agent can start another one as quiet, for a test or a helper. Its notificatio
 
 Sessions outside your projects covers what nobody started in MaxHQ, such as `claude -p` or `codex exec` run by a script in a temporary folder. They notify you only when they need you, at first, and not at all from a place you ignored. A script that wants none of its sessions to notify you runs them with `MAXHQ_NOTIFY=none` in their environment.
 
-What a device says by itself always comes: a banked reset that expires, a run that waits for your review, a restart, an update, and a process that runs away with memory or CPU.
+What a device says by itself always comes: a banked reset that expires, a run that waits for your review, a restart, an update, and a process that runs away with memory or CPU. An agent's runaway processes reach your phone once an hour at most, and only while one still runs.
 
 ## Choose alert sounds
 

@@ -1369,6 +1369,15 @@ impl Hub {
             .collect()
     }
 
+    /// Whether another agent still in view went on in the workspace of
+    /// `agent` after it, as [`maxhq_core::inbox::goes_on`] says.
+    pub fn goes_on(&self, agent: &Agent) -> bool {
+        self.lock()
+            .store
+            .entities()
+            .any(|entity| matches!(entity, Entity::Agent(other) if maxhq_core::inbox::goes_on(agent, other)))
+    }
+
     /// The sub-agents of a lead.
     pub fn subagents(&self, lead: AgentId) -> Vec<Agent> {
         self.lock()

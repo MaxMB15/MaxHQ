@@ -588,6 +588,37 @@ async fn auto_settle_settles_an_idle_agent_once_its_work_is_saved() {
 }
 
 #[tokio::test]
+async fn a_folders_unsaved_work_keeps_only_the_last_agent_there() {
+    let h = Harness::new();
+    h.fakes.unsaved.answer(h.checkout(), Some(true));
+    let failed = Activity::Error {
+        reason: "exited".into(),
+    };
+    let first = h.outside("first", Activity::Idle);
+    let second = h.outside("second", failed);
+    let last = h.outside("last", Activity::Idle);
+    for (agent, days) in [(second, 1), (last, 2)] {
+        h.report(agent, |agent| {
+            agent.last_activity_at = after(h.epoch, days * DAY);
+        });
+    }
+    tokio::time::sleep(QUIET).await;
+
+    h.clock.advance(8 * DAY);
+    for agent in [first, second] {
+        eventually("the settle", || h.inbox(agent).settled.is_some()).await;
+    }
+    eventually("the check", || !h.fakes.unsaved.asked().is_empty()).await;
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(h.inbox(last).settled, None, "the work shows with it");
+    assert_eq!(
+        h.fakes.unsaved.asked(),
+        [h.checkout()],
+        "git runs for the last one only"
+    );
+}
+
+#[tokio::test]
 async fn auto_settle_leaves_agents_you_keep_in_view_and_agents_at_work() {
     let mut h = Harness::new();
     h.fakes.unsaved.answer(h.checkout(), Some(false));

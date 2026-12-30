@@ -536,7 +536,7 @@ mod tests {
     use super::*;
     use crate::drive::claude::convo::{item_id, turn_id};
     use crate::testing::TempDir;
-    use maxhq_protocol::timeline::{ItemBody, ItemStatus};
+    use maxhq_protocol::timeline::{Delivery, ItemBody, ItemStatus};
     use serde_json::json;
 
     const SESSION: &str = "fa807b40-8646-4b65-902e-8b0f6f54f532";
@@ -545,6 +545,52 @@ mod tests {
         format!(
             r#"{{"type":"user","uuid":"{uuid}","timestamp":"2026-10-25T09:48:42.370Z","message":{{"role":"user","content":"{said}"}}}}"#
         )
+    }
+
+    #[test]
+    fn a_message_sent_during_a_turn_reads_back_in_its_place() {
+        let session = Session::new();
+        let joined = |uuid: &str, more: Value| {
+            let mut attachment = json!({
+                "type": "queued_command", "source_uuid": uuid, "commandMode": "prompt",
+                "prompt": [{"type": "text", "text": format!("said {uuid}")}],
+            });
+            attachment
+                .as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            json!({
+                "type": "attachment", "uuid": format!("line-{uuid}"),
+                "timestamp": "2026-10-25T09:48:44.000Z", "attachment": attachment,
+            })
+        };
+        session.lead(&[
+            user("u1", json!("start")),
+            reply("m1", "on it"),
+            joined("s1", json!({})),
+            // The CLI's own, and another agent's.
+            joined("n1", json!({"commandMode": "task-notification"})),
+            joined(
+                "p1",
+                json!({"isMeta": true, "origin": {"kind": "peer", "from": "a1"}}),
+            ),
+            reply("m2", "will do"),
+        ]);
+        let items = session.history().read().unwrap();
+        let ids: Vec<&str> = items.iter().map(|item| item.id.0.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["claude:u1", "claude:m1:0", "claude:s1", "claude:m2:0"]
+        );
+        let ItemBody::UserMessage { text, delivery, .. } = &items[2].body else {
+            panic!("{:?}", items[2].body);
+        };
+        assert_eq!((text.as_str(), *delivery), ("said s1", Delivery::Steer));
+        assert_eq!(
+            items[3].turn,
+            Some(turn_id("s1")),
+            "what follows answers it"
+        );
     }
 
     /// A session's transcript and its sub-agents' folder.

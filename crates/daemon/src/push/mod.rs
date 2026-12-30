@@ -552,6 +552,11 @@ enum About {
 /// A runaway, by its kind and its process's ID and start.
 type Opened = (RunawayKind, u32, u64);
 
+/// How long an agent's runaways stay quiet after one was pushed. A build
+/// can start one after another, and only one that still runs then is worth
+/// another look at the phone.
+const RUNAWAY_EVERY: Duration = Duration::from_secs(60 * 60);
+
 /// A push waiting out its hold, or a prompt's reminder waiting its turn.
 struct Held {
     notification: Notification,
@@ -572,6 +577,8 @@ struct Watch {
     held: Vec<Held>,
     /// Each agent's open runaways, pushed or not, so each pushes once.
     runaways: HashMap<AgentId, HashSet<Opened>>,
+    /// When each agent's next runaway may push, after one that did.
+    runaways_from: HashMap<AgentId, Instant>,
 }
 
 impl Watch {
@@ -584,6 +591,7 @@ impl Watch {
             said,
             held: Vec::new(),
             runaways: HashMap::new(),
+            runaways_from: HashMap::new(),
         }
     }
 
@@ -658,9 +666,9 @@ impl Watch {
             if runaway.cleared || before.contains(&key) {
                 continue;
             }
-            let (kind, pid, start) = key;
             let notification = Notification {
-                id: format!("runaway:{}:{}:{pid}:{start}", agent.id, kind_name(kind)),
+                // One for each agent, so a newer one takes its place.
+                id: format!("runaway:{}", agent.id),
                 agent: agent.id,
                 title: show_hidden(&title(agent)),
                 subtitle: place(agent, &self.store).as_deref().map(show_hidden),
@@ -710,16 +718,30 @@ impl Watch {
     }
 
     /// The pushes whose hold is over, one for each phone that takes it. A
-    /// prompt's first push leaves its reminder held.
+    /// prompt's first push leaves its reminder held, and a runaway's waits
+    /// while its agent had one lately.
     fn due(&mut self) -> Vec<Outgoing> {
         let now = self.push.inner.clock.now();
+        self.runaways_from.retain(|_, from| *from > now);
         let (due, held): (Vec<Held>, Vec<Held>) = std::mem::take(&mut self.held)
             .into_iter()
             .partition(|held| held.due <= now);
         self.held = held;
         let mut all = Vec::new();
         for held in due {
+            let runaway = match held.about {
+                About::Runaway(agent, _) => Some(agent),
+                About::Alert(_) => None,
+            };
+            if let Some(from) = runaway.and_then(|agent| self.runaways_from.get(&agent)) {
+                let due = *from;
+                self.held.push(Held { due, ..held });
+                continue;
+            }
             let out = self.outgoing(&held, now);
+            if let Some(agent) = runaway.filter(|_| !out.is_empty()) {
+                self.runaways_from.insert(agent, now + RUNAWAY_EVERY);
+            }
             if held.reminder.is_none()
                 && matches!(held.about, About::Alert(Alert::NeedsInput(_)))
                 && !out.is_empty()
@@ -944,15 +966,6 @@ fn runaways_of(agent: &Agent) -> &[Runaway] {
 fn opened(runaway: &Runaway) -> Opened {
     let process = &runaway.process;
     (runaway.kind, process.pid, process.start)
-}
-
-/// A runaway kind's name in a push's ID.
-fn kind_name(kind: RunawayKind) -> &'static str {
-    match kind {
-        RunawayKind::Memory => "memory",
-        RunawayKind::Cpu => "cpu",
-        RunawayKind::Leftover => "leftover",
-    }
 }
 
 /// What a runaway's push says.
