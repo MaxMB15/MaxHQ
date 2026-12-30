@@ -66,8 +66,7 @@ export type ComposerNative = {
 	readonly pickAttachments: () => Promise<string[]>;
 	/**
 	 * Files copied in Finder, as paths. A file only the system may read,
-	 * such as a photo copied on a phone, comes as the path of a copy made
-	 * from the bytes the clipboard holds for it.
+	 * such as a photo copied on a phone, comes as the path of a copy.
 	 */
 	readonly readClipboardFiles: () => Promise<string[]>;
 	/** An image on the clipboard, in its own format where it has one, or null when it holds files. */

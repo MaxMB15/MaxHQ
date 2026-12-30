@@ -37,7 +37,7 @@ export const pickAttachments = (): Promise<string[]> =>
  * paste event names them without their paths, so ask here first on paste
  * and fall back to `readClipboardImage`. Empty when there are none. On a
  * Mac a file only the system may read, such as a photo copied on a phone,
- * comes as the path of a copy made from the bytes the clipboard holds.
+ * comes as the path of a copy.
  */
 export const readClipboardFiles = (): Promise<string[]> =>
 	inApp() ? unwrap(commands.readClipboardFiles()) : Promise.resolve([]);

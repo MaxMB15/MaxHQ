@@ -106,8 +106,8 @@ export const useIntake = (setup: IntakeSetup): Intake => {
 	const pasteFiles = async (files: readonly File[], text: string, put = toCaret) => {
 		try {
 			// Photos copied on a phone arrive as files only the system may
-			// read, so the native side hands over copies it made from the
-			// bytes the clipboard holds, and maxd can read every path here.
+			// read, so the native side hands over copies, and maxd can
+			// read every path here.
 			const paths = await native.readClipboardFiles();
 			if (paths.length > 0) {
 				put(filePills(attachments.getState().addPaths(context, paths)));

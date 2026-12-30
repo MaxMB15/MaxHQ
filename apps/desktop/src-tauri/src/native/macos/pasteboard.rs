@@ -8,10 +8,12 @@
 //!
 //! Universal Clipboard hands over what you copied on a phone as files in
 //! its own group container, which macOS lets no other app read: maxd gets
-//! "Operation not permitted" opening one. Each pasteboard item still holds
-//! its file's bytes, which the pasteboard server fetches for whoever asks,
-//! so a file out of reach is copied from those into the app's cache, and
-//! the copy's path goes to the composer in its place.
+//! "Operation not permitted" opening one. Reading a file's URL from the
+//! pasteboard lets this process open it, though, so a file out of reach is
+//! copied into the app's cache here, and the copy's path goes to the
+//! composer in its place. A phone's photos often come as files alone, with
+//! no picture on the pasteboard. Where the file won't open, the copy is
+//! made from the bytes its item holds, if it holds any.
 
 // Reading objects of a class, encoding a bitmap and looking up a file
 // type take untyped arguments.
@@ -73,14 +75,17 @@ const DESCRIBING: [&str; 5] = [
 const KEEP_COPIES: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The files on the general clipboard. One out of reach, such as a photo
-/// copied on a phone, comes as a copy in `copies` made from the bytes the
-/// pasteboard holds for it, wherever it holds them.
+/// copied on a phone, comes as a copy in `copies`.
 pub fn clipboard_files(copies: &Path) -> Vec<PathBuf> {
     autoreleasepool(|_| {
         let pasteboard = NSPasteboard::generalPasteboard();
-        let paths = file_paths(&pasteboard);
+        // Reading the URLs is what lets this process open the files, so
+        // they're held until the copies are made.
+        let urls = file_urls(&pasteboard);
         let items = file_items(&pasteboard);
-        within_reach(paths, &items, copies)
+        let files = within_reach(paths_of(&urls), &items, copies);
+        drop(urls);
+        files
     })
 }
 
@@ -128,6 +133,17 @@ pub fn set_clipboard_text(text: &str) -> Result<(), NativeError> {
 
 /// The file paths on a pasteboard.
 fn file_paths(pasteboard: &NSPasteboard) -> Vec<PathBuf> {
+    paths_of(&file_urls(pasteboard))
+}
+
+/// The paths of file URLs, without any that has none.
+fn paths_of(urls: &[Retained<NSURL>]) -> Vec<PathBuf> {
+    urls.iter().filter_map(|url| url.to_file_path()).collect()
+}
+
+/// The file URLs on a pasteboard. macOS lets the process that reads them
+/// open their files.
+fn file_urls(pasteboard: &NSPasteboard) -> Vec<Retained<NSURL>> {
     let classes = NSArray::from_slice(&[NSURL::class()]);
     let yes = NSNumber::new_bool(true);
     // SAFETY: An AppKit option key constant.
@@ -141,7 +157,6 @@ fn file_paths(pasteboard: &NSPasteboard) -> Vec<PathBuf> {
         .iter()
         .flat_map(|objects| objects.iter())
         .filter_map(|object| object.downcast::<NSURL>().ok())
-        .filter_map(|url| url.to_file_path())
         .collect()
 }
 
@@ -189,9 +204,9 @@ fn file_items(pasteboard: &NSPasteboard) -> HashMap<PathBuf, Item> {
         .collect()
 }
 
-/// `paths` with each one out of reach swapped for a copy in `copies` of
-/// the bytes its item holds. A path stays as it is when it's within reach,
-/// when its item holds no bytes for it, or when the copy fails, and then
+/// `paths` with each one out of reach swapped for a copy in `copies`, made
+/// from the file itself or else from the bytes its item holds. A path stays
+/// as it is when it's within reach or when no copy can be made, and then
 /// staging it says why.
 fn within_reach(
     paths: Vec<PathBuf>,
@@ -202,25 +217,38 @@ fn within_reach(
     paths
         .into_iter()
         .map(|path| {
-            let Some(item) = items.get(&path) else {
-                return path;
-            };
-            // What the item holds is checked first, so a file copied in
-            // Finder, whose item holds only its icon and name, is never
-            // opened here and can't ask you for access.
-            let Some((kind, name)) = content_of(item, &path) else {
-                return path;
-            };
-            if !out_of_reach(&path) {
+            let held = items
+                .get(&path)
+                .and_then(|item| Some((item, content_of(item, &path)?)));
+            // A file elsewhere is only opened when its item holds bytes to
+            // copy instead, so one copied in Finder, whose item holds only
+            // its icon and name, can't ask you for access here.
+            let away = in_group_container(&path) || (held.is_some() && refused(&path));
+            if !away {
                 return path;
             }
             if !pruned {
                 prune(copies);
                 pruned = true;
             }
-            copy_into(copies, &name, |to| item.write(&kind, to)).unwrap_or(path)
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .and_then(|name| copy_into(copies, name, |to| copy_file(&path, to)))
+                .or_else(|| {
+                    let (item, (kind, name)) = held?;
+                    copy_into(copies, &name, |to| item.write(&kind, to))
+                })
+                .unwrap_or(path)
         })
         .collect()
+}
+
+/// Copies the bytes of the file at `from` to a new file at `to`, and none
+/// of its permissions or attributes.
+fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
+    let mut file = File::open(from)?;
+    io::copy(&mut file, &mut File::create(to)?)?;
+    Ok(())
 }
 
 /// The type of the bytes `item` holds for the file at `path`, and the name
@@ -288,16 +316,18 @@ fn fitted_name(name: &str, kind: &str) -> String {
     format!("{stem}.{}", extensions[0])
 }
 
-/// Whether a copied file is one the app, and so maxd, can't open. A file
-/// in a group container belongs to another app, as Universal Clipboard's
-/// do, and opening it could ask you for access, so it counts without
-/// trying.
-fn out_of_reach(path: &Path) -> bool {
+/// Whether a file is in a group container, so it belongs to another app, as
+/// Universal Clipboard's do, and maxd can't open it.
+fn in_group_container(path: &Path) -> bool {
     let names: Vec<_> = path.components().map(|part| part.as_os_str()).collect();
     names
         .windows(2)
         .any(|pair| pair[0] == "Library" && pair[1] == "Group Containers")
-        || matches!(File::open(path), Err(err) if err.kind() == ErrorKind::PermissionDenied)
+}
+
+/// Whether the system refuses to open a file.
+fn refused(path: &Path) -> bool {
+    matches!(File::open(path), Err(err) if err.kind() == ErrorKind::PermissionDenied)
 }
 
 /// Writes a file called `name` with `write` into a new folder of its own
@@ -552,6 +582,43 @@ mod tests {
         assert_ne!(pasted[0].parent(), pasted[1].parent());
     }
 
+    /// Universal Clipboard gives several photos as files alone.
+    #[test]
+    fn copies_a_file_in_a_group_container_whose_item_holds_only_its_path() {
+        let copies = Folder::new("pasted-file-copies");
+        let home = Folder::new("pasted-file-home");
+        let items = home
+            .0
+            .join("Library/Group Containers/group.example/shared-pasteboard/items");
+        let paths = ["1F2E/IMG_1117.png", "3A4B/IMG_1118.png"].map(|name| items.join(name));
+        for path in &paths {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, PIXEL).unwrap();
+        }
+        // The second has no item at all.
+        let items = HashMap::from([(
+            paths[0].clone(),
+            Fake::new(
+                &["public.file-url", "com.apple.is-remote-clipboard"],
+                Some(JPEG),
+            ),
+        )]);
+
+        let pasted = within_reach(paths.to_vec(), &items, &copies.0);
+
+        assert_eq!(pasted.len(), 2);
+        for (copy, path) in pasted.iter().zip(&paths) {
+            assert!(
+                copy.starts_with(&copies.0),
+                "{} isn't a copy",
+                copy.display()
+            );
+            assert_eq!(copy.file_name(), path.file_name());
+            assert_eq!(fs::read(copy).unwrap(), PIXEL);
+        }
+        assert!(items[&paths[0]].asked.borrow().is_empty());
+    }
+
     #[test]
     fn a_file_out_of_reach_without_bytes_keeps_its_path_and_leaves_nothing_behind() {
         let copies = Folder::new("pasted-gone");
@@ -691,23 +758,23 @@ mod tests {
     }
 
     #[test]
-    fn a_file_in_a_group_container_or_one_it_may_not_open_is_out_of_reach() {
-        assert!(out_of_reach(&phone("IMG_1070.jpeg")));
-        assert!(!out_of_reach(Path::new(
+    fn tells_a_group_container_and_a_file_it_may_not_open() {
+        assert!(in_group_container(&phone("IMG_1070.jpeg")));
+        assert!(!in_group_container(Path::new(
             "/Users/someone/Group Containers/a.jpeg"
         )));
 
         let dir = Folder::new("reach");
         let open = dir.0.join("open.png");
         fs::write(&open, PIXEL).unwrap();
-        assert!(!out_of_reach(&open));
-        assert!(!out_of_reach(&dir.0.join("gone.png")));
+        assert!(!refused(&open));
+        assert!(!refused(&dir.0.join("gone.png")));
 
         let locked = dir.0.join("locked.png");
         fs::write(&locked, PIXEL).unwrap();
         fs::set_permissions(&locked, std::os::unix::fs::PermissionsExt::from_mode(0o000)).unwrap();
         // Root opens anything, so the check only means something for you.
         let denied = File::open(&locked).is_err();
-        assert_eq!(out_of_reach(&locked), denied);
+        assert_eq!(refused(&locked), denied);
     }
 }
