@@ -2,10 +2,12 @@
 // Copyright (c) 2026 Max Boksem
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { Profiler } from "react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ServicesProvider } from "@/app/services";
 import { mockSource } from "@/data/mock-source";
+import { countRenders } from "@/test/renders";
 import { type RowContext, RowProvider } from "@maxhq/shared/agent-view/context";
 import type { DataSource } from "@maxhq/shared/data/source";
 import type { TimelineItem, TimelineUpdate } from "@maxhq/shared/bindings";
@@ -159,27 +161,36 @@ const openList = (busy = false) => {
 		subAgentsShown: false,
 		toggleSubAgents: () => {},
 	};
+	let counted = () => {};
 	const list = (covered: Covered) => (
-		<ServicesProvider source={source}>
-			<RowProvider value={row}>
-				<CoveredContext value={covered}>
-					<TimelineList
-						agent="a1"
-						timeline={timeline}
-						observed={false}
-						startedAt={NOW}
-						ended={false}
-						endedAt={null}
-						onTarget={setTarget}
-					/>
-				</CoveredContext>
-			</RowProvider>
-		</ServicesProvider>
+		<Profiler id="list" onRender={() => counted()}>
+			<ServicesProvider source={source}>
+				<RowProvider value={row}>
+					<CoveredContext value={covered}>
+						<TimelineList
+							agent="a1"
+							timeline={timeline}
+							observed={false}
+							startedAt={NOW}
+							ended={false}
+							endedAt={null}
+							onTarget={setTarget}
+						/>
+					</CoveredContext>
+				</RowProvider>
+			</ServicesProvider>
+		</Profiler>
 	);
 	const mount = (container?: HTMLElement, covered: Covered = { top: 0, bottom: 0 }) => {
 		const shown = render(list(covered), { container });
 		return {
 			unmount: shown.unmount,
+			/** Counts what draws from now on, by component. */
+			count: () => {
+				const counter = countRenders(shown.container);
+				counted = counter.counted;
+				return counter.renders;
+			},
 			/** Has cards float over the list's ends. */
 			cover: (covered: Covered) => shown.rerender(list(covered)),
 		};
@@ -962,5 +973,46 @@ describe("a finished turn's steps", () => {
 		await waitFor(() => expect(screen.queryByText("query 9-17")).toBeNull());
 		await settle();
 		expect(atEnd(scroller)).toBe(true);
+	});
+});
+
+describe("a running command's output", () => {
+	it("redraws its own row and nothing else in the list", async () => {
+		const { mount, push } = openList(true);
+		const list = mount();
+		await act(async () => {});
+		const command = timelineItem(
+			{
+				kind: "command",
+				command: "make",
+				cwd: null,
+				exit_code: null,
+				output: "one\n",
+				output_truncated: false,
+				background: false,
+			},
+			{ id: "c", ordinal: 5000, status: "running", started_at: NOW, completed_at: null }
+		);
+		push(reset(20, false));
+		push({ type: "events", seq: 2, events: [{ type: "upsert", item: command }] });
+		// The list draws once more a moment after it scrolled.
+		await settle();
+		await settle();
+		const log = screen.getByRole("log", { name: "Output" });
+
+		const renders = list.count();
+		for (let seq = 3; seq < 13; seq++)
+			push({
+				type: "events",
+				seq,
+				events: [{ type: "append", id: "c", field: "output", text: `line ${seq}\n` }],
+			});
+		await settle();
+		expect(log.textContent).toContain("line 12");
+		expect(renders.byName.get("RowView")).toBe(10);
+		expect(renders.byName.get("CommandRow")).toBe(10);
+		expect(renders.byName.get("LiveOutput")).toBe(10);
+		for (const name of ["TimelineListView", "AssistantMessage", "PromptRail"])
+			expect(renders.byName.get(name) ?? 0, name).toBe(0);
 	});
 });

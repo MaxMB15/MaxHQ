@@ -7,6 +7,7 @@
 //! first outcome.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use maxhq_core::agents::needs_switch;
@@ -1965,6 +1966,7 @@ impl Manager {
         viewer.open.insert(agent, limit);
         // Opened since the last look, so its events stay till the next.
         self.idle.unopened.remove(&agent);
+        self.tell_open(agent, lead);
         if !self.timelines.contains_key(&agent) && !self.held.contains_key(&self.lead_of(agent)) {
             match lead {
                 Some(lead) if self.hub.get(&EntityKey::Agent(agent)).is_none() => {
@@ -2109,7 +2111,39 @@ impl Manager {
         if let Some(viewer) = self.clients.get_mut(&conn) {
             viewer.open.remove(&agent);
         }
+        self.tell_open(agent, None);
         self.drop_unwatched([agent]);
+    }
+
+    /// Whether a person has an agent's timeline open, in a window that has
+    /// focus or not.
+    fn has_open(&self, agent: &AgentId) -> bool {
+        self.clients
+            .values()
+            .any(|viewer| viewer.person && viewer.open.contains_key(agent))
+    }
+
+    /// Tells an agent's driver whether someone has its timeline open. A
+    /// sub-agent not listed yet goes by the `lead` its client named.
+    fn tell_open(&mut self, agent: AgentId, lead: Option<AgentId>) {
+        let open = self.has_open(&agent);
+        let known = self.parents.get(&agent).copied();
+        let lead = known.or_else(|| Some(self.lead_of(lead?))).unwrap_or(agent);
+        let session = self.held.get(&lead).and_then(|held| self.session_of(held));
+        if let Some(hold) = session.and_then(|session| self.holds.get_mut(&session))
+            && hold.driver.timeline_open(agent, open)
+        {
+            hold.wake_at = Some(self.clock.now());
+        }
+    }
+
+    /// Every timeline a person has open, for a driver that just connected.
+    pub(super) fn all_open(&self) -> HashSet<AgentId> {
+        self.clients
+            .values()
+            .filter(|viewer| viewer.person)
+            .flat_map(|viewer| viewer.open.keys().copied())
+            .collect()
     }
 
     /// Notes which of a client's open timelines someone looks at, for idle
@@ -2127,6 +2161,9 @@ impl Manager {
     pub(super) fn gone_client(&mut self, conn: u64) {
         self.searches.stop(conn);
         if let Some(viewer) = self.clients.remove(&conn) {
+            for agent in viewer.open.keys() {
+                self.tell_open(*agent, None);
+            }
             self.drop_unwatched(viewer.open.into_keys());
         }
     }

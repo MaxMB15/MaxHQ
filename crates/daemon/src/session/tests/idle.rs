@@ -388,6 +388,20 @@ async fn looking_at_a_timeline_that_isnt_open_keeps_nothing() {
     stops(&h, session, 16).await;
 }
 
+#[tokio::test]
+async fn a_driver_hears_which_timelines_someone_has_open() {
+    let mut h = Harness::new();
+    let (agent, _) = idle_claude(&mut h).await;
+    assert!(h.vendors.timelines().is_empty(), "nobody opened it");
+    h.open(agent, None, 50).await;
+    assert_eq!(h.vendors.timelines(), [(agent, true)]);
+    // A window without focus still shows it.
+    watching(&h, Vec::new()).await;
+    assert_eq!(h.vendors.timelines(), [(agent, true)]);
+    close(&h, agent).await;
+    assert_eq!(h.vendors.timelines(), [(agent, true), (agent, false)]);
+}
+
 /// Moves the clock on to the next look for idle agents.
 pub(super) async fn look(h: &Harness) {
     wait(h, 1);

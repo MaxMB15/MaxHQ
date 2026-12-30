@@ -787,6 +787,13 @@ pub trait Driver: Send + 'static {
     fn unmarked_waits(&mut self, waits: bool) {
         let _ = waits;
     }
+    /// Whether a client has `agent`'s timeline open. A driver whose CLI says
+    /// what a running command prints only when it's asked asks only then.
+    /// Returns whether it wants [`Driver::tick`] now.
+    fn timeline_open(&mut self, agent: AgentId, open: bool) -> bool {
+        let _ = (agent, open);
+        false
+    }
     /// The kinds of file the agent's project lets agents in Accept edits or
     /// Auto change without asking, or none when the agent has no project
     /// to remember more for. A driver that decides its CLI's edits itself

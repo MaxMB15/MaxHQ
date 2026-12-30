@@ -171,8 +171,13 @@ pub fn finish(
                 }
                 _ => strip_error(content).to_owned(),
             };
-            (*output, *output_truncated) = cap(&printed, OUTPUT_CAP);
-            if text(result, "backgroundTaskId").is_some() {
+            let goes_on = text(result, "backgroundTaskId").is_some();
+            // One that goes on in the background keeps what it showed while
+            // it ran, unless its result says more.
+            if !goes_on || !printed.is_empty() {
+                (*output, *output_truncated) = cap(&printed, OUTPUT_CAP);
+            }
+            if goes_on {
                 *background = true;
                 return Finish::Background;
             }

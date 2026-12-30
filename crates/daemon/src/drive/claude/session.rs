@@ -19,6 +19,7 @@
 mod actions;
 mod channel;
 mod ends;
+mod live;
 mod prompts;
 mod release;
 mod seed;
@@ -139,6 +140,8 @@ pub struct ClaudeSession {
     subs: HashMap<AgentId, Sub>,
     /// Background tasks by the CLI's task ID.
     tasks: HashMap<String, Task>,
+    /// Which commands to ask the CLI for the output of.
+    watch: live::Watch,
     /// Whether the CLI's last word on its background tasks named any: a
     /// snapshot of them, or its count when it's asked.
     background: bool,
@@ -223,6 +226,7 @@ impl ClaudeSession {
             sends: HashMap::new(),
             subs: HashMap::new(),
             tasks: HashMap::new(),
+            watch: live::Watch::default(),
             background: false,
             none_at: None,
             launched_at: None,
@@ -950,6 +954,7 @@ impl ClaudeSession {
             self.limited(),
             (!self.working()).then(|| self.warm_until()).flatten(),
             self.wait_changes(),
+            self.output_due(),
         ]
         .into_iter()
         .flatten()
@@ -1023,6 +1028,7 @@ impl Driver for ClaudeSession {
             // from a `maxd` that may have had fewer.
             self.tools_changed(fx);
         }
+        self.ask_again(fresh);
         self.pending.clear();
         let lines: Vec<(Value, Timestamp)> = pending
             .iter()
@@ -1092,6 +1098,7 @@ impl Driver for ClaudeSession {
     fn tick(&mut self, _now: Instant, fx: &mut Effects) {
         // The read of the transcript ends with an update of its own.
         if self.seeding.is_none() {
+            self.ask_output(fx);
             self.after(fx);
         }
     }
@@ -1144,6 +1151,10 @@ impl Driver for ClaudeSession {
 
     fn unmarked_waits(&mut self, waits: bool) {
         self.unmarked_waits = waits;
+    }
+
+    fn timeline_open(&mut self, agent: AgentId, open: bool) -> bool {
+        self.opened(agent, open)
     }
 }
 

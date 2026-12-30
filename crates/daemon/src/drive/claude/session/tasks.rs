@@ -22,6 +22,7 @@ use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{ItemBody, ItemId, ItemStatus, NoticeLevel, TimelineItem};
 use serde_json::Value;
 
+use super::live::Live;
 use super::{ClaudeSession, TITLE_CHARS};
 use crate::drive::claude::convo::{self, ToolState};
 use crate::drive::claude::tools;
@@ -61,6 +62,8 @@ pub struct Task {
     pub description: Option<String>,
     /// Whether it's a sub-agent, shown as an agent of its own or not.
     pub agent: bool,
+    /// Its output so far, for a command.
+    pub(super) live: Option<Live>,
 }
 
 /// How a task ended, from its status.
@@ -158,6 +161,7 @@ impl ClaudeSession {
                 sub,
                 description,
                 agent: is_agent,
+                live: (text(line, "task_type") == Some("local_bash")).then(|| Live::from(at)),
             },
         );
     }
@@ -184,6 +188,7 @@ impl ClaudeSession {
                 sub: None,
                 description: None,
                 agent,
+                live: None,
             };
             self.tasks.insert(task.to_owned(), known);
         }
@@ -266,6 +271,7 @@ impl ClaudeSession {
                 }
                 item.status = status;
                 item.completed_at = Some(at);
+                convo::stop_streaming(&mut item.body);
                 if let ItemBody::Subagent { result, .. } = &mut item.body
                     && result.as_deref().is_none_or(str::is_empty)
                     && let Some(summary) = summary

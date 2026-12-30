@@ -122,12 +122,16 @@ const ESCAPE = new RegExp(
 	"g"
 );
 
-// Keeps what a line shows after its last carriage return.
+// Keeps what a line shows after its last carriage return. One that ends a line
+// only moves back to its start, as some progress bars do before they redraw.
 const redrawn = (text: string): string =>
 	text
 		.replace(/\r\n/g, "\n")
 		.split("\n")
-		.map((line) => line.slice(line.lastIndexOf("\r") + 1))
+		.map((line) => {
+			const shown = line.replace(/\r+$/, "");
+			return shown.slice(shown.lastIndexOf("\r") + 1);
+		})
 		.join("\n");
 
 const sameStyle = (a: AnsiStyle, b: AnsiStyle): boolean =>
