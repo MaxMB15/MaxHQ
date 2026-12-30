@@ -13,6 +13,7 @@ import {
 	type AgentId,
 	type AgentSpec,
 	type AppInfo,
+	type Counting,
 	type AttachmentId,
 	type AttachmentKind,
 	type AttachmentRef,
@@ -133,6 +134,7 @@ import { mockNotices } from "./mock-notices";
 import { mockCleanUp } from "./mock-clean-up";
 import { mockCursorRules } from "./mock-cursor-rules";
 import { mockUsageDays } from "./mock-usage-days";
+import { mockCounting } from "./mock-counting";
 import { mockResetCredits } from "./mock-reset-credits";
 import { mockRewind, mockWentBack, rewindPoint } from "./mock-rewind";
 import {
@@ -167,6 +169,8 @@ export type MockOptions = {
 	readonly samplePlay?: SamplePlay;
 	/** Where the app's version comes from. Defaults to none, as outside the app. */
 	readonly appInfo?: () => Promise<AppInfo | null>;
+	/** Where counting starts. Defaults to a copy that never counts, which asks nothing. */
+	readonly counting?: Counting;
 };
 
 /** The sample source, which always has its extra controls. */
@@ -2539,6 +2543,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		...mockCursorRules(),
 		...mockCleanUp(now),
 		...mockUsageDays(),
+		...mockCounting(now, options.counting),
 		// The sample data holds no run that waits, so any answer finds it gone.
 		answerRunGate: async () => ({
 			status: "ok",

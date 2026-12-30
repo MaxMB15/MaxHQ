@@ -31,7 +31,9 @@ targets = [
 # Every license here lets an MIT-licensed app ship the code. Most ask only
 # that the app carry their notice. MPL-2.0 also asks that the source of its
 # own files stay available, which crates.io does for an unchanged crate.
-# BSL-1.0, which the Windows clipboard crates use, doesn't even ask for the
+# CDLA-Permissive-2.0 is a license for data, here the list of certificate
+# authorities browsers trust, and asks only to pass its text on with that
+# data. BSL-1.0, which the Windows clipboard crates use, doesn't even ask for the
 # notice in a built app. LGPL isn't here, since P-6 allows it only for a
 # library the macOS app links dynamically, and no Rust crate links that way.
 allow = [
@@ -43,6 +45,7 @@ allow = [
     "BSL-1.0",
     "BlueOak-1.0.0",
     "CC-BY-4.0",
+    "CDLA-Permissive-2.0",
     "ISC",
     "MIT",
     "MIT-0",

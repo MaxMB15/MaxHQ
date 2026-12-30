@@ -7432,6 +7432,26 @@ parent: string;
 /**  The new folder's name. */
 name: string };
 
+/**  A message that left this device. */
+export type Counted = {
+	/**  When it left. */
+	at: Timestamp,
+	/**  All it said, word for word. */
+	message: string,
+};
+
+/**  Where counting stands, as the question and Settings show it. */
+export type Counting = {
+	/**  What you answered, or None until you do. */
+	allowed: boolean | null,
+	/**  Why this copy never counts, if it doesn't. */
+	off: NoCounting | null,
+	/**  The last message that left this device. */
+	last: Counted | null,
+	/**  The message a yes would send now, word for word. */
+	message: string,
+};
+
 /**  A login or key a device holds. Never carries the secret. */
 export type Credential = {
 	/**  Stable while the device keeps it. */
@@ -12978,6 +12998,15 @@ export type NewWorktree = {
 	trusted: string | null,
 };
 
+/**  Why this copy of the app never counts, whatever you answer. */
+export type NoCounting = 
+/**  It was built without a counter to send to. */
+{ kind: "build" } | 
+/**  An environment variable turned it off. */
+{ kind: "variable"; 
+/**  Which one. */
+name: string };
+
 /**  Why a file has no patch to show. */
 export type NoPatch = 
 /**  It isn't text. */
@@ -15570,6 +15599,21 @@ export type Request =
  */
 { kind: "usage_opened" } | 
 /**
+ *  Whether the app may count this device's use, and the last message
+ *  that left it.
+ */
+{ kind: "counting" } | 
+/**
+ *  Saves your answer to whether the app may. A no stops a message on
+ *  its way, and a yes sends nothing by itself.
+ */
+{ kind: "allow_counting"; allowed: boolean } | 
+/**
+ *  Counts today, if you allowed it and it hasn't been. The app sends it
+ *  as it comes to the front, and gets where counting stands after.
+ */
+{ kind: "count_today" } | 
+/**
  *  Spends one of a Codex account's banked rate-limit resets, which
  *  can't be undone, through the `maxd` of the device the login is on.
  *  Only the desktop app sends it, after you confirm it there, and a
@@ -16611,7 +16655,7 @@ export type ResetNotice = {
  *  The answer to a [`Request`], of the same kind. A request that only
  *  does something answers with its kind alone.
  */
-export type Response = { kind: "app_info"; value: AppInfo } | { kind: "view_snapshot"; value: Snapshot } | { kind: "mark_seen" } | { kind: "set_shown" } | { kind: "refresh_usage" } | { kind: "usage_opened" } | { kind: "use_reset_credit"; value: ActionOutcome } | { kind: "refresh_links" } | { kind: "add_device"; value: LinkId } | { kind: "rename_device" } | { kind: "remove_device" } | { kind: "start_local_maxd" } | { kind: "uninstall_local_maxd" } | { kind: "restart_maxd" } | { kind: "close_timeline" } | { kind: "load_older" } | { kind: "close_workflow" } | { kind: "node_detail"; value: NodeDetail } | { kind: "start_agent"; value: ActionOutcome } | { kind: "send_input"; value: ActionOutcome } | { kind: "cancel_queued"; value: ActionOutcome } | { kind: "interrupt"; value: ActionOutcome } | { kind: "set_permission"; value: ActionOutcome } | { kind: "set_model"; value: ActionOutcome } | { kind: "set_effort"; value: ActionOutcome } | { kind: "switch_agent"; value: ActionOutcome } | { kind: "stop_agent"; value: ActionOutcome } | { kind: "delete_agent"; value: ActionOutcome } | { kind: "rename_agent"; value: ActionOutcome } | { kind: "set_inbox"; value: ActionReply[] } | { kind: "continue_here"; value: ActionOutcome } | { kind: "take_over"; value: ActionOutcome } | { kind: "find_paths"; value: PathMatch[] } | { kind: "check_files"; value?: string[] | null } | { kind: "read_changes"; value?: ChangesRead | null } | { kind: "write_draft"; value?: string | null } | { kind: "fork_agent"; value?: AgentId | null } | { kind: "read_rewind"; value?: RewindPlan | null } | { kind: "rewind_agent"; value?: Rewound | null } | { kind: "finish_rewind"; value?: Rewound | null } | { kind: "undo_rewind"; value?: Rewound | null } | { kind: "open_rewound"; value?: AgentId | null } | { kind: "find_git_items"; value: GitItemSearch } | { kind: "excerpt_agent"; value: AgentExcerpt } | { kind: "find_in_timeline"; value: TimelineFind } | { kind: "search_conversations"; value?: ConversationSearch | null } | { kind: "list_processes"; value: ProcessList } | { kind: "signal_process"; value: ActionOutcome } | { kind: "stop_process"; value: ActionOutcome } | { kind: "let_process_run"; value: ActionOutcome } | { kind: "start_now"; value: ActionOutcome } | { kind: "restart_cli"; value: ActionOutcome } | { kind: "clear_runaway"; value: ActionOutcome } | { kind: "dismiss_mcp"; value: ActionOutcome } | { kind: "read_note"; value: NoteVersion } | { kind: "save_note"; value: SavedNote } | { kind: "note_history"; value: NoteVersionInfo[] } | { kind: "answer"; value: ActionOutcome } | { kind: "action_later"; value: ActionOutcome } | { kind: "stage_offered"; value: ActionReply[] } | { kind: "stage_found"; value: ActionReply[] } | { kind: "stage_pasted"; value: ActionOutcome } | { kind: "cancel_transfer" } | { kind: "open_forward"; value: OpenedForward } | { kind: "close_forward" } | { kind: "open_localhost" } | { kind: "set_device_settings"; value: ActionOutcome } | { kind: "create_workspace"; value: ActionOutcome } | { kind: "start_workspace"; value: ActionOutcome } | { kind: "stop_workspace"; value: ActionOutcome } | { kind: "delete_workspace"; value: ActionOutcome } | { kind: "ssh_include"; value: {
+export type Response = { kind: "app_info"; value: AppInfo } | { kind: "view_snapshot"; value: Snapshot } | { kind: "mark_seen" } | { kind: "set_shown" } | { kind: "refresh_usage" } | { kind: "usage_opened" } | { kind: "counting"; value: Counting } | { kind: "allow_counting"; value: Counting } | { kind: "count_today"; value: Counting } | { kind: "use_reset_credit"; value: ActionOutcome } | { kind: "refresh_links" } | { kind: "add_device"; value: LinkId } | { kind: "rename_device" } | { kind: "remove_device" } | { kind: "start_local_maxd" } | { kind: "uninstall_local_maxd" } | { kind: "restart_maxd" } | { kind: "close_timeline" } | { kind: "load_older" } | { kind: "close_workflow" } | { kind: "node_detail"; value: NodeDetail } | { kind: "start_agent"; value: ActionOutcome } | { kind: "send_input"; value: ActionOutcome } | { kind: "cancel_queued"; value: ActionOutcome } | { kind: "interrupt"; value: ActionOutcome } | { kind: "set_permission"; value: ActionOutcome } | { kind: "set_model"; value: ActionOutcome } | { kind: "set_effort"; value: ActionOutcome } | { kind: "switch_agent"; value: ActionOutcome } | { kind: "stop_agent"; value: ActionOutcome } | { kind: "delete_agent"; value: ActionOutcome } | { kind: "rename_agent"; value: ActionOutcome } | { kind: "set_inbox"; value: ActionReply[] } | { kind: "continue_here"; value: ActionOutcome } | { kind: "take_over"; value: ActionOutcome } | { kind: "find_paths"; value: PathMatch[] } | { kind: "check_files"; value?: string[] | null } | { kind: "read_changes"; value?: ChangesRead | null } | { kind: "write_draft"; value?: string | null } | { kind: "fork_agent"; value?: AgentId | null } | { kind: "read_rewind"; value?: RewindPlan | null } | { kind: "rewind_agent"; value?: Rewound | null } | { kind: "finish_rewind"; value?: Rewound | null } | { kind: "undo_rewind"; value?: Rewound | null } | { kind: "open_rewound"; value?: AgentId | null } | { kind: "find_git_items"; value: GitItemSearch } | { kind: "excerpt_agent"; value: AgentExcerpt } | { kind: "find_in_timeline"; value: TimelineFind } | { kind: "search_conversations"; value?: ConversationSearch | null } | { kind: "list_processes"; value: ProcessList } | { kind: "signal_process"; value: ActionOutcome } | { kind: "stop_process"; value: ActionOutcome } | { kind: "let_process_run"; value: ActionOutcome } | { kind: "start_now"; value: ActionOutcome } | { kind: "restart_cli"; value: ActionOutcome } | { kind: "clear_runaway"; value: ActionOutcome } | { kind: "dismiss_mcp"; value: ActionOutcome } | { kind: "read_note"; value: NoteVersion } | { kind: "save_note"; value: SavedNote } | { kind: "note_history"; value: NoteVersionInfo[] } | { kind: "answer"; value: ActionOutcome } | { kind: "action_later"; value: ActionOutcome } | { kind: "stage_offered"; value: ActionReply[] } | { kind: "stage_found"; value: ActionReply[] } | { kind: "stage_pasted"; value: ActionOutcome } | { kind: "cancel_transfer" } | { kind: "open_forward"; value: OpenedForward } | { kind: "close_forward" } | { kind: "open_localhost" } | { kind: "set_device_settings"; value: ActionOutcome } | { kind: "create_workspace"; value: ActionOutcome } | { kind: "start_workspace"; value: ActionOutcome } | { kind: "stop_workspace"; value: ActionOutcome } | { kind: "delete_workspace"; value: ActionOutcome } | { kind: "ssh_include"; value: {
 	state: SshIncludeState,
 } } | { kind: "setup_ssh_include"; value: {
 	state: SshIncludeState,

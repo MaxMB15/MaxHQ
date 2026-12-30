@@ -27,6 +27,7 @@ import { noticeCalls } from "../notices/requests";
 import { cleanUpCalls } from "../clean-up/clean-up";
 import { cursorRuleCalls } from "../settings/cursor-rules";
 import { usageDayCalls } from "../settings/usage-calendar";
+import { countingCalls } from "../counting/counting";
 import { resetCreditCalls } from "../status/reset-credits";
 import { runGateCalls } from "../run-gates/answer";
 import { terminalCalls } from "../terminal/requests";
@@ -267,6 +268,7 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 	...cleanUpCalls(ask),
 	...usageDayCalls(ask),
 	...resetCreditCalls(ask),
+	...countingCalls(ask),
 	...runGateCalls(ask),
 	...openRouterCalls(ask),
 	appInfo: async () => orThrow(await ask({ kind: "app_info" })),

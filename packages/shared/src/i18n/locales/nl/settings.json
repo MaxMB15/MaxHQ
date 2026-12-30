@@ -1754,5 +1754,6 @@
 	"Add a command": "Een opdracht toevoegen",
 	"Drafts of commit messages": "Concepten van commitberichten",
 	"Who writes when you click Draft in a commit or a pull request. The model in macOS is free and private. An account uses its smallest model and counts toward your plan. You always read the text before it's used.": "Wie er schrijft als je op Concept klikt bij een commit of een pull request. Het model in macOS is gratis en privé. Een account gebruikt zijn kleinste model en telt mee voor je abonnement. Je leest de tekst altijd voordat die wordt gebruikt.",
-	"It can run more than this shows. Read {{file}} before you add it.": "Dit kan meer uitvoeren dan hier staat. Lees {{file}} voordat je het toevoegt."
+	"It can run more than this shows. Read {{file}} before you add it.": "Dit kan meer uitvoeren dan hier staat. Lees {{file}} voordat je het toevoegt.",
+	"Telemetry, analytics, statistics, tracking": "Telemetrie, analytics, statistieken, tracking"
 }

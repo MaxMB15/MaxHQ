@@ -66,6 +66,13 @@ export const titleOf = (route: Route, t: Translate): { title: string; descriptio
 					"How MaxHQ reaches your devices, what each key may do, what agents ask you first, and the limits. No MaxHQ server, account or relay."
 				),
 			};
+		case "privacy":
+			return {
+				title: `${t("Privacy")} · MaxHQ`,
+				description: t(
+					"What MaxHQ can tell us, only after you say yes, what happens to it, and who else the app talks to."
+				),
+			};
 		case "download":
 			return {
 				title: `${t("Download")} · MaxHQ`,

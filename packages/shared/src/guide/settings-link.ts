@@ -32,6 +32,7 @@ export type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
 const PAGE_SPOTS = {
 	appearance: "general",
 	updates: "general",
+	privacy: "general",
 	tour: "general",
 	keyboard: "general",
 	memory: "general",

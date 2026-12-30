@@ -3459,5 +3459,22 @@
 	"Message {{lead}}, which runs this sub-agent": "Message à {{lead}}, qui dirige ce sous-agent",
 	"Goes to its lead, {{lead}}.": "Va à son agent principal, {{lead}}.",
 	"Sent to {{lead}}.": "Envoyé à {{lead}}.",
-	"It reads this at its next step": "Le lira à sa prochaine étape"
+	"It reads this at its next step": "Le lira à sa prochaine étape",
+	"Privacy": "Confidentialité",
+	"Can we count you?": "Pouvons-nous vous compter ?",
+	"We'd like to know how many people use MaxHQ. If you say yes, it tells us once a day that someone used it, on which kind of system, in which version, and if that's the first time this week or this month.": "Nous aimerions savoir combien de personnes utilisent MaxHQ. Si vous dites oui, il nous indique une fois par jour que quelqu'un l'a utilisé, sur quel type de système, dans quelle version, et si c'est la première fois cette semaine ou ce mois-ci.",
+	"There's no name or ID in it, and nothing about your code, prompts, projects, agents, devices or accounts.": "Il n'y a ni nom ni identifiant, et rien sur votre code, vos instructions, vos projets, vos agents, vos appareils ou vos comptes.",
+	"Show the exact message": "Afficher le message exact",
+	"Hide the message": "Masquer le message",
+	"Close, which means no": "Fermer, ce qui veut dire non",
+	"Closing this means no. You can change it in Settings.": "Fermer veut dire non. Vous pouvez changer d'avis dans les Réglages.",
+	"Count this device": "Compter cet appareil",
+	"Off unless you say yes. On, MaxHQ tells us at most once a day that someone used it, on which kind of system, in which version, and if that's the first time this week or this month.": "Désactivé tant que vous ne dites pas oui. Activé, MaxHQ nous indique au plus une fois par jour que quelqu'un l'a utilisé, sur quel type de système, dans quelle version, et si c'est la première fois cette semaine ou ce mois-ci.",
+	"What a yes sends": "Ce qu'un oui envoie",
+	"Last sent": "Dernier envoi",
+	"Privacy policy": "Politique de confidentialité",
+	"Couldn't save your answer. Try again.": "Impossible d'enregistrer votre réponse. Réessayez.",
+	"This copy of MaxHQ has nowhere to send a count, so it never does.": "Cette copie de MaxHQ n'a aucune adresse où envoyer un décompte, elle ne le fait donc jamais.",
+	"{{name}} is set on this computer, so MaxHQ never counts here.": "{{name}} est défini sur cet ordinateur, MaxHQ ne compte donc jamais ici.",
+	"Nothing has been sent from this device.": "Rien n'a été envoyé depuis cet appareil."
 }

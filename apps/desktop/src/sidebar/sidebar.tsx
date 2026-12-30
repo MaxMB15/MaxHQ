@@ -17,6 +17,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { ariaKeys, keyHint, SHORTCUTS } from "@/layout/shortcuts";
 import { cn } from "@/lib/utils";
 import { openNewAgent } from "@/new-agent/store";
+import { CountingQuestion } from "@/counting/question";
 import { SkillChanges } from "@/skills/skill-changes";
 import { tourMark } from "@/tour/mark";
 import { TourOffer } from "@/tour/offer";
@@ -197,6 +198,7 @@ export const Sidebar = () => {
 					<SelectionBar />
 					<InboxNotice />
 					<TourOffer />
+					<CountingQuestion />
 					<ProjectsFooter />
 				</>
 			) : (

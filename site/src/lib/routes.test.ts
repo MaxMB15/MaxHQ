@@ -21,6 +21,8 @@ describe("routes", () => {
 		expect(pathOf("features", "en")).toBe("/MaxHQ/features/");
 		expect(pathOf("how", "nl")).toBe("/MaxHQ/nl/how-it-works/");
 		expect(pathOf("security", "en")).toBe("/MaxHQ/security/");
+		// The apps and both stores link to it.
+		expect(pathOf("privacy", "en")).toBe("/MaxHQ/privacy/");
 		expect(pathOf("security", "fr")).toBe("/MaxHQ/fr/security/");
 		expect(pathOf("download", "de")).toBe("/MaxHQ/de/download/");
 		expect(pathOf("coverage", "fr")).toBe("/MaxHQ/fr/quality/coverage/");

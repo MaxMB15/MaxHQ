@@ -93,7 +93,7 @@ export const Security = () => {
 					>
 						<p className="lede">
 							{t(
-								"MaxHQ is an app on your computer and your phone, and a service called maxd on each device you add. They talk to each other directly. Nothing passes through a MaxHQ server, because there isn't one."
+								"MaxHQ is an app on your computer and your phone, and a service called maxd on each device you add. They talk to each other directly. None of it passes through a server of ours."
 							)}
 						</p>
 					</SectionHead>
@@ -112,12 +112,16 @@ export const Security = () => {
 								),
 							},
 							{
-								title: t("No analytics"),
+								title: t("Nothing counted without a yes"),
 								body: t(
-									"The apps and maxd carry no analytics, telemetry or crash reporting. The agent CLIs still talk to their own vendors, as they do without MaxHQ."
+									"The apps can tell us once a day that someone used them, and only after you say yes. maxd sends us nothing, and none of them report crashes. The agent CLIs still talk to their own vendors, as they do without MaxHQ."
 								),
 							},
 						]}
+					/>
+					<GuideLink
+						href={pathOf("privacy", locale)}
+						label={t("What a yes sends, word for word")}
 					/>
 				</section>
 

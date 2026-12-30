@@ -3329,5 +3329,22 @@
 	"Message {{lead}}, which runs this sub-agent": "Message {{lead}}, which runs this sub-agent",
 	"Goes to its lead, {{lead}}.": "Goes to its lead, {{lead}}.",
 	"Sent to {{lead}}.": "Sent to {{lead}}.",
-	"It reads this at its next step": "It reads this at its next step"
+	"It reads this at its next step": "It reads this at its next step",
+	"Privacy": "Privacy",
+	"Can we count you?": "Can we count you?",
+	"We'd like to know how many people use MaxHQ. If you say yes, it tells us once a day that someone used it, on which kind of system, in which version, and if that's the first time this week or this month.": "We'd like to know how many people use MaxHQ. If you say yes, it tells us once a day that someone used it, on which kind of system, in which version, and if that's the first time this week or this month.",
+	"There's no name or ID in it, and nothing about your code, prompts, projects, agents, devices or accounts.": "There's no name or ID in it, and nothing about your code, prompts, projects, agents, devices or accounts.",
+	"Show the exact message": "Show the exact message",
+	"Hide the message": "Hide the message",
+	"Close, which means no": "Close, which means no",
+	"Closing this means no. You can change it in Settings.": "Closing this means no. You can change it in Settings.",
+	"Count this device": "Count this device",
+	"Off unless you say yes. On, MaxHQ tells us at most once a day that someone used it, on which kind of system, in which version, and if that's the first time this week or this month.": "Off unless you say yes. On, MaxHQ tells us at most once a day that someone used it, on which kind of system, in which version, and if that's the first time this week or this month.",
+	"What a yes sends": "What a yes sends",
+	"Last sent": "Last sent",
+	"Privacy policy": "Privacy policy",
+	"Couldn't save your answer. Try again.": "Couldn't save your answer. Try again.",
+	"This copy of MaxHQ has nowhere to send a count, so it never does.": "This copy of MaxHQ has nowhere to send a count, so it never does.",
+	"{{name}} is set on this computer, so MaxHQ never counts here.": "{{name}} is set on this computer, so MaxHQ never counts here.",
+	"Nothing has been sent from this device.": "Nothing has been sent from this device."
 }
