@@ -9,6 +9,8 @@
 import type { FileViewerRendererPluginInput } from "@file-viewer/core";
 import { mountViewer, type ViewerController } from "@file-viewer/core/browser";
 
+import { followCopyForm } from "@/raw-clipboard/frames";
+
 import { type FrameShown, isOpenFile, type OpenFile } from "./messages";
 
 const target = document.getElementById("viewer")!;
@@ -58,4 +60,5 @@ window.addEventListener("message", (event) => {
 	);
 });
 
+followCopyForm();
 window.parent.postMessage({ type: "maxhq-viewer:ready" }, "*");

@@ -73,6 +73,71 @@ export const readRowText = (root: HTMLElement): { text: string; chunks: TextChun
 	return { text: parts.join(""), chunks };
 };
 
+// What goes between two pieces of a selection's text: nothing, a space
+// between things side by side, a tab between a table's cells, a line break
+// between blocks and a blank line around rendered Markdown.
+const GAPS = ["", " ", "\t", "\n", "\n\n"] as const;
+const BESIDE = 1;
+const CELL = 2;
+const LINE = 3;
+const PASSAGE = 4;
+
+/** What sets an element apart from the text around it, as an index in `GAPS`. */
+const gapOf = (element: Element, style: CSSStyleDeclaration): number => {
+	const { display } = style;
+	if (display === "table-cell") return CELL;
+	if (display === "contents" || display.startsWith("inline")) return 0;
+	const around = element.parentElement && getComputedStyle(element.parentElement);
+	const row = around?.display.endsWith("flex") && !around.flexDirection.startsWith("column");
+	return row ? BESIDE : LINE;
+};
+
+/**
+ * The text a range picks, as it shows, without what can't be selected.
+ * `drawn` gives the text of an element that stands for more than it shows,
+ * such as rendered Markdown, or null to read on inside it.
+ */
+export const pickedText = (
+	range: Range,
+	drawn: (element: Element) => string | null = () => null
+): string => {
+	let text = "";
+	let gap = 0;
+	const apart = (by: number) => {
+		gap = Math.max(gap, by);
+	};
+	const append = (piece: string) => {
+		if (piece === "") return;
+		if (text !== "") text += GAPS[gap];
+		gap = 0;
+		text += piece;
+	};
+	const visit = (node: Node) => {
+		if (!range.intersectsNode(node)) return;
+		if (node instanceof Text) {
+			const from = node === range.startContainer ? range.startOffset : 0;
+			const to = node === range.endContainer ? range.endOffset : node.length;
+			// A line break alone in a text node only lays out the page.
+			if (from < to && node.data !== "\n" && !isUnselectable(node))
+				append(node.data.slice(from, to));
+			return;
+		}
+		if (!(node instanceof Element)) return;
+		if (node.tagName === "BR") return apart(LINE);
+		if (node.matches(EXCLUDED_SELECTOR)) return;
+		const style = getComputedStyle(node);
+		if (style.display === "none") return;
+		const whole = drawn(node);
+		const by = whole === null ? gapOf(node, style) : PASSAGE;
+		apart(by);
+		if (whole === null) node.childNodes.forEach(visit);
+		else append(whole);
+		apart(by);
+	};
+	visit(range.commonAncestorContainer);
+	return text;
+};
+
 const excludedAncestor = (node: Node): Element | null => {
 	const element = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
 	return element?.closest(EXCLUDED_SELECTOR) ?? null;

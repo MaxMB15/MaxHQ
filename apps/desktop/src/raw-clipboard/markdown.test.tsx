@@ -134,7 +134,7 @@ describe("a raw copy of rendered Markdown", () => {
 		expect(rawBetween(root, "at", "now")).toBe("at main.rs:12 now");
 	});
 
-	it("falls back to the selection's text past the Markdown", () => {
+	it("keeps the Markdown of what a selection covers when it runs past it", () => {
 		const { container } = show("Just *this*.");
 		const outside = document.createElement("p");
 		outside.textContent = "More";
@@ -142,6 +142,41 @@ describe("a raw copy of rendered Markdown", () => {
 		const range = document.createRange();
 		range.setStart(textAt(container, "Just")[0], 0);
 		range.setEnd(outside.firstChild!, 4);
-		expect(rawOf(range)).toBe(window.getSelection()!.toString());
+		expect(rawOf(range)).toBe("Just *this*.\n\nMore");
+	});
+
+	it("gives a part of a block its words as they show, with no backslashes added", () => {
+		const root = rootOf(show("Set `a` and max_old_size [x] to 2 * 3 now.").container);
+		expect(rawBetween(root, "max_", "3")).toBe("max_old_size [x] to 2 * 3");
+	});
+
+	it("gives a reply as written when the drag ends past the buttons under it", () => {
+		const { container } = show("# Plan\n\n- **one**");
+		const under = document.createElement("div");
+		under.innerHTML = '<span style="user-select: none">Copy</span><p>Next</p>';
+		container.append(under);
+		const range = document.createRange();
+		range.setStart(textAt(container, "Plan")[0], 0);
+		range.setEnd(textAt(under, "Next")[0], 0);
+		expect(rawOf(range)).toBe("# Plan\n\n- **one**");
+	});
+
+	it("gives each message's Markdown with the rows between them on lines of their own", () => {
+		const row = (html: string) => {
+			const made = document.createElement("div");
+			made.innerHTML = html;
+			document.body.append(made);
+		};
+		const first = show("Do *this*.").container;
+		// A browser reads a flex row's children as blocks, which jsdom has to be told.
+		const words = (...each: string[]) =>
+			`<div style="display: flex">${each.map((word) => `<span style="display: block">${word}</span>`).join("")}</div>`;
+		row(words("Read", "a.ts"));
+		row(words("Ran", "ls"));
+		const last = show("- **done**\n- `ok`").container;
+		const range = document.createRange();
+		range.setStart(first, 0);
+		range.setEnd(last, last.childNodes.length);
+		expect(rawOf(range)).toBe("Do *this*.\n\nRead a.ts\nRan ls\n\n- **done**\n- `ok`");
 	});
 });
