@@ -63,6 +63,7 @@ describe("parseAnsi", () => {
 
 	it("keeps what a line shows after its last carriage return", () => {
 		expect(stripAnsi("10%\r50%\r100%\nnext\r\n")).toBe("100%\nnext\n");
+		expect(stripAnsi("10%\r50%\r")).toBe("50%");
 	});
 
 	it("merges runs that look the same", () => {

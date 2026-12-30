@@ -723,6 +723,8 @@ struct Script {
     log: Vec<String>,
     /// The pills each message a driver sent carried, by agent.
     sent_refs: Vec<(AgentId, Vec<maxhq_protocol::context::InlineRef>)>,
+    /// Each agent whose timeline a driver heard was open, or no longer.
+    timelines: Vec<(AgentId, bool)>,
     /// Each Claude launch: its session UUID and whether it resumes.
     launches: Vec<(Uuid, bool)>,
     /// The kind of sign-in each Claude launch ran with.
@@ -779,6 +781,12 @@ impl FakeVendors {
     /// The pills each message a driver sent carried, by agent, in order.
     pub fn sent_refs(&self) -> Vec<(AgentId, Vec<maxhq_protocol::context::InlineRef>)> {
         lock(&self.state).sent_refs.clone()
+    }
+
+    /// Each agent whose timeline a driver heard was open, or no longer, in
+    /// order.
+    pub fn timelines(&self) -> Vec<(AgentId, bool)> {
+        lock(&self.state).timelines.clone()
     }
 
     /// Each Claude launch: its session UUID and whether it resumes.
@@ -1263,6 +1271,11 @@ impl Driver for Scripted {
             }
             self.report(say, fx);
         }
+    }
+
+    fn timeline_open(&mut self, agent: AgentId, open: bool) -> bool {
+        lock(&self.state).timelines.push((agent, open));
+        false
     }
 
     fn act(&mut self, action: Action, fx: &mut Effects) {

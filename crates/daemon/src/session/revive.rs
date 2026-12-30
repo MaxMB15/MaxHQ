@@ -394,11 +394,15 @@ impl Manager {
         // The rules come first, so prompts the holder still has are
         // answered by them too.
         self.give_command_rules(session);
+        let open = self.all_open();
         let Some(hold) = self.holds.get_mut(&session) else {
             return;
         };
         hold.driver.keep_items(self.limits.items);
         hold.driver.unmarked_waits(self.unmarked_waits);
+        for agent in open {
+            hold.driver.timeline_open(agent, true);
+        }
         let mut fx = Effects::default();
         hold.driver.connected(fresh, &pending, &mut fx);
         pump(self.tx.clone(), session, generation, connection.events);

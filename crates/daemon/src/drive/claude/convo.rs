@@ -1360,13 +1360,19 @@ fn is_streaming(body: &ItemBody) -> bool {
     )
 }
 
-/// Marks streamed text as finished.
+/// Marks streamed text as finished. What a command printed while it ran may
+/// miss its last lines, when it ends with no result to replace it.
 pub fn stop_streaming(body: &mut ItemBody) {
-    if let ItemBody::AssistantMessage { streaming, .. }
-    | ItemBody::Reasoning { streaming, .. }
-    | ItemBody::Plan { streaming, .. } = body
-    {
-        *streaming = false;
+    match body {
+        ItemBody::AssistantMessage { streaming, .. }
+        | ItemBody::Reasoning { streaming, .. }
+        | ItemBody::Plan { streaming, .. } => *streaming = false,
+        ItemBody::Command {
+            output,
+            output_truncated,
+            ..
+        } => *output_truncated |= !output.is_empty(),
+        _ => {}
     }
 }
 

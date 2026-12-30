@@ -16,7 +16,7 @@ import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { ComponentType, ReactNode } from "react";
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { agentToolLine, agentToolOf, viewNames } from "@maxhq/shared/agent-view/agent-tools";
@@ -37,6 +37,7 @@ import {
 } from "@maxhq/shared/agent-view/format";
 import { nameOf, parentOf } from "@maxhq/shared/folders/path";
 import { useKept } from "@maxhq/shared/agent-view/kept";
+import { useCommandOutput } from "@maxhq/shared/agent-view/live-output";
 import { EDIT_VERBS, TOOL_VERBS, verbFor, WEB_VERBS } from "@maxhq/shared/agent-view/tool-line";
 import { editLine, readLine } from "@maxhq/shared/agent-view/viewer-files";
 import type {
@@ -169,6 +170,7 @@ export const ToolRow = ({
 	open,
 	onToggle,
 	show,
+	below,
 	children,
 }: {
 	icon: Glyph;
@@ -189,6 +191,8 @@ export const ToolRow = ({
 	 * eye at the end of one with them.
 	 */
 	show?: ShowFile | null;
+	/** What shows under the row while it's closed, such as a running command's last lines. */
+	below?: ReactNode;
 	/** The details, shown while open. */
 	children?: ReactNode;
 }) => {
@@ -258,7 +262,7 @@ export const ToolRow = ({
 			) : (
 				<View style={styles.row}>{line}</View>
 			)}
-			{expandable && open ? children : null}
+			{expandable && open ? children : below}
 		</View>
 	);
 };
@@ -343,11 +347,30 @@ export const Output = ({
 	);
 };
 
-/** A shell command, with its output when opened. */
+// How many of a running command's last lines show under its row.
+const LIVE_LINES = 5;
+
+// What a running command printed last. It keeps one height from its first
+// line on, so the feed around it stays put, and a tap on the row shows all.
+const LiveOutput = memo(function LiveOutput({ text }: { text: string }) {
+	return (
+		<View style={[styles.detail, styles.live]}>
+			<ScrollView
+				horizontal
+				showsHorizontalScrollIndicator={false}
+				contentContainerStyle={styles.output}
+			>
+				<AnsiText output={text} />
+			</ScrollView>
+		</View>
+	);
+});
+
+/** A shell command, with its last lines of output while it runs, and all of it when opened. */
 export const CommandRow = ({ item }: { item: ItemOf<"command"> }) => {
 	const { t } = useI18n();
 
-	const [open, setOpen] = useFold(`open:${item.id}`, item.id);
+	const { open, running, live, toggle } = useCommandOutput(item, LIVE_LINES);
 	const took = tookOf(item);
 	const failed = item.exit_code !== null && item.exit_code !== 0;
 	const exit =
@@ -376,9 +399,10 @@ export const CommandRow = ({ item }: { item: ItemOf<"command"> }) => {
 						: null)
 			}
 			since={item.started_at}
-			running={isOpen(item.status) && item.status !== "waiting"}
+			running={running}
 			open={open}
-			onToggle={() => setOpen(!open)}
+			onToggle={toggle}
+			below={live !== null ? <LiveOutput text={live} /> : null}
 		>
 			<Output
 				id={item.id}
@@ -810,6 +834,7 @@ const styles = StyleSheet.create({
 		fontSize: size.tiny,
 	},
 	output: { paddingHorizontal: 10, paddingTop: 6, paddingBottom: 7 },
+	live: { height: 13 + LIVE_LINES * 19 + 2 * StyleSheet.hairlineWidth },
 	kept: {
 		paddingHorizontal: 10,
 		paddingVertical: 4,

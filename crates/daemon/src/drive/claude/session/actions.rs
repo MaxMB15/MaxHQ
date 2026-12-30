@@ -76,13 +76,18 @@ pub enum Ours {
     ToolsChanged,
     /// `stop_task` for what an agent you stopped waited on.
     EndWait,
+    /// `get_task_output` for a running command.
+    Output {
+        /// The command's task.
+        task: String,
+    },
 }
 
 impl Ours {
     /// The key of the action that sent it, if one did.
     pub fn key(&self) -> Option<IdempotencyKey> {
         match self {
-            Self::Initialize | Self::ToolsChanged | Self::EndWait => None,
+            Self::Initialize | Self::ToolsChanged | Self::EndWait | Self::Output { .. } => None,
             Self::Mode { key, .. }
             | Self::Model { key, .. }
             | Self::Effort { key }
@@ -396,6 +401,10 @@ impl ClaudeSession {
         };
         let payload = response.get("response").unwrap_or(&Value::Null);
         if text(response, "subtype") != Some("success") {
+            if let Ours::Output { task } = &ours {
+                self.output_refused(task, response);
+                return;
+            }
             let error = text(response, "error").unwrap_or("Claude refused the request.");
             if let Ours::Mode { mode, before, .. } = ours {
                 self.mode_failed(mode, before);
@@ -409,6 +418,7 @@ impl ClaudeSession {
         match ours {
             Ours::Initialize => self.initialized_with(response, payload, at, fx),
             Ours::ToolsChanged | Ours::EndWait => {}
+            Ours::Output { task } => self.output_came(&task, payload),
             Ours::Mode { key, .. } => {
                 if let Some(mode) = text(payload, "mode").and_then(wire::mode_from) {
                     self.effective = Some(mode);

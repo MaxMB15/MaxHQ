@@ -45,6 +45,7 @@ import { useRow } from "@maxhq/shared/agent-view/context";
 import { AnsiLines, ansiLines } from "../ansi-text";
 import { DiffView } from "../diff-view";
 import { DownloadButton } from "../download";
+import { LIVE_LINES, LiveOutput } from "./live-output";
 import {
 	endedEarly as endedWord,
 	formatTook,
@@ -56,6 +57,8 @@ import {
 import { nameOf, parentOf } from "@maxhq/shared/folders/path";
 import { useFold } from "@maxhq/shared/agent-view/find-context";
 import { useKept } from "@maxhq/shared/agent-view/kept";
+import { useCommandOutput } from "@maxhq/shared/agent-view/live-output";
+import { lastLines } from "@maxhq/shared/terminal/output";
 import { editLine, readLine } from "@maxhq/shared/agent-view/viewer-files";
 import { OpenFileButton } from "../open-in";
 import { PageButtons } from "../page-link";
@@ -78,22 +81,32 @@ const TAIL = 12;
 
 // A command's output, with only its last lines until you ask for all of
 // them. While find's active match is in the item, it shows all of them,
-// under the whole command when that's given.
+// under the whole command when that's given. While the command runs, only
+// the lines that show are read for their colors, as each new one comes.
 const Output = ({
 	id,
 	command,
 	text,
 	truncated,
+	running,
 }: {
 	id: string;
 	command?: string;
 	text: string;
 	truncated: boolean;
+	running: boolean;
 }) => {
 	useI18n();
 	const [all, setAll] = useFold(`all:${id}`, id);
-	const lines = useMemo(() => ansiLines(text), [text]);
-	const hidden = all ? 0 : Math.max(0, lines.length - TAIL);
+	const [lines, hidden] = useMemo(() => {
+		if (running && !all) {
+			const last = lastLines(text, TAIL);
+			return [ansiLines(last.text), Math.max(0, last.total - TAIL)];
+		}
+		const lines = ansiLines(text);
+		const hidden = all ? 0 : Math.max(0, lines.length - TAIL);
+		return [lines.slice(hidden), hidden];
+	}, [text, all, running]);
 	return (
 		<Detail>
 			{command !== undefined ? (
@@ -124,7 +137,7 @@ const Output = ({
 					data-find="plain"
 					className="overflow-x-auto px-2.5 pt-1.5 pb-[7px] font-mono text-[11.5px] leading-[19px] text-secondary-foreground"
 				>
-					<AnsiLines lines={lines.slice(hidden)} />
+					<AnsiLines lines={lines} />
 				</pre>
 			)}
 			{truncated ? (
@@ -136,17 +149,16 @@ const Output = ({
 	);
 };
 
-/** A shell command, with its output when opened. */
+/** A shell command, with its last lines of output while it runs, and all of it when opened. */
 export const CommandRow = ({ item }: { item: ItemOf<"command"> }) => {
 	useI18n();
 	const { agent, readOnly } = useRow();
-	const [open, setOpen, held] = useFold(`open:${item.id}`, item.id);
+	const { open, held, running, live, toggle } = useCommandOutput(item, LIVE_LINES);
 	// The row's line shows the command's first line, cut to fit. While find's
 	// active match is in the item, the details show the whole command, and
 	// find counts that instead.
 	const whole = open && held;
 	const took = tookOf(item);
-	const running = isOpen(item.status) && item.status !== "waiting";
 	const failed = item.exit_code !== null && item.exit_code !== 0;
 	const exit =
 		item.exit_code !== null ? (
@@ -183,7 +195,8 @@ export const CommandRow = ({ item }: { item: ItemOf<"command"> }) => {
 			since={item.started_at}
 			running={running}
 			open={open}
-			onToggle={() => setOpen(!open)}
+			onToggle={toggle}
+			below={live !== null ? <LiveOutput text={live} /> : null}
 			action={
 				finished ? (
 					<CommandRunMenu agent={readOnly ? null : agent} command={item.command} />
@@ -195,6 +208,7 @@ export const CommandRow = ({ item }: { item: ItemOf<"command"> }) => {
 				command={whole ? item.command : undefined}
 				text={item.output}
 				truncated={item.output_truncated}
+				running={running}
 			/>
 		</ToolRow>
 	);
