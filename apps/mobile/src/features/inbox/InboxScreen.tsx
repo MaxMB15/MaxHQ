@@ -95,6 +95,7 @@ import { useLetsEach } from "../phone/everything";
 import { pullsEntryTitle } from "../pulls/pulls";
 import { SkillChanges } from "../skills/SkillChanges";
 import { NodeGlyph } from "../workflow/NodeGlyph";
+import { CountingQuestion } from "../counting/CountingQuestion";
 import { UpdateBanners } from "../updates/UpdateBanners";
 import { UsageButton } from "../usage/UsageButton";
 import { Conversations } from "./Conversations";
@@ -503,7 +504,12 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 			contentContainerStyle={styles.content}
 			keyboardShouldPersistTaps="handled"
 			refreshControl={refreshControl}
-			ListHeaderComponent={<MacSwitch view={whole} macs={macs} />}
+			ListHeaderComponent={
+				<>
+					<MacSwitch view={whole} macs={macs} />
+					<CountingQuestion />
+				</>
+			}
 			// Picking agents, a tap on a message would leave the list.
 			ListFooterComponent={
 				picked === null ? (

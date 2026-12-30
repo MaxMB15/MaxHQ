@@ -251,6 +251,20 @@ The Updates card, under General, shows this app's version and where its update s
 - Check for updates automatically: a little after MaxHQ opens, then every few hours. It's kept on this computer.
 - A copy that doesn't update itself says why. On a Mac, MaxHQ updates itself only from the Applications folder, so move it there. On Linux, a .deb or .rpm package doesn't update itself, and an AppImage needs a folder you can write to. A copy built from source updates by building the new version. See [Updates](updates.md).
 
+## Privacy: whether MaxHQ counts this device
+
+<!-- id: settings/privacy -->
+<!-- covers: settings/privacy -->
+
+MaxHQ asks once, after an agent has finished a turn, whether it may count you. Until you say Yes it sends nothing. No and closing the question mean the same, and it doesn't ask again. The Privacy card, under General, changes the answer. On a phone it's in the phone app's Settings, and each device has its own answer.
+
+- Count this device: on, MaxHQ sends the people who make it one short message on a day you use it, at most once a day. It says which kind of system this is, MaxHQ's version, and whether that's the first time this week and this month. There's no name or ID in it, and nothing about your code, prompts, projects, agents, devices or accounts. Off stops it at once.
+- What a yes sends: the message, word for word.
+- Last sent: the last message that left this device, and when.
+- Privacy policy opens the page that says what happens to the message.
+- maxd never sends a count, so servers and containers don't count. A copy built from source doesn't either, and says so here.
+- To turn it off on computers you manage, set `MAXHQ_NO_COUNTING=1` or `DO_NOT_TRACK=1` in the environment MaxHQ starts in. Then it never asks there, and the card says which one is set. An app opened from a Mac's Dock doesn't read your shell's profile, so set it there with `launchctl setenv DO_NOT_TRACK 1` before MaxHQ starts, in a login item to keep it after a restart.
+
 ## Memory: unload hidden conversations
 
 <!-- id: settings/memory -->

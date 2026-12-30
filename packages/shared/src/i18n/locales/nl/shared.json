@@ -3329,5 +3329,22 @@
 	"Message {{lead}}, which runs this sub-agent": "Bericht aan {{lead}}, die deze subagent aanstuurt",
 	"Goes to its lead, {{lead}}.": "Gaat naar zijn hoofdagent, {{lead}}.",
 	"Sent to {{lead}}.": "Verstuurd naar {{lead}}.",
-	"It reads this at its next step": "Leest dit bij zijn volgende stap"
+	"It reads this at its next step": "Leest dit bij zijn volgende stap",
+	"Privacy": "Privacy",
+	"Can we count you?": "Mogen we je meetellen?",
+	"We'd like to know how many people use MaxHQ. If you say yes, it tells us once a day that someone used it, on which kind of system, in which version, and if that's the first time this week or this month.": "We willen graag weten hoeveel mensen MaxHQ gebruiken. Zeg je ja, dan laat het ons één keer per dag weten dat iemand het gebruikte, op wat voor systeem, in welke versie, en of dat de eerste keer deze week of deze maand is.",
+	"There's no name or ID in it, and nothing about your code, prompts, projects, agents, devices or accounts.": "Er staat geen naam of ID in, en niets over je code, prompts, projecten, agents, apparaten of accounts.",
+	"Show the exact message": "Toon het exacte bericht",
+	"Hide the message": "Verberg het bericht",
+	"Close, which means no": "Sluiten, wat nee betekent",
+	"Closing this means no. You can change it in Settings.": "Sluiten betekent nee. Je kunt het wijzigen in Instellingen.",
+	"Count this device": "Dit apparaat meetellen",
+	"Off unless you say yes. On, MaxHQ tells us at most once a day that someone used it, on which kind of system, in which version, and if that's the first time this week or this month.": "Uit, tenzij je ja zegt. Aan laat MaxHQ ons hooguit één keer per dag weten dat iemand het gebruikte, op wat voor systeem, in welke versie, en of dat de eerste keer deze week of deze maand is.",
+	"What a yes sends": "Wat een ja verstuurt",
+	"Last sent": "Laatst verstuurd",
+	"Privacy policy": "Privacybeleid",
+	"Couldn't save your answer. Try again.": "Kon je antwoord niet opslaan. Probeer het opnieuw.",
+	"This copy of MaxHQ has nowhere to send a count, so it never does.": "Deze kopie van MaxHQ heeft geen adres om een telling naartoe te sturen, dus dat doet hij nooit.",
+	"{{name}} is set on this computer, so MaxHQ never counts here.": "{{name}} is ingesteld op deze computer, dus MaxHQ telt hier nooit.",
+	"Nothing has been sent from this device.": "Er is niets verstuurd vanaf dit apparaat."
 }

@@ -1759,5 +1759,6 @@
 	"Add a command": "Añadir un comando",
 	"Drafts of commit messages": "Borradores de mensajes de commit",
 	"Who writes when you click Draft in a commit or a pull request. The model in macOS is free and private. An account uses its smallest model and counts toward your plan. You always read the text before it's used.": "Quién escribe cuando haces clic en Borrador en un commit o una pull request. El modelo de macOS es gratis y privado. Una cuenta usa su modelo más pequeño y cuenta para tu plan. Siempre lees el texto antes de que se use.",
-	"It can run more than this shows. Read {{file}} before you add it.": "Puede ejecutar más de lo que se muestra. Lee {{file}} antes de añadirlo."
+	"It can run more than this shows. Read {{file}} before you add it.": "Puede ejecutar más de lo que se muestra. Lee {{file}} antes de añadirlo.",
+	"Telemetry, analytics, statistics, tracking": "Telemetría, analítica, estadísticas, seguimiento"
 }

@@ -33,6 +33,18 @@
       "title": "Updates"
     },
     {
+      "id": "settings/privacy",
+      "link": "maxhq://settings/privacy",
+      "terms": [
+        "Privacy",
+        "Count this device",
+        "What a yes sends",
+        "Last sent",
+        "Privacy policy"
+      ],
+      "title": "Privacy"
+    },
+    {
       "id": "settings/tour",
       "link": "maxhq://settings/tour",
       "terms": [

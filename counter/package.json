@@ -1,0 +1,18 @@
+{
+	"name": "@maxhq/counter",
+	"private": true,
+	"license": "MIT",
+	"description": "Counts how many people use MaxHQ each day, without knowing who",
+	"type": "module",
+	"scripts": {
+		"deploy": "pnpm dlx wrangler@4 deploy",
+		"stats": "node stats.mjs",
+		"test": "vitest run",
+		"typecheck": "tsc --noEmit"
+	},
+	"devDependencies": {
+		"@types/node": "catalog:",
+		"typescript": "catalog:",
+		"vitest": "^5.0.5"
+	}
+}

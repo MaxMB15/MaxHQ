@@ -42,6 +42,7 @@ export const Footer = ({ route }: { route: Route }) => {
 				{ href: guideUrl(site, "getting-started"), label: t("Getting started") },
 				{ href: fileUrl(site, "CONTRIBUTING.md"), label: t("Contributing") },
 				{ href: securityUrl(site), label: t("Security policy") },
+				{ href: pathOf("privacy", locale), label: t("Privacy") },
 				{ href: fileUrl(site, "LICENSE"), label: t("License") },
 			],
 		},

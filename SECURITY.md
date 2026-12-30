@@ -29,6 +29,7 @@ These are in scope:
 - adding a device: the host key check, the `maxd` it copies there, and the forced-command key it adds to `authorized_keys`
 - agent tools that start or message other agents, the grants and permission checks on them, and `maxd mcp` with its access keys
 - the secrets `maxd` keeps for you, such as OpenRouter keys, Claude setup-tokens, GitLab tokens and the values you type for an agent's action
+- the count the apps send after someone says yes, and the counter in `counter/`: anything sent without a yes, anything in the message past what the [Privacy page](https://maxmb15.github.io/MaxHQ/privacy/) lists, or a way to tie a count to a person or a device
 - the web views that show agents' HTML visuals, and the rule that keeps them off the network unless you let a host through
 - the claude.ai page tools that Claude agents can use once you allow them
 - `maxd host apply`, `maxd service install`, `maxd service start-at`, which `sudo` runs on a Mac, and the NixOS module

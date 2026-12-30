@@ -24,6 +24,8 @@ base64.workspace = true
 directories.workspace = true
 futures.workspace = true
 getrandom.workspace = true
+# The days, weeks and months a use is counted in.
+jiff.workspace = true
 maxhq-client.workspace = true
 maxhq-core.workspace = true
 # The display hold, which on Linux asks the screen saver and logind over D-Bus.
@@ -41,9 +43,12 @@ specta-typescript.workspace = true
 ssh-key.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+# The one message counting sends, over TLS.
+tokio-rustls.workspace = true
 tracing.workspace = true
 url.workspace = true
 uuid.workspace = true
+webpki-roots.workspace = true
 zeroize.workspace = true
 
 # Your user ID, for the service manager's session.
@@ -72,6 +77,8 @@ keyring = { workspace = true, features = ["windows-native"] }
 # The HEIC tests draw their photo and read the JPEG back.
 image.workspace = true
 maxhq-core = { workspace = true, features = ["testing"] }
+# The counting tests' own counter, with its own certificate.
+rcgen.workspace = true
 
 [lints]
 workspace = true

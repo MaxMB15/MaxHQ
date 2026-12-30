@@ -3329,5 +3329,22 @@
 	"Message {{lead}}, which runs this sub-agent": "Nachricht an {{lead}}, der diesen Unteragenten steuert",
 	"Goes to its lead, {{lead}}.": "Geht an seinen Leitagenten, {{lead}}.",
 	"Sent to {{lead}}.": "Gesendet an {{lead}}.",
-	"It reads this at its next step": "Liest das bei seinem nächsten Schritt"
+	"It reads this at its next step": "Liest das bei seinem nächsten Schritt",
+	"Privacy": "Datenschutz",
+	"Can we count you?": "Dürfen wir dich mitzählen?",
+	"We'd like to know how many people use MaxHQ. If you say yes, it tells us once a day that someone used it, on which kind of system, in which version, and if that's the first time this week or this month.": "Wir möchten wissen, wie viele Menschen MaxHQ nutzen. Wenn du Ja sagst, meldet es uns einmal am Tag, dass es jemand genutzt hat, auf welcher Art von System, in welcher Version und ob es das erste Mal in dieser Woche oder diesem Monat ist.",
+	"There's no name or ID in it, and nothing about your code, prompts, projects, agents, devices or accounts.": "Es enthält keinen Namen und keine ID und nichts über deinen Code, deine Prompts, Projekte, Agenten, Geräte oder Konten.",
+	"Show the exact message": "Genaue Nachricht anzeigen",
+	"Hide the message": "Nachricht ausblenden",
+	"Close, which means no": "Schließen, das heißt Nein",
+	"Closing this means no. You can change it in Settings.": "Schließen heißt Nein. Du kannst es in den Einstellungen ändern.",
+	"Count this device": "Dieses Gerät mitzählen",
+	"Off unless you say yes. On, MaxHQ tells us at most once a day that someone used it, on which kind of system, in which version, and if that's the first time this week or this month.": "Aus, solange du nicht Ja sagst. Eingeschaltet meldet uns MaxHQ höchstens einmal am Tag, dass es jemand genutzt hat, auf welcher Art von System, in welcher Version und ob es das erste Mal in dieser Woche oder diesem Monat ist.",
+	"What a yes sends": "Was ein Ja sendet",
+	"Last sent": "Zuletzt gesendet",
+	"Privacy policy": "Datenschutzerklärung",
+	"Couldn't save your answer. Try again.": "Deine Antwort konnte nicht gespeichert werden. Versuch es noch einmal.",
+	"This copy of MaxHQ has nowhere to send a count, so it never does.": "Diese Kopie von MaxHQ hat keine Adresse, an die sie eine Zählung senden könnte, also tut sie es nie.",
+	"{{name}} is set on this computer, so MaxHQ never counts here.": "{{name}} ist auf diesem Computer gesetzt, daher zählt MaxHQ hier nie.",
+	"Nothing has been sent from this device.": "Von diesem Gerät wurde nichts gesendet."
 }

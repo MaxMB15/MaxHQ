@@ -15,6 +15,7 @@ import { Features } from "./pages/Features";
 import { Home } from "./pages/Home";
 import { HowItWorks } from "./pages/HowItWorks";
 import { NotFound } from "./pages/NotFound";
+import { Privacy } from "./pages/Privacy";
 import { Quality } from "./pages/Quality";
 import { Security } from "./pages/Security";
 
@@ -28,6 +29,8 @@ const Page = ({ page }: { page: PageData }) => {
 			return <HowItWorks />;
 		case "security":
 			return <Security />;
+		case "privacy":
+			return <Privacy updated={page.updated} />;
 		case "download":
 			return <Download release={page.release} />;
 		case "quality":
