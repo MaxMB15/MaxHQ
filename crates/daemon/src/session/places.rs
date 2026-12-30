@@ -486,6 +486,76 @@ impl Manager {
         }
     }
 
+    /// The holder of an agent whose CLI waits for its container before it
+    /// starts at all, so nothing runs for the agent. None for a new agent,
+    /// whose start still has to be answered.
+    pub(super) fn unlaunched(&self, lead: AgentId) -> Option<SessionId> {
+        let session = self.waits_for_guest(lead)?;
+        let hold = self.holds.get(&session)?;
+        let resumes = matches!(hold.reaching, Some(Reaching::Resume | Reaching::Restored));
+        let launches = hold.waiting.as_ref().is_some_and(|w| w.launch.is_some());
+        // A holder starts only while its guest's link is up, which notes
+        // the guest's boot. So one a previous run of `maxd` left without a
+        // boot never started either.
+        (resumes && (launches || hold.record.boot.is_none())).then_some(session)
+    }
+
+    /// The holder of a Claude or ACP agent that waits for its container's
+    /// link to come up. One a restarted `maxd` took over counts from the
+    /// start, while its agent's timeline is still read and nothing has
+    /// tried to reach it yet.
+    fn waits_for_guest(&self, lead: AgentId) -> Option<SessionId> {
+        let held = self.held.get(&lead).filter(|held| held.own_process())?;
+        let guest = held.guest.filter(|guest| !self.link_up(*guest))?;
+        self.session_of(held).filter(|session| {
+            self.holds.get(session).is_some_and(|hold| {
+                hold.record.workspace == Some(guest)
+                    && (hold.waiting.is_some() || hold.reaching == Some(Reaching::Restored))
+            })
+        })
+    }
+
+    /// Whether a message you sent waits for the agent's holder to be
+    /// reached.
+    pub(super) fn has_parked_message(&self, lead: AgentId) -> bool {
+        self.held
+            .get(&lead)
+            .and_then(|held| self.session_of(held))
+            .and_then(|session| self.holds.get(&session))
+            .is_some_and(|hold| {
+                (hold.parked.iter()).any(|(_, action)| matches!(action, Action::Send { .. }))
+            })
+    }
+
+    /// Stops an agent whose container isn't reachable, so the stop doesn't
+    /// wait for a container that may never come back. A CLI that never
+    /// started won't, and one that may still run stops once it's reached.
+    /// What waited for either is refused. Returns whether it did.
+    pub(super) fn stop_unreachable(&mut self, lead: AgentId) -> bool {
+        let Some(session) = self.waits_for_guest(lead) else {
+            return false;
+        };
+        let unlaunched = self.unlaunched(lead).is_some();
+        let parked = self
+            .holds
+            .get_mut(&session)
+            .map(|hold| std::mem::take(&mut hold.parked))
+            .unwrap_or_default();
+        if unlaunched {
+            self.drop_hold(session);
+            if let Some(held) = self.held.get_mut(&lead) {
+                held.session = None;
+            }
+        } else {
+            self.stop_hold(session);
+        }
+        self.refuse_parked(
+            parked,
+            "the agent was stopped before its container was reachable",
+        );
+        true
+    }
+
     /// A guest's link went down or came up, or its workspace was deleted.
     pub(super) fn place_change(&mut self, change: PlaceChange) {
         match change {

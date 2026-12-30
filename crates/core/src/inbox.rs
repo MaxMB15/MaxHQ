@@ -150,13 +150,14 @@ pub fn wakes_early(activity: &Activity) -> bool {
 /// applies to it, 0 for never. `unsaved` says whether its worktree has
 /// changes or commits that aren't on the remote; not knowing counts as yes,
 /// so auto-settle never settles work U-8 says to keep in view.
-/// An agent with a linked PR that may still be open waits for the PR.
+/// An agent with a linked PR that may still be open waits for the PR. One
+/// that failed settles too: a failure you left alone that long is no news.
 pub fn auto_settles(agent: &Agent, days: u16, unsaved: Option<bool>, now: Timestamp) -> bool {
     let inbox = &agent.inbox;
     let idle_for = now.0.saturating_sub(agent.last_activity_at.0);
     agent.parent.is_none()
         && days > 0
-        && resting(agent)
+        && (resting(agent) || gave_up(agent))
         && !crate::pulls::any_open(&agent.pulls)
         && inbox.settled.is_none()
         && inbox.pin.is_none()
@@ -175,6 +176,28 @@ pub fn resting(agent: &Agent) -> bool {
         Activity::Paused { reason } => *reason != PauseReason::ResumesMadeNoProgress,
         _ => false,
     }
+}
+
+/// Whether an agent stopped over a failure and waits for you to look at it.
+fn gave_up(agent: &Agent) -> bool {
+    matches!(
+        agent.activity,
+        Activity::Error { .. }
+            | Activity::Paused {
+                reason: PauseReason::ResumesMadeNoProgress
+            }
+    )
+}
+
+/// Whether other work went on where `agent` left off: `other` is another
+/// lead agent of the same workspace that did something later and is still in
+/// view. What isn't saved there then shows with that one, so it needn't keep
+/// this one.
+pub fn goes_on(agent: &Agent, other: &Agent) -> bool {
+    other.workspace == agent.workspace
+        && other.parent.is_none()
+        && other.inbox.settled.is_none()
+        && other.last_activity_at > agent.last_activity_at
 }
 
 /// Auto-settle's record: settled by it, dated to the agent's last activity
@@ -501,6 +524,41 @@ mod tests {
     }
 
     #[test]
+    fn auto_settle_takes_a_failure_you_left_alone_for_the_set_days() {
+        for activity in [
+            Activity::Error {
+                reason: "exited".into(),
+            },
+            Activity::Paused {
+                reason: PauseReason::ResumesMadeNoProgress,
+            },
+        ] {
+            let settles = |days| auto_settles(&agent(activity.clone(), days), 5, Some(false), NOW);
+            assert!(!settles(4), "{activity:?} is still news");
+            assert!(settles(5), "{activity:?}");
+        }
+    }
+
+    #[test]
+    fn only_later_work_still_in_view_goes_on_in_a_workspace() {
+        let left = agent(Activity::Idle, 9);
+        let later = || agent(Activity::Idle, 3);
+        assert!(goes_on(&left, &later()));
+        assert!(!goes_on(&later(), &left), "the newest stays");
+        assert!(!goes_on(&left, &left), "itself");
+
+        let mut elsewhere = later();
+        elsewhere.workspace = WorkspaceId(uuid::Uuid::from_u128(7));
+        assert!(!goes_on(&left, &elsewhere), "another folder");
+        let mut settled = later();
+        settle(&mut settled.inbox, auto_settled(&left));
+        assert!(!goes_on(&left, &settled), "out of view");
+        let mut sub = later();
+        sub.parent = Some(left.id);
+        assert!(!goes_on(&left, &sub), "a sub-agent");
+    }
+
+    #[test]
     fn auto_settle_keeps_what_u8_says_to_keep() {
         assert!(
             !auto_settles(&agent(Activity::Idle, 9), 0, Some(false), NOW),
@@ -522,12 +580,6 @@ mod tests {
                 attention: AttentionId(uuid::Uuid::nil()),
             },
             Activity::WaitingForLimitReset { resets_at: None },
-            Activity::Error {
-                reason: "exited".into(),
-            },
-            Activity::Paused {
-                reason: PauseReason::ResumesMadeNoProgress,
-            },
         ] {
             assert!(
                 !auto_settles(&agent(activity.clone(), 9), 5, Some(false), NOW),

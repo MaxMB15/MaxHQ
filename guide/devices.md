@@ -385,6 +385,9 @@ A device whose maxd is too old for the switch says so on its row. Update it firs
 The Settling card, on a device's Agents tab, sets when idle agents on the device settle by themselves. They settle after 5 days by default.
 
 - Auto-settle after: agents with no activity for this many days settle on their own, and any new activity brings them back. 0 never settles them.
+  - An agent that failed settles too, once you've left it alone that long.
+  - An agent that needs your input, still works, has a message waiting, has an open pull request or is pinned stays.
+  - Changes that aren't committed or pushed keep an agent in view. In a folder several agents worked in, they keep only the last one there. A folder that's gone, or that isn't in a git repository, keeps none.
 - Background commands it didn't mark: what a command an agent leaves running in the background counts as when the agent didn't say it waits on it. Left running, the default, shows the agent as Done · serving when its turn ends. Waiting gives it no Done until the commands end, so a dev server it forgot to mark keeps it Waiting. A device whose maxd is too old for this says so on the row. Update it first.
 
 A project can set its own Auto-settle after for its agents on the device, in the project's settings. See [Projects and workspaces](projects.md).

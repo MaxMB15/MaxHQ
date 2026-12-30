@@ -63,6 +63,11 @@ pub(super) const GONE_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const SUB_AGENT: &str =
     "only lead agents have a place in the inbox. Settle, snooze or pin the agent that started it";
 
+/// What a client hears when it settles an agent that has a message and
+/// can't start for it, as its container isn't reachable.
+const WAITS_FOR_CONTAINER: &str = "a message is waiting for the agent's container to start. Start \
+     the container, or stop the agent to drop the message, before you settle it";
+
 /// The inbox state only the manager needs. The inboxes themselves live in
 /// the hub and the database.
 #[derive(Default)]
@@ -166,10 +171,15 @@ impl Manager {
                 Some(Busy::NeedsInput) => {
                     return refused("the agent needs your input. Answer it before you settle it");
                 }
-                Some(Busy::Works) => {
+                Some(Busy::Works) if self.unlaunched(agent).is_none() => {
                     return refused(
                         "the agent is still working. Stop it or let it finish before you settle it",
                     );
+                }
+                // Nothing runs yet, and nothing will until its container is
+                // back, so only a message it would start for holds it.
+                Some(Busy::Works) if self.has_queued(agent) || self.has_parked_message(agent) => {
+                    return refused(WAITS_FOR_CONTAINER);
                 }
                 Some(Busy::Queued) => {
                     return refused(
@@ -177,7 +187,7 @@ impl Manager {
                          settle it",
                     );
                 }
-                None => {}
+                Some(Busy::Works) | None => {}
             }
         }
         if snoozes {
@@ -338,7 +348,7 @@ impl Manager {
             let (unsaved, tx, settled) = (self.unsaved.clone(), self.tx.clone(), settled.clone());
             let id = agent.id;
             tokio::spawn(async move {
-                let unsaved = unsaved.unsaved(checkout).await;
+                let unsaved = unsaved.unsaved_to_settle(checkout).await;
                 let _ = tx.send(Input::Along {
                     caller,
                     settled: Box::new(settled),
@@ -417,8 +427,10 @@ impl Manager {
 
     /// Stops a held agent and keeps it from coming back, as `StopAgent`
     /// does. One that's paused or whose CLI is down only records that you
-    /// stopped it. Returns true when a driver stops it, which answers `key`
-    /// once it has; an agent MaxHQ doesn't hold is left alone.
+    /// stopped it, and so does one whose container isn't reachable: its CLI
+    /// stops once the container is back. Returns true when a driver stops
+    /// it, which answers `key` once it has; an agent MaxHQ doesn't hold is
+    /// left alone.
     pub(super) fn stop_lead(&mut self, key: IdempotencyKey, lead: AgentId) -> bool {
         if !self.held.contains_key(&lead) {
             return false;
@@ -427,10 +439,11 @@ impl Manager {
         self.drop_waits(lead);
         self.call_off_move(lead);
         self.withdraw_cards(lead);
+        let unreachable = self.stop_unreachable(lead);
         let Some(held) = self.held.get(&lead) else {
             return false;
         };
-        let parked = held.paused.is_some() || self.session_of(held).is_none();
+        let parked = unreachable || held.paused.is_some() || self.session_of(held).is_none();
         if parked {
             if let Some(held) = self.held.get_mut(&lead) {
                 held.paused = Some(maxhq_protocol::model::PauseReason::ByYou);
@@ -715,6 +728,12 @@ impl Manager {
         if !self.may_auto_settle(&agent, Some(false)) {
             return;
         }
+        // Its folder's unsaved work, if any, stays in view with the agent
+        // that went on there, so git needn't run.
+        if self.hub.goes_on(&agent) {
+            self.auto_settle(&agent);
+            return;
+        }
         let Some(checkout) = self.checkout(&agent) else {
             return;
         };
@@ -723,7 +742,7 @@ impl Manager {
         let unsaved = self.unsaved.clone();
         let tx = self.tx.clone();
         tokio::spawn(async move {
-            let unsaved = unsaved.unsaved(checkout).await;
+            let unsaved = unsaved.unsaved_to_settle(checkout).await;
             let _ = tx.send(Input::Checked { agent: id, unsaved });
         });
     }
@@ -737,13 +756,17 @@ impl Manager {
         let Some(agent) = self.hub.reported(id) else {
             return;
         };
-        if !self.may_auto_settle(&agent, unsaved) {
-            return;
+        if self.may_auto_settle(&agent, unsaved) {
+            self.auto_settle(&agent);
         }
-        let mut next = self.hub.inbox(id);
-        inbox::settle(&mut next, inbox::auto_settled(&agent));
-        self.write_inbox(id, next);
-        self.stop_settled(id);
+    }
+
+    /// Settles an agent for auto-settle, which looked at everything first.
+    fn auto_settle(&mut self, agent: &Agent) {
+        let mut next = self.hub.inbox(agent.id);
+        inbox::settle(&mut next, inbox::auto_settled(agent));
+        self.write_inbox(agent.id, next);
+        self.stop_settled(agent.id);
     }
 
     /// Whether auto-settle settles the agent now, given what's known of its

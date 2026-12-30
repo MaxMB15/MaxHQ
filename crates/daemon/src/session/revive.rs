@@ -595,7 +595,7 @@ impl Manager {
     }
 
     /// Forgets a holder that never started.
-    fn drop_hold(&mut self, session: SessionId) -> Option<HoldRecord> {
+    pub(super) fn drop_hold(&mut self, session: SessionId) -> Option<HoldRecord> {
         let hold = self.holds.remove(&session)?;
         self.dirty_seq.remove(&session);
         if let Err(err) = self.db.remove_holder(session) {
@@ -1943,8 +1943,15 @@ impl Manager {
             let restarted = guest.is_none()
                 && !alive.as_ref().is_some_and(|alive| alive.contains(&session))
                 && record.boot.as_ref().is_some_and(|boot| *boot != host_boot);
+            // A CLI you stopped while its container wasn't reachable may
+            // still run in there, so it stops once it's reached.
+            let stopping = guest.is_some()
+                && (record.agent)
+                    .and_then(|agent| self.held.get(&agent))
+                    .is_some_and(|held| held.paused == Some(PauseReason::ByYou));
             let mut hold = Hold::new(record, driver);
             hold.restarted = restarted;
+            hold.stopping = stopping;
             hold.reaching = Some(Reaching::Restored);
             // A turn still open is read again from its first line, so the
             // new driver rebuilds it whole rather than from mid-stream.

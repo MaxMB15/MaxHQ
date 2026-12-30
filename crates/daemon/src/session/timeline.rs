@@ -361,17 +361,29 @@ impl Timeline {
     }
 
     /// Replaces the items from before this process with `items`, oldest
-    /// first. Items this process reported stay after them, and an item in
-    /// both keeps what this process said. The ordinals all change, so every
-    /// client needs a reset afterward.
+    /// first. An item in both keeps what this process said. One that only
+    /// this process reported, such as a turn's summary, which Claude's
+    /// history doesn't have, stays after the item it came after, and goes
+    /// to the end when the history has nothing from before it. The ordinals
+    /// all change, so every client needs a reset afterward.
     pub fn replace_history(&mut self, items: Vec<TimelineItem>) {
         // Items from before the agent changed vendors go first, and the
         // history has no say over them. Each item comes with whether it's
         // from the history.
         let mut order: Vec<(TimelineItem, bool)> = Vec::with_capacity(items.len());
-        let mut live: Vec<Option<TimelineItem>> = Vec::new();
+        let mut ids: HashMap<u64, ItemId> = std::mem::take(&mut self.ordinals)
+            .into_iter()
+            .map(|(id, ordinal)| (ordinal, id))
+            .collect();
+        // The rest in the order they had, each that this process reported
+        // with its item.
+        let mut had: Vec<(ItemId, Option<TimelineItem>)> = Vec::with_capacity(ids.len());
         for (ordinal, slot) in std::mem::take(&mut self.items) {
+            let Some(id) = ids.remove(&ordinal) else {
+                continue;
+            };
             if self.from_history.contains(&ordinal) {
+                had.push((id, None));
                 continue;
             }
             let item = match slot {
@@ -381,10 +393,10 @@ impl Timeline {
                     None => continue,
                 },
             };
-            if self.earlier.contains(&item.id) {
+            if self.earlier.contains(&id) {
                 order.push((item, false));
             } else {
-                live.push(Some(item));
+                had.push((id, Some(item)));
             }
         }
         if let Some(disk) = &mut self.disk {
@@ -397,24 +409,43 @@ impl Timeline {
             .iter()
             .filter_map(|(item, _)| item.turn.clone())
             .collect();
-        let live_at: HashMap<ItemId, usize> = live
-            .iter()
-            .enumerate()
-            .filter_map(|(at, item)| Some((item.as_ref()?.id.clone(), at)))
+        let items: Vec<TimelineItem> = items
+            .into_iter()
+            .filter(|item| {
+                let earlier = item.turn.as_ref().is_some_and(|turn| before.contains(turn));
+                !earlier && placed.insert(item.id.clone())
+            })
             .collect();
-        for item in items {
-            let earlier = item.turn.as_ref().is_some_and(|turn| before.contains(turn));
-            if earlier || !placed.insert(item.id.clone()) {
-                continue;
-            }
-            match live_at.get(&item.id).and_then(|at| live[*at].take()) {
-                Some(current) => order.push((current, false)),
-                None => order.push((item, true)),
+        // What this process said of the history's items, what it reported
+        // besides, by the history's item that came before, and what came
+        // before any of those.
+        let mut current: HashMap<ItemId, TimelineItem> = HashMap::new();
+        let mut after: HashMap<ItemId, Vec<TimelineItem>> = HashMap::new();
+        let mut rest: Vec<TimelineItem> = Vec::new();
+        let mut last: Option<ItemId> = None;
+        for (id, item) in had {
+            if placed.contains(&id) {
+                if let Some(item) = item {
+                    current.insert(id.clone(), item);
+                }
+                last = Some(id);
+            } else if let Some(item) = item {
+                match &last {
+                    Some(last) => after.entry(last.clone()).or_default().push(item),
+                    None => rest.push(item),
+                }
             }
         }
-        order.extend(live.into_iter().flatten().map(|item| (item, false)));
+        for item in items {
+            let own = after.remove(&item.id).unwrap_or_default();
+            order.push(match current.remove(&item.id) {
+                Some(current) => (current, false),
+                None => (item, true),
+            });
+            order.extend(own.into_iter().map(|item| (item, false)));
+        }
+        order.extend(rest.into_iter().map(|item| (item, false)));
         let order = self.anchored(order);
-        self.ordinals.clear();
         self.kept.clear();
         self.from_history.clear();
         for (mut item, from_history) in order {
@@ -1067,6 +1098,32 @@ pub(crate) mod tests {
         assert!(ordinals[0] >= 5, "ordinals are never reused");
     }
 
+    #[test]
+    fn what_only_this_process_said_stays_where_it_came() {
+        let done = |id: &str| message(id, id, ItemStatus::Completed);
+        let mut timeline = Timeline::new(0);
+        timeline.replace_history(vec![done("m1"), done("m2")]);
+        // Two turns while the history wasn't read: each ends in a summary
+        // it doesn't have, and the last message still waits.
+        for id in ["u3", "m3", "sum3", "note3", "u4", "m4", "sum4", "queued"] {
+            timeline.apply(upsert(done(id)));
+        }
+        let history = ["m1", "m2", "u3", "m3", "u4", "m4", "m5"];
+        timeline.replace_history(history.map(done).to_vec());
+        let order = [
+            "m1", "m2", "u3", "m3", "sum3", "note3", "u4", "m4", "sum4", "queued", "m5",
+        ];
+        assert_eq!(texts(&timeline.newest(20).0), order);
+
+        // The same again changes nothing, and one that lost its neighbor
+        // keeps to the one before that.
+        timeline.replace_history(history.map(done).to_vec());
+        assert_eq!(texts(&timeline.newest(20).0), order);
+        timeline.replace_history(["m1", "m2", "u3", "u4"].map(done).to_vec());
+        let kept = ["m1", "m2", "u3", "m3", "sum3", "note3", "u4"];
+        assert_eq!(texts(&timeline.newest(20).0)[..7], kept);
+    }
+
     /// A `!` run with this ID that started at `at`.
     fn run(id: &str, at: u64) -> (TimelineItem, Timestamp) {
         let mut item = message(id, id, ItemStatus::Completed);
@@ -1398,8 +1455,10 @@ pub(crate) mod tests {
         assert_eq!(all.len(), 1700);
         assert_eq!(texts(&all[..10]), numbers(10));
         assert_eq!(texts(&all[10..11]), ["ten"], "live wins");
-        assert_eq!(texts(&all[11..1200]), numbers(1200)[11..]);
-        assert!(texts(&all[1200..]).iter().all(|text| text == "live"));
+        assert_eq!(texts(&all[11..1000]), numbers(1000)[11..]);
+        let live = texts(&all[1000..1500]);
+        assert!(live.iter().all(|text| text == "live"), "where they came");
+        assert_eq!(texts(&all[1500..]), numbers(1200)[1000..]);
         assert!(all.windows(2).all(|pair| pair[0].ordinal < pair[1].ordinal));
         assert!(timeline.kept().count() < Limits::default().items * 2);
     }
