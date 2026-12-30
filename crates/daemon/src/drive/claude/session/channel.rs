@@ -12,9 +12,10 @@
 //! while no one held the pipe runs again and shows on the same item.
 
 use maxhq_core::tools::{self, agents, commands, Call, Mcp, Tool};
+use maxhq_protocol::time::Timestamp;
 use serde_json::{json, Value};
 
-use super::{ClaudeSession, Ours};
+use super::{direct, ClaudeSession, Ours};
 use crate::drive::claude::convo;
 use crate::drive::claude::wire::{self, text};
 use crate::drive::{Effects, ToolCall, ToolDone, ToolResult, Write};
@@ -64,7 +65,7 @@ impl ClaudeSession {
 
     /// Reads an `mcp_message` request: one MCP message for a server the
     /// CLI was told about in `initialize`.
-    pub(super) fn mcp_message(&mut self, id: &str, body: &Value, fx: &mut Effects) {
+    pub(super) fn mcp_message(&mut self, id: &str, body: &Value, at: Timestamp, fx: &mut Effects) {
         if self.calls.contains_key(id) {
             return;
         }
@@ -75,6 +76,15 @@ impl ClaudeSession {
             return;
         }
         let message = body.get("message").unwrap_or(&Value::Null);
+        if let Some(call) = direct::hook_call(message) {
+            self.hooked(id, message, call, at, fx);
+            return;
+        }
+        if text(message, "method") == Some("notifications/cancelled")
+            && let Some(call) = message.pointer("/params/requestId")
+        {
+            self.gave_up(call);
+        }
         let offered = self.place.tools_for(&self.login);
         let version = env!("CARGO_PKG_VERSION");
         match tools::mcp(message, version, offered, self.place.guidance) {
@@ -194,7 +204,7 @@ impl ClaudeSession {
     /// Answers an `mcp_message`, once. The holder reads which request the
     /// line answers from the line itself: one from before `maxd` handled
     /// these doesn't wait on them, and would drop an answer named for one.
-    fn mcp_reply(&mut self, id: &str, line: String, fx: &mut Effects) {
+    pub(super) fn mcp_reply(&mut self, id: &str, line: String, fx: &mut Effects) {
         self.answered.insert(id.to_owned());
         fx.writes.push(Write {
             line,

@@ -1121,6 +1121,13 @@ pub struct Agent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub notify: Option<AgentNotify>,
+    /// Whether a message to this sub-agent reaches it itself, at its next
+    /// step, rather than its lead. False for every lead, which takes its own
+    /// anyway. Left out, it reads as false, and a `maxd` from before
+    /// [`crate::message::SUB_AGENT_MESSAGES_SINCE`] leaves it out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
+    pub takes_messages: bool,
 }
 
 /// An update an agent posted with `post_update`, which marks its row until

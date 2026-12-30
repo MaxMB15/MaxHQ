@@ -330,6 +330,7 @@ impl Observer {
             queued_switch: None,
             mcp: None,
             notify: None,
+            takes_messages: false,
         }));
         if let Some(event) = attention {
             out.push(Entity::Attention(event));
@@ -418,6 +419,7 @@ impl Observer {
             queued_switch: None,
             mcp: None,
             notify: None,
+            takes_messages: false,
         }
     }
 }
@@ -974,6 +976,7 @@ pub(crate) mod tests {
             queued_switch: None,
             mcp: None,
             notify: None,
+            takes_messages: false,
         };
         hub.apply([Change::Upsert {
             value: Entity::Agent(elsewhere),

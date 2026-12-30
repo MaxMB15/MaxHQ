@@ -55,6 +55,8 @@ pub enum Ours {
         /// The key maxd sent it under.
         key: IdempotencyKey,
     },
+    /// `apply_flag_settings` with the hooks that reach sub-agents.
+    Hooks,
     /// `interrupt`.
     Interrupt {
         /// The client's key.
@@ -87,7 +89,11 @@ impl Ours {
     /// The key of the action that sent it, if one did.
     pub fn key(&self) -> Option<IdempotencyKey> {
         match self {
-            Self::Initialize | Self::ToolsChanged | Self::EndWait | Self::Output { .. } => None,
+            Self::Initialize
+            | Self::Hooks
+            | Self::ToolsChanged
+            | Self::EndWait
+            | Self::Output { .. } => None,
             Self::Mode { key, .. }
             | Self::Model { key, .. }
             | Self::Effort { key }
@@ -99,18 +105,23 @@ impl Ours {
     }
 }
 
+/// The request that changes a running CLI's settings. Each key of `settings`
+/// replaces what an earlier request set for it, and the others stay.
+pub(super) fn flag_settings(settings: Value) -> Value {
+    json!({"subtype": "apply_flag_settings", "settings": settings})
+}
+
 /// The request that sets the effort level the CLI's next turn runs at. A
 /// null level clears the one set before, which leaves the CLI to its own
 /// default. `maxd` names a level whenever it knows the model's default.
 pub(super) fn effort_body(effort: Option<&str>) -> Value {
-    json!({"subtype": "apply_flag_settings", "settings": {"effortLevel": effort}})
+    flag_settings(json!({"effortLevel": effort}))
 }
 
 /// The request that sets the token count the CLI compacts at from now on,
 /// or with none, the model's own point.
 pub(super) fn compact_body(tokens: Option<u32>) -> Value {
-    let window = compact_window(tokens);
-    json!({"subtype": "apply_flag_settings", "settings": {COMPACT_WINDOW: window}})
+    flag_settings(json!({COMPACT_WINDOW: compact_window(tokens)}))
 }
 
 /// Why actions fail once the CLI has ended.
@@ -135,6 +146,7 @@ impl ClaudeSession {
         channel::declare(&mut body);
         self.send_request(body, Ours::Initialize, fx);
         self.initialized = true;
+        self.set_hooks(fx);
     }
 
     /// Sends a request and remembers it until the reply.
@@ -179,7 +191,11 @@ impl ClaudeSession {
                 mode,
                 ..
             } => {
-                if let Some(outcome) = self.not_lead(agent, "You can't message a sub-agent.") {
+                if self.direct.reaches(agent) {
+                    self.send_direct(key, agent, &text, refs, &attachments, fx);
+                    return;
+                }
+                if let Some(outcome) = self.not_lead(agent, "You can't message this sub-agent.") {
                     fx.results.push((key, outcome));
                     return;
                 }
@@ -187,11 +203,11 @@ impl ClaudeSession {
                 fx.results.push((key, ActionOutcome::Done));
             }
             Action::CancelQueued { agent, item, .. } => {
-                if let Some(outcome) = self.not_lead(agent, "A sub-agent has no queue.") {
-                    fx.results.push((key, outcome));
-                    return;
+                if agent == self.lead() {
+                    self.cancel_queued(key, &item, fx);
+                } else {
+                    fx.results.push((key, self.cancel_direct(agent, &item)));
                 }
-                self.cancel_queued(key, &item, fx);
             }
             Action::Interrupt { agent, .. } => {
                 if agent == self.lead() {
@@ -381,6 +397,17 @@ impl ClaudeSession {
         }
     }
 
+    /// Shows the message `uuid` as taken back.
+    pub(super) fn canceled(&mut self, uuid: &str, at: Timestamp) {
+        self.convo.book.update(&convo::item_id(uuid), |item| {
+            item.status = ItemStatus::Canceled;
+            item.completed_at = Some(at);
+            if let ItemBody::UserMessage { delivery, .. } = &mut item.body {
+                *delivery = Delivery::Canceled;
+            }
+        });
+    }
+
     /// Stops a sub-agent or background task.
     fn stop_task(&mut self, key: IdempotencyKey, agent: AgentId, fx: &mut Effects) {
         let Some(task) = self.subs.get(&agent).map(|sub| sub.task.clone()) else {
@@ -406,6 +433,9 @@ impl ClaudeSession {
                 return;
             }
             let error = text(response, "error").unwrap_or("Claude refused the request.");
+            if ours == Ours::Hooks {
+                self.no_hooks();
+            }
             if let Ours::Mode { mode, before, .. } = ours {
                 self.mode_failed(mode, before);
             }
@@ -417,7 +447,7 @@ impl ClaudeSession {
         }
         match ours {
             Ours::Initialize => self.initialized_with(response, payload, at, fx),
-            Ours::ToolsChanged | Ours::EndWait => {}
+            Ours::Hooks | Ours::ToolsChanged | Ours::EndWait => {}
             Ours::Output { task } => self.output_came(&task, payload),
             Ours::Mode { key, .. } => {
                 if let Some(mode) = text(payload, "mode").and_then(wire::mode_from) {
@@ -431,13 +461,7 @@ impl ClaudeSession {
             }
             Ours::Cancel { key, uuid } => {
                 self.sends.remove(&uuid);
-                self.convo.book.update(&convo::item_id(&uuid), |item| {
-                    item.status = ItemStatus::Canceled;
-                    item.completed_at = Some(at);
-                    if let ItemBody::UserMessage { delivery, .. } = &mut item.body {
-                        *delivery = Delivery::Canceled;
-                    }
-                });
+                self.canceled(&uuid, at);
                 fx.results.push((key, ActionOutcome::Done));
             }
             Ours::Effort { key }
@@ -557,7 +581,7 @@ impl ClaudeSession {
 }
 
 /// A refusal with this reason.
-fn refused(reason: &str) -> ActionOutcome {
+pub(super) fn refused(reason: &str) -> ActionOutcome {
     ActionOutcome::Refused {
         reason: reason.to_owned(),
     }

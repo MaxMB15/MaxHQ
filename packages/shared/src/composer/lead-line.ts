@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Max Boksem
 
 // Where a message written in a sub-agent's pane goes. A sub-agent runs in
-// its lead's session and takes no messages of its own, so maxd hands each
-// one to the lead at the top of its tree. The composer says so in a line
-// that links to the lead, and the message shows there, so for a moment
+// its lead's session. One whose CLI can reach it reads the message itself,
+// at its next step, and needs no line. Any other takes none, so maxd hands
+// each one to the lead at the top of its tree. The composer says so in a
+// line that links to the lead, and the message shows there, so for a moment
 // after a send the line says it went.
 
 import { useStore } from "zustand";
@@ -24,7 +25,8 @@ export const messageLead = (
 	agents: ReadonlyMap<string, Agent>,
 	agent: Agent
 ): MessageLead | null => {
-	const lead = agent.parent === null ? null : rootLead(agents, agent);
+	const itself = agent.parent === null || agent.takes_messages === true;
+	const lead = itself ? null : rootLead(agents, agent);
 	return lead && { id: lead.id, title: lead.title };
 };
 

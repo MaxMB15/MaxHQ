@@ -1250,7 +1250,7 @@ async fn a_cursor_agent_asks_for_actions_with_its_session_key_and_an_outside_key
 
 /// A Cursor agent at work on "Fix the build", its holder, and the client
 /// its CLI's `maxd mcp` is, signed in with the agent's session key.
-async fn keyed_cursor(h: &mut Harness) -> (AgentId, SessionId, Inbox) {
+pub(super) async fn keyed_cursor(h: &mut Harness) -> (AgentId, SessionId, Inbox) {
     h.cursor_account(LoginKind::ConfigDir);
     let spec = h.spec(Vendor::Cursor, Some("Fix the build"));
     let agent = started(h.act(|key| ClientMessage::StartAgent { key, spec }).await);

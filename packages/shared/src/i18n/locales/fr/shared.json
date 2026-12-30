@@ -3458,5 +3458,6 @@
 	"Quiet, but the agent that started it can't hear it, so its prompts come to you": "Silencieux, mais l'agent qui l'a démarré ne peut pas l'entendre, donc ses demandes vous parviennent",
 	"Message {{lead}}, which runs this sub-agent": "Message à {{lead}}, qui dirige ce sous-agent",
 	"Goes to its lead, {{lead}}.": "Va à son agent principal, {{lead}}.",
-	"Sent to {{lead}}.": "Envoyé à {{lead}}."
+	"Sent to {{lead}}.": "Envoyé à {{lead}}.",
+	"It reads this at its next step": "Le lira à sa prochaine étape"
 }

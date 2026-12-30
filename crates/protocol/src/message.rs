@@ -4667,6 +4667,12 @@ pub const PROJECT_COMMANDS_SINCE: u32 = 132;
 /// that take it. Since protocol 133.
 pub const CLONE_URL_SINCE: u32 = 133;
 
+/// The first protocol whose `maxd` hands a message to a running sub-agent
+/// itself, where [`crate::model::Agent::takes_messages`] says it can. A
+/// message from an older client goes to the sub-agent's lead, as that
+/// client says it does. Since protocol 134.
+pub const SUB_AGENT_MESSAGES_SINCE: u32 = 134;
+
 /// The first protocol whose `maxd` runs a task once, as
 /// [`crate::tasks::Trigger::Once`], and runs a task's
 /// [`crate::tasks::TaskCheck`] before each run on its timer. An older

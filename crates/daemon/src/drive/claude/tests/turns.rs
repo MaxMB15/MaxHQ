@@ -726,7 +726,7 @@ fn a_sub_agent_is_an_agent_of_its_own_until_its_call_ends() {
     assert!(fx.writes.is_empty());
     assert_eq!(
         fx.results,
-        [(key("tell"), refused("You can't message a sub-agent."))]
+        [(key("tell"), refused("You can't message this sub-agent."))]
     );
     let fx = run.act(Action::SetPermission {
         key: key("mode"),
@@ -765,7 +765,10 @@ fn a_sub_agent_is_an_agent_of_its_own_until_its_call_ends() {
     });
     assert_eq!(
         fx.results,
-        [(key("cancel"), refused("A sub-agent has no queue."))]
+        [(
+            key("cancel"),
+            refused("The sub-agent already read that message.")
+        )]
     );
 
     // Interrupting a sub-agent stops its task alone.
@@ -1375,7 +1378,7 @@ fn a_session_starts_and_an_early_action_initializes_first() {
     let mut run = Run::new();
     let fx = run.connect(true, &[]);
     assert_eq!(
-        only_write(&fx)["request"],
+        requests(&fx)[0],
         json!({
             "subtype": "initialize",
             "forwardSubagentText": true,
@@ -1390,13 +1393,13 @@ fn a_session_starts_and_an_early_action_initializes_first() {
 
     let mut early = Run::new();
     let fx = early.act(send("first", lead(), "maxhq test: hi", SendMode::Queue));
-    assert_eq!(fx.writes.len(), 2);
+    assert_eq!(fx.writes.len(), 3);
     let first: Value = serde_json::from_str(&fx.writes[0].line).expect("JSON");
     assert_eq!(first["request"]["subtype"], "initialize");
     assert!(first["request"]["forwardSubagentText"]
         .as_bool()
         .unwrap_or_default());
-    let second: Value = serde_json::from_str(&fx.writes[1].line).expect("JSON");
+    let second: Value = serde_json::from_str(&fx.writes[2].line).expect("JSON");
     assert_eq!(second["type"], "user");
     assert!(second.get("priority").is_none(), "nothing runs yet");
 }
@@ -1406,7 +1409,7 @@ fn a_first_message_keeps_the_agent_busy_while_the_cli_says_idle() {
     let mut run = Run::new();
     let fx = run.act(send("first", lead(), "maxhq test: hi", SendMode::Queue));
     let init: Value = serde_json::from_str(&fx.writes[0].line).expect("JSON");
-    let first: Value = serde_json::from_str(&fx.writes[1].line).expect("JSON");
+    let first: Value = serde_json::from_str(&fx.writes[2].line).expect("JSON");
     let uuid = first["uuid"].as_str().expect("a UUID").to_owned();
 
     run.reply(&init, json!({"session_state": "idle"}));

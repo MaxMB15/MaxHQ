@@ -620,7 +620,10 @@ fn a_new_driver_doesnt_answer_a_request_answered_before() {
     before.play(0..=92);
     let mut run = Run::after_restart(&before, 13);
     let fx = run.connect(false, &[]);
-    assert_eq!(requests(&fx), [bare_initialize(), tools_changed()]);
+    assert_eq!(
+        requests(&fx),
+        [bare_initialize(), hooks(&[]), tools_changed()]
+    );
     let fx = run.replay(1..=92);
     assert!(fx.writes.is_empty(), "{:?}", fx.writes);
     assert!(opened(&fx).is_empty());
@@ -652,7 +655,10 @@ fn a_new_driver_reads_the_open_turn_again_and_shows_the_whole_message() {
     // finished message so far, up to the summary's thinking.
     let mut run = Run::after_restart(&before, 18);
     let fx = run.connect(false, &[]);
-    assert_eq!(requests(&fx), [bare_initialize(), tools_changed()]);
+    assert_eq!(
+        requests(&fx),
+        [bare_initialize(), hooks(&[]), tools_changed()]
+    );
     let fx = run.replay(10..=166);
     assert!(fx.writes.is_empty(), "{:?}", fx.writes);
     assert!(opened(&fx).is_empty());

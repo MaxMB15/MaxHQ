@@ -12,6 +12,7 @@
 //! keeps a map between its IDs and the recorded ones.
 
 mod channel;
+mod direct;
 mod ends;
 mod live;
 mod mcp;
@@ -209,6 +210,8 @@ fn merge(into: &mut Effects, fx: Effects) {
     into.history.extend(fx.history);
     into.timeline.extend(fx.timeline);
     into.agents.extend(fx.agents);
+    into.unread.extend(fx.unread);
+    into.taken.extend(fx.taken);
     into.gone.extend(fx.gone);
     into.ended.extend(fx.ended);
     into.attention.extend(fx.attention);
@@ -393,6 +396,22 @@ fn bare_initialize() -> Value {
         "sdkMcpServers": ["maxhq"],
         "sdkMcpServerConfigs": {"maxhq": {"timeout": 3_600_000}},
     })
+}
+
+/// The request that sets the hooks that reach sub-agents: the one that says
+/// you can write to it, and the ones for `on`.
+fn hooks(on: &[&str]) -> Value {
+    let hook = |event: &str| {
+        json!([{"hooks": [{
+            "type": "mcp_tool", "server": "maxhq", "tool": "hook", "timeout": 5,
+            "input": {"event": event, "agent": "${agent_id}"},
+        }]}])
+    };
+    let mut hooks = json!({"SubagentStart": hook("SubagentStart")});
+    for event in on {
+        hooks[*event] = hook(event);
+    }
+    json!({"subtype": "apply_flag_settings", "settings": {"hooks": hooks}})
 }
 
 /// The request a reconnect sends after `initialize`, so the CLI reads
@@ -1021,15 +1040,18 @@ impl Run {
         let request = &msg["request"];
         match request["subtype"].as_str() {
             Some("initialize") if request.get("forwardSubagentText").is_some() => {
-                self.connect(true, &[])
+                let mut fx = self.connect(true, &[]);
+                // The recording came before the hooks that reach sub-agents.
+                assert_eq!(requests(&fx).get(1), Some(&hooks(&[])));
+                fx.writes.truncate(1);
+                fx
             }
             Some("initialize") => {
                 let pending = self.unanswered(at);
                 let mut fx = self.connect(false, &pending);
-                // The recording came before the notice that MaxHQ's tools
-                // changed.
-                assert_eq!(requests(&fx).get(1), Some(&tools_changed()));
-                fx.writes.remove(1);
+                // And before the notice that MaxHQ's tools changed.
+                assert_eq!(requests(&fx)[1..], [hooks(&[]), tools_changed()]);
+                fx.writes.truncate(1);
                 fx
             }
             Some("set_permission_mode") => {

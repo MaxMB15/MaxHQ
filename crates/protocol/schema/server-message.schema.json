@@ -4441,6 +4441,10 @@
           "description": "When the agent first started.",
           "$ref": "#/$defs/Timestamp"
         },
+        "takes_messages": {
+          "description": "Whether a message to this sub-agent reaches it itself, at its next\nstep, rather than its lead. False for every lead, which takes its own\nanyway. Left out, it reads as false, and a `maxd` from before\n[`crate::message::SUB_AGENT_MESSAGES_SINCE`] leaves it out.",
+          "type": "boolean"
+        },
         "taking_over": {
           "description": "Set while `maxd` waits for an agent's turn in your own terminal to\nend, to stop the CLI there and continue the session here. A `maxd`\nfrom before leaves this out.",
           "type": "boolean"

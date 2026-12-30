@@ -92,7 +92,7 @@ impl History {
             agent,
             own: Tail::new(dir.join(format!("agent-{id}.jsonl"))),
             subs: Subagents::new(dir, true),
-            convo: quiet(agent),
+            convo: sub_agents(agent),
         })
     }
 
@@ -146,7 +146,11 @@ impl History {
         if rewritten {
             let pictures = self.convo.pictures.take();
             let account = self.convo.account;
-            self.convo = quiet(self.agent);
+            self.convo = if self.subs.sidechain {
+                sub_agents(self.agent)
+            } else {
+                quiet(self.agent)
+            };
             self.convo.pictures = pictures;
             self.convo.account = account;
             let cap = self.subs.cap;
@@ -165,6 +169,13 @@ impl History {
 fn quiet(agent: AgentId) -> Convo {
     let mut convo = Convo::new(agent);
     convo.book.set_quiet(true);
+    convo
+}
+
+/// The same for a sub-agent's own transcript, which has your messages to it.
+fn sub_agents(agent: AgentId) -> Convo {
+    let mut convo = quiet(agent);
+    convo.codes = Some(HashSet::new());
     convo
 }
 

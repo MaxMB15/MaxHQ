@@ -518,6 +518,9 @@ pub struct Effects {
     /// for a task the driver didn't know. An observer that still finds
     /// their files shows them no more.
     pub ended: Vec<(AgentId, Timestamp)>,
+    /// Messages to sub-agents that can't reach them any more, taken off
+    /// their timelines. Each goes to the sub-agent's lead instead.
+    pub unread: Vec<TimelineItem>,
     /// Attention events to open or close.
     pub attention: Vec<AttentionChange>,
     /// Rate limits the CLI reported.
@@ -534,6 +537,9 @@ pub struct Effects {
     pub commands: Vec<(AgentId, Vec<SlashCommand>)>,
     /// Outcomes for actions, by the client's key.
     pub results: Vec<(IdempotencyKey, ActionOutcome)>,
+    /// Messages the driver keeps until it can hand them on. Each is taken
+    /// whatever becomes of [`Self::writes`].
+    pub taken: Vec<IdempotencyKey>,
     /// Calls to MaxHQ's own tools to run off the loop. Each one's outcome
     /// comes back through [`Driver::tool_done`].
     pub calls: Vec<ToolCall>,

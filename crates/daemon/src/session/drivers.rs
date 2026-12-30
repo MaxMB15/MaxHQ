@@ -22,7 +22,7 @@ use super::idem::Outcome;
 use super::loading::Later;
 use super::recovery::Restarts;
 use super::vendors::one_process_per_agent;
-use super::{refused, wake_when_read, Input, Manager, MAX_STRAYS};
+use super::{is_queued, refused, wake_when_read, Input, Manager, MAX_STRAYS};
 use crate::drive::{Action, ActionKey, AttentionChange, Effects, Write};
 use crate::model_lists::ModelList;
 
@@ -313,7 +313,7 @@ impl Manager {
             key,
             !fx.writes.is_empty() || matches!(target, Target::Codex(_)),
         );
-        if !fx.results.iter().any(|(done, _)| *done == key) {
+        if !fx.taken.contains(&key) && !fx.results.iter().any(|(done, _)| *done == key) {
             self.routed.insert(key, session);
         }
         self.apply_fx(session, fx).await;
@@ -365,6 +365,9 @@ impl Manager {
         for agent in leads {
             self.agent_update(agent);
         }
+        for item in fx.unread {
+            self.hand_up(item);
+        }
         for agent in fx.gone {
             self.gone(agent);
         }
@@ -398,6 +401,9 @@ impl Manager {
         }
         for (account, features) in fx.features {
             crate::acp_agents::found(account, features);
+        }
+        for key in fx.taken {
+            self.result(key, ActionOutcome::Done, Written::default());
         }
         for (key, outcome) in fx.results {
             self.result(key, outcome, written);
@@ -516,6 +522,7 @@ impl Manager {
     /// the timeline open.
     pub(super) fn timeline_events(&mut self, events: Vec<(AgentId, TimelineEvent)>) {
         let mut before: Vec<(AgentId, Seq)> = Vec::new();
+        let mut store: Vec<AgentId> = Vec::new();
         for (agent, event) in events {
             if !before.iter().any(|(seen, _)| *seen == agent) {
                 let seq = self.timeline_mut(agent).seq();
@@ -529,20 +536,28 @@ impl Manager {
                 .get(&lead)
                 .is_some_and(|held| is_busy(&held.agent.activity));
             // Your messages are stored with the agent while they're queued,
-            // so a restart doesn't lose them.
-            let message = |item: &TimelineItem| matches!(item.body, ItemBody::UserMessage { .. });
-            let queue = agent == lead
-                && match &event {
-                    TimelineEvent::Upsert { item } => message(item),
-                    TimelineEvent::Remove { id } => self
-                        .timelines
-                        .get(&agent)
-                        .and_then(|timeline| timeline.get(id))
-                        .is_some_and(|item| message(&item)),
-                    TimelineEvent::Append { .. } => false,
-                };
+            // so a restart doesn't lose them. One that waits for a sub-agent
+            // is too, and at once: a restart sends it to the lead, which
+            // mustn't get one the sub-agent just read.
+            let message = |item: &TimelineItem| {
+                matches!(item.body, ItemBody::UserMessage { .. })
+                    && (agent == lead || is_queued(item))
+            };
+            let queue = match &event {
+                TimelineEvent::Upsert { item } => message(item),
+                TimelineEvent::Remove { id } => self
+                    .timelines
+                    .get(&agent)
+                    .and_then(|timeline| timeline.get(id))
+                    .is_some_and(|item| message(&item)),
+                TimelineEvent::Append { .. } => false,
+            };
             if queue && self.held.contains_key(&lead) {
-                self.mark_dirty(lead);
+                if agent == lead {
+                    self.mark_dirty(lead);
+                } else if !store.contains(&lead) {
+                    store.push(lead);
+                }
             }
             if agent == lead && self.held.contains_key(&lead) {
                 self.searches.event(lead, &event);
@@ -568,6 +583,9 @@ impl Manager {
                 held.resumes.progress = true;
                 self.mark_dirty(lead);
             }
+        }
+        for lead in store {
+            self.save(lead);
         }
         for (agent, since) in before {
             self.broadcast(agent, since);

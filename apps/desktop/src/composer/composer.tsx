@@ -186,6 +186,7 @@ import {
 	placeholderFor,
 	type QueuedMessage,
 	sendModeFor,
+	sendingActivity,
 	turnOf,
 	waitingMessages,
 } from "@maxhq/shared/composer/send";
@@ -365,6 +366,7 @@ const ComposerBody = ({
 	const onAction = waitsOnAction(view, agent);
 	const activity: Activity = onAction ? { state: "idle" } : agent.activity;
 	const turn = turnOf(activity);
+	const sendTurn = turnOf(sendingActivity(agent, activity));
 	const { busySend } = useTypingPrefs();
 	const link = linkForDevice(view, device);
 	const remote = link !== undefined && link.route.type !== "local";
@@ -401,7 +403,7 @@ const ComposerBody = ({
 			);
 		},
 		send: () => {
-			const mode = spokenMode.current ?? sendModeFor(turn, busySend, false);
+			const mode = spokenMode.current ?? sendModeFor(sendTurn, busySend, false);
 			spokenMode.current = null;
 			void send(mode);
 		},
@@ -1005,7 +1007,7 @@ const ComposerBody = ({
 
 	/** Steers a queued message into the turn, or sends it now past the prompts that wait. */
 	const steerNow = async (message: QueuedMessage) => {
-		const mode = nowMode(turn);
+		const mode = nowMode(sendTurn);
 		if (mode === null) return;
 		const action = mode === "steer" ? "steer" : "send";
 		mark(message.id, true);
@@ -1119,8 +1121,10 @@ const ComposerBody = ({
 	// `/model`, `/effort` and `/permissions` open in their place, so MaxHQ
 	// and the CLI keep the same setting.
 	const commands = useMemo(() => agentCommands(view, agent.id), [view, agent.id]);
-	const offersModel = account !== undefined && (models.length > 0 || moves.length > 0);
-	const offersPermission = agent.permission !== null && agent.permission !== undefined;
+	// A sub-agent runs as its lead does, so its pane has nothing to pick.
+	const picks = agent.parent === null;
+	const offersModel = picks && account !== undefined && (models.length > 0 || moves.length > 0);
+	const offersPermission = picks && agent.permission != null;
 	// Kept as one object while the answers stay, so the menu isn't worked out anew each render.
 	const offers = useMemo(
 		(): CommandOffers => ({
@@ -1261,11 +1265,11 @@ const ComposerBody = ({
 	const hasContent = !isBlank({ segments: draft.segments, gitItems: [] });
 	const ready = (hasContent || dictating) && turn !== "offline" && !sending;
 	const sends: Sends =
-		turn === "busy"
+		sendTurn === "busy"
 			? "busy"
-			: turn === "prompt"
+			: sendTurn === "prompt"
 				? "now"
-				: turn === "waiting"
+				: sendTurn === "waiting"
 					? "queue"
 					: "send";
 	const attached: Attached | null =
@@ -1313,7 +1317,7 @@ const ComposerBody = ({
 				/>
 				<QueuedList
 					messages={waiting}
-					now={nowMode(turn)}
+					now={nowMode(sendTurn)}
 					pending={pending}
 					agent={agent}
 					onSteer={(message) => void steerNow(message)}
@@ -1426,7 +1430,7 @@ const ComposerBody = ({
 						gitPills={gitPills}
 						label={translate("Message {{title}}", { title: recipient })}
 						placeholder={placeholderFor(
-							activity,
+							sendingActivity(agent, activity),
 							agent.title,
 							where,
 							leadLine?.lead.title ?? null
@@ -1437,7 +1441,7 @@ const ComposerBody = ({
 						onHideSuggestion={suggestion.hide}
 						initial={initial}
 						onEnter={(withModifier) =>
-							void send(sendModeFor(turn, busySend, withModifier))
+							void send(sendModeFor(sendTurn, busySend, withModifier))
 						}
 						onHistoryKey={historyKey}
 						onBang={shell.onBang}
@@ -1492,7 +1496,7 @@ const ComposerBody = ({
 							sized: attached !== null && attached.summary !== attached.count,
 							attachments: attached !== null,
 							effort: effortShows,
-							permission: agent.permission !== null && agent.permission !== undefined,
+							permission: offersPermission,
 							speed: speed !== null,
 							terminal: terminal !== null && terminal.type !== "idle",
 						}}
@@ -1515,26 +1519,28 @@ const ComposerBody = ({
 										/>
 									</span>
 								)}
-								<ModelPicker
-									kind={kind}
-									model={agent.model}
-									account={account}
-									choices={models}
-									moves={moves}
-									local={localMenu(services, view, device)}
-									foot={<AgentCliItems agent={agent} />}
-									mark={oldCliNote(view, agent)?.text}
-									folded={folded.has("model")}
-									opens={opens("model")}
-									queued={queuedModel(agent)}
-									switching={switching}
-									onPick={(model, to) =>
-										void run("model", () =>
-											pickModel(source, view, agent, model, to)
-										)
-									}
-									onSwitch={(ask) => void onSwitch(ask)}
-								/>
+								{picks && (
+									<ModelPicker
+										kind={kind}
+										model={agent.model}
+										account={account}
+										choices={models}
+										moves={moves}
+										local={localMenu(services, view, device)}
+										foot={<AgentCliItems agent={agent} />}
+										mark={oldCliNote(view, agent)?.text}
+										folded={folded.has("model")}
+										opens={opens("model")}
+										queued={queuedModel(agent)}
+										switching={switching}
+										onPick={(model, to) =>
+											void run("model", () =>
+												pickModel(source, view, agent, model, to)
+											)
+										}
+										onSwitch={(ask) => void onSwitch(ask)}
+									/>
+								)}
 								{effortShows && (
 									<EffortPicker
 										effort={agent.effort ?? null}
@@ -1550,7 +1556,7 @@ const ComposerBody = ({
 										}
 									/>
 								)}
-								{agent.permission && (
+								{picks && agent.permission && (
 									<PermissionPicker
 										vendor={agent.vendor}
 										acp={account?.acp}

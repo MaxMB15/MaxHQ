@@ -156,7 +156,8 @@ export const MORE_ICON: Record<MoreChoice, SheetIcon> = {
 export const moreChoices = (view: ViewState, agent: Agent): MoreChoice[] => {
 	const account = agent.account ? view.tables.account.get(agent.account) : undefined;
 	const choices: MoreChoice[] = ["find", "prompts", "rename"];
-	if (agent.permission) choices.push("permission");
+	// A sub-agent runs in its lead's mode.
+	if (agent.parent === null && agent.permission) choices.push("permission");
 	if (picksModel(agent, modelsOf(view, account), movesOf(view, agent))) choices.push("model");
 	if (account && canSetEffort(view, agent, account.device, modelsOf(view, account)))
 		choices.push("effort");

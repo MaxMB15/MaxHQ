@@ -103,7 +103,12 @@ While the agent works, Enter does what **While an agent works, Enter** says in t
 
 With the caret at the start, the Up and Down arrows bring back earlier messages.
 
-A sub-agent takes no messages of its own: what you write in its pane goes to its lead, the agent at the top that runs it. The composer says so and names the lead. Your message shows in the lead's conversation, so click its name to follow it there. The phone does the same.
+You can write to a sub-agent while it works. Open its pane and send:
+
+- On Claude Code the sub-agent gets the message itself, at its next step. Until then it waits above the composer, where you can edit it or take it back. There's one Send button, since there's nothing to queue behind. When the sub-agent is done, the agent that started it reads what you wrote too, so the change of course doesn't look like a mistake. A file or picture goes along by its path, which the sub-agent opens itself, and a message can have 9,000 characters.
+- Where the sub-agent can't get it, the message goes to its lead, the agent at the top that runs it, and says which sub-agent it's for. The composer says so and names the lead, so click its name to follow it there. That's so for Cursor and other agents, and for a Claude Code that's too old or whose settings forbid hooks. On Codex the model decides: it says for each sub-agent whether you may write to it, and most current models keep theirs to the lead.
+
+A message the sub-agent never read, because it finished first, goes to the lead the same way. So does a slash command, since it acts on the whole session. Stop in a sub-agent's pane stops only that one, on Claude Code and Codex. Its mode and model are its lead's to change. The phone does the same.
 
 Under **Typing** on the same page, **Check spelling** underlines misspelled words in the composer and in notes, and **Correct spelling automatically** lets macOS fix words as you type. It's only on macOS, and grayed out on Windows and Linux.
 

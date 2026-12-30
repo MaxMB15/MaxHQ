@@ -53,7 +53,7 @@ use maxhq_protocol::model::{
 use maxhq_protocol::processes::AgentWait;
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{
-    ItemBody, ItemId, ItemStatus, TextField, TimelineEvent, TimelineItem,
+    Delivery, ItemBody, ItemId, ItemStatus, TextField, TimelineEvent, TimelineItem,
 };
 use serde_json::{json, Value};
 
@@ -493,6 +493,11 @@ impl CodexServer {
                 .chain(thread.steers.drain(..))
                 .collect();
             for message in unsent {
+                // Its lead comes back with the app-server, and gets it.
+                if thread.parent.is_some() {
+                    unread(fx, thread.agent, message);
+                    continue;
+                }
                 upsert(fx, message.item(thread.agent, ItemStatus::Failed));
                 if let Some(key) = message.key {
                     refused(fx, key, reason);
@@ -981,6 +986,7 @@ impl CodexServer {
                 None => thread.mcp.shown(),
             },
             notify: None,
+            takes_messages: thread.reachable(),
         })
     }
 
@@ -1235,6 +1241,9 @@ fn learn_details(thread: &mut Thread, value: &Value) {
     if let Some(model) = value.get("model").and_then(Value::as_str) {
         thread.model = Some(model.to_owned());
     }
+    if let Some(direct) = value.get("canAcceptDirectInput").and_then(Value::as_bool) {
+        thread.direct = direct;
+    }
     if let Some(status) = value.get("status") {
         apply_status(thread, status);
     }
@@ -1318,6 +1327,17 @@ fn append(fx: &mut Effects, agent: AgentId, id: ItemId, field: TextField, text: 
 /// Answers an action as done.
 fn done(fx: &mut Effects, key: IdempotencyKey) {
     fx.results.push((key, ActionOutcome::Done));
+}
+
+/// Takes a message to a sub-agent that can't have it off its timeline, for
+/// its lead to get instead.
+fn unread(fx: &mut Effects, agent: AgentId, mut message: thread::Outgoing) {
+    message.delivery = Delivery::Queued;
+    remove(fx, agent, message.local.clone());
+    fx.unread.push(message.item(agent, ItemStatus::Pending));
+    if let Some(key) = message.key {
+        done(fx, key);
+    }
 }
 
 /// Answers an action as refused.

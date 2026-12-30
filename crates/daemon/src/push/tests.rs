@@ -328,6 +328,7 @@ pub(crate) fn agent_titled(activity: Activity, title: &str) -> Change {
             queued_switch: None,
             mcp: None,
             notify: None,
+            takes_messages: false,
         }),
     }
 }

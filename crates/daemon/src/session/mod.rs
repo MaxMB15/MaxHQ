@@ -24,6 +24,7 @@ mod command_rules;
 mod commands;
 mod consent;
 mod conversations;
+mod direct;
 pub mod dispatcher;
 mod dispatcher_admin;
 mod dispatcher_chats;
@@ -767,7 +768,8 @@ enum Input {
     /// A message's attachments reached its agent's container, or didn't.
     Delivered {
         key: IdempotencyKey,
-        lead: AgentId,
+        /// The agent you wrote to.
+        agent: AgentId,
         text: String,
         refs: Vec<InlineRef>,
         mode: SendMode,
@@ -972,8 +974,10 @@ struct Manager {
     /// session went there, until its terminal opens.
     fresh: HashMap<IdempotencyKey, maxhq_protocol::terminal::FreshReason>,
     /// The messages a person sent, rather than an agent's tools, until
-    /// they go to their agent and seal its session cards.
-    yours: HashSet<IdempotencyKey>,
+    /// they go to their agent and seal its session cards, with the protocol
+    /// the client that sent each speaks. One from a connection signed in
+    /// with a key counts as the oldest, so it goes to no sub-agent itself.
+    yours: HashMap<IdempotencyKey, u32>,
     /// What you said to each agent in its turn now, which a tool that
     /// goes past a default because you asked checks.
     owner_words: owner_words::OwnerWords,
@@ -1174,7 +1178,7 @@ impl Manager {
             terminal_notes: Some(config.terminals.notes),
             openers: HashMap::new(),
             fresh: HashMap::new(),
-            yours: HashSet::new(),
+            yours: HashMap::new(),
             owner_words: owner_words::OwnerWords::default(),
             open_cards: HashMap::new(),
             reading: Vec::new(),
@@ -1588,13 +1592,13 @@ impl Manager {
             }
             Input::Delivered {
                 key,
-                lead,
+                agent,
                 text,
                 refs,
                 mode,
                 result,
             } => {
-                if let Some(outcome) = self.delivered(key, lead, (text, refs), mode, result) {
+                if let Some(outcome) = self.delivered(key, agent, (text, refs), mode, result) {
                     self.finish(key, Outcome::Action(outcome));
                 }
             }
@@ -1730,8 +1734,10 @@ impl Manager {
                     .collect()
             })
             .unwrap_or_default();
+        let unread = self.waiting_in_subs(agent);
         let held = self.held.get_mut(&agent)?;
         held.queued = queued;
+        held.queued.extend(unread);
         Some(held)
     }
 
@@ -2179,6 +2185,7 @@ impl Manager {
             queued_switch: None,
             mcp: None,
             notify: None,
+            takes_messages: false,
         }
     }
 

@@ -14,6 +14,7 @@ import {
 	type QueuedMessage,
 	queuedLook,
 	sendKeys,
+	sendingActivity,
 	sendModeFor,
 	type Turn,
 	waitingMessages,
@@ -40,6 +41,20 @@ describe("waitingMessages", () => {
 		const items = [queued("b", 2, "Then lint"), queued("a", 1, "Run the tests")];
 		expect(waitingMessages(items, new Set()).map((m) => m.id)).toEqual(["a", "b"]);
 		expect(waitingMessages(items, new Set(["a"])).map((m) => m.id)).toEqual(["b"]);
+	});
+});
+
+describe("sendingActivity", () => {
+	it("sends to a sub-agent that takes messages as to an idle one, whatever it does", () => {
+		const itself = { takes_messages: true };
+		const busy = { state: "busy" } as const;
+		expect(sendingActivity(itself, busy)).toEqual({ state: "idle" });
+		expect(sendingActivity(itself, { state: "needs_input", attention: "a" })).toEqual({
+			state: "idle",
+		});
+		const away = { state: "not_accessible" } as const;
+		expect(sendingActivity(itself, away)).toBe(away);
+		expect(sendingActivity({}, busy)).toBe(busy);
 	});
 });
 

@@ -152,7 +152,7 @@ export const PIPELINE_DAYS_MAX = 365 as const;
 
 export const PROJECT_COMMANDS_SINCE = 132 as const;
 
-export const PROTOCOL_VERSION = 133 as const;
+export const PROTOCOL_VERSION = 134 as const;
 
 export const PULL_ACTS_SINCE = 123 as const;
 
@@ -1707,6 +1707,13 @@ export type Agent = {
 	 *  `maxd` from before [`crate::message::QUIET_AGENTS_SINCE`].
 	 */
 	notify?: AgentNotify | null,
+	/**
+	 *  Whether a message to this sub-agent reaches it itself, at its next
+	 *  step, rather than its lead. False for every lead, which takes its own
+	 *  anyway. Left out, it reads as false, and a `maxd` from before
+	 *  [`crate::message::SUB_AGENT_MESSAGES_SINCE`] leaves it out.
+	 */
+	takes_messages?: boolean,
 };
 
 /**  An agent on a device, such as the one a moved agent became. */

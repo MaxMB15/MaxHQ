@@ -57,6 +57,7 @@ import {
 	nowMode,
 	placeholderFor,
 	type QueuedMessage,
+	sendingActivity,
 	turnOf,
 	waitingMessages,
 } from "@maxhq/shared/composer/send";
@@ -181,6 +182,7 @@ export const Composer = ({
 	// An agent that waits only on an action you do has no turn to queue
 	// behind or skip, so a message goes in at once as a new turn.
 	const activity = composeActivity(view, agent);
+	const sends = sendingActivity(agent, activity);
 	// Where the agent runs, where its files stage and its pills point.
 	const home = agentDevice(view, agent);
 	const on = home ?? ("" as DeviceId);
@@ -248,8 +250,8 @@ export const Composer = ({
 	const pick = useStore(busySendPref, (s) => s.pick);
 	const full = filled(draft);
 	const stop = stopsTurn(activity, full);
-	const other = otherSend(activity, pick, full);
-	const { label, hint } = stop ? { label: t("Stop"), hint: null } : sendLabel(activity, pick);
+	const other = otherSend(sends, pick, full);
+	const { label, hint } = stop ? { label: t("Stop"), hint: null } : sendLabel(sends, pick);
 
 	const ownProject = view.tables.workspace.get(agent.workspace)?.project ?? null;
 	const factsOf = (key: string) => {
@@ -544,7 +546,7 @@ export const Composer = ({
 
 	/** Steers a queued message into the turn, or sends it now past the prompts that wait. */
 	const steerNow = async (message: QueuedMessage) => {
-		const mode = nowMode(turnOf(activity));
+		const mode = nowMode(turnOf(sends));
 		if (mode === null) return;
 		const action = mode === "steer" ? "steer" : "send";
 		mark(message.id, true, setPending);
@@ -585,7 +587,7 @@ export const Composer = ({
 					<SwitchPill agent={agent} onAsk={controlPages.switchNow} />
 					<QueuedList
 						messages={waiting}
-						now={nowMode(turnOf(activity))}
+						now={nowMode(turnOf(sends))}
 						pending={pending}
 						agent={agent}
 						onSteer={(message) => void steerNow(message)}
@@ -682,7 +684,7 @@ export const Composer = ({
 					editable={!busy}
 					multiline
 					placeholder={placeholderFor(
-						activity,
+						sends,
 						agent.title,
 						device,
 						leadLine?.lead.title ?? null
@@ -733,7 +735,7 @@ export const Composer = ({
 						small
 						// What you picked and is still on its way goes with the message.
 						disabled={busy || (!stop && (!full || attach.going))}
-						onPress={() => void press(sendMode(activity, pick))}
+						onPress={() => void press(sendMode(sends, pick))}
 					/>
 				</View>
 			</View>
