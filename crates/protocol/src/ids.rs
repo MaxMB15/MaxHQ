@@ -153,6 +153,10 @@ uuid_ids! {
     /// A PR you had its forge merge by itself, derived from the device that
     /// did it for you and the PR.
     MergeWaitId;
+    /// An open editor that waits for changes to the files it shows.
+    FileWatchId;
+    /// One search for text in the files of a checkout.
+    FileSearchId;
 }
 
 /// The boot a device or container is on.

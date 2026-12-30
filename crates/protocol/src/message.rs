@@ -22,6 +22,7 @@ use crate::conversations::ConversationSearch;
 use crate::cursor_rules::{CursorRuleCall, CursorRules};
 use crate::dispatch::{ChatAct, PlanOutcome};
 use crate::drafts::DraftAsk;
+use crate::files::{FilesAnswer, FilesAsk, FilesAt};
 use crate::find::{AgentExcerpt, GitItemSearch, PathMatch};
 use crate::folders::FolderListing;
 use crate::forge::Forge;
@@ -2963,6 +2964,21 @@ pub enum ClientMessage {
         path: String,
     },
 
+    /// Reads, writes, watches or searches the files of an agent's checkout,
+    /// for the editor. The outcome is [`ActionOutcome::Files`]. Only the app
+    /// may send it, and a phone whose switch is on: peer links and agents'
+    /// tools are refused. A resend of one that
+    /// [changes](FilesAsk::changes) something gets the first answer. Since
+    /// [`EDITOR_SINCE`].
+    Files {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// Whose files.
+        at: FilesAt,
+        /// What to do.
+        ask: FilesAsk,
+    },
+
     // Sessions, since [`SESSIONS_SINCE`]. Only the app and phones may send
     // these, never a link from another device or an agent's tools.
     /// Runs a command you typed after `!` in the agent's session, the one
@@ -3262,6 +3278,7 @@ impl ClientMessage {
             | Self::TerminalRename { .. }
             | Self::TerminalMove { .. } => TERMINALS_SINCE,
             Self::ListFolder { .. } | Self::MakeFolder { .. } => FOLDERS_SINCE,
+            Self::Files { .. } => EDITOR_SINCE,
             Self::Notices { .. } => NOTICES_SINCE,
             Self::CursorRules { .. } => CURSOR_RULES_SINCE,
             Self::CleanUp { .. } => CLEAN_UP_SINCE,
@@ -3543,6 +3560,7 @@ impl ClientMessage {
             | Self::TerminalMove { key, .. }
             | Self::ListFolder { key, .. }
             | Self::MakeFolder { key, .. }
+            | Self::Files { key, .. }
             | Self::FindProjectCommands { key, .. }
             | Self::SessionRun { key, .. }
             | Self::SessionShare { key, .. }
@@ -4673,6 +4691,11 @@ pub const CLONE_URL_SINCE: u32 = 133;
 /// client says it does. Since protocol 134.
 pub const SUB_AGENT_MESSAGES_SINCE: u32 = 134;
 
+/// The first protocol whose `maxd` opens a checkout's files for the editor in
+/// the app, with [`ClientMessage::Files`]. For an older one the app offers
+/// the editors on your computer alone. Since protocol 137.
+pub const EDITOR_SINCE: u32 = 137;
+
 /// The first protocol whose `maxd` runs a task once, as
 /// [`crate::tasks::Trigger::Once`], and runs a task's
 /// [`crate::tasks::TaskCheck`] before each run on its timer. An older
@@ -5317,6 +5340,12 @@ pub enum ActionOutcome {
     FolderListed {
         /// The listing.
         listing: FolderListing,
+    },
+
+    /// What came of a [`ClientMessage::Files`]. Since [`EDITOR_SINCE`].
+    Files {
+        /// The answer.
+        answer: Box<FilesAnswer>,
     },
 
     /// The commands a project's folder offers, for

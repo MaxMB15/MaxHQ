@@ -36,7 +36,7 @@ export const LONG_CHANGES_AGENT: AgentId = "agent-cursor-seek";
 export const UNTRUSTED_AGENT: AgentId = "agent-stop-times";
 
 /** The settings it names, and what stands for your yes to them. */
-const UNTRUSTED = {
+export const UNTRUSTED = {
 	settings: ["core.fsmonitor = ./scripts/watch.sh", "diff.lockfile.textconv = ./scripts/lock.sh"],
 	token: "sample-trust",
 };

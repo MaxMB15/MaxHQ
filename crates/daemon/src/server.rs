@@ -77,6 +77,11 @@ const PHONE_NO_KEYS: &str = concat!(
 const NOT_FOR_FOLDERS: &str = "Only the MaxHQ app and phones that proved their keys may list \
                                or make folders on this device.";
 
+/// The refusal for an editor's request from a connection that isn't the app
+/// or a proven phone.
+const NOT_FOR_FILES: &str = "Only the MaxHQ app and phones that proved their keys may open files \
+                             in the editor.";
+
 /// The refusal for a change to your projects from a connection that isn't
 /// the app or a proven phone.
 const NOT_FOR_PROJECTS: &str = "Only the MaxHQ app and phones that proved their keys may change \
@@ -888,6 +893,7 @@ impl Connection {
                     | ClientMessage::PlaceStaged { .. }
                     | ClientMessage::ListFolder { .. }
                     | ClientMessage::MakeFolder { .. }
+                    | ClientMessage::Files { .. }
                     // One it knows only changes a list. A path looks at the disk.
                     | ClientMessage::AddProject {
                         what: ProjectToAdd::Folder { .. },
@@ -1564,6 +1570,16 @@ impl Connection {
             | ClientMessage::MakeFolder { .. }
             | ClientMessage::FindProjectCommands { .. }) => {
                 self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_FOLDERS)
+                    .await
+            }
+            // The editor's files answer the app, and a phone whose switch is
+            // on, as the check above says.
+            ClientMessage::Files { key, at, ask } if self.terminal_caller().is_some() => {
+                self.answer_when(key, tokio::spawn(crate::files::answer(at, ask)));
+                Ok(())
+            }
+            message @ ClientMessage::Files { .. } => {
+                self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_FILES)
                     .await
             }
             // Which projects are yours is for you to say, or an agent you
@@ -2521,6 +2537,7 @@ pub(crate) mod tests {
     use maxhq_core::prove::Kind;
     use maxhq_protocol::attention::{AnswerOutcome, AttentionAnswer};
     use maxhq_protocol::clean_up::CleanUpCall;
+    use maxhq_protocol::files::{FilesAsk, FilesAt};
     use maxhq_protocol::ids::{
         AccountId, AgentId, AttentionId, BootId, ClientId, DeviceId, IdempotencyKey, ProjectId,
         TransferId, WorkspaceId,
@@ -3687,7 +3704,14 @@ pub(crate) mod tests {
             r#"{"scripts": {"test": "vitest run"}}"#,
         )
         .unwrap();
-        for message in [&list, &make, &find] {
+        let files = ClientMessage::Files {
+            key: IdempotencyKey::derive("files"),
+            at: FilesAt::Workspace {
+                workspace: WorkspaceId::derive("w"),
+            },
+            ask: FilesAsk::Open,
+        };
+        for message in [&list, &make, &find, &files] {
             tools.send(message).await;
             assert!(matches!(
                 tools.recv().await,
@@ -4480,6 +4504,12 @@ pub(crate) mod tests {
                 workspace,
                 attachment: AttachmentId::derive("place"),
                 overwrite: true,
+            },
+            // A file it reads could hold anything, and one it writes could run.
+            ClientMessage::Files {
+                key: key("files"),
+                at: FilesAt::Workspace { workspace },
+                ask: FilesAsk::Open,
             },
             ClientMessage::ListFolder {
                 key: key("list-folder"),

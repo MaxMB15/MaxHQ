@@ -22,6 +22,7 @@ use maxhq_protocol::conversations::ConversationSearch;
 use maxhq_protocol::cursor_rules::{CursorRuleCall, CursorRuleList};
 use maxhq_protocol::dispatch::ChatAct;
 use maxhq_protocol::drafts::DraftAsk;
+use maxhq_protocol::files::{FilesAnswer, FilesAsk, FilesAt};
 use maxhq_protocol::find::{AgentExcerpt, GitItemSearch, PathMatch};
 use maxhq_protocol::folders::FolderList;
 use maxhq_protocol::forge::Forge;
@@ -1299,6 +1300,10 @@ pub enum Request {
     /// Makes one folder on `device`, in a folder that's there, for the
     /// folder browser's New folder.
     MakeFolder { device: DeviceId, path: String },
+    /// Reads, writes, watches or searches the files of an agent's or a
+    /// workspace's checkout, on its device, for the editor. Null when the
+    /// device's `maxd` is too old to.
+    Files { at: FilesAt, ask: FilesAsk },
     // Sessions. Each goes to the device of the agent it's for, and a
     // `maxd` before protocol 48 refuses it.
     /// Runs a command typed after `!` in the agent's session, or with
@@ -1634,6 +1639,7 @@ pub enum Response {
     TerminalRename(ActionOutcome),
     TerminalMove(ActionOutcome),
     ListFolder(FolderList),
+    Files(Option<Box<FilesAnswer>>),
     MakeFolder(ActionOutcome),
     SessionRun(ActionOutcome),
     SessionShare(ActionOutcome),
@@ -1906,6 +1912,7 @@ impl Request {
             Self::TerminalRename { .. } => "terminal_rename",
             Self::TerminalMove { .. } => "terminal_move",
             Self::ListFolder { .. } => "list_folder",
+            Self::Files { .. } => "files",
             Self::MakeFolder { .. } => "make_folder",
             Self::SessionRun { .. } => "session_run",
             Self::SessionShare { .. } => "session_share",
@@ -2180,6 +2187,7 @@ impl Response {
             Self::TerminalRename(_) => "terminal_rename",
             Self::TerminalMove(_) => "terminal_move",
             Self::ListFolder(_) => "list_folder",
+            Self::Files(_) => "files",
             Self::MakeFolder(_) => "make_folder",
             Self::SessionRun(_) => "session_run",
             Self::SessionShare(_) => "session_share",
@@ -3841,6 +3849,14 @@ impl<C: Connector> App<C> {
                 let action = ClientMessage::MakeFolder { key, device, path };
                 Response::MakeFolder(devices.act(action).await?)
             }
+            Request::Files { at, ask } => {
+                let action = ClientMessage::Files { key, at, ask };
+                match devices.act_unless_old(action).await? {
+                    None => Response::Files(None),
+                    Some(ActionOutcome::Files { answer }) => Response::Files(Some(answer)),
+                    Some(other) => return Err(lookup_failed(other)),
+                }
+            }
             Request::SessionRun {
                 agent,
                 command,
@@ -5046,6 +5062,11 @@ mod tests {
                 "filter": "ex",
             }),
             json!({"kind": "make_folder", "device": mac, "path": "/Users/dev/code/new"}),
+            json!({
+                "kind": "files",
+                "at": {"kind": "workspace", "workspace": w},
+                "ask": {"kind": "list", "folders": ["", "src"]},
+            }),
             json!({"kind": "list_notices", "limit": 20}),
             json!({"kind": "read_notices", "agent": null}),
             json!({"kind": "clear_notices"}),
@@ -6065,7 +6086,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 213);
+        assert_eq!(kinds.len() + mac_only.len(), 214);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting

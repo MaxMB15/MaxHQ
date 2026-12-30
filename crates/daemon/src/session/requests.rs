@@ -472,6 +472,7 @@ impl Manager {
             | ClientMessage::ListFolder { .. }
             | ClientMessage::FindProjectCommands { .. }
             | ClientMessage::MakeFolder { .. }
+            | ClientMessage::Files { .. }
             | ClientMessage::AddProject { .. }
             | ClientMessage::RemoveProject { .. }
             | ClientMessage::Notices { .. }

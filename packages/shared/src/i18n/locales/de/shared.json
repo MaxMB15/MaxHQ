@@ -3329,5 +3329,7 @@
 	"Message {{lead}}, which runs this sub-agent": "Nachricht an {{lead}}, der diesen Unteragenten steuert",
 	"Goes to its lead, {{lead}}.": "Geht an seinen Leitagenten, {{lead}}.",
 	"Sent to {{lead}}.": "Gesendet an {{lead}}.",
-	"It reads this at its next step": "Liest das bei seinem nächsten Schritt"
+	"It reads this at its next step": "Liest das bei seinem nächsten Schritt",
+	"Update maxd on this device to open files in MaxHQ.": "Aktualisiere maxd auf diesem Gerät, um Dateien in MaxHQ zu öffnen.",
+	"The file changed as you saved it. Both changes are here. Save again.": "Die Datei hat sich beim Speichern geändert. Beide Änderungen sind hier. Speichere noch einmal."
 }

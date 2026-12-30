@@ -344,6 +344,20 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             "RUN_GATE_EVERY_MAX",
             maxhq_protocol::run_gates::RUN_GATE_EVERY.1,
         )
+        .constant("EDITOR_SINCE", maxhq_protocol::message::EDITOR_SINCE)
+        .constant("MAX_EDITED_FILE", maxhq_protocol::files::MAX_EDITED_FILE)
+        .constant("MAX_FILE_PART", maxhq_protocol::files::MAX_FILE_PART)
+        .constant(
+            "MAX_LISTED_FOLDERS",
+            maxhq_protocol::files::MAX_LISTED_FOLDERS,
+        )
+        .constant(
+            "MAX_FOLDER_ENTRIES",
+            maxhq_protocol::files::MAX_FOLDER_ENTRIES,
+        )
+        .constant("WATCH_WAIT_SECS", maxhq_protocol::files::WATCH_WAIT_SECS)
+        .constant("MAX_WATCHED", maxhq_protocol::files::MAX_WATCHED)
+        .constant("MAX_TEXT_QUERY", maxhq_protocol::files::MAX_TEXT_QUERY)
         .constant("WORKTREES_SINCE", maxhq_protocol::message::WORKTREES_SINCE)
         .constant("REWIND_SINCE", maxhq_protocol::message::REWIND_SINCE)
         .constant(

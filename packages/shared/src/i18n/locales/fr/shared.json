@@ -3459,5 +3459,7 @@
 	"Message {{lead}}, which runs this sub-agent": "Message à {{lead}}, qui dirige ce sous-agent",
 	"Goes to its lead, {{lead}}.": "Va à son agent principal, {{lead}}.",
 	"Sent to {{lead}}.": "Envoyé à {{lead}}.",
-	"It reads this at its next step": "Le lira à sa prochaine étape"
+	"It reads this at its next step": "Le lira à sa prochaine étape",
+	"Update maxd on this device to open files in MaxHQ.": "Mettez maxd à jour sur cet appareil pour ouvrir des fichiers dans MaxHQ.",
+	"The file changed as you saved it. Both changes are here. Save again.": "Le fichier a changé pendant l'enregistrement. Les deux modifications sont ici. Enregistrez de nouveau."
 }

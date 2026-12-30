@@ -6600,6 +6600,34 @@
       ]
     },
     {
+      "description": "Reads, writes, watches or searches the files of an agent's checkout,\nfor the editor. The outcome is [`ActionOutcome::Files`]. Only the app\nmay send it, and a phone whose switch is on: peer links and agents'\ntools are refused. A resend of one that\n[changes](FilesAsk::changes) something gets the first answer. Since\n[`EDITOR_SINCE`].",
+      "type": "object",
+      "properties": {
+        "ask": {
+          "description": "What to do.",
+          "$ref": "#/$defs/FilesAsk"
+        },
+        "at": {
+          "description": "Whose files.",
+          "$ref": "#/$defs/FilesAt"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "type": {
+          "type": "string",
+          "const": "files"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "at",
+        "ask"
+      ]
+    },
+    {
       "description": "Runs a command you typed after `!` in the agent's session, the one\nshell its commands share, and opens the session first when there's\nnone. A command that can't go there runs in a fresh shell in the\nsession's folder, with a `UserRun` card that says why. The outcome\nis [`ActionOutcome::SessionRan`] for a block in the session's card,\nor [`ActionOutcome::TerminalOpened`] for a fresh shell.",
       "type": "object",
       "properties": {
@@ -8926,6 +8954,24 @@
           ]
         },
         {
+          "description": "What came of a [`ClientMessage::Files`]. Since [`EDITOR_SINCE`].",
+          "type": "object",
+          "properties": {
+            "answer": {
+              "description": "The answer.",
+              "$ref": "#/$defs/FilesAnswer"
+            },
+            "status": {
+              "type": "string",
+              "const": "files"
+            }
+          },
+          "required": [
+            "status",
+            "answer"
+          ]
+        },
+        {
           "description": "The commands a project's folder offers, for\n[`ClientMessage::FindProjectCommands`].",
           "type": "object",
           "properties": {
@@ -10993,6 +11039,37 @@
         "binary",
         "untracked",
         "conflict"
+      ]
+    },
+    "ChangedOnDisk": {
+      "description": "A file that isn't what the client has.",
+      "type": "object",
+      "properties": {
+        "by": {
+          "description": "The agent that changed it, when an edit of its own named the file\njust now. None for a command's change, and for yours.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "path": {
+          "description": "The file.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Its version now, or none when it's gone.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path"
       ]
     },
     "ChangedPatch": {
@@ -15122,6 +15199,961 @@
         "hit"
       ]
     },
+    "FileEncoding": {
+      "description": "How a file's text is written. A write keeps it.",
+      "oneOf": [
+        {
+          "description": "UTF-8.",
+          "type": "string",
+          "const": "utf8"
+        },
+        {
+          "description": "UTF-8 that starts with a byte order mark.",
+          "type": "string",
+          "const": "utf8_bom"
+        },
+        {
+          "description": "UTF-16, low byte first, with its mark.",
+          "type": "string",
+          "const": "utf16_le"
+        },
+        {
+          "description": "UTF-16, high byte first, with its mark.",
+          "type": "string",
+          "const": "utf16_be"
+        },
+        {
+          "description": "Anything else, read as Windows-1252, which has a character for every\nbyte, so no line you leave alone changes.",
+          "type": "string",
+          "const": "windows1252"
+        }
+      ]
+    },
+    "FileEntry": {
+      "description": "A file or folder in a [`FolderFiles`].",
+      "type": "object",
+      "properties": {
+        "ignored": {
+          "description": "Whether git ignores it.",
+          "type": "boolean"
+        },
+        "kind": {
+          "description": "What it is, or what a link leads to.",
+          "$ref": "#/$defs/FileEntryKind"
+        },
+        "link": {
+          "description": "Whether it's a link.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "secret": {
+          "description": "Whether it looks like it holds a secret, by its name or a folder's.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ]
+    },
+    "FileEntryKind": {
+      "description": "What a [`FileEntry`] is.",
+      "oneOf": [
+        {
+          "description": "A file.",
+          "type": "string",
+          "const": "file"
+        },
+        {
+          "description": "A folder.",
+          "type": "string",
+          "const": "folder"
+        },
+        {
+          "description": "Something that doesn't open: a socket, or a link that leads nowhere\nor out of the files.",
+          "type": "string",
+          "const": "other"
+        }
+      ]
+    },
+    "FileFacts": {
+      "description": "What a file is, apart from its text.",
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "description": "Its size in bytes.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "changed_at": {
+          "description": "When it last changed.",
+          "$ref": "#/$defs/Timestamp"
+        },
+        "encoding": {
+          "description": "How its text is written.",
+          "$ref": "#/$defs/FileEncoding"
+        },
+        "endings": {
+          "description": "How its lines end.",
+          "$ref": "#/$defs/LineEndings"
+        },
+        "lines": {
+          "description": "How many lines it has, counting the empty one after a last ending.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "path": {
+          "description": "Where it is, from the top folder. Another path than asked when that\none went through a link.",
+          "type": "string"
+        },
+        "read_only": {
+          "description": "Whether the device's file rights keep you from writing it.",
+          "type": "boolean"
+        },
+        "secret": {
+          "description": "Whether it looks like it holds a secret.",
+          "type": "boolean"
+        },
+        "version": {
+          "description": "Stands for its bytes.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "version",
+        "bytes",
+        "changed_at",
+        "lines",
+        "encoding",
+        "endings",
+        "read_only",
+        "secret"
+      ]
+    },
+    "FileMark": {
+      "description": "A file that differs from the last commit.",
+      "type": "object",
+      "properties": {
+        "mark": {
+          "description": "How it differs.",
+          "$ref": "#/$defs/MarkKind"
+        },
+        "path": {
+          "description": "The file, or a folder git tracks nothing in, which ends in `/`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "mark"
+      ]
+    },
+    "FilePart": {
+      "description": "Part of a file's text.",
+      "type": "object",
+      "properties": {
+        "facts": {
+          "description": "The file.",
+          "$ref": "#/$defs/FileFacts"
+        },
+        "next": {
+          "description": "Where the next part starts, or none after the last one.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "text": {
+          "description": "The text, with every line ending as `\\n`. A character over the edge\nbelongs to the part it starts in.",
+          "type": "string"
+        },
+        "total": {
+          "description": "How many bytes the whole text takes as UTF-8.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "facts",
+        "text",
+        "total"
+      ]
+    },
+    "FileSearchId": {
+      "description": "One search for text in the files of a checkout.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "FileSide": {
+      "description": "Which text of a file to read.",
+      "oneOf": [
+        {
+          "description": "As it is on disk.",
+          "type": "string",
+          "const": "disk"
+        },
+        {
+          "description": "As the last commit has it.",
+          "type": "string",
+          "const": "committed"
+        }
+      ]
+    },
+    "FileWatchId": {
+      "description": "An open editor that waits for changes to the files it shows.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "FilesAnswer": {
+      "description": "What came of a [`FilesAsk`].",
+      "oneOf": [
+        {
+          "description": "Where the files are.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "opened"
+            },
+            "root": {
+              "description": "The place.",
+              "$ref": "#/$defs/FilesRoot"
+            }
+          },
+          "required": [
+            "kind",
+            "root"
+          ]
+        },
+        {
+          "description": "What the folders hold, in the order asked. The ones that didn't fit in\n[`MAX_LISTED_ENTRIES`] are left out from the end, and at least one is\nalways here, so asking again for the rest gets there.",
+          "type": "object",
+          "properties": {
+            "folders": {
+              "description": "One for each folder read.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FolderFiles"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "listed"
+            }
+          },
+          "required": [
+            "kind",
+            "folders"
+          ]
+        },
+        {
+          "description": "The files that match, from the top folder, at most\n[`crate::find::MAX_PATH_MATCHES`].",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "matches"
+            },
+            "matches": {
+              "description": "The best first.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/PathMatch"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "matches"
+          ]
+        },
+        {
+          "description": "Part of a file.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "read"
+            },
+            "part": {
+              "description": "The part.",
+              "$ref": "#/$defs/FilePart"
+            }
+          },
+          "required": [
+            "kind",
+            "part"
+          ]
+        },
+        {
+          "description": "The file holds the edits.",
+          "type": "object",
+          "properties": {
+            "facts": {
+              "description": "The file as it is now.",
+              "$ref": "#/$defs/FileFacts"
+            },
+            "kind": {
+              "type": "string",
+              "const": "written"
+            }
+          },
+          "required": [
+            "kind",
+            "facts"
+          ]
+        },
+        {
+          "description": "It's done.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "done"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "The files and folders are gone.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "deleted"
+            },
+            "undo": {
+              "description": "What [`FilesAsk::Undelete`] takes.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "undo"
+          ]
+        },
+        {
+          "description": "The files that differ from the last commit.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "marks"
+            },
+            "marks": {
+              "description": "The files, by path, at most [`MAX_FILE_MARKS`]. None for a folder\nin no checkout.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FileMark"
+              }
+            },
+            "stamp": {
+              "description": "Stands for the marks. While it stays the same, so do they.",
+              "type": "string"
+            },
+            "truncated": {
+              "description": "Whether there are more.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "marks",
+            "truncated",
+            "stamp"
+          ]
+        },
+        {
+          "description": "The repository's config names programs or places git would use, so\nnothing was read. The same question, and the same token, as\n[`crate::changes::ChangesRead::NeedsTrust`].",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "needs_trust"
+            },
+            "settings": {
+              "description": "The settings, as `name = value`, for the user to read.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "token": {
+              "description": "What [`FilesAsk::Marks`] takes.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "settings",
+            "token"
+          ]
+        },
+        {
+          "description": "What differs from what the client has. All empty when the wait ended\nwithout a change.",
+          "type": "object",
+          "properties": {
+            "files": {
+              "description": "The files that changed.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ChangedOnDisk"
+              }
+            },
+            "folders": {
+              "description": "The folders to list again.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "changed"
+            },
+            "marks": {
+              "description": "Whether to ask for the marks again.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "folders",
+            "files",
+            "marks"
+          ]
+        },
+        {
+          "description": "What a search found since it was last asked.",
+          "type": "object",
+          "properties": {
+            "done": {
+              "description": "Whether it looked everywhere, or found [`MAX_SEARCH_LINES`].",
+              "type": "boolean"
+            },
+            "files": {
+              "description": "The files, in no order. A file never comes twice.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FoundFile"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "found"
+            },
+            "secrets": {
+              "description": "How many files it left out so far because they look like they\nhold a secret.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "truncated": {
+              "description": "Whether it stopped at [`MAX_SEARCH_LINES`].",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "files",
+            "done",
+            "truncated",
+            "secrets"
+          ]
+        },
+        {
+          "description": "It can't, and nothing changed unless `reason` says so.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "refused"
+            },
+            "reason": {
+              "description": "Why, for a person to read.",
+              "type": "string"
+            },
+            "why": {
+              "description": "Why, for code to act on. One from a newer `maxd` reads as failed.",
+              "$ref": "#/$defs/FilesWhy"
+            }
+          },
+          "required": [
+            "kind",
+            "why",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "FilesAsk": {
+      "description": "One request about the files.",
+      "oneOf": [
+        {
+          "description": "Where the files are. Answers [`FilesAnswer::Opened`].",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "open"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "What some folders hold. Answers [`FilesAnswer::Listed`].",
+          "type": "object",
+          "properties": {
+            "folders": {
+              "description": "The folders, at most [`MAX_LISTED_FOLDERS`].",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "list"
+            }
+          },
+          "required": [
+            "kind",
+            "folders"
+          ]
+        },
+        {
+          "description": "The files whose names match, best first, for going to one by name.\nAnswers [`FilesAnswer::Matches`].",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "find"
+            },
+            "query": {
+              "description": "What you typed.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "query"
+          ]
+        },
+        {
+          "description": "Reads a file's text, a part at a time. Parts can be asked for side by\nside: each starts at a multiple of [`MAX_FILE_PART`]. Answers\n[`FilesAnswer::Read`].",
+          "type": "object",
+          "properties": {
+            "from": {
+              "description": "Where the part starts, in bytes of the text as UTF-8.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "read"
+            },
+            "path": {
+              "description": "The file.",
+              "type": "string"
+            },
+            "secret": {
+              "description": "Whether you said to show a file that looks like it holds a\nsecret. Without it, one answers [`FilesWhy::Secret`].",
+              "type": "boolean"
+            },
+            "side": {
+              "description": "Which of its texts.",
+              "$ref": "#/$defs/FileSide",
+              "default": "disk"
+            },
+            "version": {
+              "description": "The version the parts before came from. Another one answers\n[`FilesWhy::Changed`]. None for the first part.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "from"
+          ]
+        },
+        {
+          "description": "Changes some lines of a file, or makes one. It keeps the file's mode,\nand nothing ever sees it half written. Answers\n[`FilesAnswer::Written`].",
+          "type": "object",
+          "properties": {
+            "base": {
+              "description": "The version the edits start from. None makes a new file, along\nwith the folders it's in, and answers [`FilesWhy::Exists`] when\nthere's one already.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "edits": {
+              "description": "The lines that changed, from the top down and apart from each\nother. A new file starts as one empty line.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/LineEdit"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "write"
+            },
+            "path": {
+              "description": "The file.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "edits"
+          ]
+        },
+        {
+          "description": "Makes a folder, along with the ones it's in. Answers\n[`FilesAnswer::Done`].",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "make_folder"
+            },
+            "path": {
+              "description": "The folder.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path"
+          ]
+        },
+        {
+          "description": "Renames or moves a file or folder. It never replaces one. Answers\n[`FilesAnswer::Done`].",
+          "type": "object",
+          "properties": {
+            "from": {
+              "description": "Where it is.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "rename"
+            },
+            "to": {
+              "description": "Where it goes, in a folder that's there.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "from",
+            "to"
+          ]
+        },
+        {
+          "description": "Deletes files and folders. The device keeps them a while, so it can\nbe undone. Answers [`FilesAnswer::Deleted`].",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "delete"
+            },
+            "paths": {
+              "description": "What to delete, at most [`MAX_DELETED_PATHS`].",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "paths"
+          ]
+        },
+        {
+          "description": "Puts back what a [`FilesAsk::Delete`] took. What has a new file in its\nplace stays deleted, and the answer says so. Answers\n[`FilesAnswer::Done`].",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "undelete"
+            },
+            "undo": {
+              "description": "The [`FilesAnswer::Deleted`]'s `undo`.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "undo"
+          ]
+        },
+        {
+          "description": "Which files differ from the last commit. Answers\n[`FilesAnswer::Marks`], or [`FilesAnswer::NeedsTrust`].",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "marks"
+            },
+            "trusted": {
+              "description": "The token of the settings you agreed to, as\n[`crate::changes::ChangesAsk::trusted`] takes it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Waits until something differs from what the client has. Answers\n[`FilesAnswer::Changed`], at once when something does already.\nAnother one with the same `watch` answers the one before, and one\nthat names nothing ends the watch.",
+          "type": "object",
+          "properties": {
+            "files": {
+              "description": "The files it has open, at most [`MAX_WATCHED`].",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/HeldFile"
+              }
+            },
+            "folders": {
+              "description": "The folders it shows, at most [`MAX_WATCHED`].",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/HeldFolder"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "watch"
+            },
+            "marks": {
+              "description": "The [`FilesAnswer::Marks`]' stamp, or none to leave git out.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "watch": {
+              "description": "Names the open editor.",
+              "$ref": "#/$defs/FileWatchId"
+            }
+          },
+          "required": [
+            "kind",
+            "watch",
+            "folders",
+            "files"
+          ]
+        },
+        {
+          "description": "Looks for text in the files. Asked again with the same `search`, it\nwaits for more. It stops when nobody asked for a few seconds. Answers\n[`FilesAnswer::Found`].",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "search"
+            },
+            "query": {
+              "description": "What to look for. Only the first ask reads it.",
+              "$ref": "#/$defs/TextQuery"
+            },
+            "search": {
+              "description": "Names the search. A new query takes a new one.",
+              "$ref": "#/$defs/FileSearchId"
+            }
+          },
+          "required": [
+            "kind",
+            "search",
+            "query"
+          ]
+        },
+        {
+          "description": "Stops a search. Answers [`FilesAnswer::Done`].",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "stop_search"
+            },
+            "search": {
+              "description": "The search.",
+              "$ref": "#/$defs/FileSearchId"
+            }
+          },
+          "required": [
+            "kind",
+            "search"
+          ]
+        }
+      ]
+    },
+    "FilesAt": {
+      "description": "Whose files to open.",
+      "oneOf": [
+        {
+          "description": "The folder an agent works in, its own worktree when it has one.",
+          "type": "object",
+          "properties": {
+            "agent": {
+              "description": "The agent.",
+              "$ref": "#/$defs/AgentId"
+            },
+            "kind": {
+              "type": "string",
+              "const": "agent"
+            }
+          },
+          "required": [
+            "kind",
+            "agent"
+          ]
+        },
+        {
+          "description": "A workspace's folder.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "workspace"
+            },
+            "workspace": {
+              "description": "The workspace.",
+              "$ref": "#/$defs/WorkspaceId"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace"
+          ]
+        }
+      ]
+    },
+    "FilesRoot": {
+      "description": "Where the files are.",
+      "type": "object",
+      "properties": {
+        "folder": {
+          "description": "The agent's or workspace's own folder, from the top. Empty when it is\nthe top.",
+          "type": "string"
+        },
+        "git": {
+          "description": "Whether it's a git checkout.",
+          "type": "boolean"
+        },
+        "ignores_case": {
+          "description": "Whether two names that differ only in capitals are one file here.",
+          "type": "boolean"
+        },
+        "path": {
+          "description": "The top folder, as its device writes paths.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "folder",
+        "git",
+        "ignores_case"
+      ]
+    },
+    "FilesWhy": {
+      "description": "Why an ask was refused.",
+      "oneOf": [
+        {
+          "description": "There's nothing at the path.",
+          "type": "string",
+          "const": "missing"
+        },
+        {
+          "description": "There's something at the path already.",
+          "type": "string",
+          "const": "exists"
+        },
+        {
+          "description": "The file has another version than the ask names, or it's gone.",
+          "type": "string",
+          "const": "changed"
+        },
+        {
+          "description": "The path isn't in the files, leads out of them through a link, or is\nin a `.git`.",
+          "type": "string",
+          "const": "outside"
+        },
+        {
+          "description": "It's a folder, or no plain file.",
+          "type": "string",
+          "const": "not_a_file"
+        },
+        {
+          "description": "It isn't text.",
+          "type": "string",
+          "const": "binary"
+        },
+        {
+          "description": "It's over [`MAX_EDITED_FILE`], or another limit.",
+          "type": "string",
+          "const": "too_large"
+        },
+        {
+          "description": "It looks like it holds a secret, and the ask didn't say to show it.",
+          "type": "string",
+          "const": "secret"
+        },
+        {
+          "description": "The device's file rights don't allow it.",
+          "type": "string",
+          "const": "denied"
+        },
+        {
+          "description": "The disk is full.",
+          "type": "string",
+          "const": "no_space"
+        },
+        {
+          "description": "The new text has a character the file's encoding doesn't.",
+          "type": "string",
+          "const": "encoding"
+        },
+        {
+          "description": "The ask makes no sense, such as a pattern that doesn't parse or edits\npast the file's end.",
+          "type": "string",
+          "const": "invalid"
+        },
+        {
+          "description": "The files can't be reached now, such as in a stopped container.",
+          "type": "string",
+          "const": "unreachable"
+        },
+        {
+          "description": "Something else, which the reason says.",
+          "type": "string",
+          "const": "failed"
+        }
+      ]
+    },
     "Filter": {
       "description": "One test on a request, such as `headers.x-github-event` equals `push`.",
       "type": "object",
@@ -15398,6 +16430,48 @@
         "folder"
       ]
     },
+    "FolderFiles": {
+      "description": "What a folder holds.",
+      "type": "object",
+      "properties": {
+        "entries": {
+          "description": "What it holds, folders first, each group by name ignoring case and\nwith numbers by value. A `.git` isn't listed.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileEntry"
+          }
+        },
+        "path": {
+          "description": "The folder, as asked.",
+          "type": "string"
+        },
+        "refused": {
+          "description": "Why it couldn't be read. `entries` is empty then.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FilesWhy"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stamp": {
+          "description": "Stands for the entries, for [`HeldFolder::stamp`].",
+          "type": "string"
+        },
+        "truncated": {
+          "description": "Whether it holds more than [`MAX_FOLDER_ENTRIES`].",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "entries",
+        "truncated",
+        "stamp"
+      ]
+    },
     "FolderListing": {
       "description": "What [`crate::ClientMessage::ListFolder`] found. A folder that isn't\nthere is an answer too, with no entries, so a field can suggest a parent\nfolder that doesn't exist yet.",
       "type": "object",
@@ -15516,6 +16590,84 @@
         "command",
         "from",
         "more"
+      ]
+    },
+    "FoundFile": {
+      "description": "A file a search found something in.",
+      "type": "object",
+      "properties": {
+        "lines": {
+          "description": "Its lines that match, from the top.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FoundLine"
+          }
+        },
+        "path": {
+          "description": "The file.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "lines"
+      ]
+    },
+    "FoundLine": {
+      "description": "A line that matches.",
+      "type": "object",
+      "properties": {
+        "before": {
+          "description": "How many UTF-16 units of the line come before `text`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "line": {
+          "description": "Its number, from 1.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "spans": {
+          "description": "Where it matches in `text`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FoundSpan"
+          }
+        },
+        "text": {
+          "description": "Its text, or the part around the first match of a long one, at most\n[`MAX_FOUND_TEXT`] UTF-16 units.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "line",
+        "text",
+        "before",
+        "spans"
+      ]
+    },
+    "FoundSpan": {
+      "description": "Where in a [`FoundLine::text`] a match is, in UTF-16 units.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "description": "Its first unit.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "to": {
+          "description": "The unit after its last.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "from",
+        "to"
       ]
     },
     "GateAnswer": {
@@ -15846,6 +16998,46 @@
         "moves",
         "links",
         "backups"
+      ]
+    },
+    "HeldFile": {
+      "description": "A file as the client has it.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "The file.",
+          "type": "string"
+        },
+        "version": {
+          "description": "The version it has, or none when the file wasn't there.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "HeldFolder": {
+      "description": "A folder as the client has it.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "The folder.",
+          "type": "string"
+        },
+        "stamp": {
+          "description": "The [`FolderFiles::stamp`] it has, or none when the folder wasn't\nthere.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path"
       ]
     },
     "HelperTool": {
@@ -17059,6 +18251,61 @@
         }
       }
     },
+    "LineEdit": {
+      "description": "Lines that take the place of others.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "description": "The first line that goes, counted from 0 in the version the write\nstarts from.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "lines": {
+          "description": "The new lines, without their endings.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "to": {
+          "description": "The line after the last one that goes. The same as `from` only puts\nlines in before it.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "lines"
+      ]
+    },
+    "LineEndings": {
+      "description": "How a file's lines end.",
+      "oneOf": [
+        {
+          "description": "`\\n`, also for a file of one line.",
+          "type": "string",
+          "const": "lf"
+        },
+        {
+          "description": "`\\r\\n`.",
+          "type": "string",
+          "const": "crlf"
+        },
+        {
+          "description": "`\\r`.",
+          "type": "string",
+          "const": "cr"
+        },
+        {
+          "description": "More than one kind. Each line keeps its own.",
+          "type": "string",
+          "const": "mixed"
+        }
+      ]
+    },
     "LineSpan": {
       "description": "A run of lines in what a terminal printed, counted from 1 with both ends\nin.",
       "type": "object",
@@ -17546,6 +18793,41 @@
           "description": "None: only deployments waiting for approval.",
           "type": "string",
           "const": "off"
+        }
+      ]
+    },
+    "MarkKind": {
+      "description": "How a file differs from the last commit.",
+      "oneOf": [
+        {
+          "description": "Its text or mode.",
+          "type": "string",
+          "const": "modified"
+        },
+        {
+          "description": "It's new, and git was told of it.",
+          "type": "string",
+          "const": "added"
+        },
+        {
+          "description": "It's new, and git wasn't.",
+          "type": "string",
+          "const": "untracked"
+        },
+        {
+          "description": "It's gone.",
+          "type": "string",
+          "const": "deleted"
+        },
+        {
+          "description": "It had another name.",
+          "type": "string",
+          "const": "renamed"
+        },
+        {
+          "description": "A merge left it in conflict.",
+          "type": "string",
+          "const": "conflict"
         }
       ]
     },
@@ -25163,6 +26445,55 @@
           "type": "string",
           "const": "android_emulator"
         }
+      ]
+    },
+    "TextQuery": {
+      "description": "What to look for in the files.",
+      "type": "object",
+      "properties": {
+        "case": {
+          "description": "Whether capitals count.",
+          "type": "boolean"
+        },
+        "exclude": {
+          "description": "Leaves out the files these match.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ignored": {
+          "description": "Whether it looks in the files git ignores too.",
+          "type": "boolean"
+        },
+        "include": {
+          "description": "Looks only in files these match, as `.gitignore` writes patterns.\nEmpty for all.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "regex": {
+          "description": "Whether `text` is a regular expression.",
+          "type": "boolean"
+        },
+        "text": {
+          "description": "The text or pattern, at most [`MAX_TEXT_QUERY`] characters.",
+          "type": "string"
+        },
+        "word": {
+          "description": "Whether it has to be a whole word.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "text",
+        "regex",
+        "case",
+        "word",
+        "include",
+        "exclude",
+        "ignored"
       ]
     },
     "TimeOfDay": {

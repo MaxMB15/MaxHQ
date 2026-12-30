@@ -65,6 +65,7 @@ mod drafts;
 // The session manager doesn't call the Claude driver yet.
 #[allow(dead_code)]
 mod drive;
+mod files;
 mod find;
 mod fleet;
 mod folder_trust;

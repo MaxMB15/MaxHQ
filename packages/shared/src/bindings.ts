@@ -74,6 +74,8 @@ export const DISPATCHER_CHATS_SINCE = 53 as const;
 
 export const DISPATCHER_FILES_SINCE = 120 as const;
 
+export const EDITOR_SINCE = 137 as const;
+
 export const EFFORT_SINCE = 41 as const;
 
 export const FCM_SINCE = 66 as const;
@@ -114,15 +116,27 @@ export const MAX_CONTAINER_ROTATE_HOURS = 23 as const;
 
 export const MAX_CONTAINER_TOKEN_DAYS = 30 as const;
 
+export const MAX_EDITED_FILE = 8388608 as const;
+
+export const MAX_FILE_PART = 524288 as const;
+
+export const MAX_FOLDER_ENTRIES = 5000 as const;
+
 export const MAX_GATE_COMMENT = 2000 as const;
 
 export const MAX_INLINE_ATTACHMENT = 8388608 as const;
+
+export const MAX_LISTED_FOLDERS = 64 as const;
 
 export const MAX_NOTE_BODY = 1048576 as const;
 
 export const MAX_NOTE_TITLE = 200 as const;
 
 export const MAX_PROJECT_COMMANDS = 20 as const;
+
+export const MAX_TEXT_QUERY = 1000 as const;
+
+export const MAX_WATCHED = 256 as const;
 
 export const MOVE_AGENT_SINCE = 44 as const;
 
@@ -152,7 +166,7 @@ export const PIPELINE_DAYS_MAX = 365 as const;
 
 export const PROJECT_COMMANDS_SINCE = 132 as const;
 
-export const PROTOCOL_VERSION = 134 as const;
+export const PROTOCOL_VERSION = 137 as const;
 
 export const PULL_ACTS_SINCE = 123 as const;
 
@@ -213,6 +227,8 @@ export const TERMINALS_SINCE = 45 as const;
 export const TURN_ENDS_SINCE = 107 as const;
 
 export const VISUALS_SINCE = 39 as const;
+
+export const WATCH_WAIT_SECS = 25 as const;
 
 export const WINDOWS_SHELL_SINCE = 67 as const;
 
@@ -1169,6 +1185,10 @@ block: number }) & { agent?: never; answer?: never; at?: never; attachment?: nev
 ({ status: "folder_listed"; 
 /**  The listing. */
 listing: FolderListing }) & { agent?: never; answer?: never; at?: never; attachment?: never; block?: never; book?: never; branches?: never; buckets?: never; callback_port?: never; check?: never; checks?: never; cloud?: never; code?: never; command?: never; comments?: never; containers?: never; data?: never; days?: never; default_branch?: never; deliveries?: never; departure?: never; detail?: never; diff?: never; entries?: never; error?: never; excerpt?: never; existing?: never; expires_at?: never; failed?: never; files?: never; find?: never; flavor?: never; forward?: never; found?: never; hashes?: never; hook_url?: never; host_key?: never; id?: never; image?: never; item?: never; keys?: never; left?: never; list?: never; mac?: never; matches?: never; merged?: never; models?: never; more?: never; next?: never; offer?: never; on?: never; outcome?: never; pack?: never; page?: never; pair?: never; paste?: never; path?: never; permission?: never; permissions?: never; phone?: never; place?: never; plan?: never; probe?: never; project?: never; public_key?: never; pull?: never; pulls?: never; queued?: never; read?: never; reason?: never; results?: never; revoked?: never; rules?: never; runs?: never; search?: never; seed?: never; server?: never; settings?: never; sign_in?: never; skills?: never; snapshots?: never; space?: never; stands?: never; state?: never; stored?: never; task?: never; terminal?: never; text?: never; there?: never; token?: never; top?: never; trees?: never; truncated?: never; unsaved?: never; url?: never; user_code?: never; verification_uri?: never; version?: never; versions?: never; window_end?: never; work?: never; workspace?: never; written?: never } | 
+/**  What came of a [`ClientMessage::Files`]. Since [`EDITOR_SINCE`]. */
+({ status: "files"; 
+/**  The answer. */
+answer: FilesAnswer }) & { agent?: never; at?: never; attachment?: never; block?: never; book?: never; branches?: never; buckets?: never; callback_port?: never; check?: never; checks?: never; cloud?: never; code?: never; command?: never; comments?: never; containers?: never; data?: never; days?: never; default_branch?: never; deliveries?: never; departure?: never; detail?: never; diff?: never; entries?: never; error?: never; excerpt?: never; existing?: never; expires_at?: never; failed?: never; files?: never; find?: never; flavor?: never; forward?: never; found?: never; hashes?: never; hook_url?: never; host_key?: never; id?: never; image?: never; item?: never; keys?: never; left?: never; list?: never; listing?: never; mac?: never; matches?: never; merged?: never; models?: never; more?: never; next?: never; offer?: never; on?: never; outcome?: never; pack?: never; page?: never; pair?: never; paste?: never; path?: never; permission?: never; permissions?: never; phone?: never; place?: never; plan?: never; probe?: never; project?: never; public_key?: never; pull?: never; pulls?: never; queued?: never; read?: never; reason?: never; results?: never; revoked?: never; rules?: never; runs?: never; search?: never; seed?: never; server?: never; settings?: never; sign_in?: never; skills?: never; snapshots?: never; space?: never; stands?: never; state?: never; stored?: never; task?: never; terminal?: never; text?: never; there?: never; token?: never; top?: never; trees?: never; truncated?: never; unsaved?: never; url?: never; user_code?: never; verification_uri?: never; version?: never; versions?: never; window_end?: never; work?: never; workspace?: never; written?: never } | 
 /**
  *  The commands a project's folder offers, for
  *  [`ClientMessage::FindProjectCommands`].
@@ -3228,6 +3248,19 @@ export type ChangedFile = {
 	 *  the file isn't there.
 	 */
 	stamp: string | null,
+};
+
+/**  A file that isn't what the client has. */
+export type ChangedOnDisk = {
+	/**  The file. */
+	path: string,
+	/**  Its version now, or none when it's gone. */
+	version: string | null,
+	/**
+	 *  The agent that changed it, when an edit of its own named the file
+	 *  just now. None for a command's change, and for yours.
+	 */
+	by: AgentId | null,
 };
 
 /**  One file's patch, or why there's none. */
@@ -6770,6 +6803,21 @@ device: DeviceId;
 /**  The new folder's absolute path. */
 path: string }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agent?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; ask?: never; at?: never; attachment?: never; attachments?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; commands?: never; comment?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; forge?: never; fork?: never; forward?: never; fresh?: never; from?: never; gate?: never; granted?: never; hashes?: never; hidden?: never; holder?: never; holder_device?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; large?: never; lead?: never; lease?: never; level?: never; license?: never; limit?: never; local_port?: never; lock?: never; mac?: never; make?: never; making?: never; marker?: never; message?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; pull?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; removed?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; setup?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; target_device?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; turn?: never; unsigned?: never; until?: never; url?: never; version?: never; versions?: never; what?: never; window_end?: never; window_secs?: never; work?: never; workspace?: never; worktree?: never; worktrees?: never } | 
 /**
+ *  Reads, writes, watches or searches the files of an agent's checkout,
+ *  for the editor. The outcome is [`ActionOutcome::Files`]. Only the app
+ *  may send it, and a phone whose switch is on: peer links and agents'
+ *  tools are refused. A resend of one that
+ *  [changes](FilesAsk::changes) something gets the first answer. Since
+ *  [`EDITOR_SINCE`].
+ */
+({ type: "files"; 
+/**  Makes a resend after a dropped connection safe. */
+key: IdempotencyKey; 
+/**  Whose files. */
+at: FilesAt; 
+/**  What to do. */
+ask: FilesAsk }) & { account?: never; action?: never; address?: never; admission?: never; after?: never; agent?: never; agents?: never; allow?: never; answer?: never; anyway?: never; app_id?: never; as_new?: never; attachment?: never; attachments?: never; base?: never; before?: never; block?: never; body?: never; book?: never; bounds?: never; bucket_secs?: never; budget?: never; call?: never; change?: never; changes?: never; client_email?: never; client_id?: never; code?: never; cols?: never; command?: never; commands?: never; comment?: never; committed?: never; confirm_unchecked?: never; credential?: never; default_ref?: never; deleted?: never; device?: never; device_code?: never; discard_unpushed?: never; discard_unsaved?: never; effort?: never; elsewhere?: never; enabled?: never; env?: never; event?: never; everything?: never; expect_sha?: never; files?: never; filter?: never; force?: never; forge?: never; fork?: never; forward?: never; fresh?: never; from?: never; gate?: never; granted?: never; hashes?: never; hidden?: never; holder?: never; holder_device?: never; host?: never; how?: never; id?: never; idempotency_key?: never; input?: never; instance?: never; item?: never; items?: never; key_id?: never; kind?: never; label?: never; large?: never; lead?: never; lease?: never; level?: never; license?: never; limit?: never; local_port?: never; lock?: never; mac?: never; make?: never; making?: never; marker?: never; message?: never; mode?: never; model?: never; moving?: never; name?: never; new?: never; node?: never; nonce?: never; note?: never; number?: never; on?: never; origin?: never; outcome?: never; overwrite?: never; page?: never; pair?: never; parent?: never; path?: never; paths?: never; permission?: never; phone?: never; picks?: never; pid?: never; place?: never; plan?: never; plan_hash?: never; port?: never; private?: never; private_key?: never; project?: never; project_id?: never; proposal?: never; public_key?: never; pull?: never; push?: never; push_public?: never; query?: never; refs?: never; release?: never; removed?: never; repo?: never; request?: never; rows?: never; rule?: never; run?: never; secret?: never; seen?: never; session?: never; settings?: never; setup?: never; sha256?: never; sign_in?: never; signal?: never; signature?: never; since?: never; skills?: never; snapshot?: never; source?: never; sources?: never; spec?: never; ssh_public?: never; staged?: never; start?: never; state?: never; step?: never; stop?: never; stream?: never; target?: never; target_device?: never; task?: never; team_id?: never; terminal?: never; text?: never; text_sha256?: never; title?: never; to?: never; token?: never; tool?: never; tools?: never; transfer?: never; tree?: never; trust?: never; turn?: never; unsigned?: never; until?: never; url?: never; version?: never; versions?: never; what?: never; window_end?: never; window_secs?: never; work?: never; workspace?: never; worktree?: never; worktrees?: never } | 
+/**
  *  Runs a command you typed after `!` in the agent's session, the one
  *  shell its commands share, and opens the session first when there's
  *  none. A command that can't go there runs in a fresh shell in the
@@ -9218,6 +9266,73 @@ export type FileEdit = {
 	patch: string | null,
 };
 
+/**  How a file's text is written. A write keeps it. */
+export type FileEncoding = 
+/**  UTF-8. */
+"utf8" | 
+/**  UTF-8 that starts with a byte order mark. */
+"utf8_bom" | 
+/**  UTF-16, low byte first, with its mark. */
+"utf16_le" | 
+/**  UTF-16, high byte first, with its mark. */
+"utf16_be" | 
+/**
+ *  Anything else, read as Windows-1252, which has a character for every
+ *  byte, so no line you leave alone changes.
+ */
+"windows1252";
+
+/**  A file or folder in a [`FolderFiles`]. */
+export type FileEntry = {
+	/**  Its name. */
+	name: string,
+	/**  What it is, or what a link leads to. */
+	kind: FileEntryKind,
+	/**  Whether it's a link. */
+	link?: boolean,
+	/**  Whether git ignores it. */
+	ignored?: boolean,
+	/**  Whether it looks like it holds a secret, by its name or a folder's. */
+	secret?: boolean,
+};
+
+/**  What a [`FileEntry`] is. */
+export type FileEntryKind = 
+/**  A file. */
+"file" | 
+/**  A folder. */
+"folder" | 
+/**
+ *  Something that doesn't open: a socket, or a link that leads nowhere
+ *  or out of the files.
+ */
+"other";
+
+/**  What a file is, apart from its text. */
+export type FileFacts = {
+	/**
+	 *  Where it is, from the top folder. Another path than asked when that
+	 *  one went through a link.
+	 */
+	path: string,
+	/**  Stands for its bytes. */
+	version: string,
+	/**  Its size in bytes. */
+	bytes: number,
+	/**  When it last changed. */
+	changed_at: Timestamp,
+	/**  How many lines it has, counting the empty one after a last ending. */
+	lines: number,
+	/**  How its text is written. */
+	encoding: FileEncoding,
+	/**  How its lines end. */
+	endings: LineEndings,
+	/**  Whether the device's file rights keep you from writing it. */
+	read_only: boolean,
+	/**  Whether it looks like it holds a secret. */
+	secret: boolean,
+};
+
 /**
  *  What a path holds, in the terms the agents care about. Images and PDFs
  *  can go to Claude inline, and everything else goes by path.
@@ -9234,6 +9349,14 @@ export type FileKind =
 /**  Nothing is there any more, or it can't be read. */
 "missing";
 
+/**  A file that differs from the last commit. */
+export type FileMark = {
+	/**  The file, or a folder git tracks nothing in, which ends in `/`. */
+	path: string,
+	/**  How it differs. */
+	mark: MarkKind,
+};
+
 /**  What happened to a file. */
 export type FileOp = 
 /**  A new file. */
@@ -9244,6 +9367,311 @@ export type FileOp =
 "delete" | 
 /**  Moved, and maybe changed too. */
 "rename";
+
+/**  Part of a file's text. */
+export type FilePart = {
+	/**  The file. */
+	facts: FileFacts,
+	/**
+	 *  The text, with every line ending as `\n`. A character over the edge
+	 *  belongs to the part it starts in.
+	 */
+	text: string,
+	/**  Where the next part starts, or none after the last one. */
+	next: number | null,
+	/**  How many bytes the whole text takes as UTF-8. */
+	total: number,
+};
+
+/**  One search for text in the files of a checkout. */
+export type FileSearchId = string;
+
+/**  Which text of a file to read. */
+export type FileSide = 
+/**  As it is on disk. */
+"disk" | 
+/**  As the last commit has it. */
+"committed";
+
+/**  An open editor that waits for changes to the files it shows. */
+export type FileWatchId = string;
+
+/**  What came of a [`FilesAsk`]. */
+export type FilesAnswer = 
+/**  Where the files are. */
+{ kind: "opened"; 
+/**  The place. */
+root: FilesRoot } | 
+/**
+ *  What the folders hold, in the order asked. The ones that didn't fit in
+ *  [`MAX_LISTED_ENTRIES`] are left out from the end, and at least one is
+ *  always here, so asking again for the rest gets there.
+ */
+{ kind: "listed"; 
+/**  One for each folder read. */
+folders: FolderFiles[] } | 
+/**
+ *  The files that match, from the top folder, at most
+ *  [`crate::find::MAX_PATH_MATCHES`].
+ */
+{ kind: "matches"; 
+/**  The best first. */
+matches: PathMatch[] } | 
+/**  Part of a file. */
+{ kind: "read"; 
+/**  The part. */
+part: FilePart } | 
+/**  The file holds the edits. */
+{ kind: "written"; 
+/**  The file as it is now. */
+facts: FileFacts } | 
+/**  It's done. */
+{ kind: "done" } | 
+/**  The files and folders are gone. */
+{ kind: "deleted"; 
+/**  What [`FilesAsk::Undelete`] takes. */
+undo: string } | 
+/**  The files that differ from the last commit. */
+{ kind: "marks"; 
+/**
+ *  The files, by path, at most [`MAX_FILE_MARKS`]. None for a folder
+ *  in no checkout.
+ */
+marks: FileMark[]; 
+/**  Whether there are more. */
+truncated: boolean; 
+/**  Stands for the marks. While it stays the same, so do they. */
+stamp: string } | 
+/**
+ *  The repository's config names programs or places git would use, so
+ *  nothing was read. The same question, and the same token, as
+ *  [`crate::changes::ChangesRead::NeedsTrust`].
+ */
+{ kind: "needs_trust"; 
+/**  The settings, as `name = value`, for the user to read. */
+settings: string[]; 
+/**  What [`FilesAsk::Marks`] takes. */
+token: string } | 
+/**
+ *  What differs from what the client has. All empty when the wait ended
+ *  without a change.
+ */
+{ kind: "changed"; 
+/**  The folders to list again. */
+folders: string[]; 
+/**  The files that changed. */
+files: ChangedOnDisk[]; 
+/**  Whether to ask for the marks again. */
+marks: boolean } | 
+/**  What a search found since it was last asked. */
+{ kind: "found"; 
+/**  The files, in no order. A file never comes twice. */
+files: FoundFile[]; 
+/**  Whether it looked everywhere, or found [`MAX_SEARCH_LINES`]. */
+done: boolean; 
+/**  Whether it stopped at [`MAX_SEARCH_LINES`]. */
+truncated: boolean; 
+/**
+ *  How many files it left out so far because they look like they
+ *  hold a secret.
+ */
+secrets: number } | 
+/**  It can't, and nothing changed unless `reason` says so. */
+{ kind: "refused"; 
+/**  Why, for code to act on. One from a newer `maxd` reads as failed. */
+why: FilesWhy; 
+/**  Why, for a person to read. */
+reason: string };
+
+/**  One request about the files. */
+export type FilesAsk = 
+/**  Where the files are. Answers [`FilesAnswer::Opened`]. */
+{ kind: "open" } | 
+/**  What some folders hold. Answers [`FilesAnswer::Listed`]. */
+{ kind: "list"; 
+/**  The folders, at most [`MAX_LISTED_FOLDERS`]. */
+folders: string[] } | 
+/**
+ *  The files whose names match, best first, for going to one by name.
+ *  Answers [`FilesAnswer::Matches`].
+ */
+{ kind: "find"; 
+/**  What you typed. */
+query: string } | 
+/**
+ *  Reads a file's text, a part at a time. Parts can be asked for side by
+ *  side: each starts at a multiple of [`MAX_FILE_PART`]. Answers
+ *  [`FilesAnswer::Read`].
+ */
+{ kind: "read"; 
+/**  The file. */
+path: string; 
+/**  Which of its texts. */
+side?: FileSide; 
+/**  Where the part starts, in bytes of the text as UTF-8. */
+from: number; 
+/**
+ *  The version the parts before came from. Another one answers
+ *  [`FilesWhy::Changed`]. None for the first part.
+ */
+version: string | null; 
+/**
+ *  Whether you said to show a file that looks like it holds a
+ *  secret. Without it, one answers [`FilesWhy::Secret`].
+ */
+secret?: boolean } | 
+/**
+ *  Changes some lines of a file, or makes one. It keeps the file's mode,
+ *  and nothing ever sees it half written. Answers
+ *  [`FilesAnswer::Written`].
+ */
+{ kind: "write"; 
+/**  The file. */
+path: string; 
+/**
+ *  The version the edits start from. None makes a new file, along
+ *  with the folders it's in, and answers [`FilesWhy::Exists`] when
+ *  there's one already.
+ */
+base: string | null; 
+/**
+ *  The lines that changed, from the top down and apart from each
+ *  other. A new file starts as one empty line.
+ */
+edits: LineEdit[] } | 
+/**
+ *  Makes a folder, along with the ones it's in. Answers
+ *  [`FilesAnswer::Done`].
+ */
+{ kind: "make_folder"; 
+/**  The folder. */
+path: string } | 
+/**
+ *  Renames or moves a file or folder. It never replaces one. Answers
+ *  [`FilesAnswer::Done`].
+ */
+{ kind: "rename"; 
+/**  Where it is. */
+from: string; 
+/**  Where it goes, in a folder that's there. */
+to: string } | 
+/**
+ *  Deletes files and folders. The device keeps them a while, so it can
+ *  be undone. Answers [`FilesAnswer::Deleted`].
+ */
+{ kind: "delete"; 
+/**  What to delete, at most [`MAX_DELETED_PATHS`]. */
+paths: string[] } | 
+/**
+ *  Puts back what a [`FilesAsk::Delete`] took. What has a new file in its
+ *  place stays deleted, and the answer says so. Answers
+ *  [`FilesAnswer::Done`].
+ */
+{ kind: "undelete"; 
+/**  The [`FilesAnswer::Deleted`]'s `undo`. */
+undo: string } | 
+/**
+ *  Which files differ from the last commit. Answers
+ *  [`FilesAnswer::Marks`], or [`FilesAnswer::NeedsTrust`].
+ */
+{ kind: "marks"; 
+/**
+ *  The token of the settings you agreed to, as
+ *  [`crate::changes::ChangesAsk::trusted`] takes it.
+ */
+trusted: string | null } | 
+/**
+ *  Waits until something differs from what the client has. Answers
+ *  [`FilesAnswer::Changed`], at once when something does already.
+ *  Another one with the same `watch` answers the one before, and one
+ *  that names nothing ends the watch.
+ */
+{ kind: "watch"; 
+/**  Names the open editor. */
+watch: FileWatchId; 
+/**  The folders it shows, at most [`MAX_WATCHED`]. */
+folders: HeldFolder[]; 
+/**  The files it has open, at most [`MAX_WATCHED`]. */
+files: HeldFile[]; 
+/**  The [`FilesAnswer::Marks`]' stamp, or none to leave git out. */
+marks: string | null } | 
+/**
+ *  Looks for text in the files. Asked again with the same `search`, it
+ *  waits for more. It stops when nobody asked for a few seconds. Answers
+ *  [`FilesAnswer::Found`].
+ */
+{ kind: "search"; 
+/**  Names the search. A new query takes a new one. */
+search: FileSearchId; 
+/**  What to look for. Only the first ask reads it. */
+query: TextQuery } | 
+/**  Stops a search. Answers [`FilesAnswer::Done`]. */
+{ kind: "stop_search"; 
+/**  The search. */
+search: FileSearchId };
+
+/**  Whose files to open. */
+export type FilesAt = 
+/**  The folder an agent works in, its own worktree when it has one. */
+{ kind: "agent"; 
+/**  The agent. */
+agent: AgentId } | 
+/**  A workspace's folder. */
+{ kind: "workspace"; 
+/**  The workspace. */
+workspace: WorkspaceId };
+
+/**  Where the files are. */
+export type FilesRoot = {
+	/**  The top folder, as its device writes paths. */
+	path: string,
+	/**
+	 *  The agent's or workspace's own folder, from the top. Empty when it is
+	 *  the top.
+	 */
+	folder: string,
+	/**  Whether it's a git checkout. */
+	git: boolean,
+	/**  Whether two names that differ only in capitals are one file here. */
+	ignores_case: boolean,
+};
+
+/**  Why an ask was refused. */
+export type FilesWhy = 
+/**  There's nothing at the path. */
+"missing" | 
+/**  There's something at the path already. */
+"exists" | 
+/**  The file has another version than the ask names, or it's gone. */
+"changed" | 
+/**
+ *  The path isn't in the files, leads out of them through a link, or is
+ *  in a `.git`.
+ */
+"outside" | 
+/**  It's a folder, or no plain file. */
+"not_a_file" | 
+/**  It isn't text. */
+"binary" | 
+/**  It's over [`MAX_EDITED_FILE`], or another limit. */
+"too_large" | 
+/**  It looks like it holds a secret, and the ask didn't say to show it. */
+"secret" | 
+/**  The device's file rights don't allow it. */
+"denied" | 
+/**  The disk is full. */
+"no_space" | 
+/**  The new text has a character the file's encoding doesn't. */
+"encoding" | 
+/**
+ *  The ask makes no sense, such as a pattern that doesn't parse or edits
+ *  past the file's end.
+ */
+"invalid" | 
+/**  The files can't be reached now, such as in a stopped container. */
+"unreachable" | 
+/**  Something else, which the reason says. */
+"failed";
 
 /**  One test on a request, such as `headers.x-github-event` equals `push`. */
 export type Filter = {
@@ -9388,6 +9816,23 @@ export type FolderEntry = {
 	checkout: FolderCheckout | null,
 };
 
+/**  What a folder holds. */
+export type FolderFiles = {
+	/**  The folder, as asked. */
+	path: string,
+	/**
+	 *  What it holds, folders first, each group by name ignoring case and
+	 *  with numbers by value. A `.git` isn't listed.
+	 */
+	entries: FileEntry[],
+	/**  Whether it holds more than [`MAX_FOLDER_ENTRIES`]. */
+	truncated: boolean,
+	/**  Stands for the entries, for [`HeldFolder::stamp`]. */
+	stamp: string,
+	/**  Why it couldn't be read. `entries` is empty then. */
+	refused: FilesWhy | null,
+};
+
 /**  A folder's listing, or why the app has none. */
 export type FolderList = 
 /**  What the folder holds. */
@@ -9526,6 +9971,37 @@ export type FoundCommand = {
 	 *  files, variables and other rules have a say too.
 	 */
 	more: boolean,
+};
+
+/**  A file a search found something in. */
+export type FoundFile = {
+	/**  The file. */
+	path: string,
+	/**  Its lines that match, from the top. */
+	lines: FoundLine[],
+};
+
+/**  A line that matches. */
+export type FoundLine = {
+	/**  Its number, from 1. */
+	line: number,
+	/**
+	 *  Its text, or the part around the first match of a long one, at most
+	 *  [`MAX_FOUND_TEXT`] UTF-16 units.
+	 */
+	text: string,
+	/**  How many UTF-16 units of the line come before `text`. */
+	before: number,
+	/**  Where it matches in `text`. */
+	spans: FoundSpan[],
+};
+
+/**  Where in a [`FoundLine::text`] a match is, in UTF-16 units. */
+export type FoundSpan = {
+	/**  Its first unit. */
+	from: number,
+	/**  The unit after its last. */
+	to: number,
 };
 
 /**  A speech model on this computer. */
@@ -9913,6 +10389,25 @@ export type HeldBack =
  *  tier, so the deployment can't be approved until it has them.
  */
 "no_plan";
+
+/**  A file as the client has it. */
+export type HeldFile = {
+	/**  The file. */
+	path: string,
+	/**  The version it has, or none when the file wasn't there. */
+	version: string | null,
+};
+
+/**  A folder as the client has it. */
+export type HeldFolder = {
+	/**  The folder. */
+	path: string,
+	/**
+	 *  The [`FolderFiles::stamp`] it has, or none when the folder wasn't
+	 *  there.
+	 */
+	stamp: string | null,
+};
 
 /**  A tool MaxHQ installs that isn't an agent CLI. */
 export type HelperTool = 
@@ -11220,6 +11715,33 @@ export type Limits = {
 	expires_at: Timestamp | null,
 };
 
+/**  Lines that take the place of others. */
+export type LineEdit = {
+	/**
+	 *  The first line that goes, counted from 0 in the version the write
+	 *  starts from.
+	 */
+	from: number,
+	/**
+	 *  The line after the last one that goes. The same as `from` only puts
+	 *  lines in before it.
+	 */
+	to: number,
+	/**  The new lines, without their endings. */
+	lines: string[],
+};
+
+/**  How a file's lines end. */
+export type LineEndings = 
+/**  `\n`, also for a file of one line. */
+"lf" | 
+/**  `\r\n`. */
+"crlf" | 
+/**  `\r`. */
+"cr" | 
+/**  More than one kind. Each line keeps its own. */
+"mixed";
+
 /**
  *  A run of lines in what a terminal printed, counted from 1 with both ends
  *  in.
@@ -11724,6 +12246,21 @@ export type ManualJobs =
 "all" | 
 /**  None: only deployments waiting for approval. */
 "off";
+
+/**  How a file differs from the last commit. */
+export type MarkKind = 
+/**  Its text or mode. */
+"modified" | 
+/**  It's new, and git was told of it. */
+"added" | 
+/**  It's new, and git wasn't. */
+"untracked" | 
+/**  It's gone. */
+"deleted" | 
+/**  It had another name. */
+"renamed" | 
+/**  A merge left it in conflict. */
+"conflict";
 
 /**
  *  What an MCP client's config runs to reach the agent tools with an
@@ -16503,6 +17040,12 @@ make?: NewPlace | null } |
  */
 { kind: "make_folder"; device: DeviceId; path: string } | 
 /**
+ *  Reads, writes, watches or searches the files of an agent's or a
+ *  workspace's checkout, on its device, for the editor. Null when the
+ *  device's `maxd` is too old to.
+ */
+{ kind: "files"; at: FilesAt; ask: FilesAsk } | 
+/**
  *  Runs a command typed after `!` in the agent's session, or with
  *  `fresh` (⌥↩) in a shell of its own. Answers with where it went:
  *  `session_ran` for a block in the session's card, or
@@ -16619,7 +17162,7 @@ export type Response = { kind: "app_info"; value: AppInfo } | { kind: "view_snap
 /**  The devices that didn't take the switch, by name. */
 { kind: "set_phone_everything"; value: string[] } | 
 /**  The devices that didn't get a new code, by name. */
-{ kind: "renew_phone_codes"; value: string[] } | { kind: "set_phone_address" } | { kind: "revoke_phone_session"; value: ActionOutcome } | { kind: "app_key"; value: AppKeyState } | { kind: "remove_app_key"; value: ActionOutcome } | { kind: "rotate_app_key" } | { kind: "answer_admission"; value: ActionOutcome } | { kind: "agent_defaults"; value: AgentDefaults } | { kind: "set_agent_defaults" } | { kind: "list_tasks"; value: Task[] } | { kind: "save_task"; value: ActionOutcome } | { kind: "set_task_enabled"; value: ActionOutcome } | { kind: "delete_task"; value: ActionOutcome } | { kind: "run_task_now"; value: ActionOutcome } | { kind: "set_hook_on"; value: ActionOutcome } | { kind: "rotate_hook_token"; value: ActionOutcome } | { kind: "set_hook_secret"; value: ActionOutcome } | { kind: "set_hook_address"; value: ActionOutcome } | { kind: "list_runs"; value: Run[] } | { kind: "list_deliveries"; value: TaskDelivery[] } | { kind: "funnel_state"; value: FunnelState } | { kind: "check_test_hosts"; value: ActionOutcome } | { kind: "build_test_host"; value: ActionOutcome } | { kind: "reset_test_host"; value: ActionOutcome } | { kind: "end_lease"; value: ActionOutcome } | { kind: "read_lease_screen"; value: ActionOutcome } | { kind: "skill_source_add"; value: ActionOutcome } | { kind: "skill_source_fetch"; value: ActionOutcome } | { kind: "skill_source_remove"; value: ActionOutcome } | { kind: "skills_set_project"; value: ActionOutcome } | { kind: "skills_apply"; value: ActionOutcome } | { kind: "skills_scan"; value: ActionOutcome } | { kind: "skills_trees_needed"; value: ActionOutcome } | { kind: "skill_proposal_action"; value: ActionOutcome } | { kind: "skill_proposal_diff"; value: ActionOutcome } | { kind: "skills_globals_plan"; value: ActionOutcome } | { kind: "skills_globals_apply"; value: ActionOutcome } | { kind: "skills_globals_undo"; value: ActionOutcome } | { kind: "move_skill_library"; value: ActionOutcome } | { kind: "skill_source_push"; value: ActionOutcome } | { kind: "check_host"; value: ActionOutcome } | { kind: "apply_host"; value: ActionOutcome } | { kind: "install_tool"; value: ActionOutcome } | { kind: "remove_tool"; value: ActionOutcome } | { kind: "list_snapshots"; value: ActionOutcome } | { kind: "restore_snapshot"; value: ActionOutcome } | { kind: "plan_move"; value: ActionOutcome } | { kind: "run_move_step"; value: ActionOutcome } | { kind: "move_back"; value: ActionOutcome } | { kind: "retire_move"; value: ActionOutcome } | { kind: "install_acp_agent"; value: ActionOutcome } | { kind: "accept_license"; value: ActionOutcome } | { kind: "ask_dispatcher"; value: ActionOutcome } | { kind: "confirm_plan"; value: ActionOutcome } | { kind: "dismiss_plan"; value: ActionOutcome } | { kind: "undo_dispatcher_action"; value: ActionOutcome } | { kind: "act_on_chat"; value: ActionOutcome } | { kind: "move_agent"; value: ActionOutcome } | { kind: "look_at_move"; value?: MoveWork | null } | { kind: "look_at_make"; value: ActionOutcome } | { kind: "stop_making"; value: ActionOutcome } | { kind: "terminal_open"; value: ActionOutcome } | { kind: "terminal_attach" } | { kind: "terminal_detach" } | { kind: "terminal_resize" } | { kind: "terminal_interrupt"; value: ActionOutcome } | { kind: "terminal_close"; value: ActionOutcome } | { kind: "terminal_rename"; value: ActionOutcome } | { kind: "terminal_move"; value: ActionOutcome } | { kind: "list_folder"; value: FolderList } | { kind: "make_folder"; value: ActionOutcome } | { kind: "session_run"; value: ActionOutcome } | { kind: "session_share"; value: ActionOutcome } | { kind: "session_cd"; value: ActionOutcome } | { kind: "session_end"; value: ActionOutcome } | { kind: "list_notices"; value: NoticePage } | { kind: "read_notices" } | { kind: "clear_notices" } | { kind: "model_action"; value: ActionOutcome } | { kind: "cursor_rules"; value: CursorRuleList } | { kind: "clean_up"; value: CleanUpAnswer } | { kind: "usage_days"; value: UsageDayList };
+{ kind: "renew_phone_codes"; value: string[] } | { kind: "set_phone_address" } | { kind: "revoke_phone_session"; value: ActionOutcome } | { kind: "app_key"; value: AppKeyState } | { kind: "remove_app_key"; value: ActionOutcome } | { kind: "rotate_app_key" } | { kind: "answer_admission"; value: ActionOutcome } | { kind: "agent_defaults"; value: AgentDefaults } | { kind: "set_agent_defaults" } | { kind: "list_tasks"; value: Task[] } | { kind: "save_task"; value: ActionOutcome } | { kind: "set_task_enabled"; value: ActionOutcome } | { kind: "delete_task"; value: ActionOutcome } | { kind: "run_task_now"; value: ActionOutcome } | { kind: "set_hook_on"; value: ActionOutcome } | { kind: "rotate_hook_token"; value: ActionOutcome } | { kind: "set_hook_secret"; value: ActionOutcome } | { kind: "set_hook_address"; value: ActionOutcome } | { kind: "list_runs"; value: Run[] } | { kind: "list_deliveries"; value: TaskDelivery[] } | { kind: "funnel_state"; value: FunnelState } | { kind: "check_test_hosts"; value: ActionOutcome } | { kind: "build_test_host"; value: ActionOutcome } | { kind: "reset_test_host"; value: ActionOutcome } | { kind: "end_lease"; value: ActionOutcome } | { kind: "read_lease_screen"; value: ActionOutcome } | { kind: "skill_source_add"; value: ActionOutcome } | { kind: "skill_source_fetch"; value: ActionOutcome } | { kind: "skill_source_remove"; value: ActionOutcome } | { kind: "skills_set_project"; value: ActionOutcome } | { kind: "skills_apply"; value: ActionOutcome } | { kind: "skills_scan"; value: ActionOutcome } | { kind: "skills_trees_needed"; value: ActionOutcome } | { kind: "skill_proposal_action"; value: ActionOutcome } | { kind: "skill_proposal_diff"; value: ActionOutcome } | { kind: "skills_globals_plan"; value: ActionOutcome } | { kind: "skills_globals_apply"; value: ActionOutcome } | { kind: "skills_globals_undo"; value: ActionOutcome } | { kind: "move_skill_library"; value: ActionOutcome } | { kind: "skill_source_push"; value: ActionOutcome } | { kind: "check_host"; value: ActionOutcome } | { kind: "apply_host"; value: ActionOutcome } | { kind: "install_tool"; value: ActionOutcome } | { kind: "remove_tool"; value: ActionOutcome } | { kind: "list_snapshots"; value: ActionOutcome } | { kind: "restore_snapshot"; value: ActionOutcome } | { kind: "plan_move"; value: ActionOutcome } | { kind: "run_move_step"; value: ActionOutcome } | { kind: "move_back"; value: ActionOutcome } | { kind: "retire_move"; value: ActionOutcome } | { kind: "install_acp_agent"; value: ActionOutcome } | { kind: "accept_license"; value: ActionOutcome } | { kind: "ask_dispatcher"; value: ActionOutcome } | { kind: "confirm_plan"; value: ActionOutcome } | { kind: "dismiss_plan"; value: ActionOutcome } | { kind: "undo_dispatcher_action"; value: ActionOutcome } | { kind: "act_on_chat"; value: ActionOutcome } | { kind: "move_agent"; value: ActionOutcome } | { kind: "look_at_move"; value?: MoveWork | null } | { kind: "look_at_make"; value: ActionOutcome } | { kind: "stop_making"; value: ActionOutcome } | { kind: "terminal_open"; value: ActionOutcome } | { kind: "terminal_attach" } | { kind: "terminal_detach" } | { kind: "terminal_resize" } | { kind: "terminal_interrupt"; value: ActionOutcome } | { kind: "terminal_close"; value: ActionOutcome } | { kind: "terminal_rename"; value: ActionOutcome } | { kind: "terminal_move"; value: ActionOutcome } | { kind: "list_folder"; value: FolderList } | { kind: "files"; value?: FilesAnswer | null } | { kind: "make_folder"; value: ActionOutcome } | { kind: "session_run"; value: ActionOutcome } | { kind: "session_share"; value: ActionOutcome } | { kind: "session_cd"; value: ActionOutcome } | { kind: "session_end"; value: ActionOutcome } | { kind: "list_notices"; value: NoticePage } | { kind: "read_notices" } | { kind: "clear_notices" } | { kind: "model_action"; value: ActionOutcome } | { kind: "cursor_rules"; value: CursorRuleList } | { kind: "clean_up"; value: CleanUpAnswer } | { kind: "usage_days"; value: UsageDayList };
 
 /**  What a review you send says of a PR. */
 export type ReviewAsk = 
@@ -19236,6 +19779,27 @@ export type TextField =
 "text" | 
 /**  The `output` of a command. */
 "output";
+
+/**  What to look for in the files. */
+export type TextQuery = {
+	/**  The text or pattern, at most [`MAX_TEXT_QUERY`] characters. */
+	text: string,
+	/**  Whether `text` is a regular expression. */
+	regex: boolean,
+	/**  Whether capitals count. */
+	case: boolean,
+	/**  Whether it has to be a whole word. */
+	word: boolean,
+	/**
+	 *  Looks only in files these match, as `.gitignore` writes patterns.
+	 *  Empty for all.
+	 */
+	include: string[],
+	/**  Leaves out the files these match. */
+	exclude: string[],
+	/**  Whether it looks in the files git ignores too. */
+	ignored: boolean,
+};
 
 /**  A time of day, to the minute. */
 export type TimeOfDay = {

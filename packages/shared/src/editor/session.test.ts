@@ -1,0 +1,331 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Max Boksem
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { FilesAsk, FilesAt, LineEdit } from "../bindings";
+import { LIVE_FILE, LONG_FILE, mockEditor, noEditor } from "../data/mock-editor";
+import { UNTRUSTED, UNTRUSTED_AGENT } from "../data/mock-changes";
+import type { MakeBuffer, TextBuffer } from "./documents";
+import { explorerRows } from "./explorer";
+import { checkoutFiles, type FileCalls, type Found } from "./files";
+import { applyEdits } from "./lines";
+import { createEditorSession, type EditorSession } from "./session";
+
+const AT: FilesAt = { kind: "agent", agent: "agent-1" };
+const CACHE = "src/cache.rs";
+
+type TestBuffer = TextBuffer & {
+	readonly type: (text: string) => void;
+	readonly undo: () => void;
+	readonly applied: LineEdit[][];
+};
+
+// A buffer that counts states as an editor's model does.
+const buffers = () => {
+	const made = new Map<string, TestBuffer>();
+	const make: MakeBuffer = (path, start) => {
+		let past: { text: string; state: number }[] = [];
+		let now = { text: start, state: 1 };
+		let states = 1;
+		const watching = new Set<() => void>();
+		const applied: LineEdit[][] = [];
+		const tell = () => watching.forEach((one) => one());
+		const set = (text: string) => {
+			past = [...past, now];
+			now = { text, state: (states += 1) };
+			tell();
+		};
+		const buffer: TestBuffer = {
+			text: () => now.text,
+			state: () => now.state,
+			apply: (edits) => {
+				applied.push([...edits]);
+				set(applyEdits(now.text, edits));
+			},
+			watch: (changed) => {
+				watching.add(changed);
+				return () => watching.delete(changed);
+			},
+			dispose: () => watching.clear(),
+			type: set,
+			undo: () => {
+				now = past.pop() ?? now;
+				tell();
+			},
+			applied,
+		};
+		made.set(path, buffer);
+		return buffer;
+	};
+	return { made, make };
+};
+
+const sessions: EditorSession[] = [];
+const editor = (source: FileCalls = mockEditor(), at = AT) => {
+	const { made, make } = buffers();
+	const session = createEditorSession(source, at, make);
+	sessions.push(session);
+	const doc = (path: string) => session.documents.store.getState().open.get(path);
+	return { session, buffer: (path: string) => made.get(path)!, doc };
+};
+afterEach(() => sessions.splice(0).forEach((one) => one.stop()));
+
+describe("an open file", () => {
+	it("is dirty while it differs from the disk, and saves only the lines that changed", async () => {
+		const mock = mockEditor();
+		const asks: FilesAsk[] = [];
+		const { session, buffer, doc } = editor({
+			files: (at, ask) => {
+				asks.push(ask);
+				return mock.files(at, ask);
+			},
+		});
+		await session.documents.open("src/main.rs");
+		const text = buffer("src/main.rs").text();
+		buffer("src/main.rs").type(text.replace("mod usage;", "mod usage;\nmod extra;"));
+		expect(doc("src/main.rs")?.dirty).toBe(true);
+		buffer("src/main.rs").undo();
+		expect(doc("src/main.rs")?.dirty).toBe(false);
+
+		buffer("src/main.rs").type(text.replace("mod usage;", "mod usage;\nmod extra;"));
+		expect(await session.documents.save("src/main.rs")).toBe(true);
+		expect(doc("src/main.rs")).toMatchObject({ dirty: false, saving: false, failure: null });
+		expect(asks.at(-1)).toMatchObject({
+			kind: "write",
+			edits: [{ from: 2, to: 2, lines: ["mod extra;"] }],
+		});
+		expect((await session.files.read("src/main.rs")).text).toContain("mod extra;");
+	});
+
+	it("comes in parts when it's long", async () => {
+		const files = checkoutFiles(mockEditor(), AT);
+		const heard: number[] = [];
+		const { text, facts } = await files.read(LONG_FILE, {
+			onProgress: (read) => heard.push(read),
+		});
+		expect(text.length).toBe(facts.bytes);
+		expect(text.split("\n")).toHaveLength(facts.lines);
+		expect(heard.length).toBeGreaterThan(1);
+	});
+
+	it("asks before it shows a secret", async () => {
+		const { session, doc } = editor();
+		await session.documents.open(".env");
+		expect(doc(".env")?.state).toMatchObject({ kind: "refused", why: "secret" });
+		await session.documents.open(".env", true);
+		expect(doc(".env")?.state).toEqual({ kind: "ready" });
+	});
+
+	it("says why a binary one doesn't open, and an old maxd opens none", async () => {
+		const { session, doc } = editor();
+		await session.documents.open("assets/meter.png");
+		expect(doc("assets/meter.png")?.state).toMatchObject({ why: "binary" });
+		const old = editor(noEditor);
+		await old.session.documents.open(CACHE);
+		expect(old.doc(CACHE)?.state).toMatchObject({ why: "too_old" });
+	});
+
+	it("goes along with a folder's new name and closes when it's deleted", async () => {
+		const { session, doc } = editor();
+		await session.documents.open(LIVE_FILE);
+		await session.rename("src/usage", "src/meter");
+		expect(doc(LIVE_FILE)).toBeUndefined();
+		expect(doc("src/meter/meter.rs")?.facts?.path).toBe("src/meter/meter.rs");
+		const undo = await session.remove(["src/meter"]);
+		expect(session.documents.store.getState().open.size).toBe(0);
+		await session.files.undelete(undo);
+		expect((await session.files.read("src/meter/meter.rs")).text).toContain("pub fn draw");
+	});
+});
+
+describe("an agent that writes the same file", () => {
+	const write = (mock: ReturnType<typeof mockEditor>, path: string, text: string) =>
+		mock.writeAs(AT, "agent-1", path, text);
+	const started = async () => {
+		const mock = mockEditor();
+		const all = editor(mock);
+		await all.session.start();
+		await all.session.documents.open(CACHE);
+		const text = all.buffer(CACHE).text();
+		return { mock, text, ...all };
+	};
+
+	it("shows at once in one you only look at", async () => {
+		const { mock, text, buffer, doc } = await started();
+		write(mock, CACHE, text.replace("from_secs(30)", "from_secs(60)"));
+		await vi.waitFor(() => expect(buffer(CACHE).text()).toContain("from_secs(60)"));
+		expect(buffer(CACHE).applied).toHaveLength(1);
+		expect(doc(CACHE)).toMatchObject({
+			dirty: false,
+			conflict: null,
+			takenIn: { by: "agent-1", count: 1 },
+		});
+	});
+
+	it("goes on top of your changes to other lines, and one save writes both", async () => {
+		const { mock, text, session, buffer, doc } = await started();
+		buffer(CACHE).type(text.replace("//! What", "//! Just what"));
+		write(mock, CACHE, text.replace("from_secs(30)", "from_secs(60)"));
+		await vi.waitFor(() => expect(doc(CACHE)?.takenIn?.count).toBe(1));
+		expect(doc(CACHE)).toMatchObject({ dirty: true, conflict: null });
+		expect(await session.documents.save(CACHE)).toBe(true);
+		const { text: disk } = await session.files.read(CACHE);
+		expect(disk).toContain("//! Just what");
+		expect(disk).toContain("from_secs(60)");
+	});
+
+	it("waits for you when you both changed a line, and loses neither", async () => {
+		const { mock, text, session, buffer, doc } = await started();
+		const mine = text.replace("from_secs(30)", "from_secs(45)");
+		const theirs = text.replace("from_secs(30)", "from_secs(60)");
+		buffer(CACHE).type(mine);
+		write(mock, CACHE, theirs);
+		await vi.waitFor(() => expect(doc(CACHE)?.conflict).toMatchObject({ disk: theirs }));
+		expect(buffer(CACHE).text()).toBe(mine);
+		expect(await session.documents.save(CACHE)).toBe(false);
+		expect((await session.files.read(CACHE)).text).toBe(theirs);
+
+		session.documents.keepMine(CACHE);
+		expect(doc(CACHE)).toMatchObject({ conflict: null, dirty: true });
+		expect(await session.documents.save(CACHE)).toBe(true);
+		expect((await session.files.read(CACHE)).text).toBe(mine);
+	});
+
+	it("never gets written over by a save that comes just after it", async () => {
+		// No watch runs here, so the save is the first to hear of it.
+		const mock = mockEditor();
+		const { session, buffer, doc } = editor(mock);
+		await session.documents.open(CACHE);
+		const text = buffer(CACHE).text();
+		buffer(CACHE).type(text.replace("//! What", "//! Just what"));
+		write(mock, CACHE, text.replace("from_secs(30)", "from_secs(60)"));
+		expect(await session.documents.save(CACHE)).toBe(false);
+		expect(doc(CACHE)?.failure).toContain("changed as you saved");
+		expect(buffer(CACHE).text()).toContain("from_secs(60)");
+		expect(await session.documents.save(CACHE)).toBe(true);
+	});
+
+	it("takes the disk's text back when you say so", async () => {
+		const { session, text, buffer, doc } = await started();
+		buffer(CACHE).type("nothing");
+		await session.documents.revert(CACHE);
+		expect(buffer(CACHE).text()).toBe(text);
+		expect(doc(CACHE)?.dirty).toBe(false);
+	});
+
+	it("says a deleted file is gone, and a save makes it again", async () => {
+		const { session, text, doc } = await started();
+		await session.files.remove([CACHE]);
+		await vi.waitFor(() => expect(doc(CACHE)?.conflict).toMatchObject({ disk: null }));
+		session.documents.keepMine(CACHE);
+		expect(await session.documents.save(CACHE)).toBe(true);
+		expect((await session.files.read(CACHE)).text).toBe(text);
+	});
+});
+
+describe("the Explorer", () => {
+	const names = (session: EditorSession) =>
+		explorerRows(session.explorer.store.getState()).map((row) => row.path);
+
+	it("reads a folder when it opens and hears of new files in it", async () => {
+		const mock = mockEditor();
+		const { session } = editor(mock);
+		await session.start();
+		expect(names(session)).toContain("src");
+		expect(names(session)).not.toContain(CACHE);
+		await session.explorer.toggle("src");
+		expect(names(session)).toContain(CACHE);
+		mock.writeAs(AT, null, "src/new.rs", "");
+		await vi.waitFor(() => expect(names(session)).toContain("src/new.rs"));
+		await session.explorer.toggle("src");
+		expect(names(session)).not.toContain(CACHE);
+	});
+
+	it("marks files and the folders around them, and dims nothing it shouldn't", async () => {
+		const { session } = editor();
+		await session.start();
+		await session.explorer.reveal(CACHE);
+		const row = (path: string) =>
+			explorerRows(session.explorer.store.getState()).find((one) => one.path === path);
+		expect(row("src")?.mark).toBe("modified");
+		expect(row(CACHE)?.mark).toBe("modified");
+		expect(row("src/main.rs")?.mark).toBeNull();
+		expect(row("target")?.entry).toMatchObject({ kind: "folder", ignored: true });
+	});
+
+	it("asks about the repository's settings before git reads its marks", async () => {
+		const { session } = editor(mockEditor(), { kind: "agent", agent: UNTRUSTED_AGENT });
+		await session.start();
+		const { store, readMarks } = session.explorer;
+		expect(store.getState().trust?.token).toBe(UNTRUSTED.token);
+		await readMarks(UNTRUSTED.token);
+		expect(store.getState().trust).toBeNull();
+		expect(store.getState().marks.size).toBeGreaterThan(0);
+	});
+
+	it("says when a folder holds more than it shows", async () => {
+		const { session } = editor();
+		await session.start();
+		await session.explorer.reveal("tests/fixtures/answers/answer-1.json");
+		expect(
+			explorerRows(session.explorer.store.getState()).some((row) => row.note === "more")
+		).toBe(true);
+	});
+});
+
+describe("asking the device", () => {
+	it("searches the text and leaves secrets out", async () => {
+		const { session } = editor();
+		const found = await new Promise<Found>((resolve) => {
+			session.files.search(
+				{
+					text: "FRESH",
+					regex: false,
+					case: true,
+					word: false,
+					include: [],
+					exclude: [],
+					ignored: false,
+				},
+				(all) => all.done && resolve(all)
+			);
+		});
+		expect(found.files.map((file) => file.path)).toEqual([CACHE]);
+		expect(found.secrets).toBe(1);
+		expect(found.failure).toBeNull();
+	});
+
+	it("asks nothing once a session stopped", async () => {
+		const mock = mockEditor();
+		const files = vi.fn(mock.files);
+		const { session } = editor({ files });
+		await session.start();
+		session.stop();
+		await vi.waitFor(() =>
+			expect(files.mock.lastCall?.[1]).toMatchObject({
+				kind: "watch",
+				folders: [],
+				files: [],
+			})
+		);
+		const asked = files.mock.calls.length;
+		mock.writeAs(AT, null, "new.rs", "");
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(files.mock.calls.length).toBe(asked);
+	});
+
+	it("doesn't ask over and over about a change it can't take in", async () => {
+		const files = vi.fn(async () => ({
+			status: "ok" as const,
+			data: { kind: "changed" as const, folders: [""], files: [], marks: false },
+		}));
+		const watch = checkoutFiles({ files }, AT).watch(
+			() => ({ folders: [{ path: "", stamp: "old" }], files: [], marks: null }),
+			async () => {}
+		);
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		watch.stop();
+		expect(files.mock.calls.length).toBeLessThanOrEqual(2);
+	});
+});

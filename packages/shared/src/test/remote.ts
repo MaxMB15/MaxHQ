@@ -16,6 +16,7 @@ import {
 	type DataSource,
 } from "../data/source";
 import { noCleanUp } from "../data/mock-clean-up";
+import { noEditor } from "../data/mock-editor";
 import { noCliLogins } from "../data/mock-cli-login";
 import { noHosts } from "../data/mock-host-calls";
 import { noLocalModels } from "../data/mock-local-models";
@@ -62,6 +63,7 @@ type RemoteCalls = Pick<
 	| "setProjectHidden"
 	| "setProjectOwn"
 	| "cleanUp"
+	| "files"
 	| "addProjectFolder"
 	| "cloneUrl"
 	| "removeCommandRule"
@@ -360,6 +362,7 @@ export const remoteCalls = (): RemoteCalls => ({
 	...noHosts,
 	...noLocalModels,
 	...noCleanUp,
+	...noEditor,
 	...noCliLogins,
 	...noTerminals,
 	...noFolders,
