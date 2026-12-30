@@ -12,11 +12,10 @@
 
 use maxhq_protocol::message::SendMode;
 use maxhq_protocol::time::Timestamp;
-use maxhq_protocol::timeline::{Delivery, ItemBody, ItemId, ItemStatus};
+use maxhq_protocol::timeline::{ItemBody, ItemId, ItemStatus};
 use serde_json::Value;
 
 use super::ClaudeSession;
-use crate::drive::claude::convo;
 use crate::drive::Effects;
 
 /// A message held until the usage limit resets.
@@ -94,13 +93,7 @@ impl ClaudeSession {
             return false;
         };
         self.held.remove(index);
-        self.convo.book.update(&convo::item_id(uuid), |item| {
-            item.status = ItemStatus::Canceled;
-            item.completed_at = Some(at);
-            if let ItemBody::UserMessage { delivery, .. } = &mut item.body {
-                *delivery = Delivery::Canceled;
-            }
-        });
+        self.canceled(uuid, at);
         self.show_resume();
         true
     }

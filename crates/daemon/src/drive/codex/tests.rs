@@ -2541,6 +2541,110 @@ fn child_threads_are_sub_agents() {
     ));
 }
 
+/// A lead with a sub-agent at work, whose thread takes a message from you
+/// or not, as `direct` says.
+fn with_child(direct: Value) -> (Run, AgentId) {
+    let mut run = Run::started(None);
+    run.feed_all(&fixture_lines("turn-command.jsonl", 1, 3));
+    let started = json!({ "thread": { "id": CHILD, "parentThreadId": THREAD, "agentNickname": "Tester",
+                                      "createdAt": 1_792_921_753u64, "canAcceptDirectInput": direct,
+                                      "status": { "type": "active", "activeFlags": [] } } });
+    run.feed(&notification("thread/started", started));
+    let turn = json!({ "threadId": CHILD, "turn": { "id": "child-turn", "items": [], "status": "inProgress",
+                       "startedAt": 1_792_921_753u64 } });
+    run.feed(&notification("turn/started", turn));
+    (run, names::subagent(agent(), CHILD))
+}
+
+/// The thread of the sub-agent in the tests of messages to one.
+const CHILD: &str = "01a17299-0000-7000-8000-00000000c41e";
+
+/// A message to the sub-agent `to`.
+fn send_to(to: AgentId, n: u128, text: &str) -> Action {
+    match send(key(n), text, SendMode::Steer) {
+        Action::Send {
+            key,
+            text,
+            refs,
+            attachments,
+            mode,
+            ..
+        } => Action::Send {
+            key,
+            agent: to,
+            text,
+            refs,
+            attachments,
+            mode,
+        },
+        action => action,
+    }
+}
+
+#[test]
+fn a_message_to_a_sub_agent_steers_its_own_thread() {
+    let (mut run, sub) = with_child(json!(true));
+    assert!(agent_update(&run.take(), sub).takes_messages);
+    run.act(send_to(sub, 5, "only the parser"));
+    let fx = run.take();
+    let steer = sent_once(&fx, "turn/steer");
+    assert_eq!(steer["params"]["threadId"], CHILD);
+    assert_eq!(steer["params"]["expectedTurnId"], "child-turn");
+    assert_eq!(steer["params"]["input"][0]["text"], "only the parser");
+    let client_id = steer["params"]["clientUserMessageId"].as_str().unwrap();
+    let shown = last(&fx, &format!("codex:local:{client_id}"));
+    assert_eq!((shown.agent, shown.status), (sub, ItemStatus::Pending));
+
+    // Stop ends its turn alone.
+    run.act(Action::Interrupt {
+        key: key(6),
+        agent: sub,
+    });
+    assert_eq!(
+        sent_once(&run.take(), "turn/interrupt")["params"],
+        json!({ "threadId": CHILD, "turnId": "child-turn" })
+    );
+}
+
+#[test]
+fn a_sub_agent_codex_keeps_to_its_lead_takes_no_messages() {
+    for direct in [json!(false), Value::Null] {
+        let (mut run, sub) = with_child(direct);
+        assert!(!agent_update(&run.take(), sub).takes_messages);
+    }
+
+    // It says so only as the message comes.
+    let (mut run, sub) = with_child(json!(true));
+    run.take();
+    run.act(send_to(sub, 5, "only the parser"));
+    let steer = sent_once(&run.take(), "turn/steer");
+    let error = "This sub-agent is controlled by its parent. Direct input is disabled.";
+    let refusal = json!({ "id": steer["id"], "error": { "code": -32600, "message": error } });
+    run.feed(&refusal.to_string());
+    let fx = run.take();
+    assert_eq!(fx.results, [(key(5), ActionOutcome::Done)]);
+    let [unread] = &fx.unread[..] else {
+        panic!("{:?}", fx.unread);
+    };
+    assert_eq!((unread.agent, unread.status), (sub, ItemStatus::Pending));
+    assert_eq!(removed(&fx), std::slice::from_ref(&unread.id.0));
+    assert!(!agent_update(&fx, sub).takes_messages);
+}
+
+#[test]
+fn a_message_to_a_sub_agent_whose_turn_ended_starts_no_turn() {
+    let (mut run, sub) = with_child(json!(true));
+    let done = json!({ "threadId": CHILD, "turn": { "id": "child-turn", "items": [], "status": "completed",
+                       "startedAt": 1_792_921_753u64, "durationMs": 900 } });
+    run.feed(&notification("turn/completed", done));
+    assert!(!agent_update(&run.take(), sub).takes_messages);
+    run.act(send_to(sub, 5, "too late"));
+    let fx = run.take();
+    assert!(fx.writes.is_empty());
+    assert_eq!(fx.unread.len(), 1);
+    assert_eq!(fx.results, [(key(5), ActionOutcome::Done)]);
+}
+
 #[test]
 fn a_reconnect_replays_lines_and_never_matches_old_ids() {
     let mut first = Run::started(None);

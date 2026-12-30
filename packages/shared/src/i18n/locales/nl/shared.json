@@ -3328,5 +3328,6 @@
 	"Quiet, but the agent that started it can't hear it, so its prompts come to you": "Stil, maar de agent die hem startte kan hem niet horen, dus zijn prompts komen bij jou",
 	"Message {{lead}}, which runs this sub-agent": "Bericht aan {{lead}}, die deze subagent aanstuurt",
 	"Goes to its lead, {{lead}}.": "Gaat naar zijn hoofdagent, {{lead}}.",
-	"Sent to {{lead}}.": "Verstuurd naar {{lead}}."
+	"Sent to {{lead}}.": "Verstuurd naar {{lead}}.",
+	"It reads this at its next step": "Leest dit bij zijn volgende stap"
 }

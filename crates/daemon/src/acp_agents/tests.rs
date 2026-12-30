@@ -335,6 +335,7 @@ fn agent_on(account: AccountId, activity: Activity) -> Entity {
         queued_switch: None,
         mcp: None,
         notify: None,
+        takes_messages: false,
     })
 }
 

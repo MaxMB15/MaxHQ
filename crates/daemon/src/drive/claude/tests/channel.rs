@@ -30,7 +30,7 @@ fn mid_turn() -> Run {
 }
 
 /// An `mcp_message` request for MaxHQ's server.
-fn mcp_message(request: &str, message: Value) -> Value {
+pub(super) fn mcp_message(request: &str, message: Value) -> Value {
     json!({
         "type": "control_request",
         "request_id": request,
@@ -156,7 +156,7 @@ fn the_handshake_and_the_tool_list_are_answered_at_once() {
 fn the_cli_gives_the_longest_wait_time_to_answer() {
     let mut run = Run::new();
     let fx = run.connect(true, &[]);
-    let request = &only_write(&fx)["request"];
+    let request = &requests(&fx)[0];
     assert_eq!(request["subtype"], "initialize");
     let timeout = request["sdkMcpServerConfigs"]["maxhq"]["timeout"]
         .as_u64()
@@ -175,9 +175,12 @@ fn a_cli_held_across_a_restart_reads_the_tool_list_again() {
     // fewer, and a repeat `initialize` doesn't make it read them again.
     let mut run = mid_turn();
     let fx = run.connect(false, &[]);
-    assert_eq!(requests(&fx), [bare_initialize(), tools_changed()]);
+    assert_eq!(
+        requests(&fx),
+        [bare_initialize(), hooks(false), tools_changed()]
+    );
     assert_eq!(fx.writes[1].answers, None);
-    let notice: Value = serde_json::from_str(&fx.writes[1].line).expect("a JSON line");
+    let notice: Value = serde_json::from_str(&fx.writes[2].line).expect("a JSON line");
 
     let list = json!({"jsonrpc": "2.0", "id": 7, "method": "tools/list"});
     let fx = run.feed(mcp_message("req-relist", list));
@@ -197,15 +200,16 @@ fn a_cli_held_across_a_restart_reads_the_tool_list_again() {
     let fx = run.reply(&notice, json!({}));
     assert!(fx.writes.is_empty() && fx.results.is_empty());
     let fx = run.connect(false, &[]);
-    let notice: Value = serde_json::from_str(&fx.writes[1].line).expect("a JSON line");
+    let notice: Value = serde_json::from_str(&fx.writes[2].line).expect("a JSON line");
     let fx = run.reply_error(&notice, "Unsupported control request subtype: mcp_message");
     assert!(fx.writes.is_empty() && fx.results.is_empty());
 
     // A CLI `maxd` just started reads them in its handshake.
     let mut run = Run::new();
     let fx = run.connect(true, &[]);
-    assert_eq!(requests(&fx).len(), 1);
+    assert_eq!(requests(&fx).len(), 2);
     assert_eq!(requests(&fx)[0]["subtype"], "initialize");
+    assert_eq!(requests(&fx)[1], hooks(false));
 }
 
 #[test]
@@ -549,7 +553,10 @@ fn a_call_still_running_is_left_to_finish_across_a_reconnect() {
     run.driver.connected(false, &[held_call()], &mut fx);
     run.screen.apply(&fx);
     assert!(fx.calls.is_empty(), "it isn't run twice");
-    assert_eq!(requests(&fx), [bare_initialize(), tools_changed()]);
+    assert_eq!(
+        requests(&fx),
+        [bare_initialize(), hooks(false), tools_changed()]
+    );
     let fx = run.tool_done(REQUEST, Ok(ToolResult::Sent(vec![chart()])));
     assert_eq!(mcp_answer(&fx)["id"], 4);
 }

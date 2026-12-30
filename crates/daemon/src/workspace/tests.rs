@@ -186,6 +186,7 @@ fn agent(id: &str, workspace: WorkspaceId, activity: Activity) -> Entity {
         queued_switch: None,
         mcp: None,
         notify: None,
+        takes_messages: false,
     })
 }
 

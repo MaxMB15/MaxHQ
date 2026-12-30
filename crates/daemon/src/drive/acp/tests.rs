@@ -800,6 +800,22 @@ fn subagent() {
 }
 
 #[test]
+fn a_sub_agent_takes_no_messages_and_stops_only_with_its_lead() {
+    let mut run = Run::turning("Find the config");
+    run.feed_all(&fixture("subagent.jsonl")[..3]);
+    let sub = names::subagent(lead(), "call-task");
+    assert!(!last_agent(&run.take(), sub).takes_messages);
+    run.act(Action::Interrupt {
+        key: key(2),
+        agent: sub,
+    });
+    let fx = run.take();
+    let reason = "Cursor can't stop one sub-agent. Stop its lead instead.".to_owned();
+    assert_eq!(outcome(&fx, key(2)), ActionOutcome::Refused { reason });
+    assert!(sent(&fx, "session/cancel").is_empty());
+}
+
+#[test]
 fn todo_list() {
     let mut run = Run::turning("Fix it");
     run.feed_all(&fixture("todos.jsonl"));

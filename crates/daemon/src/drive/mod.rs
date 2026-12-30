@@ -518,6 +518,9 @@ pub struct Effects {
     /// for a task the driver didn't know. An observer that still finds
     /// their files shows them no more.
     pub ended: Vec<(AgentId, Timestamp)>,
+    /// Messages to sub-agents that can't reach them any more, taken off
+    /// their timelines. Each goes to the sub-agent's lead instead.
+    pub unread: Vec<TimelineItem>,
     /// Attention events to open or close.
     pub attention: Vec<AttentionChange>,
     /// Rate limits the CLI reported.

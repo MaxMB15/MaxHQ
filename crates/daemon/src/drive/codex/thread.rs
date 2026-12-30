@@ -153,6 +153,9 @@ pub struct Thread {
     pub agent: AgentId,
     /// The thread that spawned it, for a sub-agent.
     pub parent: Option<String>,
+    /// Whether Codex takes a message for it from you, as it says for each
+    /// thread. It keeps some sub-agents to their lead.
+    pub direct: bool,
     /// Where it runs. A thread first seen in replayed lines has none until
     /// the manager adopts it, and a sub-agent takes its parent's.
     pub place: Option<Place>,
@@ -239,6 +242,7 @@ impl Thread {
             id,
             agent,
             parent: None,
+            direct: false,
             place: None,
             model: None,
             mcp: Servers::default(),
@@ -274,6 +278,12 @@ impl Thread {
             stopped: false,
             link: AgentLink::Live,
         }
+    }
+
+    /// Whether it's a sub-agent a message from you can join now. Once its
+    /// turn is over it has reported back, and its lead goes on.
+    pub fn reachable(&self) -> bool {
+        self.parent.is_some() && self.direct && self.loaded && !self.resuming && self.busy()
     }
 
     /// Whether a turn is running or starting.

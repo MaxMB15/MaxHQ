@@ -1000,6 +1000,7 @@ fn agent_on(account: AccountId, name: &str, activity: Activity, model: Option<&s
         queued_switch: None,
         mcp: None,
         notify: None,
+        takes_messages: false,
     }
 }
 

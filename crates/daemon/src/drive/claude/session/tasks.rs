@@ -246,6 +246,7 @@ impl ClaudeSession {
     /// is told as ended, since its files can still read as running.
     fn task_ended(&mut self, id: &str, status: ItemStatus, summary: Option<&str>, at: Timestamp) {
         self.marked.remove(id);
+        self.end_direct(names::subagent(self.lead(), id));
         let Some(task) = self.tasks.remove(id) else {
             if self.agent_tasks.contains(id) {
                 self.ended.push((names::subagent(self.lead(), id), at));
@@ -305,6 +306,7 @@ impl ClaudeSession {
     /// Ends a sub-agent's agent.
     pub(super) fn sub_done(&mut self, agent: AgentId) {
         if self.subs.remove(&agent).is_some() {
+            self.end_direct(agent);
             let ended: Vec<String> = self
                 .tasks
                 .iter()
@@ -363,6 +365,7 @@ impl ClaudeSession {
             queued_switch: None,
             mcp: None,
             notify: None,
+            takes_messages: self.direct.reaches(sub.agent),
         }
     }
 }

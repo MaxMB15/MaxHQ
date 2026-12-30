@@ -18,8 +18,8 @@ use serde_json::{json, Map, Value};
 use super::rpc::{self, RpcError};
 use super::thread::{Outgoing, Thread, Turn};
 use super::{
-    done, input, items, learn_details, policy, refused, remove, upsert, CodexServer, Phase, Seen,
-    Timer, RETRY_MS,
+    done, input, items, learn_details, policy, refused, remove, unread, upsert, CodexServer, Phase,
+    Seen, Timer, RETRY_MS,
 };
 use crate::drive::pictures::Pictures;
 use crate::drive::{
@@ -570,6 +570,10 @@ impl CodexServer {
         let Some(thread) = self.threads.get_mut(id) else {
             return;
         };
+        if thread.parent.is_some() && !thread.reachable() {
+            unread(fx, thread.agent, message);
+            return;
+        }
         if thread.stopped {
             thread.stopped = false;
             thread.link = AgentLink::Live;
@@ -1523,6 +1527,11 @@ impl CodexServer {
             return;
         };
         let lower = error.message.to_ascii_lowercase();
+        if thread.parent.is_some() {
+            thread.direct &= !lower.contains("direct input");
+            unread(fx, thread.agent, message);
+            return;
+        }
         if lower.contains("no active turn") || lower.contains("not steerable") {
             if let Some(key) = message.key.take() {
                 done(fx, key);

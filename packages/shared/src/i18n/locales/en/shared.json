@@ -3328,5 +3328,6 @@
 	"Quiet, but the agent that started it can't hear it, so its prompts come to you": "Quiet, but the agent that started it can't hear it, so its prompts come to you",
 	"Message {{lead}}, which runs this sub-agent": "Message {{lead}}, which runs this sub-agent",
 	"Goes to its lead, {{lead}}.": "Goes to its lead, {{lead}}.",
-	"Sent to {{lead}}.": "Sent to {{lead}}."
+	"Sent to {{lead}}.": "Sent to {{lead}}.",
+	"It reads this at its next step": "It reads this at its next step"
 }

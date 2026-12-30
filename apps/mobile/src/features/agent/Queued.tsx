@@ -127,7 +127,7 @@ export const QueuedList = ({
 	/** The messages an action is under way for. */
 	pending: ReadonlySet<string>;
 	/** The agent they're for. */
-	agent: Pick<Agent, "usage" | "worktree" | "queued_switch">;
+	agent: Pick<Agent, "usage" | "worktree" | "queued_switch" | "takes_messages">;
 	onSteer: (message: QueuedMessage) => void;
 	onEdit: (message: QueuedMessage) => void;
 	onRemove: (message: QueuedMessage) => void;

@@ -79,6 +79,12 @@ impl AcpSession {
                     None => refused(fx, key, "That message was already sent."),
                 }
             }
+            // ACP can only stop the lead's whole turn.
+            Action::Interrupt { key, agent } if agent != self.lead => {
+                let name = self.flavor.name();
+                let reason = format!("{name} can't stop one sub-agent. Stop its lead instead.");
+                refused(fx, key, &reason);
+            }
             Action::Interrupt { key, .. } => {
                 if self.turn.is_some() {
                     self.cancel_turn(now, fx);

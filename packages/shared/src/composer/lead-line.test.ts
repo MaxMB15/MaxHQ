@@ -17,6 +17,10 @@ describe("messageLead", () => {
 		expect(messageLead(agents, nested)).toEqual({ id: "lead", title: "Fix login" });
 	});
 
+	it("is null for a sub-agent that takes messages itself", () => {
+		expect(messageLead(agents, { ...sub, takes_messages: true })).toBeNull();
+	});
+
 	it("is null for an agent that takes its own messages, or whose lead isn't known", () => {
 		expect(messageLead(agents, lead)).toBeNull();
 		expect(messageLead(new Map([["nested", nested]]), nested)).toBeNull();

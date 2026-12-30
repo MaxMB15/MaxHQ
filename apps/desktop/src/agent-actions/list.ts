@@ -218,6 +218,7 @@ export const agentActions = (services: Services, context: ActionContext): AgentA
 				run: () => call(source.interrupt(id)),
 			},
 		agent.control === "held" &&
+			agent.parent === null &&
 			agent.permission && {
 				id: "mode",
 				group: "turn",

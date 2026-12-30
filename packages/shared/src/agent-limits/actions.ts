@@ -204,16 +204,18 @@ export const waitsForWorktree = (
 	agent.worktree != null &&
 	(agent.worktree.setup === "running" || agent.usage?.waiting == null);
 
-/** What a queued message says it waits for: memory, the agent's switch, or the turn to end. */
+/** What a queued message says it waits for: memory, the agent's switch, a sub-agent's next step, or the turn to end. */
 export const queuedText = (
 	message: { readonly id: string },
-	agent: Pick<Agent, "queued_switch">
+	agent: Pick<Agent, "queued_switch" | "takes_messages">
 ): string =>
 	waitsForMemory(message)
 		? t("Waits for memory")
 		: waitsForSwitch(message)
 			? behindSwitchText(agent)
-			: t("Queued, sends when this turn ends");
+			: agent.takes_messages === true
+				? t("It reads this at its next step")
+				: t("Queued, sends when this turn ends");
 
 /** What Stop says about the agent's own CLI, before asking `maxd`. */
 export const itsCliText = (): string => t("That's the agent's CLI. Stop the agent instead.");

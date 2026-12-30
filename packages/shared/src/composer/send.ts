@@ -10,7 +10,7 @@
 import { t } from "../i18n";
 
 import type { ActionResult } from "../data/source";
-import type { Activity, CommandError, SendMode, TimelineItem } from "../bindings";
+import type { Activity, Agent, CommandError, SendMode, TimelineItem } from "../bindings";
 import { excerptIds, labeledText } from "../pills/draft";
 import { formatClock, sentence } from "../status/format";
 
@@ -44,6 +44,19 @@ export const turnOf = (activity: Activity): Turn => {
 			return "idle";
 	}
 };
+
+const IDLE: Activity = { state: "idle" };
+
+/**
+ * The activity a message to `agent` goes by: idle for a sub-agent that takes
+ * messages itself. It reads each at its next step, whatever it does, so
+ * there's nothing to queue behind and no turn to steer.
+ */
+export const sendingActivity = (
+	agent: Pick<Agent, "takes_messages">,
+	activity: Activity
+): Activity =>
+	agent.takes_messages === true && activity.state !== "not_accessible" ? IDLE : activity;
 
 /** Whether Stop has a turn to stop. */
 export const canStop = (turn: Turn): boolean => turn === "busy" || turn === "prompt";

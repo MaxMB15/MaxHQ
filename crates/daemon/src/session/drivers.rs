@@ -365,6 +365,9 @@ impl Manager {
         for agent in leads {
             self.agent_update(agent);
         }
+        for item in fx.unread {
+            self.hand_up(item);
+        }
         for agent in fx.gone {
             self.gone(agent);
         }
@@ -529,18 +532,18 @@ impl Manager {
                 .get(&lead)
                 .is_some_and(|held| is_busy(&held.agent.activity));
             // Your messages are stored with the agent while they're queued,
-            // so a restart doesn't lose them.
+            // and those to its sub-agents too, so a restart doesn't lose
+            // them.
             let message = |item: &TimelineItem| matches!(item.body, ItemBody::UserMessage { .. });
-            let queue = agent == lead
-                && match &event {
-                    TimelineEvent::Upsert { item } => message(item),
-                    TimelineEvent::Remove { id } => self
-                        .timelines
-                        .get(&agent)
-                        .and_then(|timeline| timeline.get(id))
-                        .is_some_and(|item| message(&item)),
-                    TimelineEvent::Append { .. } => false,
-                };
+            let queue = match &event {
+                TimelineEvent::Upsert { item } => message(item),
+                TimelineEvent::Remove { id } => self
+                    .timelines
+                    .get(&agent)
+                    .and_then(|timeline| timeline.get(id))
+                    .is_some_and(|item| message(&item)),
+                TimelineEvent::Append { .. } => false,
+            };
             if queue && self.held.contains_key(&lead) {
                 self.mark_dirty(lead);
             }

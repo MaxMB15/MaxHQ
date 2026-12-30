@@ -353,6 +353,7 @@ mod tests {
                 queued_switch: None,
                 mcp: None,
                 notify: None,
+                takes_messages: false,
             }),
         }]);
         id

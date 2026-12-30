@@ -496,16 +496,22 @@ impl Manager {
         // A message a person sent seals its agent's session cards once it
         // goes; one from an agent's tools doesn't. Only a person's own
         // message or start gives an agent control with a pill, too.
-        let person = self.clients.get(&conn).is_some_and(|viewer| viewer.person);
+        let person = self
+            .clients
+            .get(&conn)
+            .filter(|viewer| viewer.person)
+            .map(|viewer| viewer.protocol);
         if let ClientMessage::SendInput { input, .. } = &message
-            && person
+            && let Some(protocol) = person
         {
-            self.yours.insert(key);
+            self.yours.insert(key, protocol);
             self.owner_words
                 .sent(key, &input.text, self.held_back(conn));
         }
-        if matches!(message, ClientMessage::StartAgent { .. }) && person {
-            self.yours.insert(key);
+        if matches!(message, ClientMessage::StartAgent { .. })
+            && let Some(protocol) = person
+        {
+            self.yours.insert(key, protocol);
         }
         // A phone whose switch is off can't give control, nor can a
         // connection signed in with a key, so their pills read at read.
@@ -827,7 +833,7 @@ impl Manager {
     /// Codex agent exists once the app-server makes its thread. A folder is
     /// looked up off the loop first, since that reads its checkout.
     fn start_agent(&mut self, key: IdempotencyKey, mut spec: AgentSpec) -> Option<ActionOutcome> {
-        let yours = self.yours.contains(&key);
+        let yours = self.yours.contains_key(&key);
         if let Some(first) = &mut spec.first {
             self.keep_shared(&mut first.refs);
             // A pill at control gives control only in your own start.
@@ -1381,6 +1387,16 @@ impl Manager {
         };
         let target = Target::Agent(lead);
         let action = match ask {
+            // Only the sub-agent stops, and its lead goes on.
+            Ask::Stop | Ask::Interrupt if lead != agent => {
+                if parked {
+                    return Some(refused("the agent isn't running"));
+                }
+                if unreachable {
+                    return Some(refused(UNREACHABLE));
+                }
+                Action::Interrupt { key, agent }
+            }
             Ask::Stop => {
                 // Its terminals keep running: a stopped agent comes back
                 // with its next message, and a dev server it started
@@ -1479,11 +1495,7 @@ impl Manager {
                 Action::Interrupt { key, agent: lead }
             }
             Ask::Cancel(item) if parked => return Some(self.cancel_parked(lead, &item)),
-            Ask::Cancel(item) => Action::CancelQueued {
-                key,
-                agent: lead,
-                item,
-            },
+            Ask::Cancel(item) => Action::CancelQueued { key, agent, item },
             Ask::Send {
                 text,
                 refs,
@@ -1500,7 +1512,7 @@ impl Manager {
                 // Only the file delivery knows an upload that went straight
                 // into the container, so it looks every ID up itself.
                 if guest.is_some() && !attachments.is_empty() {
-                    self.deliver(key, lead, (text, refs), attachments, mode);
+                    self.deliver(key, lead, agent, (text, refs), attachments, mode);
                     return None;
                 }
                 let into = self.attachments.agent_dir(&lead.to_string());
@@ -1522,7 +1534,7 @@ impl Manager {
                     refs,
                     attachments,
                 };
-                return self.send_input(key, lead, message, mode);
+                return self.send_input(key, agent, message, mode);
             }
         };
         self.work.push_back((target, action));
@@ -1530,11 +1542,12 @@ impl Manager {
     }
 
     /// Copies a message's attachments into its agent's container off the
-    /// loop. The message goes once they're there.
+    /// loop. The message goes to `agent` once they're there.
     fn deliver(
         &self,
         key: IdempotencyKey,
         lead: AgentId,
+        agent: AgentId,
         (text, refs): (String, Vec<InlineRef>),
         attachments: Vec<AttachmentId>,
         mode: SendMode,
@@ -1551,7 +1564,7 @@ impl Manager {
                 .map_err(|err| err.to_string());
             let _ = tx.send(Input::Delivered {
                 key,
-                lead,
+                agent,
                 text,
                 refs,
                 mode,
@@ -1564,7 +1577,7 @@ impl Manager {
     pub(super) fn delivered(
         &mut self,
         key: IdempotencyKey,
-        lead: AgentId,
+        agent: AgentId,
         (text, refs): (String, Vec<InlineRef>),
         mode: SendMode,
         result: Result<Vec<Staged>, String>,
@@ -1573,7 +1586,7 @@ impl Manager {
             Ok(staged) => staged,
             Err(reason) => return Some(refused(reason)),
         };
-        if !self.held.contains_key(&lead) {
+        if !self.held.contains_key(&self.lead_of(agent)) {
             return Some(ActionOutcome::UnknownAgent);
         }
         for attachment in &staged {
@@ -1584,20 +1597,27 @@ impl Manager {
             refs,
             attachments: staged,
         };
-        self.send_input(key, lead, message, mode)
+        self.send_input(key, agent, message, mode)
     }
 
-    /// Sends your message to a held agent. One that's paused or whose CLI
+    /// Sends your message to a held agent, or to a sub-agent of one, whose
+    /// lead gets it when it can't. One that's paused or whose CLI
     /// is down comes back for it, and one waiting for its limit to reset
     /// stops waiting. A new turn waits in line instead while memory is
     /// short, which answers at once.
     fn send_input(
         &mut self,
         key: IdempotencyKey,
-        lead: AgentId,
+        agent: AgentId,
         mut message: Message,
         mode: SendMode,
     ) -> Option<ActionOutcome> {
+        let lead = self.lead_of(agent);
+        let to = self.recipient(key, agent, lead, &mut message.text);
+        if to != lead {
+            self.send_direct(key, lead, to, message);
+            return None;
+        }
         // A restart flag left from a wind-down is stale once you write, and
         // so is a carry-on owed for a limit.
         self.drop_flag(lead);
@@ -1608,7 +1628,7 @@ impl Manager {
         // A session pill keeps only what its card shares, and a message
         // you sent seals the cards as it goes, queued or not.
         self.keep_shared(&mut message.refs);
-        if self.yours.remove(&key) {
+        if self.yours.remove(&key).is_some() {
             self.commands_sent(lead, &mut message.refs, true);
             // Actions that closed without waking the agent go with your
             // next message.
@@ -1628,6 +1648,33 @@ impl Manager {
         self.after.insert(key, (lead, After::Sent));
         self.send_now(key, lead, message, mode);
         None
+    }
+
+    /// Hands a message of yours to a running sub-agent of `lead`'s, which
+    /// reads it at its next step. The session is the lead's, so what its
+    /// pills share and your own words count there.
+    fn send_direct(
+        &mut self,
+        key: IdempotencyKey,
+        lead: AgentId,
+        agent: AgentId,
+        mut message: Message,
+    ) {
+        self.keep_shared(&mut message.refs);
+        self.commands_sent(lead, &mut message.refs, true);
+        self.owner_words.reached(key, lead);
+        self.after.insert(key, (lead, After::Sent));
+        self.work.push_back((
+            Target::Agent(lead),
+            Action::Send {
+                key,
+                agent,
+                text: message.text,
+                refs: message.refs,
+                attachments: message.attachments,
+                mode: SendMode::Steer,
+            },
+        ));
     }
 
     /// Hands a message to its agent's driver, bringing back an agent that's

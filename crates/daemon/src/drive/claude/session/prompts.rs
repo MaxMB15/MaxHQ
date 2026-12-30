@@ -115,7 +115,7 @@ impl ClaudeSession {
                 self.reply_to(id, wire::success(id, answer), fx);
             }
             Some("can_use_tool") => self.can_use_tool(id, body, at, fx),
-            Some("mcp_message") => self.mcp_message(id, body, fx),
+            Some("mcp_message") => self.mcp_message(id, body, at, fx),
             Some("elicitation") => {
                 // An MCP server asks for input `maxd` can't show yet.
                 self.reply_to(id, wire::success(id, json!({"action": "decline"})), fx);

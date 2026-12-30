@@ -630,6 +630,8 @@ pub struct Say {
     pub open: Vec<AttentionEvent>,
     /// Attention events to close.
     pub close: Vec<AttentionId>,
+    /// Messages to sub-agents that can't reach them any more.
+    pub unread: Vec<TimelineItem>,
     /// Agents that no longer exist.
     pub gone: Vec<AgentId>,
     /// Outcomes for actions.
@@ -1184,6 +1186,7 @@ impl Scripted {
             .extend(say.open.into_iter().map(AttentionChange::Open));
         fx.attention
             .extend(say.close.into_iter().map(AttentionChange::Close));
+        fx.unread.extend(say.unread);
         fx.gone.extend(say.gone);
         fx.results.extend(say.results);
         fx.writes.extend(say.writes.into_iter().map(|line| Write {

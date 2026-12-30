@@ -424,7 +424,10 @@ impl Convo {
                 Some("turn_duration") => self.turn_duration(record, at),
                 _ => {}
             },
-            Some("attachment") => self.steered(record, at),
+            Some("attachment") => {
+                self.steered(record, at);
+                self.told_directly(record, at);
+            }
             _ => {}
         }
     }
@@ -447,6 +450,31 @@ impl Convo {
             && let Some(said) = typed(&attach::said(content))
         {
             self.prompt(uuid, &said, Delivery::Steer, &self.owner(None), at);
+        }
+    }
+
+    /// Reads what you wrote to a running sub-agent, from the sub-agent's own
+    /// transcript, where the CLI keeps the text a hook added.
+    fn told_directly(&mut self, record: &Value, at: Timestamp) {
+        let Some(added) = record.get("attachment") else {
+            return;
+        };
+        let said: Vec<&Value> = match text(added, "type") {
+            Some("hook_additional_context") => (added.get("content"))
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .collect(),
+            Some("hook_blocking_error") => (added.pointer("/blockingError/blockingError"))
+                .into_iter()
+                .collect(),
+            _ => return,
+        };
+        let owner = self.owner(None);
+        for said in said.into_iter().filter_map(Value::as_str) {
+            for (uuid, said) in user_messages(said) {
+                self.prompt(uuid, said, Delivery::Steer, &owner, at);
+            }
         }
     }
 
@@ -1301,6 +1329,39 @@ fn context_tokens(record: &Value) -> Option<u64> {
         .filter_map(|key| number(usage, key))
         .sum::<u64>();
     Some(input + cached)
+}
+
+/// How a [`user_message`] starts, before its code.
+const MESSAGE: &str = "<user-message code=\"";
+/// What's between its code and its ID.
+const MESSAGE_ID: &str = "\" id=\"";
+/// How it ends.
+const MESSAGE_END: &str = "\n</user-message>";
+
+/// A message of yours as a running sub-agent reads it: under the `code` it
+/// was told your messages carry, with the message's ID.
+pub(super) fn user_message(code: &str, id: &str, said: &str) -> String {
+    format!("{MESSAGE}{code}{MESSAGE_ID}{id}\">\n{said}{MESSAGE_END}")
+}
+
+/// The ID and text of each [`user_message`] that `said` starts with. The
+/// text can hold anything, so one ends only where the next with the same
+/// code starts, or where the last one ends.
+fn user_messages(said: &str) -> Vec<(&str, &str)> {
+    let mut found = Vec::new();
+    let mut rest = said;
+    while let Some((code, after)) =
+        (rest.strip_prefix(MESSAGE)).and_then(|rest| rest.split_once(MESSAGE_ID))
+        && let Some((id, after)) = after.split_once("\">\n")
+    {
+        let next = format!("{MESSAGE_END}\n{MESSAGE}{code}{MESSAGE_ID}");
+        let Some(end) = after.find(&next).or_else(|| after.rfind(MESSAGE_END)) else {
+            break;
+        };
+        found.push((id, &after[..end]));
+        rest = after[end + MESSAGE_END.len()..].trim_start();
+    }
+    found
 }
 
 /// What you typed, from a prompt's text: slash commands the transcript

@@ -202,6 +202,9 @@ describe("queuedText", () => {
 	it("says what a queued message waits for", () => {
 		expect(queuedText({ id: "maxhq-memory-1f2e" }, {})).toBe("Waits for memory");
 		expect(queuedText({ id: "queued-1" }, {})).toBe("Queued, sends when this turn ends");
+		expect(queuedText({ id: "queued-1" }, { takes_messages: true })).toBe(
+			"It reads this at its next step"
+		);
 	});
 });
 

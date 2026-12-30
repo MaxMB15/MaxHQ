@@ -191,7 +191,7 @@ export const QueuedList = ({
 	/** The messages an action is under way for. */
 	pending: ReadonlySet<string>;
 	/** The agent they're for, with its place in the memory line and its worktree. */
-	agent: Pick<Agent, "usage" | "worktree" | "queued_switch">;
+	agent: Pick<Agent, "usage" | "worktree" | "queued_switch" | "takes_messages">;
 	onSteer: (message: QueuedMessage) => void;
 	/** Starts the agent's messages that wait for memory now. */
 	onStart: (message: QueuedMessage) => void;

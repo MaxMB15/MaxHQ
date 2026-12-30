@@ -18,6 +18,7 @@
 
 mod actions;
 mod channel;
+mod direct;
 mod ends;
 mod live;
 mod prompts;
@@ -36,7 +37,7 @@ use maxhq_protocol::model::{
 };
 use maxhq_protocol::processes::AgentWait;
 use maxhq_protocol::time::Timestamp;
-use maxhq_protocol::timeline::{Delivery, ItemBody, ItemId, ItemStatus, NoticeLevel};
+use maxhq_protocol::timeline::{Delivery, ItemBody, ItemId, ItemStatus, NoticeLevel, TimelineItem};
 use serde_json::Value;
 
 use super::convo::{self, Convo, Ended};
@@ -178,6 +179,10 @@ pub struct ClaudeSession {
     wait: Option<ItemId>,
     /// Messages queued at the limit, which go once it resets.
     held: Vec<Held>,
+    /// The messages to its sub-agents.
+    direct: direct::Direct,
+    /// Messages to sub-agents taken out unread since the last flush.
+    unread: Vec<TimelineItem>,
     /// Sub-agents that ended since the last flush.
     gone: Vec<AgentId>,
     /// The task IDs known to be sub-agents, from live lines and from the
@@ -243,6 +248,8 @@ impl ClaudeSession {
             retrying: None,
             wait: None,
             held: Vec::new(),
+            direct: direct::Direct::default(),
+            unread: Vec::new(),
             gone: Vec::new(),
             agent_tasks: HashSet::new(),
             ended: Vec::new(),
@@ -708,13 +715,7 @@ impl ClaudeSession {
             // A message the CLI already started stays sent, even when its
             // turn is cut short. The guard forgets the send either way.
             Some("cancelled") if self.sends.remove(uuid).is_some_and(|sent| !sent.started) => {
-                self.convo.book.update(&id, |item| {
-                    item.status = ItemStatus::Canceled;
-                    item.completed_at = Some(at);
-                    if let ItemBody::UserMessage { delivery, .. } = &mut item.body {
-                        *delivery = Delivery::Canceled;
-                    }
-                });
+                self.canceled(uuid, at);
             }
             Some("completed") => {
                 self.sends.remove(uuid);
@@ -811,10 +812,12 @@ impl ClaudeSession {
     /// time to wake.
     fn after(&mut self, fx: &mut Effects) {
         self.resume(fx);
+        self.sync_hooks(fx);
         self.sync_waiting();
         fx.timeline.extend(self.convo.book.flush());
         self.convo.forget_settled();
         fx.pictures.append(&mut self.convo.kept);
+        fx.unread.append(&mut self.unread);
         fx.gone.append(&mut self.gone);
         fx.ended.append(&mut self.ended);
         self.settle(fx);
@@ -923,6 +926,7 @@ impl ClaudeSession {
             queued_switch: None,
             mcp: self.mcp.shown(),
             notify: None,
+            takes_messages: false,
         }
     }
 
@@ -967,6 +971,7 @@ impl ClaudeSession {
     fn shut(&mut self, at: Timestamp, fx: &mut Effects) {
         self.drop_prompts(at, fx);
         self.drop_ours(fx);
+        self.no_hooks();
         for (_, task) in std::mem::take(&mut self.tasks) {
             self.drop_progress(&task);
         }

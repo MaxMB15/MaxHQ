@@ -73,6 +73,7 @@ mod compact;
 mod container_reach;
 mod conversations;
 mod deletes;
+mod direct;
 mod dispatcher;
 mod dispatcher_chats;
 mod dispatcher_files;
@@ -905,6 +906,7 @@ impl Harness {
             queued_switch: None,
             mcp: None,
             notify: None,
+            takes_messages: false,
         }
     }
 
@@ -1079,6 +1081,7 @@ impl Harness {
             queued_switch: None,
             mcp: None,
             notify: None,
+            takes_messages: false,
         };
         self.hub.apply([Change::Upsert {
             value: Entity::Agent(agent),

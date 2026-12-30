@@ -30,7 +30,7 @@ use maxhq_protocol::message::{ActionOutcome, SendMode};
 use maxhq_protocol::model::{Activity, DeviceSettings, PauseReason, PermissionMode, Vendor};
 use maxhq_protocol::state::{Change, Entity};
 use maxhq_protocol::time::Timestamp;
-use maxhq_protocol::timeline::{Delivery, ItemBody, ItemStatus, TimelineEvent, TimelineItem};
+use maxhq_protocol::timeline::{ItemBody, ItemId, ItemStatus, TimelineEvent, TimelineItem};
 use tokio::sync::mpsc;
 use tracing::warn;
 use uuid::Uuid;
@@ -48,7 +48,7 @@ use super::places::{fit_launch, kind_of, source};
 use super::reads::{read_history, ReadKind, Reader, Source};
 use super::recovery::{continue_message, cut_off, Next, HANDSHAKE_LIMIT, MAX_CRASHES};
 use super::vendors::{one_process_per_agent, speaks_acp};
-use super::{refused, Input, Manager};
+use super::{is_queued, refused, Input, Manager};
 use crate::db::HolderRow;
 use crate::drive::claude::own_mcp;
 use crate::drive::{
@@ -445,6 +445,10 @@ impl Manager {
                 // its agents' flags no longer apply.
                 for lead in self.leads_of(session) {
                     self.drop_flag(lead);
+                    // Codex's go with the rest of its queue, below.
+                    if record.vendor != Vendor::Codex {
+                        self.send_handed(lead);
+                    }
                 }
                 // A new driver knows none of the threads its app-server
                 // runs, so each one is adopted again.
@@ -854,6 +858,8 @@ impl Manager {
         let mut fx = Effects::default();
         if let Some(hold) = self.holds.get_mut(&session) {
             hold.driver.exited(&exit, &mut fx);
+            // Nothing the effects bring about is for this CLI any more.
+            hold.exit = Some(exit);
         }
         if released.is_some() {
             super::idle::quiet_exit(&mut fx);
@@ -1618,6 +1624,17 @@ impl Manager {
     /// sent any. A container's agent gets only the ones whose files could
     /// be in its container.
     fn requeue(&mut self, lead: AgentId) -> bool {
+        self.send_queued(lead, SendMode::Queue, |_| true)
+    }
+
+    /// Sends the messages queued on an agent that `which` picks, which only
+    /// MaxHQ has, the way `mode` says.
+    pub(super) fn send_queued(
+        &mut self,
+        lead: AgentId,
+        mode: SendMode,
+        which: impl Fn(&ItemId) -> bool,
+    ) -> bool {
         let guest = self
             .held
             .get(&lead)
@@ -1628,14 +1645,8 @@ impl Manager {
         let queued: Vec<TimelineItem> = timeline
             .kept()
             .filter(|item| {
-                item.status == ItemStatus::Pending
-                    && matches!(
-                        item.body,
-                        ItemBody::UserMessage {
-                            delivery: Delivery::Queued,
-                            ..
-                        }
-                    )
+                is_queued(item)
+                    && which(&item.id)
                     && !self.memory.waits(lead, &item.id)
                     && !self.cli_keeps(lead, &item.id)
             })
@@ -1693,7 +1704,7 @@ impl Manager {
                     text,
                     refs,
                     attachments,
-                    mode: SendMode::Queue,
+                    mode,
                 },
             ));
             sent = true;

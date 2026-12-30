@@ -190,6 +190,7 @@ pub fn report(
         queued_switch: None,
         mcp: None,
         notify: None,
+        takes_messages: false,
     };
     Some(Report {
         project,
