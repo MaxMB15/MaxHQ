@@ -3466,7 +3466,7 @@ dependencies = [
 
 [[package]]
 name = "maxd"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "base64 0.23.1",
  "core-foundation 0.10.1",
@@ -3523,7 +3523,7 @@ dependencies = [
 
 [[package]]
 name = "maxhq-app"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "base64 0.23.1",
  "directories",
@@ -3558,7 +3558,7 @@ dependencies = [
 
 [[package]]
 name = "maxhq-client"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -3594,7 +3594,7 @@ dependencies = [
 
 [[package]]
 name = "maxhq-core"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "base64 0.23.1",
  "directories",
@@ -3627,7 +3627,7 @@ dependencies = [
 
 [[package]]
 name = "maxhq-desktop"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "arboard",
  "block2",
@@ -3679,7 +3679,7 @@ dependencies = [
 
 [[package]]
 name = "maxhq-fake-agent"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -3688,7 +3688,7 @@ dependencies = [
 
 [[package]]
 name = "maxhq-fetch"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "reqwest",
  "ring",
@@ -3698,7 +3698,7 @@ dependencies = [
 
 [[package]]
 name = "maxhq-hold"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "base64 0.23.1",
  "futures",
@@ -3720,7 +3720,7 @@ dependencies = [
 
 [[package]]
 name = "maxhq-mobile"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "base64 0.23.1",
  "curve25519-dalek",
@@ -3743,7 +3743,7 @@ dependencies = [
 
 [[package]]
 name = "maxhq-os"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "core-foundation 0.10.1",
  "dbus",
@@ -3758,7 +3758,7 @@ dependencies = [
 
 [[package]]
 name = "maxhq-protocol"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "criterion",
  "maxhq-workflow",
@@ -3775,7 +3775,7 @@ dependencies = [
 
 [[package]]
 name = "maxhq-speech"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "cpal",
  "flate2",
@@ -3797,7 +3797,7 @@ dependencies = [
 
 [[package]]
 name = "maxhq-system-model"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "libc",
  "objc2-foundation",
@@ -3809,14 +3809,14 @@ dependencies = [
 
 [[package]]
 name = "maxhq-term"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "alacritty_terminal",
 ]
 
 [[package]]
 name = "maxhq-transfer"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "maxhq-os",
  "maxhq-protocol",
@@ -3830,7 +3830,7 @@ dependencies = [
 
 [[package]]
 name = "maxhq-vm"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "block2",
  "dispatch2",
@@ -3845,14 +3845,14 @@ dependencies = [
 
 [[package]]
 name = "maxhq-wire"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "tokio",
 ]
 
 [[package]]
 name = "maxhq-workflow"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "globset",
  "jiff 0.2.38",
