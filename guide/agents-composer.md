@@ -185,7 +185,7 @@ To restart the CLI alone once the turn ends, right-click the agent, or open **Me
 Type a trigger in the composer to pick something, and it goes in as a pill the agent can read.
 
 - `@` picks files, folders, agents and notes.
-- `#` picks pull requests and issues. Pasting a GitHub link to one, such as a pull request on owner/repo, turns it into a pill too. In a GitLab project `#` picks merge requests and issues, a pasted link to one on a GitLab a device is signed in to becomes a pill, and so does a project's path with a number typed after it, such as group/sub/app#12.
+- `#` picks pull requests and issues. Pasting a GitHub link to one with formatting, `⌃⇧V`, turns it into a pill too, such as a pull request on owner/repo. `⌘V` leaves it as text. In a GitLab project `#` picks merge requests and issues, a link to one on a GitLab a device is signed in to becomes a pill the same way, and so does a project's path with a number typed after it, such as group/sub/app#12.
 - `$` picks skills.
 - `/` as the first word lists the agent's commands. See the next section.
 
@@ -552,14 +552,14 @@ Scroll up and a **Jump to latest** pill shows at the bottom. It reads "3 new ite
 
 <!-- id: agents-composer/copy -->
 
-Select part of an agent's reply and copy it with ⌘C. It goes on the clipboard twice: as Markdown, for a composer, a terminal or an editor, and as plain HTML, for a document, a chat or a mail.
+Select part of an agent's reply and copy it with ⌘C. You get its Markdown as the agent wrote it, as plain text only.
 
 - Headings, lists, links, tables and code blocks keep their Markdown. Math comes back as `$...$`, and a Mermaid diagram as its source.
 - A selection inside one code block copies just the code. A formula or a diagram copies whole, even from part of it.
-- A selection that runs past one reply, or one in a message you wrote, copies the way a browser would.
-- To copy a whole reply, point at it and click the copy button under it, **Copy the reply as Markdown**. It puts the HTML on the clipboard too.
+- A selection that runs over several messages copies each one's Markdown, and a line for each step between them.
+- To copy a whole reply, point at it and click the copy button under it, **Copy the reply as Markdown**.
 - **Copy as Markdown** in the agent's **More** menu copies the whole conversation, and **Export as Markdown…** saves it in a file.
-- **Copy as raw text**, `⌃⇧C`, copies the Markdown alone. The **Keyboard** card in Settings can swap it with ⌘C. See [Settings](settings.md).
+- **Copy with formatting**, `⌃⇧C`, puts plain HTML on the clipboard too, for a document, a chat or a mail. The **Keyboard** card in Settings can swap it with ⌘C, and the copy button then adds the HTML as well. See [Settings](settings.md).
 
 ## Open a file an agent names
 

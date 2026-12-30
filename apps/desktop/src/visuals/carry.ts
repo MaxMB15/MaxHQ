@@ -14,6 +14,7 @@ import { MessageSquarePlus, MessagesSquare } from "lucide-react";
 import type { Services } from "@/app/services";
 import { otherAgents } from "@/agent-view/quotes";
 import { writeDraftClipboard } from "@/composer/pill-keys";
+import { usualForms } from "@/raw-clipboard/prefs";
 import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
 import { paneAgent } from "@/layout/pane-id";
 import { panesOf } from "@/layout/panes";
@@ -90,9 +91,16 @@ export const chatActions = (
 	];
 };
 
-/** Writes the visual's three types to a clipboard or a drag. */
-export const writeVisual = (data: Pick<DataTransfer, "setData">, visual: VisualTransfer): void => {
-	writeDraftClipboard(data, toVisualFence(visual), encodeFragment(visualFragment(visual)));
+/**
+ * Writes the visual's three types to a clipboard or a drag. A `raw` one
+ * leaves out the HTML, which another app would take over the plain text.
+ */
+export const writeVisual = (
+	data: Pick<DataTransfer, "setData">,
+	visual: VisualTransfer,
+	raw = false
+): void => {
+	writeDraftClipboard(data, toVisualFence(visual), encodeFragment(visualFragment(visual)), raw);
 	data.setData(VISUAL_MIME, writeVisualTransfer(visual));
 };
 
@@ -106,7 +114,9 @@ export const copyVisual = async (visual: VisualTransfer): Promise<void> => {
 	const onCopy = (event: ClipboardEvent) => {
 		if (!event.clipboardData) return;
 		event.preventDefault();
-		writeVisual(event.clipboardData, visual);
+		// A reply with text selected in it would add its own on the way up.
+		event.stopPropagation();
+		writeVisual(event.clipboardData, visual, usualForms().copy === "raw");
 		wrote = true;
 	};
 	document.addEventListener("copy", onCopy, { once: true, capture: true });

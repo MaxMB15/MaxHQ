@@ -8,8 +8,11 @@
 // selection's text otherwise. A terminal keeps its keys and menus.
 
 import { inTerminal } from "@/agent-view/find/registry";
+import { DRAFT_CLIPBOARD_MIME } from "@maxhq/shared/pills/clipboard";
+import { VISUAL_MIME } from "@maxhq/shared/visuals/transfer";
+import { pickedText } from "@/agent-view/selection";
 
-import { markdownAround, rawMarkdown } from "./markdown";
+import { markdownAround, markdownIn, rawMarkdown } from "./markdown";
 
 /** Where raw copy, cut and paste go. */
 export type RawTarget = {
@@ -21,7 +24,19 @@ export type RawTarget = {
 	readonly remove: () => void;
 	/** Types `text` in place of the selection, exactly as it is. Only where editable. */
 	readonly insert: (text: string) => void;
+	/**
+	 * What a usual copy as raw text puts beside the text: the selection's
+	 * pills in MaxHQ's own clipboard type, which no other app reads. Null
+	 * with none.
+	 */
+	readonly carried?: () => Readonly<Record<string, string>> | null;
+	/** Whether a usual paste as raw text is still the box's own, as for a pill copied in MaxHQ. */
+	readonly takes?: (data: DataTransfer) => boolean;
 };
+
+/** Whether a clipboard holds a pill or a visual copied in MaxHQ, in a type only MaxHQ writes. */
+export const holdsOwn = (data: DataTransfer): boolean =>
+	data.types.includes(DRAFT_CLIPBOARD_MIME) || data.types.includes(VISUAL_MIME);
 
 const boxes = new WeakMap<Element, RawTarget>();
 
@@ -84,9 +99,21 @@ export const fieldTarget = (field: HTMLInputElement | HTMLTextAreaElement): RawT
 	insert: (text) => typeInto(field, text),
 });
 
+/**
+ * What a range picks with its Markdown as written, or null when it reaches
+ * none. One that runs across messages, or past the end of one, has each
+ * message's own Markdown, and the words of the rows between as they show.
+ */
 const mappedMarkdown = (range: Range): string | null => {
-	const markdown = markdownAround(range.commonAncestorContainer);
-	return markdown ? rawMarkdown(markdown.root, markdown.source, range) : null;
+	const around = markdownAround(range.commonAncestorContainer);
+	if (around) return rawMarkdown(around.root, around.source, range);
+	let found = false;
+	const text = pickedText(range, (element) => {
+		const markdown = markdownIn(element, range);
+		found ||= markdown !== null;
+		return markdown;
+	});
+	return found ? text : null;
 };
 
 /**

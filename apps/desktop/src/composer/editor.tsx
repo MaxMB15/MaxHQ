@@ -14,6 +14,7 @@
 // as placing.ts and pill-drag.ts tell.
 
 import type { HistoryCaret, HistoryDirection } from "@maxhq/shared/composer/history";
+import { DRAFT_CLIPBOARD_MIME } from "@maxhq/shared/pills/clipboard";
 import type { QuoteRef, Segment } from "@maxhq/shared/pills/draft";
 import type { Suggestion } from "@maxhq/shared/suggest/fit";
 import type { VisualTransfer } from "@maxhq/shared/visuals/transfer";
@@ -42,6 +43,7 @@ import {
 	segmentsOf,
 	segmentsOfFragment,
 } from "./doc";
+import { AsWritten, showAsWritten } from "./as-written";
 import { CodeColors } from "./code-colors";
 import { CommandHint, setCommandHint } from "./command-hint";
 import { ghostKeyOf, ghostTakes, setGhost, SuggestedReply, takeGhost } from "./ghost";
@@ -57,7 +59,8 @@ import { deletePill, type Direction, stepOverPill, writeDraftClipboard } from ".
 import { CaretPlaced, dropPosition, pillWithSpace, placeSegments } from "./placing";
 import { dropQuote, dropVisual } from "./quote-drop";
 import { heldFileKeys } from "./retained";
-import { registerRawTarget } from "@/raw-clipboard/targets";
+import { pastesAsFile } from "./paste";
+import { holdsOwn, registerRawTarget } from "@/raw-clipboard/targets";
 import { LiveWords } from "@/speech/live-words";
 import { Spelling } from "./spelling";
 import { useEditorTyping, useSpellingSwitch } from "./typing-prefs";
@@ -205,14 +208,19 @@ const place = (
 		closeHistory(placeSegments(view.state.tr, from, to, segments, always)).scrollIntoView()
 	);
 
-/** Types text at the selection, with each line break starting a new paragraph. */
-const insertText = (view: EditorView, text: string) => {
+/**
+ * Types text at the selection, with each line break starting a new paragraph.
+ * Raw text shows its Markdown as it's written, see as-written.ts.
+ */
+const insertText = (view: EditorView, text: string, raw = false) => {
 	const slice = new Slice(
 		Fragment.from(paragraphsFor(view.state.schema, [{ type: "text", text }])),
 		1,
 		1
 	);
-	view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView());
+	const { from } = view.state.selection;
+	const tr = view.state.tr.replaceSelection(slice).scrollIntoView();
+	view.dispatch(raw ? showAsWritten(tr, from, text) : tr);
 };
 
 const hasFiles = (data: DataTransfer | null): data is DataTransfer =>
@@ -296,6 +304,7 @@ export const PromptEditor = (props: PromptEditorProps) => {
 		GitPills.configure({ store: gitPills }),
 		PastedLinks,
 		composerLook(),
+		AsWritten,
 		CodeColors,
 		LiveWords,
 		...(nativeSpelling ? [Spelling.configure({ native, on: typing.mode === "native" })] : []),
@@ -496,7 +505,7 @@ export const PromptEditor = (props: PromptEditorProps) => {
 
 	// Copy, cut and paste as raw text, see raw-clipboard: a copy is the
 	// lines as typed with each pill as its words, and a paste types the
-	// text as it is, with no pills, files or links made of it.
+	// text as it is, with no pills or links made of it.
 	useEffect(() => {
 		if (editor.isDestroyed) return;
 		const { view } = editor;
@@ -513,9 +522,20 @@ export const PromptEditor = (props: PromptEditorProps) => {
 			editable: () => view.editable,
 			remove: () => view.dispatch(view.state.tr.deleteSelection().scrollIntoView()),
 			insert: (text) => {
-				insertText(view, text);
+				insertText(view, text, true);
 				view.focus();
 			},
+			carried: () => {
+				const { from, to, empty } = view.state.selection;
+				if (empty) return null;
+				const segments = segmentsOfFragment(view.state.doc.slice(from, to).content);
+				if (!segments.some((segment) => segment.type === "pill")) return null;
+				const { fragment, extra } = latest.current.onCopy(segments);
+				return { ...(fragment !== null && { [DRAFT_CLIPBOARD_MIME]: fragment }), ...extra };
+			},
+			// A pill or a visual copied in MaxHQ stays one, and long text still
+			// goes in as a file, which holds it as it is.
+			takes: (data) => holdsOwn(data) || pastesAsFile(data.getData("text/plain")),
 		});
 	}, [editor]);
 

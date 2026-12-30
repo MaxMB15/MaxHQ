@@ -59,16 +59,16 @@ describe("the shortcut list", () => {
 		expect(rowOf("Stop the agent's turn")).toMatchObject({ keys: ["⌘."], group: "Composer" });
 	});
 
-	it("says what the raw text keys do once the usual copy and paste are raw text", () => {
+	it("says what the other copy and paste keys do, the opposite of the usual ones", () => {
 		onMac();
 		const named = (forms?: UsualForms) =>
 			shortcutRows("queue", DEFAULT_RAW_KEYS, forms)
 				.filter((row) => / (as raw text|with formatting)$/.test(row.what))
 				.map((row) => [row.keys.join(), row.what]);
 		expect(named()).toEqual([
-			["⌃⇧C", "Copy as raw text"],
-			["⌃⇧X", "Cut as raw text"],
-			["⌃⇧V", "Paste as raw text"],
+			["⌃⇧C", "Copy with formatting"],
+			["⌃⇧X", "Cut with formatting"],
+			["⌃⇧V", "Paste with formatting"],
 		]);
 		expect(named({ copy: "raw", paste: "formatted" })).toEqual([
 			["⌃⇧C", "Copy with formatting"],

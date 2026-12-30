@@ -213,6 +213,9 @@ dbus = "0.9.12"
 # Unpacks the speech engine's archive. Already in the build through the
 # updater.
 tar = { version = "0.4.46", default-features = false }
+# A folder for an update of the Mac app while it unpacks. Already in the
+# build through the updater.
+tempfile = "3.27"
 # Loads the speech engine, which you download when you turn speech to text
 # on. Already in the build through GTK.
 libloading = "0.7.4"

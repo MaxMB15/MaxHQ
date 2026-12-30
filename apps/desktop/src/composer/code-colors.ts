@@ -25,6 +25,7 @@ import {
 	MAX_HIGHLIGHT,
 } from "@/agent-view/highlight";
 
+import { isAsWritten } from "./as-written";
 import { fenceCodes } from "./look";
 
 /** Where colors come from, which tests replace. */
@@ -62,7 +63,7 @@ const fencesOf = (state: EditorState): Code[] => {
 	for (const fence of fenceCodes(state)) {
 		const lang = languageOf(fence.lang);
 		const { from, to, text } = fence;
-		if (!lang || text.length > MAX_HIGHLIGHT) continue;
+		if (!lang || text.length > MAX_HIGHLIGHT || isAsWritten(state, from)) continue;
 		found.push({ from, to, lang, text });
 	}
 	return found;

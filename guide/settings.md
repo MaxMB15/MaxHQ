@@ -49,19 +49,19 @@ The Appearance card, under General, sets the app's colors, the language of its i
 ## Keyboard: copy, cut and paste as raw text
 
 <!-- id: settings/keyboard -->
-<!-- covers: settings/keyboard shortcut/copy-as-raw-text shortcut/cut-as-raw-text shortcut/paste-as-raw-text -->
+<!-- covers: settings/keyboard shortcut/copy-with-formatting shortcut/cut-with-formatting shortcut/paste-with-formatting -->
 
-The Keyboard card, under General, sets what your usual `⌘C`, `⌘X` and `⌘V` do, and the keys that do the other. It's kept on this computer. Formatted means a copy keeps its formatting, pills and visuals, as in any app. Raw text means nothing changes on the way.
+The Keyboard card, under General, sets what your usual `⌘C`, `⌘X` and `⌘V` do, and the keys that do the other. It's kept on this computer. Raw text means nothing changes on the way: you copy what the agent wrote, `**bold**` and all, and another app gets plain text only. Formatted means a copy keeps its formatting, as in most apps.
 
-- Copy and cut, and Paste, each pick Formatted or Raw text for the usual keys. Both start on Formatted. Pick Raw text and that pair swaps: `⌘C` and `⌘X`, or `⌘V`, work as raw text, and the other key keeps formatting.
-- With Paste on Raw text, a screenshot or files you copied still paste as pictures and files. Text that brings a picture of itself along, such as cells from a spreadsheet, pastes as its text.
-- Copy as raw text, `⌃⇧C`: puts plain text on the clipboard and nothing else. In a reply, a note or a Markdown file, the blocks you select copy as they were written, and part of a block copies as its Markdown, with a link as `[text](url)` and a part of a code block as its code.
-- Cut as raw text, `⌃⇧X`: copies as raw text, then deletes the selection. It works only where you can type.
-- Paste as raw text, `⌃⇧V`: types the clipboard's plain text at the caret as it is. A link doesn't turn into a pill, long text doesn't become a file, and pictures and files on the clipboard are left out. A clipboard with no plain text pastes nothing.
-- After a swap those rows read Copy with formatting, Cut with formatting and Paste with formatting, and their keys do that.
+- Copy and cut, and Paste, each pick Raw text or Formatted for the usual keys. Both start on Raw text, and the other keys, `⌃⇧C`, `⌃⇧X` and `⌃⇧V`, keep formatting. Pick Formatted and that pair swaps. What you picked before stays.
+- Copying as raw text puts plain text on the clipboard and no formatted kind. In a reply, a note or a Markdown file, the blocks you select copy as they were written, and part of a block copies as its Markdown, with a link as `[text](url)` and a part of a code block as its code. A selection that runs over several messages has each one's Markdown, with a line for each tool step between them.
+- Pasting as raw text types the clipboard's plain text at the caret as it is. A link doesn't turn into a pill. Pasted Markdown shows as it's written, marks and all, in the composer until you send it and in a note until you open it again. Markdown you type yourself still draws as you go.
+- Pictures, files and pills paste either way: a screenshot or files you copied go in as pictures and files, a pill or a visual you copied in MaxHQ stays one, and text of 32 KB or more goes in as a file. Text that brings a picture of itself along, such as cells from a spreadsheet, pastes as its text.
+- Cutting copies, then deletes the selection. It works only where you can type.
+- The rows under the two are named for what their keys do now, such as Copy with formatting or Copy as raw text.
 - The keys hold Control on a Mac too, not Command, and Ctrl elsewhere. To change one, click its key, press the new keys, or Esc to keep the old one. A key that MaxHQ or the system already uses says what for. The key you set here takes it first.
-- Reset to default brings back `⌃⇧C`, `⌃⇧X` and `⌃⇧V` for raw text, and Formatted for the usual keys.
-- The right-click menu of a selection, the composer, a note and any text field has both ways. Cut, Copy and Paste do what the usual keys do, and so does the Edit menu on a Mac. The items under them do the other, with their keys. Paste as raw text stays there once the usual paste is Raw text, since it never takes a picture or files. A terminal keeps its own keys and menu.
+- Reset to default brings back Raw text for the usual keys, and `⌃⇧C`, `⌃⇧X` and `⌃⇧V` with formatting.
+- The right-click menu of a selection, the composer, a note and any text field has both ways. Cut, Copy and Paste do what the usual keys do, and so does the Edit menu on a Mac. The items under them do the other, with their keys. Paste as raw text is there too while the usual paste is Raw text. It types the text alone and never takes a picture, a file or a pill. A terminal keeps its own keys and menu.
 
 ## Sidebar: Working shelf and snooze options
 
