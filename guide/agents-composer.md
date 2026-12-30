@@ -103,6 +103,8 @@ While the agent works, Enter does what **While an agent works, Enter** says in t
 
 With the caret at the start, the Up and Down arrows bring back earlier messages.
 
+A sub-agent takes no messages of its own: what you write in its pane goes to its lead, the agent at the top that runs it. The composer says so and names the lead. Your message shows in the lead's conversation, so click its name to follow it there. The phone does the same.
+
 Under **Typing** on the same page, **Check spelling** underlines misspelled words in the composer and in notes, and **Correct spelling automatically** lets macOS fix words as you type. It's only on macOS, and grayed out on Windows and Linux.
 
 With **Suggest replies** on, the composer shows a likely answer, dimmed, when an agent asks something. Tab takes all of it, the right arrow takes a word, and Escape hides it until the agent's next reply. Nothing is sent until you press Enter. It shows nothing when only you can know the answer. The first time it could help, a line in the composer offers to turn it on. It needs a Mac with macOS 26 and Apple Intelligence on.

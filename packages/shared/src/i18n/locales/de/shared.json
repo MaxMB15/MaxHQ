@@ -3325,5 +3325,8 @@
 	"The next large build or update may not fit.": "Der nächste große Build oder das nächste Update passt vielleicht nicht mehr.",
 	"Stays until there's room again": "Bleibt, bis wieder Platz ist",
 	"{{level}}, as the agent that started it can't hear it": "{{level}}, da der startende Agent ihn nicht hören kann",
-	"Quiet, but the agent that started it can't hear it, so its prompts come to you": "Stumm, aber der startende Agent kann ihn nicht hören, daher kommen seine Abfragen zu dir"
+	"Quiet, but the agent that started it can't hear it, so its prompts come to you": "Stumm, aber der startende Agent kann ihn nicht hören, daher kommen seine Abfragen zu dir",
+	"Message {{lead}}, which runs this sub-agent": "Nachricht an {{lead}}, der diesen Unteragenten steuert",
+	"Goes to its lead, {{lead}}.": "Geht an seinen Leitagenten, {{lead}}.",
+	"Sent to {{lead}}.": "Gesendet an {{lead}}."
 }

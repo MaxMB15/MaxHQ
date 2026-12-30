@@ -411,9 +411,14 @@ const RowView = ({
 					"@container",
 					// The ring sits inside, as the list's edges would clip it.
 					"text-left focus-visible:-outline-offset-2 data-drop-over:shadow-[inset_0_0_0_1px_var(--pill-quote-border)] data-drop-over:bg-accent",
-					// The selected row leaves room at its end for the menu's ⋯.
+					// Room at the row's end for the menu's ⋯ while it shows. The
+					// title gives it up, see its floor below.
+					"pr-[calc(8px+var(--more))]",
 					selected
-						? "bg-selected pr-7 shadow-[inset_0_0_0_1px_var(--selected-ring)]"
+						? "[--more:20px]"
+						: "[--more:0px] group-hover/agent-row:[--more:20px] group-data-open/agent-row:[--more:20px]",
+					selected
+						? "bg-selected shadow-[inset_0_0_0_1px_var(--selected-ring)]"
 						: picked
 							? "bg-accent"
 							: "group-hover/agent-row:bg-accent"
@@ -432,8 +437,10 @@ const RowView = ({
 				<ClockedActivityDot agent={agent} view={latest} every={ROW_CLOCK_MS} />
 				{/* The pull request, run and usage chips show whole or not at all: once the title
 				    would drop below 40% of the row, the last one wraps onto a second
-				    line this box hides, and the title takes its room. */}
-				<span className="flex h-6 min-w-[40%] flex-1 flex-wrap items-center gap-x-2 overflow-hidden">
+				    line this box hides, and the title takes its room. The floor drops
+				    as the ⋯ takes its 20px, by those less the 40% of them the row
+				    lost already, so a chip never goes as you reach for it. */}
+				<span className="flex h-6 min-w-[calc(40%-0.6*var(--more))] flex-1 flex-wrap items-center gap-x-2 overflow-hidden">
 					<span
 						title={title}
 						// Modified clicks are left to the selection.
@@ -443,7 +450,7 @@ const RowView = ({
 						}}
 						// The chips give way before the title drops below about 40% of the row.
 						className={cn(
-							"h-6 min-w-[40cqw] flex-1 truncate text-[12.5px] leading-6",
+							"h-6 min-w-[calc(40cqw-0.6*var(--more))] flex-1 truncate text-[12.5px] leading-6",
 							selected || woke || STRONG.has(look)
 								? "text-foreground-strong"
 								: "text-terminal",

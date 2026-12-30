@@ -9,11 +9,12 @@
 
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
-import { FolderOpen } from "lucide-react";
+import { EyeOff, FolderOpen, FolderPlus } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useViewAt } from "@/app/kept";
 import { type Services, useServices, useUi } from "@/app/services";
+import { IconButton } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { openSettings } from "@/settings/store";
 import type { Project } from "@maxhq/shared/bindings";
@@ -35,29 +36,29 @@ const SMALL =
 export const setOwn = (services: Services, project: Project, own: boolean) =>
 	setProjectOwn(noticesOf(services), project, own);
 
-/** A place's two buttons, in the header of its group. */
+/**
+ * A place's two buttons, in the header of its group. They're as wide as a
+ * project's + and ⋯, so the device names of both end at the same spot, which
+ * words would move in every language.
+ */
 export const PlaceActions = ({ project }: { project: Project }) => {
 	const { t } = useI18n();
 	const services = useServices();
 	const { name } = project;
 	return (
 		<>
-			<button
-				type="button"
-				aria-label={t("Add {{name}} to your projects", { name })}
+			<IconButton
+				icon={FolderPlus}
+				label={t("Add {{name}} to your projects", { name })}
 				onClick={() => void setOwn(services, project, true)}
-				className={SMALL}
-			>
-				{t("Add")}
-			</button>
-			<button
-				type="button"
-				aria-label={t("Ignore {{name}}", { name })}
+				className="hit size-5"
+			/>
+			<IconButton
+				icon={EyeOff}
+				label={t("Ignore {{name}}", { name })}
 				onClick={() => void setHidden(services, project, true)}
-				className={SMALL}
-			>
-				{t("Ignore")}
-			</button>
+				className="hit size-5"
+			/>
 		</>
 	);
 };

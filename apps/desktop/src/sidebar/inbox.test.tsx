@@ -495,6 +495,15 @@ describe("the row menu", () => {
 		// The ⋯ is the pointer's way in, out of the tab order.
 		expect(more()).toHaveAttribute("tabindex", "-1");
 		expect(more()).toHaveClass("opacity-0", "group-hover/agent-row:opacity-100");
+		// The row makes room for it on hover, so it never covers the time or the dot.
+		expect(more()).not.toHaveClass("bg-accent");
+		expect(target).toHaveClass(
+			"pr-[calc(8px+var(--more))]",
+			"[--more:0px]",
+			"group-hover/agent-row:[--more:20px]",
+			"group-data-open/agent-row:[--more:20px]"
+		);
+		expect(target.parentElement).not.toHaveAttribute("data-open");
 
 		target.focus();
 		fireEvent.keyDown(target, { key: "F10", shiftKey: true });
@@ -506,13 +515,16 @@ describe("the row menu", () => {
 
 		fireEvent.click(more());
 		expect(await screen.findByRole("menu")).toBeInTheDocument();
+		// And while its menu is open, wherever the pointer is.
+		expect(target.parentElement).toHaveAttribute("data-open");
 		fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
 		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+		expect(target.parentElement).not.toHaveAttribute("data-open");
 
 		// The selected row keeps its ⋯ showing, with room for it.
 		act(() => ui.getState().selectAgent("agent-bindings", false));
 		const selected = await row(/Bindings check/);
-		expect(selected).toHaveClass("pr-7");
+		expect(selected).toHaveClass("[--more:20px]");
 		expect(selected.parentElement!.querySelector('[title="More"]')).toHaveClass("opacity-100");
 	});
 });

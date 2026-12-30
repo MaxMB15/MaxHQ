@@ -68,6 +68,26 @@ describe("other places", () => {
 		await waitFor(() => expect(region("recipes")).toBeNull());
 	});
 
+	it("keep the device names in line with your projects'", async () => {
+		renderApp();
+		fireEvent.click(await row());
+		const header = (name: string) =>
+			within(region(name)!).getByRole("button", { name: new RegExp(`^${name}`) });
+		// A project and a place each have two buttons of 20 px beside the name...
+		for (const [name, labels] of [
+			["MaxHQ", ["New agent in MaxHQ", "More for MaxHQ"]],
+			["recipes", ["Add recipes to your projects", "Ignore recipes"]],
+		] as const) {
+			expect(header(name)).not.toHaveClass("pr-12");
+			for (const label of labels)
+				expect(within(region(name)!).getByRole("button", { name: label })).toHaveClass(
+					"size-5"
+				);
+		}
+		// ...and a group without a project keeps that room.
+		expect(header("Temporary folders")).toHaveClass("pr-12");
+	});
+
 	it("say once what they are", async () => {
 		renderApp();
 		await row();

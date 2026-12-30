@@ -3455,5 +3455,8 @@
 	"{{behind}}, {{count, number}} by hand_many": "{{behind}}, {{count, number}} a mano",
 	"{{count, number}} other copies agents don't use_many": "{{count, number}} copias más que los agentes no usan",
 	"{{level}}, as the agent that started it can't hear it": "{{level}}, porque el agente que lo inició no puede oírlo",
-	"Quiet, but the agent that started it can't hear it, so its prompts come to you": "En silencio, pero el agente que lo inició no puede oírlo, así que sus solicitudes te llegan a ti"
+	"Quiet, but the agent that started it can't hear it, so its prompts come to you": "En silencio, pero el agente que lo inició no puede oírlo, así que sus solicitudes te llegan a ti",
+	"Message {{lead}}, which runs this sub-agent": "Mensaje a {{lead}}, que dirige este subagente",
+	"Goes to its lead, {{lead}}.": "Va a su agente principal, {{lead}}.",
+	"Sent to {{lead}}.": "Enviado a {{lead}}."
 }

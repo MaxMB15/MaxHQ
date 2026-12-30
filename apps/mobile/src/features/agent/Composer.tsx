@@ -48,6 +48,7 @@ import {
 	useCompactOffer,
 } from "@maxhq/shared/composer/compact-offer";
 import { imageNote } from "@maxhq/shared/composer/images";
+import { useLeadLine } from "@maxhq/shared/composer/lead-line";
 import { type Rewound, takenBack, untouched } from "@maxhq/shared/composer/rewound";
 import {
 	attempt,
@@ -378,6 +379,9 @@ export const Composer = ({
 		return failure === null;
 	};
 
+	/** What says that a sub-agent's messages go to its lead, which takes them. */
+	const { line: leadLine, onSent } = useLeadLine(services.view, agent);
+
 	const compaction = useCompactOffer(services.view, agent, timeline);
 	const [compacting, setCompacting] = useState(false);
 	/** Compacts the conversation, and leaves your draft in the box for after it. */
@@ -483,6 +487,7 @@ export const Composer = ({
 				mode
 			);
 			if (sent) {
+				onSent();
 				setDraft(EMPTY_DRAFT);
 				field.shutAt([]);
 			}
@@ -605,6 +610,25 @@ export const Composer = ({
 			) : null}
 			{field.menu}
 			<View style={styles.box}>
+				{leadLine ? (
+					<Text
+						accessibilityLiveRegion="polite"
+						numberOfLines={1}
+						style={styles.offerText}
+					>
+						{leadLine.before}
+						<Text
+							accessibilityRole="link"
+							style={styles.lead}
+							onPress={() =>
+								navigation.navigate("Agent", { agent: leadLine.lead.id })
+							}
+						>
+							{leadLine.lead.title}
+						</Text>
+						{leadLine.after}
+					</Text>
+				) : null}
 				{compaction.tokens !== null ? (
 					<View style={styles.offer}>
 						<Text accessibilityLiveRegion="polite" style={styles.offerText}>
@@ -657,7 +681,12 @@ export const Composer = ({
 					onSelectionChange={field.input.onSelectionChange}
 					editable={!busy}
 					multiline
-					placeholder={placeholderFor(activity, agent.title, device)}
+					placeholder={placeholderFor(
+						activity,
+						agent.title,
+						device,
+						leadLine?.lead.title ?? null
+					)}
 					placeholderTextColor={color.subtleForeground}
 					accessibilityLabel={t("Message")}
 				>
@@ -732,6 +761,7 @@ const styles = StyleSheet.create({
 		borderBottomColor: color.border,
 	},
 	offerText: { color: color.mutedForeground, fontSize: size.meta, lineHeight: 17 },
+	lead: { color: color.primary },
 	offerAnswers: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
 	input: {
 		minHeight: 36,
