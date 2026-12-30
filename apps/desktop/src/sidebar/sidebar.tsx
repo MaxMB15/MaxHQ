@@ -187,7 +187,9 @@ export const Sidebar = () => {
 				) : null}
 			</div>
 			{mode === "projects" ? <FilterField /> : null}
-			<ScrollArea className="flex-1" viewportClassName="flex flex-col gap-0.5">
+			{/* It reaches over the column's own padding, where its scrollbar then
+			    runs, clear of the rows' dots and buttons. */}
+			<ScrollArea className="-mr-1.5 flex-1" viewportClassName="flex flex-col gap-0.5 pr-1.5">
 				{mode === "projects" ? <ProjectList /> : <DeviceList />}
 			</ScrollArea>
 			{mode === "projects" ? (

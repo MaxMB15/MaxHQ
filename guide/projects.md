@@ -80,7 +80,7 @@ The switch at the top of the sidebar reads Projects and Devices. Projects lists 
 - ⋯ (More), or a right-click on the project, opens its menu: New agent, Pull requests (Merge requests on GitLab), New note, Copy to another device…, Hide project, Move to Other places and Project settings…. Pull requests shows while a device can read the project's, and New note while a device can take one.
 - Hide project takes the project out of the sidebar. It still shows while one of its agents works, needs you, has news or hit an error.
 - To bring a hidden project back, open Hidden projects under the groups and click Show project.
-- Other places, under the groups, holds the other folders agents ran in, such as a script's or a repository you opened once in a terminal. Open it to see them with their agents. Add makes one a project of yours, and Ignore hides it, even while an agent there works. Temporary folders are one entry.
+- Other places, under the groups, holds the other folders agents ran in, such as a script's or a repository you opened once in a terminal. Open it to see them with their agents. Add, the folder with a plus, makes one a project of yours, and Ignore, the crossed-out eye, hides it, even while an agent there works. Temporary folders are one entry.
 - An agent in Other places that waits on you still shows under Needs you and counts on the app's badge. One that only finished doesn't.
 - Move to Other places takes a project out of yours again. Starting an agent in it brings it back.
 

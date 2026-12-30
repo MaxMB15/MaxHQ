@@ -132,6 +132,7 @@ import {
 	useCompactOffer,
 } from "@maxhq/shared/composer/compact-offer";
 import { EXCERPT_BUDGET } from "@maxhq/shared/composer/copies";
+import { useLeadLine } from "@maxhq/shared/composer/lead-line";
 import { isOver, timelineFileOf } from "./file-drop";
 import { agentGitFinder, GitPillPreview, useGitHover } from "./git-pills";
 import { ImageNote } from "./image-note";
@@ -150,6 +151,7 @@ import { usePaneFiles } from "./pane-files";
 import { OfferButton, OfferLine } from "./offer-line";
 import { EffortPicker } from "./effort-picker";
 import { type Attached, AttachButton, FooterRow, SendButtons, type Sends } from "./footer";
+import { LeadLine } from "./lead-line";
 import { localMenu } from "./local-menu";
 import { LocalSpeed } from "./local-speed";
 import { ModelPicker, PermissionPicker } from "./pickers";
@@ -456,6 +458,10 @@ const ComposerBody = ({
 		onError: setError,
 		onLink: (text) => pasteLink(text),
 	});
+
+	/** What says that a sub-agent's messages go to its lead, which takes them. */
+	const { line: leadLine, onSent } = useLeadLine(services.view, agent);
+	const recipient = leadLine?.lead.title ?? agent.title;
 
 	const waiting = useMemo(() => waitingMessages(queued, hidden), [queued, hidden]);
 	/** The agent's own project, whose notes it reads itself rather than as copies. */
@@ -900,6 +906,7 @@ const ComposerBody = ({
 				}
 				return;
 			}
+			onSent();
 			if (editor.current.text() === text) {
 				editor.current.reset();
 				return;
@@ -1387,6 +1394,15 @@ const ComposerBody = ({
 							onGo={() => askForRequest(agent.id, actions[0]?.id ?? null)}
 						/>
 					) : null}
+					{/* Not for a shell command, which is no message. */}
+					{leadLine && shell.mode === "message" ? (
+						<LeadLine
+							lead={leadLine.lead.id}
+							title={leadLine.lead.title}
+							before={leadLine.before}
+							after={leadLine.after}
+						/>
+					) : null}
 					{compaction.tokens !== null ? (
 						<OfferLine text={compactOfferText(compaction.tokens)}>
 							<OfferButton
@@ -1408,8 +1424,13 @@ const ComposerBody = ({
 						ref={editor}
 						native={native}
 						gitPills={gitPills}
-						label={translate("Message {{title}}", { title: agent.title })}
-						placeholder={placeholderFor(activity, agent.title, where)}
+						label={translate("Message {{title}}", { title: recipient })}
+						placeholder={placeholderFor(
+							activity,
+							agent.title,
+							where,
+							leadLine?.lead.title ?? null
+						)}
 						menuAttributes={pillMenu.attributes}
 						commandHint={hint === null ? null : { text: draft.text, hint }}
 						suggestion={hint === null ? suggestion.shown : null}
@@ -1572,7 +1593,7 @@ const ComposerBody = ({
 							over={{ agents: agentOver, note: noteOver, quote: quoteOver }}
 							hasContent={hasContent}
 							noteBlocked={notesBlocked}
-							to={`${translate("For ")}${agent.title} ${translate(" on ")}${where}`}
+							to={`${translate("For ")}${recipient} ${translate(" on ")}${where}`}
 						/>
 					)}
 				</div>

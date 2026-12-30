@@ -113,8 +113,18 @@ export const BUSY_SEND_WORDS: Record<BusySend, BusySendWords> = {
 	},
 };
 
-/** What the empty composer says. */
-export const placeholderFor = (activity: Activity, agentTitle: string, device: string): string => {
+/**
+ * What the empty composer says. `lead` is the title of the agent a
+ * sub-agent's messages go to, which it names whatever the sub-agent does,
+ * or null for an agent that takes its own.
+ */
+export const placeholderFor = (
+	activity: Activity,
+	agentTitle: string,
+	device: string,
+	lead: string | null
+): string => {
+	if (lead !== null) return t("Message {{lead}}, which runs this sub-agent", { lead });
 	switch (activity.state) {
 		case "needs_input":
 			return t("Queue a message for after this turn");

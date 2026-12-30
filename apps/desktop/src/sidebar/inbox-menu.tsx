@@ -300,9 +300,9 @@ export const opensMenu = (e: { key: string; shiftKey: boolean }): boolean =>
 
 /**
  * Gives a row its menu. `children` is the row, which a right-click, Shift+F10
- * or a ⋯ button opens the menu from. The ⋯ shows on hover and on the
- * `selected` row, which leaves room for it. `onRename` turns the title into
- * a field.
+ * or a ⋯ button opens the menu from. The ⋯ shows on hover, while its menu is
+ * open and on the `selected` row. The row leaves room for it then, by this
+ * wrapper's hover and `data-open`. `onRename` turns the title into a field.
  */
 export const RowMenu = ({
 	agent,
@@ -328,6 +328,7 @@ export const RowMenu = ({
 	return (
 		<div
 			ref={wrapper}
+			data-open={open || undefined}
 			className="group/agent-row relative shrink-0"
 			onKeyDown={(e) => {
 				if (!opensMenu(e) || e.target !== wrapper.current?.firstElementChild) return;
@@ -346,8 +347,7 @@ export const RowMenu = ({
 					title={t("More")}
 					className={cn(
 						"hit absolute top-1/2 right-1 grid size-5 -translate-y-1/2 place-items-center rounded-[5px] text-muted-foreground opacity-0 outline-none group-hover/agent-row:opacity-100 hover:bg-border hover:text-foreground data-popup-open:bg-border data-popup-open:text-foreground data-popup-open:opacity-100",
-						// On hover it covers the row's end.
-						selected ? "opacity-100" : "bg-accent"
+						selected && "opacity-100"
 					)}
 				>
 					<Ellipsis aria-hidden size={13} strokeWidth={2.2} />

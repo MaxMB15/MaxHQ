@@ -124,7 +124,11 @@ const GroupView = ({
 				type="button"
 				aria-expanded={open}
 				onClick={toggle}
-				className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 text-left text-xs font-semibold text-muted-foreground hover:text-secondary-foreground"
+				className={cn(
+					"flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 text-left text-xs font-semibold text-muted-foreground hover:text-secondary-foreground",
+					// The room of a project's two buttons, so the device names line up.
+					!project && "pr-12"
+				)}
 			>
 				<Chevron closed={!open} />
 				<span className="min-w-0 flex-1 truncate text-terminal">{group.name}</span>
