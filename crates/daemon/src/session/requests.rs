@@ -32,6 +32,7 @@ use maxhq_protocol::switching::SwitchChange;
 use maxhq_protocol::timeline::{
     AttachmentRef, Delivery, ItemBody, ItemId, ItemStatus, TimelineEvent, TimelineUpdate,
 };
+use maxhq_protocol::OLDEST_PROTOCOL_VERSION;
 use uuid::Uuid;
 
 use super::held::{
@@ -496,11 +497,14 @@ impl Manager {
         // A message a person sent seals its agent's session cards once it
         // goes; one from an agent's tools doesn't. Only a person's own
         // message or start gives an agent control with a pill, too.
-        let person = self
-            .clients
-            .get(&conn)
-            .filter(|viewer| viewer.person)
-            .map(|viewer| viewer.protocol);
+        let person =
+            self.clients
+                .get(&conn)
+                .filter(|viewer| viewer.person)
+                .map(|viewer| match self.person_app(conn) {
+                    true => viewer.protocol,
+                    false => OLDEST_PROTOCOL_VERSION,
+                });
         if let ClientMessage::SendInput { input, .. } = &message
             && let Some(protocol) = person
         {

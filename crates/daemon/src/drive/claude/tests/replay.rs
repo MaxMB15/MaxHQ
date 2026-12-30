@@ -622,7 +622,7 @@ fn a_new_driver_doesnt_answer_a_request_answered_before() {
     let fx = run.connect(false, &[]);
     assert_eq!(
         requests(&fx),
-        [bare_initialize(), hooks(false), tools_changed()]
+        [bare_initialize(), hooks(&[]), tools_changed()]
     );
     let fx = run.replay(1..=92);
     assert!(fx.writes.is_empty(), "{:?}", fx.writes);
@@ -657,7 +657,7 @@ fn a_new_driver_reads_the_open_turn_again_and_shows_the_whole_message() {
     let fx = run.connect(false, &[]);
     assert_eq!(
         requests(&fx),
-        [bare_initialize(), hooks(false), tools_changed()]
+        [bare_initialize(), hooks(&[]), tools_changed()]
     );
     let fx = run.replay(10..=166);
     assert!(fx.writes.is_empty(), "{:?}", fx.writes);

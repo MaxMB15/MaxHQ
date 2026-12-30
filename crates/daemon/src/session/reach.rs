@@ -44,14 +44,15 @@ use maxhq_protocol::state::{Change, Entity, EntityKey};
 use maxhq_protocol::tasks::Maker;
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{
-    Consent, ConsentFact, Delivery, ItemBody, Question, QuestionOption, ReachAct, ReachAsk,
-    ReachNamed, TimelineItem,
+    Consent, ConsentFact, ItemBody, Question, QuestionOption, ReachAct, ReachAsk, ReachNamed,
+    TimelineItem,
 };
 use tracing::warn;
 
 use super::access::{answer_label, card_answer, timed_options, until_after, Answer, MAX_MINUTES};
 use super::agent_tools::{Calling, ONLY_THE_USER};
 use super::consent::Pending;
+use super::timeline::Timeline;
 use super::{refused, Manager};
 use crate::drive::codex::requests::visible;
 
@@ -292,21 +293,22 @@ impl Manager {
         false
     }
 
-    /// When you last pinned `target` in a message to `lead` that went, and
-    /// at what level, or none.
+    /// When you last pinned `target` in a message to `lead` or a sub-agent of
+    /// it that went, and at what level, or none.
     pub(super) fn pinned(&self, lead: AgentId, target: AgentId) -> Option<ReachNamed> {
-        let timeline = self.timelines.get(&lead)?;
+        self.conversations_with(lead)
+            .filter_map(|timeline| self.pinned_in(timeline, target))
+            .max_by_key(|named| named.at)
+    }
+
+    /// The same for the messages on one timeline.
+    fn pinned_in(&self, timeline: &Timeline, target: AgentId) -> Option<ReachNamed> {
         // Messages with pills stay in memory. What a fork copied you said
         // to another agent.
         let yours =
             (timeline.kept().rev()).take_while(|item| !matches!(item.body, ItemBody::Fork { .. }));
         yours.into_iter().find_map(|item| {
-            let ItemBody::UserMessage { refs, delivery, .. } = &item.body else {
-                return None;
-            };
-            if !matches!(delivery, Delivery::Sent | Delivery::Steer) {
-                return None;
-            }
+            let refs = self.pills_of_yours(item);
             let level = refs
                 .iter()
                 .filter_map(|inline| match inline {
@@ -794,16 +796,10 @@ impl Manager {
         }
         let actor = Actor::Agent { agent };
         let mut sent: Vec<(AgentId, Timestamp)> = Vec::new();
-        if let Some(timeline) = self.timelines.get(&agent) {
+        for timeline in self.conversations_with(agent) {
             for item in timeline.kept() {
-                let ItemBody::UserMessage { refs, delivery, .. } = &item.body else {
-                    continue;
-                };
-                if !matches!(delivery, Delivery::Sent | Delivery::Steer) {
-                    continue;
-                }
                 let at = item.started_at.unwrap_or(Timestamp(0));
-                for inline in refs {
+                for inline in self.pills_of_yours(item) {
                     if let InlineRef::Agent { agent, .. } = inline {
                         sent.push((*agent, at));
                     }

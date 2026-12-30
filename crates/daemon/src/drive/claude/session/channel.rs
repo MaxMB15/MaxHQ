@@ -80,6 +80,11 @@ impl ClaudeSession {
             self.hooked(id, message, call, at, fx);
             return;
         }
+        if text(message, "method") == Some("notifications/cancelled")
+            && let Some(call) = message.pointer("/params/requestId")
+        {
+            self.gave_up(call);
+        }
         let offered = self.place.tools_for(&self.login);
         let version = env!("CARGO_PKG_VERSION");
         match tools::mcp(message, version, offered, self.place.guidance) {

@@ -11,11 +11,13 @@
 //! Only a person writes to a sub-agent itself. It's told that such a message
 //! is from the user, so an agent's tools never get to send one.
 
+use maxhq_protocol::context::InlineRef;
 use maxhq_protocol::ids::{AgentId, IdempotencyKey};
 use maxhq_protocol::message::{SendMode, SUB_AGENT_MESSAGES_SINCE};
 use maxhq_protocol::state::{Entity, EntityKey};
-use maxhq_protocol::timeline::{ItemBody, ItemId, TimelineEvent, TimelineItem};
+use maxhq_protocol::timeline::{Delivery, ItemBody, ItemId, TimelineEvent, TimelineItem};
 
+use super::timeline::Timeline;
 use super::{is_queued, Manager};
 
 /// What the ID of a message starts with that a sub-agent didn't read, while
@@ -79,6 +81,29 @@ impl Manager {
         };
         (listed.commands.iter())
             .any(|command| command.name == name || command.aliases.iter().any(|each| each == name))
+    }
+
+    /// The conversations with messages of yours to `lead`'s session: its own,
+    /// and its sub-agents', which you can write to as well.
+    pub(super) fn conversations_with(&self, lead: AgentId) -> impl Iterator<Item = &Timeline> {
+        std::iter::once(lead)
+            .chain(self.subs_of(lead))
+            .filter_map(|agent| self.timelines.get(&agent))
+    }
+
+    /// The pills in `item`, when it's a message of yours that went to its
+    /// agent. A sub-agent's timeline shows what its lead told it as sent, so
+    /// there only one that joined its work is yours.
+    pub(super) fn pills_of_yours<'a>(&self, item: &'a TimelineItem) -> &'a [InlineRef] {
+        let sub = self.parents.contains_key(&item.agent);
+        match &item.body {
+            ItemBody::UserMessage { refs, delivery, .. }
+                if *delivery == Delivery::Steer || (*delivery == Delivery::Sent && !sub) =>
+            {
+                refs
+            }
+            _ => &[],
+        }
     }
 
     /// Hands a message its sub-agent never read to the sub-agent's lead.

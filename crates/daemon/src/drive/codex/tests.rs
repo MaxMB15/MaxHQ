@@ -2632,6 +2632,31 @@ fn a_sub_agent_codex_keeps_to_its_lead_takes_no_messages() {
 }
 
 #[test]
+fn a_steer_the_sub_agent_never_showed_goes_to_its_lead_when_codex_dies() {
+    let (mut run, sub) = with_child(json!(true));
+    run.take();
+    run.act(send_to(sub, 5, "only the parser"));
+    let steer = sent_once(&run.take(), "turn/steer");
+    run.feed(&json!({ "id": steer["id"], "result": { "turnId": "child-turn" } }).to_string());
+    run.server.exited(
+        &ChildExit {
+            code: Some(1),
+            signal: None,
+            at: Timestamp(1_792_921_760_000),
+            stderr_tail: String::new(),
+            with_machine: false,
+        },
+        &mut run.fx,
+    );
+    let fx = run.take();
+    let [unread] = &fx.unread[..] else {
+        panic!("{:?}", fx.unread);
+    };
+    assert_eq!((unread.agent, unread.status), (sub, ItemStatus::Pending));
+    assert_eq!(removed(&fx), std::slice::from_ref(&unread.id.0));
+}
+
+#[test]
 fn a_message_to_a_sub_agent_whose_turn_ended_starts_no_turn() {
     let (mut run, sub) = with_child(json!(true));
     let done = json!({ "threadId": CHILD, "turn": { "id": "child-turn", "items": [], "status": "completed",

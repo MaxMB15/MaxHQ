@@ -398,7 +398,7 @@ fn request(agent: AgentId, id: &str, text: &str, refs: Vec<InlineRef>) -> Timeli
 }
 
 /// An agent attached to a message.
-fn attached(agent: AgentId, title: &str) -> InlineRef {
+pub(super) fn attached(agent: AgentId, title: &str) -> InlineRef {
     InlineRef::Agent {
         agent,
         title: title.into(),
@@ -411,7 +411,7 @@ fn attached(agent: AgentId, title: &str) -> InlineRef {
 
 /// A read tool call `by` makes that names `agent`: of its first page, or
 /// with `item` of that item whole.
-fn read(key: &str, by: AgentId, agent: &str, item: Option<&str>) -> ReadCall {
+pub(super) fn read(key: &str, by: AgentId, agent: &str, item: Option<&str>) -> ReadCall {
     (
         key.into(),
         by,
@@ -471,7 +471,7 @@ impl Harness {
     }
 
     /// What a read tool call answered, once it's back.
-    async fn read_back(&self, key: &str) -> String {
+    pub(super) async fn read_back(&self, key: &str) -> String {
         let prefix = format!("tool {key} read ");
         eventually("the read", || {
             self.vendors

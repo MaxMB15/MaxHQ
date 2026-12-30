@@ -9,10 +9,13 @@
 //! As a sub-agent starts, a hook tells it that you can write to it, and the
 //! code your messages carry. A page or a file it reads can't know the code,
 //! so it can't pass for you. The hooks that hand messages out are on only
-//! while something waits: after each step of an agent, as a sub-agent is
-//! about to finish, and as the lead takes up a prompt. The agent that
-//! started the sub-agent reads what you told it the same way, or it would
-//! take the change of course for a mistake.
+//! while something waits: after each step of an agent, and as a sub-agent
+//! is about to finish. Once the sub-agent ends, the agent that started it
+//! reads what you told it the same way, or it would take the change of
+//! course for a mistake.
+//!
+//! An answer can miss its hook: the link drops, or the CLI stops waiting. The
+//! holder or the CLI then says so, and what the answer held waits again.
 //!
 //! A sub-agent whose start hook never asked can't get messages: its CLI is
 //! too old for such hooks, or settings forbid them.
@@ -56,8 +59,8 @@ const TIMEOUT_S: u64 = 5;
 /// was handed would be lost.
 const FRESH_MS: u64 = 3_000;
 
-/// The longest message a sub-agent takes, in characters. The CLI cuts what a
-/// hook adds at 10,000.
+/// The longest message a sub-agent takes, in characters as the CLI counts
+/// them, which is in UTF-16. It cuts what a hook adds at 10,000.
 const LONGEST: usize = 9_000;
 
 /// The most one answer to a hook holds, in characters.
@@ -65,6 +68,11 @@ const ANSWER: usize = 9_800;
 
 /// How much of each message the agent that started the sub-agent reads.
 const NOTE: usize = 500;
+
+/// How long `text` is to the CLI.
+fn length(text: &str) -> usize {
+    text.encode_utf16().count()
+}
 
 /// A message no hook has taken yet.
 #[derive(Clone, Debug)]
@@ -80,14 +88,36 @@ struct Waiting {
 /// What the agent that started a sub-agent reads about a message to it.
 #[derive(Clone, Debug)]
 struct Note {
-    /// The agent that started it.
+    /// The agent that started it, or the lead once that one ended.
     to: AgentId,
+    /// The sub-agent.
+    about: AgentId,
+    /// The message's UUID.
+    uuid: String,
+    /// Whether the sub-agent is ending or gone, which is when its report
+    /// comes and the note with it.
+    ready: bool,
     /// The sub-agent's title.
     title: String,
     /// The message.
     text: String,
     /// When the sub-agent got it.
     at: Timestamp,
+}
+
+/// What a hook was handed, until its agent calls again or ends.
+#[derive(Clone, Debug)]
+struct Handed {
+    /// The CLI's ID for the hook's request.
+    request: String,
+    /// The ID of the MCP call in it, which the CLI cancels it by.
+    rpc: Value,
+    /// The agent the hook ran in.
+    agent: AgentId,
+    /// The messages, in order.
+    messages: Vec<Waiting>,
+    /// The notes.
+    notes: Vec<Note>,
 }
 
 /// The messages to a session's sub-agents.
@@ -99,8 +129,10 @@ pub struct Direct {
     waiting: Vec<Waiting>,
     /// What waits for the agents that started them.
     notes: Vec<Note>,
-    /// Whether the hooks that hand these out are on.
-    on: bool,
+    /// What went out and may not have arrived.
+    handed: Vec<Handed>,
+    /// The hooks that are on beside [`START`].
+    on: Vec<&'static str>,
 }
 
 impl Direct {
@@ -109,23 +141,30 @@ impl Direct {
         self.codes.contains_key(&agent)
     }
 
-    /// Whether anything waits for a hook.
-    fn waits(&self) -> bool {
-        !self.waiting.is_empty() || !self.notes.is_empty()
+    /// The hooks that what waits calls for, beside [`START`].
+    fn wanted(&self) -> Vec<&'static str> {
+        let messages = !self.waiting.is_empty();
+        let ready = self.notes.iter().any(|note| note.ready);
+        let early = self.notes.iter().any(|note| !note.ready);
+        // A note waits for its sub-agent to end, which only that hook costs.
+        [
+            (STOP, messages || early),
+            (STEP, messages || ready),
+            (PROMPT, ready),
+        ]
+        .into_iter()
+        .filter_map(|(event, wanted)| wanted.then_some(event))
+        .collect()
     }
 }
 
-/// The request that sets the session's hooks, with the ones that hand out
-/// what waits when `on`. It replaces the hooks an earlier one set, and adds
-/// to those of the user's own settings.
-fn hooks_body(on: bool) -> Value {
-    let events: &[&str] = if on {
-        &[START, STOP, STEP, PROMPT]
-    } else {
-        &[START]
-    };
-    let hooks: Map<String, Value> = events
+/// The request that sets the session's hooks: the one that's always on and
+/// `on`. It replaces the hooks an earlier one set, and adds to those of the
+/// user's own settings.
+fn hooks_body(on: &[&str]) -> Value {
+    let hooks: Map<String, Value> = [START]
         .iter()
+        .chain(on)
         .map(|event| {
             let hook = json!({
                 "type": "mcp_tool",
@@ -178,20 +217,22 @@ impl ClaudeSession {
     /// Sets the session's hooks as they should be now, on a CLI that starts
     /// or that `maxd` meets again.
     pub(super) fn set_hooks(&mut self, fx: &mut Effects) {
-        self.direct.on = self.direct.waits();
-        self.send_request(hooks_body(self.direct.on), Ours::Hooks, fx);
+        self.direct.on = self.direct.wanted();
+        self.send_request(hooks_body(&self.direct.on), Ours::Hooks, fx);
     }
 
     /// Turns the hooks that hand messages out on or off, when what waits
     /// calls for it.
     pub(super) fn sync_hooks(&mut self, fx: &mut Effects) {
-        if self.direct.on != self.direct.waits() && self.initialized && !self.exited {
+        if self.direct.on != self.direct.wanted() && self.initialized && !self.exited {
             self.set_hooks(fx);
         }
     }
 
     /// Takes a message for a running sub-agent, which a hook hands over at
-    /// its next step. Files go by path, since a hook adds only text.
+    /// its next step. Files go by path, since a hook adds only text. It's
+    /// taken even when the CLI is out of reach now: the hooks go on again
+    /// with the link, and one whose CLI is gone goes to the lead.
     pub(super) fn send_direct(
         &mut self,
         key: IdempotencyKey,
@@ -203,7 +244,7 @@ impl ClaudeSession {
     ) {
         let content = attach::content(said, &refs, staged, to, false);
         let text = attach::said(&Value::Array(content.blocks));
-        let length = text.chars().count();
+        let length = length(&text);
         if length > LONGEST {
             let reason = format!(
                 "A message to a running sub-agent can have {LONGEST} characters, and this one has \
@@ -230,7 +271,7 @@ impl ClaudeSession {
             },
         });
         self.direct.waiting.push(Waiting { to, uuid, text });
-        fx.results.push((key, ActionOutcome::Done));
+        fx.taken.push(key);
     }
 
     /// Takes back the message `item` that waits for the sub-agent `to`.
@@ -259,6 +300,11 @@ impl ClaudeSession {
             "" => self.lead(),
             task => names::subagent(self.lead(), task),
         };
+        let rpc = message.get("id").unwrap_or(&Value::Null);
+        // A call that comes back never got its answer, and an agent that
+        // calls again got the ones before.
+        self.not_handed(|handed| handed.request == id);
+        self.direct.handed.retain(|handed| handed.agent != agent);
         let fresh = self.now().0.saturating_sub(at.0) < FRESH_MS;
         let said = match event {
             _ if !fresh => None,
@@ -268,31 +314,60 @@ impl ClaudeSession {
                 self.direct.codes.insert(agent, id.to_owned());
                 Some(context(START, &intro(id)))
             }
-            STOP => self
-                .hand_over(agent)
-                .map(|said| json!({"decision": "block", "reason": said})),
+            STOP => {
+                let said = self.hand_over(id, rpc, agent);
+                if said.is_none() {
+                    self.ending(agent);
+                }
+                said.map(|said| json!({"decision": "block", "reason": said}))
+            }
             STEP | PROMPT => self
-                .hand_over(agent)
-                .or_else(|| self.tell(agent))
+                .hand_over(id, rpc, agent)
+                .or_else(|| self.tell(id, rpc, agent))
                 .map(|said| context(event, &said)),
             _ => None,
         };
         let said = said.map_or_else(|| "{}".to_owned(), |said| said.to_string());
-        let rpc = message.get("id").unwrap_or(&Value::Null);
+        // Ahead of the answer, so a sub-agent that ends now finds its lead's
+        // hooks on.
+        self.sync_hooks(fx);
         let answer = tools::mcp_answer(rpc, &said, &[], false);
         self.mcp_reply(id, wire::success(id, json!({"mcp_response": answer})), fx);
     }
 
+    /// The CLI stopped waiting for the hook's call `rpc`, so what it was
+    /// handed waits again.
+    pub(super) fn gave_up(&mut self, rpc: &Value) {
+        self.not_handed(|handed| handed.rpc == *rpc);
+    }
+
+    /// Puts back what the calls `which` picks were handed.
+    fn not_handed(&mut self, which: impl Fn(&Handed) -> bool) {
+        let (missed, kept) = std::mem::take(&mut self.direct.handed)
+            .into_iter()
+            .partition::<Vec<Handed>, _>(which);
+        self.direct.handed = kept;
+        for handed in missed {
+            for waiting in &handed.messages {
+                (self.direct.notes).retain(|note| note.uuid != waiting.uuid);
+                self.move_direct(&waiting.uuid, ItemStatus::Pending, Delivery::Queued);
+            }
+            self.direct.waiting.splice(0..0, handed.messages);
+            self.direct.notes.splice(0..0, handed.notes);
+        }
+    }
+
     /// The messages that wait for `agent`, as many as one answer holds, and
     /// shows them as read. The rest wait for its next step.
-    fn hand_over(&mut self, agent: AgentId) -> Option<String> {
+    fn hand_over(&mut self, request: &str, rpc: &Value, agent: AgentId) -> Option<String> {
         let code = self.direct.codes.get(&agent)?.clone();
         let mut said = String::new();
+        let mut messages = Vec::new();
         while let Some(index) = (self.direct.waiting.iter()).position(|each| each.to == agent) {
             let waiting = &self.direct.waiting[index];
             let block = convo::user_message(&code, &waiting.uuid, &waiting.text);
             if !said.is_empty() {
-                if said.chars().count() + block.chars().count() >= ANSWER {
+                if length(&said) + length(&block) >= ANSWER {
                     break;
                 }
                 said.push('\n');
@@ -300,47 +375,71 @@ impl ClaudeSession {
             said.push_str(&block);
             let waiting = self.direct.waiting.remove(index);
             self.read_direct(&waiting);
+            messages.push(waiting);
         }
-        (!said.is_empty()).then_some(said)
+        if messages.is_empty() {
+            return None;
+        }
+        self.direct.handed.push(Handed {
+            request: request.to_owned(),
+            rpc: rpc.clone(),
+            agent,
+            messages,
+            notes: Vec::new(),
+        });
+        Some(said)
     }
 
-    /// Shows a message as read, after all its sub-agent did before it, and
-    /// notes it for the agent that started the sub-agent.
+    /// Shows a message as read, and notes it for the agent that started the
+    /// sub-agent.
     fn read_direct(&mut self, waiting: &Waiting) {
-        let now = self.now();
-        let id = convo::item_id(&waiting.uuid);
-        if let Some(mut item) = self.convo.book.get(&id).cloned() {
-            item.status = ItemStatus::Completed;
-            item.started_at = Some(now);
-            item.completed_at = Some(now);
-            if let ItemBody::UserMessage { delivery, .. } = &mut item.body {
-                *delivery = Delivery::Steer;
-            }
-            self.convo.book.remove(&id);
-            self.convo.book.put(item);
-        }
-        if let Some(sub) = self.subs.get(&waiting.to) {
-            self.direct.notes.push(Note {
-                to: sub.parent,
-                title: sub.title.clone(),
-                text: clip(&waiting.text.replace('\n', " "), NOTE),
-                at: now,
-            });
-        }
+        self.move_direct(&waiting.uuid, ItemStatus::Completed, Delivery::Steer);
+        let Some(sub) = self.subs.get(&waiting.to) else {
+            return;
+        };
+        let to = Some(sub.parent).filter(|parent| self.subs.contains_key(parent));
+        self.direct.notes.push(Note {
+            to: to.unwrap_or(self.lead()),
+            about: sub.agent,
+            uuid: waiting.uuid.clone(),
+            ready: false,
+            title: sub.title.clone(),
+            text: clip(&waiting.text.replace('\n', " "), NOTE),
+            at: self.now(),
+        });
     }
 
-    /// What you told the sub-agents `agent` started, which it hasn't heard.
-    fn tell(&mut self, agent: AgentId) -> Option<String> {
+    /// Shows the message `uuid` as `status` and `delivery`, after all its
+    /// sub-agent did before.
+    fn move_direct(&mut self, uuid: &str, status: ItemStatus, sent: Delivery) {
+        let now = self.now();
+        let id = convo::item_id(uuid);
+        let Some(mut item) = self.convo.book.get(&id).cloned() else {
+            return;
+        };
+        item.status = status;
+        item.started_at = Some(now);
+        item.completed_at = (status == ItemStatus::Completed).then_some(now);
+        if let ItemBody::UserMessage { delivery, .. } = &mut item.body {
+            *delivery = sent;
+        }
+        self.convo.book.remove(&id);
+        self.convo.book.put(item);
+    }
+
+    /// What you told the sub-agents `agent` started that ended, which it
+    /// hasn't heard.
+    fn tell(&mut self, request: &str, rpc: &Value, agent: AgentId) -> Option<String> {
         let now = self.now();
         let (told, kept) = std::mem::take(&mut self.direct.notes)
             .into_iter()
-            .partition::<Vec<Note>, _>(|note| note.to == agent);
+            .partition::<Vec<Note>, _>(|note| note.ready && note.to == agent);
         self.direct.notes = kept;
         if told.is_empty() {
             return None;
         }
         let mut said = String::new();
-        for note in told {
+        for note in &told {
             let line = format!(
                 "While your sub-agent \"{}\" worked, the user wrote to it directly, through \
                  MaxHQ, {}: \"{}\"\n",
@@ -348,19 +447,42 @@ impl ClaudeSession {
                 ago(note.at, now),
                 note.text
             );
-            if said.chars().count() + line.chars().count() < ANSWER / 2 {
+            if length(&said) + length(&line) < ANSWER / 2 {
                 said.push_str(&line);
             }
         }
         said.push_str("If it did other than you asked, that's why.");
+        self.direct.handed.push(Handed {
+            request: request.to_owned(),
+            rpc: rpc.clone(),
+            agent,
+            messages: Vec::new(),
+            notes: told,
+        });
         Some(said)
     }
 
+    /// The sub-agent `agent` ends, so the one that started it may hear what
+    /// you told it.
+    fn ending(&mut self, agent: AgentId) {
+        for note in &mut self.direct.notes {
+            note.ready |= note.about == agent;
+        }
+    }
+
     /// Forgets a sub-agent that ended. What still waits for it goes back to
-    /// the manager, which hands it to the lead.
+    /// the manager, which hands it to the lead. The lead hears the notes that
+    /// were for it, too.
     pub(super) fn end_direct(&mut self, agent: AgentId) {
         self.direct.codes.remove(&agent);
-        self.direct.notes.retain(|note| note.to != agent);
+        self.direct.handed.retain(|handed| handed.agent != agent);
+        self.ending(agent);
+        let lead = self.lead();
+        for note in &mut self.direct.notes {
+            if note.to == agent {
+                note.to = lead;
+            }
+        }
         self.unread_direct(|to| to == agent);
     }
 
@@ -368,6 +490,7 @@ impl ClaudeSession {
     pub(super) fn no_hooks(&mut self) {
         self.direct.codes.clear();
         self.direct.notes.clear();
+        self.direct.handed.clear();
         self.unread_direct(|_| true);
     }
 

@@ -211,6 +211,7 @@ fn merge(into: &mut Effects, fx: Effects) {
     into.timeline.extend(fx.timeline);
     into.agents.extend(fx.agents);
     into.unread.extend(fx.unread);
+    into.taken.extend(fx.taken);
     into.gone.extend(fx.gone);
     into.ended.extend(fx.ended);
     into.attention.extend(fx.attention);
@@ -397,10 +398,9 @@ fn bare_initialize() -> Value {
     })
 }
 
-/// The request that follows `initialize`, which sets the hooks that reach
-/// sub-agents: the one that says you can write to it, and with `waits` the
-/// ones that hand out what does.
-fn hooks(waits: bool) -> Value {
+/// The request that sets the hooks that reach sub-agents: the one that says
+/// you can write to it, and the ones for `on`.
+fn hooks(on: &[&str]) -> Value {
     let hook = |event: &str| {
         json!([{"hooks": [{
             "type": "mcp_tool", "server": "maxhq", "tool": "hook", "timeout": 5,
@@ -408,10 +408,8 @@ fn hooks(waits: bool) -> Value {
         }]}])
     };
     let mut hooks = json!({"SubagentStart": hook("SubagentStart")});
-    if waits {
-        for event in ["SubagentStop", "PostToolBatch", "UserPromptSubmit"] {
-            hooks[event] = hook(event);
-        }
+    for event in on {
+        hooks[*event] = hook(event);
     }
     json!({"subtype": "apply_flag_settings", "settings": {"hooks": hooks}})
 }
@@ -1044,7 +1042,7 @@ impl Run {
             Some("initialize") if request.get("forwardSubagentText").is_some() => {
                 let mut fx = self.connect(true, &[]);
                 // The recording came before the hooks that reach sub-agents.
-                assert_eq!(requests(&fx).get(1), Some(&hooks(false)));
+                assert_eq!(requests(&fx).get(1), Some(&hooks(&[])));
                 fx.writes.truncate(1);
                 fx
             }
@@ -1052,7 +1050,7 @@ impl Run {
                 let pending = self.unanswered(at);
                 let mut fx = self.connect(false, &pending);
                 // And before the notice that MaxHQ's tools changed.
-                assert_eq!(requests(&fx)[1..], [hooks(false), tools_changed()]);
+                assert_eq!(requests(&fx)[1..], [hooks(&[]), tools_changed()]);
                 fx.writes.truncate(1);
                 fx
             }

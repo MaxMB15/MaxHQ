@@ -177,7 +177,7 @@ fn a_cli_held_across_a_restart_reads_the_tool_list_again() {
     let fx = run.connect(false, &[]);
     assert_eq!(
         requests(&fx),
-        [bare_initialize(), hooks(false), tools_changed()]
+        [bare_initialize(), hooks(&[]), tools_changed()]
     );
     assert_eq!(fx.writes[1].answers, None);
     let notice: Value = serde_json::from_str(&fx.writes[2].line).expect("a JSON line");
@@ -209,7 +209,7 @@ fn a_cli_held_across_a_restart_reads_the_tool_list_again() {
     let fx = run.connect(true, &[]);
     assert_eq!(requests(&fx).len(), 2);
     assert_eq!(requests(&fx)[0]["subtype"], "initialize");
-    assert_eq!(requests(&fx)[1], hooks(false));
+    assert_eq!(requests(&fx)[1], hooks(&[]));
 }
 
 #[test]
@@ -555,7 +555,7 @@ fn a_call_still_running_is_left_to_finish_across_a_reconnect() {
     assert!(fx.calls.is_empty(), "it isn't run twice");
     assert_eq!(
         requests(&fx),
-        [bare_initialize(), hooks(false), tools_changed()]
+        [bare_initialize(), hooks(&[]), tools_changed()]
     );
     let fx = run.tool_done(REQUEST, Ok(ToolResult::Sent(vec![chart()])));
     assert_eq!(mcp_answer(&fx)["id"], 4);

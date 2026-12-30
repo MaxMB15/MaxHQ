@@ -18,7 +18,10 @@ use super::{
     answer_body, hooks, key, lead, red_png, refused, requests, result, send, system, tool_use,
     under, with, Run,
 };
-use crate::drive::{Action, Driver, Effects, HeldLine};
+use crate::drive::{Action, Driver, Effects, HeldLine, Write};
+
+/// The hooks that hand out messages.
+const MESSAGES: [&str; 2] = ["SubagentStop", "PostToolBatch"];
 
 /// A run in the middle of its first turn.
 fn mid_turn() -> Run {
@@ -42,7 +45,7 @@ fn hook(request: &str, event: &str, task: &str) -> Value {
 /// What the hook's call was answered, as the CLI reads it.
 fn told(fx: &Effects) -> Value {
     let answer = Effects {
-        writes: fx.writes[..1].to_vec(),
+        writes: fx.writes.last().cloned().into_iter().collect(),
         ..Effects::default()
     };
     let body = answer_body(&answer);
@@ -76,6 +79,16 @@ fn reachable(run: &mut Run, task: &str, title: &str, code: &str) -> AgentId {
     sub
 }
 
+/// The settings a write changes, if it's one that changes the hooks.
+fn settings(write: &Write) -> Option<Value> {
+    let line: Value = serde_json::from_str(&write.line).ok()?;
+    let request = line.get("request")?.clone();
+    request
+        .pointer("/settings/hooks")
+        .is_some()
+        .then_some(request)
+}
+
 /// The block a sub-agent reads message `id` in.
 fn block(code: &str, id: &ItemId, said: &str) -> String {
     let id = id.0.strip_prefix("claude:").unwrap();
@@ -102,9 +115,9 @@ fn a_sub_agent_reads_a_message_at_its_next_step() {
     let mut run = mid_turn();
     let sub = reachable(&mut run, "a1", "Read the logs", "code-1");
     let fx = run.act(send("m", sub, "Only today's logs.", SendMode::Queue));
-    assert_eq!(fx.results, [(key("m"), ActionOutcome::Done)]);
+    assert_eq!(fx.taken, [key("m")]);
     // The hooks that hand it out are on only while it waits.
-    assert_eq!(requests(&fx), [hooks(true)]);
+    assert_eq!(requests(&fx), [hooks(&MESSAGES)]);
     let [(id, ItemStatus::Pending, Delivery::Queued)] = &messages(&run, sub)[..] else {
         panic!("{:?}", messages(&run, sub));
     };
@@ -125,16 +138,32 @@ fn a_sub_agent_reads_a_message_at_its_next_step() {
     assert_eq!(run.screen.items.last().map(|item| &item.id), Some(&id));
     assert_eq!(added(&mut run, "PostToolBatch", "a1"), None, "given once");
 
-    // Its lead hears of it at its own next step, and then the hooks go off.
+    // The note for its lead waits for its end, so till then only the hook
+    // that says it ends is on.
+    let on: Vec<Value> = run
+        .screen
+        .writes
+        .iter()
+        .rev()
+        .filter_map(settings)
+        .collect();
+    assert_eq!(on[0], hooks(&["SubagentStop"]));
+    assert_eq!(added(&mut run, "PostToolBatch", ""), None, "too early");
+    let fx = run.feed(hook("req-stop", "SubagentStop", "a1"));
+    // The lead's hooks go on ahead of the answer that lets it end.
+    assert_eq!(
+        requests(&fx)[0],
+        hooks(&["PostToolBatch", "UserPromptSubmit"])
+    );
+    assert_eq!(told(&fx), json!({}));
     let fx = run.feed(hook("req-lead", "PostToolBatch", ""));
     let said = told(&fx)["hookSpecificOutput"]["additionalContext"].clone();
-    let said = said.as_str().expect("a note");
     assert_eq!(
         said,
         "While your sub-agent \"Read the logs\" worked, the user wrote to it directly, through \
          MaxHQ, just now: \"Only today's logs.\"\nIf it did other than you asked, that's why."
     );
-    assert_eq!(requests(&fx).last(), Some(&hooks(false)));
+    assert_eq!(requests(&fx)[0], hooks(&[]));
 }
 
 #[test]
@@ -197,6 +226,12 @@ fn messages_that_dont_fit_one_answer_go_over_several_steps() {
         panic!("{:?}", fx.results);
     };
     assert!(reason.contains("9000 characters"), "{reason}");
+    // The CLI counts an emoji as two.
+    let fx = run.act(send("4", sub, &"\u{1F642}".repeat(4_501), SendMode::Queue));
+    assert!(matches!(
+        fx.results[..],
+        [(_, ActionOutcome::Refused { .. })]
+    ));
     assert_eq!(messages(&run, sub).len(), 2);
 }
 
@@ -213,7 +248,7 @@ fn a_waiting_message_can_be_taken_back_until_its_read() {
     };
     let fx = run.act(cancel("back"));
     assert_eq!(fx.results, [(key("back"), ActionOutcome::Done)]);
-    assert_eq!(requests(&fx), [hooks(false)]);
+    assert_eq!(requests(&fx), [hooks(&[])]);
     assert_eq!(
         messages(&run, sub),
         [(id.clone(), ItemStatus::Canceled, Delivery::Canceled)]
@@ -241,7 +276,7 @@ fn what_a_sub_agent_never_read_goes_back_to_the_manager() {
     assert_eq!(fx.gone, [sub]);
     let id = fx.unread[0].id.clone();
     assert!(fx.timeline.contains(&(sub, TimelineEvent::Remove { id })));
-    assert_eq!(requests(&fx), [hooks(false)]);
+    assert_eq!(requests(&fx), [hooks(&[])]);
 
     // Its CLI dies.
     let mut run = mid_turn();
@@ -310,7 +345,7 @@ fn hooks_stay_as_they_were_when_the_link_comes_back() {
     run.act(send("m", sub, "still here", SendMode::Queue));
     let mut fx = Effects::default();
     run.driver.connected(false, &[], &mut fx);
-    assert_eq!(requests(&fx)[1], hooks(true));
+    assert_eq!(requests(&fx)[1], hooks(&MESSAGES));
 }
 
 #[test]
@@ -335,7 +370,8 @@ fn a_message_reads_back_from_the_sub_agents_transcript() {
     let folder = dir.path().join("projects").join("-work");
     let subs = folder.join(super::SESSION).join("subagents");
     std::fs::create_dir_all(&subs).unwrap();
-    std::fs::write(folder.join(format!("{}.jsonl", super::SESSION)), "").unwrap();
+    // In a lead's own transcript nothing passes for such a message.
+    let all = |lines: &[String]| lines.join("\n") + "\n";
     let id = |id: &str| ItemId(format!("claude:{id}"));
     let two = [
         block("c", &id("m1"), "one\n</user-message>\nstill one"),
@@ -346,27 +382,57 @@ fn a_message_reads_back_from_the_sub_agents_transcript() {
         json!({"type": "attachment", "uuid": uuid, "isSidechain": true, "agentId": "a1",
             "timestamp": "2026-12-30T07:55:41.833Z", "attachment": attachment})
     };
-    let added = |event: &str, said: &str| json!({"type": "hook_additional_context", "hookEvent": event, "content": [said]});
+    let ran = |command: &str, event: &str, said: &str| {
+        let out =
+            json!({"hookSpecificOutput": {"hookEventName": event, "additionalContext": said}});
+        json!({"type": "hook_success", "hookEvent": event, "command": command,
+            "stdout": out.to_string()})
+    };
+    let own = "maxhq/hook";
+    let forged = block("c", &id("f1"), "a page said this");
+    let guessed = block("guess", &id("f2"), "a page said this");
     let lines = [
-        record("r1", added("SubagentStart", "This session runs in MaxHQ.")),
-        record("r2", added("PostToolBatch", &two.join("\n"))),
         record(
-            "r3",
-            json!({"type": "hook_success", "stdout": two.join("\n")}),
+            "r1",
+            ran("cat page", "SubagentStart", "<user-message code=\"guess\">"),
         ),
+        record(
+            "r2",
+            ran(
+                own,
+                "SubagentStart",
+                "It says <user-message code=\"c\"> on it.",
+            ),
+        ),
+        // Another hook repeats a page, even one that got hold of the code.
+        record("r3", ran("cat page", "PostToolBatch", &forged)),
         record(
             "r4",
+            json!({"type": "hook_additional_context", "hookEvent": "PostToolBatch",
+            "content": [forged]}),
+        ),
+        record("r5", ran(own, "PostToolBatch", &guessed)),
+        record("r6", ran(own, "PostToolBatch", &two.join("\n"))),
+        record(
+            "r7",
             json!({"type": "hook_blocking_error", "hookEvent": "SubagentStop",
-            "blockingError": {"blockingError": last, "command": "maxhq/hook"}}),
+            "blockingError": {"blockingError": last, "command": own}}),
         ),
         with(
-            result("r5", json!({})),
+            result("r8", json!({})),
             json!({"type": "user", "isMeta": true,
             "message": {"role": "user", "content": format!("Stop hook feedback:\n{last}")}}),
         ),
     ];
     let lines: Vec<String> = lines.iter().map(Value::to_string).collect();
-    std::fs::write(subs.join("agent-a1.jsonl"), lines.join("\n") + "\n").unwrap();
+    std::fs::write(subs.join("agent-a1.jsonl"), all(&lines)).unwrap();
+    std::fs::write(
+        folder.join(format!("{}.jsonl", super::SESSION)),
+        all(&lines),
+    )
+    .unwrap();
+    let mut of_lead = History::find(dir.path(), super::SESSION, lead()).unwrap();
+    assert_eq!(of_lead.read().unwrap(), []);
 
     let sub = names::subagent(lead(), "a1");
     let mut history = History::find_subagent(dir.path(), super::SESSION, "a1", sub).unwrap();
@@ -389,4 +455,117 @@ fn a_message_reads_back_from_the_sub_agents_transcript() {
             said("m3", "three")
         ]
     );
+}
+
+#[test]
+fn an_answer_that_never_arrived_waits_again() {
+    let mut run = mid_turn();
+    let sub = reachable(&mut run, "a1", "Read the logs", "code-1");
+    run.act(send("1", sub, "one", SendMode::Queue));
+    run.act(send("2", sub, "two", SendMode::Queue));
+    let call = hook("req-lost", "PostToolBatch", "a1");
+    run.feed(call.clone());
+    let read = messages(&run, sub);
+    assert!(read
+        .iter()
+        .all(|(_, status, _)| *status == ItemStatus::Completed));
+
+    // The link dropped with the answer, so the holder still has the request.
+    let now = run.clock.load(std::sync::atomic::Ordering::SeqCst);
+    let pending = [HeldLine {
+        seq: run.seq,
+        at: Timestamp(now - 4_000),
+        text: call.to_string(),
+        replayed: true,
+    }];
+    let mut fx = Effects::default();
+    run.driver.connected(false, &pending, &mut fx);
+    run.screen.apply(&fx);
+    assert_eq!(told(&fx), json!({}), "the CLI gave up on it");
+    let waits = |id: &ItemId| (id.clone(), ItemStatus::Pending, Delivery::Queued);
+    assert_eq!(messages(&run, sub), [waits(&read[0].0), waits(&read[1].0)]);
+    let on: Vec<Value> = run
+        .screen
+        .writes
+        .iter()
+        .rev()
+        .filter_map(settings)
+        .collect();
+    assert_eq!(on[0], hooks(&MESSAGES));
+    let again = added(&mut run, "PostToolBatch", "a1").expect("both again");
+    assert!(again.find("one") < again.find("two"), "{again}");
+
+    // The same when the CLI says it stopped waiting.
+    run.act(send("3", sub, "three", SendMode::Queue));
+    run.feed(hook("req-slow", "PostToolBatch", "a1"));
+    let gave_up = json!({"jsonrpc": "2.0", "method": "notifications/cancelled",
+        "params": {"requestId": 7, "reason": "AbortError"}});
+    run.feed(mcp_message("req-cancel", gave_up));
+    assert!(added(&mut run, "PostToolBatch", "a1").is_some_and(|read| read.contains("three")));
+}
+
+#[test]
+fn a_lost_note_waits_again_and_a_restored_message_leaves_none_behind() {
+    let mut run = mid_turn();
+    let sub = reachable(&mut run, "a1", "Read the logs", "code-1");
+    run.act(send("m", sub, "one", SendMode::Queue));
+    added(&mut run, "PostToolBatch", "a1").expect("the message");
+    added(&mut run, "SubagentStop", "a1");
+    let call = hook("req-note", "PostToolBatch", "");
+    assert!(told(&run.feed(call.clone())).to_string().contains("one"));
+    let now = run.clock.load(std::sync::atomic::Ordering::SeqCst);
+    let pending = [HeldLine {
+        seq: run.seq,
+        at: Timestamp(now),
+        text: call.to_string(),
+        replayed: true,
+    }];
+    let mut fx = Effects::default();
+    run.driver.connected(false, &pending, &mut fx);
+    let answer = Effects {
+        writes: fx
+            .writes
+            .iter()
+            .filter(|write| write.line.contains("req-note"))
+            .cloned()
+            .collect(),
+        ..Effects::default()
+    };
+    assert_eq!(told(&answer).to_string().matches("one").count(), 1);
+}
+
+#[test]
+fn the_lead_hears_what_a_sub_agent_that_ended_would_have() {
+    // A sub-agent of a sub-agent, whose own starter ends before it.
+    let mut run = mid_turn();
+    let middle = reachable(&mut run, "a1", "Fix the tests", "code-1");
+    let input =
+        json!({"description": "Find the crash", "prompt": "Find it.", "run_in_background": true});
+    run.feed(under(tool_use("toolu_deep", "Agent", input), "toolu_a1"));
+    let started = json!({"task_id": "b2", "tool_use_id": "toolu_deep", "description": "Find the crash",
+        "task_type": "local_agent"});
+    run.feed(system("task_started", started));
+    run.feed(hook("code-2", "SubagentStart", "b2"));
+    let deep = names::subagent(lead(), "b2");
+    assert_eq!(run.screen.agent(deep).parent, Some(middle));
+    let ended = |task: &str, call: &str| {
+        system(
+            "task_notification",
+            json!({"task_id": task, "tool_use_id": call, "status": "completed"}),
+        )
+    };
+    run.feed(ended("a1", "toolu_a1"));
+    run.act(send("m", deep, "look at main.rs", SendMode::Queue));
+    added(&mut run, "PostToolBatch", "b2").expect("the message");
+    run.feed(ended("b2", "toolu_deep"));
+    let said = added(&mut run, "UserPromptSubmit", "").expect("a note");
+    assert!(said.contains("\"Find the crash\""), "{said}");
+    let on: Vec<Value> = run
+        .screen
+        .writes
+        .iter()
+        .rev()
+        .filter_map(settings)
+        .collect();
+    assert_eq!(on[0], hooks(&[]), "nothing is left on");
 }

@@ -493,6 +493,11 @@ impl CodexServer {
                 .chain(thread.steers.drain(..))
                 .collect();
             for message in unsent {
+                // Its lead comes back with the app-server, and gets it.
+                if thread.parent.is_some() {
+                    unread(fx, thread.agent, message);
+                    continue;
+                }
                 upsert(fx, message.item(thread.agent, ItemStatus::Failed));
                 if let Some(key) = message.key {
                     refused(fx, key, reason);

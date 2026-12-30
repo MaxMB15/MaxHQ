@@ -297,6 +297,10 @@ pub struct Convo {
     blocks: HashMap<String, Blocks>,
     /// The API message streaming now, by the Agent call it belongs to.
     streams: HashMap<Option<String>, String>,
+    /// The codes your messages to this sub-agent carry, as MaxHQ told it,
+    /// while its own transcript is read. None for any other conversation,
+    /// where nothing passes for such a message.
+    pub codes: Option<HashSet<String>>,
 }
 
 impl Convo {
@@ -319,6 +323,7 @@ impl Convo {
             context: None,
             blocks: HashMap::new(),
             streams: HashMap::new(),
+            codes: None,
         }
     }
 
@@ -454,27 +459,48 @@ impl Convo {
     }
 
     /// Reads what you wrote to a running sub-agent, from the sub-agent's own
-    /// transcript, where the CLI keeps the text a hook added.
+    /// transcript, where the CLI keeps what each hook answered and the
+    /// hook's name. Only an answer of MaxHQ's own hook counts, and in it only
+    /// a message with a code MaxHQ gave the sub-agent before. Another hook
+    /// can repeat anything, such as a page it read.
     fn told_directly(&mut self, record: &Value, at: Timestamp) {
-        let Some(added) = record.get("attachment") else {
+        let Some(codes) = &mut self.codes else {
             return;
         };
-        let said: Vec<&Value> = match text(added, "type") {
-            Some("hook_additional_context") => (added.get("content"))
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .collect(),
-            Some("hook_blocking_error") => (added.pointer("/blockingError/blockingError"))
-                .into_iter()
-                .collect(),
+        let Some(answered) = record.get("attachment") else {
+            return;
+        };
+        let own = |value: &Value| text(value, "command") == Some(OWN_HOOK);
+        let said = match text(answered, "type") {
+            Some("hook_success") if own(answered) => {
+                let Some(said) = text(answered, "stdout")
+                    .and_then(|out| serde_json::from_str::<Value>(out).ok())
+                    .and_then(|mut out| {
+                        let said = out.pointer_mut("/hookSpecificOutput/additionalContext")?;
+                        Some(said.take())
+                    })
+                else {
+                    return;
+                };
+                said
+            }
+            Some("hook_blocking_error") => match answered.get("blockingError") {
+                Some(error) if own(error) => error["blockingError"].clone(),
+                _ => return,
+            },
             _ => return,
         };
+        let Some(said) = said.as_str() else {
+            return;
+        };
+        if text(answered, "hookEvent") == Some("SubagentStart") {
+            codes.extend(between(said, MESSAGE, "\"").map(str::to_owned));
+            return;
+        }
+        let messages: Vec<(&str, &str)> = user_messages(said, codes);
         let owner = self.owner(None);
-        for said in said.into_iter().filter_map(Value::as_str) {
-            for (uuid, said) in user_messages(said) {
-                self.prompt(uuid, said, Delivery::Steer, &owner, at);
-            }
+        for (uuid, said) in messages {
+            self.prompt(uuid, said, Delivery::Steer, &owner, at);
         }
     }
 
@@ -1331,6 +1357,9 @@ fn context_tokens(record: &Value) -> Option<u64> {
     Some(input + cached)
 }
 
+/// What the CLI calls MaxHQ's own hook: the server and the tool it calls.
+const OWN_HOOK: &str = "maxhq/hook";
+
 /// How a [`user_message`] starts, before its code.
 const MESSAGE: &str = "<user-message code=\"";
 /// What's between its code and its ID.
@@ -1344,14 +1373,15 @@ pub(super) fn user_message(code: &str, id: &str, said: &str) -> String {
     format!("{MESSAGE}{code}{MESSAGE_ID}{id}\">\n{said}{MESSAGE_END}")
 }
 
-/// The ID and text of each [`user_message`] that `said` starts with. The
-/// text can hold anything, so one ends only where the next with the same
-/// code starts, or where the last one ends.
-fn user_messages(said: &str) -> Vec<(&str, &str)> {
+/// The ID and text of each [`user_message`] that `said` starts with, under
+/// one of `codes`. The text can hold anything, so one ends only where the
+/// next with the same code starts, or where the last one ends.
+fn user_messages<'a>(said: &'a str, codes: &HashSet<String>) -> Vec<(&'a str, &'a str)> {
     let mut found = Vec::new();
     let mut rest = said;
     while let Some((code, after)) =
         (rest.strip_prefix(MESSAGE)).and_then(|rest| rest.split_once(MESSAGE_ID))
+        && codes.contains(code)
         && let Some((id, after)) = after.split_once("\">\n")
     {
         let next = format!("{MESSAGE_END}\n{MESSAGE}{code}{MESSAGE_ID}");

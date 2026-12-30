@@ -975,7 +975,8 @@ struct Manager {
     fresh: HashMap<IdempotencyKey, maxhq_protocol::terminal::FreshReason>,
     /// The messages a person sent, rather than an agent's tools, until
     /// they go to their agent and seal its session cards, with the protocol
-    /// the client that sent each speaks.
+    /// the client that sent each speaks. One from a connection signed in
+    /// with a key counts as the oldest, so it goes to no sub-agent itself.
     yours: HashMap<IdempotencyKey, u32>,
     /// What you said to each agent in its turn now, which a tool that
     /// goes past a default because you asked checks.

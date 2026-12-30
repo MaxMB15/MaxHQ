@@ -18,7 +18,7 @@ use maxhq_core::tools::{
 use maxhq_protocol::agents::Actor;
 use maxhq_protocol::context::InlineRef;
 use maxhq_protocol::ids::{AgentId, IdempotencyKey, SessionId};
-use maxhq_protocol::timeline::{Delivery, ItemBody, ItemId, ItemStatus, TimelineItem};
+use maxhq_protocol::timeline::{ItemBody, ItemId, ItemStatus, TimelineItem};
 use tokio::sync::mpsc;
 use tracing::warn;
 
@@ -451,21 +451,10 @@ impl Manager {
         let mut whole: Vec<AgentId> = Vec::new();
         let mut quoted: Vec<(AgentId, &ItemId)> = Vec::new();
         let mut quotes: Vec<(AgentId, Quote)> = Vec::new();
-        let whose: &[AgentId] = if lead == caller {
-            &[caller]
-        } else {
-            &[caller, lead]
-        };
-        for timeline in whose.iter().filter_map(|agent| self.timelines.get(agent)) {
+        for timeline in self.conversations_with(lead) {
             // Messages with pills stay in memory.
             for message in timeline.kept() {
-                let ItemBody::UserMessage { refs, delivery, .. } = &message.body else {
-                    continue;
-                };
-                if !matches!(delivery, Delivery::Sent | Delivery::Steer) {
-                    continue;
-                }
-                for inline in refs {
+                for inline in self.pills_of_yours(message) {
                     let (agent, title) = match inline {
                         InlineRef::Agent { agent, title, .. } => {
                             whole.push(*agent);
