@@ -96,6 +96,7 @@ mod move_work;
 mod moves;
 mod notes;
 mod notes_card;
+mod outside;
 mod own_moves;
 mod own_projects;
 mod pace;

@@ -40,8 +40,8 @@ use tokio::net::{UnixListener, UnixStream};
 use super::link::{UNREAD_KIB, VERSION};
 use super::wire::{Read, ReadError, Reader, SendError};
 use super::{
-    github_repo, same_url, socket_path, Checkout, CodexTokens, Config, GithubTokens, GitlabTokens,
-    GuestFiles, GuestSender, GuestTunnels, Guests, Upgrader,
+    github_repo, same_url, socket_path, Checkout, CodexTokens, Config, Containers, GithubTokens,
+    GitlabTokens, GuestFiles, GuestSender, GuestTunnels, Guests,
 };
 use crate::files::boxed::InFolder;
 use crate::incus::InstanceName;
@@ -153,18 +153,31 @@ impl GitlabTokens for Brokers {
     }
 }
 
-/// An install that only notes what it was asked to install.
+/// Containers that only note what they were asked to install and stop.
 #[derive(Default)]
-pub(crate) struct Upgrades(Mutex<Vec<(String, PathBuf)>>);
+pub(crate) struct Upgrades(Mutex<Vec<(String, PathBuf)>>, Mutex<Vec<(String, String)>>);
 
 impl Upgrades {
     /// Each install, as the instance and the binary.
     pub(crate) fn taken(&self) -> Vec<(String, PathBuf)> {
         self.0.lock().unwrap().clone()
     }
+
+    /// Each unit stopped, as the instance and the unit.
+    pub(crate) fn stopped(&self) -> Vec<(String, String)> {
+        self.1.lock().unwrap().clone()
+    }
 }
 
-impl Upgrader for Upgrades {
+impl Containers for Upgrades {
+    fn stop_unit(&self, instance: InstanceName, unit: String) -> BoxFuture<Result<(), String>> {
+        self.1
+            .lock()
+            .unwrap()
+            .push((instance.as_str().to_owned(), unit));
+        Box::pin(async { Ok(()) })
+    }
+
     fn upgrade(&self, instance: InstanceName, binary: PathBuf) -> BoxFuture<Result<(), String>> {
         self.0
             .lock()
@@ -229,7 +242,7 @@ impl Host {
             codex: brokers.clone(),
             github: brokers.clone(),
             gitlab: brokers.clone(),
-            upgrader: upgrades.clone(),
+            containers: upgrades.clone(),
             guest_binary: Some(guest_binary),
             files: Arc::new(Unrouted),
             tunnels: Arc::new(Unrouted),
@@ -843,6 +856,26 @@ async fn a_workspace_without_a_repo_gets_no_github_token() {
         }
     );
     assert!(host.brokers.asked().is_empty());
+}
+
+#[tokio::test]
+async fn a_holder_ends_from_outside_while_its_guest_is_silent() {
+    let host = Host::new(QUIET);
+    let (workspace, session) = (WorkspaceId::generate(), SessionId::generate());
+    // Nothing listens on either guest's socket.
+    host.guests
+        .add(WorkspaceId::generate(), instance("mhq-other"), None);
+    host.guests.add(workspace, instance("mhq-slow"), None);
+    assert!(host.guests.guest(workspace).is_none());
+    host.guests.end_outside(workspace, session).await.unwrap();
+    assert_eq!(
+        host.upgrades.stopped(),
+        [("mhq-slow".to_owned(), format!("maxhq-hold-{session}.scope"))]
+    );
+
+    host.guests.remove(workspace);
+    let gone = host.guests.end_outside(workspace, session).await;
+    assert!(gone.unwrap_err().contains("no longer has the container"));
 }
 
 #[tokio::test]

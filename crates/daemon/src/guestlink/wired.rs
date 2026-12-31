@@ -122,7 +122,7 @@ impl Rig {
                 codex: brokers.clone(),
                 github: brokers.clone(),
                 gitlab: brokers.clone(),
-                upgrader: Arc::new(Upgrades::default()),
+                containers: Arc::new(Upgrades::default()),
                 guest_binary: Some(PathBuf::from("/opt/maxd-guest")),
                 keepalive: QUIET,
                 skills: None,

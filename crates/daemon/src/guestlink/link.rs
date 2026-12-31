@@ -911,7 +911,7 @@ async fn upgrade(
     tracing::info!(%instance, "{differs}, so it gets this build");
     shared
         .config
-        .upgrader
+        .containers
         .upgrade(instance.clone(), binary)
         .await
         .map(|()| Attempt::Upgraded)

@@ -350,6 +350,8 @@ pub(super) enum Then {
     Started { wait: Option<Duration> },
     /// This text, once the action is done.
     Done(&'static str),
+    /// A stop: whether the agent has stopped, or may run on.
+    Stopped { agent: AgentId },
     /// A move: the new agent, on the device it moved to.
     Moved { device: DeviceId },
     /// The move of `lead` itself: that it goes to the device named once its
@@ -1463,7 +1465,7 @@ impl Manager {
             "vendor": agent.vendor,
             "device": self.device,
             "workspace": agent.workspace,
-            "state": rules::turn(&agent.activity).name(),
+            "state": rules::state_name(&agent.activity),
             "context_used_percent": agent.context.as_ref().map(|c| {
                 f64::from(c.used_tokens) * 100.0 / f64::from(c.window_tokens.max(1))
             }),
@@ -1760,11 +1762,11 @@ impl Manager {
         self.join(
             key,
             reply,
-            Then::Done(if stop.stop {
-                "Stopped."
+            if stop.stop {
+                Then::Stopped { agent: stop.agent }
             } else {
-                "Interrupted."
-            }),
+                Then::Done("Interrupted.")
+            },
         );
         if repeat {
             return;
@@ -1872,6 +1874,11 @@ impl Manager {
                 None => Ok(json!({"agent": agent, "device": self.device}).to_string()),
             },
             (Then::Done(text), ActionOutcome::Done) => Ok(text.to_owned()),
+            (Then::Stopped { agent }, ActionOutcome::Done) => Ok(if self.runs_on(agent) {
+                super::outside::MAY_RUN_ON.to_owned()
+            } else {
+                "Stopped.".to_owned()
+            }),
             (Then::Moved { device }, ActionOutcome::Started { agent }) => {
                 Ok(json!({"agent": agent, "device": device}).to_string())
             }

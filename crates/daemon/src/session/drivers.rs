@@ -1075,7 +1075,9 @@ impl Manager {
             hold.stopping = true;
         }
         if hold.reaching.is_some() {
-            // It stops once it's reached.
+            // It stops once it's reached, or from outside its container when
+            // that takes long.
+            self.end_outside_later(session);
             return;
         }
         let Some(writer) = hold.writer.clone() else {

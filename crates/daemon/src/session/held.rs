@@ -544,6 +544,9 @@ pub struct Hold {
     pub waiting: Option<Waiting>,
     /// When to try a guest's holder again after it couldn't be reached.
     pub retry_at: Option<Instant>,
+    /// How far ending it from outside its container is, after a stop its
+    /// guest couldn't be asked for.
+    pub outside: super::outside::Outside,
     /// Set when the manager stops an idle CLI to free its memory, so its
     /// agent stays as it was rather than going down.
     pub release: bool,
@@ -621,6 +624,7 @@ impl Hold {
             restarted: false,
             waiting: None,
             retry_at: None,
+            outside: super::outside::Outside::default(),
             release: false,
             jobs: 0,
             exit: None,

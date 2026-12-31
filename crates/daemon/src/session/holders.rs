@@ -170,6 +170,17 @@ pub trait HolderPlaces: Send + Sync + 'static {
     fn local(&self) -> Arc<dyn Holders>;
     /// A workspace's holders. None while its guest link is down.
     fn guest(&self, workspace: WorkspaceId) -> Option<Arc<dyn Holders>>;
+    /// Ends a holder in a workspace's container, and all it ran, without
+    /// its guest, for one whose link is down. Resolves once it has ended,
+    /// which can take minutes in a container that's short on memory.
+    fn end_outside(
+        &self,
+        workspace: WorkspaceId,
+        session: SessionId,
+    ) -> BoxFuture<Result<(), String>> {
+        let _ = (workspace, session);
+        Box::pin(async { Err("this device has no containers".to_owned()) })
+    }
     /// Guest links coming up, with the container's boot ID, and going down.
     fn changes(&self) -> BoxStream<'static, PlaceChange>;
     /// Has a workspace's guest read what in a folder can run when a Claude

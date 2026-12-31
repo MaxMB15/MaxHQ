@@ -529,8 +529,9 @@ impl Manager {
 
     /// Stops an agent whose container isn't reachable, so the stop doesn't
     /// wait for a container that may never come back. A CLI that never
-    /// started won't, and one that may still run stops once it's reached.
-    /// What waited for either is refused. Returns whether it did.
+    /// started won't, and one that may still run stops once it's reached or
+    /// is ended from outside its container, and shows as out of reach until
+    /// then. What waited for either is refused. Returns whether it did.
     pub(super) fn stop_unreachable(&mut self, lead: AgentId) -> bool {
         let Some(session) = self.waits_for_guest(lead) else {
             return false;
@@ -587,7 +588,7 @@ impl Manager {
 
     /// Whether the workspace manager shows a container stopping or stopped,
     /// as it does once you stop it.
-    fn stopping(&self, workspace: WorkspaceId) -> bool {
+    pub(super) fn stopping(&self, workspace: WorkspaceId) -> bool {
         match self.hub.get(&EntityKey::Workspace(workspace)) {
             Some(Entity::Workspace(shown)) => matches!(
                 shown.managed.map(|managed| managed.state),
@@ -637,6 +638,7 @@ impl Manager {
                     end: None,
                 });
             }
+            self.end_outside_later(session);
         }
         self.publish_in(workspace);
     }
