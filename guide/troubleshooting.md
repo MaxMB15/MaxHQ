@@ -147,6 +147,8 @@ When an agent hangs in a turn, stop the turn and send it a message. Press ⌘. (
 2. Press ⌘. to stop the turn.
 3. Send a message telling it what to do next.
 
+An agent in a container can use so much memory that the container stops answering. When you stop such an agent, it shows as Not accessible until what it runs has ended. MaxHQ waits 10 seconds for the container and then ends the agent from outside it. That can take a few minutes, and lines in the agent's conversation say when MaxHQ starts and when everything has ended. The container keeps running, with its files and other agents.
+
 A card in a session MaxHQ doesn't hold says to answer it in the terminal, since MaxHQ can't answer it. If the agent still won't move, the header's ⋯ menu offers Move to… for another device or account, and Delete agent.
 
 ## Fix an MCP server that failed or needs a sign-in

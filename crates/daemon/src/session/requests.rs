@@ -1508,7 +1508,7 @@ impl Manager {
                 mode,
             } => {
                 if paused && self.is_stopping(lead) {
-                    return Some(refused(STOPPING));
+                    return Some(refused(if unreachable { UNREACHABLE } else { STOPPING }));
                 }
                 // A message would bring it back beside the agent it becomes.
                 if self.has_left(lead) {

@@ -275,7 +275,8 @@ impl Manager {
         let parked = std::mem::take(&mut hold.parked);
         let asked = hold.env_ask.take();
         let record = hold.record.clone();
-        let restarted = hold.restarted;
+        // Its holder died with its container, or was ended from outside it.
+        let gone = hold.restarted || hold.outside == super::outside::Outside::Ended;
         if let Some(lead) = record.agent
             && let Some(seed) = seed
         {
@@ -305,10 +306,10 @@ impl Manager {
                 self.came_up(session, reaching);
                 self.work.extend(parked);
             }
-            Reach::Unreachable(err) if record.workspace.is_some() && !fresh && !restarted => {
+            Reach::Unreachable(err) if record.workspace.is_some() && !fresh && !gone => {
                 // A guest's holder runs on while its link comes and goes,
                 // so it's tried again rather than counted as gone, unless
-                // its container restarted under it.
+                // it's known to be.
                 warn!(%err, %session, "couldn't reach the holder in its guest");
                 self.retry_later(session, reaching, parked);
             }
@@ -1979,6 +1980,7 @@ impl Manager {
             };
             let after = hold.last_seq;
             self.holds.insert(session, hold);
+            self.end_outside_later(session);
             self.met_again(session);
             let alive = guest.is_some() || (listed && !restarted);
             self.loading.wait_holder(session, alive.then_some(after));

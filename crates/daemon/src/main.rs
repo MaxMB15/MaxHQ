@@ -771,7 +771,7 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
             codex: Arc::new(guestlink::ChatGptSignIn),
             github: Arc::new(guestlink::GithubApp),
             gitlab: Arc::new(guestlink::GitlabProjects),
-            upgrader: Arc::new(workspace::GuestInstall(incus.clone())),
+            containers: Arc::new(workspace::ThroughIncus::new(incus.clone())),
             guest_binary: guestlink::guest_binary(),
             keepalive: guestlink::Config::KEEPALIVE,
             skills: Some(skill_store.clone()),
@@ -1219,8 +1219,8 @@ struct GuestSetup {
     github: Arc<dyn guestlink::GithubTokens>,
     /// The GitLab token broker.
     gitlab: Arc<dyn guestlink::GitlabTokens>,
-    /// What installs this build's guest in a container.
-    upgrader: Arc<dyn guestlink::Upgrader>,
+    /// What reaches a container without its guest.
+    containers: Arc<dyn guestlink::Containers>,
     /// The guest binary it installs.
     guest_binary: Option<PathBuf>,
     /// How often each guest is pinged.
@@ -1273,7 +1273,7 @@ fn link_guests(
             codex: with.codex,
             github: with.github,
             gitlab: with.gitlab,
-            upgrader: with.upgrader,
+            containers: with.containers,
             guest_binary: with.guest_binary,
             files: Arc::new(transfers.clone()),
             tunnels: Arc::new(links.clone()),

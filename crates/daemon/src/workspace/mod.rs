@@ -52,7 +52,7 @@ use tokio::time::Instant;
 pub use caps::Caps;
 #[allow(unused_imports)]
 pub use exec::IncusExec;
-pub use install::GuestInstall;
+pub use install::ThroughIncus;
 pub use keys::key::WORKSPACE as WORKSPACE_KEY;
 pub use manager::{Config, Manager};
 pub use moved::mover;

@@ -58,6 +58,7 @@ mod move_work;
 mod moved;
 mod new_repos;
 mod note_tools;
+mod outside;
 mod owner_words;
 mod pace;
 pub(crate) mod pictures;
@@ -719,6 +720,11 @@ enum Input {
         session: SessionId,
         exit: ChildExit,
         ended: Ended,
+    },
+    /// A try to end a holder from outside its container came back.
+    EndedOutside {
+        session: SessionId,
+        result: Result<(), String>,
     },
     /// A task finished starting or connecting to a holder. `seed` is the
     /// history it read for the holder's agent, when it was asked to.
@@ -1400,6 +1406,7 @@ impl Manager {
         let servers = self.servers.values().filter_map(|server| server.restart_at);
         holds
             .chain(retries)
+            .chain(self.outside_deadline())
             .chain(servers)
             .chain(self.limit_waits.values().copied())
             .chain(self.carry_on_deadline())
@@ -1466,6 +1473,7 @@ impl Manager {
             self.restart_codex(key);
         }
         self.retry_due();
+        self.end_outside_due();
         self.limits_reset();
         self.report_restart();
         self.carry_ons_due();
@@ -1542,6 +1550,7 @@ impl Manager {
                 exit,
                 ended,
             } => self.ended(session, exit, ended).await,
+            Input::EndedOutside { session, result } => self.ended_outside(session, result),
             Input::Reached {
                 session,
                 reach,
@@ -1901,7 +1910,11 @@ impl Manager {
         agent.session = session;
         agent.pid = hold.and_then(|hold| hold.pid);
         let link = held.guest.and_then(|guest| self.links.get(&guest));
-        agent.link = if let Some((reason, since)) = link.and_then(|link| link.down.clone()) {
+        // One you stopped may run on in a container that doesn't answer.
+        let runs_on = self.runs_on(lead);
+        agent.link = if runs_on {
+            AgentLink::Unknown
+        } else if let Some((reason, since)) = link.and_then(|link| link.down.clone()) {
             AgentLink::Down {
                 reason,
                 since: Some(since),
@@ -1953,7 +1966,9 @@ impl Manager {
             agent.branch.clone_from(&held.branch);
         }
         agent.worktree = Self::shown_worktree(held);
-        if let Some(reason) = held.paused {
+        if runs_on {
+            agent.activity = Activity::NotAccessible;
+        } else if let Some(reason) = held.paused {
             agent.activity = Activity::Paused { reason };
         } else if let Some(reason) = &held.fault {
             agent.activity = Activity::Error {

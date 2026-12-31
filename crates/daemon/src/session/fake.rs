@@ -1505,6 +1505,10 @@ struct Guests {
     lost: Vec<&'static str>,
     /// The steps that ran, in order.
     steps: Vec<&'static str>,
+    /// The holders to be ended from outside their container, in order.
+    outside: Vec<SessionId>,
+    /// Why ending one from outside fails, while it does.
+    outside_fails: Option<String>,
 }
 
 /// A step of taking work along in a container by its name on the wire.
@@ -1559,6 +1563,16 @@ impl FakePlaces {
                 holders,
             });
         }
+    }
+
+    /// The holders `maxd` tried to end from outside their container.
+    pub fn ended_outside(&self) -> Vec<SessionId> {
+        lock(&self.state).outside.clone()
+    }
+
+    /// Makes ending a holder from outside its container fail, or work.
+    pub fn fail_outside(&self, reason: Option<&str>) {
+        lock(&self.state).outside_fails = reason.map(str::to_owned);
     }
 
     /// The guest's link goes down, and every connection to a holder there
@@ -1662,6 +1676,24 @@ impl HolderPlaces for FakePlaces {
     fn guest(&self, workspace: WorkspaceId) -> Option<Arc<dyn Holders>> {
         let up = lock(&self.state).up.contains_key(&workspace);
         up.then(|| Arc::new(self.guest_holders(workspace)) as Arc<dyn Holders>)
+    }
+
+    fn end_outside(
+        &self,
+        workspace: WorkspaceId,
+        session: SessionId,
+    ) -> BoxFuture<Result<(), String>> {
+        let holders = self.guest_holders(workspace);
+        let mut state = lock(&self.state);
+        state.outside.push(session);
+        if let Some(reason) = state.outside_fails.clone() {
+            return Box::pin(async move { Err(reason) });
+        }
+        let ended = holders.end(session, None);
+        Box::pin(async move {
+            ended.await;
+            Ok(())
+        })
     }
 
     fn changes(&self) -> BoxStream<'static, PlaceChange> {

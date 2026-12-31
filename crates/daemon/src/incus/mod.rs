@@ -257,6 +257,12 @@ impl Instance {
     pub fn is_running(&self) -> bool {
         self.status == "Running"
     }
+
+    /// True once the container has stopped. One that's frozen, starting or
+    /// stopping hasn't.
+    pub fn is_stopped(&self) -> bool {
+        self.status == "Stopped"
+    }
 }
 
 /// One snapshot of an instance, as Incus reports it.
