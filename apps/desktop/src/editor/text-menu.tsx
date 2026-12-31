@@ -28,6 +28,7 @@ import { askAboutLines, commentOnLines } from "./ask";
 import type { CodeEditor } from "./code-host";
 import { showInExplorer } from "./column-store";
 import { monacoNow } from "./monaco";
+import { RevealItem } from "./reveal-item";
 
 // Monaco's own keys, which the menu only shows.
 const own = (label: string, more: Partial<Shortcut> = {}): string =>
@@ -132,6 +133,7 @@ export const FileMenuItems = ({
 				label={t("Show in the Explorer")}
 				onClick={() => showInExplorer(services, at, path)}
 			/>
+			<RevealItem at={at} path={absolute} />
 			<MenuItem
 				icon={Copy}
 				label={t("Copy path")}

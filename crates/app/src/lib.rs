@@ -27,6 +27,8 @@ pub mod heic;
 pub mod hidden;
 pub mod host_fix;
 pub mod keys;
+#[cfg(feature = "desktop")]
+pub mod leaving;
 pub mod media;
 pub mod merge;
 #[cfg(feature = "desktop")]

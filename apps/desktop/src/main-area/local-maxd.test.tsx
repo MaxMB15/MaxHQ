@@ -165,7 +165,7 @@ describe("uninstalling this Mac's maxd", () => {
 		const dialog = await open();
 		fireEvent.click(dialog.getByRole("checkbox", { name: WIPE }));
 		fireEvent.click(dialog.getByRole("button", { name: "Uninstall and delete" }));
-		expect(uninstall).toHaveBeenCalledWith(true);
+		await waitFor(() => expect(uninstall).toHaveBeenCalledWith(true));
 		expect(await dialog.findByText("Done. MaxHQ is quitting.")).toBeInTheDocument();
 		expect(dialog.getByRole("button", { name: "Uninstall and delete" })).toBeDisabled();
 		expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();

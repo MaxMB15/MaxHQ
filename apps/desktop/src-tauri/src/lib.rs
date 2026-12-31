@@ -11,6 +11,7 @@ mod commands;
 mod fleet_signature;
 mod key_home;
 mod launch;
+mod leaving;
 mod mac_maxd;
 mod native;
 mod notify;
@@ -33,6 +34,7 @@ use maxhq_app::app_update::UpdatePrefs;
 use maxhq_app::devices::{self, Devices};
 use maxhq_app::editors;
 use maxhq_app::hang_watch::{self, HangWatch, Step};
+use maxhq_app::leaving::Leaving;
 use maxhq_app::media::{self, Served};
 use maxhq_app::navigation;
 use maxhq_app::notify::NotificationPrefs;
@@ -104,6 +106,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::mask_output,
             key_home::app_key_home,
             key_home::keep_app_key_in,
+            leaving::set_unsaved,
+            leaving::leave_heard,
+            leaving::leave_answered,
             native::check_spelling,
             native::spelling_menu,
             native::missing_dictionaries,
@@ -115,6 +120,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             native::describe_paths,
             native::trash_offered,
             native::reveal_download,
+            native::reveal_file,
             native::save_export,
             native::pick_path,
             notify::notification_prefs,
@@ -158,6 +164,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             ViewChanged,
             FocusAgent,
             OpenAsked,
+            leaving::LeaveAsked,
             speech::SpeechChanged,
             updater::AppUpdateChanged
         ])
@@ -557,6 +564,7 @@ pub fn run() {
         .invoke_handler(native::invoke_handler(builder.invoke_handler()))
         .on_window_event(|window, event| {
             native::on_window_event(window, event);
+            leaving::on_window_event(window, event);
             forget_closed(window, event);
         })
         .on_page_load(|webview, payload| {
@@ -583,6 +591,9 @@ pub fn run() {
             app.manage(notifications);
             app.manage(updater::Updates::new(UpdatePrefs::load(&registry)));
             app.manage(ScreenOn::start(&registry));
+            app.manage(Leaving::default());
+            #[cfg(target_os = "macos")]
+            leaving::hold_quits(app.handle());
             app.manage(suggest::Suggesting::default());
             app.manage(suggest::Drafting::default());
             let view = View::new(emit, sender);
@@ -853,6 +864,9 @@ fn release_reloaded(webview: &Webview, payload: &PageLoadPayload<'_>) {
     }
     if let Some(app) = webview.try_state::<App>() {
         app.release_window(webview.label());
+    }
+    if let Some(leaving) = webview.try_state::<Leaving>() {
+        leaving.page_gone();
     }
     speech::left(webview.label(), webview.app_handle());
 }

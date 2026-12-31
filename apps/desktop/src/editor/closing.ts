@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Closing a file with changes that aren't saved, one tab of it or the whole
-// window: it asks to save them, drop them or stay.
-
-import { isTauri } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+// Leaving files with changes that aren't saved: one tab, the window, or the
+// whole app as it quits, updates or gets uninstalled. It asks to save them,
+// drop them or stay. The app waits for the answer only while this page says
+// it has unsaved files, so the rest of the time nothing holds it up.
 
 import type { Services } from "@/app/services";
 import { requestAnswer } from "@/components/confirm";
+import { answerLeaving, saysUnsaved } from "@/native/leaving";
 import type { FilesAt } from "@maxhq/shared/bindings";
+import type { TextBuffer } from "@maxhq/shared/editor/documents";
 import { nameOf } from "@maxhq/shared/folders/path";
 import { t } from "@maxhq/shared/i18n";
+import { perSource } from "@maxhq/shared/lib/per-source";
 
 import { panesShowing, sessionAt, unsavedFiles, watchUnsaved } from "./sessions";
 
@@ -31,9 +33,53 @@ export const mayClose = async (services: Services, at: FilesAt, path: string): P
 	return answer === "action" && (await documents.save(path));
 };
 
-// Asks about every unsaved file at once. Resolves with whether the window may close.
-const mayCloseAll = async (services: Services): Promise<boolean> => {
-	const files = unsavedFiles(services);
+/** What a window knows about leaving. */
+type Leaving = {
+	/** The question that's open, which every way of leaving shares. */
+	open: Promise<boolean> | null;
+	/** The texts you said to drop, each with a call that forgets that. */
+	readonly dropped: Map<TextBuffer, () => void>;
+	/** Says again whether there's anything to ask about. */
+	look: () => void;
+};
+
+const leavingOf = perSource<Services, Leaving>(() => ({
+	open: null,
+	dropped: new Map(),
+	look: () => {},
+}));
+
+const bufferOf = ({ session, path }: ReturnType<typeof unsavedFiles>[number]) =>
+	session.documents.store.getState().open.get(path)?.buffer ?? null;
+
+// The unsaved files you haven't said to drop.
+const toAskAbout = (services: Services) => {
+	const { dropped } = leavingOf(services);
+	return unsavedFiles(services).filter((file) => {
+		const buffer = bufferOf(file);
+		return buffer === null || !dropped.has(buffer);
+	});
+};
+
+// Dropping a file holds until you type in it again, as you can while an
+// update goes into place.
+const drop = (services: Services, files: ReturnType<typeof unsavedFiles>): void => {
+	const leaving = leavingOf(services);
+	for (const file of files) {
+		const buffer = bufferOf(file);
+		if (!buffer || leaving.dropped.has(buffer)) continue;
+		const stop = buffer.watch(() => {
+			stop();
+			leaving.dropped.delete(buffer);
+			leaving.look();
+		});
+		leaving.dropped.set(buffer, stop);
+	}
+	leaving.look();
+};
+
+const ask = async (services: Services): Promise<boolean> => {
+	const files = toAskAbout(services);
 	if (files.length === 0) return true;
 	const answer = await requestAnswer(services, {
 		title: t("Save the changes to {{count, number}} files?", { count: files.length }),
@@ -44,43 +90,46 @@ const mayCloseAll = async (services: Services): Promise<boolean> => {
 		lines: {
 			label: t("Not saved yet"),
 			items: files.map((file) => file.path),
-			note: "",
 		},
 	});
-	if (answer === "alternative") return true;
-	if (answer !== "action") return false;
-	const saved = await Promise.all(files.map(({ session, path }) => session.documents.save(path)));
-	return saved.every(Boolean);
+	if (answer === null) return false;
+	if (answer === "alternative") {
+		drop(services, files);
+		return true;
+	}
+	await Promise.all(files.map(({ session, path }) => session.documents.save(path)));
+	// One that didn't save says why on its tab, and what you typed meanwhile
+	// isn't saved either.
+	return toAskAbout(services).length === 0;
 };
 
-const askInBrowser = (event: BeforeUnloadEvent) => event.preventDefault();
-
 /**
- * Has the window ask before it closes, while there are unsaved files. It
- * listens only then, since a window with a listener waits for the page to
- * let it close. Returns a call that stops.
+ * Asks about every unsaved file in one dialog before the window or the app
+ * goes. Resolves with whether it may. Asked again while it's open, it's the
+ * same dialog.
  */
-export const watchWindowClose = (services: Services): (() => void) => {
-	let stop: (() => void) | null = null;
-	const listen = (): (() => void) => {
-		if (!isTauri()) {
-			window.addEventListener("beforeunload", askInBrowser);
-			return () => window.removeEventListener("beforeunload", askInBrowser);
-		}
-		const own = getCurrentWindow();
-		const listening = own.onCloseRequested(async (event) => {
-			event.preventDefault();
-			if (await mayCloseAll(services)) await own.destroy();
-		});
-		listening.catch(console.error);
-		return () => void listening.then((off) => off()).catch(() => {});
-	};
-	const stopWatching = watchUnsaved(services, (any) => {
-		stop?.();
-		stop = any ? listen() : null;
+export const mayLeave = (services: Services): Promise<boolean> => {
+	const leaving = leavingOf(services);
+	leaving.open ??= ask(services).finally(() => {
+		leaving.open = null;
 	});
+	return leaving.open;
+};
+
+/** Has the app ask before it goes, while there are unsaved files. Returns a call that stops. */
+export const watchLeaving = (services: Services): (() => void) => {
+	const leaving = leavingOf(services);
+	let any = false;
+	leaving.look = () => {
+		const now = toAskAbout(services).length > 0;
+		if (now !== any) saysUnsaved((any = now));
+	};
+	const stops = [watchUnsaved(services, leaving.look), answerLeaving(() => mayLeave(services))];
 	return () => {
-		stopWatching();
-		stop?.();
+		for (const stop of stops) stop();
+		if (any) saysUnsaved(false);
+		leaving.look = () => {};
+		for (const stop of leaving.dropped.values()) stop();
+		leaving.dropped.clear();
 	};
 };

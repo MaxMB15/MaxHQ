@@ -2008,5 +2008,8 @@
 	"{{count, number}} cursors_other": "{{count, number}} Cursor",
 	"({{count, number}} selected)_one": "({{count, number}} ausgewählt)",
 	"({{count, number}} selected)_other": "({{count, number}} ausgewählt)",
-	"whether the Explorer is open": "ob der Explorer offen ist"
+	"whether the Explorer is open": "ob der Explorer offen ist",
+	"Reveal in Finder": "Im Finder zeigen",
+	"Reveal in Finder_windows": "Im Windows-Explorer anzeigen",
+	"Reveal in Finder_linux": "In der Dateiverwaltung zeigen"
 }

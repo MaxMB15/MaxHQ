@@ -2053,5 +2053,8 @@
 	"({{count, number}} selected)_one": "({{count, number}} sélectionné)",
 	"({{count, number}} selected)_many": "({{count, number}} sélectionnés)",
 	"({{count, number}} selected)_other": "({{count, number}} sélectionnés)",
-	"whether the Explorer is open": "si l'Explorateur est ouvert"
+	"whether the Explorer is open": "si l'Explorateur est ouvert",
+	"Reveal in Finder": "Afficher dans le Finder",
+	"Reveal in Finder_windows": "Afficher dans l'Explorateur Windows",
+	"Reveal in Finder_linux": "Afficher dans le gestionnaire de fichiers"
 }

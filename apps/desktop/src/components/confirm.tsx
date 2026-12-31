@@ -52,7 +52,7 @@ export type Question = {
 	readonly lines?: {
 		readonly label: string;
 		readonly items: readonly string[];
-		readonly note: string;
+		readonly note?: string;
 	};
 	/** A box to tick, off until you do, and what ticking it means. */
 	readonly box?: { readonly label: string; readonly detail: string };
@@ -181,9 +181,11 @@ export const ConfirmHost = () => {
 								items={request.lines.items}
 								className="max-h-[30vh] overflow-y-auto"
 							/>
-							<p className="text-[11.5px] wrap-anywhere text-muted-foreground">
-								{request.lines.note}
-							</p>
+							{request.lines.note === undefined ? null : (
+								<p className="text-[11.5px] wrap-anywhere text-muted-foreground">
+									{request.lines.note}
+								</p>
+							)}
 						</div>
 					)}
 					{request.box === undefined ? null : (

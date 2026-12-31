@@ -21,6 +21,7 @@ import type { OpenDocument } from "@maxhq/shared/editor/documents";
 import { createEditorSession, type EditorSession } from "@maxhq/shared/editor/session";
 import { perSource } from "@maxhq/shared/lib/per-source";
 import type { ViewState } from "@maxhq/shared/view/replica";
+import { linkForDevice } from "@maxhq/shared/view/select";
 
 import { makeBuffer } from "./buffer";
 import { loadMonaco, type ModelPlace } from "./monaco";
@@ -39,6 +40,17 @@ export const workspaceAt = (view: ViewState, at: FilesAt): WorkspaceId | undefin
 export const deviceAt = (view: ViewState, at: FilesAt): DeviceId | undefined => {
 	const workspace = workspaceAt(view, at);
 	return workspace && view.tables.workspace.get(workspace)?.device;
+};
+
+/** Whether a checkout is a folder on this computer, which its own file manager shows. */
+export const onThisComputer = (view: ViewState, at: FilesAt): boolean => {
+	const id = workspaceAt(view, at);
+	const workspace = id && view.tables.workspace.get(id);
+	return (
+		!!workspace &&
+		workspace.location.type === "folder" &&
+		linkForDevice(view, workspace.device)?.route.type === "local"
+	);
 };
 
 /** What names a file's text in Monaco. */
@@ -273,11 +285,10 @@ export const unsavedFiles = (
 			.map((doc) => ({ at, session, path: doc.path }))
 	);
 
-/** Hears when there are unsaved files, and when there are none again. Returns a call that stops. */
-export const watchUnsaved = (services: Services, heard: (any: boolean) => void): (() => void) => {
+/** Hears each time a file may have become unsaved, or saved again. Returns a call that stops. */
+export const watchUnsaved = (services: Services, heard: () => void): (() => void) => {
 	const store = storeOf(services);
 	const watched = new Map<EditorSession, () => void>();
-	let any = false;
 	const look = () => {
 		const open = new Set([...store.getState().open.values()].map(({ session }) => session));
 		for (const [session, stop] of watched)
@@ -288,8 +299,7 @@ export const watchUnsaved = (services: Services, heard: (any: boolean) => void):
 		for (const session of open)
 			if (!watched.has(session))
 				watched.set(session, session.documents.store.subscribe(look));
-		const now = unsavedFiles(services).length > 0;
-		if (now !== any) heard((any = now));
+		heard();
 	};
 	const stop = store.subscribe(look);
 	look();

@@ -11689,6 +11689,15 @@ export type LeaseState =
 "ended";
 
 /**
+ *  Sent when the app wants to go while the page has unsaved files. The page
+ *  says it heard, asks you, and answers with this id.
+ */
+export type LeaveAsked = {
+	/**  Tells this question from another. */
+	id: number,
+};
+
+/**
  *  Whether an agent in a container may reach agents outside it. Those run
  *  without the container's network limits and file walls.
  */

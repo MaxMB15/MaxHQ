@@ -782,11 +782,11 @@ Click **Open in MaxHQ** in an agent's header. Its files show in a column beside 
 
 - One click shows a file in a tab in italics, which the next file takes over. A double click, a change to the file or moving its tab keeps it.
 - The three icons on top are the **Explorer**, **Search** and **Source control**. Source control lists what changed since the last commit, and a click shows a file's changes, which you can edit. Commit, Push and Open PR are in the **Changes** pane, behind the button on top.
-- In the Explorer, right-click for a new file or folder, Rename, Delete and the path to copy. A name such as `src/new/file.ts` makes its folders too. Drag a file to move it, or onto a message to attach it. **Undo** brings back what you deleted.
+- In the Explorer, right-click for a new file or folder, Rename, Delete and the path to copy. On this Mac, **Reveal in Finder** shows the file there. A name such as `src/new/file.ts` makes its folders too. Drag a file to move it, or onto a message to attach it. **Undo** brings back what you deleted.
 - Names git ignores are gray. A lock marks a file that looks like it holds a secret. It opens once you click **Show it**, and Search leaves it out.
 - `⌘P` goes to a file by its name, and `⇧⌘F` searches the text of all of them.
 
-A dot on a tab says the file isn't saved. `⌘S` saves it, and closing it asks. Changes you haven't saved don't last through a restart of the app.
+A dot on a tab says the file isn't saved. `⌘S` saves it, and closing it asks. So does closing the window, quitting MaxHQ and an update that restarts it, with one list of every file. Changes you haven't saved don't last through a restart of the app.
 
 **An agent works in the same files.** What it writes shows in the file you have open as it happens, and fades from its color.
 

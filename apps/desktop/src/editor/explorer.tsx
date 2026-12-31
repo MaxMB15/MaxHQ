@@ -67,6 +67,7 @@ import {
 import { FileIcon } from "./file-icon";
 import { MARK_LETTERS, MARK_TONES, markWord } from "./marks";
 import { codeOf } from "./open-editors";
+import { RevealItem } from "./reveal-item";
 import { deviceAt, keyOf } from "./sessions";
 import { TrustRow } from "./trust-row";
 
@@ -728,6 +729,7 @@ export const Explorer = ({
 						onClick={() => askAboutPath(services, at, menuOn.path)}
 					/>
 					<MenuSeparator />
+					<RevealItem at={at} path={absolute(menuOn.path)} />
 					<MenuItem
 						icon={Copy}
 						label={t("Copy path")}

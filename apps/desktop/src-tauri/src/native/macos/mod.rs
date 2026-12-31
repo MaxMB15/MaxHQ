@@ -15,6 +15,7 @@
 mod menu;
 mod panel;
 mod pasteboard;
+pub mod quit;
 mod spell;
 mod thumbnail;
 

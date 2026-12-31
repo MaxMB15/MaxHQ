@@ -2008,5 +2008,8 @@
 	"{{count, number}} cursors_other": "{{count, number}} cursors",
 	"({{count, number}} selected)_one": "({{count, number}} geselecteerd)",
 	"({{count, number}} selected)_other": "({{count, number}} geselecteerd)",
-	"whether the Explorer is open": "of de Verkenner open is"
+	"whether the Explorer is open": "of de Verkenner open is",
+	"Reveal in Finder": "Toon in Finder",
+	"Reveal in Finder_windows": "Toon in Windows Verkenner",
+	"Reveal in Finder_linux": "Toon in het bestandsbeheer"
 }
