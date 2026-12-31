@@ -207,7 +207,7 @@ async fn run(incus: &Incus, instance: &InstanceName, cmd: &[&str]) -> Result<(),
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::incus::fake::{ExecReply, FakeIncus, State};
