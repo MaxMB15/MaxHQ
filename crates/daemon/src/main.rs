@@ -81,6 +81,7 @@ mod host;
 mod hosts;
 mod hub;
 mod identity;
+mod ignores;
 mod incus;
 mod later;
 mod leases;
