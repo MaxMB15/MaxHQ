@@ -33,6 +33,18 @@
       "title": "Updates"
     },
     {
+      "id": "settings/privacy",
+      "link": "maxhq://settings/privacy",
+      "terms": [
+        "Privacy",
+        "Count this device",
+        "What a yes sends",
+        "Last sent",
+        "Privacy policy"
+      ],
+      "title": "Privacy"
+    },
+    {
       "id": "settings/tour",
       "link": "maxhq://settings/tour",
       "terms": [
@@ -628,9 +640,9 @@
         "Open the command palette",
         "Show keyboard shortcuts",
         "Open settings",
-        "Copy as raw text",
-        "Cut as raw text",
-        "Paste as raw text",
+        "Copy with formatting",
+        "Cut with formatting",
+        "Paste with formatting",
         "Make the interface larger",
         "Make the interface smaller",
         "Put the interface back to its usual size",
@@ -1054,30 +1066,30 @@
     },
     {
       "group": "General",
-      "id": "shortcut/copy-as-raw-text",
+      "id": "shortcut/copy-with-formatting",
       "keys": [
         "⌃⇧C"
       ],
       "link": "maxhq://settings/shortcuts",
-      "title": "Copy as raw text"
+      "title": "Copy with formatting"
     },
     {
       "group": "General",
-      "id": "shortcut/cut-as-raw-text",
+      "id": "shortcut/cut-with-formatting",
       "keys": [
         "⌃⇧X"
       ],
       "link": "maxhq://settings/shortcuts",
-      "title": "Cut as raw text"
+      "title": "Cut with formatting"
     },
     {
       "group": "General",
-      "id": "shortcut/paste-as-raw-text",
+      "id": "shortcut/paste-with-formatting",
       "keys": [
         "⌃⇧V"
       ],
       "link": "maxhq://settings/shortcuts",
-      "title": "Paste as raw text"
+      "title": "Paste with formatting"
     },
     {
       "group": "General",

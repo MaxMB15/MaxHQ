@@ -19,6 +19,7 @@ import { RewindHost } from "@/agent-view/rewind-dialog";
 import { ConfirmHost } from "@/components/confirm";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { CutTextHost } from "@/components/ui/cut-text";
+import { CountingQuestion } from "@/counting/question";
 import { createSource, type DataSource } from "@/data";
 import { Header } from "@/header/header";
 import { NoMicrophoneDialog, SpeechModelDialog } from "@/speech/dialog";
@@ -113,6 +114,7 @@ export const Shell = () => {
 			<RestartListHost />
 			<UpdatePrompt />
 			<AppKeyHomePrompt />
+			<CountingQuestion />
 			<TourHost />
 		</div>
 	);

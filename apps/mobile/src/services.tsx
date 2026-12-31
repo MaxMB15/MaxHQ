@@ -14,6 +14,7 @@ import { AppState } from "react-native";
 import { useStore } from "zustand";
 
 import { dropGoneDrafts } from "@maxhq/shared/composer/saved-drafts";
+import { watchCounting } from "@maxhq/shared/counting/counting";
 import type { DataSource } from "@maxhq/shared/data/source";
 import { createNetworkTeller } from "@maxhq/shared/status/phone-network";
 import * as hooks from "@maxhq/shared/view/hooks";
@@ -68,6 +69,17 @@ export const ServicesProvider = ({
 	useEffect(() => watchComments(services.view), [services]);
 	useEffect(() => dropGoneBoxes(services.view, services.source), [services]);
 	useEffect(watchUnsent, []);
+	useEffect(
+		() =>
+			watchCounting(services, (look) => {
+				if (AppState.currentState === "active") look();
+				const watch = AppState.addEventListener("change", (state) => {
+					if (state === "active") look();
+				});
+				return () => watch.remove();
+			}),
+		[services]
+	);
 	useEffect(() => {
 		const { phone } = services;
 		if (!phone) return;

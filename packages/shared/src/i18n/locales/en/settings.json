@@ -754,7 +754,7 @@
 	"Copy, cut and paste": "Copy, cut and paste",
 	"Copy and cut": "Copy and cut",
 	"Whether {{copy}} and {{cut}} keep formatting. The keys below do the opposite.": "Whether {{copy}} and {{cut}} keep formatting. The keys below do the opposite.",
-	"Whether {{paste}} keeps formatting. Pictures and files paste either way.": "Whether {{paste}} keeps formatting. Pictures and files paste either way.",
+	"Whether {{paste}} keeps formatting. Pictures, files and pills paste either way.": "Whether {{paste}} keeps formatting. Pictures, files and pills paste either way.",
 	"Keeps the formatting, and pills and visuals as they are.": "Keeps the formatting, and pills and visuals as they are.",
 	"Copies with formatting, then deletes the selection. Only where you can type.": "Copies with formatting, then deletes the selection. Only where you can type.",
 	"Pastes everything the clipboard holds, with pills, visuals and links.": "Pastes everything the clipboard holds, with pills, visuals and links.",
@@ -784,7 +784,7 @@
 	"Esc keeps the old one.": "Esc keeps the old one.",
 	"Already used for": "Already used for",
 	"This key takes it first.": "This key takes it first.",
-	"{{copy}}, {{cut}} and {{paste}} for raw text, and the usual keys with formatting.": "{{copy}}, {{cut}} and {{paste}} for raw text, and the usual keys with formatting.",
+	"Raw text for the usual keys, and {{copy}}, {{cut}} and {{paste}} with formatting.": "Raw text for the usual keys, and {{copy}}, {{cut}} and {{paste}} with formatting.",
 	"Only agents on a device lease its test machines. For an agent elsewhere to test on one, start an agent on the device that hosts it.": "Only agents on a device lease its test machines. For an agent elsewhere to test on one, start an agent on the device that hosts it.",
 	" at {{percent}}%": " at {{percent}}%",
 	"Clone stalled{{value1}}": "Clone stalled{{value1}}",
@@ -1754,5 +1754,6 @@
 	"Add a command": "Add a command",
 	"Drafts of commit messages": "Drafts of commit messages",
 	"Who writes when you click Draft in a commit or a pull request. The model in macOS is free and private. An account uses its smallest model and counts toward your plan. You always read the text before it's used.": "Who writes when you click Draft in a commit or a pull request. The model in macOS is free and private. An account uses its smallest model and counts toward your plan. You always read the text before it's used.",
-	"It can run more than this shows. Read {{file}} before you add it.": "It can run more than this shows. Read {{file}} before you add it."
+	"It can run more than this shows. Read {{file}} before you add it.": "It can run more than this shows. Read {{file}} before you add it.",
+	"Telemetry, analytics, statistics, tracking": "Telemetry, analytics, statistics, tracking"
 }

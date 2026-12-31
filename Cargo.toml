@@ -84,6 +84,9 @@ rustls = { version = "0.23.27", default-features = false, features = ["ring", "s
 # ring, as rustls is.
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+# The certificate authorities browsers trust, as data, for the one message
+# the apps send outside your own devices from both desktop and phone.
+webpki-roots = "1.0"
 # ML-KEM-768, the post-quantum half of the key exchange beside X25519, which
 # ring lacks. Already in the build through russh, and all Rust, where
 # rustls's own needs the aws-lc C build on every platform. Pinned: 0.3.4 has
@@ -223,6 +226,9 @@ dbus = "0.9.12"
 # Unpacks the speech engine's archive. Already in the build through the
 # updater.
 tar = { version = "0.4.46", default-features = false }
+# A folder for an update of the Mac app while it unpacks. Already in the
+# build through the updater.
+tempfile = "3.27"
 # Loads the speech engine, which you download when you turn speech to text
 # on. Already in the build through GTK.
 libloading = "0.7.4"

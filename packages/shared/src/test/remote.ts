@@ -15,6 +15,8 @@ import {
 	type CommandResult,
 	type DataSource,
 } from "../data/source";
+import type { CountingCalls } from "../counting/counting";
+import { mockCounting } from "../data/mock-counting";
 import { noCleanUp } from "../data/mock-clean-up";
 import { noCliLogins } from "../data/mock-cli-login";
 import { noHosts } from "../data/mock-host-calls";
@@ -68,7 +70,9 @@ type RemoteCalls = Pick<
 	| "removeAllowedEdit"
 	| "useResetCredit"
 	| "answerRunGate"
+	| "dismissRunGate"
 	| "usageOpened"
+	| keyof CountingCalls
 	| "gitIdentity"
 	| "windDown"
 	| "restartMaxd"
@@ -227,6 +231,7 @@ export const remoteCalls = (): RemoteCalls => ({
 		data: { status: "reset_credit", outcome: "no_credit" },
 	}),
 	usageOpened: async () => OK,
+	...mockCounting(Date.now),
 	answerRunGate: async () => ({
 		status: "ok",
 		data: { status: "run_gate_answered", outcome: "gone" },
@@ -267,6 +272,7 @@ export const remoteCalls = (): RemoteCalls => ({
 	startNow: done,
 	restartCli: done,
 	clearRunaway: done,
+	dismissRunGate: done,
 	dismissMcp: done,
 	readNote: async () => ({ status: "error", error: { kind: "failed", message: "No notes" } }),
 	saveNote: async () => ({ status: "error", error: { kind: "failed", message: "No notes" } }),

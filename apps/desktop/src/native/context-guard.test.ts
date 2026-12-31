@@ -45,6 +45,7 @@ describe("the right-click guard", () => {
 		document.body.innerHTML =
 			'<p id="text">Some words</p><input id="field" /><div contenteditable="true"><span id="note">x</span></div>';
 		window.addEventListener("contextmenu", listener);
+		setUsualForms({ copy: "formatted", paste: "formatted" });
 	});
 
 	afterEach(() => {

@@ -9,6 +9,9 @@
 //! no updater permission of its own. The rules for when the app offers
 //! updates are in [`maxhq_app::app_update`].
 
+#[cfg(target_os = "macos")]
+mod in_place;
+
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -176,8 +179,8 @@ impl Updates {
         );
         let mut downloaded = 0u64;
         let mut shown = Progress::default();
-        let installed = update
-            .download_and_install(
+        let archive = update
+            .download(
                 |chunk, total| {
                     downloaded += chunk as u64;
                     if shown.moved(downloaded, total) {
@@ -201,7 +204,7 @@ impl Updates {
                 },
             )
             .await;
-        match installed {
+        match archive.and_then(|archive| put_in_place(&update, &archive)) {
             Ok(()) => {
                 tracing::info!(%version, "installed the update, restarting");
                 app.restart()
@@ -220,6 +223,24 @@ impl Updates {
             }
         }
     }
+}
+
+/// Puts a downloaded and checked update in the app's place. On a Mac it
+/// goes into the app's own folder, so the Dock keeps its icon. Where that
+/// can't be, as in an app another user owns, the plugin puts a new folder in
+/// place, and asks for an administrator when it needs one.
+fn put_in_place(update: &Update, archive: &[u8]) -> tauri_plugin_updater::Result<()> {
+    #[cfg(target_os = "macos")]
+    match app_update::Install::this_app().and_then(app_update::Install::mac_bundle) {
+        Some(app) => match in_place::install(app, archive) {
+            Ok(()) => return Ok(()),
+            Err(error) => {
+                tracing::warn!(%error, "couldn't update inside the app's folder, replacing it");
+            }
+        },
+        None => tracing::warn!("couldn't tell where the app is, leaving it to the updater"),
+    }
+    update.install(archive)
 }
 
 /// How far the download has got, as last shown. It moves on each whole

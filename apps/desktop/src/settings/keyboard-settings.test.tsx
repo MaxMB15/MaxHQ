@@ -12,6 +12,7 @@ import {
 	rawKeys,
 	rawKeysStore,
 	resetClipboardPrefs,
+	setUsualForms,
 	usualForms,
 	watchClipboardPrefs,
 } from "@/raw-clipboard/prefs";
@@ -23,6 +24,7 @@ const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)";
 beforeEach(() => {
 	vi.spyOn(navigator, "userAgent", "get").mockReturnValue(MAC);
 	resetClipboardPrefs();
+	setUsualForms({ copy: "formatted", paste: "formatted" });
 });
 
 afterEach(() => {
@@ -52,6 +54,13 @@ describe("the Keyboard card", () => {
 		expect(keyButton(keys, "Copy as raw text").textContent).toBe("⌃⇧C");
 		expect(keyButton(keys, "Cut as raw text").textContent).toBe("⌃⇧X");
 		expect(keyButton(keys, "Paste as raw text").textContent).toBe("⌃⇧V");
+	});
+
+	it("comes with the usual keys on raw text, and the others with formatting", () => {
+		resetClipboardPrefs();
+		const keys = card();
+		expect(usualForms()).toEqual({ copy: "raw", paste: "raw" });
+		expect(keyButton(keys, "Copy with formatting").textContent).toBe("⌃⇧C");
 		expect(keys.getByRole("button", { name: "Reset to default" })).toHaveProperty(
 			"disabled",
 			true
@@ -181,7 +190,6 @@ describe("the Keyboard card", () => {
 	it("puts the pairs back on Reset to default, with no key changed", () => {
 		const keys = card();
 		const reset = keys.getByRole("button", { name: "Reset to default" });
-		pick(keys, "Copy and cut", "Raw text");
 		expect(reset).toHaveProperty("disabled", false);
 		fireEvent.click(reset);
 		expect(usualForms()).toEqual(DEFAULT_FORMS);
@@ -197,8 +205,8 @@ describe("the Keyboard card", () => {
 			});
 		save(writeForms({ copy: "raw", paste: "formatted" }));
 		expect(usualForms()).toEqual({ copy: "raw", paste: "formatted" });
-		save('{"version":1,"copy":"loud","paste":"raw"}');
-		expect(usualForms()).toEqual({ copy: "formatted", paste: "raw" });
+		save('{"version":1,"copy":"loud","paste":"formatted"}');
+		expect(usualForms()).toEqual({ copy: "raw", paste: "formatted" });
 		save("not json");
 		expect(usualForms()).toEqual(DEFAULT_FORMS);
 		stop();

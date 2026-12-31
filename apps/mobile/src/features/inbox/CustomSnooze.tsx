@@ -42,6 +42,9 @@ export const requestCustomSnooze = (): Promise<Timestamp | null> => {
 	return new Promise((resolve) => requests.setState({ request: { resolve } }));
 };
 
+/** Whether the dialog is up. */
+export const useCustomSnoozeOpen = (): boolean => useStore(requests, (s) => s.request !== null);
+
 const finish = (until: Timestamp | null) => {
 	const request = requests.getState().request;
 	requests.setState({ request: null });
@@ -152,7 +155,7 @@ const Form = ({ onEditOptions }: { onEditOptions: () => void }) => {
 /** The dialog, drawn while a request waits; `onEditOptions` opens the list's settings. */
 export const CustomSnoozeHost = ({ onEditOptions }: { onEditOptions: () => void }) => {
 	const { t } = useI18n();
-	const open = useStore(requests, (s) => s.request !== null);
+	const open = useCustomSnoozeOpen();
 	return (
 		<FormDialog
 			open={open}

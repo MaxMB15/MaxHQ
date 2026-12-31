@@ -15,6 +15,7 @@ import { onMac } from "@/native/platform";
 import { SHORTCUT_GROUPS, shortcutRows } from "@/shortcut-list/rows";
 import { SKILLS_LIBRARY_TERMS } from "@/skills/library-page";
 import { PROJECT_SKILLS_TERMS } from "@/skills/skills-tab";
+import { COUNTING_TERMS } from "@maxhq/shared/counting/counting";
 import {
 	type DeviceCardId,
 	groupOf,
@@ -81,6 +82,7 @@ import { NOTIFICATIONS_TERMS, NotificationsSettingsPage } from "../notifications
 import { PHONES_TERMS, PhonesSettingsPage } from "../phones-settings";
 import { ApnsKey, FcmKey } from "../push-keys";
 import { PORT_PROMPTS_TERMS, PortPromptsSection } from "../port-prompts-settings";
+import { PrivacySettings } from "../privacy-settings";
 import { projectTerms } from "../project-settings";
 import { SCHEDULED_TASKS_TERMS } from "../scheduled-tasks-settings";
 import { SIDEBAR_TERMS, SidebarSettingsPage } from "../sidebar-settings";
@@ -160,6 +162,13 @@ export const PAGE: readonly PageEntry[] = [
 		scope: "mac",
 		terms: UPDATES_TERMS,
 		Body: UpdatesSettingsPage,
+	},
+	{
+		card: "privacy",
+		title: "Privacy",
+		scope: "mac",
+		terms: COUNTING_TERMS,
+		Body: PrivacySettings,
 	},
 	{
 		card: "tour",
@@ -392,6 +401,7 @@ export const PAGE: readonly PageEntry[] = [
 export const ALSO: Partial<Record<PageCard | DeviceCardId | OwnView["kind"], string>> = {
 	appearance: "Dark mode, light mode",
 	updates: "Version, new release",
+	privacy: "Telemetry, analytics, statistics, tracking",
 	tour: "Tutorial, onboarding, getting started, hints",
 	keyboard: "Hotkeys, key bindings",
 	"open-in": "VS Code, Cursor, editor",

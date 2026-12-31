@@ -7,7 +7,9 @@
 
 use std::sync::Mutex;
 
+use maxhq_core::inbox::is_cleared;
 use maxhq_protocol::actions::{ActionChange, ActionResponse, ActionState, UsbPlatform};
+use maxhq_protocol::model::InboxChange;
 use serde_json::json;
 
 use super::*;
@@ -634,9 +636,15 @@ async fn later_puts_an_action_off_and_brings_it_back_with_one_reminder() {
     .await;
     let mark = |h: &Harness| open_actions(h)[0].action.as_deref().unwrap().clock.clone();
     assert_eq!(mark(&h).later_until, Some(until));
+    // Dismissing what the lead wants meanwhile doesn't lose it.
+    let through = h.clock.wall();
+    let clear = InboxChange::Clear { through };
+    assert_eq!(h.file(lead, clear).await, ActionOutcome::Done);
+    assert!(is_cleared(&h.inbox(lead), event.created_at));
     h.clock.advance(3 * HOUR);
     eventually("it comes back", || mark(&h).later_until.is_none()).await;
     assert!(mark(&h).alerted_at >= until);
+    assert!(!is_cleared(&h.inbox(lead), event.created_at));
 }
 
 #[tokio::test]

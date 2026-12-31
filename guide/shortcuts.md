@@ -31,24 +31,24 @@ Press `⌘/`, Show keyboard shortcuts, to see the list over any view. Settings h
 - A key that MaxHQ or the system already uses says by name what for. The shortcut you gave it to takes it first.
 - The arrow beside a key you changed brings its own back, and Reset all brings back every one.
 - Your keys are kept on this computer. The menus, the tooltips and the command palette show them at once.
-- Enter, Esc, the arrows, the numbers and the keys the composer types with stay as they are. The raw text keys have their own card in Settings, Keyboard.
+- Enter, Esc, the arrows, the numbers and the keys the composer types with stay as they are. The other keys for copy, cut and paste have their own card in Settings, Keyboard.
 - A command you save for a project can have a key too, set in the project's settings. It works for the agent you're looking at, and any key of MaxHQ's own comes first. See [Projects and workspaces](projects.md).
 
 ## General
 
 <!-- id: shortcuts/general -->
-<!-- covers: settings/shortcuts shortcut/open-the-command-palette shortcut/show-keyboard-shortcuts shortcut/open-settings shortcut/copy-as-raw-text shortcut/cut-as-raw-text shortcut/paste-as-raw-text shortcut/make-the-interface-larger shortcut/make-the-interface-smaller shortcut/put-the-interface-back-to-its-usual-size shortcut/go-to-the-header-the-sidebar-or-the-main-area-or-back-with-shift -->
+<!-- covers: settings/shortcuts shortcut/open-the-command-palette shortcut/show-keyboard-shortcuts shortcut/open-settings shortcut/copy-with-formatting shortcut/cut-with-formatting shortcut/paste-with-formatting shortcut/make-the-interface-larger shortcut/make-the-interface-smaller shortcut/put-the-interface-back-to-its-usual-size shortcut/go-to-the-header-the-sidebar-or-the-main-area-or-back-with-shift -->
 
-General keys work in any view. The raw text keys hold Control on every system. The Keyboard card in Settings changes them, and can swap them with `⌘C`, `⌘X` and `⌘V`. See [Settings](settings.md).
+General keys work in any view. `⌘C`, `⌘X` and `⌘V` copy, cut and paste raw text. The keys that keep formatting hold Control on every system. The Keyboard card in Settings changes them, and can swap the two. See [Settings](settings.md).
 
 | What it does                                                       | Keys  |
 | ------------------------------------------------------------------ | ----- |
 | Open the command palette                                           | `⌘K`  |
 | Show keyboard shortcuts                                            | `⌘/`  |
 | Open settings                                                      | `⌘,`  |
-| Copy as raw text                                                   | `⌃⇧C` |
-| Cut as raw text                                                    | `⌃⇧X` |
-| Paste as raw text                                                  | `⌃⇧V` |
+| Copy with formatting                                               | `⌃⇧C` |
+| Cut with formatting                                                | `⌃⇧X` |
+| Paste with formatting                                              | `⌃⇧V` |
 | Make the interface larger                                          | `⌘+`  |
 | Make the interface smaller                                         | `⌘-`  |
 | Put the interface back to its usual size                           | `⌘0`  |

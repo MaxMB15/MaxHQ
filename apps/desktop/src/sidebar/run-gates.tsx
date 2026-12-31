@@ -16,12 +16,14 @@
 //
 // Once the forge takes an answer, the gate's row gives way to its review
 // in the same place: who answered and when, and the run's jobs as they
-// move, until a while after the run ends. Hidden when nothing waits or
-// follows.
+// move, until a while after the run ends. One you dismiss folds under a
+// quiet line at the end, where it opens as before and goes back. Hidden when
+// nothing waits or follows.
 
 import { formatNumber, useI18n } from "@maxhq/shared/i18n";
 
 import {
+	Bell,
 	Check,
 	ChevronRight,
 	Circle,
@@ -32,17 +34,27 @@ import {
 	ExternalLink,
 	LoaderCircle,
 	Stamp,
+	X,
 } from "lucide-react";
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+	type ComponentProps,
+	type ReactNode,
+	useEffect,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 
-import { Button, buttonLook } from "@/components/ui/button";
+import { Button, buttonLook, IconButton } from "@/components/ui/button";
 import { useApprovalPrefs } from "@/app/approval-prefs";
 import { useServices, useSteadyView } from "@/app/services";
 import { useAskFocus } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 import { PlainBox } from "@/speech/plain-box";
-import type { GateAnswer, RunGate, RunReview, RunState, Timestamp } from "@maxhq/shared/bindings";
+import type { GateAnswer, RunGate, RunState, Timestamp } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
+import { DISMISS_WORDS } from "@maxhq/shared/notices/dismiss";
 import {
 	answerable,
 	answerHeading,
@@ -56,10 +68,17 @@ import {
 	type RunReviewCard,
 	unanswerableNote,
 } from "@maxhq/shared/run-gates/answer";
-import { openRunGates, runGateCard, type RunGateCard } from "@maxhq/shared/run-gates/gates";
+import { canDismissGate, dismissedRunsText, dismissGate } from "@maxhq/shared/run-gates/dismiss";
+import {
+	dismissedRunGates,
+	openRunGates,
+	runGateCard,
+	type RunGateCard,
+} from "@maxhq/shared/run-gates/gates";
 import { formatAgoShort } from "@maxhq/shared/status/format";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
+import { noticesOf } from "./notices";
 import { toggleRunGate, useRunGateOpen } from "./run-gate-store";
 
 /** How often the ages move on. */
@@ -415,6 +434,7 @@ const Row = ({
 	open,
 	asked,
 	now,
+	action,
 	children,
 }: {
 	id: string;
@@ -425,6 +445,8 @@ const Row = ({
 	open: boolean;
 	asked: number;
 	now: Timestamp;
+	/** The button that shows over its age as you point at or tab to it. */
+	action?: Pick<ComponentProps<typeof IconButton>, "icon" | "label" | "title" | "onClick">;
 	children: (cardId: string) => ReactNode;
 }) => {
 	const whole = useRef<HTMLDivElement>(null);
@@ -438,7 +460,7 @@ const Row = ({
 		if (asked > 0) row.current?.focus({ preventScroll: true });
 	}, [open, asked]);
 	return (
-		<div ref={whole}>
+		<div ref={whole} className="group/gate relative">
 			<button
 				ref={row}
 				id={rowId}
@@ -453,7 +475,13 @@ const Row = ({
 			>
 				{icon}
 				<span className="min-w-0 flex-1 truncate">{title}</span>
-				<span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+				<span
+					className={cn(
+						"shrink-0 text-[11px] text-muted-foreground tabular-nums",
+						// Its place is the button's while that shows.
+						action && "group-focus-within/gate:invisible group-hover/gate:invisible"
+					)}
+				>
 					{formatAgoShort(at, now)}
 				</span>
 				<ChevronRight
@@ -465,15 +493,105 @@ const Row = ({
 					)}
 				/>
 			</button>
+			{action ? (
+				<IconButton
+					{...action}
+					className="absolute top-1 right-[22px] z-10 size-5 opacity-0 group-focus-within/gate:opacity-100 group-hover/gate:opacity-100 focus-visible:opacity-100"
+				/>
+			) : null}
 			{open ? children(cardId) : null}
 		</div>
 	);
 };
 
-/** A gate that waits, or a review that follows a run you answered. */
-type Entry =
-	| { readonly kind: "gate"; readonly gate: RunGate; readonly card: RunGateCard }
-	| { readonly kind: "review"; readonly review: RunReview; readonly card: RunReviewCard };
+/** One gate's row, with its card under it while that's open. */
+const GateRow = ({ gate, view, now }: { gate: RunGate; view: ViewState; now: Timestamp }) => {
+	const { t } = useI18n();
+	const services = useServices();
+	const { open, asked } = useRunGateOpen();
+	const card = runGateCard(view, gate, now);
+	const dismissed = gate.dismissed === true;
+	const shown = open === gate.id;
+	return (
+		<Row
+			id={gate.id}
+			rowId={runGateRowId(gate)}
+			icon={
+				<Stamp
+					aria-hidden
+					size={13}
+					strokeWidth={2}
+					className={cn(
+						"shrink-0",
+						dismissed ? "text-muted-foreground" : "text-status-connecting-text"
+					)}
+				/>
+			}
+			title={card.title}
+			at={gate.since}
+			open={shown}
+			asked={shown ? asked : 0}
+			now={now}
+			action={
+				canDismissGate(view, gate)
+					? {
+							icon: dismissed ? Bell : X,
+							label: dismissed
+								? DISMISS_WORDS.putBack
+								: t("Dismiss {{title}}", { title: card.title }),
+							title: dismissed ? DISMISS_WORDS.putBack : DISMISS_WORDS.hint,
+							onClick: () =>
+								void dismissGate(noticesOf(services), gate, card.title, !dismissed),
+						}
+					: undefined
+			}
+		>
+			{(cardId) => <Card gate={gate} card={card} cardId={cardId} view={view} />}
+		</Row>
+	);
+};
+
+/** The runs you dismissed that still wait, folded under one quiet line. */
+const DismissedGates = ({
+	gates,
+	view,
+	now,
+}: {
+	gates: readonly RunGate[];
+	view: ViewState;
+	now: Timestamp;
+}) => {
+	useI18n();
+	const { open } = useRunGateOpen();
+	const [unfolded, setUnfolded] = useState(false);
+	// The bell opens one's card too, which shows it whatever the fold.
+	const shown = unfolded || gates.some((gate) => gate.id === open);
+	return (
+		<>
+			<button
+				type="button"
+				aria-expanded={shown}
+				onClick={() => {
+					// Folding closes the card that keeps it open.
+					if (shown && gates.some((gate) => gate.id === open) && open)
+						toggleRunGate(open);
+					setUnfolded(!shown);
+				}}
+				className="flex h-6 items-center gap-2 rounded-md px-1.5 text-left text-[11.5px] text-muted-foreground hover:text-secondary-foreground focus-visible:-outline-offset-2"
+			>
+				<ChevronRight
+					aria-hidden
+					size={12}
+					className={cn("shrink-0 transition-transform", shown && "rotate-90")}
+				/>
+				<span className="min-w-0 flex-1 truncate">{dismissedRunsText(gates.length)}</span>
+			</button>
+			{shown
+				? gates.map((gate) => <GateRow key={gate.id} gate={gate} view={view} now={now} />)
+				: null}
+		</>
+	);
+};
 
 /** The runs that wait for your review, each opening its card, and those you answered. */
 export const RunGates = () => {
@@ -481,78 +599,55 @@ export const RunGates = () => {
 	const view = useSteadyView();
 	const now = useNow(CLOCK_MS);
 	const { open, asked } = useRunGateOpen();
-	const entries = useMemo(
-		(): Entry[] => [
-			...openRunGates(view).map((gate): Entry => ({
-				kind: "gate",
-				gate,
-				card: runGateCard(view, gate, now),
-			})),
-			...openRunReviews(view).map((review): Entry => ({
-				kind: "review",
-				review,
-				card: runReviewCard(view, review, now),
-			})),
-		],
-		[view, now]
+	const { gates, dismissed, reviews } = useMemo(
+		() => ({
+			gates: openRunGates(view),
+			dismissed: dismissedRunGates(view),
+			reviews: openRunReviews(view),
+		}),
+		[view]
 	);
-	if (entries.length === 0) return null;
-	const waiting = entries.filter((entry) => entry.kind === "gate").length;
+	if (gates.length + dismissed.length + reviews.length === 0) return null;
 	return (
 		<section
 			aria-label={
-				waiting > 0
+				gates.length > 0
 					? t("{{countText}} runs waiting for your review", {
-							count: waiting,
-							countText: formatNumber(waiting),
+							count: gates.length,
+							countText: formatNumber(gates.length),
 						})
-					: t("Runs you answered")
+					: reviews.length > 0
+						? t("Runs you answered")
+						: t("Runs you dismissed")
 			}
 			className="mx-1 mb-2.5 flex shrink-0 flex-col gap-0.5 last:mb-0"
 		>
-			{entries.map((entry) =>
-				entry.kind === "gate" ? (
+			{gates.map((gate) => (
+				<GateRow key={`gate-${gate.id}`} gate={gate} view={view} now={now} />
+			))}
+			{reviews.map((review) => {
+				const card = runReviewCard(view, review, now);
+				// A gate asked again after you answered it takes the card.
+				const shown = open === review.id && !view.tables.run_gate.has(review.id);
+				return (
 					<Row
-						key={`gate-${entry.gate.id}`}
-						id={entry.gate.id}
-						rowId={runGateRowId(entry.gate)}
-						icon={
-							<Stamp
-								aria-hidden
-								size={13}
-								strokeWidth={2}
-								className="shrink-0 text-status-connecting-text"
-							/>
-						}
-						title={entry.card.title}
-						at={entry.gate.since}
-						open={open === entry.gate.id}
-						asked={open === entry.gate.id ? asked : 0}
+						key={`review-${review.id}`}
+						id={review.id}
+						rowId={`run-review-${review.id}`}
+						icon={<StateMark state={card.state} size={13} />}
+						title={card.title}
+						at={review.at}
+						open={shown}
+						asked={open === review.id ? asked : 0}
 						now={now}
 					>
-						{(cardId) => (
-							<Card gate={entry.gate} card={entry.card} cardId={cardId} view={view} />
-						)}
+						{(cardId) => <ReviewCard card={card} cardId={cardId} />}
 					</Row>
-				) : (
-					<Row
-						key={`review-${entry.review.id}`}
-						id={entry.review.id}
-						rowId={`run-review-${entry.review.id}`}
-						icon={<StateMark state={entry.card.state} size={13} />}
-						title={entry.card.title}
-						at={entry.review.at}
-						// A gate asked again after you answered it takes the card.
-						open={
-							open === entry.review.id && !view.tables.run_gate.has(entry.review.id)
-						}
-						asked={open === entry.review.id ? asked : 0}
-						now={now}
-					>
-						{(cardId) => <ReviewCard card={entry.card} cardId={cardId} />}
-					</Row>
-				)
-			)}
+				);
+			})}
+			{dismissed.length > 0 ? (
+				<DismissedGates gates={dismissed} view={view} now={now} />
+			) : null}
 		</section>
 	);
 };

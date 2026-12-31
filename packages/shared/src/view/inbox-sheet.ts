@@ -29,7 +29,8 @@ export type InboxSheetEntry =
 	| { readonly kind: "delete"; readonly label: string };
 
 /**
- * The sheet's lines, top to bottom: Pin or Unpin, Snooze or Wake, Settle
+ * The sheet's lines, top to bottom: dismissing what the agent waits on you
+ * with, or putting that back, Pin or Unpin, Snooze or Wake, Settle
  * or Unsettle, auto-settle, continuing after a usage limit, which
  * notifications reach you, Rename and Delete. `menu` is null where the
  * agent's device keeps no inbox, which leaves Rename and Delete.
@@ -40,6 +41,8 @@ export const inboxSheet = (menu: InboxMenu | null, deletable: boolean): InboxShe
 		if (choice && label) entries.push({ kind: "change", label, choice });
 	};
 	if (menu) {
+		change(menu.dismiss);
+		change(menu.putBack);
 		change(menu.pin);
 		if (menu.wake) change(menu.wake);
 		else if (menu.snooze) {

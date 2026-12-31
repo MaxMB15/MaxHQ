@@ -755,7 +755,7 @@
 	"Copy, cut and paste": "Copiar, cortar y pegar",
 	"Copy and cut": "Copiar y cortar",
 	"Whether {{copy}} and {{cut}} keep formatting. The keys below do the opposite.": "Si {{copy}} y {{cut}} conservan el formato. Las teclas de abajo hacen lo contrario.",
-	"Whether {{paste}} keeps formatting. Pictures and files paste either way.": "Si {{paste}} conserva el formato. Las imágenes y los archivos se pegan en ambos casos.",
+	"Whether {{paste}} keeps formatting. Pictures, files and pills paste either way.": "Si {{paste}} conserva el formato. Las imágenes, los archivos y las etiquetas se pegan en ambos casos.",
 	"Keeps the formatting, and pills and visuals as they are.": "Conserva el formato, y las etiquetas y visualizaciones tal como están.",
 	"Copies with formatting, then deletes the selection. Only where you can type.": "Copia con formato y luego borra la selección. Solo donde puedes escribir.",
 	"Pastes everything the clipboard holds, with pills, visuals and links.": "Pega todo lo que hay en el portapapeles, con etiquetas, visualizaciones y enlaces.",
@@ -785,7 +785,7 @@
 	"Esc keeps the old one.": "Esc conserva la anterior.",
 	"Already used for": "Ya se usa para",
 	"This key takes it first.": "Esta tecla va primero.",
-	"{{copy}}, {{cut}} and {{paste}} for raw text, and the usual keys with formatting.": "{{copy}}, {{cut}} y {{paste}} para texto sin formato, y las teclas habituales con formato.",
+	"Raw text for the usual keys, and {{copy}}, {{cut}} and {{paste}} with formatting.": "Texto sin formato para las teclas habituales, y {{copy}}, {{cut}} y {{paste}} con formato.",
 	"Only agents on a device lease its test machines. For an agent elsewhere to test on one, start an agent on the device that hosts it.": "Solo los agentes de un dispositivo alquilan sus máquinas de prueba. Para probar desde otro dispositivo, inicia un agente en el que aloja la máquina.",
 	" at {{percent}}%": " al {{percent}} %",
 	"Clone stalled{{value1}}": "Clonación atascada{{value1}}",
@@ -1759,5 +1759,6 @@
 	"Add a command": "Añadir un comando",
 	"Drafts of commit messages": "Borradores de mensajes de commit",
 	"Who writes when you click Draft in a commit or a pull request. The model in macOS is free and private. An account uses its smallest model and counts toward your plan. You always read the text before it's used.": "Quién escribe cuando haces clic en Borrador en un commit o una pull request. El modelo de macOS es gratis y privado. Una cuenta usa su modelo más pequeño y cuenta para tu plan. Siempre lees el texto antes de que se use.",
-	"It can run more than this shows. Read {{file}} before you add it.": "Puede ejecutar más de lo que se muestra. Lee {{file}} antes de añadirlo."
+	"It can run more than this shows. Read {{file}} before you add it.": "Puede ejecutar más de lo que se muestra. Lee {{file}} antes de añadirlo.",
+	"Telemetry, analytics, statistics, tracking": "Telemetría, analítica, estadísticas, seguimiento"
 }

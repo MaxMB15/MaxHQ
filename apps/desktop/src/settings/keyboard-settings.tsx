@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 // The Keyboard card: what the usual copy, cut and paste keys do, and the
-// keys that do the other, raw text until you turn it around. Each of those
+// keys that do the other, formatting until you turn it around. Each of those
 // rows' key is a button that records a new one: press it, then the keys,
 // or Esc to keep the old one. A key the app or the system already uses
 // shows what it did, since the keys set here are heard first. Reset to
@@ -80,7 +80,7 @@ const HINT: Record<Form, Record<ClipboardEdit, () => string>> = {
 	},
 };
 
-const FORMS: readonly Form[] = ["formatted", "raw"];
+const FORMS: readonly Form[] = ["raw", "formatted"];
 
 const formLabel = (form: Form): string =>
 	form === "raw" ? translate("Raw text") : translate("Formatted");
@@ -183,7 +183,7 @@ export const KeyboardSettings = () => {
 			<UsualRow
 				title={translate("Paste")}
 				sub={translate(
-					"Whether {{paste}} keeps formatting. Pictures and files paste either way.",
+					"Whether {{paste}} keeps formatting. Pictures, files and pills paste either way.",
 					{
 						paste: chordHint(usualKey("paste")),
 					}
@@ -197,7 +197,7 @@ export const KeyboardSettings = () => {
 			<Row
 				title={translate("Reset to default")}
 				sub={translate(
-					"{{copy}}, {{cut}} and {{paste}} for raw text, and the usual keys with formatting.",
+					"Raw text for the usual keys, and {{copy}}, {{cut}} and {{paste}} with formatting.",
 					{
 						copy: chordHint(DEFAULT_RAW_KEYS.copy),
 						cut: chordHint(DEFAULT_RAW_KEYS.cut),

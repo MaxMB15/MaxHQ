@@ -49,19 +49,19 @@ The Appearance card, under General, sets the app's colors, the language of its i
 ## Keyboard: copy, cut and paste as raw text
 
 <!-- id: settings/keyboard -->
-<!-- covers: settings/keyboard shortcut/copy-as-raw-text shortcut/cut-as-raw-text shortcut/paste-as-raw-text -->
+<!-- covers: settings/keyboard shortcut/copy-with-formatting shortcut/cut-with-formatting shortcut/paste-with-formatting -->
 
-The Keyboard card, under General, sets what your usual `⌘C`, `⌘X` and `⌘V` do, and the keys that do the other. It's kept on this computer. Formatted means a copy keeps its formatting, pills and visuals, as in any app. Raw text means nothing changes on the way.
+The Keyboard card, under General, sets what your usual `⌘C`, `⌘X` and `⌘V` do, and the keys that do the other. It's kept on this computer. Raw text means nothing changes on the way: you copy what the agent wrote, `**bold**` and all, and another app gets plain text only. Formatted means a copy keeps its formatting, as in most apps.
 
-- Copy and cut, and Paste, each pick Formatted or Raw text for the usual keys. Both start on Formatted. Pick Raw text and that pair swaps: `⌘C` and `⌘X`, or `⌘V`, work as raw text, and the other key keeps formatting.
-- With Paste on Raw text, a screenshot or files you copied still paste as pictures and files. Text that brings a picture of itself along, such as cells from a spreadsheet, pastes as its text.
-- Copy as raw text, `⌃⇧C`: puts plain text on the clipboard and nothing else. In a reply, a note or a Markdown file, the blocks you select copy as they were written, and part of a block copies as its Markdown, with a link as `[text](url)` and a part of a code block as its code.
-- Cut as raw text, `⌃⇧X`: copies as raw text, then deletes the selection. It works only where you can type.
-- Paste as raw text, `⌃⇧V`: types the clipboard's plain text at the caret as it is. A link doesn't turn into a pill, long text doesn't become a file, and pictures and files on the clipboard are left out. A clipboard with no plain text pastes nothing.
-- After a swap those rows read Copy with formatting, Cut with formatting and Paste with formatting, and their keys do that.
+- Copy and cut, and Paste, each pick Raw text or Formatted for the usual keys. Both start on Raw text, and the other keys, `⌃⇧C`, `⌃⇧X` and `⌃⇧V`, keep formatting. Pick Formatted and that pair swaps. What you picked before stays.
+- Copying as raw text puts plain text on the clipboard and no formatted kind. In a reply, a note or a Markdown file, the blocks you select copy as they were written, and part of a block copies as its Markdown, with a link as `[text](url)` and a part of a code block as its code. A selection that runs over several messages has each one's Markdown, with a line for each tool step between them.
+- Pasting as raw text types the clipboard's plain text at the caret as it is. A link doesn't turn into a pill. Pasted Markdown shows as it's written, marks and all, in the composer until you send it and in a note until you open it again. Markdown you type yourself still draws as you go.
+- Pictures, files and pills paste either way: a screenshot or files you copied go in as pictures and files, a pill or a visual you copied in MaxHQ stays one, and text of 32 KB or more goes in as a file. Text that brings a picture of itself along, such as cells from a spreadsheet, pastes as its text.
+- Cutting copies, then deletes the selection. It works only where you can type.
+- The three rows under the two are named for what their keys do now: Copy with formatting, Cut with formatting and Paste with formatting while the usual keys are on Raw text, and Copy as raw text, Cut as raw text and Paste as raw text while they're on Formatted.
 - The keys hold Control on a Mac too, not Command, and Ctrl elsewhere. To change one, click its key, press the new keys, or Esc to keep the old one. A key that MaxHQ or the system already uses says what for. The key you set here takes it first.
-- Reset to default brings back `⌃⇧C`, `⌃⇧X` and `⌃⇧V` for raw text, and Formatted for the usual keys.
-- The right-click menu of a selection, the composer, a note and any text field has both ways. Cut, Copy and Paste do what the usual keys do, and so does the Edit menu on a Mac. The items under them do the other, with their keys. Paste as raw text stays there once the usual paste is Raw text, since it never takes a picture or files. A terminal keeps its own keys and menu.
+- Reset to default brings back Raw text for the usual keys, and `⌃⇧C`, `⌃⇧X` and `⌃⇧V` with formatting.
+- The right-click menu of a selection, the composer, a note and any text field has both ways. Cut, Copy and Paste do what the usual keys do, and so does the Edit menu on a Mac. The items under them do the other, with their keys. Paste as raw text is there too while the usual paste is Raw text. It types the text alone and never takes a picture, a file or a pill. A terminal keeps its own keys and menu.
 
 ## Sidebar: Working shelf and snooze options
 
@@ -250,6 +250,20 @@ The Updates card, under General, shows this app's version and where its update s
 - Check now looks for a newer version. When one is there, What's new opens its notes and Update now installs it.
 - Check for updates automatically: a little after MaxHQ opens, then every few hours. It's kept on this computer.
 - A copy that doesn't update itself says why. On a Mac, MaxHQ updates itself only from the Applications folder, so move it there. On Linux, a .deb or .rpm package doesn't update itself, and an AppImage needs a folder you can write to. A copy built from source updates by building the new version. See [Updates](updates.md).
+
+## Privacy: whether MaxHQ counts this device
+
+<!-- id: settings/privacy -->
+<!-- covers: settings/privacy -->
+
+MaxHQ never collects data about you. The one thing it can tell the people who make it, and only after you say yes, is that someone used it. It asks once, with "Can we count you?", after an agent has finished a turn. Until you say yes it sends nothing. If you choose No, not now or close the question, it doesn't ask again, and MaxHQ works exactly the same. The Privacy card, under General, changes the answer. On a phone it's in the phone app's Settings, and each device has its own answer.
+
+- Count this device: on, MaxHQ sends one short message on a day you use it, at most once a day. It says that someone used it, on what kind of device, in which version, and if it's their first time that week, that month, ever or since 30 days after that. There's no name or ID in it, nothing about how you use MaxHQ, and nothing about your code, prompts, projects, agents or accounts. Off stops it at once.
+- What a yes sends: the message, word for word.
+- Last sent: the last message that left this device, and when.
+- Privacy policy opens the page that says what happens to the message.
+- maxd never sends a count, so servers and containers don't count. A copy built from source doesn't either, and says so here.
+- To turn it off on computers you manage, set `MAXHQ_NO_COUNTING=1` or `DO_NOT_TRACK=1` in the environment MaxHQ starts in. Then it never asks there, and the card says which one is set. An app opened from a Mac's Dock doesn't read your shell's profile, so set it there with `launchctl setenv DO_NOT_TRACK 1` before MaxHQ starts, in a login item to keep it after a restart.
 
 ## Memory: unload hidden conversations
 

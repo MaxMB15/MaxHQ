@@ -16,7 +16,7 @@
 
 import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 
-import { ChevronRight, ClipboardCheck, Ellipsis } from "lucide-react";
+import { ChevronRight, ClipboardCheck, Ellipsis, X } from "lucide-react";
 import { memo, useMemo, useState } from "react";
 
 import { sameAgents, sameItems, useViewAt, useViewMerged } from "@/app/kept";
@@ -35,13 +35,16 @@ import { formatClock } from "@maxhq/shared/status/format";
 import { useServices, useUi, useView } from "@/app/services";
 import { keyHint, SHORTCUTS } from "@/layout/shortcuts";
 import type { Agent, Timestamp } from "@maxhq/shared/bindings";
+import { focusNextRow } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 import { openNewAgent } from "@/new-agent/store";
+import { IconButton } from "@/components/ui/button";
 import { Menu, MenuPopup, MenuTrigger } from "@/components/ui/menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { tourMark } from "@/tour/mark";
 import { ProjectWorkflows } from "@/workflow/containers";
 import { searchWords } from "@maxhq/shared/lib/words";
+import { DISMISS_WORDS, dismissStep } from "@maxhq/shared/notices/dismiss";
 import { foldKey } from "@maxhq/shared/ui/rows";
 import { filterSidebar, type SidebarLists } from "@maxhq/shared/view/filter";
 import { notesOf } from "@maxhq/shared/view/notes";
@@ -59,6 +62,7 @@ import {
 
 import { AgentRow, Chevron } from "./agent-row";
 import { ROW_CLOCK_MS } from "./clock";
+import { runSteps } from "./commands";
 import { pressAgent } from "./drag";
 import { useFilter, useFilterFold } from "./filter";
 import { HiddenProjects } from "./hidden-projects";
@@ -261,6 +265,9 @@ const NeedsYouRow = ({
 		...item.actions.map((event) => event.summary),
 		...(caller ? [t("For {{caller}}", { caller })] : []),
 	].join("\n");
+	const dismiss = putOff
+		? null
+		: dismissStep(services.view.getState().view, item.agent, item.through);
 	const word = putOff
 		? until !== null
 			? t("until {{time}}", { time: formatClock(until) })
@@ -270,7 +277,12 @@ const NeedsYouRow = ({
 				? leftText(left)
 				: `${item.ask} · ${oldest ? waitedText(oldest, now) : ""}`
 			: item.ask;
-	return (
+	const take = (from: HTMLElement) => {
+		if (!dismiss) return;
+		focusNextRow(from.closest("[data-needs-row]"));
+		runSteps(services, [dismiss]);
+	};
+	const row = (
 		<button
 			type="button"
 			title={hover || undefined}
@@ -278,9 +290,12 @@ const NeedsYouRow = ({
 				openAgent(services, item.agent.id);
 				goToWaiting(services, item.agent.id, item.attention?.id ?? null);
 			}}
+			onKeyDown={(e) => {
+				if (dismiss && (e.key === "Delete" || e.key === "Backspace")) take(e.currentTarget);
+			}}
 			onPointerDown={(e) => pressAgent(services, item.agent, e.nativeEvent)}
 			className={cn(
-				"flex h-6 shrink-0 items-center gap-2 rounded-md px-1.5 text-left hover:bg-prompt-question/12 focus-visible:-outline-offset-2",
+				"flex h-6 w-full items-center gap-2 rounded-md px-1.5 text-left group-hover/needs:bg-prompt-question/12 focus-visible:-outline-offset-2",
 				first && "bg-prompt-question/12"
 			)}
 		>
@@ -315,6 +330,8 @@ const NeedsYouRow = ({
 			<span
 				className={cn(
 					"shrink-0 text-[11px] tabular-nums",
+					// Its place is the Dismiss button's while that shows.
+					dismiss && "group-focus-within/needs:invisible group-hover/needs:invisible",
 					putOff
 						? "text-muted-foreground"
 						: action
@@ -325,6 +342,20 @@ const NeedsYouRow = ({
 				{word}
 			</span>
 		</button>
+	);
+	return (
+		<div data-needs-row className="group/needs relative shrink-0">
+			{row}
+			{dismiss ? (
+				<IconButton
+					icon={X}
+					label={t("Dismiss {{title}}", { title: item.agent.title })}
+					title={DISMISS_WORDS.hint}
+					onClick={(e) => take(e.currentTarget)}
+					className="absolute top-1/2 right-0.5 size-5 -translate-y-1/2 opacity-0 group-focus-within/needs:opacity-100 group-hover/needs:opacity-100 focus-visible:opacity-100"
+				/>
+			) : null}
+		</div>
 	);
 };
 
@@ -338,6 +369,7 @@ const sameItem = (a: NeedsYouItem, b: NeedsYouItem | undefined): boolean =>
 	a.ask === b.ask &&
 	a.kind === b.kind &&
 	a.since === b.since &&
+	a.through === b.through &&
 	sameItems(a.actions, b.actions);
 
 const sameList = (a: readonly NeedsYouItem[], b: readonly NeedsYouItem[]): boolean =>
@@ -384,7 +416,12 @@ export const NeedsYou = () => {
 			</div>
 			<ScrollArea className="flex flex-col" viewportClassName="flex flex-col">
 				{items.map((item, i) => (
-					<NeedsYouRow key={item.agent.id} item={item} now={now} first={i === 0} />
+					<NeedsYouRow
+						key={`${item.kind}-${item.agent.id}`}
+						item={item}
+						now={now}
+						first={i === 0}
+					/>
 				))}
 				{later.length > 0 ? (
 					<>

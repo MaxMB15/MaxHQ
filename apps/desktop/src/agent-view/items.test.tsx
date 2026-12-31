@@ -468,6 +468,7 @@ describe("item renderers", () => {
 		}
 		Object.defineProperty(navigator, "clipboard", { value: { write }, configurable: true });
 		vi.stubGlobal("ClipboardItem", Item);
+		setUsualForms({ copy: "formatted" });
 		try {
 			const text = "Pushed the fix to **dev**.";
 			show(item({ kind: "assistant_message", text, streaming: false }));
@@ -480,6 +481,7 @@ describe("item renderers", () => {
 				'<meta charset="utf-8"><p>Pushed the fix to <strong>dev</strong>.</p>'
 			);
 		} finally {
+			resetClipboardPrefs();
 			vi.unstubAllGlobals();
 			Reflect.deleteProperty(navigator, "clipboard");
 		}
@@ -493,7 +495,6 @@ describe("item renderers", () => {
 			configurable: true,
 		});
 		vi.stubGlobal("ClipboardItem", class {});
-		setUsualForms({ copy: "raw" });
 		try {
 			const text = "Pushed the fix to **dev**.";
 			show(item({ kind: "assistant_message", text, streaming: false }));

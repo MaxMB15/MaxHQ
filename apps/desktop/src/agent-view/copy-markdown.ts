@@ -26,6 +26,8 @@ import { gfmToMarkdown } from "mdast-util-gfm";
 import { mathToMarkdown } from "mdast-util-math";
 import { type Options, toMarkdown } from "mdast-util-to-markdown";
 
+import { pickedText } from "./selection";
+
 /** What a copy of rendered Markdown puts on the clipboard. */
 export type MarkdownCopy = {
 	/** The Markdown, for `text/plain`. */
@@ -37,14 +39,19 @@ export type MarkdownCopy = {
 /**
  * The part of a selected range inside `root`, or null when the range holds
  * text outside it too. A triple click selects up to the next line, which
- * holds none.
+ * holds none, and a drag past the end of a reply takes in the buttons under
+ * it, whose words can't be selected.
  */
 export const within = (root: Element, range: Range): Range | null => {
 	if (!range.intersectsNode(root)) return null;
 	const clipped = range.cloneRange();
 	if (!root.contains(clipped.startContainer)) clipped.setStart(root, 0);
 	if (!root.contains(clipped.endContainer)) clipped.setEnd(root, root.childNodes.length);
-	return clipped.toString() === range.toString() ? clipped : null;
+	const before = range.cloneRange();
+	before.setEnd(clipped.startContainer, clipped.startOffset);
+	const after = range.cloneRange();
+	after.setStart(clipped.endContainer, clipped.endOffset);
+	return [before, after].every((past) => pickedText(past).trim() === "") ? clipped : null;
 };
 
 /**
@@ -362,8 +369,12 @@ const MARKDOWN_OPTIONS: Options = {
 	rule: "-",
 };
 
-const markdownOf = (tree: Root): string =>
-	toMarkdown(toMdast(tree, { handlers }) as Nodes, MARKDOWN_OPTIONS).replace(/\n+$/, "");
+// With words as they show, where the Markdown would put a backslash before
+// a mark in them, such as the underscore of `a_b`.
+const UNESCAPED: Options = { ...MARKDOWN_OPTIONS, handlers: { text: (node: Text) => node.value } };
+
+const markdownOf = (tree: Root, options = MARKDOWN_OPTIONS): string =>
+	toMarkdown(toMdast(tree, { handlers }) as Nodes, options).replace(/\n+$/, "");
 
 // The page's line breaks between a list's items or a table's rows only lay
 // out its source. Some apps read HTML without a charset as another
@@ -376,7 +387,7 @@ const htmlOf = (tree: Root): string => {
 const rootOf = (children: ElementContent[]): Root => ({ type: "root", children });
 
 /** A copy of the selection's part of `range` in `root`. */
-const copyOf = (range: Range, root: Element): MarkdownCopy => {
+const copyOf = (range: Range, root: Element, options = MARKDOWN_OPTIONS): MarkdownCopy => {
 	const start = elementOf(range.commonAncestorContainer);
 	const held = start?.closest("pre") ?? start?.closest("code:not([data-math])");
 	if (held && root.contains(held)) {
@@ -389,7 +400,7 @@ const copyOf = (range: Range, root: Element): MarkdownCopy => {
 	const tree = rootOf(
 		convert(whole && root.contains(whole) ? whole.cloneNode(true) : selected(range, root))
 	);
-	return { markdown: markdownOf(tree), html: htmlOf(tree) };
+	return { markdown: markdownOf(tree, options), html: htmlOf(tree) };
 };
 
 /**
@@ -404,8 +415,12 @@ export const copiedMarkdown = (root: Element): MarkdownCopy | null => {
 	return range ? copyOf(range, root) : null;
 };
 
-/** The Markdown of `range`, a part of what `root` shows, such as a part of one block. */
-export const rangeMarkdown = (range: Range, root: Element): string => copyOf(range, root).markdown;
+/**
+ * The Markdown of `range`, a part of what `root` shows, such as a part of one
+ * block, with its words as they show and no backslashes added to them.
+ */
+export const rangeMarkdown = (range: Range, root: Element): string =>
+	copyOf(range, root, UNESCAPED).markdown;
 
 /** What `root` shows, whole, as plain HTML. */
 export const renderedHtml = (root: Element): string => htmlOf(rootOf(childrenOf(root)));

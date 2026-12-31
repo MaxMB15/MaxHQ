@@ -15,7 +15,7 @@ import { quietMark } from "@maxhq/shared/notices/quiet";
 import { agentLook } from "@maxhq/shared/status/activity";
 import { formatAgoShort } from "@maxhq/shared/status/format";
 import { toDoText, waitsOnAction } from "@maxhq/shared/actions/actions";
-import { toDoOf } from "@maxhq/shared/view/badge";
+import { toDoOf, waitsQuietly } from "@maxhq/shared/view/badge";
 import type { ViewState } from "@maxhq/shared/view/replica";
 import { chipOf } from "@maxhq/shared/workflow/select";
 
@@ -80,6 +80,8 @@ export const AgentRow = ({
 	// To do chip counts them, beside its spinner while it works on.
 	const toDo = toDoOf(view, agent, now).length;
 	const onAction = waitsOnAction(view, agent);
+	// What it waits on you dismissed, so the row only says so quietly.
+	const dismissed = waitsQuietly(view, agent, now);
 	const quiet = quietMark(view, agent);
 	const tones = usePromptTones();
 	// A lead's latest run, as a chip that opens it, unless selecting.
@@ -118,9 +120,11 @@ export const AgentRow = ({
 			{tag ? <MacTag name={tag} /> : null}
 			{chip ? <RowRunChip chip={chip} /> : null}
 			{usage ? <Pill label={usage.text} tone={usage.hot ? "warn" : "plain"} /> : null}
-			{toDo > 0 ? <Pill label={toDoText(toDo)} accent={tones.action} /> : null}
+			{toDo > 0 ? (
+				<Pill label={toDoText(toDo)} accent={dismissed ? undefined : tones.action} />
+			) : null}
 			{meta.kind === "input" && !onAction ? (
-				<Pill label={t("Input")} accent={tones.question} />
+				<Pill label={t("Input")} accent={dismissed ? undefined : tones.question} />
 			) : meta.kind === "input" ? null : (
 				<Text
 					style={[

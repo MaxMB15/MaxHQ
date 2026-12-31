@@ -12,6 +12,9 @@ import type { Locale, Route } from "./lib/routes";
 import type { Site } from "./lib/site";
 import { downloadsModel, type DownloadsModel } from "./lib/stats";
 
+/** When the privacy page last changed. Change it with that page's text. */
+const PRIVACY_UPDATED = "2026-12-30";
+
 /**
  * Everything a page shows, with every number already formatted. The build
  * puts it in the page as JSON, and the browser hydrates from the same object,
@@ -24,6 +27,7 @@ export type PageData =
 	| (Common & { route: "features" })
 	| (Common & { route: "how" })
 	| (Common & { route: "security" })
+	| (Common & { route: "privacy"; updated: string })
 	| (Common & { route: "download"; release: ReleaseView })
 	| (Common & { route: "quality"; quality: QualityModel })
 	| (Common & { route: "coverage"; coverage: CoverageModel })
@@ -62,6 +66,8 @@ export const buildPage = (
 		case "how":
 		case "security":
 			return { ...common, route };
+		case "privacy":
+			return { ...common, route, updated: fmt.date(PRIVACY_UPDATED) };
 		case "download":
 			return { ...common, route, release: releaseView(release, fmt) };
 		case "quality":

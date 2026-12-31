@@ -8,7 +8,7 @@
 //! exception on first use, so [`Center::start`] checks for a bundle first.
 //! The agent each notification is about rides in its thread identifier,
 //! which also groups an agent's notifications together, and a click hands
-//! it back.
+//! it back. One that waits on you has a Dismiss button too.
 //!
 //! macOS hides the Dock badge of an app that uses the center unless the
 //! app asked for badges and you leave them on, so the app asks for them
@@ -26,30 +26,32 @@ use std::ptr::NonNull;
 use std::sync::Mutex;
 
 use block2::RcBlock;
-use maxhq_app::notify::{Alert, Notification, NotificationSender};
+use maxhq_app::notify::{Alert, Dismissal, Notification, NotificationSender};
 use maxhq_protocol::ids::AgentId;
 use maxhq_protocol::phones::PushKind;
 use objc2::rc::Retained;
 use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{define_class, msg_send, AllocAnyThread, DefinedClass};
-use objc2_foundation::{NSArray, NSBundle, NSError, NSString};
+use objc2_foundation::{NSArray, NSBundle, NSError, NSSet, NSString};
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent, UNNotification,
-    UNNotificationInterruptionLevel, UNNotificationPresentationOptions, UNNotificationRequest,
-    UNNotificationResponse, UNNotificationSetting, UNNotificationSettings, UNNotificationSound,
-    UNUserNotificationCenter, UNUserNotificationCenterDelegate,
+    UNNotificationAction, UNNotificationActionOptions, UNNotificationCategory,
+    UNNotificationCategoryOptions, UNNotificationInterruptionLevel,
+    UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
+    UNNotificationSetting, UNNotificationSettings, UNNotificationSound, UNUserNotificationCenter,
+    UNUserNotificationCenterDelegate,
 };
 use tokio::sync::oneshot;
 
-use super::{NotificationAccess, NotificationPermission};
+use super::{NotificationAccess, NotificationPermission, OnPress, Press, DISMISS, DISMISS_LABEL};
 use crate::native::NativeError;
 
-/// What a click calls with the agent it was about.
-type OnClick = Box<dyn Fn(AgentId) + Send + Sync>;
+/// The category of a notification that waits on you.
+const WAITS: &str = "waits";
 
 /// The delegate's state.
 struct Ivars {
-    on_click: OnClick,
+    on_press: OnPress,
 }
 
 define_class!(
@@ -78,8 +80,7 @@ define_class!(
                 | UNNotificationPresentationOptions::Sound,));
         }
 
-        /// A click on a notification. The app registers no actions, so
-        /// every response is the default one, which is a click.
+        /// A click on a notification, or its Dismiss.
         #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
         fn did_receive(
             &self,
@@ -87,15 +88,17 @@ define_class!(
             response: &UNNotificationResponse,
             completion_handler: &block2::DynBlock<dyn Fn()>,
         ) {
-            let thread = response
-                .notification()
-                .request()
-                .content()
-                .threadIdentifier()
-                .to_string();
-            match thread.parse::<AgentId>() {
-                Ok(agent) => (self.ivars().on_click)(agent),
-                Err(_) => tracing::warn!(thread, "a notification without an agent was clicked"),
+            let request = response.notification().request();
+            if response.actionIdentifier().to_string() == DISMISS {
+                (self.ivars().on_press)(Press::Dismiss(request.identifier().to_string()));
+            } else {
+                let thread = request.content().threadIdentifier().to_string();
+                match thread.parse::<AgentId>() {
+                    Ok(agent) => (self.ivars().on_press)(Press::Open(agent)),
+                    Err(_) => {
+                        tracing::warn!(thread, "a notification without an agent was clicked");
+                    }
+                }
             }
             completion_handler.call(());
         }
@@ -103,9 +106,9 @@ define_class!(
 );
 
 impl Delegate {
-    /// A delegate that hands each click to `on_click`.
-    fn new(on_click: OnClick) -> Retained<Self> {
-        let this = Self::alloc().set_ivars(Ivars { on_click });
+    /// A delegate that hands what you do with a notification to `on_press`.
+    fn new(on_press: OnPress) -> Retained<Self> {
+        let this = Self::alloc().set_ivars(Ivars { on_press });
         // SAFETY: NSObject's init takes no arguments and returns the object.
         unsafe { msg_send![super(this), init] }
     }
@@ -118,7 +121,7 @@ impl Center {
     /// Sets up Notification Center for this app and asks once for
     /// permission to alert and badge. Returns none when the app isn't
     /// running from its bundle, where the center can't work.
-    pub fn start(on_click: OnClick) -> Option<Self> {
+    pub fn start(on_press: OnPress) -> Option<Self> {
         let bundle = NSBundle::mainBundle();
         let path = bundle.bundlePath().to_string();
         if !path.ends_with(".app") || bundle.bundleIdentifier().is_none() {
@@ -126,11 +129,12 @@ impl Center {
             return None;
         }
         let center = UNUserNotificationCenter::currentNotificationCenter();
-        let delegate = Delegate::new(on_click);
+        let delegate = Delegate::new(on_press);
         center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
         // The center holds its delegate weakly, and this one has to last as
         // long as the app does.
         std::mem::forget(delegate);
+        offer_dismiss(&center);
         request(|granted| {
             if granted {
                 tracing::info!("notifications are allowed");
@@ -140,6 +144,23 @@ impl Center {
         });
         Some(Self)
     }
+}
+
+/// Gives the notifications in the category [`WAITS`] a Dismiss button, which
+/// works without bringing the app forward.
+fn offer_dismiss(center: &UNUserNotificationCenter) {
+    let dismiss = UNNotificationAction::actionWithIdentifier_title_options(
+        &NSString::from_str(DISMISS),
+        &NSString::from_str(DISMISS_LABEL),
+        UNNotificationActionOptions::empty(),
+    );
+    let waits = UNNotificationCategory::categoryWithIdentifier_actions_intentIdentifiers_options(
+        &NSString::from_str(WAITS),
+        &NSArray::from_retained_slice(&[dismiss]),
+        &NSArray::new(),
+        UNNotificationCategoryOptions::empty(),
+    );
+    center.setNotificationCategories(&NSSet::from_retained_slice(&[waits]));
 }
 
 /// Asks for permission to alert, play sounds and badge the icon, and calls
@@ -259,6 +280,9 @@ fn post(notification: &Notification, quiet: bool) {
     }
     content.setBody(&NSString::from_str(&notification.body));
     content.setThreadIdentifier(&NSString::from_str(&notification.agent.to_string()));
+    if Dismissal::of(&notification.id).is_some() {
+        content.setCategoryIdentifier(&NSString::from_str(WAITS));
+    }
     if quiet {
         content.setInterruptionLevel(UNNotificationInterruptionLevel::Passive);
     } else if notification.sound {

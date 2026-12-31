@@ -14,7 +14,7 @@ import { t, useI18n } from "@maxhq/shared/i18n";
 import { useRow } from "@maxhq/shared/agent-view/context";
 import type { AttachmentId, AttachmentRef, InlineRef, Timestamp } from "@maxhq/shared/bindings";
 import { useNow } from "@maxhq/shared/lib/clock";
-import { encodeFragment } from "@maxhq/shared/pills/clipboard";
+import { DRAFT_CLIPBOARD_MIME, encodeFragment } from "@maxhq/shared/pills/clipboard";
 import type { AgentRef, QuoteRef } from "@maxhq/shared/pills/draft";
 import {
 	pieceText,
@@ -24,7 +24,7 @@ import {
 	type SentPiece,
 } from "@maxhq/shared/pills/sent";
 import { deviceName } from "@maxhq/shared/view/select";
-import { type ClipboardEvent, useMemo, useState } from "react";
+import { type ClipboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { within } from "@/agent-view/copy-markdown";
 import { jumpToQuote } from "@/agent-view/jump";
@@ -38,6 +38,7 @@ import { NotePill } from "@/notes/pill";
 import { OutputPreview } from "@/pills/output-preview";
 import { type FileRecord, presentPill } from "@/pills/registry";
 import { ShownPill } from "@/pills/shown";
+import { registerRawTarget, selectionTarget } from "@/raw-clipboard/targets";
 import { ReadVisualPage } from "@/visuals/visual-preview";
 
 import { attachmentMeta } from "@maxhq/shared/agent-view/format";
@@ -300,21 +301,43 @@ export const SentText = ({
 	const now = useNow(PILL_CLOCK_MS);
 	const { agent } = useRow();
 	const services = useServices();
-	const onCopy = (event: ClipboardEvent<HTMLElement>) => {
-		const copied = copiedPieces(event.currentTarget, pieces);
-		if (copied === null) return;
-		event.preventDefault();
+	/** The selection's words and its pills, or null when it holds none or runs past the message. */
+	const copyOf = (root: Element) => {
+		const copied = copiedPieces(root, pieces);
+		if (copied === null) return null;
 		// The device is read as the copy happens, so an agent that moved names where it is.
 		const { view } = services.view.getState();
 		const record = view.tables.agent.get(agent);
 		const device = (record && view.tables.workspace.get(record.workspace)?.device) ?? null;
 		const fragment = sentFragment(copied, (id) => files.get(id), { agent, device });
-		writeDraftClipboard(
-			event.clipboardData,
-			copied.map((piece) => pieceText(piece, factsOf, numbers)).join(""),
-			encodeFragment(fragment)
-		);
+		return {
+			words: copied.map((piece) => pieceText(piece, factsOf, numbers)).join(""),
+			fragment: encodeFragment(fragment),
+		};
 	};
+	const onCopy = (event: ClipboardEvent<HTMLElement>) => {
+		const copy = copyOf(event.currentTarget);
+		if (copy === null) return;
+		event.preventDefault();
+		writeDraftClipboard(event.clipboardData, copy.words, copy.fragment);
+	};
+	// A copy as raw text keeps the pills for a composer too, see raw-clipboard.
+	const root = useRef<HTMLDivElement>(null);
+	const latest = useRef(copyOf);
+	useLayoutEffect(() => {
+		latest.current = copyOf;
+	});
+	useEffect(() => {
+		const element = root.current;
+		if (!element) return;
+		return registerRawTarget(element, {
+			...selectionTarget(element.ownerDocument),
+			carried: () => {
+				const fragment = latest.current(element)?.fragment ?? null;
+				return fragment === null ? null : { [DRAFT_CLIPBOARD_MIME]: fragment };
+			},
+		});
+	}, []);
 	const source = useMemo(() => piecesSource(pieces), [pieces]);
 	const plain = useMemo(
 		() => (index: number) => {
@@ -330,7 +353,7 @@ export const SentText = ({
 		) : null;
 	};
 	return (
-		<div className="min-w-0" onCopy={onCopy}>
+		<div ref={root} className="min-w-0" onCopy={onCopy}>
 			<Markdown text={source} className="leading-normal" written={{ draw, plain }} />
 		</div>
 	);

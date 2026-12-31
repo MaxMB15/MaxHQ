@@ -1857,5 +1857,7 @@
 	"who writes drafts": "who writes drafts",
 	"Draft text": "Draft text",
 	"Show finished work": "Show finished work",
-	"Disk space": "Disk space"
+	"Disk space": "Disk space",
+	"Dismiss {{title}}": "Dismiss {{title}}",
+	"Runs you dismissed": "Runs you dismissed"
 }

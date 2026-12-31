@@ -65,14 +65,16 @@ export const deletePill = (
 /**
  * Writes a copied piece of a draft: plain text for any app, and the
  * fragment in its own type and in HTML, so another composer keeps the pills.
+ * As `raw` text there's no HTML.
  */
 export const writeDraftClipboard = (
 	data: Pick<DataTransfer, "setData">,
 	plain: string,
-	fragment: string | null
+	fragment: string | null,
+	raw = false
 ) => {
 	data.setData("text/plain", plain);
 	if (fragment === null) return;
 	data.setData(DRAFT_CLIPBOARD_MIME, fragment);
-	data.setData("text/html", encodeClipboardHtml(plain, fragment));
+	if (!raw) data.setData("text/html", encodeClipboardHtml(plain, fragment));
 };

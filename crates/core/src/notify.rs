@@ -35,6 +35,10 @@
 //! action closes. An action you put off with Later leaves the screen until
 //! it comes back.
 //!
+//! A prompt, an action or a run that waits on your review that you dismiss,
+//! on any device, leaves the screen and doesn't alert or remind again,
+//! while the next thing its agent asks does.
+//!
 //! A run that waits on your review, as a release at its signing step,
 //! alerts once for each environment it waits on, when the device that
 //! watches first shows it. Gates a device already showed when the app
@@ -80,6 +84,7 @@ use maxhq_protocol::run_gates::RunGate;
 use maxhq_protocol::state::{Change, Delta, Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
 
+use crate::inbox::is_cleared;
 use crate::store::Store;
 
 pub mod audience;
@@ -103,6 +108,33 @@ pub struct Notification {
     /// Whether it plays a sound, which only prompts do.
     pub sound: bool,
 }
+
+/// What a notification's Dismiss puts away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dismissal {
+    /// A prompt or an action an agent waits on you with.
+    Prompt(AttentionId),
+    /// A run that waits on your review.
+    RunGate(RunGateId),
+}
+
+impl Dismissal {
+    /// What the notification with this ID waits on you with, if it does.
+    /// Only those have a Dismiss, as the rest say what's over.
+    pub fn of(id: &str) -> Option<Self> {
+        let (kind, about) = id.split_once(':')?;
+        match kind {
+            NEEDS_INPUT | ACTION => about.parse().ok().map(Self::Prompt),
+            RUN_GATE => about.parse().ok().map(Self::RunGate),
+            _ => None,
+        }
+    }
+}
+
+/// What the IDs of the notifications that wait on you start with.
+const NEEDS_INPUT: &str = "needs-input";
+const ACTION: &str = "action";
+const RUN_GATE: &str = "run-gate";
 
 /// Puts notifications on screen and takes them off.
 pub trait NotificationSender: Send {
@@ -194,12 +226,12 @@ impl Alert {
     /// one per agent.
     fn id(self, agent: AgentId) -> String {
         match self {
-            Self::NeedsInput(attention) => format!("needs-input:{attention}"),
+            Self::NeedsInput(attention) => format!("{NEEDS_INPUT}:{attention}"),
             Self::Done => format!("done:{agent}"),
             Self::Limit => format!("limit:{agent}"),
             Self::Resume => format!("resume:{agent}"),
             Self::Update => format!("update:{agent}"),
-            Self::Action(attention) => format!("action:{attention}"),
+            Self::Action(attention) => format!("{ACTION}:{attention}"),
         }
     }
 
@@ -434,7 +466,11 @@ impl Notifier {
     /// first report the app has from that device alerts only while it's
     /// fresh.
     fn gate(&mut self, gate: &RunGate, store: &Store) {
-        if !self.gates.insert(gate.id) {
+        let known = !self.gates.insert(gate.id);
+        if gate.dismissed {
+            self.sender.remove(&[gate_notice_id(gate.id)]);
+        }
+        if known || gate.dismissed {
             return;
         }
         let heard = self.gate_devices.contains(&gate.device);
@@ -505,7 +541,9 @@ impl Notifier {
         {
             self.closed.remove(attention);
         }
-        self.clear(|id, alert| id == agent.id && !alert.holds(agent));
+        let over = |alert: Alert| !alert.holds(agent) || dismissed(alert, agent, store);
+        self.clear(|id, alert| id == agent.id && over(alert));
+        (self.unsaid).retain(|_, unsaid| unsaid.agent != agent.id || !over(unsaid.alert));
         self.update(agent, store, panes);
 
         // A turn ended, or a limit stopped one, only when the agent was in a
@@ -556,6 +594,7 @@ impl Notifier {
         };
         if let Some(alert) = alert
             && !panes.cover(agent.id, alert)
+            && !dismissed(alert, agent, store)
         {
             self.show(alert, agent, store, false);
         }
@@ -609,7 +648,8 @@ impl Notifier {
     }
 
     /// Alerts for an action whose newest alert moment the app hasn't seen,
-    /// while that moment is fresh. One you put off leaves the screen.
+    /// while that moment is fresh. One you put off or dismissed leaves the
+    /// screen.
     fn action(&mut self, event: &AttentionEvent, store: &Store, panes: &Panes) {
         let Some(mark) = event.action.as_deref() else {
             return;
@@ -618,7 +658,13 @@ impl Notifier {
         let was = self.actions.insert(event.id, stamp);
         let now = Timestamp::now();
         let alert = Alert::Action(event.id);
-        if mark.clock.later_until.is_some_and(|until| until > now) {
+        let agent = match store.get(&EntityKey::Agent(event.agent)) {
+            Some(Entity::Agent(agent)) => Some(agent),
+            _ => None,
+        };
+        if mark.clock.later_until.is_some_and(|until| until > now)
+            || agent.is_some_and(|agent| dismissed(alert, agent, store))
+        {
             self.unsaid.remove(&event.id);
             self.clear(|_, shown| shown == alert);
             return;
@@ -627,7 +673,7 @@ impl Notifier {
         if was == Some(stamp) || !fresh || panes.cover(event.agent, alert) {
             return;
         }
-        let Some(Entity::Agent(agent)) = store.get(&EntityKey::Agent(event.agent)) else {
+        let Some(agent) = agent else {
             return;
         };
         let notification = Notification {
@@ -866,6 +912,19 @@ fn repeat_window(agent: &Agent, store: &Store) -> Option<u64> {
     }
 }
 
+/// Whether you dismissed what `alert` is about, by clearing `agent` since it
+/// asked.
+fn dismissed(alert: Alert, agent: &Agent, store: &Store) -> bool {
+    let (Alert::NeedsInput(id) | Alert::Action(id)) = alert else {
+        return false;
+    };
+    agent.inbox.cleared.is_some()
+        && matches!(
+            store.get(&EntityKey::Attention(id)),
+            Some(Entity::Attention(event)) if is_cleared(&agent.inbox, event.created_at)
+        )
+}
+
 /// Whether `attention` is an action an agent asked you to do, as far as
 /// the view knows it.
 fn is_action(store: &Store, attention: AttentionId) -> bool {
@@ -1051,7 +1110,7 @@ pub fn away_notice(event: &AttentionEvent, title: &str, from: &str) -> Notificat
 
 /// The ID of a gate's notification.
 fn gate_notice_id(gate: RunGateId) -> String {
-    format!("run-gate:{gate}")
+    format!("{RUN_GATE}:{gate}")
 }
 
 /// The notification that a run waits on your review at `gate`'s
@@ -1620,6 +1679,78 @@ mod tests {
 
     fn id_of_a() -> AgentId {
         AgentId::derive("a")
+    }
+
+    /// The agent waiting on `attention`, cleared from the bell at `cleared`.
+    fn cleared(attention: AttentionId, cleared: Timestamp) -> Agent {
+        let mut agent = agent(Activity::NeedsInput { attention });
+        agent.inbox.cleared = Some(cleared);
+        agent
+    }
+
+    /// `change` with its prompt asked at `at`.
+    fn asked_at(mut change: Change, at: Timestamp) -> Change {
+        if let Change::Upsert {
+            value: Entity::Attention(event),
+        } = &mut change
+        {
+            event.created_at = at;
+        }
+        change
+    }
+
+    #[test]
+    fn a_prompt_you_dismiss_goes_and_only_the_next_one_alerts() {
+        let mut h = harness();
+        let (first, change) = prompt("first");
+        h.apply(vec![asked_at(change.clone(), Timestamp(10))]);
+        h.to(Activity::NeedsInput { attention: first });
+        let shown = h.sender.delivered();
+        assert_eq!(shown, [format!("needs-input:{first}")]);
+        assert_eq!(Dismissal::of(&shown[0]), Some(Dismissal::Prompt(first)));
+        assert_eq!(Dismissal::of(&format!("done:{}", id())), None);
+
+        // Dismissed on any device, it leaves this screen.
+        h.set(cleared(first, Timestamp(10)));
+        assert_eq!(
+            h.sender.take(),
+            [Sent::Remove(vec![format!("needs-input:{first}")])]
+        );
+        // It says nothing more, even to an app that has just started.
+        let mut started = harness();
+        started.apply(vec![asked_at(change, Timestamp(10))]);
+        started.set(cleared(first, Timestamp(10)));
+        assert!(started.sender.take().is_empty());
+
+        let (second, change) = prompt("second");
+        h.apply(vec![asked_at(change, Timestamp(11))]);
+        h.set(cleared(second, Timestamp(10)));
+        assert_eq!(h.sender.delivered(), [format!("needs-input:{second}")]);
+    }
+
+    #[test]
+    fn an_action_you_dismiss_reminds_you_no_more() {
+        let mut h = harness();
+        let now = Timestamp::now();
+        let (card, asked) = action("the phone", now, now);
+        h.to(Activity::Busy);
+        h.apply(vec![asked]);
+        h.to(Activity::NeedsInput { attention: card });
+        assert_eq!(h.sender.delivered(), [format!("action:{card}")]);
+        h.set(cleared(card, now));
+        assert_eq!(
+            h.sender.take(),
+            [Sent::Remove(vec![format!("action:{card}")])]
+        );
+        let reminded = Timestamp(now.0 + 1);
+        h.apply(vec![action("the phone", now, reminded).1]);
+        assert!(h.sender.take().is_empty());
+
+        // Once you put it back, its next reminder alerts.
+        h.to(Activity::NeedsInput { attention: card });
+        assert!(h.sender.take().is_empty());
+        h.apply(vec![action("the phone", now, Timestamp(now.0 + 2)).1]);
+        assert_eq!(h.sender.delivered(), [format!("action:{card}")]);
     }
 
     #[test]
@@ -2967,6 +3098,7 @@ mod tests {
             reviewers: vec!["octo".into()],
             url: "https://github.com/octo/app/actions/runs/42".into(),
             held_back: None,
+            dismissed: false,
         }
     }
 
@@ -3033,6 +3165,35 @@ mod tests {
         );
         h.apply(vec![gate_change(&gate)]);
         assert_eq!(h.sender.delivered(), [format!("run-gate:{}", gate.id)]);
+    }
+
+    #[test]
+    fn a_run_gate_you_dismiss_goes_and_stays_quiet() {
+        let mut h = harness();
+        let gate = run_gate("macos-signing", Timestamp::now());
+        assert_eq!(
+            Dismissal::of(&gate_notice_id(gate.id)),
+            Some(Dismissal::RunGate(gate.id))
+        );
+        let dismissed = RunGate {
+            dismissed: true,
+            ..gate.clone()
+        };
+        h.apply(vec![gate_change(&gate)]);
+        h.sender.take();
+        h.apply(vec![gate_change(&dismissed)]);
+        assert_eq!(
+            h.sender.take(),
+            [Sent::Remove(vec![format!("run-gate:{}", gate.id)])]
+        );
+        // Put back, it's in the bell again without another alert.
+        h.apply(vec![gate_change(&gate)]);
+        assert!(h.sender.take().is_empty());
+
+        // An app that starts later doesn't alert for it either.
+        let mut h = harness();
+        h.apply(vec![gate_change(&dismissed)]);
+        assert!(h.sender.delivered().is_empty());
     }
 
     #[test]

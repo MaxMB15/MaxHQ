@@ -14,6 +14,7 @@ Watch them on macOS, Windows or Linux, and answer from your phone when you're aw
 [Features](https://maxmb15.github.io/MaxHQ/features/) ·
 [How it works](https://maxmb15.github.io/MaxHQ/how-it-works/) ·
 [Security](https://maxmb15.github.io/MaxHQ/security/) ·
+[Privacy](https://maxmb15.github.io/MaxHQ/privacy/) ·
 [Guide](guide/index.md) ·
 [Test coverage](https://maxmb15.github.io/MaxHQ/quality/coverage/) ·
 [Releases](../../releases)
@@ -63,7 +64,7 @@ Quit, update or restart MaxHQ while agents work, and they keep going. Reboot, an
 <td width="33%" valign="top">
 
 **Your machines, your keys**<br>
-No MaxHQ server or account. The key MaxHQ adds to a device can only run `maxd proxy`, and updates are signed.
+No MaxHQ server in between and no account. The key MaxHQ adds to a device can only run `maxd proxy`, and updates are signed.
 
 </td>
 </tr>
@@ -208,12 +209,13 @@ Tailscale is optional. If you use it, adding a device lists your tailnet's machi
 
 MaxHQ starts agents that read files and run commands on every device you add, so it keeps each path to those devices narrow and lets you see it.
 
-- **Nothing in between.** There's no MaxHQ server, account or relay. The apps reach your devices directly, over your own SSH or a local socket.
+- **Nothing in between.** There's no MaxHQ account or relay, and no server of ours in between. The apps reach your devices directly, over your own SSH or a local socket.
 - **A key that does one thing.** Adding a Linux machine, a Mac or a Windows PC asks you to confirm its host key, copies `maxd` there, and adds a key whose forced command can only run `maxd proxy`.
 - **No program gets in unasked.** A program on a device that wants to control `maxd` without a key it trusts waits behind a "Let this program control …?" card until you allow it.
 - **Phones pinned at pairing.** A phone pairs with a one-time QR code and reaches your devices over SSH, or over TLS pinned at pairing with tokens you can revoke. It watches and answers until you let it do more.
 - **You set what agents may do.** Each agent's permission mode decides what it may do on its own, and everything else comes to you as a prompt. An agent needs a grant before it starts or reaches another agent, and a container workspace can't reach your LAN or tailnet.
 - **Secrets stay on the device.** Keys and tokens you give MaxHQ stay with the `maxd` that uses them, in files only your user can read.
+- **No data collected about you.** MaxHQ never collects data about you. The one thing it can tell us, and only after you say yes, is that someone used it: at most one message a day with the kind of device, the version, and whether it's their first time that week, that month, ever or since 30 days after that. It has no ID and says nothing about how you use MaxHQ, and everything works the same if you say no. `maxd` never sends one. The [Privacy page](https://maxmb15.github.io/MaxHQ/privacy/) has it word for word.
 - **Signed updates.** App updates and new `maxd` versions are signed, and `maxd` checks the signature before it runs one.
 
 Some limits are worth knowing. Agents run with your user's permissions on each device. New agents on a Linux or Windows device start in Full access, which never asks, until you change that device's default. On Windows agents run without a sandbox, and the Windows installer has no code signature yet.
@@ -394,6 +396,7 @@ The pre-commit hook and CI run the ones a change affects, and `pnpm check:all` r
 | `apps/desktop`      | The desktop app: Tauri 2, React and TypeScript                                    |
 | `apps/mobile`       | The phone app: Expo and React Native, calling the Rust core through UniFFI        |
 | `packages/shared`   | TypeScript both apps use, including the bindings generated from the Rust types    |
+| `counter`           | The Cloudflare worker that adds up how many devices use MaxHQ, after a yes        |
 | `crates/daemon`     | `maxd`                                                                            |
 | `crates/app`        | What both apps do apart from their windows                                        |
 | `crates/client`     | Connecting to `maxd` over SSH, a socket or TLS, and setting up a new device       |

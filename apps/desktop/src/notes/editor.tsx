@@ -55,6 +55,7 @@ import {
 	useState,
 } from "react";
 
+import { AsWritten, showAsWritten } from "@/composer/as-written";
 import { CodeColors } from "@/composer/code-colors";
 import { useComposerNative } from "@/composer/native";
 import { Spelling } from "@/composer/spelling";
@@ -62,7 +63,7 @@ import { LiveWords } from "@/speech/live-words";
 import { useEditorTyping, useSpellingSwitch } from "@/composer/typing-prefs";
 import { markedTextOf } from "@/composer/doc";
 import { noteLook, visualLinesAt } from "@/composer/look";
-import { registerRawTarget } from "@/raw-clipboard/targets";
+import { holdsOwn, registerRawTarget } from "@/raw-clipboard/targets";
 import { coreOf, editTransaction, selectionOf } from "@quietmark/prosemirror";
 
 import { NoteVisualBlocks, useNoteVisuals } from "./visual-block";
@@ -292,6 +293,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(
 			Text,
 			UndoRedo,
 			noteLook(visuals.host),
+			AsWritten,
 			CodeColors,
 			LiveWords,
 			IncomingFlash,
@@ -433,10 +435,14 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(
 				editable: () => view.editable,
 				remove: () => view.dispatch(view.state.tr.deleteSelection().scrollIntoView()),
 				insert: (text) => {
+					const { from } = view.state.selection;
 					const lines = sliceOf(view.state.schema, text.replace(/\r\n?/g, "\n"));
-					view.dispatch(view.state.tr.replaceSelection(lines).scrollIntoView());
+					const tr = view.state.tr.replaceSelection(lines).scrollIntoView();
+					view.dispatch(showAsWritten(tr, from, text));
 					view.focus();
 				},
+				// A visual copied in MaxHQ still goes in as its card.
+				takes: holdsOwn,
 			});
 		}, [editor]);
 

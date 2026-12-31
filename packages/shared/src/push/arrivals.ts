@@ -13,6 +13,7 @@ import type { Agent, AgentId, AttentionEvent, AttentionId, Timestamp } from "../
 import { alertsFor } from "../notices/quiet";
 import { askTitle, showHidden } from "../status/format";
 import { agentSynced } from "../status/reach";
+import { isDismissed } from "../view/inbox";
 import { all, type ViewState } from "../view/replica";
 
 /** A prompt that just came in. */
@@ -50,6 +51,7 @@ export const newPrompts = (
 			const { attention } = agent.activity;
 			if (known.has(attention) || !agentSynced(view, agent.id, now)) return [];
 			const event = view.tables.attention.get(attention);
+			if (event && isDismissed(view, agent, event.created_at)) return [];
 			const kind = event?.kind === "error" ? "error" : "needs_input";
 			const heard = agent.id === front || alertsFor(view, agent, kind);
 			return heard ? [{ agent, attention, event }] : [];
@@ -82,10 +84,13 @@ export const arrivalText = (
 	return { title: arrival.agent.title, body: showHidden(summary ? askTitle(summary) : ask) };
 };
 
-/** Whether a banner's prompt is still open. */
+/** Whether a banner's prompt is still open, and you haven't dismissed it. */
 export const stillWaiting = (view: ViewState, arrival: Arrival): boolean => {
 	const agent = view.tables.agent.get(arrival.agent.id);
+	const asked = view.tables.attention.get(arrival.attention)?.created_at;
 	return (
-		agent?.activity.state === "needs_input" && agent.activity.attention === arrival.attention
+		agent?.activity.state === "needs_input" &&
+		agent.activity.attention === arrival.attention &&
+		(asked === undefined || !isDismissed(view, agent, asked))
 	);
 };
