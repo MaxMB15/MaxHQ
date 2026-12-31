@@ -111,8 +111,14 @@ fn at(text: &str) -> Timestamp {
 }
 
 fn use_of(week: bool, month: bool) -> String {
+    message(week, month, false)
+}
+
+fn message(week: bool, month: bool, stayed: bool) -> String {
     let version = env!("CARGO_PKG_VERSION");
-    format!(r#"{{"system":"{SYSTEM}","version":"{version}","week":{week},"month":{month}}}"#)
+    format!(
+        r#"{{"system":"{SYSTEM}","version":"{version}","week":{week},"month":{month},"stayed":{stayed}}}"#
+    )
 }
 
 #[test]
@@ -275,7 +281,11 @@ fn weeks_start_on_monday_and_days_are_in_utc() {
             at: at(last),
             message: String::new(),
         };
-        message(Some(&last), at(now))
+        let kept = Kept {
+            last: Some(last),
+            ..Kept::default()
+        };
+        kept.message(at(now))
     };
     let thursday = "2027-01-07T12:00:00Z";
     assert_eq!(
@@ -298,6 +308,76 @@ fn weeks_start_on_monday_and_days_are_in_utc() {
     );
     // A clock that was ahead for a while doesn't stop the counting.
     assert_eq!(after("2036-05-01T12:00:00Z", thursday), use_of(true, true));
+}
+
+/// The messages of the days in `days`, each sent, and what's kept after.
+fn sent_on(kept: Kept, days: &[&str]) -> (Vec<bool>, Kept) {
+    let mut kept = kept;
+    let mut stayed = Vec::new();
+    for day in days {
+        let now = at(&format!("{day}T12:00:00Z"));
+        let message = kept.message(now);
+        stayed.push(message.ends_with(r#""stayed":true}"#));
+        kept = kept.after(now, message);
+    }
+    (stayed, kept)
+}
+
+#[test]
+fn someone_who_stays_says_so_once_and_the_first_day_goes() {
+    let (stayed, kept) = sent_on(Kept::default(), &["2027-01-04", "2027-02-02"]);
+    assert_eq!(stayed, [false, false]);
+    // Only the day is kept, not the time.
+    assert_eq!(kept.first_day, Some(at("2027-01-04T00:00:00Z")));
+    let (stayed, kept) = sent_on(kept, &["2027-02-03", "2027-02-04", "2027-06-01"]);
+    assert_eq!(stayed, [true, false, false]);
+    assert_eq!(kept.first_day, None);
+
+    // However long they were away.
+    let (stayed, _) = sent_on(Kept::default(), &["2027-01-04", "2027-09-01", "2027-10-15"]);
+    assert_eq!(stayed, [false, true, false]);
+}
+
+#[test]
+fn the_message_that_says_you_stayed_reaches_the_counter() {
+    block_on(async {
+        let (address, mut heard) = listen(TAKEN).await;
+        let registry = registry();
+        for (now, body) in [
+            ("2027-01-04T09:00:00Z", message(true, true, false)),
+            ("2027-02-03T09:00:00Z", message(true, true, true)),
+            ("2027-02-04T09:00:00Z", message(false, false, false)),
+        ] {
+            // The app starts again between them.
+            let counter = counter(&address);
+            allow(&counter, &registry, true);
+            count(&counter, &registry, at(now)).await;
+            assert_eq!(heard.recv().await, Some(Heard::Connected));
+            let Some(Heard::Request(request)) = heard.recv().await else {
+                panic!("{now} isn't counted");
+            };
+            assert!(request.ends_with(&format!("\r\n\r\n{body}")), "{request}");
+        }
+    });
+}
+
+#[test]
+fn a_no_forgets_the_first_day_for_good() {
+    let (counter, registry) = (counter("https://counter.test/count"), registry());
+    let first = at("2027-01-04T09:00:00Z");
+    let kept_now = || kept(&registry.lock().unwrap()).unwrap();
+    allow(&counter, &registry, true);
+    let sent = counter.leaving(&registry.lock().unwrap(), first);
+    assert_eq!(sent, Some(use_of(true, true)));
+    assert!(kept_now().first_day.is_some());
+    allow(&counter, &registry, false);
+    assert_eq!(kept_now().first_day, None);
+    // A yes later doesn't start over.
+    allow(&counter, &registry, true);
+    let later = at("2027-03-01T09:00:00Z");
+    let sent = counter.leaving(&registry.lock().unwrap(), later);
+    assert_eq!(sent, Some(use_of(true, true)));
+    assert_eq!(kept_now().first_day, None);
 }
 
 #[test]

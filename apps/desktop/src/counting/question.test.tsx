@@ -141,7 +141,8 @@ describe("the question whether MaxHQ may count you", () => {
 
 describe("the Privacy card", () => {
 	it("shows what was sent last, word for word, and turns off", async () => {
-		const message = '{"system":"mac","version":"1.1.1","week":false,"month":false}';
+		const message =
+			'{"system":"mac","version":"1.1.1","week":false,"month":false,"stayed":false}';
 		const { allow } = await show({ ...OPEN, allowed: true, last: { at: Date.now(), message } });
 		expect(screen.getByText(message)).toBeInTheDocument();
 		await act(async () => {

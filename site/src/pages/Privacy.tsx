@@ -11,7 +11,7 @@ import { fileUrl, issuesUrl, useSite } from "../lib/site";
 const SECTION = "clamp(28px, 3.4vw, 40px)";
 
 /** The message crates/app/src/counting.rs sends, whose tests hold its bytes. */
-const MESSAGE = '{"system":"mac","version":"1.2.0","week":true,"month":false}';
+const MESSAGE = '{"system":"mac","version":"1.2.0","week":true,"month":false,"stayed":false}';
 
 const Points = ({ items }: { items: string[] }) => (
 	<div className="card notes-card">
@@ -40,7 +40,7 @@ export const Privacy = ({ updated }: { updated: string }) => {
 				>
 					<p className="lede">
 						{t(
-							"MaxHQ has no account, no ads and no analytics company in it. Your code, your prompts and what your agents do never reach us. The app can tell us one thing, after you say yes: that someone used it today."
+							"MaxHQ has no account, no ads and no analytics company in it. Your code, your prompts and what your agents do never reach us. The app can tell us one thing, after you say yes: that someone uses it, and never how."
 						)}
 					</p>
 					<p className="small" style={{ margin: 0 }}>
@@ -81,9 +81,9 @@ export const Privacy = ({ updated }: { updated: string }) => {
 								body: t("Which MaxHQ it is, as three numbers."),
 							},
 							{
-								title: t("New this week or month"),
+								title: t("New, or still here"),
 								body: t(
-									"Two yeses or noes: whether it's the first message this week, and this month. Your device works them out from the day of its last one, so it needs no ID."
+									"Three yeses or noes: the first message this week, the first this month, and, once only, the first after 30 days. Your device works them out itself, so it needs no ID."
 								),
 							},
 							{
@@ -107,6 +107,9 @@ export const Privacy = ({ updated }: { updated: string }) => {
 					<Points
 						items={[
 							t(
+								"We only ever count that someone uses MaxHQ, never how: not which agents, models or features, not even as a number."
+							),
+							t(
 								"Our counter adds one to that day's total for your system and version, and doesn't keep the message. We can't tell which messages came from the same device."
 							),
 							t(
@@ -119,7 +122,7 @@ export const Privacy = ({ updated }: { updated: string }) => {
 								"The totals count devices. A Mac and a phone count as two, and servers and containers never count, since maxd sends nothing."
 							),
 							t(
-								"Your answer and the last message stay on your device, so Settings can show you what was sent and when, word for word."
+								"Your answer and the last message stay on your device, so Settings can show you what was sent and when, word for word. The day of the first one stays there too, until the message after 30 days is sent or you say no."
 							),
 						]}
 					/>

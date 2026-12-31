@@ -14,7 +14,7 @@ export const NO_COUNTING: Counting = {
 	allowed: null,
 	off: { kind: "build" },
 	last: null,
-	message: '{"system":"mac","version":"1.2.0","week":true,"month":true}',
+	message: '{"system":"mac","version":"1.2.0","week":true,"month":true,"stayed":false}',
 };
 
 /** Counting's calls, from `start` on. */

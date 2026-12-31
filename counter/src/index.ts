@@ -19,18 +19,20 @@ type Use = {
 	/** Whether it's the first time that week and that month. */
 	week: boolean;
 	month: boolean;
+	/** Whether it's the first time since 30 days after the very first, which is true once. */
+	stayed: boolean;
 };
 
 const SYSTEMS = ["mac", "windows", "linux", "ios", "android"];
 const VERSION = /^\d{1,3}\.\d{1,3}\.\d{1,3}$/;
-const FIELDS = "month,system,version,week";
+const FIELDS = "month,stayed,system,version,week";
 /** Far more than any message needs. */
 const MAX_LENGTH = 200;
 
 // Exactly the message, with nothing left out and nothing more in it.
 const isUse = (value: unknown): value is Use => {
 	if (typeof value !== "object" || value === null) return false;
-	const { system, version, week, month } = value as Partial<Use>;
+	const { system, version, week, month, stayed } = value as Partial<Use>;
 	return (
 		Object.keys(value).sort().join() === FIELDS &&
 		typeof system === "string" &&
@@ -38,7 +40,8 @@ const isUse = (value: unknown): value is Use => {
 		typeof version === "string" &&
 		VERSION.test(version) &&
 		typeof week === "boolean" &&
-		typeof month === "boolean"
+		typeof month === "boolean" &&
+		typeof stayed === "boolean"
 	);
 };
 
@@ -51,12 +54,13 @@ const parse = (text: string): unknown => {
 };
 
 const ADD = `
-	INSERT INTO uses (day, system, version, devices, week, month)
-	VALUES (?, ?, ?, 1, ?, ?)
+	INSERT INTO uses (day, system, version, devices, week, month, stayed)
+	VALUES (?, ?, ?, 1, ?, ?, ?)
 	ON CONFLICT (day, system, version) DO UPDATE SET
 		devices = devices + 1,
 		week = week + excluded.week,
-		month = month + excluded.month`;
+		month = month + excluded.month,
+		stayed = stayed + excluded.stayed`;
 
 const answer = (status: number) => new Response(null, { status });
 
@@ -74,7 +78,14 @@ export default {
 		if (!isUse(use)) return answer(400);
 		const day = new Date().toISOString().slice(0, 10);
 		await env.DB.prepare(ADD)
-			.bind(day, use.system, use.version, Number(use.week), Number(use.month))
+			.bind(
+				day,
+				use.system,
+				use.version,
+				Number(use.week),
+				Number(use.month),
+				Number(use.stayed)
+			)
 			.run();
 		return answer(204);
 	},

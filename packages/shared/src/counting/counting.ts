@@ -200,12 +200,12 @@ export const COUNTING_WORDS = {
 	},
 	get why() {
 		return t(
-			"We'd like to know how many people use MaxHQ. If you say yes, it tells us once a day that someone used it, on which kind of system, in which version, and if that's the first time this week or this month."
+			"We'd like to know how many people use MaxHQ and keep using it. If you say yes, it tells us once a day that someone used it, on which kind of system, in which version, and if that's the first time this week or this month. After 30 days it says once that you're still here."
 		);
 	},
 	get never() {
 		return t(
-			"There's no name or ID in it, and nothing about your code, prompts, projects, agents, devices or accounts."
+			"There's no name or ID in it, nothing about how you use MaxHQ, and nothing about your code, prompts, projects, agents, devices or accounts."
 		);
 	},
 	get showMessage() {
@@ -231,7 +231,7 @@ export const COUNTING_WORDS = {
 	},
 	get about() {
 		return t(
-			"Off unless you say yes. On, MaxHQ tells us at most once a day that someone used it, on which kind of system, in which version, and if that's the first time this week or this month."
+			"Off unless you say yes. On, MaxHQ tells us at most once a day that someone used it, on which kind of system, in which version, and if that's the first time this week or this month. After 30 days it says once that you're still here."
 		);
 	},
 	get message() {

@@ -10,6 +10,10 @@
 //! The site's Privacy page lists what a message says, so nothing may change
 //! here without changing there.
 //!
+//! The rule for anything added here: it says that someone uses MaxHQ, never
+//! how. No agents, models, projects, features or settings, not even as a
+//! number.
+//!
 //! Only the apps count. `maxd` doesn't have this code, since a server or a
 //! container isn't a person.
 
@@ -54,6 +58,11 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 /// A try comes only with the app coming to the front, never from a timer.
 const BETWEEN_TRIES: Duration = Duration::from_secs(60 * 60);
 
+/// How many days after its first message a device counts as one that stayed.
+const STAYED_AFTER: u64 = 30;
+
+const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+
 /// The kind of system this build is for.
 const SYSTEM: &str = if cfg!(target_os = "macos") {
     "mac"
@@ -76,6 +85,9 @@ struct Use<'a> {
     week: bool,
     /// Whether it's the first one this month.
     month: bool,
+    /// Whether it's the first one since 30 days have passed after the very
+    /// first. It's true once at most, so it can't follow a device.
+    stayed: bool,
 }
 
 /// A message that left this device.
@@ -94,6 +106,50 @@ struct Kept {
     /// What you answered, or None until you do.
     allowed: Option<bool>,
     last: Option<Counted>,
+    /// The day of the first message, as its first moment in UTC, while a
+    /// message still has to say you stayed. It goes once one did or you say
+    /// no, and only the very first message sets it, so none says it twice.
+    first_day: Option<Timestamp>,
+}
+
+impl Kept {
+    /// The message to send at `now`.
+    fn message(&self, now: Timestamp) -> String {
+        let today = day(now);
+        let last = self.last.as_ref().map(|last| day(last.at));
+        let week = |day: Date| {
+            let week = day.iso_week_date();
+            (week.year(), week.week())
+        };
+        let what = Use {
+            system: SYSTEM,
+            version: env!("CARGO_PKG_VERSION"),
+            week: last.is_none_or(|last| week(last) != week(today)),
+            month: last.is_none_or(|last| last.first_of_month() != today.first_of_month()),
+            stayed: self.stayed(now),
+        };
+        serde_json::to_string(&what).expect("words and flags are always JSON")
+    }
+
+    /// Whether the message at `now` is the one that says you stayed.
+    fn stayed(&self, now: Timestamp) -> bool {
+        self.first_day
+            .is_some_and(|first| now.0 / DAY_MS >= first.0 / DAY_MS + STAYED_AFTER)
+    }
+
+    /// What's kept once `message` left at `now`.
+    fn after(self, now: Timestamp, message: String) -> Self {
+        let first_day = match self.last {
+            None => Some(Timestamp(now.0 - now.0 % DAY_MS)),
+            Some(_) if self.stayed(now) => None,
+            Some(_) => self.first_day,
+        };
+        Self {
+            last: Some(Counted { at: now, message }),
+            first_day,
+            ..self
+        }
+    }
 }
 
 /// Why this copy of the app never counts, whatever you answer.
@@ -208,22 +264,24 @@ impl Counter {
         Ok(Counting {
             allowed: kept.allowed,
             off: self.to.as_ref().err().cloned(),
-            message: message(kept.last.as_ref(), now),
+            message: kept.message(now),
             last: kept.last,
         })
     }
 
-    /// Saves your answer. A no also stops a message on its way.
+    /// Saves your answer. A no also stops a message on its way and forgets
+    /// the first day.
     pub fn allow(&self, registry: &Registry, allowed: bool) -> Result<(), RegistryError> {
         self.refused.store(!allowed, Ordering::SeqCst);
         if !allowed {
             self.stop.notify_waiters();
         }
-        let saved = Kept {
-            allowed: Some(allowed),
-            ..kept(registry)?
-        };
-        registry.set_setting(SETTING, &saved)
+        let mut kept = kept(registry)?;
+        kept.allowed = Some(allowed);
+        if !allowed {
+            kept.first_day = None;
+        }
+        registry.set_setting(SETTING, &kept)
     }
 
     /// Counts today, when you allowed it and it hasn't been counted yet. An
@@ -273,15 +331,10 @@ impl Counter {
             return None;
         }
         let kept = kept(registry).ok()?;
-        let message = message(kept.last.as_ref(), now);
-        let saved = Kept {
-            last: Some(Counted {
-                at: now,
-                message: message.clone(),
-            }),
-            ..kept
-        };
-        registry.set_setting(SETTING, &saved).ok()?;
+        let message = kept.message(now);
+        registry
+            .set_setting(SETTING, &kept.after(now, message.clone()))
+            .ok()?;
         Some(message)
     }
 
@@ -329,23 +382,6 @@ fn turns_off(value: &str) -> bool {
 
 fn kept(registry: &Registry) -> Result<Kept, RegistryError> {
     Ok(registry.setting(SETTING)?.unwrap_or_default())
-}
-
-/// The message to send at `now`, after `last`.
-fn message(last: Option<&Counted>, now: Timestamp) -> String {
-    let today = day(now);
-    let last = last.map(|last| day(last.at));
-    let week = |day: Date| {
-        let week = day.iso_week_date();
-        (week.year(), week.week())
-    };
-    let what = Use {
-        system: SYSTEM,
-        version: env!("CARGO_PKG_VERSION"),
-        week: last.is_none_or(|last| week(last) != week(today)),
-        month: last.is_none_or(|last| last.first_of_month() != today.first_of_month()),
-    };
-    serde_json::to_string(&what).expect("words and flags are always JSON")
 }
 
 /// The day `at` falls on in UTC, as the counter's days are.
