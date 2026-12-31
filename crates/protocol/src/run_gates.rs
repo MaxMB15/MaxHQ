@@ -130,6 +130,12 @@ pub struct RunGate {
     )]
     #[specta(type = Option<HeldBack>)]
     pub held_back: Option<HeldBack>,
+    /// You dismissed it from the bell, the badges and the notifications,
+    /// on any device, with [`crate::ClientMessage::DismissRunGate`]. It
+    /// still waits. Since [`crate::message::PUT_BACK_SINCE`]; left out,
+    /// false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub dismissed: bool,
 }
 
 /// Why a gate that waits on you can't be answered from MaxHQ.
@@ -647,6 +653,7 @@ mod tests {
             reviewers: vec!["octo".into()],
             url: "https://github.com/octo/app/actions/runs/42".into(),
             held_back: None,
+            dismissed: false,
         }
     }
 

@@ -1857,5 +1857,7 @@
 	"who writes drafts": "wer Entwürfe schreibt",
 	"Draft text": "Text entwerfen",
 	"Show finished work": "Fertige Arbeit anzeigen",
-	"Disk space": "Speicherplatz"
+	"Disk space": "Speicherplatz",
+	"Dismiss {{title}}": "{{title}} verwerfen",
+	"Runs you dismissed": "Läufe, die du verworfen hast"
 }

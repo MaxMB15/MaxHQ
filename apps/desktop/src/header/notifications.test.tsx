@@ -90,6 +90,34 @@ describe("the bell", () => {
 		expect(bell).toHaveTextContent(String(count - 1));
 	});
 
+	it("puts a waiting row back with the Undo its Dismiss leaves", async () => {
+		const source = mockSource({ now: () => NOW, tick: false });
+		const setInbox = vi.spyOn(source, "setInbox");
+		const bell = await renderBell(source);
+		const count = bell.textContent!;
+		fireEvent.click(bell);
+		const now = await screen.findByRole("region", { name: "Now" });
+		const row = within(now)
+			.getAllByRole("listitem")
+			.find((item) => item.textContent?.includes("Asking for permission"))!;
+		// Delete on the row does what its button does, and the focus goes on.
+		const button = within(row).getAllByRole("button")[0]!;
+		button.focus();
+		await act(async () => {
+			fireEvent.keyDown(button, { key: "Delete" });
+		});
+		expect(bell).toHaveTextContent(String(Number(count) - 1));
+		expect(now).toContainElement(document.activeElement as HTMLElement);
+		await act(async () => {
+			fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+		});
+		expect(bell).toHaveTextContent(count);
+		expect(setInbox.mock.calls.map(([, change]) => change.change)).toEqual([
+			"clear",
+			"put_back",
+		]);
+	});
+
 	it("opens on the first row, moves with the arrows, and Return twice clears nothing", async () => {
 		const bell = await renderBell();
 		fireEvent.click(bell);
@@ -252,7 +280,7 @@ describe("runs that wait for your review", () => {
 		});
 	};
 
-	it("lists each in Now with no Dismiss, counts it, and opens its card", async () => {
+	it("lists each in Now, counts it, and opens its card", async () => {
 		const plain = Number((await renderBell()).textContent);
 		cleanup();
 		const bell = await renderBell(source());
@@ -264,10 +292,26 @@ describe("runs that wait for your review", () => {
 			.find((item) => item.textContent?.includes(GATE_TITLE));
 		if (!row) throw new Error("No row for the gate");
 		expect(row).toHaveTextContent("Waits for your review · 6 jobs");
-		expect(within(row).queryByRole("button", { name: "Dismiss" })).toBeNull();
 		fireEvent.click(within(row).getAllByRole("button")[0]!);
 		expect(openRunGateNow()).toBe(GATE_ID);
 		expect(screen.queryByText("Settings open")).toBeNull();
+	});
+
+	it("goes with its Dismiss and comes back with Undo", async () => {
+		const own = source();
+		const dismissRunGate = vi.spyOn(own, "dismissRunGate");
+		const bell = await renderBell(own);
+		fireEvent.click(bell);
+		const now = await screen.findByRole("region", { name: "Now" });
+		const row = within(now).getByText(GATE_TITLE).closest("li")!;
+		await act(async () => {
+			fireEvent.click(within(row).getByRole("button", { name: "Dismiss" }));
+		});
+		expect(dismissRunGate).toHaveBeenLastCalledWith(GATE_ID, true);
+		await act(async () => {
+			fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+		});
+		expect(dismissRunGate).toHaveBeenLastCalledWith(GATE_ID, false);
 	});
 
 	it("keeps its rows through Mark all as read", async () => {

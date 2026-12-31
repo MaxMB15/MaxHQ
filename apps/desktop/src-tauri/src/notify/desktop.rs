@@ -22,7 +22,6 @@
 use std::thread;
 
 use maxhq_app::notify::{Notification, NotificationSender};
-use maxhq_protocol::ids::AgentId;
 use tokio::sync::watch;
 
 #[cfg(target_os = "linux")]
@@ -30,10 +29,7 @@ use self::linux as system;
 #[cfg(windows)]
 use self::windows as system;
 use super::content::{Abilities, Content};
-use super::NotificationPermission;
-
-/// What a click calls with the agent it was about.
-pub type OnClick = Box<dyn Fn(AgentId) + Send + Sync>;
+use super::{NotificationPermission, OnPress};
 
 /// Shows notifications on this desktop.
 pub struct Desktop {
@@ -51,12 +47,12 @@ enum Job {
 
 impl Desktop {
     /// Starts the thread, which asks the desktop what it can do first.
-    pub fn start(on_click: OnClick) -> Self {
+    pub fn start(on_press: OnPress) -> Self {
         let (jobs, queue) = system::jobs();
         let (found, abilities) = watch::channel(None);
         let started = thread::Builder::new()
             .name("notifications".into())
-            .spawn(move || work(queue, found, on_click));
+            .spawn(move || work(queue, found, on_press));
         if let Err(error) = started {
             // The thread's half of the watch went with it, so the
             // permission reads as unavailable.
@@ -104,8 +100,8 @@ impl NotificationSender for Desktop {
 }
 
 /// The thread: asks what the desktop can do, then does each job in turn.
-fn work(queue: system::Queue<Job>, found: watch::Sender<Option<Abilities>>, on_click: OnClick) {
-    let mut screen = system::Screen::new(on_click);
+fn work(queue: system::Queue<Job>, found: watch::Sender<Option<Abilities>>, on_press: OnPress) {
+    let mut screen = system::Screen::new(on_press);
     let abilities = screen.abilities();
     found.send_replace(Some(abilities));
     while let Some(job) = screen.next(&queue) {
@@ -140,7 +136,8 @@ mod linux {
     use rustix::event::{EventfdFlags, PollFd, PollFlags};
     use rustix::io::Errno;
 
-    use super::{Abilities, Content, OnClick};
+    use super::super::{Press, DISMISS, DISMISS_LABEL};
+    use super::{Abilities, Content, OnPress};
 
     /// The name the server lists the app's notifications under.
     const APP: &str = "MaxHQ";
@@ -223,7 +220,7 @@ mod linux {
 
     /// The notifications the app has on screen.
     pub struct Screen {
-        on_click: OnClick,
+        on_press: OnPress,
         /// What's on screen, by the id the server gave each, which its
         /// signals name.
         shown: HashMap<u32, Shown>,
@@ -243,13 +240,13 @@ mod linux {
     }
 
     impl Screen {
-        pub fn new(on_click: OnClick) -> Self {
+        pub fn new(on_press: OnPress) -> Self {
             let icon = std::env::current_exe()
                 .ok()
                 .and_then(|path| Some(path.file_name()?.to_str()?.to_owned()))
                 .unwrap_or_default();
             Self {
-                on_click,
+                on_press,
                 shown: HashMap::new(),
                 icon,
                 bus: None,
@@ -287,6 +284,7 @@ mod linux {
                 icon: self.icon.clone(),
                 sound: content.sound,
                 click: content.click,
+                dismiss: content.dismiss,
             };
             match self.call(|bus| request.send(bus)) {
                 Ok(server_id) => {
@@ -412,9 +410,12 @@ mod linux {
                     // The server takes it off screen after any action.
                     if let Ok((server_id, action)) = message.read2::<u32, &str>()
                         && let Some(shown) = self.shown.remove(&server_id)
-                        && action == CLICK
                     {
-                        (self.on_click)(shown.agent);
+                        match action {
+                            CLICK => (self.on_press)(Press::Open(shown.agent)),
+                            DISMISS => (self.on_press)(Press::Dismiss(shown.id)),
+                            _ => {}
+                        }
                     }
                 }
                 (SERVER, "NotificationClosed") => {
@@ -519,6 +520,7 @@ mod linux {
         icon: String,
         sound: bool,
         click: bool,
+        dismiss: bool,
     }
 
     impl Request {
@@ -527,11 +529,13 @@ mod linux {
         /// to stay quiet, since some play a sound for every notification
         /// otherwise.
         fn send(&self, bus: &Connection) -> Result<u32, dbus::Error> {
-            let actions: Vec<&str> = if self.click {
-                vec![CLICK, "Open"]
-            } else {
-                Vec::new()
-            };
+            let mut actions: Vec<&str> = Vec::new();
+            if self.click {
+                actions.extend([CLICK, "Open"]);
+            }
+            if self.dismiss {
+                actions.extend([DISMISS, DISMISS_LABEL]);
+            }
             let mut hints = PropMap::new();
             if self.sound {
                 hints.insert(
@@ -571,13 +575,13 @@ mod linux {
 
         use super::*;
 
-        type Clicked = Arc<Mutex<Vec<AgentId>>>;
+        type Clicked = Arc<Mutex<Vec<Press>>>;
 
         /// A screen with no connection, whose clicks land in `clicked`.
         fn screen(clicked: &Clicked) -> Screen {
             let clicked = clicked.clone();
-            Screen::new(Box::new(move |agent| {
-                clicked.lock().unwrap().push(agent);
+            Screen::new(Box::new(move |press| {
+                clicked.lock().unwrap().push(press);
             }))
         }
 
@@ -612,17 +616,19 @@ mod linux {
             // Another app's notification, and this one again once it's gone.
             screen.heard(&server("ActionInvoked").append2(8_u32, CLICK));
             screen.heard(&server("ActionInvoked").append2(7_u32, CLICK));
-            assert_eq!(*clicked.lock().unwrap(), [agent]);
+            assert_eq!(*clicked.lock().unwrap(), [Press::Open(agent)]);
             assert!(screen.shown.is_empty());
         }
 
         #[test]
-        fn another_action_takes_it_off_without_opening() {
+        fn dismiss_says_which_one_and_another_action_only_takes_it_off() {
             let clicked = Clicked::default();
             let mut screen = screen(&clicked);
             shown(&mut screen, 7, "prompt");
-            screen.heard(&server("ActionInvoked").append2(7_u32, "Dismiss"));
-            assert!(clicked.lock().unwrap().is_empty());
+            shown(&mut screen, 8, "other");
+            screen.heard(&server("ActionInvoked").append2(7_u32, DISMISS));
+            screen.heard(&server("ActionInvoked").append2(8_u32, "settings"));
+            assert_eq!(*clicked.lock().unwrap(), [Press::Dismiss("prompt".into())]);
             assert!(screen.shown.is_empty());
         }
 

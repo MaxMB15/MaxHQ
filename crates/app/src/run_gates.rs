@@ -7,17 +7,23 @@
 //! gate. A device whose `maxd` can't answer, or that has lost the sign-in
 //! since, gets nothing, and the refusal says why. On GitLab the sign-in is
 //! the one to the gate's host, and one that only reads can't answer.
+//!
+//! Dismissing one takes no sign-in, since it changes nothing on the forge.
+//! It goes to every device that watches the same run, so none of them
+//! brings it back.
 
+use maxhq_core::notify::Dismissal;
 use maxhq_protocol::forge::Forge;
-use maxhq_protocol::ids::{IdempotencyKey, RunGateId};
+use maxhq_protocol::ids::{AgentId, DeviceId, IdempotencyKey, RunGateId};
 use maxhq_protocol::message::ActionOutcome;
-use maxhq_protocol::model::CredentialKind;
+use maxhq_protocol::model::{CredentialKind, InboxChange};
 use maxhq_protocol::run_gates::{GateAnswer, RunGate};
 use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::ClientMessage;
 
 use crate::devices::Connector;
 use crate::fleet::{check_can, Needs};
+use crate::merge::Merge;
 use crate::pulls::signs_in;
 use crate::request::CommandError;
 use crate::App;
@@ -79,13 +85,95 @@ impl<C: Connector> App<C> {
         };
         self.devices.act_on(device, action).await
     }
+
+    /// Dismisses gate `gate` from the bell, the badges and the
+    /// notifications on every device, or puts it back.
+    pub async fn dismiss_run_gate(
+        &self,
+        gate: RunGateId,
+        dismissed: bool,
+    ) -> Result<ActionOutcome, CommandError> {
+        let same = self.view.read(|merge| {
+            let store = merge.store();
+            let Some(Entity::RunGate(found)) = store.get(&EntityKey::RunGate(gate)) else {
+                return Err(CommandError::NotFound {
+                    what: "This run's review".to_owned(),
+                });
+            };
+            let same: Vec<(DeviceId, RunGateId)> = store
+                .entities()
+                .filter_map(|entity| match entity {
+                    Entity::RunGate(gate) if same_wait(gate, found) => Some((gate.device, gate.id)),
+                    _ => None,
+                })
+                .collect();
+            Ok(same)
+        })?;
+        let mut answer = Ok(ActionOutcome::Done);
+        for (device, gate) in same {
+            let action = ClientMessage::DismissRunGate {
+                key: IdempotencyKey::generate(),
+                gate,
+                dismissed,
+            };
+            let outcome = self.devices.act_on(device, action).await;
+            // The first that didn't take it says why.
+            if matches!(answer, Ok(ActionOutcome::Done)) {
+                answer = outcome;
+            }
+        }
+        answer
+    }
+
+    /// Dismisses what the system's notification `id` waits on you with, as
+    /// its Dismiss does. One whose prompt or run has moved on since has
+    /// nothing left to dismiss.
+    pub async fn dismiss_notification(&self, id: &str) -> Result<ActionOutcome, CommandError> {
+        match Dismissal::of(id) {
+            Some(Dismissal::RunGate(gate)) => self.dismiss_run_gate(gate, true).await,
+            Some(Dismissal::Prompt(attention)) => {
+                let asked = self.view.read(|merge| {
+                    match merge.store().get(&EntityKey::Attention(attention)) {
+                        Some(Entity::Attention(event)) => Some((event.agent, event.created_at)),
+                        _ => None,
+                    }
+                });
+                let Some((agent, through)) = asked else {
+                    return Ok(ActionOutcome::Done);
+                };
+                // A sub-agent's prompt counts for its lead.
+                let lead = self.view.read(|merge| lead_of(merge, agent));
+                let change = InboxChange::Clear { through };
+                let outcomes = self.devices.set_inbox(&[lead], &change).await;
+                (outcomes.into_iter().next()).unwrap_or(Ok(ActionOutcome::Done))
+            }
+            None => Ok(ActionOutcome::Done),
+        }
+    }
+}
+
+/// Whether two gates, each from a device of its own, are the same run
+/// waiting at the same environment.
+fn same_wait(a: &RunGate, b: &RunGate) -> bool {
+    a.host.eq_ignore_ascii_case(&b.host)
+        && a.repo.eq_ignore_ascii_case(&b.repo)
+        && (a.run.id, a.run.attempt) == (b.run.id, b.run.attempt)
+        && a.environment == b.environment
+}
+
+/// The lead of the agent `agent`, itself when it has none.
+fn lead_of(merge: &Merge, agent: AgentId) -> AgentId {
+    match merge.store().get(&EntityKey::Agent(agent)) {
+        Some(Entity::Agent(found)) => found.parent.unwrap_or(agent),
+        _ => agent,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use maxhq_client::LinkEvent;
     use maxhq_protocol::forge::Forge;
-    use maxhq_protocol::ids::{CredentialId, DeviceId};
+    use maxhq_protocol::ids::CredentialId;
     use maxhq_protocol::message::Capabilities;
     use maxhq_protocol::model::{Credential, CredentialKind};
     use maxhq_protocol::run_gates::{GateKind, GateRun, RunGate};
@@ -127,6 +215,7 @@ mod tests {
             reviewers: vec!["octo".into()],
             url: "https://github.com/octo/app/actions/runs/42".into(),
             held_back: None,
+            dismissed: false,
         }
     }
 
@@ -205,6 +294,54 @@ mod tests {
         assert_eq!(*gate, id);
         assert_eq!(*answer, GateAnswer::Approve);
         assert_eq!(comment, "Ship it");
+    }
+
+    #[test]
+    fn a_dismiss_goes_to_each_device_that_watches_the_run_without_a_sign_in() {
+        let (app, fake, _) = app(answers(), false);
+        let mac = app.view.read(|merge| {
+            (merge.store().entities())
+                .find_map(|entity| match entity {
+                    Entity::DeviceLink(link) if link.device == Some(DeviceId::derive("mac")) => {
+                        Some(link.id)
+                    }
+                    _ => None,
+                })
+                .unwrap()
+        });
+        let twin = |environment: &str| {
+            let device = DeviceId::derive("mac");
+            RunGate {
+                id: RunGate::id_for(device, "github.com", "Octo/App", 42, 1, environment),
+                device,
+                repo: "Octo/App".into(),
+                environment: environment.into(),
+                ..gate()
+            }
+        };
+        let (same, other) = (twin("macos-signing"), twin("production"));
+        let twins = [same.clone(), other].map(|gate| Change::Upsert {
+            value: Entity::RunGate(gate),
+        });
+        app.view
+            .update(|merge| merge.link_event(mac, LinkEvent::Changed(twins.to_vec())));
+        let _ = block_on(app.dismiss_notification(&format!("run-gate:{}", gate().id)));
+        let mut sent: Vec<_> = fake
+            .calls()
+            .into_iter()
+            .filter_map(|(_, call)| match call {
+                Call::Send(ClientMessage::DismissRunGate {
+                    gate,
+                    dismissed: true,
+                    ..
+                }) => Some(gate),
+                _ => None,
+            })
+            .collect();
+        sent.sort();
+        let mut both = vec![gate().id, same.id];
+        both.sort();
+        assert_eq!(sent, both);
     }
 
     /// Whether anything went to a device.

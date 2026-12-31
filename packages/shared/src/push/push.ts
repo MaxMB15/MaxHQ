@@ -33,7 +33,7 @@ import { approvalChoices } from "../agent-view/answer";
 import { neverLeft, withPatience } from "../data/patience";
 import type { ActionResult } from "../data/source";
 import { agentSynced, linkSynced } from "../status/reach";
-import { inboxOf, isCleared } from "../view/inbox";
+import { isDismissed } from "../view/inbox";
 import { all, type ViewState } from "../view/replica";
 import { deviceName, linkForDevice } from "../view/select";
 
@@ -492,20 +492,21 @@ const pushOver = (view: ViewState, id: string, target: PushTarget): boolean => {
 	const agent = view.tables.agent.get(target.agent);
 	if (target.attention !== null) {
 		const asked = view.tables.attention.get(target.attention);
-		return !asked || (agent !== undefined && isCleared(inboxOf(agent), asked.created_at));
+		return !asked || (agent !== undefined && isDismissed(view, agent, asked.created_at));
 	}
 	if (id.startsWith(UPDATE_PUSH)) return !agent?.update;
 	return id.startsWith(FINISHED_PUSH) && agent?.activity.state !== "done_unread";
 };
 
 /**
- * Whether a run that waited for your review has moved on: its gate is gone
- * from the view, and a device that watches has synced since, so the gate's
+ * Whether a run that waited for your review has moved on, or you dismissed
+ * it: its gate says so, or it's gone from the view, and a device that watches has synced since, so the gate's
  * absence is news rather than a link that hasn't caught up. With no device
  * saying it watches, any whose maxd can watch counts.
  */
 const gateOver = (view: ViewState, gate: RunGateId, now: Timestamp): boolean => {
-	if (view.tables.run_gate.has(gate)) return false;
+	const waits = view.tables.run_gate.get(gate);
+	if (waits) return waits.dismissed === true;
 	const watching = all(view, "run_gate_watch")
 		.filter((watch) => watch.state === "watching")
 		.map((watch) => watch.device);

@@ -70,6 +70,7 @@ type RemoteCalls = Pick<
 	| "removeAllowedEdit"
 	| "useResetCredit"
 	| "answerRunGate"
+	| "dismissRunGate"
 	| "usageOpened"
 	| keyof CountingCalls
 	| "gitIdentity"
@@ -271,6 +272,7 @@ export const remoteCalls = (): RemoteCalls => ({
 	startNow: done,
 	restartCli: done,
 	clearRunaway: done,
+	dismissRunGate: done,
 	dismissMcp: done,
 	readNote: async () => ({ status: "error", error: { kind: "failed", message: "No notes" } }),
 	saveNote: async () => ({ status: "error", error: { kind: "failed", message: "No notes" } }),

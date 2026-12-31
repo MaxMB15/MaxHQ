@@ -65,6 +65,7 @@ export const AttentionCard = ({
 	title,
 	place,
 	tag,
+	end,
 	onOpen,
 	changes,
 	dismiss,
@@ -79,6 +80,8 @@ export const AttentionCard = ({
 	place?: string;
 	/** The tag naming the agent's Mac, while several Macs show together. */
 	tag?: ReactNode;
+	/** What ends the card's first line, such as its Dismiss in the list. */
+	end?: ReactNode;
 	onOpen?: () => void;
 	/** The edit it asks about, when it asks to change files. */
 	changes?: readonly FileEdit[] | null;
@@ -182,6 +185,7 @@ export const AttentionCard = ({
 					{waits ? (
 						<Text style={[styles.waiting, { color: tone.text }]}>{waiting}</Text>
 					) : null}
+					{end}
 				</View>
 				{prompt.reason ? <Why text={prompt.reason} /> : null}
 				{inbox && prompt.detail === null ? (

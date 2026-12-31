@@ -36,20 +36,33 @@ const gateKey = (gate: RunGate): string =>
 	].join("\u0000");
 
 /**
- * The gates that wait, oldest first. Two devices that both watch find the
- * same gates, so each shows once.
+ * The gates that wait, oldest first, those you dismissed or the rest. Two
+ * devices that both watch find the same gates, so each shows once, and one
+ * dismissed on either is dismissed.
  */
-export const openRunGates = (view: ViewState): RunGate[] => {
-	const seen = new Set<string>();
-	return all(view, "run_gate")
-		.sort((a, b) => a.since - b.since || a.id.localeCompare(b.id))
-		.filter((gate) => {
-			const key = gateKey(gate);
-			if (seen.has(key)) return false;
-			seen.add(key);
-			return true;
-		});
+const gatesThat = (view: ViewState, dismissed: boolean): RunGate[] => {
+	const found = new Map<string, { gate: RunGate; dismissed: boolean }>();
+	for (const gate of all(view, "run_gate").sort(
+		(a, b) => a.since - b.since || a.id.localeCompare(b.id)
+	)) {
+		const key = gateKey(gate);
+		const same = found.get(key);
+		if (!same) found.set(key, { gate, dismissed: gate.dismissed === true });
+		else if (gate.dismissed) same.dismissed = true;
+	}
+	return [...found.values()]
+		.filter((each) => each.dismissed === dismissed)
+		.map(({ gate }) => gate);
 };
+
+/** The gates that wait and count, oldest first. */
+export const openRunGates = (view: ViewState): RunGate[] => gatesThat(view, false);
+
+/**
+ * The gates you dismissed that still wait, oldest first. They count nowhere,
+ * and fold under one line where the rest have their cards.
+ */
+export const dismissedRunGates = (view: ViewState): RunGate[] => gatesThat(view, true);
 
 /** The open gate with this ID, if it's still open. */
 export const openRunGate = (view: ViewState, id: RunGateId | string): RunGate | undefined =>

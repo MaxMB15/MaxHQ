@@ -15,6 +15,8 @@ import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 import {
 	AlarmClock,
 	AlarmClockOff,
+	Bell,
+	BellOff,
 	ChevronDown,
 	CircleCheck,
 	Copy,
@@ -116,6 +118,20 @@ export const InboxMenuItems = ({
 					{rename}
 					<MenuSeparator />
 				</>
+			) : null}
+			{menu.dismiss ? (
+				<MenuItem
+					icon={BellOff}
+					label={menu.dismiss.label}
+					onClick={() => runChoice(services, menu.dismiss)}
+				/>
+			) : null}
+			{menu.putBack ? (
+				<MenuItem
+					icon={Bell}
+					label={menu.putBack.label}
+					onClick={() => runChoice(services, menu.putBack)}
+				/>
 			) : null}
 			{menu.settle ? (
 				<MenuItem

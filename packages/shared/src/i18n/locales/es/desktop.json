@@ -1894,5 +1894,7 @@
 	"{{countText}} runs waiting for your review_many": "{{countText}} ejecuciones que esperan tu revisión",
 	"Goes out under your name on {{forge}}, with {{countText}} comments on lines._many": "Sale con tu nombre en {{forge}}, con {{countText}} comentarios en líneas.",
 	"{{countText}} comments on lines_many": "{{countText}} comentarios en líneas",
-	"{{countText}} comments are on an earlier version and stay here._many": "{{countText}} comentarios son de una versión anterior y se quedan aquí."
+	"{{countText}} comments are on an earlier version and stay here._many": "{{countText}} comentarios son de una versión anterior y se quedan aquí.",
+	"Dismiss {{title}}": "Descartar {{title}}",
+	"Runs you dismissed": "Ejecuciones que descartaste"
 }

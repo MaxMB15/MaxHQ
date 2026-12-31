@@ -30,7 +30,9 @@
 //! log; `maxd.db` remembers it, so a restart doesn't push it again, and
 //! forgets it once the gate goes, so a run that asks again at a later job
 //! pushes again. There are no reminders: the bell, the badge and the card
-//! hold it until it's reviewed.
+//! hold it until it's reviewed. One you dismiss with [`dismiss`] leaves the
+//! bell and the badge on every device and still waits; `maxd.db` remembers
+//! that for as long as it does.
 //!
 //! Every device that can watch publishes a [`RunGateWatch`] saying how its
 //! watch stands, so Settings shows which one watches and why the others
@@ -124,6 +126,8 @@ const REMEMBER_MS: u64 = 40 * 24 * 60 * 60 * 1000;
 /// What a manual job you turned down is kept as in `run_gates`, before the
 /// gate's ID: a row of its own, so it lasts as long as the job waits.
 const LEFT: &str = "left:";
+/// What a gate you dismissed is kept as, the same way.
+const DISMISSED: &str = "dismissed:";
 
 /// A repository kept because something of it may wait on you.
 struct Watched {
@@ -207,6 +211,9 @@ struct Shared {
     /// The manual jobs you turned down, with their repository's ID, which
     /// stay unpublished for as long as they wait.
     left: HashMap<RunGateId, String>,
+    /// The gates you dismissed, with their repository's ID, for as long as
+    /// they wait.
+    dismissed: HashMap<RunGateId, String>,
     news: Vec<News>,
 }
 
@@ -238,6 +245,15 @@ pub async fn answer(
                 .answer(gate, answer, &comment, asker, Timestamp::now())
                 .await
         }
+        None => refused(NOT_WATCHING),
+    }
+}
+
+/// Dismisses gate `gate` from the bell, the badges and the notifications,
+/// or puts it back, through the watch `maxd` runs.
+pub fn dismiss(gate: RunGateId, dismissed: bool) -> ActionOutcome {
+    match ANSWERS.get() {
+        Some(answers) => answers.dismiss(gate, dismissed, Timestamp::now()),
         None => refused(NOT_WATCHING),
     }
 }
@@ -387,6 +403,8 @@ impl Answers {
         };
         {
             let mut shared = lock(&self.shared);
+            // A later job of the same attempt that asks again is news.
+            shared.dismissed.remove(&id);
             shared.answered.insert(id, repo.id());
             shared
                 .news
@@ -417,20 +435,47 @@ impl Answers {
             job = %gate.environment,
             "left a manual job waiting"
         );
-        let conn = self.db.lock();
-        if let Err(err) = conn.execute(
-            "INSERT OR REPLACE INTO run_gates (id, repo, at) VALUES (?1, ?2, ?3)",
-            params![format!("{LEFT}{}", gate.id), repo_id_of(gate), now.0 as i64],
-        ) {
+        if let Err(err) = note(&self.db.lock(), LEFT, gate, now) {
             warn!(%err, "couldn't remember a manual job you left");
         }
-        drop(conn);
         lock(&self.shared).left.insert(gate.id, repo_id_of(gate));
         self.hub.apply([Change::Remove {
             key: EntityKey::RunGate(gate.id),
         }]);
         self.wake.notify_one();
         answered(GateOutcome::Left)
+    }
+
+    /// Dismisses gate `id`, or puts it back. It stays published, saying so,
+    /// and one that has moved on since needs nothing more.
+    pub fn dismiss(&self, id: RunGateId, dismissed: bool, now: Timestamp) -> ActionOutcome {
+        // Held throughout, so a look that publishes meanwhile sees either
+        // both or neither.
+        let mut shared = lock(&self.shared);
+        let me = self.hub.device().id;
+        let gate = match self.hub.get(&EntityKey::RunGate(id)) {
+            Some(Entity::RunGate(gate)) if gate.device == me => gate,
+            _ => return ActionOutcome::Done,
+        };
+        if gate.dismissed == dismissed {
+            return ActionOutcome::Done;
+        }
+        let conn = self.db.lock();
+        let kept = if dismissed {
+            shared.dismissed.insert(id, repo_id_of(&gate));
+            note(&conn, DISMISSED, &gate, now)
+        } else {
+            shared.dismissed.remove(&id);
+            drop_note(&conn, DISMISSED, id)
+        };
+        drop(conn);
+        if let Err(err) = kept {
+            warn!(%err, "couldn't remember a run gate you dismissed");
+        }
+        self.hub.apply([Change::Upsert {
+            value: Entity::RunGate(RunGate { dismissed, ..gate }),
+        }]);
+        ActionOutcome::Done
     }
 }
 
@@ -482,11 +527,13 @@ impl Watcher {
     }
 
     /// A watch that hasn't looked yet, on every forge of `sources`. It
-    /// remembers the manual jobs you left from before a restart.
+    /// remembers the manual jobs you left and the gates you dismissed from
+    /// before a restart.
     pub fn with_sources(hub: Hub, db: Db, sources: Vec<Arc<dyn GateSource>>) -> Self {
         let me = hub.device().id;
         let shared = Shared {
-            left: left_in(&db),
+            left: noted(&db, LEFT),
+            dismissed: noted(&db, DISMISSED),
             ..Shared::default()
         };
         let answers = Answers {
@@ -533,10 +580,9 @@ impl Watcher {
                     // A later job of the same attempt that asks again, even
                     // before the next read, is a new gate and pushes again.
                     let conn = self.db.lock();
-                    if let Err(err) = conn.execute(
-                        "DELETE FROM run_gates WHERE id = ?1",
-                        params![review.id.to_string()],
-                    ) {
+                    if let Err(err) = drop_note(&conn, "", review.id)
+                        .and_then(|()| drop_note(&conn, DISMISSED, review.id))
+                    {
                         warn!(%err, "couldn't forget a run gate you answered");
                     }
                     drop(conn);
@@ -856,10 +902,14 @@ impl Watcher {
     /// the manual jobs you left that no longer wait.
     fn publish_gates(&mut self, now: Timestamp, fresh: &[String]) {
         let settings = self.settings();
-        let (answered, left) = {
-            let mut shared = lock(&self.answers.shared);
-            // A manual job you left that a fresh read no longer finds is
-            // forgotten: it ran, or its pipeline ended.
+        // Held until they're published, so a gate you dismiss meanwhile isn't
+        // published as it was.
+        let answers = self.answers.clone();
+        let mut shared = lock(&answers.shared);
+        let (answered, left, dismissed) = {
+            // A manual job you left and a gate you dismissed that a fresh
+            // read no longer finds are forgotten: it ran, or its pipeline
+            // ended.
             let read: HashSet<RunGateId> = self
                 .repos
                 .iter()
@@ -867,12 +917,14 @@ impl Watcher {
                 .flat_map(|(_, watched)| watched.runs.values())
                 .flat_map(|run| run.gates.iter().map(|gate| gate.id))
                 .collect();
-            shared
-                .left
-                .retain(|id, key| read.contains(id) || !fresh.contains(key));
+            let waits =
+                |id: &RunGateId, key: &mut String| read.contains(id) || !fresh.contains(key);
+            shared.left.retain(waits);
+            shared.dismissed.retain(waits);
             let answered: HashSet<RunGateId> = shared.answered.keys().copied().collect();
             let left: HashSet<RunGateId> = shared.left.keys().copied().collect();
-            (answered, left)
+            let dismissed: HashSet<RunGateId> = shared.dismissed.keys().copied().collect();
+            (answered, left, dismissed)
         };
         let gates: HashMap<RunGateId, RunGate> = self
             .repos
@@ -881,7 +933,10 @@ impl Watcher {
             .flat_map(|watched| watched.runs.values())
             .flat_map(|run| run.gates.iter().cloned())
             .filter(|gate| !answered.contains(&gate.id) && !left.contains(&gate.id))
-            .map(|gate| (gate.id, gate))
+            .map(|gate| {
+                let dismissed = dismissed.contains(&gate.id);
+                (gate.id, RunGate { dismissed, ..gate })
+            })
             .collect();
         let mut changes = Vec::new();
         for id in self.published.keys() {
@@ -909,6 +964,7 @@ impl Watcher {
         if !changes.is_empty() {
             self.hub.apply(changes);
         }
+        drop(shared);
         self.published = gates;
         new.sort_by_key(|gate| (gate.since, gate.id));
         for gate in &new {
@@ -926,7 +982,9 @@ impl Watcher {
                 .flat_map(|gate| {
                     let id = gate.id.to_string();
                     let left = left.contains(&gate.id).then(|| format!("{LEFT}{id}"));
-                    std::iter::once(id).chain(left)
+                    let dismissed =
+                        (dismissed.contains(&gate.id)).then(|| format!("{DISMISSED}{id}"));
+                    std::iter::once(id).chain(left).chain(dismissed)
                 })
                 .chain(self.published.keys().map(ToString::to_string))
                 .collect();
@@ -1077,15 +1135,32 @@ impl Watcher {
     }
 }
 
-/// The manual jobs you left, with their repository's ID, as `maxd.db`
-/// remembers them.
-fn left_in(db: &Db) -> HashMap<RunGateId, String> {
+/// Remembers in `maxd.db` that you did what `mark` says with `gate`.
+fn note(conn: &Connection, mark: &str, gate: &RunGate, now: Timestamp) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO run_gates (id, repo, at) VALUES (?1, ?2, ?3)",
+        params![format!("{mark}{}", gate.id), repo_id_of(gate), now.0 as i64],
+    )?;
+    Ok(())
+}
+
+/// Forgets what `mark` says of gate `id`.
+fn drop_note(conn: &Connection, mark: &str, id: RunGateId) -> rusqlite::Result<()> {
+    conn.execute(
+        "DELETE FROM run_gates WHERE id = ?1",
+        params![format!("{mark}{id}")],
+    )?;
+    Ok(())
+}
+
+/// The gates `maxd.db` remembers under `mark`, with their repository's ID.
+fn noted(db: &Db, mark: &str) -> HashMap<RunGateId, String> {
     let conn = db.lock();
     let read = conn
-        .prepare("SELECT id, repo FROM run_gates WHERE id LIKE 'left:%'")
+        .prepare("SELECT id, repo FROM run_gates WHERE id LIKE ?1 || '%'")
         .and_then(|mut query| {
             query
-                .query_map([], |row| {
+                .query_map(params![mark], |row| {
                     Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
                 })?
                 .collect::<rusqlite::Result<Vec<(String, String)>>>()
@@ -1093,10 +1168,10 @@ fn left_in(db: &Db) -> HashMap<RunGateId, String> {
     match read {
         Ok(rows) => rows
             .into_iter()
-            .filter_map(|(id, repo)| Some((id.strip_prefix(LEFT)?.parse().ok()?, repo)))
+            .filter_map(|(id, repo)| Some((id.strip_prefix(mark)?.parse().ok()?, repo)))
             .collect(),
         Err(err) => {
-            warn!(%err, "couldn't read the manual jobs you left");
+            warn!(%err, "couldn't read the run gates you left or dismissed");
             HashMap::new()
         }
     }
@@ -1263,6 +1338,7 @@ fn gate(
         reviewers: held.reviewers,
         url: held.url,
         held_back: held.held_back,
+        dismissed: false,
     }
 }
 

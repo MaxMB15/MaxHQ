@@ -42,6 +42,7 @@ use maxhq_app::view::{Emit, View};
 use maxhq_app::viewer;
 use maxhq_app::{App, Opening, Shell};
 use maxhq_protocol::ids::AgentId;
+use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::model::MacStart;
 use maxhq_protocol::state::Delta;
 use serde::{Deserialize, Serialize};
@@ -53,6 +54,8 @@ use tauri::{
     AppHandle, Manager, UriSchemeContext, UriSchemeResponder, Webview, Window, WindowEvent,
 };
 use tauri_specta::{collect_commands, collect_events, Builder, Event};
+
+use crate::notify::Press;
 
 /// Sent with the view's changes, oldest first, at most once a frame.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, Event)]
@@ -251,6 +254,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             maxhq_protocol::message::DISPATCHER_FILES_SINCE,
         )
         .constant("CLONE_URL_SINCE", maxhq_protocol::message::CLONE_URL_SINCE)
+        .constant("PUT_BACK_SINCE", maxhq_protocol::message::PUT_BACK_SINCE)
         .constant(
             "OWN_PROJECTS_SINCE",
             maxhq_protocol::message::OWN_PROJECTS_SINCE,
@@ -563,7 +567,10 @@ pub fn run() {
             let registry = open_registry(app.handle())?;
             let handle = app.handle().clone();
             let (notifications, sender) = notify::Notifications::start(
-                move |agent| focus_agent(&handle, agent),
+                move |press| match press {
+                    Press::Open(agent) => focus_agent(&handle, agent),
+                    Press::Dismiss(id) => dismiss_notification(&handle, id),
+                },
                 NotificationPrefs::load(&registry),
             );
             app.manage(notifications);
@@ -899,6 +906,18 @@ fn focus_agent(app: &AppHandle, agent: AgentId) {
     if let Err(error) = (FocusAgent { agent }).emit(app) {
         tracing::warn!(%error, "couldn't ask the webview to focus an agent");
     }
+}
+
+/// Dismisses what the notification `id` waits on you with, on every device.
+fn dismiss_notification(app: &AppHandle, id: String) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        match app.state::<App>().dismiss_notification(&id).await {
+            Ok(ActionOutcome::Done) => {}
+            Ok(outcome) => tracing::warn!(id, ?outcome, "couldn't dismiss a notification"),
+            Err(error) => tracing::warn!(id, %error, "couldn't dismiss a notification"),
+        }
+    });
 }
 
 /// Shows the main window and brings it to the front.

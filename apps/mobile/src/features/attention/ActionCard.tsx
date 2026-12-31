@@ -143,6 +143,7 @@ export const ActionCard = ({
 	vendor,
 	title,
 	tag,
+	end,
 	onOpen,
 	readOnly = false,
 }: {
@@ -154,6 +155,8 @@ export const ActionCard = ({
 	title?: string;
 	/** The tag naming the agent's Mac, while several Macs show together. */
 	tag?: ReactNode;
+	/** What ends the card's first line, such as its Dismiss in the list. */
+	end?: ReactNode;
 	onOpen?: () => void;
 	/** Set where nothing answers it, as a finished sub-agent's feed. */
 	readOnly?: boolean;
@@ -172,6 +175,7 @@ export const ActionCard = ({
 			vendor={vendor}
 			title={title}
 			tag={tag}
+			end={end}
 			onOpen={onOpen}
 			readOnly={readOnly}
 			tone={tones.action}
@@ -194,6 +198,7 @@ const OpenAction = ({
 	vendor,
 	title,
 	tag,
+	end,
 	onOpen,
 	readOnly,
 	tone,
@@ -203,6 +208,7 @@ const OpenAction = ({
 	vendor: Vendor;
 	title?: string;
 	tag?: ReactNode;
+	end?: ReactNode;
 	onOpen?: () => void;
 	readOnly: boolean;
 	tone: PromptTone;
@@ -338,6 +344,7 @@ const OpenAction = ({
 					)}
 					{tag}
 					<Text style={[styles.side, { color: tone.text }]}>{side}</Text>
+					{end}
 				</View>
 				{inbox ? <Text style={styles.title}>{ask.title}</Text> : null}
 			</Pressable>

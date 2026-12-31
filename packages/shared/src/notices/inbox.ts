@@ -22,7 +22,6 @@ import {
 	type AttentionKind,
 	type DeviceId,
 	type DeviceRestart,
-	INBOX_CLEAR_SINCE,
 	type Notice,
 	type NoticeKind,
 	type NoticePage,
@@ -41,12 +40,14 @@ import {
 	wantingItems,
 } from "../view/badge";
 import type { ViewState } from "../view/replica";
-import { attentionOf, deviceName, linkForDevice } from "../view/select";
+import type { InboxStep } from "../view/inbox-actions";
+import { deviceName } from "../view/select";
 
 import { TOOL_NAME } from "../fleet/update-view";
 import { mergeWaitText, pullOfWait } from "../pulls/waits";
 import type { ShownPull } from "../ui/store";
 import { cliUpdateText } from "./cli-update";
+import { takesClear } from "./dismiss";
 import { lowDiskText, showsInNow } from "./low-disk";
 import type { NoticeCalls } from "./requests";
 import { restartText } from "./restart";
@@ -68,6 +69,8 @@ export type InboxRow = {
 	readonly what: string;
 	/** When. */
 	readonly at: Timestamp;
+	/** Up to when a Dismiss clears a Now row, where that's past `at`. */
+	readonly through?: Timestamp;
 	/** Whether it shows the unread dot. */
 	readonly unread: boolean;
 	/** Why it counts, for a Now row. */
@@ -172,28 +175,25 @@ export const promptNotice = (kind: AttentionKind | undefined): NoticeKind =>
  * The kind of notice the device logged when the agent began to count, or
  * null when it logged none, as for a CLI that exited.
  */
-const noticeKindOf = (view: ViewState, item: BadgeItem): NoticeKind | null => {
-	const { agent, reason } = item;
+const noticeKindOf = (item: BadgeItem): NoticeKind | null => {
+	const { agent, reason, attention } = item;
 	if (reason === "finished") return "finished";
 	if (reason === "update") return "update";
-	if (agent.activity.state === "error") return null;
-	// One at work counts for an action it asked of you.
-	if (agent.activity.state !== "needs_input" && item.toDo.length > 0) return "action";
-	return promptNotice(attentionOf(view, agent)?.kind);
+	if (reason === "failed" && agent.activity.state === "error") return null;
+	return promptNotice(attention?.kind);
 };
 
 /** What a Now row says it wants, in the words its activity card uses. */
-const nowText = (view: ViewState, item: BadgeItem): string => {
+const nowText = (item: BadgeItem): string => {
 	if (item.reason === "finished") return t("Done, not opened yet");
 	if (item.reason === "update" && item.agent.update)
 		return t("Update: {{message}}", { message: item.agent.update.message });
-	const kind = noticeKindOf(view, item);
+	const kind = noticeKindOf(item);
 	if (kind === "action") {
 		// The action it waits on, else the oldest it asked of you, by its title.
-		const waiting = attentionOf(view, item.agent);
-		const first = waiting?.kind === "action" ? waiting : item.toDo[0];
+		const title = item.attention?.summary.trim();
 		const more = Math.max(0, item.toDo.length - 1);
-		return first?.summary.trim() ? toDoRowText(first.summary.trim(), more) : ACTION_WORDS.bell;
+		return title ? toDoRowText(title, more) : ACTION_WORDS.bell;
 	}
 	return kind ? NOTICE_TEXT[kind]() : t("Stopped with an error");
 };
@@ -209,18 +209,24 @@ const STAYS: Record<BadgeReason, (() => string) | null> = {
 	update: null,
 };
 
-/**
- * Whether the device's maxd keeps a clear from the bell. A link that's
- * down keeps the version it last had, so a change waits in the outbox.
- */
-export const takesClear = (view: ViewState, device: DeviceId): boolean => {
-	const protocol = linkForDevice(view, device)?.protocol ?? null;
-	return protocol !== null && protocol >= INBOX_CLEAR_SINCE;
-};
-
 /** Whether marking the agent seen takes it out of Now, as for a finished turn or an update. */
 const seenClears = (reason: BadgeReason | undefined): boolean =>
 	reason === "finished" || reason === "update";
+
+/**
+ * The change that dismisses a Now row about something that waits on you or
+ * failed, on every device, or null for any other row.
+ */
+export const clearStepOf = ({
+	agent,
+	dismissible,
+	reason,
+	at,
+	through = at,
+}: InboxRow): InboxStep | null =>
+	dismissible && agent !== null && reason !== undefined && !seenClears(reason)
+		? { agents: [agent], change: { change: "clear", through } }
+		: null;
 
 /** The agent's project, or its device. */
 const placeOf = (view: ViewState, project: string | null | undefined, device: string) =>
@@ -243,14 +249,15 @@ export const nowRows = (
 			agent: agent.id,
 			title: agent.title || t("This agent"),
 			place: placeOf(view, project?.name, device),
-			what: nowText(view, item),
+			what: nowText(item),
 			at: item.since,
+			through: item.through,
 			unread: true,
 			reason: item.reason,
 			dismissible,
 			stays: dismissible
 				? undefined
-				: noticeKindOf(view, item) === "action"
+				: noticeKindOf(item) === "action"
 					? ACTION_WORDS.stays
 					: STAYS[item.reason]?.(),
 			gone: false,
@@ -269,15 +276,11 @@ export const bellCount = (rows: readonly InboxRow[], prefs: BadgePrefs): number 
  * Whether a notice is about what an agent in `items` still wants: of the
  * kind it logged then, logged since it began to count.
  */
-const stillWanted = (view: ViewState, items: readonly BadgeItem[]) => {
+const stillWanted = (items: readonly BadgeItem[]) => {
 	const live = new Map(items.map((item) => [item.agent.id, item]));
 	return (notice: Notice): boolean => {
 		const item = notice.agent === null ? undefined : live.get(notice.agent);
-		return (
-			item !== undefined &&
-			notice.at >= item.since &&
-			notice.kind === noticeKindOf(view, item)
-		);
+		return item !== undefined && notice.at >= item.since && notice.kind === noticeKindOf(item);
 	};
 };
 
@@ -294,14 +297,8 @@ export const earlierRows = (
 	counts: readonly BadgeReason[]
 ): InboxRow[] => {
 	const items = wantingItems(view, now, counts);
-	const live = stillWanted(
-		view,
-		items.filter((item) => !item.cleared)
-	);
-	const waits = stillWanted(
-		view,
-		items.filter((item) => item.cleared)
-	);
+	const live = stillWanted(items.filter((item) => !item.cleared));
+	const waits = stillWanted(items.filter((item) => item.cleared));
 	return notices
 		.filter((notice) => !live(notice))
 		.filter((notice) => !notice.disk || !showsInNow(view, notice.device, notice.disk))
@@ -405,7 +402,11 @@ export type NoticeLog = {
 		rows: readonly InboxRow[],
 		earlier: (notices: readonly Notice[]) => readonly InboxRow[]
 	) => { readonly go: () => Promise<void>; readonly back: () => void };
-	/** Takes one Now row out, and marks its agent's notices read. */
+	/**
+	 * Marks what one Now row is about seen, and its agent's notices read. One
+	 * that waits on you or failed also needs `clearStepOf`, which can be
+	 * taken back.
+	 */
 	readonly dismiss: (row: InboxRow) => Promise<void>;
 };
 
@@ -442,17 +443,13 @@ export const createNoticeLog = (
 	// that waits on you or failed is cleared on its device up to when it
 	// began to count, so what it wants next counts again. The view hears
 	// either at once.
-	const takeOut = async ({ agent, dismissible, reason, at }: InboxRow) => {
-		if (!dismissible || agent === null) return;
-		if (seenClears(reason)) {
-			void calls.markSeen(agent);
-			return;
-		}
+	const takeOut = async (row: InboxRow) => {
+		const { agent, dismissible, reason } = row;
+		if (dismissible && agent !== null && seenClears(reason)) void calls.markSeen(agent);
+		const step = clearStepOf(row);
+		if (!step) return;
 		const failure = await failureFrom(async () => {
-			const [result] = await calls.setInbox([agent], {
-				change: "clear",
-				through: at,
-			});
+			const [result] = await calls.setInbox([...step.agents], step.change);
 			if (!result) throw new Error(t("It didn't go through."));
 			return result;
 		});
@@ -519,7 +516,8 @@ export const createNoticeLog = (
 		dismiss: async (row) => {
 			if (row.agent === null) return;
 			readUntil(now(), row.agent);
-			await Promise.all([takeOut(row), settle(calls.readNotices(row.agent))]);
+			if (row.dismissible && seenClears(row.reason)) void calls.markSeen(row.agent);
+			await settle(calls.readNotices(row.agent));
 		},
 	};
 };

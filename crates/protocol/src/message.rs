@@ -2137,6 +2137,20 @@ pub enum ClientMessage {
         #[serde(default)]
         comment: String,
     },
+    /// Dismisses a run that waits on your review from the bell, the badges
+    /// and the notifications on every device, or puts it back. The run still
+    /// waits, and `maxd` keeps it dismissed until it moves on, as
+    /// [`crate::run_gates::RunGate::dismissed`]. Only the device that
+    /// published the gate takes it, from the app or a paired phone. Since
+    /// [`PUT_BACK_SINCE`].
+    DismissRunGate {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The gate.
+        gate: crate::ids::RunGateId,
+        /// True to dismiss it, false to put it back.
+        dismissed: bool,
+    },
     /// Tells the device a repository's PRs changed, such as after a merge
     /// from the app, so it reads them again now.
     PullsDue {
@@ -3167,6 +3181,11 @@ impl ClientMessage {
             Self::RestartCli { .. } => RESTART_CLI_SINCE,
             Self::CheckTools { .. } | Self::RollBackTool { .. } => CLI_UPDATES_SINCE,
             Self::ClearRunaway { .. } => CLEAR_RUNAWAY_SINCE,
+            Self::DismissRunGate { .. }
+            | Self::SetInbox {
+                change: InboxChange::PutBack { .. },
+                ..
+            } => PUT_BACK_SINCE,
             Self::DismissMcp { .. } => MCP_STATUS_SINCE,
             Self::UpdateDeviceSettings { changes, .. } => changes
                 .iter()
@@ -3477,6 +3496,7 @@ impl ClientMessage {
             | Self::PullAction { key, .. }
             | Self::OpenPull { key, .. }
             | Self::AnswerRunGate { key, .. }
+            | Self::DismissRunGate { key, .. }
             | Self::PullsDue { key, .. }
             | Self::LinkPull { key, .. }
             | Self::UnlinkPull { key, .. }
@@ -4672,6 +4692,14 @@ pub const CLONE_URL_SINCE: u32 = 133;
 /// message from an older client goes to the sub-agent's lead, as that
 /// client says it does. Since protocol 134.
 pub const SUB_AGENT_MESSAGES_SINCE: u32 = 134;
+
+/// The first protocol whose `maxd` keeps which runs that wait on your
+/// review you dismissed, with [`ClientMessage::DismissRunGate`] and
+/// [`crate::run_gates::RunGate::dismissed`], and takes back an agent's
+/// [`InboxChange::Clear`] with [`InboxChange::PutBack`]. An older one keeps
+/// a run in the bell until it moves on, and a clear for good. Since
+/// protocol 135.
+pub const PUT_BACK_SINCE: u32 = 135;
 
 /// The first protocol whose `maxd` runs a task once, as
 /// [`crate::tasks::Trigger::Once`], and runs a task's
@@ -6293,6 +6321,32 @@ mod tests {
         assert!(clear.reaches(Some(INBOX_CLEAR_SINCE)));
         assert_eq!(INBOX_CLEAR_SINCE, 74);
         const { assert!(INBOX_CLEAR_SINCE <= crate::PROTOCOL_VERSION) };
+    }
+
+    #[test]
+    fn a_dismissed_run_and_a_clear_put_back_go_only_to_a_maxd_that_keeps_them() {
+        let back = ClientMessage::SetInbox {
+            key: key(),
+            agent: agent(),
+            change: InboxChange::PutBack { cleared: None },
+        };
+        assert_eq!(
+            round_trip(&back)["change"],
+            json!({ "change": "put_back", "cleared": null })
+        );
+        let dismiss = ClientMessage::DismissRunGate {
+            key: key(),
+            gate: crate::ids::RunGateId::derive("octo/app:42:1:macos-signing"),
+            dismissed: true,
+        };
+        assert_eq!(round_trip(&dismiss)["type"], json!("dismiss_run_gate"));
+        assert_eq!(dismiss.action_key(), Some(key()));
+        for message in [back, dismiss] {
+            assert_eq!(message.since(), PUT_BACK_SINCE);
+            assert!(!message.reaches(Some(PUT_BACK_SINCE - 1)));
+            assert!(message.reaches(Some(PUT_BACK_SINCE)));
+        }
+        const { assert!(PUT_BACK_SINCE <= crate::PROTOCOL_VERSION) };
     }
 
     #[test]

@@ -2549,6 +2549,10 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 			status: "ok",
 			data: { status: "run_gate_answered", outcome: "gone" },
 		}),
+		dismissRunGate: async (gate, dismissed) => {
+			update((e) => (e.entity === "run_gate" && e.id === gate ? { ...e, dismissed } : e));
+			return DONE;
+		},
 		...mockResetCredits({
 			get: (id) => {
 				const e = current.get(`account:${id}`);
