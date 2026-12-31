@@ -24,7 +24,7 @@ import { failureOf } from "../data/failure";
 import type { DataSource } from "../data/source";
 import { t } from "../i18n";
 import type { Option } from "../new-agent/spec";
-import { cloudServerOf, isLocalAccount } from "../status/agent-kind";
+import { isLocalAccount } from "../status/agent-kind";
 import { formatPercent, formatWhen, plural } from "../status/format";
 import { accountName, blockingWindow } from "../status/usage";
 import type { ViewState } from "../view/replica";
@@ -97,14 +97,11 @@ export const listAccounts = (view: ViewState, device: DeviceId): Account[] =>
 const usable = (account: Account): boolean =>
 	account.usage !== null || account.email !== null || account.models.length > 0;
 
-/** Whether an account costs money by use, as a cloud service does. */
-const costsByUse = (view: ViewState, account: Account): boolean =>
-	cloudServerOf(account, view.tables.model_server) !== undefined;
-
-/** Whether an account costs nothing past what you pay already: a plan, or a model on hardware you run. */
-const costsNothingMore = (view: ViewState, account: Account): boolean =>
-	!isLocalAccount(account) ||
-	(view.tables.model_server.has(account.model_server ?? "") && !costsByUse(view, account));
+/**
+ * Whether an account costs money by use, as an API key or a cloud service
+ * does. A model server that doesn't say may, as `maxd` takes it too.
+ */
+const costsByUse = (account: Account): boolean => account.by_use ?? isLocalAccount(account);
 
 /**
  * A sensible list from the accounts the device has: one for each vendor,
@@ -117,7 +114,8 @@ export const suggestedSteps = (view: ViewState, device: DeviceId): RouteStep[] =
 		const kind = isLocalAccount(account) ? "local" : account.vendor;
 		// An agent you added yourself isn't a plan, and a list never guesses about one.
 		if (account.vendor === "acp" || seen.has(kind) || !usable(account)) return [];
-		if (!costsNothingMore(view, account)) return [];
+		// A sign-in that doesn't tell may cost money too.
+		if (account.by_use !== false) return [];
 		seen.add(kind);
 		return [{ account: account.id }];
 	});
@@ -208,14 +206,9 @@ const whenOptions = (): Option[] => [
 
 const modelOf = (step: RouteStep): string => step.model ?? "";
 
-const noteOf = (
-	view: ViewState,
-	step: RouteStep,
-	account: Account | undefined,
-	now: number
-): string | null => {
+const noteOf = (step: RouteStep, account: Account | undefined, now: number): string | null => {
 	if (!account) return t("This account isn't on the device any more, so it's skipped.");
-	if (costsByUse(view, account))
+	if (costsByUse(account))
 		return step.by_use === true
 			? t("Costs money by use")
 			: t(
@@ -255,7 +248,7 @@ export const stepRows = (view: ViewState, steps: readonly RouteStep[], now: numb
 		return {
 			key: `${step.account}:${model}`,
 			name: account ? listName(view, account) : t("An account that's gone"),
-			note: noteOf(view, step, account, now),
+			note: noteOf(step, account, now),
 			model,
 			models: listed.filter((option) => !taken.includes(option.value)),
 			effort,
@@ -284,7 +277,7 @@ export const addOptions = (
 				.map((account) => ({
 					value: account.id,
 					label: listName(view, account),
-					detail: costsByUse(view, account)
+					detail: costsByUse(account)
 						? t("Costs money by use")
 						: isLocalAccount(account)
 							? t("Local model")
@@ -318,7 +311,7 @@ export const withAccount = (
 				{
 					account: account.id,
 					...(model === "" ? {} : { model }),
-					...(costsByUse(view, account) ? { by_use: true } : {}),
+					...(costsByUse(account) ? { by_use: true } : {}),
 				},
 			];
 };

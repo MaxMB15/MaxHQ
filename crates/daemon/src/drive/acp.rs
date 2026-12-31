@@ -1683,7 +1683,7 @@ impl Driver for AcpSession {
             return kept(CliKeeper::Other, "its CLI starts or stops");
         }
         if !self.can_load() || self.session_id.is_none() {
-            return kept(CliKeeper::Other, "its CLI can't load the session again");
+            return Some(Keeper::waiting("its CLI can't load the session again"));
         }
         if self.turn.is_some() || self.open {
             return kept(CliKeeper::Turn, "a turn runs");

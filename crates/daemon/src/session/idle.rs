@@ -197,7 +197,7 @@ impl Manager {
     /// in the log the first time.
     fn note_keeper(&mut self, lead: AgentId, keeper: Option<Keeper>) {
         let by = keeper.as_ref().map(|keeper| keeper.by);
-        if let Some(Keeper { by, what }) = keeper
+        if let Some(Keeper { by, what, .. }) = keeper
             && self.idle.logged.insert((lead, by))
         {
             info!(%lead, ?by, what, "an agent's CLI runs on past the time it may sit idle");

@@ -303,6 +303,7 @@ fn account(device: DeviceId, config_dir: &Path, login: Login) -> Account {
         config_dir: config_dir.to_string_lossy().into_owned(),
         email: login.email,
         organization: None,
+        by_use: login.plan.as_ref().map(|_| false),
         plan: login.plan,
         models: Vec::new(),
         usage: None,

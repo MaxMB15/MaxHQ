@@ -1852,6 +1852,7 @@ mod tests {
                     model_server: None,
                     reset_notice: None,
                     models_version: None,
+                    by_use: None,
                 }),
             ),
         ];
@@ -1963,6 +1964,7 @@ mod tests {
             model_server: None,
             reset_notice: None,
             models_version: None,
+            by_use: None,
         });
         let value = round_trip(&account);
         assert_eq!(value["vendor"], "acp");

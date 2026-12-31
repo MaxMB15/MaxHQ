@@ -29,10 +29,11 @@ impl CodexServer {
         };
         let lead = family.iter().find(|thread| thread.agent == agent);
         if self.phase != Phase::Ready || lead.is_none_or(|lead| lead.stopped) {
-            return kept(CliKeeper::Other, "its thread isn't loaded");
+            return Some(Keeper::waiting("its thread isn't loaded"));
         }
         if !self.tool_calls.is_empty() {
-            return kept(CliKeeper::Other, "a call to MaxHQ's tools runs");
+            // It may be another thread's: a turn of this one shows as one.
+            return Some(Keeper::waiting("a call to MaxHQ's tools runs"));
         }
         let ids: Vec<&str> = family.iter().map(|thread| thread.id.as_str()).collect();
         if (self.prompts.values()).any(|prompt| ids.contains(&prompt.thread.as_str())) {
@@ -45,7 +46,7 @@ impl CodexServer {
             };
         }
         if family.iter().any(|thread| !idle(thread)) {
-            return kept(CliKeeper::Other, "it waits out a usage limit");
+            return Some(Keeper::waiting("it waits out a usage limit"));
         }
         let asked = |call: &Call| call.thread().is_some_and(|thread| ids.contains(&thread));
         if self.rpc.waiting(asked) {

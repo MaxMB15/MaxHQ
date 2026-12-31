@@ -94,6 +94,7 @@ describe("continuing after a usage limit", () => {
 			[
 				held({ id: "follows", route: { ...route, steps: [...route.steps] } }),
 				held({ id: "stays", route: { ...route, steps: [...route.steps], stays: true } }),
+				held({ id: "elsewhere", route: { source: "device", steps: [...route.steps] } }),
 				held({
 					id: "off",
 					route: { ...route, steps: [...route.steps] },
@@ -104,6 +105,8 @@ describe("continuing after a usage limit", () => {
 		);
 		const on = (id: string) => continuesAfterLimit(listed, listed.tables.agent.get(id)!);
 		expect([on("follows"), on("stays"), on("off")]).toEqual([true, false, false]);
+		// What it runs isn't on its list, so the list doesn't carry it on.
+		expect(on("elsewhere")).toBe(false);
 	});
 
 	it("lets the agent's own switch beat the default", () => {

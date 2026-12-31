@@ -92,6 +92,11 @@ pub struct Held {
     /// CLI doesn't lose them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub queued: Vec<TimelineItem>,
+    /// Which of `queued` were on their way to the CLI, so a restart sends
+    /// only the ones that didn't get there. A `maxd` from before this sends
+    /// them all again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub going: Vec<Going>,
     /// The title you gave a Claude or Cursor agent. It stands over the one
     /// its CLI takes from the first message. Codex keeps a thread's name
     /// itself.
@@ -198,6 +203,18 @@ pub struct Held {
     pub route: Route,
 }
 
+/// A message that left an agent's queue, until its CLI is known to have it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Going {
+    /// The message, by its ID in the queue.
+    pub item: ItemId,
+    /// The action that sends it. What the CLI shows of the message is named
+    /// after it.
+    pub key: IdempotencyKey,
+    /// When it was sent.
+    pub at: Timestamp,
+}
+
 /// A task's run that waits to start the agent's fresh session.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FreshRun {
@@ -282,6 +299,7 @@ impl Held {
             branch: info.branch,
             resume_after: None,
             queued: Vec::new(),
+            going: Vec::new(),
             title: None,
             origin: info.origin,
             tools_key: None,
@@ -479,6 +497,9 @@ pub struct Hold {
     pub writer: Option<Arc<dyn HoldWriter>>,
     /// The newest line read.
     pub last_seq: u64,
+    /// The newest line the holder had when it was last connected to, so
+    /// what came before is in once that's read.
+    pub replays_to: u64,
     /// After a restart that reads the open turn again: the newest line
     /// the previous run read, which reading goes on from instead when the
     /// holder no longer has the turn's first line.
@@ -565,6 +586,15 @@ pub struct Waiting {
 }
 
 impl Hold {
+    /// Whether the CLI is there and everything it said before the last
+    /// connection is read.
+    pub fn caught_up(&self) -> bool {
+        self.writer.is_some()
+            && self.reaching.is_none()
+            && !self.stopping
+            && self.last_seq >= self.replays_to
+    }
+
     /// A holder not connected yet.
     pub fn new(record: HoldRecord, driver: Box<dyn Driver>) -> Self {
         Self {
@@ -573,6 +603,7 @@ impl Hold {
             generation: 0,
             writer: None,
             last_seq: 0,
+            replays_to: 0,
             read_before: None,
             pid: None,
             wake_at: None,

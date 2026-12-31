@@ -183,6 +183,9 @@ pub struct Identity {
     pub organization: Option<String>,
     /// The plan, such as "max".
     pub plan: Option<String>,
+    /// Whether it pays by use, as an API key does, or none when it doesn't
+    /// say.
+    pub by_use: Option<bool>,
 }
 
 /// What one probe learned.
@@ -475,11 +478,17 @@ pub fn parse_auth(stdout: &[u8]) -> Result<Auth, String> {
             .filter(|value| !value.is_empty())
             .map(str::to_owned)
     };
+    // A key goes before a plan, as it does for the CLI.
+    let by_use = match text("authMethod").as_deref() {
+        Some("api_key" | "api_key_helper" | "third_party") => Some(true),
+        _ => text("subscriptionType").map(|_| false),
+    };
     match status.get("loggedIn").and_then(Value::as_bool) {
         Some(true) => Ok(Auth::LoggedIn(Identity {
             email: text("email"),
             organization: text("orgName"),
             plan: text("subscriptionType"),
+            by_use,
         })),
         Some(false) => Ok(Auth::LoggedOut),
         None => Err("claude auth status didn't say whether anyone is logged in".to_owned()),
@@ -678,12 +687,33 @@ cat > /dev/null
                 email: Some("max@example.com".into()),
                 organization: Some("Example Org".into()),
                 plan: Some("max".into()),
+                by_use: Some(false),
             }))
         );
         let logged_out = fs::read(fixture("cli/auth-logged-out.json")).unwrap();
         assert_eq!(parse_auth(&logged_out), Ok(Auth::LoggedOut));
         assert!(parse_auth(b"").is_err());
         assert!(parse_auth(br#"{"email":"max@example.com"}"#).is_err());
+    }
+
+    #[test]
+    fn a_login_says_whether_it_costs_money_by_use() {
+        let of = |more: &str| {
+            let status = format!(r#"{{"loggedIn":true,"apiProvider":"firstParty",{more}}}"#);
+            match parse_auth(status.as_bytes()) {
+                Ok(Auth::LoggedIn(identity)) => identity.by_use,
+                other => panic!("someone is logged in: {other:?}"),
+            }
+        };
+        // A Console login keeps a key, and so does a script that gives one.
+        let console = r#""authMethod":"api_key","apiKeySource":"/login managed key""#;
+        assert_eq!(of(console), Some(true));
+        assert_eq!(of(r#""authMethod":"api_key_helper""#), Some(true));
+        assert_eq!(of(r#""authMethod":"third_party""#), Some(true));
+        let plan = r#""authMethod":"claude.ai","subscriptionType":"max""#;
+        assert_eq!(of(plan), Some(false));
+        assert_eq!(of(r#""authMethod":"oauth_token""#), None);
+        assert_eq!(of(r#""email":"max@example.com""#), None);
     }
 
     /// A stand-in that writes a draft the way `claude -p` does, once it was

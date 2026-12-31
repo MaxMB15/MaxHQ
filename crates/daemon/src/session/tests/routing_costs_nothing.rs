@@ -9,8 +9,7 @@ use std::time::Duration;
 
 use maxhq_core::handoff::TOO_LITTLE;
 use maxhq_protocol::agents::{Actor, AgentOrigin};
-use maxhq_protocol::ids::{ModelServerId, PermissionId};
-use maxhq_protocol::local_models::{ModelServer, ModelServerKind, ServerFlavor};
+use maxhq_protocol::ids::PermissionId;
 use maxhq_protocol::model::{ContextUsage, InboxChange};
 use maxhq_protocol::routing::{RouteHold, RouteStep, RouteWhy, RoutingSettings};
 use maxhq_protocol::switching::{SwitchAsk, SwitchChange};
@@ -96,6 +95,15 @@ impl Harness {
             _ => None,
         };
         items.iter().filter_map(waits).collect()
+    }
+
+    /// Changes an account as the hub has it.
+    fn changes(&mut self, account: AccountId, change: impl FnOnce(&mut Account)) {
+        let Some(Entity::Account(mut account)) = self.hub.get(&EntityKey::Account(account)) else {
+            panic!("the account is gone");
+        };
+        change(&mut account);
+        self.keep(Entity::Account(account));
     }
 
     /// What keeps the agent from the step it would rather be on.
@@ -334,21 +342,8 @@ async fn no_agent_goes_where_it_costs_money_without_your_yes() {
     let mut h = Harness::new();
     let (agent, claude) = h.claude_after_a_turn().await;
     let paid = h.local_account();
-    h.keep(Entity::ModelServer(ModelServer {
-        id: ModelServerId::derive("server"),
-        device: h.host.id,
-        kind: ModelServerKind::External {
-            flavor: ServerFlavor::Other,
-        },
-        label: "OpenRouter".into(),
-        base_url: Some("https://openrouter.ai/api".into()),
-        token: true,
-        cloud: true,
-        admin_key: false,
-        probe: None,
-        models: Vec::new(),
-        credits: None,
-    }));
+    // It's a cloud service, as its account says.
+    h.changes(paid, |account| account.by_use = Some(true));
     let steps = |by_use| {
         vec![
             step(AccountId::derive("claude"), None),
@@ -745,4 +740,142 @@ async fn a_pick_that_doesnt_go_through_keeps_nothing_where_it_is() {
     assert!(moves(&items)
         .iter()
         .all(|(moved, _)| moved.reason != RouteWhy::Asked));
+}
+
+#[tokio::test]
+async fn a_change_on_its_way_doesnt_hide_what_an_agent_left_running() {
+    let mut h = Harness::new();
+    let (agent, claude) = h.claude_after_a_turn().await;
+    h.claude_then_codex().await;
+    let account = h.claude;
+    h.left_running(agent, claude, Activity::Idle, true).await;
+    h.usage_reads(account, 99.0);
+    // The CLI hasn't confirmed the mode yet.
+    h.vendors.leave("mode");
+    h.phone.send(ClientMessage::SetPermission {
+        key: IdempotencyKey::generate(),
+        agent,
+        mode: PermissionMode::AcceptEdits,
+    });
+    eventually("the mode", || !h.vendors.left().is_empty()).await;
+    assert_eq!(h.send(agent, "Go on").await, ActionOutcome::Done);
+    h.heard(claude, "Go on").await;
+    assert!(h.holders.stops(claude).is_empty());
+    assert_eq!(h.agent(agent).account, Some(account));
+}
+
+#[tokio::test]
+async fn an_api_key_and_a_server_that_doesnt_say_need_your_yes_too() {
+    let mut h = Harness::new();
+    let (agent, claude) = h.claude_after_a_turn().await;
+    let (codex, local) = (h.codex, h.local_account());
+    h.changes(codex, |account| account.by_use = Some(true));
+    h.changes(local, |account| account.by_use = None);
+    let account = h.claude;
+    let steps = vec![step(account, None), step(codex, None), step(local, None)];
+    h.device_list(steps.clone()).await;
+    h.on_step(agent, 0).await;
+    h.cut(agent, claude).await;
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(h.agent(agent).account, Some(account));
+
+    // A key you agreed to pay for takes it.
+    let from = h.vendors.log().len();
+    let mut steps = steps;
+    steps[1].by_use = true;
+    h.device_list(steps).await;
+    h.codex_thread(agent, from, "th-1").await;
+}
+
+#[tokio::test]
+async fn after_a_restart_an_account_that_isnt_there_yet_counts_as_unread() {
+    let mut h = Harness::new();
+    let (agent, claude) = h.claude_after_a_turn().await;
+    let local = h.local_account();
+    let (account, codex) = (h.claude, h.codex);
+    h.usage_reads(account, 100.0);
+    let steps = vec![
+        step(codex, None),
+        step(h.claude, None),
+        RouteStep {
+            by_use: true,
+            ..step(local, None)
+        },
+    ];
+    // Off while its turn is cut, so nothing moves before the restart.
+    let rules = RoutingSettings {
+        steps,
+        ..RoutingSettings::default()
+    };
+    h.cut(agent, claude).await;
+    h.rules(rules.clone()).await;
+    h.stop().await;
+    let mut settings = h.settings_now();
+    *settings.routing = RoutingSettings { on: true, ..rules };
+    h.db.set_device_settings(&settings).expect("they're stored");
+    let mut held = h.stored(agent);
+    held.cut_at_limit = true;
+    h.db.put_held(agent, &held).expect("it's stored");
+    let from = h.vendors.log().len();
+    h.boot();
+    // The Codex account comes later than the local one. Nothing of the new
+    // run ran yet.
+    let key = EntityKey::Account(codex);
+    let later = h.hub.get(&key).expect("Codex's account");
+    h.hub.apply([Change::Remove { key }]);
+    eventually("the agent", || h.agents_now().contains(&agent)).await;
+    tokio::time::sleep(QUIET).await;
+    assert_ne!(h.agent(agent).account, Some(local), "Codex may have room");
+
+    // It's there, then it's read, and the agent goes to it.
+    h.keep(later);
+    tokio::time::sleep(QUIET).await;
+    assert_ne!(h.agent(agent).account, Some(local), "nobody read it yet");
+    h.usage_reads(codex, 0.0);
+    h.codex_thread(agent, from, "th-1").await;
+}
+
+#[tokio::test]
+async fn an_agent_off_its_list_carries_on_only_as_its_device_says() {
+    let mut h = Harness::new();
+    let (agent, claude) = h.claude_after_a_turn().await;
+    // What it runs isn't on the list, so the list leaves it alone.
+    let steps = vec![step(h.codex, None), step(h.claude, Some("sonnet"))];
+    h.device_list(steps).await;
+    eventually("the list", || h.route(agent).is_some()).await;
+    h.cut(agent, claude).await;
+    tokio::time::sleep(QUIET).await;
+    h.clock.advance(Duration::from_millis(HOUR + 1000));
+    let idle = Say {
+        agents: vec![h.reported(agent, Activity::Idle)],
+        ..Say::default()
+    };
+    h.say(claude, &idle).await;
+    h.clock.advance(Duration::from_secs(120));
+    tokio::time::sleep(QUIET).await;
+    let sessions = h.holders.sessions();
+    let told = |session: &SessionId| h.sent(*session).iter().any(|sent| sent == LIMIT_MESSAGE);
+    assert!(!sessions.iter().any(told));
+}
+
+#[tokio::test]
+async fn telling_an_agent_to_carry_on_again_moves_it_at_once() {
+    let mut h = Harness::new();
+    let (agent, claude) = h.claude_after_a_turn().await;
+    h.claude_then_codex().await;
+    for on in [false, true] {
+        let from = h.vendors.log().len();
+        let change = InboxChange::ContinueAtLimit { on };
+        let outcome = h
+            .act(|key| ClientMessage::SetInbox { key, agent, change })
+            .await;
+        assert_eq!(outcome, ActionOutcome::Done);
+        if on {
+            h.codex_thread(agent, from, "th-1").await;
+        } else {
+            h.cut(agent, claude).await;
+            tokio::time::sleep(QUIET).await;
+            assert_eq!(h.agent(agent).account, Some(h.claude));
+        }
+    }
 }

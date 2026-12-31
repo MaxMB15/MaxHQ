@@ -85,6 +85,7 @@ pub fn initial(home: &Home, hub: &Hub) -> Account {
         model_server: None,
         reset_notice: None,
         models_version: None,
+        by_use: None,
     }
 }
 
@@ -349,6 +350,7 @@ impl Watch {
         if matches!(error, Error::LoggedOut) {
             self.account.email = None;
             self.account.plan = None;
+            self.account.by_use = None;
         }
         self.account.usage_failure = Some(UsageFailure {
             at: Timestamp::now(),
@@ -379,6 +381,7 @@ pub async fn check(
     let (email, plan) = login(&read)?;
     account.email = email;
     account.plan = plan;
+    account.by_use = by_use(&read);
     read_limits(server, account, list_resets).await
 }
 
@@ -422,6 +425,17 @@ fn login(read: &Value) -> Result<(Option<String>, Option<String>), Error> {
     }
     let text = |key: &str| account[key].as_str().map(str::to_owned);
     Ok((text("email"), text("planType")))
+}
+
+/// Whether the login in an `account/read` result pays by use: an API key or
+/// a cloud provider does, and a ChatGPT login has a plan. None for a kind
+/// this build doesn't know.
+fn by_use(read: &Value) -> Option<bool> {
+    match read["account"]["type"].as_str()? {
+        "chatgpt" => Some(false),
+        "apiKey" | "amazonBedrock" | "gcp" => Some(true),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -506,6 +520,16 @@ mod tests {
     fn api_key_logins_have_no_email_or_plan() {
         let read = json!({ "account": { "type": "apiKey" }, "requiresOpenaiAuth": true });
         assert_eq!(login(&read).unwrap(), (None, None));
+    }
+
+    #[test]
+    fn a_login_says_whether_it_costs_money_by_use() {
+        let of = |kind: &str| by_use(&json!({ "account": { "type": kind } }));
+        assert_eq!(of("chatgpt"), Some(false));
+        assert_eq!(of("apiKey"), Some(true));
+        assert_eq!(of("amazonBedrock"), Some(true));
+        assert_eq!(of("something new"), None);
+        assert_eq!(by_use(&json!({ "account": null })), None);
     }
 
     /// The account entity once a check has worked or failed.

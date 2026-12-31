@@ -82,6 +82,7 @@ mod finds;
 mod folders;
 mod fork;
 mod fresh;
+mod going;
 mod idle;
 mod inbox;
 mod limits;
@@ -174,6 +175,7 @@ fn make_hub(dir: &Path, db: &Db, host: &Device) -> Hub {
             model_server: None,
             reset_notice: None,
             models_version: None,
+            by_use: None,
         }),
     }));
     hub
@@ -825,6 +827,7 @@ impl Harness {
             model_server: None,
             reset_notice: None,
             models_version: None,
+            by_use: None,
         }));
         id
     }
@@ -866,6 +869,7 @@ impl Harness {
             model_server: None,
             reset_notice: None,
             models_version: None,
+            by_use: None,
         }));
         account
     }

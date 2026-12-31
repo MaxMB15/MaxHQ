@@ -345,6 +345,7 @@ impl Manager {
         };
         hold.generation += 1;
         hold.writer = Some(connection.writer.clone());
+        hold.replays_to = connection.hello.last_seq;
         hold.holder_pid = Some(connection.hello.holder_pid);
         hold.pid = match connection.hello.child {
             ChildState::Running { pid } => Some(pid),
@@ -1682,6 +1683,7 @@ impl Manager {
                     && which(&item.id)
                     && !self.memory.waits(lead, &item.id)
                     && !self.cli_keeps(lead, &item.id)
+                    && !self.switches.may_be_there(lead, &item.id)
             })
             .cloned()
             .collect();
@@ -1708,7 +1710,7 @@ impl Manager {
                 continue;
             }
             let key = internal_key();
-            self.switches.sending(key, lead, item.clone());
+            self.switches.sending(key, lead, &item, self.clock.wall());
             let ItemBody::UserMessage {
                 text,
                 refs,
@@ -1743,6 +1745,8 @@ impl Manager {
             ));
             sent = true;
         }
+        // Stored before any goes, so a restart knows which did.
+        self.save(lead);
         sent
     }
 
@@ -1869,6 +1873,7 @@ impl Manager {
                     .or_insert_with(|| Server::new(login));
             }
             let queued = std::mem::take(&mut held.queued);
+            let going = std::mem::take(&mut held.going);
             let timeline = self.timeline_mut(id);
             // The messages you queued are only MaxHQ's until they're sent,
             // so they come back from the stored agent, onto the end of its
@@ -1881,6 +1886,11 @@ impl Manager {
                 if !timeline.contains(&item.id) {
                     timeline.apply(TimelineEvent::Upsert { item });
                 }
+            }
+            if !going.is_empty() {
+                // Codex says whether it has them once it loads the thread.
+                held.resuming |= held.vendor() == Vendor::Codex && held.paused.is_none();
+                self.switches.restore_going(id, going);
             }
             if held.paused == Some(PauseReason::ResumesMadeNoProgress)
                 && let Some(notice) = held.notice

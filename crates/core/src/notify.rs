@@ -2982,6 +2982,7 @@ mod tests {
                 model_server: None,
                 reset_notice: notice,
                 models_version: None,
+                by_use: None,
             }),
         }
     }

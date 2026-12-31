@@ -43,6 +43,7 @@ const CLAUDE = account({
 	id: "claude",
 	device: "mac",
 	plan: "max",
+	by_use: false,
 	models: [model("opus", "Opus 5.6", true), model("sonnet", "Sonnet 5.6")],
 });
 const CODEX = account({
@@ -50,6 +51,7 @@ const CODEX = account({
 	device: "mac",
 	vendor: "codex",
 	plan: "pro",
+	by_use: false,
 	email: "me@example.com",
 	usage: {
 		checked_at: NOW,
@@ -156,54 +158,27 @@ describe("a priority list", () => {
 	});
 
 	it("leaves what costs money by use to you, and says so", () => {
-		const server = (id: string, cloud: boolean) => ({
-			entity: "model_server" as const,
-			id,
-			device: "mac",
-			kind: { type: "external" as const, flavor: "other" as const },
-			label: cloud ? "OpenRouter" : "Workstation",
-			base_url: "http://127.0.0.1:1",
-			token: false,
-			cloud,
-			probe: null,
-			models: [],
-		});
-		const runs = (id: string) =>
+		const runs = (id: string, by_use?: boolean) =>
 			account({
 				id,
 				device: "mac",
 				login: "model_server",
 				model_server: `${id}-server`,
 				models: [model("glm", "GLM", true)],
+				by_use,
 			});
-		const [cloud, local] = [runs("cloud"), runs("local")];
-		const seen = view({ accounts: [CLAUDE, CODEX, cloud] });
-		const withServers = (now: typeof seen, ...servers: ReturnType<typeof server>[]) =>
-			applySnapshot({
-				seq: 2,
-				entities: [
-					...[...now.tables.account.values()].map((one) => ({
-						...one,
-						entity: "account" as const,
-					})),
-					...servers,
-				],
-			});
-		const paid = withServers(seen, server("cloud-server", true));
+		const [cloud, local] = [runs("cloud", true), runs("local", false)];
 		const plans = [{ account: "claude" }, { account: "codex" }];
+		const paid = view({ accounts: [CLAUDE, CODEX, cloud] });
 		expect(suggestedSteps(paid, "mac")).toEqual(plans);
 		expect(firstPlans(paid, "mac").flatMap((one) => one.steps)).not.toContainEqual(
 			expect.objectContaining({ account: "cloud" })
 		);
-		// One on hardware you run costs nothing more.
-		const free = withServers(
-			view({ accounts: [CLAUDE, CODEX, cloud, local] }),
-			server("cloud-server", true),
-			server("local-server", false)
-		);
+		// One on hardware you run costs nothing more, and one that doesn't say may.
+		const free = view({ accounts: [CLAUDE, CODEX, cloud, local] });
 		expect(suggestedSteps(free, "mac")).toEqual([...plans, { account: "local" }]);
-		// A server nobody reported may cost money.
-		expect(suggestedSteps(withServers(seen), "mac")).toEqual(plans);
+		const unsaid = view({ accounts: [CLAUDE, CODEX, runs("server")] });
+		expect(suggestedSteps(unsaid, "mac")).toEqual(plans);
 
 		// Added by hand, it says you know, and the list says what it costs.
 		const option = addOptions(paid, "mac", plans).find((one) => one.value === "cloud");
@@ -214,6 +189,20 @@ describe("a priority list", () => {
 		const notes = (steps: RouteStep[]) => stepRows(paid, steps, NOW).map((row) => row.note);
 		expect(notes(added)[2]).toBe("Costs money by use");
 		expect(notes([{ account: "cloud" }])[0]).toMatch(/^It costs money by use, so no agent/);
+	});
+
+	it("takes an API key as one that costs money, and suggests no sign-in that doesn't say", () => {
+		const key = { ...CODEX, plan: null, email: null, usage: null, by_use: true };
+		const keyed = view({ accounts: [CLAUDE, { ...key, models: CLAUDE.models }] });
+		expect(suggestedSteps(keyed, "mac")).toEqual([{ account: "claude" }]);
+		expect(firstPlans(keyed, "mac")).toEqual([]);
+		expect(withAccount(keyed, [], key)).toEqual([{ account: "codex", by_use: true }]);
+
+		// Nobody knows what this one costs. By hand it goes in as it is.
+		const unsaid = { ...CODEX, by_use: undefined };
+		const unknown = view({ accounts: [CLAUDE, unsaid] });
+		expect(suggestedSteps(unknown, "mac")).toEqual([{ account: "claude" }]);
+		expect(withAccount(unknown, [], unsaid)).toEqual([{ account: "codex" }]);
 	});
 
 	it("shows each step with its choices and whether it's used up", () => {

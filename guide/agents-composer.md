@@ -469,7 +469,7 @@ Once it's on, a project can have a list of its own, on its page in Settings, and
 - When a limit cuts a turn off, the agent goes on with the next step at once. With every step used up, it waits for the first one that has room again, and goes on there. Turn **Continue after the limit** off for an agent and it waits for you instead.
 - What an agent left running, such as a dev server, never ends with a move: the agent waits for it, unless you pick **Go now**. An agent in Plan mode never goes to Codex, which has no plans.
 - An agent that left a step goes back once it has room again, with your next message. That also needs nothing it started to be running, some time on the step it's on, and enough room on the higher one. **Stay at least**, **Room to go back** and **Moves a day** set how much.
-- What costs money by use, such as OpenRouter, is never in a list MaxHQ suggests. You can add it with **Add a step**, and the list says that it costs money.
+- What costs money by use, such as OpenRouter or a sign-in with an API key, is never in a list MaxHQ suggests, and neither is a sign-in that doesn't say what it costs. You can add it with **Add a step**, and the list says when it costs money.
 - Set a step's **When** to **Only what would go unused** and new agents go there only while less of its week is used than has gone by.
 - **Leave some of the week unused** has agents go on with the next step before a long limit is reached. With nothing else to go to, they use the rest.
 

@@ -370,6 +370,13 @@ export type Account = {
 	 *  [`crate::message::CLI_UPDATES_SINCE`].
 	 */
 	models_version?: string | null,
+	/**
+	 *  Whether what runs here costs money by use, as with an API key or a
+	 *  cloud service, rather than being part of a plan or running on
+	 *  hardware you own. Unset when the sign-in doesn't tell, and from a
+	 *  `maxd` from before [`crate::message::ROUTING_SINCE`].
+	 */
+	by_use?: boolean | null,
 };
 
 /**  A vendor login on a device. */

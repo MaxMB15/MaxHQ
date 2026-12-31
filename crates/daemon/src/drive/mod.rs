@@ -717,13 +717,32 @@ pub struct Keeper {
     pub by: CliKeeper,
     /// What exactly, in words for the log.
     pub what: String,
+    /// Whether the agent only waits, so no work of its own would end with
+    /// the CLI.
+    waits: bool,
 }
 
 impl Keeper {
     /// A keeper of the kind `by`, named as `what`.
     pub fn new(by: CliKeeper, what: impl Into<String>) -> Self {
         let what = what.into();
-        Self { by, what }
+        let waits = matches!(by, CliKeeper::Message | CliKeeper::Viewer);
+        Self { by, what, waits }
+    }
+
+    /// The same, for an agent that only waits, as for a usage limit to
+    /// reset.
+    pub fn waiting(what: impl Into<String>) -> Self {
+        Self {
+            waits: true,
+            ..Self::new(CliKeeper::Other, what)
+        }
+    }
+
+    /// Whether the agent's own work would end with the CLI, or nobody can
+    /// tell yet.
+    pub fn is_work(&self) -> bool {
+        !self.waits
     }
 }
 

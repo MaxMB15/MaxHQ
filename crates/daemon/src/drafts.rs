@@ -152,6 +152,7 @@ mod tests {
             model_server: None,
             reset_notice: None,
             models_version: None,
+            by_use: None,
         };
         over(&mut account);
         let id = account.id;

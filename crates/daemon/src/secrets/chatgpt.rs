@@ -652,6 +652,7 @@ impl Secrets {
         );
         let shown = Account {
             email: session.email.clone(),
+            by_use: Some(false),
             ..shown
         };
         self.publish(credential, shown);

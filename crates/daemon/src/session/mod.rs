@@ -1356,6 +1356,7 @@ impl Manager {
             self.release_idle().await;
             self.restart_for_skills();
             let queued = self.work.len();
+            self.settle_going();
             self.routes_held_up();
             self.switches_due().await;
             self.restart_for_trust();
@@ -1412,6 +1413,7 @@ impl Manager {
             .chain(self.limit_waits.values().copied())
             .chain(self.carry_on_deadline())
             .chain(self.routes_deadline())
+            .chain(self.switches.going_deadline())
             .chain(self.winding_until())
             .chain(self.restart_report.as_ref().map(|report| report.due))
             .chain(self.flush_at)
@@ -1749,11 +1751,12 @@ impl Manager {
                     .collect()
             })
             .unwrap_or_default();
-        let mut going = self.switches.on_their_way(agent);
+        let (mut going, marks) = self.switches.on_their_way(agent);
         let unread = self.waiting_in_subs(agent);
         let held = self.held.get_mut(&agent)?;
         going.extend(queued);
         held.queued = going;
+        held.going = marks;
         held.queued.extend(unread);
         Some(held)
     }

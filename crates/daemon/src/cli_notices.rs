@@ -201,6 +201,7 @@ mod tests {
             model_server: None,
             reset_notice: None,
             models_version: version.map(str::to_owned),
+            by_use: None,
         }
     }
 

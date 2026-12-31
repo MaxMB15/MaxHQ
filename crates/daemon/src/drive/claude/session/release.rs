@@ -68,7 +68,7 @@ impl ClaudeSession {
             return kept(CliKeeper::Message, "a message or action is under way");
         }
         if self.wait.is_some() {
-            return kept(CliKeeper::Other, "it waits out a usage limit");
+            return Some(Keeper::waiting("it waits out a usage limit"));
         }
         None
     }

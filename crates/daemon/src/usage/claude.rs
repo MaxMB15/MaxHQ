@@ -134,6 +134,7 @@ impl Login {
             model_server: None,
             reset_notice: None,
             models_version: None,
+            by_use: None,
         };
         Self {
             config,
@@ -222,6 +223,7 @@ impl Login {
         account.email = identity.email;
         account.organization = identity.organization;
         account.plan = identity.plan;
+        account.by_use = identity.by_use;
     }
 }
 
@@ -482,6 +484,7 @@ mod tests {
             email: Some("max@example.com".into()),
             organization: None,
             plan: Some("max".into()),
+            by_use: Some(false),
         };
         login.identify(max.clone());
         login.account.usage = Some(reading(1_000));
@@ -491,6 +494,7 @@ mod tests {
             email: Some("sam@example.com".into()),
             organization: None,
             plan: Some("pro".into()),
+            by_use: None,
         });
         assert_eq!(login.account.usage, None);
         assert_eq!(login.account.plan.as_deref(), Some("pro"));

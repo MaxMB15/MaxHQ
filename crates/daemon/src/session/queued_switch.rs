@@ -12,15 +12,17 @@
 //! go. One that fails says so on the timeline and keeps them waiting, until
 //! you try again, pick something else or take the switch back.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use maxhq_core::handoff;
 use maxhq_protocol::ids::{AccountId, AgentId, IdempotencyKey, SessionId};
 use maxhq_protocol::message::{ActionOutcome, SendMode};
 use maxhq_protocol::model::{Activity, ModelChoice};
 use maxhq_protocol::routing::RouteStep;
-use maxhq_protocol::state::{Entity, EntityKey};
+use maxhq_protocol::state::{Entity, EntityKey, Seq};
 use maxhq_protocol::switching::{QueuedSwitch, SwitchAsk, SwitchChange, SwitchStage};
+use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{
     Delivery, ItemBody, ItemId, ItemStatus, TimelineEvent, TimelineItem,
 };
@@ -28,7 +30,7 @@ use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 use uuid::Uuid;
 
-use super::held::{internal_key, is_busy, After, Internal, Target, Written};
+use super::held::{internal_key, is_busy, After, Going, Hold, Internal, Target, Written};
 use super::recovery::switched_message;
 use super::requests::{Ask, MOVING, OUTSIDE};
 use super::routing::{Line, Routed};
@@ -38,6 +40,10 @@ use crate::drive::{Action, ActionKey, Message};
 
 /// What the ID of a message starts with that waits for a switch.
 const FOR_SWITCH: &str = "maxhq-switch-";
+
+/// How long after a restart an idle CLI has to show a message it may have,
+/// before that counts as never having got there.
+const SETTLE_AFTER: Duration = Duration::from_secs(5);
 
 /// The refusal for a sub-agent, which has no switch of its own.
 const SUB_AGENT: &str = "A sub-agent runs on what the agent that started it does.";
@@ -133,7 +139,32 @@ pub(super) struct Switches {
     /// The messages that left an agent's queue and are on their way to its
     /// CLI. You were told they're done, so one that doesn't go is back in
     /// the queue.
-    sent: HashMap<IdempotencyKey, (AgentId, TimelineItem)>,
+    sent: HashMap<IdempotencyKey, Sent>,
+    /// The messages that were on their way when the previous run of `maxd`
+    /// stopped. They're in the queue, and wait there until it shows whether
+    /// their CLI has them.
+    unsettled: HashMap<AgentId, Unsettled>,
+}
+
+/// A message on its way from an agent's queue to its CLI.
+struct Sent {
+    lead: AgentId,
+    item: TimelineItem,
+    /// When it left the queue.
+    at: Timestamp,
+}
+
+/// An agent's messages that may be with its CLI already.
+#[derive(Default)]
+struct Unsettled {
+    marks: Vec<Going>,
+    /// What the timeline shows of the ones that got there. Each stands for
+    /// one message, so the same words sent twice are two.
+    shown: HashSet<ItemId>,
+    /// The timeline as it was last looked through.
+    looked: Option<Seq>,
+    /// When a message the CLI doesn't show counts as one it never got.
+    until: Option<Instant>,
 }
 
 impl Switches {
@@ -142,23 +173,65 @@ impl Switches {
         self.leads.remove(&lead);
         self.making.retain(|_, (agent, _)| *agent != lead);
         self.pulls.retain(|pull| pull.lead != lead);
-        self.sent.retain(|_, (agent, _)| *agent != lead);
+        self.sent.retain(|_, sent| sent.lead != lead);
+        self.unsettled.remove(&lead);
     }
 
-    /// Keeps a message that leaves its agent's queue, until it went.
-    pub(super) fn sending(&mut self, key: IdempotencyKey, lead: AgentId, item: TimelineItem) {
-        self.sent.insert(key, (lead, item));
+    /// Keeps a message that leaves its agent's queue at `at`, until it
+    /// went. It's MaxHQ's own from here on, whatever CLI had it before.
+    pub(super) fn sending(
+        &mut self,
+        key: IdempotencyKey,
+        lead: AgentId,
+        item: &TimelineItem,
+        at: Timestamp,
+    ) {
+        let item = TimelineItem {
+            id: ItemId(format!("{FOR_SWITCH}{}", Uuid::now_v7())),
+            ..item.clone()
+        };
+        self.sent.insert(key, Sent { lead, item, at });
     }
 
     /// The messages of `lead` that left its queue and didn't go yet, oldest
-    /// first.
-    pub(super) fn on_their_way(&self, lead: AgentId) -> Vec<TimelineItem> {
-        let mut items: Vec<TimelineItem> = (self.sent.values())
-            .filter(|(agent, _)| *agent == lead)
-            .map(|(_, item)| item.clone())
+    /// first, with the marks of every one its CLI may have.
+    pub(super) fn on_their_way(&self, lead: AgentId) -> (Vec<TimelineItem>, Vec<Going>) {
+        let mut sent: Vec<(&IdempotencyKey, &Sent)> = (self.sent.iter())
+            .filter(|(_, sent)| sent.lead == lead)
             .collect();
-        items.sort_by_key(|item| (item.started_at, item.ordinal));
-        items
+        sent.sort_by_key(|(_, sent)| (sent.item.started_at, sent.item.ordinal));
+        let mark = |(key, sent): &(&IdempotencyKey, &Sent)| Going {
+            item: sent.item.id.clone(),
+            key: **key,
+            at: sent.at,
+        };
+        let mut marks: Vec<Going> = sent.iter().map(mark).collect();
+        if let Some(unsettled) = self.unsettled.get(&lead) {
+            marks.extend_from_slice(&unsettled.marks);
+        }
+        let items = sent.into_iter().map(|(_, sent)| sent.item.clone());
+        (items.collect(), marks)
+    }
+
+    /// Takes up what was on its way when the previous run stopped.
+    pub(super) fn restore_going(&mut self, lead: AgentId, marks: Vec<Going>) {
+        let unsettled = Unsettled {
+            marks,
+            ..Unsettled::default()
+        };
+        self.unsettled.insert(lead, unsettled);
+    }
+
+    /// Whether a queued message may be with the agent's CLI already, so it
+    /// isn't sent yet.
+    pub(super) fn may_be_there(&self, lead: AgentId, item: &ItemId) -> bool {
+        (self.unsettled.get(&lead))
+            .is_some_and(|unsettled| unsettled.marks.iter().any(|mark| mark.item == *item))
+    }
+
+    /// When the next message counts as one its CLI never got.
+    pub(super) fn going_deadline(&self) -> Option<Instant> {
+        self.unsettled.values().filter_map(|one| one.until).min()
     }
 
     fn is_making(&self, lead: AgentId) -> bool {
@@ -169,6 +242,29 @@ impl Switches {
         self.pulls
             .iter()
             .any(|pull| pull.lead == lead && pull.key.is_some())
+    }
+}
+
+impl Going {
+    /// Whether `item` is this message as its CLI shows it, `waits` being the
+    /// message in the queue. Claude Code and Codex name it after the key it
+    /// went with. For one that doesn't, it's the words, sent since.
+    fn is_shown_by(&self, item: &TimelineItem, waits: &TimelineItem) -> bool {
+        let ItemBody::UserMessage { text, .. } = &item.body else {
+            return false;
+        };
+        if matches!(item.status, ItemStatus::Pending | ItemStatus::Failed) {
+            return false;
+        }
+        for named in ["claude:", "codex:local:"] {
+            if let Some(name) = item.id.0.strip_prefix(named) {
+                return name == self.key.to_string();
+            }
+        }
+        // History can keep whole seconds.
+        let since = Timestamp(self.at.0 / 1000 * 1000);
+        matches!(&waits.body, ItemBody::UserMessage { text: said, .. } if said == text)
+            && item.started_at.is_some_and(|at| at >= since)
     }
 }
 
@@ -262,13 +358,16 @@ impl Manager {
         outcome: &ActionOutcome,
         shown: bool,
     ) {
-        let Some((lead, item)) = self.switches.sent.remove(&key) else {
+        let Some(Sent { lead, item, .. }) = self.switches.sent.remove(&key) else {
+            return;
+        };
+        let ActionOutcome::Refused { reason } = outcome else {
+            // Stored at once, so a restart doesn't take it for one that may
+            // not have gone.
+            self.save(lead);
             return;
         };
         self.mark_dirty(lead);
-        let ActionOutcome::Refused { reason } = outcome else {
-            return;
-        };
         if let Some(there) = self.failed_twin(lead, &item) {
             if shown && is_queued(&there) {
                 return;
@@ -307,6 +406,96 @@ impl Manager {
             .filter(|item| item.started_at >= sent.started_at && !waits_for_switch(&item.id))
             .find(|item| words(item).as_ref() == Some(&text))
             .cloned()
+    }
+
+    /// Settles what was on its way when the previous run of `maxd` stopped.
+    /// A message the timeline shows is with its CLI, and leaves the queue.
+    /// One it still doesn't show once the CLI said all it had, and sat idle
+    /// for [`SETTLE_AFTER`], never got there, and goes again.
+    pub(super) fn settle_going(&mut self) {
+        let leads: Vec<AgentId> = self.switches.unsettled.keys().copied().collect();
+        for lead in leads {
+            if self.loading.waits(lead) {
+                continue;
+            }
+            let Some(mut unsettled) = self.switches.unsettled.remove(&lead) else {
+                continue;
+            };
+            let waited = unsettled.marks.len();
+            self.drop_arrived(lead, &mut unsettled);
+            if unsettled.marks.is_empty() {
+                self.save(lead);
+                continue;
+            }
+            let settled = unsettled.marks.len() < waited;
+            let now = self.clock.now();
+            unsettled.until =
+                (self.said_all(lead)).then(|| unsettled.until.unwrap_or(now + SETTLE_AFTER));
+            if unsettled.until.is_none_or(|at| at > now) {
+                self.switches.unsettled.insert(lead, unsettled);
+                if settled {
+                    self.save(lead);
+                }
+                continue;
+            }
+            info!(%lead, "messages on their way at the restart never got there, so they go again");
+            let missing: Vec<ItemId> = unsettled.marks.into_iter().map(|mark| mark.item).collect();
+            self.hand_again(lead);
+            self.save(lead);
+            if (self.held.get(&lead)).is_some_and(|held| held.switch.is_none()) {
+                self.send_queued(lead, SendMode::Queue, |item| missing.contains(item));
+            }
+        }
+    }
+
+    /// Takes the messages out of an agent's queue that its timeline shows
+    /// as sent, with the marks of those and of any you took back.
+    fn drop_arrived(&mut self, lead: AgentId, unsettled: &mut Unsettled) {
+        let Some(timeline) = self.timelines.get(&lead) else {
+            return;
+        };
+        if unsettled.looked == Some(timeline.seq()) {
+            return;
+        }
+        let mut arrived = Vec::new();
+        let shown = &mut unsettled.shown;
+        unsettled.marks.retain(|mark| {
+            let Some(waits) = timeline.get(&mark.item).filter(|item| is_queued(item)) else {
+                return false;
+            };
+            let there = (timeline.items().rev())
+                .find(|item| !shown.contains(&item.id) && mark.is_shown_by(item, &waits));
+            if let Some(there) = there {
+                shown.insert(there.id.clone());
+                arrived.push(mark.item.clone());
+                return false;
+            }
+            true
+        });
+        let events = arrived
+            .into_iter()
+            .map(|id| (lead, TimelineEvent::Remove { id }));
+        self.timeline_events(events.collect());
+        unsettled.looked = self.timelines.get(&lead).map(|timeline| timeline.seq());
+    }
+
+    /// Whether a restarted `maxd` read all an agent's CLI said before, and
+    /// no turn runs. A CLI that's gone says nothing more.
+    fn said_all(&self, lead: AgentId) -> bool {
+        let Some(held) = self.held.get(&lead) else {
+            return false;
+        };
+        if held.paused.is_some() || held.fault.is_some() || self.mid_turn(lead) {
+            return false;
+        }
+        // A Codex thread's history is in once it's adopted.
+        if !held.own_process() && (held.adopt || self.adopting.contains_key(&lead)) {
+            return false;
+        }
+        match self.session_of(held) {
+            Some(session) => self.holds.get(&session).is_some_and(Hold::caught_up),
+            None => held.own_process(),
+        }
     }
 
     /// Puts the messages back in an agent's queue that its CLI took and

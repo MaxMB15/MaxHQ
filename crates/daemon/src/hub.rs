@@ -2408,6 +2408,7 @@ mod tests {
             model_server: None,
             reset_notice: None,
             models_version: None,
+            by_use: None,
         });
         let list = listed(None, &["GPT-6.1 Sol"]);
 
@@ -2527,6 +2528,7 @@ mod tests {
                 model_server: None,
                 reset_notice: None,
                 models_version: None,
+                by_use: None,
             }),
         }
     }

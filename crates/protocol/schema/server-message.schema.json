@@ -604,6 +604,13 @@
           ],
           "default": null
         },
+        "by_use": {
+          "description": "Whether what runs here costs money by use, as with an API key or a\ncloud service, rather than being part of a plan or running on\nhardware you own. Unset when the sign-in doesn't tell, and from a\n`maxd` from before [`crate::message::ROUTING_SINCE`].",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "config_dir": {
           "description": "The `CLAUDE_CONFIG_DIR` or `CODEX_HOME` that holds the login, as an\nabsolute path on the device. For a token or sign-in account it names\nthe folder inside containers. Empty for a local ACP command.",
           "type": "string"

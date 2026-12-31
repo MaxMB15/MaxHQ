@@ -24,7 +24,6 @@ use std::time::{Duration, Instant};
 use maxhq_core::handoff;
 use maxhq_core::routing::{self, Cut, Decision, Limits, Standing, Step};
 use maxhq_protocol::agents::{Actor, AgentOrigin, Permission};
-use maxhq_protocol::clis::CliKeeper;
 use maxhq_protocol::ids::{AccountId, AgentId, WorkspaceId};
 use maxhq_protocol::message::{ActionOutcome, AgentSpec};
 use maxhq_protocol::model::{Account, Activity, LoginKind, PermissionMode, UsageWindow, Vendor};
@@ -43,7 +42,7 @@ use tokio::sync::mpsc;
 use tracing::info;
 use uuid::Uuid;
 
-use super::held::{is_busy, Handoff, Held, Native};
+use super::held::{is_busy, Handoff, Held, Native, Reaching};
 use super::recovery::routed_message;
 use super::{refused, Input, Manager};
 use crate::drive::Action;
@@ -392,7 +391,7 @@ impl Manager {
                         known: false,
                     };
                 };
-                let unpaid = !step.by_use && self.costs_by_use(&account);
+                let unpaid = !step.by_use && costs_by_use(&account);
                 Step {
                     limits: routing::limits_of(&account, step.model.as_deref()),
                     cut: self.cut_on(&account, step.model.as_deref()),
@@ -406,15 +405,6 @@ impl Manager {
                 }
             })
             .collect()
-    }
-
-    /// Whether an account costs money by use, as a cloud service does.
-    pub(super) fn costs_by_use(&self, account: &Account) -> bool {
-        let server = account.model_server.map(EntityKey::ModelServer);
-        matches!(
-            server.and_then(|key| self.hub.get(&key)),
-            Some(Entity::ModelServer(server)) if server.cloud
-        )
     }
 
     /// Whether an agent goes back to `step` by itself: it runs on that
@@ -529,9 +519,7 @@ impl Manager {
             mode: held.mode,
             asked: source == RouteSource::Agent,
         };
-        let step = self
-            .account(held.account)
-            .and_then(|account| routing::step_of(&steps, &account, held.model.as_deref()));
+        let step = self.step_in(&steps, held);
         let weighed = self.weighed(&who, &steps);
         let decision = routing::decide(
             self.clock.wall(),
@@ -551,17 +539,25 @@ impl Manager {
 
     /// Whether an agent has something running that a move would end: a
     /// turn, a prompt, a sub-agent, a command it left in the background, or
-    /// a wakeup it set. What waits in its queue goes along.
+    /// a wakeup it set. A CLI that's still being read may have any of them.
+    /// What waits in its queue goes along. This is the one place that says
+    /// so for priority lists.
     pub(super) fn works(&self, lead: AgentId) -> bool {
-        let ends = |by| {
-            use CliKeeper::{Command, Prompt, Schedule, SubAgent, Turn};
-            matches!(by, Turn | Prompt | SubAgent | Command | Schedule)
+        if self.mid_turn(lead) || self.adopting.contains_key(&lead) {
+            return true;
+        }
+        let session = self.held.get(&lead).and_then(|held| self.session_of(held));
+        let Some(hold) = session.and_then(|session| self.holds.get(&session)) else {
+            return false;
         };
-        self.mid_turn(lead)
-            || (self.held.get(&lead))
-                .and_then(|held| self.session_of(held))
-                .and_then(|session| self.work_held(lead, session))
-                .is_some_and(|keeper| ends(keeper.by))
+        let read_again = matches!(hold.reaching, Some(Reaching::Again | Reaching::Restored));
+        let mut agents = self.subs_of(lead);
+        agents.push(lead);
+        read_again
+            || (self.attention.values()).any(|open| agents.contains(&open.agent))
+            // The driver is asked itself, since a message on its way hides
+            // what it would say.
+            || hold.driver.keeper(lead).is_some_and(|keeper| keeper.is_work())
     }
 
     /// Whether an agent's list may move it now at all.
@@ -680,7 +676,7 @@ impl Manager {
         login: LoginKind,
         model: Option<&str>,
     ) -> RouteEnd {
-        let paid = (self.account(account)).is_some_and(|account| self.costs_by_use(&account));
+        let paid = (self.account(account)).is_some_and(|account| costs_by_use(&account));
         RouteEnd {
             account,
             vendor,
@@ -895,10 +891,20 @@ impl Manager {
         self.hub.inbox(lead).continue_at_limit != Some(false)
     }
 
-    /// Whether a held lead goes by a list, rather than staying on what you
-    /// picked.
+    /// Whether a held lead goes by a list: what it runs is one of the
+    /// steps, and you didn't pick it to stay there.
     pub(super) fn follows_list(&self, lead: AgentId) -> bool {
-        self.held.get(&lead).is_some_and(|held| !held.route.stays) && self.list_of(lead).is_some()
+        let Some(held) = self.held.get(&lead).filter(|held| !held.route.stays) else {
+            return false;
+        };
+        self.list_of(lead)
+            .is_some_and(|(_, steps)| self.step_in(&steps, held).is_some())
+    }
+
+    /// The step of `steps` an agent runs, if it's one of them.
+    fn step_in(&self, steps: &[RouteStep], held: &Held) -> Option<usize> {
+        let account = self.account(held.account)?;
+        routing::step_of(steps, &account, held.model.as_deref())
     }
 
     /// Until when an agent that was cut off waits for a reading of the
@@ -907,14 +913,19 @@ impl Manager {
         let until = self.routes.read_by.filter(|at| *at > self.clock.wall())?;
         let own = self.held.get(&lead)?.account;
         (steps.iter())
-            .filter(|step| step.account != own)
-            .filter_map(|step| self.account(step.account))
-            .any(|account| {
-                account.login != LoginKind::ModelServer
-                    && account.usage.is_none()
-                    && account.usage_failure.is_none()
-            })
+            .any(|step| step.account != own && self.is_unread(step.account))
             .then_some(until)
+    }
+
+    /// Whether nobody knows yet how an account stands: it isn't there, or
+    /// its usage wasn't read. This is the one place that says so for
+    /// priority lists.
+    fn is_unread(&self, account: AccountId) -> bool {
+        self.account(account).is_none_or(|account| {
+            account.login != LoginKind::ModelServer
+                && account.usage.is_none()
+                && account.usage_failure.is_none()
+        })
     }
 
     /// Looks again at the agents that were cut off and had something under
@@ -1293,6 +1304,12 @@ fn move_tokens(held: &Held, step: &RouteStep) -> u64 {
         .find(|native| native.account == step.account)
         .map_or(0, |native| used(native.context));
     left + context.min(handoff::TOKEN_CAP)
+}
+
+/// Whether an account costs money by use, as an API key or a cloud service
+/// does. A model server that doesn't say may.
+fn costs_by_use(account: &Account) -> bool {
+    (account.by_use).unwrap_or(account.login == LoginKind::ModelServer)
 }
 
 /// Whether a grant lets agents run under `account`.

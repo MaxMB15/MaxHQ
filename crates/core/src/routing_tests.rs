@@ -592,6 +592,7 @@ fn account(windows: Vec<UsageWindow>) -> Account {
         model_server: None,
         reset_notice: None,
         models_version: None,
+        by_use: None,
     }
 }
 

@@ -3138,6 +3138,13 @@ pub struct Account {
     /// [`crate::message::CLI_UPDATES_SINCE`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub models_version: Option<String>,
+    /// Whether what runs here costs money by use, as with an API key or a
+    /// cloud service, rather than being part of a plan or running on
+    /// hardware you own. Unset when the sign-in doesn't tell, and from a
+    /// `maxd` from before [`crate::message::ROUTING_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub by_use: Option<bool>,
 }
 
 /// A notice that one of an account's banked resets expires soon. Since
