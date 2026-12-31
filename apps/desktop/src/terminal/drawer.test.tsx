@@ -346,8 +346,10 @@ describe("a terminal whose shell marks its commands", () => {
 		renderApp();
 		const view = await openAndRun();
 		focusIn(view);
+		// With Shift it searches the agent's files, which takes focus along.
 		fireEvent.keyDown(view.element, { key: "F", code: "KeyF", metaKey: true, shiftKey: true });
 		expect(finding()).toBeNull();
+		focusIn(view);
 		fireEvent.keyDown(view.element, { key: "f", code: "KeyF", metaKey: true });
 		expect(await screen.findByRole("search", { name: "Find in the terminal" })).toBeVisible();
 	});
